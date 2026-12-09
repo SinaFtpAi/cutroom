@@ -41,3 +41,5 @@ Formats:
 - 2026-12-09T23:20Z REVIEW P1.04 verdict=changes findings=6(1blocker/major:alias-env,1major:decisions,4minor) file=pane:w1:p6Q
 - 2026-12-09T23:20Z Proposal: add yaml 2.9.1 (ISC, ~1.4 MB, YAML parsing with CST positions per D-10) to plan/decisions.md — required by P1.04 — affects P1.04, P1.05.
 - 2026-12-09T23:20Z FIX P1.04 round=1 sent=fix YAML alias env-expansion per site (clone/expand per keyPath) + add tests for both alias orders and missing var at second site
+- 2026-12-09T23:22Z DONE P1.04 merge=6ddaa02 tests=COVERAGE_ENFORCE=1 schema (94/94, 98.48%) && core (219/219) && pnpm -r test -> pass
+- 2026-12-09T23:22Z NOTE quota rotation pause: P1.01, P1.02, P1.03, P1.04, P1.07 are DONE and merged on lane/p1-a; no tasks in flight; next up P1.05, P1.08, P1.09.
