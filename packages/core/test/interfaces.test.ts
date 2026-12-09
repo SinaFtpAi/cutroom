@@ -275,12 +275,20 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
     expect(cacheKeyFromCacheModule).toBe(cacheKey);
   });
 
-  it('implements cacheKey since P1.08 and stubs the rest with CR-E0001', () => {
-    // secondsToFrame and frameToSeconds stopped stubbing in P1.02 and are
-    // covered by test/time.test.ts; cacheKey stopped stubbing in P1.08 and
-    // is covered by test/cache.test.ts. Preset resolution is still owned
-    // by P1.06.
+  it('implements cacheKey (P1.08) and resolvePreset (P1.06)', () => {
+    // secondsToFrame and frameToSeconds stopped stubbing in P1.02;
+    // cacheKey stopped stubbing in P1.08; resolvePreset stopped stubbing
+    // in P1.06 (an empty layer is an incomplete preset, CR-E1103).
     expect(cacheKey(cacheKeyInput)).toMatch(/^[0-9a-f]{64}$/);
-    expectNotImplemented(() => resolvePreset([{ name: 'base/reel', data: {} }]));
+    let caughtError: unknown = null;
+    try {
+      resolvePreset([{ name: 'base/reel', data: {} }]);
+    } catch (error) {
+      caughtError = error;
+    }
+    expect(caughtError).toBeInstanceOf(CutroomError);
+    if (caughtError instanceof CutroomError) {
+      expect(caughtError.finding.code).toBe('CR-E1103');
+    }
   });
 });

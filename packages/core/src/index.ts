@@ -66,8 +66,8 @@ export type {
   PortType,
 } from './graph.js';
 export type { LockHandle, Locks } from './locks.js';
-export { resolvePreset } from './preset.js';
-export type { Resolved } from './preset.js';
+export { CompletePresetSchema, explainPreset, resolvePreset } from './preset.js';
+export type { PresetExplanation, PresetExplanationEntry, Resolved } from './preset.js';
 export {
   TIMELINE_INVALID_CODE,
   TIMELINE_OPERATION_CODE,
