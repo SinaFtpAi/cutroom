@@ -18,3 +18,4 @@ Formats:
 - 2026-12-09T22:07Z DONE P0.07 merge=3ac7427 tests=bash scripts/ci.sh (57 TS + 22 py + licences + secrets) -> pass
 - 2026-12-09T22:07Z DONE P0.08 merge=a8ac1fe tests=bash scripts/ci.sh && fixtures.mjs verify (75 entries) -> pass
 - 2026-12-09T22:20Z DONE P0.05 merge=971151d tests=scripts/hf-ab/run.sh && bash scripts/ci.sh -> pass (pin 0.10.27)
+- 2026-12-09T22:25Z START P1.01 worker=w-P1.01 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.01
