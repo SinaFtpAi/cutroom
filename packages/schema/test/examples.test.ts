@@ -138,12 +138,11 @@ const exampleCases: ExampleCase[] = [
  * Paths are relative to the file carrying the comment so editor
  * language servers resolve them from any checkout location.
  *
- * @param exampleCase - Example being checked.
  * @param fileName - File name below the example directory.
  * @returns The expected first line, or `undefined` for `script.yaml`,
  *   which has no schema in `plan/architecture.md` section 3.
  */
-function expectedSchemaComment(exampleCase: ExampleCase, fileName: string): string | undefined {
+function expectedSchemaComment(fileName: string): string | undefined {
   if (fileName === 'cutroom.workspace.yaml') {
     return '# yaml-language-server: $schema=../../schemas/workspace.schema.json';
   }
@@ -151,7 +150,6 @@ function expectedSchemaComment(exampleCase: ExampleCase, fileName: string): stri
     return '# yaml-language-server: $schema=../../schemas/edit.schema.json';
   }
   if (fileName.endsWith('.yaml') && fileName.startsWith('presets/')) {
-    void exampleCase;
     return '# yaml-language-server: $schema=../../../schemas/preset.schema.json';
   }
   return undefined;
@@ -189,11 +187,10 @@ describe('minimal examples', () => {
         expect(preset.creator?.id).toBe(exampleCase.creatorId);
 
         const edit = expectData(
-          loadYamlWithSchema(
-            readExampleFile(`${exampleCase.directory}/edit.yaml`),
-            EditSchema,
-            { file: `${exampleCase.directory}/edit.yaml`, env: {} },
-          ),
+          loadYamlWithSchema(readExampleFile(`${exampleCase.directory}/edit.yaml`), EditSchema, {
+            file: `${exampleCase.directory}/edit.yaml`,
+            env: {},
+          }),
           'edit',
         );
         expect(edit.kind).toBe(exampleCase.kind);
@@ -233,15 +230,23 @@ describe('minimal examples', () => {
         };
         for (const file of exampleCase.files) {
           const relativeBelowExample = file.slice(exampleCase.directory.length + 1);
-          const expectedComment = expectedSchemaComment(exampleCase, relativeBelowExample);
+          const expectedComment = expectedSchemaComment(relativeBelowExample);
           const text = readExampleFile(file);
           const firstLine = text.split('\n')[0];
+          if (expectedComment === undefined) {
+            // script.yaml has no schema in architecture section 3, so it
+            // must not point editors at a schema file that does not exist.
+            expect(firstLine?.startsWith('# yaml-language-server:'), file).toBe(false);
+            continue;
+          }
           expect(firstLine, file).toBe(expectedComment);
           const schemaFileName =
             schemaBacked[relativeBelowExample] ??
             (relativeBelowExample.startsWith('presets/') ? 'preset.schema.json' : undefined);
           if (schemaFileName !== undefined) {
-            expect(readFileSync(join(schemasDirectory, schemaFileName), 'utf8').length).toBeGreaterThan(0);
+            expect(
+              readFileSync(join(schemasDirectory, schemaFileName), 'utf8').length,
+            ).toBeGreaterThan(0);
           }
         }
       });

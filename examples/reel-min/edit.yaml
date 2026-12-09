@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=../../schemas/edit.schema.json
+version: 1
+kind: reel
+preset: sina/reel
+title: Minimal reel example
+sources:
+  - id: A
+    path: footage/reel-min.mov
+script: script.yaml
+takes:
+  from: auto
+segments:
+  - id: L01
+    source: A
+    in: 0.0
+    out: 4.2
+  - id: L02
+    source: A
+    in: 5.0
+    out: 9.5
+export:
+  - reel

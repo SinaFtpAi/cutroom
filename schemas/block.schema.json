@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1,
+      "description": "Schema version of this block manifest; only version 1 exists."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Block manifest name, such as series/counter."
+    },
+    "description": {
+      "type": "string",
+      "description": "What this block does, in one or two sentences for cue writers."
+    },
+    "layer": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["back", "front", "wall", "full"],
+        "description": "A graphics layer this block may render on."
+      },
+      "description": "Graphics layers this block may be placed on."
+    },
+    "duration": {
+      "type": "object",
+      "properties": {
+        "min_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Minimum on-screen time in seconds."
+        },
+        "default": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "description": "Default on-screen duration in seconds."
+            },
+            {
+              "type": "string",
+              "const": "until_segment_end",
+              "description": "Default duration: show until the anchored segment ends."
+            }
+          ],
+          "description": "Default duration in seconds, or until_segment_end."
+        }
+      },
+      "required": ["min_s", "default"],
+      "additionalProperties": false,
+      "description": "Minimum and default on-screen durations in seconds."
+    },
+    "variables": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Variable id as written in cue vars, such as from or to."
+          },
+          "type": {
+            "type": "string",
+            "enum": ["string", "number", "boolean", "enum", "color"],
+            "description": "Variable type: string, number, boolean, enum (values list), or color."
+          },
+          "default": {
+            "description": "Default value used when a cue does not set this variable; follows the variable type."
+          },
+          "description": {
+            "type": "string",
+            "description": "Human-readable description of this variable."
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "One allowed enum value name."
+            },
+            "description": "Allowed values for an enum variable, such as the highlight swatch names."
+          }
+        },
+        "required": ["id", "type"],
+        "additionalProperties": false,
+        "description": "One typed variable of this block."
+      },
+      "description": "Typed variables a cue may set for this block."
+    },
+    "safe_zone": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "description": "A short identifier, unique within its list (for example a creator, source or segment id)."
+        }
+      ],
+      "description": "Whether this block must respect the export safe zone (true), or the safe-zone name it respects."
+    },
+    "composition": {
+      "type": "string",
+      "minLength": 1,
+      "description": "HyperFrames composition file name inside the block folder."
+    }
+  },
+  "required": ["version", "name", "description", "layer", "duration", "variables", "composition"],
+  "additionalProperties": false,
+  "description": "Block manifest (block.yaml) declaring a graphics block, its layers, duration and variables."
+}

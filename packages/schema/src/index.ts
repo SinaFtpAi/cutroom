@@ -91,6 +91,13 @@ export type {
 } from './edit.js';
 export { BlockDurationSchema, BlockManifestSchema, BlockVariableSchema } from './block.js';
 export type { BlockDuration, BlockManifest, BlockVariable } from './block.js';
+export {
+  JSON_SCHEMA_FILES,
+  JSON_SCHEMA_KINDS,
+  jsonSchemaFor,
+  renderJsonSchema,
+} from './jsonschema.js';
+export type { JsonSchemaKind } from './jsonschema.js';
 export { loadYaml, loadYamlWithSchema } from './load.js';
 export type {
   LoadFinding,

@@ -84,11 +84,7 @@ function dig(value: unknown, ...keys: string[]): unknown {
  * @param path - Key path of the node, for failure messages.
  * @param failures - Undescribed property paths collected so far.
  */
-function collectUndescribedProperties(
-  node: unknown,
-  path: string,
-  failures: string[],
-): void {
+function collectUndescribedProperties(node: unknown, path: string, failures: string[]): void {
   if (typeof node !== 'object' || node === null) {
     return;
   }
@@ -156,6 +152,12 @@ describe('JSON Schema export', () => {
       expect(JSON.parse(rendered), kind).toEqual(jsonSchemaFor(kind));
       expect(renderJsonSchema(kind), kind).toBe(rendered);
     }
+    // Short scalar arrays stay on one line, matching the repo
+    // Prettier width, so the committed files pass `format:check`.
+    expect(renderJsonSchema('workspace')).toContain(
+      '"required": ["version", "name", "creators", "paths"]',
+    );
+    expect(renderJsonSchema('preset')).toContain('"default": [0.12, 0.18]');
   });
 
   it('describes every property of every user file kind', () => {
@@ -183,11 +185,57 @@ describe('JSON Schema export', () => {
         expectedDefault,
       );
     }
-    expect(dig(preset, 'properties', 'sound', 'properties', 'bed', 'properties', 'under_voice_lu', 'default')).toBe(13);
-    expect(dig(preset, 'properties', 'sound', 'properties', 'bed', 'properties', 'highpass_hz', 'default')).toBe(40);
-    expect(dig(preset, 'properties', 'sound', 'properties', 'master', 'properties', 'lufs', 'default')).toBe(-14);
-    expect(dig(preset, 'properties', 'sound', 'properties', 'master', 'properties', 'true_peak', 'default')).toBe(-1.5);
-    expect(dig(preset, 'properties', 'sound', 'properties', 'master', 'properties', 'limiter', 'default')).toBe(0.89);
+    expect(
+      dig(
+        preset,
+        'properties',
+        'sound',
+        'properties',
+        'bed',
+        'properties',
+        'under_voice_lu',
+        'default',
+      ),
+    ).toBe(13);
+    expect(
+      dig(
+        preset,
+        'properties',
+        'sound',
+        'properties',
+        'bed',
+        'properties',
+        'highpass_hz',
+        'default',
+      ),
+    ).toBe(40);
+    expect(
+      dig(preset, 'properties', 'sound', 'properties', 'master', 'properties', 'lufs', 'default'),
+    ).toBe(-14);
+    expect(
+      dig(
+        preset,
+        'properties',
+        'sound',
+        'properties',
+        'master',
+        'properties',
+        'true_peak',
+        'default',
+      ),
+    ).toBe(-1.5);
+    expect(
+      dig(
+        preset,
+        'properties',
+        'sound',
+        'properties',
+        'master',
+        'properties',
+        'limiter',
+        'default',
+      ),
+    ).toBe(0.89);
   });
 
   it('keeps annotated defaults out of parsing so preset layers stay partial', () => {
@@ -196,9 +244,7 @@ describe('JSON Schema export', () => {
     // during the deep merge in task P1.06, so the defaults above are
     // annotations for editors, not parse-time values.
     expect(PresetSchema.parse({ version: 1 })).toEqual({ version: 1 });
-    expect(() => PresetSchema.parse({ version: 1, cut: { gap_s: [0.1, 0.2] } })).toThrow(
-      ZodError,
-    );
+    expect(() => PresetSchema.parse({ version: 1, cut: { gap_s: [0.1, 0.2] } })).toThrow(ZodError);
   });
 
   it('has committed schema files that are up to date', () => {

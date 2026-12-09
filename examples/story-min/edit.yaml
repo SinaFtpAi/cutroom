@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=../../schemas/edit.schema.json
+version: 1
+kind: story
+preset: siavash/story
+title: Minimal story example
+sources:
+  - id: A
+    path: footage/story-min.mov
+script: script.yaml
+takes:
+  from: auto
+segments:
+  - id: L01
+    source: A
+    in: 0.0
+    out: 3.6
+  - id: L02
+    source: A
+    in: 4.4
+    out: 8.1
+export:
+  - story

@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "block": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Graphics block manifest name placed by this cue, such as series/counter."
+      },
+      "at": {
+        "type": "object",
+        "properties": {
+          "word": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Spoken word the cue lands on; needs segment to look the word up in."
+          },
+          "segment": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Segment id the cue lands in or on."
+          },
+          "occurrence": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Zero-based occurrence when the anchored word repeats in the segment."
+          },
+          "segmentEnd": {
+            "type": "boolean",
+            "description": "Whether a segment anchor means the segment end instead of its start."
+          },
+          "frame": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Absolute timeline frame the cue lands on."
+          },
+          "seconds": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Absolute timeline time in seconds the cue lands on."
+          },
+          "marker": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Name of a marker from the edit markers list."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Anchor where this cue lands."
+      },
+      "layer": {
+        "type": "string",
+        "enum": ["back", "front", "wall", "full"],
+        "description": "Graphics layer this cue renders on."
+      },
+      "vars": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {},
+        "description": "Block variable values; each key must be a variable of the block manifest."
+      }
+    },
+    "required": ["block", "at", "layer"],
+    "additionalProperties": false,
+    "description": "One graphics cue: block, anchor, layer and variables."
+  },
+  "description": "A standalone list of graphics cues."
+}
