@@ -5,7 +5,20 @@
  */
 export const packageName = '@cutroom/core' as const;
 
-export { frameToSeconds, secondsToFrame } from './time.js';
+export {
+  RATE_23_976,
+  RATE_29_97,
+  RATE_59_94,
+  frameRange,
+  frameToSeconds,
+  intersectRanges,
+  rangeContains,
+  rangeLength,
+  rangesOverlap,
+  secondsToFrame,
+  shiftRange,
+  toFrame,
+} from './time.js';
 export type { Frame, FrameRange, Rate } from './time.js';
 export { FINDINGS, NOT_IMPLEMENTED_CODE, CutroomError, notImplemented } from './findings.js';
 export type { Finding, FindingSink, Location, Severity } from './findings.js';
