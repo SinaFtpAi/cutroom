@@ -126,18 +126,18 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   // Media errors (E3xxx).
   'CR-E3001': {
     severity: 'error',
-    title: 'Media file is corrupt',
-    hint: 'Check that the media file plays correctly, or copy it again from its source.',
+    title: 'Media file is missing',
+    hint: 'Check the file path and ensure the media file exists.',
   },
   'CR-E3002': {
     severity: 'error',
-    title: 'Media file is missing',
-    hint: 'Fix the path to name a media file that exists.',
+    title: 'Media file is corrupt or unreadable',
+    hint: 'Verify the file is a valid media file with ffprobe, or re-export/copy it.',
   },
   'CR-E3003': {
     severity: 'error',
-    title: 'Media probe failed',
-    hint: 'Read the probe output in the finding data and check the media file with ffprobe.',
+    title: 'Invalid ffmpeg filter argument',
+    hint: 'Pass valid filter parameters and non-empty labels to the filtergraph builder.',
   },
   'CR-E3101': {
     severity: 'error',
@@ -146,8 +146,8 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   },
   'CR-I3001': {
     severity: 'info',
-    title: 'Media detail is unknown',
-    hint: 'Set the media detail explicitly, or check the source file metadata.',
+    title: 'Apple Log colour detection is unknown',
+    hint: 'Specify the colour profile explicitly in the preset or edit if Apple Log grading is required.',
   },
   // Graph, timeline and run errors (E4xxx).
   'CR-E4101': {
