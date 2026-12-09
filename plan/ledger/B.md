@@ -20,3 +20,5 @@ Formats:
 - 2026-12-10T02:53+03:30 REVIEW P2.01 verdict=approve findings=7(minor) file=inline(r-p2-01)
 - 2026-12-10T02:53+03:30 DONE P2.01 merge=4e4d23f tests=pnpm --filter @cutroom/media test (23 passed) + pnpm test:real (9 passed) + pnpm -r typecheck/lint -> pass
 - 2026-12-10T02:55+03:30 DONE P2.03 merge=4f140b4(+b8ca4e0) tests=pnpm --filter @cutroom/media test (84 passed) + pnpm -r typecheck/lint -> pass
+- 2026-12-10T03:01+03:30 REVIEW P2.06 verdict=approve findings=2(minor) file=inline(r-p2-06)
+- 2026-12-10T03:01+03:30 DONE P2.06 merge=43f489a tests=COVERAGE_ENFORCE=1 BRIDGE_COVERAGE_ENFORCE=1 pnpm --filter @cutroom/bridge test (35 passed, 100% lines/98.68% branches) + uv pytest (41 passed) + ruff/mypy/typecheck/lint -> pass
