@@ -40,7 +40,21 @@ export type {
 } from './findings.js';
 export { ENVELOPE_VERSION, EnvelopeSchema, envelope, makeEnvelopeSchema } from './envelope.js';
 export type { Envelope } from './envelope.js';
-export { cacheKey } from './graph.js';
+export { CANONICAL_JSON_CODE, canonicalJson } from './canonical.js';
+export {
+  CACHE_ARGUMENT_CODE,
+  CACHE_CORRUPT_CODE,
+  CACHE_IO_CODE,
+  ContentStore,
+  cacheKey,
+} from './cache.js';
+export type {
+  ActionEntry,
+  BlobRef,
+  CacheOperationOptions,
+  PruneReport,
+  VerifyReport,
+} from './cache.js';
 export type {
   Asset,
   CacheKeyInput,

@@ -22,8 +22,10 @@ import type { Frame } from '../src/index.js';
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 /**
- * Codes that must be registered by P1.03: every `CR-` code named in
- * `plan/tasks/P1.md` and `plan/architecture.md` section 4, plus
+ * Codes that must be registered: every `CR-` code named in
+ * `plan/tasks/P1.md` and `plan/architecture.md` section 4 (registered by
+ * P1.03), the Lane B codes named in `plan/tasks/P2.md` (R-10, registered
+ * by P1.08), the P1.08 cache codes `CR-E4501` to `CR-E4504`, plus
  * `CR-E0002`, the internal code `finding()` throws for an unknown code.
  */
 const expectedRegisteredCodes = [
@@ -40,11 +42,23 @@ const expectedRegisteredCodes = [
   'CR-E1202',
   'CR-E1203',
   'CR-E2001',
+  'CR-E2002',
+  'CR-E3001',
+  'CR-E3002',
+  'CR-E3003',
+  'CR-E3101',
   'CR-E4101',
   'CR-E4201',
   'CR-E4202',
   'CR-E4301',
   'CR-E4401',
+  'CR-E4501',
+  'CR-E4502',
+  'CR-E4503',
+  'CR-E4504',
+  'CR-E9101',
+  'CR-I3001',
+  'CR-W5101',
 ] as const;
 
 /**
