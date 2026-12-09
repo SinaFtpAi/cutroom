@@ -5,7 +5,7 @@ Five kinds of tests. A task names which kinds it adds; a phase gate runs all of 
 ## 1. Unit tests
 - vitest per package (`packages/<p>/test/*.test.ts`), pytest per Python tool (`py/tools/<t>/tests`).
 - Test-first: the task report shows the failing run before the passing one.
-- Coverage floor (enforced in CI from P1): `schema`, `core`, `text`, `bridge` 95% lines and 90% branches; other
+- Coverage floor (enforced in CI from P1; `bridge` enforced from P2.06): `schema`, `core`, `text`, `bridge` 95% lines and 90% branches; other
   packages 85% lines. Coverage is a floor, not a goal: a test must assert behaviour, not only execute lines.
 - Property tests (fast-check) for: time conversions and rounding, preset merge, caption chunking, cut gap rules, cache
   key canonicalisation, timeline invariants (no overlaps in a track, nested durations).
@@ -62,20 +62,20 @@ Pass: zero code files, spec under 200 lines, export QA pass, and no finding whos
 
 | Phase | Gate |
 |---|---|
-| P0 | `./setup.sh` on a clean checkout; `cutroom doctor` (stub) green except allowed lines; CI script runs |
-| P1 | all unit, property and contract tests; coverage floors; `lint` budget; invalid fixtures give expected codes |
-| P2 | bridge contract tests; machine-guard tests; doctor real; ingest of every real fixture |
-| P3 | story goldens; RW-7 |
-| P4 | RW-5 migrate; RW-1 up to the base and matte nodes; RW-3 |
-| P5 | Persian corpus; block lint; RW-1 to the layer render; RW-4 stills |
-| P6 | RW-1 and RW-2 complete; export QA parity with the Python tool on all reel finals |
+| P0 | `./setup.sh` on a clean checkout; `bash setup.sh --check-only --json` green; CI script runs |
+| P1 | all unit, property and P1 contract tests (OTIO + CLI envelopes); coverage floors (except `bridge` until P2.06); `cutroom doctor` (stub); `lint` budget; invalid fixtures give expected codes |
+| P2 | bridge contract tests and coverage floor; machine-guard tests; doctor real; ingest of every real fixture |
+| P3 | story goldens; RW-7 (export QA verified via Studio `export_qa.py` until P6 TS parity) |
+| P4 | RW-5 `migrate` + `lint`; RW-1 up to the base and matte nodes; RW-3 |
+| P5 | Persian corpus; `blocks lint`; RW-1 to the layer render; RW-4 uncomposited layer stills |
+| P6 | RW-1 and RW-2 complete; RW-4 composited stills and beat grid; export QA parity with the Python tool on all reel finals |
 | P7 | Playwright preview and review tests; check finds every seeded fault; MCP smoke test |
 | P8 | Usability test on reel 13 |
 | P9 | Final system test |
 
 ## 8. Final system test (root, end of P9)
 1. Fresh clone on the GPU PC, `./setup.sh`, `cutroom doctor` green.
-2. `pnpm -r test`, `pnpm test:real` (all RW rows), Python test suites, CI script: all pass.
+2. `pnpm -r test`, `pnpm test:real` (RW-1..RW-5, RW-7, RW-8), Python test suites, CI script: all pass.
 3. Usability test on RW-6 with a reel no task used.
 4. Root edits one reel end to end itself using only the CLI and skills, and writes what felt hard.
 5. Kill-and-resume test on a full reel run.

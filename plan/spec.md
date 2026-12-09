@@ -33,7 +33,7 @@ cutroom review                              # review page: final, stills at ever
 An agent's job is to write and refine `edit.yaml` (lines, cues, graphics choices) and act on `check` findings. The
 same flow serves stories with fewer steps.
 
-### 1.3 Commands (all accept `--json`; exit 0 ok, 1 findings or failure, 2 usage error)
+### 1.3 Commands (all accept `--json`; exit 0 ok, 1 findings or failure, 2 usage error, 3 human gate waiting, 130 interrupted)
 `init`, `new`, `doctor`, `lint`, `check`, `plan`, `run`, `render`, `picks`, `review`, `preview`, `stills`,
 `preset explain`, `schema`, `blocks`, `cache`, `migrate`, `mcp`. Exact flags: `architecture.md` → CLI.
 

@@ -45,9 +45,11 @@ cutroom/
     preview/      preview and review web apps (served by the CLI)
   py/                           # uv workspace
     cutroom_py/                 # shared: protocol models, runner entry, logging
-    tools/<name>/               # transcribe, align, takepick, mattehq, matte, voiceclean, voiceenhance, segment, depth
+    tools/<name>/               # transcribe, align, takepick, mattehq, matte, voiceclean, voiceenhance, segment, depth, grade, music, compose, echo (test)
   blocks/                       # built-in graphics blocks (HyperFrames compositions + block.yaml)
-  presets/base/{reel,story}.yaml
+  presets/base/{reel,story,exports}.yaml
+  assets/fonts/                 # fetched OFL fonts (Vazirmatn)
+  schemas/                      # generated JSON Schemas from packages/schema
   examples/                     # small complete edits used by docs and tests
   skills/                       # agent skills shipped with Cutroom (skills.md)
   tests/fixtures/{valid,invalid,faulty,media}/  # small synthetic fixtures only (< 5 MB each)
@@ -56,7 +58,7 @@ cutroom/
   plan/                         # this plan, kept live (orchestration.md)
 ```
 
-Package dependency direction (enforced by an ESLint import rule in P0.06): `schema` ← `core` ← (`media`, `text`,
+Package dependency direction (enforced by an ESLint import rule in P0.03): `schema` ← `core` ← (`media`, `text`,
 `bridge`) ← (`graphics`, `takes`, `qa`) ← `render` ← `nodes` ← (`cli`, `mcp`, `preview`). No package imports a
 package to its right.
 
@@ -103,8 +105,10 @@ sources:
 script: script.yaml                 # optional: numbered lines (reel); stories may omit
 takes: {from: auto}                 # auto = match transcript to script; or an explicit list
 choices: edit/choices.json          # written by the picks gate
-segments:                           # usually generated from choices, then refined by the agent
-  - {id: L01, source: A, in: 79.20, out: 83.64, shots: [{at: 79.20, layout: S, zoom: 1.00}, {at: 82.18, zoom: 1.08}]}
+segments:                           # inline list OR relative path (e.g. edit/segments.yaml)
+  - {id: L01, source: A, in: 79.20, out: 83.64, setup: false, skip_before_s: 0, skip_after_s: 0,
+     expect: {in: 79.20, out: 83.64}, shots: [{at: 79.20, layout: S, zoom: 1.00}, {at: 82.18, zoom: 1.08}]}
+markers: []                         # optional named time markers (seconds)
 captions:
   overrides: {L04: [[4, "نسخه‌ی قدیمی ۷۰ تا صفحه", {highlight: {"۷۰ تا": bad}}]]}
 cues:
@@ -200,10 +204,10 @@ Canonical JSON (frozen): keys sorted, no whitespace, numbers in shortest round-t
 
 ## 5. Node kinds (built-in, P2 to P6)
 
-`ingest`, `proxy`, `transcribe`, `align`, `match-takes`, `picks` (human gate), `cut-plan`, `voice-clean`,
-`tighten`, `grade`, `base`, `matte`, `head-track`, `reframe`, `captions`, `cues`, `compose-layers` (generate
-compositions), `render-layer`, `composite`, `music`, `sfx`, `mix`, `loudness`, `encode`, `export-qa`, `cue-qa`,
-`stills`, `contact-sheet`, `cover`, `review-pack`. The compiler (`packages/core/src/compile.ts`) maps an edit spec
+`ingest`, `proxy`, `transcribe`, `align`, `match-takes`, `picks` (human gate), `cut-plan`, `cut-reel`, `punch`,
+`voice-clean`, `voice-enhance`, `tighten`, `grade`, `base`, `matte`, `head-track`, `camera`, `reframe`, `captions`,
+`overlay`, `cues`, `compose-layers` (generate compositions), `render-layer`, `composite`, `music`, `sfx`, `mix`,
+`loudness`, `encode`, `export-qa`, `cue-qa`, `stills`, `contact-sheet`, `cover`, `review-pack`. The compiler (`packages/core/src/compile.ts`) maps an edit spec
 plus its resolved preset to a plan of these nodes; stories skip `match-takes`, `picks`, `matte`, `head-track` unless
 the preset turns them on.
 
@@ -242,7 +246,9 @@ cutroom stills [path] --at <time|frame|cut|anchor>...
 cutroom preset explain <creator>/<kind> [--key <keyPath>]
 cutroom schema <workspace|preset|edit|block|cues>
 cutroom blocks list|lint|add <registry-name>|new <name>
-cutroom cache stats|prune [--max-size 20G]|verify
+cutroom cache stats|prune [--max-size 20G] [--yes]|verify
+cutroom qa [path]                        run export QA and cue QA checks
+cutroom export-timeline [path] [--format otio|edl|fcpxml]
 cutroom migrate <old-edit-dir>
 cutroom mcp                              start the MCP server on stdio
 Global: --json  --quiet  --debug  --no-color  --workspace <dir>
@@ -257,7 +263,7 @@ Exit codes (frozen): 0 success; 1 findings with an error, or a failed run; 2 usa
   cache/                content-addressed blobs (also shared per workspace: <workspace>/.cutroom/cache)
   runs/<run-id>/        plan.json, state.json (node statuses), log.jsonl
   lock                  run lock with pid and host
-<edit>/edit/            human-facing generated files: words.json, choices.json, timeline.json, review_notes.json
+<edit>/edit/            human-facing generated files: words.json, takes.yaml, choices.json, segments.yaml, timeline.json, review_notes.json
 <edit>/renders/         finals and stills
 ```
 `state.json` statuses per node: `pending | running | done | failed | waiting-human | skipped`.
