@@ -1,0 +1,8 @@
+version: 1
+version: 1
+name: studio
+creators:
+  - sina
+paths:
+  presets: presets
+  blocks: blocks

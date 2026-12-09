@@ -1,0 +1,5 @@
+version: 1
+language:
+  ui: fa
+  digits: persain
+  latin_terms: latin

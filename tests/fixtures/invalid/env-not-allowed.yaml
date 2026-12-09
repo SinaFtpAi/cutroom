@@ -1,0 +1,7 @@
+version: 1
+name: ${STUDIO_NAME}
+creators:
+  - sina
+paths:
+  presets: presets
+  blocks: blocks

@@ -91,3 +91,13 @@ export type {
 } from './edit.js';
 export { BlockDurationSchema, BlockManifestSchema, BlockVariableSchema } from './block.js';
 export type { BlockDuration, BlockManifest, BlockVariable } from './block.js';
+export { loadYaml, loadYamlWithSchema } from './load.js';
+export type {
+  LoadFinding,
+  LoadFindingLocation,
+  LoadFindingSeverity,
+  LoadYamlOptions,
+  LoadYamlParseResult,
+  LoadYamlResult,
+} from './load.js';
+export { damerauLevenshtein, suggest } from './suggest.js';
