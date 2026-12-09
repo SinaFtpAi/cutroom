@@ -26,8 +26,8 @@ import { fileURLToPath } from 'node:url';
 const SECRET_RULES = [
   { ruleName: 'openrouter-api-key', pattern: /\bsk-or-v1-[A-Za-z0-9_-]{16,}/ },
   { ruleName: 'openai-api-key', pattern: /\bsk-(?!or-v1-)[A-Za-z0-9_-]{16,}/ },
-  { ruleName: 'aws-access-key-id', pattern: /\bAKIA[0-9A-Z]{16}\b/ },
-  { ruleName: 'github-classic-token', pattern: /\bghp_[A-Za-z0-9]{20,}\b/ },
+  { ruleName: 'aws-access-key-id', pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },
+  { ruleName: 'github-classic-token', pattern: /\bgh[opsur]_[A-Za-z0-9]{20,}\b/ },
   { ruleName: 'github-fine-grained-token', pattern: /\bgithub_pat_[A-Za-z0-9_]{20,}\b/ },
   { ruleName: 'gitlab-token', pattern: /\bglpat-[A-Za-z0-9_-]{16,}\b/ },
   { ruleName: 'huggingface-token', pattern: /\bhf_[A-Za-z0-9]{16,}\b/ },

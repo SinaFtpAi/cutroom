@@ -309,6 +309,50 @@ describe('isLicenceExpressionAllowed', () => {
     expect(checker.isLicenceExpressionAllowed('GPL-3.0-only', allowList)).toBe(false);
     expect(checker.isLicenceExpressionAllowed('', allowList)).toBe(false);
   });
+
+  it('respects AND/OR precedence and parenthesised groups', async () => {
+    const checker = await loadLicenceCheckerModule();
+    // AND binds tighter than OR and the group is one conjunct: the GPL
+    // conjunct fails, so the whole expression must fail even though the
+    // parenthesised OR alone would pass.
+    expect(
+      checker.isLicenceExpressionAllowed('GPL-3.0-only AND (MIT OR Apache-2.0)', allowList),
+    ).toBe(false);
+    expect(
+      checker.checkNodeLicences(
+        [{ name: 'gpl-and-group', license: 'GPL-3.0-only AND (MIT OR Apache-2.0)' }],
+        allowList,
+      ),
+    ).toHaveLength(1);
+    // The parenthesised OR passes, but AND-ing it with GPL still fails.
+    expect(
+      checker.isLicenceExpressionAllowed('(MIT OR GPL-3.0-only) AND GPL-3.0-only', allowList),
+    ).toBe(false);
+    expect(
+      checker.checkNodeLicences(
+        [{ name: 'group-and-gpl', license: '(MIT OR GPL-3.0-only) AND GPL-3.0-only' }],
+        allowList,
+      ),
+    ).toHaveLength(1);
+    // The parenthesised AND passes on its own, so the OR passes despite GPL.
+    expect(
+      checker.isLicenceExpressionAllowed('(MIT AND Apache-2.0) OR GPL-3.0-only', allowList),
+    ).toBe(true);
+    expect(
+      checker.checkNodeLicences(
+        [{ name: 'group-or-gpl', license: '(MIT AND Apache-2.0) OR GPL-3.0-only' }],
+        allowList,
+      ),
+    ).toEqual([]);
+  });
+
+  it('still allows single-atom entries with parenthetical labels', async () => {
+    const checker = await loadLicenceCheckerModule();
+    expect(
+      checker.isLicenceExpressionAllowed('Mozilla Public License 2.0 (MPL 2.0)', allowList),
+    ).toBe(true);
+    expect(checker.isLicenceExpressionAllowed('ISC License (ISCL)', allowList)).toBe(true);
+  });
 });
 
 describe('node scripts/check-licences.mjs (real dependency tree)', () => {

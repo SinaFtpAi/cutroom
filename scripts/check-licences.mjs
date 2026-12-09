@@ -7,7 +7,9 @@
  * pattern (Remotion) fails regardless of licence, and every other licence
  * expression must be allowed: an `OR` expression passes when at least one
  * branch is allowed, an `AND` (or `;`-separated) expression passes only when
- * every branch is allowed. Exits 0 on pass and 1 with per-package findings.
+ * every branch is allowed, with `AND`/`;` binding tighter than `OR` and
+ * parentheses grouping sub-expressions. Exits 0 on pass and 1 with
+ * per-package findings.
  *
  * The exported checkers are pure: they take already-parsed tool output and
  * an allowlist value, so unit tests can feed fake GPL or `@remotion/*`
@@ -87,32 +89,104 @@ function normaliseAllow(allow) {
 }
 
 /**
- * Strip parentheses that are unbalanced within one conjunct, which happens
- * when an `OR`/`AND` split cuts through a parenthesised group such as
- * `(MIT OR Apache-2.0)`. Balanced inner parentheses (for example in
- * `Mozilla Public License 2.0 (MPL 2.0)`) are preserved.
+ * Find the index of the `)` matching the `(` at `openIndex`, or -1 when the
+ * parentheses are unbalanced.
  *
- * @param {string} part - One conjunct of a licence expression.
- * @returns {string} The conjunct with unbalanced outer parentheses removed.
+ * @param {string} text - The text to search.
+ * @param {number} openIndex - Index of the opening parenthesis.
+ * @returns {number} Index of the matching closing parenthesis, or -1.
  */
-function stripUnbalancedParens(part) {
-  let result = part.trim();
-  const countOf = (character) => result.split(character).length - 1;
-  while (result.startsWith('(') && countOf('(') > countOf(')')) {
-    result = result.slice(1).trim();
+function findMatchingParen(text, openIndex) {
+  let depth = 0;
+  for (let index = openIndex; index < text.length; index += 1) {
+    const character = text[index];
+    if (character === '(') {
+      depth += 1;
+    } else if (character === ')') {
+      depth -= 1;
+      if (depth === 0) {
+        return index;
+      }
+    }
   }
-  while (result.endsWith(')') && countOf(')') > countOf('(')) {
-    result = result.slice(0, -1).trim();
+  return -1;
+}
+
+/**
+ * Decide whether the word `word` (an `AND`/`OR` operator) occurs at `index`
+ * as a standalone word: not glued to letters or digits on either side, so
+ * licence names merely containing those letters are not read as operators.
+ * Whitespace, parentheses, `;` and the ends of the text are boundaries.
+ *
+ * @param {string} text - The text to search.
+ * @param {number} index - Index where the word would start.
+ * @param {string} word - The operator word to look for, e.g. `OR`.
+ * @returns {boolean} True when `word` stands alone at `index`.
+ */
+function isOperatorWordAt(text, index, word) {
+  if (index + word.length > text.length) {
+    return false;
   }
-  return result;
+  if (text.slice(index, index + word.length).toLowerCase() !== word.toLowerCase()) {
+    return false;
+  }
+  const isBoundary = (character) =>
+    character === undefined ||
+    character === '(' ||
+    character === ')' ||
+    character === ';' ||
+    /\s/.test(character);
+  const before = index === 0 ? undefined : text[index - 1];
+  const afterIndex = index + word.length;
+  const after = afterIndex >= text.length ? undefined : text[afterIndex];
+  return isBoundary(before) && isBoundary(after);
+}
+
+/**
+ * Decide whether `content` contains an operator (`AND`, `OR` or `;`) at its
+ * top level. A parenthesised fragment without one is a label belonging to
+ * the preceding licence name (for example `(MPL 2.0)`), not a group.
+ *
+ * @param {string} content - Text between a pair of parentheses.
+ * @returns {boolean} True when the content is an expression, not a label.
+ */
+function containsTopLevelOperator(content) {
+  let depth = 0;
+  for (let index = 0; index < content.length; index += 1) {
+    const character = content[index];
+    if (character === '(') {
+      depth += 1;
+    } else if (character === ')') {
+      depth -= 1;
+    } else if (depth === 0) {
+      if (character === ';') {
+        return true;
+      }
+      if (isOperatorWordAt(content, index, 'AND') || isOperatorWordAt(content, index, 'OR')) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**
  * Decide whether a licence expression satisfies an already-normalised
- * allowlist. `OR` branches pass when any branch passes; each branch is a
- * conjunction over `AND` and `;`, which passes only when every conjunct is
- * allowed. Parenthesised groups are flattened (see stripUnbalancedParens),
- * which is exact for the flat expressions these tools emit.
+ * allowlist, using a small recursive-descent parser instead of splitting:
+ *
+ *   expression := orExpr
+ *   orExpr     := andExpr (OR andExpr)*
+ *   andExpr    := primary ((AND | ';') primary)*
+ *   primary    := '(' expression ')' | licence-name
+ *
+ * `AND` and `;` bind tighter than `OR`, and parenthesised groups are
+ * evaluated as units, so `GPL-3.0-only AND (MIT OR Apache-2.0)` fails even
+ * though the group alone would pass. A licence name is the text up to the
+ * next top-level operator, `;` or closing parenthesis; a parenthetical
+ * label with no operator inside (for example in `Mozilla Public License
+ * 2.0 (MPL 2.0)` or `ISC License (ISCL)`) stays part of that name, while a
+ * `(` at the start of a primary is a grouping parenthesis. Malformed or
+ * unbalanced input fails closed (not allowed).
  *
  * @param {{allowedLicenceNames: Set<string>}} normalisedAllow - The normalised allowlist.
  * @param {unknown} expression - The licence expression to test.
@@ -122,20 +196,137 @@ function isExpressionAllowed(normalisedAllow, expression) {
   if (typeof expression !== 'string' || expression.trim() === '') {
     return false;
   }
-  const orBranches = expression.split(/\s+OR\s+/i);
-  return orBranches.some((branch) => {
-    const conjuncts = branch
-      .split(/\s+AND\s+/i)
-      .flatMap((part) => part.split(';'))
-      .map((part) => stripUnbalancedParens(part))
-      .filter((part) => part !== '');
-    return (
-      conjuncts.length > 0 &&
-      conjuncts.every((conjunct) =>
-        normalisedAllow.allowedLicenceNames.has(normaliseLicenceName(conjunct)),
-      )
-    );
-  });
+  const text = expression;
+  let position = 0;
+  let failed = false;
+
+  const skipWhitespace = () => {
+    while (position < text.length && /\s/.test(text[position])) {
+      position += 1;
+    }
+  };
+
+  /**
+   * Parse one licence name starting at the cursor and report whether that
+   * single name is on the allowlist. Advances the cursor to the operator,
+   * `;`, closing parenthesis or end of text that terminated the name.
+   *
+   * @returns {boolean} True when the licence name is allowed.
+   */
+  function parseLicenceName() {
+    const start = position;
+    let index = position;
+    while (index < text.length) {
+      const character = text[index];
+      if (character === ';' || character === ')') {
+        break;
+      }
+      if (character === '(') {
+        const matching = findMatchingParen(text, index);
+        if (matching === -1) {
+          failed = true;
+          break;
+        }
+        if (containsTopLevelOperator(text.slice(index + 1, matching))) {
+          // An expression group glued to a name is not a label; stop here
+          // and let the caller fail closed on the unexpected parenthesis.
+          break;
+        }
+        index = matching + 1;
+        continue;
+      }
+      if (isOperatorWordAt(text, index, 'AND') || isOperatorWordAt(text, index, 'OR')) {
+        break;
+      }
+      index += 1;
+    }
+    position = index;
+    const licenceName = text.slice(start, index).trim();
+    if (failed || licenceName === '') {
+      failed = true;
+      return false;
+    }
+    return normalisedAllow.allowedLicenceNames.has(normaliseLicenceName(licenceName));
+  }
+
+  /**
+   * Parse one primary: a parenthesised expression or a licence name.
+   *
+   * @returns {boolean} True when the primary is allowed.
+   */
+  function parsePrimary() {
+    skipWhitespace();
+    if (position >= text.length) {
+      failed = true;
+      return false;
+    }
+    if (text[position] === '(') {
+      position += 1;
+      const value = parseOrExpression();
+      skipWhitespace();
+      if (failed || position >= text.length || text[position] !== ')') {
+        failed = true;
+        return false;
+      }
+      position += 1;
+      return value;
+    }
+    if (text[position] === ')' || text[position] === ';') {
+      failed = true;
+      return false;
+    }
+    return parseLicenceName();
+  }
+
+  /**
+   * Parse a conjunction: primaries joined by `AND` or `;`, every one of
+   * which must be allowed.
+   *
+   * @returns {boolean} True when every conjunct is allowed.
+   */
+  function parseAndExpression() {
+    let value = parsePrimary();
+    while (!failed) {
+      skipWhitespace();
+      if (position < text.length && text[position] === ';') {
+        position += 1;
+      } else if (isOperatorWordAt(text, position, 'AND')) {
+        position += 'AND'.length;
+      } else {
+        break;
+      }
+      const right = parsePrimary();
+      value = value && right;
+    }
+    return value;
+  }
+
+  /**
+   * Parse a disjunction: conjunctions joined by `OR`, any one of which may
+   * be allowed.
+   *
+   * @returns {boolean} True when any disjunct is allowed.
+   */
+  function parseOrExpression() {
+    let value = parseAndExpression();
+    while (!failed) {
+      skipWhitespace();
+      if (!isOperatorWordAt(text, position, 'OR')) {
+        break;
+      }
+      position += 'OR'.length;
+      const right = parseAndExpression();
+      value = value || right;
+    }
+    return value;
+  }
+
+  const value = parseOrExpression();
+  skipWhitespace();
+  if (failed || position < text.length) {
+    return false;
+  }
+  return value;
 }
 
 /**

@@ -47,10 +47,15 @@ function assemble(...parts: string[]): string {
 /** Fake secrets, assembled at runtime only; never present as literals here. */
 const fakeSecrets = {
   githubClassic: assemble('gh', 'p_', 'Ab3dEf7h1JkLmN0pQrStUvWxYz2'),
+  githubOAuth: assemble('gh', 'o_', 'Ab3dEf7h1JkLmN0pQrStUvWxYz2'),
+  githubServerToServer: assemble('gh', 's_', 'Ab3dEf7h1JkLmN0pQrStUvWxYz2'),
+  githubUserToServer: assemble('gh', 'u_', 'Ab3dEf7h1JkLmN0pQrStUvWxYz2'),
+  githubRefresh: assemble('gh', 'r_', 'Ab3dEf7h1JkLmN0pQrStUvWxYz2'),
   githubFineGrained: assemble('github', '_pat_', '11ABCDEFG0a1b2c3d4e5f6g7h8'),
   openAi: assemble('sk-', 'live9f8e7d6c5b4a39281706f5e4d3c2b1a09'),
   openRouter: assemble('sk-', 'or-v1-', 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6'),
   awsAccessKey: assemble('AK', 'IA', '7KLMN0PQ2RSTUVWX'),
+  awsTemporaryAccessKey: assemble('AS', 'IA', '7KLMN0PQ2RSTUVWX'),
   gitlab: assemble('gl', 'pat-', 'x9KlmN0pQrStUvWxYz2Ab'),
   huggingFace: assemble('h', 'f_', 'Ab3dEf7h1JkLmN0pQrStUvWxYz2Ab3d'),
   google: assemble('AI', 'za', 'SyD9Ab3dEf7h1JkLmN0pQrStUvWxYz2Ab3'),
@@ -90,6 +95,26 @@ const secretCases = [
     ruleName: 'github-classic-token',
   },
   {
+    label: 'GitHub OAuth token',
+    fake: fakeSecrets.githubOAuth,
+    ruleName: 'github-classic-token',
+  },
+  {
+    label: 'GitHub server-to-server token',
+    fake: fakeSecrets.githubServerToServer,
+    ruleName: 'github-classic-token',
+  },
+  {
+    label: 'GitHub user-to-server token',
+    fake: fakeSecrets.githubUserToServer,
+    ruleName: 'github-classic-token',
+  },
+  {
+    label: 'GitHub refresh token',
+    fake: fakeSecrets.githubRefresh,
+    ruleName: 'github-classic-token',
+  },
+  {
     label: 'GitHub fine-grained token',
     fake: fakeSecrets.githubFineGrained,
     ruleName: 'github-fine-grained-token',
@@ -97,6 +122,11 @@ const secretCases = [
   { label: 'OpenAI key', fake: fakeSecrets.openAi, ruleName: 'openai-api-key' },
   { label: 'OpenRouter key', fake: fakeSecrets.openRouter, ruleName: 'openrouter-api-key' },
   { label: 'AWS access key id', fake: fakeSecrets.awsAccessKey, ruleName: 'aws-access-key-id' },
+  {
+    label: 'AWS temporary access key id',
+    fake: fakeSecrets.awsTemporaryAccessKey,
+    ruleName: 'aws-access-key-id',
+  },
   { label: 'GitLab token', fake: fakeSecrets.gitlab, ruleName: 'gitlab-token' },
   { label: 'Hugging Face token', fake: fakeSecrets.huggingFace, ruleName: 'huggingface-token' },
   { label: 'Google API key', fake: fakeSecrets.google, ruleName: 'google-api-key' },
