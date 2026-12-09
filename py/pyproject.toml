@@ -1,0 +1,29 @@
+[project]
+name = "cutroom-workspace"
+version = "0.1.0"
+description = "Cutroom Python workspace root."
+requires-python = ">=3.12"
+dependencies = [
+    "cutroom-py",
+]
+
+[dependency-groups]
+dev = [
+    "mypy",
+    "opentimelineio==0.18.1",
+    "pip-licenses",
+    "pytest",
+    "ruff",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["cutroom_py", "tools/*"]
+
+[tool.uv.sources]
+cutroom-py = { workspace = true }
+
+[tool.pytest.ini_options]
+addopts = "--strict-markers"
