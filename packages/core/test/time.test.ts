@@ -522,7 +522,7 @@ describe('shiftRange', () => {
 });
 
 describe('invalid time input throws CR-E1001', () => {
-  const invalidSeconds: Array<{ name: string; seconds: unknown }> = [
+  const invalidSeconds: { name: string; seconds: unknown }[] = [
     { name: 'negative seconds', seconds: -1 },
     { name: 'negative fractional seconds', seconds: -0.5 },
     { name: 'NaN seconds', seconds: Number.NaN },
@@ -538,7 +538,7 @@ describe('invalid time input throws CR-E1001', () => {
     });
   }
 
-  const invalidRates: Array<{ name: string; rate: unknown }> = [
+  const invalidRates: { name: string; rate: unknown }[] = [
     { name: 'zero numerator', rate: { num: 0, den: 1 } },
     { name: 'negative numerator', rate: { num: -30, den: 1 } },
     { name: 'zero denominator', rate: { num: 30, den: 0 } },
@@ -576,7 +576,7 @@ describe('invalid time input throws CR-E1001', () => {
     expectInvalidTime(() => secondsToFrame(Number.MAX_VALUE, RATE_30, 'floor'));
   });
 
-  const invalidFrames: Array<{ name: string; frame: unknown }> = [
+  const invalidFrames: { name: string; frame: unknown }[] = [
     { name: 'negative frame', frame: -1 },
     { name: 'fractional frame', frame: 1.5 },
     { name: 'NaN frame', frame: Number.NaN },

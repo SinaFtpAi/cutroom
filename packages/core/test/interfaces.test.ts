@@ -275,13 +275,10 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
     expect(cacheKeyFromCacheModule).toBe(cacheKey);
   });
 
-  it('stubs every section 4 function with CR-E0001 until its own task lands', () => {
-    const rate: Rate = { num: 30, den: 1 };
-    // No branded Frame can be minted until P1.02 implements the conversion,
-    // so the stub test casts a plain integer to exercise the refusal.
-    const frame = 90 as Frame;
-    expectNotImplemented(() => secondsToFrame(3, rate, 'nearest'));
-    expectNotImplemented(() => frameToSeconds(frame, rate));
+  it('stubs the remaining section 4 functions with CR-E0001 until their own tasks land', () => {
+    // secondsToFrame and frameToSeconds stopped stubbing in P1.02 and are
+    // covered by test/time.test.ts; the functions below are still owned by
+    // later tasks (P1.08 cache keys, P1.06 preset resolution).
     expectNotImplemented(() => cacheKey(cacheKeyInput));
     expectNotImplemented(() => resolvePreset([{ name: 'base/reel', data: {} }]));
   });
