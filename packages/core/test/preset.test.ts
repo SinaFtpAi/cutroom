@@ -7,8 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { PresetSchema, loadYamlWithSchema } from '@cutroom/schema';
 
 import type { Finding } from '../src/index.js';
-import { CutroomError, resolvePreset } from '../src/index.js';
-import { explainPreset } from '../src/preset.js';
+import { CompletePresetSchema, CutroomError, explainPreset, resolvePreset } from '../src/index.js';
 
 /**
  * Tests for preset resolution (task P1.06): deep merge with `null` deleting,
@@ -355,6 +354,14 @@ describe('resolvePreset completeness (ruling LA-1)', () => {
   it('refuses a non-object layer with CR-E1102', () => {
     expectFindingCode(() => resolvePreset([{ name: 'base/reel', data: [1, 2] }]), 'CR-E1102');
     expectFindingCode(() => resolvePreset([{ name: 'base/reel', data: 'nope' }]), 'CR-E1102');
+  });
+
+  it('exposes the completeness schema a resolved preset satisfies', () => {
+    const resolved = resolvePreset([baseLayer()]);
+    expect(CompletePresetSchema.safeParse(resolved.value).success).toBe(true);
+    const incomplete = completePresetData();
+    Reflect.deleteProperty(incomplete, 'review');
+    expect(CompletePresetSchema.safeParse(incomplete).success).toBe(false);
   });
 });
 

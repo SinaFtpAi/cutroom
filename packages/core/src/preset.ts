@@ -296,7 +296,9 @@ function readExtends(layerName: string, data: Record<string, unknown>): string |
  * them, and layers without a pointer keep their relative given order. The
  * given list is also the catalog `extends` names resolve against; a name
  * with no layer behind it is a missing parent, and a pointer loop is a
- * cycle.
+ * cycle. This function runs long because cycle detection, missing-parent
+ * suggestions, and topological ordering must walk the same parent pointers
+ * together, so splitting it would walk them twice.
  *
  * @param layers - Preset layers as given by the caller.
  * @returns The layers in application order, with plain-object data.
