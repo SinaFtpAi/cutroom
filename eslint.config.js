@@ -63,24 +63,32 @@ function directionRuleFor(packageName) {
   return [
     'error',
     {
-      patterns: forbiddenPackagesFor(packageName).map((forbiddenPackage) => ({
-        group: [
-          `@cutroom/${forbiddenPackage}`,
-          `@cutroom/${forbiddenPackage}/**`,
-          `../../${forbiddenPackage}/**`,
-          `../../../${forbiddenPackage}/**`,
-          `**/packages/${forbiddenPackage}/**`,
-        ],
-        message:
-          `@cutroom/${packageName} may only import ${allowedText} ` +
-          `(plan/architecture.md section 2); @cutroom/${forbiddenPackage} is to its right.`,
-      })),
+      patterns: forbiddenPackagesFor(packageName).map((forbiddenPackage) => {
+        // Relative escapes up to eight `../` levels (for example a file
+        // nested in `src/a/b/` reaching a sibling package with
+        // `../../../../<pkg>/...`) must not bypass the direction rule.
+        const relativeEscapes = Array.from({ length: 7 }, (_, index) => {
+          const prefix = '../'.repeat(index + 2);
+          return [`${prefix}${forbiddenPackage}`, `${prefix}${forbiddenPackage}/**`];
+        }).flat();
+        return {
+          group: [
+            `@cutroom/${forbiddenPackage}`,
+            `@cutroom/${forbiddenPackage}/**`,
+            ...relativeEscapes,
+            `**/packages/${forbiddenPackage}/**`,
+          ],
+          message:
+            `@cutroom/${packageName} may only import ${allowedText} ` +
+            `(plan/architecture.md section 2); @cutroom/${forbiddenPackage} is to its right.`,
+        };
+      }),
     },
   ];
 }
 
 const directionBlocks = ALL_PACKAGES.map((packageName) => ({
-  files: [`packages/${packageName}/**/*.ts`],
+  files: [`packages/${packageName}/**/*.{ts,tsx,mts,cts}`],
   rules: {
     'no-restricted-imports': directionRuleFor(packageName),
   },
@@ -117,7 +125,7 @@ export default tseslint.config(
   ...tseslint.configs.strictTypeChecked,
   ...tseslint.configs.stylisticTypeChecked,
   {
-    files: ['**/*.ts'],
+    files: ['**/*.{ts,tsx,mts,cts}'],
     languageOptions: {
       parserOptions: {
         projectService: true,
@@ -153,7 +161,7 @@ export default tseslint.config(
   },
   {
     // The CLI renderer is the one place allowed to write to the console.
-    files: ['packages/cli/**/*.ts'],
+    files: ['packages/cli/**/*.{ts,tsx,mts,cts}'],
     rules: {
       'no-console': 'off',
     },
@@ -162,7 +170,7 @@ export default tseslint.config(
   {
     // Tool config files must use a default export to be loaded by their
     // tools; application code still may not (rule above).
-    files: ['**/vitest.config.ts'],
+    files: ['**/vitest.config.{ts,tsx,mts,cts}'],
     rules: {
       'import-x/no-default-export': 'off',
     },

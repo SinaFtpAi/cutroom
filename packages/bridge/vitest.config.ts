@@ -3,13 +3,17 @@ import { configDefaults, defineConfig } from 'vitest/config';
 /**
  * Vitest config for `@cutroom/bridge`.
  *
- * Coverage floors from `plan/testing.md` section 1 are enforced only
- * when `COVERAGE_ENFORCE=1` (from P1; `scripts/ci.sh` reads and passes
- * through that variable): 95% lines and 90% branches for this package.
+ * Coverage collection follows `COVERAGE_ENFORCE=1` (`scripts/ci.sh` reads
+ * and passes through that variable). The coverage floor from
+ * `plan/testing.md` section 1 (95% lines and 90% branches for this package)
+ * is deferred: per R-03 it activates only in P2.06, so the thresholds are
+ * gated on both `COVERAGE_ENFORCE=1` and `BRIDGE_COVERAGE_ENFORCE=1`.
  * Real-world `@real` tests run under
  * the separate `real` project in the root `vitest.config.ts`, never here.
  */
 const enforceCoverage = process.env.COVERAGE_ENFORCE === '1';
+const enforceBridgeThresholds =
+  process.env.COVERAGE_ENFORCE === '1' && process.env.BRIDGE_COVERAGE_ENFORCE === '1';
 
 export default defineConfig({
   test: {
@@ -22,7 +26,7 @@ export default defineConfig({
       reporter: ['text'],
       include: ['src/**/*.ts'],
       exclude: ['**/*.d.ts'],
-      ...(enforceCoverage ? { thresholds: { lines: 95, branches: 90 } } : {}),
+      ...(enforceBridgeThresholds ? { thresholds: { lines: 95, branches: 90 } } : {}),
     },
   },
 });
