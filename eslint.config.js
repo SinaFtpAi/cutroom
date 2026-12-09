@@ -1,0 +1,178 @@
+import js from '@eslint/js';
+import importX from 'eslint-plugin-import-x';
+import tseslint from 'typescript-eslint';
+
+/**
+ * Package dependency tiers from `plan/architecture.md` section 2, lowest first.
+ * A package may import Cutroom packages from strictly lower tiers only:
+ * `schema` <- `core` <- (`media`, `text`, `bridge`) <- (`graphics`, `takes`,
+ * `qa`) <- `render` <- `nodes` <- (`cli`, `mcp`, `preview`).
+ */
+const PACKAGE_TIERS = [
+  ['schema'],
+  ['core'],
+  ['media', 'text', 'bridge'],
+  ['graphics', 'takes', 'qa'],
+  ['render'],
+  ['nodes'],
+  ['cli', 'mcp', 'preview'],
+];
+
+const ALL_PACKAGES = PACKAGE_TIERS.flat();
+
+/**
+ * Returns the Cutroom packages that `packageName` must never import.
+ *
+ * That is every package in the same tier or a higher tier, because no
+ * package imports a package to its right in the tier list above.
+ *
+ * @param {string} packageName - Package directory name under `packages/`.
+ * @returns {string[]} Forbidden package directory names.
+ */
+function forbiddenPackagesFor(packageName) {
+  const tierIndex = PACKAGE_TIERS.findIndex((tier) => tier.includes(packageName));
+  const allowedPackages = new Set(PACKAGE_TIERS.slice(0, tierIndex).flat());
+  return ALL_PACKAGES.filter(
+    (candidate) => candidate !== packageName && !allowedPackages.has(candidate),
+  );
+}
+
+/**
+ * Builds the `no-restricted-imports` rule value for one package.
+ *
+ * The rule matches the published `@cutroom/<name>` specifier and the
+ * relative specifiers that would escape to a sibling package directory,
+ * so the direction cannot be bypassed with `../../core/...` imports.
+ *
+ * @param {string} packageName - Package directory name under `packages/`.
+ * @returns {[string, object]} ESLint rule severity and options.
+ */
+function directionRuleFor(packageName) {
+  const allowedPackages = ALL_PACKAGES.filter((candidate) =>
+    PACKAGE_TIERS.slice(
+      0,
+      PACKAGE_TIERS.findIndex((tier) => tier.includes(packageName)),
+    )
+      .flat()
+      .includes(candidate),
+  );
+  const allowedText =
+    allowedPackages.length > 0
+      ? allowedPackages.map((candidate) => `@cutroom/${candidate}`).join(', ')
+      : 'no other @cutroom package';
+  return [
+    'error',
+    {
+      patterns: forbiddenPackagesFor(packageName).map((forbiddenPackage) => {
+        // Relative escapes up to eight `../` levels (for example a file
+        // nested in `src/a/b/` reaching a sibling package with
+        // `../../../../<pkg>/...`) must not bypass the direction rule.
+        const relativeEscapes = Array.from({ length: 7 }, (_, index) => {
+          const prefix = '../'.repeat(index + 2);
+          return [`${prefix}${forbiddenPackage}`, `${prefix}${forbiddenPackage}/**`];
+        }).flat();
+        return {
+          group: [
+            `@cutroom/${forbiddenPackage}`,
+            `@cutroom/${forbiddenPackage}/**`,
+            ...relativeEscapes,
+            `**/packages/${forbiddenPackage}/**`,
+          ],
+          message:
+            `@cutroom/${packageName} may only import ${allowedText} ` +
+            `(plan/architecture.md section 2); @cutroom/${forbiddenPackage} is to its right.`,
+        };
+      }),
+    },
+  ];
+}
+
+const directionBlocks = ALL_PACKAGES.map((packageName) => ({
+  files: [`packages/${packageName}/**/*.{ts,tsx,mts,cts}`],
+  rules: {
+    'no-restricted-imports': directionRuleFor(packageName),
+  },
+}));
+
+export default tseslint.config(
+  {
+    ignores: [
+      '**/node_modules/**',
+      '**/dist/**',
+      '**/coverage/**',
+      '.cutroom/**',
+      '.cutroom-agent/**',
+      'playwright-report/**',
+      'test-results/**',
+      // Direction fixtures deliberately import a forbidden package. They are
+      // linted only as copies under a real package path by the direction
+      // test in `scripts/test/direction.test.ts`.
+      'scripts/test/fixtures/**',
+    ],
+  },
+  {
+    files: ['**/*.{js,mjs,cjs}'],
+    languageOptions: {
+      ecmaVersion: 2023,
+      sourceType: 'module',
+      globals: {
+        console: 'readonly',
+        process: 'readonly',
+      },
+    },
+    rules: js.configs.recommended.rules,
+  },
+  ...tseslint.configs.strictTypeChecked,
+  ...tseslint.configs.stylisticTypeChecked,
+  {
+    files: ['**/*.{ts,tsx,mts,cts}'],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    plugins: {
+      'import-x': importX,
+    },
+    rules: {
+      // Required by `plan/quality.md` section 1 (several already come from
+      // the strict presets; they are stated explicitly so the bar cannot
+      // drift when a preset relaxes a rule).
+      '@typescript-eslint/no-explicit-any': 'error',
+      '@typescript-eslint/no-non-null-assertion': 'error',
+      '@typescript-eslint/no-floating-promises': 'error',
+      'import-x/no-default-export': 'error',
+      'import-x/no-cycle': 'error',
+      'import-x/no-duplicates': 'error',
+      // Workspace packages export their TypeScript source directly and are
+      // resolved by `tsc` (NodeNext), not by a Node resolver, so this rule
+      // would only report false positives for `@cutroom/*` specifiers.
+      'import-x/no-unresolved': 'off',
+      'no-console': 'error',
+    },
+  },
+  {
+    // The strict presets above also match `.js` files. Plain JavaScript
+    // has no type information, so the type-checked rules are disabled for
+    // it; the `@eslint/js` recommended rules from the first block remain.
+    files: ['**/*.{js,mjs,cjs}'],
+    ...tseslint.configs.disableTypeChecked,
+  },
+  {
+    // The CLI renderer is the one place allowed to write to the console.
+    files: ['packages/cli/**/*.{ts,tsx,mts,cts}'],
+    rules: {
+      'no-console': 'off',
+    },
+  },
+  ...directionBlocks,
+  {
+    // Tool config files must use a default export to be loaded by their
+    // tools; application code still may not (rule above).
+    files: ['**/vitest.config.{ts,tsx,mts,cts}'],
+    rules: {
+      'import-x/no-default-export': 'off',
+    },
+  },
+);

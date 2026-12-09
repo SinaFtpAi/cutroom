@@ -23,8 +23,20 @@ mode:
 {
   "ok": true,
   "tools": {
-    "node": {"ok": true, "version": "22.22.3", "minimum": "22.22.3", "installHint": "...", "required": true},
-    "nvidia-smi": {"ok": true, "version": "616.56", "minimum": "616.56", "installHint": "...", "required": false}
+    "node": {
+      "ok": true,
+      "version": "22.22.3",
+      "minimum": "22.22.3",
+      "installHint": "...",
+      "required": true
+    },
+    "nvidia-smi": {
+      "ok": true,
+      "version": "616.56",
+      "minimum": "616.56",
+      "installHint": "...",
+      "required": false
+    }
   }
 }
 ```
@@ -41,19 +53,19 @@ versions recorded on the reference GPU PC on 2026-12-10 (Ubuntu 26.04 LTS
 under WSL2, NVIDIA GeForce RTX 4070 Ti SUPER), used as the floor a machine
 must meet. Relaxing a floor is a one-line change in that file.
 
-| Tool | Minimum | Recorded on the GPU PC | Required | Install command (Ubuntu) |
-|---|---|---|---|---|
-| `node` | 22.22.3 | 22.22.3 | yes | `curl -fsSL https://deb.nodesource.com/setup_22.x \| sudo -E bash - && sudo apt-get install -y nodejs` |
-| `pnpm` | 12.28.0 | 12.28.0 | yes | `corepack enable && corepack prepare pnpm@12.28.0 --activate` |
-| `uv` | 0.13.5 | 0.13.5 | yes | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
-| `python3.12` | 3.12.15 | 3.12.15 | yes | `sudo apt install -y python3.12 python3.12-venv` |
-| `ffmpeg` | 8.0 | snapshot `N-127222-g151814650f-20261006` on PATH; `/usr/bin/ffmpeg` is 8.0.1 | yes | `sudo apt install -y ffmpeg` |
-| `libx264` encoder | 8.0 | present in the ffmpeg above | yes | `sudo apt install -y ffmpeg` |
-| `libvpx-vp9` encoder | 8.0 | present in the ffmpeg above | yes | `sudo apt install -y ffmpeg` |
-| `aac` encoder | 8.0 | present in the ffmpeg above | yes | `sudo apt install -y ffmpeg` |
-| `prores_ks` encoder | 8.0 | present in the ffmpeg above | yes | `sudo apt install -y ffmpeg` |
-| `nvidia-smi` | 616.56 | 616.56 | no | `sudo ubuntu-drivers autoinstall` |
-| `cuda` | 13.4 | 13.4 (CUDA UMD from nvidia-smi; no nvcc) | no | `sudo ubuntu-drivers autoinstall` |
+| Tool                 | Minimum | Recorded on the GPU PC                                                       | Required | Install command (Ubuntu)                                                                               |
+| -------------------- | ------- | ---------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------ |
+| `node`               | 22.22.3 | 22.22.3                                                                      | yes      | `curl -fsSL https://deb.nodesource.com/setup_22.x \| sudo -E bash - && sudo apt-get install -y nodejs` |
+| `pnpm`               | 12.28.0 | 12.28.0                                                                      | yes      | `corepack enable && corepack prepare pnpm@12.28.0 --activate`                                          |
+| `uv`                 | 0.13.5  | 0.13.5                                                                       | yes      | `curl -LsSf https://astral.sh/uv/install.sh \| sh`                                                     |
+| `python3.12`         | 3.12.15 | 3.12.15                                                                      | yes      | `sudo apt install -y python3.12 python3.12-venv`                                                       |
+| `ffmpeg`             | 8.0     | snapshot `N-127222-g151814650f-20261006` on PATH; `/usr/bin/ffmpeg` is 8.0.1 | yes      | `sudo apt install -y ffmpeg`                                                                           |
+| `libx264` encoder    | 8.0     | present in the ffmpeg above                                                  | yes      | `sudo apt install -y ffmpeg`                                                                           |
+| `libvpx-vp9` encoder | 8.0     | present in the ffmpeg above                                                  | yes      | `sudo apt install -y ffmpeg`                                                                           |
+| `aac` encoder        | 8.0     | present in the ffmpeg above                                                  | yes      | `sudo apt install -y ffmpeg`                                                                           |
+| `prores_ks` encoder  | 8.0     | present in the ffmpeg above                                                  | yes      | `sudo apt install -y ffmpeg`                                                                           |
+| `nvidia-smi`         | 616.56  | 616.56                                                                       | no       | `sudo ubuntu-drivers autoinstall`                                                                      |
+| `cuda`               | 13.4    | 13.4 (CUDA UMD from nvidia-smi; no nvcc)                                     | no       | `sudo ubuntu-drivers autoinstall`                                                                      |
 
 Notes on the awkward cases:
 
