@@ -98,10 +98,7 @@ function scannedFindingCodes(): Set<string> {
   const codes = new Set<string>();
   for (const file of packageSourceFiles()) {
     for (const match of readFileSync(file, 'utf8').matchAll(codePattern)) {
-      const code = match[0];
-      if (code !== undefined) {
-        codes.add(code);
-      }
+      codes.add(match[0]);
     }
   }
   return codes;

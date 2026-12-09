@@ -1,0 +1,147 @@
+import type { Severity } from '../findings.js';
+
+/**
+ * One registry entry of {@link FINDINGS}: the severity, short title and
+ * default hint every finding with that code starts from. The title
+ * becomes the finding message unless the caller overrides it.
+ */
+export interface FindingRegistryEntry {
+  severity: Severity;
+  title: string;
+  hint: string;
+}
+
+/**
+ * One documented code range: the numeric part of a code and the work it
+ * covers. The `E`, `W` and `I` prefixes share these ranges; the prefix
+ * fixes the severity and the digits fix the category.
+ */
+export interface FindingCodeRange {
+  range: string;
+  category: string;
+}
+
+/**
+ * The documented code ranges (architecture section 4 and task P1.03).
+ * A range with no registered code yet stays listed here, so a code is
+ * never invented outside a documented range.
+ */
+export const FINDING_CODE_RANGES: readonly FindingCodeRange[] = [
+  { range: 'E0xxx', category: 'Internal' },
+  { range: 'E1xxx', category: 'Schema and lint' },
+  { range: 'E2xxx', category: 'Bridge and processes' },
+  { range: 'E3xxx', category: 'Media' },
+  { range: 'E4xxx', category: 'Graph, cache and run' },
+  { range: 'E5xxx', category: 'Text and captions' },
+  { range: 'E6xxx', category: 'Graphics and render' },
+  { range: 'E7xxx', category: 'QA' },
+  { range: 'E8xxx', category: 'CLI and usage' },
+  { range: 'E9xxx', category: 'Machine and doctor' },
+];
+
+/**
+ * The finding-code registry: every code Cutroom can raise, with its
+ * severity, title and default hint. P1.03 registers the codes already
+ * named in `plan/architecture.md` section 4 and `plan/tasks/P1.md`,
+ * plus `CR-E0002` for the unknown-code error `finding()` itself raises.
+ * Later tasks register their own codes here when they start raising
+ * them; `scripts/gen-findings-docs.mjs` turns this table into the
+ * pages under `docs/findings/`, and a core test fails if a code used in
+ * package sources is missing here or from those pages.
+ */
+export const FINDINGS: Record<string, FindingRegistryEntry> = {
+  // Internal errors (E0xxx).
+  'CR-E0001': {
+    severity: 'error',
+    title: 'Not implemented yet',
+    hint: 'This part of Cutroom is not implemented yet; check the task that owns it.',
+  },
+  'CR-E0002': {
+    severity: 'error',
+    title: 'Unknown finding code',
+    hint: 'Register the finding code in the registry before using it.',
+  },
+  // Schema, time and preset lint errors (E1xxx).
+  'CR-E1001': {
+    severity: 'error',
+    title: 'Invalid time value',
+    hint: 'Fix the time value to a finite number of seconds or a whole frame number.',
+  },
+  'CR-E1101': {
+    severity: 'error',
+    title: 'Unknown key',
+    hint: 'Remove the key or replace it with a valid key at the reported location.',
+  },
+  'CR-E1102': {
+    severity: 'error',
+    title: 'Wrong value type',
+    hint: 'Set the value to the correct type for this key.',
+  },
+  'CR-E1103': {
+    severity: 'error',
+    title: 'Missing required value',
+    hint: 'Add the missing required value at the reported location.',
+  },
+  'CR-E1104': {
+    severity: 'error',
+    title: 'Invalid value',
+    hint: 'Use one of the allowed values for this key.',
+  },
+  'CR-E1105': {
+    severity: 'error',
+    title: 'Invalid YAML',
+    hint: 'Fix the YAML syntax at the reported line and column.',
+  },
+  'CR-E1106': {
+    severity: 'error',
+    title: 'Environment expansion is not allowed here',
+    hint: 'Use environment expansion only in workspace paths, or replace the value with a literal.',
+  },
+  'CR-E1201': {
+    severity: 'error',
+    title: 'Preset extends cycle',
+    hint: 'Break the cycle in the preset extends chain.',
+  },
+  'CR-E1202': {
+    severity: 'error',
+    title: 'Preset not found',
+    hint: 'Fix the extends value to name a preset that exists.',
+  },
+  'CR-E1203': {
+    severity: 'error',
+    title: 'Invalid preset extends value',
+    hint: 'Set extends to a built-in preset or a workspace preset path.',
+  },
+  // Bridge and process errors (E2xxx).
+  'CR-E2001': {
+    severity: 'error',
+    title: 'Process failed',
+    hint: 'Read the process output in the finding data and fix the failing tool or its inputs.',
+  },
+  // Graph, timeline and run errors (E4xxx).
+  'CR-E4101': {
+    severity: 'error',
+    title: 'Timeline is invalid',
+    hint: 'Fix the timeline at the reported location and run lint again.',
+  },
+  'CR-E4201': {
+    severity: 'error',
+    title: 'Port type mismatch',
+    hint: 'Connect matching port types or fix the node that produces the wrong type.',
+  },
+  'CR-E4202': {
+    severity: 'error',
+    title: 'Graph dependency cycle',
+    hint: 'Remove the dependency cycle from the plan graph.',
+  },
+  'CR-E4301': {
+    severity: 'error',
+    title: 'Edit is already running',
+    hint: 'Wait for the other run to finish or stop it before starting again.',
+  },
+  'CR-E4401': {
+    severity: 'error',
+    title: 'Node kind is not implemented',
+    hint: 'Use a node kind that Cutroom implements, or implement the missing kind first.',
+  },
+};
