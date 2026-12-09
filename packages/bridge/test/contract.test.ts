@@ -79,6 +79,54 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
       }),
     },
   },
+  takepick: {
+    score: {
+      request: z.strictObject({
+        lines: z
+          .array(
+            z.strictObject({
+              id: z.string().min(1),
+              script: z.string().min(1),
+              takes: z
+                .array(
+                  z.strictObject({
+                    start: z.number().min(0),
+                    end: z.number().gt(0),
+                  }),
+                )
+                .default([]),
+            }),
+          )
+          .min(1),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
+  voiceclean: {
+    clean: {
+      request: z.strictObject({
+        loudnorm: z.boolean().default(false),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
+  voiceenhance: {
+    enhance: {
+      request: z.strictObject({
+        model: z.string().min(1).default('MossFormer2_SE_48K'),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
 };
 
 /**
