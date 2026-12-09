@@ -50,31 +50,23 @@ async function lintFixtureAs(
  * Cutroom package, while `core` may import `schema`.
  */
 describe('package dependency direction', () => {
-  it(
-    'forbids @cutroom/schema from importing @cutroom/core',
-    async () => {
-      const messages = await lintFixtureAs('schema-imports-core.ts', 'schema');
-      const ruleIds = messages.map((message) => message.ruleId ?? '(no rule)').join(', ');
-      expect(
-        messages.some((message) => message.ruleId === 'no-restricted-imports'),
-        `expected a no-restricted-imports finding, got rule ids: ${ruleIds}`,
-      ).toBe(true);
-    },
-    60_000,
-  );
+  it('forbids @cutroom/schema from importing @cutroom/core', async () => {
+    const messages = await lintFixtureAs('schema-imports-core.ts', 'schema');
+    const ruleIds = messages.map((message) => message.ruleId ?? '(no rule)').join(', ');
+    expect(
+      messages.some((message) => message.ruleId === 'no-restricted-imports'),
+      `expected a no-restricted-imports finding, got rule ids: ${ruleIds}`,
+    ).toBe(true);
+  }, 60_000);
 
-  it(
-    'allows @cutroom/core to import @cutroom/schema',
-    async () => {
-      const messages = await lintFixtureAs('core-imports-schema.ts', 'core');
-      const restrictedImportMessages = messages.filter(
-        (message) => message.ruleId === 'no-restricted-imports',
-      );
-      expect(
-        restrictedImportMessages,
-        'expected no no-restricted-imports findings for core importing schema',
-      ).toEqual([]);
-    },
-    60_000,
-  );
+  it('allows @cutroom/core to import @cutroom/schema', async () => {
+    const messages = await lintFixtureAs('core-imports-schema.ts', 'core');
+    const restrictedImportMessages = messages.filter(
+      (message) => message.ruleId === 'no-restricted-imports',
+    );
+    expect(
+      restrictedImportMessages,
+      'expected no no-restricted-imports findings for core importing schema',
+    ).toEqual([]);
+  }, 60_000);
 });
