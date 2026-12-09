@@ -2,34 +2,34 @@
 
 Owner: root. Updated after every merge, phase event and pause. Shape: `templates/status.md`.
 
-- **Updated:** 2026-12-10 00:52 (+03:30) — P0 started (P0.01 in progress)
-- **Phase:** P0 (bootstrap)
-- **How to resume:** `orchestration.md` §10 (use `gemini-4-neon-medium` for root, `gemini-4-hydrogen-medium` for leads per R-02)
+- **Updated:** 2026-12-10 01:52 (+03:30) — **P0 PASSED** (`phase-0` tagged, `main` fast-forwarded); starting **Phase P1**
+- **Phase:** P1 (Foundation: schema, core, lint, CLI, R1 interface freeze)
+- **How to resume:** `orchestration.md` §10 (`gemini-4-neon-medium` root, `gemini-4-hydrogen-medium` leads per R-02)
 
 ## Setup
-- Repo remote: `https://github.com/SinaFtpAi/cutroom.git` (verified `git ls-remote` OK; main checkout at `/home/sina/projects/cutroom`)
-- Antigravity profiles: `pink` (13% 5h / 3% weekly) and `sinafathpourai` (0% 5h / 79% weekly) — R-01, R-02 (`medium` effort)
-- Full access for root and leads: **yes** (`RUN-PROMPT.md`, 2026-12-10)
-- Fixtures root: `/home/sina/projects/studio` (`e715f93`, confirmed)
-- Machine toolchain: `node v22.22.3`, `pnpm 12.28.0` (`~/.local/bin/pnpm`), `uv 0.13.5`, `python3.12`, `ffmpeg N-127222`, `agy 1.5.27`, `herdr` TUI, RTX 4070 Ti SUPER (14.7 GB free VRAM), 21 GB RAM free, 541 GB disk free
+- Repo remote: `https://github.com/SinaFtpAi/cutroom.git`
+- Antigravity profiles: `pink` and `sinafathpourai` (R-01, R-02 `medium` effort)
+- Full access for root and leads: **yes** (`RUN-PROMPT.md`)
+- Fixtures root: `/home/sina/projects/studio` (`e715f93`, 75 entries verified)
+- HyperFrames pin: `0.10.27` exact (`R-07`, `plan/reviews/P005-hyperframes.md`)
 
 ## Lanes
 | Lane | State | Running task | Last merged | Model |
 |---|---|---|---|---|
-| A core | running (root-supervised P0) | P0.01 | – | `opencode-go/muse-ember-1.1-free#max` |
-| B media | idle | – | – | – |
+| A core | starting P1 (`lane/p1-a`) | P1.01 | P0.05 (`c2127c4`) | Lead `gemini-4-hydrogen-medium`; workers Muse Ember `#max` |
+| B media | idle (waiting on P1.01/R1) | – | – | – |
 | C text+gfx | idle | – | – | – |
 | D render+qa | idle | – | – | – |
 | E surfaces | idle | – | – | – |
 
 ## Next
-1. P0.01 (repo skeleton → push `main` and `integration`, create root worktree)
-2. P0.02 (copy `plan/` into repo) → R0 plan review (two `gemini-4-hydrogen-medium` panes)
-3. P0.03–P0.08 in parallel batches → P0 gate
+1. Lane A (`lead-a`, Hydrogen medium) executes **P1.01** (frozen interface stubs) → **R1 interface freeze** → early merge of P1.01 to `integration` (unblocking Lane B to overlap P2.01!).
+2. Lane A finishes P1.02–P1.12 (`schema`, `core`, `cli`) with R2 task reviews + R4 lane review.
+3. Root runs P1 Phase Gate (`testing.md` §7) → fast-forward `main` → tag `phase-1`.
 
 ## Waiting on Sina
-- None (all §9 prerequisites satisfied).
+- None.
 
 ## Quota
-- **2026-12-10 00:51 (+03:30):** `agy pink` 13% 5h / 3% weekly; `agy sinafathpourai` 0% 5h / 79% weekly; Codex `the-other-one` 94% weekly (resets ~13h 37m); OpenCode Go & API Muse Ember `#max` working.
+- Checked at P0 gate; updated below on each phase event. OpenCode Go & API Muse Ember `#max` both healthy (0 rate limits across all of P0).
 - Model switches: none.
