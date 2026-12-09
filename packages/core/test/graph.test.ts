@@ -63,9 +63,7 @@ function fakeNodeKind(
     outputs,
     resources: { memoryMb: 256 },
     deterministic: options.deterministic ?? true,
-    execute: async () => {
-      throw new Error(`fake kind ${kind} does not execute in graph tests`);
-    },
+    execute: () => Promise.reject(new Error(`fake kind ${kind} does not execute in graph tests`)),
   };
 }
 
@@ -83,12 +81,12 @@ function fakeRegistry(
       'ingest',
       { source: 'video' },
       { video: 'video', audio: 'audio' },
-      overrides['ingest'],
+      overrides.ingest,
     ),
-    fakeNodeKind('transcribe', { video: 'video' }, { words: 'words' }, overrides['transcribe']),
+    fakeNodeKind('transcribe', { video: 'video' }, { words: 'words' }, overrides.transcribe),
     fakeNodeKind('voice-clean', { audio: 'audio' }, { audio: 'audio' }, overrides['voice-clean']),
-    fakeNodeKind('captions', { words: 'words' }, { captions: 'captions' }, overrides['captions']),
-    fakeNodeKind('mix', { audio: 'audio', words: 'words' }, { master: 'audio' }, overrides['mix']),
+    fakeNodeKind('captions', { words: 'words' }, { captions: 'captions' }, overrides.captions),
+    fakeNodeKind('mix', { audio: 'audio', words: 'words' }, { master: 'audio' }, overrides.mix),
   ]);
 }
 
@@ -214,7 +212,10 @@ function previousSnapshots(
         params: spec.params,
         inputs: Object.keys(nodeInputHashes)
           .sort()
-          .map((portName) => nodeInputHashes[portName]),
+          .flatMap((portName) => {
+            const portHash = nodeInputHashes[portName];
+            return portHash === undefined ? [] : [portHash];
+          }),
         tools,
       }),
       kindVersion: kindVersions[spec.kind] ?? '1',
@@ -331,7 +332,11 @@ describe('buildPlan (P1.09)', () => {
 
   it('rejects a duplicate node id as CR-E4203', () => {
     const specs = sampleSpecs();
-    specs.push({ ...specs[0] });
+    const firstSpec = specs[0];
+    expect(firstSpec).toBeDefined();
+    if (firstSpec !== undefined) {
+      specs.push({ ...firstSpec });
+    }
     const error = catchCutroomError(() => samplePlan(specs));
     expect(error.finding.code).toBe('CR-E4203');
     expect(error.finding.message).toContain('"ingest-a"');
@@ -410,6 +415,38 @@ describe('buildPlan (P1.09)', () => {
     expect(error.finding.code).toBe('CR-E4204');
     expect(error.finding.message).toContain('no-such-node');
   });
+
+  it('rejects a spec with an empty id as CR-E4203', () => {
+    const specs = sampleSpecs();
+    const firstSpec = specs[0];
+    expect(firstSpec).toBeDefined();
+    if (firstSpec !== undefined) {
+      firstSpec.id = '';
+    }
+    const error = catchCutroomError(() => samplePlan(specs));
+    expect(error.finding.code).toBe('CR-E4203');
+    expect(error.finding.message).toContain('empty id');
+  });
+
+  it('rejects an external asset that collides with a produced asset as CR-E4203', () => {
+    const error = catchCutroomError(() =>
+      buildPlan(sampleSpecs(), fakeRegistry(), {
+        externalAssets: [
+          { key: outputAssetKey('ingest-a', 'video'), type: 'video', sha256: 'b'.repeat(64) },
+        ],
+      }),
+    );
+    expect(error.finding.code).toBe('CR-E4203');
+    expect(error.finding.message).toContain('ingest-a:video');
+  });
+
+  it('deduplicates repeated explicit targets', () => {
+    const plan = buildPlan(sampleSpecs(), fakeRegistry(), {
+      externalAssets: [externalSource],
+      targets: ['mix-e', 'mix-e'],
+    });
+    expect(plan.targets).toEqual(['mix-e']);
+  });
 });
 
 describe('topologicalOrder (P1.09)', () => {
@@ -469,6 +506,43 @@ describe('topologicalOrder (P1.09)', () => {
     const error = catchCutroomError(() => topologicalOrder(plan));
     expect(error.finding.code).toBe('CR-E4203');
     expect(error.finding.message).toContain('ghost');
+  });
+
+  it('rejects a repeated node id in a hand-built plan as CR-E4203', () => {
+    const node = { id: 'a-node', kind: 'ping', params: {}, inputs: {} };
+    const plan: Plan = { nodes: [node, { ...node }], edges: [], targets: [] };
+    const error = catchCutroomError(() => topologicalOrder(plan));
+    expect(error.finding.code).toBe('CR-E4203');
+    expect(error.finding.message).toContain('"a-node"');
+  });
+
+  it('names the cycle in the second component when a tail cannot be ordered', () => {
+    // a-root feeds a dead-end tail through b-visited and m-mid, while
+    // c-one and d-two cycle in their own component: the report must
+    // name that cycle, not the tail.
+    const node = (id: string) => ({ id, kind: 'ping', params: {}, inputs: {} });
+    const plan: Plan = {
+      nodes: [
+        node('a-root'),
+        node('b-visited'),
+        node('c-one'),
+        node('d-two'),
+        node('m-mid'),
+        node('q-pred'),
+      ],
+      edges: [
+        ['q-pred', 'a-root'],
+        ['a-root', 'b-visited'],
+        ['b-visited', 'm-mid'],
+        ['c-one', 'd-two'],
+        ['d-two', 'c-one'],
+        ['c-one', 'q-pred'],
+      ],
+      targets: [],
+    };
+    const error = catchCutroomError(() => topologicalOrder(plan));
+    expect(error.finding.code).toBe('CR-E4202');
+    expect(error.finding.message).toContain('c-one -> d-two -> c-one');
   });
 });
 
@@ -595,6 +669,42 @@ describe('selectTargets (P1.09)', () => {
     expect(error.finding.code).toBe('CR-E4204');
     expect(error.finding.message).toContain('ghost');
   });
+
+  it('an unknown satisfied node id is CR-E4204', () => {
+    const error = catchCutroomError(() =>
+      selectTargets(samplePlan(), {
+        from: 'transcribe-b',
+        satisfiedNodeIds: ['ghost', 'ingest-a', 'clean-c'],
+      }),
+    );
+    expect(error.finding.code).toBe('CR-E4204');
+    expect(error.finding.message).toContain('ghost');
+  });
+
+  it('ignores duplicate edges in a hand-built plan', () => {
+    const plan = samplePlan();
+    const withDuplicate: Plan = {
+      ...plan,
+      edges: [...plan.edges, ['transcribe-b', 'mix-e']],
+    };
+    const selection = selectTargets(withDuplicate, {
+      from: 'transcribe-b',
+      satisfiedNodeIds: ['ingest-a', 'clean-c'],
+    });
+    expect(selection.plan.edges).toEqual([
+      ['transcribe-b', 'captions-d'],
+      ['transcribe-b', 'mix-e'],
+    ]);
+  });
+
+  it('falls back to sink targets when no plan target survives --from', () => {
+    const plan: Plan = { ...samplePlan(), targets: ['ingest-a'] };
+    const selection = selectTargets(plan, {
+      from: 'transcribe-b',
+      satisfiedNodeIds: ['ingest-a', 'clean-c'],
+    });
+    expect(selection.plan.targets).toEqual(['captions-d', 'mix-e']);
+  });
 });
 
 describe('explainPlan (P1.09)', () => {
@@ -622,10 +732,11 @@ describe('explainPlan (P1.09)', () => {
   });
 
   it('reports will-run with no previous result for every node', () => {
+    // No tools are passed either: with no snapshot to compare against,
+    // the current key is computed with an empty tool set.
     const explanations = explainPlan(samplePlan(), {
       registry: fakeRegistry(),
       currentInputHashes: copySampleInputHashes(),
-      tools: { ffmpeg: '7.0' },
     });
     const ingest = explanationFor(explanations, 'ingest-a');
     expect(ingest.decision).toBe('will-run');
@@ -681,7 +792,7 @@ describe('explainPlan (P1.09)', () => {
     const ingestHashes = changedHashes['ingest-a'];
     expect(ingestHashes).toBeDefined();
     if (ingestHashes !== undefined) {
-      ingestHashes['source'] = 'f'.repeat(64);
+      ingestHashes.source = 'f'.repeat(64);
     }
     const explanations = explainPlan(samplePlan(specs), {
       registry: fakeRegistry(),
@@ -772,6 +883,99 @@ describe('explainPlan (P1.09)', () => {
     });
     expect(explanationFor(explanations, 'transcribe-b').decision).toBe('cached');
     expect(explanationFor(explanations, 'captions-d').decision).toBe('cached');
+  });
+
+  it('names a param key that was removed since the previous run', () => {
+    const previousSpecs = sampleSpecs();
+    const previousTranscribe = previousSpecs.find((spec) => spec.id === 'transcribe-b');
+    expect(previousTranscribe).toBeDefined();
+    if (previousTranscribe !== undefined) {
+      previousTranscribe.params = { model: 'whisper-large', language: 'fa', vocab: 'old' };
+    }
+    const explanations = explainPlan(samplePlan(), {
+      registry: fakeRegistry(),
+      previous: previousSnapshots(previousSpecs, sampleInputHashes),
+      currentInputHashes: copySampleInputHashes(),
+      tools: { ffmpeg: '7.0' },
+    });
+    const transcribe = explanationFor(explanations, 'transcribe-b');
+    expect(transcribe.decision).toBe('will-run');
+    expect(transcribe.reasons).toContainEqual({
+      kind: 'params-changed',
+      changedParamKeys: ['vocab'],
+    });
+  });
+
+  it('reports a whole non-object params change at the root key', () => {
+    const previousSpecs = sampleSpecs();
+    const previousTranscribe = previousSpecs.find((spec) => spec.id === 'transcribe-b');
+    expect(previousTranscribe).toBeDefined();
+    if (previousTranscribe !== undefined) {
+      previousTranscribe.params = 'whisper-v0';
+    }
+    const currentSpecs = sampleSpecs();
+    const currentTranscribe = currentSpecs.find((spec) => spec.id === 'transcribe-b');
+    expect(currentTranscribe).toBeDefined();
+    if (currentTranscribe !== undefined) {
+      currentTranscribe.params = 'whisper-v1';
+    }
+    const explanations = explainPlan(samplePlan(currentSpecs), {
+      registry: fakeRegistry(),
+      previous: previousSnapshots(previousSpecs, sampleInputHashes),
+      currentInputHashes: copySampleInputHashes(),
+      tools: { ffmpeg: '7.0' },
+    });
+    const transcribe = explanationFor(explanations, 'transcribe-b');
+    expect(transcribe.reasons).toContainEqual({ kind: 'params-changed', changedParamKeys: ['$'] });
+  });
+
+  it('names an input port that only the current hashes carry', () => {
+    const specs = sampleSpecs();
+    const changedHashes = copySampleInputHashes();
+    const ingestHashes = changedHashes['ingest-a'];
+    expect(ingestHashes).toBeDefined();
+    if (ingestHashes !== undefined) {
+      ingestHashes.bonus = 'f'.repeat(64);
+    }
+    const explanations = explainPlan(samplePlan(specs), {
+      registry: fakeRegistry(),
+      previous: previousSnapshots(specs, sampleInputHashes),
+      currentInputHashes: changedHashes,
+      tools: { ffmpeg: '7.0' },
+    });
+    const ingest = explanationFor(explanations, 'ingest-a');
+    expect(ingest.decision).toBe('will-run');
+    expect(ingest.reasons).toContainEqual({
+      kind: 'inputs-changed',
+      changedInputPorts: ['bonus'],
+    });
+  });
+
+  it('keeps nodes cached at their previous key while input hashes are unknown', () => {
+    const specs = sampleSpecs();
+    const previous = previousSnapshots(specs, sampleInputHashes);
+    const explanations = explainPlan(samplePlan(specs), {
+      registry: fakeRegistry(),
+      previous,
+      tools: { ffmpeg: '7.0' },
+    });
+    for (const explanation of explanations) {
+      expect(explanation.decision, explanation.nodeId).toBe('cached');
+      expect(explanation.cacheKey).toBe(previous[explanation.nodeId]?.cacheKey);
+    }
+  });
+
+  it('recomputes the previous key from snapshot tools when tools are omitted', () => {
+    const specs = sampleSpecs();
+    const previous = previousSnapshots(specs, sampleInputHashes);
+    const explanations = explainPlan(samplePlan(specs), {
+      registry: fakeRegistry(),
+      previous,
+      currentInputHashes: copySampleInputHashes(),
+    });
+    const ingest = explanationFor(explanations, 'ingest-a');
+    expect(ingest.decision).toBe('cached');
+    expect(ingest.cacheKey).toBe(previous['ingest-a']?.cacheKey);
   });
 
   it('rejects a forced node id that is not in the plan as CR-E4204', () => {

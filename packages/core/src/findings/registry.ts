@@ -175,6 +175,16 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Graph dependency cycle',
     hint: 'Remove the dependency cycle from the plan graph.',
   },
+  'CR-E4203': {
+    severity: 'error',
+    title: 'Graph plan is invalid',
+    hint: 'Give every node a unique id, wire every required input port to a produced or external asset of the right type, and remove unknown input ports.',
+  },
+  'CR-E4204': {
+    severity: 'error',
+    title: 'Graph target selection is invalid',
+    hint: 'Use a node id from the plan, run missing ancestors first, and keep --force inside the selected nodes.',
+  },
   'CR-E4301': {
     severity: 'error',
     title: 'Edit is already running',

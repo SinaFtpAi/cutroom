@@ -24,9 +24,8 @@ function fakeNodeKind(
     outputs: { out: 'json' },
     resources: { memoryMb: 128 },
     deterministic: true,
-    execute: async () => {
-      throw new Error(`fake kind ${kind} does not execute in registry tests`);
-    },
+    execute: () =>
+      Promise.reject(new Error(`fake kind ${kind} does not execute in registry tests`)),
   };
 }
 
