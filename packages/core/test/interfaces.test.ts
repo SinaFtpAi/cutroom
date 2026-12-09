@@ -277,9 +277,19 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
 
   it('stubs the remaining section 4 functions with CR-E0001 until their own tasks land', () => {
     // secondsToFrame and frameToSeconds stopped stubbing in P1.02 and are
-    // covered by test/time.test.ts; the functions below are still owned by
-    // later tasks (P1.08 cache keys, P1.06 preset resolution).
+    // covered by test/time.test.ts; resolvePreset stopped stubbing in P1.06
+    // and is covered by test/preset.test.ts (an empty layer is an incomplete
+    // preset, CR-E1103, not a stub). cacheKey is still owned by P1.08.
     expectNotImplemented(() => cacheKey(cacheKeyInput));
-    expectNotImplemented(() => resolvePreset([{ name: 'base/reel', data: {} }]));
+    let caughtError: unknown = null;
+    try {
+      resolvePreset([{ name: 'base/reel', data: {} }]);
+    } catch (error) {
+      caughtError = error;
+    }
+    expect(caughtError).toBeInstanceOf(CutroomError);
+    if (caughtError instanceof CutroomError) {
+      expect(caughtError.finding.code).toBe('CR-E1103');
+    }
   });
 });
