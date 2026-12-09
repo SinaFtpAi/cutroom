@@ -19,3 +19,4 @@ Formats:
 - 2026-12-10T02:51+03:30 Proposal: register Lane B finding codes CR-E2002, CR-E3001, CR-E3002, CR-E3003, CR-I3001 in packages/core/src/findings/registry.ts and regenerate finding docs — packages/core is owned by Lane A; core's findings.test.ts scans the repo for CR-* codes — affects P2.01, P2.03, P2.06
 - 2026-12-10T02:53+03:30 REVIEW P2.01 verdict=approve findings=7(minor) file=inline(r-p2-01)
 - 2026-12-10T02:53+03:30 DONE P2.01 merge=4e4d23f tests=pnpm --filter @cutroom/media test (23 passed) + pnpm test:real (9 passed) + pnpm -r typecheck/lint -> pass
+- 2026-12-10T02:55+03:30 DONE P2.03 merge=4f140b4(+b8ca4e0) tests=pnpm --filter @cutroom/media test (84 passed) + pnpm -r typecheck/lint -> pass
