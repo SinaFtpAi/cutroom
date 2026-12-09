@@ -57,3 +57,4 @@ Formats:
 - 2026-12-09T23:54Z REVIEW P1.06 verdict=changes findings=7(1major,6minor) file=pane:w1:p73
 - 2026-12-09T23:54Z Ruling LA-6: Accept explainPreset name (avoids collision with P1.09 graph explain in core index), CompletePresetSchema (creator optional for base presets, required in P1.11), and preset.ts at 622 lines — preserves single-file task scope — low cost.
 - 2026-12-09T23:54Z FIX P1.06 round=1 sent=export explainPreset/CompletePresetSchema/types from core index, import from index in preset.test.ts, add orderLayers length-reason docstring
+- 2026-12-09T23:56Z DONE P1.06 merge=141c38b tests=COVERAGE_ENFORCE=1 core (253/253, 98.9% lines/97.19% branches) && pnpm -r test (296 core + all pkgs) -> pass
