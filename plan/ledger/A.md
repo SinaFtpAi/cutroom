@@ -12,3 +12,4 @@ Formats:
 - `<time> Proposal: <change> — <why> — affects <tasks>`
 - `<time> NOTE <anything the next session must know>`
 - 2026-12-10T00:55Z DONE P0.01 merge=f553c39 tests=pnpm -r typecheck && pnpm -r test -> pass
+- 2026-12-09T21:39Z DONE P0.06 merge=e9d5639 tests=uv run ruff check && uv run mypy cutroom_py && uv run pytest (22/22) -> pass
