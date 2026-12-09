@@ -11,8 +11,13 @@ bash setup.sh --yes                  # skip the [y/N] prompt before installs
 ```
 
 `--check-only --json` prints exactly one JSON object on stdout (all logs go
-to stderr) and exits 0 when every required tool meets its minimum, 1
-otherwise:
+to stderr), so stdout is a single parseable JSON object that scripts can
+consume directly. It exits 0 when every required tool meets its minimum, 1
+otherwise. By contrast, a full install run (without `--check-only`) streams
+`pnpm install` and `uv sync` progress on stdout, so its stdout is not a
+single JSON object even with `--json`; only the final summary is JSON, after
+that progress output. Parse stdout as JSON only in `--check-only --json`
+mode:
 
 ```json
 {
@@ -95,10 +100,11 @@ a failed or corrupt download never leaves a half file under a final name.
 A file already present with a matching hash is skipped: a second run of
 `setup.sh` downloads nothing and changes nothing.
 
-Downloaded `.ttf` files are fetched artifacts, not source: they are
-gitignored (`assets/fonts/` keeps only `.gitkeep` and the small committed
-`OFL.txt`, which the fetcher verifies and reuses). Regenerate them any
-time by deleting the `.ttf` files and running `bash setup.sh`.
+Downloaded `.ttf` files and `OFL.txt` are fetched artifacts, not source: they
+are gitignored (`assets/fonts/` keeps only `.gitkeep` in git), and the
+fetcher downloads and SHA-256 verifies `OFL.txt` just like the `.ttf` files.
+Regenerate them any time by deleting the `.ttf` files and running
+`bash setup.sh`.
 
 ## Implementation notes
 

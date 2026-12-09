@@ -135,15 +135,21 @@ function parseSummary(stdout: string): SetupSummary {
 
 /**
  * Run `bash setup.sh --check-only --json` with HOME pointed at a temp dir.
- * PATH is inherited unchanged so the real toolchain is measured.
+ * PATH is inherited unchanged so the real toolchain is measured, unless
+ * `pathEnv` overrides it (used by the restricted-PATH test below).
  *
  * @param homeDir - Temporary HOME directory.
+ * @param pathEnv - Optional PATH override for the child process.
  * @returns Exit status and captured stdout/stderr.
  */
-function runCheckOnly(homeDir: string): RunResult {
+function runCheckOnly(homeDir: string, pathEnv?: string): RunResult {
   const result = spawnSync('bash', [setupScript, '--check-only', '--json'], {
     cwd: repoRoot,
-    env: { ...process.env, HOME: homeDir },
+    env: {
+      ...process.env,
+      HOME: homeDir,
+      ...(pathEnv === undefined ? {} : { PATH: pathEnv }),
+    },
     encoding: 'utf8',
     timeout: 60_000,
   });
@@ -252,6 +258,35 @@ describe('setup.sh --check-only --json', () => {
       const major = Number(majorText);
       const minor = Number(minorText);
       expect(major > 6 || (major === 6 && minor >= 1)).toBe(true);
+    });
+  });
+
+  it('reports missing required tools under a restricted PATH', () => {
+    withTempHome((homeDir) => {
+      const run = runCheckOnly(homeDir, '/usr/bin:/bin');
+      expect(run.status, `stderr: ${run.stderr}`).toBe(1);
+
+      const summary = parseSummary(run.stdout);
+      expect(summary.ok).toBe(false);
+
+      // node, pnpm, uv and python3.12 are user-local installs on the
+      // reference machine, so none of them is found under /usr/bin:/bin.
+      // ffmpeg from the apt package may still be found there, so it is not
+      // asserted missing.
+      const missingRequired = ['node', 'pnpm', 'uv', 'python3.12'] as const;
+      for (const toolName of missingRequired) {
+        const entry = summary.tools[toolName];
+        if (entry === undefined) {
+          throw new Error(`missing tool entry: ${toolName}`);
+        }
+        expect(entry.required, `${toolName} must be required`).toBe(true);
+        expect(entry.ok, `${toolName} must not be ok when absent`).toBe(false);
+        expect(entry.version, `${toolName} must report version: null when absent`).toBeNull();
+        expect(
+          entry.installHint.trim().length,
+          `${toolName} must report an install hint`,
+        ).toBeGreaterThan(0);
+      }
     });
   });
 });

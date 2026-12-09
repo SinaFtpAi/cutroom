@@ -372,7 +372,6 @@ emit_human() {
 # Ask before running an install command. --yes skips the prompt; a closed
 # or non-interactive stdin answers No. Never installs silently.
 confirm_install() {
-  local hint="$1"
   if [[ "$YES_FLAG" -eq 1 ]]; then
     return 0
   fi
@@ -409,7 +408,7 @@ offer_installs() {
       continue
     fi
     seen_hints["$hint"]=1
-    if confirm_install "$hint"; then
+    if confirm_install; then
       log "Running: $hint"
       if ! bash -c "$hint"; then
         log "warning: install command failed for: $hint"
