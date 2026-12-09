@@ -25,3 +25,5 @@ Formats:
 - 2026-12-09T22:40Z Proposal: add zod 4.6.7 (MIT, ~7.5 MB, §3/§4 source of truth via z.toJSONSchema) to plan/decisions.md — required by P1.01 — affects P1.01, P1.05.
 - 2026-12-09T22:40Z FIX P1.01 round=1 sent=fix CueAtSchema refine & negative tests, pin Logger/FindingSink/Location/Finding/Asset/NodeKind/BridgeLogLine types, exact CLI command list, deduplicate CR-E0001 hint, trim unused pkg deps
 - 2026-12-09T22:44Z DONE P1.01 merge=1835842 tests=bash scripts/ci.sh (100 TS + 22 py + licences + secrets) -> pass
+- 2026-12-09T22:45Z START P1.02 worker=w-p1-02 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.02
+- 2026-12-09T22:45Z START P1.03 worker=w-p1-03 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.03
