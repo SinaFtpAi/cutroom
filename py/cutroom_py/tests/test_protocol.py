@@ -171,7 +171,7 @@ def test_read_request_reads_one_json_object_from_a_stream() -> None:
 
 def test_write_response_writes_exactly_one_json_line() -> None:
     """Write one response as a single JSON line that parses back to the same model."""
-    response = BridgeResponse.model_validate(_response_payload())
+    response = BridgeResponse.model_validate_json(json.dumps(_response_payload()))
     stream = io.StringIO()
 
     write_response(response, stream)
@@ -204,7 +204,7 @@ def test_write_response_defaults_to_stdout(capsys: pytest.CaptureFixture[str]) -
     Args:
         capsys: Pytest fixture capturing the process output streams.
     """
-    response = BridgeResponse.model_validate(_response_payload())
+    response = BridgeResponse.model_validate_json(json.dumps(_response_payload()))
 
     write_response(response)
 
@@ -254,7 +254,7 @@ def test_response_rejects_unknown_fields() -> None:
     payload["unexpected"] = True
 
     with pytest.raises(ValidationError):
-        BridgeResponse.model_validate(payload)
+        BridgeResponse.model_validate_json(json.dumps(payload))
 
 
 def test_response_rejects_missing_required_fields() -> None:
@@ -263,7 +263,7 @@ def test_response_rejects_missing_required_fields() -> None:
     del payload["tool_version"]
 
     with pytest.raises(ValidationError):
-        BridgeResponse.model_validate(payload)
+        BridgeResponse.model_validate_json(json.dumps(payload))
 
 
 def test_location_rejects_negative_frame() -> None:
@@ -287,7 +287,7 @@ def test_response_rejects_non_boolean_ok() -> None:
     payload["ok"] = "yes"
 
     with pytest.raises(ValidationError):
-        BridgeResponse.model_validate(payload)
+        BridgeResponse.model_validate_json(json.dumps(payload))
 
 
 def test_finding_rejects_unknown_severity() -> None:

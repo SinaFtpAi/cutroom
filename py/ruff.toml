@@ -1,0 +1,9 @@
+line-length = 100
+target-version = "py312"
+src = ["cutroom_py/src"]
+
+[lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "D"]
+
+[lint.pydocstyle]
+convention = "google"
