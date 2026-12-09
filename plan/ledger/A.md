@@ -53,3 +53,4 @@ Formats:
 - 2026-12-09T23:42Z FIX P1.08 round=1 sent=fix R-10 titles/hints for CR-E3001/E3002/E3003/I3001 to match Lane B usage and regenerate finding docs
 - 2026-12-09T23:44Z Ruling LA-5: Accept cache.ts at 1015 lines (atomic ContentStore + verify + prune) and reserve CR-E4501..CR-E4504 for canonical JSON/cache store errors — keeps P1.08 within its Files list — low cost (can split store internals later if needed).
 - 2026-12-09T23:44Z DONE P1.08 merge=af76df8 tests=COVERAGE_ENFORCE=1 core (262 passed, 95.48% lines/91.81% branches) && pnpm -r test/typecheck/lint && format:check -> pass (incl. R-10 findings)
+- 2026-12-09T23:45Z START P1.09 worker=w-p1-09 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.09
