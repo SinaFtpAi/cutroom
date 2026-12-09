@@ -861,6 +861,67 @@ describe('validation', () => {
     expect(validateTimeline(stackInStack)).toEqual([]);
   });
 
+  it('does not crash on a null or non-object child inside a transition neighbour stack', () => {
+    const nullChildTrack = trackInput({
+      type: 'Track',
+      name: 'inner',
+      kind: 'Video',
+      enabled: true,
+      children: [null],
+    });
+    const besideNullStack = createTrack('V1', [
+      createStack('nested', [nullChildTrack]),
+      createTransition('dissolve', 'SMPTE_Dissolve', 12, 12),
+      mediaClip('B', 0, 90, 'footage/b.mov'),
+    ]);
+    const nullFindings = validateTrack(besideNullStack);
+    expect(nullFindings.map((finding) => finding.code)).toEqual(['CR-E4102']);
+    const stringChildTrack = trackInput({
+      type: 'Track',
+      name: 'inner',
+      kind: 'Video',
+      enabled: true,
+      children: ['oops'],
+    });
+    const besideStringStack = createTrack('V1', [
+      createStack('nested', [stringChildTrack]),
+      createTransition('dissolve', 'SMPTE_Dissolve', 12, 12),
+      mediaClip('B', 0, 90, 'footage/b.mov'),
+    ]);
+    const stringFindings = validateTrack(besideStringStack);
+    expect(stringFindings.map((finding) => finding.code)).toEqual(['CR-E4102']);
+  });
+
+  it('does not crash on non-iterable children inside a transition neighbour', () => {
+    const nonIterableTrack = trackInput({
+      type: 'Track',
+      name: 'inner',
+      kind: 'Video',
+      enabled: true,
+      children: 42,
+    });
+    const besideNonIterableTrackStack = createTrack('V1', [
+      createStack('nested', [nonIterableTrack]),
+      createTransition('dissolve', 'SMPTE_Dissolve', 12, 12),
+      mediaClip('B', 0, 90, 'footage/b.mov'),
+    ]);
+    const trackFindings = validateTrack(besideNonIterableTrackStack);
+    expect(trackFindings.map((finding) => finding.code)).toEqual(['CR-E4102']);
+    const nonIterableStack = stackInput({
+      type: 'Stack',
+      name: 'nested',
+      enabled: true,
+      children: 42,
+    });
+    const besideNonIterableStack = createTrack('V1', [
+      nonIterableStack,
+      createTransition('dissolve', 'SMPTE_Dissolve', 12, 12),
+      mediaClip('B', 0, 90, 'footage/b.mov'),
+    ]);
+    const stackFindings = validateTrack(besideNonIterableStack);
+    expect(stackFindings.map((finding) => finding.code)).toEqual(['CR-E4102']);
+  });
+
   it('reports unknown children and non-array children as CR-E4102', () => {
     const bogusChild = childInput({ type: 'Bogus', name: 'x' });
     expect(validateTrack(createTrack('V1', [bogusChild])).map((finding) => finding.code)).toEqual([
@@ -1029,6 +1090,31 @@ describe('OTIO writer', () => {
     const innerJson = asArray(fieldOf(nestedJson, 'children'))[0];
     expect(fieldOf(innerJson, 'OTIO_SCHEMA')).toBe('Track.1');
     expect(fieldOf(innerJson, 'name')).toBe('inner');
+  });
+
+  it('serialises a stack nested directly inside the tracks stack', () => {
+    const clip = mediaClip('A', 0, 30, 'footage/a.mov');
+    const timeline = createTimeline(
+      'grouped',
+      RATE_30,
+      createStack('tracks', [createStack('group', [createTrack('V1', [clip])])]),
+    );
+    const writtenJson = asRecord(JSON.parse(writeOtio(timeline)) as unknown);
+    const tracksJson = asRecord(writtenJson.tracks);
+    expect(tracksJson.OTIO_SCHEMA).toBe('Stack.1');
+    expect(tracksJson.name).toBe('tracks');
+    const groupJson = asArray(tracksJson.children)[0];
+    expect(fieldOf(groupJson, 'OTIO_SCHEMA')).toBe('Stack.1');
+    expect(fieldOf(groupJson, 'name')).toBe('group');
+    const trackJson = asArray(fieldOf(groupJson, 'children'))[0];
+    expect(fieldOf(trackJson, 'OTIO_SCHEMA')).toBe('Track.1');
+    expect(fieldOf(trackJson, 'name')).toBe('V1');
+    const clipJson = asArray(fieldOf(trackJson, 'children'))[0];
+    expect(fieldOf(clipJson, 'OTIO_SCHEMA')).toBe('Clip.2');
+    expect(fieldOf(clipJson, 'name')).toBe('A');
+    expect(() => {
+      assertValidTimeline(timeline);
+    }).not.toThrow();
   });
 
   it('serialises enabled flags and audio track kinds', () => {

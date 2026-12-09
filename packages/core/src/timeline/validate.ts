@@ -46,14 +46,20 @@ function hasValidClipRange(clip: Clip): boolean {
 
 /**
  * Measures a node without ever throwing, for transition fit checks over
- * possibly-invalid literal data: returns null when any scalar on the way
- * down is invalid, so the fit check is skipped and the scalar finding
- * already reported stands alone.
+ * possibly-invalid literal data: returns null when the node is null or
+ * not an object, when a track or stack children value is not an array,
+ * or when any scalar on the way down is invalid, so the fit check is
+ * skipped and the finding already reported for that data (CR-E4102 from
+ * the collectors above) stands alone instead of crashing here.
  *
- * @param node - Node to measure.
- * @returns Duration in frames, or null when a scalar is invalid.
+ * @param node - Node to measure (may be runtime-invalid literal data).
+ * @returns Duration in frames, or null when the node or a scalar is invalid.
  */
 function safeDuration(node: TrackChild | Track): number | null {
+  const candidate: unknown = node;
+  if (candidate === null || typeof candidate !== 'object') {
+    return null;
+  }
   switch (node.type) {
     case 'Clip': {
       return hasValidClipRange(node) ? node.sourceRange.end - node.sourceRange.start : null;
@@ -67,6 +73,10 @@ function safeDuration(node: TrackChild | Track): number | null {
         : null;
     }
     case 'Track': {
+      const trackChildrenCandidate: unknown = (candidate as { children?: unknown }).children;
+      if (!Array.isArray(trackChildrenCandidate)) {
+        return null;
+      }
       let totalFrames = 0;
       for (const child of node.children) {
         const childDuration = safeDuration(child);
@@ -80,6 +90,10 @@ function safeDuration(node: TrackChild | Track): number | null {
       return totalFrames;
     }
     case 'Stack': {
+      const stackChildrenCandidate: unknown = (candidate as { children?: unknown }).children;
+      if (!Array.isArray(stackChildrenCandidate)) {
+        return null;
+      }
       let longestFrames = 0;
       for (const child of node.children) {
         const childDuration = safeDuration(child);
