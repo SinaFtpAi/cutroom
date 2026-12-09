@@ -38,6 +38,8 @@ prefixes:
 - [`CR-E1203`](CR-E1203.md): Invalid preset extends value (error)
 - [`CR-E2001`](CR-E2001.md): Process failed (error)
 - [`CR-E4101`](CR-E4101.md): Timeline is invalid (error)
+- [`CR-E4102`](CR-E4102.md): Malformed timeline value (error)
+- [`CR-E4103`](CR-E4103.md): Timeline operation out of bounds (error)
 - [`CR-E4201`](CR-E4201.md): Port type mismatch (error)
 - [`CR-E4202`](CR-E4202.md): Graph dependency cycle (error)
 - [`CR-E4301`](CR-E4301.md): Edit is already running (error)

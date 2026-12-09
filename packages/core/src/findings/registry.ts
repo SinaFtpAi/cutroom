@@ -124,6 +124,16 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Timeline is invalid',
     hint: 'Fix the timeline at the reported location and run lint again.',
   },
+  'CR-E4102': {
+    severity: 'error',
+    title: 'Malformed timeline value',
+    hint: 'Supply a valid frame rate, range, duration, or timeline node kind.',
+  },
+  'CR-E4103': {
+    severity: 'error',
+    title: 'Timeline operation out of bounds',
+    hint: 'Check the child reference, index, duration, or split offset and retry.',
+  },
   'CR-E4201': {
     severity: 'error',
     title: 'Port type mismatch',
