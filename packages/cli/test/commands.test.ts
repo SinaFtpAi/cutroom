@@ -1,0 +1,147 @@
+import { describe, expect, expectTypeOf, it } from 'vitest';
+
+import type { CliCommand, ExitCode } from '../src/index.js';
+import { COMMANDS, EXIT_CODES, GLOBAL_FLAGS } from '../src/index.js';
+
+/**
+ * Finds one command entry by its leaf name (subcommands use a space, for
+ * example `blocks list`), failing the test if it is absent.
+ *
+ * @param name - Leaf command name to look up.
+ * @returns The matching command entry.
+ */
+function commandNamed(name: string): CliCommand {
+  const command = COMMANDS.find((candidate) => candidate.name === name);
+  expect(command, `a commands.ts entry named ${name}`).toBeDefined();
+  if (command === undefined) {
+    throw new Error(`missing command entry ${name}`);
+  }
+  return command;
+}
+
+/**
+ * Returns the flag entry for one command, failing the test if it is absent.
+ *
+ * @param command - Command entry holding the flag.
+ * @param flagName - Flag spelling, for example `--jobs`.
+ * @returns The matching flag entry.
+ */
+function flagNamed(command: CliCommand, flagName: string) {
+  const flag = command.flags.find((candidate) => candidate.name === flagName);
+  expect(flag, `flag ${flagName} on ${command.name}`).toBeDefined();
+  if (flag === undefined) {
+    throw new Error(`missing flag ${flagName} on ${command.name}`);
+  }
+  return flag;
+}
+
+describe('@cutroom/cli command data (architecture section 7)', () => {
+  it('lists every frozen command name, including leaf subcommands', () => {
+    const names = COMMANDS.map((command) => command.name);
+    const expected = [
+      'init',
+      'new',
+      'doctor',
+      'lint',
+      'check',
+      'plan',
+      'run',
+      'render',
+      'picks',
+      'review',
+      'preview',
+      'stills',
+      'preset explain',
+      'schema',
+      'blocks list',
+      'blocks lint',
+      'blocks add',
+      'blocks new',
+      'cache stats',
+      'cache prune',
+      'cache verify',
+      'qa',
+      'export-timeline',
+      'migrate',
+      'mcp',
+    ];
+    expect(names).toEqual(expected);
+  });
+
+  it('records the doctor --fix flag as a boolean flag', () => {
+    const doctor = flagNamed(commandNamed('doctor'), '--fix');
+    expect(doctor.takesValue).toBe(false);
+  });
+
+  it('records check, plan and run flags with their value shapes', () => {
+    expect(flagNamed(commandNamed('check'), '--at').takesValue).toBe(true);
+    expect(flagNamed(commandNamed('check'), '--at').multiple).toBe(true);
+    expect(flagNamed(commandNamed('check'), '--snapshots').takesValue).toBe(false);
+    expect(flagNamed(commandNamed('plan'), '--explain').takesValue).toBe(false);
+    expect(flagNamed(commandNamed('plan'), '--target').valueName).toBe('<node|asset>');
+
+    const run = commandNamed('run');
+    expect(flagNamed(run, '--until').takesValue).toBe(true);
+    expect(flagNamed(run, '--from').takesValue).toBe(true);
+    expect(flagNamed(run, '--force').takesValue).toBe(true);
+    expect(flagNamed(run, '--jobs').valueName).toBe('N');
+    expect(flagNamed(run, '--no-cache').takesValue).toBe(false);
+  });
+
+  it('records render layer choices and the cache prune flags', () => {
+    expect(flagNamed(commandNamed('render'), '--layer').choices).toEqual([
+      'back',
+      'front',
+      'wall',
+      'full',
+    ]);
+    expect(flagNamed(commandNamed('render'), '--frames').valueName).toBe('a-b');
+    const prune = commandNamed('cache prune');
+    expect(flagNamed(prune, '--max-size').valueName).toBe('20G');
+    expect(flagNamed(prune, '--yes').takesValue).toBe(false);
+  });
+
+  it('records the gate, preview, picks and format flags', () => {
+    for (const flagName of ['--open', '--read', '--status']) {
+      expect(flagNamed(commandNamed('picks'), flagName).takesValue).toBe(false);
+    }
+    for (const flagName of ['--open', '--status', '--stop']) {
+      expect(flagNamed(commandNamed('review'), flagName).takesValue).toBe(false);
+    }
+    for (const flagName of ['--status', '--stop', '--list']) {
+      expect(flagNamed(commandNamed('preview'), flagName).takesValue).toBe(false);
+    }
+    expect(flagNamed(commandNamed('stills'), '--at').takesValue).toBe(true);
+    expect(flagNamed(commandNamed('stills'), '--at').multiple).toBe(true);
+    expect(flagNamed(commandNamed('preset explain'), '--key').valueName).toBe('<keyPath>');
+    expect(flagNamed(commandNamed('export-timeline'), '--format').choices).toEqual([
+      'otio',
+      'edl',
+      'fcpxml',
+    ]);
+  });
+
+  it('records the frozen global flags', () => {
+    expect(GLOBAL_FLAGS.map((flag) => flag.name)).toEqual([
+      '--json',
+      '--quiet',
+      '--debug',
+      '--no-color',
+      '--workspace',
+    ]);
+    const workspace = GLOBAL_FLAGS.find((flag) => flag.name === '--workspace');
+    expect(workspace?.takesValue).toBe(true);
+    expect(workspace?.valueName).toBe('<dir>');
+  });
+
+  it('records the frozen exit codes', () => {
+    expect(EXIT_CODES).toEqual({
+      success: 0,
+      findingsError: 1,
+      usageError: 2,
+      humanGateWaiting: 3,
+      interrupted: 130,
+    });
+    expectTypeOf<ExitCode>().toEqualTypeOf<0 | 1 | 2 | 3 | 130>();
+  });
+});

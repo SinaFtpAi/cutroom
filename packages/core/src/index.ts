@@ -4,3 +4,23 @@
  * Exported so workspace wiring and smoke tests can verify this package loaded.
  */
 export const packageName = '@cutroom/core' as const;
+
+export { frameToSeconds, secondsToFrame } from './time.js';
+export type { Frame, FrameRange, Rate } from './time.js';
+export { FINDINGS, NOT_IMPLEMENTED_CODE, CutroomError, notImplemented } from './findings.js';
+export type { Finding, FindingSink, Location, Severity } from './findings.js';
+export type { Envelope } from './envelope.js';
+export { cacheKey } from './graph.js';
+export type {
+  Asset,
+  CacheKeyInput,
+  Logger,
+  NodeContext,
+  NodeKind,
+  NodeSpec,
+  Plan,
+  PortType,
+} from './graph.js';
+export type { LockHandle, Locks } from './locks.js';
+export { resolvePreset } from './preset.js';
+export type { Resolved } from './preset.js';
