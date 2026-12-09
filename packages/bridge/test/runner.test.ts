@@ -186,7 +186,7 @@ describe('runBridgeNode with the echo tool', () => {
     expect(response.ok).toBe(true);
     expect(response.tool_version).toBe('0.1.0');
     expect(response.findings).toEqual([]);
-    const outputPath = response.outputs['output'];
+    const outputPath = response.outputs.output;
     expect(outputPath).toBe(join(outDir, 'echo.txt'));
     if (outputPath === undefined) {
       throw new Error('Expected the echo tool to report an output path.');
@@ -266,8 +266,8 @@ describe('runBridgeNode with fake tools', () => {
     const error = await captureCutroomError(runBridgeNode(fakeOptions(command)));
 
     expect(error.finding.code).toBe('CR-E2001');
-    expect(error.finding.data?.['exitCode']).toBe(3);
-    expect(error.finding.data?.['stderrTail']).toEqual(['first diagnostic', 'boom-no-newline']);
+    expect(error.finding.data?.exitCode).toBe(3);
+    expect(error.finding.data?.stderrTail).toEqual(['first diagnostic', 'boom-no-newline']);
   });
 
   it('maps a missing executable to CR-E2001', async () => {
@@ -278,8 +278,8 @@ describe('runBridgeNode with fake tools', () => {
     );
 
     expect(error.finding.code).toBe('CR-E2001');
-    expect(error.finding.data?.['reason']).toBe('spawn-failed');
-    expect(String(error.finding.data?.['error'])).toContain('ENOENT');
+    expect(error.finding.data?.reason).toBe('spawn-failed');
+    expect(String(error.finding.data?.error)).toContain('ENOENT');
   });
 
   it('maps non-JSON stdout on exit 0 to CR-E2001', async () => {
@@ -288,8 +288,8 @@ describe('runBridgeNode with fake tools', () => {
     const error = await captureCutroomError(runBridgeNode(fakeOptions(command)));
 
     expect(error.finding.code).toBe('CR-E2001');
-    expect(error.finding.data?.['reason']).toBe('invalid-json');
-    expect(error.finding.data?.['exitCode']).toBe(0);
+    expect(error.finding.data?.reason).toBe('invalid-json');
+    expect(error.finding.data?.exitCode).toBe(0);
   });
 
   it('maps extra stdout output after the response to CR-E2001', async () => {
@@ -305,7 +305,7 @@ describe('runBridgeNode with fake tools', () => {
     const error = await captureCutroomError(runBridgeNode(fakeOptions(command)));
 
     expect(error.finding.code).toBe('CR-E2001');
-    expect(error.finding.data?.['reason']).toBe('invalid-json');
+    expect(error.finding.data?.reason).toBe('invalid-json');
   });
 
   it('maps a response missing a required field to CR-E2001', async () => {
@@ -316,8 +316,8 @@ describe('runBridgeNode with fake tools', () => {
     const error = await captureCutroomError(runBridgeNode(fakeOptions(command)));
 
     expect(error.finding.code).toBe('CR-E2001');
-    expect(error.finding.data?.['reason']).toBe('invalid-response');
-    expect(JSON.stringify(error.finding.data?.['issues'])).toContain('tool_version');
+    expect(error.finding.data?.reason).toBe('invalid-response');
+    expect(JSON.stringify(error.finding.data?.issues)).toContain('tool_version');
   });
 
   it('maps exit 0 with ok:false to CR-E2001 as an exit mismatch', async () => {
@@ -334,8 +334,8 @@ describe('runBridgeNode with fake tools', () => {
     const error = await captureCutroomError(runBridgeNode(fakeOptions(command)));
 
     expect(error.finding.code).toBe('CR-E2001');
-    expect(error.finding.data?.['reason']).toBe('exit-mismatch');
-    expect(error.finding.data?.['exitCode']).toBe(0);
+    expect(error.finding.data?.reason).toBe('exit-mismatch');
+    expect(error.finding.data?.exitCode).toBe(0);
   });
 
   it('maps exit 1 with ok:true to CR-E2001 as an exit mismatch', async () => {
@@ -347,8 +347,8 @@ describe('runBridgeNode with fake tools', () => {
     const error = await captureCutroomError(runBridgeNode(fakeOptions(command)));
 
     expect(error.finding.code).toBe('CR-E2001');
-    expect(error.finding.data?.['reason']).toBe('exit-mismatch');
-    expect(error.finding.data?.['exitCode']).toBe(1);
+    expect(error.finding.data?.reason).toBe('exit-mismatch');
+    expect(error.finding.data?.exitCode).toBe(1);
   });
 
   it('maps exit 1 with ok:false but no error finding to CR-E2001', async () => {
@@ -368,7 +368,7 @@ describe('runBridgeNode with fake tools', () => {
     const error = await captureCutroomError(runBridgeNode(fakeOptions(command)));
 
     expect(error.finding.code).toBe('CR-E2001');
-    expect(error.finding.data?.['reason']).toBe('exit-mismatch');
+    expect(error.finding.data?.reason).toBe('exit-mismatch');
   });
 
   it('maps a timeout to CR-E2002', async () => {
@@ -379,8 +379,8 @@ describe('runBridgeNode with fake tools', () => {
     );
 
     expect(error.finding.code).toBe('CR-E2002');
-    expect(error.finding.data?.['timeoutMs']).toBe(120);
-    expect(error.finding.data?.['stderrTail']).toEqual(['still running']);
+    expect(error.finding.data?.timeoutMs).toBe(120);
+    expect(error.finding.data?.stderrTail).toEqual(['still running']);
   });
 
   it('escalates to SIGKILL when a timed-out tool ignores SIGTERM', async () => {
@@ -407,7 +407,7 @@ describe('runBridgeNode with fake tools', () => {
     );
 
     expect(error.finding.code).toBe('CR-E2001');
-    expect(error.finding.data?.['aborted']).toBe(true);
+    expect(error.finding.data?.aborted).toBe(true);
   });
 
   it('does not spawn the tool when the signal is already aborted', async () => {
@@ -424,7 +424,7 @@ describe('runBridgeNode with fake tools', () => {
     );
 
     expect(error.finding.code).toBe('CR-E2001');
-    expect(error.finding.data?.['aborted']).toBe(true);
+    expect(error.finding.data?.aborted).toBe(true);
     expect(existsSync(markerPath)).toBe(false);
   });
 
@@ -435,12 +435,12 @@ describe('runBridgeNode with fake tools', () => {
       response: { protocol: 1, ok: true, outputs: {}, findings: [], tool_version: '9.9.9' },
     });
     const params: Record<string, unknown> = {};
-    params['self'] = params;
+    params.self = params;
 
     const error = await captureCutroomError(runBridgeNode(fakeOptions(command, { params })));
 
     expect(error.finding.code).toBe('CR-E2001');
-    expect(error.finding.data?.['reason']).toBe('unserializable-request');
+    expect(error.finding.data?.reason).toBe('unserializable-request');
     expect(existsSync(markerPath)).toBe(false);
   });
 

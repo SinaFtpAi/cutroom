@@ -112,14 +112,14 @@ function normaliseSchema(value: unknown, definitions: Record<string, unknown>): 
   if (!isRecord(value)) {
     return value;
   }
-  const reference = value['$ref'];
+  const reference = value.$ref;
   if (typeof reference === 'string' && reference.startsWith('#/$defs/')) {
     const name = reference.slice('#/$defs/'.length);
     return normaliseSchema(definitions[name], definitions);
   }
-  const anyOf = value['anyOf'];
+  const anyOf = value.anyOf;
   if (Array.isArray(anyOf)) {
-    const nonNull = anyOf.filter((item) => !(isRecord(item) && item['type'] === 'null'));
+    const nonNull = anyOf.filter((item) => !(isRecord(item) && item.type === 'null'));
     if (nonNull.length === 1 && nonNull.length !== anyOf.length) {
       return normaliseSchema(nonNull[0], definitions);
     }
@@ -127,7 +127,7 @@ function normaliseSchema(value: unknown, definitions: Record<string, unknown>): 
   // Fields a generator marks required only because it has a default
   // (zod's output view) are not required on the wire; drop them from
   // `required` before the defaults themselves are stripped as nulls.
-  const properties = value['properties'];
+  const properties = value.properties;
   const defaultedFields = new Set<string>();
   if (isRecord(properties)) {
     for (const [fieldName, fieldSchema] of Object.entries(properties)) {
@@ -146,16 +146,28 @@ function normaliseSchema(value: unknown, definitions: Record<string, unknown>): 
     ) {
       continue;
     }
-    if (keyword === 'default' && keywordValue === null) {
+    if (
+      keyword === 'default' &&
+      (keywordValue === null ||
+        (Array.isArray(keywordValue) && keywordValue.length === 0) ||
+        (isRecord(keywordValue) && Object.keys(keywordValue).length === 0))
+    ) {
+      // Null and empty-collection defaults: pydantic omits factory
+      // defaults from its schema while zod spells the empty value.
       continue;
     }
-    if (keyword === 'maximum' && keywordValue === 9007199254740991) {
+    if (
+      (keyword === 'maximum' && keywordValue === 9007199254740991) ||
+      (keyword === 'minimum' && keywordValue === -9007199254740991)
+    ) {
+      // Zod spells the safe-integer bounds on every integer; pydantic
+      // leaves plain ints unbounded. A real bound differs from these.
       continue;
     }
     if (
       keyword === 'propertyNames' &&
       isRecord(keywordValue) &&
-      keywordValue['type'] === 'string' &&
+      keywordValue.type === 'string' &&
       Object.keys(keywordValue).length === 1
     ) {
       continue;
@@ -166,15 +178,15 @@ function normaliseSchema(value: unknown, definitions: Record<string, unknown>): 
     }
     normalised[keyword] = normaliseSchema(keywordValue, definitions);
   }
-  const required = normalised['required'];
+  const required = normalised.required;
   if (Array.isArray(required)) {
     const effectiveRequired = required
       .filter((fieldName) => typeof fieldName !== 'string' || !defaultedFields.has(fieldName))
       .sort();
     if (effectiveRequired.length === 0) {
-      delete normalised['required'];
+      delete normalised.required;
     } else {
-      normalised['required'] = effectiveRequired;
+      normalised.required = effectiveRequired;
     }
   }
   return normalised;
@@ -196,7 +208,13 @@ function canonicalJson(value: unknown): string {
       .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`);
     return `{${parts.join(',')}}`;
   }
-  return JSON.stringify(value) ?? 'null';
+  if (typeof value === 'string') {
+    return JSON.stringify(value);
+  }
+  if (typeof value === 'number' || typeof value === 'boolean' || value === null) {
+    return String(value);
+  }
+  return 'null';
 }
 
 /**
@@ -207,7 +225,7 @@ function canonicalJson(value: unknown): string {
  */
 function zodJsonSchema(schema: unknown): Record<string, unknown> {
   const generated = z.toJSONSchema(schema as z.ZodType);
-  return generated as Record<string, unknown>;
+  return generated;
 }
 
 /**
@@ -222,8 +240,8 @@ function schemasMatch(
   pythonSchema: Record<string, unknown>,
   tsSchema: Record<string, unknown>,
 ): boolean {
-  const pythonDefinitions = isRecord(pythonSchema['$defs']) ? pythonSchema['$defs'] : {};
-  const tsDefinitions = isRecord(tsSchema['$defs']) ? tsSchema['$defs'] : {};
+  const pythonDefinitions = isRecord(pythonSchema.$defs) ? pythonSchema.$defs : {};
+  const tsDefinitions = isRecord(tsSchema.$defs) ? tsSchema.$defs : {};
   return (
     canonicalJson(normaliseSchema(pythonSchema, pythonDefinitions)) ===
     canonicalJson(normaliseSchema(tsSchema, tsDefinitions))
@@ -285,7 +303,7 @@ describe('bridge contract (architecture section 6, testing section 2)', () => {
 
   it('detects a deliberately wrong zod fixture', () => {
     const document = loadToolSchemas('echo');
-    const pythonRequest = document.operations['echo']?.request;
+    const pythonRequest = document.operations.echo?.request;
     expect(pythonRequest).toBeDefined();
     if (pythonRequest === undefined) {
       throw new Error('Expected the echo operation in the schema document.');

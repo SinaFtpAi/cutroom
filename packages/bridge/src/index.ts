@@ -5,5 +5,12 @@
  */
 export const packageName = '@cutroom/bridge' as const;
 
-export { BRIDGE_PROTOCOL_VERSION } from './protocol.js';
+export {
+  BRIDGE_PROTOCOL_VERSION,
+  BridgeLogLineSchema,
+  BridgeRequestSchema,
+  BridgeResponseSchema,
+} from './protocol.js';
 export type { BridgeLogLine, BridgeRequest, BridgeResponse } from './protocol.js';
+export { bridgeToolCommand, runBridgeNode } from './runner.js';
+export type { BridgeCommand, RunBridgeOptions } from './runner.js';

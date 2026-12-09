@@ -146,7 +146,9 @@ def test_location_accepts_integer_seconds_from_json() -> None:
 
 def test_location_accepts_python_key_path_name() -> None:
     """Build a location with the Python field name instead of the wire alias."""
-    location = Location(key_path="cues[3].at.segment", frame=12)
+    # populate_by_name accepts the Python field name at runtime; the
+    # pydantic mypy plugin only offers the alias, hence the ignore.
+    location = Location(key_path="cues[3].at.segment", frame=12)  # type: ignore[call-arg]
 
     assert location.key_path == "cues[3].at.segment"
     assert json.loads(location.model_dump_json(by_alias=True, exclude_none=True)) == {

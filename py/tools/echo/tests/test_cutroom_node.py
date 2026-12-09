@@ -5,10 +5,10 @@ import json
 from pathlib import Path
 
 import pytest
+from echo.cutroom_node import EchoRequest, echo_handler, main
 
 from cutroom_py.node import run
 from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
-from echo.cutroom_node import EchoRequest, echo_handler, main
 
 
 def _request(tmp_path: Path) -> BridgeRequest:
@@ -47,18 +47,21 @@ def test_echo_handler_repeats_text_into_the_output_folder(tmp_path: Path) -> Non
     assert result.findings == []
 
 
-def test_run_echo_round_trips_one_request_to_one_response(tmp_path: Path) -> None:
+def test_run_echo_round_trips_one_request_to_one_response(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Dispatch one stdin request to one stdout response with exit 0.
 
     Args:
         tmp_path: Pytest temp directory for the out and tmp folders.
+        capsys: Pytest fixture capturing the process output streams; the
+            handler logs through the default stderr, as in production.
     """
     request = _request(tmp_path)
     stdin = io.StringIO(request.model_dump_json(by_alias=True))
     stdout = io.StringIO()
-    stderr = io.StringIO()
 
-    code = run("echo", stdin=stdin, stdout=stdout, stderr=stderr)
+    code = run("echo", stdin=stdin, stdout=stdout)
 
     assert code == 0
     response = BridgeResponse.model_validate_json(stdout.getvalue())
@@ -66,7 +69,7 @@ def test_run_echo_round_trips_one_request_to_one_response(tmp_path: Path) -> Non
     assert response.tool_version == "0.1.0"
     assert response.outputs == {"output": str(tmp_path / "out" / "echo.txt")}
     assert (tmp_path / "out" / "echo.txt").read_text(encoding="utf-8") == "ababab"
-    assert json.loads(stderr.getvalue()) == {
+    assert json.loads(capsys.readouterr().err) == {
         "level": "info",
         "msg": "Echo operation running.",
         "operation": "echo",
