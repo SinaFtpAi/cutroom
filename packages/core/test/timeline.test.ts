@@ -596,6 +596,11 @@ describe('split', () => {
     for (const badOffset of [0, 90, 120, -1, 1.5, Number.NaN]) {
       expectTimelineError(() => split(track, clip, numberInput(badOffset)), 'CR-E4103');
     }
+    const gap = createGap(30);
+    const gapTrack = createTrack('V1', [gap]);
+    for (const badOffset of [0, 30, 45, -1, 1.5, Number.NaN]) {
+      expectTimelineError(() => split(gapTrack, gap, numberInput(badOffset)), 'CR-E4103');
+    }
   });
 
   it('rejects splitting a child that is not in the track with CR-E4103', () => {
@@ -682,7 +687,9 @@ describe('validation', () => {
     expect(validateTrack(parts.trackV1)).toEqual([]);
     expect(validateStack(parts.tracks)).toEqual([]);
     expect(validateStack(parts.nestedStack)).toEqual([]);
-    expect(() => assertValidTimeline(parts.timeline)).not.toThrow();
+    expect(() => {
+      assertValidTimeline(parts.timeline);
+    }).not.toThrow();
   });
 
   it('reports a transition at the start or end of a track as CR-E4101', () => {
@@ -795,6 +802,65 @@ describe('validation', () => {
     ]);
   });
 
+  it('reports a null child, a null clip range, and fit checks beside invalid neighbours', () => {
+    const nullChildTrack = trackInput({
+      type: 'Track',
+      name: 'V1',
+      kind: 'Video',
+      enabled: true,
+      children: [null],
+    });
+    expect(validateTrack(nullChildTrack).map((finding) => finding.code)).toEqual(['CR-E4102']);
+    const nullRangeClip = clipInput({
+      type: 'Clip',
+      name: 'bad',
+      kind: 'media',
+      enabled: true,
+      sourceRange: null,
+    });
+    expect(
+      validateTrack(createTrack('V1', [nullRangeClip])).map((finding) => finding.code),
+    ).toEqual(['CR-E4102']);
+    const bogusNeighbour = createTrack('V1', [
+      mediaClip('A', 0, 90, 'footage/a.mov'),
+      createTransition('dissolve', 'SMPTE_Dissolve', 12, 12),
+      childInput({ type: 'Bogus', name: 'x' }),
+    ]);
+    const bogusFindings = validateTrack(bogusNeighbour);
+    expect(bogusFindings.map((finding) => finding.code)).toEqual(['CR-E4102']);
+    const emptyNeighbourStack = createStack('nested', [
+      createTrack('inner', [createClip('empty', sourceRange(5, 5))]),
+    ]);
+    const besideInvalidStack = createTrack('V1', [
+      emptyNeighbourStack,
+      createTransition('dissolve', 'SMPTE_Dissolve', 12, 12),
+      mediaClip('B', 0, 90, 'footage/b.mov'),
+    ]);
+    expect(validateTrack(besideInvalidStack).map((finding) => finding.code)).toEqual(['CR-E4102']);
+  });
+
+  it('measures a transition fit against a nested stack neighbour and accepts stack-in-stack', () => {
+    const nested = createStack('nested', [
+      createTrack('inner', [mediaClip('A', 0, 30, 'footage/a.mov')]),
+    ]);
+    const track = createTrack('V1', [
+      nested,
+      createTransition('dissolve', 'SMPTE_Dissolve', 40, 12),
+      mediaClip('B', 0, 90, 'footage/b.mov'),
+    ]);
+    const findings = validateTrack(track);
+    expect(findings.map((finding) => finding.code)).toEqual(['CR-E4101']);
+    expect(findings[0]?.message).toContain('overlap');
+    const stackInStack = createTimeline(
+      'sample',
+      RATE_30,
+      createStack('tracks', [
+        createStack('group', [createTrack('V1', [mediaClip('A', 0, 30, 'footage/a.mov')])]),
+      ]),
+    );
+    expect(validateTimeline(stackInStack)).toEqual([]);
+  });
+
   it('reports unknown children and non-array children as CR-E4102', () => {
     const bogusChild = childInput({ type: 'Bogus', name: 'x' });
     expect(validateTrack(createTrack('V1', [bogusChild])).map((finding) => finding.code)).toEqual([
@@ -878,7 +944,9 @@ describe('validation', () => {
     const bad = createTimeline('sample', RATE_30, [
       createTrack('V1', [transition, mediaClip('A', 0, 90, 'footage/a.mov')]),
     ]);
-    expectTimelineError(() => assertValidTimeline(bad), 'CR-E4101');
+    expectTimelineError(() => {
+      assertValidTimeline(bad);
+    }, 'CR-E4101');
   });
 });
 
@@ -886,24 +954,24 @@ describe('OTIO writer', () => {
   it('writes OTIO schema names for the timeline, stack, track and every child kind', () => {
     const parts = sampleParts();
     const json: OtioObject = toOtioJson(parts.timeline);
-    expect(json['OTIO_SCHEMA']).toBe('Timeline.1');
-    expect(json['name']).toBe('sample');
-    expect(fieldOf(json['tracks'], 'OTIO_SCHEMA')).toBe('Stack.1');
+    expect(json.OTIO_SCHEMA).toBe('Timeline.1');
+    expect(json.name).toBe('sample');
+    expect(fieldOf(json.tracks, 'OTIO_SCHEMA')).toBe('Stack.1');
     const trackV1 = otioTrackByName(json, 'V1');
-    expect(trackV1['OTIO_SCHEMA']).toBe('Track.1');
-    expect(trackV1['kind']).toBe('Video');
+    expect(trackV1.OTIO_SCHEMA).toBe('Track.1');
+    expect(trackV1.kind).toBe('Video');
     const clipAJson = otioChildByName(trackV1, 'A');
-    expect(clipAJson['OTIO_SCHEMA']).toBe('Clip.2');
-    expect(fieldOf(clipAJson['source_range'], 'OTIO_SCHEMA')).toBe('TimeRange.1');
-    expect(fieldOf(fieldOf(clipAJson['source_range'], 'start_time'), 'OTIO_SCHEMA')).toBe(
+    expect(clipAJson.OTIO_SCHEMA).toBe('Clip.2');
+    expect(fieldOf(clipAJson.source_range, 'OTIO_SCHEMA')).toBe('TimeRange.1');
+    expect(fieldOf(fieldOf(clipAJson.source_range, 'start_time'), 'OTIO_SCHEMA')).toBe(
       'RationalTime.1',
     );
     const transitionJson = otioChildByName(trackV1, 'dissolve');
-    expect(transitionJson['OTIO_SCHEMA']).toBe('Transition.1');
-    expect(transitionJson['transition_type']).toBe('SMPTE_Dissolve');
-    expect(fieldOf(transitionJson['in_offset'], 'value')).toBe(12);
-    expect(fieldOf(transitionJson['out_offset'], 'value')).toBe(12);
-    const gapJson = asArray(trackV1['children'])[3];
+    expect(transitionJson.OTIO_SCHEMA).toBe('Transition.1');
+    expect(transitionJson.transition_type).toBe('SMPTE_Dissolve');
+    expect(fieldOf(transitionJson.in_offset, 'value')).toBe(12);
+    expect(fieldOf(transitionJson.out_offset, 'value')).toBe(12);
+    const gapJson = asArray(trackV1.children)[3];
     expect(fieldOf(gapJson, 'OTIO_SCHEMA')).toBe('Gap.1');
     expect(fieldOf(fieldOf(gapJson, 'source_range'), 'duration')).toMatchObject({ value: 30 });
   });
@@ -912,12 +980,12 @@ describe('OTIO writer', () => {
     const parts = sampleParts();
     const trackV1 = otioTrackByName(toOtioJson(parts.timeline), 'V1');
     const clipAJson = otioChildByName(trackV1, 'A');
-    expect(fieldOf(clipAJson['source_range'], 'start_time')).toEqual({
+    expect(fieldOf(clipAJson.source_range, 'start_time')).toEqual({
       OTIO_SCHEMA: 'RationalTime.1',
       rate: 30,
       value: 10,
     });
-    expect(fieldOf(clipAJson['source_range'], 'duration')).toEqual({
+    expect(fieldOf(clipAJson.source_range, 'duration')).toEqual({
       OTIO_SCHEMA: 'RationalTime.1',
       rate: 30,
       value: 90,
@@ -927,13 +995,13 @@ describe('OTIO writer', () => {
   it('puts Cutroom extras in metadata.cutroom: the rate and each clip kind', () => {
     const parts = sampleParts();
     const json = toOtioJson(parts.timeline);
-    expect(fieldOf(json['metadata'], 'cutroom')).toEqual({ rate: { num: 30, den: 1 } });
+    expect(fieldOf(json.metadata, 'cutroom')).toEqual({ rate: { num: 30, den: 1 } });
     const trackV1 = otioTrackByName(json, 'V1');
-    expect(fieldOf(otioChildByName(trackV1, 'A')['metadata'], 'cutroom')).toEqual({
+    expect(fieldOf(otioChildByName(trackV1, 'A').metadata, 'cutroom')).toEqual({
       kind: 'media',
     });
     const adjustmentTrack = otioTrackByName(json, 'adjustment');
-    expect(fieldOf(otioChildByName(adjustmentTrack, 'grade')['metadata'], 'cutroom')).toEqual({
+    expect(fieldOf(otioChildByName(adjustmentTrack, 'grade').metadata, 'cutroom')).toEqual({
       kind: 'adjustment',
     });
   });
@@ -945,7 +1013,7 @@ describe('OTIO writer', () => {
     const mediaA = fieldOf(fieldOf(clipAJson, 'media_references'), 'DEFAULT_MEDIA');
     expect(fieldOf(mediaA, 'OTIO_SCHEMA')).toBe('ExternalReference.1');
     expect(fieldOf(mediaA, 'target_url')).toBe('footage/a.mov');
-    expect(clipAJson['active_media_reference_key']).toBe('DEFAULT_MEDIA');
+    expect(clipAJson.active_media_reference_key).toBe('DEFAULT_MEDIA');
     const gradeJson = otioChildByName(otioTrackByName(json, 'adjustment'), 'grade');
     const mediaGrade = fieldOf(fieldOf(gradeJson, 'media_references'), 'DEFAULT_MEDIA');
     expect(fieldOf(mediaGrade, 'OTIO_SCHEMA')).toBe('MissingReference.1');
@@ -955,7 +1023,7 @@ describe('OTIO writer', () => {
   it('writes nested stacks inside tracks with their inner tracks', () => {
     const parts = sampleParts();
     const trackV2 = otioTrackByName(toOtioJson(parts.timeline), 'V2');
-    const nestedJson = asArray(trackV2['children'])[0];
+    const nestedJson = asArray(trackV2.children)[0];
     expect(fieldOf(nestedJson, 'OTIO_SCHEMA')).toBe('Stack.1');
     expect(fieldOf(nestedJson, 'name')).toBe('nested');
     const innerJson = asArray(fieldOf(nestedJson, 'children'))[0];
@@ -969,17 +1037,17 @@ describe('OTIO writer', () => {
     const timeline = createTimeline('audio', RATE_30, [track]);
     const json = toOtioJson(timeline);
     const audioJson = otioTrackByName(json, 'A1');
-    expect(audioJson['kind']).toBe('Audio');
+    expect(audioJson.kind).toBe('Audio');
     const clipJson = otioChildByName(audioJson, 'muted');
-    expect(clipJson['enabled']).toBe(false);
-    expect(asArray(audioJson['children'])[1]).toMatchObject({ enabled: false });
+    expect(clipJson.enabled).toBe(false);
+    expect(asArray(audioJson.children)[1]).toMatchObject({ enabled: false });
   });
 
   it('writes the exact rational rate for NTSC timelines in metadata and float rates in times', () => {
     const clip = mediaClip('A', 0, 30000, 'footage/a.mov');
     const timeline = createTimeline('ntsc', { num: 30000, den: 1001 }, [createTrack('V1', [clip])]);
     const json = toOtioJson(timeline);
-    expect(fieldOf(json['metadata'], 'cutroom')).toEqual({ rate: { num: 30000, den: 1001 } });
+    expect(fieldOf(json.metadata, 'cutroom')).toEqual({ rate: { num: 30000, den: 1001 } });
     const clipJson = otioChildByName(otioTrackByName(json, 'V1'), 'A');
     const durationJson = fieldOf(fieldOf(clipJson, 'source_range'), 'duration');
     expect(fieldOf(durationJson, 'rate')).toBeCloseTo(30000 / 1001, 12);

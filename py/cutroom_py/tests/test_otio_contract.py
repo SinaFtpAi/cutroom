@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-import opentimelineio as otio
+import opentimelineio as otio  # type: ignore[import-untyped]
 import pytest
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "sample_timeline.otio"
