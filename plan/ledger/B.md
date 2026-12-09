@@ -11,3 +11,5 @@ Formats:
 - `<time> Ruling L<lane>-<n>: <what> — <why> — <cost if wrong>`
 - `<time> Proposal: <change> — <why> — affects <tasks>`
 - `<time> NOTE <anything the next session must know>`
+- 2026-12-10T02:35+03:30 START P2.01 worker=w-p2-01 worktree=/home/sina/projects/.worktrees/cutroom/t-P2.01
+- 2026-12-10T02:35+03:30 START P2.03 worker=w-p2-03 worktree=/home/sina/projects/.worktrees/cutroom/t-P2.03
