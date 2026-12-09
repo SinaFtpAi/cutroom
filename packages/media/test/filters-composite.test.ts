@@ -42,14 +42,19 @@ describe('composite filter builders', () => {
   });
 
   it('builds a per-frame expression crop-scale zoom without zoompan', () => {
-    // crop w/h/x/y expressions are evaluated per frame, so a zoom that
-    // depends on n animates with no zoompan resampling of the whole frame.
+    // ffmpeg evaluates crop w/h once at stream init, so an expression
+    // zoom cannot live in crop (verified live: frames stay identical).
+    // The expression form scales the whole frame per frame
+    // (scale eval=frame) and then crops the output window, which
+    // animates a push-in with no zoompan. The end-to-end test proves
+    // the pixels actually change over time from a static source.
     expect(cropScaleZoom({ zoom: '1+0.01*n', outputWidth: 640, outputHeight: 360 })).toBe(
-      'crop=iw/(1+0.01*n):ih/(1+0.01*n):(iw-ow)/2:(ih-oh)/2,scale=640:360:flags=lanczos',
+      'scale=w=iw*(1+0.01*n):h=ih*(1+0.01*n):flags=lanczos:eval=frame,' +
+        'crop=640:360:(iw-ow)/2:(ih-oh)/2',
     );
     expect(cropScaleZoom({ zoom: 'if(lte(n,10),1,2)', outputWidth: 640, outputHeight: 360 })).toBe(
-      "crop='iw/(if(lte(n,10),1,2))':'ih/(if(lte(n,10),1,2))':(iw-ow)/2:(ih-oh)/2," +
-        'scale=640:360:flags=lanczos',
+      "scale=w='iw*(if(lte(n,10),1,2))':h='ih*(if(lte(n,10),1,2))':flags=lanczos:eval=frame," +
+        'crop=640:360:(iw-ow)/2:(ih-oh)/2',
     );
   });
 

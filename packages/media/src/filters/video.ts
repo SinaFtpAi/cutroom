@@ -276,9 +276,10 @@ export interface CropOptions {
 }
 
 /**
- * Builds a `crop` filter. Expressions are evaluated per frame by
- * ffmpeg, which is what makes the per-frame zoom in `composite.ts`
- * possible without `zoompan`.
+ * Builds a `crop` filter. Note ffmpeg evaluates crop size expressions
+ * once at stream init (verified live), so a crop size cannot animate
+ * over frames; animated zooms go through `cropScaleZoom` in
+ * `composite.ts`, which scales per frame instead.
  *
  * @param options - Crop rectangle.
  * @returns Filter text such as `crop=640:480:10:20`.
@@ -830,9 +831,10 @@ export function split(outputs: number): string {
 
 /**
  * Builds a video `sendcmd` filter reading per-frame commands from a
- * file. The per-frame crop-scale zoom prefers crop expressions (see
- * `composite.ts`), but a command file is the way to drive filters that
- * only accept commands, so the builder is part of the surface.
+ * file. The animated crop-scale zoom in `composite.ts` uses per-frame
+ * scale expressions instead, but a command file is the way to drive
+ * filters that only accept commands, so the builder is part of the
+ * surface.
  *
  * @param filename - Path to the sendcmd command file.
  * @returns Filter text such as `sendcmd=f=/tmp/zoom.sendcmd`.

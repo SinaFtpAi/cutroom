@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 // re-exported from packages/media/src/index.ts (lead note for P2.03).
 import {
   FilterGraph,
+  audioChain,
   aformat,
   afade,
   aresample,
@@ -22,6 +23,7 @@ import {
   overlay,
   scale,
   setptsForRate,
+  videoChain,
 } from '../src/index.js';
 import { expectFilterArgumentError } from './filter-test-helpers.js';
 
@@ -62,10 +64,59 @@ describe('filter escaping', () => {
     expect(escapeFilterValue("creator's caps.ass")).toBe(expected);
   });
 
+  it('escapes Persian and mixed-script paths (constitution C8)', () => {
+    // Persian letters, ZWNJ and Persian digits are ordinary UTF-8 for
+    // ffmpeg argv and need no quoting on their own; the space in a
+    // Persian or mixed-script file name still triggers quoting.
+    expect(escapeFilterValue('/media/کپشن.ass')).toBe('/media/کپشن.ass');
+    expect(escapeFilterPath('/media/فونت‌ها/caps.ass')).toBe('/media/فونت‌ها/caps.ass');
+    expect(escapeFilterValue('/media/کپشن فارسی ۱۴۰۰.ass')).toBe("'/media/کپشن فارسی ۱۴۰۰.ass'");
+    expect(escapeFilterValue('/media/my کپشن 1400.ass')).toBe("'/media/my کپشن 1400.ass'");
+  });
+
   it('rejects values ffmpeg cannot represent: apostrophe with colon or backslash, and control chars', () => {
     expectFilterArgumentError(() => escapeFilterValue("C:/creator's/caps.ass"));
     expectFilterArgumentError(() => escapeFilterValue("back\\slash's.ass"));
     expectFilterArgumentError(() => escapeFilterValue('line\nbreak.ass'));
+  });
+});
+
+describe('filter chains', () => {
+  it('joins video builders into one -vf chain in order', () => {
+    // The Siavash punch-in segment chain in build.py, as one -vf value.
+    expect(
+      videoChain(
+        crop({ width: 'iw/1.5', height: 'ih/1.5', x: '(iw-ow)/2', y: '(ih-oh)*0.42' }),
+        scale({ width: 1080, height: 1920 }),
+        format('yuv420p'),
+        fps(30),
+      ),
+    ).toBe(
+      'crop=iw/1.5:ih/1.5:(iw-ow)/2:(ih-oh)*0.42,' +
+        'scale=1080:1920:flags=lanczos,format=yuv420p,fps=30',
+    );
+    expect(videoChain(format('gray'))).toBe('format=gray');
+  });
+
+  it('joins audio builders into one -af chain in order', () => {
+    // The Siavash segment audio chain in build.py, as one -af value.
+    expect(
+      audioChain(
+        atrim({ startSeconds: 0, endSeconds: 2 }),
+        asetpts('PTS-STARTPTS'),
+        afade({ type: 'in', startTimeSeconds: 0, durationSeconds: 0.05 }),
+        aresample(48000),
+      ),
+    ).toBe('atrim=start=0:end=2,asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.05,aresample=48000');
+    // A chained atempo factor stays one comma fragment inside the chain.
+    expect(audioChain(atempo(4), aresample(48000))).toBe('atempo=2,atempo=2,aresample=48000');
+  });
+
+  it('rejects empty video and audio chains with CR-E3003', () => {
+    expectFilterArgumentError(() => videoChain());
+    expectFilterArgumentError(() => audioChain());
+    expectFilterArgumentError(() => videoChain(''));
+    expectFilterArgumentError(() => audioChain(''));
   });
 });
 
@@ -101,6 +152,20 @@ describe('FilterGraph', () => {
     expectFilterArgumentError(() => graph.chain(['vout'], [format('rgb24')], '0:v'));
     expectFilterArgumentError(() => graph.chain(['vout'], []));
     expectFilterArgumentError(() => new FilterGraph().toString());
+  });
+
+  it('does not mutate graph state when a multi-output chain is rejected', () => {
+    const graph = new FilterGraph();
+    // Duplicate within the list, a bad shape in second position, and a
+    // label already claimed by an earlier chain must each leave the
+    // graph untouched: the first label stays available afterwards.
+    expectFilterArgumentError(() => graph.chain(['0:a'], [asplit(2)], ['left', 'left']));
+    expectFilterArgumentError(() => graph.chain(['0:a'], [asplit(2)], ['left', '0:v']));
+    graph.chain(['0:v'], [format('gray')], 'taken');
+    expectFilterArgumentError(() => graph.chain(['0:a'], [asplit(2)], ['left', 'taken']));
+    const outputs = graph.chain(['0:a'], [asplit(2)], ['left', 'right']);
+    expect(outputs).toEqual(['left', 'right']);
+    expect(graph.toString()).toBe('[0:v]format=gray[taken];[0:a]asplit=2[left][right]');
   });
 
   it('reproduces the Siavash final encode graph', () => {

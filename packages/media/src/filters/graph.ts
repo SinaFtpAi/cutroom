@@ -197,7 +197,7 @@ export class FilterGraph {
           'Pass at least one output label, or omit outputs for an automatic pad.',
         );
       }
-      outputLabels = outputs.map((spec) => this.claimLabel(spec));
+      outputLabels = this.claimLabels(outputs);
       result = [...outputLabels];
     }
 
@@ -251,13 +251,54 @@ export class FilterGraph {
    */
   private claimLabel(spec: string): string {
     const label = normalizeOutputLabel(spec);
+    this.assertLabelAvailable(label);
+    this.usedLabels.add(label);
+    return label;
+  }
+
+  /**
+   * Validates and claims a list of explicit output labels atomically:
+   * every label is shape-checked and checked for duplicates (within the
+   * list and against labels already defined) before any label is
+   * claimed, so a rejected multi-output chain leaves the graph exactly
+   * as it was and the caller can retry with corrected labels.
+   *
+   * @param specs - Labels as supplied, with or without brackets.
+   * @returns The bare claimed labels in order.
+   * @throws {CutroomError} `CR-E3003` when a label is malformed,
+   *   repeated within the list, or already defined by an earlier chain.
+   */
+  private claimLabels(specs: readonly string[]): string[] {
+    const labels = specs.map((spec) => normalizeOutputLabel(spec));
+    const seen = new Set<string>();
+    for (const label of labels) {
+      if (seen.has(label)) {
+        throw invalidFilterArgumentError(
+          `Output pad label ${JSON.stringify(label)} appears twice in the same chain.`,
+          'Give each output of a multi-output chain a different label.',
+        );
+      }
+      seen.add(label);
+      this.assertLabelAvailable(label);
+    }
+    for (const label of labels) {
+      this.usedLabels.add(label);
+    }
+    return labels;
+  }
+
+  /**
+   * Checks one output label is not already defined in this graph.
+   *
+   * @param label - Bare label to check.
+   * @throws {CutroomError} `CR-E3003` when the label is already defined.
+   */
+  private assertLabelAvailable(label: string): void {
     if (this.usedLabels.has(label)) {
       throw invalidFilterArgumentError(
         `Output pad label ${JSON.stringify(label)} is already defined in this graph.`,
         'Use a different label for each chain output, or omit the label to mint an automatic pad.',
       );
     }
-    this.usedLabels.add(label);
-    return label;
   }
 }

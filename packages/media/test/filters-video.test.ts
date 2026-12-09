@@ -180,6 +180,15 @@ describe('video filter builders', () => {
       'ass=/edit/captions.ass:fontsdir=/assets/fonts',
     );
     expect(ass({ filename: '/my caps.ass' })).toBe("ass='/my caps.ass'");
+    // Persian and mixed-script caption paths (constitution C8): the
+    // Persian file name with a space is quoted as one value, while the
+    // fonts directory with a ZWNJ and no space stays bare UTF-8.
+    expect(ass({ filename: '/media/کپشن فارسی.ass', fontsDir: '/media/فونت‌ها' })).toBe(
+      "ass='/media/کپشن فارسی.ass':fontsdir=/media/فونت‌ها",
+    );
+    expect(subtitles({ filename: '/media/my کپشن ۱۴۰۰.ass' })).toBe(
+      "subtitles='/media/my کپشن ۱۴۰۰.ass'",
+    );
     expectFilterArgumentError(() => ass({ filename: '' }));
   });
 });

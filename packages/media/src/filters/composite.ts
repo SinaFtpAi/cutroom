@@ -4,9 +4,11 @@ import { scale } from './video.js';
 import {
   assertNonEmptyString,
   assertOneOf,
+  assertToken,
   formatNonNegativeInteger,
   formatPositiveInteger,
   formatPositiveNumber,
+  formatSizeDimension,
   formatValueArg,
 } from './validate.js';
 
@@ -209,49 +211,60 @@ export interface CropScaleZoomOptions {
   /**
    * Zoom factor, or a per-frame ffmpeg expression over frame variables
    * such as `n` (for example `1+0.01*n` for a slow push-in). Values
-   * above 1 zoom in on the centre.
+   * above 1 zoom in on the centre. An expression must stay at or above
+   * 1 while it runs, because the expression form scales the frame up
+   * and then crops the output window from it.
    */
   zoom: number | string;
-  /** Output width in pixels, or a scale expression. */
+  /** Output width in pixels, or a scale/crop expression. */
   outputWidth: number | string;
-  /** Output height in pixels, or a scale expression. */
+  /** Output height in pixels, or a scale/crop expression. */
   outputHeight: number | string;
-  /** Crop centre x as pixels or an expression (default centred). */
+  /**
+   * Crop centre x as pixels or an expression (default centred). For an
+   * expression zoom this is evaluated on the scaled frame.
+   */
   centerX?: number | string;
-  /** Crop centre y as pixels or an expression (default centred). */
+  /**
+   * Crop centre y as pixels or an expression (default centred). For an
+   * expression zoom this is evaluated on the scaled frame.
+   */
   centerY?: number | string;
-  /** Scale flags for the output resize (default `lanczos`). */
+  /** Scale flags for the resize (default `lanczos`). */
   flags?: string;
 }
 
 /**
- * Builds a zoompan-free crop-scale zoom: a `crop` to `iw/zoom` by
- * `ih/zoom` (centred unless a centre is given) followed by a `scale` to
- * the output size, returned as one comma chain. Crop width, height and
- * position expressions are evaluated per frame by ffmpeg, so a zoom
- * expression over `n` animates a push-in without `zoompan`'s whole-frame
- * resampling, which is why this builder uses expressions rather than a
- * `sendcmd` file. (A `sendcmd` file remains available from the `sendcmd`
- * builder for filters that only accept commands.)
+ * Builds a zoompan-free crop-scale zoom, returned as one comma chain.
+ *
+ * A constant zoom crops to `iw/zoom` by `ih/zoom` (centred unless a
+ * centre is given) and then scales to the output size. An expression
+ * zoom cannot use that shape: ffmpeg evaluates crop width/height once
+ * at stream init, so `crop=iw/(1+0.01*n)` verifiably stays at its
+ * first-frame size on every frame (checked live against ffmpeg, and
+ * pinned by the end-to-end animation test). The expression form
+ * therefore scales the whole frame by the zoom on every frame
+ * (`scale=...:eval=frame`, whose size expressions really are
+ * re-evaluated per frame) and then crops the output-size window from
+ * the scaled frame. That animates a push-in with no `zoompan`
+ * resampling of a doubled frame on every output frame. Centre and
+ * output-size expressions in the expression form are evaluated on the
+ * scaled frame, and the zoom expression must stay at or above 1 so the
+ * scaled frame always covers the crop window. (A `sendcmd` file
+ * remains available from the `sendcmd` builder for filters that only
+ * accept commands.)
  *
  * @param options - Zoom, output size and optional crop centre.
  * @returns Filter text such as
- *   `crop=iw/1.5:ih/1.5:(iw-ow)/2:(ih-oh)/2,scale=1080:1920:flags=lanczos`.
- * @throws {CutroomError} `CR-E3003` when zoom is not above zero, an
- *   output dimension is invalid, or a centre is empty.
+ *   `crop=iw/1.5:ih/1.5:(iw-ow)/2:(ih-oh)/2,scale=1080:1920:flags=lanczos`
+ *   for a constant zoom, or
+ *   `scale=w=iw*(1+0.01*n):h=ih*(1+0.01*n):flags=lanczos:eval=frame,crop=640:360:(iw-ow)/2:(ih-oh)/2`
+ *   for an expression zoom.
+ * @throws {CutroomError} `CR-E3003` when a numeric zoom is not above
+ *   zero, an output dimension is invalid, a centre is empty, or the
+ *   scale flags token is malformed.
  */
 export function cropScaleZoom(options: CropScaleZoomOptions): string {
-  let cropWidthText: string;
-  let cropHeightText: string;
-  if (typeof options.zoom === 'number') {
-    const zoomText = formatPositiveNumber(options.zoom, 'cropScaleZoom zoom');
-    cropWidthText = escapeFilterValue(`iw/${zoomText}`, 'cropScaleZoom zoom');
-    cropHeightText = escapeFilterValue(`ih/${zoomText}`, 'cropScaleZoom zoom');
-  } else {
-    const zoomExpr = assertNonEmptyString(options.zoom, 'cropScaleZoom zoom');
-    cropWidthText = escapeFilterValue(`iw/(${zoomExpr})`, 'cropScaleZoom zoom');
-    cropHeightText = escapeFilterValue(`ih/(${zoomExpr})`, 'cropScaleZoom zoom');
-  }
   const centerXText =
     options.centerX !== undefined
       ? formatValueArg(options.centerX, 'cropScaleZoom centerX')
@@ -260,11 +273,29 @@ export function cropScaleZoom(options: CropScaleZoomOptions): string {
     options.centerY !== undefined
       ? formatValueArg(options.centerY, 'cropScaleZoom centerY')
       : '(ih-oh)/2';
-  const cropText = `crop=${cropWidthText}:${cropHeightText}:${centerXText}:${centerYText}`;
-  const scaleText = scale({
-    width: options.outputWidth,
-    height: options.outputHeight,
-    ...(options.flags !== undefined ? { flags: options.flags } : {}),
-  });
-  return `${cropText},${scaleText}`;
+  if (typeof options.zoom === 'number') {
+    const zoomText = formatPositiveNumber(options.zoom, 'cropScaleZoom zoom');
+    const cropWidthText = escapeFilterValue(`iw/${zoomText}`, 'cropScaleZoom zoom');
+    const cropHeightText = escapeFilterValue(`ih/${zoomText}`, 'cropScaleZoom zoom');
+    const cropText = `crop=${cropWidthText}:${cropHeightText}:${centerXText}:${centerYText}`;
+    const scaleText = scale({
+      width: options.outputWidth,
+      height: options.outputHeight,
+      ...(options.flags !== undefined ? { flags: options.flags } : {}),
+    });
+    return `${cropText},${scaleText}`;
+  }
+  const zoomExpr = assertNonEmptyString(options.zoom, 'cropScaleZoom zoom');
+  const scaledWidthText = escapeFilterValue(`iw*(${zoomExpr})`, 'cropScaleZoom zoom');
+  const scaledHeightText = escapeFilterValue(`ih*(${zoomExpr})`, 'cropScaleZoom zoom');
+  const flagsText =
+    options.flags !== undefined
+      ? assertToken(options.flags, 'cropScaleZoom flags', /^[A-Za-z0-9_+\-]+$/, 'lanczos')
+      : 'lanczos';
+  const outputWidthText = formatSizeDimension(options.outputWidth, 'cropScaleZoom outputWidth');
+  const outputHeightText = formatSizeDimension(options.outputHeight, 'cropScaleZoom outputHeight');
+  const scaleText =
+    `scale=w=${scaledWidthText}:h=${scaledHeightText}` + `:flags=${flagsText}:eval=frame`;
+  const cropText = `crop=${outputWidthText}:${outputHeightText}:${centerXText}:${centerYText}`;
+  return `${scaleText},${cropText}`;
 }

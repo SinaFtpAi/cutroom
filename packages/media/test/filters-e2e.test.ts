@@ -12,6 +12,7 @@ import {
   asetpts,
   atempo,
   atrim,
+  cropScaleZoom,
   format,
   fps,
   scale,
@@ -101,8 +102,9 @@ Dialogue: 0,0:00:00.00,0:00:00.80,Default,,0,0,,Hello
 /**
  * End-to-end proof (task P2.03 tests): one labelled graph built only from
  * typed builders runs on synthetic media and keeps the exact frame count,
- * and the ASS builder renders from a path whose folder name contains a
- * space, brackets and an apostrophe.
+ * an expression crop-scale zoom actually changes pixels over time from a
+ * static source, and the ASS builder renders from a path whose folder name
+ * contains a space, brackets and an apostrophe.
  */
 describe('filtergraph end to end on synthetic media', () => {
   it('runs a built graph and preserves the 30 input frames', async () => {
@@ -162,6 +164,41 @@ describe('filtergraph end to end on synthetic media', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  }, 60_000);
+
+  it('animates an expression crop-scale zoom: pixel hashes change over a static source', async () => {
+    // The source is one frozen testsrc frame looped, so any pixel change
+    // between frames can only come from the zoom animating. ffmpeg
+    // evaluates crop w/h once at stream init, which made the previous
+    // crop-expression form byte-identical on every frame (verified live
+    // before the fix); framemd5 hashes each frame's pixels as text, so
+    // equal hashes would mean a static zoom.
+    const zoomChain = cropScaleZoom({ zoom: '1+0.1*n', outputWidth: 64, outputHeight: 36 });
+    const result = await runProcess('ffmpeg', [
+      '-hide_banner',
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc=size=128x72:rate=30:duration=1,trim=end_frame=1,loop=loop=-1:size=1:start=0,setpts=N/(30*TB)',
+      '-vf',
+      `${zoomChain},format=gray`,
+      '-frames:v',
+      '21',
+      '-f',
+      'framemd5',
+      '-',
+    ]);
+    expect(result.code, `ffmpeg failed: ${result.stderr.slice(-2000)}`).toBe(0);
+    const hashes = result.stdout
+      .split('\n')
+      .filter((line) => line.startsWith('0,'))
+      .map((line) => line.split(',').at(-1)?.trim());
+    expect(hashes).toHaveLength(21);
+    expect(new Set(hashes).size).toBeGreaterThan(1);
+    expect(hashes[0]).not.toBe(hashes[20]);
   }, 60_000);
 
   it('renders ASS captions from a path with a space, brackets and an apostrophe', async () => {

@@ -47,21 +47,6 @@ export function formatFilterNumber(value: number, label: string): string {
 }
 
 /**
- * Formats a whole frame/sample count argument.
- *
- * @param value - Count to format.
- * @param label - Argument name for error messages.
- * @returns The formatted integer.
- * @throws {CutroomError} `CR-E3003` when the value is not a whole number.
- */
-export function formatInteger(value: number, label: string): string {
-  if (typeof value !== 'number' || !Number.isInteger(value)) {
-    throw invalidValueError(label, 'a whole number', value);
-  }
-  return String(value === 0 ? 0 : value);
-}
-
-/**
  * Formats a whole-number argument that must be above zero.
  *
  * @param value - Count to format.
