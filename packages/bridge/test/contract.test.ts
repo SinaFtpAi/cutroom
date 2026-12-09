@@ -79,6 +79,20 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
       }),
     },
   },
+  transcribe: {
+    transcribe: {
+      request: z.strictObject({
+        engine: z.enum(['local', 'gemini']).default('local'),
+        model: z.string().min(1).optional(),
+        device: z.enum(['auto', 'cuda', 'cpu']).default('auto'),
+        allowCpuFallback: z.boolean().default(true),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
 };
 
 /**

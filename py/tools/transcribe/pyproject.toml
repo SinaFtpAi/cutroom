@@ -1,0 +1,124 @@
+[project]
+name = "transcribe"
+version = "0.1.0"
+description = "Persian (Farsi) transcription with word timestamps for the sina_codes reels"
+requires-python = ">=3.12"
+# Both node engines are base dependencies: the frozen bridge command
+# (architecture section 6) installs no extras, so the local Taraneh engine
+# (torch stack, Silero VAD) and the CTranslate2 fast decoder must ship in
+# the base install for `local` to run through the bridge at all. The gemini
+# engine needs none of the ML stack and still imports none of it at module
+# level. CTranslate2 is built for CUDA 12 and opens libcublas.so.12, while
+# torch brings CUDA 13, so the CUDA 12 cuBLAS wheel comes with it (loaded
+# by transcribe.cudalibs).
+dependencies = [
+  "cutroom-py",
+  "numpy",
+  "pydantic>=2",
+  "pyyaml",
+  "pandas",
+  "scipy",
+  "soundfile",
+  "silero-vad>=5.1",
+  "torch",
+  "transformers>=4.46",
+  "accelerate",
+  "ctranslate2",
+  "nvidia-cublas-cu12>=12.4,<13; sys_platform == 'linux'",
+]
+
+[project.optional-dependencies]
+# The plain Whisper large-v3 baseline used only by the standalone
+# `transcribe bakeoff` CLI command (also CTranslate2); no bridge operation
+# uses it, so it stays an extra.
+baseline = [
+  "faster-whisper>=1.1",
+  "nvidia-cublas-cu12>=12.4,<13; sys_platform == 'linux'",
+]
+
+[project.scripts]
+transcribe = "transcribe.cli:main"
+
+[dependency-groups]
+dev = ["ruff", "mypy", "pytest", "pytest-cov", "types-PyYAML", "pandas-stubs"]
+
+[tool.uv.sources]
+cutroom-py = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/transcribe"]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+  "D203",   # conflicts with D211
+  "D213",   # conflicts with D212
+  "CPY001", # no per-file copyright headers in a personal project
+  "COM812", # conflicts with the formatter
+  "ISC001", # conflicts with the formatter
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = [
+  "S101", "PLR2004", "D", "ANN401", "ARG002", "SLF001", "INP001",
+  "RUF001", # Persian test strings contain letters that look like Latin ones
+  "S603", "S607", # tests call FFmpeg to make a fixture
+  "PLC0415", # fixtures import lazily on purpose
+  "TC001", "TC003", # typing-only import moves add noise to test modules
+  "ARG001", "ARG005", "PLW0108", # fakes accept and ignore the real signature's arguments
+]
+
+[tool.ruff.lint.flake8-type-checking]
+runtime-evaluated-base-classes = ["pydantic.BaseModel"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.format]
+docstring-code-format = true
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+# The model stacks ship without type information; they are only touched inside the engines.
+module = [
+  "torch.*", "transformers.*", "silero_vad.*", "faster_whisper.*", "soundfile.*", "ctranslate2.*",
+]
+ignore_missing_imports = true
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+# The engines and the VAD wrap model libraries and need downloaded weights; they are
+# checked on Sina's machine with `transcribe bakeoff`, not in unit tests.
+omit = [
+  "src/transcribe/engines/taraneh.py",
+  "src/transcribe/engines/whisper.py",
+  "src/transcribe/engines/ct2decode.py",
+  "src/transcribe/vad.py",
+]
+
+[tool.coverage.report]
+show_missing = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]

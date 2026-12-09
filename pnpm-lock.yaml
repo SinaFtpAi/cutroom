@@ -250,7 +250,17 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
-  packages/nodes: {}
+  packages/nodes:
+    dependencies:
+      '@cutroom/bridge':
+        specifier: workspace:*
+        version: link:../bridge
+      '@cutroom/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/preview: {}
 

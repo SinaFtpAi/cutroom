@@ -1,0 +1,26 @@
+# Tech terms Sina says in English that a Persian model may write in Persian script.
+# Each spoken form is matched on whole words (after Persian normalization) and replaced by
+# the term, keeping the word timing. Add a spelling here whenever a transcript gets one wrong.
+terms:
+  - term: PowerShell
+    spoken: ["پاورشل", "پاور شل", "پاورشِل"]
+  - term: WSL
+    spoken: ["دبلیو اس ال", "دبلیواس‌ال", "دابلیو اس ال", "دبلیو اِس اِل", "دبلیوزل", "دبلیوسل", "دبلیوس", "دولیو اس"]
+  - term: Ubuntu
+    spoken: ["اوبونتو", "ابونتو"]
+  - term: Cursor
+    spoken: ["کرسر", "کِرسِر", "کرسور"]
+  - term: admin
+    spoken: ["ادمین", "اَدمین"]
+  - term: Save
+    spoken: ["سیو"]
+  - term: Python
+    spoken: ["پایتون"]
+  - term: GitHub
+    spoken: ["گیت‌هاب", "گیت هاب", "گیتهاب"]
+  - term: VS Code
+    spoken: ["وی اس کد", "ویاس کد", "وی‌اس‌کد"]
+  - term: Claude Code
+    spoken: ["کلاد کد", "کلود کد"]
+  - term: run
+    spoken: ["ران"]

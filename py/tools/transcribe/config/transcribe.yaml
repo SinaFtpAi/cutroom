@@ -1,0 +1,66 @@
+# Settings for `transcribe`. Paths are relative to this file unless absolute; ~ is expanded.
+
+# taraneh: the Persian fine-tune of Whisper large-v3 (best Persian scores we found, built-in
+# word alignment). whisper: plain Whisper large-v3, the baseline for `transcribe bakeoff`.
+# gemini: the cloud engine through OpenRouter, for machines without a GPU (Siavash's edits).
+engine: taraneh
+
+# auto picks CUDA when a GPU is present, otherwise the CPU.
+device: auto
+
+# Where model code and converted checkpoints are cached.
+cache_dir: ~/.cache/sina-transcribe
+
+# Tech terms the model writes in Persian script, mapped back to Latin script.
+glossary: glossary.yaml
+
+vad:
+  # Silero speech probability above which audio counts as speech.
+  threshold: 0.5
+  # A pause at least this long ends a speech span.
+  min_silence_ms: 400
+  # Padding kept around each speech span so word edges are not clipped.
+  speech_pad_ms: 150
+  # Whisper reads at most 30 seconds. Shorter segments also keep fast speech under the
+  # aligner's 448 decoder positions (a 28 s segment of fast speech overflowed it).
+  max_segment_s: 20.0
+  # Spans closer than this are decoded together for more context.
+  merge_gap_s: 0.8
+
+taraneh:
+  # Code from github.com/areffarhadi/persian-asr, pinned to a reviewed commit.
+  repo_url: https://github.com/areffarhadi/persian-asr.git
+  commit: 5e63ac3
+  model: Taraneh-WLarge
+  # auto uses CTranslate2 when it is installed (pip extra "fast"), else Transformers.
+  backend: auto
+  compute_type: float16
+  batch_size: 8
+
+whisper:
+  model: large-v3
+  compute_type: float16
+  beam_size: 5
+
+gemini:
+  # google/gemini-3.8-flash won the 2026-12-09 bake-off on the Siavash shots (accurate
+  # Persian, 4/4 calls ok). Sina locked it in as the gemini engine default.
+  model: google/gemini-3.8-flash
+  base_url: https://openrouter.ai/api/v1
+  api_key_env: OPENROUTER_API_KEY
+  # The openrouter tool's .env, so one key serves both tools. Relative to this file.
+  env_file: ../../openrouter/.env
+  timeout_seconds: 300
+  # Mono speech at 16 kHz: 48 kbit/s MP3 keeps it clear and small to upload.
+  audio_bitrate: 48k
+  # 20 minutes; longer audio risks a truncated reply in one call.
+  max_audio_s: 1200
+  app_url: https://sina-codes.com
+  app_title: studio transcribe
+  prompt: |
+    Transcribe this audio exactly as spoken. It is {duration} seconds long. The speech is mostly
+    Persian (Farsi) and may mix in English words: write Persian in Persian script and English
+    words in Latin script, as said. Do not translate, summarize, correct or add words. Skip
+    silence, music and noise. Split the speech into short phrases at natural pauses, each at most
+    about 6 seconds, and give each phrase its start and end in seconds from the start of the
+    audio, with two decimals, inside 0 to {duration}.
