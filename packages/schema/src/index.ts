@@ -4,3 +4,90 @@
  * Exported so workspace wiring and smoke tests can verify this package loaded.
  */
 export const packageName = '@cutroom/schema' as const;
+
+export {
+  IdSchema,
+  LayerSchema,
+  PathSchema,
+  PositiveIntSchema,
+  SecondsPairSchema,
+  SecondsSchema,
+  VersionSchema,
+} from './common.js';
+export type { FilePath, Id, Layer, PositiveInt, Seconds, SecondsPair, Version } from './common.js';
+export { WorkspacePathsSchema, WorkspaceSchema } from './workspace.js';
+export type { Workspace, WorkspacePaths } from './workspace.js';
+export {
+  BedPresetSchema,
+  CameraPresetSchema,
+  CaptionHighlightsSchema,
+  CaptionsPresetSchema,
+  CreatorIdentitySchema,
+  CutPresetSchema,
+  GradePresetSchema,
+  GraphicsPresetSchema,
+  MasterPresetSchema,
+  MattePresetSchema,
+  PresetFormatSchema,
+  PresetLanguageSchema,
+  PresetSchema,
+  ReviewPresetSchema,
+  SoundPresetSchema,
+  TranscribePresetSchema,
+  VoicePresetSchema,
+} from './preset.js';
+export type {
+  BedPreset,
+  CameraPreset,
+  CaptionHighlights,
+  CaptionsPreset,
+  CreatorIdentity,
+  CutPreset,
+  GradePreset,
+  GraphicsPreset,
+  MasterPreset,
+  MattePreset,
+  Preset,
+  PresetFormat,
+  PresetLanguage,
+  ReviewPreset,
+  SoundPreset,
+  TranscribePreset,
+  VoicePreset,
+} from './preset.js';
+export { CueAtSchema, CueSchema, CuesSchema } from './cues.js';
+export type { Cue, CueAt, Cues } from './cues.js';
+export {
+  CaptionOverrideGroupSchema,
+  CaptionsOverridesSchema,
+  EditBedSchema,
+  EditCaptionsSchema,
+  EditExportItemSchema,
+  EditSchema,
+  EditSoundSchema,
+  MarkerSchema,
+  SegmentExpectSchema,
+  SegmentSchema,
+  SfxCueSchema,
+  ShotSchema,
+  SourceSchema,
+  TakesSchema,
+} from './edit.js';
+export type {
+  CaptionOverrideGroup,
+  CaptionsOverrides,
+  Edit,
+  EditBed,
+  EditCaptions,
+  EditExportItem,
+  EditSound,
+  EditSource,
+  Marker,
+  Segment,
+  SegmentExpect,
+  SfxCue,
+  Shot,
+  Takes,
+} from './edit.js';
+export { BlockDurationSchema, BlockManifestSchema, BlockVariableSchema } from './block.js';
+export type { BlockDuration, BlockManifest, BlockVariable } from './block.js';

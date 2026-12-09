@@ -1,0 +1,270 @@
+/**
+ * One command-line flag as data: its spelling, whether it takes a value,
+ * the value placeholder shown in help, any fixed choices, and whether it
+ * may be repeated. The CLI skeleton (P1.12) builds commander from this
+ * table instead of re-typing the frozen spellings of architecture section 7.
+ */
+export interface CliFlag {
+  name: string;
+  description: string;
+  takesValue: boolean;
+  valueName?: string;
+  choices?: readonly string[];
+  multiple?: boolean;
+}
+
+/**
+ * One invocable command entry as data. Subcommands are leaf entries with a
+ * space in the name (for example `blocks list`), matching how the command
+ * is typed after `cutroom`. Positional arguments stay in `args` as the
+ * usage text section 7 writes them.
+ */
+export interface CliCommand {
+  name: string;
+  description: string;
+  args?: string;
+  flags: readonly CliFlag[];
+}
+
+/**
+ * Flags accepted by every command (architecture section 7, global line).
+ */
+export const GLOBAL_FLAGS: readonly CliFlag[] = [
+  { name: '--json', description: 'Print one JSON envelope', takesValue: false },
+  { name: '--quiet', description: 'Print only findings and the result', takesValue: false },
+  { name: '--debug', description: 'Show stack traces for failures', takesValue: false },
+  { name: '--no-color', description: 'Disable coloured output', takesValue: false },
+  {
+    name: '--workspace',
+    description: 'Workspace folder to work in',
+    takesValue: true,
+    valueName: '<dir>',
+  },
+];
+
+/**
+ * Frozen exit codes (architecture section 7): success, findings with an
+ * error or a failed run, usage error, a human gate waiting, interrupted.
+ */
+export const EXIT_CODES = {
+  success: 0,
+  findingsError: 1,
+  usageError: 2,
+  humanGateWaiting: 3,
+  interrupted: 130,
+} as const;
+
+/**
+ * Inferred exit-code union: `0 | 1 | 2 | 3 | 130`.
+ */
+export type ExitCode = (typeof EXIT_CODES)[keyof typeof EXIT_CODES];
+
+/**
+ * Every command name and core flag of architecture section 7, as data only.
+ * Help text and behaviour belong to the command implementations (P1.12 on).
+ */
+export const COMMANDS: readonly CliCommand[] = [
+  { name: 'init', description: 'Create a workspace', args: '[dir]', flags: [] },
+  {
+    name: 'new',
+    description: 'Start a new reel or story edit',
+    args: '<reel|story> <creator> <slug>',
+    flags: [],
+  },
+  {
+    name: 'doctor',
+    description: 'Check the local setup, repairing it with --fix',
+    flags: [{ name: '--fix', description: 'Repair what can be repaired', takesValue: false }],
+  },
+  { name: 'lint', description: 'Statically check a path', args: '[path]', flags: [] },
+  {
+    name: 'check',
+    description: 'Lint plus one browser session of runtime audits',
+    args: '[path]',
+    flags: [
+      {
+        name: '--at',
+        description: 'Pipeline time to audit',
+        takesValue: true,
+        valueName: '<t>',
+        multiple: true,
+      },
+      { name: '--snapshots', description: 'Capture audit snapshots', takesValue: false },
+    ],
+  },
+  {
+    name: 'plan',
+    description: 'Show the run plan without executing it',
+    args: '[path]',
+    flags: [
+      { name: '--explain', description: 'Explain cache hits and misses', takesValue: false },
+      {
+        name: '--target',
+        description: 'Plan up to one node or asset',
+        takesValue: true,
+        valueName: '<node|asset>',
+      },
+    ],
+  },
+  {
+    name: 'run',
+    description: 'Execute the plan for an edit',
+    args: '[path]',
+    flags: [
+      {
+        name: '--until',
+        description: 'Run until this node',
+        takesValue: true,
+        valueName: '<node>',
+      },
+      {
+        name: '--from',
+        description: 'Run from this node, ancestors done or cached',
+        takesValue: true,
+        valueName: '<node>',
+      },
+      {
+        name: '--force',
+        description: 'Ignore the cache for this node',
+        takesValue: true,
+        valueName: '<node>',
+      },
+      {
+        name: '--jobs',
+        description: 'How many nodes may run at once',
+        takesValue: true,
+        valueName: 'N',
+      },
+      { name: '--no-cache', description: 'Ignore cached node results', takesValue: false },
+    ],
+  },
+  {
+    name: 'render',
+    description: 'Render one layer or frame range',
+    args: '[path]',
+    flags: [
+      {
+        name: '--layer',
+        description: 'Layer to render',
+        takesValue: true,
+        valueName: '<layer>',
+        choices: ['back', 'front', 'wall', 'full'],
+      },
+      {
+        name: '--frames',
+        description: 'Frame range to render, as a-b',
+        takesValue: true,
+        valueName: 'a-b',
+      },
+    ],
+  },
+  {
+    name: 'picks',
+    description: 'Open or inspect the picks gate',
+    args: '[path]',
+    flags: [
+      { name: '--open', description: 'Open the picks page', takesValue: false },
+      { name: '--read', description: 'Read the saved choices', takesValue: false },
+      { name: '--status', description: 'Show the gate status', takesValue: false },
+    ],
+  },
+  {
+    name: 'review',
+    description: 'Open or inspect the review page',
+    args: '[path]',
+    flags: [
+      { name: '--open', description: 'Open the review page', takesValue: false },
+      { name: '--status', description: 'Show the review server status', takesValue: false },
+      { name: '--stop', description: 'Stop the review server', takesValue: false },
+    ],
+  },
+  {
+    name: 'preview',
+    description: 'Inspect or control the preview server',
+    args: '[path]',
+    flags: [
+      { name: '--status', description: 'Show the preview server status', takesValue: false },
+      { name: '--stop', description: 'Stop the preview server', takesValue: false },
+      { name: '--list', description: 'List preview sessions', takesValue: false },
+    ],
+  },
+  {
+    name: 'stills',
+    description: 'Capture stills at the given times',
+    args: '[path]',
+    flags: [
+      {
+        name: '--at',
+        description: 'Time, frame, cut or anchor to capture',
+        takesValue: true,
+        valueName: '<time|frame|cut|anchor>',
+        multiple: true,
+      },
+    ],
+  },
+  {
+    name: 'preset explain',
+    description: 'Show each effective preset key and its origin layer',
+    args: '<creator>/<kind>',
+    flags: [
+      {
+        name: '--key',
+        description: 'Show only this key path',
+        takesValue: true,
+        valueName: '<keyPath>',
+      },
+    ],
+  },
+  {
+    name: 'schema',
+    description: 'Print the JSON Schema of a user file kind',
+    args: '<workspace|preset|edit|block|cues>',
+    flags: [],
+  },
+  { name: 'blocks list', description: 'List known graphics blocks', flags: [] },
+  { name: 'blocks lint', description: 'Check block manifests and compositions', flags: [] },
+  {
+    name: 'blocks add',
+    description: 'Add a registry block to the workspace',
+    args: '<registry-name>',
+    flags: [],
+  },
+  { name: 'blocks new', description: 'Scaffold a new block', args: '<name>', flags: [] },
+  { name: 'cache stats', description: 'Show cache size and counts', flags: [] },
+  {
+    name: 'cache prune',
+    description: 'Remove cache entries down to the size limit',
+    flags: [
+      {
+        name: '--max-size',
+        description: 'Cache size limit to prune to',
+        takesValue: true,
+        valueName: '20G',
+      },
+      { name: '--yes', description: 'Confirm the destructive prune', takesValue: false },
+    ],
+  },
+  { name: 'cache verify', description: 'Re-hash cached blobs and report damage', flags: [] },
+  { name: 'qa', description: 'Run export QA and cue QA checks', args: '[path]', flags: [] },
+  {
+    name: 'export-timeline',
+    description: 'Export the timeline in an interchange format',
+    args: '[path]',
+    flags: [
+      {
+        name: '--format',
+        description: 'Interchange format to write',
+        takesValue: true,
+        valueName: '<format>',
+        choices: ['otio', 'edl', 'fcpxml'],
+      },
+    ],
+  },
+  {
+    name: 'migrate',
+    description: 'Turn an old Studio edit folder into an edit spec',
+    args: '<old-edit-dir>',
+    flags: [],
+  },
+  { name: 'mcp', description: 'Start the MCP server on stdio', flags: [] },
+];
