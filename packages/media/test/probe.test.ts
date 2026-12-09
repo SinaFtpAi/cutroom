@@ -129,7 +129,7 @@ function audioStream(overrides: Record<string, unknown> = {}): Record<string, un
  * @param streams - Stream records to embed.
  * @returns The document as an untyped value, as `JSON.parse` would give.
  */
-function probeDocument(streams: Array<Record<string, unknown>>): unknown {
+function probeDocument(streams: Record<string, unknown>[]): unknown {
   return {
     streams,
     format: {
@@ -274,10 +274,7 @@ describe('parseProbeOutput', () => {
   it('derives frames from duration when the header count is missing', () => {
     const noCount = videoStream();
     delete noCount.nb_frames;
-    const probe = parseProbeOutput(
-      '/media/nocount.mp4',
-      probeDocument([noCount]),
-    );
+    const probe = parseProbeOutput('/media/nocount.mp4', probeDocument([noCount]));
     expect(probe.video?.reportedFrameCount).toBeNull();
     expect(probe.durationFrames).toBe(30);
   });
@@ -293,9 +290,7 @@ describe('parseProbeOutput', () => {
   it('handles audio-only media with no video fields and no Apple Log finding', () => {
     const probe = parseProbeOutput(
       '/media/tone.wav',
-      probeDocument([
-        audioStream({ index: 0, duration: '4.000000' }),
-      ]),
+      probeDocument([audioStream({ index: 0, duration: '4.000000' })]),
     );
     expect(probe.video).toBeNull();
     expect(probe.durationSeconds).toBe(4);
@@ -341,12 +336,33 @@ describe('probeMedia with synthetic media', () => {
     const appleRun = spawnSync(
       'ffmpeg',
       [
-        '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-bitexact',
-        '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=30:duration=1',
-        '-vf', 'setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709',
-        '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', '-crf', '28',
-        '-threads', '2', '-metadata', 'creation_time=',
-        '-metadata:s:v:0', 'com.apple.proapps.imageFormat=Apple Log',
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-bitexact',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc2=size=320x240:rate=30:duration=1',
+        '-vf',
+        'setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709',
+        '-an',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '28',
+        '-threads',
+        '2',
+        '-metadata',
+        'creation_time=',
+        '-metadata:s:v:0',
+        'com.apple.proapps.imageFormat=Apple Log',
         appleLogClip,
       ],
       { cwd: repoRoot, timeout: 120_000 },
@@ -359,10 +375,29 @@ describe('probeMedia with synthetic media', () => {
     const untaggedRun = spawnSync(
       'ffmpeg',
       [
-        '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-bitexact',
-        '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=30:duration=1',
-        '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', '-crf', '28',
-        '-threads', '2', '-metadata', 'creation_time=',
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-bitexact',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc2=size=320x240:rate=30:duration=1',
+        '-an',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '28',
+        '-threads',
+        '2',
+        '-metadata',
+        'creation_time=',
         untaggedClip,
       ],
       { cwd: repoRoot, timeout: 120_000 },

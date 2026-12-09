@@ -46,7 +46,7 @@ function asRecord(value: unknown, label: string): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error(`${label} must be a JSON object, got: ${JSON.stringify(value)}`);
   }
-  return value;
+  return value as Record<string, unknown>;
 }
 
 /**
@@ -177,53 +177,57 @@ describe('probeMedia against real RW footage (@real)', () => {
     const filePath = join(fixturesRoot, relativePath);
     const present = existsSync(filePath);
 
-    it.skipIf(!present)(`matches ffprobe for ${relativePath}`, async () => {
-      const direct = ffprobeDirect(filePath);
-      const probe = await probeMedia(filePath);
+    it.skipIf(!present)(
+      `matches ffprobe for ${relativePath}`,
+      async () => {
+        const direct = ffprobeDirect(filePath);
+        const probe = await probeMedia(filePath);
 
-      expect(probe.path).toBe(filePath);
-      expect(probe.formatName).toBe(stringField(direct.format, 'format_name'));
-      expect(probe.width).toBe(numberField(direct.video, 'width'));
-      expect(probe.height).toBe(numberField(direct.video, 'height'));
-      expect(probe.rotation).toBe(rotationOf(direct.video));
-      expect(probe.color).toEqual({
-        primaries: stringField(direct.video, 'color_primaries'),
-        transfer: stringField(direct.video, 'color_transfer'),
-        space: stringField(direct.video, 'color_space'),
-        range: stringField(direct.video, 'color_range'),
-      });
-      expect(probe.frameRate).toEqual(
-        rateField(direct.video.avg_frame_rate) ?? rateField(direct.video.r_frame_rate),
-      );
+        expect(probe.path).toBe(filePath);
+        expect(probe.formatName).toBe(stringField(direct.format, 'format_name'));
+        expect(probe.width).toBe(numberField(direct.video, 'width'));
+        expect(probe.height).toBe(numberField(direct.video, 'height'));
+        expect(probe.rotation).toBe(rotationOf(direct.video));
+        expect(probe.color).toEqual({
+          primaries: stringField(direct.video, 'color_primaries'),
+          transfer: stringField(direct.video, 'color_transfer'),
+          space: stringField(direct.video, 'color_space'),
+          range: stringField(direct.video, 'color_range'),
+        });
+        expect(probe.frameRate).toEqual(
+          rateField(direct.video.avg_frame_rate) ?? rateField(direct.video.r_frame_rate),
+        );
 
-      const streamDuration = numberField(direct.video, 'duration');
-      const formatDuration = numberField(direct.format, 'duration');
-      const expectedDuration = streamDuration ?? formatDuration;
-      expect(probe.durationSeconds).toBe(expectedDuration);
+        const streamDuration = numberField(direct.video, 'duration');
+        const formatDuration = numberField(direct.format, 'duration');
+        const expectedDuration = streamDuration ?? formatDuration;
+        expect(probe.durationSeconds).toBe(expectedDuration);
 
-      const reportedCount = numberField(direct.video, 'nb_frames');
-      expect(probe.video?.reportedFrameCount).toBe(reportedCount);
+        const reportedCount = numberField(direct.video, 'nb_frames');
+        expect(probe.video?.reportedFrameCount).toBe(reportedCount);
 
-      // The frame count must agree with duration times rate, or with a
-      // sane header count within rounding distance of it (the RW-1
-      // KOTK8601 header count is 271 for 17284 packets, so the header
-      // value alone is never trusted blindly).
-      const rate = rateField(direct.video.avg_frame_rate) ?? rateField(direct.video.r_frame_rate);
-      if (rate !== null && expectedDuration !== null && expectedDuration >= 0) {
-        const computedFrames = Math.round((expectedDuration * rate.num) / rate.den);
-        const headerIsSane =
-          reportedCount !== null && Math.abs(reportedCount - computedFrames) <= 2;
-        expect(Number(probe.durationFrames)).toBe(headerIsSane ? reportedCount : computedFrames);
-      }
-      expect(Number(probe.durationFrames)).toBeGreaterThan(0);
+        // The frame count must agree with duration times rate, or with a
+        // sane header count within rounding distance of it (the RW-1
+        // KOTK8601 header count is 271 for 17284 packets, so the header
+        // value alone is never trusted blindly).
+        const rate = rateField(direct.video.avg_frame_rate) ?? rateField(direct.video.r_frame_rate);
+        if (rate !== null && expectedDuration !== null && expectedDuration >= 0) {
+          const computedFrames = Math.round((expectedDuration * rate.num) / rate.den);
+          const headerIsSane =
+            reportedCount !== null && Math.abs(reportedCount - computedFrames) <= 2;
+          expect(Number(probe.durationFrames)).toBe(headerIsSane ? reportedCount : computedFrames);
+        }
+        expect(Number(probe.durationFrames)).toBeGreaterThan(0);
 
-      if (direct.audio !== null) {
-        expect(probe.audio?.channels).toBe(numberField(direct.audio, 'channels'));
-        expect(probe.audio?.sampleRate).toBe(numberField(direct.audio, 'sample_rate'));
-      } else {
-        expect(probe.audio).toBeNull();
-      }
-    }, 180_000);
+        if (direct.audio !== null) {
+          expect(probe.audio?.channels).toBe(numberField(direct.audio, 'channels'));
+          expect(probe.audio?.sampleRate).toBe(numberField(direct.audio, 'sample_rate'));
+        } else {
+          expect(probe.audio).toBeNull();
+        }
+      },
+      180_000,
+    );
   }
 
   it('finds the RW footage the manifest promises, when the fixtures root exists', () => {
