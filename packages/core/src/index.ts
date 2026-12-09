@@ -5,10 +5,40 @@
  */
 export const packageName = '@cutroom/core' as const;
 
-export { frameToSeconds, secondsToFrame } from './time.js';
+export {
+  RATE_23_976,
+  RATE_29_97,
+  RATE_59_94,
+  frameRange,
+  frameToSeconds,
+  intersectRanges,
+  rangeContains,
+  rangeLength,
+  rangesOverlap,
+  secondsToFrame,
+  shiftRange,
+  toFrame,
+} from './time.js';
 export type { Frame, FrameRange, Rate } from './time.js';
-export { FINDINGS, NOT_IMPLEMENTED_CODE, CutroomError, notImplemented } from './findings.js';
-export type { Finding, FindingSink, Location, Severity } from './findings.js';
+export {
+  FINDING_CODE_RANGES,
+  FINDINGS,
+  NOT_IMPLEMENTED_CODE,
+  CutroomError,
+  FindingSchema,
+  LocationSchema,
+  finding,
+  notImplemented,
+} from './findings.js';
+export type {
+  Finding,
+  FindingCodeRange,
+  FindingRegistryEntry,
+  FindingSink,
+  Location,
+  Severity,
+} from './findings.js';
+export { ENVELOPE_VERSION, EnvelopeSchema, envelope, makeEnvelopeSchema } from './envelope.js';
 export type { Envelope } from './envelope.js';
 export { cacheKey } from './graph.js';
 export type {

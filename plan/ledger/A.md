@@ -25,3 +25,13 @@ Formats:
 - 2026-12-09T22:40Z Proposal: add zod 4.6.7 (MIT, ~7.5 MB, §3/§4 source of truth via z.toJSONSchema) to plan/decisions.md — required by P1.01 — affects P1.01, P1.05.
 - 2026-12-09T22:40Z FIX P1.01 round=1 sent=fix CueAtSchema refine & negative tests, pin Logger/FindingSink/Location/Finding/Asset/NodeKind/BridgeLogLine types, exact CLI command list, deduplicate CR-E0001 hint, trim unused pkg deps
 - 2026-12-09T22:44Z DONE P1.01 merge=1835842 tests=bash scripts/ci.sh (100 TS + 22 py + licences + secrets) -> pass
+- 2026-12-09T22:45Z START P1.02 worker=w-p1-02 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.02
+- 2026-12-09T22:45Z START P1.03 worker=w-p1-03 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.03
+- 2026-12-09T22:55Z REVIEW P1.02 verdict=approve-with-notes findings=6(minor) file=pane:w1:p6D
+- 2026-12-09T22:55Z Ruling LA-3: Accept P1.02 helper names (rangeLength, rangeContains, rangesOverlap, intersectRanges, shiftRange, toFrame, frameRange, RATE_59_94) and allow time.ts at 441 lines — clearer than generic words and single-file scope — low cost.
+- 2026-12-09T22:55Z Proposal: add fast-check 4.11.0 (MIT, ~1.2 MB, devDependency in @cutroom/core for property tests per D-10) to plan/decisions.md — required by P1.02 — affects P1.02, P1.06, P1.07, P1.08.
+- 2026-12-09T22:55Z DONE P1.02 merge=5e2a947 tests=COVERAGE_ENFORCE=1 core (129/129, 100% time.ts) && pnpm -r test -> pass
+- 2026-12-09T22:57Z START P1.07 worker=w-p1-07 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.07
+- 2026-12-09T23:00Z REVIEW P1.03 verdict=approve findings=6(minor) file=pane:w1:p6E
+- 2026-12-09T23:00Z DONE P1.03 merge=56ed392 tests=COVERAGE_ENFORCE=1 core (153/153, 100%) && pnpm -r test -> pass
+- 2026-12-09T23:01Z START P1.04 worker=w-p1-04 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.04
