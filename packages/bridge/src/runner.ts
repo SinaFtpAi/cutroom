@@ -1,0 +1,354 @@
+import { CutroomError, finding } from '@cutroom/core';
+
+import type { BridgeLogLine, BridgeRequest, BridgeResponse } from './protocol.js';
+import { BRIDGE_PROTOCOL_VERSION, BridgeLogLineSchema, BridgeResponseSchema } from './protocol.js';
+import type { ProcessCommand } from './spawn.js';
+import { spawnCaptured } from './spawn.js';
+
+/**
+ * A process command for the bridge runner: the frozen `uv run` of a
+ * Python tool by default, or an explicit override in tests.
+ */
+export type BridgeCommand = ProcessCommand;
+
+/**
+ * Everything one bridge invocation needs: which tool operation to run,
+ * the request fields of architecture section 6, and the run limits.
+ */
+export interface RunBridgeOptions {
+  /** Tool directory name under `py/tools`, such as `echo`. */
+  tool: string;
+  /** Operation name the tool should perform, such as `echo`. */
+  operation: string;
+  /** Operation params, validated by the tool's own request model. */
+  params: Record<string, unknown>;
+  /** Input name to file path, for every input the operation declared. */
+  inputs: Record<string, string>;
+  /** Folder the tool moves its finished outputs into. */
+  outDir: string;
+  /** Scratch folder the tool writes outputs to while running. */
+  tmpDir: string;
+  /** Repository root holding `py/tools`; the process cwd when unset. */
+  cwd?: string | undefined;
+  /** Command override; defaults to {@link bridgeToolCommand}. */
+  command?: BridgeCommand | undefined;
+  /** Milliseconds before the tool is timed out; see {@link DEFAULT_TIMEOUT_MS}. */
+  timeoutMs?: number | undefined;
+  /** Milliseconds between SIGTERM and SIGKILL; defaults to 10 s (section 6). */
+  killGraceMs?: number | undefined;
+  /** Node memory cap in megabytes, forwarded to the spawn helper. */
+  memoryMb?: number | undefined;
+  /** Cancellation signal forwarded to the spawn helper. */
+  signal?: AbortSignal | undefined;
+  /** Extra environment for the tool; secrets travel here, never in argv. */
+  env?: Record<string, string> | undefined;
+  /** Receives each JSON log line the tool writes to stderr, in order. */
+  onLog?: ((line: BridgeLogLine) => void) | undefined;
+}
+
+/**
+ * Default tool timeout: ten minutes. Long tools (transcription,
+ * enhancement) pass an explicit larger `timeoutMs` from their node
+ * resources; a missing timeout must never hang a run forever.
+ */
+const DEFAULT_TIMEOUT_MS = 600_000;
+
+/**
+ * SIGTERM-to-SIGKILL grace from architecture section 6: cancel with
+ * SIGTERM, then SIGKILL after 10 s.
+ */
+const DEFAULT_KILL_GRACE_MS = 10_000;
+
+/**
+ * Characters of a malformed stdout kept in finding data. Enough to
+ * diagnose a bad response without flooding the run log.
+ */
+const STDOUT_SNIPPET_LIMIT = 1000;
+
+/**
+ * Builds the frozen command that runs one Python tool operation
+ * (architecture section 6):
+ * `uv run --frozen --project py/tools/<tool> python -m <package>.cutroom_node <operation>`.
+ * The Python package name is the tool directory name with hyphens
+ * replaced by underscores, so `voice-clean` runs as `voice_clean`.
+ *
+ * @param tool - Tool directory name under `py/tools`.
+ * @param operation - Operation the tool should perform.
+ * @returns The `uv` command for this tool and operation.
+ */
+export function bridgeToolCommand(tool: string, operation: string): BridgeCommand {
+  const packageName = tool.replaceAll('-', '_');
+  return {
+    executable: 'uv',
+    args: [
+      'run',
+      '--frozen',
+      '--project',
+      `py/tools/${tool}`,
+      'python',
+      '-m',
+      `${packageName}.cutroom_node`,
+      operation,
+    ],
+  };
+}
+
+/**
+ * Builds the registered process-failure error for one bridge run.
+ *
+ * @param message - One sentence naming what went wrong.
+ * @param data - Machine-readable details attached to the finding.
+ * @returns A `CR-E2001` CutroomError carrying the finding.
+ */
+function processFailure(message: string, data: Record<string, unknown>): CutroomError {
+  return new CutroomError(finding('CR-E2001', { message, data }));
+}
+
+/**
+ * Reads a caught unknown value as its message.
+ *
+ * @param error - Value caught from JSON parsing or serialization.
+ * @returns The error message, or a generic line for non-Error values.
+ */
+function errorDetail(error: unknown): string {
+  return error instanceof Error ? error.message : 'Unknown error.';
+}
+
+/**
+ * Forwards one stderr line to the run log when it is a JSON log line.
+ * Plain diagnostic text stays in the stderr tail for finding data; it
+ * is never forwarded as if it were a structured log record.
+ *
+ * @param line - One complete stderr line from the tool.
+ * @param onLog - Optional log sink from the run options.
+ */
+function forwardLogLine(line: string, onLog: RunBridgeOptions['onLog']): void {
+  if (onLog === undefined) {
+    return;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line) as unknown;
+  } catch {
+    return;
+  }
+  const validated = BridgeLogLineSchema.safeParse(parsed);
+  if (!validated.success) {
+    return;
+  }
+  onLog(validated.data);
+}
+
+/**
+ * Rebuilds a parsed JSON value without `undefined` object values.
+ *
+ * The zod boundary schema already validated the shape. Its inferred
+ * output types mark optional keys as `| undefined`, which the frozen
+ * interfaces (under `exactOptionalPropertyTypes`) reject, even though
+ * parsed objects never carry undefined-valued keys at runtime. This
+ * normalises the validated value onto the frozen interface shape.
+ *
+ * @param value - Validated parsed JSON value.
+ * @returns The same value with undefined-valued keys removed.
+ */
+function stripUndefinedValues(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedValues(item));
+  }
+  if (typeof value === 'object' && value !== null) {
+    const stripped: Record<string, unknown> = {};
+    for (const [key, entryValue] of Object.entries(value)) {
+      if (entryValue !== undefined) {
+        stripped[key] = stripUndefinedValues(entryValue);
+      }
+    }
+    return stripped;
+  }
+  return value;
+}
+
+/**
+ * Checks the exit code against the response the tool reported, per
+ * architecture section 6: exit 0 pairs with `ok: true`, and exit 1
+ * pairs with `ok: false` plus at least one error finding.
+ *
+ * @param responseOk - The `ok` flag of the validated response.
+ * @param hasErrorFinding - Whether any finding has error severity.
+ * @param exitCode - The process exit code.
+ * @returns True when the pairing matches the frozen protocol.
+ */
+function hasConsistentExit(
+  responseOk: boolean,
+  hasErrorFinding: boolean,
+  exitCode: number,
+): boolean {
+  if (exitCode === 0) {
+    return responseOk;
+  }
+  return !responseOk && hasErrorFinding;
+}
+
+/**
+ * Runs one Python bridge operation and returns its response.
+ *
+ * The request is the single JSON object of architecture section 6 on
+ * stdin; the response is the single JSON object on stdout, parsed with
+ * the zod boundary schema before its findings or output paths are
+ * trusted. A well-formed response is returned as-is, including an
+ * `ok: false` tool failure with its findings intact for the caller to
+ * route. Protocol-level failures throw a `CutroomError`: timeouts as
+ * `CR-E2002` (constructed directly until Lane A registers the code),
+ * and crashes, spawn failures, aborts, unparseable or invalid stdout
+ * and exit-code mismatches as `CR-E2001` with the stderr tail in
+ * `data`. JSON stderr lines are forwarded to `onLog` in order.
+ *
+ * @param options - Tool, operation, request fields and run limits.
+ * @returns The validated bridge response from the tool.
+ * @throws {CutroomError} `CR-E2002` on timeout; `CR-E2001` on crash,
+ *   spawn failure, abort, invalid stdout or an exit mismatch.
+ */
+export async function runBridgeNode(options: RunBridgeOptions): Promise<BridgeResponse> {
+  const command = options.command ?? bridgeToolCommand(options.tool, options.operation);
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const request: BridgeRequest = {
+    protocol: BRIDGE_PROTOCOL_VERSION,
+    operation: options.operation,
+    params: options.params,
+    inputs: options.inputs,
+    out_dir: options.outDir,
+    tmp_dir: options.tmpDir,
+  };
+  let input: string;
+  try {
+    input = JSON.stringify(request);
+  } catch (error) {
+    throw processFailure(
+      `Bridge request for tool "${options.tool}" operation "${options.operation}" could not be serialized to JSON.`,
+      {
+        reason: 'unserializable-request',
+        tool: options.tool,
+        operation: options.operation,
+        detail: errorDetail(error),
+      },
+    );
+  }
+
+  const outcome = await spawnCaptured(command, {
+    input,
+    cwd: options.cwd,
+    env: { ...process.env, ...(options.env ?? {}) },
+    timeoutMs,
+    killGraceMs: options.killGraceMs ?? DEFAULT_KILL_GRACE_MS,
+    memoryMb: options.memoryMb,
+    signal: options.signal,
+    onStderrLine: (line) => {
+      forwardLogLine(line, options.onLog);
+    },
+  });
+
+  if (outcome.timedOut) {
+    throw new CutroomError({
+      code: 'CR-E2002',
+      severity: 'error',
+      message: `Python tool "${options.tool}" operation "${options.operation}" timed out after ${String(timeoutMs)} ms.`,
+      hint: 'Increase the timeout for this node, or fix the tool so it finishes sooner.',
+      data: {
+        tool: options.tool,
+        operation: options.operation,
+        timeoutMs,
+        stderrTail: outcome.stderrTail,
+      },
+    });
+  }
+  if (outcome.aborted) {
+    throw processFailure(
+      `Python tool "${options.tool}" operation "${options.operation}" was aborted.`,
+      {
+        reason: 'aborted',
+        aborted: true,
+        tool: options.tool,
+        operation: options.operation,
+        exitCode: outcome.exitCode,
+        signal: outcome.signal,
+        stderrTail: outcome.stderrTail,
+      },
+    );
+  }
+  if (outcome.spawnError !== null) {
+    throw processFailure(
+      `Python tool "${options.tool}" operation "${options.operation}" could not be started.`,
+      {
+        reason: 'spawn-failed',
+        tool: options.tool,
+        operation: options.operation,
+        error: outcome.spawnError,
+        exitCode: outcome.exitCode,
+        stderrTail: outcome.stderrTail,
+      },
+    );
+  }
+  if (outcome.exitCode !== 0 && outcome.exitCode !== 1) {
+    throw processFailure(
+      `Python tool "${options.tool}" operation "${options.operation}" crashed with exit code ${String(outcome.exitCode)}.`,
+      {
+        reason: 'crash',
+        tool: options.tool,
+        operation: options.operation,
+        exitCode: outcome.exitCode,
+        signal: outcome.signal,
+        stderrTail: outcome.stderrTail,
+      },
+    );
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(outcome.stdout) as unknown;
+  } catch (error) {
+    throw processFailure(
+      `Python tool "${options.tool}" operation "${options.operation}" did not print one JSON response.`,
+      {
+        reason: 'invalid-json',
+        tool: options.tool,
+        operation: options.operation,
+        exitCode: outcome.exitCode,
+        detail: errorDetail(error),
+        stdout: outcome.stdout.slice(0, STDOUT_SNIPPET_LIMIT),
+        stderrTail: outcome.stderrTail,
+      },
+    );
+  }
+  const validated = BridgeResponseSchema.safeParse(parsed);
+  if (!validated.success) {
+    throw processFailure(
+      `Python tool "${options.tool}" operation "${options.operation}" printed a response outside the bridge protocol.`,
+      {
+        reason: 'invalid-response',
+        tool: options.tool,
+        operation: options.operation,
+        exitCode: outcome.exitCode,
+        issues: validated.error.issues.map((issue) => ({
+          path: issue.path.map((part) => String(part)).join('.'),
+          message: issue.message,
+        })),
+        stderrTail: outcome.stderrTail,
+      },
+    );
+  }
+  const response = validated.data;
+  const hasErrorFinding = response.findings.some((item) => item.severity === 'error');
+  if (!hasConsistentExit(response.ok, hasErrorFinding, outcome.exitCode)) {
+    throw processFailure(
+      `Python tool "${options.tool}" operation "${options.operation}" paired exit code ${String(outcome.exitCode)} with an inconsistent response.`,
+      {
+        reason: 'exit-mismatch',
+        tool: options.tool,
+        operation: options.operation,
+        exitCode: outcome.exitCode,
+        ok: response.ok,
+        stderrTail: outcome.stderrTail,
+      },
+    );
+  }
+  return stripUndefinedValues(response) as BridgeResponse;
+}

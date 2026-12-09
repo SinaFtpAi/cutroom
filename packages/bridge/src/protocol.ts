@@ -1,4 +1,5 @@
-import type { Finding } from '@cutroom/core';
+import { FindingSchema, type Finding } from '@cutroom/core';
+import { z } from 'zod';
 
 /**
  * Version of the Python bridge protocol (architecture section 6).
@@ -46,3 +47,40 @@ export interface BridgeLogLine {
   msg: string;
   [key: string]: unknown;
 }
+
+/**
+ * Boundary schema for {@link BridgeRequest}: the one JSON object crossing
+ * into a Python tool on stdin is parsed with this before the tool trusts
+ * it, and the runner builds requests that satisfy it.
+ */
+export const BridgeRequestSchema = z.strictObject({
+  protocol: z.literal(BRIDGE_PROTOCOL_VERSION),
+  operation: z.string().min(1),
+  params: z.record(z.string(), z.unknown()),
+  inputs: z.record(z.string(), z.string()),
+  out_dir: z.string().min(1),
+  tmp_dir: z.string().min(1),
+});
+
+/**
+ * Boundary schema for {@link BridgeResponse}: the one JSON object a
+ * Python tool prints on stdout is parsed with this before its findings
+ * or output paths are trusted inside a node.
+ */
+export const BridgeResponseSchema = z.strictObject({
+  protocol: z.literal(BRIDGE_PROTOCOL_VERSION),
+  ok: z.boolean(),
+  outputs: z.record(z.string(), z.string()),
+  findings: z.array(FindingSchema),
+  tool_version: z.string().min(1),
+});
+
+/**
+ * Boundary schema for {@link BridgeLogLine}: stderr lines from a tool
+ * that parse as JSON with string `level` and `msg` are forwarded to the
+ * run log; extra tool-specific fields pass through untouched.
+ */
+export const BridgeLogLineSchema = z.looseObject({
+  level: z.string().min(1),
+  msg: z.string(),
+});
