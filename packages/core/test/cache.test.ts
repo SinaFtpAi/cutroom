@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, utimesSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -47,7 +47,7 @@ function sha256Hex(data: Uint8Array | string): string {
  * @param run - The call expected to throw a {@link CutroomError}.
  * @returns The caught error, typed for assertions on its finding code.
  */
-async function catchCutroomError(run: () => Promise<unknown>): Promise<CutroomError> {
+async function catchCutroomError(run: () => unknown): Promise<CutroomError> {
   let caughtError: unknown = null;
   try {
     await run();
@@ -105,21 +105,25 @@ interface ChildOutcome {
  */
 function spawnWriterChild(rootDirectory: string, childTag: string): Promise<ChildOutcome> {
   return new Promise<ChildOutcome>((resolvePromise, rejectPromise) => {
-    const childProcess = spawn(process.execPath, [vitestCliPath, 'run', 'test/cache-child.test.ts'], {
-      cwd: packageRoot,
-      env: {
-        ...process.env,
-        CUTROOM_CACHE_CHILD_ROOT: rootDirectory,
-        CUTROOM_CACHE_CHILD_TAG: childTag,
-        // The child must not inherit the parent coverage gate: it only
-        // exercises a slice of the store, so coverage thresholds would
-        // fail it for the wrong reason.
-        COVERAGE_ENFORCE: '0',
+    const childProcess = spawn(
+      process.execPath,
+      [vitestCliPath, 'run', 'test/cache-child.test.ts'],
+      {
+        cwd: packageRoot,
+        env: {
+          ...process.env,
+          CUTROOM_CACHE_CHILD_ROOT: rootDirectory,
+          CUTROOM_CACHE_CHILD_TAG: childTag,
+          // The child must not inherit the parent coverage gate: it only
+          // exercises a slice of the store, so coverage thresholds would
+          // fail it for the wrong reason.
+          COVERAGE_ENFORCE: '0',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: 60_000,
+        killSignal: 'SIGKILL',
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 60_000,
-      killSignal: 'SIGKILL',
-    });
+    );
     let stdout = '';
     let stderr = '';
     childProcess.stdout.setEncoding('utf8');
@@ -201,7 +205,7 @@ describe('content store (P1.08)', () => {
     });
 
     it('rejects params canonical JSON cannot represent', async () => {
-      const error = await catchCutroomError(async () =>
+      const error = await catchCutroomError(() =>
         cacheKey({ ...sampleCacheKeyInput, params: { gain: Number.NaN } }),
       );
       expect(error.finding.code).toBe('CR-E4501');
@@ -252,6 +256,7 @@ describe('content store (P1.08)', () => {
 
     it('stores a streamed blob under the hash of its concatenated chunks', async () => {
       async function* chunks(): AsyncGenerator<Uint8Array> {
+        await Promise.resolve();
         yield new TextEncoder().encode('streamed-');
         yield new TextEncoder().encode('content');
       }
@@ -285,6 +290,7 @@ describe('content store (P1.08)', () => {
       // killed halfway through its temp file: the partial bytes must
       // never become visible at the blob's final path.
       async function* failingChunks(): AsyncGenerator<Uint8Array> {
+        await Promise.resolve();
         yield new TextEncoder().encode('partial-');
         throw new Error('simulated crash mid-write');
       }
@@ -303,6 +309,7 @@ describe('content store (P1.08)', () => {
       const abortController = new AbortController();
       abortController.abort();
       async function* chunks(): AsyncGenerator<Uint8Array> {
+        await Promise.resolve();
         yield new TextEncoder().encode('aborted content');
       }
       const error = await catchCutroomError(async () =>
@@ -331,7 +338,10 @@ describe('content store (P1.08)', () => {
         voice: voiceBlob.sha256,
         master: mixedBlob.sha256,
       });
-      expect(entry).toEqual({ key, outputs: { master: mixedBlob.sha256, voice: voiceBlob.sha256 } });
+      expect(entry).toEqual({
+        key,
+        outputs: { master: mixedBlob.sha256, voice: voiceBlob.sha256 },
+      });
       const indexRaw = JSON.parse(await readFile(store.actionPath(key), 'utf8')) as unknown;
       expect(indexRaw).toEqual(entry);
 
@@ -511,48 +521,44 @@ describe('content store (P1.08)', () => {
   });
 
   describe('concurrent writers', () => {
-    it(
-      'keeps every entry when two child processes write at once',
-      async () => {
-        const childTags = ['alpha', 'beta'];
-        const outcomes = await Promise.all(
-          childTags.map((childTag) => spawnWriterChild(rootDirectory, childTag)),
-        );
-        for (const [index, outcome] of outcomes.entries()) {
-          expect(
-            outcome.code,
-            `child ${childTags[index]} stdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`,
-          ).toBe(0);
-        }
+    it('keeps every entry when two child processes write at once', async () => {
+      const childTags = ['alpha', 'beta'];
+      const outcomes = await Promise.all(
+        childTags.map((childTag) => spawnWriterChild(rootDirectory, childTag)),
+      );
+      for (const [index, outcome] of outcomes.entries()) {
+        expect(
+          outcome.code,
+          `child ${childTags[index] ?? 'unknown'} stdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`,
+        ).toBe(0);
+      }
 
-        // 25 own blobs per child plus the 3 shared blobs both children
-        // deduplicate, and 25 actions per child.
-        const report = await store.verify();
-        expect(report).toEqual({
-          blobsChecked: 53,
-          actionsChecked: 50,
-          corruptBlobs: [],
-          corruptActions: [],
-          missingBlobs: [],
-        });
+      // 25 own blobs per child plus the 3 shared blobs both children
+      // deduplicate, and 25 actions per child.
+      const report = await store.verify();
+      expect(report).toEqual({
+        blobsChecked: 53,
+        actionsChecked: 50,
+        corruptBlobs: [],
+        corruptActions: [],
+        missingBlobs: [],
+      });
 
-        for (const childTag of childTags) {
-          for (let iteration = 0; iteration < 25; iteration += 1) {
-            const key = cacheKey({
-              kind: 'concurrent-writer-child',
-              kindVersion: '1',
-              params: { child: childTag, iteration },
-              inputs: [sha256Hex(`shared-blob-${String(iteration % 3)}`)],
-              tools: { writer: 'cache-child-test' },
-            });
-            const entry = await store.getAction(key);
-            expect(entry?.outputs['data']).toBe(
-              sha256Hex(`child-${childTag}-blob-${String(iteration)}`),
-            );
-          }
+      for (const childTag of childTags) {
+        for (let iteration = 0; iteration < 25; iteration += 1) {
+          const key = cacheKey({
+            kind: 'concurrent-writer-child',
+            kindVersion: '1',
+            params: { child: childTag, iteration },
+            inputs: [sha256Hex(`shared-blob-${String(iteration % 3)}`)],
+            tools: { writer: 'cache-child-test' },
+          });
+          const entry = await store.getAction(key);
+          expect(entry?.outputs.data).toBe(
+            sha256Hex(`child-${childTag}-blob-${String(iteration)}`),
+          );
         }
-      },
-      120_000,
-    );
+      }
+    }, 120_000);
   });
 });

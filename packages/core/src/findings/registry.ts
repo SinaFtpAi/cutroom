@@ -118,6 +118,37 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Process failed',
     hint: 'Read the process output in the finding data and fix the failing tool or its inputs.',
   },
+  'CR-E2002': {
+    severity: 'error',
+    title: 'Process timed out',
+    hint: 'Increase the timeout for the process or fix the slow tool, then run again.',
+  },
+  // Media errors (E3xxx).
+  'CR-E3001': {
+    severity: 'error',
+    title: 'Media file is corrupt',
+    hint: 'Check that the media file plays correctly, or copy it again from its source.',
+  },
+  'CR-E3002': {
+    severity: 'error',
+    title: 'Media file is missing',
+    hint: 'Fix the path to name a media file that exists.',
+  },
+  'CR-E3003': {
+    severity: 'error',
+    title: 'Media probe failed',
+    hint: 'Read the probe output in the finding data and check the media file with ffprobe.',
+  },
+  'CR-E3101': {
+    severity: 'error',
+    title: 'Encoded frame count mismatch',
+    hint: 'Re-encode with the exact frame count and frame rate the edit expects.',
+  },
+  'CR-I3001': {
+    severity: 'info',
+    title: 'Media detail is unknown',
+    hint: 'Set the media detail explicitly, or check the source file metadata.',
+  },
   // Graph, timeline and run errors (E4xxx).
   'CR-E4101': {
     severity: 'error',
@@ -153,5 +184,38 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     severity: 'error',
     title: 'Node kind is not implemented',
     hint: 'Use a node kind that Cutroom implements, or implement the missing kind first.',
+  },
+  // Cache and canonical JSON errors (E45xx, registered by P1.08).
+  'CR-E4501': {
+    severity: 'error',
+    title: 'Value cannot be written as canonical JSON',
+    hint: 'Pass only plain JSON data with finite numbers.',
+  },
+  'CR-E4502': {
+    severity: 'error',
+    title: 'Cache entry is corrupt',
+    hint: 'Run cutroom cache prune to remove the corrupt entry, then run again.',
+  },
+  'CR-E4503': {
+    severity: 'error',
+    title: 'Cache store operation failed',
+    hint: 'Read the reported path and error, fix the disk or permission problem, then run again.',
+  },
+  'CR-E4504': {
+    severity: 'error',
+    title: 'Invalid cache key or hash',
+    hint: 'Pass a 64 character lowercase hex cache key or hash from cacheKey or a blob.',
+  },
+  // Machine and doctor errors (E9xxx).
+  'CR-E9101': {
+    severity: 'error',
+    title: 'Process exceeded its memory cap',
+    hint: 'Raise the memory limit for this node in its preset, or split the work into smaller steps.',
+  },
+  // Text and caption warnings (W5xxx).
+  'CR-W5101': {
+    severity: 'warning',
+    title: 'Word starts late after a pause',
+    hint: 'Check the alignment of the word against the voice onset after the pause.',
   },
 };

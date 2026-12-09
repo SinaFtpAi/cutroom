@@ -154,21 +154,25 @@ describe('cache keys and blobs (property)', () => {
   });
 
   it('stores arbitrary bytes under their SHA-256 and reads them back', async () => {
-    await fc.assert(
-      fc.property(fc.uint8Array({ minLength: 0, maxLength: 512 }), async (bytes) => {
-        const blobRef = await store.putBlob(bytes);
-        if (blobRef.sha256 !== sha256Hex(bytes) || blobRef.bytes !== bytes.length) {
-          return false;
-        }
-        const readBack = await store.readBlob(blobRef.sha256);
-        if (readBack === null || Buffer.compare(readBack, Buffer.from(bytes)) !== 0) {
-          return false;
-        }
-        const fetchedRef = await store.getBlob(blobRef.sha256);
-        return fetchedRef?.path === blobRef.path;
-      }),
-      { seed: 20261228, numRuns: 100 },
-    );
+    // Sampled values run through a plain sequential loop instead of an
+    // async fast-check predicate: every case is an asynchronous file
+    // write, and shrinking a failing predicate would interleave live
+    // writes with their own re-runs. Sampling keeps the same generated
+    // coverage with one write clearly finished before the next starts.
+    const sampledBytesCases = fc.sample(fc.uint8Array({ minLength: 0, maxLength: 512 }), {
+      seed: 20261228,
+      numRuns: 100,
+    });
+    for (const bytes of sampledBytesCases) {
+      const blobRef = await store.putBlob(bytes);
+      expect(blobRef.sha256).toBe(sha256Hex(bytes));
+      expect(blobRef.bytes).toBe(bytes.length);
+      const readBack = await store.readBlob(blobRef.sha256);
+      expect(readBack).not.toBeNull();
+      expect(Buffer.compare(readBack ?? new Uint8Array(), Buffer.from(bytes))).toBe(0);
+      const fetchedRef = await store.getBlob(blobRef.sha256);
+      expect(fetchedRef?.path).toBe(blobRef.path);
+    }
     expect(storeRootDirectory).not.toBe('');
   });
 });

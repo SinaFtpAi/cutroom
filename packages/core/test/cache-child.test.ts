@@ -13,10 +13,10 @@ const WRITES_PER_CHILD = 25;
  * Shared store root passed by the parent test through the environment.
  * Absent in a normal suite run, where this file is skipped entirely.
  */
-const childRootDirectory = process.env['CUTROOM_CACHE_CHILD_ROOT'];
+const childRootDirectory = process.env.CUTROOM_CACHE_CHILD_ROOT;
 
 /** Per-child tag passed by the parent test, so children write distinct keys. */
-const childTag = process.env['CUTROOM_CACHE_CHILD_TAG'] ?? 'child';
+const childTag = process.env.CUTROOM_CACHE_CHILD_TAG ?? 'child';
 
 /**
  * Whether this process is a writer child spawned by the concurrent-writer
@@ -26,7 +26,11 @@ const isWriterChild = childRootDirectory !== undefined && childRootDirectory !==
 
 describe.skipIf(!isWriterChild)('content store concurrent writer child', () => {
   it('writes blobs and actions into the shared store', async () => {
-    const store = new ContentStore(childRootDirectory);
+    const rootDirectory = childRootDirectory ?? '';
+    if (rootDirectory === '') {
+      throw new Error('writer child requires CUTROOM_CACHE_CHILD_ROOT');
+    }
+    const store = new ContentStore(rootDirectory);
     for (let iteration = 0; iteration < WRITES_PER_CHILD; iteration += 1) {
       const sharedBlob = await store.putBlob(`shared-blob-${String(iteration % 3)}`);
       const ownBlob = await store.putBlob(`child-${childTag}-blob-${String(iteration)}`);
@@ -39,7 +43,7 @@ describe.skipIf(!isWriterChild)('content store concurrent writer child', () => {
       });
       await store.putAction(key, { data: ownBlob.sha256, shared: sharedBlob.sha256 });
       const entry = await store.getAction(key);
-      expect(entry?.outputs['data']).toBe(ownBlob.sha256);
+      expect(entry?.outputs.data).toBe(ownBlob.sha256);
     }
   });
 });

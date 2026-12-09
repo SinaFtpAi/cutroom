@@ -26,7 +26,9 @@ function catchCutroomError(run: () => unknown): CutroomError {
 describe('canonicalJson', () => {
   it('sorts object keys and writes no whitespace', () => {
     expect(canonicalJson({ b: 1, a: 2 })).toBe('{"a":2,"b":1}');
-    expect(canonicalJson({ z: { d: 4, c: 3 }, a: [3, 2, 1] })).toBe('{"a":[3,2,1],"z":{"c":3,"d":4}}');
+    expect(canonicalJson({ z: { d: 4, c: 3 }, a: [3, 2, 1] })).toBe(
+      '{"a":[3,2,1],"z":{"c":3,"d":4}}',
+    );
   });
 
   it('sorts keys lexicographically, not numerically or by locale', () => {
@@ -85,7 +87,7 @@ describe('canonicalJson', () => {
 
   it('rejects values JSON cannot represent faithfully with CR-E4501', () => {
     const circular: Record<string, unknown> = {};
-    circular['self'] = circular;
+    circular.self = circular;
     const badValues: unknown[] = [
       undefined,
       [undefined],
@@ -101,7 +103,7 @@ describe('canonicalJson', () => {
     ];
     for (const badValue of badValues) {
       const error = catchCutroomError(() => canonicalJson(badValue));
-      expect(error.finding.code, String(typeof badValue)).toBe('CR-E4501');
+      expect(error.finding.code, typeof badValue).toBe('CR-E4501');
       expect(error.finding.severity).toBe('error');
       expect(error.finding.hint).not.toBe('');
     }

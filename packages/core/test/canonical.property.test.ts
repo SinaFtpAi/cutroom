@@ -103,8 +103,11 @@ describe('canonicalJson (property)', () => {
     fc.assert(
       fc.property(arbitraryJsonValue, (value) => {
         const parsed: unknown = JSON.parse(canonicalJson(value));
-        return JSON.stringify(normalizeNegativeZero(parsed)) === JSON.stringify(normalizeNegativeZero(value)) ||
-          canonicalJson(parsed) === canonicalJson(value);
+        return (
+          JSON.stringify(normalizeNegativeZero(parsed)) ===
+            JSON.stringify(normalizeNegativeZero(value)) ||
+          canonicalJson(parsed) === canonicalJson(value)
+        );
       }),
       { seed: 20261221, numRuns: 200 },
     );
@@ -134,7 +137,10 @@ describe('canonicalJson (property)', () => {
   it('always produces text JSON.parse accepts', () => {
     fc.assert(
       fc.property(arbitraryJsonValue, (value) => {
-        expect(() => JSON.parse(canonicalJson(value))).not.toThrow();
+        expect(() => {
+          const parsed: unknown = JSON.parse(canonicalJson(value));
+          return parsed;
+        }).not.toThrow();
         return true;
       }),
       { seed: 20261224, numRuns: 100 },
