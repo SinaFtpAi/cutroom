@@ -18,6 +18,9 @@ playwright-report/
 test-results/
 .cutroom-agent/
 tests/fixtures/media/out/
+assets/fonts/*
+!assets/fonts/.gitkeep
+!assets/fonts/OFL.txt
 .DS_Store
 py/.venv/
 **/__pycache__/

@@ -1,0 +1,79 @@
+{
+  "recordedOn": "2026-12-10",
+  "recordedHost": "GPU PC, Ubuntu 26.04 LTS (WSL2), NVIDIA GeForce RTX 4070 Ti SUPER",
+  "tools": {
+    "node": {
+      "minimum": "22.22.3",
+      "recorded": "22.22.3",
+      "required": true,
+      "installHint": "curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs"
+    },
+    "pnpm": {
+      "minimum": "12.28.0",
+      "recorded": "12.28.0",
+      "required": true,
+      "installHint": "corepack enable && corepack prepare pnpm@12.28.0 --activate"
+    },
+    "uv": {
+      "minimum": "0.13.5",
+      "recorded": "0.13.5",
+      "required": true,
+      "installHint": "curl -LsSf https://astral.sh/uv/install.sh | sh"
+    },
+    "python3.12": {
+      "minimum": "3.12.15",
+      "recorded": "3.12.15",
+      "required": true,
+      "installHint": "sudo apt install -y python3.12 python3.12-venv"
+    },
+    "ffmpeg": {
+      "minimum": "8.0",
+      "recorded": "N-127222-g151814650f-20261006",
+      "required": true,
+      "installHint": "sudo apt install -y ffmpeg",
+      "note": "ffmpeg on PATH on the GPU PC is a git snapshot with no numeric major.minor; /usr/bin/ffmpeg is 8.0.1-3ubuntu2. The minimum is that major.minor (8.0), which satisfies the plan floor of 6.1."
+    },
+    "libx264": {
+      "minimum": "8.0",
+      "recorded": "N-127222-g151814650f-20261006",
+      "required": true,
+      "installHint": "sudo apt install -y ffmpeg",
+      "note": "Encoder provided by the ffmpeg above (`ffmpeg -encoders`); minimum tracks the ffmpeg minimum."
+    },
+    "libvpx-vp9": {
+      "minimum": "8.0",
+      "recorded": "N-127222-g151814650f-20261006",
+      "required": true,
+      "installHint": "sudo apt install -y ffmpeg",
+      "note": "Encoder provided by the ffmpeg above (`ffmpeg -encoders`); minimum tracks the ffmpeg minimum."
+    },
+    "aac": {
+      "minimum": "8.0",
+      "recorded": "N-127222-g151814650f-20261006",
+      "required": true,
+      "installHint": "sudo apt install -y ffmpeg",
+      "note": "Encoder provided by the ffmpeg above (`ffmpeg -encoders`); minimum tracks the ffmpeg minimum."
+    },
+    "prores_ks": {
+      "minimum": "8.0",
+      "recorded": "N-127222-g151814650f-20261006",
+      "required": true,
+      "installHint": "sudo apt install -y ffmpeg",
+      "note": "Encoder provided by the ffmpeg above (`ffmpeg -encoders`); minimum tracks the ffmpeg minimum."
+    },
+    "nvidia-smi": {
+      "minimum": "616.56",
+      "recorded": "616.56",
+      "required": false,
+      "installHint": "sudo ubuntu-drivers autoinstall",
+      "note": "Optional (constitution C9): GPU nodes fall back to CPU when nvidia-smi is absent. Minimum is the driver version recorded on the GPU PC."
+    },
+    "cuda": {
+      "minimum": "13.4",
+      "recorded": "13.4",
+      "required": false,
+      "installHint": "sudo ubuntu-drivers autoinstall",
+      "note": "Optional (constitution C9). Recorded from the CUDA UMD version reported by nvidia-smi on the GPU PC; nvcc is not installed there."
+    }
+  }
+}
