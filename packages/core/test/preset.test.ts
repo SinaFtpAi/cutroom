@@ -141,9 +141,9 @@ describe('resolvePreset deep merge', () => {
     ]);
 
     // Deep merge: untouched leaves keep the base values.
-    expect(resolved.value.sound?.master?.lufs).toBe(-16);
-    expect(resolved.value.sound?.master?.true_peak).toBe(-2);
-    expect(resolved.value.sound?.master?.limiter).toBe(0.89);
+    expect(resolved.value.sound?.master.lufs).toBe(-16);
+    expect(resolved.value.sound?.master.true_peak).toBe(-2);
+    expect(resolved.value.sound?.master.limiter).toBe(0.89);
     expect(resolved.value.cut?.gap_s).toEqual([0.2, 0.3]);
 
     // Origin of every leaf is the last layer that set it.
@@ -154,7 +154,7 @@ describe('resolvePreset deep merge', () => {
     expect(resolved.origin['format.width']).toBe('base/reel');
     // An intermediate path names the last layer that touched below it.
     expect(resolved.origin['sound.master']).toBe('edit');
-    expect(resolved.origin['sound']).toBe('edit');
+    expect(resolved.origin.sound).toBe('edit');
   });
 
   it('deletes a key set to null by a later layer, with its origin', () => {
@@ -183,8 +183,8 @@ describe('resolvePreset deep merge', () => {
 
   it('keeps null as a value where the preset schema allows null (grade lut and look)', () => {
     const base = completePresetData();
-    const grade = base['grade'] as Record<string, unknown>;
-    grade['lut'] = 'looks/base.lut';
+    const grade = base.grade as Record<string, unknown>;
+    grade.lut = 'looks/base.lut';
     const resolved = resolvePreset([
       { name: 'base/reel', data: base },
       { name: 'sina/reel', data: { grade: { lut: null } } },
@@ -205,7 +205,7 @@ describe('resolvePreset deep merge', () => {
       'CR-E1103',
     );
     expect(finding.message).toContain('sound.master.lufs');
-    expect(finding.data?.['keyPaths']).toEqual(['sound.master.lufs']);
+    expect(finding.data?.keyPaths).toEqual(['sound.master.lufs']);
   });
 
   it('leaves a value untouched when a later layer sets it to undefined', () => {
@@ -213,7 +213,7 @@ describe('resolvePreset deep merge', () => {
       baseLayer(),
       { name: 'sina/reel', data: { sound: { master: { lufs: undefined } } } },
     ]);
-    expect(resolved.value.sound?.master?.lufs).toBe(-14);
+    expect(resolved.value.sound?.master.lufs).toBe(-14);
     expect(resolved.origin['sound.master.lufs']).toBe('base/reel');
   });
 
@@ -240,7 +240,7 @@ describe('resolvePreset extends chains', () => {
       },
       baseLayer(),
     ]);
-    expect(resolved.value.sound?.master?.lufs).toBe(-16);
+    expect(resolved.value.sound?.master.lufs).toBe(-16);
     expect(resolved.origin['sound.master.lufs']).toBe('sina/reel');
     expect(resolved.origin['sound.master.limiter']).toBe('base/reel');
   });
@@ -275,7 +275,7 @@ describe('resolvePreset extends chains', () => {
     );
     expect(finding.message).toContain('a/reel');
     expect(finding.message).toContain('b/reel');
-    expect(finding.data?.['cycle']).toEqual(['a/reel', 'b/reel', 'a/reel']);
+    expect(finding.data?.cycle).toEqual(['a/reel', 'b/reel', 'a/reel']);
   });
 
   it('detects a preset extending itself with CR-E1201', () => {
@@ -283,7 +283,7 @@ describe('resolvePreset extends chains', () => {
       () => resolvePreset([{ name: 'a/reel', data: { extends: 'a/reel' } }]),
       'CR-E1201',
     );
-    expect(finding.data?.['cycle']).toEqual(['a/reel', 'a/reel']);
+    expect(finding.data?.cycle).toEqual(['a/reel', 'a/reel']);
   });
 
   it('reports a missing parent with CR-E1202 and a suggestion', () => {
@@ -293,8 +293,8 @@ describe('resolvePreset extends chains', () => {
     );
     expect(finding.message).toContain('base/rele');
     expect(finding.hint).toContain('base/reel');
-    expect(finding.data?.['suggestions']).toEqual(['base/reel']);
-    expect(finding.data?.['missing']).toBe('base/rele');
+    expect(finding.data?.suggestions).toEqual(['base/reel']);
+    expect(finding.data?.missing).toBe('base/rele');
     expect(finding.location?.keyPath).toBe('extends');
   });
 
@@ -303,8 +303,8 @@ describe('resolvePreset extends chains', () => {
       () => resolvePreset([baseLayer(), { name: 'sina/reel', data: { extends: 'zzz/nope' } }]),
       'CR-E1202',
     );
-    expect(finding.data?.['suggestions']).toEqual([]);
-    expect(finding.data?.['missing']).toBe('zzz/nope');
+    expect(finding.data?.suggestions).toEqual([]);
+    expect(finding.data?.missing).toBe('zzz/nope');
   });
 
   it('refuses a non-string extends value with CR-E1203', () => {
@@ -327,13 +327,13 @@ describe('resolvePreset completeness (ruling LA-1)', () => {
 
   it('refuses a resolved preset missing a whole section with CR-E1103', () => {
     const data = completePresetData();
-    delete data['review'];
+    delete data.review;
     const finding = expectFindingCode(
       () => resolvePreset([{ name: 'base/reel', data }]),
       'CR-E1103',
     );
     expect(finding.message).toContain('review');
-    expect(finding.data?.['keyPaths']).toContain('review');
+    expect(finding.data?.keyPaths).toContain('review');
   });
 
   it('refuses a resolved preset with a wrongly typed leaf with CR-E1104', () => {
@@ -341,7 +341,7 @@ describe('resolvePreset completeness (ruling LA-1)', () => {
       () => resolvePreset([baseLayer(), { name: 'sina/reel', data: { cut: { gap_s: 'fast' } } }]),
       'CR-E1104',
     );
-    expect(finding.data?.['keyPaths']).toContain('cut.gap_s');
+    expect(finding.data?.keyPaths).toContain('cut.gap_s');
   });
 
   it('refuses a resolved preset with an unknown key with CR-E1104', () => {
@@ -349,7 +349,7 @@ describe('resolvePreset completeness (ruling LA-1)', () => {
       () => resolvePreset([baseLayer(), { name: 'sina/reel', data: { bogus: 1 } }]),
       'CR-E1104',
     );
-    expect(finding.data?.['keyPaths']).toContain('bogus');
+    expect(finding.data?.keyPaths).toContain('bogus');
   });
 
   it('refuses a non-object layer with CR-E1102', () => {
@@ -424,7 +424,7 @@ describe('explainPreset', () => {
     const resolved = resolvePreset([baseLayer()]);
     const finding = expectFindingCode(() => explainPreset(resolved, 'sound.mastr'), 'CR-E1101');
     expect(finding.message).toContain('sound.mastr');
-    expect(finding.data?.['suggestions']).toContain('sound.master');
+    expect(finding.data?.suggestions).toContain('sound.master');
   });
 });
 
@@ -452,8 +452,8 @@ describe('built-in base presets', () => {
       expect(resolved.value.cut?.gap_s).toEqual([0.12, 0.18]);
       expect(resolved.value.cut?.chapter_gap_s).toEqual([0.3, 0.4]);
       expect(resolved.value.cut?.join_fade_s).toBe(0.008);
-      expect(resolved.value.sound?.master?.lufs).toBe(-14);
-      expect(resolved.value.sound?.master?.true_peak).toBe(-1.5);
+      expect(resolved.value.sound?.master.lufs).toBe(-14);
+      expect(resolved.value.sound?.master.true_peak).toBe(-1.5);
       expect(resolved.value.graphics?.safe_zone).toBe(kind);
       expect(resolved.origin['cut.gap_s']).toBe(layerName);
     });

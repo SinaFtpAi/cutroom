@@ -74,7 +74,32 @@ const arbitraryLeaves: Arbitrary<OverrideLeaves> = record({
   fps: sometimes(constantFrom(24, 25, 30, 50, 60)),
   blocks: sometimes(array(constantFrom('series/*', 'props/*'), { maxLength: 2 })),
   critic: sometimes(boolean()),
-  model: sometimes(string({ minLength: 1, maxLength: 10 })),
+  // The schema trims model and requires a non-empty result; generate only
+  // already-trimmed strings so the resolved value equals the generated one.
+  model: sometimes(
+    string({ minLength: 1, maxLength: 10 }).filter(
+      (value) => value.trim().length > 0 && value.trim() === value,
+    ),
+  ),
+});
+
+/**
+ * One generated layer setting every watched leaf, for the both-ways
+ * associativity property (see that test for why completeness matters).
+ */
+const arbitraryCompleteLeaves: Arbitrary<OverrideLeaves> = record({
+  gap_s: arbitraryGapPair,
+  silence_db: integer({ min: -60, max: -20 }),
+  lufs: integer({ min: -23, max: -8 }),
+  under_voice_lu: integer({ min: 6, max: 24 }),
+  style: constantFrom('band', 'karaoke', 'minimal'),
+  fps: constantFrom(24, 25, 30, 50, 60),
+  blocks: array(constantFrom('series/*', 'props/*'), { maxLength: 2 }),
+  critic: boolean(),
+  // Already trimmed, as in arbitraryLeaves (the schema trims this leaf).
+  model: string({ minLength: 1, maxLength: 10 }).filter(
+    (value) => value.trim().length > 0 && value.trim() === value,
+  ),
 });
 
 /**
@@ -138,66 +163,66 @@ function overrideLayer(
   const data: Record<string, unknown> = {};
   const cut: Record<string, unknown> = {};
   if (leaves.gap_s !== undefined) {
-    cut['gap_s'] = [...leaves.gap_s];
+    cut.gap_s = [...leaves.gap_s];
   }
   if (leaves.silence_db !== undefined) {
-    cut['silence_db'] = leaves.silence_db;
+    cut.silence_db = leaves.silence_db;
   }
   if (Object.keys(cut).length > 0) {
-    data['cut'] = cut;
+    data.cut = cut;
   }
   const format: Record<string, unknown> = {};
   if (leaves.fps !== undefined) {
-    format['fps'] = leaves.fps;
+    format.fps = leaves.fps;
   }
   if (Object.keys(format).length > 0) {
-    data['format'] = format;
+    data.format = format;
   }
   const captions: Record<string, unknown> = {};
   if (leaves.style !== undefined) {
-    captions['style'] = leaves.style;
+    captions.style = leaves.style;
   }
   if (Object.keys(captions).length > 0) {
-    data['captions'] = captions;
+    data.captions = captions;
   }
   const graphics: Record<string, unknown> = {};
   if (leaves.blocks !== undefined) {
-    graphics['blocks'] = [...leaves.blocks];
+    graphics.blocks = [...leaves.blocks];
   }
   if (Object.keys(graphics).length > 0) {
-    data['graphics'] = graphics;
+    data.graphics = graphics;
   }
   const bed: Record<string, unknown> = {};
   if (leaves.under_voice_lu !== undefined) {
-    bed['under_voice_lu'] = leaves.under_voice_lu;
+    bed.under_voice_lu = leaves.under_voice_lu;
   }
   const master: Record<string, unknown> = {};
   if (leaves.lufs !== undefined) {
-    master['lufs'] = leaves.lufs;
+    master.lufs = leaves.lufs;
   }
   const sound: Record<string, unknown> = {};
   if (Object.keys(bed).length > 0) {
-    sound['bed'] = bed;
+    sound.bed = bed;
   }
   if (Object.keys(master).length > 0) {
-    sound['master'] = master;
+    sound.master = master;
   }
   if (Object.keys(sound).length > 0) {
-    data['sound'] = sound;
+    data.sound = sound;
   }
   const transcribe: Record<string, unknown> = {};
   if (leaves.model !== undefined) {
-    transcribe['model'] = leaves.model;
+    transcribe.model = leaves.model;
   }
   if (Object.keys(transcribe).length > 0) {
-    data['transcribe'] = transcribe;
+    data.transcribe = transcribe;
   }
   const review: Record<string, unknown> = {};
   if (leaves.critic !== undefined) {
-    review['critic'] = leaves.critic;
+    review.critic = leaves.critic;
   }
   if (Object.keys(review).length > 0) {
-    data['review'] = review;
+    data.review = review;
   }
   return { name, data };
 }
@@ -320,32 +345,67 @@ describe('preset merge (property)', () => {
           layerB,
           layerC,
         ]).value;
-        const prefixMerged = resolvePreset([
+        // Left grouping: (((base + A) + B) + C) resolved one step at a time.
+        const stepA = resolvePreset([
           { name: BASE_LAYER_NAME, data: completeBaseData() },
           layerA,
-          layerB,
         ]).value;
-        const regroupedPrefix = resolvePreset([
-          { name: 'prefix', data: prefixMerged },
-          layerC,
-        ]).value;
-        const suffixMerged = resolvePreset([
-          { name: BASE_LAYER_NAME, data: completeBaseData() },
-          layerB,
-          layerC,
-        ]).value;
-        const regroupedSuffix = resolvePreset([
-          { name: BASE_LAYER_NAME, data: completeBaseData() },
-          layerA,
-          { name: 'suffix', data: suffixMerged },
-        ]).value;
+        const stepB = resolvePreset([{ name: 'step-a', data: stepA }, layerB]).value;
+        const stepwise = resolvePreset([{ name: 'step-b', data: stepB }, layerC]).value;
         const canonical = (value: unknown): string => JSON.stringify(canonicalize(value));
-        return (
-          canonical(regroupedPrefix) === canonical(sequential) &&
-          canonical(regroupedSuffix) === canonical(sequential)
-        );
+        return canonical(stepwise) === canonical(sequential);
       }),
       { seed: 20261221, numRuns: 200 },
+    );
+  });
+
+  it('merge is associative both ways over complete layers (prefix and suffix regrouping)', () => {
+    // A resolved intermediate is a complete preset, so it cannot remember
+    // which leaves its layers left unset; regrouping a suffix therefore
+    // only holds when every layer sets every watched leaf. This property
+    // generates exactly those complete layers.
+    assert(
+      property(
+        arbitraryCompleteLeaves,
+        arbitraryCompleteLeaves,
+        arbitraryCompleteLeaves,
+        (first, second, third) => {
+          const layerA = overrideLayer('layer-a', first);
+          const layerB = overrideLayer('layer-b', second);
+          const layerC = overrideLayer('layer-c', third);
+          const sequential = resolvePreset([
+            { name: BASE_LAYER_NAME, data: completeBaseData() },
+            layerA,
+            layerB,
+            layerC,
+          ]).value;
+          const prefixMerged = resolvePreset([
+            { name: BASE_LAYER_NAME, data: completeBaseData() },
+            layerA,
+            layerB,
+          ]).value;
+          const regroupedPrefix = resolvePreset([
+            { name: 'prefix', data: prefixMerged },
+            layerC,
+          ]).value;
+          const suffixMerged = resolvePreset([
+            { name: BASE_LAYER_NAME, data: completeBaseData() },
+            layerB,
+            layerC,
+          ]).value;
+          const regroupedSuffix = resolvePreset([
+            { name: BASE_LAYER_NAME, data: completeBaseData() },
+            layerA,
+            { name: 'suffix', data: suffixMerged },
+          ]).value;
+          const canonical = (value: unknown): string => JSON.stringify(canonicalize(value));
+          return (
+            canonical(regroupedPrefix) === canonical(sequential) &&
+            canonical(regroupedSuffix) === canonical(sequential)
+          );
+        },
+      ),
+      { seed: 20261222, numRuns: 200 },
     );
   });
 });
