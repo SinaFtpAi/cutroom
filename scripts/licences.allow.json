@@ -1,0 +1,26 @@
+{
+  "allowedLicences": [
+    "MIT",
+    "ISC",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "0BSD",
+    "Apache-2.0",
+    "Unlicense",
+    "CC0-1.0",
+    "OFL-1.1",
+    "MPL-2.0",
+    "PSF-2.0",
+    "BlueOak-1.0.0",
+    "MIT License",
+    "Apache Software License",
+    "Apache 2.0 License",
+    "Apache 2.0",
+    "BSD License",
+    "Python Software Foundation License",
+    "Mozilla Public License 2.0 (MPL 2.0)",
+    "ISC License (ISCL)"
+  ],
+  "bannedPackagePatterns": ["^remotion$", "^@remotion/"],
+  "ignoredPackages": ["cutroom-py"]
+}
