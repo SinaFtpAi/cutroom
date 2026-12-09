@@ -329,6 +329,73 @@ describe('environment expansion', () => {
     expect(data.paths.presets).toBe('shared/presets');
   });
 
+  it('expands an anchored object at an allowed site and rejects it at a disallowed alias site', () => {
+    const parsed = loadYaml(yamlDocument(['fixtures: &shared', '  v: ${ROOT}', 'other: *shared']), {
+      file: 'alias.yaml',
+      env: { ROOT: '/srv' },
+    });
+    expect(parsed.data).toEqual({ fixtures: { v: '/srv' }, other: { v: '${ROOT}' } });
+    expect(parsed.findings).toHaveLength(1);
+    const foundFinding = parsed.findings[0];
+    expect(foundFinding?.code).toBe('CR-E1106');
+    expect(foundFinding?.data?.variable).toBe('ROOT');
+    expect(foundFinding?.location.keyPath).toBe('other.v');
+    expect(foundFinding?.location.line).toBe(3);
+    expect(foundFinding?.location.column).toBe(8);
+  });
+
+  it('rejects an anchored object at a disallowed site and still expands it at an allowed alias site', () => {
+    const parsed = loadYaml(yamlDocument(['other: &shared', '  v: ${ROOT}', 'fixtures: *shared']), {
+      file: 'alias.yaml',
+      env: { ROOT: '/srv' },
+    });
+    expect(parsed.data).toEqual({ other: { v: '${ROOT}' }, fixtures: { v: '/srv' } });
+    expect(parsed.findings).toHaveLength(1);
+    const foundFinding = parsed.findings[0];
+    expect(foundFinding?.code).toBe('CR-E1106');
+    expect(foundFinding?.data?.variable).toBe('ROOT');
+    expect(foundFinding?.location.keyPath).toBe('other.v');
+    expect(foundFinding?.location.line).toBe(2);
+    expect(foundFinding?.location.column).toBe(6);
+  });
+
+  it('reports a missing variable at every allowed alias site', () => {
+    const parsed = loadYaml(
+      yamlDocument(['fixtures: &shared', '  v: ${MISSING}', 'paths:', '  presets: *shared']),
+      { file: 'alias.yaml', env: {} },
+    );
+    expect(parsed.data).toEqual({
+      fixtures: { v: '${MISSING}' },
+      paths: { presets: { v: '${MISSING}' } },
+    });
+    expect(parsed.findings.map((foundFinding) => foundFinding.code)).toEqual([
+      'CR-E1106',
+      'CR-E1106',
+    ]);
+    expect(parsed.findings.map((foundFinding) => foundFinding.location.keyPath)).toEqual([
+      'fixtures.v',
+      'paths.presets.v',
+    ]);
+    expect(parsed.findings.map((foundFinding) => foundFinding.location.line)).toEqual([2, 4]);
+  });
+
+  it('guards self-referential aliases while still expanding per site', () => {
+    const parsed = loadYaml(
+      yamlDocument(['primary: &shared', '  label: ${ROOT}', '  self: *shared', 'again: *shared']),
+      { file: 'alias.yaml', env: { ROOT: '/srv' } },
+    );
+    expect(parsed.findings.map((foundFinding) => foundFinding.location.keyPath)).toEqual([
+      'primary.label',
+      'again.label',
+    ]);
+    const data = parsed.data as {
+      primary: { label: string; self: unknown };
+      again: { label: string; self: unknown };
+    };
+    expect(data.primary.self).toBe(data.primary);
+    expect(data.again.self).toBe(data.again);
+  });
+
   it('expands every variable in one allowed string', () => {
     const parsed = loadYaml('fixtures: ${ROOT}/clips/${KIND}\n', {
       env: { ROOT: '/srv', KIND: 'reels' },

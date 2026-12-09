@@ -152,7 +152,7 @@ interface ExpansionContext {
   allowedKeyPaths: readonly string[];
   locations: ReadonlyMap<string, IndexedLocation>;
   findings: LoadFinding[];
-  seen: Map<object, unknown>;
+  inProgress: Map<object, unknown>;
   file: string | undefined;
 }
 
@@ -605,8 +605,14 @@ function expandEnvironmentString(
 /**
  * Recursively expands environment references in a parsed document,
  * rebuilding plain records and lists so the caller's value is never
- * mutated. Shared or self-referential alias targets are expanded once
- * and reused, which mirrors how the YAML parser shares them.
+ * mutated. Every site is expanded on its own, because whether
+ * expansion is allowed depends on the key path: an anchored object
+ * aliased under an allowed key must expand there even when its first
+ * site was rejected, and vice versa. Only containers on the current
+ * ancestor chain are reused (the copy still being built), which is
+ * what breaks self-referential alias cycles instead of looping; a
+ * container is removed from that chain as soon as its site finishes,
+ * so sibling alias sites expand freshly.
  *
  * @param value - Parsed value to expand.
  * @param segments - Key path segments leading to the value.
@@ -622,27 +628,29 @@ function expandEnvironmentValue(
     return expandEnvironmentString(value, segments, context);
   }
   if (Array.isArray(value)) {
-    const existing = context.seen.get(value);
-    if (existing !== undefined) {
-      return existing;
+    const inProgress = context.inProgress.get(value);
+    if (inProgress !== undefined) {
+      return inProgress;
     }
     const expanded: unknown[] = [];
-    context.seen.set(value, expanded);
+    context.inProgress.set(value, expanded);
     value.forEach((item) => {
       expanded.push(expandEnvironmentValue(item, [...segments, expanded.length], context));
     });
+    context.inProgress.delete(value);
     return expanded;
   }
   if (isPlainRecord(value)) {
-    const existing = context.seen.get(value);
-    if (existing !== undefined) {
-      return existing;
+    const inProgress = context.inProgress.get(value);
+    if (inProgress !== undefined) {
+      return inProgress;
     }
     const expanded: Record<string, unknown> = {};
-    context.seen.set(value, expanded);
+    context.inProgress.set(value, expanded);
     for (const [key, entryValue] of Object.entries(value)) {
       expanded[key] = expandEnvironmentValue(entryValue, [...segments, key], context);
     }
+    context.inProgress.delete(value);
     return expanded;
   }
   return value;
@@ -739,7 +747,7 @@ function parseYamlText(text: string, options: NormalizedLoadOptions): ParsedYaml
     allowedKeyPaths: options.envAllowedKeyPaths,
     locations: index,
     findings: expansionFindings,
-    seen: new Map<object, unknown>(),
+    inProgress: new Map<object, unknown>(),
     file: options.file,
   });
   return {
