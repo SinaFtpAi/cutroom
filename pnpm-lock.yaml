@@ -218,18 +218,8 @@ importers:
       '@cutroom/core':
         specifier: workspace:*
         version: link:../core
-      '@cutroom/schema':
-        specifier: workspace:*
-        version: link:../schema
 
-  packages/cli:
-    dependencies:
-      '@cutroom/core':
-        specifier: workspace:*
-        version: link:../core
-      '@cutroom/schema':
-        specifier: workspace:*
-        version: link:../schema
+  packages/cli: {}
 
   packages/core:
     dependencies:

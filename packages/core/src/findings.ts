@@ -83,17 +83,24 @@ export class CutroomError extends Error {
 export const NOT_IMPLEMENTED_CODE = 'CR-E0001' as const;
 
 /**
+ * Registry entry of the stub code, held once so {@link FINDINGS} and
+ * {@link notImplemented} derive severity and hint from the same source
+ * instead of duplicating the literals.
+ */
+const NOT_IMPLEMENTED_ENTRY: { severity: Severity; title: string; hint: string } = {
+  severity: 'error',
+  title: 'Not implemented yet',
+  hint: 'This part of Cutroom is not implemented yet; check the task that owns it.',
+};
+
+/**
  * The finding-code registry: code, severity, title and default hint.
  *
  * P1.01 registers only the stub code, because no other code is thrown yet;
  * P1.03 grows this table by category range and generates its docs.
  */
 export const FINDINGS: Record<string, { severity: Severity; title: string; hint: string }> = {
-  [NOT_IMPLEMENTED_CODE]: {
-    severity: 'error',
-    title: 'Not implemented yet',
-    hint: 'This part of Cutroom is not implemented yet; check the task that owns it.',
-  },
+  [NOT_IMPLEMENTED_CODE]: NOT_IMPLEMENTED_ENTRY,
 };
 
 /**
@@ -106,8 +113,8 @@ export const FINDINGS: Record<string, { severity: Severity; title: string; hint:
 export function notImplemented(operation: string): Finding {
   return {
     code: NOT_IMPLEMENTED_CODE,
-    severity: 'error',
+    severity: NOT_IMPLEMENTED_ENTRY.severity,
     message: `Not implemented yet: ${operation}.`,
-    hint: 'This part of Cutroom is not implemented yet; check the task that owns it.',
+    hint: NOT_IMPLEMENTED_ENTRY.hint,
   };
 }

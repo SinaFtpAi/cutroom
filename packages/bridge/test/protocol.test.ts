@@ -58,8 +58,14 @@ describe('@cutroom/bridge protocol (architecture section 6)', () => {
   });
 
   it('types stderr log lines as level and message JSON lines', () => {
+    expectTypeOf<BridgeLogLine>().toEqualTypeOf<{
+      level: string;
+      msg: string;
+      [key: string]: unknown;
+    }>();
     expectTypeOf<BridgeLogLine['level']>().toEqualTypeOf<string>();
     expectTypeOf<BridgeLogLine['msg']>().toEqualTypeOf<string>();
+    expectTypeOf<BridgeLogLine['node']>().toEqualTypeOf<unknown>();
     const line: BridgeLogLine = { level: 'info', msg: 'started', node: 'transcribe' };
     expect(line.level).toBe('info');
     expect(line.extra).toBeUndefined();

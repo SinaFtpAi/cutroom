@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import type { Preset } from '@cutroom/schema';
+import type { ZodType } from 'zod';
 
 import type {
   Asset,
@@ -12,6 +13,7 @@ import type {
   FrameRange,
   LockHandle,
   Locks,
+  Location,
   Logger,
   NodeContext,
   NodeKind,
@@ -80,6 +82,25 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
 
   it('types findings, locations and the registry exactly as section 4', () => {
     expectTypeOf<Severity>().toEqualTypeOf<'error' | 'warning' | 'info'>();
+    expectTypeOf<Location>().toEqualTypeOf<{
+      file?: string;
+      line?: number;
+      column?: number;
+      keyPath?: string;
+      frame?: Frame;
+      seconds?: number;
+      node?: string;
+      selector?: string;
+    }>();
+    expectTypeOf<Finding>().toEqualTypeOf<{
+      code: string;
+      severity: Severity;
+      message: string;
+      hint: string;
+      location?: Location;
+      docs?: string;
+      data?: Record<string, unknown>;
+    }>();
     expectTypeOf<Finding['code']>().toEqualTypeOf<string>();
     expectTypeOf<Finding['data']>().toEqualTypeOf<Record<string, unknown> | undefined>();
     expectTypeOf<typeof FINDINGS>().toEqualTypeOf<
@@ -87,6 +108,31 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
     >();
     expectTypeOf<CutroomError>().toExtend<Error>();
     expectTypeOf<InstanceType<typeof CutroomError>['finding']>().toEqualTypeOf<Finding>();
+  });
+
+  it('types the logger and finding sink a node context carries', () => {
+    expectTypeOf<Logger>().toEqualTypeOf<{
+      debug(message: string, meta?: Record<string, unknown>): void;
+      info(message: string, meta?: Record<string, unknown>): void;
+      warn(message: string, meta?: Record<string, unknown>): void;
+      error(message: string, meta?: Record<string, unknown>): void;
+    }>();
+    expectTypeOf<Logger['debug']>().toEqualTypeOf<
+      (message: string, meta?: Record<string, unknown>) => void
+    >();
+    expectTypeOf<Logger['info']>().toEqualTypeOf<
+      (message: string, meta?: Record<string, unknown>) => void
+    >();
+    expectTypeOf<Logger['warn']>().toEqualTypeOf<
+      (message: string, meta?: Record<string, unknown>) => void
+    >();
+    expectTypeOf<Logger['error']>().toEqualTypeOf<
+      (message: string, meta?: Record<string, unknown>) => void
+    >();
+    expectTypeOf<FindingSink>().toEqualTypeOf<{
+      add(finding: Finding): void;
+    }>();
+    expectTypeOf<FindingSink['add']>().toEqualTypeOf<(finding: Finding) => void>();
   });
 
   it('types the JSON envelope exactly as section 4', () => {
@@ -115,6 +161,14 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
       | 'json'
       | 'report'
     >();
+    expectTypeOf<Asset>().toEqualTypeOf<{
+      key: string;
+      type: PortType;
+      path: string;
+      sha256: string;
+      bytes: number;
+      producedBy: { node: string; kind: string; kindVersion: string; inputs: string[] };
+    }>();
     expectTypeOf<Asset['producedBy']>().toEqualTypeOf<{
       node: string;
       kind: string;
@@ -142,6 +196,25 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
   });
 
   it('types node kinds and contexts with the section 4 ports and resources', () => {
+    expectTypeOf<NodeKind<{ gainDb: number }, { out: 'audio' }>['kind']>().toEqualTypeOf<string>();
+    expectTypeOf<
+      NodeKind<{ gainDb: number }, { out: 'audio' }>['version']
+    >().toEqualTypeOf<string>();
+    expectTypeOf<NodeKind<{ gainDb: number }, { out: 'audio' }>['params']>().toEqualTypeOf<
+      ZodType<{ gainDb: number }>
+    >();
+    expectTypeOf<NodeKind<{ gainDb: number }, { out: 'audio' }>['inputs']>().toEqualTypeOf<
+      Record<string, PortType>
+    >();
+    expectTypeOf<NodeKind<{ gainDb: number }, { out: 'audio' }>['outputs']>().toEqualTypeOf<{
+      out: 'audio';
+    }>();
+    expectTypeOf<
+      NodeKind<{ gainDb: number }, { out: 'audio' }>['deterministic']
+    >().toEqualTypeOf<boolean>();
+    expectTypeOf<NodeKind<{ gainDb: number }, { out: 'audio' }>['humanGate']>().toEqualTypeOf<
+      boolean | undefined
+    >();
     expectTypeOf<NodeKind<{ gainDb: number }, { out: 'audio' }>['resources']>().toEqualTypeOf<{
       heavy?: boolean;
       gpu?: 'required' | 'optional';
@@ -183,6 +256,8 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
     expect(finding).toMatchObject({ code: 'CR-E0001', severity: 'error' });
     expect(finding.message).toContain('secondsToFrame');
     expect(FINDINGS[finding.code]?.title).toBeTypeOf('string');
+    expect(finding.hint).toBe(FINDINGS[finding.code]?.hint);
+    expect(finding.severity).toBe(FINDINGS[finding.code]?.severity);
   });
 
   it('carries its finding and cause on CutroomError', () => {

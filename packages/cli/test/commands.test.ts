@@ -65,9 +65,7 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
       'migrate',
       'mcp',
     ];
-    for (const name of expected) {
-      expect(names, `command ${name}`).toContain(name);
-    }
+    expect(names).toEqual(expected);
   });
 
   it('records the doctor --fix flag as a boolean flag', () => {
@@ -113,6 +111,7 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
     for (const flagName of ['--status', '--stop', '--list']) {
       expect(flagNamed(commandNamed('preview'), flagName).takesValue).toBe(false);
     }
+    expect(flagNamed(commandNamed('stills'), '--at').takesValue).toBe(true);
     expect(flagNamed(commandNamed('stills'), '--at').multiple).toBe(true);
     expect(flagNamed(commandNamed('preset explain'), '--key').valueName).toBe('<keyPath>');
     expect(flagNamed(commandNamed('export-timeline'), '--format').choices).toEqual([

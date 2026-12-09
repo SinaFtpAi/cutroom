@@ -198,6 +198,44 @@ describe('@cutroom/schema section 3 examples', () => {
     expect(() => CueAtSchema.parse({ word: '۱۴۰۰' })).toThrow(ZodError);
   });
 
+  it('rejects an occurrence that is not alongside a word anchor', () => {
+    expect(() => CueAtSchema.parse({ occurrence: 0 })).toThrow(ZodError);
+    expect(() => CueAtSchema.parse({ segment: 'L01', occurrence: 0 })).toThrow(ZodError);
+    expect(() => CueAtSchema.parse({ frame: 10, occurrence: 0 })).toThrow(ZodError);
+  });
+
+  it('rejects segmentEnd that is not alongside a segment anchor', () => {
+    expect(() => CueAtSchema.parse({ segmentEnd: true })).toThrow(ZodError);
+    expect(() => CueAtSchema.parse({ word: '۱۴۰۰', segment: 'L01', segmentEnd: true })).toThrow(
+      ZodError,
+    );
+    expect(() => CueAtSchema.parse({ frame: 10, segmentEnd: true })).toThrow(ZodError);
+  });
+
+  it('rejects mixed anchor groups', () => {
+    expect(() => CueAtSchema.parse({ segment: 'L01', frame: 10 })).toThrow(ZodError);
+    expect(() => CueAtSchema.parse({ word: '۱۴۰۰', segment: 'L01', marker: 'intro' })).toThrow(
+      ZodError,
+    );
+    expect(() => CueAtSchema.parse({ frame: 10, seconds: 12.5 })).toThrow(ZodError);
+    expect(() => CueAtSchema.parse({ seconds: 12.5, marker: 'intro' })).toThrow(ZodError);
+  });
+
+  it('accepts each single anchor group, with its own modifier', () => {
+    expect(CueAtSchema.parse({ frame: 90 })).toEqual({ frame: 90 });
+    expect(CueAtSchema.parse({ seconds: 12.5 })).toEqual({ seconds: 12.5 });
+    expect(CueAtSchema.parse({ marker: 'intro' })).toEqual({ marker: 'intro' });
+    expect(CueAtSchema.parse({ word: '۱۴۰۰', segment: 'L04', occurrence: 1 })).toEqual({
+      word: '۱۴۰۰',
+      segment: 'L04',
+      occurrence: 1,
+    });
+    expect(CueAtSchema.parse({ segment: 'L07', segmentEnd: true })).toEqual({
+      segment: 'L07',
+      segmentEnd: true,
+    });
+  });
+
   it('rejects a block variable with an unknown type', () => {
     expect(() =>
       BlockManifestSchema.parse({
