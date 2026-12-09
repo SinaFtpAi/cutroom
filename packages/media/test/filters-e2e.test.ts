@@ -23,6 +23,7 @@ import {
  */
 interface ProcessResult {
   code: number | null;
+  stdout: string;
   stderr: string;
 }
 
@@ -37,14 +38,21 @@ interface ProcessResult {
 function runProcess(command: string, args: readonly string[]): Promise<ProcessResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
-    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdoutChunks.push(chunk);
+    });
     child.stderr.on('data', (chunk: Buffer) => {
       stderrChunks.push(chunk);
     });
     child.on('error', reject);
     child.on('close', (code: number | null) => {
-      resolve({ code, stderr: Buffer.concat(stderrChunks).toString('utf8') });
+      resolve({
+        code,
+        stdout: Buffer.concat(stdoutChunks).toString('utf8'),
+        stderr: Buffer.concat(stderrChunks).toString('utf8'),
+      });
     });
   });
 }
@@ -70,7 +78,7 @@ async function countVideoFrames(path: string): Promise<number> {
     path,
   ]);
   expect(result.code, `ffprobe failed: ${result.stderr.slice(-1000)}`).toBe(0);
-  return Number.parseInt(result.stderr.trim(), 10);
+  return Number.parseInt(result.stdout.trim(), 10);
 }
 
 /**
@@ -112,7 +120,7 @@ describe('filtergraph end to end on synthetic media', () => {
         'v',
       );
       graph.chain(
-        ['0:a'],
+        ['1:a'],
         [
           atrim({ startSeconds: 0, endSeconds: 1 }),
           asetpts('PTS-STARTPTS'),

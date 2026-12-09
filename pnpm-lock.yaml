@@ -238,7 +238,11 @@ importers:
 
   packages/mcp: {}
 
-  packages/media: {}
+  packages/media:
+    dependencies:
+      '@cutroom/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/nodes: {}
 
