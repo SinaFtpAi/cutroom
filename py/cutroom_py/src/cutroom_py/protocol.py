@@ -5,6 +5,13 @@ The models mirror the frozen interfaces in ``plan/architecture.md`` sections
 JSON response per node invocation. A tool receives exactly one request on
 stdin and writes exactly one response on stdout; everything else goes to
 stderr as JSON lines through :func:`log_stderr`.
+
+Validation note: ``ConfigDict(strict=True)`` expects wire input as JSON via
+``model_validate_json`` (which :func:`read_request` uses), where JSON values
+arrive with their native JSON types and ``Severity`` validates from its
+string form. Python callers constructing models directly instead pass
+``Severity`` enum members (such as ``Severity.ERROR``) themselves rather
+than plain strings, which strict mode would reject from a Python dict.
 """
 
 import json
@@ -104,7 +111,7 @@ class BridgeRequest(_StrictBaseModel):
         tmp_dir: Scratch directory the tool writes outputs to while running.
     """
 
-    protocol: Literal[1] = 1
+    protocol: Literal[1]
     operation: str
     params: dict[str, Any]
     inputs: dict[str, str]
@@ -123,7 +130,7 @@ class BridgeResponse(_StrictBaseModel):
         tool_version: Version of the tool that produced this response.
     """
 
-    protocol: Literal[1] = 1
+    protocol: Literal[1]
     ok: bool
     outputs: dict[str, str]
     findings: list[Finding]
@@ -162,7 +169,7 @@ def write_response(response: BridgeResponse, stream: TextIO | None = None) -> No
         OSError: If the stream cannot be written to or flushed.
     """
     destination = sys.stdout if stream is None else stream
-    destination.write(response.model_dump_json(by_alias=True) + "\n")
+    destination.write(response.model_dump_json(by_alias=True, exclude_none=True) + "\n")
     destination.flush()
 
 

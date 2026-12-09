@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from cutroom_py.protocol import (
+    PROTOCOL_VERSION,
     BridgeRequest,
     BridgeResponse,
     Finding,
@@ -148,15 +149,9 @@ def test_location_accepts_python_key_path_name() -> None:
     location = Location(key_path="cues[3].at.segment", frame=12)
 
     assert location.key_path == "cues[3].at.segment"
-    assert json.loads(location.model_dump_json(by_alias=True)) == {
-        "file": None,
-        "line": None,
-        "column": None,
+    assert json.loads(location.model_dump_json(by_alias=True, exclude_none=True)) == {
         "keyPath": "cues[3].at.segment",
         "frame": 12,
-        "seconds": None,
-        "node": None,
-        "selector": None,
     }
 
 
@@ -179,6 +174,67 @@ def test_write_response_writes_exactly_one_json_line() -> None:
     text = stream.getvalue()
     assert text.endswith("\n")
     assert text.count("\n") == 1
+    assert BridgeResponse.model_validate_json(text) == response
+
+
+def test_write_response_omits_none_optional_fields_on_the_wire() -> None:
+    """Omit unset optional finding and location fields instead of emitting nulls."""
+    response = BridgeResponse(
+        protocol=PROTOCOL_VERSION,
+        ok=True,
+        outputs={},
+        findings=[
+            Finding(
+                code="CR-I0001",
+                severity=Severity.INFO,
+                message="Tool finished.",
+                hint="No action needed.",
+                location=Location(file="edit.yaml", line=1),
+            ),
+            Finding(
+                code="CR-I0002",
+                severity=Severity.INFO,
+                message="Tool finished again.",
+                hint="No action needed.",
+            ),
+        ],
+        tool_version="0.1.0",
+    )
+    stream = io.StringIO()
+
+    write_response(response, stream)
+
+    text = stream.getvalue()
+    payload = json.loads(text)
+    assert payload["findings"] == [
+        {
+            "code": "CR-I0001",
+            "severity": "info",
+            "message": "Tool finished.",
+            "hint": "No action needed.",
+            "location": {"file": "edit.yaml", "line": 1},
+        },
+        {
+            "code": "CR-I0002",
+            "severity": "info",
+            "message": "Tool finished again.",
+            "hint": "No action needed.",
+        },
+    ]
+    finding = payload["findings"][0]
+    assert "docs" not in finding
+    assert "data" not in finding
+    assert "location" in finding
+    bare_finding = payload["findings"][1]
+    assert "location" not in bare_finding
+    assert "docs" not in bare_finding
+    assert "data" not in bare_finding
+    assert '"location":null' not in text
+    assert '"location": null' not in text
+    assert '"docs":null' not in text
+    assert '"docs": null' not in text
+    assert '"data":null' not in text
+    assert '"data": null' not in text
     assert BridgeResponse.model_validate_json(text) == response
 
 
@@ -246,6 +302,30 @@ def test_request_rejects_unsupported_protocol_version() -> None:
 
     with pytest.raises(ValidationError):
         BridgeRequest.model_validate(payload)
+
+
+def test_request_rejects_missing_protocol() -> None:
+    """Reject a request that omits the required protocol field."""
+    payload = _request_payload()
+    del payload["protocol"]
+
+    with pytest.raises(ValidationError) as excinfo:
+        BridgeRequest.model_validate(payload)
+
+    assert excinfo.value.errors()[0]["loc"] == ("protocol",)
+    assert "protocol" in BridgeRequest.model_json_schema()["required"]
+
+
+def test_response_rejects_missing_protocol() -> None:
+    """Reject a response that omits the required protocol field."""
+    payload = _response_payload()
+    del payload["protocol"]
+
+    with pytest.raises(ValidationError) as excinfo:
+        BridgeResponse.model_validate_json(json.dumps(payload))
+
+    assert excinfo.value.errors()[0]["loc"] == ("protocol",)
+    assert "protocol" in BridgeResponse.model_json_schema()["required"]
 
 
 def test_response_rejects_unknown_fields() -> None:
