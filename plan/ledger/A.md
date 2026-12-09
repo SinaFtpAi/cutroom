@@ -15,3 +15,5 @@ Formats:
 - 2026-12-09T21:39Z DONE P0.06 merge=e9d5639 tests=uv run ruff check && uv run mypy cutroom_py && uv run pytest (22/22) -> pass
 - 2026-12-09T21:41Z DONE P0.04 merge=a7b8381 tests=setup.sh --check-only --json && vitest scripts/test/setup.test.ts (4/4) -> pass
 - 2026-12-09T21:53Z DONE P0.03 merge=68d9182 tests=bash scripts/ci.sh (15 TS + 22 py) -> pass
+- 2026-12-09T22:07Z DONE P0.07 merge=3ac7427 tests=bash scripts/ci.sh (57 TS + 22 py + licences + secrets) -> pass
+- 2026-12-09T22:07Z DONE P0.08 merge=a8ac1fe tests=bash scripts/ci.sh && fixtures.mjs verify (75 entries) -> pass
