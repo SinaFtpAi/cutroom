@@ -4,7 +4,7 @@
 # Outputs (each under 5 MB, constitution C7) into tests/fixtures/media/out/
 # by default, or into the directory given as the first argument:
 #   pattern-1080p.mp4        3 s 1080x1920 @30 testsrc2, burnt frame numbers
-#   pattern-4k.mp4           2 s 3840x2160 @30 testsrc2 (P2.05 seek tests)
+#   pattern-4k.mp4           2 s 3840x2160 @30 testsrc2, burnt frame numbers (P2.05 seek tests)
 #   tone-silences.wav        4 s 48 kHz mono sine tone with measured silences
 #   claps.wav                3 s 48 kHz mono, 10 ms bursts at frames 15/45/75
 #   talking-head.mp4         2 s 720x1280 @30 moving ellipse ("head")
@@ -53,10 +53,13 @@ ffmpeg -nostdin -hide_banner -loglevel warning -y -bitexact \
   -metadata creation_time= "$OUT_DIR/pattern-1080p.mp4"
 
 # 4K test pattern (2 s = 60 frames at 30 fps) for the P2.05 frame-server
-# seek tests. crf 32 keeps this noisy source well under the 5 MB ceiling.
+# seek tests, with large burnt-in frame numbers so P2.05 can read the
+# frame number back after a seek. crf 32 keeps this noisy source well
+# under the 5 MB ceiling.
 echo "building pattern-4k.mp4"
 ffmpeg -nostdin -hide_banner -loglevel warning -y -bitexact \
   -f lavfi -i "testsrc2=size=3840x2160:rate=30:duration=2" \
+  -vf "drawtext=fontfile=${FONT_FILE}:text='%{n}':fontsize=144:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=24:x=(w-text_w)/2:y=96" \
   -map 0:v -c:v libx264 -pix_fmt yuv420p -preset veryfast -crf 32 -threads 2 \
   -metadata creation_time= "$OUT_DIR/pattern-4k.mp4"
 

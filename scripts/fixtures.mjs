@@ -22,6 +22,10 @@
  * Usage:
  *   node scripts/fixtures.mjs scan
  *   node scripts/fixtures.mjs verify
+ *
+ * `$CUTROOM_FIXTURES_MANIFEST` overrides the manifest path (default
+ * `<repo>/fixtures.manifest.yaml`); tests use it to scan into a temp
+ * manifest instead of overwriting the checked-in one.
  */
 
 import { createHash } from 'node:crypto';
@@ -36,8 +40,8 @@ const DEFAULT_FIXTURES_ROOT = '/home/sina/projects/studio';
 /** Repo root: this script lives in `<repo>/scripts/`. */
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Manifest path, always at the repo root regardless of the caller's cwd. */
-const MANIFEST_PATH = join(REPO_ROOT, 'fixtures.manifest.yaml');
+/** Default manifest path, at the repo root regardless of the caller's cwd. */
+const DEFAULT_MANIFEST_PATH = join(REPO_ROOT, 'fixtures.manifest.yaml');
 
 /**
  * The real-world fixtures of `plan/testing.md` section 5, in table order.
@@ -157,12 +161,9 @@ function toManifestPath(fixturesRoot, fileAbsolute) {
  */
 async function scanFixture(fixturesRoot, definition) {
   const fixtureDir = join(fixturesRoot, definition.path);
-  let present = false;
-  try {
-    present = (await stat(fixtureDir)).isDirectory();
-  } catch {
-    present = false;
-  }
+  const present = await stat(fixtureDir)
+    .then((stats) => stats.isDirectory())
+    .catch(() => false);
 
   const categories = {};
   for (const category of CATEGORY_NAMES) {
@@ -396,6 +397,18 @@ function resolveFixturesRoot(fallback) {
   return resolve(fromEnv !== undefined && fromEnv !== '' ? fromEnv : fallback);
 }
 
+/**
+ * Resolve the manifest path: `$CUTROOM_FIXTURES_MANIFEST`, else the
+ * checked-in manifest at the repo root. The override lets tests scan and
+ * verify against a temp manifest without touching the real one.
+ *
+ * @returns Absolute manifest path.
+ */
+function resolveManifestPath() {
+  const fromEnv = process.env['CUTROOM_FIXTURES_MANIFEST'];
+  return resolve(fromEnv !== undefined && fromEnv !== '' ? fromEnv : DEFAULT_MANIFEST_PATH);
+}
+
 /** `scan`: hash every fixture and write `fixtures.manifest.yaml` atomically. */
 async function scanCommand() {
   const fixturesRoot = resolveFixturesRoot(DEFAULT_FIXTURES_ROOT);
@@ -406,10 +419,11 @@ async function scanCommand() {
     const counts = CATEGORY_NAMES.map((c) => `${c}=${fixture.categories[c].length}`).join(' ');
     console.log(`${fixture.id} ${fixture.path}: ${counts}`);
   }
-  const temporaryPath = `${MANIFEST_PATH}.tmp`;
+  const manifestPath = resolveManifestPath();
+  const temporaryPath = `${manifestPath}.tmp`;
   await writeFile(temporaryPath, renderManifest(fixtures), 'utf8');
-  await rename(temporaryPath, MANIFEST_PATH);
-  console.log(`wrote ${MANIFEST_PATH} (root: ${fixturesRoot})`);
+  await rename(temporaryPath, manifestPath);
+  console.log(`wrote ${manifestPath} (root: ${fixturesRoot})`);
 }
 
 /**
@@ -418,7 +432,7 @@ async function scanCommand() {
  * @returns True when every entry matches its recorded hash and size.
  */
 async function verifyCommand() {
-  const manifestText = await readFile(MANIFEST_PATH, 'utf8');
+  const manifestText = await readFile(resolveManifestPath(), 'utf8');
   const manifest = parseManifest(manifestText);
   const fixturesRoot = resolveFixturesRoot(manifest.fixturesRootDefault ?? DEFAULT_FIXTURES_ROOT);
 
