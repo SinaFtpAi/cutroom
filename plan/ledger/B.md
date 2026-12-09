@@ -14,3 +14,6 @@ Formats:
 - 2026-12-10T02:35+03:30 START P2.01 worker=w-p2-01 worktree=/home/sina/projects/.worktrees/cutroom/t-P2.01
 - 2026-12-10T02:35+03:30 START P2.03 worker=w-p2-03 worktree=/home/sina/projects/.worktrees/cutroom/t-P2.03
 - 2026-12-10T02:45+03:30 START P2.06 worker=w-p2-06 worktree=/home/sina/projects/.worktrees/cutroom/t-P2.06
+- 2026-12-10T02:51+03:30 REVIEW P2.03 verdict=changes findings=8 file=inline(r-p2-03)
+- 2026-12-10T02:51+03:30 FIX P2.03 round=1 sent=fix cropScaleZoom per-frame animation, chain joiner tests, formatInteger dead code, pre-validate output labels, Persian path golden
+- 2026-12-10T02:51+03:30 Proposal: register Lane B finding codes CR-E2002, CR-E3001, CR-E3002, CR-E3003, CR-I3001 in packages/core/src/findings/registry.ts and regenerate finding docs — packages/core is owned by Lane A; core's findings.test.ts scans the repo for CR-* codes — affects P2.01, P2.03, P2.06
