@@ -24,3 +24,4 @@ Formats:
 - 2026-12-09T22:40Z Ruling LA-2: Freeze additive §3 shapes in P1.01 (markers {name, at}, cue.at segmentEnd/occurrence/seconds/frame/marker, segment.atempo, block var types number|enum|string|boolean|color) — unblocks R1 without inventing rigid sub-objects — low cost (refinable in P1.05/P4/P5).
 - 2026-12-09T22:40Z Proposal: add zod 4.6.7 (MIT, ~7.5 MB, §3/§4 source of truth via z.toJSONSchema) to plan/decisions.md — required by P1.01 — affects P1.01, P1.05.
 - 2026-12-09T22:40Z FIX P1.01 round=1 sent=fix CueAtSchema refine & negative tests, pin Logger/FindingSink/Location/Finding/Asset/NodeKind/BridgeLogLine types, exact CLI command list, deduplicate CR-E0001 hint, trim unused pkg deps
+- 2026-12-09T22:44Z DONE P1.01 merge=1835842 tests=bash scripts/ci.sh (100 TS + 22 py + licences + secrets) -> pass
