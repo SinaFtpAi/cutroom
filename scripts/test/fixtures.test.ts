@@ -126,6 +126,9 @@ function unquote(raw: string): string {
  * Parse `fixtures.manifest.yaml` in the exact block shape emitted by
  * `scripts/fixtures.mjs`, validating scalar types as it goes. Any line
  * that does not fit the schema throws, so a clean parse is meaningful.
+ * This one function runs past 50 lines because the indentation state
+ * (current fixture, category and entry) is shared by every branch;
+ * splitting it would pass that state around for no gain.
  *
  * @param text - Manifest file contents.
  * @returns The parsed manifest with checked field types.

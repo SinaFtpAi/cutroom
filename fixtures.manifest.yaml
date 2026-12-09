@@ -1,0 +1,302 @@
+version: 1
+fixtures_root_default: "/home/sina/projects/studio"
+fixtures:
+  RW-1:
+    path: "creators/sina/reels/15-twenty-times-faster"
+    present: true
+    footage:
+      - path: "creators/sina/reels/15-twenty-times-faster/footage/DWMV9886.MOV"
+        sha256: "65f90005e3727ece145e53f8741657d57da910142a8c495da4b5b1ec713d88a2"
+        bytes: 2992748998
+      - path: "creators/sina/reels/15-twenty-times-faster/footage/KOTK8601.MOV"
+        sha256: "093418e97f5e39cf821f6d5132b6b4cf283d94faf1de8fa804adb9d04a952b9c"
+        bytes: 4041691796
+      - path: "creators/sina/reels/15-twenty-times-faster/footage/R15.MOV"
+        sha256: "c40691bbe0e3d45d723bdb91547e3b36c5babfe8a769963207d4f00b0f162688"
+        bytes: 7002139002
+    cleaned_audio:
+      - path: "creators/sina/reels/15-twenty-times-faster/audio/R15-clean.wav"
+        sha256: "71814a80962790f9aeafc46f26c285cd1fc4210afb432a50428d3e526569fbe3"
+        bytes: 193134684
+    transcripts:
+      - path: "creators/sina/reels/15-twenty-times-faster/transcripts/R15-aligned.json"
+        sha256: "c744d8964280f1736a11a8049a10973c62b97fe2a952fe4d08078f0c5d008391"
+        bytes: 301115
+      - path: "creators/sina/reels/15-twenty-times-faster/transcripts/R15.json"
+        sha256: "fec238431f66032cf143d5fca1d888443faa4a79d3c89341db74409bb287ed05"
+        bytes: 288760
+    edit_inputs:
+      - path: "creators/sina/reels/15-twenty-times-faster/edit/captions.yaml"
+        sha256: "2723f67643b0c71ef746e5f8ee31cf866b068adf1fea129e26c2cbe3d88119f9"
+        bytes: 4919
+      - path: "creators/sina/reels/15-twenty-times-faster/edit/choices.json"
+        sha256: "0a5ab122fb54aaf290b7951d8af3e4f53b1778ade83a1756b787f97f6f11781b"
+        bytes: 2442
+      - path: "creators/sina/reels/15-twenty-times-faster/edit/cut-a.yaml"
+        sha256: "0209dfc4d0a440a5b95901b38b0ebb1344bfad3fb73b22701130b7dc62c4a539"
+        bytes: 2953
+      - path: "creators/sina/reels/15-twenty-times-faster/edit/cut-b.yaml"
+        sha256: "ab95196aba11f5ae2340f81b6ee46067725f6dea4216195f51bbd6a7978105d1"
+        bytes: 2967
+      - path: "creators/sina/reels/15-twenty-times-faster/edit/cut.yaml"
+        sha256: "ab95196aba11f5ae2340f81b6ee46067725f6dea4216195f51bbd6a7978105d1"
+        bytes: 2967
+      - path: "creators/sina/reels/15-twenty-times-faster/edit/sfx-src.yaml"
+        sha256: "16f8d867c1298c21d3dba8b7fa921e1eb8dd8eac55a7c77b35b96c0f610cc1a1"
+        bytes: 1514
+      - path: "creators/sina/reels/15-twenty-times-faster/edit/sfx.yaml"
+        sha256: "9e44693e8e0dec3cb320cb581bb1df8688c989da8f5463b27e9ad04edad93701"
+        bytes: 1305
+      - path: "creators/sina/reels/15-twenty-times-faster/edit/takes.yaml"
+        sha256: "da6ac84f2d450a8fe0a0eefb5a95485105d4ad407189a80d1bf39209892f3f0e"
+        bytes: 13225
+    renders:
+      - path: "creators/sina/reels/15-twenty-times-faster/renders/reel-15-twenty-times-faster-A.mp4"
+        sha256: "7cbdf9130382d693287242c4e8bb635960773d452be287929cb4849db46b020b"
+        bytes: 171337140
+      - path: "creators/sina/reels/15-twenty-times-faster/renders/reel-15-twenty-times-faster-B.mp4"
+        sha256: "a53931d2306d65bcc4b65855dc1aa1223184719214664df32d2cba54d64460b4"
+        bytes: 171998613
+    missing: []
+    notes: ""
+  RW-2:
+    path: "creators/sina/reels/14-ram-307-to-8"
+    present: true
+    footage:
+      - path: "creators/sina/reels/14-ram-307-to-8/footage/QHTH6928.MOV"
+        sha256: "92976f85360deb8c0cc2d084a64db2e6ecad618651bb21795a20adb87c86bf5c"
+        bytes: 5884587694
+    cleaned_audio:
+      - path: "creators/sina/reels/14-ram-307-to-8/audio/QHTH6928-clean.wav"
+        sha256: "235dcfa656c05427ce12748087d7621ceea184c44170d7c4f6e270cbd08ce1ef"
+        bytes: 162488412
+    transcripts:
+      - path: "creators/sina/reels/14-ram-307-to-8/transcripts/QHTH6928-aligned.json"
+        sha256: "6996af68a056cdc1710639aae078cbd6f0f7ab8269f8cdb083a53e55743ecd41"
+        bytes: 296905
+      - path: "creators/sina/reels/14-ram-307-to-8/transcripts/QHTH6928.json"
+        sha256: "25faa4fdd5c4c71ea4f51debe12575106afdb59251b5e6bb216200d32c2a5288"
+        bytes: 300180
+    edit_inputs:
+      - path: "creators/sina/reels/14-ram-307-to-8/edit/captions.yaml"
+        sha256: "a15cd87df8fcab0b7d92eb05b02be41e52b8d78afa475b9320d9024864fdfe0c"
+        bytes: 5038
+      - path: "creators/sina/reels/14-ram-307-to-8/edit/choices.json"
+        sha256: "64716035afe94700a29356276038536cb39fb348c425779f30114cfc5bd3f5cf"
+        bytes: 2793
+      - path: "creators/sina/reels/14-ram-307-to-8/edit/cut-a.yaml"
+        sha256: "d8f0ba97ce60d32664ffaecbb2e7d3e1f1dd8337afcf0bf95e9a227354d3a988"
+        bytes: 2719
+      - path: "creators/sina/reels/14-ram-307-to-8/edit/cut-b.yaml"
+        sha256: "5665a3979f7e1f7256504bf4be3b1012bd096934ced6229ea9b0bf1735cf1d53"
+        bytes: 2744
+      - path: "creators/sina/reels/14-ram-307-to-8/edit/cut.yaml"
+        sha256: "5665a3979f7e1f7256504bf4be3b1012bd096934ced6229ea9b0bf1735cf1d53"
+        bytes: 2744
+      - path: "creators/sina/reels/14-ram-307-to-8/edit/sfx-src.yaml"
+        sha256: "fc3c8e35637a61a1628d180ca5e00f8202a2302ac7de42da0706eba67c78524b"
+        bytes: 1817
+      - path: "creators/sina/reels/14-ram-307-to-8/edit/sfx.yaml"
+        sha256: "fa857622ee22036b9872e6ceb8105874f368ee90c547d613f690a4a77f30d690"
+        bytes: 1517
+      - path: "creators/sina/reels/14-ram-307-to-8/edit/takes.yaml"
+        sha256: "3c1b9a9ebd3e24b3d48869419f10c8ba83e8d5cb94f6693deb0cb64572d26013"
+        bytes: 12861
+    renders:
+      - path: "creators/sina/reels/14-ram-307-to-8/renders/reel-14-ram-307-to-8-A.mp4"
+        sha256: "61d69d17ca64d9a5439ff5b7b5f066fc224b3e642a0d4fa223e9e966c723d153"
+        bytes: 167193901
+      - path: "creators/sina/reels/14-ram-307-to-8/renders/reel-14-ram-307-to-8-B.mp4"
+        sha256: "b4e7cb74d1296e6a4d0b131ea8d19e6edf0035f900d6967eaa5c88c39ef889ce"
+        bytes: 172395957
+    missing: []
+    notes: ""
+  RW-3:
+    path: "creators/sina/reels/11-1110-engineer"
+    present: true
+    footage:
+      - path: "creators/sina/reels/11-1110-engineer/footage/YEID8520.MOV"
+        sha256: "de243cf5a729b76adff5c84c915394492a6079ff634da37ec37900c149ad0346"
+        bytes: 4753968996
+    cleaned_audio:
+      - path: "creators/sina/reels/11-1110-engineer/audio/YEID8520-clean.wav"
+        sha256: "ded3b366e2a5f4abc63659c2e17f32980f0a513e039585449b074cd44c6b33a6"
+        bytes: 131231836
+    transcripts:
+      - path: "creators/sina/reels/11-1110-engineer/transcripts/YEID8520-aligned.json"
+        sha256: "d2e7dc3f58defc1c9c50c4121a2e28e4129c2d5c470e8e504dbf860f7f13e3cc"
+        bytes: 363464
+      - path: "creators/sina/reels/11-1110-engineer/transcripts/YEID8520.json"
+        sha256: "d754dddcabf99489623136367bae9aa48755afa41f6f0ce5479a0ea663886b6a"
+        bytes: 238980
+    edit_inputs:
+      - path: "creators/sina/reels/11-1110-engineer/edit/captions.yaml"
+        sha256: "eade26c18db9c9ed6add652630025a11671ad2fd961d2f0ebad28fd79c7cedb2"
+        bytes: 3118
+      - path: "creators/sina/reels/11-1110-engineer/edit/choices.json"
+        sha256: "2d019f138035781bcd61dd5f453a9d29534c00aa1812bb46c73ecb60ce0247b9"
+        bytes: 2792
+      - path: "creators/sina/reels/11-1110-engineer/edit/cut.yaml"
+        sha256: "2243709e916bbfd001a70c13f91e88fd42ef648a95dd523aee26dd27adcfe18c"
+        bytes: 3006
+      - path: "creators/sina/reels/11-1110-engineer/edit/sfx.yaml"
+        sha256: "b8943b727ec4387580dfdf65c38b952f847abd412c1e95938b4f83916e1bd11c"
+        bytes: 3631
+      - path: "creators/sina/reels/11-1110-engineer/edit/takes.yaml"
+        sha256: "c80b138487031117f8a3bac5a17a1f7e0814fe16f9351cb484eb748148df5aa4"
+        bytes: 13324
+    renders:
+      - path: "creators/sina/reels/11-1110-engineer/renders/reel-11-1110-engineer-final.mp4"
+        sha256: "04dfc68f4bf93cb37fd60d4f4fdd0a4b95a2b0af06b95b58926788cf418bca98"
+        bytes: 135849783
+    missing: []
+    notes: ""
+  RW-4:
+    path: "creators/sina/reels/06-sqlite-postgres"
+    present: true
+    footage:
+      - path: "creators/sina/reels/06-sqlite-postgres/footage/VYXV6952.MOV"
+        sha256: "637c6809584f7c8d5feb8649764d87ad7d46b84bb31a52228b9ec5636589541a"
+        bytes: 3057765054
+    cleaned_audio:
+      - path: "creators/sina/reels/06-sqlite-postgres/audio/VYXV6952-clean.wav"
+        sha256: "6bf165d0db0236ecef63ad4bfc601648ae85682ef3b292d58fc1ba83e999e59d"
+        bytes: 124887132
+    transcripts:
+      - path: "creators/sina/reels/06-sqlite-postgres/transcripts/VYXV6952-aligned.json"
+        sha256: "1688706b92446c645e79dbbca3d8df26faff70183c927c35c2e963c03626e279"
+        bytes: 350709
+      - path: "creators/sina/reels/06-sqlite-postgres/transcripts/VYXV6952.json"
+        sha256: "068b629cf9113218389c8cc4fbc07b6222497a5c6984b2f3daaba2ce42578e2c"
+        bytes: 230731
+    edit_inputs:
+      - path: "creators/sina/reels/06-sqlite-postgres/edit/captions.yaml"
+        sha256: "cde20f5eded010cb73482a5fa6744b127167c9338287c7bcd33e04a2c23399ac"
+        bytes: 5135
+      - path: "creators/sina/reels/06-sqlite-postgres/edit/choices.json"
+        sha256: "8639fd8c5d787f6f032030a7e8988f841f404eb6c193f05ac67e8b04fe67fd1f"
+        bytes: 1407
+      - path: "creators/sina/reels/06-sqlite-postgres/edit/cut.yaml"
+        sha256: "d7000db5b56462e663a11bdbcd21163dea4cef49aa64dcc40fbfa3f4304b949c"
+        bytes: 3427
+      - path: "creators/sina/reels/06-sqlite-postgres/edit/sfx.yaml"
+        sha256: "035b9741347989cbd4704a3377166308a5b26e717e79039eae9c037aa608fdf5"
+        bytes: 7053
+    renders:
+      - path: "creators/sina/reels/06-sqlite-postgres/renders/draft-v3-a.mp4"
+        sha256: "56976626d5acfdfa223c36adcb38b67fffd1e2ee165188732b4203d0e5ce13e6"
+        bytes: 177653825
+      - path: "creators/sina/reels/06-sqlite-postgres/renders/draft-v3-sound.mp4"
+        sha256: "79c8f9cfd2240ab67935b920c0a3cc2b7418d4365213be97a30cd78e318285f6"
+        bytes: 230279276
+      - path: "creators/sina/reels/06-sqlite-postgres/renders/draft-v3.mp4"
+        sha256: "2e6117b16d3304f0acff3ee483b52290de4ca04219b2d6efb6d04cb807442424"
+        bytes: 227207752
+      - path: "creators/sina/reels/06-sqlite-postgres/renders/reel-06-master.mov"
+        sha256: "c08674e6526dad302df98d13b1081c5f70f6c3585a8a524fd203784065a4b897"
+        bytes: 2719683336
+      - path: "creators/sina/reels/06-sqlite-postgres/renders/reel-06-sqlite-postgres-final.mp4"
+        sha256: "0ffbfb55bc84fac81b0e7c4638e9ac6eda6b72ac8e57f9db4ce2bfaa53863029"
+        bytes: 166498810
+      - path: "creators/sina/reels/06-sqlite-postgres/renders/reel-06-sqlite-postgres-v2.mp4"
+        sha256: "a304b48b3cffef2dd76e2dc17ab422f417675a2439e5a9c8d2e17d085272a236"
+        bytes: 167175681
+    missing: []
+    notes: ""
+  RW-5:
+    path: "creators/sina/reels/10-tl-database"
+    present: true
+    footage:
+      - path: "creators/sina/reels/10-tl-database/footage/EVQK9845.MOV"
+        sha256: "9dbb2168e904aadcf705a5092b3e6b4300835bb970d92afb44f0c8503cec4be3"
+        bytes: 3342823266
+    cleaned_audio:
+      - path: "creators/sina/reels/10-tl-database/audio/EVQK9845-clean.wav"
+        sha256: "b12368f203dbeceeeca9a196b3c657f2e03c21bbbe92f9088d8e83e3fbc88494"
+        bytes: 136441948
+    transcripts:
+      - path: "creators/sina/reels/10-tl-database/transcripts/EVQK9845-aligned.json"
+        sha256: "64048c4419e6e4099a5737c22759825ec449c9b03a19e8c2552bea65c12f6a84"
+        bytes: 343977
+      - path: "creators/sina/reels/10-tl-database/transcripts/EVQK9845.json"
+        sha256: "3745eb7280477c367920cbd772a5efe9749a96dc0b4f07b0e0363a6a332c8f02"
+        bytes: 225677
+    edit_inputs:
+      - path: "creators/sina/reels/10-tl-database/edit/captions.yaml"
+        sha256: "70de8dbf375c9d1cc7ce1f0d33595d7541e08ed25884a1abd3390ae57635a9e7"
+        bytes: 5449
+      - path: "creators/sina/reels/10-tl-database/edit/choices.json"
+        sha256: "ebcf7f5840bad50c58bc0e464ffbd2894576efc4021b3abac239b1a52c4c0673"
+        bytes: 1513
+      - path: "creators/sina/reels/10-tl-database/edit/cut.yaml"
+        sha256: "9a64cb6ed1140aee7dd535e37318127065f42a273ab8d75fc97c697b0f103e30"
+        bytes: 2540
+      - path: "creators/sina/reels/10-tl-database/edit/sfx.yaml"
+        sha256: "027e746d17ebe663f712cf660d1350f80d322d3bb7326cd1304b484d660af599"
+        bytes: 5529
+      - path: "creators/sina/reels/10-tl-database/edit/takes.yaml"
+        sha256: "e0fb04f210d565c87d927ba7e770eb7bc785d6f206489559d708159dbfec789a"
+        bytes: 8010
+    renders:
+      - path: "creators/sina/reels/10-tl-database/renders/reel-10-tl-database-final.mp4"
+        sha256: "6b2a53ba16a529c6029948431a7fdf6e36f8935d55ecf5e5bfb5d4f05e4f68aa"
+        bytes: 145118544
+    missing: []
+    notes: ""
+  RW-6:
+    path: "creators/sina/reels/13-52-minutes"
+    present: true
+    footage:
+      - path: "creators/sina/reels/13-52-minutes/footage/DPMJ9593.MOV"
+        sha256: "4088815a87d34123d728dea0893c05c1e2f380e8967f8375a482adce44384f78"
+        bytes: 4934437960
+    cleaned_audio:
+      - path: "creators/sina/reels/13-52-minutes/audio/DPMJ9593-clean.wav"
+        sha256: "84a1beceb0cf73b63a9524fd828c0c8ee5ecb230c1d1170a2933a456882ef76d"
+        bytes: 136216668
+    transcripts:
+      - path: "creators/sina/reels/13-52-minutes/transcripts/DPMJ9593-aligned.json"
+        sha256: "7dc1062c7f79a81a10db55185a28c69563776ebb5dec488c6cf5f8a446f753fc"
+        bytes: 371439
+      - path: "creators/sina/reels/13-52-minutes/transcripts/DPMJ9593.json"
+        sha256: "3a96def39cf2d88471ac6bd93ce706fd205226891570c031ec681da097ee9833"
+        bytes: 243583
+    edit_inputs:
+      - path: "creators/sina/reels/13-52-minutes/edit/captions.yaml"
+        sha256: "2fd8eaf993ecbaf6010389df88b581300018c84e2fc5d86ef4c3ca8ab4bba1c9"
+        bytes: 2567
+      - path: "creators/sina/reels/13-52-minutes/edit/choices.json"
+        sha256: "78e125274aa48271f475fb80410df14ecb4060fda1ba624c7b6bc8d933ab545d"
+        bytes: 2019
+      - path: "creators/sina/reels/13-52-minutes/edit/cut.yaml"
+        sha256: "bbe45c7161bf829f2bfa7c1ed34cbc9b8faa65d902e93dfbe680a4c1839a7eda"
+        bytes: 2211
+      - path: "creators/sina/reels/13-52-minutes/edit/sfx.yaml"
+        sha256: "491f41ca3af8509e196ffebb10a91c38b7c1e25288268073435bebae7ff53313"
+        bytes: 2539
+      - path: "creators/sina/reels/13-52-minutes/edit/takes.yaml"
+        sha256: "64b62b0ec78f648e62f3cd198ddeddd4a2d602fcf59b71b80380f39a4f113844"
+        bytes: 13709
+    renders:
+      - path: "creators/sina/reels/13-52-minutes/renders/reel-13-52-minutes-final.mp4"
+        sha256: "bee861314c9a53ba405a21183b68fb39cb2684641cbbd3035ab115861fc5b033"
+        bytes: 92753584
+    missing: []
+    notes: ""
+  RW-7:
+    path: "creators/siavash/stories/01-first-story"
+    present: true
+    footage: []
+    cleaned_audio: []
+    transcripts: []
+    edit_inputs:
+      - path: "creators/siavash/stories/01-first-story/edit/cut.yaml"
+        sha256: "382bfbeae458825c4de0c44a40f5c9e3f3af8e41df0f51835b7482ddfadfa081"
+        bytes: 670
+    renders: []
+    missing:
+      - "footage"
+      - "cleaned_audio"
+      - "transcripts"
+      - "renders"
+    notes: "footage missing on this machine; fallback per plan/testing.md RW-7: cut a story from reel 15 footage (creators/sina/reels/15-twenty-times-faster/footage)"
