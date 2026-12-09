@@ -49,3 +49,5 @@ Formats:
 - 2026-12-09T23:36Z Ruling LA-4: Accept JSON Schema default annotations (.meta) instead of parse-time zod .default() on PresetSchema, keep fifth cues schema kind, and allow preset.ts (491L)/edit.ts (334L) inline descriptions — preserves LA-1 partial layer merge and frozen module layout — low cost.
 - 2026-12-09T23:36Z DONE P1.05 merge=468f102 tests=COVERAGE_ENFORCE=1 schema (111/111, 98.97%) && pnpm -r test/typecheck/lint && format:check -> pass
 - 2026-12-09T23:37Z START P1.06 worker=w-p1-06 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.06
+- 2026-12-09T23:42Z REVIEW P1.08 verdict=changes findings=5(1blocker,4minor) file=pane:w1:p71
+- 2026-12-09T23:42Z FIX P1.08 round=1 sent=fix R-10 titles/hints for CR-E3001/E3002/E3003/I3001 to match Lane B usage and regenerate finding docs
