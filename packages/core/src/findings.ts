@@ -1,4 +1,10 @@
+import { z } from 'zod';
+
+import { FINDING_CODE_RANGES, FINDINGS } from './findings/registry.js';
 import type { Frame } from './time.js';
+
+export { FINDING_CODE_RANGES, FINDINGS };
+export type { FindingCodeRange, FindingRegistryEntry } from './findings/registry.js';
 
 /**
  * Finding severity: `CR-E` codes are errors, `CR-W` warnings, `CR-I` info.
@@ -83,25 +89,47 @@ export class CutroomError extends Error {
 export const NOT_IMPLEMENTED_CODE = 'CR-E0001' as const;
 
 /**
- * Registry entry of the stub code, held once so {@link FINDINGS} and
- * {@link notImplemented} derive severity and hint from the same source
- * instead of duplicating the literals.
+ * Registry code {@link finding} throws for a code missing from
+ * {@link FINDINGS}. It is itself registered, in the internal `E0xxx`
+ * range, so the unknown-code error always has a docs page.
  */
-const NOT_IMPLEMENTED_ENTRY: { severity: Severity; title: string; hint: string } = {
-  severity: 'error',
-  title: 'Not implemented yet',
-  hint: 'This part of Cutroom is not implemented yet; check the task that owns it.',
-};
+const UNKNOWN_FINDING_CODE = 'CR-E0002' as const;
 
 /**
- * The finding-code registry: code, severity, title and default hint.
+ * Builds a finding from the registry.
  *
- * P1.01 registers only the stub code, because no other code is thrown yet;
- * P1.03 grows this table by category range and generates its docs.
+ * The entry supplies the default severity, the message (its title) and
+ * the hint, and `docs` defaults to the generated page for the code.
+ * Overrides replace any of those defaults and add the location and data
+ * of this occurrence; the code itself always stays the requested one.
+ *
+ * @param code - Registered finding code, for example `CR-E1101`.
+ * @param overrides - Per-occurrence severity, message, hint, location,
+ *   docs link and data.
+ * @returns The finding for this occurrence.
+ * @throws {CutroomError} `CR-E0002`, naming the requested code, when the
+ *   code is not registered.
  */
-export const FINDINGS: Record<string, { severity: Severity; title: string; hint: string }> = {
-  [NOT_IMPLEMENTED_CODE]: NOT_IMPLEMENTED_ENTRY,
-};
+export function finding(code: string, overrides: Partial<Omit<Finding, 'code'>> = {}): Finding {
+  const entry = FINDINGS[code];
+  if (entry === undefined) {
+    throw new CutroomError(
+      finding(UNKNOWN_FINDING_CODE, {
+        message: `Unknown finding code: ${code}.`,
+        data: { requestedCode: code },
+      }),
+    );
+  }
+  return {
+    code,
+    severity: overrides.severity ?? entry.severity,
+    message: overrides.message ?? entry.title,
+    hint: overrides.hint ?? entry.hint,
+    ...(overrides.location !== undefined ? { location: overrides.location } : {}),
+    docs: overrides.docs ?? `docs/findings/${code}.md`,
+    ...(overrides.data !== undefined ? { data: overrides.data } : {}),
+  };
+}
 
 /**
  * Builds the not-implemented finding every P1.01 stub throws.
@@ -111,10 +139,54 @@ export const FINDINGS: Record<string, { severity: Severity; title: string; hint:
  * @returns A `CR-E0001` error finding naming the operation.
  */
 export function notImplemented(operation: string): Finding {
-  return {
-    code: NOT_IMPLEMENTED_CODE,
-    severity: NOT_IMPLEMENTED_ENTRY.severity,
+  return finding(NOT_IMPLEMENTED_CODE, {
     message: `Not implemented yet: ${operation}.`,
-    hint: NOT_IMPLEMENTED_ENTRY.hint,
-  };
+  });
 }
+
+/**
+ * Severity values as a boundary schema, for findings that arrive from
+ * user files or other processes rather than from {@link finding}.
+ */
+const SeveritySchema = z.enum(['error', 'warning', 'info']);
+
+/**
+ * A frame number at a boundary: a whole, non-negative count re-branded
+ * as {@link Frame} once the shape is known good.
+ */
+const FrameSchema = z
+  .number()
+  .int()
+  .nonnegative()
+  .transform((value): Frame => value as Frame);
+
+/**
+ * Boundary schema for {@link Location}: findings parsed from files, the
+ * Python bridge or other processes validate against this before their
+ * locations are trusted inside a package.
+ */
+export const LocationSchema = z.strictObject({
+  file: z.string().min(1).optional(),
+  line: z.number().int().positive().optional(),
+  column: z.number().int().positive().optional(),
+  keyPath: z.string().min(1).optional(),
+  frame: FrameSchema.optional(),
+  seconds: z.number().nonnegative().optional(),
+  node: z.string().min(1).optional(),
+  selector: z.string().min(1).optional(),
+});
+
+/**
+ * Boundary schema for {@link Finding}: one finding as it crosses a file,
+ * process or network boundary. Findings built in-process come from
+ * {@link finding} and are not re-validated with this schema.
+ */
+export const FindingSchema = z.strictObject({
+  code: z.string().regex(/^CR-[EWI]\d{4}$/),
+  severity: SeveritySchema,
+  message: z.string().min(1),
+  hint: z.string().min(1),
+  location: LocationSchema.optional(),
+  docs: z.string().min(1).optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
+});

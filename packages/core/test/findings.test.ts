@@ -1,0 +1,385 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  FINDING_CODE_RANGES,
+  FINDINGS,
+  CutroomError,
+  FindingSchema,
+  LocationSchema,
+  finding,
+  notImplemented,
+} from '../src/index.js';
+import type { Frame } from '../src/index.js';
+
+/**
+ * Repository root, resolved from this test file (`packages/core/test/`)
+ * so the source scan below works from any Vitest working directory.
+ */
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+
+/**
+ * Codes that must be registered by P1.03: every `CR-` code named in
+ * `plan/tasks/P1.md` and `plan/architecture.md` section 4, plus
+ * `CR-E0002`, the internal code `finding()` throws for an unknown code.
+ */
+const expectedRegisteredCodes = [
+  'CR-E0001',
+  'CR-E0002',
+  'CR-E1001',
+  'CR-E1101',
+  'CR-E1102',
+  'CR-E1103',
+  'CR-E1104',
+  'CR-E1105',
+  'CR-E1106',
+  'CR-E1201',
+  'CR-E1202',
+  'CR-E1203',
+  'CR-E2001',
+  'CR-E4101',
+  'CR-E4201',
+  'CR-E4202',
+  'CR-E4301',
+  'CR-E4401',
+] as const;
+
+/**
+ * Collects every TypeScript file under one directory, recursively.
+ *
+ * @param directory - Directory to walk.
+ * @returns Sorted absolute paths of the `.ts` files below it.
+ */
+function collectTypeScriptFiles(directory: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const entryPath = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectTypeScriptFiles(entryPath));
+    } else if (entry.isFile() && entry.name.endsWith('.ts')) {
+      files.push(entryPath);
+    }
+  }
+  return files.sort();
+}
+
+/**
+ * Collects the TypeScript source files of every package the registry
+ * scan covers. Package `node_modules` folders are never entered because
+ * only each package's `src/` folder is walked.
+ *
+ * @returns Sorted absolute paths of all package source files.
+ */
+function packageSourceFiles(): string[] {
+  const packagesDirectory = join(repoRoot, 'packages');
+  const files: string[] = [];
+  for (const entry of readdirSync(packagesDirectory, { withFileTypes: true })) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    const sourceDirectory = join(packagesDirectory, entry.name, 'src');
+    if (existsSync(sourceDirectory)) {
+      files.push(...collectTypeScriptFiles(sourceDirectory));
+    }
+  }
+  return files.sort();
+}
+
+/**
+ * Scans every package source file for finding-code literals.
+ *
+ * @returns The distinct `CR-E####`, `CR-W####` and `CR-I####` codes used.
+ */
+function scannedFindingCodes(): Set<string> {
+  const codePattern = /CR-[EWI]\d{4}/g;
+  const codes = new Set<string>();
+  for (const file of packageSourceFiles()) {
+    for (const match of readFileSync(file, 'utf8').matchAll(codePattern)) {
+      codes.add(match[0]);
+    }
+  }
+  return codes;
+}
+
+describe('finding code registry (P1.03)', () => {
+  it('registers every code named in plan/tasks/P1.md and architecture section 4', () => {
+    for (const code of expectedRegisteredCodes) {
+      const entry = FINDINGS[code];
+      expect(entry, code).toBeDefined();
+      expect(entry?.title.trim(), code).not.toBe('');
+      expect(entry?.hint.trim(), code).not.toBe('');
+    }
+  });
+
+  it('keeps an entry severity in step with its code prefix', () => {
+    const severityByPrefix: Record<string, string> = {
+      E: 'error',
+      W: 'warning',
+      I: 'info',
+    };
+    for (const [code, entry] of Object.entries(FINDINGS)) {
+      expect(code, code).toMatch(/^CR-[EWI]\d{4}$/);
+      expect(entry.severity, code).toBe(severityByPrefix[code[3] ?? '']);
+      expect(entry.title.trim(), code).not.toBe('');
+      expect(entry.hint.trim(), code).not.toBe('');
+    }
+  });
+
+  it('documents the E0xxx to E9xxx code ranges, shared by the W and I prefixes', () => {
+    expect(FINDING_CODE_RANGES).toEqual([
+      { range: 'E0xxx', category: 'Internal' },
+      { range: 'E1xxx', category: 'Schema and lint' },
+      { range: 'E2xxx', category: 'Bridge and processes' },
+      { range: 'E3xxx', category: 'Media' },
+      { range: 'E4xxx', category: 'Graph, cache and run' },
+      { range: 'E5xxx', category: 'Text and captions' },
+      { range: 'E6xxx', category: 'Graphics and render' },
+      { range: 'E7xxx', category: 'QA' },
+      { range: 'E8xxx', category: 'CLI and usage' },
+      { range: 'E9xxx', category: 'Machine and doctor' },
+    ]);
+  });
+
+  it('has a registry entry and a docs page for every code literal in package sources', () => {
+    const sourceFiles = packageSourceFiles();
+    expect(sourceFiles.length).toBeGreaterThan(0);
+
+    const scannedCodes = scannedFindingCodes();
+    expect(scannedCodes.size).toBeGreaterThan(0);
+
+    const missingFromRegistry = [...scannedCodes]
+      .filter((code) => FINDINGS[code] === undefined)
+      .sort();
+    expect(missingFromRegistry).toEqual([]);
+
+    const findingsDocsDirectory = join(repoRoot, 'docs', 'findings');
+    const missingDocs = [...scannedCodes]
+      .filter((code) => !existsSync(join(findingsDocsDirectory, `${code}.md`)))
+      .sort();
+    expect(missingDocs).toEqual([]);
+
+    const undocumentedRegisteredCodes = Object.keys(FINDINGS)
+      .filter((code) => !existsSync(join(findingsDocsDirectory, `${code}.md`)))
+      .sort();
+    expect(undocumentedRegisteredCodes).toEqual([]);
+
+    const index = readFileSync(join(findingsDocsDirectory, 'README.md'), 'utf8');
+    for (const code of scannedCodes) {
+      expect(index, code).toContain(code);
+    }
+    for (const code of Object.keys(FINDINGS)) {
+      expect(index, code).toContain(code);
+    }
+  });
+});
+
+describe('finding(code, overrides)', () => {
+  it('fills message, hint, severity and docs from the registry by default', () => {
+    const entry = FINDINGS['CR-E1101'];
+    expect(entry).toBeDefined();
+
+    const built = finding('CR-E1101');
+
+    expect(built).toEqual({
+      code: 'CR-E1101',
+      severity: entry?.severity,
+      message: entry?.title,
+      hint: entry?.hint,
+      docs: 'docs/findings/CR-E1101.md',
+    });
+    expect(built.location).toBeUndefined();
+    expect(built.data).toBeUndefined();
+  });
+
+  it('lets overrides replace the defaults and carries location and data', () => {
+    const frame = 90 as Frame;
+
+    const built = finding('CR-E1101', {
+      severity: 'warning',
+      message: 'The key "fpss" is not known here.',
+      hint: 'Rename "fpss" to "fps".',
+      location: {
+        file: 'presets/sina/reel.yaml',
+        line: 12,
+        column: 3,
+        keyPath: 'format.fpss',
+        frame,
+        seconds: 3,
+        node: 'captions',
+        selector: '#title',
+      },
+      docs: 'docs/findings/CR-E1101.md#fpss',
+      data: { suggestion: 'fps' },
+    });
+
+    expect(built).toEqual({
+      code: 'CR-E1101',
+      severity: 'warning',
+      message: 'The key "fpss" is not known here.',
+      hint: 'Rename "fpss" to "fps".',
+      location: {
+        file: 'presets/sina/reel.yaml',
+        line: 12,
+        column: 3,
+        keyPath: 'format.fpss',
+        frame,
+        seconds: 3,
+        node: 'captions',
+        selector: '#title',
+      },
+      docs: 'docs/findings/CR-E1101.md#fpss',
+      data: { suggestion: 'fps' },
+    });
+  });
+
+  it('throws CR-E0002 naming the requested code for an unknown code', () => {
+    let caughtError: unknown = null;
+    try {
+      finding('CR-E9999');
+    } catch (error) {
+      caughtError = error;
+    }
+
+    expect(caughtError).toBeInstanceOf(CutroomError);
+    if (caughtError instanceof CutroomError) {
+      expect(caughtError.finding.code).toBe('CR-E0002');
+      expect(caughtError.finding.severity).toBe('error');
+      expect(caughtError.finding.message).toContain('CR-E9999');
+      expect(caughtError.finding.hint).toBe(FINDINGS['CR-E0002']?.hint);
+      expect(caughtError.finding.docs).toBe('docs/findings/CR-E0002.md');
+      expect(caughtError.finding.data).toEqual({ requestedCode: 'CR-E9999' });
+      expect(caughtError.message).toBe(caughtError.finding.message);
+    }
+  });
+
+  it('throws CR-E0002 for a code outside the CR shape as well', () => {
+    expect(() => finding('not-a-finding-code')).toThrow(CutroomError);
+    expect(() => finding('not-a-finding-code')).toThrow('not-a-finding-code');
+  });
+
+  it('points the not-implemented stub finding at its docs page', () => {
+    const stub = notImplemented('demoOperation');
+
+    expect(stub.code).toBe('CR-E0001');
+    expect(stub.message).toContain('demoOperation');
+    expect(stub.docs).toBe('docs/findings/CR-E0001.md');
+    expect(stub.hint).toBe(FINDINGS['CR-E0001']?.hint);
+  });
+});
+
+describe('CutroomError', () => {
+  it('carries its finding, message and root cause to the CLI renderer', () => {
+    const built = finding('CR-E1102', { message: 'The value has the wrong type.' });
+    const rootCause = new TypeError('expected a number');
+
+    const error = new CutroomError(built, { cause: rootCause });
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error.finding).toBe(built);
+    expect(error.message).toBe('The value has the wrong type.');
+    expect(error.name).toBe('CutroomError');
+    expect(error.cause).toBe(rootCause);
+  });
+});
+
+describe('FindingSchema and LocationSchema', () => {
+  it('parses a full finding with a frame location at a boundary', () => {
+    const parsed = FindingSchema.parse({
+      code: 'CR-E1101',
+      severity: 'error',
+      message: 'The key "fpss" is not known here.',
+      hint: 'Rename "fpss" to "fps".',
+      location: {
+        file: 'presets/sina/reel.yaml',
+        line: 12,
+        column: 3,
+        keyPath: 'format.fpss',
+        frame: 90,
+        seconds: 3,
+        node: 'captions',
+        selector: '#title',
+      },
+      docs: 'docs/findings/CR-E1101.md',
+      data: { suggestion: 'fps' },
+    });
+
+    expect(parsed).toEqual({
+      code: 'CR-E1101',
+      severity: 'error',
+      message: 'The key "fpss" is not known here.',
+      hint: 'Rename "fpss" to "fps".',
+      location: {
+        file: 'presets/sina/reel.yaml',
+        line: 12,
+        column: 3,
+        keyPath: 'format.fpss',
+        frame: 90,
+        seconds: 3,
+        node: 'captions',
+        selector: '#title',
+      },
+      docs: 'docs/findings/CR-E1101.md',
+      data: { suggestion: 'fps' },
+    });
+  });
+
+  it('parses a minimal finding and a minimal location', () => {
+    expect(
+      FindingSchema.parse({
+        code: 'CR-W1101',
+        severity: 'warning',
+        message: 'Something is off.',
+        hint: 'Fix it.',
+      }),
+    ).toEqual({
+      code: 'CR-W1101',
+      severity: 'warning',
+      message: 'Something is off.',
+      hint: 'Fix it.',
+    });
+    expect(LocationSchema.parse({})).toEqual({});
+    expect(LocationSchema.parse({ seconds: 1.5 })).toEqual({ seconds: 1.5 });
+  });
+
+  it('rejects malformed findings and locations', () => {
+    const badFindings: unknown[] = [
+      { code: 'E1101', severity: 'error', message: 'Wrong.', hint: 'Fix it.' },
+      { code: 'CR-E1101', severity: 'fatal', message: 'Wrong.', hint: 'Fix it.' },
+      { code: 'CR-E1101', severity: 'error', hint: 'Fix it.' },
+      { code: 'CR-E1101', severity: 'error', message: 'Wrong.' },
+      { code: 'CR-E1101', severity: 'error', message: 'Wrong.', hint: 'Fix it.', extra: true },
+      {
+        code: 'CR-E1101',
+        severity: 'error',
+        message: 'Wrong.',
+        hint: 'Fix it.',
+        location: { frame: -1 },
+      },
+      {
+        code: 'CR-E1101',
+        severity: 'error',
+        message: 'Wrong.',
+        hint: 'Fix it.',
+        location: { frame: 1.5 },
+      },
+    ];
+    for (const badFinding of badFindings) {
+      expect(FindingSchema.safeParse(badFinding).success).toBe(false);
+    }
+
+    const badLocations: unknown[] = [
+      { line: 0 },
+      { line: 1.5 },
+      { column: -2 },
+      { seconds: -1 },
+      { file: '' },
+      { surprise: 'key' },
+    ];
+    for (const badLocation of badLocations) {
+      expect(LocationSchema.safeParse(badLocation).success).toBe(false);
+    }
+  });
+});
