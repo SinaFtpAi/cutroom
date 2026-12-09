@@ -275,11 +275,12 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
     expect(cacheKeyFromCacheModule).toBe(cacheKey);
   });
 
-  it('stubs the remaining section 4 functions with CR-E0001 until their own tasks land', () => {
+  it('implements cacheKey since P1.08 and stubs the rest with CR-E0001', () => {
     // secondsToFrame and frameToSeconds stopped stubbing in P1.02 and are
-    // covered by test/time.test.ts; the functions below are still owned by
-    // later tasks (P1.08 cache keys, P1.06 preset resolution).
-    expectNotImplemented(() => cacheKey(cacheKeyInput));
+    // covered by test/time.test.ts; cacheKey stopped stubbing in P1.08 and
+    // is covered by test/cache.test.ts. Preset resolution is still owned
+    // by P1.06.
+    expect(cacheKey(cacheKeyInput)).toMatch(/^[0-9a-f]{64}$/);
     expectNotImplemented(() => resolvePreset([{ name: 'base/reel', data: {} }]));
   });
 });
