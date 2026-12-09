@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=../../../schemas/preset.schema.json
+version: 1
+extends: base/reel
+creator:
+  id: sina
+  display_name: سینا
+  handle: sina_codes
+language:
+  ui: fa
+  digits: persian
+  latin_terms: latin

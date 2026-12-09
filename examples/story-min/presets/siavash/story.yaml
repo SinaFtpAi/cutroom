@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../../../schemas/preset.schema.json
+version: 1
+extends: base/story
+creator:
+  id: siavash
+transcribe:
+  engine: gemini
+  model: google/gemini-3.8-flash

@@ -10,13 +10,25 @@ import { IdSchema, LayerSchema, SecondsSchema, VersionSchema } from './common.js
  * `enum` variable. A variable the manifest does not name is an error at
  * cue-validation time, not something this schema can know.
  */
-export const BlockVariableSchema = z.strictObject({
-  id: IdSchema,
-  type: z.enum(['string', 'number', 'boolean', 'enum', 'color']),
-  default: z.unknown().optional(),
-  description: z.string().optional(),
-  values: z.array(z.string()).optional(),
-});
+export const BlockVariableSchema = z
+  .strictObject({
+    id: IdSchema.describe('Variable id as written in cue vars, such as from or to.'),
+    type: z
+      .enum(['string', 'number', 'boolean', 'enum', 'color'])
+      .describe('Variable type: string, number, boolean, enum (values list), or color.'),
+    default: z
+      .unknown()
+      .describe(
+        'Default value used when a cue does not set this variable; follows the variable type.',
+      )
+      .optional(),
+    description: z.string().describe('Human-readable description of this variable.').optional(),
+    values: z
+      .array(z.string().describe('One allowed enum value name.'))
+      .describe('Allowed values for an enum variable, such as the highlight swatch names.')
+      .optional(),
+  })
+  .describe('One typed variable of a graphics block.');
 
 /**
  * Inferred block-variable type.
@@ -27,10 +39,19 @@ export type BlockVariable = z.infer<typeof BlockVariableSchema>;
  * Duration rule of a block: a minimum on-screen time in seconds, and a
  * default duration that is either seconds or `until_segment_end`.
  */
-export const BlockDurationSchema = z.strictObject({
-  min_s: SecondsSchema,
-  default: z.union([SecondsSchema, z.literal('until_segment_end')]),
-});
+export const BlockDurationSchema = z
+  .strictObject({
+    min_s: SecondsSchema.describe('Minimum on-screen time in seconds.'),
+    default: z
+      .union([
+        SecondsSchema.describe('Default on-screen duration in seconds.'),
+        z
+          .literal('until_segment_end')
+          .describe('Default duration: show until the anchored segment ends.'),
+      ])
+      .describe('Default duration in seconds, or until_segment_end.'),
+  })
+  .describe('Duration rule of a block: a minimum time in seconds and a default duration.');
 
 /**
  * Inferred block-duration type.
@@ -42,16 +63,38 @@ export type BlockDuration = z.infer<typeof BlockDurationSchema>;
  * 3.4). `safe_zone` is true when the block must respect the export safe
  * zone, or names the zone it respects, as preset graphics blocks do.
  */
-export const BlockManifestSchema = z.strictObject({
-  version: VersionSchema,
-  name: z.string().trim().min(1),
-  description: z.string(),
-  layer: z.array(LayerSchema).min(1),
-  duration: BlockDurationSchema,
-  variables: z.array(BlockVariableSchema),
-  safe_zone: z.union([z.boolean(), IdSchema]).optional(),
-  composition: z.string().trim().min(1),
-});
+export const BlockManifestSchema = z
+  .strictObject({
+    version: VersionSchema.describe(
+      'Schema version of this block manifest; only version 1 exists.',
+    ),
+    name: z.string().trim().min(1).describe('Block manifest name, such as series/counter.'),
+    description: z
+      .string()
+      .describe('What this block does, in one or two sentences for cue writers.'),
+    layer: z
+      .array(LayerSchema.describe('A graphics layer this block may render on.'))
+      .min(1)
+      .describe('Graphics layers this block may be placed on.'),
+    duration: BlockDurationSchema.describe('Minimum and default on-screen durations in seconds.'),
+    variables: z
+      .array(BlockVariableSchema.describe('One typed variable of this block.'))
+      .describe('Typed variables a cue may set for this block.'),
+    safe_zone: z
+      .union([z.boolean(), IdSchema])
+      .describe(
+        'Whether this block must respect the export safe zone (true), or the safe-zone name it respects.',
+      )
+      .optional(),
+    composition: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('HyperFrames composition file name inside the block folder.'),
+  })
+  .describe(
+    'Block manifest (block.yaml) declaring a graphics block, its layers, duration and variables.',
+  );
 
 /**
  * Inferred block-manifest type.

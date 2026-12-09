@@ -1,0 +1,539 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1,
+      "description": "Schema version of this preset file; only version 1 exists."
+    },
+    "extends": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Parent preset to inherit from: a built-in base preset or another workspace preset."
+    },
+    "creator": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Creator id, matching the creator folder name under the presets directory."
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Creator display name shown to viewers, in the creator language."
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Creator social handle without the leading at sign."
+        }
+      },
+      "required": ["id"],
+      "additionalProperties": false,
+      "description": "Creator identity for this preset."
+    },
+    "format": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Output width in pixels."
+        },
+        "height": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Output height in pixels."
+        },
+        "fps": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Output frame rate in frames per second (fps); may be fractional for NTSC rates."
+        },
+        "export": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Export profile name of this preset, such as reel for a vertical reel."
+        }
+      },
+      "required": ["width", "height", "fps", "export"],
+      "additionalProperties": false,
+      "description": "Output format (size in pixels, fps, export profile)."
+    },
+    "language": {
+      "type": "object",
+      "properties": {
+        "ui": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Language code for user-visible text of this preset, such as fa for Persian."
+        },
+        "digits": {
+          "type": "string",
+          "enum": ["persian", "latin"],
+          "description": "Digit system for numbers in captions and cards: persian digits or latin digits."
+        },
+        "latin_terms": {
+          "type": "string",
+          "minLength": 1,
+          "description": "How Latin terms inside other-language text are written, such as latin to keep them as-is."
+        }
+      },
+      "required": ["ui", "digits", "latin_terms"],
+      "additionalProperties": false,
+      "description": "Display-language choices (digits, Latin terms)."
+    },
+    "cut": {
+      "type": "object",
+      "properties": {
+        "gap_s": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "description": "Lower bound in seconds."
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "description": "Upper bound in seconds."
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Silence gap range in seconds that is cut between sentences; shorter silences are kept.",
+          "default": [0.12, 0.18]
+        },
+        "chapter_gap_s": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "description": "Lower bound in seconds."
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "description": "Upper bound in seconds."
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Silence gap range in seconds that is cut at chapter boundaries.",
+          "default": [0.3, 0.4]
+        },
+        "handle_in_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Seconds of audio kept before a kept segment starts.",
+          "default": 0.1
+        },
+        "handle_out_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Seconds of audio kept after a kept segment ends.",
+          "default": 0.2
+        },
+        "silence_db": {
+          "type": "number",
+          "description": "Silence threshold in decibels (dB); audio below this level counts as silence.",
+          "default": -40
+        },
+        "silence_min_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Minimum silence duration in seconds before it counts as a cuttable gap.",
+          "default": 0.12
+        },
+        "join_fade_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Fade duration in seconds at each join between kept segments.",
+          "default": 0.008
+        },
+        "setup_atempo": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Tempo multiplier for setup segments; 1.0 keeps the original speed.",
+          "default": 1
+        }
+      },
+      "required": [
+        "gap_s",
+        "chapter_gap_s",
+        "handle_in_s",
+        "handle_out_s",
+        "silence_db",
+        "silence_min_s",
+        "join_fade_s",
+        "setup_atempo"
+      ],
+      "additionalProperties": false,
+      "description": "Silence-cut settings in seconds and decibels."
+    },
+    "camera": {
+      "type": "object",
+      "properties": {
+        "layouts": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {},
+            "description": "Settings of one camera layout, such as its zoom and anchor offsets."
+          },
+          "description": "Camera layouts by id (for example F for full and S for second), each with its own settings."
+        },
+        "drift": {
+          "type": "object",
+          "properties": {
+            "rate": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Camera drift rate for the slow zoom move."
+            },
+            "cap": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Maximum camera drift, in the same unit as rate."
+            }
+          },
+          "required": ["rate", "cap"],
+          "additionalProperties": false,
+          "description": "Slow camera drift (zoom move) applied within a shot."
+        },
+        "anchor": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What the camera anchors on, such as head."
+        }
+      },
+      "required": ["layouts", "drift", "anchor"],
+      "additionalProperties": false,
+      "description": "Camera layouts, drift and anchor."
+    },
+    "grade": {
+      "type": "object",
+      "properties": {
+        "input": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Input colour space of the footage, such as auto to detect it."
+        },
+        "lut": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "description": "A file path as written in this file, resolved relative to the file that names it."
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional LUT file path, or null when no LUT is applied."
+        },
+        "look": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional named look to apply, or null for no look."
+        },
+        "skin_check": {
+          "type": "boolean",
+          "description": "Whether to check that skin tones stay in the preset range after grading."
+        }
+      },
+      "required": ["input", "lut", "look", "skin_check"],
+      "additionalProperties": false,
+      "description": "Colour input, LUT, look and skin check."
+    },
+    "matte": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether the person matte is built for this preset."
+        },
+        "engine": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Person-matte engine name, such as mattehq."
+        },
+        "device": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Compute device for the matte engine, such as auto, cpu or cuda."
+        },
+        "erode_px": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Matte erosion in pixels (px) applied to the person mask edge."
+        },
+        "feather_px": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Matte feather soft-edge width in pixels (px)."
+        }
+      },
+      "required": ["enabled", "engine", "device", "erode_px", "feather_px"],
+      "additionalProperties": false,
+      "description": "Person-matte settings; sizes in pixels."
+    },
+    "captions": {
+      "type": "object",
+      "properties": {
+        "engine": {
+          "type": "string",
+          "enum": ["hyperframes", "libass"],
+          "description": "Caption rendering engine: hyperframes or libass."
+        },
+        "style": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Caption style name, such as band."
+        },
+        "font": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Caption font family name, such as Vazirmatn."
+        },
+        "weight": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Caption font weight as a number, such as 800."
+        },
+        "words": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "description": "Minimum words per caption group."
+            },
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "description": "Maximum words per caption group."
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Words per caption group as a [min, max] pair of word counts."
+        },
+        "position": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {},
+          "description": "Caption geometry of the style as open settings (for example its vertical position)."
+        },
+        "highlights": {
+          "type": "object",
+          "properties": {
+            "bad": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Colour for words highlighted as bad."
+            },
+            "safe": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Colour for words highlighted as safe."
+            },
+            "blue": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Colour for words highlighted in blue."
+            },
+            "brand": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Colour for words highlighted in the brand colour."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Highlight colours by swatch name (bad, safe, blue, brand)."
+        }
+      },
+      "required": ["engine", "style", "font", "weight", "words", "position"],
+      "additionalProperties": false,
+      "description": "Caption engine, style and highlight colours."
+    },
+    "graphics": {
+      "type": "object",
+      "properties": {
+        "blocks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A graphics block glob or name available to this preset, such as series/*."
+          },
+          "description": "Graphics block globs or names available to this preset."
+        },
+        "palette": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {},
+          "description": "Named colour tokens of this preset, passed to blocks as variables."
+        },
+        "safe_zone": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Safe-zone name graphics must respect for this export, such as reel."
+        }
+      },
+      "required": ["blocks", "palette", "safe_zone"],
+      "additionalProperties": false,
+      "description": "Graphics blocks, palette and safe zone."
+    },
+    "sound": {
+      "type": "object",
+      "properties": {
+        "voice": {
+          "type": "object",
+          "properties": {
+            "clean": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Voice-cleaning engine name, such as deepfilternet."
+            }
+          },
+          "required": ["clean"],
+          "additionalProperties": false,
+          "description": "Voice-cleaning choice for this preset."
+        },
+        "bed": {
+          "type": "object",
+          "properties": {
+            "under_voice_lu": {
+              "type": "number",
+              "description": "Music bed loudness in loudness units (LU) below the voice.",
+              "default": 13
+            },
+            "highpass_hz": {
+              "type": "number",
+              "minimum": 0,
+              "description": "High-pass filter cutoff for the music bed in hertz (Hz).",
+              "default": 40
+            }
+          },
+          "required": ["under_voice_lu", "highpass_hz"],
+          "additionalProperties": false,
+          "description": "Music-bed placement under the voice."
+        },
+        "master": {
+          "type": "object",
+          "properties": {
+            "lufs": {
+              "type": "number",
+              "description": "Integrated loudness master in LUFS (loudness units full scale).",
+              "default": -14
+            },
+            "true_peak": {
+              "type": "number",
+              "description": "True-peak ceiling in decibels true peak (dBTP).",
+              "default": -1.5
+            },
+            "limiter": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "Limiter ceiling as a linear gain ratio at or below 1.0.",
+              "default": 0.89
+            }
+          },
+          "required": ["lufs", "true_peak", "limiter"],
+          "additionalProperties": false,
+          "description": "Loudness master for the final mix."
+        }
+      },
+      "required": ["voice", "bed", "master"],
+      "additionalProperties": false,
+      "description": "Voice clean, music bed and loudness master."
+    },
+    "transcribe": {
+      "type": "object",
+      "properties": {
+        "engine": {
+          "type": "string",
+          "enum": ["local", "gemini"],
+          "description": "Transcription engine: local or the gemini cloud engine."
+        },
+        "align": {
+          "type": "boolean",
+          "description": "Whether word-level alignment runs after transcription."
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Cloud transcription model name; only used with the gemini engine."
+        }
+      },
+      "required": ["engine"],
+      "additionalProperties": false,
+      "description": "Transcription engine and alignment."
+    },
+    "review": {
+      "type": "object",
+      "properties": {
+        "stills": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "description": "A named still set, such as cuts or anchors, or a seconds offset like 0.5s."
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "description": "A still offset in seconds within the edit."
+              }
+            ],
+            "description": "A named still set or a time offset in seconds."
+          },
+          "description": "Stills to capture for review: named sets such as cuts or anchors, or offsets in seconds."
+        },
+        "critic": {
+          "type": "boolean",
+          "description": "Whether an automated critic reviews the cut."
+        }
+      },
+      "required": ["stills", "critic"],
+      "additionalProperties": false,
+      "description": "Review stills and critic toggle."
+    }
+  },
+  "required": ["version"],
+  "additionalProperties": false,
+  "description": "Preset file for one creator and kind (reel or story); a layer may set only the sections it changes."
+}
