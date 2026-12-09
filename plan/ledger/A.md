@@ -19,3 +19,8 @@ Formats:
 - 2026-12-09T22:07Z DONE P0.08 merge=a8ac1fe tests=bash scripts/ci.sh && fixtures.mjs verify (75 entries) -> pass
 - 2026-12-09T22:20Z DONE P0.05 merge=971151d tests=scripts/hf-ab/run.sh && bash scripts/ci.sh -> pass (pin 0.10.27)
 - 2026-12-09T22:25Z START P1.01 worker=w-P1.01 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.01
+- 2026-12-09T22:40Z REVIEW P1.01 verdict=changes findings=10 file=pane:w1:p6A
+- 2026-12-09T22:40Z Ruling LA-1: PresetSchema is the partial preset layer (only version required; §3.2 sections optional for extends overrides), and P1.06/P1.11 enforce completeness on the resolved preset — avoids breaking layer inheritance — low cost (one schema split if ever needed).
+- 2026-12-09T22:40Z Ruling LA-2: Freeze additive §3 shapes in P1.01 (markers {name, at}, cue.at segmentEnd/occurrence/seconds/frame/marker, segment.atempo, block var types number|enum|string|boolean|color) — unblocks R1 without inventing rigid sub-objects — low cost (refinable in P1.05/P4/P5).
+- 2026-12-09T22:40Z Proposal: add zod 4.6.7 (MIT, ~7.5 MB, §3/§4 source of truth via z.toJSONSchema) to plan/decisions.md — required by P1.01 — affects P1.01, P1.05.
+- 2026-12-09T22:40Z FIX P1.01 round=1 sent=fix CueAtSchema refine & negative tests, pin Logger/FindingSink/Location/Finding/Asset/NodeKind/BridgeLogLine types, exact CLI command list, deduplicate CR-E0001 hint, trim unused pkg deps
