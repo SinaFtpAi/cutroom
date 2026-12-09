@@ -75,14 +75,14 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
     expectTypeOf(secondsToFrame).toEqualTypeOf<
       (seconds: number, rate: Rate, round: 'floor' | 'ceil' | 'nearest') => Frame
     >();
-    expectTypeOf(frameToSeconds).toEqualTypeOf((frame: Frame, rate: Rate) => 0);
+    expectTypeOf(frameToSeconds).toEqualTypeOf<(frame: Frame, rate: Rate) => number>();
   });
 
   it('types findings, locations and the registry exactly as section 4', () => {
     expectTypeOf<Severity>().toEqualTypeOf<'error' | 'warning' | 'info'>();
     expectTypeOf<Finding['code']>().toEqualTypeOf<string>();
     expectTypeOf<Finding['data']>().toEqualTypeOf<Record<string, unknown> | undefined>();
-    expectTypeOf<FINDINGS>().toEqualTypeOf<
+    expectTypeOf<typeof FINDINGS>().toEqualTypeOf<
       Record<string, { severity: Severity; title: string; hint: string }>
     >();
     expectTypeOf<CutroomError>().toExtend<Error>();
@@ -129,7 +129,7 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
     }>();
     expectTypeOf<Plan>().toEqualTypeOf<{
       nodes: NodeSpec<unknown>[];
-      edges: Array<[from: string, to: string]>;
+      edges: [from: string, to: string][];
       targets: string[];
     }>();
     expectTypeOf<CacheKeyInput>().toEqualTypeOf<{
@@ -142,21 +142,19 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
   });
 
   it('types node kinds and contexts with the section 4 ports and resources', () => {
-    type Params = { gainDb: number };
-    type Outputs = { out: 'audio' };
-    expectTypeOf<NodeKind<Params, Outputs>['resources']>().toEqualTypeOf<{
+    expectTypeOf<NodeKind<{ gainDb: number }, { out: 'audio' }>['resources']>().toEqualTypeOf<{
       heavy?: boolean;
       gpu?: 'required' | 'optional';
       memoryMb: number;
       decoders4k?: number;
     }>();
-    expectTypeOf<NodeKind<Params, Outputs>['execute']>().toEqualTypeOf<
-      (ctx: NodeContext<Params>) => Promise<Record<keyof Outputs, Asset>>
+    expectTypeOf<NodeKind<{ gainDb: number }, { out: 'audio' }>['execute']>().toEqualTypeOf<
+      (ctx: NodeContext<{ gainDb: number }>) => Promise<Record<'out', Asset>>
     >();
-    expectTypeOf<NodeContext<Params>['log']>().toEqualTypeOf<Logger>();
-    expectTypeOf<NodeContext<Params>['findings']>().toEqualTypeOf<FindingSink>();
-    expectTypeOf<NodeContext<Params>['locks']>().toEqualTypeOf<Locks>();
-    expectTypeOf<NodeContext<Params>['signal']>().toEqualTypeOf<AbortSignal>();
+    expectTypeOf<NodeContext<{ gainDb: number }>['log']>().toEqualTypeOf<Logger>();
+    expectTypeOf<NodeContext<{ gainDb: number }>['findings']>().toEqualTypeOf<FindingSink>();
+    expectTypeOf<NodeContext<{ gainDb: number }>['locks']>().toEqualTypeOf<Locks>();
+    expectTypeOf<NodeContext<{ gainDb: number }>['signal']>().toEqualTypeOf<AbortSignal>();
   });
 
   it('types locks as async, abortable heavy, GPU and run-lock acquisition', () => {
@@ -175,11 +173,9 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
 
   it('types preset resolution returning the schema Preset with origins', () => {
     expectTypeOf(resolvePreset).toEqualTypeOf<
-      (layers: Array<{ name: string; data: unknown }>) => Resolved<Preset>
+      (layers: { name: string; data: unknown }[]) => Resolved<Preset>
     >();
-    expectTypeOf<Resolved<Preset>['origin']>().toEqualTypeOf<
-      Record<string, 'base' | 'creator' | 'edit' | string>
-    >();
+    expectTypeOf<Resolved<Preset>['origin']>().toEqualTypeOf<Record<string, string>>();
   });
 
   it('registers CR-E0001 as the not-implemented finding', () => {

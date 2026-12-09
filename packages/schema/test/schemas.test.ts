@@ -225,7 +225,7 @@ describe('@cutroom/schema inferred types', () => {
     expectTypeOf<Preset['version']>().toEqualTypeOf<1>();
     expectTypeOf<Edit['kind']>().toEqualTypeOf<'reel' | 'story'>();
     expectTypeOf<Segment['shots']>().toEqualTypeOf<
-      Array<{ at: number; layout?: 'F' | 'S'; zoom?: number }> | undefined
+      { at: number; layout?: 'F' | 'S'; zoom?: number }[] | undefined
     >();
     expectTypeOf<Cue['layer']>().toEqualTypeOf<Layer>();
     expectTypeOf<BlockManifest['safe_zone']>().toEqualTypeOf<boolean | string | undefined>();
