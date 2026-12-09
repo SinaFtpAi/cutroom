@@ -43,7 +43,7 @@ function readInvalidFixture(fileName: string): string {
  */
 interface InvalidFixtureCase {
   fileName: string;
-  schema: typeof WorkspaceSchema | typeof PresetSchema;
+  schema: z.ZodType;
   env: Readonly<Record<string, string | undefined>>;
   code: string;
   line: number;
@@ -187,10 +187,10 @@ describe('invalid fixtures', () => {
       expect(foundFinding.severity).toBe('error');
       expect(foundFinding.message.length).toBeGreaterThan(0);
       expect(foundFinding.hint.length).toBeGreaterThan(0);
-      expect(foundFinding.location?.file).toBe(fileLabel);
-      expect(foundFinding.location?.line).toBe(fixtureCase.line);
-      expect(foundFinding.location?.column).toBe(fixtureCase.column);
-      expect(foundFinding.location?.keyPath).toBe(fixtureCase.keyPath);
+      expect(foundFinding.location.file).toBe(fileLabel);
+      expect(foundFinding.location.line).toBe(fixtureCase.line);
+      expect(foundFinding.location.column).toBe(fixtureCase.column);
+      expect(foundFinding.location.keyPath).toBe(fixtureCase.keyPath);
       if (fixtureCase.suggestion === undefined) {
         expect(foundFinding.data?.suggestion).toBeUndefined();
       } else {
@@ -233,6 +233,14 @@ describe('valid loading', () => {
     expect(data.paths.presets).toBe('presets');
   });
 
+  it('loads with the default options when none are given', () => {
+    const result = loadYamlWithSchema(yamlDocument(validWorkspaceLines), WorkspaceSchema);
+    expect(expectData(result).name).toBe('studio');
+    const parsed = loadYaml('fixtures: plain/path\n');
+    expect(parsed.findings).toEqual([]);
+    expect(parsed.data).toEqual({ fixtures: 'plain/path' });
+  });
+
   it('narrows the result type on the ok flag', () => {
     const result = loadYamlWithSchema(yamlDocument(validWorkspaceLines), WorkspaceSchema, {
       env: {},
@@ -270,6 +278,30 @@ describe('valid loading', () => {
       { file: 'cutroom.workspace.yaml', env: {} },
     );
     expect(expectData(result).creators).toEqual(['studio']);
+  });
+
+  it('expands a shared anchored collection once for every use site', () => {
+    const parsed = loadYaml(
+      yamlDocument([
+        'first: &sharedList [one]',
+        'second: *sharedList',
+        'third: *sharedList',
+        'primary: &sharedRecord',
+        '  name: studio',
+        'again: *sharedRecord',
+        'onceMore: *sharedRecord',
+      ]),
+      { env: {} },
+    );
+    expect(parsed.findings).toEqual([]);
+    expect(parsed.data).toEqual({
+      first: ['one'],
+      second: ['one'],
+      third: ['one'],
+      primary: { name: 'studio' },
+      again: { name: 'studio' },
+      onceMore: { name: 'studio' },
+    });
   });
 });
 
@@ -329,7 +361,7 @@ describe('environment expansion', () => {
       'ROOT',
       'KIND',
     ]);
-    expect(result.findings[0]?.location?.keyPath).toBe('fixtures');
+    expect(result.findings[0]?.location.keyPath).toBe('fixtures');
   });
 
   it('never prints an environment value in a finding', () => {
@@ -368,8 +400,8 @@ describe('environment expansion', () => {
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1106');
-    expect(foundFinding.location?.keyPath).toBe('creators[0]');
-    expect(foundFinding.location?.line).toBe(4);
+    expect(foundFinding.location.keyPath).toBe('creators[0]');
+    expect(foundFinding.location.line).toBe(4);
   });
 
   it('honours an explicit empty list of allowed key paths', () => {
@@ -393,7 +425,7 @@ describe('environment expansion', () => {
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1106');
-    expect(foundFinding.location?.keyPath).toBe('fixtures');
+    expect(foundFinding.location.keyPath).toBe('fixtures');
   });
 
   it('treats a set but empty variable as set and lets the schema judge the result', () => {
@@ -413,7 +445,7 @@ describe('environment expansion', () => {
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1104');
-    expect(foundFinding.location?.keyPath).toBe('fixtures');
+    expect(foundFinding.location.keyPath).toBe('fixtures');
   });
 });
 
@@ -434,9 +466,9 @@ describe('unknown keys', () => {
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1101');
-    expect(foundFinding.location?.keyPath).toBe('format.heigth');
-    expect(foundFinding.location?.line).toBe(5);
-    expect(foundFinding.location?.column).toBe(3);
+    expect(foundFinding.location.keyPath).toBe('format.heigth');
+    expect(foundFinding.location.line).toBe(5);
+    expect(foundFinding.location.column).toBe(3);
     expect(foundFinding.data?.suggestion).toBe('height');
   });
 
@@ -457,8 +489,8 @@ describe('unknown keys', () => {
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1101');
-    expect(foundFinding.location?.keyPath).toBe('sources[0].patth');
-    expect(foundFinding.location?.line).toBe(8);
+    expect(foundFinding.location.keyPath).toBe('sources[0].patth');
+    expect(foundFinding.location.line).toBe(8);
     expect(foundFinding.data?.suggestion).toBe('path');
   });
 
@@ -480,8 +512,8 @@ describe('unknown keys', () => {
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1101');
-    expect(foundFinding.location?.keyPath).toBe('export[0].presett');
-    expect(foundFinding.location?.line).toBe(9);
+    expect(foundFinding.location.keyPath).toBe('export[0].presett');
+    expect(foundFinding.location.line).toBe(9);
     expect(foundFinding.data?.suggestion).toBe('preset');
   });
 
@@ -496,7 +528,7 @@ describe('unknown keys', () => {
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1101');
-    expect(foundFinding.location?.keyPath).toBe('items.main.widht');
+    expect(foundFinding.location.keyPath).toBe('items.main.widht');
     expect(foundFinding.data?.suggestion).toBe('width');
   });
 
@@ -511,7 +543,7 @@ describe('unknown keys', () => {
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1101');
-    expect(foundFinding.location?.keyPath).toBe('pair[1].highligt');
+    expect(foundFinding.location.keyPath).toBe('pair[1].highligt');
     expect(foundFinding.data?.suggestion).toBe('highlight');
   });
 
@@ -556,9 +588,9 @@ describe('schema issue mapping', () => {
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1102');
-    expect(foundFinding.location?.keyPath).toBe('format.width');
-    expect(foundFinding.location?.line).toBe(3);
-    expect(foundFinding.location?.column).toBe(10);
+    expect(foundFinding.location.keyPath).toBe('format.width');
+    expect(foundFinding.location.line).toBe(3);
+    expect(foundFinding.location.column).toBe(10);
   });
 
   it('maps a nested missing key to CR-E1103 at the parent object', () => {
@@ -569,10 +601,42 @@ describe('schema issue mapping', () => {
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1103');
-    expect(foundFinding.location?.keyPath).toBe('format.fps');
-    expect(foundFinding.location?.line).toBe(3);
-    expect(foundFinding.location?.column).toBe(3);
+    expect(foundFinding.location.keyPath).toBe('format.fps');
+    expect(foundFinding.location.line).toBe(3);
+    expect(foundFinding.location.column).toBe(3);
     expect(foundFinding.hint).toContain('fps');
+  });
+
+  it('maps a missing tuple element to CR-E1103 at the pair', () => {
+    const result = loadYamlWithSchema(
+      yamlDocument([
+        'version: 1',
+        'cut:',
+        '  gap_s: [0.12]',
+        '  chapter_gap_s: [0.3, 0.4]',
+        '  handle_in_s: 0.1',
+        '  handle_out_s: 0.2',
+        '  silence_db: -40',
+        '  silence_min_s: 0.12',
+        '  join_fade_s: 0.008',
+        '  setup_atempo: 1.0',
+      ]),
+      PresetSchema,
+      { file: 'preset.yaml', env: {} },
+    );
+    const foundFinding = expectSingleFinding(result);
+    expect(foundFinding.code).toBe('CR-E1103');
+    expect(foundFinding.location.keyPath).toBe('cut.gap_s[1]');
+    expect(foundFinding.location.line).toBe(3);
+  });
+
+  it('maps a missing root tuple element to CR-E1103 at the index', () => {
+    const schema = z.tuple([z.number(), z.number()]);
+    const result = loadYamlWithSchema('- 1\n', schema, { env: {} });
+    const foundFinding = expectSingleFinding(result);
+    expect(foundFinding.code).toBe('CR-E1103');
+    expect(foundFinding.location.keyPath).toBe('[1]');
+    expect(foundFinding.hint).toContain('index 1');
   });
 
   it('maps an explicit null to CR-E1102, not to missing', () => {
@@ -581,8 +645,8 @@ describe('schema issue mapping', () => {
     const result = loadYamlWithSchema(yamlDocument(lines), WorkspaceSchema, { env: {} });
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1102');
-    expect(foundFinding.location?.keyPath).toBe('name');
-    expect(foundFinding.location?.line).toBe(2);
+    expect(foundFinding.location.keyPath).toBe('name');
+    expect(foundFinding.location.line).toBe(2);
   });
 
   it('maps an enum value with no near match to CR-E1104 without a suggestion', () => {
@@ -621,7 +685,7 @@ describe('schema issue mapping', () => {
     const result = loadYamlWithSchema(yamlDocument(lines), WorkspaceSchema, { env: {} });
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1104');
-    expect(foundFinding.location?.keyPath).toBe('version');
+    expect(foundFinding.location.keyPath).toBe('version');
     expect(foundFinding.hint).toContain('1');
   });
 
@@ -640,7 +704,7 @@ describe('schema issue mapping', () => {
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1104');
-    expect(foundFinding.location?.keyPath).toBe('format.width');
+    expect(foundFinding.location.keyPath).toBe('format.width');
   });
 
   it('maps a custom refinement failure at a nested path to CR-E1104', () => {
@@ -663,9 +727,9 @@ describe('schema issue mapping', () => {
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1104');
-    expect(foundFinding.location?.keyPath).toBe('cues[0].at');
-    expect(foundFinding.location?.line).toBe(10);
-    expect(foundFinding.location?.column).toBe(9);
+    expect(foundFinding.location.keyPath).toBe('cues[0].at');
+    expect(foundFinding.location.line).toBe(10);
+    expect(foundFinding.location.column).toBe(9);
   });
 
   it('maps a custom refinement failure at the root to CR-E1104 at line one', () => {
@@ -679,9 +743,9 @@ describe('schema issue mapping', () => {
     const refinementFinding = result.findings.find(
       (foundFinding) => foundFinding.code === 'CR-E1104',
     );
-    expect(refinementFinding?.location?.line).toBe(1);
-    expect(refinementFinding?.location?.column).toBe(1);
-    expect(refinementFinding?.location?.keyPath).toBeUndefined();
+    expect(refinementFinding?.location.line).toBe(1);
+    expect(refinementFinding?.location.column).toBe(1);
+    expect(refinementFinding?.location.keyPath).toBeUndefined();
     expect(refinementFinding?.message).toBe('Need a mode.');
   });
 
@@ -690,8 +754,8 @@ describe('schema issue mapping', () => {
     const result = loadYamlWithSchema('counts:\n  1: one\n  two: 2\n', schema, { env: {} });
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1102');
-    expect(foundFinding.location?.keyPath).toBe('counts.1');
-    expect(foundFinding.location?.line).toBe(2);
+    expect(foundFinding.location.keyPath).toBe('counts.1');
+    expect(foundFinding.location.line).toBe(2);
   });
 });
 
@@ -704,7 +768,7 @@ describe('union issue mapping', () => {
     const result = loadYamlWithSchema('mode: 5\n', unionSchema, { env: {} });
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1102');
-    expect(foundFinding.location?.keyPath).toBe('mode');
+    expect(foundFinding.location.keyPath).toBe('mode');
     expect(foundFinding.message).toContain('auto');
     expect(foundFinding.message).toContain('array');
   });
@@ -713,17 +777,46 @@ describe('union issue mapping', () => {
     const result = loadYamlWithSchema('mode: manuel\n', unionSchema, { env: {} });
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1104');
-    expect(foundFinding.location?.keyPath).toBe('mode');
+    expect(foundFinding.location.keyPath).toBe('mode');
   });
 
   it('maps a multiple-match union issue to CR-E1104', () => {
+    // A plain union accepts the first matching branch; an xor reports
+    // the multiple-match invalid_union issue with no branch failures.
     const schema = z.strictObject({
-      mode: z.union([z.string(), z.string().min(1)]),
+      mode: z.xor([z.string(), z.string().min(1)]),
     });
     const result = loadYamlWithSchema('mode: auto\n', schema, { env: {} });
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1104');
-    expect(foundFinding.location?.keyPath).toBe('mode');
+    expect(foundFinding.location.keyPath).toBe('mode');
+  });
+
+  it('suggests an unknown key found through a nested union', () => {
+    const schema = z.strictObject({
+      child: z.union([
+        z.union([z.strictObject({ width: z.number() }), z.strictObject({ height: z.number() })]),
+        z.strictObject({ depth: z.number() }),
+      ]),
+    });
+    const result = loadYamlWithSchema('child:\n  width: 1\n  widht: 1\n', schema, {
+      env: {},
+    });
+    const foundFinding = expectSingleFinding(result);
+    expect(foundFinding.code).toBe('CR-E1101');
+    expect(foundFinding.location.keyPath).toBe('child.widht');
+    expect(foundFinding.data?.suggestion).toBe('width');
+  });
+
+  it('describes a numeric literal expectation in a union message', () => {
+    const schema = z.strictObject({
+      mode: z.union([z.literal(1), z.array(z.string())]),
+    });
+    const result = loadYamlWithSchema('mode: true\n', schema, { env: {} });
+    const foundFinding = expectSingleFinding(result);
+    expect(foundFinding.code).toBe('CR-E1102');
+    expect(foundFinding.message).toContain('1');
+    expect(foundFinding.message).toContain('array');
   });
 
   it('falls back to the generic union finding when object keys are each allowed somewhere', () => {
@@ -738,7 +831,7 @@ describe('union issue mapping', () => {
     });
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1102');
-    expect(foundFinding.location?.keyPath).toBe('child');
+    expect(foundFinding.location.keyPath).toBe('child');
   });
 });
 
@@ -758,9 +851,7 @@ describe('sorting', () => {
       { file: 'cutroom.workspace.yaml', env: { STUDIO_NAME: 'studio' } },
     );
     expect(result.ok).toBe(false);
-    expect(result.findings.map((foundFinding) => foundFinding.location?.line)).toEqual([
-      1, 2, 3, 4,
-    ]);
+    expect(result.findings.map((foundFinding) => foundFinding.location.line)).toEqual([1, 2, 3, 4]);
     expect(result.findings.map((foundFinding) => foundFinding.code)).toEqual([
       'CR-E1104',
       'CR-E1106',
@@ -776,7 +867,7 @@ describe('sorting', () => {
       { file: 'cutroom.workspace.yaml', env: {} },
     );
     expect(result.ok).toBe(false);
-    expect(result.findings.map((foundFinding) => foundFinding.location?.keyPath)).toEqual([
+    expect(result.findings.map((foundFinding) => foundFinding.location.keyPath)).toEqual([
       'creators',
       'name',
     ]);
@@ -803,8 +894,17 @@ describe('sorting', () => {
       'CR-E1104',
       'CR-E1106',
     ]);
-    expect(result.findings[0]?.location?.line).toBe(4);
-    expect(result.findings[1]?.location?.line).toBe(4);
+    expect(result.findings[0]?.location.line).toBe(4);
+    expect(result.findings[1]?.location.line).toBe(4);
+  });
+
+  it('keeps fully tied findings in their original order', () => {
+    const parsed = loadYaml('fixtures: ${FIRST}/${SECOND}/${THIRD}\n', { env: {} });
+    expect(parsed.findings.map((foundFinding) => foundFinding.data?.variable)).toEqual([
+      'FIRST',
+      'SECOND',
+      'THIRD',
+    ]);
   });
 });
 
@@ -816,9 +916,9 @@ describe('syntax errors and degenerate documents', () => {
     });
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1105');
-    expect(foundFinding.location?.line).toBe(2);
-    expect(foundFinding.location?.column).toBe(1);
-    expect(foundFinding.location?.keyPath).toBeUndefined();
+    expect(foundFinding.location.line).toBe(2);
+    expect(foundFinding.location.column).toBe(1);
+    expect(foundFinding.location.keyPath).toBeUndefined();
   });
 
   it('reports every parser error when several are found', () => {
@@ -849,22 +949,24 @@ describe('syntax errors and degenerate documents', () => {
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1105');
-    expect(foundFinding.location?.line).toBe(2);
-    expect(foundFinding.location?.column).toBe(7);
+    expect(foundFinding.location.line).toBe(2);
+    expect(foundFinding.location.column).toBe(7);
     expect(foundFinding.message).toContain('missing');
   });
 
   it('reports an excessive alias count instead of expanding it', () => {
     const bombLines = ['a0: &a0 [x]'];
     for (let index = 1; index < 12; index += 1) {
-      bombLines.push(`a${index}: &a${index} [*a${index - 1}, *a${index - 1}]`);
+      bombLines.push(
+        `a${String(index)}: &a${String(index)} [*a${String(index - 1)}, *a${String(index - 1)}]`,
+      );
     }
     const parsed = loadYaml(yamlDocument(bombLines), { env: {} });
     expect(parsed.data).toBeUndefined();
     expect(parsed.findings).toHaveLength(1);
     expect(parsed.findings[0]?.code).toBe('CR-E1105');
-    expect(parsed.findings[0]?.location?.line).toBe(1);
-    expect(parsed.findings[0]?.location?.column).toBe(1);
+    expect(parsed.findings[0]?.location.line).toBe(1);
+    expect(parsed.findings[0]?.location.column).toBe(1);
   });
 
   it('reports an empty document as a wrong type at line one', () => {
@@ -874,9 +976,9 @@ describe('syntax errors and degenerate documents', () => {
     });
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1102');
-    expect(foundFinding.location?.line).toBe(1);
-    expect(foundFinding.location?.column).toBe(1);
-    expect(foundFinding.location?.keyPath).toBeUndefined();
+    expect(foundFinding.location.line).toBe(1);
+    expect(foundFinding.location.column).toBe(1);
+    expect(foundFinding.location.keyPath).toBeUndefined();
   });
 
   it('reports a scalar root document as a wrong type at line one', () => {
@@ -886,8 +988,8 @@ describe('syntax errors and degenerate documents', () => {
     });
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1102');
-    expect(foundFinding.location?.line).toBe(1);
-    expect(foundFinding.location?.column).toBe(1);
+    expect(foundFinding.location.line).toBe(1);
+    expect(foundFinding.location.column).toBe(1);
   });
 
   it('returns undefined data from parse-only loading on a syntax error', () => {
