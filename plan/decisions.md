@@ -44,3 +44,20 @@ the root during the run (leads' rulings stay in their ledgers). Format:
 - R-03 (2026-12-10, root): Reconcile R0 plan review findings (`R0-spec.md`, `R0-tests.md`): move `cutroom doctor (stub)` from P0 gate to P1 gate (P0 gate checks `setup.sh --check-only --json`), start `bridge` 95%/90% coverage floor at P2.06, move composited `RW-4` stills + beat grid to P6 gate (P5 checks uncomposited layers), clarify P4 gate (`RW-5` migrate+lint only; `RW-1` up to matte) and §8 `test:real` (`RW-1..RW-5, RW-7, RW-8`), add `cutroom init` to `P1.12`, add GPU/memory/4K tests to `P1.10`, add synthetic 4K fixture to `P0.08`, add missing node names/CLI flags/optional edit keys to `architecture.md`, and fix `P0.06` → `P0.03` typo — prevents phase-gate deadlocks and interface drift — none.
 - R-04 (2026-12-10, root): Record P0.01/P0.06 dependencies and allow `PSF-2.0` (Python Software Foundation License, permissive, required by `typing_extensions==4.16.0` from `pydantic`) in C6/P0.07 allowlist: TS devDeps `typescript@5.9.3` (Apache-2.0), `vitest@3.2.7` (MIT); Python `pydantic>=2` (MIT), `pytest` (MIT), `ruff` (MIT), `mypy` (MIT), `opentimelineio==0.18.1` (Apache-2.0, dev-only), `pip-licenses` (MIT) — required by D-10/P0.06 — none.
 - R-05 (2026-12-10, root): Record P0.04 fetched font dependency: Vazirmatn v33.003 (`rastikerdar/vazirmatn`, OFL-1.1, 6 weights ~123 KB each, SHA-256 pinned in `scripts/fonts.json`, downloaded to gitignored `assets/fonts/` by `setup.sh`) — Persian caption font per C6/C8/P0.04 — none.
+- R-06 (2026-12-10, root): (a) Package dependency direction enforces strictly lower tiers only (same-tier peer imports disallowed); (b) canonical CI command is `bash scripts/ci.sh` / `pnpm run ci` (bare `pnpm ci` is a built-in clean-install command in pnpm 12); (c) allow permissive `BlueOak-1.0.0` in `scripts/licences.allow.json` for dev-only transitive deps (`jackspeak`/`minimatch` via `@vitest/coverage-v8`) — keeps C6 copyleft-free while unblocking Vitest coverage — none.
+
+## Dependency decisions (P0.03, 2026-12-10, OpenCode worker)
+
+Root devDependencies added by task P0.03 (`quality.md` section 1 requires a line per dependency).
+Sizes are the approximate installed size of the direct package (`du -shL`), shared transitive
+dependencies excluded. All direct dependencies are MIT (constitution C6).
+
+| Dependency | Version installed | Licence | Why | Approx. size |
+|---|---|---|---|---|
+| `eslint` | 10.16.0 | MIT | Lint engine for the flat config in `eslint.config.js` | 3.9 MB |
+| `@eslint/js` | 10.0.1 | MIT | `js.configs.recommended` rules for plain `.js`/`.mjs` tooling files | 64 KB |
+| `typescript-eslint` | 8.75.0 | MIT | `strictTypeChecked` + `stylisticTypeChecked` presets and the TS parser | 116 KB |
+| `eslint-plugin-import-x` | 4.19.0 | MIT | `import-x/no-cycle` and `import-x/no-default-export` (`quality.md` section 1); chosen over `eslint-plugin-import` as the maintained fork | 2.6 MB |
+| `prettier` | 3.10.2 | MIT | `format:check` gate in `scripts/ci.sh` | 12 MB |
+| `@vitest/coverage-v8` | 3.2.7 | MIT | v8 coverage provider matching `vitest` 3.2.x, for the coverage floors of `testing.md` section 1 | 160 KB |
+| `@types/node` | 22.20.7 | MIT | Node 22 type declarations required by strict TS for `process.env` in the Vitest configs and Node APIs in `scripts/test/direction.test.ts` | 2.6 MB |

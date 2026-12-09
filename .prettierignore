@@ -1,0 +1,15 @@
+# Dependencies and generated output (see .gitignore)
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+.cutroom/
+.cutroom-agent/
+tests/fixtures/media/out/
+
+# Lockfile: formatted by pnpm, never by Prettier
+pnpm-lock.yaml
+
+# The plan is edited as prose by orchestrators, not formatted here
+plan/

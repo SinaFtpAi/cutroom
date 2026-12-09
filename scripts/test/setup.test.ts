@@ -199,13 +199,14 @@ describe('setup.sh --check-only --json', () => {
           throw new Error(`missing tool entry: ${toolName}`);
         }
         expect(entry.required, `${toolName} must be required`).toBe(true);
-        expect(entry.ok, `${toolName} (${entry.version}) must meet minimum ${entry.minimum}`).toBe(
-          true,
-        );
+        expect(
+          entry.ok,
+          `${toolName} (${String(entry.version)}) must meet minimum ${String(entry.minimum)}`,
+        ).toBe(true);
       }
       // GPU tools are optional with a CPU fallback (constitution C9).
       expect(summary.tools['nvidia-smi']?.required).toBe(false);
-      expect(summary.tools['cuda']?.required).toBe(false);
+      expect(summary.tools.cuda?.required).toBe(false);
     });
   });
 
@@ -227,7 +228,7 @@ describe('setup.sh --check-only --json', () => {
   it('reports the minimums and install hints recorded in scripts/versions.json', () => {
     const versionsRaw: unknown = JSON.parse(readFileSync(versionsFile, 'utf8'));
     const versions = asRecord(versionsRaw, 'versions.json');
-    const recordedTools = asRecord(versions['tools'], 'versions.json tools');
+    const recordedTools = asRecord(versions.tools, 'versions.json tools');
 
     withTempHome((homeDir) => {
       const summary = parseSummary(runCheckOnly(homeDir).stdout);
@@ -238,19 +239,19 @@ describe('setup.sh --check-only --json', () => {
           throw new Error(`missing tool entry: ${toolName}`);
         }
         expect(entry.minimum, `${toolName} minimum must come from versions.json`).toBe(
-          recorded['minimum'],
+          recorded.minimum,
         );
         expect(entry.installHint, `${toolName} installHint must come from versions.json`).toBe(
-          recorded['installHint'],
+          recorded.installHint,
         );
         expect(entry.required, `${toolName} required must come from versions.json`).toBe(
-          recorded['required'],
+          recorded.required,
         );
       }
 
       // ffmpeg floor from the P0 plan: never below 6.1.
-      const ffmpegRecorded = asRecord(recordedTools['ffmpeg'], 'versions.json tools.ffmpeg');
-      const ffmpegMinimum = ffmpegRecorded['minimum'];
+      const ffmpegRecorded = asRecord(recordedTools.ffmpeg, 'versions.json tools.ffmpeg');
+      const ffmpegMinimum = ffmpegRecorded.minimum;
       if (typeof ffmpegMinimum !== 'string') {
         throw new Error('versions.json tools.ffmpeg.minimum must be a string');
       }
