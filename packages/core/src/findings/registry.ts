@@ -190,6 +190,36 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Edit is already running',
     hint: 'Wait for the other run to finish or stop it before starting again.',
   },
+  'CR-E4302': {
+    severity: 'error',
+    title: 'Run state is corrupt',
+    hint: 'Delete the run state file under .cutroom/runs and run again; completed nodes rerun from the cache.',
+  },
+  'CR-E4303': {
+    severity: 'error',
+    title: 'Run file operation failed',
+    hint: 'Read the reported path and error, fix the disk or permission problem, then run again.',
+  },
+  'CR-E4304': {
+    severity: 'error',
+    title: 'A node failed',
+    hint: 'Read the node error for the exact fix, then run again; finished nodes are reused.',
+  },
+  'CR-E4305': {
+    severity: 'error',
+    title: 'Invalid run option',
+    hint: 'Pass a jobs count of at least 1 and a memory budget that fits every node.',
+  },
+  'CR-E4306': {
+    severity: 'error',
+    title: 'Run was interrupted',
+    hint: 'Run the command again; finished nodes are reused from the saved state.',
+  },
+  'CR-I4301': {
+    severity: 'info',
+    title: 'Stale lock taken over',
+    hint: 'Nothing to fix; the lock belonged to a process that is no longer running.',
+  },
   'CR-E4401': {
     severity: 'error',
     title: 'Node kind is not implemented',
