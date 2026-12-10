@@ -1,0 +1,33 @@
+[project]
+name = "matte"
+version = "0.1.0"
+description = "Head and shoulder tracking from an alpha matte video for the sina_codes takes"
+requires-python = ">=3.12"
+dependencies = [
+    "cutroom-py",
+    "numpy>=2",
+    "pydantic>=2",
+    "pyyaml",
+]
+
+[project.scripts]
+matte = "matte.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/matte"]
+
+[tool.uv.sources]
+cutroom-py = { workspace = true }
+
+# The workspace root syncs only cutroom-py, so pytest needs the
+# sources on sys.path when this tool's tests run from the root
+# project; inside the tool's own frozen project the same files
+# are found through the environment. This replaces the per-tool
+# conftest sys.path shim, whose bare "conftest" module names
+# collide when mypy checks several tools in one run.
+[tool.pytest.ini_options]
+pythonpath = ["src"]

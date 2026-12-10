@@ -1,0 +1,44 @@
+[project]
+name = "segment"
+version = "0.1.0"
+description = "Local object tracking with Meta SAM 2.1 for the sina_codes takes: click points in, a mask video out"
+requires-python = ">=3.12"
+dependencies = [
+    "cutroom-py",
+    "numpy>=2",
+    "pydantic>=2",
+]
+
+[project.optional-dependencies]
+# SAM 2 is not on PyPI: setup.sh clones it at a pinned commit into the model
+# cache and this tool adds that clone to sys.path at run time. torch is
+# heavy and only needed when a track actually runs, so every ML import is
+# lazy (task P2.10). Install with `uv sync --extra ml` in this tool's project.
+ml = [
+    "hydra-core>=1.3.2",
+    "iopath>=0.1.10",
+    "pillow",
+    "tqdm",
+    "torch==2.14.1",
+    "torchvision==0.29.1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/segment"]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.uv.sources]
+cutroom-py = { workspace = true }
+torch = { index = "pytorch-cu126" }
+torchvision = { index = "pytorch-cu126" }
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
