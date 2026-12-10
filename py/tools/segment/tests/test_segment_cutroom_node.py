@@ -11,16 +11,17 @@ from segment.cutroom_node import (
     CPU_FALLBACK_CODE,
     MISSING_INPUT_CODE,
     TRACK_MISSING_CODE,
+    BoxPrompt,
     ClickPoint,
+    TrackRequest,
     TrackRunReport,
     main,
     track_handler,
 )
-from segment.cutroom_node import BoxPrompt, TrackRequest
 from segment.segment import parse_box, parse_xy
 
-from cutroom_py.node import run
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
+from cutroom_py.node import run  # type: ignore[import-untyped]
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse  # type: ignore[import-untyped]
 
 
 def _request(tmp_path: Path, inputs: dict[str, str] | None = None) -> BridgeRequest:
@@ -182,10 +183,37 @@ def test_track_handler_reports_a_missing_checkpoint(
         monkeypatch: Pytest fixture for patching the setup paths and runner.
     """
     _fake_setup(tmp_path, monkeypatch).unlink()
-    monkeypatch.setattr(
-        "segment.cutroom_node._run_track",
-        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not run")),
-    )
+
+    def forbidden_run(
+        source: Path,
+        output: Path,
+        *,
+        points: list[ClickPoint],
+        box: BoxPrompt | None,
+        frame: int,
+        device: str,
+        checkpoint_path: Path,
+        sam2_dir: Path,
+    ) -> TrackRunReport:
+        """Fail the test if tracking runs without its checkpoint.
+
+        Args:
+            source: Input video path.
+            output: Mask path.
+            points: Positive click points.
+            box: Optional prompt box.
+            frame: Prompt frame.
+            device: Resolved device.
+            checkpoint_path: SAM checkpoint path.
+            sam2_dir: SAM 2 clone folder.
+
+        Returns:
+            Never returns.
+        """
+        msg = "tracking must not run without a checkpoint"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr("segment.cutroom_node._run_track", forbidden_run)
     params = TrackRequest(points=[ClickPoint(x=1, y=2)], device="cpu")
 
     result = track_handler(params, _request(tmp_path))
@@ -281,3 +309,56 @@ def test_main_without_an_operation_argument_exits_two(
     assert code == 2
     assert captured.out == ""
     assert json.loads(captured.err)["level"] == "error"
+
+
+def test_sha256_file_hashes_in_chunks(tmp_path: Path) -> None:
+    """Hash one file and match the one-shot digest.
+
+    Args:
+        tmp_path: Pytest temp directory holding the hashed file.
+    """
+    from segment.segment import sha256_file
+
+    payload = tmp_path / "checkpoint.pt"
+    payload.write_bytes(b"xyz" * 1000)
+
+    assert sha256_file(payload) == hashlib.sha256(b"xyz" * 1000).hexdigest()
+
+
+def test_probe_reads_a_synthetic_video(tmp_path: Path) -> None:
+    """Probe size and frame rate of an ffmpeg-made clip.
+
+    Args:
+        tmp_path: Pytest temp directory holding the synthetic clip.
+    """
+    import shutil
+    import subprocess
+
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        pytest.skip("ffmpeg is not on PATH")
+    clip = tmp_path / "clip.mp4"
+    subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=160x120:rate=25:duration=0.4",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(clip),
+        ],
+        check=True,
+    )
+    from segment.segment import probe
+
+    width, height, fps = probe(clip)
+
+    assert (width, height) == (160, 120)
+    assert float(fps) == pytest.approx(25.0)

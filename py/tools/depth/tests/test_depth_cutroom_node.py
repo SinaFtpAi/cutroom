@@ -16,8 +16,8 @@ from depth.cutroom_node import (
     main,
 )
 
-from cutroom_py.node import run
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
+from cutroom_py.node import run  # type: ignore[import-untyped]
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse  # type: ignore[import-untyped]
 
 
 def _request(tmp_path: Path, inputs: dict[str, str] | None = None) -> BridgeRequest:
@@ -218,3 +218,53 @@ def test_main_without_an_operation_argument_exits_two(
     assert code == 2
     assert captured.out == ""
     assert json.loads(captured.err)["level"] == "error"
+
+
+def test_sha256_file_hashes_in_chunks(tmp_path: Path) -> None:
+    """Hash one file and match the one-shot digest.
+
+    Args:
+        tmp_path: Pytest temp directory holding the hashed file.
+    """
+    from depth.depth import sha256_file
+
+    payload = tmp_path / "checkpoint.pth"
+    payload.write_bytes(b"qwe" * 1000)
+
+    assert sha256_file(payload) == hashlib.sha256(b"qwe" * 1000).hexdigest()
+
+
+def test_probe_frame_count_reads_a_synthetic_video(tmp_path: Path) -> None:
+    """Count frames of an ffmpeg-made clip.
+
+    Args:
+        tmp_path: Pytest temp directory holding the synthetic clip.
+    """
+    import shutil
+    import subprocess
+
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        pytest.skip("ffmpeg is not on PATH")
+    clip = tmp_path / "clip.mp4"
+    subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=160x120:rate=25:duration=0.4",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(clip),
+        ],
+        check=True,
+    )
+    from depth.depth import probe_frame_count
+
+    assert probe_frame_count(clip) == 10

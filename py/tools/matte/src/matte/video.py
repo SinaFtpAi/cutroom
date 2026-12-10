@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -15,7 +15,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from matte.config import OutputSettings
 
 # Rotation metadata is in degrees. A quarter or three quarter turn is an odd multiple of 90,
 # which swaps width and height.
@@ -60,7 +59,7 @@ class VideoProbe:
             "json",
             str(source),
         ]
-        result = subprocess.run(command, capture_output=True, text=True, check=True)  # noqa: S603
+        result = subprocess.run(command, capture_output=True, text=True, check=True)
         stream: dict[str, Any] = json.loads(result.stdout)["streams"][0]
         width, height = int(stream["width"]), int(stream["height"])
         if self._rotation(stream) % HALF_TURN_DEGREES != 0:
@@ -113,7 +112,7 @@ class FrameReader:
             self._pix_fmt,
             "-",
         ]
-        process = subprocess.Popen(command, stdout=subprocess.PIPE)  # noqa: S603
+        process = subprocess.Popen(command, stdout=subprocess.PIPE)
         if process.stdout is None:
             msg = "ffmpeg did not open a pipe"
             raise RuntimeError(msg)
@@ -134,68 +133,3 @@ class FrameReader:
             msg = f"ffmpeg failed to decode {self._source} (exit {code})"
             raise RuntimeError(msg)
 
-
-class AlphaWriter:
-    """Encodes an alpha matte (one grayscale frame at a time) as a video through FFmpeg."""
-
-    def __init__(self, target: Path, info: VideoInfo, settings: OutputSettings) -> None:
-        """Remembers the output file, the frame size and rate, and the encoder settings."""
-        self._target = target
-        self._info = info
-        self._settings = settings
-        self._process: subprocess.Popen[bytes] | None = None
-
-    def __enter__(self) -> Self:
-        """Starts the encoder."""
-        self._target.parent.mkdir(parents=True, exist_ok=True)
-        settings = self._settings
-        command = [
-            _tool("ffmpeg"),
-            "-nostdin",
-            "-y",
-            "-v",
-            "error",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "gray",
-            "-s",
-            f"{self._info.width}x{self._info.height}",
-            "-r",
-            str(self._info.fps),
-            "-i",
-            "-",
-            "-c:v",
-            settings.codec,
-            "-preset",
-            settings.preset,
-            "-crf",
-            str(settings.crf),
-            "-pix_fmt",
-            settings.pix_fmt,
-            "-color_range",
-            settings.color_range,
-            "-movflags",
-            "+faststart",
-            str(self._target),
-        ]
-        self._process = subprocess.Popen(command, stdin=subprocess.PIPE)  # noqa: S603
-        return self
-
-    def write(self, alpha: np.ndarray) -> None:
-        """Appends one (height, width) uint8 frame; 255 is opaque person."""
-        if self._process is None or self._process.stdin is None:
-            msg = "AlphaWriter must be entered before writing"
-            raise RuntimeError(msg)
-        self._process.stdin.write(np.ascontiguousarray(alpha, dtype=np.uint8).tobytes())
-
-    def __exit__(self, *_exc: object) -> None:
-        """Closes the pipe, waits for the encoder and fails if it did."""
-        if self._process is None:
-            return
-        if self._process.stdin is not None:
-            self._process.stdin.close()
-        code = self._process.wait()
-        if code != 0:
-            msg = f"ffmpeg failed to encode {self._target} (exit {code})"
-            raise RuntimeError(msg)

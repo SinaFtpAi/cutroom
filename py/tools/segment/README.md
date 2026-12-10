@@ -12,10 +12,12 @@ black is everything else.
 
 Run once from this folder. It clones SAM 2 at the pinned commit, installs it editable without its
 optional CUDA extension, and downloads the checkpoint. Everything lands in
-`~/.cache/sina-tools/segment/` (rebuildable, never in the repo).
+`~/.cache/cutroom/models/segment/` (rebuildable, never in the repo).
+In Cutroom the bridge handler adds the clone to `sys.path` at run time, so
+no editable pip install of SAM 2 is needed; setup also syncs the `ml` extra.
 
 ```bash
-bash setup.sh
+bash py/tools/segment/setup.sh
 ```
 
 Pinned SAM 2 commit: `2b90b9f5ceec907a1c18123530e92e794ad901a4`.
@@ -29,13 +31,13 @@ At least one of `--point` or `--box` is required. `--frame` is the frame that ho
 
 ```bash
 # one point
-flock ~/.cache/sina-tools/gpu.lock uv run python segment.py clip.mp4 person_mask.mp4 --point 1024,2219 --frame 0
+flock ~/.cache/sina-tools/gpu.lock uv run segment clip.mp4 person_mask.mp4 --point 1024,2219 --frame 0
 
 # several points (a whole person: chest, face, forearm)
-flock ~/.cache/sina-tools/gpu.lock uv run python segment.py clip.mp4 person_mask.mp4 --point 1024,2219 --point 1197,1094 --point 513,2668
+flock ~/.cache/sina-tools/gpu.lock uv run segment clip.mp4 person_mask.mp4 --point 1024,2219 --point 1197,1094 --point 513,2668
 
 # box plus points
-flock ~/.cache/sina-tools/gpu.lock uv run python segment.py clip.mp4 person_mask.mp4 --box 0,650,1920,2950 --point 1024,2219 --point 1197,1094 --point 513,2668
+flock ~/.cache/sina-tools/gpu.lock uv run segment clip.mp4 person_mask.mp4 --box 0,650,1920,2950 --point 1024,2219 --point 1197,1094 --point 513,2668
 ```
 
 The masks run forward from the click frame to the end, and backward to the start when the click is

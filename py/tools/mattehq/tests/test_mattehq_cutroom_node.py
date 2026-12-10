@@ -3,9 +3,13 @@
 import hashlib
 import io
 import json
+import shutil
+import subprocess
+import sys
+import types
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import pytest
 from mattehq.cutroom_node import (
@@ -20,11 +24,8 @@ from mattehq.cutroom_node import (
 )
 from mattehq.mattehq import MatteRunReport, MatteWeightsError, ensure_model_weights
 
-from cutroom_py.node import run
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
+from cutroom_py.node import run  # type: ignore[import-untyped]
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse  # type: ignore[import-untyped]
 
 
 def _request(tmp_path: Path, inputs: dict[str, str] | None = None) -> BridgeRequest:
@@ -434,3 +435,79 @@ def test_ensure_model_weights_rejects_a_corrupt_download(tmp_path: Path) -> None
 
     with pytest.raises(MatteWeightsError, match="SHA-256 mismatch"):
         ensure_model_weights(cache_dir, expected_sha256=wrong_digest, snapshot=fake_snapshot)
+
+
+"""Extra mattehq unit tests appended to the bridge test file."""
+
+
+def test_sha256_file_hashes_in_chunks(tmp_path: Path) -> None:
+    """Hash one file and match the one-shot digest.
+
+    Args:
+        tmp_path: Pytest temp directory holding the hashed file.
+    """
+    from mattehq.mattehq import sha256_file
+
+    payload = tmp_path / "weights.bin"
+    payload.write_bytes(b"abc" * 1000)
+
+    assert sha256_file(payload) == hashlib.sha256(b"abc" * 1000).hexdigest()
+
+
+def test_probe_reads_a_synthetic_video(tmp_path: Path) -> None:
+    """Probe size, frame rate, and count of an ffmpeg-made clip.
+
+    Args:
+        tmp_path: Pytest temp directory holding the synthetic clip.
+    """
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        pytest.skip("ffmpeg is not on PATH")
+    clip = tmp_path / "clip.mp4"
+    subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=320x240:rate=25:duration=0.48",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(clip),
+        ],
+        check=True,
+    )
+    from mattehq.mattehq import probe
+
+    info = probe(clip)
+
+    assert (info.width, info.height) == (320, 240)
+    assert float(info.fps) == pytest.approx(25.0)
+    assert info.frame_count == 12
+
+
+def test_resolve_cli_device_forces_cpu_and_refuses_cuda_without_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Resolve cpu directly and refuse cuda when no GPU answers.
+
+    Args:
+        monkeypatch: Pytest fixture for faking the torch import outcome.
+    """
+    from mattehq.mattehq import resolve_cli_device
+
+    assert resolve_cli_device("cpu", allow_cpu_fallback=False) == "cpu"
+
+    fake_torch = types.ModuleType("torch")
+    fake_torch.cuda = types.SimpleNamespace(is_available=lambda: False)  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+
+    with pytest.raises(RuntimeError, match="CUDA was requested"):
+        resolve_cli_device("cuda", allow_cpu_fallback=False)
+    assert resolve_cli_device("cuda", allow_cpu_fallback=True) == "cpu"
+    assert resolve_cli_device("auto", allow_cpu_fallback=False) == "cpu"

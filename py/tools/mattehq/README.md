@@ -4,22 +4,30 @@ Person matting with BiRefNet-matting (ZhengPeng7/BiRefNet-matting, MIT, github.c
 It writes a grayscale alpha video (white is the person) at the size and frame rate of the source, the same
 output shape as `matte`. Sina picked it over `matte` (RVM) on 2026-11-23, so it is the default matting tool; `matte head` still reads the head from its alpha.
 
+In Cutroom this tool is the bridge operation `matte`
+(`python -m mattehq.cutroom_node matte`): the `ml` extra carries the heavy
+ML stack, the handler takes the shared GPU lock
+(`~/.cache/sina-tools/gpu.lock`) for GPU runs, reports an info finding with
+the estimated time for CPU runs, and downloads the weights on first use into
+`~/.cache/cutroom/models/mattehq` at a pinned revision with a SHA-256 check
+on `model.safetensors` (see `src/mattehq/mattehq.py`).
+
 ## Setup
 
 ```bash
-cd system/tools/mattehq
-bash setup.sh
+bash py/tools/mattehq/setup.sh
 ```
 
-`setup.sh` runs `uv sync` and downloads the model into `~/.cache/sina-tools/mattehq/hf2` (outside the repo).
-It sets `HF_HUB_DISABLE_XET=1` because the Xet transfer stalled on this machine.
+`setup.sh` syncs the `ml` extra and downloads the model into
+`~/.cache/cutroom/models/mattehq` (outside the repo). The download sets
+`HF_HUB_DISABLE_XET=1` because the Xet transfer stalled on this machine.
 
 ## Use
 
 Every GPU command runs under the shared lock:
 
 ```bash
-flock ~/.cache/sina-tools/gpu.lock uv run python mattehq.py <input_video> <out_alpha.mp4> [--start S] [--duration D]
+flock ~/.cache/sina-tools/gpu.lock uv run mattehq <input_video> <out_alpha.mp4> [--start S] [--duration D] [--device auto|cuda|cpu]
 ```
 
 ## Test result (2026-11-22)
