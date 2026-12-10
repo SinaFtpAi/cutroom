@@ -457,4 +457,30 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Align fell back to the CPU after a CUDA request',
     hint: 'This run will be slower; use device cpu to make the choice explicit.',
   },
+  // P3 cut-plan, Persian text and caption chunking codes (registered by root for P3 lanes).
+  'CR-E3201': {
+    severity: 'error',
+    title: 'Cut-plan segment edge is outside the expected range',
+    hint: 'Review the reported silence boundaries and adjust skip_before_s, skip_after_s, or the expect range in edit.yaml.',
+  },
+  'CR-E5201': {
+    severity: 'error',
+    title: 'Thousands separator inside a Persian number',
+    hint: 'Remove the thousands separator from the Persian number so it does not render reversed.',
+  },
+  'CR-E5202': {
+    severity: 'error',
+    title: 'Em dash or en dash in user-visible text',
+    hint: 'Replace the em dash or en dash with a comma, colon, or space per constitution C8.',
+  },
+  'CR-W5203': {
+    severity: 'warning',
+    title: 'Latin run is split by a highlight',
+    hint: 'Keep the highlighted span inside a single LTR run or highlight the full Latin term.',
+  },
+  'CR-E5301': {
+    severity: 'error',
+    title: 'Caption override word count does not match segment word count',
+    hint: 'Make the sum of word_count entries in the segment override equal the number of words in that segment.',
+  },
 };
