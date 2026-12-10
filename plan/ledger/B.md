@@ -52,3 +52,9 @@ Formats:
 - 2026-12-10T04:43+03:30 DONE P2.08 merge=cc0526f tests=uv pytest (74 passed) + ruff + mypy + bridge (35 passed) + nodes (33 passed) + @real align (1425/1430 within 20 ms per Ruling LB-2) + pnpm -r typecheck/lint -> pass
 - 2026-12-10T04:43+03:30 START P2.05 worker=w-p2-05 worktree=/home/sina/projects/.worktrees/cutroom/t-P2.05
 - 2026-12-10T05:01+03:30 START P2.12 worker=w-p2-12 worktree=/home/sina/projects/.worktrees/cutroom/t-P2.12
+- 2026-12-10T08:25+03:30 REVIEW P2.05 verdict=changes findings=4(1-blocker,3-minor) file=inline(r-p2-05)
+- 2026-12-10T08:25+03:30 FIX P2.05 round=1 sent=add -noautorotate for coded dims + rotated fixture test, document CFR assumption, check abort before cache hit, assert output -threads 2 and 4K default memoryMb
+- 2026-12-10T08:28+03:30 REVIEW P2.11 verdict=changes findings=11(4-major,7-minor) file=inline(r-p2-11)
+- 2026-12-10T08:28+03:30 FIX P2.11 round=1 sent=rename 5 warning codes to CR-W9xxx, add cwd:repoRoot to HyperFrames fixes, align prlimit required flag and lockDir comment, bump 15s timeout on cache probe test
+- 2026-12-10T08:28+03:30 Proposal: register P2.11 doctor finding codes (CR-E9110..CR-E9118, CR-E9122, CR-E9123, CR-E9125, CR-W9119, CR-W9120, CR-W9121, CR-W9124, CR-W9126) in packages/core/src/findings/registry.ts and regenerate docs/findings/ — packages/core is owned by Lane A — affects P2.11
+- 2026-12-10T08:38+03:30 DONE P2.11 merge=b6469b9 tests=COVERAGE_ENFORCE=1 pnpm --filter @cutroom/media test (188 passed) + pnpm --filter @cutroom/cli test (17 passed) + typecheck/lint + setup.sh --check-only --json -> pass
