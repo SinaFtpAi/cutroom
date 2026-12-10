@@ -164,6 +164,13 @@ export function createAlignNode(
       memoryMb: ALIGN_MEMORY_MB,
     },
     deterministic: true,
+    /**
+     * Runs past 50 lines on purpose: the node-kind interface is this one
+     * `execute` method, which must validate both inputs, call the bridge,
+     * forward findings, and stamp the asset in one dispatch (the same
+     * shape as `transcribe.ts`); splitting it would only move the wiring
+     * checks into helpers that still need the whole context.
+     */
     async execute(ctx: NodeContext<AlignParams>): Promise<Record<'words', Asset>> {
       const audio = ctx.inputs.audio;
       if (audio === undefined) {

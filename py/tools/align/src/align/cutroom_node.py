@@ -282,6 +282,12 @@ def align_handler(params: AlignRequest, request: BridgeRequest) -> AlignResponse
     against the voice envelope of the same audio; late words after long
     pauses come back as `CR-W5101` warnings alongside the output.
 
+    This handler runs past 50 lines on purpose: one bridge dispatch must
+    validate its inputs, resolve the device, import the model stack
+    lazily, align, envelope-check and atomically move the output, and
+    splitting those steps would scatter the tmp-to-out atomicity (and
+    the findings list threading through them) across helpers.
+
     Args:
         params: Validated align params.
         request: The full bridge request, for its inputs and folders.

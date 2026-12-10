@@ -89,6 +89,11 @@ def check_word_onsets(
     the onset. A word that starts before the onset absorbs it (a soft
     start the threshold crossed late) and is never flagged for it.
 
+    This function runs past 50 lines on purpose: it is one pass over the
+    envelope frames carrying the silence run, the onset and the word
+    pointer together, and splitting it would thread that state through
+    several helpers for no gain.
+
     Args:
         words: Aligned words in spoken order.
         samples: Mono audio samples the words were aligned against.
