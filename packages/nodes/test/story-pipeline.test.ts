@@ -502,10 +502,11 @@ describe('story pipeline (P3.08)', () => {
           width: VIDEO_WIDTH,
           height: VIDEO_HEIGHT,
           captionsEngine: 'libass',
-          assPath,
           fontsDir: FONTS_DIR,
         }),
-        { video: chained.video },
+        // The ASS script travels as a graph input asset, so its hash
+        // enters the encode cache key (task P3.08 review, finding 7).
+        { video: chained.video, captionsAss: fileAsset(assPath, 'captions') },
       ),
     );
 
@@ -536,8 +537,11 @@ describe('story pipeline (P3.08)', () => {
     );
     expect(measureRun.status).toBe(0);
     const loudness = parseLoudnormMeasurement(measureRun.stderr.split('\n'));
-    expect(Math.abs(loudness.measuredIntegratedLufs - -14)).toBeLessThanOrEqual(1.5);
-    expect(loudness.measuredTruePeakDb).toBeLessThanOrEqual(-0.5);
+    // The export-QA gate itself (presets/base/story.yaml): within
+    // 1 LU of -14 LUFS and true peak at most -1 dBTP. The mastered PCM
+    // targets -1.5 dBTP, leaving headroom for the AAC encode above.
+    expect(Math.abs(loudness.measuredIntegratedLufs - -14)).toBeLessThanOrEqual(1);
+    expect(loudness.measuredTruePeakDb).toBeLessThanOrEqual(-1);
 
     // Stills at 0.5 s and around the cut (last frame before, first after).
     expect(toFrame(15)).toBe(15);

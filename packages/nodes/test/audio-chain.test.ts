@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
 import { CutroomError, toFrame } from '@cutroom/core';
 import type { MediaProbe } from '@cutroom/media';
+import * as mediaPackage from '@cutroom/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -414,6 +415,12 @@ describe('audio-chain params and node contract', () => {
     expect(audioChainNode.outputs).toEqual({ video: 'video' });
     expect(audioChainNode.deterministic).toBe(true);
     expect(audioChainNode.resources.memoryMb).toBe(AUDIO_CHAIN_MEMORY_MB);
+    // Two loudnorm decode passes over the copied stream take the heavy
+    // lock under constitution C9 (task P3.08 review, finding 5).
+    expect(audioChainNode.resources.heavy).toBe(true);
+    // The loudnorm parser lives beside the media builders it serves
+    // (finding 11); this package only re-exports it.
+    expect(mediaPackage.parseLoudnormMeasurement).toBe(parseLoudnormMeasurement);
     expect(indexAudioChainNode).toBe(audioChainNode);
     expect(IndexAudioChainParamsSchema).toBe(AudioChainParamsSchema);
     expect(indexCreateAudioChainNode).toBe(createAudioChainNode);
@@ -615,8 +622,11 @@ describe('audioChainNode.execute', () => {
     expect(assets.video.producedBy.kind).toBe('audio-chain');
     expect(existsSync(assets.video.path)).toBe(true);
     const measurement = measureLoudness(assets.video.path);
-    expect(Math.abs(measurement.measuredIntegratedLufs - -14)).toBeLessThanOrEqual(1.5);
-    expect(measurement.measuredTruePeakDb).toBeLessThanOrEqual(-0.5);
+    // The export-QA gate tolerances (presets/base/story.yaml): within
+    // 1 LU of -14 and true peak at most -1 dBTP, no extra slack here
+    // because this PCM output is measured before any AAC encode.
+    expect(Math.abs(measurement.measuredIntegratedLufs - -14)).toBeLessThanOrEqual(1);
+    expect(measurement.measuredTruePeakDb).toBeLessThanOrEqual(-1);
   }, 120_000);
 
   it('refuses a missing video input', async () => {

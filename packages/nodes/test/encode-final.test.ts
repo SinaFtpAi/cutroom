@@ -2,12 +2,20 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError, toFrame } from '@cutroom/core';
+import { CutroomError, cacheKey, compile, resolvePreset, toFrame } from '@cutroom/core';
 import type { MediaProbe } from '@cutroom/media';
 import { probeMedia } from '@cutroom/media';
+// `@cutroom/nodes` carries no direct `@cutroom/schema` dependency, so
+// this cross-package parse pin (finding 2) reaches the schema package
+// by relative source path, test-only, rather than adding a dependency.
+import { EditSchema, PresetSchema, loadYamlWithSchema } from '../../schema/src/index.js';
+import type { ZodType } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { AudioChainParamsSchema } from '../src/audio-chain.js';
 
 import {
   ENCODE_FINAL_MEMORY_MB as INDEX_ENCODE_FINAL_MEMORY_MB,
@@ -211,11 +219,11 @@ function burnOptions(
   return {
     inputPath: '/media/tone.mp4',
     outputPath: '/media/captioned.mp4',
+    assPath: '/media/captions.ass',
     params: EncodeFinalParamsSchema.parse({
       width: VIDEO_WIDTH,
       height: VIDEO_HEIGHT,
       captionsEngine: 'libass',
-      assPath: '/media/captions.ass',
       fontsDir: '/media/fonts',
     }),
     frameCount: toFrame(VIDEO_FRAME_COUNT),
@@ -223,6 +231,68 @@ function burnOptions(
     hasAudio: true,
     ...overrides,
   };
+}
+
+/**
+ * Renders one frame of a video as raw rgb24 bytes, so caption tests can
+ * pixel-check the text band instead of comparing file bytes (a second
+ * encode generation changes every byte even with a blank script).
+ *
+ * @param path - Video file to sample.
+ * @param frameNumber - Zero-based frame to render.
+ * @returns The pixel bytes (width * height * 3).
+ */
+function frameRgbBytes(path: string, frameNumber: number): Buffer {
+  const run = spawnSync(
+    'ffmpeg',
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-i',
+      path,
+      '-vf',
+      `select='eq(n,${String(frameNumber)})'`,
+      '-fps_mode',
+      'vfr',
+      '-frames:v',
+      '1',
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'rgb24',
+      '-',
+    ],
+    { timeout: 120_000, maxBuffer: VIDEO_WIDTH * VIDEO_HEIGHT * 3 + 1024 },
+  );
+  expect(run.status, `frame read failed: ${String(run.stderr).slice(-1000)}`).toBe(0);
+  return run.stdout;
+}
+
+/**
+ * Counts near-white text pixels in the bottom caption band of one
+ * frame: the white TEST dialogue sits centred near the bottom by its
+ * margin, so a real burn leaves many white pixels there on the blue
+ * synthetic picture and a blank script leaves none.
+ *
+ * @param frameBytes - Raw rgb24 frame bytes.
+ * @returns Near-white pixel count in the caption band.
+ */
+function captionBandWhitePixels(frameBytes: Buffer): number {
+  let whitePixels = 0;
+  for (let y = 170; y < 235; y += 1) {
+    for (let x = 60; x < 260; x += 1) {
+      const offset = (y * VIDEO_WIDTH + x) * 3;
+      const red = frameBytes[offset] ?? 0;
+      const green = frameBytes[offset + 1] ?? 0;
+      const blue = frameBytes[offset + 2] ?? 0;
+      if (red > 200 && green > 200 && blue > 200) {
+        whitePixels += 1;
+      }
+    }
+  }
+  return whitePixels;
 }
 
 /**
@@ -322,7 +392,10 @@ describe('encode-final params and node contract', () => {
 
   it('declares the video contract at its memory cap', () => {
     expect(encodeFinalNode.kind).toBe('encode-final');
-    expect(encodeFinalNode.inputs).toEqual({ video: 'video' });
+    // The ASS script is a graph input (task P3.08 review, finding 7),
+    // so its content hash enters the executor cache key; a dummy asset
+    // is wired when the engine does not burn captions (the punch rule).
+    expect(encodeFinalNode.inputs).toEqual({ video: 'video', captionsAss: 'captions' });
     expect(encodeFinalNode.outputs).toEqual({ video: 'video' });
     expect(encodeFinalNode.deterministic).toBe(true);
     expect(encodeFinalNode.resources.memoryMb).toBe(ENCODE_FINAL_MEMORY_MB);
@@ -334,13 +407,45 @@ describe('encode-final params and node contract', () => {
     expect(INDEX_ENCODE_FINAL_MEMORY_MB).toBe(ENCODE_FINAL_MEMORY_MB);
   });
 
-  it('refuses libass params without an ASS path or fonts directory', () => {
+  it('refuses libass params without a fonts directory', () => {
+    expect(() => EncodeFinalParamsSchema.parse({ captionsEngine: 'libass' })).toThrow();
     expect(() =>
       EncodeFinalParamsSchema.parse({ captionsEngine: 'libass', fontsDir: '/fonts' }),
-    ).toThrow();
+    ).not.toThrow();
+  });
+
+  it('refuses a profile the node does not implement at parse time', () => {
+    expect(() => EncodeFinalParamsSchema.parse({ profile: 'feed45' })).toThrow();
+    expect(() => EncodeFinalParamsSchema.parse({ profile: 'reel' })).not.toThrow();
+    expect(() => EncodeFinalParamsSchema.parse({ profile: 'story' })).not.toThrow();
+  });
+
+  it('refuses a width without a height at parse time', () => {
+    expect(() => EncodeFinalParamsSchema.parse({ width: VIDEO_WIDTH })).toThrow();
+    expect(() => EncodeFinalParamsSchema.parse({ height: VIDEO_HEIGHT })).toThrow();
     expect(() =>
-      EncodeFinalParamsSchema.parse({ captionsEngine: 'libass', assPath: '/caps.ass' }),
-    ).toThrow();
+      EncodeFinalParamsSchema.parse({ width: VIDEO_WIDTH, height: VIDEO_HEIGHT }),
+    ).not.toThrow();
+  });
+
+  it('changes the cache key when the ASS script content changes', () => {
+    const baseParams = EncodeFinalParamsSchema.parse({
+      width: VIDEO_WIDTH,
+      height: VIDEO_HEIGHT,
+      captionsEngine: 'libass',
+      fontsDir: '/fonts',
+    });
+    const keyFor = (assSha256: string): string =>
+      cacheKey({
+        kind: 'encode-final',
+        kindVersion: encodeFinalNode.version,
+        params: baseParams,
+        // Executor hashes inputs in alphabetical port order.
+        inputs: [assSha256, 'v'.repeat(64)],
+        tools: {},
+      });
+    expect(keyFor('a'.repeat(64))).not.toBe(keyFor('b'.repeat(64)));
+    expect(keyFor('a'.repeat(64))).toBe(keyFor('a'.repeat(64)));
   });
 });
 
@@ -355,16 +460,7 @@ describe('buildCaptionBurnArgs', () => {
   });
 
   it('rejects an empty ASS path', () => {
-    const error = thrownError(() =>
-      buildCaptionBurnArgs(
-        burnOptions({
-          params: {
-            ...burnOptions().params,
-            assPath: '',
-          },
-        }),
-      ),
-    );
+    const error = thrownError(() => buildCaptionBurnArgs(burnOptions({ assPath: '' })));
     expect(error.finding.code).toBe('CR-E3003');
   });
 
@@ -412,7 +508,11 @@ describe('encodeFinalNode.execute', () => {
   it('encodes the delivery profile with exact frames, size and AAC audio', async () => {
     const { ctx } = makeContext(
       EncodeFinalParamsSchema.parse({ width: VIDEO_WIDTH, height: VIDEO_HEIGHT }),
-      { video: fileAsset(toneVideo, 'video') },
+      {
+        video: fileAsset(toneVideo, 'video'),
+        // Dummy ASS asset: wired always, read only for libass burns.
+        captionsAss: fileAsset(toneVideo, 'captions'),
+      },
     );
     const assets = await encodeFinalNode.execute(ctx);
     expect(assets.video.producedBy.kind).toBe('encode-final');
@@ -428,7 +528,10 @@ describe('encodeFinalNode.execute', () => {
   it('burns libass captions before the delivery encode', async () => {
     const withoutCaptions = makeContext(
       EncodeFinalParamsSchema.parse({ width: VIDEO_WIDTH, height: VIDEO_HEIGHT }),
-      { video: fileAsset(toneVideo, 'video') },
+      {
+        video: fileAsset(toneVideo, 'video'),
+        captionsAss: fileAsset(toneVideo, 'captions'),
+      },
     );
     const plainAssets = await encodeFinalNode.execute(withoutCaptions.ctx);
     const withCaptions = makeContext(
@@ -436,15 +539,24 @@ describe('encodeFinalNode.execute', () => {
         width: VIDEO_WIDTH,
         height: VIDEO_HEIGHT,
         captionsEngine: 'libass',
-        assPath: captionAss,
         fontsDir,
       }),
-      { video: fileAsset(toneVideo, 'video') },
+      {
+        video: fileAsset(toneVideo, 'video'),
+        captionsAss: fileAsset(captionAss, 'captions'),
+      },
     );
     const captionedAssets = await encodeFinalNode.execute(withCaptions.ctx);
     const plainBytes = readFileSync(plainAssets.video.path);
     const captionedBytes = readFileSync(captionedAssets.video.path);
     expect(captionedBytes.equals(plainBytes)).toBe(false);
+    // Pixel proof (task P3.08 review, finding 9): the white TEST text
+    // lands in the bottom caption band only in the captioned encode;
+    // a blank ASS script would leave the band as blue as the plain one.
+    expect(captionBandWhitePixels(frameRgbBytes(captionedAssets.video.path, 30))).toBeGreaterThan(
+      100,
+    );
+    expect(captionBandWhitePixels(frameRgbBytes(plainAssets.video.path, 30))).toBeLessThan(5);
     const probe = await probeMedia(captionedAssets.video.path);
     expect(Number(probe.durationFrames)).toBe(VIDEO_FRAME_COUNT);
     expect(probe.video?.codecName).toBe('h264');
@@ -460,22 +572,116 @@ describe('encodeFinalNode.execute', () => {
   it('refuses a size that disagrees with the story profile params', async () => {
     const { ctx } = makeContext(EncodeFinalParamsSchema.parse({ width: 640, height: 480 }), {
       video: fileAsset(toneVideo, 'video'),
+      captionsAss: fileAsset(toneVideo, 'captions'),
     });
     await expect(encodeFinalNode.execute(ctx)).rejects.toMatchObject({
       finding: { code: 'CR-E3003' },
     });
   });
 
-  it('refuses libass without its ASS path before encoding', async () => {
+  it('refuses libass without a captionsAss input before encoding', async () => {
     const params = {
-      profile: 'story',
+      profile: 'story' as const,
       captionsEngine: 'libass' as const,
       width: VIDEO_WIDTH,
       height: VIDEO_HEIGHT,
+      fontsDir: '/fonts',
     };
     const { ctx } = makeContext(params, { video: fileAsset(toneVideo, 'video') });
     await expect(encodeFinalNode.execute(ctx)).rejects.toMatchObject({
-      finding: { code: 'CR-E3003' },
+      finding: { code: 'CR-E2001' },
     });
+  });
+});
+
+/**
+ * Repository root, resolved from this test file, so the compiled-plan
+ * parse test reads the committed story-min example and base preset.
+ */
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+
+/**
+ * Loads and schema-validates one repository YAML file.
+ *
+ * @param relativePath - Path below the repository root.
+ * @param schema - The boundary schema for the file.
+ * @returns The validated data.
+ */
+function loadRepoYaml<T>(relativePath: string, schema: ZodType<T>): T {
+  const result = loadYamlWithSchema(readFileSync(join(repoRoot, relativePath), 'utf8'), schema, {
+    file: relativePath,
+    env: {},
+  });
+  expect(result.findings).toEqual([]);
+  expect(result.ok).toBe(true);
+  if (!result.ok) {
+    throw new Error(`expected ${relativePath} to load`);
+  }
+  return result.data;
+}
+
+describe('compiled story-min params parse with the node schemas', () => {
+  it('parses the compiled encode-final and audio-chain params unchanged', () => {
+    const edit = loadRepoYaml('examples/story-min/edit.yaml', EditSchema);
+    const resolved = resolvePreset([
+      {
+        name: 'base/story',
+        data: loadRepoYaml('presets/base/story.yaml', PresetSchema),
+      },
+      {
+        name: edit.preset,
+        data: loadRepoYaml(`examples/story-min/presets/${edit.preset}.yaml`, PresetSchema),
+      },
+    ]);
+    const plan = compile(edit, resolved, {
+      editDir: join(repoRoot, 'examples/story-min'),
+    });
+    const encodeFinal = plan.nodes.find((node) => node.id === 'encode-final');
+    const audioChain = plan.nodes.find((node) => node.id === 'audio-chain');
+    expect(encodeFinal).toBeDefined();
+    expect(audioChain).toBeDefined();
+    if (encodeFinal === undefined || audioChain === undefined) {
+      throw new Error('compiled story-min plan must carry audio-chain and encode-final');
+    }
+    expect(() => EncodeFinalParamsSchema.parse(encodeFinal.params)).not.toThrow();
+    expect(() => AudioChainParamsSchema.parse(audioChain.params)).not.toThrow();
+    expect(AudioChainParamsSchema.parse(audioChain.params).shots).toEqual([
+      { startFrame: 0, endFrame: 54 },
+      { startFrame: 54, endFrame: 108 },
+      { startFrame: 108, endFrame: 219 },
+    ]);
+  });
+
+  it('parses libass encode-final params when run wiring passes fontsDir', () => {
+    const edit = loadRepoYaml('examples/story-min/edit.yaml', EditSchema);
+    const resolved = resolvePreset([
+      {
+        name: 'base/story',
+        data: loadRepoYaml('presets/base/story.yaml', PresetSchema),
+      },
+      {
+        name: edit.preset,
+        data: loadRepoYaml(`examples/story-min/presets/${edit.preset}.yaml`, PresetSchema),
+      },
+    ]);
+    const captionsPreset = resolved.value.captions;
+    if (captionsPreset === undefined) {
+      throw new Error('story-min preset must carry a captions section');
+    }
+    const libassResolved = {
+      ...resolved,
+      value: { ...resolved.value, captions: { ...captionsPreset, engine: 'libass' as const } },
+    };
+    const plan = compile(edit, libassResolved, {
+      editDir: join(repoRoot, 'examples/story-min'),
+      fontsDir: '/opt/cutroom/assets/fonts',
+    });
+    const encodeFinal = plan.nodes.find((node) => node.id === 'encode-final');
+    if (encodeFinal === undefined) {
+      throw new Error('compiled story-min plan must carry encode-final');
+    }
+    const parsed = EncodeFinalParamsSchema.parse(encodeFinal.params);
+    expect(parsed.captionsEngine).toBe('libass');
+    expect(parsed.fontsDir).toBe('/opt/cutroom/assets/fonts');
   });
 });
