@@ -15,8 +15,8 @@ from takepick.cutroom_node import (
     score_handler,
 )
 
-from cutroom_py.node import run
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
+from cutroom_py.node import run  # type: ignore[import-untyped]
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse  # type: ignore[import-untyped]
 
 ZWNJ = "\u200c"
 
@@ -25,7 +25,7 @@ def _words_file(tmp_path: Path) -> Path:
     """Write a transcript JSON with two takes of line 1 and one of line 2.
 
     The first take of line 1 says the whole line cleanly. The second
-    repeats its first word as a false start. Line 2's only word uses
+    repeats its first word as a false start. Line 2 says a year in
     Persian digits, which normalization maps to ASCII for matching.
 
     Args:
@@ -43,7 +43,8 @@ def _words_file(tmp_path: Path) -> Path:
                     {"text": "سلام", "start": 12.1, "end": 12.4},
                     {"text": "سلام", "start": 12.5, "end": 12.8},
                     {"text": "sqlite", "start": 12.9, "end": 13.0},
-                    {"text": "۲۰۲۶", "start": 20.1, "end": 20.5},
+                    {"text": "سال", "start": 20.1, "end": 20.3},
+                    {"text": "۲۰۲۶", "start": 20.3, "end": 20.5},
                 ]
             }
         ]

@@ -4,3 +4,22 @@
  * Exported so workspace wiring and smoke tests can verify this package loaded.
  */
 export const packageName = '@cutroom/nodes' as const;
+
+export {
+  VoiceCleanParamsSchema,
+  createVoiceCleanNode,
+  runAudioBridgeOperation,
+  voiceCleanNode,
+} from './voice-clean.js';
+export type {
+  AudioBridgeRunOptions,
+  AudioBridgeRunner,
+  VoiceCleanBridgeRunner,
+  VoiceCleanParams,
+} from './voice-clean.js';
+export {
+  VoiceEnhanceParamsSchema,
+  createVoiceEnhanceNode,
+  voiceEnhanceNode,
+} from './voice-enhance.js';
+export type { VoiceEnhanceBridgeRunner, VoiceEnhanceParams } from './voice-enhance.js';

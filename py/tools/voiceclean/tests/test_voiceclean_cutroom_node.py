@@ -9,8 +9,8 @@ import voiceclean.cutroom_node as cutroom_node
 from pydantic import ValidationError
 from voiceclean.cutroom_node import CleanRequest, clean_handler, main
 
-from cutroom_py.node import run
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
+from cutroom_py.node import run  # type: ignore[import-untyped]
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse  # type: ignore[import-untyped]
 
 ProgressCallback = Callable[[int, int], None]
 

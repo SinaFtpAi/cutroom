@@ -12,8 +12,8 @@ from pydantic import ValidationError
 from voiceenhance.cutroom_node import EnhanceRequest, enhance_handler, main
 from voiceenhance.enhance import EnhanceReport, enhance_file
 
-from cutroom_py.node import run
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
+from cutroom_py.node import run  # type: ignore[import-untyped]
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse  # type: ignore[import-untyped]
 
 
 class FakeEnhancementRun:

@@ -1,0 +1,47 @@
+[project]
+name = "voiceclean"
+version = "0.1.0"
+description = "Noise removal (DeepFilterNet 3) and a voice EQ chain (FFmpeg) for the sina_codes takes"
+requires-python = ">=3.12"
+dependencies = [
+    "cutroom-py",
+    "numpy>=1.22",
+    "pydantic>=2",
+    "pyyaml",
+]
+
+[project.optional-dependencies]
+# DeepFilterNet 3 and torch are heavy and only needed when a clean actually
+# runs; importing the bridge schemas must stay light (lazy ML imports).
+# torch is no longer pinned to 2.1.2: that build has no Python 3.12 wheels,
+# and the Cutroom workspace runs 3.12.
+deepfilter = [
+    "deepfilternet==0.5.6",
+    "torch",
+    "torchaudio",
+]
+
+[project.scripts]
+voiceclean = "voiceclean.cli:main"
+
+[dependency-groups]
+dev = ["types-PyYAML"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/voiceclean"]
+
+[tool.uv.sources]
+cutroom-py = { workspace = true }
+
+# The workspace root syncs only cutroom-py, so pytest needs the
+# sources on sys.path when this tool's tests run from the root
+# project; inside the tool's own frozen project the same files
+# are found through the environment. This replaces the per-tool
+# conftest sys.path shim, whose bare "conftest" module names
+# collide when mypy checks several tools in one run.
+[tool.pytest.ini_options]
+pythonpath = ["src"]
