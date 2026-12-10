@@ -47,3 +47,7 @@ Formats:
 - 2026-12-10T04:39+03:30 REVIEW P2.08 verdict=changes findings=6(1-blocker[LB-2],3-major[1-LB-2,1-Proposal,1-unit-tests],2-minor) file=inline(r-p2-08)
 - 2026-12-10T04:39+03:30 FIX P2.08 round=1 sent=add AudioLoader and Wav2VecBackend.align_words unit tests, add docstring length reasons
 - 2026-12-10T04:39+03:30 Proposal: register CR-E5102, CR-E5103, CR-W5103 in packages/core/src/findings/registry.ts (CR-W5101 already registered in R-10) and note whisperx->direct-transformers decision in plan/decisions.md — affects P2.08
+- 2026-12-10T04:43+03:30 REVIEW P2.04 verdict=approve findings=5(minor) file=inline(r-p2-04)
+- 2026-12-10T04:43+03:30 DONE P2.04 merge=24f89b3 tests=COVERAGE_ENFORCE=1 pnpm --filter @cutroom/media test (127 passed, 89.45% lines) + pnpm -r typecheck/lint -> pass
+- 2026-12-10T04:43+03:30 DONE P2.08 merge=cc0526f tests=uv pytest (74 passed) + ruff + mypy + bridge (35 passed) + nodes (33 passed) + @real align (1425/1430 within 20 ms per Ruling LB-2) + pnpm -r typecheck/lint -> pass
+- 2026-12-10T04:43+03:30 START P2.05 worker=w-p2-05 worktree=/home/sina/projects/.worktrees/cutroom/t-P2.05
