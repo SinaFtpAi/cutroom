@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { FrameServer, buildFrameDecodeArgs } from '../src/frames.js';
 import * as mediaIndex from '../src/index.js';
+import { probeMedia } from '../src/probe.js';
 
 /**
  * Tests for task P2.05 (LRU frame server).
@@ -37,6 +38,9 @@ const COLOUR_HEIGHT = 96;
 const FOUR_K_WIDTH = 3840;
 const FOUR_K_HEIGHT = 2160;
 const FOUR_K_FRAME_COUNT = 60;
+const ROTATED_WIDTH = 320;
+const ROTATED_HEIGHT = 240;
+const ROTATED_FRAME_COUNT = 30;
 
 /**
  * Reads the finding code out of a thrown `CutroomError`.
@@ -141,7 +145,9 @@ function generateClip(args: readonly string[], label: string): void {
  * Decodes a whole clip sequentially (no seeking) and hashes every frame,
  * giving the independent reference the frame server seeks are checked
  * against. Frames are hashed as they stream past so a 4K reference never
- * holds the clip in memory.
+ * holds the clip in memory. The decode passes `-noautorotate`, so for a
+ * rotated clip the reference is the coded orientation `DecodedFrame`
+ * promises (coded width/height), not ffmpeg's autorotated display size.
  *
  * @param path - Media file to decode.
  * @param width - Coded width in pixels.
@@ -159,6 +165,7 @@ function decodeAllFrameHashes(path: string, width: number, height: number): Prom
         '-loglevel',
         'error',
         '-y',
+        '-noautorotate',
         '-i',
         path,
         '-f',
@@ -237,7 +244,7 @@ function fontFilePath(): string {
 }
 
 describe('buildFrameDecodeArgs', () => {
-  it('4K segment: -threads 2 before -i, -ss before -i, select window, -frames:v, raw RGBA pipe', () => {
+  it('4K segment: -threads 2 before and after -i, -noautorotate and -ss before -i, select window, -frames:v, raw RGBA pipe', () => {
     const args = buildFrameDecodeArgs({
       inputPath: '/media/pattern-4k.mp4',
       segmentStartFrame: toFrame(30),
@@ -253,8 +260,17 @@ describe('buildFrameDecodeArgs', () => {
     // 30 frames at 30 fps start at 1.000 s; the seek aims 1 ms early so
     // microsecond rounding of the timestamp can never skip that frame.
     expect(args[ssIndex + 1]).toBe('0.999000');
+    const noautorotateIndex = args.indexOf('-noautorotate');
+    expect(noautorotateIndex).toBeGreaterThanOrEqual(0);
+    expect(noautorotateIndex).toBeLessThan(inputIndex);
     expect(hasPair(args, '-threads', '2')).toBe(true);
+    // Both the decode-side pair before `-i` and the encode-side pair
+    // after it must be present for 4K (C9).
     expect(args.indexOf('-threads')).toBeLessThan(inputIndex);
+    expect(args.filter((arg) => arg === '-threads')).toHaveLength(2);
+    const outputThreadsIndex = args.indexOf('-threads', inputIndex);
+    expect(outputThreadsIndex).toBeGreaterThan(inputIndex);
+    expect(hasPair(args.slice(inputIndex), '-threads', '2')).toBe(true);
     expect(hasPair(args, '-frames:v', '6')).toBe(true);
     expect(hasPair(args, '-pix_fmt', 'rgba')).toBe(true);
     expect(hasPair(args, '-f', 'rawvideo')).toBe(true);
@@ -264,7 +280,7 @@ describe('buildFrameDecodeArgs', () => {
     expect(filterArg).toContain('0.200000');
   });
 
-  it('non-4K segment at frame 0: no -threads, seek to 0.000000', () => {
+  it('non-4K segment at frame 0: no -threads, -noautorotate before -i, seek to 0.000000', () => {
     const args = buildFrameDecodeArgs({
       inputPath: '/media/small.mp4',
       segmentStartFrame: toFrame(0),
@@ -274,6 +290,8 @@ describe('buildFrameDecodeArgs', () => {
       height: 240,
     });
     expect(args).not.toContain('-threads');
+    expect(args.indexOf('-noautorotate')).toBeGreaterThanOrEqual(0);
+    expect(args.indexOf('-noautorotate')).toBeLessThan(args.indexOf('-i'));
     expect(args[args.indexOf('-ss') + 1]).toBe('0.000000');
     expect(hasPair(args, '-frames:v', '1')).toBe(true);
   });
@@ -303,9 +321,11 @@ describe('FrameServer on synthetic clips', () => {
   let smallClip = '';
   let colourClip = '';
   let fourKClip = '';
+  let rotatedClip = '';
   let toneClip = '';
   let smallReferenceHashes: string[] = [];
   let fourKReferenceHashes: string[] = [];
+  let rotatedReferenceHashes: string[] = [];
 
   beforeAll(async () => {
     scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-frames-'));
@@ -418,6 +438,66 @@ describe('FrameServer on synthetic clips', () => {
       'pattern-4k',
     );
 
+    // Rotated case, mirroring make.sh probe-rotated.mov: current ffmpeg
+    // writes a display matrix only from the input `-display_rotation`
+    // option during a stream-copy remux (a plain `-metadata rotate` is
+    // dropped by the MOV muxer), so encode a scratch MP4 first, then
+    // remux it to a MOV carrying a -90 degree display matrix. The coded
+    // size stays 320x240 while an autorotating decode would swap it to
+    // 240x320, which is exactly the mislabelling `-noautorotate` fixes.
+    const rotatedSource = join(scratchDir, 'rotated-src.mp4');
+    rotatedClip = join(scratchDir, 'rotated.mov');
+    generateClip(
+      [
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        `testsrc2=size=${String(ROTATED_WIDTH)}x${String(ROTATED_HEIGHT)}:rate=30:duration=1`,
+        '-vf',
+        'setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709',
+        '-an',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '28',
+        '-threads',
+        '2',
+        '-metadata',
+        'creation_time=',
+        rotatedSource,
+      ],
+      'rotated-src',
+    );
+    generateClip(
+      [
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-bitexact',
+        '-display_rotation:v:0',
+        '-90',
+        '-i',
+        rotatedSource,
+        '-c',
+        'copy',
+        '-metadata',
+        'creation_time=',
+        rotatedClip,
+      ],
+      'rotated',
+    );
+
     toneClip = join(scratchDir, 'tone.wav');
     generateClip(
       [
@@ -444,6 +524,10 @@ describe('FrameServer on synthetic clips', () => {
     fourKReferenceHashes = await decodeAllFrameHashes(fourKClip, FOUR_K_WIDTH, FOUR_K_HEIGHT);
     expect(fourKReferenceHashes).toHaveLength(FOUR_K_FRAME_COUNT);
     expect(new Set(fourKReferenceHashes).size).toBe(FOUR_K_FRAME_COUNT);
+
+    rotatedReferenceHashes = await decodeAllFrameHashes(rotatedClip, ROTATED_WIDTH, ROTATED_HEIGHT);
+    expect(rotatedReferenceHashes).toHaveLength(ROTATED_FRAME_COUNT);
+    expect(new Set(rotatedReferenceHashes).size).toBe(ROTATED_FRAME_COUNT);
   }, 300_000);
 
   afterAll(() => {
@@ -465,6 +549,42 @@ describe('FrameServer on synthetic clips', () => {
     expect(server.cacheCapacity).toBe(4);
     expect(server.segmentFrames).toBe(6);
   });
+
+  it('a default-constructed 4K FrameServer uses the 2048 MB default memory cap', async () => {
+    const server = new FrameServer(fourKClip);
+    await server.open();
+    expect(server.isFourK).toBe(true);
+    expect(server.memoryMb).toBe(2048);
+  });
+
+  it('a rotated clip is served in coded orientation: width, height and pixels match the coded size', async () => {
+    // The fixture really carries a -90 degree display matrix, so this
+    // test is not vacuous: without `-noautorotate` ffmpeg would decode
+    // 240x320 (swapped) while the probed coded size stays 320x240.
+    const probe = await probeMedia(rotatedClip);
+    expect(probe.rotation).toBe(-90);
+    expect(probe.width).toBe(ROTATED_WIDTH);
+    expect(probe.height).toBe(ROTATED_HEIGHT);
+
+    const server = new FrameServer(rotatedClip, { cacheCapacity: 2, segmentFrames: 6 });
+    await server.open();
+    expect(server.width).toBe(ROTATED_WIDTH);
+    expect(server.height).toBe(ROTATED_HEIGHT);
+    expect(server.durationFrames).toBe(ROTATED_FRAME_COUNT);
+
+    for (const seek of [0, 7, ROTATED_FRAME_COUNT - 1]) {
+      const expected = rotatedReferenceHashes[seek];
+      if (expected === undefined) {
+        throw new Error(`rotated reference hash missing for frame ${String(seek)}`);
+      }
+      const frame = await server.getFrame(toFrame(seek));
+      expect(frame.frame).toBe(seek);
+      expect(frame.width).toBe(ROTATED_WIDTH);
+      expect(frame.height).toBe(ROTATED_HEIGHT);
+      expect(frame.data).toHaveLength(ROTATED_WIDTH * ROTATED_HEIGHT * 4);
+      expect(hashFrameBytes(frame.data), `rotated frame ${String(seek)}`).toBe(expected);
+    }
+  }, 120_000);
 
   it('burnt-in frame numbers are read back exactly for seeded random seeks', async () => {
     const server = new FrameServer(smallClip, { cacheCapacity: 4, segmentFrames: 6 });
@@ -582,15 +702,22 @@ describe('FrameServer on synthetic clips', () => {
   }, 120_000);
 
   it('an out-of-range frame throws CR-E3002 and an aborted signal throws CR-E2001', async () => {
-    const server = new FrameServer(smallClip);
+    // Cache capacity covers the whole opening segment, so frame 0 is
+    // still in the LRU after the first getFrame.
+    const server = new FrameServer(smallClip, { cacheCapacity: 6, segmentFrames: 6 });
     await server.getFrame(toFrame(0));
+    expect(server.cachedFrames()).toContain(toFrame(0));
 
     await expect(rejectionCode(server.getFrame(toFrame(10_000)))).resolves.toBe('CR-E3002');
 
     const controller = new AbortController();
     controller.abort();
-    // Frame 10 is outside the cached opening segment, so the abort is
-    // hit on the decode path rather than served from cache.
+    // The signal is checked before a cached frame is returned, so an
+    // already-aborted signal throws CR-E2001 even on a cache hit...
+    await expect(
+      rejectionCode(server.getFrame(toFrame(0), { signal: controller.signal })),
+    ).resolves.toBe('CR-E2001');
+    // ...and on the decode path for an uncached frame alike.
     await expect(
       rejectionCode(server.getFrame(toFrame(10), { signal: controller.signal })),
     ).resolves.toBe('CR-E2001');

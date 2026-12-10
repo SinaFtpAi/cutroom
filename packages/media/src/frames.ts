@@ -38,6 +38,17 @@ import type { MemoryCapKind } from './spawn.js';
  * {@link probeMedia}; 4K inputs (width at least 3840 or height at least
  * 2160, architecture section 9) decode with `-threads 2`.
  *
+ * Two input assumptions are worth stating plainly. Constant frame rate
+ * (CFR): {@link probeMedia} reports a single `avg_frame_rate`, and the
+ * segment maths plus the `select` window map frame numbers to
+ * timestamps at that one rate, so variable-frame-rate material can
+ * drift from the requested frame. Coded dimensions: decodes pass
+ * `-noautorotate` before `-i`, because `probeMedia` reports the coded
+ * picture size while ffmpeg would otherwise autorotate from display
+ * side data (for example a `-90` displaymatrix on a Blackmagic MOV)
+ * and decode swapped dimensions; with `-noautorotate` the decoded
+ * pixels stay in coded orientation and match the reported size.
+ *
  * Exactness: the seek aims 1 ms before the segment start and the
  * `select` window starts at the seek-relative timestamp 0, so
  * microsecond rounding of the `-ss` value can neither skip the segment
@@ -120,7 +131,11 @@ export interface FrameServerOptions {
    * {@link DEFAULT_FRAME_MEMORY_MB} otherwise, once probed.
    */
   memoryMb?: number | undefined;
-  /** Cancellation signal for the opening probe. */
+  /**
+   * Cancellation signal for the opening probe. It is also the fallback
+   * cancellation signal for {@link FrameServer.getFrame} decodes when
+   * a call gives no signal of its own (see {@link GetFrameOptions}).
+   */
   signal?: AbortSignal | undefined;
 }
 
@@ -128,7 +143,12 @@ export interface FrameServerOptions {
  * Per-call options for {@link FrameServer.getFrame}.
  */
 export interface GetFrameOptions {
-  /** Cancels a segment decode that has not served the frame yet. */
+  /**
+   * Cancels the requested frame. Checked before a cached frame is
+   * returned, so an already-aborted signal throws `CR-E2001` even on
+   * a cache hit; otherwise it cancels a segment decode that has not
+   * served the frame yet.
+   */
   signal?: AbortSignal | undefined;
 }
 
@@ -302,6 +322,18 @@ function memoryCapOption(value: number | undefined, filePath: string): number | 
  * `-frames:v` caps the segment length; 4K inputs also get `-threads 2`
  * on the input side (decoding) and the output side.
  *
+ * `-noautorotate` sits before `-i` so the pixels come out in coded
+ * orientation: `probeMedia` (and therefore `DecodedFrame.width` /
+ * `height`) reports coded dimensions, while ffmpeg would otherwise
+ * honour display rotation side data and decode swapped dimensions for
+ * a rotated clip (for example a `-90` displaymatrix).
+ *
+ * Constant frame rate (CFR) is assumed throughout: the segment start
+ * and length are converted with the single `frameRate` this builder is
+ * given (which `probeMedia` took from `avg_frame_rate`), and the
+ * timestamp `select` window assumes frames land evenly at that rate,
+ * so variable-frame-rate material can drift from the requested frame.
+ *
  * @param options - Input path, segment bounds, rate and probed dimensions.
  * @returns ffmpeg arguments in spawn order, ending in `-` (the pipe).
  * @throws {CutroomError} CR-E3002 when the segment length is below 1;
@@ -330,7 +362,15 @@ export function buildFrameDecodeArgs(options: BuildFrameDecodeArgsOptions): stri
   if (isFourK) {
     args.push('-threads', '2');
   }
-  args.push('-ss', seekSeconds.toFixed(TIMESTAMP_DECIMALS), '-i', options.inputPath);
+  // Keep coded dimensions: `-noautorotate` before `-i` stops ffmpeg
+  // honouring display rotation side data and swapping width/height.
+  args.push(
+    '-ss',
+    seekSeconds.toFixed(TIMESTAMP_DECIMALS),
+    '-noautorotate',
+    '-i',
+    options.inputPath,
+  );
   // Encode side of the 4K rule (C9): cap the output threads too.
   if (isFourK) {
     args.push('-threads', '2');
@@ -517,6 +557,12 @@ function runFramePipe(
  * lazily. Decoded frames live in a count-limited LRU keyed by frame
  * number; segment decodes are serialised, so one ffmpeg pipe runs at a
  * time per server (and 4K inputs stay under the machine rule, C9).
+ *
+ * Constant frame rate (CFR) is assumed: the probed `avg_frame_rate`
+ * is the single rate segment timestamps and the `select` window are
+ * measured at, so variable-frame-rate material can drift from the
+ * requested frame. Rotated material is served in coded orientation
+ * (`-noautorotate`; see {@link buildFrameDecodeArgs}).
  */
 export class FrameServer {
   /** Media file this server decodes frames from, exactly as passed in. */
@@ -643,7 +689,9 @@ export class FrameServer {
    * @throws {CutroomError} CR-E1001 for an invalid frame number;
    *   CR-E3002 when the frame is past the end of the file or the file
    *   cannot be served; CR-E2001/CR-E9101 when ffmpeg fails or is
-   *   cancelled or exceeds its memory cap.
+   *   cancelled or exceeds its memory cap. Cancellation is checked
+   *   before a cached frame is returned, so an already-aborted signal
+   *   throws CR-E2001 even when the frame is in the LRU.
    */
   async getFrame(frame: Frame, options: GetFrameOptions = {}): Promise<DecodedFrame> {
     const requestedFrame = toFrame(frame);
@@ -660,11 +708,23 @@ export class FrameServer {
         },
       );
     }
+    const signal = options.signal ?? this.#probeSignal;
+    try {
+      signal?.throwIfAborted();
+    } catch (reason) {
+      throw processFailedError(
+        'Frame decode was cancelled before it started: ffmpeg.',
+        {
+          aborted: true,
+          requestedFrame: Number(requestedFrame),
+        },
+        reason,
+      );
+    }
     const cached = this.#cacheGet(requestedFrame);
     if (cached !== undefined) {
       return cached;
     }
-    const signal = options.signal ?? this.#probeSignal;
     const segmentStartFrame = toFrame(
       Math.floor(requestedFrame / this.segmentFrames) * this.segmentFrames,
     );
