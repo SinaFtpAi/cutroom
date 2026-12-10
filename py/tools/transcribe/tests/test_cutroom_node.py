@@ -172,7 +172,10 @@ def test_local_cuda_without_gpu_falls_back_to_cpu_when_allowed(
     )
 
     assert seen_devices == ["cpu"]
-    assert all(finding.severity.value != "error" for finding in result.findings)
+    assert [finding.code for finding in result.findings] == ["CR-W2103"]
+    assert [finding.severity.value for finding in result.findings] == ["warning"]
+    assert result.findings[0].data is not None
+    assert result.findings[0].data["reason"] == "gpu-unavailable-fallback"
 
 
 def test_local_cuda_without_gpu_is_an_error_when_cpu_fallback_is_off(
@@ -203,6 +206,7 @@ def test_local_cuda_without_gpu_is_an_error_when_cpu_fallback_is_off(
 
     assert called is False
     assert result.outputs == {}
+    assert [finding.code for finding in result.findings] == ["CR-E2103"]
     assert [finding.severity.value for finding in result.findings] == ["error"]
 
 
@@ -217,6 +221,7 @@ def test_missing_audio_input_is_an_error_finding(tmp_path: Path) -> None:
     result = transcribe_handler(TranscribeRequest(engine="gemini"), request)
 
     assert result.outputs == {}
+    assert [finding.code for finding in result.findings] == ["CR-E2101"]
     assert [finding.severity.value for finding in result.findings] == ["error"]
     assert result.findings[0].data is not None
     assert result.findings[0].data["reason"] == "missing-input"
@@ -233,6 +238,7 @@ def test_a_model_for_the_local_engine_is_an_error_finding(tmp_path: Path) -> Non
     result = transcribe_handler(TranscribeRequest(engine="local", model="some/model"), request)
 
     assert result.outputs == {}
+    assert [finding.code for finding in result.findings] == ["CR-E2102"]
     assert [finding.severity.value for finding in result.findings] == ["error"]
 
 
@@ -247,6 +253,7 @@ def test_a_device_for_the_gemini_engine_is_an_error_finding(tmp_path: Path) -> N
     result = transcribe_handler(TranscribeRequest(engine="gemini", device="cpu"), request)
 
     assert result.outputs == {}
+    assert [finding.code for finding in result.findings] == ["CR-E2102"]
     assert [finding.severity.value for finding in result.findings] == ["error"]
 
 
