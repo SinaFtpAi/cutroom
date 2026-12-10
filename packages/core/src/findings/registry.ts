@@ -195,12 +195,6 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Encoded frame count mismatch',
     hint: 'Re-encode with the exact frame count and frame rate the edit expects.',
   },
-  // Phrase-edge proofing (E32xx, registered by P3.01).
-  'CR-E3201': {
-    severity: 'error',
-    title: 'Cut edge outside its expected range',
-    hint: 'Read the silence lines in the finding, decide the edge by hand, and update the segment skip or expect values; the run stops before rendering.',
-  },
   'CR-I3001': {
     severity: 'info',
     title: 'Apple Log colour detection is unknown',
@@ -462,5 +456,11 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     severity: 'warning',
     title: 'Align fell back to the CPU after a CUDA request',
     hint: 'This run will be slower; use device cpu to make the choice explicit.',
+  },
+  // P3 cut-plan, Persian text and caption chunking codes (registered by root for P3 lanes).
+  'CR-E3201': {
+    severity: 'error',
+    title: 'Cut-plan segment edge is outside the expected range',
+    hint: 'Review the reported silence boundaries and adjust skip_before_s, skip_after_s, or the expect range in edit.yaml.',
   },
 };

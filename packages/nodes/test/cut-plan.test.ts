@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError, toFrame } from '@cutroom/core';
+import { CutroomError, FINDINGS, toFrame } from '@cutroom/core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -900,6 +900,14 @@ describe('cutPlanFinding (registered CR-E3201)', () => {
     });
     expect(built.code).toBe('CR-E3201');
     expect(built.severity).toBe('error');
+    // The wording is the lane-canonical registration (root, commit for the
+    // P3 finding codes): P3.01 must not carry a second, divergent entry,
+    // or merging the branch into lane/p3-b conflicts on the registry and
+    // the generated docs page.
+    expect(FINDINGS['CR-E3201']?.title).toBe('Cut-plan segment edge is outside the expected range');
+    expect(built.hint).toBe(
+      'Review the reported silence boundaries and adjust skip_before_s, skip_after_s, or the expect range in edit.yaml.',
+    );
     expect(built.message).toContain('S1');
     expect(built.docs).toBe('docs/findings/CR-E3201.md');
   });
