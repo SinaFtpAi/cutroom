@@ -19,7 +19,12 @@ import {
 import type { MediaProbe } from '@cutroom/media';
 import { z } from 'zod';
 
-import { DURATION_DECIMALS, hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
+import {
+  DURATION_DECIMALS,
+  displayedSize,
+  hashFileSha256,
+  tempSiblingPath,
+} from './internal/media-helpers.js';
 
 /**
  * The `overlay` node kind (task P3.07): one image card composited over a
@@ -321,6 +326,13 @@ function scrimRectangle(
  * `-frames:v N` and the matching `-t`, copies the source audio, and
  * strips all source metadata. 4K inputs run with `-threads 2` on decode
  * and encode (C9).
+ *
+ * Runs past 50 lines on purpose: this one pure builder must validate
+ * the timing window, geometry and colours and emit the whole
+ * spawn-order argument list together, because the checks have to agree
+ * on the resolved crop, scale, border and scrim sizes; splitting the
+ * validation from the graph build would scatter that agreement across
+ * helpers the caller would have to re-thread.
  *
  * @param options - Inputs, output, params and probed sizes.
  * @returns ffmpeg arguments in spawn order.
@@ -708,33 +720,13 @@ export function assertOverlayOutput(options: AssertOverlayOutputOptions): void {
 }
 
 /**
- * Computes the displayed size of a probed picture: coded size, or
- * swapped when the display rotation is a quarter turn, because ffmpeg
- * autorotates quarter-turn inputs before any filter runs. The same
- * rule the `proxy` node applies to its source.
- *
- * @param codedWidth - Coded picture width, or null when unknown.
- * @param codedHeight - Coded picture height, or null when unknown.
- * @param rotation - Display rotation in degrees.
- * @returns The displayed size, or null when either side is unknown or
- *   not positive (a corrupt still can probe as a 0x0 picture).
- */
-function displayedSize(
-  codedWidth: number | null,
-  codedHeight: number | null,
-  rotation: number,
-): { width: number; height: number } | null {
-  if (codedWidth === null || codedHeight === null || codedWidth < 1 || codedHeight < 1) {
-    return null;
-  }
-  const normalized = ((rotation % 360) + 360) % 360;
-  return normalized === 90 || normalized === 270
-    ? { width: codedHeight, height: codedWidth }
-    : { width: codedWidth, height: codedHeight };
-}
-
-/**
  * Creates the `overlay` node kind.
+ *
+ * Runs past 50 lines in `execute` on purpose: the node-kind interface
+ * is that one method, which must probe both inputs, check the video
+ * rate against the timeline rate, composite, verify the output and
+ * stamp its asset in one dispatch (the same shape as the other node
+ * kinds in this package).
  *
  * @returns The `overlay` node kind.
  */
@@ -773,12 +765,35 @@ export function createOverlayNode(): NodeKind<OverlayParams, { video: 'video' }>
       for (const item of videoProbe.findings) {
         ctx.findings.add(item);
       }
-      if (videoProbe.video === null) {
+      const videoFrameRate = videoProbe.frameRate;
+      if (videoProbe.video === null || videoFrameRate === null) {
         throw overlayFailure(
           'CR-E3002',
           `Media file has no usable video stream to overlay a card on: ${video.path}.`,
           'Check that the file is a complete media file, or re-export it and try again.',
-          { path: video.path, reason: 'no-video-stream' },
+          {
+            path: video.path,
+            reason: videoProbe.video === null ? 'no-video-stream' : 'no-frame-rate',
+          },
+        );
+      }
+      // The builder re-times the picture onto the timeline rate and
+      // copies the audio untouched, so a video probed at any other rate
+      // (or a variable-rate one, which probes at its average) would be
+      // silently retimed and its audio desynced. Cross-multiplication
+      // compares speeds, so an unreduced spelling such as 60/2 still
+      // matches the timeline rate 30/1.
+      if (videoFrameRate.num * ctx.rate.den !== ctx.rate.num * videoFrameRate.den) {
+        throw overlayFailure(
+          'CR-E3002',
+          `Video frame rate ${String(videoFrameRate.num)}/${String(videoFrameRate.den)} fps (${video.path}) does not match the timeline rate ${String(ctx.rate.num)}/${String(ctx.rate.den)} fps.`,
+          'Re-export the video at the timeline frame rate, or set the timeline rate to the video frame rate.',
+          {
+            path: video.path,
+            reason: 'frame-rate-mismatch',
+            actualRate: videoFrameRate,
+            expectedRate: ctx.rate,
+          },
         );
       }
       if (videoProbe.durationFrames < 1) {

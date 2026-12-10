@@ -7,7 +7,12 @@ import { isFourKInput, probeMedia, run, scale } from '@cutroom/media';
 import type { MediaProbe } from '@cutroom/media';
 import { z } from 'zod';
 
-import { DURATION_DECIMALS, hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
+import {
+  DURATION_DECIMALS,
+  displayedSize,
+  hashFileSha256,
+  tempSiblingPath,
+} from './internal/media-helpers.js';
 
 /**
  * The `proxy` node kind (task P2.12): a 720 px wide H.264 copy of an
@@ -277,28 +282,6 @@ export function assertProxyOutput(options: AssertProxyOutputOptions): void {
 }
 
 /**
- * Computes the displayed width of a probed source: coded width, or
- * coded height when the display rotation is a quarter turn, because
- * ffmpeg autorotates quarter-turn sources before the scale filter.
- *
- * @param codedWidth - Coded picture width, or null when unknown.
- * @param codedHeight - Coded picture height, or null when unknown.
- * @param rotation - Display rotation in degrees.
- * @returns The displayed width, or null when either side is unknown.
- */
-function displayedWidth(
-  codedWidth: number | null,
-  codedHeight: number | null,
-  rotation: number,
-): number | null {
-  if (codedWidth === null || codedHeight === null) {
-    return null;
-  }
-  const normalized = ((rotation % 360) + 360) % 360;
-  return normalized === 90 || normalized === 270 ? codedHeight : codedWidth;
-}
-
-/**
  * Creates the `proxy` node kind.
  *
  * @returns The `proxy` node kind.
@@ -343,7 +326,8 @@ export function createProxyNode(): NodeKind<ProxyParams, { video: 'video' }> {
         );
       }
       const frameCount = probe.durationFrames;
-      const sourceWidth = displayedWidth(probe.width, probe.height, probe.rotation);
+      const sourceSize = displayedSize(probe.width, probe.height, probe.rotation);
+      const sourceWidth = sourceSize === null ? null : sourceSize.width;
       if (sourceWidth === null) {
         throw proxyFailure(
           'CR-E3002',

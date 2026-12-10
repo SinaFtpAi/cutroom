@@ -10,12 +10,28 @@ import type { MediaProbe } from '@cutroom/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  OVERLAY_MEMORY_MB as INDEX_OVERLAY_MEMORY_MB,
+  OverlayParamsSchema as IndexOverlayParamsSchema,
+  assertOverlayOutput as indexAssertOverlayOutput,
+  buildOverlayArgs as indexBuildOverlayArgs,
+  createOverlayNode as indexCreateOverlayNode,
+  overlayNode as indexOverlayNode,
+  scaledCardSize as indexScaledCardSize,
+} from '../src/index.js';
+import type {
+  AssertOverlayOutputOptions as IndexAssertOverlayOutputOptions,
+  BuildOverlayArgsOptions as IndexBuildOverlayArgsOptions,
+  OverlayParams as IndexOverlayParams,
+} from '../src/index.js';
+import { displayedSize } from '../src/internal/media-helpers.js';
+import {
   OVERLAY_MEMORY_MB,
   OverlayParamsSchema,
   assertOverlayOutput,
   buildOverlayArgs,
   createOverlayNode,
   overlayNode,
+  scaledCardSize,
 } from '../src/overlay.js';
 import type { BuildOverlayArgsOptions, OverlayParams } from '../src/overlay.js';
 
@@ -43,6 +59,10 @@ let backgroundVideo = '';
 let redCard = '';
 /** 200x100 card PNG: red left half, lime right half. */
 let twoToneCard = '';
+/** Blue 320x240 video with no audio stream, 60 frames at 30 fps. */
+let silentVideo = '';
+/** Blue 320x240 video with a tone at 25 fps (50 frames), for rate mismatch. */
+let mismatchedRateVideo = '';
 
 /**
  * Runs one synthetic-media generation command, failing setup loudly.
@@ -468,6 +488,64 @@ beforeAll(() => {
     ],
     'two-tone card',
   );
+  silentVideo = join(scratchDir, 'silent.mp4');
+  generateMedia(
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      `color=c=blue:size=${String(VIDEO_WIDTH)}x${String(VIDEO_HEIGHT)}:rate=${String(VIDEO_FPS)}:duration=2`,
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '28',
+      '-pix_fmt',
+      'yuv420p',
+      silentVideo,
+    ],
+    'silent video',
+  );
+  mismatchedRateVideo = join(scratchDir, 'mismatched-rate.mp4');
+  generateMedia(
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      `color=c=blue:size=${String(VIDEO_WIDTH)}x${String(VIDEO_HEIGHT)}:rate=25:duration=2`,
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=440:duration=2:sample_rate=48000',
+      '-map',
+      '0:v',
+      '-map',
+      '1:a',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '28',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      mismatchedRateVideo,
+    ],
+    'mismatched-rate video',
+  );
 }, 180_000);
 
 afterAll(() => {
@@ -488,6 +566,47 @@ describe('overlay node kind (P3.07)', () => {
       decoders4k: 1,
     });
     expect(createOverlayNode().kind).toBe('overlay');
+  });
+
+  it('is reachable from the package entry point', () => {
+    expect(indexOverlayNode).toBe(overlayNode);
+    expect(indexCreateOverlayNode().kind).toBe('overlay');
+    expect(INDEX_OVERLAY_MEMORY_MB).toBe(OVERLAY_MEMORY_MB);
+    expect(IndexOverlayParamsSchema).toBe(OverlayParamsSchema);
+    const params: IndexOverlayParams = IndexOverlayParamsSchema.parse({
+      startFrame: 10,
+      endFrame: 20,
+    });
+    const options: IndexBuildOverlayArgsOptions = { ...builderOptions(), params };
+    expect(indexBuildOverlayArgs(options)).toEqual(buildOverlayArgs(options));
+    expect(indexScaledCardSize(params, 200, 100)).toEqual(scaledCardSize(params, 200, 100));
+    const guardOptions: IndexAssertOverlayOutputOptions = {
+      outputPath: '/media/overlay.mp4',
+      sourcePath: '/media/background.mp4',
+      expectedFrameCount: VIDEO_FRAME_COUNT,
+      expectedWidth: VIDEO_WIDTH,
+      expectedHeight: VIDEO_HEIGHT,
+      outputProbe: probeOf({
+        frames: VIDEO_FRAME_COUNT,
+        width: VIDEO_WIDTH,
+        height: VIDEO_HEIGHT,
+        codecName: 'h264',
+      }),
+    };
+    expect(() => {
+      indexAssertOverlayOutput(guardOptions);
+    }).not.toThrow();
+  });
+
+  it('swaps the displayed size for quarter-turn rotations only', () => {
+    expect(displayedSize(320, 240, 90)).toEqual({ width: 240, height: 320 });
+    expect(displayedSize(320, 240, 270)).toEqual({ width: 240, height: 320 });
+    expect(displayedSize(320, 240, -90)).toEqual({ width: 240, height: 320 });
+    expect(displayedSize(320, 240, 0)).toEqual({ width: 320, height: 240 });
+    expect(displayedSize(320, 240, 180)).toEqual({ width: 320, height: 240 });
+    expect(displayedSize(null, 240, 90)).toBeNull();
+    expect(displayedSize(320, null, 0)).toBeNull();
+    expect(displayedSize(0, 240, 90)).toBeNull();
   });
 
   it('defaults border, position and fades, and leaves the scrim off', () => {
@@ -605,6 +724,61 @@ describe('overlay node kind (P3.07)', () => {
     expect(graphText).not.toContain('drawbox');
     expect(args).toContain('-threads');
     expect(args[args.indexOf('-threads') + 1]).toBe('2');
+  });
+
+  it('builds -an and no audio map for a silent source', () => {
+    const args = buildOverlayArgs(builderOptions({ hasAudio: false }));
+    expect(args).toContain('-an');
+    expect(args).not.toContain('-c:a');
+    expect(args).not.toContain('0:a:0');
+    expect(args).not.toContain('-map_metadata:s:a');
+  });
+
+  it('clamps the scrim rectangle at the frame edges', () => {
+    // Card in the top-left corner: the padding cannot leave the frame.
+    const topLeft = buildOverlayArgs(
+      builderOptions({
+        params: OverlayParamsSchema.parse({
+          startFrame: 10,
+          endFrame: 20,
+          width: 80,
+          height: 40,
+          x: 0,
+          y: 0,
+          scrim: { color: 'black', opacity: 0.5, padding: 8 },
+        }),
+      }),
+    );
+    const topLeftGraph = topLeft[topLeft.indexOf('-filter_complex') + 1] ?? '';
+    expect(topLeftGraph).toContain('drawbox=x=0:y=0:w=88:h=48:color=black@0.5:t=fill');
+
+    // Card ending exactly at the bottom-right edge: the far padding is cut.
+    const bottomRight = buildOverlayArgs(
+      builderOptions({
+        params: OverlayParamsSchema.parse({
+          startFrame: 10,
+          endFrame: 20,
+          width: 80,
+          height: 40,
+          x: 240,
+          y: 200,
+          scrim: { color: 'black', opacity: 0.5, padding: 8 },
+        }),
+      }),
+    );
+    const bottomRightGraph = bottomRight[bottomRight.indexOf('-filter_complex') + 1] ?? '';
+    expect(bottomRightGraph).toContain('drawbox=x=232:y=192:w=88:h=48:color=black@0.5:t=fill');
+  });
+
+  it('shows the card on the final frame when endFrame equals the frame count', () => {
+    const args = buildOverlayArgs(
+      builderOptions({
+        params: OverlayParamsSchema.parse({ startFrame: 50, endFrame: 60, x: 5, y: 6 }),
+      }),
+    );
+    const graphText = args[args.indexOf('-filter_complex') + 1] ?? '';
+    // endFrame is exclusive, so frame 59 (the last of 60) is the last shown.
+    expect(graphText).toContain("overlay=x=5:y=6:shortest=1:enable='between(n,50,59)'");
   });
 
   it('rejects invalid timing, geometry and colours with CR-E3003', () => {
@@ -969,4 +1143,50 @@ describe('overlay node kind (P3.07)', () => {
     });
     expect(existsSync(join(tmpDir, 'overlay.mp4'))).toBe(false);
   }, 60_000);
+
+  it('composites over a silent video and writes no audio stream', async () => {
+    const params = OverlayParamsSchema.parse({
+      startFrame: 15,
+      endFrame: 45,
+      width: 100,
+      height: 50,
+      x: 110,
+      y: 95,
+    });
+    const { ctx } = makeContext(params, {
+      video: fileAsset(silentVideo, 'video'),
+      card: fileAsset(redCard, 'image'),
+    });
+
+    const assets = await overlayNode.execute(ctx);
+
+    expect(streamCodecs(assets.video.path)).toEqual({ video: 'h264', audio: null });
+    const pixel = pixelAt(frameRgbBytes(assets.video.path, 30), 160, 120);
+    expect(isRedDominant(pixel), `frame 30 pixel ${JSON.stringify(pixel)}`).toBe(true);
+  }, 180_000);
+
+  it('throws CR-E3002 when the video rate differs from the timeline rate', async () => {
+    const params = OverlayParamsSchema.parse({
+      startFrame: 10,
+      endFrame: 20,
+      width: 100,
+      height: 50,
+      x: 110,
+      y: 95,
+    });
+    const { ctx, tmpDir } = makeContext(params, {
+      video: fileAsset(mismatchedRateVideo, 'video'),
+      card: fileAsset(redCard, 'image'),
+    });
+
+    // The timeline runs at 30 fps (makeContext) and the fixture at 25 fps:
+    // retiming it silently would desync the copied audio from the picture.
+    const thrown = await overlayNode.execute(ctx).catch((error: unknown) => error);
+    expect(thrown).toBeInstanceOf(CutroomError);
+    if (thrown instanceof CutroomError) {
+      expect(thrown.finding.code).toBe('CR-E3002');
+      expect(thrown.finding.data).toMatchObject({ reason: 'frame-rate-mismatch' });
+    }
+    expect(existsSync(join(tmpDir, 'overlay.mp4'))).toBe(false);
+  }, 180_000);
 });

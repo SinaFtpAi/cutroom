@@ -5,13 +5,14 @@ import { basename, dirname, extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 /**
- * Shared media-encoding helpers for the `ingest` and `proxy` node
- * kinds (task P2.12), kept here so the two nodes cannot drift apart
- * on the small conventions they share: ffmpeg `-t` values are written
- * to microsecond precision, and every encode first writes a
- * pid-stamped temp sibling of its output (same directory, so the
- * rename stays on one filesystem) that is only renamed into place
- * once the output has been verified.
+ * Shared media-encoding helpers for the `ingest`, `proxy` and
+ * `overlay` node kinds (tasks P2.12, P3.07), kept here so the nodes
+ * cannot drift apart on the small conventions they share: ffmpeg `-t`
+ * values are written to microsecond precision, every encode first
+ * writes a pid-stamped temp sibling of its output (same directory, so
+ * the rename stays on one filesystem) that is only renamed into
+ * place once the output has been verified, and a probed picture's
+ * displayed size swaps its coded sides at a quarter-turn rotation.
  */
 
 /** Decimal places of the `-t` value: ffmpeg times are microseconds. */
@@ -47,4 +48,30 @@ export async function hashFileSha256(
   await pipeline(createReadStream(filePath, { highWaterMark }), hash);
   const { size: bytes } = await stat(filePath);
   return { sha256: hash.digest('hex'), bytes };
+}
+
+/**
+ * Computes the displayed size of a probed picture: the coded size, or
+ * the sides swapped when the display rotation is a quarter turn,
+ * because ffmpeg autorotates quarter-turn inputs before any filter
+ * runs, so filters see the displayed picture, not the coded one.
+ *
+ * @param codedWidth - Coded picture width, or null when unknown.
+ * @param codedHeight - Coded picture height, or null when unknown.
+ * @param rotation - Display rotation in degrees.
+ * @returns The displayed size, or null when either side is unknown or
+ *   not positive (a corrupt still can probe as a 0x0 picture).
+ */
+export function displayedSize(
+  codedWidth: number | null,
+  codedHeight: number | null,
+  rotation: number,
+): { width: number; height: number } | null {
+  if (codedWidth === null || codedHeight === null || codedWidth < 1 || codedHeight < 1) {
+    return null;
+  }
+  const normalized = ((rotation % 360) + 360) % 360;
+  return normalized === 90 || normalized === 270
+    ? { width: codedHeight, height: codedWidth }
+    : { width: codedWidth, height: codedHeight };
 }
