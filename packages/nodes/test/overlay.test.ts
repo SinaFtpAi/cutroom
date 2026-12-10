@@ -144,7 +144,7 @@ function frameRgbBytes(path: string, frameNumber: number): Buffer {
       path,
       '-vf',
       `select='eq(n,${String(frameNumber)})'`,
-      '-vsync',
+      '-fps_mode',
       'vfr',
       '-frames:v',
       '1',
@@ -885,14 +885,19 @@ describe('overlay node kind (P3.07)', () => {
     });
 
     const assets = await overlayNode.execute(ctx);
-    // 5 px left of the card: inside the scrim padding, so the blue halves.
-    const scrimPixel = pixelAt(frameRgbBytes(assets.video.path, 30), 105, 120);
-    expect(scrimPixel.blue, `scrim pixel ${JSON.stringify(scrimPixel)}`).toBeGreaterThan(80);
-    expect(scrimPixel.blue).toBeLessThan(180);
-    expect(scrimPixel.red).toBeLessThan(60);
     // Well outside the scrim rect the background is untouched.
     const outside = pixelAt(frameRgbBytes(assets.video.path, 30), 50, 120);
     expect(isBlueDominant(outside), `outside pixel ${JSON.stringify(outside)}`).toBe(true);
+    // 5 px left of the card: inside the scrim padding. The blend happens
+    // in limited-range YUV (where pure blue carries little luma), so the
+    // darkened pixel is measured against the untouched one: at opacity
+    // 0.5 its blue channel drops below half but stays above black.
+    const scrimPixel = pixelAt(frameRgbBytes(assets.video.path, 30), 105, 120);
+    expect(scrimPixel.blue, `scrim pixel ${JSON.stringify(scrimPixel)}`).toBeLessThan(
+      outside.blue / 2,
+    );
+    expect(scrimPixel.blue).toBeGreaterThan(8);
+    expect(scrimPixel.red).toBeLessThan(60);
     // Before the window the scrim is off too.
     const before = pixelAt(frameRgbBytes(assets.video.path, 14), 105, 120);
     expect(isBlueDominant(before), `before pixel ${JSON.stringify(before)}`).toBe(true);
