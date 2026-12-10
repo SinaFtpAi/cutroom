@@ -1,0 +1,32 @@
+#!/usr/bin/env -S node --experimental-transform-types --no-warnings
+// Cutroom binary entry point. Workspace packages export TypeScript source
+// directly (see each package.json `exports`), and Node 22 cannot resolve
+// the `.js` specifiers TypeScript emit style writes to files that only
+// exist as `.ts`. The small loader registered below rewrites those
+// specifiers to their `.ts` twins; --experimental-transform-types handles
+// the few non-erasable constructs (parameter properties) in core. The
+// loader lives here so the shipped bin needs no build step and no extra
+// runtime dependency beyond commander's.
+import { register } from 'node:module';
+
+const LOADER_SOURCE = `
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+export async function resolve(specifier, context, nextResolve) {
+  if ((specifier.startsWith('./') || specifier.startsWith('../')) && specifier.endsWith('.js')) {
+    const parentPath = context.parentURL ? fileURLToPath(context.parentURL) : process.cwd();
+    const tsPath = join(dirname(parentPath), specifier.slice(0, -3) + '.ts');
+    if (existsSync(tsPath)) {
+      return { url: pathToFileURL(tsPath).href, shortCircuit: true };
+    }
+  }
+  return nextResolve(specifier, context);
+}
+`;
+
+register(`data:text/javascript,${encodeURIComponent(LOADER_SOURCE)}`, import.meta.url);
+
+const { main } = await import('../src/main.ts');
+await main();

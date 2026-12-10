@@ -1,0 +1,480 @@
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
+
+import { CutroomError, explainPreset, finding, resolvePreset } from '@cutroom/core';
+import type { Finding, PresetExplanation, Resolved } from '@cutroom/core';
+import { PresetSchema, WorkspaceSchema, loadYamlWithSchema, suggest } from '@cutroom/schema';
+import type { LoadFinding, Preset, Workspace } from '@cutroom/schema';
+
+import type { CommandContext, CommandOutcome } from '../render.js';
+
+/** Workspace file name every lookup walks up looking for. */
+export const WORKSPACE_FILE_NAME = 'cutroom.workspace.yaml';
+
+/** Finding code for a preset name that is not `<creator>/<kind>`. */
+const USAGE_FINDING_CODE = 'CR-E8001';
+/** Finding code for a preset file or folder that does not exist. */
+const PATH_NOT_FOUND_CODE = 'CR-E8002';
+/** Finding code for a file that cannot be read. */
+const FILE_IO_CODE = 'CR-E8004';
+/** Finding code for an `extends` value that is not a preset name. */
+const INVALID_EXTENDS_CODE = 'CR-E1203';
+/** Finding code for a preset name with no preset behind it. */
+const PRESET_NOT_FOUND_CODE = 'CR-E1202';
+
+/**
+ * A loaded workspace: its folder, its file, and the validated contents.
+ */
+export interface LoadedWorkspace {
+  /** Absolute folder holding `cutroom.workspace.yaml`. */
+  dir: string;
+  /** Absolute path of the workspace file. */
+  file: string;
+  /** Validated workspace contents. */
+  data: Workspace;
+}
+
+/**
+ * Result of locating and loading a workspace: the workspace, or every
+ * finding that stopped the load (a missing file or a schema failure).
+ */
+export type WorkspaceLoad =
+  { ok: true; workspace: LoadedWorkspace } | { ok: false; findings: Finding[] };
+
+/**
+ * Options for {@link resolveNamedPreset}: where to look for a workspace and
+ * which preset layers to layer on top of the named preset.
+ */
+export interface ResolvePresetOptions {
+  /** Folder to start the upward workspace search from. */
+  startDir: string;
+  /** `--workspace` value as given, resolved against `cwd` when present. */
+  workspaceDir?: string;
+  /** Working directory `--workspace` resolves against. */
+  cwd: string;
+  /** Cutroom checkout root holding the built-in base presets. */
+  repoRoot: string;
+  /** Environment for `${VAR}` expansion in the workspace file. */
+  env: Readonly<Record<string, string | undefined>>;
+  /** Edit overrides merged as the last (`edit`) layer, when given. */
+  overrides?: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * Result of resolving a named preset: the resolved preset with origins, or
+ * every finding that stopped resolution (missing files, schema failures,
+ * preset merge refusals from `resolvePreset`).
+ */
+export type PresetResolution =
+  { ok: true; resolved: Resolved<Preset> } | { ok: false; findings: Finding[] };
+
+/**
+ * Converts loader findings from `@cutroom/schema` into core findings by
+ * adding the generated docs page for each code. The loader already shapes
+ * its findings like core findings (same codes, messages, hints and
+ * locations), so this only stamps the docs link the registry expects.
+ *
+ * @param loadFindings - Findings from `loadYaml` or `loadYamlWithSchema`.
+ * @returns The same findings as core `Finding` values.
+ */
+export function toCoreFindings(loadFindings: readonly LoadFinding[]): Finding[] {
+  return loadFindings.map((item) => ({
+    code: item.code,
+    severity: item.severity,
+    message: item.message,
+    hint: item.hint,
+    location: item.location,
+    docs: `docs/findings/${item.code}.md`,
+    ...(item.data !== undefined ? { data: item.data } : {}),
+  }));
+}
+
+/**
+ * Reads one text file, or reports the failure as a `CR-E8004` finding
+ * instead of throwing a raw filesystem error at the user.
+ *
+ * @param path - Absolute file path to read.
+ * @returns The file text, or the finding that stopped the read.
+ */
+export function readTextFileOrFinding(
+  path: string,
+): { ok: true; text: string } | { ok: false; findings: Finding[] } {
+  try {
+    return { ok: true, text: readFileSync(path, 'utf8') };
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return {
+      ok: false,
+      findings: [
+        finding(FILE_IO_CODE, {
+          message: `Cannot read ${path}: ${detail}`,
+          hint: `Check that ${path} exists and is readable, then run the command again.`,
+          location: { file: path },
+          data: { path },
+        }),
+      ],
+    };
+  }
+}
+
+/**
+ * Loads and validates the workspace file in one folder.
+ *
+ * @param dir - Absolute folder that should hold the workspace file.
+ * @param env - Environment for `${VAR}` expansion (allowed in `fixtures`
+ *   and `paths`, per architecture section 3.1).
+ * @returns The loaded workspace, or a not-found / schema finding set.
+ */
+export function loadWorkspaceAt(
+  dir: string,
+  env: Readonly<Record<string, string | undefined>>,
+): WorkspaceLoad {
+  const file = join(dir, WORKSPACE_FILE_NAME);
+  if (!existsSync(file)) {
+    return {
+      ok: false,
+      findings: [
+        finding(PATH_NOT_FOUND_CODE, {
+          message: `No ${WORKSPACE_FILE_NAME} found in ${dir}.`,
+          hint: `Run cutroom init ${dir} to create a workspace there, or pass --workspace <dir>.`,
+          location: { file },
+          data: { path: file },
+        }),
+      ],
+    };
+  }
+  const readResult = readTextFileOrFinding(file);
+  if (!readResult.ok) {
+    return readResult;
+  }
+  const loaded = loadYamlWithSchema(readResult.text, WorkspaceSchema, { file, env });
+  if (!loaded.ok) {
+    return { ok: false, findings: toCoreFindings(loaded.findings) };
+  }
+  return { ok: true, workspace: { dir, file, data: loaded.data } };
+}
+
+/**
+ * Finds the workspace for a run: the `--workspace` folder when given,
+ * otherwise the first folder at or above `startDir` holding a workspace
+ * file. Walking up is what lets `lint` and `plan` run from inside an edit
+ * folder without naming the workspace every time.
+ *
+ * @param startDir - Absolute folder to start searching from.
+ * @param explicitDir - Absolute `--workspace` folder, when given.
+ * @param env - Environment for `${VAR}` expansion in the workspace file.
+ * @returns The loaded workspace, or the findings that stopped the search.
+ */
+export function findWorkspace(
+  startDir: string,
+  explicitDir: string | undefined,
+  env: Readonly<Record<string, string | undefined>>,
+): WorkspaceLoad {
+  if (explicitDir !== undefined) {
+    return loadWorkspaceAt(explicitDir, env);
+  }
+  let currentDir = startDir;
+  for (;;) {
+    if (existsSync(join(currentDir, WORKSPACE_FILE_NAME))) {
+      return loadWorkspaceAt(currentDir, env);
+    }
+    const parentDir = dirname(currentDir);
+    if (parentDir === currentDir) {
+      break;
+    }
+    currentDir = parentDir;
+  }
+  return {
+    ok: false,
+    findings: [
+      finding(PATH_NOT_FOUND_CODE, {
+        message: `No ${WORKSPACE_FILE_NAME} found at or above ${startDir}.`,
+        hint: 'Run cutroom init <dir> to create a workspace, or pass --workspace <dir>.',
+        location: { file: startDir },
+        data: { path: startDir },
+      }),
+    ],
+  };
+}
+
+/**
+ * Parses a preset name `<creator>/<kind>`: exactly two non-empty segments,
+ * neither a dot segment (so a name can never escape the presets folder).
+ * The kind segment is not restricted to `reel`/`story` here: a name like
+ * `sina/nope` is well-shaped but matches no preset file, which is a
+ * not-found finding (`CR-E1202`), not a usage error.
+ *
+ * @param presetName - Name as given, for example `sina/reel`.
+ * @returns The creator and kind, or undefined when the shape is wrong.
+ */
+export function parsePresetName(presetName: string): { creator: string; kind: string } | undefined {
+  const segments = presetName.split('/');
+  if (segments.length !== 2) {
+    return undefined;
+  }
+  const creator = segments[0] ?? '';
+  const kind = segments[1] ?? '';
+  const unsafe = (segment: string): boolean =>
+    segment === '' || segment === '.' || segment === '..' || segment.trim() !== segment;
+  if (unsafe(creator) || unsafe(kind)) {
+    return undefined;
+  }
+  return { creator, kind };
+}
+
+/**
+ * Lists every preset name a workspace (plus the built-ins) offers, for
+ * "did you mean" suggestions when a name matches nothing.
+ *
+ * @param workspace - Loaded workspace, when one was found.
+ * @returns Sorted preset names such as `base/reel` and `sina/reel`.
+ */
+function availablePresetNames(workspace: LoadedWorkspace | undefined): string[] {
+  const names = new Set<string>(['base/reel', 'base/story']);
+  const presetsDir =
+    workspace === undefined ? undefined : join(workspace.dir, workspace.data.paths.presets);
+  if (presetsDir !== undefined && existsSync(presetsDir)) {
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const entryPath = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(entryPath);
+        } else if (entry.name.endsWith('.yaml') || entry.name.endsWith('.yml')) {
+          const relative = entryPath.slice(presetsDir.length + 1);
+          const withoutExt = relative.replace(/\.ya?ml$/, '');
+          names.add(withoutExt.split(sep).join('/'));
+        }
+      }
+    };
+    walk(presetsDir);
+  }
+  return [...names].sort();
+}
+
+/**
+ * Collects the preset layers behind one name by walking its `extends`
+ * chain: the named preset first, then each parent, built-ins from the
+ * checkout's `presets/base`, workspace presets from the workspace folder.
+ * A cycle stops the walk with both layers collected so `resolvePreset`
+ * reports it with its own wording. This function runs long because the
+ * walk, the file loads and the not-found suggestions must all see the
+ * same chain together.
+ *
+ * @param presetName - Creator or base preset name to start from.
+ * @param workspace - Loaded workspace, when the name is not a built-in.
+ * @param repoRoot - Cutroom checkout root holding `presets/base`.
+ * @param env - Environment handed to the YAML loader (expansion is
+ *   allowed nowhere in preset files, only in workspace paths).
+ * @returns The layers in collection order, or the findings that stopped it.
+ */
+function collectPresetLayers(
+  presetName: string,
+  workspace: LoadedWorkspace | undefined,
+  repoRoot: string,
+  env: Readonly<Record<string, string | undefined>>,
+): { ok: true; layers: { name: string; data: unknown }[] } | { ok: false; findings: Finding[] } {
+  const layersByName = new Map<string, unknown>();
+  const pendingNames: string[] = [presetName];
+  while (pendingNames.length > 0) {
+    const currentName = pendingNames.pop() ?? '';
+    if (layersByName.has(currentName)) {
+      continue;
+    }
+    const parsedName = parsePresetName(currentName);
+    if (parsedName === undefined) {
+      return {
+        ok: false,
+        findings: [
+          finding(INVALID_EXTENDS_CODE, {
+            message: `Preset name '${currentName}' is not a <creator>/<kind> name.`,
+            hint: 'Name presets as <creator>/<kind>, for example sina/reel or base/reel.',
+            data: { preset: currentName },
+          }),
+        ],
+      };
+    }
+    const filePath =
+      parsedName.creator === 'base'
+        ? join(repoRoot, 'presets/base', `${parsedName.kind}.yaml`)
+        : workspace === undefined
+          ? undefined
+          : join(
+              workspace.dir,
+              workspace.data.paths.presets,
+              parsedName.creator,
+              `${parsedName.kind}.yaml`,
+            );
+    if (filePath === undefined) {
+      return {
+        ok: false,
+        findings: [
+          finding(PATH_NOT_FOUND_CODE, {
+            message: `Preset '${currentName}' needs a workspace, and none was found.`,
+            hint: 'Pass --workspace <dir> or run from inside a workspace folder.',
+            data: { preset: currentName },
+          }),
+        ],
+      };
+    }
+    if (!existsSync(filePath)) {
+      const suggestions = suggest(currentName, availablePresetNames(workspace));
+      const [firstSuggestion] = suggestions;
+      return {
+        ok: false,
+        findings: [
+          finding(PRESET_NOT_FOUND_CODE, {
+            message: `Preset '${currentName}' was not found (looked for ${filePath}).`,
+            hint:
+              firstSuggestion !== undefined
+                ? `Did you mean '${firstSuggestion}'?`
+                : `Create presets/${currentName}.yaml in the workspace, or fix the preset name.`,
+            location: { file: filePath },
+            data: { preset: currentName, suggestions },
+          }),
+        ],
+      };
+    }
+    const readResult = readTextFileOrFinding(filePath);
+    if (!readResult.ok) {
+      return readResult;
+    }
+    const loaded = loadYamlWithSchema(readResult.text, PresetSchema, {
+      file: filePath,
+      env,
+      envAllowedKeyPaths: [],
+    });
+    if (!loaded.ok) {
+      return { ok: false, findings: toCoreFindings(loaded.findings) };
+    }
+    layersByName.set(currentName, loaded.data);
+    const parentName = loaded.data.extends;
+    if (typeof parentName === 'string' && parentName.trim() !== '') {
+      pendingNames.push(parentName.trim());
+    }
+  }
+  return {
+    ok: true,
+    layers: [...layersByName.entries()].map(([name, data]) => ({ name, data })),
+  };
+}
+
+/**
+ * Resolves a named preset (built-in or workspace) into its effective value
+ * with per-key origins, optionally with an edit's `overrides` merged as
+ * the last layer. This one path backs `preset explain`, `lint` and `plan`,
+ * so all three agree on which layer set every key. This file runs long
+ * because workspace discovery, preset-file loading and the extends walk
+ * are shared by those three commands; splitting them would let the paths
+ * drift apart.
+ *
+ * @param presetName - Preset name such as `sina/reel` or `base/reel`.
+ * @param options - Workspace search folders, checkout root and overrides.
+ * @returns The resolved preset, or every finding that stopped resolution.
+ */
+export function resolveNamedPreset(
+  presetName: string,
+  options: ResolvePresetOptions,
+): PresetResolution {
+  const parsedName = parsePresetName(presetName);
+  if (parsedName === undefined) {
+    return {
+      ok: false,
+      findings: [
+        finding(USAGE_FINDING_CODE, {
+          message: `Preset name '${presetName}' must look like <creator>/<kind>.`,
+          hint: 'Use a name such as sina/reel, siavash/story or base/reel.',
+          data: { preset: presetName },
+        }),
+      ],
+    };
+  }
+
+  let workspace: LoadedWorkspace | undefined;
+  if (parsedName.creator !== 'base') {
+    const explicitDir =
+      options.workspaceDir === undefined ? undefined : resolve(options.cwd, options.workspaceDir);
+    const workspaceLoad = findWorkspace(options.startDir, explicitDir, options.env);
+    if (!workspaceLoad.ok) {
+      return workspaceLoad;
+    }
+    workspace = workspaceLoad.workspace;
+  }
+
+  const collected = collectPresetLayers(presetName, workspace, options.repoRoot, options.env);
+  if (!collected.ok) {
+    return collected;
+  }
+  const layers = [...collected.layers];
+  if (options.overrides !== undefined && Object.keys(options.overrides).length > 0) {
+    layers.push({ name: 'edit', data: options.overrides });
+  }
+  try {
+    return { ok: true, resolved: resolvePreset(layers) };
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      return { ok: false, findings: [error.finding] };
+    }
+    throw error;
+  }
+}
+
+/**
+ * Formats one explained preset value for a human line: JSON spelling, so
+ * strings stay quoted and arrays stay on one line.
+ *
+ * @param value - The explained leaf value.
+ * @returns Its JSON text, or `undefined` for a missing value.
+ */
+function formatPresetValue(value: unknown): string {
+  return value === undefined ? 'undefined' : JSON.stringify(value);
+}
+
+/**
+ * Runs `cutroom preset explain <creator>/<kind> [--key <keyPath>]`: resolves
+ * the preset and lists each effective key with the layer that set it,
+ * narrowed to one key subtree when `--key` is given.
+ *
+ * @param args - Preset name and optional key path.
+ * @param context - Run context (cwd, workspace, checkout root).
+ * @returns The command outcome for the renderer.
+ */
+export function presetExplainCommand(
+  args: { presetName: string; key?: string },
+  context: CommandContext,
+): CommandOutcome {
+  const command = 'preset explain';
+  const resolution = resolveNamedPreset(args.presetName, {
+    startDir: context.cwd,
+    cwd: context.cwd,
+    repoRoot: context.repoRoot,
+    env: context.env,
+    ...(context.workspaceDir !== undefined ? { workspaceDir: context.workspaceDir } : {}),
+  });
+  if (!resolution.ok) {
+    return { command, findings: resolution.findings };
+  }
+  let explanation: PresetExplanation;
+  try {
+    explanation =
+      args.key === undefined
+        ? explainPreset(resolution.resolved)
+        : explainPreset(resolution.resolved, args.key);
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      return { command, findings: [error.finding] };
+    }
+    throw error;
+  }
+  return {
+    command,
+    result: {
+      preset: args.presetName,
+      ...(explanation.keyPath !== undefined ? { keyPath: explanation.keyPath } : {}),
+      entries: explanation.entries,
+    },
+    findings: [],
+    humanLines: explanation.entries.map(
+      (entry) => `${entry.keyPath}: ${formatPresetValue(entry.value)} (${entry.origin})`,
+    ),
+  };
+}

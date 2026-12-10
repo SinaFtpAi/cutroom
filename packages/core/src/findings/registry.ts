@@ -61,6 +61,11 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Unknown finding code',
     hint: 'Register the finding code in the registry before using it.',
   },
+  'CR-E0003': {
+    severity: 'error',
+    title: 'Unexpected internal error',
+    hint: 'Run the command again with --debug to see the stack trace, and report what you ran.',
+  },
   // Schema, time and preset lint errors (E1xxx).
   'CR-E1001': {
     severity: 'error',
@@ -252,7 +257,48 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Edit cannot be compiled',
     hint: 'Fix the edit at the reported location and run lint again.',
   },
+  // CLI and usage errors (E8xxx, registered by P1.12).
+  'CR-E8001': {
+    severity: 'error',
+    title: 'Invalid command line',
+    hint: 'Run cutroom <command> --help for the exact arguments and flags.',
+  },
+  'CR-E8002': {
+    severity: 'error',
+    title: 'Path not found',
+    hint: 'Check the path, or pass --workspace <dir> for the workspace folder.',
+  },
+  'CR-E8003': {
+    severity: 'error',
+    title: 'Workspace already exists',
+    hint: 'Choose another folder, or run cutroom lint in the folder that already has a workspace.',
+  },
+  'CR-E8004': {
+    severity: 'error',
+    title: 'File cannot be read or written',
+    hint: 'Check the file path and its permissions, then run the command again.',
+  },
   // Machine and doctor errors (E9xxx).
+  'CR-E9001': {
+    severity: 'error',
+    title: 'Required tool is missing or too old',
+    hint: 'Install the tool with the command in the finding, then run cutroom doctor again.',
+  },
+  'CR-E9002': {
+    severity: 'error',
+    title: 'Doctor check could not run',
+    hint: 'Run bash setup.sh --check-only --json yourself and fix the reported problem.',
+  },
+  'CR-I9001': {
+    severity: 'info',
+    title: 'Optional tool is not available',
+    hint: 'Install it only if you need it; Cutroom has a CPU fallback without it.',
+  },
+  'CR-I9002': {
+    severity: 'info',
+    title: 'Doctor repair is not run yet',
+    hint: 'Run bash setup.sh yourself to install missing tools; this doctor stub only checks.',
+  },
   'CR-E9101': {
     severity: 'error',
     title: 'Process exceeded its memory cap',

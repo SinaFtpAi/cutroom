@@ -1,0 +1,550 @@
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { Command, CommanderError } from 'commander';
+
+import { CutroomError, ENVELOPE_VERSION, finding } from '@cutroom/core';
+
+import { doctorCommand } from './commands/doctor.js';
+import { initCommand } from './commands/init.js';
+import { lintCommand } from './commands/lint.js';
+import { planCommand } from './commands/plan.js';
+import { presetExplainCommand } from './commands/preset.js';
+import { schemaCommand } from './commands/schema.js';
+import { EXIT_CODES } from './commands.js';
+import { exitCodeForFindings } from './exit.js';
+import { renderOutcome } from './render.js';
+import type { CliIO, CommandContext, CommandOutcome } from './render.js';
+
+/**
+ * Global flags merged from every level of the command chain, plus the raw
+ * option values command handlers read their own switches (`--key`,
+ * `--target`, `--fix`) from.
+ */
+interface MergedGlobals {
+  /** `--json` was passed at any level. */
+  json: boolean;
+  /** `--quiet` was passed at any level. */
+  quiet: boolean;
+  /** `--debug` was passed at any level. */
+  debug: boolean;
+  /** Colour stays on unless `--no-color` was passed at any level. */
+  color: boolean;
+  /** `--workspace` value, nearest definition winning. */
+  workspaceDir?: string;
+  /** All option values merged root-first, for command-local switches. */
+  values: Record<string, unknown>;
+}
+
+/**
+ * Mutable hand-off from commander actions to {@link runCli}: the globals
+ * the matched command saw and the outcome it produced, set when its
+ * action runs and read once parsing settles.
+ */
+interface RunState {
+  /** Globals captured by the matched command's action. */
+  globals?: MergedGlobals;
+  /** Outcome produced by the matched command's action. */
+  outcome?: CommandOutcome;
+}
+
+/**
+ * Reads a command's parsed options as unknown values, so no `any` from
+ * commander's option bag reaches the typed code.
+ *
+ * @param command - Command to read options from.
+ * @returns Its options as a string-keyed record of unknown values.
+ */
+function optsRecord(command: Command): Record<string, unknown> {
+  return command.opts<Record<string, unknown>>();
+}
+
+/**
+ * The command chain from a leaf command up to the program root.
+ *
+ * @param command - Leaf (or any) command in the chain.
+ * @returns Commands leaf-first, program last.
+ */
+function commandChain(command: Command): Command[] {
+  const chain: Command[] = [];
+  let current: Command | undefined = command;
+  while (current !== undefined) {
+    chain.push(current);
+    current = current.parent ?? undefined;
+  }
+  return chain;
+}
+
+/**
+ * Merges global flags across the chain. Boolean globals are true when any
+ * level set them (so `--json` works before or after the subcommand), while
+ * colour is false when any level disabled it, because a leaf's default
+ * `color: true` must never override the program's `--no-color`.
+ *
+ * @param command - The matched leaf command.
+ * @returns The merged global switches plus raw option values.
+ */
+function mergedOptions(command: Command): MergedGlobals {
+  const chainLeafFirst = commandChain(command);
+  const values: Record<string, unknown> = {};
+  for (const chainCommand of [...chainLeafFirst].reverse()) {
+    Object.assign(values, optsRecord(chainCommand));
+  }
+  const anyTrue = (key: string): boolean =>
+    chainLeafFirst.some((chainCommand) => optsRecord(chainCommand)[key] === true);
+  const anyFalse = (key: string): boolean =>
+    chainLeafFirst.some((chainCommand) => optsRecord(chainCommand)[key] === false);
+
+  let workspaceDir: string | undefined;
+  for (const chainCommand of chainLeafFirst) {
+    const candidate = optsRecord(chainCommand).workspace;
+    if (typeof candidate === 'string') {
+      workspaceDir = candidate;
+      break;
+    }
+  }
+  return {
+    json: anyTrue('json'),
+    quiet: anyTrue('quiet'),
+    debug: anyTrue('debug'),
+    color: !anyFalse('color'),
+    ...(workspaceDir !== undefined ? { workspaceDir } : {}),
+    values,
+  };
+}
+
+/**
+ * Adds the frozen global flags (architecture section 7) to one command:
+ * `--json`, `--quiet`, `--debug`, `--no-color`, `--workspace <dir>`.
+ * Declaring them on the program and on every subcommand is what lets a
+ * global flag sit before or after the subcommand name.
+ *
+ * @param command - Command to extend.
+ * @returns The same command, for chaining.
+ */
+function addGlobalOptions(command: Command): Command {
+  return command
+    .option('--json', 'Print one JSON envelope')
+    .option('--quiet', 'Print only findings and the result')
+    .option('--debug', 'Show stack traces for failures')
+    .option('--no-color', 'Disable coloured output')
+    .option('--workspace <dir>', 'Workspace folder to work in');
+}
+
+/**
+ * Builds the handler context for one matched command from the captured IO
+ * and globals. The checkout root defaults to this file's own location
+ * (`packages/cli/src` up to the repository root), which is where the
+ * built-in base presets and `setup.sh` live in a linked install.
+ *
+ * @param io - Host IO the run was given.
+ * @param globals - Merged global flags for the matched command.
+ * @returns The command context.
+ */
+function buildContext(io: CliIO, globals: MergedGlobals): CommandContext {
+  const sourceDir = dirname(fileURLToPath(import.meta.url));
+  return {
+    cwd: io.cwd,
+    env: io.env,
+    repoRoot: io.repoRoot ?? resolve(join(sourceDir, '..', '..', '..')),
+    ...(globals.workspaceDir !== undefined ? { workspaceDir: globals.workspaceDir } : {}),
+    ...(io.runSetupCheck !== undefined ? { runSetupCheck: io.runSetupCheck } : {}),
+    ...(io.signal !== undefined ? { signal: io.signal } : {}),
+  };
+}
+
+/**
+ * Derives the envelope command name from raw arguments for runs that fail
+ * before any command matches (an unknown command or flag), joining the
+ * two-word `preset explain` shape when present.
+ *
+ * @param args - Raw command-line arguments.
+ * @returns The best command name for the envelope.
+ */
+function commandNameFromArgs(args: readonly string[]): string {
+  const positional: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const token = args[index] ?? '';
+    if (token === '--workspace') {
+      index += 1;
+      continue;
+    }
+    if (token.startsWith('-')) {
+      continue;
+    }
+    positional.push(token);
+    if (positional.length >= 2) {
+      break;
+    }
+  }
+  const [first, second] = positional;
+  if (first === 'preset' && second !== undefined) {
+    return `preset ${second}`;
+  }
+  return first ?? 'cutroom';
+}
+
+/**
+ * Reads global switches straight from raw arguments, for rendering runs
+ * that failed before commander matched a command (usage envelopes).
+ *
+ * @param args - Raw command-line arguments.
+ * @returns The switches as if flags were seen anywhere in the list.
+ */
+function globalsFromArgs(args: readonly string[]): MergedGlobals {
+  const workspaceIndex = args.indexOf('--workspace');
+  const workspaceValue = workspaceIndex >= 0 ? args[workspaceIndex + 1] : undefined;
+  return {
+    json: args.includes('--json'),
+    quiet: args.includes('--quiet'),
+    debug: args.includes('--debug'),
+    color: !args.includes('--no-color'),
+    ...(typeof workspaceValue === 'string' ? { workspaceDir: workspaceValue } : {}),
+    values: {},
+  };
+}
+
+/**
+ * Renders one finished outcome and returns its frozen exit code. Colour
+ * additionally requires a terminal-capable stdout and no `NO_COLOR` in
+ * the environment, so piped output stays plain by default.
+ *
+ * @param outcome - The command outcome.
+ * @param globals - Global switches for this run.
+ * @param io - Host IO to write through.
+ * @param startedAtMs - `performance.now()` reading when the run began.
+ * @returns The process exit code.
+ */
+function finishOutcome(
+  outcome: CommandOutcome,
+  globals: MergedGlobals,
+  io: CliIO,
+  startedAtMs: number,
+): number {
+  const exitCode = exitCodeForFindings(outcome.findings, io.signal?.aborted === true);
+  renderOutcome(
+    outcome,
+    {
+      json: globals.json,
+      quiet: globals.quiet,
+      color: globals.color && io.isTTY !== false && io.env.NO_COLOR === undefined,
+    },
+    io,
+    performance.now() - startedAtMs,
+  );
+  return exitCode;
+}
+
+/**
+ * Turns a thrown value keyed to one matched (or unmatched) command into a
+ * rendered outcome and exit code: commander help/version pass through at
+ * their own codes, usage errors become `CR-E8001` envelopes in JSON mode
+ * (commander already printed them in human mode), `CutroomError`s render
+ * their finding, and anything else becomes `CR-E0003`, with the stack
+ * shown on stderr only under `--debug`.
+ *
+ * @param error - The thrown value from parsing or a command action.
+ * @param args - Raw arguments, for the envelope command name and `--debug`.
+ * @param io - Host IO to write through.
+ * @param state - Globals captured before the failure, when any.
+ * @param startedAtMs - Run start reading for the envelope duration.
+ * @returns The process exit code.
+ */
+function handleRunError(
+  error: unknown,
+  args: readonly string[],
+  io: CliIO,
+  state: RunState,
+  startedAtMs: number,
+): number {
+  const fallbackGlobals = state.globals ?? globalsFromArgs(args);
+  if (error instanceof CommanderError) {
+    if (error.code === 'commander.helpDisplayed' || error.code === 'commander.version') {
+      return error.exitCode;
+    }
+    if (fallbackGlobals.json) {
+      const rawFirstLine = (error.message.split('\n')[0] ?? 'Invalid command line.').replace(
+        /^error: /,
+        '',
+      );
+      // A missing subcommand surfaces from commander as the bare internal
+      // marker `(outputHelp)`; say what the user actually did wrong.
+      const firstLine = rawFirstLine.startsWith('(') ? 'No subcommand given.' : rawFirstLine;
+      return finishOutcome(
+        {
+          command: commandNameFromArgs(args),
+          findings: [
+            finding('CR-E8001', {
+              message: firstLine,
+              hint: 'Run cutroom <command> --help for the exact arguments and flags.',
+            }),
+          ],
+        },
+        fallbackGlobals,
+        io,
+        startedAtMs,
+      );
+    }
+    // Commander exits 1 for its own usage errors; the frozen table
+    // (architecture section 7) gives usage errors code 2, so translate.
+    return EXIT_CODES.usageError;
+  }
+  if (error instanceof CutroomError) {
+    if (fallbackGlobals.debug && error.stack !== undefined) {
+      io.writeErr(`${error.stack}\n`);
+    }
+    return finishOutcome(
+      { command: commandNameFromArgs(args), findings: [error.finding] },
+      fallbackGlobals,
+      io,
+      startedAtMs,
+    );
+  }
+  const detail = error instanceof Error ? error.message : String(error);
+  if (fallbackGlobals.debug && error instanceof Error && error.stack !== undefined) {
+    io.writeErr(`${error.stack}\n`);
+  }
+  return finishOutcome(
+    {
+      command: commandNameFromArgs(args),
+      findings: [
+        finding('CR-E0003', {
+          message: `Unexpected error: ${detail}`,
+          hint: 'Run the command again with --debug to see the stack trace, and report what you ran.',
+        }),
+      ],
+    },
+    fallbackGlobals,
+    io,
+    startedAtMs,
+  );
+}
+
+/**
+ * Points one command (and, recursively, its subcommands) at the injected
+ * IO and makes commander throw instead of exiting, so `runCli` owns every
+ * exit code. In JSON mode commander's own error text is swallowed because
+ * the envelope is the whole stdout story.
+ *
+ * @param command - Command to configure.
+ * @param io - Host IO to write through.
+ * @param jsonMode - Whether `--json` appears anywhere in the arguments.
+ */
+function configureCommand(command: Command, io: CliIO, jsonMode: boolean): void {
+  command.configureOutput({
+    writeOut: (text: string): void => {
+      io.writeOut(text);
+    },
+    writeErr: (text: string): void => {
+      if (!jsonMode) {
+        io.writeErr(text);
+      }
+    },
+  });
+  command.exitOverride();
+  for (const subcommand of command.commands) {
+    configureCommand(subcommand, io, jsonMode);
+  }
+}
+
+/**
+ * Builds the commander program for one run: the frozen global flags, the
+ * six implemented commands (one file each, per architecture section 1),
+ * and a root action that turns a bare invocation into a usage finding.
+ * Actions only record their outcome in `state`; rendering and exit codes
+ * stay in {@link runCli} so help and version behave uniformly. This
+ * builder runs long because every command shares the same global-flag,
+ * context and outcome wiring; splitting it would repeat that wiring once
+ * per command.
+ *
+ * @param io - Host IO for the run.
+ * @param state - Hand-off slot actions write their outcome into.
+ * @returns The configured program, ready for `parseAsync`.
+ */
+function buildProgram(io: CliIO, state: RunState): Command {
+  /**
+   * Captures globals and outcome from one matched leaf command.
+   *
+   * @param leaf - The matched command.
+   * @param outcome - What its handler produced.
+   */
+  const recordOutcome = (leaf: Command, outcome: CommandOutcome): void => {
+    state.globals = mergedOptions(leaf);
+    state.outcome = outcome;
+  };
+
+  const program = new Command();
+  program
+    .name('cutroom')
+    .description('Edit reels and stories from data files, with no code per reel.')
+    .version(ENVELOPE_VERSION);
+  addGlobalOptions(program);
+  program.action((_options: unknown, command: Command) => {
+    recordOutcome(command, {
+      command: 'cutroom',
+      findings: [
+        finding('CR-E8001', {
+          message: 'No command given.',
+          hint: 'Run cutroom --help to see the commands, then cutroom <command> --help for one command.',
+        }),
+      ],
+    });
+  });
+
+  const initCmd = new Command('init')
+    .description('Create a workspace')
+    .argument('[dir]', 'Folder to create the workspace in (the current folder when omitted)');
+  addGlobalOptions(initCmd);
+  initCmd.action((dirArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      initCommand(typeof dirArg === 'string' ? { dir: dirArg } : {}, buildContext(io, globals)),
+    );
+  });
+  program.addCommand(initCmd);
+
+  const schemaCmd = new Command('schema')
+    .description('Print the JSON Schema of a user file kind')
+    .argument('<kind>', 'workspace, preset, edit, block or cues');
+  addGlobalOptions(schemaCmd);
+  schemaCmd.action((kindArg: unknown, _options: unknown, command: Command) => {
+    recordOutcome(command, schemaCommand({ kind: typeof kindArg === 'string' ? kindArg : '' }));
+  });
+  program.addCommand(schemaCmd);
+
+  const lintCmd = new Command('lint')
+    .description('Statically check a workspace, edit or file')
+    .argument('[path]', 'Workspace folder, edit folder or file to check');
+  addGlobalOptions(lintCmd);
+  lintCmd.action((pathArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      lintCommand(typeof pathArg === 'string' ? { path: pathArg } : {}, buildContext(io, globals)),
+    );
+  });
+  program.addCommand(lintCmd);
+
+  const presetCmd = new Command('preset').description('Preset helpers');
+  const explainCmd = new Command('explain')
+    .description('Show each effective preset key and its origin layer')
+    .argument('<creator>/<kind>', 'Preset name, for example sina/reel')
+    .option('--key <keyPath>', 'Show only this key path');
+  addGlobalOptions(explainCmd);
+  explainCmd.action((presetArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const keyValue = globals.values.key;
+    recordOutcome(
+      command,
+      presetExplainCommand(
+        {
+          presetName: typeof presetArg === 'string' ? presetArg : '',
+          ...(typeof keyValue === 'string' ? { key: keyValue } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  presetCmd.addCommand(explainCmd);
+  program.addCommand(presetCmd);
+
+  const planCmd = new Command('plan')
+    .description('Show the run plan without executing it')
+    .argument('[path]', 'Edit folder or edit.yaml to plan')
+    .option('--explain', 'Explain cache hits and misses')
+    .option('--target <node|asset>', 'Plan up to one node or asset');
+  addGlobalOptions(planCmd);
+  planCmd.action((pathArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const targetValue = globals.values.target;
+    recordOutcome(
+      command,
+      planCommand(
+        {
+          ...(typeof pathArg === 'string' ? { path: pathArg } : {}),
+          explain: globals.values.explain === true,
+          ...(typeof targetValue === 'string' ? { target: targetValue } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(planCmd);
+
+  const doctorCmd = new Command('doctor')
+    .description('Check the local setup, repairing it with --fix')
+    .option('--fix', 'Repair what can be repaired');
+  addGlobalOptions(doctorCmd);
+  doctorCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await doctorCommand({ fix: globals.values.fix === true }, buildContext(io, globals)),
+    );
+  });
+  program.addCommand(doctorCmd);
+
+  return program;
+}
+
+/**
+ * Runs one `cutroom` invocation end to end (parse, dispatch, render)
+ * and returns the frozen exit code instead of exiting, so tests and the
+ * binary share exactly one wiring. Help and version go to stdout at
+ * code 0; usage errors take code 2; interrupted runs take 130.
+ *
+ * @param args - Arguments after `cutroom`.
+ * @param io - Host IO (output sinks, cwd, environment, injections).
+ * @returns The process exit code for this invocation.
+ */
+export async function runCli(args: readonly string[], io: CliIO): Promise<number> {
+  const startedAtMs = performance.now();
+  const state: RunState = {};
+  const program = buildProgram(io, state);
+  configureCommand(program, io, args.includes('--json'));
+  try {
+    await program.parseAsync([...args], { from: 'user' });
+  } catch (error) {
+    return handleRunError(error, args, io, state, startedAtMs);
+  }
+  if (state.outcome === undefined || state.globals === undefined) {
+    // Commander showed help or the version without an action outcome.
+    return 0;
+  }
+  return finishOutcome(state.outcome, state.globals, io, startedAtMs);
+}
+
+/**
+ * The real binary entry point: wires `process` into {@link runCli} and
+ * stores the result as the process exit code (the one place allowed to
+ * touch `process.exitCode`). SIGINT and SIGTERM abort the run through
+ * the signal so the exit code becomes the frozen 130.
+ *
+ * @param argv - Arguments after the binary name.
+ */
+export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<void> {
+  const controller = new AbortController();
+  const onSignal = (): void => {
+    controller.abort();
+  };
+  process.once('SIGINT', onSignal);
+  process.once('SIGTERM', onSignal);
+  try {
+    process.exitCode = await runCli(argv, {
+      writeOut: (text: string): void => {
+        process.stdout.write(text);
+      },
+      writeErr: (text: string): void => {
+        process.stderr.write(text);
+      },
+      cwd: process.cwd(),
+      env: process.env,
+      isTTY: process.stdout.isTTY,
+      signal: controller.signal,
+    });
+  } finally {
+    process.removeListener('SIGINT', onSignal);
+    process.removeListener('SIGTERM', onSignal);
+  }
+}
