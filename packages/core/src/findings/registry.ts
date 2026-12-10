@@ -118,11 +118,52 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Process failed',
     hint: 'Read the process output in the finding data and fix the failing tool or its inputs.',
   },
+  'CR-E2002': {
+    severity: 'error',
+    title: 'Process timed out',
+    hint: 'Increase the timeout for the process or fix the slow tool, then run again.',
+  },
+  // Media errors (E3xxx).
+  'CR-E3001': {
+    severity: 'error',
+    title: 'Media file is missing',
+    hint: 'Check the file path and ensure the media file exists.',
+  },
+  'CR-E3002': {
+    severity: 'error',
+    title: 'Media file is corrupt or unreadable',
+    hint: 'Verify the file is a valid media file with ffprobe, or re-export/copy it.',
+  },
+  'CR-E3003': {
+    severity: 'error',
+    title: 'Invalid ffmpeg filter argument',
+    hint: 'Pass valid filter parameters and non-empty labels to the filtergraph builder.',
+  },
+  'CR-E3101': {
+    severity: 'error',
+    title: 'Encoded frame count mismatch',
+    hint: 'Re-encode with the exact frame count and frame rate the edit expects.',
+  },
+  'CR-I3001': {
+    severity: 'info',
+    title: 'Apple Log colour detection is unknown',
+    hint: 'Specify the colour profile explicitly in the preset or edit if Apple Log grading is required.',
+  },
   // Graph, timeline and run errors (E4xxx).
   'CR-E4101': {
     severity: 'error',
     title: 'Timeline is invalid',
     hint: 'Fix the timeline at the reported location and run lint again.',
+  },
+  'CR-E4102': {
+    severity: 'error',
+    title: 'Malformed timeline value',
+    hint: 'Supply a valid frame rate, range, duration, or timeline node kind.',
+  },
+  'CR-E4103': {
+    severity: 'error',
+    title: 'Timeline operation out of bounds',
+    hint: 'Check the child reference, index, duration, or split offset and retry.',
   },
   'CR-E4201': {
     severity: 'error',
@@ -134,14 +175,93 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Graph dependency cycle',
     hint: 'Remove the dependency cycle from the plan graph.',
   },
+  'CR-E4203': {
+    severity: 'error',
+    title: 'Graph plan is invalid',
+    hint: 'Give every node a unique id, wire every required input port to a produced or external asset of the right type, and remove unknown input ports.',
+  },
+  'CR-E4204': {
+    severity: 'error',
+    title: 'Graph target selection is invalid',
+    hint: 'Use a node id from the plan, run missing ancestors first, and keep --force inside the selected nodes.',
+  },
   'CR-E4301': {
     severity: 'error',
     title: 'Edit is already running',
     hint: 'Wait for the other run to finish or stop it before starting again.',
   },
+  'CR-E4302': {
+    severity: 'error',
+    title: 'Run state is corrupt',
+    hint: 'Delete the run state file under .cutroom/runs and run again; completed nodes rerun from the cache.',
+  },
+  'CR-E4303': {
+    severity: 'error',
+    title: 'Run file operation failed',
+    hint: 'Read the reported path and error, fix the disk or permission problem, then run again.',
+  },
+  'CR-E4304': {
+    severity: 'error',
+    title: 'A node failed',
+    hint: 'Read the node error for the exact fix, then run again; finished nodes are reused.',
+  },
+  'CR-E4305': {
+    severity: 'error',
+    title: 'Invalid run option',
+    hint: 'Pass a jobs count of at least 1 and a memory budget that fits every node.',
+  },
+  'CR-E4306': {
+    severity: 'error',
+    title: 'Run was interrupted',
+    hint: 'Run the command again; finished nodes are reused from the saved state.',
+  },
+  'CR-I4301': {
+    severity: 'info',
+    title: 'Stale lock taken over',
+    hint: 'Nothing to fix; the lock belonged to a process that is no longer running.',
+  },
   'CR-E4401': {
     severity: 'error',
     title: 'Node kind is not implemented',
     hint: 'Use a node kind that Cutroom implements, or implement the missing kind first.',
+  },
+  // Cache and canonical JSON errors (E45xx, registered by P1.08).
+  'CR-E4501': {
+    severity: 'error',
+    title: 'Value cannot be written as canonical JSON',
+    hint: 'Pass only plain JSON data with finite numbers.',
+  },
+  'CR-E4502': {
+    severity: 'error',
+    title: 'Cache entry is corrupt',
+    hint: 'Run cutroom cache prune to remove the corrupt entry, then run again.',
+  },
+  'CR-E4503': {
+    severity: 'error',
+    title: 'Cache store operation failed',
+    hint: 'Read the reported path and error, fix the disk or permission problem, then run again.',
+  },
+  'CR-E4504': {
+    severity: 'error',
+    title: 'Invalid cache key or hash',
+    hint: 'Pass a 64 character lowercase hex cache key or hash from cacheKey or a blob.',
+  },
+  // Spec-compiler errors (E46xx, registered by P1.11).
+  'CR-E4601': {
+    severity: 'error',
+    title: 'Edit cannot be compiled',
+    hint: 'Fix the edit at the reported location and run lint again.',
+  },
+  // Machine and doctor errors (E9xxx).
+  'CR-E9101': {
+    severity: 'error',
+    title: 'Process exceeded its memory cap',
+    hint: 'Raise the memory limit for this node in its preset, or split the work into smaller steps.',
+  },
+  // Text and caption warnings (W5xxx).
+  'CR-W5101': {
+    severity: 'warning',
+    title: 'Word starts late after a pause',
+    hint: 'Check the alignment of the word against the voice onset after the pause.',
   },
 };

@@ -1,0 +1,120 @@
+# yaml-language-server: $schema=../../schemas/preset.schema.json
+# Built-in base preset for reels: the root every creator reel preset extends
+# (extends: base/reel). It carries Studio's proven defaults; creator presets
+# override only what differs, and edit overrides win last. Values cite their
+# source in the comments. This file has no creator block on purpose: a base
+# preset has no creator identity, so creator presets set creator.id.
+version: 1
+
+# Delivery size, frame rate and export profile. 1080x1920 at 30 fps is the
+# Studio export QA delivery profile (system/studio/tools/export_qa.py:
+# DEFAULT_WIDTH, DEFAULT_HEIGHT, DEFAULT_FPS; H.264, yuv420p, BT.709 there).
+format:
+  width: 1080
+  height: 1920
+  fps: 30
+  export: reel
+
+# Display language. Persian-first defaults per architecture section 3.2 and
+# constitution C8 (Persian digits, Latin terms kept as Latin runs).
+language:
+  ui: fa
+  digits: persian
+  latin_terms: latin
+
+# Silence cuts between lines. Gaps 0.12 to 0.18 s inside an act and one
+# longer pause 0.3 to 0.4 s at a chapter break are the EDITING_PLAYBOOK
+# Tighten row; the -40 dB silence floor is the level the playbook measured
+# silences under on the clean voice (2026-11-17 note). Handles, the minimum
+# silence, the 8 ms join fade and neutral setup tempo are the recorded
+# defaults of architecture section 3.2 (creators may opt into the playbook's
+# optional 1.05x setup tempo per preset).
+cut:
+  gap_s: [0.12, 0.18]
+  chapter_gap_s: [0.3, 0.4]
+  handle_in_s: 0.1
+  handle_out_s: 0.2
+  silence_db: -40
+  silence_min_s: 0.12
+  join_fade_s: 0.008
+  setup_atempo: 1.0
+
+# Camera drift values are architecture section 3.2. Layout geometry (zoom
+# and anchor offsets per layout) lands with the camera work; the layout ids
+# F (full) and S (second) already exist so presets can name them.
+camera:
+  layouts:
+    F: {}
+    S: {}
+  drift:
+    rate: 0.005
+    cap: 0.03
+  anchor: head
+
+# Grade defaults of architecture section 3.2: detect the input space, no LUT
+# and no named look until a creator preset asks for one, skin check on.
+grade:
+  input: auto
+  lut: null
+  look: null
+  skin_check: true
+
+# Person matte on for reels (architecture section 5), engine and edge values
+# from architecture section 3.2.
+matte:
+  enabled: true
+  engine: mattehq
+  device: auto
+  erode_px: 2
+  feather_px: 1.5
+
+# Caption engine, style and grouping from architecture section 3.2. Caption
+# geometry (position) and the highlight swatches are per-style data landing
+# with the caption styles, so they stay unset here.
+captions:
+  engine: hyperframes
+  style: band
+  font: Vazirmatn
+  weight: 800
+  words: [3, 5]
+  position: {}
+
+# Graphics defaults of architecture section 3.2: the series block glob, an
+# empty palette creators fill, and the reel safe zone (feature F-53).
+graphics:
+  blocks:
+    - series/*
+  palette: {}
+  safe_zone: reel
+
+# Sound: DeepFilterNet voice clean (architecture section 3.2, feature F-33),
+# music bed placement from section 3.2, and the loudness master. Loudness
+# lands at -14 LUFS integrated with true peak at most -1.5 dBTP by two-pass
+# loudnorm, the Studio mix rule (system/studio/kit/analysis/sfx_mix.py
+# loudnorm I=-14 TP=-1.5 and EDITING_PLAYBOOK section 3); the export QA gate
+# itself allows -14 LUFS within 1 LU and true peak at most -1 dBTP
+# (export_qa.py DEFAULT_LOUDNESS, DEFAULT_TRUE_PEAK_MAX). The limiter
+# ceiling is architecture section 3.2.
+sound:
+  voice:
+    clean: deepfilternet
+  bed:
+    under_voice_lu: 13
+    highpass_hz: 40
+  master:
+    lufs: -14
+    true_peak: -1.5
+    limiter: 0.89
+
+# Local transcription with word alignment (architecture section 3.2).
+# Creators without a local engine override this (for example the gemini
+# engine in the story-min example).
+transcribe:
+  engine: local
+  align: true
+
+# Review stills at every cut and anchor plus a half-second offset, critic
+# off by default (architecture section 3.2).
+review:
+  stills: [cuts, anchors, '0.5s']
+  critic: false

@@ -36,29 +36,6 @@ import {
 import { cacheKey as cacheKeyFromCacheModule } from '../src/cache.js';
 
 /**
- * Runs a stub and asserts it throws the registered not-implemented finding.
- *
- * @param run - The stub call expected to throw CR-E0001.
- */
-function expectNotImplemented(run: () => unknown): void {
-  let caughtError: unknown = null;
-  try {
-    run();
-  } catch (error) {
-    caughtError = error;
-  }
-  expect(caughtError).toBeInstanceOf(CutroomError);
-  if (caughtError instanceof CutroomError) {
-    expect(caughtError.finding.code).toBe('CR-E0001');
-    expect(caughtError.finding.severity).toBe('error');
-    const registryEntry = FINDINGS['CR-E0001'];
-    expect(registryEntry?.severity).toBe('error');
-    expect(registryEntry?.title).toBeTypeOf('string');
-    expect(registryEntry?.hint).toBeTypeOf('string');
-  }
-}
-
-/**
  * One plausible cache-key input; the stub must refuse it, not hash anything.
  */
 const cacheKeyInput: CacheKeyInput = {
@@ -275,11 +252,20 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
     expect(cacheKeyFromCacheModule).toBe(cacheKey);
   });
 
-  it('stubs the remaining section 4 functions with CR-E0001 until their own tasks land', () => {
-    // secondsToFrame and frameToSeconds stopped stubbing in P1.02 and are
-    // covered by test/time.test.ts; the functions below are still owned by
-    // later tasks (P1.08 cache keys, P1.06 preset resolution).
-    expectNotImplemented(() => cacheKey(cacheKeyInput));
-    expectNotImplemented(() => resolvePreset([{ name: 'base/reel', data: {} }]));
+  it('implements cacheKey (P1.08) and resolvePreset (P1.06)', () => {
+    // secondsToFrame and frameToSeconds stopped stubbing in P1.02;
+    // cacheKey stopped stubbing in P1.08; resolvePreset stopped stubbing
+    // in P1.06 (an empty layer is an incomplete preset, CR-E1103).
+    expect(cacheKey(cacheKeyInput)).toMatch(/^[0-9a-f]{64}$/);
+    let caughtError: unknown = null;
+    try {
+      resolvePreset([{ name: 'base/reel', data: {} }]);
+    } catch (error) {
+      caughtError = error;
+    }
+    expect(caughtError).toBeInstanceOf(CutroomError);
+    if (caughtError instanceof CutroomError) {
+      expect(caughtError.finding.code).toBe('CR-E1103');
+    }
   });
 });
