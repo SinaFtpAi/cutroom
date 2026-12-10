@@ -93,6 +93,121 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
       }),
     },
   },
+  takepick: {
+    score: {
+      request: z.strictObject({
+        lines: z
+          .array(
+            z.strictObject({
+              id: z.string().min(1),
+              script: z.string().min(1),
+              takes: z
+                .array(
+                  z.strictObject({
+                    start: z.number().min(0),
+                    end: z.number().gt(0),
+                  }),
+                )
+                .default([]),
+            }),
+          )
+          .min(1),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
+  voiceclean: {
+    clean: {
+      request: z.strictObject({
+        loudnorm: z.boolean().default(false),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
+  voiceenhance: {
+    enhance: {
+      request: z.strictObject({
+        model: z.string().min(1).default('MossFormer2_SE_48K'),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
+  matte: {
+    head: {
+      request: z.strictObject({}),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
+  mattehq: {
+    matte: {
+      request: z.strictObject({
+        device: z.enum(['auto', 'cuda', 'cpu']).default('auto'),
+        allowCpuFallback: z.boolean().default(true),
+        startSeconds: z.number().min(0).default(0),
+        durationSeconds: z.number().positive().nullable().optional(),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
+  segment: {
+    track: {
+      request: z.strictObject({
+        points: z
+          .array(
+            z.strictObject({
+              x: z.number().min(0),
+              y: z.number().min(0),
+            }),
+          )
+          .default([]),
+        box: z
+          .strictObject({
+            x1: z.number().min(0),
+            y1: z.number().min(0),
+            x2: z.number().min(0),
+            y2: z.number().min(0),
+          })
+          .nullable()
+          .optional(),
+        frame: z.number().int().min(0).default(0),
+        device: z.enum(['auto', 'cuda', 'cpu']).default('auto'),
+        allowCpuFallback: z.boolean().default(true),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
+  depth: {
+    depth: {
+      request: z.strictObject({
+        device: z.enum(['auto', 'cuda', 'cpu']).default('auto'),
+        allowCpuFallback: z.boolean().default(true),
+        maxRes: z.number().int().positive().default(1280),
+        grayscale: z.boolean().default(false),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
 };
 
 /**
