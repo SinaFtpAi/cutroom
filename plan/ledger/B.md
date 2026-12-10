@@ -38,3 +38,4 @@ Formats:
 - 2026-12-10T04:09+03:30 REVIEW P2.10 verdict=changes(deferred-by-LB-1) findings=6(1-blocker[LB-1],2-major[Proposals],3-minor) file=inline(r-p2-10)
 - 2026-12-10T04:09+03:30 Proposal: register P2.10 finding codes (CR-E2110, CR-E2111, CR-E2112, CR-E2113, CR-I2110) in packages/core/src/findings/registry.ts (Lane A) and record P2.10 optional ml dependencies + model weight licences (BiRefNet-matting MIT, SAM 2.1 Apache-2.0, Video Depth Anything Small Apache-2.0, matte RVM GPL-3.0 excluded per C6) in plan/decisions.md — affects P2.10
 - 2026-12-10T04:09+03:30 DONE P2.10 merge=7ec0b1f(+ab306d2) tests=uv pytest (matte 11, mattehq 16+1skip, segment 13, depth 8) + ruff + mypy (23 files) + bridge (35 passed, 100% lines) -> pass; @real PSNR deferred to P4.08 per Ruling LB-1
+- 2026-12-10T04:17+03:30 START P2.02 worker=w-p2-02 worktree=/home/sina/projects/.worktrees/cutroom/t-P2.02
