@@ -17,11 +17,11 @@ import sys
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-
 from cutroom_py.node import run
 from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
 
 from align import cutroom_node
+from align.audio import Samples
 from align.contracts import WordTiming
 from align.cutroom_node import AlignRequest, align_handler, main
 from fakes import FakeBackend
@@ -49,9 +49,7 @@ def write_transcript(path: Path, segments: list[dict[str, Any]]) -> Path:
     return path
 
 
-def segment(
-    start: float, end: float, words: list[tuple[str, float, float]]
-) -> dict[str, Any]:
+def segment(start: float, end: float, words: list[tuple[str, float, float]]) -> dict[str, Any]:
     """Builds one segment dict from (text, start, end) word tuples."""
     return {
         "start": start,
@@ -61,7 +59,7 @@ def segment(
     }
 
 
-def silence(seconds: float = 10.0) -> np.ndarray:
+def silence(seconds: float = 10.0) -> Samples:
     """Returns silent samples, so the envelope check finds no onset."""
     return np.zeros(int(seconds * SAMPLE_RATE), dtype=np.float32)
 
@@ -93,14 +91,15 @@ def request(
 def patch_backend(monkeypatch: pytest.MonkeyPatch, backend: FakeBackend) -> None:
     """Routes the handler's backend factory and sample loader to fakes."""
     monkeypatch.setattr(cutroom_node, "_make_backend", lambda _settings: backend)
-    monkeypatch.setattr(
-        cutroom_node, "load_samples", lambda _path: (silence(), SAMPLE_RATE)
-    )
+    monkeypatch.setattr(cutroom_node, "load_samples", lambda _path: (silence(), SAMPLE_RATE))
 
 
 def read_words(tmp_path: Path) -> dict[str, Any]:
     """Reads the handler's `words.json` from the out directory."""
-    return json.loads((tmp_path / "out" / "words.json").read_text(encoding="utf-8"))
+    document: dict[str, Any] = json.loads(
+        (tmp_path / "out" / "words.json").read_text(encoding="utf-8")
+    )
+    return document
 
 
 def test_handler_writes_words_json_from_tmp_and_moves_it(
@@ -179,9 +178,7 @@ def test_unsupported_segment_words_are_flagged(
 class LateBackend(FakeBackend):
     """Places every word at a fixed late slot, whatever the window."""
 
-    def align_words(
-        self, words: Any, start: float, end: float
-    ) -> list[WordTiming | None]:
+    def align_words(self, words: Any, start: float, end: float) -> list[WordTiming | None]:
         """Records the call and places each word at 3.5 s."""
         self.calls.append((tuple(words), start, end))
         return [WordTiming(3.5, 3.8, 0.9) for _word in words]
@@ -193,12 +190,8 @@ def test_handler_reports_a_word_late_after_a_long_pause(
     patch_backend(monkeypatch, LateBackend())
     samples = np.zeros(6 * SAMPLE_RATE, dtype=np.float32)
     samples[2 * SAMPLE_RATE :] = 0.5  # voice from 2.0 s, after 2 s of silence
-    monkeypatch.setattr(
-        cutroom_node, "load_samples", lambda _path: (samples, SAMPLE_RATE)
-    )
-    transcript = write_transcript(
-        tmp_path / "late.json", [segment(3.0, 4.0, [("سلام", 3.0, 3.2)])]
-    )
+    monkeypatch.setattr(cutroom_node, "load_samples", lambda _path: (samples, SAMPLE_RATE))
+    transcript = write_transcript(tmp_path / "late.json", [segment(3.0, 4.0, [("سلام", 3.0, 3.2)])])
     audio = tmp_path / "take.wav"
     audio.write_bytes(b"fake audio")
     req = request(tmp_path, inputs={"audio": str(audio), "transcript": str(transcript)})
@@ -218,9 +211,7 @@ def test_missing_audio_input_is_an_error_finding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     patch_backend(monkeypatch, FakeBackend())
-    transcript = write_transcript(
-        tmp_path / "t.json", [segment(1.0, 2.0, [("سلام", 1.0, 1.2)])]
-    )
+    transcript = write_transcript(tmp_path / "t.json", [segment(1.0, 2.0, [("سلام", 1.0, 1.2)])])
     req = request(tmp_path, inputs={"transcript": str(transcript)})
 
     result = align_handler(AlignRequest(), req)
@@ -268,9 +259,7 @@ def test_cuda_without_gpu_is_an_error_when_cpu_fallback_is_off(
     monkeypatch.setattr(cutroom_node, "_gpu_available", lambda: False)
     req = request(tmp_path, {"device": "cuda", "allowCpuFallback": False})
 
-    result = align_handler(
-        AlignRequest(device="cuda", allowCpuFallback=False), req
-    )
+    result = align_handler(AlignRequest(device="cuda", allow_cpu_fallback=False), req)
 
     assert backend.loaded == []
     assert result.outputs == {}
@@ -314,8 +303,10 @@ def test_importing_the_node_module_loads_no_ml_stack() -> None:
         [
             sys.executable,
             "-c",
-            "import align.cutroom_node, sys; "
-            "print('torch' in sys.modules, 'transformers' in sys.modules)",
+            (
+                "import align.cutroom_node, sys; "
+                "print('torch' in sys.modules, 'transformers' in sys.modules)"
+            ),
         ],
         capture_output=True,
         text=True,

@@ -31,9 +31,7 @@ def word(text: str, start: float, end: float) -> WordEntry:
 
 def test_a_word_half_a_second_late_after_a_long_pause_is_flagged() -> None:
     # The 2026-11-27 lesson: 2 s of silence, voice from 2.0 s, word at 2.5 s.
-    findings = check_word_onsets(
-        [word("سلام", 2.5, 2.8)], samples([(2.0, 4.0)]), RATE
-    )
+    findings = check_word_onsets([word("سلام", 2.5, 2.8)], samples([(2.0, 4.0)]), RATE)
 
     assert len(findings) == 1
     finding = findings[0]
@@ -50,25 +48,19 @@ def test_a_word_half_a_second_late_after_a_long_pause_is_flagged() -> None:
 
 
 def test_an_on_time_word_after_a_long_pause_is_not_flagged() -> None:
-    findings = check_word_onsets(
-        [word("سلام", 2.05, 2.4)], samples([(2.0, 4.0)]), RATE
-    )
+    findings = check_word_onsets([word("سلام", 2.05, 2.4)], samples([(2.0, 4.0)]), RATE)
 
     assert findings == []
 
 
 def test_a_word_exactly_at_the_late_threshold_is_not_flagged() -> None:
-    findings = check_word_onsets(
-        [word("سلام", 2.3, 2.6)], samples([(2.0, 4.0)]), RATE
-    )
+    findings = check_word_onsets([word("سلام", 2.3, 2.6)], samples([(2.0, 4.0)]), RATE)
 
     assert findings == []
 
 
 def test_a_word_just_past_the_late_threshold_is_flagged() -> None:
-    findings = check_word_onsets(
-        [word("سلام", 2.35, 2.6)], samples([(2.0, 4.0)]), RATE
-    )
+    findings = check_word_onsets([word("سلام", 2.35, 2.6)], samples([(2.0, 4.0)]), RATE)
 
     assert len(findings) == 1
 
@@ -76,17 +68,13 @@ def test_a_word_just_past_the_late_threshold_is_flagged() -> None:
 def test_lateness_after_a_short_pause_is_not_flagged() -> None:
     # Speech, 0.5 s of silence (not a long pause), speech again; the word
     # after the short gap starts 0.5 s after the new onset.
-    findings = check_word_onsets(
-        [word("سلام", 2.0, 2.3)], samples([(0.0, 1.0), (1.5, 3.0)]), RATE
-    )
+    findings = check_word_onsets([word("سلام", 2.0, 2.3)], samples([(0.0, 1.0), (1.5, 3.0)]), RATE)
 
     assert findings == []
 
 
 def test_a_word_that_starts_before_the_onset_is_not_flagged() -> None:
-    findings = check_word_onsets(
-        [word("سلام", 1.9, 2.4)], samples([(2.0, 4.0)]), RATE
-    )
+    findings = check_word_onsets([word("سلام", 1.9, 2.4)], samples([(2.0, 4.0)]), RATE)
 
     assert findings == []
 

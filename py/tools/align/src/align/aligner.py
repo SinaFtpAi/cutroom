@@ -33,10 +33,19 @@ class AlignmentCounts:
 
 @dataclass(frozen=True)
 class AlignmentResult:
-    """The aligned transcript and the counts behind it."""
+    """The aligned transcript and the counts behind it.
+
+    Attributes:
+        transcript: The aligned transcript, words rebuilt from its segments.
+        counts: How the words came out (aligned, out of vocabulary, and so on).
+        unsupported_segments: One flag per transcript segment, in order, true
+            when the audio did not support that segment's text (its placed
+            words scored below the minimum, so every word kept its old times).
+    """
 
     transcript: TranscriptFile
     counts: AlignmentCounts = field(default_factory=AlignmentCounts)
+    unsupported_segments: tuple[bool, ...] = ()
 
 
 class TranscriptAligner:
@@ -57,17 +66,21 @@ class TranscriptAligner:
     def align(self, transcript: TranscriptFile, audio_seconds: float) -> AlignmentResult:
         """Returns `transcript` with aligned word times. Words that were not placed keep theirs."""
         counts = AlignmentCounts()
-        segments = [
+        aligned = [
             self._align_segment(segment, audio_seconds, counts) for segment in transcript.segments
         ]
-        return AlignmentResult(transcript.with_segments(segments), counts)
+        return AlignmentResult(
+            transcript.with_segments([entry for entry, _flag in aligned]),
+            counts,
+            tuple(flag for _entry, flag in aligned),
+        )
 
     def _align_segment(
         self,
         segment: SegmentEntry,
         audio_seconds: float,
         counts: AlignmentCounts,
-    ) -> SegmentEntry:
+    ) -> tuple[SegmentEntry, bool]:
         """Aligns the sendable words of one segment in one model call. The rest are flagged.
 
         A segment the audio does not support (its placed words score below the minimum) keeps
@@ -84,7 +97,7 @@ class TranscriptAligner:
             if text:
                 planned.append((index, text))
         if not planned:
-            return segment.model_copy(update={"words": words})
+            return segment.model_copy(update={"words": words}), False
 
         start, end = self._window(segment, audio_seconds)
         timings = self._backend.align_words([text for _, text in planned], start, end)
@@ -95,11 +108,11 @@ class TranscriptAligner:
         ]
         if not self._support.is_supported([timing for _, timing in placed]):
             counts.unsupported += len(placed)
-            return segment.model_copy(update={"words": words})
+            return segment.model_copy(update={"words": words}), True
         for index, timing in placed:
             words[index] = words[index].model_copy(update=self._placed_fields(timing))
             counts.aligned += 1
-        return segment.model_copy(update={"words": words})
+        return segment.model_copy(update={"words": words}), False
 
     @staticmethod
     def _placed_fields(timing: WordTiming) -> dict[str, float | bool | None]:
