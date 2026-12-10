@@ -40,17 +40,126 @@ export type {
 } from './findings.js';
 export { ENVELOPE_VERSION, EnvelopeSchema, envelope, makeEnvelopeSchema } from './envelope.js';
 export type { Envelope } from './envelope.js';
-export { cacheKey } from './graph.js';
+export { CANONICAL_JSON_CODE, canonicalJson } from './canonical.js';
+export {
+  CACHE_ARGUMENT_CODE,
+  CACHE_CORRUPT_CODE,
+  CACHE_IO_CODE,
+  ContentStore,
+  cacheKey,
+} from './cache.js';
 export type {
+  ActionEntry,
+  BlobRef,
+  CacheOperationOptions,
+  PruneReport,
+  VerifyReport,
+} from './cache.js';
+export {
+  GRAPH_CYCLE_CODE,
+  GRAPH_KIND_NOT_IMPLEMENTED_CODE,
+  GRAPH_PLAN_INVALID_CODE,
+  GRAPH_PORT_MISMATCH_CODE,
+  GRAPH_TARGET_INVALID_CODE,
+  buildPlan,
+  explainPlan,
+  outputAssetKey,
+  selectTargets,
+  topologicalOrder,
+  unknownNodeKindError,
+} from './graph.js';
+export type {
+  AnyNodeKind,
   Asset,
+  BuildPlanOptions,
   CacheKeyInput,
+  ExplainPlanOptions,
+  ExternalAsset,
   Logger,
+  NodeCacheSnapshot,
   NodeContext,
   NodeKind,
+  NodeKindLookup,
   NodeSpec,
   Plan,
+  PlanExplanationReason,
+  PlanNodeExplanation,
+  PlanSelection,
+  PlanSelectionOptions,
   PortType,
 } from './graph.js';
-export type { LockHandle, Locks } from './locks.js';
-export { resolvePreset } from './preset.js';
-export type { Resolved } from './preset.js';
+export { NodeKindRegistry } from './registry.js';
+export {
+  COMPILE_ERROR_CODE,
+  compile,
+  compileReelShape,
+  compileStoryShape,
+  plannedNodeKinds,
+  plannedRegistry,
+} from './compile.js';
+export type { CompileOptions, CompileShapeEntry } from './compile.js';
+export {
+  EDIT_RUNNING_CODE,
+  EXECUTOR_ARGUMENT_CODE,
+  EXECUTOR_INTERRUPTED_CODE,
+  EXECUTOR_NODE_FAILED_CODE,
+  executePlan,
+} from './executor.js';
+export type { ExecutePlanOptions, RunOutcome } from './executor.js';
+export {
+  HEAVY_LOCK_PATH,
+  GPU_LOCK_PATH,
+  LOCK_IO_CODE,
+  STALE_LOCK_TAKEOVER_CODE,
+  FileLocks,
+} from './locks.js';
+export type { FileLocksOptions, LockHandle, Locks } from './locks.js';
+export { RUNSTATE_CORRUPT_CODE, RUNSTATE_IO_CODE, loadRunState, saveRunState } from './runstate.js';
+export type { NodeRunRecord, NodeStatus, RunState } from './runstate.js';
+export type { ProgressEvent, ProgressSink } from './progress.js';
+export { CompletePresetSchema, explainPreset, resolvePreset } from './preset.js';
+export type { PresetExplanation, PresetExplanationEntry, Resolved } from './preset.js';
+export {
+  TIMELINE_INVALID_CODE,
+  TIMELINE_OPERATION_CODE,
+  TIMELINE_TRANSITION_FIT_CODE,
+  append,
+  assertValidTimeline,
+  createClip,
+  createGap,
+  createStack,
+  createTimeline,
+  createTrack,
+  createTransition,
+  duration,
+  flatten,
+  insert,
+  rangeOf,
+  split,
+  timelineError,
+  timelineFinding,
+  toOtioJson,
+  trim,
+  validateStack,
+  validateTimeline,
+  validateTrack,
+  writeOtio,
+} from './timeline/index.js';
+export type {
+  Clip,
+  ClipKind,
+  CreateClipOptions,
+  CreateGapOptions,
+  CreateTrackOptions,
+  Gap,
+  OtioObject,
+  Stack,
+  StackChild,
+  Timeline,
+  TimelineFindingCode,
+  TimelineNode,
+  Track,
+  TrackChild,
+  TrackKind,
+  Transition,
+} from './timeline/index.js';

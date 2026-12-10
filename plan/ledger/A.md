@@ -35,3 +35,39 @@ Formats:
 - 2026-12-09T23:00Z REVIEW P1.03 verdict=approve findings=6(minor) file=pane:w1:p6E
 - 2026-12-09T23:00Z DONE P1.03 merge=56ed392 tests=COVERAGE_ENFORCE=1 core (153/153, 100%) && pnpm -r test -> pass
 - 2026-12-09T23:01Z START P1.04 worker=w-p1-04 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.04
+- 2026-12-09T23:09Z REVIEW P1.07 verdict=changes findings=7(2major,5minor) file=pane:w1:p6M
+- 2026-12-09T23:09Z FIX P1.07 round=1 sent=guard safeDuration against malformed literal children + add stack-in-stack writer test
+- 2026-12-09T23:12Z DONE P1.07 merge=1a2200a tests=COVERAGE_ENFORCE=1 core (219/219, 99.53%) && py pytest (25/25) -> pass (incl. CR-E4102/CR-E4103 docs)
+- 2026-12-09T23:20Z REVIEW P1.04 verdict=changes findings=6(1blocker/major:alias-env,1major:decisions,4minor) file=pane:w1:p6Q
+- 2026-12-09T23:20Z Proposal: add yaml 2.9.1 (ISC, ~1.4 MB, YAML parsing with CST positions per D-10) to plan/decisions.md — required by P1.04 — affects P1.04, P1.05.
+- 2026-12-09T23:20Z FIX P1.04 round=1 sent=fix YAML alias env-expansion per site (clone/expand per keyPath) + add tests for both alias orders and missing var at second site
+- 2026-12-09T23:22Z DONE P1.04 merge=6ddaa02 tests=COVERAGE_ENFORCE=1 schema (94/94, 98.48%) && core (219/219) && pnpm -r test -> pass
+- 2026-12-09T23:22Z NOTE quota rotation pause: P1.01, P1.02, P1.03, P1.04, P1.07 are DONE and merged on lane/p1-a; no tasks in flight; next up P1.05, P1.08, P1.09.
+- 2026-12-09T23:26Z START P1.05 worker=w-p1-05 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.05
+- 2026-12-09T23:26Z START P1.08 worker=w-p1-08 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.08
+- 2026-12-09T23:36Z REVIEW P1.05 verdict=approve findings=4(minor) file=pane:w1:p6Z
+- 2026-12-09T23:36Z Ruling LA-4: Accept JSON Schema default annotations (.meta) instead of parse-time zod .default() on PresetSchema, keep fifth cues schema kind, and allow preset.ts (491L)/edit.ts (334L) inline descriptions — preserves LA-1 partial layer merge and frozen module layout — low cost.
+- 2026-12-09T23:36Z DONE P1.05 merge=468f102 tests=COVERAGE_ENFORCE=1 schema (111/111, 98.97%) && pnpm -r test/typecheck/lint && format:check -> pass
+- 2026-12-09T23:37Z START P1.06 worker=w-p1-06 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.06
+- 2026-12-09T23:42Z REVIEW P1.08 verdict=changes findings=5(1blocker,4minor) file=pane:w1:p71
+- 2026-12-09T23:42Z FIX P1.08 round=1 sent=fix R-10 titles/hints for CR-E3001/E3002/E3003/I3001 to match Lane B usage and regenerate finding docs
+- 2026-12-09T23:44Z Ruling LA-5: Accept cache.ts at 1015 lines (atomic ContentStore + verify + prune) and reserve CR-E4501..CR-E4504 for canonical JSON/cache store errors — keeps P1.08 within its Files list — low cost (can split store internals later if needed).
+- 2026-12-09T23:44Z DONE P1.08 merge=af76df8 tests=COVERAGE_ENFORCE=1 core (262 passed, 95.48% lines/91.81% branches) && pnpm -r test/typecheck/lint && format:check -> pass (incl. R-10 findings)
+- 2026-12-09T23:45Z START P1.09 worker=w-p1-09 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.09
+- 2026-12-09T23:54Z REVIEW P1.06 verdict=changes findings=7(1major,6minor) file=pane:w1:p73
+- 2026-12-09T23:54Z Ruling LA-6: Accept explainPreset name (avoids collision with P1.09 graph explain in core index), CompletePresetSchema (creator optional for base presets, required in P1.11), and preset.ts at 622 lines — preserves single-file task scope — low cost.
+- 2026-12-09T23:54Z FIX P1.06 round=1 sent=export explainPreset/CompletePresetSchema/types from core index, import from index in preset.test.ts, add orderLayers length-reason docstring
+- 2026-12-09T23:56Z DONE P1.06 merge=141c38b tests=COVERAGE_ENFORCE=1 core (253/253, 98.9% lines/97.19% branches) && pnpm -r test (296 core + all pkgs) -> pass
+- 2026-12-10T00:02Z REVIEW P1.09 verdict=approve findings=4(minor) file=pane:w1:p77
+- 2026-12-10T00:02Z Ruling LA-7: Accept outputAssetKey ("<nodeId>:<outputPort>") convention, CR-E4203/CR-E4204 for plan/selection errors, and graph.ts at ~1200 lines — keeps P1.09 within its Files list — low cost.
+- 2026-12-10T00:02Z DONE P1.09 merge=e1f3d23 tests=COVERAGE_ENFORCE=1 core (319 passed, 96.53% lines/93.45% branches) && pnpm -r test (353 core + all pkgs) -> pass
+- 2026-12-10T00:04Z START P1.10 worker=w-p1-10 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.10
+- 2026-12-10T00:04Z START P1.11 worker=w-p1-11 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.11
+- 2026-12-10T00:29Z REVIEW P1.11 verdict=changes findings=13(4major,9minor) file=pane:w1:p7H
+- 2026-12-10T00:29Z Ruling LA-8: Accept P1.11 v0 compiler choices (1) compile() is pure so caller/CLI loads external segments files and merges edit overrides before compile, (2) story takes-gate triggers on explicit takes/choices since PresetSchema has no takes key, (3) compile(edit, resolvedPreset, { editDir, workspace? }) signature, (4) path-string sha256 placeholder for external sources until P2 ingest hashes media bytes, (5) compile.ts at 1395L — keeps P1.11 pure and matches frozen schemas — low cost (P1.12 uses CompileOptions directly; P2 replaces placeholder hash).
+- 2026-12-10T00:29Z DONE P1.11 merge=4ad6aa0 tests=COVERAGE_ENFORCE=1 core (395 passed, 96.53% lines/91.92% branches) && pnpm -r test/typecheck/lint && format:check -> pass
+- 2026-12-10T00:31Z START P1.12 worker=w-p1-12 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.12
+- 2026-12-10T00:40Z REVIEW P1.10 verdict=changes findings=4(1blocker,3minor) file=pane:w1:p7Q
+- 2026-12-10T00:40Z FIX P1.10 round=1 sent=materialize cache-hit outputs via temp+rename (or hash check) instead of trusting pathExists(finalPath) + add stale-file regression test
+- 2026-12-10T00:45Z Ruling LA-9: Accept CR-E4302..CR-E4306 and CR-I4301 for executor/runstate/locks errors and info, and allow executor.ts (1055L) and locks.ts (542L) — keeps P1.10 within its Files list — low cost (can split scheduler/lock helpers later if needed).
+- 2026-12-10T00:45Z DONE P1.10 merge=e13a6b0 tests=5x core (391 passed each) + COVERAGE_ENFORCE=1 + pnpm -r test (433 core + all pkgs) -> pass

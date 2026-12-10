@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../../schemas/workspace.schema.json
+version: 1
+name: reel-min
+creators:
+  - sina
+paths:
+  presets: presets
+  blocks: blocks

@@ -31,5 +31,6 @@ Owner: root. Updated after every merge, phase event and pause. Shape: `templates
 - None.
 
 ## Quota
-- Checked at P0 gate; updated below on each phase event. OpenCode Go & API Muse Ember `#max` both healthy (0 rate limits across all of P0).
-- Model switches: none.
+- **2026-12-10 02:52 (+03:30):** `agy pink` 84% 5h (resets ~05:20) / 22% weekly; `agy sinafathpourai` 2% 5h (resets ~07:30) / 79% weekly.
+- **Account switch:** `2026-12-09T23:22Z` — `lead-a` (after P1.04 merge `6ddaa02`) rotated from `pink` to `sinafathpourai` to preserve `pink` 5h headroom for root.
+- OpenCode Go & API Muse Ember `#max` both healthy (0 rate limits). Model switches: none.

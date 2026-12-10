@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1,
+      "description": "Schema version of this workspace file; only version 1 exists."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Workspace name, used to identify this folder of creators and presets."
+    },
+    "fixtures": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Directory holding real-world fixtures outside the repo; the one key where environment expansion such as a fixtures variable is allowed."
+    },
+    "creators": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "description": "A creator id with a preset folder under the presets directory."
+      },
+      "description": "Creator ids that have presets in this workspace."
+    },
+    "paths": {
+      "type": "object",
+      "properties": {
+        "presets": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Directory holding creator preset files, relative to the workspace file."
+        },
+        "blocks": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Directory holding graphics block manifests, relative to the workspace file."
+        }
+      },
+      "required": ["presets", "blocks"],
+      "additionalProperties": false,
+      "description": "Workspace directories for presets and block manifests."
+    }
+  },
+  "required": ["version", "name", "creators", "paths"],
+  "additionalProperties": false,
+  "description": "Workspace file naming the creators, preset and block directories, and fixture location."
+}

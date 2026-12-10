@@ -16,13 +16,33 @@ import { IdSchema, LayerSchema, SecondsSchema } from './common.js';
  */
 export const CueAtSchema = z
   .strictObject({
-    word: z.string().trim().min(1).optional(),
-    segment: IdSchema.optional(),
-    occurrence: z.number().int().nonnegative().optional(),
-    segmentEnd: z.boolean().optional(),
-    frame: z.number().int().nonnegative().optional(),
-    seconds: SecondsSchema.optional(),
-    marker: IdSchema.optional(),
+    word: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Spoken word the cue lands on; needs segment to look the word up in.')
+      .optional(),
+    segment: IdSchema.describe('Segment id the cue lands in or on.').optional(),
+    occurrence: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe('Zero-based occurrence when the anchored word repeats in the segment.')
+      .optional(),
+    segmentEnd: z
+      .boolean()
+      .describe('Whether a segment anchor means the segment end instead of its start.')
+      .optional(),
+    frame: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe('Absolute timeline frame the cue lands on.')
+      .optional(),
+    seconds: SecondsSchema.describe(
+      'Absolute timeline time in seconds the cue lands on.',
+    ).optional(),
+    marker: IdSchema.describe('Name of a marker from the edit markers list.').optional(),
   })
   .refine(
     (anchor) => {
@@ -50,6 +70,9 @@ export const CueAtSchema = z
       error:
         'A cue anchor needs exactly one of a word in a segment, a segment, a frame, a marker or a time.',
     },
+  )
+  .describe(
+    'Where a cue lands: exactly one anchor kind (a word in a segment, a segment, a frame, seconds, or a marker).',
   );
 
 /**
@@ -61,12 +84,21 @@ export type CueAt = z.infer<typeof CueAtSchema>;
  * One graphics cue placed by an edit (architecture section 3.3 `cues:`):
  * a block manifest name, its anchor, its layer, and block variables.
  */
-export const CueSchema = z.strictObject({
-  block: z.string().trim().min(1),
-  at: CueAtSchema,
-  layer: LayerSchema,
-  vars: z.record(z.string(), z.unknown()).optional(),
-});
+export const CueSchema = z
+  .strictObject({
+    block: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Graphics block manifest name placed by this cue, such as series/counter.'),
+    at: CueAtSchema.describe('Anchor where this cue lands.'),
+    layer: LayerSchema.describe('Graphics layer this cue renders on.'),
+    vars: z
+      .record(z.string(), z.unknown())
+      .describe('Block variable values; each key must be a variable of the block manifest.')
+      .optional(),
+  })
+  .describe('One graphics cue placed by an edit: block, anchor, layer and block variables.');
 
 /**
  * Inferred cue type.
@@ -76,7 +108,9 @@ export type Cue = z.infer<typeof CueSchema>;
 /**
  * A standalone cue list file, the `cues` target of `cutroom schema cues`.
  */
-export const CuesSchema = z.array(CueSchema);
+export const CuesSchema = z
+  .array(CueSchema.describe('One graphics cue: block, anchor, layer and variables.'))
+  .describe('A standalone list of graphics cues.');
 
 /**
  * Inferred cue-list type.

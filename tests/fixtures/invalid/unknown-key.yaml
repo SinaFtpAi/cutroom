@@ -1,0 +1,10 @@
+version: 1
+name: studio
+fixtures: /srv/fixtures
+creators:
+  - sina
+  - sepehr
+fixture: /srv/other-fixtures
+paths:
+  presets: presets
+  blocks: blocks

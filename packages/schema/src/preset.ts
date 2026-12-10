@@ -12,11 +12,25 @@ import {
 /**
  * `creator:` identity block of a preset (architecture section 3.2).
  */
-export const CreatorIdentitySchema = z.strictObject({
-  id: IdSchema,
-  display_name: z.string().trim().min(1).optional(),
-  handle: z.string().trim().min(1).optional(),
-});
+export const CreatorIdentitySchema = z
+  .strictObject({
+    id: IdSchema.describe(
+      'Creator id, matching the creator folder name under the presets directory.',
+    ),
+    display_name: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Creator display name shown to viewers, in the creator language.')
+      .optional(),
+    handle: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Creator social handle without the leading at sign.')
+      .optional(),
+  })
+  .describe('Identity of the creator this preset belongs to.');
 
 /**
  * Inferred creator identity type.
@@ -26,12 +40,19 @@ export type CreatorIdentity = z.infer<typeof CreatorIdentitySchema>;
 /**
  * `format:` output size, frame rate and export profile of a preset.
  */
-export const PresetFormatSchema = z.strictObject({
-  width: PositiveIntSchema,
-  height: PositiveIntSchema,
-  fps: z.number().positive(),
-  export: IdSchema,
-});
+export const PresetFormatSchema = z
+  .strictObject({
+    width: PositiveIntSchema.describe('Output width in pixels.'),
+    height: PositiveIntSchema.describe('Output height in pixels.'),
+    fps: z
+      .number()
+      .positive()
+      .describe('Output frame rate in frames per second (fps); may be fractional for NTSC rates.'),
+    export: IdSchema.describe(
+      'Export profile name of this preset, such as reel for a vertical reel.',
+    ),
+  })
+  .describe('Output size in pixels, frame rate in fps, and export profile of a preset.');
 
 /**
  * Inferred preset format type.
@@ -41,11 +62,25 @@ export type PresetFormat = z.infer<typeof PresetFormatSchema>;
 /**
  * `language:` display-language choices of a preset (constitution C8).
  */
-export const PresetLanguageSchema = z.strictObject({
-  ui: z.string().trim().min(1),
-  digits: z.enum(['persian', 'latin']),
-  latin_terms: z.string().trim().min(1),
-});
+export const PresetLanguageSchema = z
+  .strictObject({
+    ui: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Language code for user-visible text of this preset, such as fa for Persian.'),
+    digits: z
+      .enum(['persian', 'latin'])
+      .describe('Digit system for numbers in captions and cards: persian digits or latin digits.'),
+    latin_terms: z
+      .string()
+      .trim()
+      .min(1)
+      .describe(
+        'How Latin terms inside other-language text are written, such as latin to keep them as-is.',
+      ),
+  })
+  .describe('Display-language choices of a preset (constitution C8).');
 
 /**
  * Inferred preset language type.
@@ -54,17 +89,46 @@ export type PresetLanguage = z.infer<typeof PresetLanguageSchema>;
 
 /**
  * `cut:` silence-cut settings of a preset; ranges are `[min, max]` seconds.
+ *
+ * The base preset defaults of architecture section 3.2 are carried as
+ * JSON Schema `default` annotations (via `.meta`) rather than parse-time
+ * zod defaults, because a preset layer may set only the sections it
+ * changes (ruling LA-1) and filling defaults while parsing would shadow
+ * parent layers during the deep merge in task P1.06.
+ * TODO(#P1.06|lane-a): re-check these annotations against
+ * `presets/base/{reel,story}.yaml`; fix when those files land.
  */
-export const CutPresetSchema = z.strictObject({
-  gap_s: SecondsPairSchema,
-  chapter_gap_s: SecondsPairSchema,
-  handle_in_s: SecondsSchema,
-  handle_out_s: SecondsSchema,
-  silence_db: z.number(),
-  silence_min_s: SecondsSchema,
-  join_fade_s: SecondsSchema,
-  setup_atempo: z.number().positive(),
-});
+export const CutPresetSchema = z
+  .strictObject({
+    gap_s: SecondsPairSchema.describe(
+      'Silence gap range in seconds that is cut between sentences; shorter silences are kept.',
+    ).meta({ default: [0.12, 0.18] }),
+    chapter_gap_s: SecondsPairSchema.describe(
+      'Silence gap range in seconds that is cut at chapter boundaries.',
+    ).meta({ default: [0.3, 0.4] }),
+    handle_in_s: SecondsSchema.describe('Seconds of audio kept before a kept segment starts.').meta(
+      { default: 0.1 },
+    ),
+    handle_out_s: SecondsSchema.describe('Seconds of audio kept after a kept segment ends.').meta({
+      default: 0.2,
+    }),
+    silence_db: z
+      .number()
+      .describe('Silence threshold in decibels (dB); audio below this level counts as silence.')
+      .meta({ default: -40 }),
+    silence_min_s: SecondsSchema.describe(
+      'Minimum silence duration in seconds before it counts as a cuttable gap.',
+    ).meta({ default: 0.12 }),
+    join_fade_s: SecondsSchema.describe(
+      'Fade duration in seconds at each join between kept segments.',
+    ).meta({ default: 0.008 }),
+    setup_atempo: z
+      .number()
+      .positive()
+      .describe('Tempo multiplier for setup segments; 1.0 keeps the original speed.')
+      .meta({ default: 1 }),
+  })
+  .describe('Silence-cut settings of a preset; all ranges are [min, max] seconds.');
 
 /**
  * Inferred cut preset type.
@@ -77,11 +141,27 @@ export type CutPreset = z.infer<typeof CutPresetSchema>;
  * the camera work in P1.05 and the base presets, and freezing invented keys
  * now would only have to be broken later.
  */
-export const CameraPresetSchema = z.strictObject({
-  layouts: z.record(z.string(), z.record(z.string(), z.unknown())),
-  drift: z.strictObject({ rate: SecondsSchema, cap: SecondsSchema }),
-  anchor: z.string().trim().min(1),
-});
+export const CameraPresetSchema = z
+  .strictObject({
+    layouts: z
+      .record(
+        z.string(),
+        z
+          .record(z.string(), z.unknown())
+          .describe('Settings of one camera layout, such as its zoom and anchor offsets.'),
+      )
+      .describe(
+        'Camera layouts by id (for example F for full and S for second), each with its own settings.',
+      ),
+    drift: z
+      .strictObject({
+        rate: SecondsSchema.describe('Camera drift rate for the slow zoom move.'),
+        cap: SecondsSchema.describe('Maximum camera drift, in the same unit as rate.'),
+      })
+      .describe('Slow camera drift (zoom move) applied within a shot.'),
+    anchor: z.string().trim().min(1).describe('What the camera anchors on, such as head.'),
+  })
+  .describe('Camera layouts, drift and anchor of a preset.');
 
 /**
  * Inferred camera preset type.
@@ -92,12 +172,24 @@ export type CameraPreset = z.infer<typeof CameraPresetSchema>;
  * `grade:` input colour space, optional LUT and look, and the skin check.
  * `lut` and `look` are explicitly nullable in section 3.2, not absent.
  */
-export const GradePresetSchema = z.strictObject({
-  input: z.string().trim().min(1),
-  lut: z.union([PathSchema, z.null()]),
-  look: z.union([z.string().trim().min(1), z.null()]),
-  skin_check: z.boolean(),
-});
+export const GradePresetSchema = z
+  .strictObject({
+    input: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Input colour space of the footage, such as auto to detect it.'),
+    lut: z
+      .union([PathSchema, z.null()])
+      .describe('Optional LUT file path, or null when no LUT is applied.'),
+    look: z
+      .union([z.string().trim().min(1), z.null()])
+      .describe('Optional named look to apply, or null for no look.'),
+    skin_check: z
+      .boolean()
+      .describe('Whether to check that skin tones stay in the preset range after grading.'),
+  })
+  .describe('Colour input, optional LUT and look, and skin check of a preset.');
 
 /**
  * Inferred grade preset type.
@@ -107,13 +199,22 @@ export type GradePreset = z.infer<typeof GradePresetSchema>;
 /**
  * `matte:` person-matte settings of a preset; sizes are pixels at the edge.
  */
-export const MattePresetSchema = z.strictObject({
-  enabled: z.boolean(),
-  engine: IdSchema,
-  device: z.string().trim().min(1),
-  erode_px: z.number().nonnegative(),
-  feather_px: z.number().nonnegative(),
-});
+export const MattePresetSchema = z
+  .strictObject({
+    enabled: z.boolean().describe('Whether the person matte is built for this preset.'),
+    engine: IdSchema.describe('Person-matte engine name, such as mattehq.'),
+    device: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Compute device for the matte engine, such as auto, cpu or cuda.'),
+    erode_px: z
+      .number()
+      .nonnegative()
+      .describe('Matte erosion in pixels (px) applied to the person mask edge.'),
+    feather_px: z.number().nonnegative().describe('Matte feather soft-edge width in pixels (px).'),
+  })
+  .describe('Person-matte settings of a preset; sizes are pixels.');
 
 /**
  * Inferred matte preset type.
@@ -124,12 +225,21 @@ export type MattePreset = z.infer<typeof MattePresetSchema>;
  * Caption highlight colours of a preset, keyed by the four band swatches.
  * Each swatch is optional because a caption style may leave one unused.
  */
-export const CaptionHighlightsSchema = z.strictObject({
-  bad: z.string().trim().min(1).optional(),
-  safe: z.string().trim().min(1).optional(),
-  blue: z.string().trim().min(1).optional(),
-  brand: z.string().trim().min(1).optional(),
-});
+export const CaptionHighlightsSchema = z
+  .strictObject({
+    bad: z.string().trim().min(1).describe('Colour for words highlighted as bad.').optional(),
+    safe: z.string().trim().min(1).describe('Colour for words highlighted as safe.').optional(),
+    blue: z.string().trim().min(1).describe('Colour for words highlighted in blue.').optional(),
+    brand: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Colour for words highlighted in the brand colour.')
+      .optional(),
+  })
+  .describe(
+    'Caption highlight colour for each of the four band swatches (bad, safe, blue, brand).',
+  );
 
 /**
  * Inferred caption highlight colours type.
@@ -141,15 +251,30 @@ export type CaptionHighlights = z.infer<typeof CaptionHighlightsSchema>;
  * `[min, max]` words-per-group range; `position` stays an open record until
  * the caption styles freeze their geometry (P1.05 and P5).
  */
-export const CaptionsPresetSchema = z.strictObject({
-  engine: z.enum(['hyperframes', 'libass']),
-  style: IdSchema,
-  font: z.string().trim().min(1),
-  weight: PositiveIntSchema,
-  words: z.tuple([PositiveIntSchema, PositiveIntSchema]),
-  position: z.record(z.string(), z.unknown()),
-  highlights: CaptionHighlightsSchema.optional(),
-});
+export const CaptionsPresetSchema = z
+  .strictObject({
+    engine: z
+      .enum(['hyperframes', 'libass'])
+      .describe('Caption rendering engine: hyperframes or libass.'),
+    style: IdSchema.describe('Caption style name, such as band.'),
+    font: z.string().trim().min(1).describe('Caption font family name, such as Vazirmatn.'),
+    weight: PositiveIntSchema.describe('Caption font weight as a number, such as 800.'),
+    words: z
+      .tuple([
+        PositiveIntSchema.describe('Minimum words per caption group.'),
+        PositiveIntSchema.describe('Maximum words per caption group.'),
+      ])
+      .describe('Words per caption group as a [min, max] pair of word counts.'),
+    position: z
+      .record(z.string(), z.unknown())
+      .describe(
+        'Caption geometry of the style as open settings (for example its vertical position).',
+      ),
+    highlights: CaptionHighlightsSchema.describe(
+      'Highlight colours by swatch name (bad, safe, blue, brand).',
+    ).optional(),
+  })
+  .describe('Caption engine, style, font, grouping and highlight colours of a preset.');
 
 /**
  * Inferred captions preset type.
@@ -159,11 +284,25 @@ export type CaptionsPreset = z.infer<typeof CaptionsPresetSchema>;
 /**
  * `graphics:` block globs, palette and safe-zone name of a preset.
  */
-export const GraphicsPresetSchema = z.strictObject({
-  blocks: z.array(z.string().trim().min(1)),
-  palette: z.record(z.string(), z.unknown()),
-  safe_zone: IdSchema,
-});
+export const GraphicsPresetSchema = z
+  .strictObject({
+    blocks: z
+      .array(
+        z
+          .string()
+          .trim()
+          .min(1)
+          .describe('A graphics block glob or name available to this preset, such as series/*.'),
+      )
+      .describe('Graphics block globs or names available to this preset.'),
+    palette: z
+      .record(z.string(), z.unknown())
+      .describe('Named colour tokens of this preset, passed to blocks as variables.'),
+    safe_zone: IdSchema.describe(
+      'Safe-zone name graphics must respect for this export, such as reel.',
+    ),
+  })
+  .describe('Graphics block globs, palette and safe-zone name of a preset.');
 
 /**
  * Inferred graphics preset type.
@@ -173,9 +312,11 @@ export type GraphicsPreset = z.infer<typeof GraphicsPresetSchema>;
 /**
  * `sound.voice:` voice-cleaning choice of a preset.
  */
-export const VoicePresetSchema = z.strictObject({
-  clean: IdSchema,
-});
+export const VoicePresetSchema = z
+  .strictObject({
+    clean: IdSchema.describe('Voice-cleaning engine name, such as deepfilternet.'),
+  })
+  .describe('Voice-cleaning choice of a preset.');
 
 /**
  * Inferred voice preset type.
@@ -185,10 +326,19 @@ export type VoicePreset = z.infer<typeof VoicePresetSchema>;
 /**
  * `sound.bed:` music-bed placement under the voice, in loudness units.
  */
-export const BedPresetSchema = z.strictObject({
-  under_voice_lu: z.number(),
-  highpass_hz: z.number().nonnegative(),
-});
+export const BedPresetSchema = z
+  .strictObject({
+    under_voice_lu: z
+      .number()
+      .describe('Music bed loudness in loudness units (LU) below the voice.')
+      .meta({ default: 13 }),
+    highpass_hz: z
+      .number()
+      .nonnegative()
+      .describe('High-pass filter cutoff for the music bed in hertz (Hz).')
+      .meta({ default: 40 }),
+  })
+  .describe('Music-bed placement under the voice, in loudness units (LU).');
 
 /**
  * Inferred bed preset type.
@@ -199,11 +349,23 @@ export type BedPreset = z.infer<typeof BedPresetSchema>;
  * `sound.master:` loudness master of a preset: integrated loudness in LUFS,
  * true peak in dBTP, and the limiter ceiling as a linear gain.
  */
-export const MasterPresetSchema = z.strictObject({
-  lufs: z.number(),
-  true_peak: z.number(),
-  limiter: z.number().positive(),
-});
+export const MasterPresetSchema = z
+  .strictObject({
+    lufs: z
+      .number()
+      .describe('Integrated loudness master in LUFS (loudness units full scale).')
+      .meta({ default: -14 }),
+    true_peak: z
+      .number()
+      .describe('True-peak ceiling in decibels true peak (dBTP).')
+      .meta({ default: -1.5 }),
+    limiter: z
+      .number()
+      .positive()
+      .describe('Limiter ceiling as a linear gain ratio at or below 1.0.')
+      .meta({ default: 0.89 }),
+  })
+  .describe('Loudness master of a preset: integrated loudness in LUFS and true peak in dBTP.');
 
 /**
  * Inferred master preset type.
@@ -213,11 +375,13 @@ export type MasterPreset = z.infer<typeof MasterPresetSchema>;
 /**
  * `sound:` preset section grouping voice clean, bed and master.
  */
-export const SoundPresetSchema = z.strictObject({
-  voice: VoicePresetSchema,
-  bed: BedPresetSchema,
-  master: MasterPresetSchema,
-});
+export const SoundPresetSchema = z
+  .strictObject({
+    voice: VoicePresetSchema.describe('Voice-cleaning choice for this preset.'),
+    bed: BedPresetSchema.describe('Music-bed placement under the voice.'),
+    master: MasterPresetSchema.describe('Loudness master for the final mix.'),
+  })
+  .describe('Sound preset section grouping voice clean, music bed and loudness master.');
 
 /**
  * Inferred sound preset type.
@@ -228,11 +392,23 @@ export type SoundPreset = z.infer<typeof SoundPresetSchema>;
  * `transcribe:` transcription engine of a preset. `model` is the cloud
  * engine variant noted for siavash in section 3.2 and is absent locally.
  */
-export const TranscribePresetSchema = z.strictObject({
-  engine: z.enum(['local', 'gemini']),
-  align: z.boolean().optional(),
-  model: z.string().trim().min(1).optional(),
-});
+export const TranscribePresetSchema = z
+  .strictObject({
+    engine: z
+      .enum(['local', 'gemini'])
+      .describe('Transcription engine: local or the gemini cloud engine.'),
+    align: z
+      .boolean()
+      .describe('Whether word-level alignment runs after transcription.')
+      .optional(),
+    model: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Cloud transcription model name; only used with the gemini engine.')
+      .optional(),
+  })
+  .describe('Transcription engine of a preset.');
 
 /**
  * Inferred transcribe preset type.
@@ -243,10 +419,29 @@ export type TranscribePreset = z.infer<typeof TranscribePresetSchema>;
  * `review:` stills to capture and the critic toggle of a preset. A stills
  * entry is a named set (`cuts`, `anchors`) or a seconds offset like `0.5s`.
  */
-export const ReviewPresetSchema = z.strictObject({
-  stills: z.array(z.union([z.string().trim().min(1), SecondsSchema])),
-  critic: z.boolean(),
-});
+export const ReviewPresetSchema = z
+  .strictObject({
+    stills: z
+      .array(
+        z
+          .union([
+            z
+              .string()
+              .trim()
+              .min(1)
+              .describe(
+                'A named still set, such as cuts or anchors, or a seconds offset like 0.5s.',
+              ),
+            SecondsSchema.describe('A still offset in seconds within the edit.'),
+          ])
+          .describe('A named still set or a time offset in seconds.'),
+      )
+      .describe(
+        'Stills to capture for review: named sets such as cuts or anchors, or offsets in seconds.',
+      ),
+    critic: z.boolean().describe('Whether an automated critic reviews the cut.'),
+  })
+  .describe('Review stills to capture and the critic toggle of a preset.');
 
 /**
  * Inferred review preset type.
@@ -261,22 +456,34 @@ export type ReviewPreset = z.infer<typeof ReviewPresetSchema>;
  * base preset supplying the rest during resolution. Sections that are
  * present must still have exactly the keys section 3.2 shows.
  */
-export const PresetSchema = z.strictObject({
-  version: VersionSchema,
-  extends: PathSchema.optional(),
-  creator: CreatorIdentitySchema.optional(),
-  format: PresetFormatSchema.optional(),
-  language: PresetLanguageSchema.optional(),
-  cut: CutPresetSchema.optional(),
-  camera: CameraPresetSchema.optional(),
-  grade: GradePresetSchema.optional(),
-  matte: MattePresetSchema.optional(),
-  captions: CaptionsPresetSchema.optional(),
-  graphics: GraphicsPresetSchema.optional(),
-  sound: SoundPresetSchema.optional(),
-  transcribe: TranscribePresetSchema.optional(),
-  review: ReviewPresetSchema.optional(),
-});
+export const PresetSchema = z
+  .strictObject({
+    version: VersionSchema.describe('Schema version of this preset file; only version 1 exists.'),
+    extends: PathSchema.describe(
+      'Parent preset to inherit from: a built-in base preset or another workspace preset.',
+    ).optional(),
+    creator: CreatorIdentitySchema.describe('Creator identity for this preset.').optional(),
+    format: PresetFormatSchema.describe(
+      'Output format (size in pixels, fps, export profile).',
+    ).optional(),
+    language: PresetLanguageSchema.describe(
+      'Display-language choices (digits, Latin terms).',
+    ).optional(),
+    cut: CutPresetSchema.describe('Silence-cut settings in seconds and decibels.').optional(),
+    camera: CameraPresetSchema.describe('Camera layouts, drift and anchor.').optional(),
+    grade: GradePresetSchema.describe('Colour input, LUT, look and skin check.').optional(),
+    matte: MattePresetSchema.describe('Person-matte settings; sizes in pixels.').optional(),
+    captions: CaptionsPresetSchema.describe(
+      'Caption engine, style and highlight colours.',
+    ).optional(),
+    graphics: GraphicsPresetSchema.describe('Graphics blocks, palette and safe zone.').optional(),
+    sound: SoundPresetSchema.describe('Voice clean, music bed and loudness master.').optional(),
+    transcribe: TranscribePresetSchema.describe('Transcription engine and alignment.').optional(),
+    review: ReviewPresetSchema.describe('Review stills and critic toggle.').optional(),
+  })
+  .describe(
+    'Preset file for one creator and kind (reel or story); a layer may set only the sections it changes.',
+  );
 
 /**
  * Inferred preset type, the value `resolvePreset` in core returns.
