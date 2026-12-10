@@ -1,0 +1,281 @@
+# Persian corpus for task P3.03 (plan/testing.md section 4).
+#
+# Each case gives the raw input text, its normalised form (Arabic yeh and kaf
+# folded to Persian, ZWNJ kept), both digit styles applied to the normalised
+# form, the expected bidi runs for the normalised form, and the expected
+# lint finding codes for the normalised form. Invisible characters are
+# written as YAML escapes so they stay reviewable: \u200C is ZWNJ, \u0640 is
+# tatweel, \u066C is the Persian thousands separator, \u2014 is an em dash
+# and \u2013 is an en dash. The two-line wrap case is a long logical line;
+# wrapping and rendering are checked by the caption goldens in P3.05 and
+# P3.06, while this corpus checks its runs and findings here.
+version: 1
+cases:
+  - id: plain-persian
+    text: 'سلام دنیا'
+    normalized: 'سلام دنیا'
+    digits:
+      persian: 'سلام دنیا'
+      latin: 'سلام دنیا'
+    runs:
+      - { dir: rtl, text: 'سلام دنیا' }
+    findings: []
+
+  - id: zwnj-words
+    text: "می\u200Cخواهم نسخه\u200Cی جدید را ببینم"
+    normalized: "می\u200Cخواهم نسخه\u200Cی جدید را ببینم"
+    digits:
+      persian: "می\u200Cخواهم نسخه\u200Cی جدید را ببینم"
+      latin: "می\u200Cخواهم نسخه\u200Cی جدید را ببینم"
+    runs:
+      - { dir: rtl, text: "می\u200Cخواهم نسخه\u200Cی جدید را ببینم" }
+    findings: []
+
+  - id: arabic-letters
+    text: 'اين يك كتاب است'
+    normalized: 'این یک کتاب است'
+    digits:
+      persian: 'این یک کتاب است'
+      latin: 'این یک کتاب است'
+    runs:
+      - { dir: rtl, text: 'این یک کتاب است' }
+    findings: []
+
+  - id: persian-digits
+    text: 'سال ۱۴۰۰ بود'
+    normalized: 'سال ۱۴۰۰ بود'
+    digits:
+      persian: 'سال ۱۴۰۰ بود'
+      latin: 'سال 1400 بود'
+    runs:
+      - { dir: rtl, text: 'سال ۱۴۰۰ بود' }
+    findings: []
+
+  - id: latin-digits
+    text: 'سال 1400 بود'
+    normalized: 'سال 1400 بود'
+    digits:
+      persian: 'سال ۱۴۰۰ بود'
+      latin: 'سال 1400 بود'
+    runs:
+      - { dir: rtl, text: 'سال ' }
+      - { dir: ltr, text: '1400' }
+      - { dir: rtl, text: ' بود' }
+    findings: []
+
+  - id: latin-term-digits
+    text: "از SQLite3 استفاده می\u200Cکنم"
+    normalized: "از SQLite3 استفاده می\u200Cکنم"
+    digits:
+      persian: "از SQLite3 استفاده می\u200Cکنم"
+      latin: "از SQLite3 استفاده می\u200Cکنم"
+    runs:
+      - { dir: rtl, text: 'از ' }
+      - { dir: ltr, text: 'SQLite3' }
+      - { dir: rtl, text: " استفاده می\u200Cکنم" }
+    findings: []
+
+  - id: windows-version-digits
+    text: 'نسخه Windows 11 آماده است'
+    normalized: 'نسخه Windows 11 آماده است'
+    digits:
+      persian: 'نسخه Windows 11 آماده است'
+      latin: 'نسخه Windows 11 آماده است'
+    runs:
+      - { dir: rtl, text: 'نسخه ' }
+      - { dir: ltr, text: 'Windows 11' }
+      - { dir: rtl, text: ' آماده است' }
+    findings: []
+
+  - id: thousands-separator-persian
+    text: "قیمت ۱\u066C۴۰۰ تومان است"
+    normalized: "قیمت ۱\u066C۴۰۰ تومان است"
+    digits:
+      persian: 'قیمت ۱۴۰۰ تومان است'
+      latin: 'قیمت 1400 تومان است'
+    runs:
+      - { dir: rtl, text: "قیمت ۱\u066C۴۰۰ تومان است" }
+    findings: ['CR-E5201']
+
+  - id: thousands-comma-persian-digits
+    text: 'قیمت ۱,۴۰۰ تومان است'
+    normalized: 'قیمت ۱,۴۰۰ تومان است'
+    digits:
+      persian: 'قیمت ۱۴۰۰ تومان است'
+      latin: 'قیمت 1400 تومان است'
+    runs:
+      - { dir: rtl, text: 'قیمت ۱,۴۰۰ تومان است' }
+    findings: ['CR-E5201']
+
+  - id: latin-term-hard-code
+    text: 'من hard code را دوست دارم'
+    normalized: 'من hard code را دوست دارم'
+    digits:
+      persian: 'من hard code را دوست دارم'
+      latin: 'من hard code را دوست دارم'
+    runs:
+      - { dir: rtl, text: 'من ' }
+      - { dir: ltr, text: 'hard code' }
+      - { dir: rtl, text: ' را دوست دارم' }
+    findings: []
+
+  - id: latin-highlight-inside-run
+    text: 'من skill Superpowers را دوست دارم'
+    normalized: 'من skill Superpowers را دوست دارم'
+    digits:
+      persian: 'من skill Superpowers را دوست دارم'
+      latin: 'من skill Superpowers را دوست دارم'
+    highlight: 'Superpowers'
+    highlightTone: 'blue'
+    runs:
+      - { dir: rtl, text: 'من ' }
+      - dir: ltr
+        text: 'skill Superpowers'
+        highlights:
+          - { text: 'Superpowers', tone: 'blue' }
+      - { dir: rtl, text: ' را دوست دارم' }
+    findings: ['CR-W5203']
+
+  - id: latin-highlight-whole-run
+    text: 'من skill Superpowers را دوست دارم'
+    normalized: 'من skill Superpowers را دوست دارم'
+    digits:
+      persian: 'من skill Superpowers را دوست دارم'
+      latin: 'من skill Superpowers را دوست دارم'
+    highlight: 'skill Superpowers'
+    highlightTone: 'blue'
+    runs:
+      - { dir: rtl, text: 'من ' }
+      - dir: ltr
+        text: 'skill Superpowers'
+        highlights:
+          - { text: 'skill Superpowers', tone: 'blue' }
+      - { dir: rtl, text: ' را دوست دارم' }
+    findings: []
+
+  - id: latin-punctuation-between
+    text: 'من Docker, Kubernetes و SQLite را دارم'
+    normalized: 'من Docker, Kubernetes و SQLite را دارم'
+    digits:
+      persian: 'من Docker, Kubernetes و SQLite را دارم'
+      latin: 'من Docker, Kubernetes و SQLite را دارم'
+    runs:
+      - { dir: rtl, text: 'من ' }
+      - { dir: ltr, text: 'Docker, Kubernetes' }
+      - { dir: rtl, text: ' و ' }
+      - { dir: ltr, text: 'SQLite' }
+      - { dir: rtl, text: ' را دارم' }
+    findings: []
+
+  - id: persian-suffix-tatweel
+    text: "من Docker\u0640ه را دارم"
+    normalized: "من Docker\u0640ه را دارم"
+    digits:
+      persian: "من Docker\u0640ه را دارم"
+      latin: "من Docker\u0640ه را دارم"
+    runs:
+      - { dir: rtl, text: 'من ' }
+      - { dir: ltr, text: 'Docker' }
+      - { dir: rtl, text: "\u0640ه را دارم" }
+    findings: []
+
+  - id: persian-suffix-zwnj-second-word
+    text: "یه agent plan\u200Cت رو"
+    normalized: "یه agent plan\u200Cت رو"
+    digits:
+      persian: "یه agent plan\u200Cت رو"
+      latin: "یه agent plan\u200Cت رو"
+    runs:
+      - { dir: rtl, text: 'یه ' }
+      - { dir: ltr, text: 'agent' }
+      - { dir: rtl, text: ' ' }
+      - { dir: ltr, text: 'plan' }
+      - { dir: rtl, text: "\u200Cت رو" }
+    findings: []
+
+  - id: emoji-after-persian
+    text: 'من خوشحالم 😀'
+    normalized: 'من خوشحالم 😀'
+    digits:
+      persian: 'من خوشحالم 😀'
+      latin: 'من خوشحالم 😀'
+    runs:
+      - { dir: rtl, text: 'من خوشحالم 😀' }
+    findings: []
+
+  - id: trailing-arabic-question-mark
+    text: "آماده\u200Cای؟"
+    normalized: "آماده\u200Cای؟"
+    digits:
+      persian: "آماده\u200Cای؟"
+      latin: "آماده\u200Cای؟"
+    runs:
+      - { dir: rtl, text: "آماده\u200Cای؟" }
+    findings: []
+
+  - id: trailing-exclamation
+    text: 'چه خوب!'
+    normalized: 'چه خوب!'
+    digits:
+      persian: 'چه خوب!'
+      latin: 'چه خوب!'
+    runs:
+      - { dir: rtl, text: 'چه خوب!' }
+    findings: []
+
+  - id: trailing-period
+    text: 'این جمله است.'
+    normalized: 'این جمله است.'
+    digits:
+      persian: 'این جمله است.'
+      latin: 'این جمله است.'
+    runs:
+      - { dir: rtl, text: 'این جمله است.' }
+    findings: []
+
+  - id: latin-trailing-period
+    text: 'من گفتم hello.'
+    normalized: 'من گفتم hello.'
+    digits:
+      persian: 'من گفتم hello.'
+      latin: 'من گفتم hello.'
+    runs:
+      - { dir: rtl, text: 'من گفتم ' }
+      - { dir: ltr, text: 'hello' }
+      - { dir: rtl, text: '.' }
+    findings: []
+
+  - id: em-dash
+    text: "این یک خط است \u2014 ادامه دارد"
+    normalized: "این یک خط است \u2014 ادامه دارد"
+    digits:
+      persian: "این یک خط است \u2014 ادامه دارد"
+      latin: "این یک خط است \u2014 ادامه دارد"
+    runs:
+      - { dir: rtl, text: "این یک خط است \u2014 ادامه دارد" }
+    findings: ['CR-E5202']
+
+  - id: en-dash-between-persian-digits
+    text: "بازه ۱۴۰۰\u2013۱۴۰۱ است"
+    normalized: "بازه ۱۴۰۰\u2013۱۴۰۱ است"
+    digits:
+      persian: "بازه ۱۴۰۰\u2013۱۴۰۱ است"
+      latin: "بازه 1400\u20131401 است"
+    runs:
+      - { dir: rtl, text: "بازه ۱۴۰۰\u2013۱۴۰۱ است" }
+    findings: ['CR-E5202']
+
+  - id: two-line-wrap-long-line
+    text: "من امروز در مورد hard code و ساختن یک نسخه خیلی سریع و امن برای همه صحبت می\u200Cکنم و همه چیز را قدم به قدم توضیح می\u200Cدهم"
+    normalized: "من امروز در مورد hard code و ساختن یک نسخه خیلی سریع و امن برای همه صحبت می\u200Cکنم و همه چیز را قدم به قدم توضیح می\u200Cدهم"
+    digits:
+      persian: "من امروز در مورد hard code و ساختن یک نسخه خیلی سریع و امن برای همه صحبت می\u200Cکنم و همه چیز را قدم به قدم توضیح می\u200Cدهم"
+      latin: "من امروز در مورد hard code و ساختن یک نسخه خیلی سریع و امن برای همه صحبت می\u200Cکنم و همه چیز را قدم به قدم توضیح می\u200Cدهم"
+    runs:
+      - { dir: rtl, text: 'من امروز در مورد ' }
+      - { dir: ltr, text: 'hard code' }
+      - {
+          dir: rtl,
+          text: " و ساختن یک نسخه خیلی سریع و امن برای همه صحبت می\u200Cکنم و همه چیز را قدم به قدم توضیح می\u200Cدهم",
+        }
+    findings: []
