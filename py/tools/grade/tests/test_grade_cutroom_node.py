@@ -7,6 +7,7 @@ path, and an untagged clip for the auto-detect failure.
 """
 
 import io
+import itertools
 import json
 import shutil
 import subprocess
@@ -14,11 +15,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from cutroom_py.node import run  # type: ignore[import-untyped]
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse  # type: ignore[import-untyped]
 from grade.cutroom_node import GradeRequest, grade_handler, main
 from grade.probe import measure_region, probe_color
 from pydantic import ValidationError
+
+from cutroom_py.node import run  # type: ignore[import-untyped]
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse  # type: ignore[import-untyped]
 
 needs_ffmpeg = pytest.mark.skipif(
     shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
@@ -94,6 +96,19 @@ def clips(tmp_path: Path) -> dict[str, Path]:
             extra=["-metadata:s:v:0", "com.apple.proapps.imageFormat=Apple Log"],
         ),
         "plain": _clip(tmp_path, "plain.mp4", "#808080"),
+        "hlg_red": _clip(
+            tmp_path, "hlg_red.mkv", "red",
+            "setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv",
+            pix_fmt="yuv420p10le",
+        ),
+        "apple_red": _clip(
+            tmp_path, "apple_red.mkv", "red", "", pix_fmt="yuv420p10le",
+            extra=["-metadata:s:v:0", "com.apple.proapps.imageFormat=Apple Log"],
+        ),
+        "slog709": _clip(
+            tmp_path, "slog.mkv", "#808080", tags709,
+            extra=["-metadata:s:v:0", "camera=S-Log3"],
+        ),
     }
 
 
@@ -183,6 +198,12 @@ def test_grade_rec709_saturation_zero_desaturates(tmp_path: Path, clips: dict[st
     red, green, blue = _mean_rgb(out_path)
     assert abs(red - green) < 4
     assert abs(green - blue) < 4
+    # Desaturated red lands at its luma level, not merely at some
+    # equal-channel grey: the graded centre measures limited-range
+    # Y about 76 of 255 for this tagged red fixture (the exact
+    # 0.2126 coefficient is pinned at unit level in test_lut.py).
+    stats = measure_region(out_path, 0.2, (16, 16, 32, 32), 8)
+    assert stats.yavg == pytest.approx(76, abs=6)
     assert _frame_count(out_path) == 10
     meta = probe_color(out_path)
     assert meta.color_transfer == "bt709"
@@ -253,7 +274,89 @@ def test_grade_apple_log_agx_lifts_mid_grey(tmp_path: Path, clips: dict[str, Pat
 
 
 @needs_ffmpeg
-def test_grade_apple_log_denoise_calms_temporal_noise(tmp_path: Path, clips: dict[str, Path]) -> None:
+def test_grade_hlg_saturated_red_stays_red(tmp_path: Path, clips: dict[str, Path]) -> None:
+    """An HLG saturated-red clip grades red-dominant through the technical base.
+
+    Grey HLG fixtures cannot catch a permuted BT.2020-to-709 matrix
+    row; saturated red must keep R far above G and B.
+
+    Args:
+        tmp_path: Pytest temp directory.
+        clips: The generated fixture clips.
+    """
+    request = _request(tmp_path, "video", clips["hlg_red"], {})
+    result = grade_handler(GradeRequest(), request)
+    red, green, blue = _mean_rgb(Path(result.outputs["graded"]))
+    assert red > 150
+    assert green < 100
+    assert blue < 100
+    assert red - green > 80
+
+
+@needs_ffmpeg
+def test_grade_apple_log_saturated_red_stays_red(
+    tmp_path: Path, clips: dict[str, Path]
+) -> None:
+    """An Apple Log saturated-red clip stays red-dominant through AgX.
+
+    Args:
+        tmp_path: Pytest temp directory.
+        clips: The generated fixture clips.
+    """
+    request = _request(tmp_path, "video", clips["apple_red"], {"exposureStops": 1.0})
+    result = grade_handler(GradeRequest(exposure_stops=1.0), request)
+    red, green, blue = _mean_rgb(Path(result.outputs["graded"]))
+    assert red > green + 25
+    assert red > blue + 25
+
+
+@needs_ffmpeg
+def test_grade_slog_tagged_bt709_auto_is_cr_e3401(
+    tmp_path: Path, clips: dict[str, Path]
+) -> None:
+    """Auto on a bt709 S-Log-tagged clip is CR-E3401, never a silent Rec.709 grade.
+
+    Args:
+        tmp_path: Pytest temp directory.
+        clips: The generated fixture clips.
+    """
+    request = _request(tmp_path, "video", clips["slog709"], {})
+    result = grade_handler(GradeRequest(), request)
+    assert result.outputs == {}
+    assert [f.code for f in result.findings] == ["CR-E3401"]
+
+
+@needs_ffmpeg
+def test_grade_empty_matte_falls_back_to_centre_box(
+    tmp_path: Path, clips: dict[str, Path]
+) -> None:
+    """An all-black matte falls back to the centre box instead of crashing.
+
+    The dark clip centre is below the preset skin minimum, so the
+    fallback still reports CR-W3401 and the graded file lands under
+    its final name.
+
+    Args:
+        tmp_path: Pytest temp directory.
+        clips: The generated fixture clips.
+    """
+    matte = tmp_path / "empty-matte.mkv"
+    _run_ffmpeg([
+        "-f", "lavfi", "-i", "color=c=black:s=64x64:r=25:d=0.4",
+        "-c:v", "ffv1", "-pix_fmt", "gray", "-y", str(matte),
+    ])
+    request = _request(
+        tmp_path, "video", clips["dark709"], {}, extra_inputs={"matte": str(matte)}
+    )
+    result = grade_handler(GradeRequest(), request)
+    assert Path(result.outputs["graded"]).is_file()
+    assert [f.code for f in result.findings] == ["CR-W3401"] * 3
+
+
+@needs_ffmpeg
+def test_grade_apple_log_denoise_calms_temporal_noise(
+    tmp_path: Path, clips: dict[str, Path]
+) -> None:
     """Denoise on the Apple Log path reduces frame-to-frame noise.
 
     Args:
@@ -278,34 +381,45 @@ def test_grade_apple_log_denoise_calms_temporal_noise(tmp_path: Path, clips: dic
         Returns:
             Mean absolute YAVG delta over the clip.
         """
-        values = [measure_region(path, t, (16, 16, 32, 32), 10).yavg for t in (0.08, 0.16, 0.24, 0.32)]
-        return sum(abs(b - a) for a, b in zip(values, values[1:], strict=False)) / (len(values) - 1)
+        values = [
+            measure_region(path, t, (16, 16, 32, 32), 10).yavg
+            for t in (0.08, 0.16, 0.24, 0.32)
+        ]
+        return sum(abs(b - a) for a, b in itertools.pairwise(values)) / (len(values) - 1)
 
-    plain = _request(tmp_path / "plain", "video", noisy, {"denoise": False})
-    denied = grade_handler(GradeRequest(denoise=False), plain)
-    smoothed = _request(tmp_path / "smooth", "video", noisy, {"denoise": True})
-    allowed = grade_handler(GradeRequest(denoise=True), smoothed)
-    assert temporal_jitter(Path(allowed.outputs["graded"])) < temporal_jitter(Path(denied.outputs["graded"]))
+    plain = _request(tmp_path / "plain", "video", noisy, {"denoise": "off"})
+    denied = grade_handler(GradeRequest(denoise="off"), plain)
+    smoothed = _request(tmp_path / "smooth", "video", noisy, {"denoise": "on"})
+    allowed = grade_handler(GradeRequest(denoise="on"), smoothed)
+    allowed_jitter = temporal_jitter(Path(allowed.outputs["graded"]))
+    denied_jitter = temporal_jitter(Path(denied.outputs["graded"]))
+    assert allowed_jitter < denied_jitter
 
 
 @needs_ffmpeg
 def test_grade_skin_check_flags_dark_face(tmp_path: Path, clips: dict[str, Path]) -> None:
-    """A dark graded clip flags CR-W3401 with its measured skin luma.
+    """A graded clip outside the preset skin range flags CR-W3401.
+
+    The dark clip luma (about 0.12) sits below the narrowed preset
+    minimum of 0.3, so the finding reports the measured luma and the
+    range it missed.
 
     Args:
         tmp_path: Pytest temp directory.
         clips: The generated fixture clips.
     """
-    request = _request(tmp_path, "video", clips["dark709"], {"skinLumaMax": 0.2})
-    result = grade_handler(GradeRequest(skin_luma_max=0.2), request)
+    request = _request(
+        tmp_path, "video", clips["dark709"], {"skinLumaMin": 0.3, "skinLumaMax": 0.75}
+    )
+    result = grade_handler(GradeRequest(skin_luma_min=0.3), request)
     assert result.findings, "expected a skin finding"
     finding = result.findings[0]
     assert finding.code == "CR-W3401"
     assert finding.severity.value == "warning"
     assert finding.data is not None
-    assert finding.data["skinLuma"] < 0.2
-    assert finding.data["skinLumaMin"] == pytest.approx(0.35)
-    assert finding.data["skinLumaMax"] == pytest.approx(0.2)
+    assert finding.data["skinLuma"] < 0.3
+    assert finding.data["skinLumaMin"] == pytest.approx(0.3)
+    assert finding.data["skinLumaMax"] == pytest.approx(0.75)
 
 
 @needs_ffmpeg
@@ -334,7 +448,10 @@ def test_grade_skin_region_from_matte(tmp_path: Path, clips: dict[str, Path]) ->
         clips: The generated fixture clips.
     """
     tagged = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
-    face = _clip(tmp_path, "face.mp4", "black", f"drawbox=x=42:y=4:w=18:h=24:color=#e0e0e0:t=fill,{tags709}")
+    face = _clip(
+        tmp_path, "face.mp4", "black",
+        f"drawbox=x=42:y=4:w=18:h=24:color=#e0e0e0:t=fill,{tagged}",
+    )
     matte = tmp_path / "matte.mkv"
     _run_ffmpeg([
         "-f", "lavfi", "-i", "color=c=black:s=64x64:r=25:d=0.4",
@@ -345,13 +462,16 @@ def test_grade_skin_region_from_matte(tmp_path: Path, clips: dict[str, Path]) ->
         tmp_path, "video", face, {"skinLumaMax": 0.5}, extra_inputs={"matte": str(matte)},
     )
     result = grade_handler(GradeRequest(skin_luma_max=0.5), request)
-    assert [f.code for f in result.findings] == ["CR-W3401"]
+    # One finding per sampled timestamp (10/50/90 percent), all bright.
+    assert [f.code for f in result.findings] == ["CR-W3401"] * 3
     assert result.findings[0].data is not None
     assert result.findings[0].data["skinLuma"] > 0.5
 
 
 @needs_ffmpeg
-def test_grade_untagged_auto_fails_but_explicit_rec709_works(tmp_path: Path, clips: dict[str, Path]) -> None:
+def test_grade_untagged_auto_fails_but_explicit_rec709_works(
+    tmp_path: Path, clips: dict[str, Path]
+) -> None:
     """Auto on an untagged clip is CR-E3401; explicit rec709 grades it.
 
     Args:
@@ -407,7 +527,7 @@ def test_grade_handler_without_video_input_raises(tmp_path: Path) -> None:
 
 
 def test_grade_request_rejects_inverted_skin_range() -> None:
-    """skinLumaMin above skinLumaMax fails params validation."""
+    """SkinLumaMin above skinLumaMax fails params validation."""
     with pytest.raises(ValidationError):
         GradeRequest(skin_luma_min=0.8, skin_luma_max=0.2)
 
@@ -415,7 +535,9 @@ def test_grade_request_rejects_inverted_skin_range() -> None:
 def test_grade_request_rejects_out_of_bounds_skin_region() -> None:
     """A skin region spilling outside the frame fails validation."""
     with pytest.raises(ValidationError):
-        GradeRequest.model_validate({"skinRegion": {"x": 0.8, "y": 0.0, "width": 0.5, "height": 0.5}})
+        GradeRequest.model_validate(
+            {"skinRegion": {"x": 0.8, "y": 0.0, "width": 0.5, "height": 0.5}}
+        )
 
 
 def test_grade_request_defaults_are_neutral() -> None:
@@ -429,12 +551,14 @@ def test_grade_request_defaults_are_neutral() -> None:
     assert params.s_curve_gain == 1.0
     assert params.warm_skin == 0.0
     assert params.exposure_stops == 0.0
-    assert params.denoise is None
+    assert params.denoise == "auto"
     assert params.skin_region is None
 
 
 @needs_ffmpeg
-def test_run_grade_round_trips_one_request_to_one_response(tmp_path: Path, clips: dict[str, Path]) -> None:
+def test_run_grade_round_trips_one_request_to_one_response(
+    tmp_path: Path, clips: dict[str, Path]
+) -> None:
     """Dispatching one stdin request writes one stdout response with exit 0.
 
     Args:
@@ -454,7 +578,9 @@ def test_run_grade_round_trips_one_request_to_one_response(tmp_path: Path, clips
 
 
 @needs_ffmpeg
-def test_run_grade_unknown_colour_returns_one_error_finding(tmp_path: Path, clips: dict[str, Path]) -> None:
+def test_run_grade_unknown_colour_returns_one_error_finding(
+    tmp_path: Path, clips: dict[str, Path]
+) -> None:
     """An undetectable input colour returns exit 1 with CR-E3401.
 
     Args:

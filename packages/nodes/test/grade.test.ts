@@ -1,20 +1,18 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
+import { runBridgeNode } from '@cutroom/bridge';
 import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
 import { CutroomError } from '@cutroom/core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import type { GradeParams } from '../src/grade.js';
-import {
-  GRADE_MEMORY_MB,
-  GradeParamsSchema,
-  createGradeNode,
-  gradeNode,
-} from '../src/grade.js';
+import { GRADE_MEMORY_MB, GradeParamsSchema, createGradeNode, gradeNode } from '../src/grade.js';
 
 /**
  * Tests for the `grade` node kind (task P4.05): params defaults and
@@ -143,7 +141,7 @@ describe('GradeParamsSchema', () => {
       sCurveGain: 1,
       warmSkin: 0,
       exposureStops: 0,
-      denoise: null,
+      denoise: 'auto',
       skinLumaMin: 0.35,
       skinLumaMax: 0.75,
       skinRegion: null,
@@ -157,7 +155,7 @@ describe('GradeParamsSchema', () => {
         lut: 'looks/base.cube',
         saturation: 0.85,
         exposureStops: 4,
-        denoise: true,
+        denoise: 'on',
         skinRegion: { x: 0.4, y: 0.1, width: 0.2, height: 0.25 },
       }),
     ).toMatchObject({
@@ -165,7 +163,7 @@ describe('GradeParamsSchema', () => {
       lut: 'looks/base.cube',
       saturation: 0.85,
       exposureStops: 4,
-      denoise: true,
+      denoise: 'on',
       skinRegion: { x: 0.4, y: 0.1, width: 0.2, height: 0.25 },
     });
   });
@@ -196,9 +194,17 @@ describe('grade node kind', () => {
     expect(gradeNode.inputs).toEqual({ video: 'video' });
     expect(gradeNode.outputs).toEqual({ graded: 'video' });
     expect(gradeNode.resources.heavy).toBe(true);
+    // CPU-only tool: declaring gpu would take the machine GPU lock
+    // for the whole grade and block real GPU work (constitution C9).
+    expect(gradeNode.resources.gpu).toBeUndefined();
     expect(gradeNode.resources.memoryMb).toBe(GRADE_MEMORY_MB);
     expect(gradeNode.resources.decoders4k).toBe(1);
     expect(gradeNode.deterministic).toBe(true);
+  });
+
+  it('documents exposureStops as HLG and Apple Log only in the schema', () => {
+    const schemaText = JSON.stringify(z.toJSONSchema(GradeParamsSchema));
+    expect(schemaText).toContain('ignored for Rec.709');
   });
 
   it('runs the grade operation, forwards findings and stamps the graded asset', async () => {
@@ -286,7 +292,7 @@ describe('grade node kind', () => {
     const error = await captureCutroomError(createGradeNode(runner).execute(context));
 
     expect(error.finding.code).toBe('CR-E2001');
-    expect(error.finding.message).toContain('no "graded" output');
+    expect(error.finding.message).toContain('without a "graded" output');
   });
 
   it('throws CR-E2001 without calling the tool when no video input is wired', async () => {
@@ -323,11 +329,21 @@ beforeAll(() => {
   const generated = spawnSync(
     'ffmpeg',
     [
-      '-nostdin', '-v', 'error',
-      '-f', 'lavfi', '-i', 'color=c=#101010:s=64x64:r=25:d=0.4',
-      '-vf', 'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
-      '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
-      '-y', darkClipPath,
+      '-nostdin',
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=#101010:s=64x64:r=25:d=0.4',
+      '-vf',
+      'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-y',
+      darkClipPath,
     ],
     { encoding: 'utf8', timeout: 120_000 },
   );
@@ -339,60 +355,68 @@ afterAll(() => {
 });
 
 describe('grade node with the real bridge', () => {
-  it(
-    'grades a dark Rec.709 clip and forwards the CR-W3401 skin warning',
-    async () => {
-      mkdirSync(join(realScratchDir, 'out'), { recursive: true });
-      mkdirSync(join(realScratchDir, 'tmp'), { recursive: true });
-      const findings: Finding[] = [];
-      const log: Logger = {
-        debug: () => undefined,
-        info: () => undefined,
-        warn: () => undefined,
-        error: () => undefined,
-      };
-      const context: NodeContext<GradeParams> = {
-        params: GradeParamsSchema.parse({ skinCheck: true }),
-        inputs: {
-          video: {
-            key: 'dark-clip-key',
-            type: 'video',
-            path: darkClipPath,
-            sha256: 'b'.repeat(64),
-            bytes: 10,
-            producedBy: { node: 'ingest', kind: 'ingest', kindVersion: '1', inputs: [] },
-          },
+  it('grades a dark Rec.709 clip and forwards the CR-W3401 skin warning', async () => {
+    mkdirSync(join(realScratchDir, 'out'), { recursive: true });
+    mkdirSync(join(realScratchDir, 'tmp'), { recursive: true });
+    const findings: Finding[] = [];
+    const log: Logger = {
+      debug: () => undefined,
+      info: () => undefined,
+      warn: () => undefined,
+      error: () => undefined,
+    };
+    const context: NodeContext<GradeParams> = {
+      params: GradeParamsSchema.parse({ skinCheck: true }),
+      inputs: {
+        video: {
+          key: 'dark-clip-key',
+          type: 'video',
+          path: darkClipPath,
+          sha256: 'b'.repeat(64),
+          bytes: 10,
+          producedBy: { node: 'ingest', kind: 'ingest', kindVersion: '1', inputs: [] },
         },
-        tmpDir: join(realScratchDir, 'tmp'),
-        outDir: join(realScratchDir, 'out'),
-        rate: { num: 25, den: 1 },
-        log,
-        signal: new AbortController().signal,
-        findings: {
-          add: (findingToAdd: Finding): void => {
-            findings.push(findingToAdd);
-          },
+      },
+      tmpDir: join(realScratchDir, 'tmp'),
+      outDir: join(realScratchDir, 'out'),
+      rate: { num: 25, den: 1 },
+      log,
+      signal: new AbortController().signal,
+      findings: {
+        add: (findingToAdd: Finding): void => {
+          findings.push(findingToAdd);
         },
-        locks: fakeLocks,
-      };
+      },
+      locks: fakeLocks,
+    };
 
-      const assets = await gradeNode.execute(context);
+    // The bridge runner resolves `py/tools/<tool>` from its cwd, so
+    // the real run pins the repository root (the align real test's
+    // pattern); the default node runner inherits the caller's cwd.
+    const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+    const assets = await createGradeNode((options) =>
+      runBridgeNode({ ...options, cwd: repoRoot }),
+    ).execute(context);
 
-      expect(existsSync(assets.graded.path)).toBe(true);
-      const skinFindings = findings.filter((item) => item.code === 'CR-W3401');
-      expect(skinFindings).toHaveLength(3);
-      expect(skinFindings[0]?.severity).toBe('warning');
-      const probe = spawnSync(
-        'ffprobe',
-        [
-          '-v', 'error', '-select_streams', 'v:0',
-          '-show_entries', 'stream=color_transfer',
-          '-of', 'csv=p=0', assets.graded.path,
-        ],
-        { encoding: 'utf8', timeout: 120_000 },
-      );
-      expect(probe.stdout.trim()).toBe('bt709');
-    },
-    300_000,
-  );
+    expect(existsSync(assets.graded.path)).toBe(true);
+    const skinFindings = findings.filter((item) => item.code === 'CR-W3401');
+    expect(skinFindings).toHaveLength(3);
+    expect(skinFindings[0]?.severity).toBe('warning');
+    const probe = spawnSync(
+      'ffprobe',
+      [
+        '-v',
+        'error',
+        '-select_streams',
+        'v:0',
+        '-show_entries',
+        'stream=color_transfer',
+        '-of',
+        'csv=p=0',
+        assets.graded.path,
+      ],
+      { encoding: 'utf8', timeout: 120_000 },
+    );
+    expect(probe.stdout.trim()).toBe('bt709');
+  }, 300_000);
 });

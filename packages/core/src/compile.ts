@@ -190,7 +190,6 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     input: { name: 'timeline', type: 'timeline' },
     output: { name: 'timeline', type: 'timeline' },
     memoryMb: 1024,
-    gpu: 'optional',
   },
   base: {
     input: { name: 'timeline', type: 'timeline' },

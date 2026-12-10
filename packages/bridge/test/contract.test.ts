@@ -231,7 +231,7 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
         sCurveGain: z.number().min(0).max(3).default(1),
         warmSkin: z.number().min(0).max(1).default(0),
         exposureStops: z.number().min(-6).max(6).default(0),
-        denoise: z.boolean().nullable().default(null),
+        denoise: z.enum(['auto', 'on', 'off']).default('auto'),
         skinLumaMin: z.number().min(0).max(1).default(0.35),
         skinLumaMax: z.number().min(0).max(1).default(0.75),
         skinRegion: z

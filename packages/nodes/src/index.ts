@@ -65,3 +65,11 @@ export {
   voiceEnhanceNode,
 } from './voice-enhance.js';
 export type { VoiceEnhanceBridgeRunner, VoiceEnhanceParams } from './voice-enhance.js';
+export {
+  GRADE_MEMORY_MB,
+  GradeParamsSchema,
+  SkinRegionSchema,
+  createGradeNode,
+  gradeNode,
+} from './grade.js';
+export type { GradeBridgeRunner, GradeParams, SkinRegion } from './grade.js';

@@ -1,0 +1,28 @@
+# grade
+
+Colour grading behind the Cutroom bridge (task P4.05): the `grade`
+operation detects the input colour space (Rec.709, HLG, Apple Log),
+bakes the technical base plus preset look into one LUT, encodes the
+graded picture, and flags out-of-range skin luma as `CR-W3401`. The
+`check` operation is the port of Studio's `grade_check.py`: regional
+luma deltas between a preview and a final, with the JSON report and
+optional waveform/vectorscope stills.
+
+Behaviour notes:
+
+- Apple Log linearises through Apple's published inverse curve and
+  tone maps through AgX at the caller's exposure (the reel 11 night
+  lesson of 2026-11-18: measure the face first, then lift in linear
+  light). HLG uses the BT.2100 inverse OETF with a technical base and
+  a long shoulder (2026-11-16). Rec.709 takes the look directly.
+- The look is shared across kinds (correct, then style): series-kit
+  S-curve, saturation around Rec.709 luma, warm midtone tint for skin.
+- Apple Log grades get light 16-bit `hqdn3d` denoise before grading
+  unless the preset forces it off (2026-11-04).
+- `exposureStops` is linear-light exposure before the tone map and
+  applies only to the HLG and Apple Log bases; Rec.709 input is
+  already display-referred, so the value is ignored there.
+- A bare S-Log or V-Log hint (no Apple Log tag) is undetectable and
+  fails with `CR-E3401` instead of silently grading as Rec.709.
+
+Run the tests from `py/` with `uv run --project tools/grade pytest tools/grade/tests`.

@@ -13,9 +13,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest  # type: ignore[import-untyped]
 from grade.cutroom_node import CheckRegion, CheckRequest, check_handler
 from pydantic import ValidationError
+
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest  # type: ignore[import-untyped]
 
 needs_ffmpeg = pytest.mark.skipif(
     shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
@@ -150,7 +151,9 @@ def test_check_exposure_delta_flags_cr_w3402(tmp_path: Path, clips: dict[str, Pa
 
 
 @needs_ffmpeg
-def test_check_eight_bit_vs_ten_bit_identical_grey_passes(tmp_path: Path, clips: dict[str, Path]) -> None:
+def test_check_eight_bit_vs_ten_bit_identical_grey_passes(
+    tmp_path: Path, clips: dict[str, Path]
+) -> None:
     """Identical grey in 8-bit and 10-bit normalises to ~0 delta and passes.
 
     Args:

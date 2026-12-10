@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 from grade.probe import (
+    ColorMetadata,
     InputColourError,
     crop_pixels,
     detect_input_colour,
@@ -30,7 +31,9 @@ needs_ffmpeg = pytest.mark.skipif(
 )
 
 
-def _clip(directory: Path, name: str, vf: str, extra_args: list[str], pix_fmt: str = "yuv420p") -> Path:
+def _clip(
+    directory: Path, name: str, vf: str, extra_args: list[str], pix_fmt: str = "yuv420p"
+) -> Path:
     """Generate one small solid-colour clip with the given colour tagging.
 
     Args:
@@ -65,7 +68,7 @@ def clips(tmp_path: Path) -> dict[str, Path]:
         tmp_path: Pytest temp directory for the clips.
 
     Returns:
-        Mapping of clip kind to path: rec709, hlg, apple_log, untagged.
+        Mapping of clip kind to path: rec709, hlg, apple_log, untagged, slog709.
     """
     return {
         "rec709": _clip(
@@ -79,10 +82,16 @@ def clips(tmp_path: Path) -> dict[str, Path]:
             [], pix_fmt="yuv420p10le",
         ),
         "apple_log": _clip(
-            tmp_path, "apple.mkv", "", ["-metadata:s:v:0", "com.apple.proapps.imageFormat=Apple Log"],
+            tmp_path, "apple.mkv", "",
+            ["-metadata:s:v:0", "com.apple.proapps.imageFormat=Apple Log"],
             pix_fmt="yuv420p10le",
         ),
         "untagged": _clip(tmp_path, "plain.mp4", "", []),
+        "slog709": _clip(
+            tmp_path, "slog.mkv",
+            "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
+            ["-metadata:s:v:0", "camera=S-Log3"],
+        ),
     }
 
 
@@ -140,6 +149,65 @@ def test_probe_untagged_is_undetectable(clips: dict[str, Path]) -> None:
     """
     meta = probe_color(clips["untagged"])
     with pytest.raises(InputColourError, match="could not"):
+        detect_input_colour(meta)
+
+
+def _metadata(transfer: str, tags: dict[str, str]) -> ColorMetadata:
+    """Build bare Rec.709-style metadata for detection branch tests.
+
+    Args:
+        transfer: Colour transfer tag under test.
+        tags: Stream tags under test.
+
+    Returns:
+        Metadata with the given transfer and tags, Rec.709 otherwise.
+    """
+    return ColorMetadata(
+        width=64,
+        height=64,
+        pixel_format="yuv420p",
+        color_range="tv",
+        color_space="bt709",
+        color_transfer=transfer,
+        color_primaries="bt709",
+        bit_depth=8,
+        expected_transform="",
+        tags=tags,
+    )
+
+
+def test_detect_bare_slog_or_vlog_hint_on_bt709_is_undetectable() -> None:
+    """A bt709-tagged file with an S-Log/V-Log hint must not grade as Rec.709."""
+    with pytest.raises(InputColourError, match="log hint"):
+        detect_input_colour(_metadata("bt709", {"camera": "S-Log3"}))
+    with pytest.raises(InputColourError, match="log hint"):
+        detect_input_colour(_metadata("bt709", {"camera": "V-Log"}))
+    with pytest.raises(InputColourError, match="log hint"):
+        detect_input_colour(_metadata("slog3", {}))
+
+
+def test_detect_apple_log_tag_wins_over_bare_log_hint() -> None:
+    """Only an Apple Log tag proves Apple Log, even beside other hints."""
+    meta = _metadata("bt709", {"imageFormat": "Apple Log", "camera": "S-Log3"})
+    assert detect_input_colour(meta) == "apple-log"
+
+
+def test_detect_pq_transfer_is_unsupported() -> None:
+    """A PQ transfer raises the unsupported-colour error for auto."""
+    with pytest.raises(InputColourError, match="PQ"):
+        detect_input_colour(_metadata("smpte2084", {}))
+
+
+@needs_ffmpeg
+def test_probe_slog_tagged_bt709_clip_is_undetectable(clips: dict[str, Path]) -> None:
+    """A real bt709 clip carrying an S-Log tag raises for auto detection.
+
+    Args:
+        clips: The generated tagged clips.
+    """
+    meta = probe_color(clips["slog709"])
+    assert meta.color_transfer == "bt709"
+    with pytest.raises(InputColourError, match="log hint"):
         detect_input_colour(meta)
 
 

@@ -15,8 +15,8 @@ from grade.lut import (
     LUT_SIZE,
     aces_tone_map,
     agx_tone_map,
-    apply_look,
     apple_log_to_linear,
+    apply_look,
     bake_lut,
     hlg_to_linear_709,
     s_curve,
@@ -64,6 +64,47 @@ def test_hlg_grey_linearises_through_oetf_and_ootf() -> None:
     """
     linear = hlg_to_linear_709(np.array([[0.75, 0.75, 0.75]]))
     assert linear[0] == pytest.approx([0.217, 0.217, 0.217], abs=0.003)
+
+
+def test_hlg_saturated_primaries_keep_channel_identity() -> None:
+    """Pure HLG primaries land on their own Rec.709 channels, not a permutation.
+
+    Hand-computed per primary: code 1 linearises to 1.0 through the
+    inverse OETF; the OOTF multiplies by scene-luma ** 0.15 (red
+    0.8183, green 0.9434, blue 0.6546 for a unit primary); the
+    BT.2020-to-709 matrix then gives red (1.3588, 0, 0) (negative
+    lobes clipped), green (0, 1.0687, 0) and blue (0, 0, 0.7323).
+    Grey cannot catch a swapped matrix row; these primaries can.
+    """
+    out = hlg_to_linear_709(np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]))
+    assert out[0] == pytest.approx([1.3588, 0.0, 0.0], abs=0.01)
+    assert out[1] == pytest.approx([0.0, 1.0687, 0.0], abs=0.01)
+    assert out[2] == pytest.approx([0.0, 0.0, 0.7323], abs=0.01)
+
+
+def test_apple_log_saturated_channels_linearise_independently() -> None:
+    """Distinct Apple Log codes linearise per channel (high branch values).
+
+    Hand-computed from 2 ** ((v - 0.69336945) / 0.08550479) - 0.00964052:
+    0.25 -> 0.0178, 0.5 -> 0.1989, 0.75 -> 1.5730.
+    """
+    linear = apple_log_to_linear(np.array([[0.25, 0.5, 0.75]]))
+    assert linear[0] == pytest.approx([0.0178, 0.1989, 1.5730], abs=0.005)
+
+
+def test_agx_saturated_skin_tone_keeps_channel_order() -> None:
+    """Linear skin (0.18, 0.08, 0.05) tone maps to (0.5005, 0.3567, 0.2842).
+
+    Hand-computed through the AgX inset matrix, the log2 stretch to
+    0..1 over (-12.47393, 4.026069), the sigmoid polynomial, the
+    2.2 power and the outset matrix; a permuted AgX row swaps the
+    result channels and fails this.
+    """
+    out = agx_tone_map(np.array([[0.18, 0.08, 0.05]]))
+    assert out[0] == pytest.approx([0.5005, 0.3567, 0.2842], abs=0.002)
+    # A pure red linear primary stays on the red channel only.
+    red = agx_tone_map(np.array([[0.18, 0.0, 0.0]]))
+    assert red[0] == pytest.approx([0.5049, 0.0, 0.0], abs=0.002)
 
 
 def test_aces_tone_map_endpoints() -> None:
@@ -120,12 +161,35 @@ def test_bake_lut_rec709_neutral_is_the_identity_cube(tmp_path: Path) -> None:
     assert lines[-1] == "1.000000 1.000000 1.000000"
 
 
+def test_bake_lut_rec709_cube_rows_follow_red_fastest_order(tmp_path: Path) -> None:
+    """Every neutral Rec.709 cube row is its own input (r fastest, then g, then b).
+
+    The .cube order lut3d expects varies red fastest; a permuted
+    bake (for example blue fastest) passes first/last-line checks
+    but moves saturated colours, so all 65^3 rows are compared.
+    """
+    path = tmp_path / "rec709-order.cube"
+    bake_lut(path, "rec709", exposure_stops=0.0, saturation=1.0, s_curve_gain=1.0, warm_skin=0.0)
+    rows = np.loadtxt(path, skiprows=2)
+    assert rows.shape == (LUT_SIZE**3, 3)
+    indices = np.arange(LUT_SIZE**3)
+    red = (indices % LUT_SIZE) / (LUT_SIZE - 1)
+    green = ((indices // LUT_SIZE) % LUT_SIZE) / (LUT_SIZE - 1)
+    blue = (indices // LUT_SIZE**2) / (LUT_SIZE - 1)
+    expected = np.stack([red, green, blue], axis=1)
+    # Rows are written at 6 decimal places, so identity holds to 1e-6.
+    assert np.max(np.abs(rows - expected)) < 1e-6
+
+
 def test_bake_lut_apple_log_lifts_with_exposure(tmp_path: Path) -> None:
     """More exposure stops bake a brighter Apple Log LUT at mid grey."""
     def middle_value(stops: float) -> float:
         """Read the R output at the cube centre for one exposure."""
         path = tmp_path / f"apple_{stops}.cube"
-        bake_lut(path, "apple-log", exposure_stops=stops, saturation=1.0, s_curve_gain=1.0, warm_skin=0.0)
+        bake_lut(
+            path, "apple-log", exposure_stops=stops,
+            saturation=1.0, s_curve_gain=1.0, warm_skin=0.0,
+        )
         rows = path.read_text(encoding="utf-8").splitlines()[2:]
         centre = rows[len(rows) // 2]
         return float(centre.split()[0])
