@@ -53,6 +53,9 @@ import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
  * `pinFrames`: a pinned edge replaces the measured edge for that side
  * and is still gated by `expect`/`expectFrames`, so a pin encodes a
  * decided edge instead of silently changing the measurement rule.
+ * The plan and the report carry `inPinned`/`outPinned` and a null
+ * onset/offset on a pinned side, so a decided edge is never
+ * presented as measured speech.
  *
  * Runs past 50 lines in `execute` on purpose, like `ingest` and
  * `proxy`: one dispatch must resolve sources, measure every distinct
@@ -296,17 +299,21 @@ export interface PlannedSegment {
   inSeconds: number;
   /** Final out time in seconds at the timeline rate. */
   outSeconds: number;
+  /** Whether the in edge came from an operator pin, not a measurement. */
+  inPinned: boolean;
+  /** Whether the out edge came from an operator pin, not a measurement. */
+  outPinned: boolean;
   /**
-   * First qualifying speech onset in seconds. When the in edge is
-   * pinned this is the pinned in time instead (no span is selected
-   * for a pinned side), so the field stays a number.
+   * First qualifying speech onset in seconds, or null when the in
+   * edge is pinned (no span is selected for a pinned side, so there
+   * is no measured onset to report).
    */
-  firstOnsetSeconds: number;
+  firstOnsetSeconds: number | null;
   /**
-   * Last qualifying speech offset in seconds. When the out edge is
-   * pinned this is the pinned out time instead.
+   * Last qualifying speech offset in seconds, or null when the out
+   * edge is pinned.
    */
-  lastOffsetSeconds: number;
+  lastOffsetSeconds: number | null;
   /** Search-window start frame after skips. */
   windowStartFrame: number;
   /** Search-window end frame after skips. */
@@ -449,7 +456,8 @@ function expectedEdgeFailure(
  * @returns The planned segment with its final (measured or pinned) edges.
  * @throws {CutroomError} CR-E3201 when no speech sits in the window or
  *   a final edge falls outside its expected range or point frames;
- *   CR-E3003 for an invalid window, skip, handle, expect range or pin;
+ *   CR-E3003 for an invalid window, skip, handle, expect range,
+ *   expectFrames span or pin;
  *   CR-E1001 for an invalid rate or duration (from the time helpers).
  */
 export function planSegmentEdges(
@@ -466,6 +474,26 @@ export function planSegmentEdges(
   assertFrameCount(handles.handleOutFrames, 'handleOutFrames', segment.id);
   assertExpectRange(segment.expect?.in, 'expect.in', segment.id);
   assertExpectRange(segment.expect?.out, 'expect.out', segment.id);
+  // Direct planner callers can hand in any frame pair, so the point
+  // span gets the same whole/non-negative/start-before-end proof as
+  // every other frame input instead of a misleading CR-E3201 later.
+  if (segment.expectFrames !== undefined) {
+    assertFrameCount(segment.expectFrames.startFrame, 'expectFrames.startFrame', segment.id);
+    assertFrameCount(segment.expectFrames.endFrame, 'expectFrames.endFrame', segment.id);
+    if (segment.expectFrames.startFrame >= segment.expectFrames.endFrame) {
+      throw cutPlanFailure(
+        'CR-E3003',
+        `Segment "${segment.id}" has an invalid expectFrames span: start ${String(segment.expectFrames.startFrame)} frames is not before end ${String(segment.expectFrames.endFrame)} frames.`,
+        'Set expectFrames.startFrame below expectFrames.endFrame.',
+        {
+          segment: segment.id,
+          field: 'expectFrames',
+          startFrame: segment.expectFrames.startFrame,
+          endFrame: segment.expectFrames.endFrame,
+        },
+      );
+    }
+  }
   const pinnedInFrame = segment.pinFrames?.inFrame;
   const pinnedOutFrame = segment.pinFrames?.outFrame;
   if (pinnedInFrame !== undefined) {
@@ -495,6 +523,22 @@ export function planSegmentEdges(
   }
   const windowStartSeconds = frameToSeconds(toFrame(windowStartFrame), rate);
   const windowEndSeconds = frameToSeconds(toFrame(windowEndFrame), rate);
+
+  // Pins must stay inside the file, and this is checked before speech
+  // selection so an out-of-file pin on a silent window reports the
+  // spec error CR-E3003, not a no-speech CR-E3201. A pin that leaves
+  // the file is never capped silently.
+  if (
+    (pinnedInFrame !== undefined && pinnedInFrame > durationCapFrame) ||
+    (pinnedOutFrame !== undefined && pinnedOutFrame > durationCapFrame)
+  ) {
+    throw cutPlanFailure(
+      'CR-E3003',
+      `Segment "${segment.id}" pins an edge outside the file: in ${String(pinnedInFrame)} / out ${String(pinnedOutFrame)} frames against a ${String(durationCapFrame)}-frame file.`,
+      'Pin edges inside the measured file duration.',
+      { segment: segment.id, pinnedInFrame, pinnedOutFrame, durationCapFrame },
+    );
+  }
 
   // Speech selection: with a skip, only spans that start (head) or end
   // (tail) inside the window count, because speech already sounding at
@@ -537,20 +581,6 @@ export function planSegmentEdges(
       'no-speech',
       `Segment "${segment.id}" has no speech onset and offset inside its window (frames ${String(windowStartFrame)} to ${String(windowEndFrame)}).`,
       { windowStartFrame, windowEndFrame, skipBeforeFrames, skipAfterFrames },
-    );
-  }
-
-  // Pins must stay inside the file and keep in before out; a pin that
-  // leaves the file is a spec error, not a measurement to cap silently.
-  if (
-    (pinnedInFrame !== undefined && pinnedInFrame > durationCapFrame) ||
-    (pinnedOutFrame !== undefined && pinnedOutFrame > durationCapFrame)
-  ) {
-    throw cutPlanFailure(
-      'CR-E3003',
-      `Segment "${segment.id}" pins an edge outside the file: in ${String(pinnedInFrame)} / out ${String(pinnedOutFrame)} frames against a ${String(durationCapFrame)}-frame file.`,
-      'Pin edges inside the measured file duration.',
-      { segment: segment.id, pinnedInFrame, pinnedOutFrame, durationCapFrame },
     );
   }
 
@@ -646,8 +676,12 @@ export function planSegmentEdges(
     outFrame,
     inSeconds: frameToSeconds(toFrame(inFrame), rate),
     outSeconds: frameToSeconds(toFrame(outFrame), rate),
-    firstOnsetSeconds: firstSpan?.startSeconds ?? frameToSeconds(toFrame(inFrame), rate),
-    lastOffsetSeconds: lastSpan?.endSeconds ?? frameToSeconds(toFrame(outFrame), rate),
+    inPinned: hasPinnedIn,
+    outPinned: hasPinnedOut,
+    // A pinned side selected no span, so its onset/offset is null:
+    // the pin time itself must never read as measured speech.
+    firstOnsetSeconds: firstSpan?.startSeconds ?? null,
+    lastOffsetSeconds: lastSpan?.endSeconds ?? null,
     windowStartFrame,
     windowEndFrame,
     skipBeforeFrames,
@@ -732,10 +766,14 @@ export interface CutReportSegment {
   inSeconds: number;
   /** Measured out time in seconds, rounded to microseconds. */
   outSeconds: number;
-  /** First speech onset in seconds, rounded to microseconds. */
-  firstOnsetSeconds: number;
-  /** Last speech offset in seconds, rounded to microseconds. */
-  lastOffsetSeconds: number;
+  /** Whether the in edge came from an operator pin, not a measurement. */
+  inPinned: boolean;
+  /** Whether the out edge came from an operator pin, not a measurement. */
+  outPinned: boolean;
+  /** First speech onset in seconds (microseconds), or null when pinned. */
+  firstOnsetSeconds: number | null;
+  /** Last speech offset in seconds (microseconds), or null when pinned. */
+  lastOffsetSeconds: number | null;
   /** RMS edge proof for this segment. */
   edgeProof: {
     /** Proof window length in seconds. */
@@ -957,8 +995,12 @@ async function proofSegmentEdges(
     outFrame: segment.outFrame,
     inSeconds: roundSeconds(segment.inSeconds),
     outSeconds: roundSeconds(segment.outSeconds),
-    firstOnsetSeconds: roundSeconds(segment.firstOnsetSeconds),
-    lastOffsetSeconds: roundSeconds(segment.lastOffsetSeconds),
+    inPinned: segment.inPinned,
+    outPinned: segment.outPinned,
+    firstOnsetSeconds:
+      segment.firstOnsetSeconds === null ? null : roundSeconds(segment.firstOnsetSeconds),
+    lastOffsetSeconds:
+      segment.lastOffsetSeconds === null ? null : roundSeconds(segment.lastOffsetSeconds),
     edgeProof: { windowSeconds, firstRmsDb, lastRmsDb },
   };
 }
@@ -981,7 +1023,10 @@ export function createCutPlanNode(): NodeKind<
     // TODO(P3.08): the compiler table declares cut-plan as words in,
     // timeline out at 256 MB while this node declares video in,
     // timeline+report out at 512 MB; fix when P3.08 rewires the
-    // compiler ports/resources and supplies per-segment sourcePath.
+    // compiler ports/resources, supplies per-segment sourcePath, and
+    // emits pinFrames and expect ranges from the edit spec (the pin
+    // encoding is accepted by R-13 in plan/decisions.md), so the
+    // settled edges reproduce from cut.yaml values end to end.
     resources: { heavy: true, memoryMb: CUT_PLAN_MEMORY_MB },
     deterministic: true,
     async execute(ctx: NodeContext<CutPlanParams>): Promise<Record<'timeline' | 'report', Asset>> {

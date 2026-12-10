@@ -48,10 +48,10 @@ export const SILENCE_MEASURE_HIGHPASS_HZ = 100;
 /** Decimal places for ffmpeg time arguments: ffmpeg times are microseconds. */
 const TIME_DECIMALS = 6;
 
-/** One `silence_start: <seconds>` report line from `silencedetect`. */
-const SILENCE_START_PATTERN = /silence_start:\s*([0-9]+(?:\.[0-9]*)?)/;
-/** One `silence_end: <seconds>` segment of a report line. */
-const SILENCE_END_PATTERN = /silence_end:\s*([0-9]+(?:\.[0-9]*)?)/;
+/** Every `silence_start: <seconds>` marker on a report line (`matchAll` needs the global flag). */
+const SILENCE_START_PATTERN = /silence_start:\s*([0-9]+(?:\.[0-9]*)?)/g;
+/** Every `silence_end: <seconds>` marker on a report line. */
+const SILENCE_END_PATTERN = /silence_end:\s*([0-9]+(?:\.[0-9]*)?)/g;
 /** One `RMS level dB: <value>` line from `astats`, value may be `-inf`. */
 const RMS_LEVEL_PATTERN = /RMS level dB:\s*(-inf|-?[0-9]+(?:\.[0-9]*)?)/;
 
@@ -128,8 +128,6 @@ export interface BuildRmsMeasureArgsOptions {
   startSeconds: number;
   /** Window end in seconds from the file head; must be after the start. */
   endSeconds: number;
-  /** Optional highpass cutoff in Hz ahead of `astats`. */
-  highpassHz?: number;
 }
 
 /**
@@ -140,8 +138,6 @@ export interface RmsMeasureOptions {
   startSeconds: number;
   /** Window end in seconds from the file head; must be after the start. */
   endSeconds: number;
-  /** Optional highpass cutoff in Hz ahead of `astats`. */
-  highpassHz?: number;
   /** Memory cap in megabytes; defaults to {@link SILENCE_MEMORY_MB}. */
   memoryMb?: number;
   /** Cancellation signal forwarded to the capped runner. */
@@ -176,9 +172,12 @@ function assertInputPath(inputPath: string): void {
 
 /**
  * Parses `silencedetect` stderr lines into silence spans. ffmpeg
- * prints `silence_start` and `silence_end` as separate lines; a start
- * whose end never arrives (a truncated log) is dropped rather than
- * guessed, because a cut planner must only trust paired spans.
+ * prints `silence_start` and `silence_end` as separate lines, but a
+ * line carrying both markers (as callers that join detector output
+ * fabricate) is honoured too: every marker on a line is replayed in
+ * the order it appears, so a combined line pairs its own span. A
+ * start whose end never arrives (a truncated log) is dropped rather
+ * than guessed, because a cut planner must only trust paired spans.
  *
  * @param lines - Complete stderr lines from one measurement run.
  * @returns Silence spans in the order ffmpeg reported them.
@@ -187,18 +186,32 @@ export function parseSilenceDetectOutput(lines: readonly string[]): SilenceSpan[
   const spans: SilenceSpan[] = [];
   let openStartSeconds: number | null = null;
   for (const line of lines) {
-    const startMatch = SILENCE_START_PATTERN.exec(line);
-    if (startMatch?.[1] !== undefined) {
-      openStartSeconds = Number(startMatch[1]);
-      continue;
-    }
-    const endMatch = SILENCE_END_PATTERN.exec(line);
-    if (endMatch?.[1] !== undefined && openStartSeconds !== null) {
-      const endSeconds = Number(endMatch[1]);
-      if (endSeconds > openStartSeconds) {
-        spans.push({ startSeconds: openStartSeconds, endSeconds });
+    // Collect every marker on the line first, then replay them in
+    // appearance order: stopping at the first marker would drop the
+    // span whenever start and end share a line.
+    const markers: { index: number; isStart: boolean; seconds: number }[] = [];
+    for (const startMatch of line.matchAll(SILENCE_START_PATTERN)) {
+      if (startMatch[1] !== undefined) {
+        markers.push({ index: startMatch.index, isStart: true, seconds: Number(startMatch[1]) });
       }
-      openStartSeconds = null;
+    }
+    for (const endMatch of line.matchAll(SILENCE_END_PATTERN)) {
+      if (endMatch[1] !== undefined) {
+        markers.push({ index: endMatch.index, isStart: false, seconds: Number(endMatch[1]) });
+      }
+    }
+    markers.sort((first, second) => first.index - second.index);
+    for (const marker of markers) {
+      if (marker.isStart) {
+        openStartSeconds = marker.seconds;
+        continue;
+      }
+      if (openStartSeconds !== null) {
+        if (marker.seconds > openStartSeconds) {
+          spans.push({ startSeconds: openStartSeconds, endSeconds: marker.seconds });
+        }
+        openStartSeconds = null;
+      }
     }
   }
   return spans;
@@ -351,9 +364,11 @@ export async function measureSilences(
  * Builds ffmpeg arguments measuring one exact audio window with
  * `astats`: input seeking to the window start, `-t` for its length,
  * and the overall (all-channel) statistics only, because the edge
- * proof reports one RMS number per window. Pure.
+ * proof reports one RMS number per window. The window is measured
+ * unfiltered: the 100 Hz highpass belongs to the `silencedetect`
+ * chain, not to the raw-audio RMS proof (PLAN.md section 2). Pure.
  *
- * @param options - Input path, window bounds and optional highpass.
+ * @param options - Input path and window bounds.
  * @returns ffmpeg arguments in spawn order.
  * @throws {CutroomError} CR-E3003 when the path is empty, a bound is
  *   negative or not finite, or the window end is not after its start.
@@ -369,10 +384,6 @@ export function buildRmsMeasureArgs(options: BuildRmsMeasureArgsOptions): string
     );
   }
   const durationText = formatTimeArgument(options.endSeconds - options.startSeconds);
-  const audioFilter =
-    options.highpassHz === undefined
-      ? 'astats=measure_perchannel=0'
-      : `${highpass({ frequencyHz: options.highpassHz })},astats=measure_perchannel=0`;
   return [
     '-hide_banner',
     '-ss',
@@ -383,7 +394,7 @@ export function buildRmsMeasureArgs(options: BuildRmsMeasureArgsOptions): string
     options.inputPath,
     '-vn',
     '-af',
-    audioFilter,
+    'astats=measure_perchannel=0',
     '-f',
     'null',
     '-',
@@ -433,7 +444,6 @@ export async function measureRmsDb(
     inputPath,
     startSeconds: options.startSeconds,
     endSeconds: options.endSeconds,
-    ...(options.highpassHz === undefined ? {} : { highpassHz: options.highpassHz }),
   });
   const stderrLines: string[] = [];
   await run('ffmpeg', args, {

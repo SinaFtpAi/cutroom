@@ -130,6 +130,29 @@ describe('parseSilenceDetectOutput', () => {
     expect(spans).toEqual([{ startSeconds: 1, endSeconds: 2 }]);
   });
 
+  it('parses both markers when start and end share one line', () => {
+    // ffmpeg prints the markers on separate lines, but callers and
+    // test helpers also fabricate combined lines; the parser must
+    // honour both markers in the order they appear instead of
+    // dropping the span at the start-match.
+    expect(parseSilenceDetectOutput(['silence_start: 0 silence_end: 4'])).toEqual([
+      { startSeconds: 0, endSeconds: 4 },
+    ]);
+    expect(
+      parseSilenceDetectOutput([
+        'silence_start: 0.5 silence_end: 1.5 silence_start: 2.5 silence_end: 2.9',
+      ]),
+    ).toEqual([
+      { startSeconds: 0.5, endSeconds: 1.5 },
+      { startSeconds: 2.5, endSeconds: 2.9 },
+    ]);
+    // An end before its start on the same line cannot close a span
+    // that has not opened; the later end line closes the start.
+    expect(parseSilenceDetectOutput(['silence_end: 5 silence_start: 1', 'silence_end: 2'])).toEqual(
+      [{ startSeconds: 1, endSeconds: 2 }],
+    );
+  });
+
   it('returns no spans when ffmpeg reported no silence', () => {
     expect(parseSilenceDetectOutput(['Duration: 00:00:06.32'])).toEqual([]);
   });
