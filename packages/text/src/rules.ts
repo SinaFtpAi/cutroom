@@ -34,6 +34,12 @@ export const EM_EN_DASH_CODE = 'CR-E5202' as const;
  * Finding code for a highlight that would split a Latin run.
  */
 export const LATIN_RUN_SPLIT_CODE = 'CR-W5203' as const;
+/**
+ * Finding code for a caption override whose word counts do not add up to
+ * its segment word count (task P3.04). Registered by Root at the P3 gate;
+ * until then {@link captionFinding} falls back to the local default below.
+ */
+export const CAPTION_OVERRIDE_CODE = 'CR-E5301' as const;
 
 /**
  * A finding code this package raises. Restricting the helper to these
@@ -64,6 +70,49 @@ const FALLBACK_ENTRIES: Record<
   },
 };
 
+/** Local registry default for CR-E5301 while it waits for the P3 gate. */
+const CAPTION_OVERRIDE_FALLBACK: {
+  severity: Finding['severity'];
+  title: string;
+  hint: string;
+} = {
+  severity: 'error',
+  title: 'Caption override word count mismatch',
+  hint: 'Make the override word counts add up to the segment word count, and keep every highlighted phrase inside its group text.',
+};
+
+/**
+ * Builds a finding from a local fallback entry, or from the core
+ * registry once the code is registered there. This is the one place the
+ * fallback pattern lives, so Persian and caption codes behave alike:
+ * the registry (or the fallback) supplies defaults and per-occurrence
+ * overrides win over both.
+ *
+ * @param code - Finding code to build.
+ * @param fallback - Local defaults used while the code is unregistered.
+ * @param overrides - Per-occurrence severity, message, hint, location,
+ *   docs link and data.
+ * @returns The finding for this occurrence.
+ */
+function findingWithFallback(
+  code: string,
+  fallback: { severity: Finding['severity']; title: string; hint: string },
+  overrides: Partial<Omit<Finding, 'code'>>,
+): Finding {
+  if (FINDINGS[code] !== undefined) {
+    return finding(code, overrides);
+  }
+  return {
+    code,
+    severity: overrides.severity ?? fallback.severity,
+    message: overrides.message ?? fallback.title,
+    hint: overrides.hint ?? fallback.hint,
+    ...(overrides.location !== undefined ? { location: overrides.location } : {}),
+    docs: overrides.docs ?? `docs/findings/${code}.md`,
+    ...(overrides.data !== undefined ? { data: overrides.data } : {}),
+  };
+}
+
 /**
  * Builds a finding for a Persian text code. When the code is registered
  * in `@cutroom/core` the registry entry supplies the defaults, exactly
@@ -81,19 +130,25 @@ export function persianFinding(
   code: PersianFindingCode,
   overrides: Partial<Omit<Finding, 'code'>> = {},
 ): Finding {
-  if (FINDINGS[code] !== undefined) {
-    return finding(code, overrides);
-  }
-  const fallback = FALLBACK_ENTRIES[code];
-  return {
-    code,
-    severity: overrides.severity ?? fallback.severity,
-    message: overrides.message ?? fallback.title,
-    hint: overrides.hint ?? fallback.hint,
-    ...(overrides.location !== undefined ? { location: overrides.location } : {}),
-    docs: overrides.docs ?? `docs/findings/${code}.md`,
-    ...(overrides.data !== undefined ? { data: overrides.data } : {}),
-  };
+  return findingWithFallback(code, FALLBACK_ENTRIES[code], overrides);
+}
+
+/**
+ * Builds a finding for the caption override code CR-E5301, with the same
+ * registry-then-fallback behaviour as {@link persianFinding}. Root
+ * registers CR-E5301 at the P3 gate, after which the registry entry
+ * supplies the defaults here too.
+ *
+ * @param code - The caption override finding code.
+ * @param overrides - Per-occurrence severity, message, hint, location,
+ *   docs link and data.
+ * @returns The finding for this occurrence.
+ */
+export function captionFinding(
+  code: typeof CAPTION_OVERRIDE_CODE,
+  overrides: Partial<Omit<Finding, 'code'>> = {},
+): Finding {
+  return findingWithFallback(code, CAPTION_OVERRIDE_FALLBACK, overrides);
 }
 
 /**

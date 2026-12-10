@@ -2,11 +2,7 @@ import * as fc from 'fast-check';
 import { CutroomError, frameRange, toFrame } from '@cutroom/core';
 import { describe, expect, it } from 'vitest';
 
-import type {
-  CaptionGroup,
-  CaptionTimingSegment,
-  CaptionWord,
-} from '../src/index.js';
+import type { CaptionGroup, CaptionTimingSegment, CaptionWord } from '../src/index.js';
 import { timeCaptionGroups } from '../src/index.js';
 
 /** 30 fps reel rate: the Studio delivery profile for reels 10 to 15. */
@@ -66,6 +62,24 @@ function groupsFor(segmentId: string, counts: readonly number[]): CaptionGroup[]
     startWordIndex += wordCount;
   }
   return groups;
+}
+
+/**
+ * Asserts `body` throws a `CutroomError` carrying code CR-E1001. A
+ * try/catch is used instead of `expect.objectContaining` so the caught
+ * finding stays typed under the strict lint rules.
+ *
+ * @param body - Call expected to throw.
+ */
+function expectTimingError(body: () => unknown): void {
+  let caught: unknown;
+  try {
+    body();
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeInstanceOf(CutroomError);
+  expect((caught as CutroomError).finding.code).toBe('CR-E1001');
 }
 
 /**
@@ -160,6 +174,36 @@ describe('timeCaptionGroups', () => {
     }
     expect(caught).toBeInstanceOf(CutroomError);
     expect((caught as CutroomError).finding.code).toBe('CR-E1001');
+  });
+
+  it('rejects a group naming an unknown segment', () => {
+    expectTimingError(() =>
+      timeCaptionGroups(groupsFor('L99', [1]), [fractionalSegment()], RATE_30),
+    );
+  });
+
+  it('rejects a group starting beyond the segment words', () => {
+    const stray: CaptionGroup = {
+      segmentId: 'L01',
+      startWordIndex: 99,
+      wordCount: 1,
+      text: 'stray',
+      highlights: [],
+    };
+    expectTimingError(() => timeCaptionGroups([stray], [fractionalSegment()], RATE_30));
+  });
+
+  it('rejects a group followed by a group starting beyond the segment words', () => {
+    const stray: CaptionGroup = {
+      segmentId: 'L01',
+      startWordIndex: 99,
+      wordCount: 1,
+      text: 'stray',
+      highlights: [],
+    };
+    expectTimingError(() =>
+      timeCaptionGroups([...groupsFor('L01', [1]), stray], [fractionalSegment()], RATE_30),
+    );
   });
 
   it('never overlaps or leaves the segment for spaced word times (property)', () => {

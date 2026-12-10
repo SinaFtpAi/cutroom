@@ -64,6 +64,24 @@ function withRegisteredCode(code: string, title: string, hint: string, body: () 
 }
 
 /**
+ * Asserts `body` throws a `CutroomError` carrying code CR-E5301. A
+ * try/catch is used instead of `expect.objectContaining` so the caught
+ * finding stays typed under the strict lint rules.
+ *
+ * @param body - Call expected to throw.
+ */
+function expectOverrideError(body: () => unknown): void {
+  let caught: unknown;
+  try {
+    body();
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeInstanceOf(CutroomError);
+  expect((caught as CutroomError).finding.code).toBe('CR-E5301');
+}
+
+/**
  * Unit and property tests for automatic caption chunking: the dynamic
  * program keeps groups inside the preset word range, keeps multi-word
  * terms and highlighted phrases together, and never crosses a segment
@@ -174,6 +192,16 @@ describe('chunkSegment', () => {
     expect(firstTermGroup?.text).toContain('Code');
   });
 
+  it('ignores single-word terms, which have no inside boundary to split', () => {
+    const groups = chunkSegment(segment('L01', ELEVEN.slice(0, 6)), {
+      minWords: 3,
+      maxWords: 5,
+      terms: [['سه']],
+      highlightPhrases: [['سه']],
+    });
+    expect(groups.map((group) => group.wordCount)).toEqual([3, 3]);
+  });
+
   it('respects a custom word range from the preset', () => {
     const groups = chunkSegment(segment('L01', ELEVEN.slice(0, 9)), {
       minWords: 4,
@@ -195,17 +223,18 @@ describe('chunkSegment', () => {
 describe('chunkSegments', () => {
   it('never lets a group span two segments', () => {
     const first = segment('L01', ELEVEN.slice(0, 4));
-    const second = segment('L02', ELEVEN.slice(0, 7));
+    const second = segment('L02', ['شش', 'هفت', 'هشت', 'نه', 'ده', 'یازده', 'دوازده']);
     const groups = chunkSegments([first, second], { minWords: 3, maxWords: 5 });
-    expect(groups.filter((group) => group.segmentId === 'L01').map((group) => group.text)).toEqual(
-      ['یک دو سه چهار'],
-    );
+    expect(groups.filter((group) => group.segmentId === 'L01').map((group) => group.text)).toEqual([
+      'یک دو سه چهار',
+    ]);
     const secondGroups = groups.filter((group) => group.segmentId === 'L02');
-    expect(secondGroups.map((group) => group.wordCount).reduce((sum, count) => sum + count, 0)).toBe(
-      7,
-    );
+    expect(
+      secondGroups.map((group) => group.wordCount).reduce((sum, count) => sum + count, 0),
+    ).toBe(7);
     for (const group of secondGroups) {
-      expect(group.text).not.toContain('یک دو سه چهار');
+      expect(group.text).not.toContain('یک');
+      expect(group.startWordIndex + group.wordCount).toBeLessThanOrEqual(7);
     }
   });
 
@@ -227,7 +256,9 @@ describe('chunkSegments', () => {
           expect(group.segmentId).toBe(id);
           expect(group.startWordIndex).toBe(nextWordIndex);
           expect(group.wordCount).toBeGreaterThan(0);
-          expect(group.text).toBe(texts.slice(nextWordIndex, nextWordIndex + group.wordCount).join(' '));
+          expect(group.text).toBe(
+            texts.slice(nextWordIndex, nextWordIndex + group.wordCount).join(' '),
+          );
           nextWordIndex += group.wordCount;
         }
         expect(nextWordIndex).toBe(wordCount);
@@ -287,7 +318,10 @@ describe('groupsFromOverrides', () => {
 
   it('rejects overrides whose word counts do not add up to the segment word count', () => {
     const input = segment('L04', ELEVEN.slice(0, 8));
-    const overrides: CaptionOverrideGroup[] = [[4, 'چهار کلمه اینجا'], [3, 'سه کلمه']];
+    const overrides: CaptionOverrideGroup[] = [
+      [4, 'چهار کلمه اینجا'],
+      [3, 'سه کلمه'],
+    ];
     let caught: unknown;
     try {
       groupsFromOverrides(input, overrides);
@@ -313,9 +347,7 @@ describe('groupsFromOverrides', () => {
       [4, 'چهار کلمه'],
       [0, ''],
     ];
-    expect(() => groupsFromOverrides(input, overrides)).toThrowError(
-      expect.objectContaining({ finding: expect.objectContaining({ code: 'CR-E5301' }) }),
-    );
+    expectOverrideError(() => groupsFromOverrides(input, overrides));
   });
 
   it('rejects a highlight phrase that is not inside its group text', () => {
@@ -323,9 +355,7 @@ describe('groupsFromOverrides', () => {
     const overrides: CaptionOverrideGroup[] = [
       [4, 'چهار کلمه اینجا', { highlight: { 'عبارت نیست': 'bad' } }],
     ];
-    expect(() => groupsFromOverrides(input, overrides)).toThrowError(
-      expect.objectContaining({ finding: expect.objectContaining({ code: 'CR-E5301' }) }),
-    );
+    expectOverrideError(() => groupsFromOverrides(input, overrides));
   });
 
   it('validates every override sum (property)', () => {
@@ -342,9 +372,7 @@ describe('groupsFromOverrides', () => {
         if (delta === 0) {
           expect(groupsFromOverrides(input, overrides)).toHaveLength(wordCount > 0 ? 1 : 0);
         } else {
-          expect(() => groupsFromOverrides(input, overrides)).toThrowError(
-            expect.objectContaining({ finding: expect.objectContaining({ code: 'CR-E5301' }) }),
-          );
+          expectOverrideError(() => groupsFromOverrides(input, overrides));
         }
       }),
       { numRuns: 100 },
@@ -369,24 +397,32 @@ describe('chunkCaptions', () => {
       overrides,
     });
     expect(groups.filter((group) => group.segmentId === 'L01')).toHaveLength(1);
-    expect(groups.filter((group) => group.segmentId === 'L01')[0]?.text).toBe(
+    expect(groups.find((group) => group.segmentId === 'L01')?.text).toBe(
       'هشت کلمه کامل اینجا هست حالا',
     );
-    expect(groups.filter((group) => group.segmentId === 'L02').map((group) => group.wordCount)).toEqual(
-      [3, 3],
-    );
+    expect(
+      groups.filter((group) => group.segmentId === 'L02').map((group) => group.wordCount),
+    ).toEqual([3, 3]);
+  });
+
+  it('ignores overrides naming segments outside the cut variant', () => {
+    const first = segment('L01', ELEVEN.slice(0, 6));
+    const groups = chunkCaptions([first], {
+      minWords: 3,
+      maxWords: 5,
+      overrides: { L99: [[2, 'دو کلمه']] },
+    });
+    expect(groups.map((group) => group.wordCount)).toEqual([3, 3]);
   });
 
   it('propagates the override word count error for any segment', () => {
     const first = segment('L01', ELEVEN.slice(0, 4));
-    expect(() =>
+    expectOverrideError(() =>
       chunkCaptions([first], {
         minWords: 3,
         maxWords: 5,
         overrides: { L01: [[3, 'سه کلمه']] },
       }),
-    ).toThrowError(
-      expect.objectContaining({ finding: expect.objectContaining({ code: 'CR-E5301' }) }),
     );
   });
 });

@@ -169,12 +169,8 @@ describe('@real reel 15 stored captions reproduced from overrides', () => {
       expect(reproduced.map((group) => group.wordCount)).toEqual(
         storedGroups.map((group) => group[0]),
       );
-      expect(reproduced.map((group) => group.text)).toEqual(
-        storedGroups.map((group) => group[1]),
-      );
-      expect(reproduced.map((group) => group.segmentId)).toEqual(
-        storedGroups.map(() => input.id),
-      );
+      expect(reproduced.map((group) => group.text)).toEqual(storedGroups.map((group) => group[1]));
+      expect(reproduced.map((group) => group.segmentId)).toEqual(storedGroups.map(() => input.id));
       for (const [index, group] of reproduced.entries()) {
         const storedHighlights = storedGroups[index]?.[2] ?? [];
         expect(group.highlights).toEqual(

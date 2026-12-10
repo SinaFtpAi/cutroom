@@ -281,6 +281,9 @@ importers:
       '@cutroom/core':
         specifier: workspace:*
         version: link:../core
+      '@cutroom/schema':
+        specifier: workspace:*
+        version: link:../schema
     devDependencies:
       fast-check:
         specifier: ^4.11.0
