@@ -30,8 +30,8 @@ alignment:
   # Zero-width characters inside Persian words. They have no sound, so they are removed before
   # alignment. The output keeps the original word text.
   ignored_characters:
-    - "\u200c"  # zero-width non-joiner (ZWNJ)
-    - "\u200d"  # zero-width joiner
-    - "\u0640"  # tatweel (kashida)
+    - "\u200c" # zero-width non-joiner (ZWNJ)
+    - "\u200d" # zero-width joiner
+    - "\u0640" # tatweel (kashida)
   # Punctuation removed before alignment. It has no sound of its own, so it is not sent to the model.
-  strip_characters: "،؛؟.,!?:«»\"'()"
+  strip_characters: '،؛؟.,!?:«»"''()'

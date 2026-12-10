@@ -34,11 +34,11 @@ flock ~/.cache/sina-tools/gpu.lock uv run mattehq <input_video> <out_alpha.mp4> 
 
 Source MFDA5841.MOV, `--start 60 --duration 10` (300 frames, 2160x3840, 30 fps), RTX 4070 Ti Super.
 
-| | RVM (`matte`) | BiRefNet (`mattehq`) |
-|---|---|---|
-| ms per frame | 48.0 (14.41 s for 300 frames, its own report) | 122.9 (decode and encode included) |
-| peak VRAM | 1334 MiB | 1.62 GiB allocated, 2.50 GiB reserved |
-| mean abs alpha diff, consecutive frames | 1.163 | 1.169 |
+|                                         | RVM (`matte`)                                 | BiRefNet (`mattehq`)                  |
+| --------------------------------------- | --------------------------------------------- | ------------------------------------- |
+| ms per frame                            | 48.0 (14.41 s for 300 frames, its own report) | 122.9 (decode and encode included)    |
+| peak VRAM                               | 1334 MiB                                      | 1.62 GiB allocated, 2.50 GiB reserved |
+| mean abs alpha diff, consecutive frames | 1.163                                         | 1.169                                 |
 
 Both models ran on the same 10 seconds. The RVM input was a copy cut with `-ss 60 -t 10 -crf 12`, so it
 carries one extra re-encode that BiRefNet's direct read does not. The flicker figure is the mean absolute

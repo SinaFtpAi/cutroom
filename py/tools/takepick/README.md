@@ -28,29 +28,29 @@ of `edit`. Every field is checked when the file is read, and an error names the 
 wrong.
 
 ```yaml
-title: "Sepehr reel 02, the even alleys"   # page title and header
-key: sepehr-02                             # names the browser draft, letters, digits and -
-port: 8768                                 # the local port, 1024 to 65535
-source: footage/ERNI7780.MOV               # shown in the intro only
-proxy: tmp/take-choice/proxy.mp4           # the proxy from setup step 3
-transcript: transcripts/ERNI7780.json      # the transcript from setup step 4
-handles: 0.4                               # optional, seconds added before and after a take
-region_pad: 2.0                            # optional, seconds around all takes of a line
-intro: "What the owner should do."         # shown above the lines
-questions:                                 # optional
+title: 'Sepehr reel 02, the even alleys' # page title and header
+key: sepehr-02 # names the browser draft, letters, digits and -
+port: 8768 # the local port, 1024 to 65535
+source: footage/ERNI7780.MOV # shown in the intro only
+proxy: tmp/take-choice/proxy.mp4 # the proxy from setup step 3
+transcript: transcripts/ERNI7780.json # the transcript from setup step 4
+handles: 0.4 # optional, seconds added before and after a take
+region_pad: 2.0 # optional, seconds around all takes of a line
+intro: 'What the owner should do.' # shown above the lines
+questions: # optional
   - id: layout
-    text: "Which layout for the graphics?"
-    multi: false                           # true gives checkboxes
-    options:                               # at least 2
-      - {id: split, label: "Graphic on top", note: "optional", pick: true}
-      - {id: full, label: "Full frame"}
+    text: 'Which layout for the graphics?'
+    multi: false # true gives checkboxes
+    options: # at least 2
+      - { id: split, label: 'Graphic on top', note: 'optional', pick: true }
+      - { id: full, label: 'Full frame' }
 lines:
-  - id: "1"                                # letters and digits, unique
-    script: "the line as written"
-    optional: false                        # optional, shows an "optional" tag
-    takes:                                 # may be empty when the line is not in the footage
-      - {start: 12.30, end: 15.80}
-      - {start: 20.10, end: 24.00, pick: true, note: "short fact"}
+  - id: '1' # letters and digits, unique
+    script: 'the line as written'
+    optional: false # optional, shows an "optional" tag
+    takes: # may be empty when the line is not in the footage
+      - { start: 12.30, end: 15.80 }
+      - { start: 20.10, end: 24.00, pick: true, note: 'short fact' }
 ```
 
 Each take has a start and an end in camera seconds, with start before end. A line can have only

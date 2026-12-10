@@ -11,8 +11,12 @@ works) and writes JSON:
   "model": "areffarhadi/Taraneh-WLarge",
   "duration": 184.52,
   "segments": [
-    { "start": 3.1, "end": 5.4, "text": "دولوپر می‌گه پروژه آماده‌ست",
-      "words": [{ "text": "دولوپر", "start": 3.18, "end": 3.62 }] }
+    {
+      "start": 3.1,
+      "end": 5.4,
+      "text": "دولوپر می‌گه پروژه آماده‌ست",
+      "words": [{ "text": "دولوپر", "start": 3.18, "end": 3.62 }]
+    }
   ],
   "words": [{ "text": "دولوپر", "start": 3.18, "end": 3.62 }]
 }

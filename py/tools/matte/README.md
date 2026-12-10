@@ -27,7 +27,15 @@ uv run matte head take-alpha.mp4 -o take-head.json
 The head JSON has the frame rate, the size, and one row per frame:
 
 ```json
-{"fps": 30.0, "width": 1440, "height": 2560, "frames": [[412, 706.5, 618], [null, null, null]]}
+{
+  "fps": 30.0,
+  "width": 1440,
+  "height": 2560,
+  "frames": [
+    [412, 706.5, 618],
+    [null, null, null]
+  ]
+}
 ```
 
 A `null` row means the frame has no person in it.

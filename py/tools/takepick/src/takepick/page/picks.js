@@ -13,23 +13,32 @@ const OTHER = 'other';
 const DASH = /\s*[-\u2013\u2014]\s*/;
 let dirty = false;
 
-const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const escapeHtml = (value) =>
+  String(value).replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  );
 // Escape first, then wrap the Latin runs, so an entity such as &amp; is never split.
-const persian = value => String(value).split(/([A-Za-z]+(?:\s+[A-Za-z]+)*)/).map((part, i) => (i % 2 ? `<bdi dir="ltr">${escapeHtml(part)}</bdi>` : escapeHtml(part))).join('');
-const time = seconds => seconds.toFixed(2);
-const sectionFor = line => document.getElementById(`line-${line.id}`);
+const persian = (value) =>
+  String(value)
+    .split(/([A-Za-z]+(?:\s+[A-Za-z]+)*)/)
+    .map((part, i) => (i % 2 ? `<bdi dir="ltr">${escapeHtml(part)}</bdi>` : escapeHtml(part)))
+    .join('');
+const time = (seconds) => seconds.toFixed(2);
+const sectionFor = (line) => document.getElementById(`line-${line.id}`);
 const checkedValue = (scope, name) => {
   const input = scope.querySelector(`input[name="${name}"]:checked`);
   return input ? input.value : SKIP;
 };
-const checkedValues = scope => Array.from(scope.querySelectorAll('input:checked'), input => input.value);
+const checkedValues = (scope) =>
+  Array.from(scope.querySelectorAll('input:checked'), (input) => input.value);
 const setRadio = (scope, name, value) => {
-  scope.querySelectorAll(`input[name="${name}"]`).forEach(input => {
+  scope.querySelectorAll(`input[name="${name}"]`).forEach((input) => {
     input.checked = input.value === value;
   });
 };
 const setChecked = (scope, values) => {
-  scope.querySelectorAll('input[type=radio], input[type=checkbox]').forEach(input => {
+  scope.querySelectorAll('input[type=radio], input[type=checkbox]').forEach((input) => {
     input.checked = values.includes(input.value);
   });
 };
@@ -39,7 +48,7 @@ function video(src, cameraStart, label) {
 }
 
 function defaultChoice(line) {
-  const picked = line.takes.find(take => take.pick) || line.takes[0];
+  const picked = line.takes.find((take) => take.pick) || line.takes[0];
   return picked ? `take-${picked.n}` : SKIP;
 }
 
@@ -66,7 +75,7 @@ function regionMarkup(line) {
 
 function lineMarkup(line) {
   const selected = defaultChoice(line);
-  const takes = line.takes.map(take => takeMarkup(line, take, selected)).join('');
+  const takes = line.takes.map((take) => takeMarkup(line, take, selected)).join('');
   const grid = line.takes.length
     ? `<div class="grid">${takes}</div>`
     : '<p class="empty">No take found in the footage. Enter a range or leave it out.</p>';
@@ -89,13 +98,15 @@ function lineMarkup(line) {
 
 function questionMarkup(question) {
   const type = question.multi ? 'checkbox' : 'radio';
-  const picked = question.options.filter(option => option.pick).map(option => option.id);
+  const picked = question.options.filter((option) => option.pick).map((option) => option.id);
   const checked = picked.length ? picked : [question.options[0].id];
-  const options = question.options.map(option => {
-    const badge = option.pick ? '<span class="badge">Claude\'s pick</span>' : '';
-    const note = option.note ? `<p class="help option-note">${escapeHtml(option.note)}</p>` : '';
-    return `<label class="option"><input type="${type}" name="question-${question.id}" value="${escapeHtml(option.id)}"${checked.includes(option.id) ? ' checked' : ''}>${escapeHtml(option.label)}${badge}</label>${note}`;
-  }).join('');
+  const options = question.options
+    .map((option) => {
+      const badge = option.pick ? '<span class="badge">Claude\'s pick</span>' : '';
+      const note = option.note ? `<p class="help option-note">${escapeHtml(option.note)}</p>` : '';
+      return `<label class="option"><input type="${type}" name="question-${question.id}" value="${escapeHtml(option.id)}"${checked.includes(option.id) ? ' checked' : ''}>${escapeHtml(option.label)}${badge}</label>${note}`;
+    })
+    .join('');
   return `<fieldset class="question" id="question-${question.id}"><legend>${escapeHtml(question.text)}</legend>${options}
     <label class="notes-label" for="question-note-${question.id}">Notes</label>
     <textarea id="question-note-${question.id}" dir="auto"></textarea></fieldset>`;
@@ -108,7 +119,7 @@ function questionsMarkup() {
 
 function parseSeconds(text) {
   const parts = text.split(':');
-  if (parts.length > 2 || parts.some(part => !/^\d+(?:\.\d+)?$/.test(part))) return NaN;
+  if (parts.length > 2 || parts.some((part) => !/^\d+(?:\.\d+)?$/.test(part))) return NaN;
   if (parts.length === 2 && Number(parts[1]) >= 60) return NaN;
   return parts.reduce((total, part) => total * 60 + Number(part), 0);
 }
@@ -116,44 +127,52 @@ function parseSeconds(text) {
 function parseRange(text) {
   const parts = text.trim().split(DASH);
   if (parts.length !== 2) return null;
-  const [start, end] = parts.map(part => parseSeconds(part.trim()));
-  if (![start, end].every(Number.isFinite) || start < 0 || end <= start || end > data.duration) return null;
-  return {start, end};
+  const [start, end] = parts.map((part) => parseSeconds(part.trim()));
+  if (![start, end].every(Number.isFinite) || start < 0 || end <= start || end > data.duration)
+    return null;
+  return { start, end };
 }
 
 function lineChoice(line, selected, note, input) {
   input.classList.remove('error-field');
   input.removeAttribute('aria-invalid');
-  if (selected === SKIP) return {choice: 'skip', note};
+  if (selected === SKIP) return { choice: 'skip', note };
   if (selected === OTHER) {
     const range = parseRange(input.value);
     if (!range) {
       input.classList.add('error-field');
       input.setAttribute('aria-invalid', 'true');
       input.focus();
-      throw new Error(`Line ${line.id}: enter a start before the end, within 0 to ${time(data.duration)} seconds.`);
+      throw new Error(
+        `Line ${line.id}: enter a start before the end, within 0 to ${time(data.duration)} seconds.`,
+      );
     }
-    return {choice: 'other', start: range.start, end: range.end, note};
+    return { choice: 'other', start: range.start, end: range.end, note };
   }
   const number = Number(selected.slice('take-'.length));
-  const take = line.takes.find(candidate => candidate.n === number);
-  return {choice: 'take', take: take.n, start: take.start, end: take.end, note};
+  const take = line.takes.find((candidate) => candidate.n === number);
+  return { choice: 'take', take: take.n, start: take.start, end: take.end, note };
 }
 
 function collect() {
   const lines = {};
   for (const line of data.lines) {
     const section = sectionFor(line);
-    lines[line.id] = lineChoice(line, checkedValue(section, line.id), section.querySelector('textarea').value, section.querySelector('input[type=text]'));
+    lines[line.id] = lineChoice(
+      line,
+      checkedValue(section, line.id),
+      section.querySelector('textarea').value,
+      section.querySelector('input[type=text]'),
+    );
   }
   const answers = {};
   for (const question of data.questions) {
     const fieldset = document.getElementById(`question-${question.id}`);
     const options = checkedValues(fieldset);
     if (!options.length) throw new Error(`${question.text} Pick at least one option.`);
-    answers[question.id] = {options, note: fieldset.querySelector('textarea').value};
+    answers[question.id] = { options, note: fieldset.querySelector('textarea').value };
   }
-  return {lines, answers};
+  return { lines, answers };
 }
 
 function snapshot() {
@@ -169,9 +188,12 @@ function snapshot() {
   const answers = {};
   for (const question of data.questions) {
     const fieldset = document.getElementById(`question-${question.id}`);
-    answers[question.id] = {selected: checkedValues(fieldset), note: fieldset.querySelector('textarea').value};
+    answers[question.id] = {
+      selected: checkedValues(fieldset),
+      note: fieldset.querySelector('textarea').value,
+    };
   }
-  return {lines, answers};
+  return { lines, answers };
 }
 
 function changed() {
@@ -191,13 +213,14 @@ function applySaved(saved) {
     const choice = savedLines[line.id];
     if (!choice) continue;
     const section = sectionFor(line);
-    if (choice.choice === 'take' && line.takes.some(take => take.n === choice.take)) {
+    if (choice.choice === 'take' && line.takes.some((take) => take.n === choice.take)) {
       setRadio(section, line.id, `take-${choice.take}`);
     } else if (choice.choice === 'skip') {
       setRadio(section, line.id, SKIP);
     } else {
       setRadio(section, line.id, OTHER);
-      section.querySelector('input[type=text]').value = `${time(choice.start)} - ${time(choice.end)}`;
+      section.querySelector('input[type=text]').value =
+        `${time(choice.start)} - ${time(choice.end)}`;
     }
     section.querySelector('textarea').value = choice.note || '';
   }
@@ -230,32 +253,35 @@ function applyDraft(draft) {
 }
 
 form.innerHTML = data.lines.map(lineMarkup).join('') + questionsMarkup();
-nav.innerHTML = data.lines.map(line => `<a href="#line-${line.id}">${escapeHtml(line.id)}</a>`).join('')
-  + (data.questions.length ? '<a href="#questions">Questions</a>' : '');
+nav.innerHTML =
+  data.lines.map((line) => `<a href="#line-${line.id}">${escapeHtml(line.id)}</a>`).join('') +
+  (data.questions.length ? '<a href="#questions">Questions</a>' : '');
 
-form.addEventListener('input', event => {
+form.addEventListener('input', (event) => {
   if (event.target.matches('input[type=text]')) {
-    event.target.closest('section').querySelector(`input[type=radio][value="${OTHER}"]`).checked = true;
+    event.target.closest('section').querySelector(`input[type=radio][value="${OTHER}"]`).checked =
+      true;
   }
   changed();
 });
 form.addEventListener('change', changed);
-form.addEventListener('submit', event => event.preventDefault());
+form.addEventListener('submit', (event) => event.preventDefault());
 
 for (const video of form.querySelectorAll('video')) {
   video.addEventListener('play', () => {
-    form.querySelectorAll('video').forEach(other => {
+    form.querySelectorAll('video').forEach((other) => {
       if (other !== video) other.pause();
     });
   });
   if (video.closest('.region')) {
     video.addEventListener('timeupdate', () => {
-      video.closest('.region').querySelector('output').textContent = `Camera ${time(Number(video.dataset.cameraStart) + video.currentTime)} s`;
+      video.closest('.region').querySelector('output').textContent =
+        `Camera ${time(Number(video.dataset.cameraStart) + video.currentTime)} s`;
     });
   }
 }
 
-form.addEventListener('click', event => {
+form.addEventListener('click', (event) => {
   const button = event.target.closest('[data-mark]');
   if (!button) return;
   const section = button.closest('section');
@@ -263,9 +289,10 @@ form.addEventListener('click', event => {
   const input = section.querySelector('input[type=text]');
   const parts = input.value.split(DASH);
   const now = time(Number(video.dataset.cameraStart) + video.currentTime);
-  input.value = button.dataset.mark === 'start'
-    ? `${now} - ${(parts[1] || '').trim()}`
-    : `${(parts[0] || '').trim()} - ${now}`;
+  input.value =
+    button.dataset.mark === 'start'
+      ? `${now} - ${(parts[1] || '').trim()}`
+      : `${(parts[0] || '').trim()} - ${now}`;
   section.querySelector(`input[type=radio][value="${OTHER}"]`).checked = true;
   changed();
 });
@@ -275,8 +302,15 @@ saveButton.addEventListener('click', async () => {
   try {
     const choices = collect();
     statusLine.textContent = 'Saving...';
-    const response = await fetch('/choices', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(choices)});
-    if (!response.ok) throw new Error(`Save failed (${response.status}). Your choices are still on this page. Try again.`);
+    const response = await fetch('/choices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(choices),
+    });
+    if (!response.ok)
+      throw new Error(
+        `Save failed (${response.status}). Your choices are still on this page. Try again.`,
+      );
     dirty = false;
     try {
       localStorage.removeItem(draftKey);
@@ -296,11 +330,13 @@ saveButton.addEventListener('click', async () => {
 async function restore() {
   saveButton.disabled = true;
   try {
-    const response = await fetch('/choices.json', {cache: 'no-store'});
+    const response = await fetch('/choices.json', { cache: 'no-store' });
     if (!response.ok) throw new Error('Could not load saved choices. Reload before saving.');
     const saved = await response.json();
     applySaved(saved);
-    statusLine.textContent = Object.keys(saved).length ? 'Saved choices loaded' : 'Current picks loaded';
+    statusLine.textContent = Object.keys(saved).length
+      ? 'Saved choices loaded'
+      : 'Current picks loaded';
     try {
       const draft = JSON.parse(localStorage.getItem(draftKey) || 'null');
       if (draft) {
@@ -318,7 +354,7 @@ async function restore() {
   }
 }
 
-window.addEventListener('beforeunload', event => {
+window.addEventListener('beforeunload', (event) => {
   if (dirty) {
     event.preventDefault();
     event.returnValue = '';
