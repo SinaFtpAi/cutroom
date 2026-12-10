@@ -110,6 +110,28 @@ export type {
   GetFrameOptions,
 } from './frames.js';
 
+export {
+  DEFAULT_SILENCE_MIN_SECONDS,
+  DEFAULT_SILENCE_NOISE_DB,
+  SILENCE_MEASURE_HIGHPASS_HZ,
+  SILENCE_MEMORY_MB,
+  buildRmsMeasureArgs,
+  buildSilenceDetectArgs,
+  measureRmsDb,
+  measureSilences,
+  parseRmsLevelDb,
+  parseSilenceDetectOutput,
+  speechSpansFromSilences,
+} from './silence.js';
+export type {
+  BuildRmsMeasureArgsOptions,
+  BuildSilenceDetectArgsOptions,
+  RmsMeasureOptions,
+  SilenceMeasureOptions,
+  SilenceReport,
+  SilenceSpan,
+} from './silence.js';
+
 export { parseProbeOutput, probeMedia } from './probe.js';
 export type {
   AppleLogDetection,

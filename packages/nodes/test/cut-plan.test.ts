@@ -505,6 +505,17 @@ describe('cut-plan node (real ffmpeg)', () => {
               },
             ],
           },
+          {
+            type: 'Track',
+            kind: 'Audio',
+            children: [
+              {
+                type: 'Clip',
+                name: 'L01',
+                sourceRange: { start: 10, end: 78 },
+              },
+            ],
+          },
         ],
       },
     });

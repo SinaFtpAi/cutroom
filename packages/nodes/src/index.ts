@@ -6,6 +6,31 @@
 export const packageName = '@cutroom/nodes' as const;
 
 export { ALIGN_MEMORY_MB, AlignParamsSchema, alignNode, createAlignNode } from './align.js';
+export {
+  CUT_PLAN_MEMORY_MB,
+  CutPlanParamsSchema,
+  CutPlanSegmentParamsSchema,
+  CutPlanSettingsSchema,
+  EDGE_PROOF_WINDOW_SECONDS,
+  EXPECTED_EDGE_CODE,
+  buildCutTimeline,
+  createCutPlanNode,
+  cutPlanFinding,
+  cutPlanNode,
+  planCutEdges,
+  planSegmentEdges,
+} from './cut-plan.js';
+export type {
+  CutPlanParams,
+  CutPlanSegmentInput,
+  CutPlanSegmentParams,
+  CutPlanSettings,
+  CutReport,
+  CutReportSegment,
+  CutSourceMeasurement,
+  PlanHandles,
+  PlannedSegment,
+} from './cut-plan.js';
 export type { AlignBridgeRunner, AlignParams } from './align.js';
 export {
   INGEST_MEMORY_MB,
