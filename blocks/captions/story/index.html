@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Story captions</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main
+      id="caption-root"
+      data-composition-id="captions-story"
+      data-width="1080"
+      data-height="1920"
+      data-duration="2"
+      data-no-timeline
+      dir="rtl"
+    >
+      <div id="caption-lines" class="caption-lines" dir="rtl">
+        <!--
+          Standalone preview content. The composition generator mounts this
+          block per cue and replaces these lines with its lines_html variable;
+          the golden harness swaps this marker block for one clip per corpus
+          line so every line gets its own still.
+        -->
+        <!-- caption-clips:start -->
+        <span id="caption-demo" class="caption-line" dir="rtl">این یک داستان کوتاه است</span>
+        <!-- caption-clips:end -->
+      </div>
+    </main>
+    <script>
+      // Cutroom mounts one instance of this block per caption cue and passes
+      // its lines through window.__CUTROOM__.vars, the frozen block contract
+      // (architecture section 3.4). Preview and lint have no Cutroom host, so
+      // they keep the authored demo line above.
+      (() => {
+        const cutroom = window.__CUTROOM__;
+        if (cutroom === undefined) {
+          return;
+        }
+        const vars = cutroom.vars;
+        const linesHtml = vars !== null && typeof vars === 'object' ? vars.lines_html : undefined;
+        if (typeof linesHtml !== 'string') {
+          return;
+        }
+        const host = document.getElementById('caption-lines');
+        if (host !== null) {
+          host.innerHTML = linesHtml;
+        }
+      })();
+    </script>
+  </body>
+</html>
