@@ -128,7 +128,7 @@ describe('run basics', () => {
     const args = nodeScript(
       'echo',
       [
-        'let data = \'\';',
+        "let data = '';",
         "process.stdin.on('data', (chunk) => { data += chunk; });",
         "process.stdin.on('end', () => {",
         "  process.stdout.write(process.cwd() + '\\n' + data);",
@@ -212,17 +212,12 @@ describe('run basics', () => {
     const nanCap = await rejectionFinding(run(process.execPath, args, { memoryMb: Number.NaN }));
     expect(nanCap.code).toBe('CR-E4305');
 
-    const badGrace = await rejectionFinding(
-      run(process.execPath, args, { killGraceMs: -1 }),
-    );
+    const badGrace = await rejectionFinding(run(process.execPath, args, { killGraceMs: -1 }));
     expect(badGrace.code).toBe('CR-E4305');
   });
 
   it('caps captured stdout rather than growing without bound', async () => {
-    const args = nodeScript(
-      'loud',
-      "process.stdout.write('x'.repeat(17 * 1024 * 1024));",
-    );
+    const args = nodeScript('loud', "process.stdout.write('x'.repeat(17 * 1024 * 1024));");
     const result = await run(process.execPath, args);
 
     expect(result.stdoutTruncated).toBe(true);
@@ -387,10 +382,10 @@ describe('cap command building and detection', () => {
   });
 
   it('detects systemd-run first, then prlimit, then none', async () => {
-    const systemdWorks = async (): Promise<boolean> => true;
-    const systemdFails = async (): Promise<boolean> => false;
-    const prlimitWorks = async (): Promise<boolean> => true;
-    const prlimitFails = async (): Promise<boolean> => false;
+    const systemdWorks = (): Promise<boolean> => Promise.resolve(true);
+    const systemdFails = (): Promise<boolean> => Promise.resolve(false);
+    const prlimitWorks = (): Promise<boolean> => Promise.resolve(true);
+    const prlimitFails = (): Promise<boolean> => Promise.resolve(false);
 
     await expect(
       detectMemoryCapKind({ systemdRunScopeWorks: systemdWorks, prlimitWorks: prlimitFails }),
@@ -414,9 +409,7 @@ describe('cap command building and detection', () => {
   });
 
   it('classifies OOM outcomes from signal, exit code and stderr text', () => {
-    expect(
-      isOutOfMemoryOutcome({ exitCode: null, signal: 'SIGKILL', stderrTail: [] }),
-    ).toBe(true);
+    expect(isOutOfMemoryOutcome({ exitCode: null, signal: 'SIGKILL', stderrTail: [] })).toBe(true);
     expect(isOutOfMemoryOutcome({ exitCode: 137, signal: null, stderrTail: [] })).toBe(true);
     expect(
       isOutOfMemoryOutcome({
@@ -432,11 +425,15 @@ describe('cap command building and detection', () => {
         stderrTail: ['RangeError: Array buffer allocation failed'],
       }),
     ).toBe(true);
+    expect(isOutOfMemoryOutcome({ exitCode: 1, signal: null, stderrTail: ['MemoryError'] })).toBe(
+      true,
+    );
     expect(
-      isOutOfMemoryOutcome({ exitCode: 1, signal: null, stderrTail: ['MemoryError'] }),
-    ).toBe(true);
-    expect(
-      isOutOfMemoryOutcome({ exitCode: 1, signal: null, stderrTail: ['malloc(): Cannot allocate memory'] }),
+      isOutOfMemoryOutcome({
+        exitCode: 1,
+        signal: null,
+        stderrTail: ['malloc(): Cannot allocate memory'],
+      }),
     ).toBe(true);
     expect(isOutOfMemoryOutcome({ exitCode: 0, signal: null, stderrTail: ['done'] })).toBe(false);
     expect(

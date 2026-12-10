@@ -5,6 +5,27 @@
  */
 export const packageName = '@cutroom/media' as const;
 
+export {
+  DEFAULT_KILL_GRACE_MS,
+  INVALID_RUN_OPTION_CODE,
+  MEMORY_LIMIT_CODE,
+  PROCESS_FAILED_CODE,
+  STDERR_TAIL_LINES,
+  buildCappedCommand,
+  detectMemoryCapKind,
+  isOutOfMemoryOutcome,
+  resetMemoryCapDetection,
+  run,
+} from './spawn.js';
+export type {
+  CappedCommand,
+  MemoryCapKind,
+  MemoryCapMode,
+  MemoryCapProbes,
+  RunOptions,
+  SpawnResult,
+} from './spawn.js';
+
 export { parseProbeOutput, probeMedia } from './probe.js';
 export type {
   AppleLogDetection,
