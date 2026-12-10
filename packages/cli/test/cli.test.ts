@@ -66,6 +66,39 @@ describe('CLI shell: help, usage errors and exit codes', () => {
     expect(capturedEnvelope.findings[0]?.code).toBe('CR-E8001');
   });
 
+  it('rejects an unknown command with usage exit 2 in human mode too', async () => {
+    const captured = captureCli();
+    const exitCode = await runCli(['bogus-command'], captured.io);
+    expect(exitCode).toBe(2);
+    expect(captured.stderrText()).toContain('bogus-command');
+  });
+
+  it('rejects a missing required argument with usage exit 2 in human mode', async () => {
+    const captured = captureCli();
+    const exitCode = await runCli(['schema'], captured.io);
+    expect(exitCode).toBe(2);
+    expect(captured.stderrText()).toContain('kind');
+  });
+
+  it('names an unknown preset subcommand in its usage envelope', async () => {
+    const captured = captureCli();
+    const exitCode = await runCli(['preset', 'bogus', '--json'], captured.io);
+    expect(exitCode).toBe(2);
+    const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
+    expect(capturedEnvelope.command).toBe('preset bogus');
+    expect(capturedEnvelope.findings[0]?.code).toBe('CR-E8001');
+  });
+
+  it('rejects a bare preset group with a clean usage envelope', async () => {
+    const captured = captureCli();
+    const exitCode = await runCli(['preset', '--json'], captured.io);
+    expect(exitCode).toBe(2);
+    const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
+    expect(capturedEnvelope.command).toBe('preset');
+    expect(capturedEnvelope.findings[0]?.code).toBe('CR-E8001');
+    expect(capturedEnvelope.findings[0]?.message).toBe('No subcommand given.');
+  });
+
   it('rejects a bare invocation with usage exit 2 and a JSON envelope', async () => {
     const captured = captureCli();
     const exitCode = await runCli(['--json'], captured.io);
@@ -197,9 +230,8 @@ describe('CLI shell: human rendering, colour and quiet', () => {
       const targetDir = `${parentDir}/agreed-studio`;
       const initCapture = captureCli({ cwd: parentDir });
       expect(await runCli(['init', targetDir, '--json'], initCapture.io)).toBe(0);
-      const workspacePath = resultRecord(parseEnvelopeJson(initCapture.stdoutText()))[
-        'workspace'
-      ] as string;
+      const workspacePath = resultRecord(parseEnvelopeJson(initCapture.stdoutText()))
+        .workspace as string;
       expect(pathExists(workspacePath)).toBe(true);
       const loaded = loadYamlWithSchema(readTextFile(workspacePath), WorkspaceSchema, {
         file: workspacePath,
@@ -209,7 +241,7 @@ describe('CLI shell: human rendering, colour and quiet', () => {
       if (!loaded.ok) {
         throw new Error('scaffolded workspace must validate');
       }
-      expect(asRecord(loaded.data, 'workspace data')['name']).toBe('agreed-studio');
+      expect(asRecord(loaded.data, 'workspace data').name).toBe('agreed-studio');
 
       const lintCapture = captureCli({ cwd: parentDir });
       expect(await runCli(['lint', targetDir, '--json'], lintCapture.io)).toBe(0);

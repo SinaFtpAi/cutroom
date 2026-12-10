@@ -32,9 +32,9 @@ describe('cutroom init', () => {
       expect(capturedEnvelope.findings).toEqual([]);
 
       const result = resultRecord(capturedEnvelope);
-      expect(result['name']).toBe('new-studio');
-      expect(result['directory']).toBe(targetDir);
-      const workspacePath = result['workspace'];
+      expect(result.name).toBe('new-studio');
+      expect(result.directory).toBe(targetDir);
+      const workspacePath = result.workspace;
       expect(typeof workspacePath).toBe('string');
       if (typeof workspacePath !== 'string') {
         throw new Error('init result must carry the workspace file path');
@@ -66,8 +66,8 @@ describe('cutroom init', () => {
       const exitCode = await runCli(['init', '--json'], captured.io);
       expect(exitCode).toBe(0);
       const result = resultRecord(parseEnvelopeJson(captured.stdoutText()));
-      expect(result['name']).toBe('current-studio');
-      expect(result['directory']).toBe(cwdDir);
+      expect(result.name).toBe('current-studio');
+      expect(result.directory).toBe(cwdDir);
       expect(pathExists(join(cwdDir, 'cutroom.workspace.yaml'))).toBe(true);
     } finally {
       removeTempDir(parentDir);
@@ -78,7 +78,8 @@ describe('cutroom init', () => {
     const parentDir = makeTempDir();
     try {
       const targetDir = join(parentDir, 'taken-studio');
-      const sentinel = 'version: 1\nname: taken-studio\ncreators: []\npaths: {presets: presets, blocks: blocks}\n';
+      const sentinel =
+        'version: 1\nname: taken-studio\ncreators: []\npaths: {presets: presets, blocks: blocks}\n';
       writeTextFile(join(targetDir, 'cutroom.workspace.yaml'), sentinel);
 
       const captured = captureCli({ cwd: parentDir });
@@ -89,6 +90,25 @@ describe('cutroom init', () => {
       expect(capturedEnvelope.findings.map((item) => item.code)).toEqual(['CR-E8003']);
       // The existing file is untouched: init never clobbers a workspace.
       expect(readTextFile(join(targetDir, 'cutroom.workspace.yaml'))).toBe(sentinel);
+    } finally {
+      removeTempDir(parentDir);
+    }
+  });
+
+  it('reports a folder it cannot create as CR-E8004', async () => {
+    const parentDir = makeTempDir();
+    try {
+      // A regular file where a folder would have to go makes every mkdir
+      // under it fail; init must say so as a finding, not a stack trace.
+      writeTextFile(join(parentDir, 'blocker'), 'not a folder\n');
+      const captured = captureCli({ cwd: parentDir });
+      const exitCode = await runCli(
+        ['init', join(parentDir, 'blocker', 'studio'), '--json'],
+        captured.io,
+      );
+      expect(exitCode).toBe(1);
+      const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
+      expect(capturedEnvelope.findings.map((item) => item.code)).toEqual(['CR-E8004']);
     } finally {
       removeTempDir(parentDir);
     }

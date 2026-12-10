@@ -34,7 +34,10 @@ async function planJson(
   const captured = captureCli({ cwd });
   const exitCode = await runCli(['plan', ...args, '--json'], captured.io);
   const envelope = parseEnvelopeJson(captured.stdoutText());
-  return { exitCode, envelope, result: resultRecord(envelope) };
+  // Failed plans carry findings and no result; expose an empty record so
+  // those tests can assert on the envelope alone.
+  const result = envelope.result === undefined ? {} : resultRecord(envelope);
+  return { exitCode, envelope, result };
 }
 
 /**
@@ -44,7 +47,7 @@ async function planJson(
  * @returns The node records in plan order.
  */
 function planNodes(result: Record<string, unknown>): Record<string, unknown>[] {
-  return asArray(result['nodes'], 'plan nodes').map((node, index) =>
+  return asArray(result.nodes, 'plan nodes').map((node, index) =>
     asRecord(node, `plan node ${String(index)}`),
   );
 }
@@ -56,60 +59,57 @@ describe('cutroom plan', () => {
     expect(envelope.command).toBe('plan');
     expect(envelope.ok).toBe(true);
     expect(envelope.findings).toEqual([]);
-    expect(result['preset']).toBe('sina/reel');
-    expect(typeof result['edit']).toBe('string');
+    expect(result.preset).toBe('sina/reel');
+    expect(typeof result.edit).toBe('string');
 
     const nodes = planNodes(result);
     expect(nodes.length).toBeGreaterThan(10);
     expect(nodes[0]).toMatchObject({ id: 'ingest:source-A', kind: 'ingest' });
-    const edges = asArray(result['edges'], 'plan edges');
+    const edges = asArray(result.edges, 'plan edges');
     expect(edges.length).toBe(nodes.length - 1);
-    const targets = asArray(result['targets'], 'plan targets');
+    const targets = asArray(result.targets, 'plan targets');
     expect(targets).toHaveLength(1);
-    expect(result['explanation']).toBeUndefined();
+    expect(result.explanation).toBeUndefined();
   });
 
   it('plans a story without the reel-only nodes', async () => {
     const { exitCode, result } = await planJson(['examples/story-min'], repoRoot);
     expect(exitCode).toBe(0);
-    const nodeIds = planNodes(result).map((node) => String(node['id']));
+    const nodeIds = planNodes(result).map((node) => String(node.id));
     expect(nodeIds.some((nodeId) => nodeId.startsWith('matte'))).toBe(false);
     expect(nodeIds.some((nodeId) => nodeId.startsWith('head-track'))).toBe(false);
     expect(nodeIds).toContain('cut-plan');
   });
 
   it('explains every node with --explain', async () => {
-    const { exitCode, result } = await planJson(
-      ['examples/reel-min', '--explain'],
-      repoRoot,
-    );
+    const { exitCode, result } = await planJson(['examples/reel-min', '--explain'], repoRoot);
     expect(exitCode).toBe(0);
-    const explanation = asArray(result['explanation'], 'plan explanation').map((entry, index) =>
+    const explanation = asArray(result.explanation, 'plan explanation').map((entry, index) =>
       asRecord(entry, `explanation ${String(index)}`),
     );
     expect(explanation).toHaveLength(planNodes(result).length);
     for (const entry of explanation) {
-      expect(entry['decision']).toBe('will-run');
-      expect(typeof entry['message']).toBe('string');
+      expect(entry.decision).toBe('will-run');
+      expect(typeof entry.message).toBe('string');
     }
-    const firstReasons = asArray(explanation[0]?.['reasons'], 'first reasons');
+    const firstReasons = asArray(explanation[0]?.reasons, 'first reasons');
     expect(firstReasons).toContainEqual({ kind: 'no-previous-result' });
   });
 
   it('narrows the plan to a --target node and its ancestors', async () => {
     const full = await planJson(['examples/reel-min'], repoRoot);
-    const fullNodeIds = planNodes(full.result).map((node) => String(node['id']));
+    const fullNodeIds = planNodes(full.result).map((node) => String(node.id));
 
     const { exitCode, result } = await planJson(
       ['examples/reel-min', '--target', 'cut-plan'],
       repoRoot,
     );
     expect(exitCode).toBe(0);
-    const targetedIds = planNodes(result).map((node) => String(node['id']));
+    const targetedIds = planNodes(result).map((node) => String(node.id));
     expect(targetedIds).toContain('cut-plan');
     expect(targetedIds).toContain('ingest:source-A');
     expect(targetedIds.length).toBeLessThan(fullNodeIds.length);
-    const selected = asArray(result['selectedNodes'], 'selectedNodes').map(String);
+    const selected = asArray(result.selectedNodes, 'selectedNodes').map(String);
     expect(selected).toEqual(targetedIds);
   });
 
@@ -225,6 +225,94 @@ describe('cutroom plan', () => {
     const { exitCode, envelope } = await planJson([missingPath], repoRoot);
     expect(exitCode).toBe(1);
     expect(envelope.findings.map((item) => item.code)).toEqual(['CR-E8002']);
+  });
+
+  it('explains only the selected nodes when --target and --explain combine', async () => {
+    const { exitCode, result } = await planJson(
+      ['examples/reel-min', '--target', 'cut-plan', '--explain'],
+      repoRoot,
+    );
+    expect(exitCode).toBe(0);
+    const explanation = asArray(result.explanation, 'targeted explanation');
+    expect(explanation).toHaveLength(planNodes(result).length);
+    expect(planNodes(result).length).toBeLessThan(20);
+  });
+
+  it('rejects a non-edit file target', async () => {
+    const { exitCode, envelope } = await planJson(['examples/reel-min/script.yaml'], repoRoot);
+    expect(exitCode).toBe(1);
+    expect(envelope.findings.map((item) => item.code)).toEqual(['CR-E1104']);
+  });
+
+  it('rejects a folder without edit.yaml', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      const { exitCode, envelope } = await planJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      expect(envelope.findings.map((item) => item.code)).toEqual(['CR-E8002']);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports a missing external segments file before compiling', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        editYaml: [
+          'version: 1',
+          'kind: reel',
+          'preset: sina/reel',
+          'title: Missing segments plan',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'segments: missing-segments.yaml',
+          'export:',
+          '  - reel',
+          '',
+        ].join('\n'),
+        scriptYaml: '',
+      });
+      const { exitCode, envelope } = await planJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      const segmentsFinding = envelope.findings.find((item) => item.code === 'CR-E8002');
+      expect(segmentsFinding?.location?.keyPath).toBe('segments');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('shows the compile key path in human mode', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        editYaml: [
+          'version: 1',
+          'kind: reel',
+          'preset: sina/reel',
+          'title: Unknown source human reel',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'segments:',
+          '  - id: L01',
+          '    source: Z',
+          '    in: 0.0',
+          '    out: 4.2',
+          'export:',
+          '  - reel',
+          '',
+        ].join('\n'),
+      });
+      const captured = captureCli({ cwd: fixtureDir });
+      const exitCode = await runCli(['plan', fixtureDir], captured.io);
+      expect(exitCode).toBe(1);
+      expect(captured.stdoutText()).toContain('CR-E4601');
+      expect(captured.stdoutText()).toContain('[segments[0].source]');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
   });
 
   it('prints the numbered node list in human mode', async () => {

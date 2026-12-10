@@ -27,10 +27,11 @@ describe('cutroom schema', () => {
       expect(capturedEnvelope.ok, kind).toBe(true);
       expect(capturedEnvelope.findings, kind).toEqual([]);
       const result = resultRecord(capturedEnvelope);
-      const draft = result['$schema'];
+      const draft = result.$schema;
       expect(typeof draft, kind).toBe('string');
-      expect(String(draft), kind).toContain('draft-2020-12');
-      expect(result['type'], kind).toBe('object');
+      expect(String(draft), kind).toContain('draft/2020-12');
+      // Every kind describes an object, except cues: a list of cue objects.
+      expect(result.type, kind).toBe(kind === 'cues' ? 'array' : 'object');
     }
   });
 
@@ -58,7 +59,7 @@ describe('cutroom schema', () => {
     expect(output).toContain('"fps"');
     const parsed: unknown = JSON.parse(output.slice(0, output.indexOf('schema: ok')));
     const record = asRecord(parsed, 'human schema output');
-    expect(record['type']).toBe('object');
+    expect(record.type).toBe('object');
   });
 
   it('requires the kind argument', async () => {

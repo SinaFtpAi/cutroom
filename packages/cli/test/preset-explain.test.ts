@@ -13,6 +13,8 @@ import {
   removeTempDir,
   repoRoot,
   resultRecord,
+  writeTextFile,
+  writeWorkspaceFixture,
 } from './support.js';
 
 /**
@@ -22,7 +24,7 @@ import {
  * @returns The entry records, in envelope order.
  */
 function explanationEntries(result: Record<string, unknown>): Record<string, unknown>[] {
-  return asArray(result['entries'], 'preset entries').map((entry, index) =>
+  return asArray(result.entries, 'preset entries').map((entry, index) =>
     asRecord(entry, `preset entry ${String(index)}`),
   );
 }
@@ -41,17 +43,17 @@ describe('cutroom preset explain', () => {
     expect(capturedEnvelope.findings).toEqual([]);
 
     const result = resultRecord(capturedEnvelope);
-    expect(result['preset']).toBe('sina/reel');
+    expect(result.preset).toBe('sina/reel');
     const entries = explanationEntries(result);
     expect(entries.length).toBeGreaterThan(10);
-    const keyPaths = entries.map((entry) => entry['keyPath']);
+    const keyPaths = entries.map((entry) => entry.keyPath);
     expect(keyPaths).toEqual([...keyPaths].sort());
 
-    const fpsEntry = entries.find((entry) => entry['keyPath'] === 'format.fps');
+    const fpsEntry = entries.find((entry) => entry.keyPath === 'format.fps');
     expect(fpsEntry).toMatchObject({ value: 30, origin: 'base/reel' });
-    const creatorEntry = entries.find((entry) => entry['keyPath'] === 'creator.id');
+    const creatorEntry = entries.find((entry) => entry.keyPath === 'creator.id');
     expect(creatorEntry).toMatchObject({ value: 'sina', origin: 'sina/reel' });
-    const loudnessEntry = entries.find((entry) => entry['keyPath'] === 'sound.master.lufs');
+    const loudnessEntry = entries.find((entry) => entry.keyPath === 'sound.master.lufs');
     expect(loudnessEntry).toMatchObject({ value: -14, origin: 'base/reel' });
   });
 
@@ -72,9 +74,9 @@ describe('cutroom preset explain', () => {
     );
     expect(exitCode).toBe(0);
     const result = resultRecord(parseEnvelopeJson(captured.stdoutText()));
-    expect(result['keyPath']).toBe('sound.master');
+    expect(result.keyPath).toBe('sound.master');
     const entries = explanationEntries(result);
-    expect(entries.map((entry) => entry['keyPath'])).toEqual([
+    expect(entries.map((entry) => entry.keyPath)).toEqual([
       'sound.master.limiter',
       'sound.master.lufs',
       'sound.master.true_peak',
@@ -88,7 +90,7 @@ describe('cutroom preset explain', () => {
       const exitCode = await runCli(['preset', 'explain', 'base/story', '--json'], captured.io);
       expect(exitCode).toBe(0);
       const entries = explanationEntries(resultRecord(parseEnvelopeJson(captured.stdoutText())));
-      const matteEntry = entries.find((entry) => entry['keyPath'] === 'matte.enabled');
+      const matteEntry = entries.find((entry) => entry.keyPath === 'matte.enabled');
       expect(matteEntry).toMatchObject({ value: false, origin: 'base/story' });
     } finally {
       removeTempDir(emptyDir);
@@ -150,18 +152,98 @@ describe('cutroom preset explain', () => {
     expect(capturedEnvelope.findings.map((item) => item.code)).toEqual(['CR-E8001']);
   });
 
+  it('reports an extends cycle between workspace presets', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      writeTextFile(
+        join(fixtureDir, 'presets/aa/reel.yaml'),
+        'version: 1\nextends: bb/reel\ncreator:\n  id: aa\n',
+      );
+      writeTextFile(
+        join(fixtureDir, 'presets/bb/reel.yaml'),
+        'version: 1\nextends: aa/reel\ncreator:\n  id: bb\n',
+      );
+      const captured = captureCli({ cwd: fixtureDir });
+      const exitCode = await runCli(
+        ['preset', 'explain', 'aa/reel', '--json', '--workspace', fixtureDir],
+        captured.io,
+      );
+      expect(exitCode).toBe(1);
+      const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
+      expect(capturedEnvelope.findings.map((item) => item.code)).toContain('CR-E1201');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports a preset extending a missing parent', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        presetYaml: 'version: 1\nextends: base/nope\ncreator:\n  id: sina\n',
+      });
+      const captured = captureCli({ cwd: fixtureDir });
+      const exitCode = await runCli(
+        ['preset', 'explain', 'sina/reel', '--json', '--workspace', fixtureDir],
+        captured.io,
+      );
+      expect(exitCode).toBe(1);
+      const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
+      expect(capturedEnvelope.findings.map((item) => item.code)).toContain('CR-E1202');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports an invalid preset file with loader findings', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        presetYaml: 'version: 1\nextends: base/reel\nbogus_key: true\ncreator:\n  id: sina\n',
+      });
+      const captured = captureCli({ cwd: fixtureDir });
+      const exitCode = await runCli(
+        ['preset', 'explain', 'sina/reel', '--json', '--workspace', fixtureDir],
+        captured.io,
+      );
+      expect(exitCode).toBe(1);
+      const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
+      expect(capturedEnvelope.findings.map((item) => item.code)).toContain('CR-E1101');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports a broken workspace file behind --workspace', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, { workspaceYaml: 'version: 1\n' });
+      const captured = captureCli({ cwd: fixtureDir });
+      const exitCode = await runCli(
+        ['preset', 'explain', 'sina/reel', '--json', '--workspace', fixtureDir],
+        captured.io,
+      );
+      expect(exitCode).toBe(1);
+      const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
+      expect(capturedEnvelope.findings.map((item) => item.code)).toContain('CR-E1103');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('rejects a preset name that tries to escape the presets folder', async () => {
+    const captured = captureCli({ cwd: repoRoot });
+    const exitCode = await runCli(['preset', 'explain', '../reel', '--json'], captured.io);
+    expect(exitCode).toBe(2);
+    const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
+    expect(capturedEnvelope.findings.map((item) => item.code)).toEqual(['CR-E8001']);
+  });
+
   it('prints one line per key with its origin in human mode', async () => {
     const captured = captureCli({ cwd: repoRoot });
     const exitCode = await runCli(
-      [
-        'preset',
-        'explain',
-        'sina/reel',
-        '--key',
-        'format.fps',
-        '--workspace',
-        'examples/reel-min',
-      ],
+      ['preset', 'explain', 'sina/reel', '--key', 'format.fps', '--workspace', 'examples/reel-min'],
       captured.io,
     );
     expect(exitCode).toBe(0);

@@ -40,8 +40,8 @@ describe('cutroom lint: valid workspaces', () => {
     expect(envelope.command).toBe('lint');
     expect(envelope.ok).toBe(true);
     expect(envelope.findings).toEqual([]);
-    const filesChecked = asArray(resultRecord(envelope)['filesChecked'], 'filesChecked').map(
-      (entry) => basename(String(entry)),
+    const filesChecked = asArray(resultRecord(envelope).filesChecked, 'filesChecked').map((entry) =>
+      basename(String(entry)),
     );
     expect(filesChecked).toContain('cutroom.workspace.yaml');
     expect(filesChecked).toContain('reel.yaml');
@@ -285,6 +285,149 @@ describe('cutroom lint: performance budget', () => {
       removeTempDir(fixtureDir);
     }
   }, 60_000);
+
+  it('lints single script, workspace and preset files by role', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      const scriptRun = await lintJson([join(fixtureDir, 'script.yaml')], fixtureDir);
+      expect(scriptRun.exitCode).toBe(0);
+      const workspaceRun = await lintJson([join(fixtureDir, 'cutroom.workspace.yaml')], fixtureDir);
+      expect(workspaceRun.exitCode).toBe(0);
+      const presetRun = await lintJson(
+        [join(repoRoot, 'examples/reel-min/presets/sina/reel.yaml')],
+        fixtureDir,
+      );
+      expect(presetRun.exitCode).toBe(0);
+      expect(presetRun.envelope.findings).toEqual([]);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports a script file that is not a list of lines', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, { scriptYaml: 'title: not a list\n' });
+      const { exitCode, envelope } = await lintJson([join(fixtureDir, 'script.yaml')], fixtureDir);
+      expect(exitCode).toBe(1);
+      expect(envelope.findings.map((item) => item.code)).toContain('CR-E1102');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports a file it cannot classify', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeTextFile(join(fixtureDir, 'notes.txt'), 'hello\n');
+      const { exitCode, envelope } = await lintJson([join(fixtureDir, 'notes.txt')], fixtureDir);
+      expect(exitCode).toBe(1);
+      expect(envelope.findings.map((item) => item.code)).toEqual(['CR-E1104']);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports a folder with neither workspace nor edit', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeTextFile(join(fixtureDir, 'readme.txt'), 'nothing here\n');
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      expect(envelope.findings.map((item) => item.code)).toContain('CR-E8002');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports an invalid preset file in a workspace once', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        presetYaml: 'version: 1\nextends: base/reel\nbogus_key: true\ncreator:\n  id: sina\n',
+      });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      const unknownKeyFindings = envelope.findings.filter((item) => item.code === 'CR-E1101');
+      expect(unknownKeyFindings.length).toBeGreaterThanOrEqual(1);
+      // The preset is checked directly and again through the edit's preset
+      // resolution; the user sees each distinct problem only once.
+      const repeatMessages = unknownKeyFindings.map((item) => item.message);
+      expect(new Set(repeatMessages).size).toBe(repeatMessages.length);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports a missing external segments file at the segments key', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        editYaml: [
+          'version: 1',
+          'kind: reel',
+          'preset: sina/reel',
+          'title: Missing segments reel',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'segments: missing-segments.yaml',
+          'export:',
+          '  - reel',
+          '',
+        ].join('\n'),
+        scriptYaml: '',
+      });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      const segmentsFinding = envelope.findings.find((item) => item.code === 'CR-E8002');
+      expect(segmentsFinding?.location?.keyPath).toBe('segments');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports an invalid external segments file in that file', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        editYaml: [
+          'version: 1',
+          'kind: reel',
+          'preset: sina/reel',
+          'title: Broken segments reel',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'segments: segments.yaml',
+          'export:',
+          '  - reel',
+          '',
+        ].join('\n'),
+        scriptYaml: '',
+        extraFiles: { 'segments.yaml': '- id: L01\n  source: A\n  in: 0.0\n' },
+      });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      const segmentsFinding = envelope.findings.find((item) => item.code === 'CR-E1103');
+      expect(segmentsFinding?.location?.file?.endsWith('segments.yaml')).toBe(true);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports an invalid workspace file', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, { workspaceYaml: 'version: 1\n' });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      expect(envelope.findings.map((item) => item.code)).toContain('CR-E1103');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
 
   it('keeps the committed reel-min fixture lintable from a copied path', async () => {
     // A cheap guard that lint does not depend on the checkout layout: the

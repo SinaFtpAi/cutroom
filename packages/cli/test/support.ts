@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { EnvelopeSchema } from '@cutroom/core';
-import type { Envelope } from '@cutroom/core';
+import type { z } from 'zod';
 
 import type { CliIO } from '../src/index.js';
 
@@ -15,6 +15,12 @@ import type { CliIO } from '../src/index.js';
  * directory and to find the committed examples.
  */
 export const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+
+/**
+ * One validated `--json` envelope as the core boundary schema reads it: the
+ * shape every command's stdout must have before a consumer trusts it.
+ */
+export type ParsedEnvelope = z.output<typeof EnvelopeSchema>;
 
 /**
  * Options for {@link captureCli}: where the fake terminal runs, what it
@@ -83,7 +89,7 @@ export function captureCli(options: CaptureOptions = {}): CliCapture {
  * @param text - Captured stdout, expected to hold one JSON object.
  * @returns The validated envelope with an untyped result.
  */
-export function parseEnvelopeJson(text: string): Envelope<unknown> {
+export function parseEnvelopeJson(text: string): ParsedEnvelope {
   const parsed: unknown = JSON.parse(text);
   const validation = EnvelopeSchema.safeParse(parsed);
   if (!validation.success) {
@@ -126,7 +132,7 @@ export function asArray(value: unknown, label: string): unknown[] {
  * @param capturedEnvelope - The parsed envelope.
  * @returns The result object.
  */
-export function resultRecord(capturedEnvelope: Envelope<unknown>): Record<string, unknown> {
+export function resultRecord(capturedEnvelope: ParsedEnvelope): Record<string, unknown> {
   return asRecord(capturedEnvelope.result, 'envelope result');
 }
 
