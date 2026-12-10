@@ -95,6 +95,21 @@ export type {
   TorchCudaStatus,
 } from './doctor/index.js';
 
+export {
+  DEFAULT_FRAME_CACHE_CAPACITY,
+  DEFAULT_FRAME_MEMORY_MB,
+  DEFAULT_FRAME_MEMORY_MB_4K,
+  DEFAULT_FRAME_SEGMENT_FRAMES,
+  FrameServer,
+  buildFrameDecodeArgs,
+} from './frames.js';
+export type {
+  BuildFrameDecodeArgsOptions,
+  DecodedFrame,
+  FrameServerOptions,
+  GetFrameOptions,
+} from './frames.js';
+
 export { parseProbeOutput, probeMedia } from './probe.js';
 export type {
   AppleLogDetection,
