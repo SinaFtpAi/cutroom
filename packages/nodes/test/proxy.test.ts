@@ -1,0 +1,411 @@
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import type { Asset, Finding, NodeContext } from '@cutroom/core';
+import { toFrame } from '@cutroom/core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import {
+  PROXY_MEMORY_MB,
+  PROXY_WIDTH,
+  ProxyParamsSchema,
+  buildProxyArgs,
+  createProxyNode,
+  proxyGopForRate,
+  proxyNode,
+} from '../src/proxy.js';
+import type { ProxyParams } from '../src/proxy.js';
+
+/**
+ * Tests for the `proxy` node kind (task P2.12): a 720 px wide H.264 copy
+ * for the picks page and review, with dense keyframes and metadata
+ * stripped. Synthetic clips are generated with ffmpeg here; builder
+ * tests pin the exact arguments and execute tests verify width, codec,
+ * counted frames and keyframe density on the produced file directly.
+ */
+
+/** GPS-ish values planted in the wide clip; proxy output must drop them. */
+const GPS_MARKER = '35.6892';
+const TITLE_MARKER = 'secret-title';
+
+/** Scratch folder holding generated clips, removed after the suite. */
+let scratchDir = '';
+/** 1280x720 clip: 60 frames with tone and planted metadata. */
+let wideClip = '';
+/** 320x240 clip: 30 frames, no audio, below the proxy width. */
+let smallClip = '';
+
+/**
+ * Runs one synthetic-media generation command, failing setup loudly.
+ *
+ * @param args - ffmpeg arguments, never a shell string.
+ * @param label - Short clip name for failure messages.
+ */
+function generateClip(args: readonly string[], label: string): void {
+  const run = spawnSync('ffmpeg', [...args], { encoding: 'utf8', timeout: 120_000 });
+  expect(run.status, `${label} generation failed: ${run.stderr.slice(-1000)}`).toBe(0);
+}
+
+/**
+ * Counts decoded video frames with ffprobe's counted-frames entry.
+ *
+ * @param path - Media file to count.
+ * @returns Number of video frames read.
+ */
+function countVideoFrames(path: string): number {
+  const run = spawnSync(
+    'ffprobe',
+    [
+      '-v',
+      'error',
+      '-count_frames',
+      '-select_streams',
+      'v:0',
+      '-show_entries',
+      'stream=nb_read_frames',
+      '-of',
+      'csv=p=0',
+      path,
+    ],
+    { encoding: 'utf8', timeout: 120_000 },
+  );
+  expect(run.status, `ffprobe failed: ${run.stderr.slice(-1000)}`).toBe(0);
+  return Number.parseInt(run.stdout.trim(), 10);
+}
+
+/**
+ * Counts keyframe packets (`K` flag) so keyframe density is proven on
+ * the file itself, without decoding frames.
+ *
+ * @param path - Media file to inspect.
+ * @returns Number of keyframe packets in the video stream.
+ */
+function countKeyframePackets(path: string): number {
+  const run = spawnSync(
+    'ffprobe',
+    [
+      '-v',
+      'error',
+      '-select_streams',
+      'v:0',
+      '-show_entries',
+      'packet=flags',
+      '-of',
+      'csv=p=0',
+      path,
+    ],
+    { encoding: 'utf8', timeout: 120_000 },
+  );
+  expect(run.status, `ffprobe failed: ${run.stderr.slice(-1000)}`).toBe(0);
+  return run.stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('K')).length;
+}
+
+/**
+ * Reads the first video stream's codec and coded size with ffprobe.
+ *
+ * @param path - Media file to inspect.
+ * @returns Codec name and dimensions.
+ */
+function videoStreamInfo(path: string): { codec: string; width: number; height: number } {
+  const run = spawnSync(
+    'ffprobe',
+    [
+      '-v',
+      'error',
+      '-select_streams',
+      'v:0',
+      '-show_entries',
+      'stream=codec_name,width,height',
+      '-of',
+      'json',
+      path,
+    ],
+    { encoding: 'utf8', timeout: 120_000 },
+  );
+  expect(run.status, `ffprobe failed: ${run.stderr.slice(-1000)}`).toBe(0);
+  const document = JSON.parse(run.stdout) as {
+    streams?: { codec_name?: string; width?: number; height?: number }[];
+  };
+  const stream = document.streams?.[0];
+  expect(stream, `no video stream in ${path}`).toBeDefined();
+  return {
+    codec: stream?.codec_name ?? '',
+    width: stream?.width ?? 0,
+    height: stream?.height ?? 0,
+  };
+}
+
+/**
+ * Builds one input asset pointing at a real file.
+ *
+ * @param path - File the asset carries.
+ * @returns The asset.
+ */
+function fileAsset(path: string): Asset {
+  return {
+    key: 'video-key',
+    type: 'video',
+    path,
+    sha256: 'b'.repeat(64),
+    bytes: 1,
+    producedBy: { node: 'ingest', kind: 'ingest', kindVersion: '1', inputs: [] },
+  };
+}
+
+/**
+ * Builds a node context with recording findings and fresh folders.
+ *
+ * @param params - Already-parsed proxy params.
+ * @param inputs - Input assets by port name.
+ * @returns The context plus its output folder.
+ */
+function makeContext(
+  params: ProxyParams,
+  inputs: Record<string, Asset>,
+): { ctx: NodeContext<ProxyParams>; findings: Finding[]; outDir: string } {
+  const root = mkdtempSync(join(tmpdir(), 'cutroom-proxy-ctx-'));
+  const tmpDir = join(root, 'tmp');
+  const outDir = join(root, 'out');
+  mkdirSync(tmpDir, { recursive: true });
+  mkdirSync(outDir, { recursive: true });
+  const findings: Finding[] = [];
+  const silent = (): void => undefined;
+  const lock = (): Promise<{ path: string; release: () => Promise<void> }> =>
+    Promise.resolve({ path: 'lock', release: () => Promise.resolve() });
+  const ctx: NodeContext<ProxyParams> = {
+    params,
+    inputs,
+    tmpDir,
+    outDir,
+    rate: { num: 30, den: 1 },
+    log: { debug: silent, info: silent, warn: silent, error: silent },
+    signal: new AbortController().signal,
+    findings: {
+      add: (finding: Finding): void => {
+        findings.push(finding);
+      },
+    },
+    locks: { acquireHeavy: lock, acquireGpu: lock, acquireRunLock: lock },
+  };
+  return { ctx, findings, outDir };
+}
+
+beforeAll(() => {
+  scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-proxy-'));
+  wideClip = join(scratchDir, 'wide.mp4');
+  generateClip(
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc2=size=1280x720:rate=30:duration=2',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=440:duration=2:sample_rate=48000',
+      '-map',
+      '0:v',
+      '-map',
+      '1:a',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '28',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      '-metadata',
+      `location=+${GPS_MARKER}+051.3890/`,
+      '-metadata:s:v:0',
+      `title=${TITLE_MARKER}`,
+      wideClip,
+    ],
+    'wide',
+  );
+  smallClip = join(scratchDir, 'small.mp4');
+  generateClip(
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc2=size=320x240:rate=30:duration=1',
+      '-an',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '28',
+      '-pix_fmt',
+      'yuv420p',
+      smallClip,
+    ],
+    'small',
+  );
+}, 180_000);
+
+afterAll(() => {
+  if (scratchDir !== '') {
+    rmSync(scratchDir, { recursive: true, force: true });
+  }
+});
+
+describe('proxy node kind (P2.12)', () => {
+  it('declares the kind shape with heavy 4K resources', () => {
+    expect(proxyNode.kind).toBe('proxy');
+    expect(proxyNode.inputs).toEqual({ video: 'video' });
+    expect(proxyNode.outputs).toEqual({ video: 'video' });
+    expect(proxyNode.deterministic).toBe(true);
+    expect(proxyNode.resources).toEqual({
+      heavy: true,
+      memoryMb: PROXY_MEMORY_MB,
+      decoders4k: 1,
+    });
+    expect(createProxyNode().kind).toBe('proxy');
+    expect(PROXY_WIDTH).toBe(720);
+  });
+
+  it('defaults to 720 px wide at CRF 23 and rejects malformed params', () => {
+    expect(ProxyParamsSchema.parse({})).toEqual({ width: 720, crf: 23 });
+    expect(() => ProxyParamsSchema.parse({ width: 0 })).toThrow();
+    expect(() => ProxyParamsSchema.parse({ width: 720.5 })).toThrow();
+    expect(() => ProxyParamsSchema.parse({ crf: 52 })).toThrow();
+    expect(() => ProxyParamsSchema.parse({ crf: -1 })).toThrow();
+    expect(() => ProxyParamsSchema.parse({ bogus: true })).toThrow();
+  });
+
+  it('puts a keyframe at least every half second at any rate', () => {
+    expect(proxyGopForRate({ num: 30, den: 1 })).toBe(15);
+    expect(proxyGopForRate({ num: 30000, den: 1001 })).toBe(15);
+    expect(proxyGopForRate({ num: 24, den: 1 })).toBe(12);
+    expect(proxyGopForRate({ num: 60, den: 1 })).toBe(30);
+  });
+
+  it('builds 720 px H.264 args with dense keyframes and stripped metadata', () => {
+    const args = buildProxyArgs({
+      inputPath: '/media/in.mp4',
+      outputPath: '/media/proxy.mp4',
+      width: 720,
+      crf: 23,
+      frameCount: toFrame(60),
+      frameRate: { num: 30, den: 1 },
+      hasAudio: true,
+      inputWidth: 3840,
+      inputHeight: 2160,
+    });
+    const scaleArg = args[args.indexOf('-vf') + 1] ?? '';
+    expect(scaleArg).toContain('min(720,iw)');
+    expect(scaleArg).toContain('lanczos');
+    expect(args).toContain('libx264');
+    expect(args[args.indexOf('-g') + 1]).toBe('15');
+    expect(args[args.indexOf('-keyint_min') + 1]).toBe('15');
+    expect(args[args.indexOf('-frames:v') + 1]).toBe('60');
+    expect(args[args.indexOf('-t') + 1]).toBe('2.000000');
+    expect(args).toContain('-map_metadata');
+    expect(args).toContain('aac');
+    expect(args).toContain('-threads');
+    expect(args).not.toContain('-an');
+
+    const silent = buildProxyArgs({
+      inputPath: '/media/in.mp4',
+      outputPath: '/media/proxy.mp4',
+      width: 720,
+      crf: 23,
+      frameCount: toFrame(30),
+      frameRate: { num: 30, den: 1 },
+      hasAudio: false,
+      inputWidth: 320,
+      inputHeight: 240,
+    });
+    expect(silent).toContain('-an');
+    expect(silent).not.toContain('-threads');
+  });
+
+  it('proxies a wide clip to 720 px H.264 with exact frames and dense keyframes', async () => {
+    const params = ProxyParamsSchema.parse({});
+    const { ctx, outDir } = makeContext(params, { video: fileAsset(wideClip) });
+
+    const assets = await proxyNode.execute(ctx);
+
+    expect(assets.video.type).toBe('video');
+    expect(assets.video.path).toBe(join(outDir, 'proxy.mp4'));
+    const info = videoStreamInfo(assets.video.path);
+    expect(info.codec).toBe('h264');
+    expect(info.width).toBe(720);
+    expect(info.height).toBe(404);
+    expect(countVideoFrames(assets.video.path)).toBe(60);
+    expect(countVideoFrames(assets.video.path)).toBe(countVideoFrames(wideClip));
+    // 60 frames at a 15-frame GOP means keyframes at 0, 15, 30, 45.
+    expect(countKeyframePackets(assets.video.path)).toBeGreaterThanOrEqual(4);
+
+    const run = spawnSync(
+      'ffprobe',
+      ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', assets.video.path],
+      { encoding: 'utf8', timeout: 120_000 },
+    );
+    expect(run.status).toBe(0);
+    expect(run.stdout).not.toContain(GPS_MARKER);
+    expect(run.stdout).not.toContain(TITLE_MARKER);
+    expect(run.stdout).not.toContain('"location"');
+
+    const content = readFileSync(assets.video.path);
+    expect(assets.video.bytes).toBe(content.byteLength);
+    expect(assets.video.sha256).toBe(createHash('sha256').update(content).digest('hex'));
+    expect(assets.video.producedBy).toEqual({
+      node: 'proxy',
+      kind: 'proxy',
+      kindVersion: proxyNode.version,
+      inputs: ['video-key'],
+    });
+  }, 180_000);
+
+  it('never upscales a clip that is already narrower than the proxy width', async () => {
+    const params = ProxyParamsSchema.parse({});
+    const { ctx } = makeContext(params, { video: fileAsset(smallClip) });
+
+    const assets = await proxyNode.execute(ctx);
+
+    const info = videoStreamInfo(assets.video.path);
+    expect(info.width).toBe(320);
+    expect(countVideoFrames(assets.video.path)).toBe(30);
+  }, 180_000);
+
+  it('throws CR-E2001 when the video input asset is missing', async () => {
+    const params = ProxyParamsSchema.parse({});
+    const { ctx } = makeContext(params, {});
+
+    await expect(proxyNode.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E2001' },
+    });
+  }, 60_000);
+
+  it('throws CR-E3001 for a missing input file and leaves no output behind', async () => {
+    const missing = join(scratchDir, 'does-not-exist.mp4');
+    const params = ProxyParamsSchema.parse({});
+    const { ctx, outDir } = makeContext(params, { video: fileAsset(missing) });
+
+    await expect(proxyNode.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3001' },
+    });
+    expect(existsSync(join(outDir, 'proxy.mp4'))).toBe(false);
+  }, 60_000);
+});
