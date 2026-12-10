@@ -46,11 +46,21 @@ describe('ScriptFileSchema (P4.01)', () => {
     expect(Object.hasOwn(lines[2] ?? {}, 'parts')).toBe(false);
   });
 
-  it('accepts a merged line id such as 3+4', () => {
-    expect(ScriptLineIdSchema.parse('3+4')).toBe('3+4');
-    expect(
+  it('rejects a merged line id such as 3+4: merged lines are two entries', () => {
+    // The takepick loader accepts letters and digits only, so a merged
+    // pair the creator says in one breath is two script entries (3
+    // and 4) whose shared take the matcher splits at the boundary
+    // word; rejecting the id here fails at parse, before any matching.
+    expect(() => ScriptLineIdSchema.parse('3+4')).toThrow();
+    expect(() =>
       ScriptFileSchema.parse([{ id: '3+4', text: 'یه تست گرفتم. نسخه‌ی جدید هزار و چهارصد تا.' }]),
-    ).toHaveLength(1);
+    ).toThrow();
+    expect(
+      ScriptFileSchema.parse([
+        { id: '3', text: 'یه تست گرفتم.' },
+        { id: '4', text: 'نسخه‌ی جدید هزار و چهارصد تا.' },
+      ]),
+    ).toHaveLength(2);
   });
 
   it('expands split parts after the whole line, marked optional by default', () => {
@@ -134,7 +144,14 @@ describe('ScriptFileSchema (P4.01)', () => {
     ).toThrow();
     expect(() =>
       ScriptFileSchema.parse([
-        { id: '17', text: 'whole', parts: [{ id: '18', text: 'part' }, { id: '18', text: 'part' }] },
+        {
+          id: '17',
+          text: 'whole',
+          parts: [
+            { id: '18', text: 'part' },
+            { id: '18', text: 'part' },
+          ],
+        },
       ]),
     ).toThrow();
     expect(() =>

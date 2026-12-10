@@ -483,4 +483,15 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Caption override word count does not match segment word count',
     hint: 'Make the sum of word_count entries in the segment override equal the number of words in that segment.',
   },
+  // Take matching codes (E37xx, registered by P4.01).
+  'CR-E3701': {
+    severity: 'error',
+    title: 'Take matching input is invalid',
+    hint: 'Fix the script, transcript or burst input named in the message and try again.',
+  },
+  'CR-W3701': {
+    severity: 'warning',
+    title: 'A script line has no candidate take',
+    hint: 'Check the transcript and audio for this line; if the line was not shot, remove it from the script.',
+  },
 };

@@ -16,6 +16,8 @@
     "@cutroom/bridge": "workspace:*",
     "@cutroom/core": "workspace:*",
     "@cutroom/media": "workspace:*",
+    "@cutroom/schema": "workspace:*",
+    "@cutroom/takes": "workspace:*",
     "zod": "^4.6.7"
   }
 }

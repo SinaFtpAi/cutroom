@@ -180,7 +180,9 @@ function makeContext(
  * @param behavior - Failure mode to simulate.
  * @returns The fake runner plus a getter for the captured options.
  */
-function fakeBridge(behavior: 'ok' | 'fail' | 'no-output' | 'malformed' = 'ok'): {
+function fakeBridge(
+  behavior: 'ok' | 'fail' | 'no-output' | 'malformed' | 'bad-shape' | 'missing-file' = 'ok',
+): {
   runner: (options: RunBridgeOptions) => Promise<BridgeResponse>;
   captured: RunBridgeOptions | null;
 } {
@@ -207,13 +209,19 @@ function fakeBridge(behavior: 'ok' | 'fail' | 'no-output' | 'malformed' = 'ok'):
     if (behavior === 'malformed') {
       mkdirSync(options.outDir, { recursive: true });
       writeFileSync(scoresPath, 'not json');
+    } else if (behavior === 'bad-shape') {
+      mkdirSync(options.outDir, { recursive: true });
+      writeFileSync(
+        scoresPath,
+        JSON.stringify({ scores: [{ lineId: 1, takeNumber: 'soon', start: -1, end: 0 }] }),
+      );
     } else if (behavior === 'ok') {
       mkdirSync(options.outDir, { recursive: true });
       const params = options.params as {
-        lines: Array<{
+        lines: {
           id: string;
-          takes: Array<{ start: number; end: number }>;
-        }>;
+          takes: { start: number; end: number }[];
+        }[];
       };
       const rows: unknown[] = [];
       for (const line of params.lines) {
@@ -299,7 +307,7 @@ describe('match-takes node kind (P4.01)', () => {
   it('scores timed candidates through the bridge and writes takes.yaml', async () => {
     const { words, audio } = inputAssets();
     const fake = fakeBridge();
-    const burstsSeen: Array<{ path: string; silenceDb: number; minSeconds: number }> = [];
+    const burstsSeen: { path: string; silenceDb: number; minSeconds: number }[] = [];
     const node = createMatchTakesNode({
       bridgeRunner: fake.runner,
       measureSpeechBursts: (audioPath, options) => {
@@ -479,7 +487,133 @@ describe('match-takes node kind (P4.01)', () => {
       finding: { code: 'CR-E3701' },
     });
   });
+
+  it('throws CR-E3701 when the scores rows do not follow the score shape', async () => {
+    const { words, audio } = inputAssets();
+    const node = createMatchTakesNode({
+      bridgeRunner: fakeBridge('bad-shape').runner,
+      measureSpeechBursts: () => Promise.resolve([]),
+    });
+    const { ctx } = makeContext(happyParams(), { words, audio });
+    await expect(node.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3701' },
+    });
+  });
+
+  it('throws CR-E2001 when the scores output file cannot be read', async () => {
+    const { words, audio } = inputAssets();
+    const node = createMatchTakesNode({
+      bridgeRunner: fakeBridge('missing-file').runner,
+      measureSpeechBursts: () => Promise.resolve([]),
+    });
+    const { ctx } = makeContext(happyParams(), { words, audio });
+    await expect(node.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E2001', data: { reason: 'unreadable-scores' } },
+    });
+  });
+
+  it('throws CR-E3701 before the bridge when the script file cannot be read', async () => {
+    const { words, audio } = inputAssets();
+    const fake = fakeBridge();
+    const node = createMatchTakesNode({
+      bridgeRunner: fake.runner,
+      measureSpeechBursts: () => Promise.resolve([]),
+    });
+    const params = MatchTakesParamsSchema.parse({
+      scriptPath: join(scratchDir(), 'no-such-script.yaml'),
+    });
+    const { ctx } = makeContext(params, { words, audio });
+    await expect(node.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3701' },
+    });
+    expect(fake.captured).toBeNull();
+  });
+
+  it('throws CR-E3701 before the bridge when the words file cannot be read', async () => {
+    const { words, audio } = inputAssets();
+    const fake = fakeBridge();
+    const node = createMatchTakesNode({
+      bridgeRunner: fake.runner,
+      measureSpeechBursts: () => Promise.resolve([]),
+    });
+    const missingWords = { ...words, path: `${words.path}.missing` };
+    const { ctx } = makeContext(happyParams(), { words: missingWords, audio });
+    await expect(node.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3701' },
+    });
+    expect(fake.captured).toBeNull();
+  });
+
+  it('does not warn about a line with no candidate when the line is optional', async () => {
+    const { words, audio } = inputAssets();
+    const node = createMatchTakesNode({
+      bridgeRunner: fakeBridge().runner,
+      measureSpeechBursts: () => Promise.resolve([]),
+    });
+    const params = MatchTakesParamsSchema.parse({
+      script: [
+        { id: '1', text: 'سلام دنیا' },
+        { id: '2', text: 'خط بدون برداشت', optional: true },
+      ],
+    });
+    const { ctx, findings, outDir } = makeContext(params, { words, audio });
+    await node.execute(ctx);
+    expect(findings).toEqual([]);
+    const document = parseTakesYaml(readFileSync(join(outDir, 'takes.yaml'), 'utf8'));
+    expect(document.lines[1]?.takes).toEqual([]);
+    expect(document.lines[1]?.optional).toBe(true);
+  });
+
+  it('writes the documented presentation defaults for compiler-shaped params', async () => {
+    // The compiler passes only scriptPath and takes.from today
+    // (compile.ts match-takes wiring), so the node falls back to its
+    // recorded defaults. Pinning them here makes the interim
+    // contract explicit until Lane A wires the presentation fields
+    // through (see the TODO in match-takes.ts).
+    const { words, audio } = inputAssets();
+    const dir = scratchDir();
+    const scriptPath = join(dir, 'script.yaml');
+    writeFileSync(scriptPath, '- id: "1"\n  text: "سلام دنیا"\n');
+    const params = MatchTakesParamsSchema.parse({
+      scriptPath,
+      takes: { from: 'auto' },
+    });
+    const node = createMatchTakesNode({
+      bridgeRunner: fakeBridge().runner,
+      measureSpeechBursts: () => Promise.resolve([]),
+    });
+    const { ctx, outDir } = makeContext(params, { words, audio });
+    await node.execute(ctx);
+    const document = parseTakesYaml(readFileSync(join(outDir, 'takes.yaml'), 'utf8'));
+    expect(document).toMatchObject({
+      title: 'Takes',
+      key: 'takes',
+      port: 8768,
+      source: 'R15.wav',
+      proxy: 'tmp/take-choice/proxy.mp4',
+      transcript: 'words.json',
+    });
+  });
 });
+
+/**
+ * Runs a closure expected to throw a CutroomError and returns its
+ * finding code, so code assertions stay typed under the strict lint.
+ *
+ * @param run - The call expected to throw.
+ * @returns The thrown finding code.
+ */
+function thrownCode(run: () => unknown): string {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      return error.finding.code;
+    }
+    throw error;
+  }
+  throw new Error('expected the call to throw');
+}
 
 describe('silence measurement helpers (P4.01)', () => {
   it('builds silencedetect arguments for the audio stream only', () => {
@@ -495,12 +629,10 @@ describe('silence measurement helpers (P4.01)', () => {
       'null',
       '-',
     ]);
-    expect(() => buildSilenceDetectArgs('/media/R15.wav', Number.NaN, 0.35)).toThrow(
-      expect.objectContaining({ finding: expect.objectContaining({ code: 'CR-E3701' }) }),
+    expect(thrownCode(() => buildSilenceDetectArgs('/media/R15.wav', Number.NaN, 0.35))).toBe(
+      'CR-E3701',
     );
-    expect(() => buildSilenceDetectArgs('/media/R15.wav', -40, 0)).toThrow(
-      expect.objectContaining({ finding: expect.objectContaining({ code: 'CR-E3701' }) }),
-    );
+    expect(thrownCode(() => buildSilenceDetectArgs('/media/R15.wav', -40, 0))).toBe('CR-E3701');
   });
 
   it('pairs silence start and end lines from ffmpeg stderr', () => {
@@ -517,6 +649,19 @@ describe('silence measurement helpers (P4.01)', () => {
       { start: 4.789979, end: 5.374896 },
       { start: 9.4875, end: null },
     ]);
+  });
+
+  it('keeps the first silence start when a second start arrives before its end', () => {
+    // ffmpeg can repeat silence_start when an end line is missed in
+    // the log; the pending silence keeps its earliest start instead
+    // of being overwritten by the later one.
+    expect(
+      parseSilenceLines([
+        'silence_start: 1',
+        'silence_start: 2',
+        'silence_end: 3 | silence_duration: 2',
+      ]),
+    ).toEqual([{ start: 1, end: 3 }]);
   });
 
   it('turns silences into the speech bursts between them, edges included', () => {

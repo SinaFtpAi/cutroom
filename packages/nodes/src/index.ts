@@ -47,6 +47,23 @@ export {
 } from './transcribe.js';
 export type { TranscribeBridgeRunner, TranscribeParams } from './transcribe.js';
 export {
+  MATCH_TAKES_MEMORY_MB,
+  MatchTakesParamsSchema,
+  buildSilenceDetectArgs,
+  createMatchTakesNode,
+  matchTakesNode,
+  parseSilenceLines,
+  speechBurstsFromSilences,
+} from './match-takes.js';
+export type {
+  MatchTakesBridgeRunner,
+  MatchTakesNodeDeps,
+  MatchTakesParams,
+  MeasureSpeechBursts,
+  MeasureSpeechBurstsOptions,
+  SilenceSpan,
+} from './match-takes.js';
+export {
   VoiceCleanParamsSchema,
   audioOperationFailure,
   createVoiceCleanNode,

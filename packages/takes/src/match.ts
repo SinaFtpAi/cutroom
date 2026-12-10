@@ -1,0 +1,209 @@
+import type { ScriptLine } from '@cutroom/schema';
+
+import { discoverLineCandidates, extendCandidateSpan } from './discovery.js';
+import type { WindowCandidate } from './discovery.js';
+import { inputError } from './finding.js';
+import { matchTargetTokens } from './tokens.js';
+import { assignUntimedRanges, untimedRangesFromBursts } from './untimed.js';
+import { prepareWords } from './words.js';
+import { roundSeconds } from './types.js';
+import type {
+  BridgeScoreRow,
+  MatchOptions,
+  MatchResult,
+  MatchedLine,
+  MatchedTake,
+  SpeechBurst,
+  TimedWord,
+} from './types.js';
+
+/**
+ * Script-to-takes matching (task P4.01): find, per script line, the
+ * candidate takes in the aligned words, add the takes the transcriber
+ * skipped (found from the audio level, marked "words not timed"), and
+ * build the `edit/takes.yaml` document the take picker loads.
+ *
+ * Discovery is a draft step on purpose (Studio's take-picker skill:
+ * matching is edit judgment, then the owner picks by face and energy).
+ * Windows over the aligned words are scored by word coverage, precision
+ * and false-start repetition; the Python `score` operation then
+ * re-scores the surviving timed ranges authoritatively (coverage, false
+ * starts, lead and tail silence) through {@link applyBridgeScores}.
+ * Untimed ranges cannot be scored that way and stay unscored for the
+ * owner to hear.
+ *
+ * The work lives in focused modules behind this package's public
+ * exports: `tokens.ts` (word forms), `words.ts` (prepared words and
+ * measures), `discovery.ts` (window search), `untimed.ts` (audio-level
+ * ranges and assignment), `document.ts` (the takes file) and
+ * `boundaries.ts` (script and transcript files). This module
+ * orchestrates discovery and untimed assignment and applies bridge
+ * scores.
+ */
+
+/** Default candidates kept per line. Reel 15's hand file has at most
+ * seven takes per line; twelve leaves headroom for variant takes, a
+ * few spurious windows from neighbouring lines' speech, and the
+ * untimed ranges discovery cannot score, without offering the picker
+ * a page of near-duplicates. */
+const DEFAULT_MAX_CANDIDATES_PER_LINE = 12;
+
+/**
+ * Default discovery coverage floor. Reel 15 line 3 is never said in
+ * full (its best take says three of nine script words with the rest
+ * said in line 2), so the floor must sit below a third; the cluster
+ * rescue still applies its own floor for variant takes.
+ */
+const DEFAULT_MIN_COVERAGE = 0.32;
+
+/**
+ * Matches script lines to aligned words and audio-level bursts.
+ *
+ * @param lines - Expanded script lines (see `expandScriptLines`).
+ * @param words - Aligned words in any order.
+ * @param bursts - Raw speech bursts from the audio level (untimed takes).
+ * @param options - Candidate cap and coverage floor overrides.
+ * @returns The matched lines and the bursts no line claimed.
+ * @throws {CutroomError} `CR-E3701` for invalid options or word times.
+ */
+export function matchScriptToWords(
+  lines: readonly ScriptLine[],
+  words: readonly TimedWord[],
+  bursts: readonly SpeechBurst[],
+  options: MatchOptions = {},
+): MatchResult {
+  const maxCandidates = options.maxCandidatesPerLine ?? DEFAULT_MAX_CANDIDATES_PER_LINE;
+  if (!Number.isInteger(maxCandidates) || maxCandidates < 1 || maxCandidates > 99) {
+    throw inputError(
+      `maxCandidatesPerLine must be a whole number from 1 to 99; got ${String(maxCandidates)}.`,
+      { maxCandidatesPerLine: maxCandidates },
+    );
+  }
+  const minCoverage = options.minCoverage ?? DEFAULT_MIN_COVERAGE;
+  if (!Number.isFinite(minCoverage) || minCoverage <= 0 || minCoverage > 1) {
+    throw inputError(`minCoverage must be above 0 and at most 1; got ${String(minCoverage)}.`, {
+      minCoverage,
+    });
+  }
+  const preparedWords = prepareWords(words);
+  // Phase one: core windows per line, no extension yet; phase two
+  // extends each core to its utterance edges (see
+  // `extendCandidateSpan` in `discovery.ts`).
+  const coresPerLine: WindowCandidate[][] = lines.map((line) =>
+    discoverLineCandidates(matchTargetTokens(line.text), preparedWords, maxCandidates, minCoverage),
+  );
+  // Phase two: extend each core to its utterance edges over unclaimed
+  // words, then drop duplicates two cores converge to.
+  const matchedLines: MatchedLine[] = lines.map((line, lineIndex) => {
+    const targetParts = matchTargetTokens(line.text);
+    const takes: MatchedTake[] = [];
+    const seenSpans = new Set<string>();
+    for (const core of coresPerLine[lineIndex] ?? []) {
+      const extended = extendCandidateSpan(core, targetParts, preparedWords);
+      const spanKey = `${String(extended.startWord)}-${String(extended.endWord)}`;
+      if (seenSpans.has(spanKey)) {
+        continue;
+      }
+      seenSpans.add(spanKey);
+      const firstWord = preparedWords[extended.startWord];
+      const lastWord = preparedWords[extended.endWord];
+      if (firstWord === undefined || lastWord === undefined) {
+        continue;
+      }
+      takes.push({
+        start: firstWord.word.start,
+        end: lastWord.word.end,
+        wordsNotTimed: false,
+        discoveryScore: roundSeconds(extended.score),
+        coverage: roundSeconds(extended.coverage),
+        reasons: [],
+      });
+    }
+    takes.sort((first, second) => first.start - second.start || first.end - second.end);
+    return {
+      id: line.id,
+      script: line.text,
+      optional: line.optional ?? false,
+      takes,
+    };
+  });
+
+  const untimedRanges = untimedRangesFromBursts(bursts, preparedWords);
+  const unassignedBursts = assignUntimedRanges(matchedLines, untimedRanges, maxCandidates);
+  for (const line of matchedLines) {
+    line.takes.sort((first, second) => first.start - second.start || first.end - second.end);
+  }
+  return { lines: matchedLines, unassignedBursts };
+}
+
+/**
+ * Applies bridge score rows to matched lines. Rows address timed takes
+ * by line id and 1-based take number in stored order; a missing row or
+ * a range that disagrees with the candidate sent for scoring is a
+ * contract break and throws, rather than scoring the wrong take.
+ *
+ * @param lines - Matched lines with timed candidates in stored order.
+ * @param scores - Score rows from the Python `score` operation.
+ * @returns New lines with score fields on their timed takes.
+ * @throws {CutroomError} `CR-E3701` for a missing, extra or mismatched row.
+ */
+export function applyBridgeScores(
+  lines: readonly MatchedLine[],
+  scores: readonly BridgeScoreRow[],
+): MatchedLine[] {
+  const rowsByKey = new Map<string, BridgeScoreRow>();
+  for (const row of scores) {
+    const key = `${row.lineId}#${String(row.takeNumber)}`;
+    if (rowsByKey.has(key)) {
+      throw inputError(
+        `The score operation returned two rows for line ${row.lineId} take ${String(row.takeNumber)}.`,
+        {
+          lineId: row.lineId,
+          takeNumber: row.takeNumber,
+        },
+      );
+    }
+    rowsByKey.set(key, row);
+  }
+  const usedKeys = new Set<string>();
+  const scoredLines = lines.map((line) => {
+    let timedNumber = 0;
+    const takes = line.takes.map((take) => {
+      if (take.wordsNotTimed) {
+        return take;
+      }
+      timedNumber += 1;
+      const key = `${line.id}#${String(timedNumber)}`;
+      const row = rowsByKey.get(key);
+      if (row === undefined) {
+        throw inputError(
+          `The score operation returned no row for line ${line.id} take ${String(timedNumber)}.`,
+          { lineId: line.id, takeNumber: timedNumber },
+        );
+      }
+      usedKeys.add(key);
+      if (Math.abs(row.start - take.start) > 0.001 || Math.abs(row.end - take.end) > 0.001) {
+        throw inputError(
+          `Score row for line ${line.id} take ${String(timedNumber)} does not match the candidate range it was sent.`,
+          { lineId: line.id, takeNumber: timedNumber, start: take.start, end: take.end },
+        );
+      }
+      return {
+        ...take,
+        score: row.score,
+        coverage: row.coverage,
+        silenceScore: row.silenceScore,
+        repeatedPrefixWords: row.repeatedPrefixWords,
+        reasons: [...row.reasons],
+      };
+    });
+    return { ...line, takes };
+  });
+  if (usedKeys.size !== rowsByKey.size) {
+    throw inputError('The score operation returned a row for a take that was not sent.', {
+      rows: scores.length,
+      used: usedKeys.size,
+    });
+  }
+  return scoredLines;
+}
