@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { copyFile, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
-import { extname, join, resolve, sep } from 'node:path';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 
 import { ContentStore, cacheKey } from './cache.js';
 import { CutroomError, finding } from './findings.js';
@@ -645,9 +645,30 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
           return null;
         }
         const finalPath = await publishedCachePath(spec.id, portName);
-        if (!(await pathExists(finalPath))) {
+        // A published name may hold bytes from an older run that reused
+        // this work folder with a different cache entry, or a half-written
+        // file a previous crash left behind. Trust it only when its hash
+        // equals the blob the cache entry names; otherwise materialize the
+        // blob through a hidden sibling temp file and rename it over the
+        // final name, so a reader never sees stale or partial bytes.
+        let publishedContentMatches = false;
+        if (await pathExists(finalPath)) {
+          const publishedHash = await hashFile(finalPath, controller.signal);
+          publishedContentMatches = publishedHash.sha256 === blobHash;
+        }
+        if (!publishedContentMatches) {
           await mkdir(options.workDir, { recursive: true });
-          await copyFile(blob.path, finalPath);
+          // The temp name starts with a dot and never matches the
+          // published-name lookup above, so a crash between copy and
+          // rename leaves nothing a later run could mistake for output.
+          const temporaryPath = join(dirname(finalPath), `.tmp-${randomUUID()}`);
+          try {
+            await copyFile(blob.path, temporaryPath);
+            await rename(temporaryPath, finalPath);
+          } catch (error) {
+            await rm(temporaryPath, { force: true }).catch(() => undefined);
+            throw error;
+          }
         }
         cachedAssets[portName] = {
           key: outputAssetKey(spec.id, portName),

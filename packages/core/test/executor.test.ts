@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, unlink, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1585,6 +1585,65 @@ describe('cache miss handling (P1.10)', () => {
     });
     expect(fourthOutcome.exitCode).toBe(0);
     expect(executions.count).toBe(3);
+  });
+
+  it('rewrites stale published bytes on a cache hit instead of trusting the file name', async () => {
+    const executions = { count: 0 };
+    const cacheKind = fakeNodeKind(
+      'stale-cache-fake',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions, content: 'cached-video' },
+    );
+    const registry = new NodeKindRegistry([cacheKind]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'stale-cache-node',
+          kind: 'stale-cache-fake',
+          params: { nodeId: 'stale-cache-node' },
+          inputs: { source: 'source-a' },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const cacheRootDirectory = join(editDirectory, 'cache-root');
+    const runOptions = {
+      registry,
+      editDir: editDirectory,
+      cacheRootDir: cacheRootDirectory,
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 } as const,
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+    };
+
+    // First run fills the content store and publishes the node's output.
+    const firstOutcome = await executePlan(plan, { ...runOptions, workDir: workDirectory });
+    expect(firstOutcome.exitCode).toBe(0);
+    expect(executions.count).toBe(1);
+    const cachedHash = firstOutcome.assets['stale-cache-node:video']?.sha256;
+    expect(cachedHash).toMatch(/^[0-9a-f]{64}$/);
+
+    // A different run once left unrelated bytes under the same published
+    // name. The cache hit must replace them with the cached blob rather
+    // than accept the stale file because its path exists.
+    const staleWorkDirectory = join(testDirectory, 'stale-work');
+    const stalePublishedPath = join(staleWorkDirectory, 'stale-cache-node-video.bin');
+    await mkdir(staleWorkDirectory, { recursive: true });
+    await writeFile(stalePublishedPath, 'stale-video-from-another-run', 'utf8');
+
+    const hitOutcome = await executePlan(plan, { ...runOptions, workDir: staleWorkDirectory });
+    expect(hitOutcome.exitCode).toBe(0);
+    expect(executions.count).toBe(1);
+    expect(await readFile(stalePublishedPath, 'utf8')).toBe('cached-video');
+    expect(hitOutcome.assets['stale-cache-node:video']?.sha256).toBe(cachedHash);
+    // No temporary sibling may survive the atomic replacement.
+    expect(await readdir(staleWorkDirectory)).toEqual(['stale-cache-node-video.bin']);
   });
 });
 
