@@ -15,3 +15,4 @@ Formats:
 - 2026-12-10T23:07+0330 PARK P4.01 reason=every model rung failed ruling=root
 - 2026-12-10T23:09+0330 START P4.01 worker=ember-headless worktree=/home/sina/projects/.worktrees/cutroom/t-P4.01
 - 2026-12-11T00:26+0330 REVIEW P4.01 verdict=changes findings=11 file=ember/logs/review-P4.01-r0.md
+- 2026-12-11T00:26+0330 FIX P4.01 round=1 sent=see logs/P4.01.log
