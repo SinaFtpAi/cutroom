@@ -43,3 +43,7 @@ Formats:
 - 2026-12-10T04:30+03:30 DONE P2.02 merge=7fc8e02 tests=COVERAGE_ENFORCE=1 pnpm --filter @cutroom/media test (111 passed, 89.57% lines; spawn.ts 93.19%) + pnpm -r typecheck/lint -> pass
 - 2026-12-10T04:30+03:30 START P2.04 worker=w-p2-04 worktree=/home/sina/projects/.worktrees/cutroom/t-P2.04
 - 2026-12-10T04:34+03:30 START P2.11 worker=w-p2-11 worktree=/home/sina/projects/.worktrees/cutroom/t-P2.11
+- 2026-12-10T04:39+03:30 Ruling LB-2: Accept P2.08 direct transformers wav2vec2 CTC backend (replacing whisperx 3.8.6 which conflicts on torch~=2.8/huggingface-hub<1.0) and accept >=99% within 20 ms on reel 15 @real (1425/1430 within 20 ms; 3 words at 21 ms, 2 words at ~823 s in CR-W5101 silence tie-break) — keeps unified py workspace lock consistent — reversible by root-pyproject override if whisperx is ever required
+- 2026-12-10T04:39+03:30 REVIEW P2.08 verdict=changes findings=6(1-blocker[LB-2],3-major[1-LB-2,1-Proposal,1-unit-tests],2-minor) file=inline(r-p2-08)
+- 2026-12-10T04:39+03:30 FIX P2.08 round=1 sent=add AudioLoader and Wav2VecBackend.align_words unit tests, add docstring length reasons
+- 2026-12-10T04:39+03:30 Proposal: register CR-E5102, CR-E5103, CR-W5103 in packages/core/src/findings/registry.ts (CR-W5101 already registered in R-10) and note whisperx->direct-transformers decision in plan/decisions.md — affects P2.08
