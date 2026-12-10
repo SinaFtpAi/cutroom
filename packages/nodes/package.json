@@ -6,15 +6,15 @@
   "exports": {
     ".": "./src/index.ts"
   },
-  "dependencies": {
-    "@cutroom/bridge": "workspace:*",
-    "@cutroom/core": "workspace:*",
-    "zod": "^4.6.7"
-  },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
     "format:check": "prettier --check .",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@cutroom/bridge": "workspace:*",
+    "@cutroom/core": "workspace:*",
+    "zod": "^4.6.7"
   }
 }
