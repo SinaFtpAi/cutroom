@@ -9,7 +9,9 @@ import type { MemoryCapKind } from '../spawn.js';
  * optional degradations with a CPU or local fallback (constitution
  * C9) are warnings, so a machine without a GPU can still pass. The
  * codes are constructed directly here because the registry is owned
- * by Lane A (task P1.12): register `CR-E9110` to `CR-E9126` there.
+ * by Lane A (task P1.12): register `CR-E9110` to `CR-E9118`,
+ * `CR-W9119` to `CR-W9121`, `CR-E9122`, `CR-E9123`, `CR-W9124`,
+ * `CR-E9125` and `CR-W9126` there.
  */
 
 /** Finding code: Node.js missing or below the recorded minimum. */
@@ -31,21 +33,21 @@ export const HYPERFRAMES_BROWSER_CODE = 'CR-E9117';
 /** Finding code: a pinned font is missing or its SHA-256 differs. */
 export const FONTS_CODE = 'CR-E9118';
 /** Finding code: no NVIDIA driver, or below the recorded minimum (warning). */
-export const GPU_CODE = 'CR-E9119';
+export const GPU_CODE = 'CR-W9119';
 /** Finding code: torch CUDA unavailable in the matte env (warning). */
-export const TORCH_CUDA_CODE = 'CR-E9120';
+export const TORCH_CUDA_CODE = 'CR-W9120';
 /** Finding code: systemd user scopes unavailable, prlimit fallback (warning). */
-export const SYSTEMD_SCOPE_CODE = 'CR-E9121';
+export const SYSTEMD_SCOPE_CODE = 'CR-W9121';
 /** Finding code: no memory-cap mechanism works at all. */
 export const MEMORY_CAP_CODE = 'CR-E9122';
 /** Finding code: free disk space below the doctor minimum. */
 export const DISK_FREE_CODE = 'CR-E9123';
 /** Finding code: the Cutroom cache is over its size limit (warning). */
-export const CACHE_SIZE_CODE = 'CR-E9124';
+export const CACHE_SIZE_CODE = 'CR-W9124';
 /** Finding code: a lock directory cannot be created or written. */
 export const LOCK_DIR_CODE = 'CR-E9125';
 /** Finding code: `OPENROUTER_API_KEY` is not set by name (warning). */
-export const OPENROUTER_KEY_CODE = 'CR-E9126';
+export const OPENROUTER_KEY_CODE = 'CR-W9126';
 
 /**
  * Encoders every ffmpeg must offer, in report order. Exact names only:
@@ -172,7 +174,12 @@ export interface DoctorProbes {
   diskFreeBytes: () => Promise<number | null>;
   /** Bytes under `~/.cache/cutroom`, or null when undetermined. */
   cacheSizeBytes: () => Promise<number | null>;
-  /** True when both machine-guard lock directories accept a write. */
+  /**
+   * True when both machine-guard lock directories accept a write. The
+   * real probe intentionally ensures each directory exists (creating
+   * it recursively) before probing writability; see
+   * `probeLockDirWritable` in `probes.ts`.
+   */
   lockDirWritable: () => Promise<boolean>;
   /** True when `OPENROUTER_API_KEY` is set by name (value never read out). */
   openRouterKeyPresent: () => Promise<boolean>;

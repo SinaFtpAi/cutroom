@@ -200,7 +200,7 @@ export async function checkMemoryCap(context: DoctorCheckContext): Promise<Docto
     return failed(
       checkId,
       name,
-      true,
+      false,
       'prlimit fallback (systemd user scope unavailable)',
       doctorFinding(
         SYSTEMD_SCOPE_CODE,
@@ -336,8 +336,12 @@ export async function checkCacheSize(context: DoctorCheckContext): Promise<Docto
 
 /**
  * Checks that both machine-guard lock directories (architecture
- * section 9) can be created and written. The fix command only prints:
- * creating user directories is offered, never done silently here.
+ * section 9) can be created and written. The `lockDirWritable` probe
+ * intentionally ensures each directory exists (creating it
+ * recursively) before probing writability with a temp file, so a
+ * passing check may create `~/.cache/cutroom` and
+ * `~/.cache/sina-tools` as a side effect. When the probe still fails,
+ * the fix command is only printed for the user to run.
  *
  * @param context - Check context.
  * @returns The lock-dir check outcome.

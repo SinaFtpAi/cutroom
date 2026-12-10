@@ -463,6 +463,7 @@ function checkHyperframes(context: DoctorCheckContext, version: string | null): 
     kind: 'project',
     command: 'pnpm',
     args: ['install', '--frozen-lockfile'],
+    cwd: context.repoRoot,
     description: 'Install the pinned HyperFrames CLI from the workspace lockfile.',
   };
   const hint = 'Run pnpm install --frozen-lockfile in the repo root, or run cutroom doctor --fix.';
@@ -523,6 +524,7 @@ function checkHyperframesBrowser(
     kind: 'project',
     command: 'pnpm',
     args: ['--filter', '@cutroom/render', 'exec', 'hyperframes', 'browser', 'ensure'],
+    cwd: context.repoRoot,
     description: 'Download the headless Chrome browser HyperFrames renders with.',
   };
   const hint =

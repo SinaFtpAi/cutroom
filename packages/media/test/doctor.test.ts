@@ -347,6 +347,7 @@ describe('runDoctorChecks HyperFrames failures', () => {
     expect(action?.kind).toBe('project');
     expect(action?.command).toBe('pnpm');
     expect(action?.args).toEqual(['install', '--frozen-lockfile']);
+    expect(action?.cwd).toBe('/fake/repo');
     // A missing install also fails the browser check with its own code.
     expect(findingByCode(report, HYPERFRAMES_BROWSER_CODE).severity).toBe('error');
   });
@@ -388,6 +389,7 @@ describe('runDoctorChecks HyperFrames failures', () => {
     expect(action?.kind).toBe('project');
     expect(action?.args).toContain('browser');
     expect(action?.args).toContain('ensure');
+    expect(action?.cwd).toBe('/fake/repo');
   });
 
   it('reports a missing browser path even when a launch was not attempted', async () => {
@@ -510,6 +512,7 @@ describe('runDoctorChecks machine guard failures', () => {
     expect(found.severity).toBe('warning');
     expect(found.message).toContain('prlimit');
     expect(report.ok).toBe(true);
+    expect(checkById(report, 'memory-cap').required).toBe(false);
     expect(checkById(report, 'memory-cap').detail).toContain('prlimit');
   });
 
@@ -948,7 +951,9 @@ describe('real doctor probes against this machine', () => {
     expect(['systemd-run', 'prlimit', 'none']).toContain(await probes.memoryCapKind());
     const driverVersion = await probes.nvidiaDriverVersion();
     expect(driverVersion === null || /^\d+\.\d+/.test(driverVersion)).toBe(true);
-  });
+    // Walking ~/.cache/cutroom takes seconds on the reference machine
+    // (~17 GB), and can exceed the 5s default under parallel load.
+  }, 15_000);
 
   it('probes HyperFrames and its browser via pnpm exec', async () => {
     const observed = await probes.hyperframes();

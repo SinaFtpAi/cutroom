@@ -106,8 +106,8 @@ describe('runDoctorCommand without --fix', () => {
 
     expect(result.exitCode).toBe(EXIT_CODES.success);
     expect(result.envelope.ok).toBe(true);
-    expect(result.findings.map((candidate) => candidate.code)).toContain('CR-E9119');
-    expect(result.text).toContain('CR-E9119');
+    expect(result.findings.map((candidate) => candidate.code)).toContain('CR-W9119');
+    expect(result.text).toContain('CR-W9119');
   });
 
   it('never prints an OpenRouter key value from env or .env', async () => {
@@ -126,7 +126,7 @@ describe('runDoctorCommand without --fix', () => {
         },
       });
 
-      expect(result.report.findings.map((candidate) => candidate.code)).not.toContain('CR-E9126');
+      expect(result.report.findings.map((candidate) => candidate.code)).not.toContain('CR-W9126');
       expect(JSON.stringify(result)).not.toContain(secretValue);
       expect(result.text).not.toContain(secretValue);
     } finally {

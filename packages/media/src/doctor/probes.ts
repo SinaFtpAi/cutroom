@@ -174,8 +174,12 @@ export async function computeDirectorySize(directoryPath: string): Promise<numbe
 
 /**
  * Tests whether a directory can be created and written: creates it
- * recursively, writes one probe file, then removes it. Any failure
- * (a file in the way, missing permission) reads as not writable.
+ * recursively, writes one probe file, then removes it. Creating the
+ * directory is intentional (not a read-only probe): ensuring the lock
+ * directory exists is part of the check, so a passing probe leaves the
+ * (now existing) directory in place and removes only its probe file.
+ * Any failure (a file in the way, missing permission) reads as not
+ * writable.
  *
  * @param directoryPath - Directory the lock files live in.
  * @returns True when a write probe file round-tripped inside it.
@@ -443,6 +447,8 @@ export function createRealDoctorProbes(options: {
         return null;
       }
     },
+    // Ensures both lock directories exist (see probeLockDirWritable)
+    // and probes writability; creating them here is intentional.
     lockDirWritable: async () => {
       const heavyDirectory = join(homedir(), '.cache', 'cutroom');
       const gpuDirectory = join(homedir(), '.cache', 'sina-tools');
