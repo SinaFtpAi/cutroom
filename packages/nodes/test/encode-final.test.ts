@@ -142,7 +142,6 @@ function probeOf(options: {
           sampleRate: 48000,
           channels: 2,
           channelLayout: 'stereo',
-          durationSeconds: options.frames / VIDEO_FPS,
         };
   return {
     path: '/media/final.mp4',
@@ -377,32 +376,34 @@ describe('buildCaptionBurnArgs', () => {
 
 describe('assertEncodeFinalOutput', () => {
   it('accepts an exact delivery encode and rejects each mismatch', () => {
-    expect(() => assertEncodeFinalOutput(guardOptions())).not.toThrow();
+    expect(() => {
+      assertEncodeFinalOutput(guardOptions());
+    }).not.toThrow();
     expect(
-      thrownError(() =>
-        assertEncodeFinalOutput(guardOptions({ outputProbe: probeOf({ frames: 59 }) })),
-      ).finding.code,
+      thrownError(() => {
+        assertEncodeFinalOutput(guardOptions({ outputProbe: probeOf({ frames: 59 }) }));
+      }).finding.code,
     ).toBe('CR-E3101');
     expect(
-      thrownError(() =>
+      thrownError(() => {
         assertEncodeFinalOutput(
           guardOptions({ outputProbe: probeOf({ frames: 60, videoCodecName: 'mpeg4' }) }),
-        ),
-      ).finding.code,
+        );
+      }).finding.code,
     ).toBe('CR-E3101');
     expect(
-      thrownError(() =>
+      thrownError(() => {
         assertEncodeFinalOutput(
           guardOptions({ outputProbe: probeOf({ frames: 60, width: 640, height: 480 }) }),
-        ),
-      ).finding.code,
+        );
+      }).finding.code,
     ).toBe('CR-E3101');
     expect(
-      thrownError(() =>
+      thrownError(() => {
         assertEncodeFinalOutput(
           guardOptions({ outputProbe: probeOf({ frames: 60, audioCodecName: 'mp3' }) }),
-        ),
-      ).finding.code,
+        );
+      }).finding.code,
     ).toBe('CR-E3101');
   });
 });
@@ -457,10 +458,9 @@ describe('encodeFinalNode.execute', () => {
   });
 
   it('refuses a size that disagrees with the story profile params', async () => {
-    const { ctx } = makeContext(
-      EncodeFinalParamsSchema.parse({ width: 640, height: 480 }),
-      { video: fileAsset(toneVideo, 'video') },
-    );
+    const { ctx } = makeContext(EncodeFinalParamsSchema.parse({ width: 640, height: 480 }), {
+      video: fileAsset(toneVideo, 'video'),
+    });
     await expect(encodeFinalNode.execute(ctx)).rejects.toMatchObject({
       finding: { code: 'CR-E3003' },
     });

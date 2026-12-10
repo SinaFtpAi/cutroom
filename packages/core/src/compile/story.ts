@@ -22,6 +22,14 @@ export interface CompileShapeEntry {
  * goes straight from alignment to the cut plan and from the base to the
  * camera. `proxy` is registered as planned but belongs to no declared
  * graph in v0: it joins when a source needs a proxy (P2 and later).
+ *
+ * Task P3.08 fills the tail of this v0 list with the story pipeline
+ * finish: `audio-chain` (per-shot highpass and fades, concat, two-pass
+ * loudnorm) replaces the planned `mix` and `loudness` steps, and
+ * `encode-final` (the story delivery profile, burning libass captions
+ * when the preset engine asks for them) replaces the planned `encode`
+ * step. The reel shape derives from this list, so reels inherit the
+ * same finish until the reel encode work (P6) splits them.
  */
 export const compileStoryShape: readonly CompileShapeEntry[] = [
   { id: 'ingest:source-A', kind: 'ingest' },
@@ -45,9 +53,8 @@ export const compileStoryShape: readonly CompileShapeEntry[] = [
   { id: 'composite', kind: 'composite' },
   { id: 'music', kind: 'music' },
   { id: 'sfx', kind: 'sfx' },
-  { id: 'mix', kind: 'mix' },
-  { id: 'loudness', kind: 'loudness' },
-  { id: 'encode', kind: 'encode' },
+  { id: 'audio-chain', kind: 'audio-chain' },
+  { id: 'encode-final', kind: 'encode-final' },
   { id: 'export-qa', kind: 'export-qa' },
   { id: 'cue-qa', kind: 'cue-qa' },
   { id: 'stills', kind: 'stills' },

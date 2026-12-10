@@ -35,7 +35,6 @@ import {
   parseLoudnormMeasurement,
 } from '../src/audio-chain.js';
 import type {
-  AssertAudioChainOutputOptions,
   AudioChainParams,
   BuildAudioChainArgsOptions,
   BuildAudioChainMeasureArgsOptions,
@@ -139,7 +138,8 @@ function probeOf(options: {
     hdr: 'none',
     appleLog: 'not-apple-log',
   };
-  const audioCodecName = options.audioCodecName === undefined ? 'pcm_f32le' : options.audioCodecName;
+  const audioCodecName =
+    options.audioCodecName === undefined ? 'pcm_f32le' : options.audioCodecName;
   const audio: MediaProbe['audio'] =
     audioCodecName === null
       ? null
@@ -149,7 +149,6 @@ function probeOf(options: {
           sampleRate: 48000,
           channels: 1,
           channelLayout: 'mono',
-          durationSeconds: options.frames / VIDEO_FPS,
         };
   return {
     path: '/media/chained.mp4',
@@ -564,37 +563,37 @@ describe('parseLoudnormMeasurement', () => {
 
 describe('assertAudioChainOutput', () => {
   it('accepts a finished chain output with exact frames and PCM audio', () => {
-    expect(() =>
+    expect(() => {
       assertAudioChainOutput({
         outputPath: '/media/chained.mp4',
         sourcePath: toneVideo,
         expectedFrameCount: VIDEO_FRAME_COUNT,
         outputProbe: probeOf({ frames: VIDEO_FRAME_COUNT }),
-      }),
-    ).not.toThrow();
+      });
+    }).not.toThrow();
   });
 
   it('rejects a frame count mismatch', () => {
-    const error = thrownError(() =>
+    const error = thrownError(() => {
       assertAudioChainOutput({
         outputPath: '/media/chained.mp4',
         sourcePath: toneVideo,
         expectedFrameCount: VIDEO_FRAME_COUNT,
         outputProbe: probeOf({ frames: VIDEO_FRAME_COUNT - 1 }),
-      }),
-    );
+      });
+    });
     expect(error.finding.code).toBe('CR-E3101');
   });
 
   it('rejects an output with no audio stream', () => {
-    const error = thrownError(() =>
+    const error = thrownError(() => {
       assertAudioChainOutput({
         outputPath: '/media/chained.mp4',
         sourcePath: toneVideo,
         expectedFrameCount: VIDEO_FRAME_COUNT,
         outputProbe: probeOf({ frames: VIDEO_FRAME_COUNT, audioCodecName: null }),
-      }),
-    );
+      });
+    });
     expect(error.finding.code).toBe('CR-E3101');
   });
 });

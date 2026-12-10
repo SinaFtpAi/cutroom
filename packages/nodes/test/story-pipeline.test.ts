@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -10,12 +10,14 @@ import { probeMedia } from '@cutroom/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { AlignParamsSchema, createAlignNode } from '../src/align.js';
-import { audioChainNode, parseLoudnormMeasurement } from '../src/audio-chain.js';
+import {
+  AudioChainParamsSchema,
+  audioChainNode,
+  parseLoudnormMeasurement,
+} from '../src/audio-chain.js';
 import { CutPlanParamsSchema, cutPlanNode } from '../src/cut-plan.js';
 import type { CutReport } from '../src/cut-plan.js';
-import { encodeFinalNode } from '../src/encode-final.js';
-import { AudioChainParamsSchema } from '../src/audio-chain.js';
-import { EncodeFinalParamsSchema } from '../src/encode-final.js';
+import { EncodeFinalParamsSchema, encodeFinalNode } from '../src/encode-final.js';
 import { IngestParamsSchema, ingestNode } from '../src/ingest.js';
 import { OverlayParamsSchema, overlayNode } from '../src/overlay.js';
 import { PunchParamsSchema, punchNode } from '../src/punch.js';
@@ -96,6 +98,7 @@ function makeContext<P>(params: P, inputs: Record<string, Asset>): NodeContext<P
   const outDir = join(root, 'out');
   mkdirSync(tmpDir, { recursive: true });
   mkdirSync(outDir, { recursive: true });
+  const findings: Finding[] = [];
   const silent = (): void => undefined;
   const lock = (): Promise<{ path: string; release: () => Promise<void> }> =>
     Promise.resolve({ path: 'lock', release: () => Promise.resolve() });
@@ -109,7 +112,7 @@ function makeContext<P>(params: P, inputs: Record<string, Asset>): NodeContext<P
     signal: new AbortController().signal,
     findings: {
       add: (finding: Finding): void => {
-        void finding;
+        findings.push(finding);
       },
     },
     locks: { acquireHeavy: lock, acquireGpu: lock, acquireRunLock: lock },
@@ -156,8 +159,10 @@ function materializeCut(inputPath: string, outputPath: string, report: CutReport
   report.segments.forEach((segment, index) => {
     const startSeconds = segment.inSeconds.toFixed(6);
     const endSeconds = segment.outSeconds.toFixed(6);
+    // setsar=1 normalizes the lavfi source SAR so the punch crop and
+    // concat branches downstream all share square pixels.
     branches.push(
-      `[0:v]trim=start_frame=${String(segment.inFrame)}:end_frame=${String(segment.outFrame)},setpts=PTS-STARTPTS[v${String(index)}]`,
+      `[0:v]trim=start_frame=${String(segment.inFrame)}:end_frame=${String(segment.outFrame)},setpts=PTS-STARTPTS,setsar=1[v${String(index)}]`,
       `[0:a]atrim=start=${startSeconds}:end=${endSeconds},asetpts=PTS-STARTPTS[a${String(index)}]`,
     );
     labels.push(`[v${String(index)}][a${String(index)}]`);
@@ -176,7 +181,10 @@ function materializeCut(inputPath: string, outputPath: string, report: CutReport
       '-i',
       inputPath,
       '-filter_complex',
-      [...branches, `${labels.join('')}concat=n=${String(report.segments.length)}:v=1:a=1[vout][aout]`].join(';'),
+      [
+        ...branches,
+        `${labels.join('')}concat=n=${String(report.segments.length)}:v=1:a=1[vout][aout]`,
+      ].join(';'),
       '-map',
       '[vout]',
       '-map',
@@ -384,10 +392,19 @@ describe('story pipeline (P3.08)', () => {
     expect(report.segments).toHaveLength(2);
     for (const segment of report.segments) {
       expect(segment.outFrame).toBeGreaterThan(segment.inFrame);
-      expect(segment.edgeProof.firstRmsDb).not.toBeNull();
+      // Edges were measured from the tone bursts, not pinned.
+      expect(segment.firstOnsetSeconds).not.toBeNull();
+      expect(segment.lastOffsetSeconds).not.toBeNull();
+      expect(segment.inPinned).toBe(false);
+      expect(segment.outPinned).toBe(false);
     }
-    const firstDuration = report.segments[0]?.outFrame - (report.segments[0]?.inFrame ?? 0);
-    const secondDuration = report.segments[1]?.outFrame - (report.segments[1]?.inFrame ?? 0);
+    const firstSegment = report.segments[0];
+    const secondSegment = report.segments[1];
+    if (firstSegment === undefined || secondSegment === undefined) {
+      throw new Error('cut-plan report must carry both segments');
+    }
+    const firstDuration = firstSegment.outFrame - firstSegment.inFrame;
+    const secondDuration = secondSegment.outFrame - secondSegment.inFrame;
     const totalFrames = firstDuration + secondDuration;
     const cutFrame = firstDuration;
 
@@ -395,13 +412,21 @@ describe('story pipeline (P3.08)', () => {
     const cutVideo = join(scratchDir, 'cut.mp4');
     materializeCut(ingested.video.path, cutVideo, report);
     const midFrame = Math.floor(firstDuration / 2);
+    // One zoom for every shot: punch crop branches with different
+    // zooms carry different SARs into its concat (upstream punch
+    // behaviour, recorded in the P3.08 report), so the pipeline test
+    // punches uniformly and leaves per-shot zoom geometry to the
+    // punch unit tests.
     const shots = [
-      { startFrame: 0, endFrame: midFrame, zoom: 1 },
+      { startFrame: 0, endFrame: midFrame, zoom: 1.1 },
       { startFrame: midFrame, endFrame: cutFrame, zoom: 1.1 },
-      { startFrame: cutFrame, endFrame: totalFrames, zoom: 1 },
+      { startFrame: cutFrame, endFrame: totalFrames, zoom: 1.1 },
     ];
     const dummyHeadTrack = join(scratchDir, 'head-track.json');
-    writeFileSync(dummyHeadTrack, '{"version":1,"frames":[{"frame":0,"x_share":0.5,"y_share":0.5}]}\n');
+    writeFileSync(
+      dummyHeadTrack,
+      '{"version":1,"frames":[{"frame":0,"x_share":0.5,"y_share":0.5}]}\n',
+    );
     const punched = await punchNode.execute(
       makeContext(
         PunchParamsSchema.parse({

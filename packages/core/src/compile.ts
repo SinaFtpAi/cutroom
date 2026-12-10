@@ -283,6 +283,25 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     heavy: true,
     decodes4k: true,
   },
+  // The P3.08 story finish kinds keep the v0 chain carrying audio from
+  // `sfx` into `encode-final` (which turns it back into the delivered
+  // video), so compiled plans stay valid chains. The real nodes in
+  // `@cutroom/nodes` take the video file instead: audio-chain copies
+  // the picture and chains its audio, encode-final encodes both
+  // streams. Rewiring these planned ports to the real video ports is
+  // the same deferred compiler rewire the punch TODO records.
+  'audio-chain': {
+    input: { name: 'audio', type: 'audio' },
+    output: { name: 'audio', type: 'audio' },
+    memoryMb: 1024,
+  },
+  'encode-final': {
+    input: { name: 'audio', type: 'audio' },
+    output: { name: 'video', type: 'video' },
+    memoryMb: 2048,
+    heavy: true,
+    decodes4k: true,
+  },
   'export-qa': {
     input: { name: 'video', type: 'video' },
     output: { name: 'report', type: 'report' },
@@ -346,6 +365,8 @@ const PLANNED_KIND_ORDER = Object.freeze([
   'mix',
   'loudness',
   'encode',
+  'audio-chain',
+  'encode-final',
   'export-qa',
   'cue-qa',
   'stills',
@@ -1071,22 +1092,34 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
           gainDb: effect.gain_db,
         })),
       };
-    case 'mix':
-      return { rate: rateParam };
-    case 'loudness':
+    case 'audio-chain':
+      // The story voice chain values of task P3.08 (highpass 80 Hz,
+      // per-shot fades 0.02 s in and 0.04 s out) are node defaults, not
+      // preset keys: the preset `sound.bed.highpass_hz` is the music
+      // bed EQ, a different filter. The loudness master and limiter
+      // ceiling come from the preset. Per-shot spans are not emitted
+      // here: they must tile the measured cut timeline, which only
+      // the cut-plan report knows, so the run wiring supplies them
+      // from that report instead of a compiler estimate.
       return {
-        master: {
-          lufs: master.lufs,
+        rate: rateParam,
+        highpassHz: 80,
+        fadeInSeconds: 0.02,
+        fadeOutSeconds: 0.04,
+        loudness: {
+          integratedLufs: master.lufs,
           truePeakDb: master.true_peak,
-          limiter: master.limiter,
+          loudnessRange: 11,
         },
+        limiter: { limit: master.limiter },
       };
-    case 'encode':
+    case 'encode-final':
       return {
-        format: format.export,
-        exports: (edit.export ?? []).map((entry) =>
-          typeof entry === 'string' ? entry : entry.preset,
-        ),
+        profile: format.export,
+        width: format.width,
+        height: format.height,
+        rate: rateParam,
+        captionsEngine: captions.engine,
       };
     case 'export-qa':
       return {
@@ -1252,6 +1285,9 @@ function wireChain(
  * the takes gate in v0, so a story turns it on only through an explicit
  * takes list or a choices file; `takes: {from: auto}` and a script
  * alone (both present in `examples/story-min`) keep the gate out.
+ * Alignment is optional (task P3.08): `transcribe.align: false` drops
+ * the align entries for either kind, and the takes gate inserted after
+ * alignment then follows transcription directly.
  *
  * @param edit - Edit spec being compiled.
  * @param preset - Complete resolved preset.
@@ -1259,9 +1295,14 @@ function wireChain(
  */
 function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] {
   const matteEnabled = preset.matte.enabled;
+  const alignEnabled = preset.transcribe.align ?? true;
   if (edit.kind === 'reel') {
     return compileReelShape
-      .filter((entry) => matteEnabled || (entry.kind !== 'matte' && entry.kind !== 'head-track'))
+      .filter(
+        (entry) =>
+          (matteEnabled || (entry.kind !== 'matte' && entry.kind !== 'head-track')) &&
+          (alignEnabled || entry.kind !== 'align'),
+      )
       .map((entry) => ({ id: entry.id, kind: entry.kind }));
   }
   const wantsTakesGate =
@@ -1278,7 +1319,7 @@ function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] 
       entries.push({ id: 'head-track', kind: 'head-track' });
     }
   }
-  return entries;
+  return alignEnabled ? entries : entries.filter((entry) => entry.kind !== 'align');
 }
 
 /**
