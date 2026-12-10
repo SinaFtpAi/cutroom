@@ -29,6 +29,20 @@ export type {
   SourcesFile,
 } from './ingest.js';
 export {
+  OVERLAY_MEMORY_MB,
+  OverlayParamsSchema,
+  assertOverlayOutput,
+  buildOverlayArgs,
+  createOverlayNode,
+  overlayNode,
+  scaledCardSize,
+} from './overlay.js';
+export type {
+  AssertOverlayOutputOptions,
+  BuildOverlayArgsOptions,
+  OverlayParams,
+} from './overlay.js';
+export {
   PROXY_CRF,
   PROXY_MEMORY_MB,
   PROXY_WIDTH,
