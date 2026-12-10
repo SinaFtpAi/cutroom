@@ -15,10 +15,10 @@ import type { IngestParams } from '../src/ingest.js';
  * against a direct `ffprobe` run made here. Reel 15's declared source is
  * `R15.MOV` (the two camera files joined); its joined frame count is
  * proven equal to the sum of the parts both against that stored join
- * and through a re-timed multipart ingest of trimmed real camera
- * footage, which exercises the `setpts` concat path on real HEVC.
- * Outputs land under `~/.cache/cutroom/real/ingest/` and are removed
- * after each check (plan/testing.md section 5).
+ * and through a re-timed multipart ingest of trimmed re-encodes of real
+ * reel 15 footage, which exercises the `setpts` concat path on those
+ * trims. Outputs land under `~/.cache/cutroom/real/ingest/` and are
+ * removed after each check (plan/testing.md section 5).
  */
 
 /** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
@@ -266,12 +266,12 @@ function countVideoFrames(path: string): number {
  *
  * @param params - Already-parsed ingest params.
  * @param sourcePath - File the source asset points at.
- * @returns The context plus its run folder to remove afterwards.
+ * @returns The context plus its tmp folder and run folder to remove.
  */
 function makeContext(
   params: IngestParams,
   sourcePath: string,
-): { ctx: NodeContext<IngestParams>; runDir: string; findings: Finding[] } {
+): { ctx: NodeContext<IngestParams>; runDir: string; tmpDir: string; findings: Finding[] } {
   mkdirSync(realCacheDir, { recursive: true });
   const runDir = mkdtempSync(join(realCacheDir, 'run-'));
   const tmpDir = join(runDir, 'tmp');
@@ -305,13 +305,14 @@ function makeContext(
     },
     locks: { acquireHeavy: lock, acquireGpu: lock, acquireRunLock: lock },
   };
-  return { ctx, runDir, findings };
+  return { ctx, runDir, tmpDir, findings };
 }
 
 /**
  * Trims one camera file to its first 90 frames as an H.264 MP4, once,
- * so the multipart re-timed ingest can run on real HEVC footage in
- * seconds instead of re-encoding the full 4K take.
+ * so the multipart re-timed ingest can run on trimmed re-encodes of
+ * real reel 15 footage in seconds instead of re-encoding the full 4K
+ * take.
  *
  * @param sourcePath - Camera file to trim from.
  * @param trimPath - Trimmed clip path in the real cache.
@@ -367,9 +368,14 @@ describe('ingest on real RW footage (@real)', () => {
         const direct = ffprobeDirect(source.path);
         const expectedFrames = directFrameCount(direct.video, direct.format);
         const params = IngestParamsSchema.parse({ sourceId: 'A', path: source.path });
-        const { ctx, runDir } = makeContext(params, source.path);
+        const { ctx, runDir, tmpDir } = makeContext(params, source.path);
         try {
           const assets = await ingestNode.execute(ctx);
+
+          // The node contract: outputs under tmpDir for the executor to
+          // publish; the extension copies the source's own extension.
+          expect(assets.video.path).toBe(join(tmpDir, 'video.mov'));
+          expect(assets.sources.path).toBe(join(tmpDir, 'sources.json'));
 
           const outputDirect = ffprobeDirect(assets.video.path);
           expect(directFrameCount(outputDirect.video, outputDirect.format)).toBe(expectedFrames);
@@ -385,6 +391,10 @@ describe('ingest on real RW footage (@real)', () => {
           );
           const record = document.sources[0];
           expect(record?.id).toBe('A');
+          // Deterministic logical output name (C3): never a run- or
+          // machine-specific absolute path.
+          expect(record?.path).toBe('video.mov');
+          expect(record?.path).not.toContain(runDir);
           expect(record?.frames).toBe(expectedFrames);
           expect(record?.rotation).toBe(directRotation(direct.video));
           expect(record?.color).toEqual({
@@ -451,15 +461,19 @@ describe('ingest on real RW footage (@real)', () => {
         parts: [trimmedPartAPath, trimmedPartBPath],
         rate: { num: 30, den: 1 },
       });
-      const { ctx, runDir } = makeContext(params, trimmedPartAPath);
+      const { ctx, runDir, tmpDir } = makeContext(params, trimmedPartAPath);
       try {
         const assets = await ingestNode.execute(ctx);
+        expect(assets.video.path).toBe(join(tmpDir, 'video.mov'));
+        expect(assets.sources.path).toBe(join(tmpDir, 'sources.json'));
         expect(countVideoFrames(assets.video.path)).toBe(expectedFrames);
 
         const document = SourcesFileSchema.parse(
           JSON.parse(readFileSync(assets.sources.path, 'utf8')) as unknown,
         );
         const record = document.sources[0];
+        expect(record?.path).toBe('video.mov');
+        expect(record?.path).not.toContain(runDir);
         expect(record?.frames).toBe(expectedFrames);
         expect(record?.parts.map((part) => part.frames)).toEqual([90, 90]);
         expect(record?.rotation).toBe(directRotation(ffprobeDirect(trimmedPartAPath).video));

@@ -1,13 +1,16 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, rename, rm, stat } from 'node:fs/promises';
-import { basename, dirname, extname, join } from 'node:path';
+import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 import { CutroomError, finding, frameToSeconds } from '@cutroom/core';
 import type { Asset, Frame, NodeContext, NodeKind, Rate } from '@cutroom/core';
 import { isFourKInput, probeMedia, run, scale } from '@cutroom/media';
+import type { MediaProbe } from '@cutroom/media';
 import { z } from 'zod';
+
+import { DURATION_DECIMALS, tempSiblingPath } from './internal/media-helpers.js';
 
 /**
  * The `proxy` node kind (task P2.12): a 720 px wide H.264 copy of an
@@ -19,7 +22,8 @@ import { z } from 'zod';
  * stripped of all source metadata. The exact frame count of the source
  * is verified on the output before it is renamed into place, so a
  * proxy always lines up frame-for-frame with the picture it stands in
- * for.
+ * for. Like every node, it writes its output under `ctx.tmpDir` and
+ * returns that path; the executor publishes it into the store.
  *
  * Runs past 50 lines in `execute` on purpose: the node-kind interface
  * is that one method, which must probe the source, encode, verify the
@@ -52,9 +56,6 @@ export const PROXY_CRF = 23;
  * part of every cache key and of each produced asset's provenance.
  */
 const PROXY_NODE_VERSION = '1' as const;
-
-/** Decimal places of the `-t` value: ffmpeg times are microseconds. */
-const DURATION_DECIMALS = 6;
 
 /**
  * Params of the `proxy` node kind: the target width in pixels (never
@@ -219,17 +220,63 @@ export function buildProxyArgs(options: BuildProxyArgsOptions): string[] {
 }
 
 /**
- * Names the temp sibling an encode writes to: same directory (so the
- * rename stays on one filesystem), same extension, marked `.tmp` and
- * pid-stamped so parallel encodes cannot share a temp file.
- *
- * @param finalPath - Final output path.
- * @returns The temp path to encode into.
+ * Options for {@link assertProxyOutput}.
  */
-function tempSiblingPath(finalPath: string): string {
-  const extension = extname(finalPath);
-  const stem = basename(finalPath, extension);
-  return join(dirname(finalPath), `${stem}.${String(process.pid)}.tmp${extension}`);
+export interface AssertProxyOutputOptions {
+  /** Output path named in a failure (the temp path the node wrote). */
+  outputPath: string;
+  /** Source file the proxy was encoded from, named in a failure. */
+  sourcePath: string;
+  /** Exact frame count the proxy must contain (the source count). */
+  expectedFrameCount: number;
+  /** Exact displayed width the proxy must have. */
+  expectedWidth: number;
+  /** Probe result of the finished proxy file. */
+  outputProbe: MediaProbe;
+}
+
+/**
+ * Asserts a finished proxy holds the source frame count, is H.264 and
+ * is exactly the expected width, throwing CR-E3101 on any mismatch.
+ * Exported as the test seam for the post-encode guard `execute` runs
+ * before the proxy is renamed into place: a normal encode cannot
+ * disagree, so tests drive this guard directly.
+ *
+ * @param options - Output, source, expectations and the probed proxy.
+ * @throws {CutroomError} CR-E3101 when frames, codec or width disagree.
+ */
+export function assertProxyOutput(options: AssertProxyOutputOptions): void {
+  const actualFrames = Number(options.outputProbe.durationFrames);
+  if (actualFrames !== options.expectedFrameCount) {
+    throw proxyFailure(
+      'CR-E3101',
+      `Proxy frame count mismatch for ${options.outputPath}: expected ${String(options.expectedFrameCount)} frames, got ${String(actualFrames)}.`,
+      'Re-run the proxy so it is encoded again with the exact source frame count.',
+      {
+        outputPath: options.outputPath,
+        sourcePath: options.sourcePath,
+        expectedFrameCount: options.expectedFrameCount,
+        actualFrameCount: actualFrames,
+      },
+    );
+  }
+  if (
+    options.outputProbe.video?.codecName !== 'h264' ||
+    options.outputProbe.width !== options.expectedWidth
+  ) {
+    throw proxyFailure(
+      'CR-E3101',
+      `Proxy size or codec mismatch for ${options.outputPath}: expected h264 at ${String(options.expectedWidth)} px wide, got ${String(options.outputProbe.video?.codecName)} at ${String(options.outputProbe.width)} px.`,
+      'Re-run the proxy so it is encoded again at the proxy width.',
+      {
+        outputPath: options.outputPath,
+        sourcePath: options.sourcePath,
+        expectedWidth: options.expectedWidth,
+        actualWidth: options.outputProbe.width,
+        actualCodec: options.outputProbe.video?.codecName ?? null,
+      },
+    );
+  }
 }
 
 /**
@@ -309,11 +356,14 @@ export function createProxyNode(): NodeKind<ProxyParams, { video: 'video' }> {
         );
       }
       const expectedWidth = Math.min(ctx.params.width, sourceWidth);
-      const finalPath = join(ctx.outDir, 'proxy.mp4');
-      const tempPath = tempSiblingPath(finalPath);
+      // The node contract: outputs are written under `ctx.tmpDir` and
+      // those paths returned; the executor publishes them into the
+      // store (`ctx.outDir`/`workDir`) atomically on success.
+      const outputPath = join(ctx.tmpDir, 'proxy.mp4');
+      const tempPath = tempSiblingPath(outputPath);
 
       try {
-        await mkdir(ctx.outDir, { recursive: true });
+        await mkdir(ctx.tmpDir, { recursive: true });
         const argv = buildProxyArgs({
           inputPath: video.path,
           outputPath: tempPath,
@@ -327,46 +377,29 @@ export function createProxyNode(): NodeKind<ProxyParams, { video: 'video' }> {
         });
         await run('ffmpeg', argv, { memoryMb: PROXY_MEMORY_MB, signal: ctx.signal });
         const outputProbe = await probeMedia(tempPath, { signal: ctx.signal });
-        const actualFrames = Number(outputProbe.durationFrames);
-        if (actualFrames !== Number(frameCount)) {
-          throw proxyFailure(
-            'CR-E3101',
-            `Proxy frame count mismatch for ${finalPath}: expected ${String(Number(frameCount))} frames, got ${String(actualFrames)}.`,
-            'Re-run the proxy so it is encoded again with the exact source frame count.',
-            {
-              outputPath: finalPath,
-              sourcePath: video.path,
-              expectedFrameCount: Number(frameCount),
-              actualFrameCount: actualFrames,
-            },
-          );
-        }
-        if (outputProbe.video?.codecName !== 'h264' || outputProbe.width !== expectedWidth) {
-          throw proxyFailure(
-            'CR-E3101',
-            `Proxy size or codec mismatch for ${finalPath}: expected h264 at ${String(expectedWidth)} px wide, got ${String(outputProbe.video?.codecName)} at ${String(outputProbe.width)} px.`,
-            'Re-run the proxy so it is encoded again at the proxy width.',
-            {
-              outputPath: finalPath,
-              sourcePath: video.path,
-              expectedWidth,
-              actualWidth: outputProbe.width,
-              actualCodec: outputProbe.video?.codecName ?? null,
-            },
-          );
-        }
-        await rename(tempPath, finalPath);
+        assertProxyOutput({
+          outputPath,
+          sourcePath: video.path,
+          expectedFrameCount: Number(frameCount),
+          expectedWidth,
+          outputProbe,
+        });
+        // No half-written output survives a failure (C4): the complete
+        // temp file is only renamed into place under `ctx.tmpDir` for the
+        // executor to publish.
+        await rename(tempPath, outputPath);
       } catch (error) {
         await rm(tempPath, { force: true }).catch(() => undefined);
+        await rm(outputPath, { force: true }).catch(() => undefined);
         if (error instanceof CutroomError) {
           throw error;
         }
         throw new CutroomError(
           finding('CR-E4303', {
-            message: `Could not write the proxy output file: ${finalPath}.`,
+            message: `Could not write the proxy output file: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',
-            location: { file: finalPath },
-            data: { outputPath: finalPath, sourcePath: video.path },
+            location: { file: outputPath },
+            data: { outputPath, sourcePath: video.path },
           }),
           { cause: error },
         );
@@ -376,16 +409,16 @@ export function createProxyNode(): NodeKind<ProxyParams, { video: 'video' }> {
       let bytes: number;
       try {
         const hash = createHash('sha256');
-        await pipeline(createReadStream(finalPath), hash);
+        await pipeline(createReadStream(outputPath), hash);
         sha256 = hash.digest('hex');
-        bytes = (await stat(finalPath)).size;
+        bytes = (await stat(outputPath)).size;
       } catch (error) {
         throw new CutroomError(
           finding('CR-E4303', {
-            message: `Could not read the finished proxy output: ${finalPath}.`,
+            message: `Could not read the finished proxy output: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',
-            location: { file: finalPath },
-            data: { outputPath: finalPath },
+            location: { file: outputPath },
+            data: { outputPath },
           }),
           { cause: error },
         );
@@ -397,7 +430,7 @@ export function createProxyNode(): NodeKind<ProxyParams, { video: 'video' }> {
         video: {
           key: sha256,
           type: 'video',
-          path: finalPath,
+          path: outputPath,
           sha256,
           bytes,
           producedBy: {

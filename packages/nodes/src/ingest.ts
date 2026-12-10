@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { basename, dirname, extname, join } from 'node:path';
+import { extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
@@ -10,12 +10,16 @@ import { asetpts, concat, isFourKInput, probeMedia, run, setptsForRate } from '@
 import type { MediaProbe } from '@cutroom/media';
 import { z } from 'zod';
 
+import { DURATION_DECIMALS, tempSiblingPath } from './internal/media-helpers.js';
+
 /**
  * The `ingest` node kind (task P2.12): the first step of every edit. It
  * probes every part of one declared source, joins multi-part sources
  * into one metadata-stripped video file, and writes `sources.json`
  * recording, per source, its frames, rate, rotation, colour, HDR/log
- * detection and each part's own probe record.
+ * detection and each part's own probe record. Like every node, it
+ * writes its outputs under `ctx.tmpDir` and returns those paths; the
+ * executor publishes them into the store on success.
  *
  * Join rules, from the Studio lessons this node encodes:
  * - A single-part source is remuxed by stream copy with all metadata
@@ -54,9 +58,6 @@ export const INGEST_MEMORY_MB = 4096;
  * part of every cache key and of each produced asset's provenance.
  */
 const INGEST_NODE_VERSION = '1' as const;
-
-/** Decimal places of the `-t` value: ffmpeg times are microseconds. */
-const DURATION_DECIMALS = 6;
 
 /**
  * A rational frame rate at a params/file boundary, as the compiler's
@@ -210,7 +211,7 @@ function ingestFailure(
  * Builds the CR-E3101 error for a joined frame count that is not the
  * sum of its parts.
  *
- * @param outputPath - Final output path the count was expected at.
+ * @param outputPath - Output path the count was expected at.
  * @param expectedFrames - Sum of the part frame counts.
  * @param actualFrames - Frame count probed from the joined output.
  * @returns The error to throw.
@@ -226,6 +227,28 @@ function frameCountMismatch(
     'Re-run ingest so the parts are re-timed and joined again at the timeline rate.',
     { outputPath, expectedFrameCount: expectedFrames, actualFrameCount: actualFrames },
   );
+}
+
+/**
+ * Asserts a joined output holds exactly the sum of its parts' frames,
+ * throwing CR-E3101 when it does not. Exported as the test seam for
+ * the post-encode mismatch guard `execute` runs before publishing:
+ * a normal encode cannot disagree, so tests drive this guard
+ * directly while `execute` calls it on the probed output.
+ *
+ * @param outputPath - Output path named in the failure.
+ * @param expectedFrames - Sum of the part frame counts.
+ * @param actualFrames - Frame count probed from the joined output.
+ * @throws {CutroomError} CR-E3101 when the counts disagree.
+ */
+export function assertJoinedFrameCount(
+  outputPath: string,
+  expectedFrames: number,
+  actualFrames: number,
+): void {
+  if (actualFrames !== expectedFrames) {
+    throw frameCountMismatch(outputPath, expectedFrames, actualFrames);
+  }
 }
 
 /**
@@ -356,19 +379,6 @@ export function buildIngestConcatArgs(options: BuildIngestConcatArgsOptions): st
 }
 
 /**
- * Names the temp sibling a write goes to: same directory (so the
- * rename stays on one filesystem), marked `.tmp` and pid-stamped.
- *
- * @param finalPath - Final output path.
- * @returns The temp path to write first.
- */
-function tempSiblingPath(finalPath: string): string {
-  const extension = extname(finalPath);
-  const stem = basename(finalPath, extension);
-  return join(dirname(finalPath), `${stem}.${String(process.pid)}.tmp${extension}`);
-}
-
-/**
  * Resolves the ordered part files of the one source this execution
  * ingests: an explicit `parts` declaration wins, then the compiler's
  * `path` param, then the `source` input asset.
@@ -439,17 +449,49 @@ async function probePart(partPath: string, ctx: NodeContext<IngestParams>): Prom
 }
 
 /**
- * Checks that every part can be joined with the first: same coded
- * size, rotation and colour, and the same audio shape (presence,
- * sample rate, channels). The `concat` filter needs one shape, and a
- * silent mismatch would mean joined pictures from two different
- * cameras being treated as one continuous take.
+ * Whether two rational rates name the same speed, compared by
+ * cross-multiplication so unreduced spellings (60/2) still match
+ * their reduced form (30/1).
+ *
+ * @param first - First rate.
+ * @param second - Second rate.
+ * @returns True when both rates are the same speed.
+ */
+function ratesEqual(first: Rate, second: Rate): boolean {
+  return first.num * second.den === second.num * first.den;
+}
+
+/**
+ * Names a rational rate the way ffprobe spells it, for messages.
+ *
+ * @param rate - Rate to name.
+ * @returns The `num/den` spelling.
+ */
+function formatRate(rate: Rate): string {
+  return `${String(rate.num)}/${String(rate.den)}`;
+}
+
+/**
+ * Checks that every part can be joined with the first: same frame
+ * rate (and, when the caller declares an explicit output rate, that
+ * rate too), same coded size, rotation and colour, and the same
+ * audio shape (presence, sample rate, channels). The `concat`
+ * filter needs one shape, and a silent mismatch would mean joined
+ * pictures from two different cameras being treated as one
+ * continuous take.
  *
  * @param probes - Probe result per part, in join order.
  * @param partPaths - Part path per probe, for messages.
- * @throws {CutroomError} CR-E3002 naming the first disagreement.
+ * @param explicitRate - Declared output rate (the params `rate`) a
+ *   multi-part join must match, or undefined when none was declared.
+ * @throws {CutroomError} CR-E3002 naming the first disagreement; a
+ *   frame-rate disagreement names both rates.
  */
-function assertPartsCompatible(probes: readonly MediaProbe[], partPaths: readonly string[]): void {
+function assertPartsCompatible(
+  probes: readonly MediaProbe[],
+  partPaths: readonly string[],
+  explicitRate?: Rate,
+): void {
   const first = probes[0];
   const firstPath = partPaths[0];
   if (first === undefined || firstPath === undefined) {
@@ -462,11 +504,43 @@ function assertPartsCompatible(probes: readonly MediaProbe[], partPaths: readonl
       'Declare only matching camera files as parts of one source, or declare them as separate sources.',
       { firstPart: firstPath, part: partPath, field: what },
     );
+  const firstRate = first.frameRate;
+  if (explicitRate !== undefined && firstRate !== null && !ratesEqual(firstRate, explicitRate)) {
+    throw ingestFailure(
+      'CR-E3002',
+      `Source parts frame rate ${formatRate(firstRate)} fps (${firstPath}) does not match the declared output rate ${formatRate(explicitRate)} fps; the parts cannot be joined at that rate.`,
+      'Declare an output rate matching the parts, or declare the parts as separate sources at their own rates.',
+      {
+        firstPart: firstPath,
+        part: firstPath,
+        field: 'frame rate',
+        actualRate: firstRate,
+        expectedRate: explicitRate,
+      },
+    );
+  }
   for (let index = 1; index < probes.length; index += 1) {
     const probe = probes[index];
     const partPath = partPaths[index];
     if (probe === undefined || partPath === undefined) {
       continue;
+    }
+    const partRate = probe.frameRate;
+    if (firstRate !== null && partRate !== null && !ratesEqual(firstRate, partRate)) {
+      throw ingestFailure(
+        'CR-E3002',
+        `Source parts disagree on frame rate: ${firstPath} is ${formatRate(firstRate)} fps and ${partPath} is ${formatRate(partRate)} fps; they cannot be one continuous source.`,
+        'Declare only matching camera files as parts of one source, or declare them as separate sources.',
+        {
+          firstPart: firstPath,
+          part: partPath,
+          field: 'frame rate',
+          firstRate,
+          partRate,
+          expectedRate: firstRate,
+          actualRate: partRate,
+        },
+      );
     }
     if (probe.width !== first.width || probe.height !== first.height) {
       throw disagree(partPath, 'picture size');
@@ -584,7 +658,7 @@ export function createIngestNode(): NodeKind<IngestParams, { video: 'video'; sou
       for (const partPath of partPaths) {
         probes.push(await probePart(partPath, ctx));
       }
-      assertPartsCompatible(probes, partPaths);
+      assertPartsCompatible(probes, partPaths, partPaths.length > 1 ? ctx.params.rate : undefined);
 
       const firstProbe = probes[0];
       if (firstProbe === undefined) {
@@ -602,14 +676,20 @@ export function createIngestNode(): NodeKind<IngestParams, { video: 'video'; sou
         ? (ctx.params.rate ?? ctx.rate)
         : (firstProbe.frameRate ?? ctx.params.rate ?? ctx.rate);
       const extension = isMultiPart ? '.mov' : extname(partPaths[0] ?? '').toLowerCase() || '.mov';
-      const finalVideoPath = join(ctx.outDir, `video${extension}`);
-      const finalSourcesPath = join(ctx.outDir, 'sources.json');
-      const tempVideoPath = tempSiblingPath(finalVideoPath);
-      const tempSourcesPath = join(ctx.outDir, `sources.${String(process.pid)}.tmp.json`);
+      // The node contract: outputs are written under `ctx.tmpDir` and
+      // those paths returned; the executor publishes them into the
+      // store (`ctx.outDir`/`workDir`) atomically on success.
+      const videoPath = join(ctx.tmpDir, `video${extension}`);
+      const sourcesPath = join(ctx.tmpDir, 'sources.json');
+      const tempVideoPath = tempSiblingPath(videoPath);
+      const tempSourcesPath = tempSiblingPath(sourcesPath);
 
       const sourceRecord: IngestSourceRecord = {
         id: ctx.params.sourceId,
-        path: finalVideoPath,
+        // Deterministic logical name (C3): never a `ctx.tmpDir`/
+        // `ctx.outDir` absolute path, which would differ across
+        // workDirs and go stale once the executor publishes the file.
+        path: `video${extension}`,
         frames: totalFrames,
         rate: outputRate,
         rotation: firstProbe.rotation,
@@ -634,7 +714,7 @@ export function createIngestNode(): NodeKind<IngestParams, { video: 'video'; sou
       const sourcesDocument: SourcesFile = { version: 1, sources: [sourceRecord] };
 
       try {
-        await mkdir(ctx.outDir, { recursive: true });
+        await mkdir(ctx.tmpDir, { recursive: true });
         const argv = isMultiPart
           ? buildIngestConcatArgs({
               partPaths,
@@ -652,26 +732,27 @@ export function createIngestNode(): NodeKind<IngestParams, { video: 'video'; sou
         await run('ffmpeg', argv, { memoryMb: INGEST_MEMORY_MB, signal: ctx.signal });
         const joinedProbe = await probeMedia(tempVideoPath, { signal: ctx.signal });
         const actualFrames = Number(joinedProbe.durationFrames);
-        if (actualFrames !== totalFrames) {
-          throw frameCountMismatch(finalVideoPath, totalFrames, actualFrames);
-        }
+        assertJoinedFrameCount(videoPath, totalFrames, actualFrames);
         await writeFile(tempSourcesPath, `${JSON.stringify(sourcesDocument, null, 2)}\n`, 'utf8');
         // No half-written output survives a failure (C4): both files are
-        // complete at temp paths first, and only then renamed into place.
-        await rename(tempSourcesPath, finalSourcesPath);
-        await rename(tempVideoPath, finalVideoPath);
+        // complete at temp paths first, and only then renamed into place
+        // under `ctx.tmpDir` for the executor to publish.
+        await rename(tempSourcesPath, sourcesPath);
+        await rename(tempVideoPath, videoPath);
       } catch (error) {
         await rm(tempVideoPath, { force: true }).catch(() => undefined);
         await rm(tempSourcesPath, { force: true }).catch(() => undefined);
+        await rm(videoPath, { force: true }).catch(() => undefined);
+        await rm(sourcesPath, { force: true }).catch(() => undefined);
         if (error instanceof CutroomError) {
           throw error;
         }
         throw new CutroomError(
           finding('CR-E4303', {
-            message: `Could not write the ingest output files: ${finalVideoPath}.`,
+            message: `Could not write the ingest output files: ${videoPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',
-            location: { file: finalVideoPath },
-            data: { outputPath: finalVideoPath, sourcesPath: finalSourcesPath },
+            location: { file: videoPath },
+            data: { outputPath: videoPath, sourcesPath },
           }),
           { cause: error },
         );
@@ -684,13 +765,8 @@ export function createIngestNode(): NodeKind<IngestParams, { video: 'video'; sou
         kindVersion: INGEST_NODE_VERSION,
         inputs: sourceAsset === undefined ? [] : [sourceAsset.key],
       };
-      const videoAsset = await assetOfFile(finalVideoPath, 'video', producedBy, finalVideoPath);
-      const sourcesAsset = await assetOfFile(
-        finalSourcesPath,
-        'json',
-        producedBy,
-        finalSourcesPath,
-      );
+      const videoAsset = await assetOfFile(videoPath, 'video', producedBy, videoPath);
+      const sourcesAsset = await assetOfFile(sourcesPath, 'json', producedBy, sourcesPath);
       ctx.log.info(`Ingested source ${ctx.params.sourceId}: ${String(totalFrames)} frames.`);
       return { video: videoAsset, sources: sourcesAsset };
     },

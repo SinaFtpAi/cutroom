@@ -6,12 +6,14 @@ import { join } from 'node:path';
 
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
 import { CutroomError, toFrame } from '@cutroom/core';
+import type { MediaProbe } from '@cutroom/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   PROXY_MEMORY_MB,
   PROXY_WIDTH,
   ProxyParamsSchema,
+  assertProxyOutput,
   buildProxyArgs,
   createProxyNode,
   proxyGopForRate,
@@ -159,21 +161,72 @@ function fileAsset(path: string): Asset {
 }
 
 /**
+ * Runs a builder expected to throw and returns the thrown error.
+ *
+ * @param run - Call expected to throw a `CutroomError`.
+ * @returns The thrown error.
+ */
+function thrownError(run: () => unknown): CutroomError {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      return error;
+    }
+    throw error;
+  }
+  throw new Error('expected the call to throw, but it returned');
+}
+
+/**
  * Runs a builder expected to throw and returns its finding code.
  *
  * @param run - Builder call expected to throw a `CutroomError`.
  * @returns The finding code on the thrown error.
  */
 function thrownFindingCode(run: () => unknown): string {
-  try {
-    run();
-  } catch (error) {
-    if (error instanceof CutroomError) {
-      return error.finding.code;
-    }
-    throw error;
-  }
-  throw new Error('expected the builder to throw, but it returned');
+  return thrownError(run).finding.code;
+}
+
+/**
+ * Builds a fake probe of a finished proxy for the post-encode guard
+ * tests: a 30 fps H.264 proxy unless the case overrides a field.
+ *
+ * @param options - Frame count, width and codec the fake probe reports.
+ * @returns The probe result.
+ */
+function probeOf(options: { frames: number; width: number; codecName: string | null }): MediaProbe {
+  const video: MediaProbe['video'] = {
+    index: 0,
+    codecName: options.codecName,
+    pixelFormat: 'yuv420p',
+    width: options.width,
+    height: 406,
+    rotation: 0,
+    frameRate: { num: 30, den: 1 },
+    durationSeconds: options.frames / 30,
+    durationFrames: toFrame(options.frames),
+    reportedFrameCount: options.frames,
+    color: { primaries: 'bt709', transfer: 'bt709', space: 'bt709', range: 'tv' },
+    hdr: 'none',
+    appleLog: 'not-apple-log',
+  };
+  return {
+    path: '/media/proxy.mp4',
+    formatName: 'mov,mp4,m4a,3gp,3g2,mj2',
+    durationSeconds: options.frames / 30,
+    durationFrames: toFrame(options.frames),
+    frameRate: { num: 30, den: 1 },
+    rotation: 0,
+    width: options.width,
+    height: 406,
+    color: video.color,
+    hdr: 'none',
+    appleLog: 'not-apple-log',
+    video,
+    audio: null,
+    findings: [],
+  };
 }
 
 /**
@@ -181,12 +234,12 @@ function thrownFindingCode(run: () => unknown): string {
  *
  * @param params - Already-parsed proxy params.
  * @param inputs - Input assets by port name.
- * @returns The context plus its output folder.
+ * @returns The context plus its tmp and out folders.
  */
 function makeContext(
   params: ProxyParams,
   inputs: Record<string, Asset>,
-): { ctx: NodeContext<ProxyParams>; findings: Finding[]; outDir: string } {
+): { ctx: NodeContext<ProxyParams>; findings: Finding[]; tmpDir: string; outDir: string } {
   const root = mkdtempSync(join(tmpdir(), 'cutroom-proxy-ctx-'));
   const tmpDir = join(root, 'tmp');
   const outDir = join(root, 'out');
@@ -211,7 +264,7 @@ function makeContext(
     },
     locks: { acquireHeavy: lock, acquireGpu: lock, acquireRunLock: lock },
   };
-  return { ctx, findings, outDir };
+  return { ctx, findings, tmpDir, outDir };
 }
 
 beforeAll(() => {
@@ -377,14 +430,68 @@ describe('proxy node kind (P2.12)', () => {
     );
   });
 
+  it('asserts proxy frames, width and codec post-encode, throwing CR-E3101', () => {
+    const base = { outputPath: '/media/proxy.mp4', sourcePath: '/media/source.mov' };
+    expect(() => {
+      assertProxyOutput({
+        ...base,
+        expectedFrameCount: 60,
+        expectedWidth: 720,
+        outputProbe: probeOf({ frames: 60, width: 720, codecName: 'h264' }),
+      });
+    }).not.toThrow();
+
+    const shortByOne = thrownError(() => {
+      assertProxyOutput({
+        ...base,
+        expectedFrameCount: 60,
+        expectedWidth: 720,
+        outputProbe: probeOf({ frames: 59, width: 720, codecName: 'h264' }),
+      });
+    });
+    expect(shortByOne.finding.code).toBe('CR-E3101');
+    expect(shortByOne.finding.message).toContain('expected 60 frames');
+    expect(shortByOne.finding.message).toContain('got 59');
+    expect(shortByOne.finding.data).toMatchObject({
+      outputPath: '/media/proxy.mp4',
+      expectedFrameCount: 60,
+      actualFrameCount: 59,
+    });
+
+    const wrongWidth = thrownError(() => {
+      assertProxyOutput({
+        ...base,
+        expectedFrameCount: 60,
+        expectedWidth: 720,
+        outputProbe: probeOf({ frames: 60, width: 1280, codecName: 'h264' }),
+      });
+    });
+    expect(wrongWidth.finding.code).toBe('CR-E3101');
+    expect(wrongWidth.finding.message).toContain('expected h264 at 720 px wide');
+    expect(wrongWidth.finding.data).toMatchObject({ expectedWidth: 720, actualWidth: 1280 });
+
+    const wrongCodec = thrownError(() => {
+      assertProxyOutput({
+        ...base,
+        expectedFrameCount: 60,
+        expectedWidth: 720,
+        outputProbe: probeOf({ frames: 60, width: 720, codecName: 'hevc' }),
+      });
+    });
+    expect(wrongCodec.finding.code).toBe('CR-E3101');
+    expect(wrongCodec.finding.data).toMatchObject({ actualCodec: 'hevc' });
+  });
+
   it('proxies a wide clip to 720 px H.264 with exact frames and dense keyframes', async () => {
     const params = ProxyParamsSchema.parse({});
-    const { ctx, outDir } = makeContext(params, { video: fileAsset(wideClip) });
+    const { ctx, tmpDir, outDir } = makeContext(params, { video: fileAsset(wideClip) });
 
     const assets = await proxyNode.execute(ctx);
 
     expect(assets.video.type).toBe('video');
-    expect(assets.video.path).toBe(join(outDir, 'proxy.mp4'));
+    expect(assets.video.path).toBe(join(tmpDir, 'proxy.mp4'));
+    // Nodes write under tmpDir; the executor publishes into outDir.
+    expect(existsSync(join(outDir, 'proxy.mp4'))).toBe(false);
     const info = videoStreamInfo(assets.video.path);
     expect(info.codec).toBe('h264');
     expect(info.width).toBe(720);
@@ -440,11 +547,12 @@ describe('proxy node kind (P2.12)', () => {
   it('throws CR-E3001 for a missing input file and leaves no output behind', async () => {
     const missing = join(scratchDir, 'does-not-exist.mp4');
     const params = ProxyParamsSchema.parse({});
-    const { ctx, outDir } = makeContext(params, { video: fileAsset(missing) });
+    const { ctx, tmpDir, outDir } = makeContext(params, { video: fileAsset(missing) });
 
     await expect(proxyNode.execute(ctx)).rejects.toMatchObject({
       finding: { code: 'CR-E3001' },
     });
+    expect(existsSync(join(tmpDir, 'proxy.mp4'))).toBe(false);
     expect(existsSync(join(outDir, 'proxy.mp4'))).toBe(false);
   }, 60_000);
 
@@ -452,11 +560,12 @@ describe('proxy node kind (P2.12)', () => {
     const corrupt = join(scratchDir, 'corrupt.mp4');
     writeFileSync(corrupt, 'this is not media');
     const params = ProxyParamsSchema.parse({});
-    const { ctx, outDir } = makeContext(params, { video: fileAsset(corrupt) });
+    const { ctx, tmpDir, outDir } = makeContext(params, { video: fileAsset(corrupt) });
 
     await expect(proxyNode.execute(ctx)).rejects.toMatchObject({
       finding: { code: 'CR-E3002' },
     });
+    expect(existsSync(join(tmpDir, 'proxy.mp4'))).toBe(false);
     expect(existsSync(join(outDir, 'proxy.mp4'))).toBe(false);
   }, 60_000);
 });
