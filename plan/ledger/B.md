@@ -66,3 +66,4 @@ Formats:
 - 2026-12-10T11:24+03:30 DONE P2-r4-fix merge=t/P2-r4-fix tests=format:check + scan-secrets + secrets.test.ts (19) + COVERAGE_ENFORCE=1 BRIDGE_COVERAGE_ENFORCE=1 media/bridge/nodes + cli (17) + typecheck/lint + ruff/mypy/pytest (321 passed, 1 skipped) -> pass
 - 2026-12-10T18:46+0330 START P3.01 worker=ember-headless worktree=/home/sina/projects/.worktrees/cutroom/t-P3.01
 - 2026-12-10T18:47+0330 START P3.07 worker=ember-headless worktree=/home/sina/projects/.worktrees/cutroom/t-P3.07
+- 2026-12-10T19:33+0330 REVIEW P3.07 verdict=changes findings=5 file=ember/logs/review-P3.07-r0.md
