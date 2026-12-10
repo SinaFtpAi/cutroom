@@ -47,6 +47,8 @@ prefixes:
 - [`CR-E4103`](CR-E4103.md): Timeline operation out of bounds (error)
 - [`CR-E4201`](CR-E4201.md): Port type mismatch (error)
 - [`CR-E4202`](CR-E4202.md): Graph dependency cycle (error)
+- [`CR-E4203`](CR-E4203.md): Graph plan is invalid (error)
+- [`CR-E4204`](CR-E4204.md): Graph target selection is invalid (error)
 - [`CR-E4301`](CR-E4301.md): Edit is already running (error)
 - [`CR-E4401`](CR-E4401.md): Node kind is not implemented (error)
 - [`CR-E4501`](CR-E4501.md): Value cannot be written as canonical JSON (error)

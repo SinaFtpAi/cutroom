@@ -55,16 +55,40 @@ export type {
   PruneReport,
   VerifyReport,
 } from './cache.js';
+export {
+  GRAPH_CYCLE_CODE,
+  GRAPH_KIND_NOT_IMPLEMENTED_CODE,
+  GRAPH_PLAN_INVALID_CODE,
+  GRAPH_PORT_MISMATCH_CODE,
+  GRAPH_TARGET_INVALID_CODE,
+  buildPlan,
+  explainPlan,
+  outputAssetKey,
+  selectTargets,
+  topologicalOrder,
+  unknownNodeKindError,
+} from './graph.js';
 export type {
+  AnyNodeKind,
   Asset,
+  BuildPlanOptions,
   CacheKeyInput,
+  ExplainPlanOptions,
+  ExternalAsset,
   Logger,
+  NodeCacheSnapshot,
   NodeContext,
   NodeKind,
+  NodeKindLookup,
   NodeSpec,
   Plan,
+  PlanExplanationReason,
+  PlanNodeExplanation,
+  PlanSelection,
+  PlanSelectionOptions,
   PortType,
 } from './graph.js';
+export { NodeKindRegistry } from './registry.js';
 export type { LockHandle, Locks } from './locks.js';
 export { CompletePresetSchema, explainPreset, resolvePreset } from './preset.js';
 export type { PresetExplanation, PresetExplanationEntry, Resolved } from './preset.js';
