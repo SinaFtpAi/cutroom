@@ -5,6 +5,8 @@
  */
 export const packageName = '@cutroom/nodes' as const;
 
+export { ALIGN_MEMORY_MB, AlignParamsSchema, alignNode, createAlignNode } from './align.js';
+export type { AlignBridgeRunner, AlignParams } from './align.js';
 export {
   TRANSCRIBE_MEMORY_MB,
   TranscribeParamsSchema,
