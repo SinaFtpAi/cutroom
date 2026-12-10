@@ -88,3 +88,4 @@ Formats:
 - 2026-12-11T00:42+0330 DONE P3.02 merge=7c89187 tests="COVERAGE_ENFORCE=1 BRIDGE_COVERAGE_ENFORCE=1 bash scripts/ci.sh" -> pass (root-verified, Ember tree)
 - 2026-12-11T00:43+0330 START P3.08 worker=ember-headless worktree=/home/sina/projects/.worktrees/cutroom/t-P3.08
 - 2026-12-11T01:41+0330 PARK P3.08 reason=every model rung failed ruling=root
+- 2026-12-11T02:36+0330 REVIEW P3.08 verdict=changes findings=11 file=ember/logs/review-P3.08-r0.md
