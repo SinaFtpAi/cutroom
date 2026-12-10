@@ -154,7 +154,7 @@ def _gpu_available() -> bool:
         subprocess carries the ML stack) reads as "no GPU here".
     """
     try:
-        import torch  # type: ignore[import-not-found]
+        import torch
     except (ImportError, OSError, RuntimeError):
         return False
     return bool(torch.cuda.is_available())

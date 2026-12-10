@@ -21,11 +21,13 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 from mattehq.cutroom_node import MatteRequest, matte_handler
 from mattehq.mattehq import probe
+from numpy.typing import NDArray
 
 from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest  # type: ignore[import-untyped]
 
@@ -39,7 +41,9 @@ _SCALE = "scale={width}:{height}"
 _GFM = float(np.iinfo(np.uint8).max) ** 2
 
 
-def _decode_gray(path: Path, width: int, height: int, count: int, scale: bool) -> list[np.ndarray]:
+def _decode_gray(
+    path: Path, width: int, height: int, count: int, scale: bool
+) -> list[NDArray[Any]]:
     """Decode the first ``count`` gray frames of one video.
 
     Args:
@@ -68,7 +72,7 @@ def _decode_gray(path: Path, width: int, height: int, count: int, scale: bool) -
         msg = "ffmpeg did not open a pipe"
         raise RuntimeError(msg)
     frame_bytes = width * height
-    frames: list[np.ndarray] = []
+    frames: list[NDArray[Any]] = []
     try:
         while len(frames) < count:
             raw = process.stdout.read(frame_bytes)
@@ -81,7 +85,7 @@ def _decode_gray(path: Path, width: int, height: int, count: int, scale: bool) -
     return frames
 
 
-def _psnr_db(reference: list[np.ndarray], candidate: list[np.ndarray]) -> float:
+def _psnr_db(reference: list[NDArray[Any]], candidate: list[NDArray[Any]]) -> float:
     """Mean PSNR over paired frames in decibels (infinity when identical).
 
     Args:

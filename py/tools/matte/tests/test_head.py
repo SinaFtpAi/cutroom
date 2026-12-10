@@ -1,8 +1,11 @@
 """Tests for the matte head measurer on synthetic alpha frames."""
 
+from typing import Any
+
 import numpy as np
 from matte.config import DEFAULT_CONFIG, SettingsLoader
 from matte.head import HeadMeasurer
+from numpy.typing import NDArray
 
 FRAME = 1000
 PERSON = 255
@@ -12,7 +15,7 @@ def _measurer() -> HeadMeasurer:
     return HeadMeasurer(SettingsLoader(DEFAULT_CONFIG).load().head)
 
 
-def _blank(height: int = FRAME) -> np.ndarray:
+def _blank(height: int = FRAME) -> NDArray[Any]:
     return np.zeros((height, FRAME), dtype=np.uint8)
 
 

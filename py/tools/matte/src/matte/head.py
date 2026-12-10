@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -12,6 +12,8 @@ from matte.video import FrameReader, VideoProbe
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from numpy.typing import NDArray
 
     from matte.config import HeadSettings
 
@@ -43,7 +45,7 @@ class HeadMeasurer:
         """Keeps the thresholds and the band sizes from the config."""
         self._settings = settings
 
-    def measure(self, alpha: np.ndarray) -> HeadRow:
+    def measure(self, alpha: NDArray[Any]) -> HeadRow:
         """Measures one (height, width) uint8 alpha frame."""
         mask = alpha > self._settings.alpha_threshold * UINT8_MAX
         top = self._find_top(mask)
@@ -55,7 +57,7 @@ class HeadMeasurer:
             shoulder_w=self._shoulder_width(mask, top),
         )
 
-    def _find_top(self, mask: np.ndarray) -> int | None:
+    def _find_top(self, mask: NDArray[Any]) -> int | None:
         """Returns the first row where enough of the middle band is person, or None."""
         width = mask.shape[1]
         margin = round(self._settings.side_margin * width)
@@ -64,7 +66,7 @@ class HeadMeasurer:
         hits = np.flatnonzero(coverage >= self._settings.row_min_coverage)
         return int(hits[0]) if hits.size else None
 
-    def _center_x(self, mask: np.ndarray, top: int) -> float | None:
+    def _center_x(self, mask: NDArray[Any], top: int) -> float | None:
         """Mean x of the person pixels in the band of rows that starts at the top of the head."""
         band = mask[top : top + self._settings.head_band_px]
         _rows, cols = np.nonzero(band)
@@ -72,7 +74,7 @@ class HeadMeasurer:
             return None
         return round(float(cols.mean()), CENTER_DECIMALS)
 
-    def _shoulder_width(self, mask: np.ndarray, top: int) -> int | None:
+    def _shoulder_width(self, mask: NDArray[Any], top: int) -> int | None:
         """Length of the widest unbroken run of person pixels in the shoulder row (the torso).
 
         The extent would also count an arm or a stray pixel across a gap, so it is not used.
@@ -83,7 +85,7 @@ class HeadMeasurer:
         return _widest_run(mask[row])
 
 
-def _widest_run(row: np.ndarray) -> int | None:
+def _widest_run(row: NDArray[Any]) -> int | None:
     """Length of the longest run of consecutive True values in a 1-D bool array, or None."""
     padded = np.concatenate(([False], row, [False])).astype(np.int8)
     edges = np.diff(padded)

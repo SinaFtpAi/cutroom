@@ -43,6 +43,8 @@ import numpy as np
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from numpy.typing import NDArray
+
 __all__ = [
     "CHECKPOINT_PATH",
     "CHECKPOINT_SHA256",
@@ -186,7 +188,7 @@ def extract_frames(clip: Path, folder: Path) -> int:
 
 
 def write_mask_video(
-    masks: dict[int, np.ndarray], count: int, width: int, height: int, fps: Fraction, out: Path
+    masks: dict[int, NDArray[Any]], count: int, width: int, height: int, fps: Fraction, out: Path
 ) -> None:
     """Write the masks as a grayscale libx264 video. Frames without a mask are black.
 
@@ -259,7 +261,7 @@ def parse_xy(text: str) -> tuple[float, float]:
     return float(parts[0]), float(parts[1])
 
 
-def parse_box(text: str) -> np.ndarray:
+def parse_box(text: str) -> NDArray[Any]:
     """Parse X1,Y1,X2,Y2 into a float32 array.
 
     Args:
@@ -283,7 +285,7 @@ def track_clip(
     out: Path,
     *,
     points: list[tuple[float, float]],
-    box: np.ndarray | None,
+    box: NDArray[Any] | None,
     frame: int,
     device: str,
     checkpoint_path: Path = CHECKPOINT_PATH,
@@ -317,7 +319,7 @@ def track_clip(
     """
     emit = log if log is not None else print
     sys.path.insert(0, str(sam2_dir))
-    import torch  # type: ignore[import-not-found]
+    import torch
     from sam2.build_sam import build_sam2_video_predictor  # type: ignore[import-not-found]
 
     width, height, fps = probe(clip)
@@ -325,7 +327,7 @@ def track_clip(
     if device == "cuda":
         torch.cuda.reset_peak_memory_stats()
 
-    masks: dict[int, np.ndarray] = {}
+    masks: dict[int, NDArray[Any]] = {}
     processed = 0
     elapsed = 0.0
     with tempfile.TemporaryDirectory() as tmp:

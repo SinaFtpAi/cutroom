@@ -15,6 +15,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+    from numpy.typing import NDArray
+
 
 # Rotation metadata is in degrees. A quarter or three quarter turn is an odd multiple of 90,
 # which swaps width and height.
@@ -91,7 +93,7 @@ class FrameReader:
         self._pix_fmt = pix_fmt
         self._channels = channels
 
-    def __iter__(self) -> Iterator[np.ndarray]:
+    def __iter__(self) -> Iterator[NDArray[Any]]:
         """Yields frames until the stream ends; a decode error raises after the last good frame."""
         shape: tuple[int, ...] = (self._info.height, self._info.width)
         if self._channels > 1:

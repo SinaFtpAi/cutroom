@@ -219,7 +219,7 @@ def _gpu_available() -> bool:
         missing or no GPU answers.
     """
     try:
-        import torch  # type: ignore[import-not-found]
+        import torch
     except (ImportError, OSError, RuntimeError):
         return False
     return bool(torch.cuda.is_available())

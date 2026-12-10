@@ -167,7 +167,7 @@ def ensure_model_weights(
         # Plain HTTP downloads: the Xet transfer stalled mid-file on the
         # run machine (Studio mattehq setup note), so disable it.
         os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
-        from huggingface_hub import snapshot_download  # type: ignore[import-not-found]
+        from huggingface_hub import snapshot_download
 
         snapshot = snapshot_download
     downloaded = Path(
@@ -257,7 +257,7 @@ def _load_model(weights_path: Path, device: str) -> Any:
     Raises:
         ImportError: When the ``ml`` extra is not installed.
     """
-    from transformers import AutoModelForImageSegmentation  # type: ignore[import-not-found]
+    from transformers import AutoModelForImageSegmentation
 
     snapshot_dir = str(weights_path.parent)
     model: Any = AutoModelForImageSegmentation.from_pretrained(
@@ -282,9 +282,9 @@ def _preprocess(rgb: Any, device: str) -> Any:
     Raises:
         ImportError: When the ``ml`` extra is not installed.
     """
-    import cv2  # type: ignore[import-not-found]
+    import cv2
     import numpy as np
-    import torch  # type: ignore[import-not-found]
+    import torch
 
     mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
     std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
@@ -362,7 +362,7 @@ def run_matte(
     """
     import numpy as np
     import torch
-    import torch.nn.functional as functional  # type: ignore[import-not-found]
+    import torch.nn.functional as functional
 
     emit = log if log is not None else print
     info = probe(source)
