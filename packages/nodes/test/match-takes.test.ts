@@ -1,0 +1,537 @@
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
+import type { Asset, Finding, NodeContext } from '@cutroom/core';
+import { CutroomError } from '@cutroom/core';
+import { parseTakesYaml } from '@cutroom/takes';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import type { MatchTakesParams } from '../src/match-takes.js';
+import {
+  MATCH_TAKES_MEMORY_MB,
+  MatchTakesParamsSchema,
+  buildSilenceDetectArgs,
+  createMatchTakesNode,
+  matchTakesNode,
+  parseSilenceLines,
+  speechBurstsFromSilences,
+} from '../src/match-takes.js';
+
+/**
+ * The `match-takes` node kind (task P4.01): discovery in `@cutroom/takes`
+ * plus the Python `score` operation for authority, writing
+ * `edit/takes.yaml` in the takepick format. The bridge runner and the
+ * audio-level burst measure are injected so these tests exercise the
+ * node's mapping without spawning Python or ffmpeg; the real round trip
+ * runs under `@real` against reel 15.
+ */
+
+/** Scratch folders created by one test, removed after it. */
+const scratchDirs: string[] = [];
+
+/**
+ * Creates one empty scratch folder for inputs and outputs.
+ *
+ * @returns The folder path.
+ */
+function scratchDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'cutroom-match-takes-node-'));
+  scratchDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of scratchDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/**
+ * Builds the input assets the node consumes.
+ *
+ * @param wordsContent - Content of the words asset file.
+ * @returns Fixed words and audio assets pointing at real scratch files.
+ */
+function inputAssets(wordsContent = defaultWordsJson()): { words: Asset; audio: Asset } {
+  const dir = scratchDir();
+  const wordsPath = join(dir, 'words.json');
+  const audioPath = join(dir, 'R15.wav');
+  writeFileSync(wordsPath, wordsContent);
+  writeFileSync(audioPath, 'fake audio');
+  const producedBy = { node: 'align', kind: 'align', kindVersion: '1', inputs: [] };
+  return {
+    words: {
+      key: 'words-key',
+      type: 'words',
+      path: wordsPath,
+      sha256: 'a'.repeat(64),
+      bytes: 10,
+      producedBy,
+    },
+    audio: {
+      key: 'audio-key',
+      type: 'audio',
+      path: audioPath,
+      sha256: 'b'.repeat(64),
+      bytes: 10,
+      producedBy,
+    },
+  };
+}
+
+/**
+ * The default aligned-words document: two clean takes of line 1.
+ *
+ * @returns The words JSON text.
+ */
+function defaultWordsJson(): string {
+  return JSON.stringify({
+    segments: [
+      {
+        start: 10,
+        end: 12.9,
+        text: 'سلام دنیا سلام دنیا',
+        words: [
+          { text: 'سلام', start: 10, end: 10.4 },
+          { text: 'دنیا', start: 10.5, end: 10.9 },
+          { text: 'سلام', start: 12, end: 12.4 },
+          { text: 'دنیا', start: 12.5, end: 12.9 },
+        ],
+      },
+    ],
+  });
+}
+
+/**
+ * One recorded log call from the context logger stub.
+ */
+interface RecordedLog {
+  level: 'debug' | 'info' | 'warn' | 'error';
+  message: string;
+  meta: Record<string, unknown> | undefined;
+}
+
+/**
+ * Builds a node context with recording log and findings sinks.
+ *
+ * @param params - Already-parsed node params.
+ * @param inputs - Input assets by port name.
+ * @returns The context plus the recorded log lines and findings.
+ */
+function makeContext(
+  params: MatchTakesParams,
+  inputs: Record<string, Asset>,
+): {
+  ctx: NodeContext<MatchTakesParams>;
+  logs: RecordedLog[];
+  findings: Finding[];
+  tmpDir: string;
+  outDir: string;
+} {
+  const root = scratchDir();
+  const tmpDir = join(root, 'tmp');
+  const outDir = join(root, 'out');
+  mkdirSync(tmpDir, { recursive: true });
+  mkdirSync(outDir, { recursive: true });
+  const logs: RecordedLog[] = [];
+  const findings: Finding[] = [];
+  const record =
+    (level: RecordedLog['level']) =>
+    (message: string, meta?: Record<string, unknown>): void => {
+      logs.push({ level, message, meta });
+    };
+  const lock = (): Promise<{ path: string; release: () => Promise<void> }> =>
+    Promise.resolve({ path: 'lock', release: () => Promise.resolve() });
+  const ctx: NodeContext<MatchTakesParams> = {
+    params,
+    inputs,
+    tmpDir,
+    outDir,
+    rate: { num: 30, den: 1 },
+    log: {
+      debug: record('debug'),
+      info: record('info'),
+      warn: record('warn'),
+      error: record('error'),
+    },
+    signal: new AbortController().signal,
+    findings: {
+      add: (finding: Finding): void => {
+        findings.push(finding);
+      },
+    },
+    locks: {
+      acquireHeavy: lock,
+      acquireGpu: lock,
+      acquireRunLock: lock,
+    },
+  };
+  return { ctx, logs, findings, tmpDir, outDir };
+}
+
+/**
+ * A fake `score` bridge runner: records its options and writes
+ * `scores.json` rows derived from the requested takes (the second take
+ * of a line scores better, so the pick suggestion is observable).
+ *
+ * @param behavior - Failure mode to simulate.
+ * @returns The fake runner plus a getter for the captured options.
+ */
+function fakeBridge(behavior: 'ok' | 'fail' | 'no-output' | 'malformed' = 'ok'): {
+  runner: (options: RunBridgeOptions) => Promise<BridgeResponse>;
+  captured: RunBridgeOptions | null;
+} {
+  let captured: RunBridgeOptions | null = null;
+  const runner = (options: RunBridgeOptions): Promise<BridgeResponse> => {
+    captured = options;
+    if (behavior === 'fail') {
+      return Promise.resolve({
+        protocol: 1,
+        ok: false,
+        outputs: {},
+        findings: [
+          {
+            code: 'CR-E2001',
+            severity: 'error',
+            message: 'The takepick tool failed.',
+            hint: 'Read the tool log.',
+          },
+        ],
+        tool_version: '0.1.0',
+      });
+    }
+    const scoresPath = join(options.outDir, 'scores.json');
+    if (behavior === 'malformed') {
+      mkdirSync(options.outDir, { recursive: true });
+      writeFileSync(scoresPath, 'not json');
+    } else if (behavior === 'ok') {
+      mkdirSync(options.outDir, { recursive: true });
+      const params = options.params as {
+        lines: Array<{
+          id: string;
+          takes: Array<{ start: number; end: number }>;
+        }>;
+      };
+      const rows: unknown[] = [];
+      for (const line of params.lines) {
+        line.takes.forEach((take, index) => {
+          const takeNumber = index + 1;
+          rows.push({
+            lineId: line.id,
+            takeNumber,
+            start: take.start,
+            end: take.end,
+            score: takeNumber === 2 ? 0.9 : 0.5,
+            coverage: takeNumber === 2 ? 1 : 0.5,
+            silenceScore: 1,
+            repeatedPrefixWords: 0,
+            reasons: takeNumber === 2 ? [] : ['says 50% of the line'],
+          });
+        });
+      }
+      writeFileSync(scoresPath, JSON.stringify({ scores: rows }));
+    }
+    return Promise.resolve({
+      protocol: 1,
+      ok: true,
+      outputs: behavior === 'no-output' ? {} : { scores: scoresPath },
+      findings: [],
+      tool_version: '0.1.0',
+    });
+  };
+  return {
+    runner,
+    get captured(): RunBridgeOptions | null {
+      return captured;
+    },
+  };
+}
+
+/**
+ * Builds happy-path params with one scored line and one line without
+ * takes in the fixture words.
+ *
+ * @returns Parsed node params.
+ */
+function happyParams(): MatchTakesParams {
+  return MatchTakesParamsSchema.parse({
+    script: [
+      { id: '1', text: 'سلام دنیا' },
+      { id: '2', text: 'خط بدون برداشت' },
+    ],
+    title: 'Reel test',
+    key: 'reel-test',
+    port: 8779,
+    source: 'footage/R.MOV',
+    proxy: 'tmp/take-choice/proxy.mp4',
+    transcript: 'transcripts/R-aligned.json',
+    intro: 'Pick one take per line.',
+  });
+}
+
+describe('match-takes node kind (P4.01)', () => {
+  it('declares the frozen kind shape', () => {
+    expect(matchTakesNode.kind).toBe('match-takes');
+    expect(matchTakesNode.inputs).toEqual({ words: 'words', audio: 'audio' });
+    expect(matchTakesNode.outputs).toEqual({ takes: 'report', scores: 'json' });
+    expect(matchTakesNode.deterministic).toBe(true);
+    expect(matchTakesNode.resources).toEqual({ memoryMb: MATCH_TAKES_MEMORY_MB });
+    expect(createMatchTakesNode().kind).toBe('match-takes');
+  });
+
+  it('validates params and rejects a bad port, key or duplicate script ids', () => {
+    expect(MatchTakesParamsSchema.parse({})).toEqual({});
+    expect(() => MatchTakesParamsSchema.parse({ port: 80 })).toThrow();
+    expect(() => MatchTakesParamsSchema.parse({ key: 'Bad Key' })).toThrow();
+    expect(() =>
+      MatchTakesParamsSchema.parse({
+        script: [
+          { id: '1', text: 'one' },
+          { id: '1', text: 'two' },
+        ],
+      }),
+    ).toThrow();
+  });
+
+  it('scores timed candidates through the bridge and writes takes.yaml', async () => {
+    const { words, audio } = inputAssets();
+    const fake = fakeBridge();
+    const burstsSeen: Array<{ path: string; silenceDb: number; minSeconds: number }> = [];
+    const node = createMatchTakesNode({
+      bridgeRunner: fake.runner,
+      measureSpeechBursts: (audioPath, options) => {
+        burstsSeen.push({
+          path: audioPath,
+          silenceDb: options.silenceDb,
+          minSeconds: options.silenceMinSeconds,
+        });
+        return Promise.resolve([{ start: 14, end: 14.9 }]);
+      },
+    });
+    const { ctx, findings, outDir } = makeContext(happyParams(), { words, audio });
+
+    const assets = await node.execute(ctx);
+
+    const options = fake.captured;
+    if (options === null) {
+      throw new Error('fake runner was not called');
+    }
+    expect(options.tool).toBe('takepick');
+    expect(options.operation).toBe('score');
+    expect(options.inputs).toEqual({ words: words.path });
+    expect(options.memoryMb).toBe(MATCH_TAKES_MEMORY_MB);
+    expect(options.params).toEqual({
+      lines: [
+        {
+          id: '1',
+          script: 'سلام دنیا',
+          takes: [
+            { start: 10, end: 10.9 },
+            { start: 12, end: 12.9 },
+          ],
+        },
+        { id: '2', script: 'خط بدون برداشت', takes: [] },
+      ],
+    });
+    expect(burstsSeen).toEqual([{ path: audio.path, silenceDb: -40, minSeconds: 0.35 }]);
+
+    const takesPath = join(outDir, 'takes.yaml');
+    const document = parseTakesYaml(readFileSync(takesPath, 'utf8'));
+    expect(document.title).toBe('Reel test');
+    const line1 = document.lines[0];
+    expect(line1?.takes.map((take) => [take.start, take.end])).toEqual([
+      [10, 10.9],
+      [12, 12.9],
+      [14, 14.9],
+    ]);
+    expect(line1?.takes[1]?.pick).toBe(true);
+    expect(line1?.takes[2]?.note).toBe('words not timed');
+    expect(document.lines[1]?.takes).toEqual([]);
+
+    const takesContent = readFileSync(takesPath);
+    expect(assets.takes.type).toBe('report');
+    expect(assets.takes.path).toBe(takesPath);
+    expect(assets.takes.bytes).toBe(takesContent.byteLength);
+    expect(assets.takes.sha256).toBe(createHash('sha256').update(takesContent).digest('hex'));
+    expect(assets.takes.producedBy).toEqual({
+      node: 'match-takes',
+      kind: 'match-takes',
+      kindVersion: matchTakesNode.version,
+      inputs: ['words-key', 'audio-key'],
+    });
+    expect(assets.scores.type).toBe('json');
+    expect(assets.scores.path).toBe(join(outDir, 'scores.json'));
+
+    // Line 2 has no candidate anywhere: one actionable warning, no failure.
+    expect(findings).toMatchObject([
+      { code: 'CR-W3701', severity: 'warning', data: { lineId: '2' } },
+    ]);
+  });
+
+  it('reads the script from scriptPath when no inline script is given', async () => {
+    const { words, audio } = inputAssets();
+    const dir = scratchDir();
+    const scriptPath = join(dir, 'script.yaml');
+    writeFileSync(scriptPath, '- id: "1"\n  text: "سلام دنیا"\n');
+    const params = MatchTakesParamsSchema.parse({ scriptPath });
+    const node = createMatchTakesNode({
+      bridgeRunner: fakeBridge().runner,
+      measureSpeechBursts: () => Promise.resolve([]),
+    });
+    const { ctx, outDir } = makeContext(params, { words, audio });
+
+    await node.execute(ctx);
+
+    const document = parseTakesYaml(readFileSync(join(outDir, 'takes.yaml'), 'utf8'));
+    expect(document.lines.map((line) => line.id)).toEqual(['1']);
+    expect(document.lines[0]?.takes).toHaveLength(2);
+  });
+
+  it('throws CR-E3701 without a script and for explicit take assignments', async () => {
+    const { words, audio } = inputAssets();
+    const node = createMatchTakesNode({
+      bridgeRunner: fakeBridge().runner,
+      measureSpeechBursts: () => Promise.resolve([]),
+    });
+    const noScript = makeContext(MatchTakesParamsSchema.parse({}), { words, audio });
+    await expect(node.execute(noScript.ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3701' },
+    });
+
+    const explicit = makeContext(
+      MatchTakesParamsSchema.parse({
+        script: [{ id: '1', text: 'سلام دنیا' }],
+        takes: { from: [{ line: '1' }] },
+      }),
+      { words, audio },
+    );
+    await expect(node.execute(explicit.ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3701' },
+    });
+  });
+
+  it('throws CR-E2001 when the words or audio input is missing, before calling the bridge', async () => {
+    const { words, audio } = inputAssets();
+    const fake = fakeBridge();
+    const node = createMatchTakesNode({
+      bridgeRunner: fake.runner,
+      measureSpeechBursts: () => Promise.resolve([]),
+    });
+    const noWords = makeContext(happyParams(), { audio });
+    await expect(node.execute(noWords.ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E2001' },
+    });
+    const noAudio = makeContext(happyParams(), { words });
+    await expect(node.execute(noAudio.ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E2001' },
+    });
+    expect(fake.captured).toBeNull();
+  });
+
+  it('throws CR-E3701 when the words asset is not a transcript document', async () => {
+    const { words, audio } = inputAssets('{"segments":"nope"}');
+    const node = createMatchTakesNode({
+      bridgeRunner: fakeBridge().runner,
+      measureSpeechBursts: () => Promise.resolve([]),
+    });
+    const { ctx } = makeContext(happyParams(), { words, audio });
+    await expect(node.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3701' },
+    });
+  });
+
+  it('throws the tool finding when the bridge reports failure', async () => {
+    const { words, audio } = inputAssets();
+    const node = createMatchTakesNode({
+      bridgeRunner: fakeBridge('fail').runner,
+      measureSpeechBursts: () => Promise.resolve([]),
+    });
+    const { ctx } = makeContext(happyParams(), { words, audio });
+    await expect(node.execute(ctx)).rejects.toBeInstanceOf(CutroomError);
+    await expect(node.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E2001', message: 'The takepick tool failed.' },
+    });
+  });
+
+  it('throws CR-E2001 when the bridge response has no scores output', async () => {
+    const { words, audio } = inputAssets();
+    const node = createMatchTakesNode({
+      bridgeRunner: fakeBridge('no-output').runner,
+      measureSpeechBursts: () => Promise.resolve([]),
+    });
+    const { ctx } = makeContext(happyParams(), { words, audio });
+    await expect(node.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E2001' },
+    });
+  });
+
+  it('throws CR-E3701 when the scores output is malformed', async () => {
+    const { words, audio } = inputAssets();
+    const node = createMatchTakesNode({
+      bridgeRunner: fakeBridge('malformed').runner,
+      measureSpeechBursts: () => Promise.resolve([]),
+    });
+    const { ctx } = makeContext(happyParams(), { words, audio });
+    await expect(node.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3701' },
+    });
+  });
+});
+
+describe('silence measurement helpers (P4.01)', () => {
+  it('builds silencedetect arguments for the audio stream only', () => {
+    expect(buildSilenceDetectArgs('/media/R15.wav', -40, 0.35)).toEqual([
+      '-hide_banner',
+      '-i',
+      '/media/R15.wav',
+      '-map',
+      '0:a:0',
+      '-af',
+      'silencedetect=noise=-40dB:d=0.35',
+      '-f',
+      'null',
+      '-',
+    ]);
+    expect(() => buildSilenceDetectArgs('/media/R15.wav', Number.NaN, 0.35)).toThrow(
+      expect.objectContaining({ finding: expect.objectContaining({ code: 'CR-E3701' }) }),
+    );
+    expect(() => buildSilenceDetectArgs('/media/R15.wav', -40, 0)).toThrow(
+      expect.objectContaining({ finding: expect.objectContaining({ code: 'CR-E3701' }) }),
+    );
+  });
+
+  it('pairs silence start and end lines from ffmpeg stderr', () => {
+    const lines = [
+      '[Parsed_silencedetect_0 @ 0x1] silence_start: 0',
+      '[Parsed_silencedetect_0 @ 0x1] silence_end: 1.546583 | silence_duration: 1.546583',
+      '[Parsed_silencedetect_0 @ 0x1] silence_start: 4.789979',
+      '[Parsed_silencedetect_0 @ 0x1] silence_end: 5.374896 | silence_duration: 0.584917',
+      'some other ffmpeg line',
+      '[Parsed_silencedetect_0 @ 0x1] silence_start: 9.4875',
+    ];
+    expect(parseSilenceLines(lines)).toEqual([
+      { start: 0, end: 1.546583 },
+      { start: 4.789979, end: 5.374896 },
+      { start: 9.4875, end: null },
+    ]);
+  });
+
+  it('turns silences into the speech bursts between them, edges included', () => {
+    expect(
+      speechBurstsFromSilences(
+        [
+          { start: 0, end: 1.5 },
+          { start: 4.8, end: 5.4 },
+          { start: 9.5, end: null },
+        ],
+        12,
+      ),
+    ).toEqual([
+      { start: 1.5, end: 4.8 },
+      { start: 5.4, end: 9.5 },
+    ]);
+  });
+});
