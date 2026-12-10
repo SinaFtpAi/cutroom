@@ -6,6 +6,9 @@ uses the same settings (beam size 1, no timestamp tokens, at most 225 tokens), t
 clips already in memory and keeps the model loaded between calls.
 """
 
+# The ML libraries ship without stubs (see the mypy overrides in
+# pyproject.toml); this line keeps the workspace-root mypy run in step.
+# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any

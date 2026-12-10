@@ -4,6 +4,9 @@ It is not tuned for Persian, but it often keeps English terms in Latin script, w
 exactly what the bake off checks against Taraneh.
 """
 
+# The ML libraries ship without stubs (see the mypy overrides in
+# pyproject.toml); this line keeps the workspace-root mypy run in step.
+# mypy: disable-error-code="import-not-found"
 from __future__ import annotations
 
 from typing import TYPE_CHECKING

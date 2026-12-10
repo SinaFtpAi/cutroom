@@ -1,5 +1,8 @@
 """Speech detection with Silero VAD."""
 
+# The ML libraries ship without stubs (see the mypy overrides in
+# pyproject.toml); this line keeps the workspace-root mypy run in step.
+# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 from typing import TYPE_CHECKING

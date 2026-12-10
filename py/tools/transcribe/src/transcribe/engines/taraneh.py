@@ -11,6 +11,9 @@ The code is used from its upstream repository, pinned to a reviewed commit, rath
 copied here, because the repository does not state a license for its code.
 """
 
+# The ML libraries ship without stubs (see the mypy overrides in
+# pyproject.toml); this line keeps the workspace-root mypy run in step.
+# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 import importlib

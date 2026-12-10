@@ -91,13 +91,17 @@ docstring-code-format = true
 [tool.mypy]
 python_version = "3.12"
 strict = true
-mypy_path = "src"
+# The bridge models come from the workspace's cutroom_py package, which
+# ships no py.typed marker; pointing mypy at its source (relative to this
+# file) lets the strict run analyze those imports instead of skipping them.
+mypy_path = ["src", "../../cutroom_py/src"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
 # The model stacks ship without type information; they are only touched inside the engines.
 module = [
-  "torch.*", "transformers.*", "silero_vad.*", "faster_whisper.*", "soundfile.*", "ctranslate2.*",
+  "torch", "torch.*", "transformers", "transformers.*", "silero_vad", "silero_vad.*",
+  "faster_whisper", "faster_whisper.*", "soundfile", "soundfile.*", "ctranslate2", "ctranslate2.*",
 ]
 ignore_missing_imports = true
 

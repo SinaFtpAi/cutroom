@@ -7,6 +7,8 @@ boundary, which is where the request's ``local`` engine becomes the
 Taraneh engine.
 """
 
+# cutroom_py ships no py.typed marker; see cutroom_node.py.
+# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 import io
@@ -18,10 +20,10 @@ from typing import TYPE_CHECKING, Any
 
 from cutroom_py.node import run
 from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
-from transcribe.cutroom_node import TranscribeRequest, main, transcribe_handler
 
 from transcribe import cutroom_node
 from transcribe.cli import App
+from transcribe.cutroom_node import TranscribeRequest, main, transcribe_handler
 from transcribe.engines.gemini import GeminiTranscriber
 from transcribe.transcript import Segment, Transcript, Word
 
@@ -166,7 +168,7 @@ def test_local_cuda_without_gpu_falls_back_to_cpu_when_allowed(
     request = _request(tmp_path, {"engine": "local", "device": "cuda"})
 
     result = transcribe_handler(
-        TranscribeRequest(engine="local", device="cuda", allow_cpu_fallback=True), request
+        TranscribeRequest(engine="local", device="cuda", allowCpuFallback=True), request
     )
 
     assert seen_devices == ["cpu"]
@@ -196,7 +198,7 @@ def test_local_cuda_without_gpu_is_an_error_when_cpu_fallback_is_off(
     request = _request(tmp_path, {"engine": "local", "device": "cuda"})
 
     result = transcribe_handler(
-        TranscribeRequest(engine="local", device="cuda", allow_cpu_fallback=False), request
+        TranscribeRequest(engine="local", device="cuda", allowCpuFallback=False), request
     )
 
     assert called is False

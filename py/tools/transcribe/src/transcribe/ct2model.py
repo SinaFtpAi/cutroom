@@ -8,6 +8,9 @@ processor (feature extractor and fast tokenizer) is saved next to them, which wr
 ``tokenizer.json``. The folder is then a complete checkpoint the upstream code accepts.
 """
 
+# The ML libraries ship without stubs (see the mypy overrides in
+# pyproject.toml); this line keeps the workspace-root mypy run in step.
+# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 import shutil
