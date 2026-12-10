@@ -25,3 +25,5 @@ Formats:
 - 2026-12-10T03:03+03:30 START P2.07 worker=w-p2-07 worktree=/home/sina/projects/.worktrees/cutroom/t-P2.07
 - 2026-12-10T03:03+03:30 START P2.09 worker=w-p2-09 worktree=/home/sina/projects/.worktrees/cutroom/t-P2.09
 - 2026-12-10T03:40+03:30 START P2.10 worker=w-p2-10 worktree=/home/sina/projects/.worktrees/cutroom/t-P2.10
+- 2026-12-10T03:45+03:30 REVIEW P2.09 verdict=changes findings=10(2-blocker,8-minor) file=inline(r-p2-09)
+- 2026-12-10T03:45+03:30 FIX P2.09 round=1 sent=move deepfilternet/clearvoice to regular deps, shim torchaudio.backend for py3.12, run @real 0.2 LU check, stream sha256, deduplicate helpers
