@@ -31,6 +31,7 @@ members = [
     "cutroom-py",
     "cutroom-workspace",
     "depth",
+    "grade",
     "matte",
     "mattehq",
     "segment",
@@ -1167,6 +1168,23 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/59/f4/230085dfb665cb944c73848de4bddc5dbc99c1573e18fb897863adedacaa/gdown-6.5.2.tar.gz", hash = "sha256:d372ee7e19fb521eccdc3fa9c77b38ce0591d86b83edb7b151835417afeb162f", size = 359679, upload-time = "2026-11-18T12:39:44.762Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/42/34/a433d8029a0a48b940446fe16fba93c1119886063baaa95c231e18d611f1/gdown-6.5.2-py3-none-any.whl", hash = "sha256:b93aaedf901e8f1b776db9dcda5fe3e9945e0966fdc9cc321789b5ac3ff93822", size = 51266, upload-time = "2026-11-18T12:39:43.266Z" },
+]
+
+[[package]]
+name = "grade"
+version = "0.1.0"
+source = { editable = "tools/grade" }
+dependencies = [
+    { name = "cutroom-py" },
+    { name = "numpy" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cutroom-py", editable = "cutroom_py" },
+    { name = "numpy", specifier = ">=1.26,<2" },
+    { name = "pydantic", specifier = ">=2" },
 ]
 
 [[package]]

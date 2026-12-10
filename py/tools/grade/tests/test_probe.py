@@ -1,0 +1,203 @@
+"""Tests for the grade probe and region measurement (task P4.05).
+
+Ports the behaviours of Studio's ``grade_check.py``: colour metadata
+and expected-transform text, input colour detection (Rec.709, HLG,
+Apple Log tag), even-pixel region crops, and signalstats measurement
+normalised across bit depths. Synthetic clips are generated with
+ffmpeg in a pytest temp directory.
+"""
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from grade.probe import (
+    InputColourError,
+    crop_pixels,
+    detect_input_colour,
+    expected_transform,
+    has_audio_stream,
+    measure_region,
+    media_duration_seconds,
+    probe_color,
+    skin_region_from_matte,
+)
+
+needs_ffmpeg = pytest.mark.skipif(
+    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
+    reason="needs FFmpeg and FFprobe",
+)
+
+
+def _clip(directory: Path, name: str, vf: str, extra_args: list[str], pix_fmt: str = "yuv420p") -> Path:
+    """Generate one small solid-colour clip with the given colour tagging.
+
+    Args:
+        directory: Temp directory holding the clip.
+        name: Output file name.
+        vf: Video filter chain (may be empty for a plain encode).
+        extra_args: Extra ffmpeg arguments (metadata tags).
+        pix_fmt: Pixel format of the encoded clip.
+
+    Returns:
+        Path of the generated clip.
+    """
+    path = directory / name
+    command = [
+        "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi",
+        "-i", "color=c=#808080:s=64x64:r=25:d=0.4",
+    ]
+    if vf:
+        command += ["-vf", vf]
+    command += ["-c:v", "libx264" if pix_fmt == "yuv420p" else "ffv1", "-pix_fmt", pix_fmt]
+    command += extra_args
+    command += ["-y", str(path)]
+    subprocess.run(command, capture_output=True, check=True)
+    return path
+
+
+@pytest.fixture()
+def clips(tmp_path: Path) -> dict[str, Path]:
+    """Generate the tagged clips the probe tests read.
+
+    Args:
+        tmp_path: Pytest temp directory for the clips.
+
+    Returns:
+        Mapping of clip kind to path: rec709, hlg, apple_log, untagged.
+    """
+    return {
+        "rec709": _clip(
+            tmp_path, "rec709.mp4",
+            "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
+            [],
+        ),
+        "hlg": _clip(
+            tmp_path, "hlg.mkv",
+            "setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv",
+            [], pix_fmt="yuv420p10le",
+        ),
+        "apple_log": _clip(
+            tmp_path, "apple.mkv", "", ["-metadata:s:v:0", "com.apple.proapps.imageFormat=Apple Log"],
+            pix_fmt="yuv420p10le",
+        ),
+        "untagged": _clip(tmp_path, "plain.mp4", "", []),
+    }
+
+
+def test_expected_transform_strings() -> None:
+    """Each transfer family gets its Studio grade_check transform text."""
+    assert expected_transform("arib-std-b67", "bt2020", "tv", {}) .startswith("HLG")
+    assert expected_transform("smpte2084", "bt2020", "tv", {}).startswith("PQ")
+    assert "Camera Log" in expected_transform("unknown", "bt2020", "tv", {"x": "Apple Log"})
+    assert expected_transform("bt709", "bt709", "tv", {}).startswith("Rec.709 SDR")
+    assert expected_transform("unknown", "unknown", "unknown", {}).startswith("Untagged")
+
+
+def test_crop_pixels_even_bounds() -> None:
+    """Normalized rects become even pixel crops clamped inside the frame."""
+    assert crop_pixels((0.0, 0.0, 1.0, 1.0), 64, 64) == (0, 0, 64, 64)
+    assert crop_pixels((0.25, 0.25, 0.5, 0.5), 64, 64) == (16, 16, 32, 32)
+    # Odd edges round down to even numbers, per the Studio crop.
+    assert crop_pixels((0.26, 0.26, 0.5, 0.5), 65, 65) == (16, 16, 32, 32)
+
+
+@needs_ffmpeg
+def test_probe_rec709_metadata(clips: dict[str, Path]) -> None:
+    """A bt709-tagged clip probes as Rec.709 SDR at 8 bit.
+
+    Args:
+        clips: The generated tagged clips.
+    """
+    meta = probe_color(clips["rec709"])
+    assert meta.color_transfer == "bt709"
+    assert meta.bit_depth == 8
+    assert meta.expected_transform.startswith("Rec.709 SDR")
+    assert detect_input_colour(meta) == "rec709"
+
+
+@needs_ffmpeg
+def test_probe_hlg_and_apple_log_detection(clips: dict[str, Path]) -> None:
+    """HLG transfer detects hlg; an Apple Log tag detects apple-log.
+
+    Args:
+        clips: The generated tagged clips.
+    """
+    assert detect_input_colour(probe_color(clips["hlg"])) == "hlg"
+    apple = probe_color(clips["apple_log"])
+    assert apple.bit_depth == 10
+    assert "Camera Log" in apple.expected_transform
+    assert detect_input_colour(apple) == "apple-log"
+
+
+@needs_ffmpeg
+def test_probe_untagged_is_undetectable(clips: dict[str, Path]) -> None:
+    """An untagged clip raises the undetectable-colour error for auto.
+
+    Args:
+        clips: The generated tagged clips.
+    """
+    meta = probe_color(clips["untagged"])
+    with pytest.raises(InputColourError, match="could not"):
+        detect_input_colour(meta)
+
+
+@needs_ffmpeg
+def test_measure_region_reads_solid_grey(clips: dict[str, Path]) -> None:
+    """Signalstats on a solid #808080 region reports mid luma, no spread.
+
+    Args:
+        clips: The generated tagged clips.
+    """
+    stats = measure_region(clips["rec709"], 0.2, (16, 16, 32, 32), 8)
+    # Limited-range Y of #808080 sits near 126 of 255.
+    assert stats.yavg == pytest.approx(126, abs=6)
+    assert stats.ymin > 100
+    assert stats.ymax < 155
+
+
+@needs_ffmpeg
+def test_measure_region_normalises_ten_bit(clips: dict[str, Path]) -> None:
+    """The same grey in 10 bit measures within 2 levels of the 8-bit read.
+
+    Args:
+        clips: The generated tagged clips.
+    """
+    meta8 = probe_color(clips["rec709"])
+    meta10 = probe_color(clips["hlg"])
+    stats8 = measure_region(clips["rec709"], 0.2, (16, 16, 32, 32), meta8.bit_depth)
+    stats10 = measure_region(clips["hlg"], 0.2, (16, 16, 32, 32), meta10.bit_depth)
+    assert abs(stats10.yavg - stats8.yavg) <= 2.0
+
+
+@needs_ffmpeg
+def test_duration_and_audio_detection(clips: dict[str, Path]) -> None:
+    """Duration reads 0.4 s for the fixture clips; they carry no audio.
+
+    Args:
+        clips: The generated tagged clips.
+    """
+    assert media_duration_seconds(clips["rec709"]) == pytest.approx(0.4, abs=0.05)
+    assert has_audio_stream(clips["rec709"]) is False
+
+
+@needs_ffmpeg
+def test_skin_region_from_matte_boxes_the_head(tmp_path: Path) -> None:
+    """A white person box in a black matte yields its top-centre head box."""
+    matte = tmp_path / "matte.mkv"
+    subprocess.run(
+        [
+            "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi",
+            "-i", "color=c=black:s=100x100:r=25:d=0.4",
+            "-vf", "drawbox=x=40:y=10:w=20:h=60:color=white:t=fill",
+            "-c:v", "ffv1", "-pix_fmt", "gray", "-y", str(matte),
+        ],
+        capture_output=True, check=True,
+    )
+    region = skin_region_from_matte(matte, 0.1, 100, 100)
+    # Head box inside the drawn person rect (x 40..60, y 10..70).
+    assert 0.44 < region[0] < 0.52
+    assert 0.09 < region[1] < 0.13
+    assert region[0] + region[2] <= 1.0
+    assert region[1] + region[3] <= 1.0

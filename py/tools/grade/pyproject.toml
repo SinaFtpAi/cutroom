@@ -1,0 +1,45 @@
+[project]
+name = "grade"
+version = "0.1.0"
+description = "Colour grading (Rec.709 look, HLG technical base, Apple Log through AgX) and grade checks for Cutroom"
+requires-python = ">=3.12"
+dependencies = [
+    "cutroom-py",
+    # The LUT bake is the only numeric work (65^3 grid through the AgX
+    # and HLG curves); numpy stays below 2 for the workspace torch ABI
+    # (see voiceclean), and no ML stack is needed: grading is pure
+    # ffmpeg filters plus the baked point-operation LUTs.
+    "numpy>=1.26,<2",
+    "pydantic>=2",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/grade"]
+
+[tool.uv.sources]
+cutroom-py = { workspace = true }
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+strict = true
+# The bridge models come from the workspace's cutroom_py package, which
+# ships no py.typed marker; pointing mypy at its source (relative to this
+# file) lets the strict run analyze those imports instead of skipping them.
+mypy_path = ["src", "../../cutroom_py/src"]
+plugins = ["pydantic.mypy"]
+
+# The workspace root syncs only cutroom-py, so pytest needs the
+# sources on sys.path when this tool's tests run from the root
+# project; inside the tool's own frozen project the same files
+# are found through the environment. This replaces the per-tool
+# conftest sys.path shim, whose bare "conftest" module names
+# collide when mypy checks several tools in one run.
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"
