@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { toFrame } from '@cutroom/core';
+import { CutroomError, toFrame } from '@cutroom/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -53,6 +53,8 @@ let mismatchedClip = '';
 let rotatedClip = '';
 /** HLG clip (bt2020 / arib-std-b67), 30 frames, no audio. */
 let hlgClip = '';
+/** Untagged clip (no colour transfer), 30 frames, for the unknown Apple Log verdict. */
+let untaggedClip = '';
 
 /**
  * Runs one synthetic-media generation command, failing setup loudly.
@@ -138,6 +140,24 @@ function fileAsset(path: string): Asset {
     bytes: 1,
     producedBy: { node: 'external', kind: 'ingest', kindVersion: '0', inputs: [] },
   };
+}
+
+/**
+ * Runs a builder expected to throw and returns its finding code.
+ *
+ * @param run - Builder call expected to throw a `CutroomError`.
+ * @returns The finding code on the thrown error.
+ */
+function thrownFindingCode(run: () => unknown): string {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      return error.finding.code;
+    }
+    throw error;
+  }
+  throw new Error('expected the builder to throw, but it returned');
 }
 
 /**
@@ -372,6 +392,35 @@ beforeAll(() => {
     ],
     'hlg',
   );
+  // No setparams and no colour options: ffprobe reports no transfer, so
+  // the Apple Log verdict stays unknown (the media probe test's recipe).
+  untaggedClip = join(scratchDir, 'untagged.mp4');
+  generateClip(
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc2=size=320x240:rate=30:duration=1',
+      '-an',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '28',
+      '-pix_fmt',
+      'yuv420p',
+      '-metadata',
+      'creation_time=',
+      untaggedClip,
+    ],
+    'untagged',
+  );
 }, 180_000);
 
 afterAll(() => {
@@ -472,6 +521,33 @@ describe('ingest node kind (P2.12)', () => {
     expect(ntsc).toContain('-threads');
   });
 
+  it('rejects empty and zero-frame concat jobs with registered codes', () => {
+    expect(
+      thrownFindingCode(() =>
+        buildIngestConcatArgs({
+          partPaths: [],
+          outputPath: '/media/joined.mov',
+          frameCount: toFrame(75),
+          rate: { num: 30, den: 1 },
+          hasAudio: false,
+          threads: null,
+        }),
+      ),
+    ).toBe('CR-E3003');
+    expect(
+      thrownFindingCode(() =>
+        buildIngestConcatArgs({
+          partPaths: ['/media/one.mp4'],
+          outputPath: '/media/joined.mov',
+          frameCount: toFrame(0),
+          rate: { num: 30, den: 1 },
+          hasAudio: false,
+          threads: null,
+        }),
+      ),
+    ).toBe('CR-E3101');
+  });
+
   it('ingests a single source by metadata-stripping copy and writes sources.json', async () => {
     const params = IngestParamsSchema.parse({ sourceId: 'A', path: partA });
     const { ctx, findings, outDir } = makeContext(params, { source: fileAsset(partA) });
@@ -529,7 +605,7 @@ describe('ingest node kind (P2.12)', () => {
     expect(source?.frames).toBe(30);
   }, 120_000);
 
-  it('records HLG and forwards the unknown-Apple-Log info finding', async () => {
+  it('records HLG; a known HLG transfer rules Apple Log out', async () => {
     const params = IngestParamsSchema.parse({ sourceId: 'A', path: hlgClip });
     const { ctx, findings, outDir } = makeContext(params, { source: fileAsset(hlgClip) });
 
@@ -537,9 +613,25 @@ describe('ingest node kind (P2.12)', () => {
 
     const source = readSources(outDir).sources[0];
     expect(source?.hdr).toBe('hlg');
-    expect(source?.appleLog).toBe('unknown');
+    // `arib-std-b67` is a known non-log transfer, so the probe verdict is
+    // `not-apple-log` with no info finding (see the media probe contract).
+    expect(source?.appleLog).toBe('not-apple-log');
     expect(source?.color.primaries).toBe('bt2020');
+    expect(findings).toEqual([]);
+  }, 120_000);
+
+  it('records unknown Apple Log and forwards the CR-I3001 info finding', async () => {
+    const params = IngestParamsSchema.parse({ sourceId: 'A', path: untaggedClip });
+    const { ctx, findings, outDir } = makeContext(params, { source: fileAsset(untaggedClip) });
+
+    await ingestNode.execute(ctx);
+
+    const source = readSources(outDir).sources[0];
+    expect(source?.hdr).toBe('none');
+    expect(source?.appleLog).toBe('unknown');
+    expect(source?.color.transfer).toBeNull();
     expect(findings.map((finding) => finding.code)).toEqual(['CR-I3001']);
+    expect(findings[0]?.severity).toBe('info');
   }, 120_000);
 
   it('joins multi-part sources frame-exactly: joined frames = sum of parts', async () => {

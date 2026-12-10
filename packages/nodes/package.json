@@ -15,6 +15,7 @@
   "dependencies": {
     "@cutroom/bridge": "workspace:*",
     "@cutroom/core": "workspace:*",
+    "@cutroom/media": "workspace:*",
     "zod": "^4.6.7"
   }
 }

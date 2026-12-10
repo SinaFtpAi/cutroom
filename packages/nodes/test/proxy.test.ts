@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { toFrame } from '@cutroom/core';
+import { CutroomError, toFrame } from '@cutroom/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -156,6 +156,24 @@ function fileAsset(path: string): Asset {
     bytes: 1,
     producedBy: { node: 'ingest', kind: 'ingest', kindVersion: '1', inputs: [] },
   };
+}
+
+/**
+ * Runs a builder expected to throw and returns its finding code.
+ *
+ * @param run - Builder call expected to throw a `CutroomError`.
+ * @returns The finding code on the thrown error.
+ */
+function thrownFindingCode(run: () => unknown): string {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      return error.finding.code;
+    }
+    throw error;
+  }
+  throw new Error('expected the builder to throw, but it returned');
 }
 
 /**
@@ -340,6 +358,25 @@ describe('proxy node kind (P2.12)', () => {
     expect(silent).not.toContain('-threads');
   });
 
+  it('rejects invalid width, CRF and zero frames with registered codes', () => {
+    const base = {
+      inputPath: '/media/in.mp4',
+      outputPath: '/media/proxy.mp4',
+      width: 720,
+      crf: 23,
+      frameCount: toFrame(60),
+      frameRate: { num: 30, den: 1 },
+      hasAudio: false,
+      inputWidth: 1280,
+      inputHeight: 720,
+    };
+    expect(thrownFindingCode(() => buildProxyArgs({ ...base, width: 0 }))).toBe('CR-E3003');
+    expect(thrownFindingCode(() => buildProxyArgs({ ...base, crf: 52 }))).toBe('CR-E3003');
+    expect(thrownFindingCode(() => buildProxyArgs({ ...base, frameCount: toFrame(0) }))).toBe(
+      'CR-E3101',
+    );
+  });
+
   it('proxies a wide clip to 720 px H.264 with exact frames and dense keyframes', async () => {
     const params = ProxyParamsSchema.parse({});
     const { ctx, outDir } = makeContext(params, { video: fileAsset(wideClip) });
@@ -351,7 +388,9 @@ describe('proxy node kind (P2.12)', () => {
     const info = videoStreamInfo(assets.video.path);
     expect(info.codec).toBe('h264');
     expect(info.width).toBe(720);
-    expect(info.height).toBe(404);
+    // 720 * 720 / 1280 = 405, and the `-2` height rounds 405 up to the
+    // next even value ffmpeg's yuv420p requires.
+    expect(info.height).toBe(406);
     expect(countVideoFrames(assets.video.path)).toBe(60);
     expect(countVideoFrames(assets.video.path)).toBe(countVideoFrames(wideClip));
     // 60 frames at a 15-frame GOP means keyframes at 0, 15, 30, 45.
@@ -405,6 +444,18 @@ describe('proxy node kind (P2.12)', () => {
 
     await expect(proxyNode.execute(ctx)).rejects.toMatchObject({
       finding: { code: 'CR-E3001' },
+    });
+    expect(existsSync(join(outDir, 'proxy.mp4'))).toBe(false);
+  }, 60_000);
+
+  it('throws CR-E3002 for a corrupt input file and leaves no output behind', async () => {
+    const corrupt = join(scratchDir, 'corrupt.mp4');
+    writeFileSync(corrupt, 'this is not media');
+    const params = ProxyParamsSchema.parse({});
+    const { ctx, outDir } = makeContext(params, { video: fileAsset(corrupt) });
+
+    await expect(proxyNode.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3002' },
     });
     expect(existsSync(join(outDir, 'proxy.mp4'))).toBe(false);
   }, 60_000);
