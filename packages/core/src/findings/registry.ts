@@ -128,6 +128,52 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Process timed out',
     hint: 'Increase the timeout for the process or fix the slow tool, then run again.',
   },
+  // Python tool bridge codes (E21xx, registered by the P2 gate).
+  'CR-E2101': {
+    severity: 'error',
+    title: 'Transcribe request is missing its audio input',
+    hint: 'Connect an audio asset to the audio input of the transcribe node.',
+  },
+  'CR-E2102': {
+    severity: 'error',
+    title: 'Invalid transcribe parameters',
+    hint: 'Use only the options for one transcription engine; remove options meant for another engine.',
+  },
+  'CR-E2103': {
+    severity: 'error',
+    title: 'Transcribe CUDA request refused: no GPU is available',
+    hint: 'Run with device auto or cpu, or allow the CPU fallback.',
+  },
+  'CR-W2103': {
+    severity: 'warning',
+    title: 'Transcribe fell back to the CPU after a CUDA request',
+    hint: 'This run will be slower; use device cpu to make the choice explicit.',
+  },
+  'CR-E2110': {
+    severity: 'error',
+    title: 'Tool request is missing a required input',
+    hint: 'Connect the named asset to the missing input port of the node, then run again.',
+  },
+  'CR-E2111': {
+    severity: 'error',
+    title: 'Missing or corrupt ML setup, checkpoint or weights',
+    hint: 'Run the tool setup script for this node, or delete the cached weights and run again to re-download them.',
+  },
+  'CR-E2112': {
+    severity: 'error',
+    title: 'ML tool CUDA request refused: no GPU is available',
+    hint: 'Run with device auto or cpu, or allow the CPU fallback.',
+  },
+  'CR-E2113': {
+    severity: 'error',
+    title: 'Optional ML stack is not installed',
+    hint: 'Install the ml extra for this tool with uv sync --extra ml, then run again.',
+  },
+  'CR-I2110': {
+    severity: 'info',
+    title: 'Tool ran on the CPU',
+    hint: 'Nothing to fix; use device cuda on a machine with a GPU to run faster.',
+  },
   // Media errors (E3xxx).
   'CR-E3001': {
     severity: 'error',
@@ -304,10 +350,111 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Process exceeded its memory cap',
     hint: 'Raise the memory limit for this node in its preset, or split the work into smaller steps.',
   },
-  // Text and caption warnings (W5xxx).
+  // Doctor tool and machine checks (E91xx, registered by the P2 gate).
+  'CR-E9110': {
+    severity: 'error',
+    title: 'Node.js is missing or below the required minimum',
+    hint: 'Install Node.js with the install command in the finding, then run cutroom doctor again.',
+  },
+  'CR-E9111': {
+    severity: 'error',
+    title: 'pnpm is missing or below the required minimum',
+    hint: 'Install pnpm with the install command in the finding, then run cutroom doctor again.',
+  },
+  'CR-E9112': {
+    severity: 'error',
+    title: 'uv is missing or below the required minimum',
+    hint: 'Install uv with the install command in the finding, then run cutroom doctor again.',
+  },
+  'CR-E9113': {
+    severity: 'error',
+    title: 'Python environments do not match uv.lock',
+    hint: 'Run uv sync --all-packages in the py/ directory, or run cutroom doctor --fix.',
+  },
+  'CR-E9114': {
+    severity: 'error',
+    title: 'ffmpeg is missing or below the required minimum',
+    hint: 'Install ffmpeg with the install command in the finding, then run cutroom doctor again.',
+  },
+  'CR-E9115': {
+    severity: 'error',
+    title: 'ffmpeg is missing a required encoder',
+    hint: 'Install an ffmpeg build that provides libx264, libvpx-vp9, aac and prores_ks, then run cutroom doctor again.',
+  },
+  'CR-E9116': {
+    severity: 'error',
+    title: 'HyperFrames is missing or not the pinned version',
+    hint: 'Run pnpm install --frozen-lockfile in the repo root, or run cutroom doctor --fix.',
+  },
+  'CR-E9117': {
+    severity: 'error',
+    title: 'The HyperFrames headless browser does not launch',
+    hint: 'Run pnpm --filter @cutroom/render exec hyperframes browser ensure to download the headless browser.',
+  },
+  'CR-E9118': {
+    severity: 'error',
+    title: 'A pinned font is missing or has the wrong hash',
+    hint: 'Run bash setup.sh --fonts-only to fetch the pinned fonts, or run cutroom doctor --fix.',
+  },
+  'CR-W9119': {
+    severity: 'warning',
+    title: 'No NVIDIA GPU driver is available',
+    hint: 'Install NVIDIA drivers only if you need the GPU; GPU work falls back to the CPU without one.',
+  },
+  'CR-W9120': {
+    severity: 'warning',
+    title: 'Torch CUDA is unavailable in the matte environment',
+    hint: 'Run uv sync --extra ml in py/tools/mattehq, or run cutroom doctor --fix; matte falls back to the CPU meanwhile.',
+  },
+  'CR-W9121': {
+    severity: 'warning',
+    title: 'Systemd user scopes are unavailable',
+    hint: 'Nothing to fix on hosts without systemd user scopes; memory caps fall back to prlimit.',
+  },
+  'CR-E9122': {
+    severity: 'error',
+    title: 'No memory cap mechanism works on this machine',
+    hint: 'Install systemd and util-linux on Ubuntu, then run cutroom doctor again.',
+  },
+  'CR-E9123': {
+    severity: 'error',
+    title: 'Free disk space is below the doctor minimum',
+    hint: 'Free disk space, for example by pruning the Cutroom cache, then run cutroom doctor again.',
+  },
+  'CR-W9124': {
+    severity: 'warning',
+    title: 'The Cutroom cache is over its size limit',
+    hint: 'Run cutroom cache prune --max-size 20G --yes to prune the cache to its limit.',
+  },
+  'CR-E9125': {
+    severity: 'error',
+    title: 'A lock directory cannot be created or written',
+    hint: 'Create the lock directories named in the finding and make them writable, then run cutroom doctor again.',
+  },
+  'CR-W9126': {
+    severity: 'warning',
+    title: 'OPENROUTER_API_KEY is not set',
+    hint: 'Set OPENROUTER_API_KEY in the environment or in the repo .env file; local transcription engines need no key.',
+  },
+  // Text and caption codes (5xxx, registered by the P2 gate).
   'CR-W5101': {
     severity: 'warning',
     title: 'Word starts late after a pause',
     hint: 'Check the alignment of the word against the voice onset after the pause.',
+  },
+  'CR-E5102': {
+    severity: 'error',
+    title: 'Align request is missing a required input',
+    hint: 'Connect an asset to the missing audio or transcript input of the align node.',
+  },
+  'CR-E5103': {
+    severity: 'error',
+    title: 'Align CUDA request refused: no GPU is available',
+    hint: 'Run with device auto or cpu, or allow the CPU fallback.',
+  },
+  'CR-W5103': {
+    severity: 'warning',
+    title: 'Align fell back to the CPU after a CUDA request',
+    hint: 'This run will be slower; use device cpu to make the choice explicit.',
   },
 };
