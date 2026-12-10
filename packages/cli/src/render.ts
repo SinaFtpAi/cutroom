@@ -1,29 +1,6 @@
 import { envelope } from '@cutroom/core';
 import type { Envelope, Finding } from '@cutroom/core';
-
-/**
- * The raw result of one `bash setup.sh --check-only --json` run, exactly as
- * the child process produced it. Doctor parses and validates it at this
- * boundary before trusting any of it (the process is another program's
- * output, however friendly).
- */
-export interface SetupCheckOutput {
-  /** Exit code of `setup.sh` (0 when every required tool is present). */
-  exitCode: number;
-  /** Everything the check printed on stdout (one JSON object). */
-  stdout: string;
-  /** Everything the check printed on stderr (progress logs). */
-  stderr: string;
-}
-
-/**
- * Runs the setup check doctor maps to findings. Injectable so tests can
- * feed canned machines (missing Node, no GPU) without touching the host.
- *
- * @param signal - Aborts the check when the user interrupts the run.
- * @returns The captured output of the check.
- */
-export type SetupCheckRunner = (signal?: AbortSignal) => Promise<SetupCheckOutput>;
+import type { DoctorFixRunner, DoctorProbes } from '@cutroom/media';
 
 /**
  * Everything the CLI needs from its host process, injected so tests can
@@ -42,8 +19,10 @@ export interface CliIO {
   env: Readonly<Record<string, string | undefined>>;
   /** Whether stdout is a terminal; colour is offered only then. */
   isTTY?: boolean;
-  /** Setup-check runner for doctor; defaults to spawning `setup.sh`. */
-  runSetupCheck?: SetupCheckRunner;
+  /** Doctor probe overrides for tests; real probes by default. */
+  doctorProbes?: Partial<DoctorProbes>;
+  /** Doctor project-fix runner for tests; real spawns by default. */
+  doctorFixRunner?: DoctorFixRunner;
   /** Cutroom checkout root; defaults to this package's own location. */
   repoRoot?: string;
   /** Aborted when the user interrupts the run. */
@@ -66,8 +45,10 @@ export interface CommandContext {
   repoRoot: string;
   /** Aborted when the user interrupts the run. */
   signal?: AbortSignal;
-  /** Setup-check runner for doctor; defaults to spawning `setup.sh`. */
-  runSetupCheck?: SetupCheckRunner;
+  /** Doctor probe overrides for tests; real probes by default. */
+  doctorProbes?: Partial<DoctorProbes>;
+  /** Doctor project-fix runner for tests; real spawns by default. */
+  doctorFixRunner?: DoctorFixRunner;
 }
 
 /**

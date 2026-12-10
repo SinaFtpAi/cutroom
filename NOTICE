@@ -4,3 +4,32 @@ This project includes third-party software. The following notices apply to those
 
 HyperFrames
 Copyright the HyperFrames authors. Licensed under the Apache License, Version 2.0. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+
+BiRefNet-matting (py/tools/mattehq)
+The mattehq tool runs the ZhengPeng7/BiRefNet-matting model (MIT) from
+github.com/ZhengPeng7/BiRefNet. The weights (model.safetensors, pinned
+revision eccde0a8cbdce7ac5fecfeb06340fe7b949e85d9, SHA-256
+a9875de5b1e6c8eb5fdaa8c727a82927ce442cdc87ba3abee6a77e6fa46c25bb) and its
+remote model code are downloaded on first use into the local model cache
+(~/.cache/cutroom/models/mattehq); they are not vendored in this repo.
+
+SAM 2 (py/tools/segment)
+The segment tool uses Meta SAM 2.1 (Apache-2.0,
+github.com/facebookresearch/sam2) from a clone at pinned commit
+2b90b9f5ceec907a1c18123530e92e794ad901a4 plus the sam2.1_hiera_large.pt
+checkpoint (SHA-256 checked), both fetched by setup.sh into the local
+model cache (~/.cache/cutroom/models/segment); neither is vendored here.
+
+Video Depth Anything, Small model (py/tools/depth)
+The depth tool runs Video Depth Anything (Apache-2.0,
+github.com/DepthAnything/Video-Depth-Anything) from a clone at pinned
+commit 4f5ae23172ba60fd7bc11ef671cca678842c7072 plus the
+depth-anything/Video-Depth-Anything-Small checkpoint (Apache-2.0, SHA-256
+checked), both fetched by setup.sh into the local model cache
+(~/.cache/cutroom/models/depth); neither is vendored here. Only the Small
+model is used; the Base and Large weights are non-commercial and excluded.
+
+Not included: RobustVideoMatting (GPL-3.0)
+The Studio matte tool's RVM engine is GPL-3.0 and constitution C6 forbids
+depending on GPL code, so it was not copied into Cutroom. Only its head
+tracking (py/tools/matte) migrated; the matte engine is BiRefNet above.

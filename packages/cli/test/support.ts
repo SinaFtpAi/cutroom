@@ -24,7 +24,7 @@ export type ParsedEnvelope = z.output<typeof EnvelopeSchema>;
 
 /**
  * Options for {@link captureCli}: where the fake terminal runs, what it
- * pretends the environment is, and which setup check doctor should see.
+ * pretends the environment is, and which doctor probes it should see.
  */
 export interface CaptureOptions {
   /** Working directory the command runs from. Defaults to the repo root. */
@@ -33,9 +33,11 @@ export interface CaptureOptions {
   env?: Readonly<Record<string, string | undefined>>;
   /** Whether output pretends to be a terminal (colour-capable). */
   isTTY?: boolean;
-  /** Fake doctor setup-check output, when a test injects one. */
-  runSetupCheck?: CliIO['runSetupCheck'];
-  /** Repository root override for locating base presets and `setup.sh`. */
+  /** Fake doctor probes, when a test injects a canned machine. */
+  doctorProbes?: CliIO['doctorProbes'];
+  /** Fake doctor project-fix runner, when a test injects one. */
+  doctorFixRunner?: CliIO['doctorFixRunner'];
+  /** Repository root override for locating base presets and doctor files. */
   repoRoot?: string;
 }
 
@@ -56,7 +58,7 @@ export interface CliCapture {
  * Builds a capturing `CliIO` whose writes accumulate in memory instead of
  * touching the real terminal, keeping every test hermetic and fast.
  *
- * @param options - Working directory, environment and doctor injection.
+ * @param options - Working directory, environment and doctor injections.
  * @returns The capture handle.
  */
 export function captureCli(options: CaptureOptions = {}): CliCapture {
@@ -72,7 +74,10 @@ export function captureCli(options: CaptureOptions = {}): CliCapture {
     cwd: options.cwd ?? repoRoot,
     env: options.env ?? {},
     isTTY: options.isTTY ?? true,
-    ...(options.runSetupCheck !== undefined ? { runSetupCheck: options.runSetupCheck } : {}),
+    ...(options.doctorProbes !== undefined ? { doctorProbes: options.doctorProbes } : {}),
+    ...(options.doctorFixRunner !== undefined
+      ? { doctorFixRunner: options.doctorFixRunner }
+      : {}),
     ...(options.repoRoot !== undefined ? { repoRoot: options.repoRoot } : {}),
   };
   return {

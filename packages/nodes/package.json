@@ -11,5 +11,11 @@
     "lint": "eslint . --max-warnings 0",
     "format:check": "prettier --check .",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@cutroom/bridge": "workspace:*",
+    "@cutroom/core": "workspace:*",
+    "@cutroom/media": "workspace:*",
+    "zod": "^4.6.7"
   }
 }

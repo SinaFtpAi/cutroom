@@ -146,6 +146,7 @@ def test_location_accepts_integer_seconds_from_json() -> None:
 
 def test_location_accepts_python_key_path_name() -> None:
     """Build a location with the Python field name instead of the wire alias."""
+    # populate_by_name accepts the Python field name at runtime.
     location = Location(key_path="cues[3].at.segment", frame=12)
 
     assert location.key_path == "cues[3].at.segment"

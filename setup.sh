@@ -9,6 +9,9 @@
 #                                          "ok", "version", "minimum",
 #                                          "installHint", "required"}}}
 #   bash setup.sh --yes                  skip every [y/N] install prompt
+#   bash setup.sh --fonts-only           fetch only the pinned fonts
+#                                        (used by cutroom doctor --fix;
+#                                        task P2.11 setup v2)
 #
 # Minimums and install hints live in scripts/versions.json (the GPU PC
 # versions recorded on 2026-12-10, see docs/setup.md). Nothing is installed
@@ -25,6 +28,7 @@ FONTS_FILE="$SCRIPT_DIR/scripts/fonts.json"
 CHECK_ONLY=0
 JSON_MODE=0
 YES_FLAG=0
+FONTS_ONLY=0
 
 # Fixed tool order for human output and the JSON summary.
 EXPECTED_TOOLS=(node pnpm uv python3.12 ffmpeg libx264 libvpx-vp9 aac prores_ks nvidia-smi cuda)
@@ -49,10 +53,11 @@ log() {
 
 usage() {
   printf '%s\n' \
-    'Usage: bash setup.sh [--check-only] [--json] [--yes]' \
+    'Usage: bash setup.sh [--check-only] [--json] [--yes] [--fonts-only]' \
     '  --check-only  only check tools; install nothing, fetch nothing' \
     '  --json        emit one JSON summary object on stdout (logs to stderr)' \
     '  --yes         skip [y/N] prompts before install commands' \
+    '  --fonts-only  fetch only the pinned fonts from scripts/fonts.json' \
     '  -h, --help    show this help' >&2
 }
 
@@ -537,6 +542,7 @@ main() {
       --check-only) CHECK_ONLY=1 ;;
       --json) JSON_MODE=1 ;;
       --yes) YES_FLAG=1 ;;
+      --fonts-only) FONTS_ONLY=1 ;;
       -h|--help) usage; exit 0 ;;
       *)
         printf 'error: unknown argument: %s\n' "$arg" >&2
@@ -545,6 +551,13 @@ main() {
         ;;
     esac
   done
+
+  # Fonts-only (doctor --fix): fetch and hash-verify the pinned fonts
+  # and stop; system tools and Node/Python installs stay untouched.
+  if [[ "$FONTS_ONLY" -eq 1 ]]; then
+    fetch_fonts
+    exit 0
+  fi
 
   load_versions
   check_all

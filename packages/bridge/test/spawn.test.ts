@@ -1,0 +1,188 @@
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import type { ProcessCommand, SpawnCapturedOptions } from '../src/spawn.js';
+import { spawnCaptured } from '../src/spawn.js';
+
+let tempDirectory = '';
+
+beforeEach(() => {
+  tempDirectory = mkdtempSync(join(tmpdir(), 'cutroom-bridge-spawn-'));
+});
+
+afterEach(() => {
+  rmSync(tempDirectory, { recursive: true, force: true });
+});
+
+/**
+ * Writes one Node fake script and returns a command that runs it.
+ *
+ * @param name - Base name of the script file inside the temp directory.
+ * @param body - JavaScript source of the fake script.
+ * @returns The command that runs the fake with the current Node binary.
+ */
+function writeFake(name: string, body: string): ProcessCommand {
+  const scriptPath = join(tempDirectory, `${name}.mjs`);
+  writeFileSync(scriptPath, body);
+  return { executable: process.execPath, args: [scriptPath] };
+}
+
+/**
+ * Builds spawn options with generous defaults that tests override.
+ *
+ * @param overrides - Per-test option changes (timeouts, signals, input).
+ * @returns Spawn options with a five-second timeout and a short kill grace.
+ */
+function baseOptions(overrides: Partial<SpawnCapturedOptions> = {}): SpawnCapturedOptions {
+  return {
+    input: '',
+    timeoutMs: 5000,
+    killGraceMs: 60,
+    onStderrLine: () => undefined,
+    ...overrides,
+  };
+}
+
+describe('spawnCaptured', () => {
+  it('captures stdout, stderr lines and the exit code', async () => {
+    const lines: string[] = [];
+    const command = writeFake(
+      'capture',
+      [
+        `process.stdout.write('out-line\\n');`,
+        `process.stderr.write('one\\n');`,
+        `process.stderr.write('two-no-newline');`,
+        `process.exit(0);`,
+      ].join('\n'),
+    );
+
+    const outcome = await spawnCaptured(
+      command,
+      baseOptions({
+        onStderrLine: (line) => {
+          lines.push(line);
+        },
+      }),
+    );
+
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.signal).toBeNull();
+    expect(outcome.stdout).toBe('out-line\n');
+    expect(lines).toEqual(['one', 'two-no-newline']);
+    expect(outcome.stderrTail).toEqual(['one', 'two-no-newline']);
+    expect(outcome.timedOut).toBe(false);
+    expect(outcome.aborted).toBe(false);
+    expect(outcome.spawnError).toBeNull();
+  });
+
+  it('writes the request input to the child stdin', async () => {
+    const command = writeFake(
+      'echo-stdin',
+      [
+        `let data = '';`,
+        `process.stdin.on('data', (chunk) => { data += chunk; });`,
+        `process.stdin.on('end', () => { process.stdout.write(data); });`,
+      ].join('\n'),
+    );
+
+    const outcome = await spawnCaptured(command, baseOptions({ input: 'hello-stdin' }));
+
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.stdout).toBe('hello-stdin');
+  });
+
+  it('keeps only the last 200 stderr lines in the tail', async () => {
+    const body = [
+      `for (let index = 1; index <= 205; index += 1) {`,
+      `  process.stderr.write('err-' + index + '\\n');`,
+      `}`,
+      `process.exitCode = 3;`,
+    ].join('\n');
+    const command = writeFake('noisy', body);
+
+    const outcome = await spawnCaptured(command, baseOptions());
+
+    expect(outcome.exitCode).toBe(3);
+    expect(outcome.stderrTail).toHaveLength(200);
+    expect(outcome.stderrTail[0]).toBe('err-6');
+    expect(outcome.stderrTail[199]).toBe('err-205');
+  });
+
+  it('reports a timeout when the child ignores nothing and hangs', async () => {
+    const command = writeFake('hang', `setInterval(() => {}, 1000);`);
+
+    const outcome = await spawnCaptured(command, baseOptions({ timeoutMs: 100 }));
+
+    expect(outcome.timedOut).toBe(true);
+    expect(outcome.exitCode).toBeNull();
+    expect(outcome.signal).toBe('SIGTERM');
+  });
+
+  it('escalates to SIGKILL after the grace period when SIGTERM is ignored', async () => {
+    const command = writeFake(
+      'stubborn',
+      [`process.on('SIGTERM', () => {});`, `setInterval(() => {}, 1000);`].join('\n'),
+    );
+
+    const outcome = await spawnCaptured(command, baseOptions({ timeoutMs: 100 }));
+
+    expect(outcome.timedOut).toBe(true);
+    expect(outcome.signal).toBe('SIGKILL');
+  }, 15_000);
+
+  it('does not spawn at all when the signal is already aborted', async () => {
+    const markerPath = join(tempDirectory, 'marker.txt');
+    const controller = new AbortController();
+    controller.abort();
+    const command = writeFake(
+      'never',
+      [
+        `import { writeFileSync } from 'node:fs';`,
+        `writeFileSync(${JSON.stringify(markerPath)}, 'ran');`,
+      ].join('\n'),
+    );
+
+    const outcome = await spawnCaptured(command, baseOptions({ signal: controller.signal }));
+
+    expect(outcome.aborted).toBe(true);
+    expect(outcome.exitCode).toBeNull();
+    expect(outcome.stdout).toBe('');
+    expect(existsSync(markerPath)).toBe(false);
+  });
+
+  it('terminates the child when the signal aborts during the run', async () => {
+    const controller = new AbortController();
+    const command = writeFake('abort-hang', `setInterval(() => {}, 1000);`);
+    setTimeout(() => {
+      controller.abort();
+    }, 80);
+
+    const outcome = await spawnCaptured(command, baseOptions({ signal: controller.signal }));
+
+    expect(outcome.aborted).toBe(true);
+    expect(outcome.timedOut).toBe(false);
+    expect(outcome.signal).toBe('SIGTERM');
+  });
+
+  it('reports a spawn error for a missing executable', async () => {
+    const command: ProcessCommand = { executable: join(tempDirectory, 'missing-binary'), args: [] };
+
+    const outcome = await spawnCaptured(command, baseOptions());
+
+    expect(outcome.spawnError).toContain('ENOENT');
+    expect(outcome.exitCode).not.toBe(0);
+  });
+
+  it('wraps the command with prlimit when a memory cap is given', async () => {
+    const command = writeFake('capped', `process.stdout.write('capped-ok');`);
+
+    const outcome = await spawnCaptured(command, baseOptions({ memoryMb: 16_384 }));
+
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.stdout).toBe('capped-ok');
+    expect(outcome.spawnError).toBeNull();
+  });
+});
