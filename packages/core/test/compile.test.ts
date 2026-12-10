@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import type { ZodType } from 'zod';
+
 import { EditSchema, PresetSchema, WorkspaceSchema, loadYamlWithSchema } from '@cutroom/schema';
 
 import type { Finding, Plan } from '../src/index.js';
@@ -13,6 +15,7 @@ import {
   NodeKindRegistry,
   buildPlan,
   compile,
+  compileReelShape,
   compileStoryShape,
   plannedNodeKinds,
   plannedRegistry,
@@ -33,8 +36,6 @@ import {
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
 const SHA256_A = 'a'.repeat(64);
-const SHA256_B = 'b'.repeat(64);
-const SHA256_C = 'c'.repeat(64);
 
 /**
  * Reads one repository file relative to the repository root.
@@ -54,14 +55,14 @@ function readRepoFile(relativePath: string): string {
  * @param schema - The boundary schema for the file.
  * @returns The validated data.
  */
-function loadRepoYaml<T>(relativePath: string, schema: { safeParse: (value: unknown) => unknown }): T {
-  const result = loadYamlWithSchema(readRepoFile(relativePath), schema as never, {
+function loadRepoYaml<T>(relativePath: string, schema: ZodType<T>): T {
+  const result = loadYamlWithSchema(readRepoFile(relativePath), schema, {
     file: relativePath,
     env: {},
-  }) as { ok: boolean; data?: T; findings: unknown[] };
+  });
   expect(result.findings).toEqual([]);
   expect(result.ok).toBe(true);
-  if (result.data === undefined) {
+  if (!result.ok) {
     throw new Error(`expected ${relativePath} to load`);
   }
   return result.data;
@@ -191,11 +192,17 @@ function storyEditData(): Record<string, unknown> {
  * @returns The compiled plan.
  */
 function compileExample(exampleDir: string): Plan {
-  const edit = loadRepoYaml(`${exampleDir}/edit.yaml`, EditSchema);
-  const workspace = loadRepoYaml(`${exampleDir}/cutroom.workspace.yaml`, WorkspaceSchema);
+  const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+    `${exampleDir}/edit.yaml`,
+    EditSchema,
+  );
+  const workspace = loadRepoYaml<ReturnType<typeof WorkspaceSchema.parse>>(
+    `${exampleDir}/cutroom.workspace.yaml`,
+    WorkspaceSchema,
+  );
   return compile(edit, resolveExamplePreset(exampleDir), {
     editDir: exampleEditDir(exampleDir),
-    workspace,
+    workspace: { paths: workspace.paths },
   });
 }
 
@@ -359,11 +366,17 @@ describe('compile seconds to frames once', () => {
     data.segments = segments;
     const edit = EditSchema.parse(data);
     const resolved = resolveExamplePreset('examples/story-min');
-    // 25 fps makes every conversion land on a whole frame, so the
-    // expectation is exact and independent of the rounding mode.
+    // 25 fps makes the segment span land on whole frames; the shot at
+    // 2.5 s sits on a half frame and rounds ties-to-even to 62 or 63
+    // depending on the mode, so the expectation pins the ceil mode the
+    // compiler uses for shot starts (see compile.ts).
+    const presetFormat = resolved.value.format;
+    if (presetFormat === undefined) {
+      throw new Error('story-min preset must carry a format section');
+    }
     const preset = {
       ...resolved,
-      value: { ...resolved.value, format: { ...resolved.value.format, fps: 25 } },
+      value: { ...resolved.value, format: { ...presetFormat, fps: 25 } },
     };
     const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
     const cutPlan = planNode(plan, 'cut-plan');
@@ -568,8 +581,12 @@ describe('compile errors are findings with keyPaths', () => {
     const data = storyEditData();
     const edit = EditSchema.parse(data);
     const resolved = resolveExamplePreset('examples/story-min');
+    const presetFormat = resolved.value.format;
+    if (presetFormat === undefined) {
+      throw new Error('story-min preset must carry a format section');
+    }
     const brokenPreset = {
-      value: { ...resolved.value, format: { ...resolved.value.format, fps: 0 } },
+      value: { ...resolved.value, format: { ...presetFormat, fps: 0 } },
       origin: resolved.origin,
     };
     expectFindingCode(
@@ -625,9 +642,7 @@ describe('planned node kinds', () => {
     // Rebuilding the registry from the planned kinds must not collide:
     // the compiler registers each kind exactly once.
     const registryCopy = new NodeKindRegistry(plannedNodeKinds);
-    expect(registryCopy.list().map((kind) => kind.kind)).toEqual(
-      [...expectedKinds].sort(),
-    );
+    expect(registryCopy.list().map((kind) => kind.kind)).toEqual([...expectedKinds].sort());
 
     // Executing a planned kind stops the run: the executor's first act
     // on a kind is to refuse with CR-E4401 naming the missing kind, so
@@ -644,7 +659,12 @@ describe('planned node kinds', () => {
         tmpDir: '/tmp/cutroom-compile-test/tmp',
         outDir: '/tmp/cutroom-compile-test/out',
         rate: { num: 30, den: 1 },
-        log: { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined },
+        log: {
+          debug: () => undefined,
+          info: () => undefined,
+          warn: () => undefined,
+          error: () => undefined,
+        },
         signal: new AbortController().signal,
         findings: { add: () => undefined },
         locks: {
@@ -663,7 +683,12 @@ describe('planned node kinds', () => {
         tmpDir: '/tmp/cutroom-compile-test/tmp',
         outDir: '/tmp/cutroom-compile-test/out',
         rate: { num: 30, den: 1 },
-        log: { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined },
+        log: {
+          debug: () => undefined,
+          info: () => undefined,
+          warn: () => undefined,
+          error: () => undefined,
+        },
         signal: new AbortController().signal,
         findings: { add: () => undefined },
         locks: {
@@ -688,7 +713,12 @@ describe('planned node kinds', () => {
         tmpDir: '/tmp/cutroom-compile-test/tmp',
         outDir: '/tmp/cutroom-compile-test/out',
         rate: { num: 30, den: 1 },
-        log: { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined },
+        log: {
+          debug: () => undefined,
+          info: () => undefined,
+          warn: () => undefined,
+          error: () => undefined,
+        },
         signal: new AbortController().signal,
         findings: { add: () => undefined },
         locks: {
@@ -713,15 +743,25 @@ describe('planned node kinds', () => {
 describe('compile graph shapes', () => {
   it('keeps story and reel shapes in the declared lists', () => {
     expect(compileStoryShape.map((node) => node.kind)).not.toContain('proxy');
-    expect(compileStoryShape.map((node) => node.id).filter((id) => id.startsWith('ingest'))).toEqual([
-      'ingest:source-A',
-    ]);
-    expect(compileStoryShape.some((node) => node.kind === 'matte')).toBe(false);
-    expect(compileStoryShape.some((node) => node.kind === 'head-track')).toBe(false);
+    expect(
+      compileStoryShape.map((node) => node.id).filter((id) => id.startsWith('ingest')),
+    ).toEqual(['ingest:source-A']);
+    // The story shape omits the reel-only kinds; the reel shape adds
+    // them at their architecture positions.
+    const storyKinds: readonly string[] = compileStoryShape.map((node) => node.kind);
+    expect(storyKinds).not.toContain('matte');
+    expect(storyKinds).not.toContain('head-track');
+    const reelKinds: readonly string[] = compileReelShape.map((node) => node.kind);
+    expect(reelKinds).toContain('matte');
+    expect(reelKinds).toContain('head-track');
+    expect(reelKinds.indexOf('matte')).toBe(reelKinds.indexOf('base') + 1);
   });
 
   it('does not mutate the edit or the resolved preset', () => {
-    const edit = loadRepoYaml('examples/reel-min/edit.yaml', EditSchema);
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      'examples/reel-min/edit.yaml',
+      EditSchema,
+    );
     const preset = resolveExamplePreset('examples/reel-min');
     const editSnapshot = JSON.stringify(edit);
     const presetSnapshot = JSON.stringify(preset.value);
@@ -751,7 +791,340 @@ describe('compile graph shapes', () => {
   });
 });
 
-// Referenced so the deterministic compile test reads as a whole-graph
-// property rather than only a per-node assertion.
-const _hashes = [SHA256_B, SHA256_C];
-void _hashes;
+describe('compile declared shape choices', () => {
+  it('adds the matte chain to a story whose preset enables the matte', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const mattePreset = resolved.value.matte;
+    if (mattePreset === undefined) {
+      throw new Error('story-min preset must carry a matte section');
+    }
+    const preset = {
+      ...resolved,
+      value: { ...resolved.value, matte: { ...mattePreset, enabled: true } },
+    };
+    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(nodeIds.indexOf('matte')).toBe(nodeIds.indexOf('base') + 1);
+    expect(nodeIds.indexOf('head-track')).toBe(nodeIds.indexOf('matte') + 1);
+    expect(plan.edges).toContainEqual(['head-track', 'camera']);
+  });
+
+  it('adds the takes gate to a story with explicit takes and a choices file', () => {
+    const data = storyEditData();
+    data.takes = { from: [{ line: 1, source: 'A' }] };
+    data.choices = 'custom/my-choices.json';
+    const edit = EditSchema.parse(data);
+    const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
+      editDir: '/tmp/cutroom-compile-test',
+    });
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(nodeIds.indexOf('match-takes')).toBe(nodeIds.indexOf('align:source-A') + 1);
+    expect(nodeIds.indexOf('picks')).toBe(nodeIds.indexOf('match-takes') + 1);
+    expect(planNode(plan, 'picks').params).toMatchObject({
+      choicesPath: join('/tmp/cutroom-compile-test', 'custom/my-choices.json'),
+    });
+  });
+
+  it('drops the matte chain from a reel whose preset disables the matte', () => {
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      'examples/reel-min/edit.yaml',
+      EditSchema,
+    );
+    const resolved = resolveExamplePreset('examples/reel-min');
+    const mattePreset = resolved.value.matte;
+    if (mattePreset === undefined) {
+      throw new Error('reel-min preset must carry a matte section');
+    }
+    const preset = {
+      ...resolved,
+      value: { ...resolved.value, matte: { ...mattePreset, enabled: false } },
+    };
+    const plan = compile(edit, preset, { editDir: exampleEditDir('examples/reel-min') });
+    const nodeKinds: readonly string[] = plan.nodes.map((node) => node.kind);
+    expect(nodeKinds).not.toContain('matte');
+    expect(nodeKinds).not.toContain('head-track');
+    expect(plan.edges).toContainEqual(['base', 'camera']);
+  });
+
+  it('expands per-source nodes for a multi-source edit', () => {
+    const data = storyEditData();
+    data.sources = [
+      { id: 'A', path: 'footage/a.mov' },
+      { id: 'B', path: 'footage/b.mov' },
+    ];
+    data.segments = [
+      { id: 'L01', source: 'A', in: 0, out: 1 },
+      { id: 'L02', source: 'B', in: 0, out: 1 },
+    ];
+    const edit = EditSchema.parse(data);
+    const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
+      editDir: '/tmp/cutroom-compile-test',
+    });
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(nodeIds.filter((nodeId) => nodeId.startsWith('ingest'))).toEqual([
+      'ingest:source-A',
+      'ingest:source-B',
+    ]);
+    expect(plan.edges).toContainEqual(['ingest:source-B', 'transcribe:source-B']);
+    expect(plan.edges).toContainEqual(['align:source-B', 'cut-plan']);
+  });
+});
+
+describe('compile params carry frames for anchors, bed and skips', () => {
+  it('converts segment skips, setup, tempo and expected span once', () => {
+    const data = storyEditData();
+    data.segments = [
+      {
+        id: 'L01',
+        source: 'A',
+        in: 0,
+        out: 2,
+        setup: true,
+        skip_before_s: 0.2,
+        skip_after_s: 0.3,
+        atempo: 1.25,
+        expect: { in: 0, out: 2 },
+      },
+    ];
+    const edit = EditSchema.parse(data);
+    const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
+      editDir: '/tmp/cutroom-compile-test',
+    });
+    expect(planNode(plan, 'cut-plan').params).toMatchObject({
+      segments: [
+        {
+          id: 'L01',
+          skipBeforeFrames: 6,
+          skipAfterFrames: 9,
+          setup: true,
+          atempo: 1.25,
+          expectFrames: { startFrame: 0, endFrame: 60 },
+        },
+      ],
+    });
+  });
+
+  it('derives a hundredth rate for 29.97 fps', () => {
+    const data = storyEditData();
+    data.segments = [{ id: 'L01', source: 'A', in: 0, out: 1 }];
+    const edit = EditSchema.parse(data);
+    const resolved = resolveExamplePreset('examples/story-min');
+    const presetFormat = resolved.value.format;
+    if (presetFormat === undefined) {
+      throw new Error('story-min preset must carry a format section');
+    }
+    const preset = {
+      ...resolved,
+      value: { ...resolved.value, format: { ...presetFormat, fps: 29.97 } },
+    };
+    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    expect(planNode(plan, 'cut-plan').params).toMatchObject({
+      rate: { num: 2997, den: 100 },
+      segments: [{ id: 'L01', startFrame: 0, endFrame: 29 }],
+    });
+  });
+
+  it('derives a thousandth rate for 23.976 fps', () => {
+    const data = storyEditData();
+    data.segments = [{ id: 'L01', source: 'A', in: 0, out: 1 }];
+    const edit = EditSchema.parse(data);
+    const resolved = resolveExamplePreset('examples/story-min');
+    const presetFormat = resolved.value.format;
+    if (presetFormat === undefined) {
+      throw new Error('story-min preset must carry a format section');
+    }
+    const preset = {
+      ...resolved,
+      value: { ...resolved.value, format: { ...presetFormat, fps: 23.976 } },
+    };
+    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    expect(planNode(plan, 'cut-plan').params).toMatchObject({
+      rate: { num: 23976, den: 1000 },
+      segments: [{ id: 'L01', startFrame: 0, endFrame: 23 }],
+    });
+  });
+
+  it('converts cue seconds anchors, markers, bed section and sfx anchors', () => {
+    const data = storyEditData();
+    data.markers = [{ name: 'intro', at: 0.5 }];
+    data.cues = [
+      { block: 'series/counter', at: { seconds: 1.5 }, layer: 'back', vars: { from: 1 } },
+    ];
+    data.sound = {
+      bed: { path: 'audio/bed.wav', section: [2, 4] },
+      sfx: [{ at: { segment: 'L01' }, sound: 'click-soft', gain_db: -18 }],
+    };
+    const edit = EditSchema.parse(data);
+    const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
+      editDir: '/tmp/cutroom-compile-test',
+    });
+    expect(planNode(plan, 'cues').params).toMatchObject({
+      cues: [{ block: 'series/counter', at: { frame: 45 }, layer: 'back', vars: { from: 1 } }],
+      markers: [{ name: 'intro', frame: 15 }],
+    });
+    expect(planNode(plan, 'music').params).toMatchObject({
+      bedPath: join('/tmp/cutroom-compile-test', 'audio/bed.wav'),
+      sectionFrames: { startFrame: 60, endFrame: 120 },
+    });
+    expect(planNode(plan, 'sfx').params).toMatchObject({
+      sfx: [{ at: { segment: 'L01' }, sound: 'click-soft', gainDb: -18 }],
+    });
+  });
+});
+
+describe('compile boundary errors', () => {
+  it('rejects an edit with no sources', () => {
+    const data = storyEditData();
+    data.sources = [];
+    const edit = EditSchema.parse(data);
+    const findingError = expectFindingCode(
+      () =>
+        compile(edit, resolveExamplePreset('examples/story-min'), {
+          editDir: '/tmp/cutroom-compile-test',
+        }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('sources');
+  });
+
+  it('rejects duplicate source ids with the second occurrence keyPath', () => {
+    const data = storyEditData();
+    data.sources = [
+      { id: 'A', path: 'footage/a.mov' },
+      { id: 'A', path: 'footage/b.mov' },
+    ];
+    const edit = EditSchema.parse(data);
+    const findingError = expectFindingCode(
+      () =>
+        compile(edit, resolveExamplePreset('examples/story-min'), {
+          editDir: '/tmp/cutroom-compile-test',
+        }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('sources[1].id');
+    expect(findingError.message).toContain('A');
+  });
+
+  it('rejects segments given as a file path in v0', () => {
+    const data = storyEditData();
+    data.segments = 'segments.yaml';
+    const edit = EditSchema.parse(data);
+    const findingError = expectFindingCode(
+      () =>
+        compile(edit, resolveExamplePreset('examples/story-min'), {
+          editDir: '/tmp/cutroom-compile-test',
+        }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('segments');
+  });
+
+  it('rejects a resolved preset without creator identity', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const brokenPreset = {
+      value: { ...resolved.value, creator: undefined },
+      origin: resolved.origin,
+    } as never;
+    const findingError = expectFindingCode(
+      () => compile(edit, brokenPreset, { editDir: '/tmp/cutroom-compile-test' }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('creator');
+  });
+
+  it('rejects a resolved preset with an unknown key', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const brokenPreset = {
+      value: { ...resolved.value, bogus_preset_key: true },
+      origin: resolved.origin,
+    } as never;
+    const findingError = expectFindingCode(
+      () => compile(edit, brokenPreset, { editDir: '/tmp/cutroom-compile-test' }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('bogus_preset_key');
+  });
+
+  it('rejects an fps no exact rational can name', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const presetFormat = resolved.value.format;
+    if (presetFormat === undefined) {
+      throw new Error('story-min preset must carry a format section');
+    }
+    const preset = {
+      ...resolved,
+      value: { ...resolved.value, format: { ...presetFormat, fps: 29.1234 } },
+    };
+    const findingError = expectFindingCode(
+      () => compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('format.fps');
+  });
+
+  it('rejects a segment time the schema would have prevented', () => {
+    const edit = EditSchema.parse(storyEditData());
+    if (!Array.isArray(edit.segments)) {
+      throw new Error('story edit must carry inline segments');
+    }
+    const firstSegment = edit.segments[0];
+    if (firstSegment === undefined) {
+      throw new Error('story edit must carry a first segment');
+    }
+    const brokenEdit = { ...edit, segments: [{ ...firstSegment, in: -1 }] };
+    const findingError = expectFindingCode(
+      () =>
+        compile(brokenEdit, resolveExamplePreset('examples/story-min'), {
+          editDir: '/tmp/cutroom-compile-test',
+        }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('segments[0].in');
+  });
+
+  it('rejects a shot time the schema would have prevented', () => {
+    const data = storyEditData();
+    data.segments = [
+      { id: 'L01', source: 'A', in: 0, out: 2, shots: [{ at: 0.5, layout: 'S', zoom: 1 }] },
+    ];
+    const edit = EditSchema.parse(data);
+    if (!Array.isArray(edit.segments)) {
+      throw new Error('story edit must carry inline segments');
+    }
+    const firstSegment = edit.segments[0];
+    const firstShot = firstSegment?.shots?.[0];
+    if (firstSegment === undefined || firstShot === undefined) {
+      throw new Error('story edit must carry a first shot');
+    }
+    const brokenEdit = {
+      ...edit,
+      segments: [{ ...firstSegment, shots: [{ ...firstShot, at: -1 }] }],
+    };
+    const findingError = expectFindingCode(
+      () =>
+        compile(brokenEdit, resolveExamplePreset('examples/story-min'), {
+          editDir: '/tmp/cutroom-compile-test',
+        }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('segments[0].shots[0].at');
+  });
+
+  it('rejects an sfx anchor naming an unknown segment', () => {
+    const data = storyEditData();
+    data.sound = { sfx: [{ at: { segment: 'L09' }, sound: 'click-soft', gain_db: -18 }] };
+    const edit = EditSchema.parse(data);
+    const findingError = expectFindingCode(
+      () =>
+        compile(edit, resolveExamplePreset('examples/story-min'), {
+          editDir: '/tmp/cutroom-compile-test',
+        }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('sound.sfx[0].at.segment');
+  });
+});

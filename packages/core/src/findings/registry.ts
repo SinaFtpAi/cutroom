@@ -216,6 +216,12 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Invalid cache key or hash',
     hint: 'Pass a 64 character lowercase hex cache key or hash from cacheKey or a blob.',
   },
+  // Spec-compiler errors (E46xx, registered by P1.11).
+  'CR-E4601': {
+    severity: 'error',
+    title: 'Edit cannot be compiled',
+    hint: 'Fix the edit at the reported location and run lint again.',
+  },
   // Machine and doctor errors (E9xxx).
   'CR-E9101': {
     severity: 'error',

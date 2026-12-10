@@ -55,6 +55,7 @@ prefixes:
 - [`CR-E4502`](CR-E4502.md): Cache entry is corrupt (error)
 - [`CR-E4503`](CR-E4503.md): Cache store operation failed (error)
 - [`CR-E4504`](CR-E4504.md): Invalid cache key or hash (error)
+- [`CR-E4601`](CR-E4601.md): Edit cannot be compiled (error)
 - [`CR-E9101`](CR-E9101.md): Process exceeded its memory cap (error)
 - [`CR-I3001`](CR-I3001.md): Apple Log colour detection is unknown (info)
 - [`CR-W5101`](CR-W5101.md): Word starts late after a pause (warning)

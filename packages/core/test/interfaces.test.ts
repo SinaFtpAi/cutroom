@@ -36,29 +36,6 @@ import {
 import { cacheKey as cacheKeyFromCacheModule } from '../src/cache.js';
 
 /**
- * Runs a stub and asserts it throws the registered not-implemented finding.
- *
- * @param run - The stub call expected to throw CR-E0001.
- */
-function expectNotImplemented(run: () => unknown): void {
-  let caughtError: unknown = null;
-  try {
-    run();
-  } catch (error) {
-    caughtError = error;
-  }
-  expect(caughtError).toBeInstanceOf(CutroomError);
-  if (caughtError instanceof CutroomError) {
-    expect(caughtError.finding.code).toBe('CR-E0001');
-    expect(caughtError.finding.severity).toBe('error');
-    const registryEntry = FINDINGS['CR-E0001'];
-    expect(registryEntry?.severity).toBe('error');
-    expect(registryEntry?.title).toBeTypeOf('string');
-    expect(registryEntry?.hint).toBeTypeOf('string');
-  }
-}
-
-/**
  * One plausible cache-key input; the stub must refuse it, not hash anything.
  */
 const cacheKeyInput: CacheKeyInput = {
