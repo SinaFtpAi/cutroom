@@ -62,3 +62,5 @@ Formats:
 - 2026-12-10T09:05+03:30 REVIEW P2.12 verdict=changes findings=10(1-blocker,4-major,5-minor) file=inline(r-p2-12)
 - 2026-12-10T09:05+03:30 FIX P2.12 round=1 sent=write outputs to ctx.tmpDir per executor contract, enforce matching part frame rates, deterministic sources.json path, CR-E3101 mismatch tests, PQ test and @real comment fix
 - 2026-12-10T09:46+03:30 DONE P2.12 merge=cd2395c tests=pnpm --filter @cutroom/nodes test (63 passed) + ingest.real.test.ts (9 passed) + typecheck/lint/format:check -> pass
+- 2026-12-10T11:24+03:30 FIX P2-r4 round=1 sent=fix secret-scan false positives in doctor tests, mypy/pytest workspace collection in py/, prettier format on 9 py/tools files, and Lane B duplication (bridge-helpers, media-helpers, finding CR-E2001, cutroom_py.gpu.gpu_lock)
+- 2026-12-10T11:24+03:30 DONE P2-r4-fix merge=t/P2-r4-fix tests=format:check + scan-secrets + secrets.test.ts (19) + COVERAGE_ENFORCE=1 BRIDGE_COVERAGE_ENFORCE=1 media/bridge/nodes + cli (17) + typecheck/lint + ruff/mypy/pytest (321 passed, 1 skipped) -> pass
