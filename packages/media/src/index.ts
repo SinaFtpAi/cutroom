@@ -26,6 +26,21 @@ export type {
   SpawnResult,
 } from './spawn.js';
 
+export {
+  FOUR_K_HEIGHT,
+  FOUR_K_WIDTH,
+  FRAME_COUNT_MISMATCH_CODE,
+  buildEncodeArgs,
+  encodeMedia,
+  isFourKInput,
+} from './encode.js';
+export type {
+  BuildEncodeArgsOptions,
+  EncodeOptions,
+  EncodePreset,
+  EncodeResult,
+} from './encode.js';
+
 export { parseProbeOutput, probeMedia } from './probe.js';
 export type {
   AppleLogDetection,
