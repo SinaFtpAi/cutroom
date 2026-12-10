@@ -71,3 +71,8 @@ Formats:
 - 2026-12-10T00:40Z FIX P1.10 round=1 sent=materialize cache-hit outputs via temp+rename (or hash check) instead of trusting pathExists(finalPath) + add stale-file regression test
 - 2026-12-10T00:45Z Ruling LA-9: Accept CR-E4302..CR-E4306 and CR-I4301 for executor/runstate/locks errors and info, and allow executor.ts (1055L) and locks.ts (542L) — keeps P1.10 within its Files list — low cost (can split scheduler/lock helpers later if needed).
 - 2026-12-10T00:45Z DONE P1.10 merge=e13a6b0 tests=5x core (391 passed each) + COVERAGE_ENFORCE=1 + pnpm -r test (433 core + all pkgs) -> pass
+- 2026-12-10T00:54Z REVIEW P1.12 verdict=approve-with-notes findings=0(blockers) file=pane:w1:p7T
+- 2026-12-10T00:54Z Proposal: add commander 15.1.0 (MIT, 244 KB, CLI parser per D-10) and zod 4.6.7 (MIT, direct dep in @cutroom/cli for boundary schemas) to plan/decisions.md — required by P1.12 — affects P1.12.
+- 2026-12-10T00:54Z Ruling LA-10: Accept P1.12 v0 CLI choices (bin/cutroom uses Node 22 --experimental-transform-types + .js->.ts hook, plan --target accepts node ids in v0, plan --explain uses empty snapshot, doctor --fix emits CR-I9002 stub) and CR-E0003/E8001..E8004/E9001..E9002/I9001..I9002 — keeps P1.12 dependency-minimal and reversible — low cost.
+- 2026-12-10T00:57Z DONE P1.12 merge=0723416 tests=COVERAGE_ENFORCE=1 bash scripts/ci.sh (all 13 TS pkgs + 48 scripts + 25 py + licences + secrets) -> pass (incl. fc445fa lock test race fix)
+- 2026-12-10T00:57Z NOTE lane complete: all P1.01–P1.12 DONE on lane/p1-a; COVERAGE_ENFORCE=1 bash scripts/ci.sh green.
