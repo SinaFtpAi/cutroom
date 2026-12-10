@@ -16,7 +16,7 @@ const RLM_CHAR = '\u200F';
  * @param runs - Runs returned by `bidiRuns`.
  * @returns Direction and text of each run, in order.
  */
-function runShape(runs: readonly BidiRun[]): Array<{ dir: string; text: string }> {
+function runShape(runs: readonly BidiRun[]): { dir: string; text: string }[] {
   return runs.map((run) => ({ dir: run.dir, text: run.text }));
 }
 
@@ -186,6 +186,32 @@ describe('bidiRuns', () => {
       { dir: 'rtl', text: 'من ' },
       { dir: 'ltr', text: 'Docker' },
       { dir: 'rtl', text: ' 😀 ' },
+      { dir: 'ltr', text: 'Kubernetes' },
+      { dir: 'rtl', text: ' را دارم' },
+    ]);
+  });
+
+  it('breaks a Latin sequence around Arabic punctuation and merges touching tokens', () => {
+    expect(runShape(bidiRuns('من plan؟ Docker را دارم'))).toEqual([
+      { dir: 'rtl', text: 'من ' },
+      { dir: 'ltr', text: 'plan' },
+      { dir: 'rtl', text: '؟ ' },
+      { dir: 'ltr', text: 'Docker' },
+      { dir: 'rtl', text: ' را دارم' },
+    ]);
+    expect(runShape(bidiRuns('من plan@sina_codes را دارم'))).toEqual([
+      { dir: 'rtl', text: 'من ' },
+      { dir: 'ltr', text: 'plan@sina_codes' },
+      { dir: 'rtl', text: ' را دارم' },
+    ]);
+    expect(runShape(bidiRuns('1400@sina_codesسلام'))).toEqual([
+      { dir: 'ltr', text: '1400@sina_codes' },
+      { dir: 'rtl', text: 'سلام' },
+    ]);
+    expect(runShape(bidiRuns('من Docker\u0301 Kubernetes را دارم'))).toEqual([
+      { dir: 'rtl', text: 'من ' },
+      { dir: 'ltr', text: 'Docker' },
+      { dir: 'rtl', text: '\u0301 ' },
       { dir: 'ltr', text: 'Kubernetes' },
       { dir: 'rtl', text: ' را دارم' },
     ]);

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Arbitrary } from 'fast-check';
 
+import type { HighlightSpan } from '../src/index.js';
 import { bidiRuns, convertDigits, normalizePersianText } from '../src/index.js';
 
 /**
@@ -52,14 +53,19 @@ const arbitraryCaptionText: Arbitrary<string> = fc
  * Any list of highlight spans, sometimes empty, inverted or wider than
  * the text, because callers must not be able to break the run partition.
  */
-const arbitraryHighlights: Arbitrary<Array<{ start: number; end: number; tone?: string }>> =
-  fc.array(
+const arbitraryHighlights: Arbitrary<HighlightSpan[]> = fc
+  .array(
     fc.record({
       start: fc.integer({ min: -3, max: 40 }),
       end: fc.integer({ min: -3, max: 40 }),
       tone: fc.option(fc.constantFrom('blue', 'bad'), { nil: undefined }),
     }),
     { maxLength: 3 },
+  )
+  .map((spans) =>
+    spans.map(({ start, end, tone }) =>
+      tone === undefined ? { start, end } : { start, end, tone },
+    ),
   );
 
 /**
@@ -108,7 +114,9 @@ describe('Persian text properties', () => {
                 throw new Error(`Persian script or format char inside LTR run: ${run.text}`);
               }
             }
-            expect([...run.text].some((character) => LATIN_OR_DIGIT.test(character))).toBe(true);
+            expect(Array.from(run.text).some((character) => LATIN_OR_DIGIT.test(character))).toBe(
+              true,
+            );
           }
           expectedStart = run.end;
         }
@@ -132,14 +140,10 @@ describe('Persian text properties', () => {
 
   it('digit conversion is idempotent within each style', () => {
     fc.assert(
-      fc.property(
-        arbitraryCaptionText,
-        fc.constantFrom('persian', 'latin') as Arbitrary<'persian' | 'latin'>,
-        (text, style) => {
-          const once = convertDigits(text, style);
-          expect(convertDigits(once, style)).toBe(once);
-        },
-      ),
+      fc.property(arbitraryCaptionText, fc.constantFrom('persian', 'latin'), (text, style) => {
+        const once = convertDigits(text, style);
+        expect(convertDigits(once, style)).toBe(once);
+      }),
       { numRuns: 200 },
     );
   });
