@@ -26,9 +26,11 @@ import {
 /**
  * Memory cap for one align run, in megabytes. The wav2vec2-large model
  * (about 1.2 GB of weights), the torch runtime and the decoded waveform
- * must fit inside it, and it must also clear torch's CUDA library
- * mappings under the bridge runner's `prlimit --as` cap (the voice-clean
- * node measured 16 GiB as the working cap for the same torch build).
+ * must fit inside it. The size also clears torch's CUDA library
+ * mappings under the bridge runner's `prlimit --as` fallback (the
+ * voice-clean node measured 16 GiB for the same torch build); the
+ * bridge prefers a resident-memory systemd scope (section 9), where
+ * it is headroom.
  */
 export const ALIGN_MEMORY_MB = 16_384;
 
@@ -138,7 +140,7 @@ export function createAlignNode(
         }
       }
       if (!response.ok) {
-        throwToolFailure(response.findings, 'align');
+        throwToolFailure(response.findings, 'align', response.stderrTail);
       }
       const wordsPath = response.outputs.words;
       if (wordsPath === undefined) {

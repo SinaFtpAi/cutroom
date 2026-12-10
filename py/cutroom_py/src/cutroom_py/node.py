@@ -293,10 +293,13 @@ def run(
             stream=stderr,
             operation=operation,
         )
+        # The exception text joins the message itself: the human
+        # renderer shows message and hint only, so the reason must
+        # not hide in finding data alone.
         response = _failure_response(
             registered.tool_version,
-            f"Bridge operation {operation} failed in the tool.",
-            "Read the error in the finding data and fix the tool or its inputs.",
+            f"Bridge operation {operation} failed: {error}",
+            "Fix the tool or its inputs so the operation succeeds, then run again.",
             {"error": str(error)},
         )
         write_response(response, stdout)

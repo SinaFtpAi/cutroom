@@ -26,7 +26,11 @@ import {
  * Memory cap for one transcribe run, in megabytes. The local Taraneh model
  * (Whisper large-v3 fine-tune, about 3 GB of weights) plus the torch and
  * CTranslate2 runtimes and the decoded audio buffers must fit inside it;
- * the gemini engine needs far less, but one kind declares one cap.
+ * the gemini engine needs far less, but one kind declares one cap. The
+ * bridge applies it as a resident-memory systemd scope when one is
+ * available (section 9): torch reserves tens of gigabytes of address
+ * space, so an address-space cap at this size fails the import before
+ * transcription starts (measured on the GPU PC, 2026-12-10).
  */
 export const TRANSCRIBE_MEMORY_MB = 16_384;
 
@@ -127,7 +131,7 @@ export function createTranscribeNode(
         }
       }
       if (!response.ok) {
-        throwToolFailure(response.findings, 'transcribe');
+        throwToolFailure(response.findings, 'transcribe', response.stderrTail);
       }
       const transcriptPath = response.outputs.transcript;
       if (transcriptPath === undefined) {

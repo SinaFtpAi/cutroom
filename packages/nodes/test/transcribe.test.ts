@@ -332,6 +332,57 @@ describe('transcribe node kind (P2.07)', () => {
     await expect(node.execute(ctx)).rejects.toBeInstanceOf(CutroomError);
   });
 
+  it("surfaces a failing tool's stderr in the thrown error", async () => {
+    const params = TranscribeParamsSchema.parse({ engine: 'local' });
+    const { ctx } = makeContext(params, { audio: audioAsset() });
+    const runner = (): Promise<BridgeResponse> =>
+      Promise.resolve({
+        protocol: 1,
+        ok: false,
+        outputs: {},
+        findings: [errorFinding()],
+        tool_version: '0.1.0',
+        stderrTail: ['loading weights', 'CUDA failed with error out of memory'],
+      });
+
+    const caught: unknown = await createTranscribeNode(runner)
+      .execute(ctx)
+      .catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(CutroomError);
+    if (!(caught instanceof CutroomError)) {
+      throw new Error('Expected the node to throw a CutroomError.');
+    }
+    expect(caught.finding.code).toBe('CR-E2001');
+    expect(caught.finding.message).toContain('CUDA failed with error out of memory');
+    expect(String(caught.finding.data?.detail)).toContain('CUDA failed with error out of memory');
+  });
+
+  it('puts stderr in the fallback error when the tool names no error finding', async () => {
+    const params = TranscribeParamsSchema.parse({ engine: 'local' });
+    const { ctx } = makeContext(params, { audio: audioAsset() });
+    const runner = (): Promise<BridgeResponse> =>
+      Promise.resolve({
+        protocol: 1,
+        ok: false,
+        outputs: {},
+        findings: [],
+        tool_version: '0.1.0',
+        stderrTail: ['plain stderr failure line'],
+      });
+
+    const caught: unknown = await createTranscribeNode(runner)
+      .execute(ctx)
+      .catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(CutroomError);
+    if (!(caught instanceof CutroomError)) {
+      throw new Error('Expected the node to throw a CutroomError.');
+    }
+    expect(caught.finding.code).toBe('CR-E2001');
+    expect(caught.finding.message).toContain('plain stderr failure line');
+    expect(caught.finding.data?.detail).toBe('plain stderr failure line');
+    expect(caught.finding.data?.stderrTail).toEqual(['plain stderr failure line']);
+  });
+
   it('throws when the audio input asset is missing', async () => {
     const params = TranscribeParamsSchema.parse({});
     const { ctx } = makeContext(params, {});

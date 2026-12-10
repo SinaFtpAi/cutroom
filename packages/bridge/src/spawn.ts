@@ -30,11 +30,18 @@ export interface SpawnCapturedOptions {
    */
   killGraceMs: number;
   /**
-   * Address-space cap in megabytes, applied with `prlimit --as` until
-   * P2.02 lands the media spawn helper with systemd-run scopes; the
-   * runner forwards the node's declared cap here without owning it.
+   * Memory cap in megabytes: a resident-memory systemd user scope
+   * when detection finds one, otherwise a `prlimit --as`
+   * address-space cap; the runner forwards the node's declared cap
+   * here without owning it.
    */
   memoryMb?: number | undefined;
+  /**
+   * Cap mechanism to use: `auto` (the default) uses the detected
+   * kind, a concrete kind forces that mechanism for tests and
+   * doctor-style diagnosis.
+   */
+  memoryCap?: BridgeMemoryCapMode | undefined;
   /** Cancellation signal; aborting terminates the child like a timeout. */
   signal?: AbortSignal | undefined;
   /** Called once per complete stderr line, in arrival order. */
@@ -61,6 +68,8 @@ export interface SpawnOutcome {
   aborted: boolean;
   /** Spawn failure message (for example ENOENT), or null when spawned. */
   spawnError: string | null;
+  /** Cap mechanism actually used, or null when the run was uncapped. */
+  capKind: BridgeMemoryCapKind | null;
 }
 
 /**
@@ -71,6 +80,187 @@ export interface SpawnOutcome {
 const STDERR_TAIL_LINES = 200;
 
 /**
+ * How a memory cap is applied to a bridge child, once detected:
+ * a systemd user scope capping resident memory (preferred, section 9),
+ * or the `prlimit --as` address-space fallback.
+ */
+export type BridgeMemoryCapKind = 'systemd-run' | 'prlimit';
+
+/**
+ * Cap mode a caller may request: a concrete {@link BridgeMemoryCapKind},
+ * or `auto` to use the once-detected kind. Forcing a kind exists for
+ * tests and for doctor-style diagnosis of one mechanism.
+ */
+export type BridgeMemoryCapMode = BridgeMemoryCapKind | 'auto';
+
+/**
+ * Injectable availability probes for {@link detectBridgeMemoryCapKind}:
+ * tests pass fakes so every fallback branch runs on any machine.
+ */
+export interface BridgeMemoryCapProbes {
+  /** True when `systemd-run --user --scope` runs a trivial child. */
+  systemdRunScopeWorks?: (() => Promise<boolean>) | undefined;
+}
+
+/** Bytes in one megabyte, for the `prlimit --as` byte count. */
+const BYTES_PER_MEGABYTE = 1024 * 1024;
+
+/**
+ * Milliseconds a detection probe may take before it counts as failed:
+ * a hung user manager must fall back to prlimit, not hang the run.
+ */
+const PROBE_TIMEOUT_MS = 5_000;
+
+/** The once-detected cap kind promise shared by every auto run. */
+let cachedMemoryCapDetection: Promise<BridgeMemoryCapKind> | undefined;
+
+/**
+ * Builds the command that runs `command` under `memoryMb`.
+ * Pure so tests can see the exact wrapping without spawning: the
+ * systemd-run scope form caps resident memory (section 9 prefers it,
+ * because torch reserves tens of gigabytes of address space that a
+ * `prlimit --as` cap counts against the limit and then fails to
+ * import), and the prlimit byte form is the fallback for hosts
+ * without usable systemd user scopes.
+ *
+ * @param command - Original executable and arguments to run.
+ * @param memoryMb - Memory cap in megabytes.
+ * @param kind - Cap mechanism to apply.
+ * @returns The executable and arguments to spawn.
+ */
+export function buildBridgeCappedCommand(
+  command: ProcessCommand,
+  memoryMb: number,
+  kind: BridgeMemoryCapKind,
+): ProcessCommand {
+  if (kind === 'systemd-run') {
+    return {
+      executable: 'systemd-run',
+      args: [
+        '--user',
+        '--scope',
+        '-q',
+        '-p',
+        `MemoryMax=${String(memoryMb)}M`,
+        '-p',
+        'MemorySwapMax=0',
+        command.executable,
+        ...command.args,
+      ],
+    };
+  }
+  return {
+    executable: 'prlimit',
+    args: [
+      `--as=${String(Math.round(memoryMb * BYTES_PER_MEGABYTE))}`,
+      command.executable,
+      ...command.args,
+    ],
+  };
+}
+
+/**
+ * Runs one trivial command and reports whether it exited 0 in time.
+ * Never rejects: a missing binary or a hung probe is simply "not
+ * available", so detection falls through to the next mechanism.
+ *
+ * @param command - Probe executable and arguments.
+ * @returns True when the probe ran and exited 0 within the timeout.
+ */
+function runProbeCommand(command: ProcessCommand): Promise<boolean> {
+  return new Promise<boolean>((resolveProbe) => {
+    let settled = false;
+    const child = spawn(command.executable, [...command.args], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+    }, PROBE_TIMEOUT_MS);
+    /**
+     * Settles the probe once, with the timer cleaned up.
+     *
+     * @param works - Whether the probe succeeded.
+     */
+    const settle = (works: boolean): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      resolveProbe(works);
+    };
+    child.on('error', () => {
+      settle(false);
+    });
+    child.on('close', (exitCode: number | null) => {
+      settle(exitCode === 0);
+    });
+  });
+}
+
+/**
+ * Default systemd probe: a real user scope running `true`, because
+ * the binary existing is not enough (containers and hosts without a
+ * user manager have the binary but no usable scopes).
+ *
+ * @returns True when a systemd user scope runs a child under a cap.
+ */
+function defaultSystemdRunScopeWorks(): Promise<boolean> {
+  return runProbeCommand(
+    buildBridgeCappedCommand({ executable: 'true', args: [] }, 64, 'systemd-run'),
+  );
+}
+
+/**
+ * Detects the memory-cap mechanism once and caches the promise, so
+ * the scope probe runs at most once per process: systemd first
+ * (section 9 prefers a resident-memory cgroup cap), then the
+ * `prlimit --as` fallback. Passing explicit probes bypasses the
+ * cache, mirroring `@cutroom/media`'s spawn helper for tests.
+ *
+ * @param probes - Optional probe overrides; none uses the real probes.
+ * @returns The detected cap kind.
+ */
+export async function detectBridgeMemoryCapKind(
+  probes: BridgeMemoryCapProbes = {},
+): Promise<BridgeMemoryCapKind> {
+  const resolveKind = async (): Promise<BridgeMemoryCapKind> => {
+    const probe = probes.systemdRunScopeWorks ?? defaultSystemdRunScopeWorks;
+    try {
+      return (await probe()) ? 'systemd-run' : 'prlimit';
+    } catch {
+      return 'prlimit';
+    }
+  };
+  if (probes.systemdRunScopeWorks !== undefined) {
+    return resolveKind();
+  }
+  cachedMemoryCapDetection ??= resolveKind();
+  return cachedMemoryCapDetection;
+}
+
+/**
+ * Forgets the cached detection so the next {@link detectBridgeMemoryCapKind}
+ * probes again. Exported for tests that change the fake environment
+ * between cases; production code never needs it.
+ */
+export function resetBridgeMemoryCapDetection(): void {
+  cachedMemoryCapDetection = undefined;
+}
+
+/**
+ * Tests whether a signal has aborted, through a helper so the
+ * narrowing cannot go stale across the detection await in
+ * {@link spawnCaptured} (the signal can fire while probes run).
+ *
+ * @param signal - Caller cancellation signal, when given.
+ * @returns True when the signal is present and aborted.
+ */
+function signalAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
+}
+
+/**
  * Runs one process to completion, capturing stdout, streaming stderr
  * lines to the callback and keeping a bounded stderr tail.
  *
@@ -78,18 +268,20 @@ const STDERR_TAIL_LINES = 200;
  * child gets SIGTERM, then SIGKILL after `killGraceMs`. An already
  * aborted signal spawns nothing. A missing executable resolves with
  * `spawnError` set rather than rejecting, because the runner maps every
- * outcome to a finding in one place.
+ * outcome to a finding in one place. A memory cap wraps the command
+ * in the detected scope (systemd-run preferred, prlimit fallback);
+ * `memoryCap` forces one mechanism for tests and diagnosis.
  *
  * @param command - Executable and arguments to run.
  * @param options - Input, limits, cancellation and the stderr callback.
  * @returns The observed outcome once the child has closed.
  */
-export function spawnCaptured(
+export async function spawnCaptured(
   command: ProcessCommand,
   options: SpawnCapturedOptions,
 ): Promise<SpawnOutcome> {
   if (options.signal?.aborted === true) {
-    return Promise.resolve({
+    return {
       exitCode: null,
       signal: null,
       stdout: '',
@@ -97,21 +289,33 @@ export function spawnCaptured(
       timedOut: false,
       aborted: true,
       spawnError: null,
-    });
+      capKind: null,
+    };
   }
-  // The cap wraps the real command in prlimit; P2.02 replaces this seam
-  // with systemd user scopes in the media spawn helper.
-  const bounded =
-    options.memoryMb === undefined
-      ? command
-      : {
-          executable: 'prlimit',
-          args: [
-            `--as=${String(options.memoryMb * 1024 * 1024)}`,
-            command.executable,
-            ...command.args,
-          ],
-        };
+  // The cap wraps the real command: a resident-memory systemd scope
+  // when one works (section 9), prlimit address space otherwise.
+  let bounded = command;
+  let capKind: BridgeMemoryCapKind | null = null;
+  if (options.memoryMb !== undefined) {
+    capKind =
+      options.memoryCap === 'systemd-run' || options.memoryCap === 'prlimit'
+        ? options.memoryCap
+        : await detectBridgeMemoryCapKind();
+    // The signal can fire while detection probes run; spawn nothing.
+    if (signalAborted(options.signal)) {
+      return {
+        exitCode: null,
+        signal: null,
+        stdout: '',
+        stderrTail: [],
+        timedOut: false,
+        aborted: true,
+        spawnError: null,
+        capKind,
+      };
+    }
+    bounded = buildBridgeCappedCommand(command, options.memoryMb, capKind);
+  }
   const child = spawn(bounded.executable, [...bounded.args], {
     stdio: ['pipe', 'pipe', 'pipe'],
     ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
@@ -198,6 +402,7 @@ export function spawnCaptured(
         timedOut,
         aborted,
         spawnError,
+        capKind,
       });
     });
   });

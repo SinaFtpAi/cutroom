@@ -167,6 +167,7 @@ def test_run_handler_exception_becomes_an_error_response_and_a_log_line() -> Non
     assert response is not None
     assert response.ok is False
     assert response.findings[0].code == "CR-E2001"
+    assert "handler exploded" in response.findings[0].message
     assert response.findings[0].data == {"error": "handler exploded"}
     log_record = json.loads(stderr_text)
     assert log_record["level"] == "error"

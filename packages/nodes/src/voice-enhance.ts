@@ -28,9 +28,11 @@ export type VoiceEnhanceBridgeRunner = AudioBridgeRunner;
  * Memory cap for one enhancement, in megabytes. The measured peak
  * VRAM for a 30 s take was 0.25 GiB (voiceenhance README); the cap
  * covers the torch CUDA runtime plus the model with headroom. It
- * must also clear torch's CUDA library mappings under the bridge
- * runner's `prlimit --as` cap (the same reason as `voice-clean`:
- * the CUDA build cannot import at 4 GiB), so it is 8 GiB.
+ * was sized for the bridge runner's `prlimit --as` fallback, which
+ * must clear torch's CUDA library mappings (the same reason as
+ * `voice-clean`: the CUDA build cannot import at 4 GiB), so it is
+ * 8 GiB; under the preferred systemd scope (section 9) that is
+ * resident headroom.
  */
 const VOICE_ENHANCE_MEMORY_MB = 8192;
 

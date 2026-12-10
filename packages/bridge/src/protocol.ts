@@ -36,6 +36,14 @@ export interface BridgeResponse {
   outputs: Record<string, string>;
   findings: Finding[];
   tool_version: string;
+  /**
+   * The tool's stderr tail, attached by the TS runner after the wire
+   * response is validated (never part of the stdout envelope, so the
+   * frozen protocol shape is unchanged). Present only on failure, so
+   * a node can surface the tool's own last words in its error when
+   * the findings alone do not say why the tool failed.
+   */
+  stderrTail?: readonly string[] | undefined;
 }
 
 /**

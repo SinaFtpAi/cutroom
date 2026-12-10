@@ -2,7 +2,7 @@ import { CutroomError, finding } from '@cutroom/core';
 
 import type { BridgeLogLine, BridgeRequest, BridgeResponse } from './protocol.js';
 import { BRIDGE_PROTOCOL_VERSION, BridgeLogLineSchema, BridgeResponseSchema } from './protocol.js';
-import type { ProcessCommand } from './spawn.js';
+import type { BridgeMemoryCapMode, ProcessCommand } from './spawn.js';
 import { spawnCaptured } from './spawn.js';
 
 /**
@@ -38,6 +38,12 @@ export interface RunBridgeOptions {
   killGraceMs?: number | undefined;
   /** Node memory cap in megabytes, forwarded to the spawn helper. */
   memoryMb?: number | undefined;
+  /**
+   * Cap mechanism to use: `auto` (the default) detects systemd-run
+   * first, a concrete kind forces that mechanism for tests and
+   * doctor-style diagnosis.
+   */
+  memoryCap?: BridgeMemoryCapMode | undefined;
   /** Cancellation signal forwarded to the spawn helper. */
   signal?: AbortSignal | undefined;
   /** Extra environment for the tool; secrets travel here, never in argv. */
@@ -64,6 +70,78 @@ const DEFAULT_KILL_GRACE_MS = 10_000;
  * diagnose a bad response without flooding the run log.
  */
 const STDOUT_SNIPPET_LIMIT = 1000;
+
+/** Tool stderr lines summarized into one finding detail. */
+const SUMMARY_LINE_COUNT = 3;
+
+/** Characters of one summarized stderr line kept in a finding. */
+const SUMMARY_LINE_LIMIT = 300;
+
+/** Characters of one sanitized detail kept in a finding message. */
+const DETAIL_LIMIT = 1000;
+
+/**
+ * Secret shapes a tool could echo onto stderr: `name=value` and
+ * `name: value` pairs for credential-like keys, plus `sk-...` API
+ * key tokens. Values are replaced before any detail reaches a
+ * finding, so a secret a tool printed is never printed again.
+ */
+const SECRET_VALUE_REPLACEMENTS: readonly (readonly [RegExp, string])[] = [
+  [/\b(bearer)(\s+)[^\s,;]+/gi, '$1$2[redacted]'],
+  [
+    /\b(api[_-]?key|access[_-]?token|authorization|password|secret|token)(\s*[:=]\s*)[^\s,;]+/gi,
+    '$1$2[redacted]',
+  ],
+  [/\bsk-[A-Za-z0-9_-]{8,}/g, '[redacted]'],
+];
+
+/**
+ * Trims one tool-provided detail for a finding message: whitespace
+ * runs collapse to one space, credential values are redacted, and
+ * the result is capped so a verbose tool cannot flood the message.
+ *
+ * @param text - Raw detail text, for example a tool exception message.
+ * @returns The trimmed detail, or an empty string when nothing usable remains.
+ */
+export function sanitizeToolDetail(text: string): string {
+  let sanitized = text.replace(/\s+/g, ' ').trim();
+  for (const [pattern, replacement] of SECRET_VALUE_REPLACEMENTS) {
+    sanitized = sanitized.replace(pattern, replacement);
+  }
+  if (sanitized.length > DETAIL_LIMIT) {
+    sanitized = `${sanitized.slice(0, DETAIL_LIMIT).trimEnd()}...`;
+  }
+  return sanitized;
+}
+
+/**
+ * Summarizes a tool's stderr tail into one finding detail: the last
+ * {@link SUMMARY_LINE_COUNT} non-empty lines, each sanitized and
+ * capped, joined for one message sentence. This is the tool's own
+ * last words, which say why it failed when its findings do not.
+ *
+ * @param stderrTail - Bounded stderr lines captured from the tool.
+ * @returns The one-line detail, or an empty string for an empty tail.
+ */
+export function summarizeStderrTail(stderrTail: readonly string[]): string {
+  const lines: string[] = [];
+  for (const line of stderrTail) {
+    const trimmed = line.trim();
+    if (trimmed !== '') {
+      lines.push(trimmed);
+    }
+  }
+  return lines
+    .slice(-SUMMARY_LINE_COUNT)
+    .map((line) => {
+      const sanitized = sanitizeToolDetail(line);
+      return sanitized.length > SUMMARY_LINE_LIMIT
+        ? `${sanitized.slice(0, SUMMARY_LINE_LIMIT).trimEnd()}...`
+        : sanitized;
+    })
+    .filter((line) => line !== '')
+    .join(' | ');
+}
 
 /**
  * Builds the frozen command that runs one Python tool operation
@@ -95,13 +173,25 @@ export function bridgeToolCommand(tool: string, operation: string): BridgeComman
 
 /**
  * Builds the registered process-failure error for one bridge run.
+ * When the tool left stderr behind, its summarized last lines join
+ * the message (and `data.detail`), because the human renderer shows
+ * the message and hint only: a generic "the process failed" message
+ * with the reason hidden in machine data cannot be acted on.
  *
  * @param message - One sentence naming what went wrong.
  * @param data - Machine-readable details attached to the finding.
+ * @param stderrTail - The tool's captured stderr lines, when any.
  * @returns A `CR-E2001` CutroomError carrying the finding.
  */
-function processFailure(message: string, data: Record<string, unknown>): CutroomError {
-  return new CutroomError(finding('CR-E2001', { message, data }));
+function processFailure(
+  message: string,
+  data: Record<string, unknown>,
+  stderrTail?: readonly string[],
+): CutroomError {
+  const detail = stderrTail === undefined ? '' : summarizeStderrTail(stderrTail);
+  const fullMessage = detail === '' || message.includes(detail) ? message : `${message} ${detail}`;
+  const fullData = detail === '' ? data : { ...data, detail };
+  return new CutroomError(finding('CR-E2001', { message: fullMessage, data: fullData }));
 }
 
 /**
@@ -240,6 +330,7 @@ export async function runBridgeNode(options: RunBridgeOptions): Promise<BridgeRe
     timeoutMs,
     killGraceMs: options.killGraceMs ?? DEFAULT_KILL_GRACE_MS,
     memoryMb: options.memoryMb,
+    memoryCap: options.memoryCap,
     signal: options.signal,
     onStderrLine: (line) => {
       forwardLogLine(line, options.onLog);
@@ -247,16 +338,20 @@ export async function runBridgeNode(options: RunBridgeOptions): Promise<BridgeRe
   });
 
   if (outcome.timedOut) {
+    const detail = summarizeStderrTail(outcome.stderrTail);
+    const baseMessage = `Python tool "${options.tool}" operation "${options.operation}" timed out after ${String(timeoutMs)} ms.`;
     throw new CutroomError({
       code: 'CR-E2002',
       severity: 'error',
-      message: `Python tool "${options.tool}" operation "${options.operation}" timed out after ${String(timeoutMs)} ms.`,
+      message: detail === '' ? baseMessage : `${baseMessage} ${detail}`,
       hint: 'Increase the timeout for this node, or fix the tool so it finishes sooner.',
       data: {
         tool: options.tool,
         operation: options.operation,
         timeoutMs,
         stderrTail: outcome.stderrTail,
+        memoryCapKind: outcome.capKind,
+        ...(detail === '' ? {} : { detail }),
       },
     });
   }
@@ -272,6 +367,7 @@ export async function runBridgeNode(options: RunBridgeOptions): Promise<BridgeRe
         signal: outcome.signal,
         stderrTail: outcome.stderrTail,
       },
+      outcome.stderrTail,
     );
   }
   if (outcome.spawnError !== null) {
@@ -285,6 +381,7 @@ export async function runBridgeNode(options: RunBridgeOptions): Promise<BridgeRe
         exitCode: outcome.exitCode,
         stderrTail: outcome.stderrTail,
       },
+      outcome.stderrTail,
     );
   }
   if (outcome.exitCode !== 0 && outcome.exitCode !== 1) {
@@ -296,8 +393,10 @@ export async function runBridgeNode(options: RunBridgeOptions): Promise<BridgeRe
         operation: options.operation,
         exitCode: outcome.exitCode,
         signal: outcome.signal,
+        memoryCapKind: outcome.capKind,
         stderrTail: outcome.stderrTail,
       },
+      outcome.stderrTail,
     );
   }
 
@@ -316,6 +415,7 @@ export async function runBridgeNode(options: RunBridgeOptions): Promise<BridgeRe
         stdout: outcome.stdout.slice(0, STDOUT_SNIPPET_LIMIT),
         stderrTail: outcome.stderrTail,
       },
+      outcome.stderrTail,
     );
   }
   const validated = BridgeResponseSchema.safeParse(parsed);
@@ -333,6 +433,7 @@ export async function runBridgeNode(options: RunBridgeOptions): Promise<BridgeRe
         })),
         stderrTail: outcome.stderrTail,
       },
+      outcome.stderrTail,
     );
   }
   const response = validated.data;
@@ -348,7 +449,14 @@ export async function runBridgeNode(options: RunBridgeOptions): Promise<BridgeRe
         ok: response.ok,
         stderrTail: outcome.stderrTail,
       },
+      outcome.stderrTail,
     );
   }
-  return stripUndefinedValues(response) as BridgeResponse;
+  // Attach the captured stderr tail to a failed response (never on
+  // the wire) so the calling node can put the tool's last words in
+  // its error when the findings alone do not say why it failed.
+  const stripped = stripUndefinedValues(response) as BridgeResponse;
+  return !response.ok && outcome.stderrTail.length > 0
+    ? { ...stripped, stderrTail: [...outcome.stderrTail] }
+    : stripped;
 }

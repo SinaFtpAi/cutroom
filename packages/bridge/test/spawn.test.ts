@@ -5,7 +5,11 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { ProcessCommand, SpawnCapturedOptions } from '../src/spawn.js';
-import { spawnCaptured } from '../src/spawn.js';
+import {
+  buildBridgeCappedCommand,
+  detectBridgeMemoryCapKind,
+  spawnCaptured,
+} from '../src/spawn.js';
 
 let tempDirectory = '';
 
@@ -176,13 +180,75 @@ describe('spawnCaptured', () => {
     expect(outcome.exitCode).not.toBe(0);
   });
 
-  it('wraps the command with prlimit when a memory cap is given', async () => {
+  it('wraps the command with prlimit when that cap kind is forced', async () => {
     const command = writeFake('capped', `process.stdout.write('capped-ok');`);
 
-    const outcome = await spawnCaptured(command, baseOptions({ memoryMb: 16_384 }));
+    const outcome = await spawnCaptured(
+      command,
+      baseOptions({ memoryMb: 16_384, memoryCap: 'prlimit' }),
+    );
 
     expect(outcome.exitCode).toBe(0);
     expect(outcome.stdout).toBe('capped-ok');
     expect(outcome.spawnError).toBeNull();
+    expect(outcome.capKind).toBe('prlimit');
+  });
+
+  it('wraps the command in a systemd scope when that cap kind is forced', async ({ skip }) => {
+    if ((await detectBridgeMemoryCapKind()) !== 'systemd-run') {
+      skip();
+    }
+    const command = writeFake('scoped', `process.stdout.write('scoped-ok');`);
+
+    const outcome = await spawnCaptured(
+      command,
+      baseOptions({ memoryMb: 16_384, memoryCap: 'systemd-run' }),
+    );
+
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.stdout).toBe('scoped-ok');
+    expect(outcome.spawnError).toBeNull();
+    expect(outcome.capKind).toBe('systemd-run');
+    // The scope announcement is wrapper noise, never child stderr.
+    expect(outcome.stderrTail).toEqual([]);
+  });
+
+  it('builds the systemd scope command from architecture section 9', () => {
+    expect(
+      buildBridgeCappedCommand({ executable: '/bin/tool', args: ['a'] }, 256, 'systemd-run'),
+    ).toEqual({
+      executable: 'systemd-run',
+      args: [
+        '--user',
+        '--scope',
+        '-q',
+        '-p',
+        'MemoryMax=256M',
+        '-p',
+        'MemorySwapMax=0',
+        '/bin/tool',
+        'a',
+      ],
+    });
+    expect(
+      buildBridgeCappedCommand({ executable: '/bin/tool', args: ['a'] }, 256, 'prlimit'),
+    ).toEqual({
+      executable: 'prlimit',
+      args: [`--as=${String(256 * 1024 * 1024)}`, '/bin/tool', 'a'],
+    });
+  });
+
+  it('detects systemd-run first and falls back to prlimit', async () => {
+    await expect(
+      detectBridgeMemoryCapKind({ systemdRunScopeWorks: () => Promise.resolve(true) }),
+    ).resolves.toBe('systemd-run');
+    await expect(
+      detectBridgeMemoryCapKind({ systemdRunScopeWorks: () => Promise.resolve(false) }),
+    ).resolves.toBe('prlimit');
+    await expect(
+      detectBridgeMemoryCapKind({
+        systemdRunScopeWorks: () => Promise.reject(new Error('no user manager')),
+      }),
+    ).resolves.toBe('prlimit');
   });
 });

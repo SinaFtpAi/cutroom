@@ -12,5 +12,10 @@ export {
   BridgeResponseSchema,
 } from './protocol.js';
 export type { BridgeLogLine, BridgeRequest, BridgeResponse } from './protocol.js';
-export { bridgeToolCommand, runBridgeNode } from './runner.js';
+export {
+  bridgeToolCommand,
+  runBridgeNode,
+  sanitizeToolDetail,
+  summarizeStderrTail,
+} from './runner.js';
 export type { BridgeCommand, RunBridgeOptions } from './runner.js';

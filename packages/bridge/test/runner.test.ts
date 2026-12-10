@@ -7,7 +7,12 @@ import { CutroomError } from '@cutroom/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { BridgeCommand, BridgeLogLine, RunBridgeOptions } from '../src/index.js';
-import { bridgeToolCommand, runBridgeNode } from '../src/index.js';
+import {
+  bridgeToolCommand,
+  runBridgeNode,
+  sanitizeToolDetail,
+  summarizeStderrTail,
+} from '../src/index.js';
 
 /**
  * Repository root, resolved from this test file (`packages/bridge/test/`)
@@ -268,6 +273,44 @@ describe('runBridgeNode with fake tools', () => {
     expect(error.finding.code).toBe('CR-E2001');
     expect(error.finding.data?.exitCode).toBe(3);
     expect(error.finding.data?.stderrTail).toEqual(['first diagnostic', 'boom-no-newline']);
+    expect(error.finding.message).toContain('boom-no-newline');
+    expect(error.finding.data?.detail).toContain('boom-no-newline');
+  });
+
+  it('attaches the stderr tail to an ok:false response for the calling node', async () => {
+    const command = writeFakeTool('tool-failure-stderr', {
+      exitCode: 1,
+      stderrLines: ['plain stderr failure line'],
+      response: {
+        protocol: 1,
+        ok: false,
+        outputs: {},
+        findings: [
+          {
+            code: 'CR-E2001',
+            severity: 'error',
+            message: 'Bridge operation fake failed in the tool.',
+            hint: 'Fix the fake tool.',
+            data: { error: 'plain stderr failure line' },
+          },
+        ],
+        tool_version: '9.9.9',
+      },
+    });
+
+    const response = await runBridgeNode(fakeOptions(command));
+
+    expect(response.ok).toBe(false);
+    expect(response.stderrTail).toEqual(['plain stderr failure line']);
+  });
+
+  it('redacts secret-shaped values when summarizing tool stderr', () => {
+    expect(sanitizeToolDetail('failed with api_key=supersecretvalue and sk-abcdefgh1234')).toBe(
+      'failed with api_key=[redacted] and [redacted]',
+    );
+    expect(summarizeStderrTail(['', '  ', 'CUDA failed with error out of memory'])).toBe(
+      'CUDA failed with error out of memory',
+    );
   });
 
   it('maps a missing executable to CR-E2001', async () => {

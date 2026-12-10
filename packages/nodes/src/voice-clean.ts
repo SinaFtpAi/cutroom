@@ -3,7 +3,6 @@ import {
   CutroomError,
   finding,
   type Asset,
-  type Finding,
   type FindingSink,
   type Logger,
   type NodeContext,
@@ -11,7 +10,7 @@ import {
 } from '@cutroom/core';
 import { z } from 'zod';
 
-import { forwardBridgeLog } from './internal/bridge-helpers.js';
+import { forwardBridgeLog, throwToolFailure } from './internal/bridge-helpers.js';
 import { hashFileSha256 } from './internal/media-helpers.js';
 
 /**
@@ -46,13 +45,15 @@ export type VoiceCleanBridgeRunner = AudioBridgeRunner;
  * Memory cap for one clean, in megabytes. The chain enhances 60 s
  * float chunks at 48 kHz (about 11 MB of audio) and keeps memory
  * flat on long takes, so the cap covers torch plus the model with
- * generous headroom (voiceclean README, chunking notes). It must
- * also clear torch's CUDA library mappings under the bridge
- * runner's `prlimit --as` cap: the CUDA build fails to import at
- * 4 GiB (``libtorch_cuda.so: failed to map segment``) and cuDNN
- * fails to load its sublibrary during the first convolution at
- * 8 GiB, while 16 GiB runs the real reel-15 clean, so the cap
- * is 16 GiB (address space, not resident memory).
+ * generous headroom (voiceclean README, chunking notes). It was
+ * first tuned for the bridge runner's `prlimit --as` fallback,
+ * whose address-space accounting must clear torch's CUDA library
+ * mappings: the CUDA build fails to import at 4 GiB
+ * (``libtorch_cuda.so: failed to map segment``) and cuDNN fails to
+ * load its sublibrary during the first convolution at 8 GiB, while
+ * 16 GiB runs the real reel-15 clean. The bridge now prefers a
+ * resident-memory systemd scope (section 9), where 16 GiB is
+ * headroom rather than address space.
  */
 const VOICE_CLEAN_MEMORY_MB = 16384;
 
@@ -157,14 +158,9 @@ export async function runAudioBridgeOperation(options: AudioBridgeRunOptions): P
     options.findings.add(toolFinding);
   }
   if (!response.ok) {
-    const failure: Finding | undefined = response.findings.find(
-      (toolFinding) => toolFinding.severity === 'error',
-    );
-    throw failure === undefined
-      ? audioOperationFailure(
-          `Python tool "${options.tool}" operation "${options.operation}" reported failure without an error finding.`,
-        )
-      : new CutroomError(failure);
+    // Shared with the other bridge nodes: the thrown error carries
+    // the tool's own detail, or its last stderr lines, in message.
+    throwToolFailure(response.findings, options.tool, response.stderrTail);
   }
   const outputPath: string | undefined = response.outputs[options.outputName];
   if (outputPath === undefined) {
