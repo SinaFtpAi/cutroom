@@ -2,8 +2,8 @@
 
 Owner: root. Updated after every merge, phase event and pause. Shape: `templates/status.md`.
 
-- **Updated:** 2026-12-10 01:52 (+03:30) — **P0 PASSED** (`phase-0` tagged, `main` fast-forwarded); starting **Phase P1**
-- **Phase:** P1 (Foundation: schema, core, lint, CLI, R1 interface freeze)
+- **Updated:** 2026-12-10 04:33 (+03:30) — **P1 PASSED** (`phase-1` tagged, `main` fast-forwarded); **Phase P2** actively progressing on Lane B
+- **Phase:** P2 (Media layer & Python bridge; P0 and P1 complete)
 - **How to resume:** `orchestration.md` §10 (`gemini-4-neon-medium` root, `gemini-4-hydrogen-medium` leads per R-02)
 
 ## Setup
@@ -16,21 +16,21 @@ Owner: root. Updated after every merge, phase event and pause. Shape: `templates
 ## Lanes
 | Lane | State | Running task | Last merged | Model |
 |---|---|---|---|---|
-| A core | starting P1 (`lane/p1-a`) | P1.01 | P0.05 (`c2127c4`) | Lead `gemini-4-hydrogen-medium`; workers Muse Ember `#max` |
-| B media | idle (waiting on P1.01/R1) | – | – | – |
-| C text+gfx | idle | – | – | – |
-| D render+qa | idle | – | – | – |
-| E surfaces | idle | – | – | – |
+| A core | P1 complete (`phase-1`) | - | P1.12 (`0723416`, R4 approved) | Lead closed; worktree cleaned |
+| B media | active P2 (`lane/p2-b`) | P2.04, P2.08 | P2.02 (`7fc8e02`) | Lead `gemini-4-hydrogen-medium` (`sinafathpourai`); workers Muse Ember `#max` |
+| C text+gfx | idle (starts in P3) | - | - | - |
+| D render+qa | idle (starts in P4) | - | - | - |
+| E surfaces | idle (starts in P7) | - | - | - |
 
 ## Next
-1. Lane A (`lead-a`, Hydrogen medium) executes **P1.01** (frozen interface stubs) → **R1 interface freeze** → early merge of P1.01 to `integration` (unblocking Lane B to overlap P2.01!).
-2. Lane A finishes P1.02–P1.12 (`schema`, `core`, `cli`) with R2 task reviews + R4 lane review.
-3. Root runs P1 Phase Gate (`testing.md` §7) → fast-forward `main` → tag `phase-1`.
+1. Lane B (`lead-b`, `w1:p6H`) completes remaining P2 tasks (`P2.04`, `P2.08`, `P2.05`, `P2.11`, `P2.12`).
+2. When `agy pink` 5h quota resets (~05:20 +03:30), rotate `lead-b` (and P3 leads) to `pink` (76% weekly headroom) so `sinafathpourai` stays well within its weekly cap.
+3. R4 lane review on `lane/p2-b` -> root P2 Gate (`testing.md` §7, incl. registering Lane B's P2.07/P2.10 finding codes + ML licence entries) -> fast-forward `main` -> tag `phase-2`.
+4. Launch Phase P3 (Lanes B and C).
 
 ## Waiting on Sina
 - None.
 
 ## Quota
-- **2026-12-10 02:52 (+03:30):** `agy pink` 84% 5h (resets ~05:20) / 22% weekly; `agy sinafathpourai` 2% 5h (resets ~07:30) / 79% weekly.
-- **Account switch:** `2026-12-09T23:22Z` — `lead-a` (after P1.04 merge `6ddaa02`) rotated from `pink` to `sinafathpourai` to preserve `pink` 5h headroom for root.
-- OpenCode Go & API Muse Ember `#max` both healthy (0 rate limits). Model switches: none.
+- **2026-12-10 04:26 (+03:30):** `agy pink` 95% 5h (resets ~05:20) / 24% weekly; `agy sinafathpourai` 30% 5h (resets ~07:30) / 86% weekly.
+- OpenCode Go & API Muse Ember `#max` healthy (occasional rung-1 stall handled cleanly by lead rung-2 fallback).

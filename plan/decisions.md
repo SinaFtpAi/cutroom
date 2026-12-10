@@ -65,3 +65,10 @@ dependencies excluded. All direct dependencies are MIT (constitution C6).
 | `prettier` | 3.10.2 | MIT | `format:check` gate in `scripts/ci.sh` | 12 MB |
 | `@vitest/coverage-v8` | 3.2.7 | MIT | v8 coverage provider matching `vitest` 3.2.x, for the coverage floors of `testing.md` section 1 | 160 KB |
 | `@types/node` | 22.20.7 | MIT | Node 22 type declarations required by strict TS for `process.env` in the Vitest configs and Node APIs in `scripts/test/direction.test.ts` | 2.6 MB |
+| `commander` | 15.1.0 | MIT | CLI option and subcommand parsing for `@cutroom/cli` (P1.12) | 185 KB |
+
+- **R-11 (2026-12-10, root, Phase P1 Gate & Lane B sync):**
+  - Accepted Lane A rulings `LA-4` through `LA-10` (all R4-verified in `plan/reviews/lane-A-P1-1.md`).
+  - Recorded `commander@15.1.0` (MIT, `@cutroom/cli` P1.12) in the dependency table above (`zod@4.6.7`, `fast-check@4.11.0`, `yaml@2.9.1` already recorded in R-08..R-10).
+  - Accepted Lane B Ruling `LB-1`: accept `P2.10` `mattehq` `@real` verification against self-consistent 300-frame matte and defer reel-15 stored-alpha PSNR >= 40 dB check to `P4.08` (where `erode_px`/`feather_px` and cut-timeline mapping are wired).
+  - Phase P1 Gate passed (`plan/reviews/P1-gate.md`); `main` fast-forwarded and tagged `phase-1`.
