@@ -19,8 +19,50 @@
     "BSD License",
     "Python Software Foundation License",
     "Mozilla Public License 2.0 (MPL 2.0)",
-    "ISC License (ISCL)"
+    "ISC License (ISCL)",
+    "BSD",
+    "Apache",
+    "BSD 3-Clause License",
+    "ISC License",
+    "MIT-0",
+    "MIT-CMU",
+    "CNRI-Python",
+    "Apache-2.0 WITH LLVM-exception",
+    "LicenseRef-NVIDIA-Proprietary"
   ],
   "bannedPackagePatterns": ["^remotion$", "^@remotion/"],
-  "ignoredPackages": ["cutroom-py"]
+  "ignoredPackages": [
+    "cutroom-py",
+    "align",
+    "cutroom-echo",
+    "depth",
+    "matte",
+    "mattehq",
+    "segment",
+    "takepick",
+    "transcribe",
+    "voiceclean",
+    "voiceenhance"
+  ],
+  "packageLicences": {
+    "numpy": "BSD-3-Clause",
+    "pandas": "BSD-3-Clause",
+    "scipy": "BSD-3-Clause",
+    "deepfilterlib": "MIT",
+    "soxr": "LGPL-2.1-or-later",
+    "cuda-toolkit": "LicenseRef-NVIDIA-Proprietary",
+    "nvidia-cublas-cu12": "LicenseRef-NVIDIA-Proprietary",
+    "nvidia-cuda-cupti-cu12": "LicenseRef-NVIDIA-Proprietary",
+    "nvidia-cuda-nvrtc-cu12": "LicenseRef-NVIDIA-Proprietary",
+    "nvidia-cuda-runtime-cu12": "LicenseRef-NVIDIA-Proprietary",
+    "nvidia-cudnn-cu12": "LicenseRef-NVIDIA-Proprietary",
+    "nvidia-cufft-cu12": "LicenseRef-NVIDIA-Proprietary",
+    "nvidia-cufile-cu12": "LicenseRef-NVIDIA-Proprietary",
+    "nvidia-curand-cu12": "LicenseRef-NVIDIA-Proprietary",
+    "nvidia-cusolver-cu12": "LicenseRef-NVIDIA-Proprietary",
+    "nvidia-cusparse-cu12": "LicenseRef-NVIDIA-Proprietary",
+    "nvidia-cusparselt-cu12": "LicenseRef-NVIDIA-Proprietary",
+    "nvidia-nvjitlink-cu12": "LicenseRef-NVIDIA-Proprietary",
+    "nvidia-nvtx-cu12": "Apache-2.0"
+  }
 }
