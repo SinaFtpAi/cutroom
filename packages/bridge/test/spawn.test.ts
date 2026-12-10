@@ -99,7 +99,7 @@ describe('spawnCaptured', () => {
       `for (let index = 1; index <= 205; index += 1) {`,
       `  process.stderr.write('err-' + index + '\\n');`,
       `}`,
-      `process.exit(3);`,
+      `process.exitCode = 3;`,
     ].join('\n');
     const command = writeFake('noisy', body);
 
