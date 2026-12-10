@@ -98,7 +98,25 @@ export {
   plannedRegistry,
 } from './compile.js';
 export type { CompileOptions, CompileShapeEntry } from './compile.js';
-export type { LockHandle, Locks } from './locks.js';
+export {
+  EDIT_RUNNING_CODE,
+  EXECUTOR_ARGUMENT_CODE,
+  EXECUTOR_INTERRUPTED_CODE,
+  EXECUTOR_NODE_FAILED_CODE,
+  executePlan,
+} from './executor.js';
+export type { ExecutePlanOptions, RunOutcome } from './executor.js';
+export {
+  HEAVY_LOCK_PATH,
+  GPU_LOCK_PATH,
+  LOCK_IO_CODE,
+  STALE_LOCK_TAKEOVER_CODE,
+  FileLocks,
+} from './locks.js';
+export type { FileLocksOptions, LockHandle, Locks } from './locks.js';
+export { RUNSTATE_CORRUPT_CODE, RUNSTATE_IO_CODE, loadRunState, saveRunState } from './runstate.js';
+export type { NodeRunRecord, NodeStatus, RunState } from './runstate.js';
+export type { ProgressEvent, ProgressSink } from './progress.js';
 export { CompletePresetSchema, explainPreset, resolvePreset } from './preset.js';
 export type { PresetExplanation, PresetExplanationEntry, Resolved } from './preset.js';
 export {
