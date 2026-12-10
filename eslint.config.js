@@ -98,6 +98,7 @@ export default tseslint.config(
   {
     ignores: [
       '**/node_modules/**',
+      '**/.venv/**',
       '**/dist/**',
       '**/coverage/**',
       '.cutroom/**',
@@ -164,6 +165,18 @@ export default tseslint.config(
     files: ['packages/cli/**/*.{ts,tsx,mts,cts}'],
     rules: {
       'no-console': 'off',
+    },
+  },
+  {
+    // The takepick page script runs in the browser, not in Node.
+    files: ['py/tools/takepick/src/takepick/page/**/*.js'],
+    languageOptions: {
+      globals: {
+        document: 'readonly',
+        window: 'readonly',
+        localStorage: 'readonly',
+        fetch: 'readonly',
+      },
     },
   },
   ...directionBlocks,

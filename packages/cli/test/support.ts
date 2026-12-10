@@ -75,9 +75,7 @@ export function captureCli(options: CaptureOptions = {}): CliCapture {
     env: options.env ?? {},
     isTTY: options.isTTY ?? true,
     ...(options.doctorProbes !== undefined ? { doctorProbes: options.doctorProbes } : {}),
-    ...(options.doctorFixRunner !== undefined
-      ? { doctorFixRunner: options.doctorFixRunner }
-      : {}),
+    ...(options.doctorFixRunner !== undefined ? { doctorFixRunner: options.doctorFixRunner } : {}),
     ...(options.repoRoot !== undefined ? { repoRoot: options.repoRoot } : {}),
   };
   return {
