@@ -61,3 +61,5 @@ Formats:
 - 2026-12-10T00:02Z REVIEW P1.09 verdict=approve findings=4(minor) file=pane:w1:p77
 - 2026-12-10T00:02Z Ruling LA-7: Accept outputAssetKey ("<nodeId>:<outputPort>") convention, CR-E4203/CR-E4204 for plan/selection errors, and graph.ts at ~1200 lines — keeps P1.09 within its Files list — low cost.
 - 2026-12-10T00:02Z DONE P1.09 merge=e1f3d23 tests=COVERAGE_ENFORCE=1 core (319 passed, 96.53% lines/93.45% branches) && pnpm -r test (353 core + all pkgs) -> pass
+- 2026-12-10T00:04Z START P1.10 worker=w-p1-10 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.10
+- 2026-12-10T00:04Z START P1.11 worker=w-p1-11 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.11
