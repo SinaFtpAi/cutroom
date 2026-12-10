@@ -1,7 +1,6 @@
-import { CutroomError, finding } from '@cutroom/core';
-
 import type { BidiRun, HighlightSpan } from './bidi.js';
 import { bidiRuns } from './bidi.js';
+import { resolveHighlightPhrases } from './highlight-phrase.js';
 
 /**
  * Runs-to-DOM conversion for HyperFrames caption blocks (task P3.06).
@@ -172,45 +171,11 @@ export function captionLineToHtml(text: string, highlights: readonly HighlightSp
 }
 
 /**
- * Resolves one phrase highlight to a span, failing clearly when the phrase
- * is empty or absent: either would silently highlight the wrong text or
- * nothing at all in a rendered caption.
- *
- * @param text - Line text the highlight belongs to.
- * @param highlight - Phrase highlight from the caller.
- * @returns The phrase's span in `text`.
- * @throws {CutroomError} CR-E1001 when the phrase is empty or not in the line.
- */
-function phraseSpan(text: string, highlight: CaptionLineHighlight): HighlightSpan {
-  if (highlight.text.length === 0) {
-    throw new CutroomError(
-      finding('CR-E1001', {
-        message: 'Caption highlight phrase is empty.',
-        hint: 'Set the highlight text to a phrase that appears in the caption line.',
-        data: { text },
-      }),
-    );
-  }
-  const start = text.indexOf(highlight.text);
-  if (start < 0) {
-    throw new CutroomError(
-      finding('CR-E1001', {
-        message: `Caption highlight "${highlight.text}" does not appear in the line.`,
-        hint: 'Set the highlight to a phrase that appears in the line, or remove it.',
-        data: { text, phrase: highlight.text },
-      }),
-    );
-  }
-  return {
-    start,
-    end: start + highlight.text.length,
-    ...(highlight.tone === undefined ? {} : { tone: highlight.tone }),
-  };
-}
-
-/**
  * Converts caption lines to one RTL container with a complete line element
  * per line, the shape the story caption block mounts as `lines_html`.
+ * Phrase highlights resolve through the shared
+ * {@link resolveHighlightPhrases} helper, so an empty or absent phrase
+ * fails here exactly as it does in the ASS engine.
  *
  * @param lines - Caption lines with their phrase highlights.
  * @returns The lines as an HTML container element.
@@ -218,7 +183,10 @@ function phraseSpan(text: string, highlight: CaptionLineHighlight): HighlightSpa
  */
 export function captionLinesToHtml(lines: readonly CaptionLine[]): string {
   const rendered = lines.map((line) => {
-    const spans = (line.highlights ?? []).map((highlight) => phraseSpan(line.text, highlight));
+    const spans = resolveHighlightPhrases(line.text, line.highlights ?? [], {
+      place: 'the line',
+      data: {},
+    });
     return captionLineToHtml(line.text, spans);
   });
   return `<span class="caption-lines" dir="rtl">${rendered.join('')}</span>`;

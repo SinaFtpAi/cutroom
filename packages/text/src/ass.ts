@@ -2,7 +2,9 @@ import { CutroomError, finding, frameToSeconds } from '@cutroom/core';
 
 import type { Frame, Rate } from '@cutroom/core';
 
+import type { HighlightSpan } from './bidi.js';
 import type { TimedCaptionGroup } from './caption-times.js';
+import { resolveHighlightPhrases } from './highlight-phrase.js';
 
 /**
  * libass (ASS) caption scripts for story captions (task P3.05, F-24).
@@ -34,6 +36,12 @@ import type { TimedCaptionGroup } from './caption-times.js';
  * `text` share a package tier and may not import each other
  * (architecture section 2). Output is deterministic: fixed field
  * order, no clock, no randomness (constitution C3).
+ *
+ * This file runs over the usual length guide because style resolution,
+ * timestamp formatting, text escaping and highlight painting are one
+ * contract: they share the resolved style and highlight span types,
+ * and splitting them would scatter one script format across files
+ * (the same reason `chunk.ts` gives for its length).
  */
 
 /**
@@ -92,11 +100,13 @@ export interface AssStyleOptions {
   /** Vertical margin in PlayRes pixels; default 165 (story 01 version 3). */
   marginV?: number;
   /**
-   * ASS Encoding field of the style; default -1 (auto), which gives
-   * Persian lines an RTL base direction. Encoding 1 forces the LTR base
-   * that reversed colour-split Persian lines on story 01.
+   * ASS Encoding field of the style; one of the meaningful values -1
+   * (auto), 0 or 1, with -1 the default. Auto gives Persian lines an
+   * RTL base direction. Encoding 1 forces the LTR base that reversed
+   * colour-split Persian lines on story 01. Other integers are
+   * rejected, because libass does not document a fallback for them.
    */
-  encoding?: number;
+  encoding?: -1 | 0 | 1;
   /** Highlight tone colours by swatch name; defaults to {@link defaultHighlightColours}. */
   highlightColours?: Readonly<Record<string, string>>;
   /**
@@ -136,8 +146,8 @@ const DEFAULT_FONT_SIZE = 76;
 const DEFAULT_PRIMARY_COLOUR = '#FFFFFF';
 /** Default box fill or outline colour: the story band rgba(9, 12, 17, 0.86). */
 const DEFAULT_OUTLINE_COLOUR = '#090C11DB';
-/** Default shadow colour: semi-transparent black, story 01 `&H70000000`. */
-const DEFAULT_BACK_COLOUR = '#0000008C';
+/** Default shadow colour: semi-transparent black, story 01 `&H70000000` (CSS alpha 8F). */
+const DEFAULT_BACK_COLOUR = '#0000008F';
 /** Default border style: 3, the opaque band box. */
 const DEFAULT_BORDER_STYLE: 1 | 3 = 3;
 /** Default outline width or box padding: story 01 `Above` style. */
@@ -151,7 +161,7 @@ const DEFAULT_MARGIN_LR = 90;
 /** Default vertical margin: below the signup card on story 01 version 3. */
 const DEFAULT_MARGIN_V = 165;
 /** Default Encoding: auto base direction, RTL for Persian (commit 3100552). */
-const DEFAULT_ENCODING = -1;
+const DEFAULT_ENCODING: -1 | 0 | 1 = -1;
 
 /**
  * Trailing neutral punctuation removed from captions: period,
@@ -181,18 +191,9 @@ interface ResolvedAssStyle {
   marginL: number;
   marginR: number;
   marginV: number;
-  encoding: number;
+  encoding: -1 | 0 | 1;
   highlightColours: Readonly<Record<string, string>>;
   stripTrailingPunctuation: boolean;
-}
-
-/**
- * One highlight phrase resolved to offsets in the stripped group text.
- */
-interface ResolvedHighlight {
-  start: number;
-  end: number;
-  tone?: string;
 }
 
 /**
@@ -309,10 +310,73 @@ function assertAssFieldText(value: string, fieldName: string): void {
 }
 
 /**
+ * Validates the border style: 1 is an outline around glyphs, 3 is the
+ * opaque band box. The input is widened to number so the runtime check
+ * can reject values a typed caller cannot express, such as a preset
+ * value of 2.
+ *
+ * @param value - Border style as supplied.
+ * @returns The validated border style.
+ * @throws {CutroomError} CR-E1001 when the value is not 1 or 3.
+ */
+function assBorderStyle(value: number): 1 | 3 {
+  if (value !== 1 && value !== 3) {
+    throw assError(
+      `ASS style borderStyle must be 1 (outline) or 3 (box); got ${String(value)}.`,
+      'Pass borderStyle 1 for an outline or 3 for the band box.',
+      { field: 'borderStyle', value },
+    );
+  }
+  return value === 1 ? 1 : 3;
+}
+
+/**
+ * Validates the numpad alignment, a whole number from 1 to 9.
+ *
+ * @param value - Alignment as supplied.
+ * @returns The validated alignment.
+ * @throws {CutroomError} CR-E1001 when the value is out of range.
+ */
+function assAlignment(value: number): number {
+  if (!Number.isInteger(value) || value < 1 || value > 9) {
+    throw assError(
+      `ASS style alignment must be a whole number from 1 to 9; got ${String(value)}.`,
+      'Pass a numpad alignment, such as 2 for bottom centre.',
+      { field: 'alignment', value },
+    );
+  }
+  return value;
+}
+
+/**
+ * Validates the Encoding field. Only -1 (auto), 0 and 1 have meaning
+ * in ASS; libass documents no fallback for other integers, so they are
+ * rejected instead of being passed through silently. The input is
+ * widened to number so the check can reject untyped preset values.
+ *
+ * @param value - Encoding as supplied.
+ * @returns The validated encoding.
+ * @throws {CutroomError} CR-E1001 when the value is not -1, 0 or 1.
+ */
+function assEncoding(value: number): -1 | 0 | 1 {
+  if (value !== -1 && value !== 0 && value !== 1) {
+    throw assError(
+      `ASS style encoding must be -1, 0 or 1; got ${String(value)}.`,
+      'Pass -1 for auto base direction (RTL for Persian), 0, or 1.',
+      { field: 'encoding', value },
+    );
+  }
+  return value;
+}
+
+/**
  * Fills every style default and converts colours, so the script writer
  * works on one complete style. A tone colour map that is supplied
  * replaces the defaults wholesale; every group highlight tone must then
- * exist in the map (checked per group in {@link eventText}).
+ * exist in the map (checked per group in {@link eventText}). This
+ * function stays the one place defaults are filled per field; the
+ * range checks live in the small validators above so each field reads
+ * on one line here.
  *
  * @param options - Style settings as supplied by the caller.
  * @returns The complete style with ASS colours.
@@ -332,42 +396,20 @@ function resolveStyle(options: AssStyleOptions): ResolvedAssStyle {
   for (const [tone, colour] of Object.entries(highlightInput)) {
     highlightColours[tone] = parseAssColour(colour, `highlightColours.${tone}`);
   }
-  // Widened to number so the runtime check can reject values a typed
-  // caller cannot express, such as a preset position value of 2.
-  const borderStyleInput: number = options.borderStyle ?? DEFAULT_BORDER_STYLE;
-  if (borderStyleInput !== 1 && borderStyleInput !== 3) {
-    throw assError(
-      `ASS style borderStyle must be 1 (outline) or 3 (box); got ${String(borderStyleInput)}.`,
-      'Pass borderStyle 1 for an outline or 3 for the band box.',
-      { field: 'borderStyle', value: borderStyleInput },
-    );
-  }
-  const borderStyle: 1 | 3 = borderStyleInput === 1 ? 1 : 3;
-  const alignment = options.alignment ?? DEFAULT_ALIGNMENT;
-  if (!Number.isInteger(alignment) || alignment < 1 || alignment > 9) {
-    throw assError(
-      `ASS style alignment must be a whole number from 1 to 9; got ${String(alignment)}.`,
-      'Pass a numpad alignment, such as 2 for bottom centre.',
-      { field: 'alignment', value: alignment },
-    );
-  }
-  const encoding = options.encoding ?? DEFAULT_ENCODING;
-  if (!Number.isInteger(encoding)) {
-    throw assError(
-      `ASS style encoding must be a whole number; got ${String(encoding)}.`,
-      'Pass -1 for auto base direction (RTL for Persian).',
-      { field: 'encoding', value: encoding },
-    );
-  }
+  const borderStyle = assBorderStyle(options.borderStyle ?? DEFAULT_BORDER_STYLE);
+  const alignment = assAlignment(options.alignment ?? DEFAULT_ALIGNMENT);
+  const encoding = assEncoding(options.encoding ?? DEFAULT_ENCODING);
   return {
     name,
     fontName,
     fontSize: assInteger(options.fontSize ?? DEFAULT_FONT_SIZE, 'fontSize', 1),
     primaryColour,
-    secondaryColour: parseAssColour(
-      options.secondaryColour ?? DEFAULT_PRIMARY_COLOUR,
-      'secondaryColour',
-    ),
+    // Unset secondary follows the resolved primary, so a custom primary
+    // never silently keeps the default white secondary.
+    secondaryColour:
+      options.secondaryColour === undefined
+        ? primaryColour
+        : parseAssColour(options.secondaryColour, 'secondaryColour'),
     outlineColour: parseAssColour(options.outlineColour ?? DEFAULT_OUTLINE_COLOUR, 'outlineColour'),
     backColour: parseAssColour(options.backColour ?? DEFAULT_BACK_COLOUR, 'backColour'),
     bold: options.bold ?? false,
@@ -478,26 +520,80 @@ export function stripTrailingCaptionPunctuation(text: string): string {
 }
 
 /**
- * Escapes visible caption text for an ASS event: newlines become `\N`
- * hard breaks and braces are backslash-escaped so user text can never
- * open an override block. Other backslashes pass through, because ASS
- * only treats backslash specially before `N`, `{` and `}`.
+ * Word joiner (U+2060) written after a literal backslash that must not
+ * pair with the following character. libass treats a backslash before
+ * `N`, `n` or `h` as a hard break, a soft break or a hard space, and
+ * before `{` as an escaped brace, so a trailing backslash would eat
+ * the `{` of the colour tag printed after its segment. Doubling the
+ * backslash does not help: verified by rendering through ffmpeg
+ * `subtitles` with libass, `\\N` still breaks after a literal
+ * backslash. A word joiner instead keeps the following character
+ * plain and, unlike a zero width space, offers no line break point;
+ * it renders at zero width in the pinned Vazirmatn font.
+ */
+const BACKSLASH_SEPARATOR = '\u2060';
+
+/**
+ * Escapes visible caption text for an ASS event.
+ *
+ * Newlines become `\N` hard breaks and braces are backslash-escaped so
+ * user text can never open an override block. A literal backslash
+ * keeps its glyph, except that libass would reinterpret `\N`, `\n`
+ * and `\h` as break or space codes and a segment-final backslash
+ * would escape the opening brace of the next colour tag, so those
+ * backslashes gain a {@link BACKSLASH_SEPARATOR} word joiner. A
+ * backslash before any other character (including an escaped brace,
+ * handled by the brace rule) passes through alone, as libass renders
+ * it literally. A backslash at the very end of a segment always gains
+ * the separator, because the caller may print a tag or more text
+ * right after the segment.
  *
  * @param text - Visible text segment.
  * @returns The escaped ASS text.
  */
 function escapeAssText(text: string): string {
-  return text
-    .replaceAll('\n', String.raw`\N`)
-    .replaceAll('{', String.raw`\{`)
-    .replaceAll('}', String.raw`\}`);
+  // Code points, not UTF-16 units, so surrogate pairs stay together,
+  // matching `splitCodePoints` in bidi.ts.
+  const chars: string[] = [];
+  for (const char of text) {
+    chars.push(char);
+  }
+  let escaped = '';
+  for (let index = 0; index < chars.length; index += 1) {
+    const char = chars[index] ?? '';
+    if (char === '\n') {
+      escaped += String.raw`\N`;
+    } else if (char === '\r') {
+      // A raw carriage return would split the Dialogue line itself.
+      escaped += String.raw`\N`;
+      if (chars[index + 1] === '\n') {
+        index += 1;
+      }
+    } else if (char === '{') {
+      escaped += String.raw`\{`;
+    } else if (char === '}') {
+      escaped += String.raw`\}`;
+    } else if (char === '\\') {
+      escaped += '\\';
+      const next = chars[index + 1];
+      if (next === undefined || next === 'N' || next === 'n' || next === 'h') {
+        escaped += BACKSLASH_SEPARATOR;
+      }
+    } else {
+      escaped += char;
+    }
+  }
+  return escaped;
 }
 
 /**
- * Resolves one group's highlight phrases to spans in the stripped text,
- * failing clearly when a phrase is empty or absent: either would
- * silently colour the wrong words or nothing at all. A toned highlight
- * whose tone has no colour fails here too, while the group id is known.
+ * Resolves one group's highlight phrases to spans in the stripped text
+ * through the shared {@link resolveHighlightPhrases} helper, so this
+ * engine and the DOM engine fail and consume repeated phrases the same
+ * way. The tone check stays here, run by the helper between its empty
+ * and absent checks, because only this module knows the style colours.
+ * A toned highlight whose tone has no colour fails while the group id
+ * is known.
  *
  * @param group - Timed group being rendered.
  * @param strippedText - Group text after trailing punctuation removal.
@@ -510,38 +606,20 @@ function resolveHighlights(
   group: TimedCaptionGroup,
   strippedText: string,
   style: ResolvedAssStyle,
-): ResolvedHighlight[] {
-  const resolved: ResolvedHighlight[] = [];
-  for (const highlight of group.highlights) {
-    if (highlight.text.length === 0) {
-      throw assError(
-        `Caption highlight in segment "${group.segmentId}" is empty.`,
-        'Set the highlight to a phrase that appears in the caption text, or remove it.',
-        { segmentId: group.segmentId },
-      );
-    }
-    if (highlight.tone !== undefined && style.highlightColours[highlight.tone] === undefined) {
-      throw assError(
-        `Caption highlight "${highlight.text}" in segment "${group.segmentId}" uses tone "${highlight.tone}", which has no colour in the ASS style.`,
-        'Add the tone to the highlight colours, or use a known tone such as blue.',
-        { segmentId: group.segmentId, phrase: highlight.text, tone: highlight.tone },
-      );
-    }
-    const start = strippedText.indexOf(highlight.text);
-    if (start < 0) {
-      throw assError(
-        `Caption highlight "${highlight.text}" does not appear in the caption text of segment "${group.segmentId}".`,
-        'Set the highlight to a phrase that appears in the (punctuation-stripped) caption text, or remove it.',
-        { segmentId: group.segmentId, phrase: highlight.text, text: strippedText },
-      );
-    }
-    resolved.push({
-      start,
-      end: start + highlight.text.length,
-      ...(highlight.tone === undefined ? {} : { tone: highlight.tone }),
-    });
-  }
-  return resolved;
+): HighlightSpan[] {
+  return resolveHighlightPhrases(strippedText, group.highlights, {
+    place: `the punctuation-stripped caption text of segment "${group.segmentId}"`,
+    data: { segmentId: group.segmentId },
+    validate: (highlight) => {
+      if (highlight.tone !== undefined && style.highlightColours[highlight.tone] === undefined) {
+        throw assError(
+          `Caption highlight "${highlight.text}" in segment "${group.segmentId}" uses tone "${highlight.tone}", which has no colour in the ASS style.`,
+          'Add the tone to the highlight colours, or use a known tone such as blue.',
+          { segmentId: group.segmentId, phrase: highlight.text, tone: highlight.tone },
+        );
+      }
+    },
+  });
 }
 
 /**
@@ -560,10 +638,10 @@ function resolveHighlights(
 function segmentColourTag(
   segmentStart: number,
   segmentEnd: number,
-  highlights: readonly ResolvedHighlight[],
+  highlights: readonly HighlightSpan[],
   style: ResolvedAssStyle,
 ): string | null {
-  let best: ResolvedHighlight | undefined;
+  let best: HighlightSpan | undefined;
   for (const highlight of highlights) {
     if (highlight.tone === undefined) {
       continue;

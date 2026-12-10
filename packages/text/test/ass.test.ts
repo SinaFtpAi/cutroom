@@ -185,7 +185,13 @@ function dialogueTexts(script: string): string[] {
  * @returns The visible text.
  */
 function visibleAssText(assText: string): string {
-  return assText.replaceAll(/\{[^}]*\}/g, '').replaceAll(String.raw`\N`, '\n');
+  // The word joiner after a literal backslash is an invisible separator
+  // in the script, never visible caption text, so it is not part of the
+  // visible string either.
+  return assText
+    .replaceAll(/\{[^}]*\}/g, '')
+    .replaceAll(String.raw`\N`, '\n')
+    .replaceAll('\u2060', '');
 }
 
 /**
@@ -208,6 +214,11 @@ describe('buildAssScript', () => {
     expect(fields[0]).toBe('Default');
     expect(fields[1]).toBe('Vazirmatn ExtraBold');
     expect(fields[2]).toBe('76');
+    expect(fields[3]).toBe('&H00FFFFFF');
+    expect(fields[4]).toBe('&H00FFFFFF');
+    expect(fields[5]).toBe('&H24110C09');
+    // Story 01 shadow is &H70000000; CSS alpha 8F converts to exactly that.
+    expect(fields[6]).toBe('&H70000000');
     expect(fields[15]).toBe('3');
     expect(fields[16]).toBe('20');
     expect(fields[17]).toBe('6');
@@ -238,6 +249,31 @@ describe('buildAssScript', () => {
     expect(script).toContain('&H0088621B');
     expect(script).toContain(',5,90,90,0,-1');
     expect(dialogueTexts(script)).toEqual(['سلام دنیا']);
+  });
+
+  it('defaults the secondary colour to the resolved primary colour', () => {
+    const group = timedGroup('سلام دنیا', 0, 30);
+    const customPrimary = buildAssScript([group], RATE_30, {
+      style: { primaryColour: '#FF0000' },
+    });
+    const primaryFields = (
+      customPrimary.split('\n').find((line) => line.startsWith('Style:')) ?? ''
+    )
+      .slice('Style: '.length)
+      .split(',');
+    expect(primaryFields[3]).toBe('&H000000FF');
+    expect(primaryFields[4]).toBe('&H000000FF');
+
+    const explicitSecondary = buildAssScript([group], RATE_30, {
+      style: { primaryColour: '#FF0000', secondaryColour: '#00FF00' },
+    });
+    const secondaryFields = (
+      explicitSecondary.split('\n').find((line) => line.startsWith('Style:')) ?? ''
+    )
+      .slice('Style: '.length)
+      .split(',');
+    expect(secondaryFields[3]).toBe('&H000000FF');
+    expect(secondaryFields[4]).toBe('&H0000FF00');
   });
 
   it('formats frame times as ASS centisecond timestamps', () => {
@@ -330,13 +366,99 @@ describe('buildAssScript', () => {
       RATE_30,
     );
     const [eventText] = dialogueTexts(script);
+    // The narrowest toned highlight covering a segment wins, so only
+    // جدید is blue inside the wider bad-coloured phrase.
+    expect(eventText).toBe('نسخه {\\c&H7A7AFF&}قدیمی {\\c&HFFC87E&}جدید{\\c&HFFFFFF&} صفحه');
     expect(visibleAssText(eventText ?? '')).toBe(text);
-    expect(eventText).toContain('{\\c&HFFC87E&}جدید');
+  });
+
+  it('colours successive occurrences of an identical highlighted phrase', () => {
+    const text = 'من Docker و Docker دارم';
+    const script = buildAssScript(
+      [
+        timedGroup(text, 0, 30, [
+          { text: 'Docker', tone: 'blue' },
+          { text: 'Docker', tone: 'blue' },
+        ]),
+      ],
+      RATE_30,
+    );
+    expect(dialogueTexts(script)).toEqual([
+      'من {\\c&HFFC87E&}Docker{\\c&HFFFFFF&} و {\\c&HFFC87E&}Docker{\\c&HFFFFFF&} دارم',
+    ]);
+  });
+
+  it('rejects a second identical highlight with no second occurrence', () => {
+    const text = 'من Docker دارم';
+    const message = expectAssError(() =>
+      buildAssScript(
+        [
+          timedGroup(text, 0, 30, [
+            { text: 'Docker', tone: 'blue' },
+            { text: 'Docker', tone: 'blue' },
+          ]),
+        ],
+        RATE_30,
+      ),
+    );
+    expect(message).toContain('Docker');
   });
 
   it('escapes newlines and braces so caption text cannot become overrides', () => {
     const script = buildAssScript([timedGroup('خط اول\n{tag} دوم', 0, 30)], RATE_30);
     expect(dialogueTexts(script)).toEqual([String.raw`خط اول\N\{tag\} دوم`]);
+  });
+
+  it('keeps literal backslash sequences from becoming libass breaks and spaces', () => {
+    // Verified against ffmpeg libass renders: a bare \N, \n or \h in the
+    // event is a hard break, a soft break or a hard space, and doubling
+    // the backslash still leaves the second pair special. A word joiner
+    // between the backslash and the letter renders the visible text as
+    // written, which is the single backslash these expectations pin.
+    const wordJoiner = '\u2060';
+    const script = buildAssScript(
+      [
+        timedGroup(String.raw`مسیر C:\New است`, 0, 30),
+        timedGroup(String.raw`کد \n در متن`, 30, 60),
+        timedGroup(String.raw`فاصله \h اینجا`, 60, 90),
+        timedGroup(String.raw`نام A\B است`, 90, 120),
+      ],
+      RATE_30,
+    );
+    expect(dialogueTexts(script)).toEqual([
+      `مسیر C:\\${wordJoiner}New است`,
+      `کد \\${wordJoiner}n در متن`,
+      `فاصله \\${wordJoiner}h اینجا`,
+      String.raw`نام A\B است`,
+    ]);
+  });
+
+  it('keeps a trailing backslash from escaping the next colour tag', () => {
+    // The segment before the highlight ends in a backslash; without the
+    // separator the printed tag becomes a literal brace in libass.
+    const wordJoiner = '\u2060';
+    const text = String.raw`من C:\Superpowers`;
+    const script = buildAssScript(
+      [timedGroup(text, 0, 30, [{ text: 'Superpowers', tone: 'blue' }])],
+      RATE_30,
+    );
+    const [eventText] = dialogueTexts(script);
+    expect(eventText).toBe(`من C:\\${wordJoiner}{\\c&HFFC87E&}Superpowers{\\c&HFFFFFF&}`);
+    expect(visibleAssText(eventText ?? '')).toBe(text);
+  });
+
+  it('turns carriage returns into hard breaks without splitting the script line', () => {
+    const script = buildAssScript(
+      [timedGroup('خط اول\r\nخط دوم', 0, 30), timedGroup('الف\rب', 30, 60)],
+      RATE_30,
+    );
+    expect(dialogueTexts(script)).toEqual([String.raw`خط اول\Nخط دوم`, String.raw`الف\Nب`]);
+  });
+
+  it('guards a backslash at the very end of the caption text', () => {
+    const wordJoiner = '\u2060';
+    const script = buildAssScript([timedGroup('انتها\\', 0, 30)], RATE_30);
+    expect(dialogueTexts(script)).toEqual([`انتها\\${wordJoiner}`]);
   });
 
   it('builds a style-only script for no groups', () => {
@@ -377,6 +499,14 @@ describe('buildAssScript', () => {
     expectAssError(() => buildAssScript([timedGroup('سلام', 30, 30)], RATE_30));
   });
 
+  it('accepts the meaningful ASS encodings -1, 0 and 1', () => {
+    const group = timedGroup('سلام دنیا', 0, 30);
+    for (const encoding of [-1, 0, 1] as const) {
+      const script = buildAssScript([group], RATE_30, { style: { encoding } });
+      expect(script).toContain(`,165,${String(encoding)}`);
+    }
+  });
+
   it('rejects invalid style values', () => {
     const group = timedGroup('سلام دنیا', 0, 30);
     expect(
@@ -401,6 +531,9 @@ describe('buildAssScript', () => {
     expect(
       expectAssError(() => buildAssScript([group], RATE_30, { style: { primaryColour: 'red' } })),
     ).toContain('primaryColour');
+    expect(
+      expectAssError(() => buildAssScript([group], RATE_30, { style: { encoding: 7 as never } })),
+    ).toContain('encoding');
     expect(expectAssError(() => buildAssScript([group], RATE_30, { playResX: 0 }))).toContain(
       'playResX',
     );
