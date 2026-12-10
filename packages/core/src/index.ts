@@ -89,6 +89,15 @@ export type {
   PortType,
 } from './graph.js';
 export { NodeKindRegistry } from './registry.js';
+export {
+  COMPILE_ERROR_CODE,
+  compile,
+  compileReelShape,
+  compileStoryShape,
+  plannedNodeKinds,
+  plannedRegistry,
+} from './compile.js';
+export type { CompileOptions, CompileShapeEntry } from './compile.js';
 export type { LockHandle, Locks } from './locks.js';
 export { CompletePresetSchema, explainPreset, resolvePreset } from './preset.js';
 export type { PresetExplanation, PresetExplanationEntry, Resolved } from './preset.js';
