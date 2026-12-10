@@ -1,11 +1,11 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { toFrame } from '@cutroom/core';
-import type { Frame, Rate } from '@cutroom/core';
+import type { Rate } from '@cutroom/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { FrameServer, buildFrameDecodeArgs } from '../src/frames.js';
@@ -34,7 +34,6 @@ const SMALL_HEIGHT = 240;
 const SMALL_FRAME_COUNT = 90;
 const COLOUR_WIDTH = 128;
 const COLOUR_HEIGHT = 96;
-const COLOUR_FRAME_COUNT = 60;
 const FOUR_K_WIDTH = 3840;
 const FOUR_K_HEIGHT = 2160;
 const FOUR_K_FRAME_COUNT = 60;
@@ -200,6 +199,18 @@ function decodeAllFrameHashes(path: string, width: number, height: number): Prom
         rejectHashes(new Error(`sequential reference decode failed (${String(code)}): ${stderr}`));
       }
     });
+  });
+}
+
+/**
+ * Pauses the test so a decode is genuinely running before an abort.
+ *
+ * @param milliseconds - Delay in milliseconds.
+ * @returns Resolves after the delay.
+ */
+async function sleepMs(milliseconds: number): Promise<void> {
+  await new Promise<void>((resolveDelay) => {
+    setTimeout(resolveDelay, milliseconds);
   });
 }
 
@@ -537,6 +548,12 @@ describe('FrameServer on synthetic clips', () => {
     const frame = await server.getFrame(toFrame(1));
     expect(hashFrameBytes(frame.data)).toBe(expected);
     expect(server.cacheSize).toBeLessThanOrEqual(2);
+
+    server.clearCache();
+    expect(server.cacheSize).toBe(0);
+    expect(server.cachedFrames()).toEqual([]);
+    const afterClear = await server.getFrame(toFrame(1));
+    expect(hashFrameBytes(afterClear.data)).toBe(expected);
   }, 120_000);
 
   it('rejects invalid server options with CR-E3002', () => {
@@ -577,6 +594,35 @@ describe('FrameServer on synthetic clips', () => {
     await expect(
       rejectionCode(server.getFrame(toFrame(10), { signal: controller.signal })),
     ).resolves.toBe('CR-E2001');
+  }, 120_000);
+
+  it('a decode failure after a successful open throws CR-E2001', async () => {
+    const doomedPath = join(scratchDir, 'doomed.mp4');
+    copyFileSync(smallClip, doomedPath);
+    const server = new FrameServer(doomedPath);
+    await server.open();
+    // The probe already succeeded; replacing the bytes makes the next
+    // segment decode itself fail at the ffmpeg pipe.
+    writeFileSync(doomedPath, 'garbage, not media\n');
+    await expect(rejectionCode(server.getFrame(toFrame(0)))).resolves.toBe('CR-E2001');
+  }, 120_000);
+
+  it('a segment decode under a tiny memory cap throws CR-E9101', async () => {
+    const server = new FrameServer(smallClip, { memoryMb: 16 });
+    await expect(rejectionCode(server.getFrame(toFrame(0)))).resolves.toBe('CR-E9101');
+  }, 120_000);
+
+  it('aborting a running 4K segment decode throws CR-E2001', async () => {
+    const server = new FrameServer(fourKClip, {
+      cacheCapacity: 2,
+      segmentFrames: 30,
+      memoryMb: 2048,
+    });
+    const controller = new AbortController();
+    const promise = server.getFrame(toFrame(45), { signal: controller.signal });
+    await sleepMs(300);
+    controller.abort();
+    await expect(rejectionCode(promise)).resolves.toBe('CR-E2001');
   }, 120_000);
 
   it('200 random seeks on the 4K fixture return exact frames under the memory cap', async () => {
