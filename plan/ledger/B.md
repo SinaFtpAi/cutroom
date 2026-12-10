@@ -59,3 +59,6 @@ Formats:
 - 2026-12-10T08:28+03:30 Proposal: register P2.11 doctor finding codes (CR-E9110..CR-E9118, CR-E9122, CR-E9123, CR-E9125, CR-W9119, CR-W9120, CR-W9121, CR-W9124, CR-W9126) in packages/core/src/findings/registry.ts and regenerate docs/findings/ — packages/core is owned by Lane A — affects P2.11
 - 2026-12-10T08:38+03:30 DONE P2.11 merge=b6469b9 tests=COVERAGE_ENFORCE=1 pnpm --filter @cutroom/media test (188 passed) + pnpm --filter @cutroom/cli test (17 passed) + typecheck/lint + setup.sh --check-only --json -> pass
 - 2026-12-10T08:46+03:30 DONE P2.05 merge=51db4f7 tests=COVERAGE_ENFORCE=1 pnpm --filter @cutroom/media test (205 passed, 90.63% lines) + typecheck/lint/format:check -> pass
+- 2026-12-10T09:05+03:30 REVIEW P2.12 verdict=changes findings=10(1-blocker,4-major,5-minor) file=inline(r-p2-12)
+- 2026-12-10T09:05+03:30 FIX P2.12 round=1 sent=write outputs to ctx.tmpDir per executor contract, enforce matching part frame rates, deterministic sources.json path, CR-E3101 mismatch tests, PQ test and @real comment fix
+- 2026-12-10T09:46+03:30 DONE P2.12 merge=cd2395c tests=pnpm --filter @cutroom/nodes test (63 passed) + ingest.real.test.ts (9 passed) + typecheck/lint/format:check -> pass
