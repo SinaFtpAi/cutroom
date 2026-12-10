@@ -27,3 +27,6 @@ Formats:
 - 2026-12-10T03:40+03:30 START P2.10 worker=w-p2-10 worktree=/home/sina/projects/.worktrees/cutroom/t-P2.10
 - 2026-12-10T03:45+03:30 REVIEW P2.09 verdict=changes findings=10(2-blocker,8-minor) file=inline(r-p2-09)
 - 2026-12-10T03:45+03:30 FIX P2.09 round=1 sent=move deepfilternet/clearvoice to regular deps, shim torchaudio.backend for py3.12, run @real 0.2 LU check, stream sha256, deduplicate helpers
+- 2026-12-10T03:51+03:30 REVIEW P2.07 verdict=changes findings=3(1-blocker[external-licences],1-major,1-minor) file=inline(r-p2-07)
+- 2026-12-10T03:51+03:30 FIX P2.07 round=1 sent=assert exact finding codes CR-E2101/E2102/E2103/W2103 and pin default gemini model in tests
+- 2026-12-10T03:51+03:30 Proposal: register CR-E2101, CR-E2102, CR-E2103, CR-W2103 in packages/core/src/findings/registry.ts (Lane A) and record Python ML stack deps (torch, transformers, accelerate, ctranslate2, silero-vad, soundfile, pandas, scipy, numpy, pyyaml, nvidia-cublas-cu12/CUDA runtime wheels, deepfilternet==0.5.6) in plan/decisions.md + update scripts/licences.allow.json / check-licences.mjs (compound SPDX expressions, internal py/tools/* workspace packages in ignoredPackages, CUDA runtime wheels) — affects P2.07, P2.09, P2.10, and ci.sh licence gate
