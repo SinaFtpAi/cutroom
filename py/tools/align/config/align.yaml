@@ -1,0 +1,37 @@
+# Settings for `align`. Every tunable value lives here; the code only reads this file.
+
+model:
+  # wav2vec2 CTC model for Persian. This is the name whisperx picks for "fa" by default (its
+  # DEFAULT_ALIGN_MODELS_HF table), pinned here so a whisperx upgrade cannot change it silently.
+  name: jonatasgrosman/wav2vec2-large-xlsr-53-persian
+  language: fa
+  # Hugging Face cache for the model weights. Kept out of the repo.
+  cache_dir: ~/.cache/sina-tools/align
+
+runtime:
+  # cuda runs the model on the GPU. cpu works but is slow for a whole take.
+  device: cuda
+
+alignment:
+  # Seconds added before and after each transcript segment when the audio is cut for the model.
+  # Taraneh's segment edges drift a little, so a word at the edge can fall outside a bare window.
+  window_padding_seconds: 0.5
+  # A segment is kept only when the mean model score of its placed words reaches this value (0 to 1).
+  # Below it, the audio does not hold the text (silence, or a transcriber's repeated line): the
+  # segment keeps its old times and its words are flagged aligned: false. Calibrated on the full
+  # TXNE5265 transcript: 161 of 164 segments score 0.46 or more, and the 3 that fall below 0.3 are
+  # a silent segment and two repetition loops.
+  min_segment_score: 0.3
+  # true: a word with a character the model cannot read (English in Latin script, digits, symbols)
+  #   keeps its old times and is flagged aligned: false. Nothing from that word is sent to the model.
+  # false: those characters are dropped and the rest of the word is aligned. A word with nothing
+  #   left is flagged aligned: false.
+  vocab_fallback: true
+  # Zero-width characters inside Persian words. They have no sound, so they are removed before
+  # alignment. The output keeps the original word text.
+  ignored_characters:
+    - "\u200c"  # zero-width non-joiner (ZWNJ)
+    - "\u200d"  # zero-width joiner
+    - "\u0640"  # tatweel (kashida)
+  # Punctuation removed before alignment. It has no sound of its own, so it is not sent to the model.
+  strip_characters: "،؛؟.,!?:«»\"'()"

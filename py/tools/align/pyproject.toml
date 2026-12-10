@@ -1,0 +1,110 @@
+[project]
+name = "align"
+version = "0.1.0"
+description = "Forced alignment of known Persian text against audio, for per-word times in the sina_codes reels"
+requires-python = ">=3.12"
+dependencies = [
+  "cutroom-py",
+  # The unified workspace pins numpy below 2 for the torch 2.11 ABI (see
+  # voiceclean), so this must stay compatible with numpy>=1.26.
+  "numpy>=1.26,<2",
+  "pydantic>=2",
+  "pyyaml",
+  # Alignment model only: a wav2vec2 CTC model loaded through transformers
+  # and forced-aligned with the trellis/backtrack in align.backend. Studio
+  # used whisperx 3.8.6 for the same two calls, but whisperx pins
+  # torch~=2.8.0, torchvision~=0.23.0, numpy>=2.1 and huggingface-hub<1.0.0,
+  # which cannot resolve beside the workspace's torch 2.11.0 /
+  # transformers 5.x (depth[ml], mattehq[ml]); the direct backend keeps the
+  # workspace lock clean and reproduces the stored reel-15 times exactly
+  # (see the @real test in packages/nodes). Regular dependencies, not an
+  # extra: the frozen bridge command (architecture section 6) installs no
+  # extras, so the align operation needs the ML stack in the base install.
+  "torch>=2.11.0",
+  "transformers>=4.46",
+]
+
+[project.scripts]
+align = "align.cli:main"
+
+[dependency-groups]
+dev = ["ruff", "mypy", "pytest", "types-PyYAML"]
+
+# CUDA 12.6 wheels. torch 2.11 has its cu126 build on this index. explicit = true keeps every other
+# package on PyPI.
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.uv.sources]
+cutroom-py = { workspace = true }
+torch = { index = "pytorch-cu126" }
+torchaudio = { index = "pytorch-cu126" }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/align"]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+  "D203",   # conflicts with D211
+  "D213",   # conflicts with D212
+  "CPY001", # no per-file copyright headers in a personal project
+  "COM812", # conflicts with the formatter
+  "ISC001", # conflicts with the formatter
+]
+
+[tool.ruff.lint.per-file-ignores]
+# RUF001: the tests hold Persian text on purpose, whose letters look like Latin ones to ruff.
+"tests/**/*.py" = [
+  "S101", "PLR2004", "D", "ANN401", "SLF001", "INP001", "RUF001",
+  "S603", "S607", # tests spawn the interpreter and ffmpeg to make/check fixtures
+  "PLC0415", # a subprocess import check stays textual on purpose
+  "TC001", "TC003", # typing-only import moves add noise to test modules
+  "ARG001", "ARG005", "PLW0108", # fakes accept and ignore the real signature's arguments
+]
+
+[tool.ruff.lint.flake8-type-checking]
+runtime-evaluated-base-classes = ["pydantic.BaseModel"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.format]
+docstring-code-format = true
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+strict = true
+# The bridge models come from the workspace's cutroom_py package, which
+# ships no py.typed marker; pointing mypy at its source (relative to this
+# file) lets the strict run analyze those imports instead of skipping them.
+mypy_path = ["src", "../../cutroom_py/src"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = [
+  "torch", "torch.*", "transformers", "transformers.*",
+]
+ignore_missing_imports = true
+
+# ---------------------------------------------------------------- pytest
+# pythonpath only (no conftest.py): a conftest module name would collide
+# with the transcribe tool's when mypy scans the whole workspace at once.
+# pytest still puts the tests directory on sys.path for `tests/fakes.py`.
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"

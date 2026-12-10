@@ -93,6 +93,18 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
       }),
     },
   },
+  align: {
+    align: {
+      request: z.strictObject({
+        device: z.enum(['auto', 'cuda', 'cpu']).default('auto'),
+        allowCpuFallback: z.boolean().default(true),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
   takepick: {
     score: {
       request: z.strictObject({
