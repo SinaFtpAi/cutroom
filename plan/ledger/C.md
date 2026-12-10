@@ -28,3 +28,4 @@ Formats:
 - 2026-12-10T10:42+03:30 Proposal: Register P3.06 highlight-phrase error code in packages/core/src/findings/registry.ts (and generate docs/findings/CR-E5302.md) at P3 Gate: CR-E5302 (error, "Caption highlight phrase missing or empty", "Make sure every highlight phrase is non-empty and appears in the line text.") and switch dom.ts:187,197 + dom.test.ts:215-223 from CR-E1001 — owned by Lane A; P3.06 uses CR-E1001 fallback until registered — affects P3.06, P3 Gate.
 - 2026-12-10T18:46+0330 START P3.05 worker=ember-headless worktree=/home/sina/projects/.worktrees/cutroom/t-P3.05
 - 2026-12-10T20:09+0330 REVIEW P3.05 verdict=changes findings=12 file=ember/logs/review-P3.05-r0.md
+- 2026-12-10T20:09+0330 FIX P3.05 round=1 sent=see logs/P3.05.log
