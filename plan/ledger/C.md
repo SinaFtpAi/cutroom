@@ -29,3 +29,4 @@ Formats:
 - 2026-12-10T18:46+0330 START P3.05 worker=ember-headless worktree=/home/sina/projects/.worktrees/cutroom/t-P3.05
 - 2026-12-10T20:09+0330 REVIEW P3.05 verdict=changes findings=12 file=ember/logs/review-P3.05-r0.md
 - 2026-12-10T20:09+0330 FIX P3.05 round=1 sent=see logs/P3.05.log
+- 2026-12-10T20:17+0330 NOTE Root visual sign-off on P3.05 ASS golden sheet (tests/golden/ass/): inspected latin-highlight-inside-run.png, two-line-wrap-long-line.png, plain-persian.png — RTL order, Vazirmatn, ZWNJ, blue highlight, band box verified.
