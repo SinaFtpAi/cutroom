@@ -6,10 +6,10 @@ resolution-markers = [
     "python_full_version >= '3.15' and platform_machine == 'aarch64' and sys_platform == 'linux'",
     "(python_full_version >= '3.15' and platform_machine != 'aarch64' and sys_platform == 'linux') or (python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'linux')",
     "python_full_version >= '3.13' and python_full_version < '3.15' and sys_platform == 'darwin'",
-    "python_full_version < '3.13' and sys_platform == 'darwin'",
     "python_full_version >= '3.13' and python_full_version < '3.15' and platform_machine == 'aarch64' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and platform_machine == 'aarch64' and sys_platform == 'linux'",
     "(python_full_version >= '3.13' and python_full_version < '3.15' and platform_machine != 'aarch64' and sys_platform == 'linux') or (python_full_version >= '3.13' and python_full_version < '3.15' and sys_platform != 'darwin' and sys_platform != 'linux')",
+    "python_full_version < '3.13' and sys_platform == 'darwin'",
+    "python_full_version < '3.13' and platform_machine == 'aarch64' and sys_platform == 'linux'",
     "(python_full_version < '3.13' and platform_machine != 'aarch64' and sys_platform == 'linux') or (python_full_version < '3.13' and sys_platform != 'darwin' and sys_platform != 'linux')",
 ]
 
@@ -2441,14 +2441,11 @@ version = "0.1.0"
 source = { editable = "tools/voiceclean" }
 dependencies = [
     { name = "cutroom-py" },
+    { name = "deepfilternet" },
     { name = "numpy" },
     { name = "pydantic" },
     { name = "pyyaml" },
-]
-
-[package.optional-dependencies]
-deepfilter = [
-    { name = "deepfilternet" },
+    { name = "soundfile" },
     { name = "torch" },
     { name = "torchaudio" },
 ]
@@ -2461,14 +2458,14 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "cutroom-py", editable = "cutroom_py" },
-    { name = "deepfilternet", marker = "extra == 'deepfilter'", specifier = "==0.5.6" },
-    { name = "numpy", specifier = ">=1.22" },
+    { name = "deepfilternet", specifier = "==0.5.6" },
+    { name = "numpy", specifier = ">=1.22,<2" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pyyaml" },
-    { name = "torch", marker = "extra == 'deepfilter'" },
-    { name = "torchaudio", marker = "extra == 'deepfilter'" },
+    { name = "soundfile" },
+    { name = "torch", specifier = "==2.11.0" },
+    { name = "torchaudio", specifier = "==2.11.0" },
 ]
-provides-extras = ["deepfilter"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "types-pyyaml" }]
@@ -2478,12 +2475,8 @@ name = "voiceenhance"
 version = "0.1.0"
 source = { editable = "tools/voiceenhance" }
 dependencies = [
-    { name = "cutroom-py" },
-]
-
-[package.optional-dependencies]
-clearvoice = [
     { name = "clearvoice" },
+    { name = "cutroom-py" },
     { name = "numpy" },
     { name = "soundfile" },
     { name = "torch" },
@@ -2492,14 +2485,13 @@ clearvoice = [
 
 [package.metadata]
 requires-dist = [
-    { name = "clearvoice", marker = "extra == 'clearvoice'" },
+    { name = "clearvoice" },
     { name = "cutroom-py", editable = "cutroom_py" },
-    { name = "numpy", marker = "extra == 'clearvoice'", specifier = "<2" },
-    { name = "soundfile", marker = "extra == 'clearvoice'" },
-    { name = "torch", marker = "extra == 'clearvoice'", specifier = "==2.11.0", index = "https://download.pytorch.org/whl/cu126" },
-    { name = "torchaudio", marker = "extra == 'clearvoice'", specifier = "==2.11.0", index = "https://download.pytorch.org/whl/cu126" },
+    { name = "numpy", specifier = "<2" },
+    { name = "soundfile" },
+    { name = "torch", specifier = "==2.11.0", index = "https://download.pytorch.org/whl/cu126" },
+    { name = "torchaudio", specifier = "==2.11.0", index = "https://download.pytorch.org/whl/cu126" },
 ]
-provides-extras = ["clearvoice"]
 
 [[package]]
 name = "wcwidth"

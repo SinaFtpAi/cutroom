@@ -5,20 +5,22 @@ description = "Noise removal (DeepFilterNet 3) and a voice EQ chain (FFmpeg) for
 requires-python = ">=3.12"
 dependencies = [
     "cutroom-py",
-    "numpy>=1.22",
+    # The ML stack is a regular dependency because the frozen bridge
+    # command (uv run --frozen --project py/tools/<tool>) takes no
+    # --extra; imports stay lazy in denoise.py so schema generation
+    # never loads torch or DeepFilterNet. torch is pinned to 2.11.0
+    # (the CUDA 12.6 index build voiceenhance already uses) because
+    # the old 2.1.2 pin has no Python 3.12 wheels, and numpy stays
+    # below 2 for the torch 2.11 ABI. deepfilternet 0.5.6 imports the
+    # removed torchaudio.backend.common.AudioMetaData, shimmed in
+    # denoise.py.
+    "deepfilternet==0.5.6",
+    "numpy>=1.22,<2",
     "pydantic>=2",
     "pyyaml",
-]
-
-[project.optional-dependencies]
-# DeepFilterNet 3 and torch are heavy and only needed when a clean actually
-# runs; importing the bridge schemas must stay light (lazy ML imports).
-# torch is no longer pinned to 2.1.2: that build has no Python 3.12 wheels,
-# and the Cutroom workspace runs 3.12.
-deepfilter = [
-    "deepfilternet==0.5.6",
-    "torch",
-    "torchaudio",
+    "soundfile",
+    "torch==2.11.0",
+    "torchaudio==2.11.0",
 ]
 
 [project.scripts]

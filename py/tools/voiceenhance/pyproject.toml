@@ -5,13 +5,12 @@ description = "Speech enhancement: ClearerVoice-Studio MossFormer2_SE_48K on the
 requires-python = ">=3.12"
 dependencies = [
     "cutroom-py",
-]
-
-[project.optional-dependencies]
-# ClearVoice and CUDA torch are heavy (GPU lock, several GB) and only
-# needed when an enhancement actually runs; importing the bridge schemas
-# must stay light (lazy ML imports).
-clearvoice = [
+    # ClearVoice and CUDA torch are regular dependencies because the
+    # frozen bridge command (uv run --frozen --project
+    # py/tools/<tool>) takes no --extra; imports stay lazy in
+    # enhance.py so schema generation never loads them. Torch 2.11
+    # on purpose: the pytorch cu126 index has no torchaudio newer
+    # than 2.11.0, and torchaudio must match the torch build exactly.
     "clearvoice",
     "numpy<2",
     "soundfile",

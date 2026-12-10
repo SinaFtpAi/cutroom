@@ -7,6 +7,7 @@ export const packageName = '@cutroom/nodes' as const;
 
 export {
   VoiceCleanParamsSchema,
+  audioOperationFailure,
   createVoiceCleanNode,
   runAudioBridgeOperation,
   voiceCleanNode,

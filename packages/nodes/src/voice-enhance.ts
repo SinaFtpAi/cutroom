@@ -1,9 +1,9 @@
 import { runBridgeNode } from '@cutroom/bridge';
-import { CutroomError, type Asset, type NodeContext, type NodeKind } from '@cutroom/core';
+import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
 import { z } from 'zod';
 
 import type { AudioBridgeRunner } from './voice-clean.js';
-import { runAudioBridgeOperation } from './voice-clean.js';
+import { audioOperationFailure, runAudioBridgeOperation } from './voice-clean.js';
 
 /**
  * Params of the optional `voice-enhance` node kind, validated at
@@ -27,9 +27,12 @@ export type VoiceEnhanceBridgeRunner = AudioBridgeRunner;
 /**
  * Memory cap for one enhancement, in megabytes. The measured peak
  * VRAM for a 30 s take was 0.25 GiB (voiceenhance README); the cap
- * covers the torch CUDA runtime plus the model with headroom.
+ * covers the torch CUDA runtime plus the model with headroom. It
+ * must also clear torch's CUDA library mappings under the bridge
+ * runner's `prlimit --as` cap (the same reason as `voice-clean`:
+ * the CUDA build cannot import at 4 GiB), so it is 8 GiB.
  */
-const VOICE_ENHANCE_MEMORY_MB = 4096;
+const VOICE_ENHANCE_MEMORY_MB = 8192;
 
 /**
  * Bridge timeout for one enhancement, in milliseconds. Inference
@@ -68,13 +71,9 @@ export function createVoiceEnhanceNode(
     async execute(context: NodeContext<VoiceEnhanceParams>): Promise<{ enhanced: Asset }> {
       const input: Asset | undefined = context.inputs.audio;
       if (input === undefined) {
-        throw new CutroomError({
-          code: 'CR-E2001',
-          severity: 'error',
-          message:
-            'The voice-enhance node needs an audio input asset, but none was wired to its audio port.',
-          hint: 'Fix the node wiring or the tool inputs, then run the node again.',
-        });
+        throw audioOperationFailure(
+          'The voice-enhance node needs an audio input asset, but none was wired to its audio port.',
+        );
       }
       const enhanced = await runAudioBridgeOperation({
         tool: 'voiceenhance',

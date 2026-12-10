@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 
 import {
   runBridgeNode,
@@ -50,9 +51,15 @@ export type VoiceCleanBridgeRunner = AudioBridgeRunner;
  * Memory cap for one clean, in megabytes. The chain enhances 60 s
  * float chunks at 48 kHz (about 11 MB of audio) and keeps memory
  * flat on long takes, so the cap covers torch plus the model with
- * generous headroom (voiceclean README, chunking notes).
+ * generous headroom (voiceclean README, chunking notes). It must
+ * also clear torch's CUDA library mappings under the bridge
+ * runner's `prlimit --as` cap: the CUDA build fails to import at
+ * 4 GiB (``libtorch_cuda.so: failed to map segment``) and cuDNN
+ * fails to load its sublibrary during the first convolution at
+ * 8 GiB, while 16 GiB runs the real reel-15 clean, so the cap
+ * is 16 GiB (address space, not resident memory).
  */
-const VOICE_CLEAN_MEMORY_MB = 4096;
+const VOICE_CLEAN_MEMORY_MB = 16384;
 
 /**
  * Bridge timeout for one clean, in milliseconds. The runner default
@@ -126,13 +133,16 @@ function forwardBridgeLog(line: BridgeLogLine, log: Logger): void {
 /**
  * Builds the bridge process-failure error for one audio operation.
  *
- * The code is the registered bridge failure `CR-E2001`; the message
- * names the missing wiring or output so the user can fix the plan.
+ * Shared by `voice-clean` here and `voice-enhance` in its own file:
+ * both fail node wiring the same way, so the `CR-E2001` code, hint
+ * and shape live here once. The code is the registered bridge
+ * failure `CR-E2001`; the message names the missing wiring or
+ * output so the user can fix the plan.
  *
  * @param message - One sentence naming what went wrong.
  * @returns A CutroomError carrying the finding.
  */
-function audioOperationFailure(message: string): CutroomError {
+export function audioOperationFailure(message: string): CutroomError {
   return new CutroomError({
     code: 'CR-E2001',
     severity: 'error',
@@ -190,14 +200,31 @@ export async function runAudioBridgeOperation(options: AudioBridgeRunOptions): P
       `Python tool "${options.tool}" operation "${options.operation}" returned no "${options.outputName}" output.`,
     );
   }
-  const bytes = await readFile(outputPath);
-  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  // Stream the hash instead of reading the whole file: a cleaned
+  // reel take is about 193 MB (constitution C9, tests must not hold
+  // it in memory). Reading is the only async step here, and the
+  // size comes from stat so no byte is buffered twice.
+  const hash = createHash('sha256');
+  const stream = createReadStream(outputPath, { highWaterMark: 1024 * 1024 });
+  await new Promise<void>((resolveStream, rejectStream) => {
+    stream.on('data', (chunk: string | Buffer) => {
+      hash.update(chunk);
+    });
+    stream.on('end', () => {
+      resolveStream();
+    });
+    stream.on('error', (streamError: Error) => {
+      rejectStream(streamError);
+    });
+  });
+  const sha256 = hash.digest('hex');
+  const { size: byteCount } = await stat(outputPath);
   return {
     key: sha256,
     type: 'audio',
     path: outputPath,
     sha256,
-    bytes: bytes.length,
+    bytes: byteCount,
     producedBy: {
       node: options.kind,
       kind: options.kind,

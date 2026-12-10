@@ -47,11 +47,14 @@ const EXCERPT_LENGTH_SECONDS = 20;
 /**
  * Whether the frozen voiceclean project can import its ML stack.
  *
- * The heavy DeepFilterNet deps are an optional extra, so a checkout
- * synced without them cannot run a real clean; the case then skips
+ * The DeepFilterNet deps are regular dependencies (the frozen
+ * bridge command takes no `--extra`), so this probe exercises the
+ * torchaudio backend shim in `denoise.py` before importing
+ * `df.enhance`, exactly as a real clean does. A checkout synced
+ * without them still cannot run a real clean; the case then skips
  * individually like any other `@real` case whose fixture is absent.
  *
- * @returns True when `torch` and `df.enhance` import in the tool project.
+ * @returns True when the shimmed `df.enhance` and `torch` import.
  */
 function deepFilterAvailable(): boolean {
   const result = spawnSync(
@@ -63,7 +66,7 @@ function deepFilterAvailable(): boolean {
       'py/tools/voiceclean',
       'python',
       '-c',
-      'import df.enhance, torch',
+      'from voiceclean.denoise import _ensure_torchaudio_backend; _ensure_torchaudio_backend(); import df.enhance, torch',
     ],
     {
       cwd: repoRoot,
