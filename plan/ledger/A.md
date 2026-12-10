@@ -69,3 +69,5 @@ Formats:
 - 2026-12-10T00:31Z START P1.12 worker=w-p1-12 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.12
 - 2026-12-10T00:40Z REVIEW P1.10 verdict=changes findings=4(1blocker,3minor) file=pane:w1:p7Q
 - 2026-12-10T00:40Z FIX P1.10 round=1 sent=materialize cache-hit outputs via temp+rename (or hash check) instead of trusting pathExists(finalPath) + add stale-file regression test
+- 2026-12-10T00:45Z Ruling LA-9: Accept CR-E4302..CR-E4306 and CR-I4301 for executor/runstate/locks errors and info, and allow executor.ts (1055L) and locks.ts (542L) — keeps P1.10 within its Files list — low cost (can split scheduler/lock helpers later if needed).
+- 2026-12-10T00:45Z DONE P1.10 merge=e13a6b0 tests=5x core (391 passed each) + COVERAGE_ENFORCE=1 + pnpm -r test (433 core + all pkgs) -> pass
