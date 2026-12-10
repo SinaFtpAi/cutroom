@@ -40,7 +40,6 @@ import {
   punchNode,
 } from '../src/punch.js';
 import type {
-  AssertPunchOutputOptions,
   BuildPunchArgsOptions,
   PunchAnchor,
   PunchHeadTrack,
@@ -204,23 +203,32 @@ function brightCentroid(
   height: number,
 ): { x: number; y: number } {
   let brightCount = 0;
-  let sumX = 0;
-  let sumY = 0;
+  let weightSum = 0;
+  let weightedX = 0;
+  let weightedY = 0;
   for (let pixelY = 0; pixelY < height; pixelY += 1) {
     for (let pixelX = 0; pixelX < width; pixelX += 1) {
       const offset = (pixelY * width + pixelX) * 3;
       const red = frameBytes[offset] ?? 0;
       const green = frameBytes[offset + 1] ?? 0;
       const blue = frameBytes[offset + 2] ?? 0;
-      if ((red + green + blue) / 3 > 140) {
+      const average = (red + green + blue) / 3;
+      if (average > 140) {
         brightCount += 1;
-        sumX += pixelX;
-        sumY += pixelY;
       }
+      // Intensity-weighted centroid: a hard threshold biases the
+      // centre when a non-integer scale puts the ellipse edge at
+      // different sampling phases on opposite sides, while the
+      // intensity weights keep the symmetric lanczos and unsharp
+      // halos cancelling around the true centre.
+      const weight = Math.max(0, average - 80);
+      weightSum += weight;
+      weightedX += weight * pixelX;
+      weightedY += weight * pixelY;
     }
   }
   expect(brightCount).toBeGreaterThan(100);
-  return { x: sumX / brightCount, y: sumY / brightCount };
+  return { x: weightedX / weightSum, y: weightedY / weightSum };
 }
 
 /**
@@ -399,8 +407,7 @@ beforeAll(() => {
   // at (200, 300) on a dark background, the geq form of make.sh's
   // talking-head fixture reduced to one frame so generation stays fast.
   const facePng = join(scratchDir, 'face.png');
-  const inside =
-    'lt(pow((X-(200))/70\\,2)+pow((Y-(300))/110\\,2)\\,1)';
+  const inside = 'lt(pow((X-(200))/70\\,2)+pow((Y-(300))/110\\,2)\\,1)';
   generateMedia(
     [
       '-nostdin',
@@ -583,9 +590,7 @@ describe('punch node kind (P3.02)', () => {
       anchorShareForShot('centre', 0, undefined),
     );
     const track: IndexPunchHeadTrack = faceHeadTrack();
-    expect(indexAnchorShareForShot('head', 0, track)).toEqual(
-      anchorShareForShot('head', 0, track),
-    );
+    expect(indexAnchorShareForShot('head', 0, track)).toEqual(anchorShareForShot('head', 0, track));
     const guardOptions: IndexAssertPunchOutputOptions = {
       outputPath: '/media/punch.mp4',
       sourcePath: '/media/face.mp4',
@@ -706,7 +711,9 @@ describe('punch node kind (P3.02)', () => {
         anchorYShare: 0.1,
       }),
     ).toEqual({ width: 360, height: 640, x: 0, y: 0 });
-    // Fractional sizes round to whole pixels: 360/1.5 and 640/1.5.
+    // Fractional sizes round to whole pixels (360/1.5 = 240,
+    // 640/1.5 = 427), then snap down to even: 426 high at y=106, the
+    // snap ffmpeg's crop would otherwise apply silently for yuv420p.
     expect(
       punchCropRectangle({
         sourceWidth: SOURCE_WIDTH,
@@ -715,7 +722,7 @@ describe('punch node kind (P3.02)', () => {
         anchorXShare: 0.5,
         anchorYShare: 0.5,
       }),
-    ).toEqual({ width: 240, height: 427, x: 60, y: 107 });
+    ).toEqual({ width: 240, height: 426, x: 60, y: 106 });
     // The face-centre anchor at zoom 2 centres the window on the face.
     expect(
       punchCropRectangle({
@@ -750,9 +757,9 @@ describe('punch node kind (P3.02)', () => {
     expect(thrownFindingCode(() => punchCropRectangle({ ...base, sourceWidth: 0 }))).toBe(
       'CR-E3003',
     );
-    expect(
-      thrownFindingCode(() => punchCropRectangle({ ...base, sourceHeight: 640.5 })),
-    ).toBe('CR-E3003');
+    expect(thrownFindingCode(() => punchCropRectangle({ ...base, sourceHeight: 640.5 }))).toBe(
+      'CR-E3003',
+    );
   });
 
   it('resolves centre, manual and head anchor shares', () => {
@@ -850,7 +857,12 @@ describe('punch node kind (P3.02)', () => {
     expect(silent).not.toContain('0:a:0');
 
     const fourK = buildPunchArgs(
-      builderOptions({ inputWidth: 3840, inputHeight: 2160, sourceWidth: 3840, sourceHeight: 2160 }),
+      builderOptions({
+        inputWidth: 3840,
+        inputHeight: 2160,
+        sourceWidth: 3840,
+        sourceHeight: 2160,
+      }),
     );
     expect(fourK.filter((entry) => entry === '-threads').length).toBe(2);
     expect(fourK[fourK.indexOf('-threads') + 1]).toBe('2');
@@ -873,9 +885,7 @@ describe('punch node kind (P3.02)', () => {
     // and no tail left over or running past the last frame.
     expect(
       thrownFindingCode(() =>
-        buildPunchArgs(
-          withShots([{ startFrame: 5, endFrame: 60, zoom: 1, anchor: 'centre' }]),
-        ),
+        buildPunchArgs(withShots([{ startFrame: 5, endFrame: 60, zoom: 1, anchor: 'centre' }])),
       ),
     ).toBe('CR-E3003');
     expect(
@@ -899,9 +909,9 @@ describe('punch node kind (P3.02)', () => {
       ),
     ).toBe('CR-E3003');
     // A punch zoom below 1 would crop past the source edges.
-    expect(
-      thrownFindingCode(() => buildPunchArgs(withParamsZoom(parsed({}), 0.5))),
-    ).toBe('CR-E3003');
+    expect(thrownFindingCode(() => buildPunchArgs(withParamsZoom(parsed({}), 0.5)))).toBe(
+      'CR-E3003',
+    );
     // Head anchoring without a track, or without a shot-start entry.
     expect(
       thrownFindingCode(() =>
@@ -942,9 +952,9 @@ describe('punch node kind (P3.02)', () => {
   });
 
   it('rejects a zero frame count with CR-E3101', () => {
-    expect(thrownFindingCode(() => buildPunchArgs(builderOptions({ frameCount: toFrame(0) })))).toBe(
-      'CR-E3101',
-    );
+    expect(
+      thrownFindingCode(() => buildPunchArgs(builderOptions({ frameCount: toFrame(0) }))),
+    ).toBe('CR-E3101');
   });
 
   it('asserts output frames, size and codec post-encode, throwing CR-E3101', () => {
@@ -1099,15 +1109,15 @@ describe('punch node kind (P3.02)', () => {
 
     const assets = await punchNode.execute(ctx);
 
-    // Crop (60,107,240x427): the face centre maps to
-    // ((200-60)*360/240, (300-107)*640/427) = (210, 289.5).
+    // Crop (60,106,240x426) after the even snap: the face centre maps
+    // to ((200-60)*360/240, (300.5-106)*640/426 - 0.5) = (210, 291.7).
     const centroid = brightCentroid(
       frameRgbBytes(assets.video.path, 0, SOURCE_WIDTH, SOURCE_HEIGHT),
       SOURCE_WIDTH,
       SOURCE_HEIGHT,
     );
     expect(Math.abs(centroid.x - 210)).toBeLessThanOrEqual(2);
-    expect(Math.abs(centroid.y - 289.5)).toBeLessThanOrEqual(2);
+    expect(Math.abs(centroid.y - 291.7)).toBeLessThanOrEqual(2);
   }, 180_000);
 
   it('anchors on the head centre from the head track', async () => {

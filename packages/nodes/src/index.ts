@@ -80,6 +80,34 @@ export {
 } from './proxy.js';
 export type { BuildProxyArgsOptions, ProxyParams } from './proxy.js';
 export {
+  PUNCH_DEFAULT_UNSHARP,
+  PUNCH_MEMORY_MB,
+  PunchAnchorSchema,
+  PunchHeadTrackFrameSchema,
+  PunchHeadTrackSchema,
+  PunchParamsSchema,
+  PunchShotParamsSchema,
+  PunchUnsharpSchema,
+  anchorShareForShot,
+  assertPunchOutput,
+  buildPunchArgs,
+  createPunchNode,
+  punchCropRectangle,
+  punchNode,
+} from './punch.js';
+export type {
+  AssertPunchOutputOptions,
+  BuildPunchArgsOptions,
+  PunchAnchor,
+  PunchCropRectangle,
+  PunchCropRectangleOptions,
+  PunchHeadTrack,
+  PunchHeadTrackFrame,
+  PunchParams,
+  PunchShotParams,
+  PunchUnsharpParams,
+} from './punch.js';
+export {
   TRANSCRIBE_MEMORY_MB,
   TranscribeParamsSchema,
   createTranscribeNode,
