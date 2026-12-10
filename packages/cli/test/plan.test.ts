@@ -1,0 +1,238 @@
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { runCli } from '../src/index.js';
+
+import {
+  asArray,
+  asRecord,
+  captureCli,
+  makeTempDir,
+  parseEnvelopeJson,
+  removeTempDir,
+  repoRoot,
+  resultRecord,
+  writeWorkspaceFixture,
+} from './support.js';
+
+/**
+ * Runs `plan --json` once and returns the exit code, envelope and result.
+ *
+ * @param args - Plan arguments after the subcommand name.
+ * @param cwd - Working directory for the run.
+ * @returns The exit code, envelope and result record.
+ */
+async function planJson(
+  args: readonly string[],
+  cwd: string,
+): Promise<{
+  exitCode: number;
+  envelope: ReturnType<typeof parseEnvelopeJson>;
+  result: Record<string, unknown>;
+}> {
+  const captured = captureCli({ cwd });
+  const exitCode = await runCli(['plan', ...args, '--json'], captured.io);
+  const envelope = parseEnvelopeJson(captured.stdoutText());
+  return { exitCode, envelope, result: resultRecord(envelope) };
+}
+
+/**
+ * Reads the node summaries of a plan result as id/kind records.
+ *
+ * @param result - The plan result record.
+ * @returns The node records in plan order.
+ */
+function planNodes(result: Record<string, unknown>): Record<string, unknown>[] {
+  return asArray(result['nodes'], 'plan nodes').map((node, index) =>
+    asRecord(node, `plan node ${String(index)}`),
+  );
+}
+
+describe('cutroom plan', () => {
+  it('plans examples/reel-min into an enveloped node chain', async () => {
+    const { exitCode, envelope, result } = await planJson(['examples/reel-min'], repoRoot);
+    expect(exitCode).toBe(0);
+    expect(envelope.command).toBe('plan');
+    expect(envelope.ok).toBe(true);
+    expect(envelope.findings).toEqual([]);
+    expect(result['preset']).toBe('sina/reel');
+    expect(typeof result['edit']).toBe('string');
+
+    const nodes = planNodes(result);
+    expect(nodes.length).toBeGreaterThan(10);
+    expect(nodes[0]).toMatchObject({ id: 'ingest:source-A', kind: 'ingest' });
+    const edges = asArray(result['edges'], 'plan edges');
+    expect(edges.length).toBe(nodes.length - 1);
+    const targets = asArray(result['targets'], 'plan targets');
+    expect(targets).toHaveLength(1);
+    expect(result['explanation']).toBeUndefined();
+  });
+
+  it('plans a story without the reel-only nodes', async () => {
+    const { exitCode, result } = await planJson(['examples/story-min'], repoRoot);
+    expect(exitCode).toBe(0);
+    const nodeIds = planNodes(result).map((node) => String(node['id']));
+    expect(nodeIds.some((nodeId) => nodeId.startsWith('matte'))).toBe(false);
+    expect(nodeIds.some((nodeId) => nodeId.startsWith('head-track'))).toBe(false);
+    expect(nodeIds).toContain('cut-plan');
+  });
+
+  it('explains every node with --explain', async () => {
+    const { exitCode, result } = await planJson(
+      ['examples/reel-min', '--explain'],
+      repoRoot,
+    );
+    expect(exitCode).toBe(0);
+    const explanation = asArray(result['explanation'], 'plan explanation').map((entry, index) =>
+      asRecord(entry, `explanation ${String(index)}`),
+    );
+    expect(explanation).toHaveLength(planNodes(result).length);
+    for (const entry of explanation) {
+      expect(entry['decision']).toBe('will-run');
+      expect(typeof entry['message']).toBe('string');
+    }
+    const firstReasons = asArray(explanation[0]?.['reasons'], 'first reasons');
+    expect(firstReasons).toContainEqual({ kind: 'no-previous-result' });
+  });
+
+  it('narrows the plan to a --target node and its ancestors', async () => {
+    const full = await planJson(['examples/reel-min'], repoRoot);
+    const fullNodeIds = planNodes(full.result).map((node) => String(node['id']));
+
+    const { exitCode, result } = await planJson(
+      ['examples/reel-min', '--target', 'cut-plan'],
+      repoRoot,
+    );
+    expect(exitCode).toBe(0);
+    const targetedIds = planNodes(result).map((node) => String(node['id']));
+    expect(targetedIds).toContain('cut-plan');
+    expect(targetedIds).toContain('ingest:source-A');
+    expect(targetedIds.length).toBeLessThan(fullNodeIds.length);
+    const selected = asArray(result['selectedNodes'], 'selectedNodes').map(String);
+    expect(selected).toEqual(targetedIds);
+  });
+
+  it('rejects an unknown --target', async () => {
+    const { exitCode, envelope } = await planJson(
+      ['examples/reel-min', '--target', 'no-such-node'],
+      repoRoot,
+    );
+    expect(exitCode).toBe(1);
+    expect(envelope.findings.map((item) => item.code)).toContain('CR-E4204');
+  });
+
+  it('loads an external segments file before compiling', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        editYaml: [
+          'version: 1',
+          'kind: reel',
+          'preset: sina/reel',
+          'title: External segments plan',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: script.yaml',
+          'segments: segments.yaml',
+          'export:',
+          '  - reel',
+          '',
+        ].join('\n'),
+        extraFiles: {
+          'segments.yaml':
+            '- id: L01\n  source: A\n  in: 0.0\n  out: 4.2\n- id: L02\n  source: A\n  in: 5.0\n  out: 9.5\n',
+        },
+      });
+      const { exitCode, envelope, result } = await planJson([fixtureDir], fixtureDir);
+      expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
+      expect(planNodes(result).length).toBeGreaterThan(10);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('merges edit overrides into the preset before compiling', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      // An fps of 0 is invalid in a complete preset: the plan must fail
+      // while resolving the preset (CR-E1104), which proves the overrides
+      // layer reached resolvePreset instead of being dropped on the way.
+      writeWorkspaceFixture(fixtureDir, {
+        editYaml: [
+          'version: 1',
+          'kind: reel',
+          'preset: sina/reel',
+          'title: Bad overrides reel',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 4.2',
+          'export:',
+          '  - reel',
+          'overrides:',
+          '  format:',
+          '    fps: 0',
+          '',
+        ].join('\n'),
+      });
+      const { exitCode, envelope } = await planJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      expect(envelope.findings.map((item) => item.code)).toContain('CR-E1104');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports compile errors with their edit key path', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        editYaml: [
+          'version: 1',
+          'kind: reel',
+          'preset: sina/reel',
+          'title: Unknown source reel',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'segments:',
+          '  - id: L01',
+          '    source: Z',
+          '    in: 0.0',
+          '    out: 4.2',
+          'export:',
+          '  - reel',
+          '',
+        ].join('\n'),
+      });
+      const { exitCode, envelope } = await planJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      const compileFinding = envelope.findings.find((item) => item.code === 'CR-E4601');
+      expect(compileFinding?.location?.keyPath).toBe('segments[0].source');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports a missing edit path', async () => {
+    const missingPath = join(makeTempDir(), 'no-such-edit');
+    const { exitCode, envelope } = await planJson([missingPath], repoRoot);
+    expect(exitCode).toBe(1);
+    expect(envelope.findings.map((item) => item.code)).toEqual(['CR-E8002']);
+  });
+
+  it('prints the numbered node list in human mode', async () => {
+    const captured = captureCli({ cwd: repoRoot });
+    const exitCode = await runCli(['plan', 'examples/reel-min'], captured.io);
+    expect(exitCode).toBe(0);
+    const output = captured.stdoutText();
+    expect(output).toContain('1. ingest:source-A (ingest)');
+    expect(output).toContain('plan: ok');
+  });
+});

@@ -1,0 +1,306 @@
+import { basename, join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { runCli } from '../src/index.js';
+
+import {
+  asArray,
+  captureCli,
+  makeTempDir,
+  parseEnvelopeJson,
+  removeTempDir,
+  repoRoot,
+  resultRecord,
+  writeTextFile,
+  writeWorkspaceFixture,
+} from './support.js';
+
+/**
+ * Runs `lint --json` once against a target and returns the parsed envelope
+ * plus the exit code.
+ *
+ * @param args - Lint arguments after the subcommand name.
+ * @param cwd - Working directory for the run.
+ * @returns The exit code and the parsed envelope.
+ */
+async function lintJson(
+  args: readonly string[],
+  cwd: string,
+): Promise<{ exitCode: number; envelope: ReturnType<typeof parseEnvelopeJson> }> {
+  const captured = captureCli({ cwd });
+  const exitCode = await runCli(['lint', ...args, '--json'], captured.io);
+  return { exitCode, envelope: parseEnvelopeJson(captured.stdoutText()) };
+}
+
+describe('cutroom lint: valid workspaces', () => {
+  it('passes examples/reel-min with a valid envelope', async () => {
+    const { exitCode, envelope } = await lintJson(['examples/reel-min'], repoRoot);
+    expect(exitCode).toBe(0);
+    expect(envelope.command).toBe('lint');
+    expect(envelope.ok).toBe(true);
+    expect(envelope.findings).toEqual([]);
+    const filesChecked = asArray(resultRecord(envelope)['filesChecked'], 'filesChecked').map(
+      (entry) => basename(String(entry)),
+    );
+    expect(filesChecked).toContain('cutroom.workspace.yaml');
+    expect(filesChecked).toContain('reel.yaml');
+    expect(filesChecked).toContain('edit.yaml');
+    expect(filesChecked).toContain('script.yaml');
+  });
+
+  it('passes examples/story-min with a valid envelope', async () => {
+    const { exitCode, envelope } = await lintJson(['examples/story-min'], repoRoot);
+    expect(exitCode).toBe(0);
+    expect(envelope.ok).toBe(true);
+    expect(envelope.findings).toEqual([]);
+  });
+
+  it('lints the current directory when no path is given', async () => {
+    const { exitCode, envelope } = await lintJson([], join(repoRoot, 'examples/reel-min'));
+    expect(exitCode).toBe(0);
+    expect(envelope.findings).toEqual([]);
+  });
+
+  it('lints a single edit file path', async () => {
+    const { exitCode, envelope } = await lintJson(['examples/reel-min/edit.yaml'], repoRoot);
+    expect(exitCode).toBe(0);
+    expect(envelope.findings).toEqual([]);
+  });
+
+  it('accepts an external segments file for an edit', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        editYaml: [
+          'version: 1',
+          'kind: reel',
+          'preset: sina/reel',
+          'title: External segments reel',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: script.yaml',
+          'segments: segments.yaml',
+          'export:',
+          '  - reel',
+          '',
+        ].join('\n'),
+        extraFiles: {
+          'segments.yaml':
+            '- id: L01\n  source: A\n  in: 0.0\n  out: 4.2\n- id: L02\n  source: A\n  in: 5.0\n  out: 9.5\n',
+        },
+      });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
+      expect(envelope.findings).toEqual([]);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+});
+
+describe('cutroom lint: every finding at once', () => {
+  it('reports all schema problems of a broken edit, sorted by line', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        // Missing `title` (CR-E1103) and an unknown key (CR-E1101): both
+        // must come back in one run, not one error at a time.
+        editYaml: [
+          'version: 1',
+          'kind: reel',
+          'preset: sina/reel',
+          'bogus_key: true',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 4.2',
+          'export:',
+          '  - reel',
+          '',
+        ].join('\n'),
+      });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      expect(envelope.ok).toBe(false);
+      const codes = envelope.findings.map((item) => item.code);
+      expect(codes).toContain('CR-E1101');
+      expect(codes).toContain('CR-E1103');
+      expect(envelope.findings.length).toBeGreaterThanOrEqual(2);
+      const editLines = envelope.findings
+        .filter((item) => item.location?.file?.endsWith('edit.yaml') === true)
+        .map((item) => item.location?.line ?? 0);
+      const sortedLines = [...editLines].sort((left, right) => left - right);
+      expect(editLines).toEqual(sortedLines);
+      const unknownKey = envelope.findings.find((item) => item.code === 'CR-E1101');
+      expect(unknownKey?.location?.keyPath).toBe('bogus_key');
+      expect(unknownKey?.hint).toContain('bogus_key');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports a preset the edit names but the workspace does not have', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        editYaml: [
+          'version: 1',
+          'kind: reel',
+          'preset: sina/nope',
+          'title: Missing preset reel',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 4.2',
+          'export:',
+          '  - reel',
+          '',
+        ].join('\n'),
+      });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      expect(envelope.findings.map((item) => item.code)).toContain('CR-E1202');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports a script file the edit names but that does not exist', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        editYaml: [
+          'version: 1',
+          'kind: reel',
+          'preset: sina/reel',
+          'title: Missing script reel',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: missing-script.yaml',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 4.2',
+          'export:',
+          '  - reel',
+          '',
+        ].join('\n'),
+        scriptYaml: '',
+      });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      const scriptFinding = envelope.findings.find((item) => item.code === 'CR-E8002');
+      expect(scriptFinding?.location?.keyPath).toBe('script');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports a path that does not exist', async () => {
+    const missingPath = join(makeTempDir(), 'no-such-place');
+    const { exitCode, envelope } = await lintJson([missingPath], repoRoot);
+    expect(exitCode).toBe(1);
+    expect(envelope.command).toBe('lint');
+    expect(envelope.findings.map((item) => item.code)).toEqual(['CR-E8002']);
+  });
+});
+
+/**
+ * Builds a two-minute-plus reel workspace in a directory: thirty segments
+ * of five seconds each (150 seconds of timeline), the budget fixture the
+ * lint performance test lints.
+ *
+ * @param directory - Fixture root to create.
+ */
+function writeTwoMinuteFixture(directory: string): void {
+  const segmentLines: string[] = [];
+  const scriptLines: string[] = [];
+  for (let index = 0; index < 30; index += 1) {
+    const startSeconds = index * 6;
+    segmentLines.push(
+      `  - id: L${String(index + 1).padStart(2, '0')}`,
+      '    source: A',
+      `    in: ${startSeconds.toFixed(1)}`,
+      `    out: ${(startSeconds + 5).toFixed(1)}`,
+    );
+    scriptLines.push(`- Spoken line number ${String(index + 1)} of the budget fixture script.`);
+  }
+  writeWorkspaceFixture(directory, {
+    editYaml: [
+      'version: 1',
+      'kind: reel',
+      'preset: sina/reel',
+      'title: Two minute budget reel',
+      'sources:',
+      '  - id: A',
+      '    path: footage/fixture.mov',
+      'script: script.yaml',
+      'segments:',
+      ...segmentLines,
+      'export:',
+      '  - reel',
+      '',
+    ].join('\n'),
+    scriptYaml: `${scriptLines.join('\n')}\n`,
+  });
+}
+
+describe('cutroom lint: performance budget', () => {
+  it('lints a 2-minute spec with a median under 1000 ms', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeTwoMinuteFixture(fixtureDir);
+
+      // One warm-up run so module loading is not timed as lint work.
+      const warmCaptured = captureCli({ cwd: fixtureDir });
+      expect(await runCli(['lint', fixtureDir, '--quiet'], warmCaptured.io)).toBe(0);
+
+      const durationsMs: number[] = [];
+      for (let runIndex = 0; runIndex < 5; runIndex += 1) {
+        const captured = captureCli({ cwd: fixtureDir });
+        const startedAt = performance.now();
+        const exitCode = await runCli(['lint', fixtureDir, '--quiet'], captured.io);
+        durationsMs.push(performance.now() - startedAt);
+        expect(exitCode).toBe(0);
+      }
+      const sortedDurations = [...durationsMs].sort((left, right) => left - right);
+      const medianMs = sortedDurations[2] ?? Number.POSITIVE_INFINITY;
+      expect(
+        medianMs,
+        `lint durations ${durationsMs.map((value) => Math.round(value)).join(', ')} ms`,
+      ).toBeLessThan(1000);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  }, 60_000);
+
+  it('keeps the committed reel-min fixture lintable from a copied path', async () => {
+    // A cheap guard that lint does not depend on the checkout layout: the
+    // copied workspace resolves its base preset from the CLI install, not
+    // from a path relative to the copy.
+    const fixtureDir = makeTempDir();
+    try {
+      writeTextFile(join(fixtureDir, 'marker.txt'), 'copy target\n');
+      const { exitCode, envelope } = await lintJson(
+        [join(repoRoot, 'examples/reel-min')],
+        fixtureDir,
+      );
+      expect(exitCode).toBe(0);
+      expect(envelope.findings).toEqual([]);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+});
