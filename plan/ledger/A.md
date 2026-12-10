@@ -63,3 +63,6 @@ Formats:
 - 2026-12-10T00:02Z DONE P1.09 merge=e1f3d23 tests=COVERAGE_ENFORCE=1 core (319 passed, 96.53% lines/93.45% branches) && pnpm -r test (353 core + all pkgs) -> pass
 - 2026-12-10T00:04Z START P1.10 worker=w-p1-10 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.10
 - 2026-12-10T00:04Z START P1.11 worker=w-p1-11 worktree=/home/sina/projects/.worktrees/cutroom/t-P1.11
+- 2026-12-10T00:29Z REVIEW P1.11 verdict=changes findings=13(4major,9minor) file=pane:w1:p7H
+- 2026-12-10T00:29Z Ruling LA-8: Accept P1.11 v0 compiler choices (1) compile() is pure so caller/CLI loads external segments files and merges edit overrides before compile, (2) story takes-gate triggers on explicit takes/choices since PresetSchema has no takes key, (3) compile(edit, resolvedPreset, { editDir, workspace? }) signature, (4) path-string sha256 placeholder for external sources until P2 ingest hashes media bytes, (5) compile.ts at 1395L — keeps P1.11 pure and matches frozen schemas — low cost (P1.12 uses CompileOptions directly; P2 replaces placeholder hash).
+- 2026-12-10T00:29Z DONE P1.11 merge=4ad6aa0 tests=COVERAGE_ENFORCE=1 core (395 passed, 96.53% lines/91.92% branches) && pnpm -r test/typecheck/lint && format:check -> pass
