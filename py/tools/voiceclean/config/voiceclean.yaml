@@ -1,0 +1,45 @@
+# Settings for `voiceclean`. Every tunable value lives here; the code only reads this file.
+
+output:
+  # Rate the whole chain runs at. DeepFilterNet 3 is trained at 48 kHz, so it must stay 48000.
+  sample_rate: 48000
+  # 32 bit float wav. Float keeps peaks above 0 dBFS (the chain adds ~8 dB) instead of clipping.
+  codec: pcm_f32le
+  channels: 1
+
+deepfilter:
+  # Pretrained model name; the library downloads it once into its own cache.
+  model: DeepFilterNet3
+  # Seconds of audio enhanced at a time. Keeps memory flat on long takes (28 min is about 80 M samples).
+  chunk_s: 60.0
+  # Each chunk reaches this far into its neighbours; the overlap is crossfaded linearly.
+  # Must stay below half of chunk_s.
+  overlap_s: 1.0
+  # Largest noise reduction in dB. null means the model's default (no limit).
+  attenuation_limit_db: null
+  # Logging level of the DeepFilterNet library.
+  log_level: WARNING
+
+filters:
+  # Removes rumble below this frequency.
+  highpass_hz: 80
+  # Peaking or shelving bands, in order. width_type: q (Q factor), h (Hz) or o (octaves).
+  equalizers:
+    - { frequency_hz: 250, width_type: q, width: 1, gain_db: -2 }
+    - { frequency_hz: 3500, width_type: q, width: 1.2, gain_db: 3 }
+    - { frequency_hz: 9000, width_type: h, width: 0.7, gain_db: 2 }
+  compressor:
+    threshold_db: -28
+    ratio: 3
+    attack_ms: 8
+    release_ms: 120
+    makeup_db: 6
+  # 0 to 1: how hard sibilants are reduced.
+  deesser_intensity: 0.3
+
+loudnorm:
+  # Off for a single take. Turn it on for the final mix (or with `voiceclean run --loudnorm`).
+  enabled: false
+  target_lufs: -14
+  true_peak: -1.0
+  lra: 11

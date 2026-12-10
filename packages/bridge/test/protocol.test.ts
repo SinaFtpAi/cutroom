@@ -39,6 +39,7 @@ describe('@cutroom/bridge protocol (architecture section 6)', () => {
       outputs: Record<string, string>;
       findings: Finding[];
       tool_version: string;
+      stderrTail?: readonly string[] | undefined;
     }>();
     const finding: Finding = {
       code: 'CR-E2001',

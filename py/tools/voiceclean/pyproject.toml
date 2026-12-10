@@ -1,0 +1,49 @@
+[project]
+name = "voiceclean"
+version = "0.1.0"
+description = "Noise removal (DeepFilterNet 3) and a voice EQ chain (FFmpeg) for the sina_codes takes"
+requires-python = ">=3.12"
+dependencies = [
+    "cutroom-py",
+    # The ML stack is a regular dependency because the frozen bridge
+    # command (uv run --frozen --project py/tools/<tool>) takes no
+    # --extra; imports stay lazy in denoise.py so schema generation
+    # never loads torch or DeepFilterNet. torch is pinned to 2.11.0
+    # (the CUDA 12.6 index build voiceenhance already uses) because
+    # the old 2.1.2 pin has no Python 3.12 wheels, and numpy stays
+    # below 2 for the torch 2.11 ABI. deepfilternet 0.5.6 imports the
+    # removed torchaudio.backend.common.AudioMetaData, shimmed in
+    # denoise.py.
+    "deepfilternet==0.5.6",
+    "numpy>=1.22,<2",
+    "pydantic>=2",
+    "pyyaml",
+    "soundfile",
+    "torch==2.11.0",
+    "torchaudio==2.11.0",
+]
+
+[project.scripts]
+voiceclean = "voiceclean.cli:main"
+
+[dependency-groups]
+dev = ["types-PyYAML"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/voiceclean"]
+
+[tool.uv.sources]
+cutroom-py = { workspace = true }
+
+# The workspace root syncs only cutroom-py, so pytest needs the
+# sources on sys.path when this tool's tests run from the root
+# project; inside the tool's own frozen project the same files
+# are found through the environment. This replaces the per-tool
+# conftest sys.path shim, whose bare "conftest" module names
+# collide when mypy checks several tools in one run.
+[tool.pytest.ini_options]
+pythonpath = ["src"]

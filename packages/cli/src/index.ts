@@ -10,11 +10,4 @@ export type { CliCommand, CliFlag, ExitCode } from './commands.js';
 export { exitCodeForFindings } from './exit.js';
 export { main, runCli } from './main.js';
 export { renderOutcome, sortFindings } from './render.js';
-export type {
-  CliIO,
-  CommandContext,
-  CommandOutcome,
-  RenderOptions,
-  SetupCheckOutput,
-  SetupCheckRunner,
-} from './render.js';
+export type { CliIO, CommandContext, CommandOutcome, RenderOptions } from './render.js';

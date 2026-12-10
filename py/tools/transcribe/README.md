@@ -1,0 +1,161 @@
+# transcribe
+
+Persian (Farsi) speech to text with a timestamp on every word, for cutting the
+reels. It reads any audio or video file (a 4K `.mov` straight from the camera
+works) and writes JSON:
+
+```json
+{
+  "source": "take-03.mov",
+  "engine": "taraneh",
+  "model": "areffarhadi/Taraneh-WLarge",
+  "duration": 184.52,
+  "segments": [
+    {
+      "start": 3.1,
+      "end": 5.4,
+      "text": "دولوپر می‌گه پروژه آماده‌ست",
+      "words": [{ "text": "دولوپر", "start": 3.18, "end": 3.62 }]
+    }
+  ],
+  "words": [{ "text": "دولوپر", "start": 3.18, "end": 3.62 }]
+}
+```
+
+## The model: Taraneh-WLarge
+
+Chosen on 2026-10-12 as the best openly available Persian model for this job:
+
+- **Accuracy.** Whisper large-v3 fine-tuned on about 1,560 hours of Persian
+  ([Taraneh-ASR](https://github.com/areffarhadi/persian-asr), MIT). Reported
+  WER: 3.86% on FLEURS, 3.34% on Common Voice, 13.42% on a YouTube set, and
+  18.00% on PSRB, a benchmark it never saw in training. For comparison, the
+  [PSRB paper](https://arxiv.org/pdf/2505.21230) measured 19.30% for the best
+  commercial Persian system and 33.93% for faster-whisper. The scores come from
+  different papers with different text normalization, so they are a guide, not
+  an exact ranking.
+- **Word timing built in.** Its forced alignment reads two of the decoder's
+  attention heads and reports about 38 ms mean error per word on FarsDat.
+  That timing is what the cut and the animations hang on.
+- **Others considered.** BuzzASR's Persian Whisper reports good Common Voice
+  numbers, and navidved's Gooya tops a community leaderboard, but neither
+  published as many results, and we found no word aligner for either. Qwen3-ASR
+  models (including Taraneh's own) scored lower on every set.
+
+**Open risk: English terms.** The papers say nothing about code switching.
+A Persian model may write "PowerShell" as «پاورشل». Two guards:
+
+1. [`config/glossary.yaml`](config/glossary.yaml) maps Persian spellings of
+   tech terms back to Latin script, keeping the word timing. Add any spelling
+   a transcript gets wrong.
+2. `transcribe bakeoff` runs plain Whisper large-v3 on the same file, which
+   often keeps English in Latin script, so the two can be compared on your
+   own voice before you commit to one.
+
+The Taraneh code is used from its repository at a pinned commit (see
+`config/transcribe.yaml`), not copied here, because the repository states a
+license for the models but not for the code.
+
+## Setup (inside WSL, once)
+
+Needs Python 3.11 to 3.13, `git`, FFmpeg and [uv](https://docs.astral.sh/uv/).
+An NVIDIA GPU makes it much faster but is not required.
+
+```bash
+sudo apt install ffmpeg git
+cd system/tools/transcribe
+uv sync              # cloud engine only (gemini, no GPU or torch)
+uv sync --extra fast # local engines (includes --extra local; or use --extra local alone); CTranslate2 decoding; add --extra baseline for the Whisper large-v3 comparison
+```
+
+The first run clones the Taraneh code and downloads the model (about 3 GB)
+into `~/.cache`. With `--extra fast` installed, it also converts the model to
+CTranslate2 once (about 3 GB more, in
+`~/.cache/sina-transcribe/ct2/areffarhadi--Taraneh-WLarge-float16`). A run
+prints `Converting ... to CTranslate2 (one time)` the first time and nothing
+after that. If you see `CTranslate2 conversion failed`, the run carries on
+with the slower Transformers decoder; delete that folder and run again.
+
+**CUDA libraries.** torch in this env ships CUDA 13, but CTranslate2 (the
+fast Taraneh path and the Whisper baseline) is built for CUDA 12 and needs
+`libcublas.so.12`. Both extras therefore install the `nvidia-cublas-cu12`
+wheel, and the tool loads it from the env on its own
+(`src/transcribe/cudalibs.py`), so no `LD_LIBRARY_PATH` or system CUDA
+install is needed. A `libcublas.so.12 not found` error means the extras are
+missing: run `uv sync --extra fast --extra baseline` again.
+
+## Use
+
+```bash
+# One file, transcript next to it (take-03.json):
+uv run transcribe run ~/videos/01-wsl/footage/take-03.mov
+
+# Choose the output or the engine:
+uv run transcribe run take-03.mov -o out/take-03.json --engine whisper
+
+# Compare both engines on the same clip (writes both JSONs and a side by side report):
+uv run transcribe bakeoff test-10s.mov -o bakeoff/
+```
+
+**First real run (2026-10-13), about 28 minutes of Sina's takes:** Taraneh's
+Persian is accurate and its word times are usable for cutting. English terms
+often come out in Persian script, so the glossary matters; add each new
+spelling a transcript gets wrong. The Whisper baseline could not be downloaded
+at the time; Taraneh stays the engine. When Hugging Face is slow, run with
+`HF_HUB_OFFLINE=1` once the models are cached.
+
+**2026-11-14:** the CTranslate2 path works now (it had always fallen back to
+Transformers) and `bakeoff` runs both engines on the GPU. On a 20 s clip of
+reel 07, Taraneh gives the same text on both decoders in about half the time
+(9.4 s against 18.3 s, model loading included). Whisper large-v3 got more
+words wrong («سو یوزم», «ساید»), so Taraneh stays the engine.
+
+## Cloud engine: gemini (no GPU)
+
+The `gemini` engine sends the audio through OpenRouter to
+`google/gemini-3.8-flash` (set as `model` in the `gemini:` block of
+[`config/transcribe.yaml`](config/transcribe.yaml)) in one call and returns timed
+phrases. It needs no GPU, torch or downloaded weights, so it runs on a plain CPU
+server; Siavash uses this engine.
+
+```bash
+uv run transcribe run <file> --engine gemini -o <out.json>
+```
+
+The key comes from the `OPENROUTER_API_KEY` environment variable or from
+`system/tools/openrouter/.env`; it never goes in the YAML. Only mono MP3 audio is
+uploaded (no video, no GPS metadata). Audio longer than `max_audio_s` (1200 s)
+is refused; split it first. Word times are phrase spans shared out by word
+length, so cut on phrase edges or run `system/tools/align` for exact word times.
+`--model <id>` overrides the configured model for that run (gemini engine only).
+
+## How it works
+
+1. **Audio:** FFmpeg decodes the file to 16 kHz mono.
+2. **Speech detection:** Silero VAD finds where you speak, so silence never
+   reaches the model (silence is where Whisper style models invent words).
+3. **Segments:** spans with short pauses between them are decoded together
+   for context, always under Whisper's 30 second window.
+4. **Recognition:** each segment is transcribed (CTranslate2 when the `fast`
+   extra is installed, else Transformers), then aligned word by word.
+5. **Glossary:** Persian spellings of tech terms become Latin script.
+6. **Output:** word times are shifted to seconds from the start of the file.
+
+Settings (VAD sensitivity, segment length, model, GPU precision) live in
+[`config/transcribe.yaml`](config/transcribe.yaml).
+
+## Development
+
+```bash
+uv sync --group dev
+uv run ruff check . && uv run ruff format --check . && uv run mypy src tests
+uv run pytest --cov
+```
+
+Unit tests cover everything except the local model wrappers (`vad.py` and the
+local engines), which need the downloaded weights and are checked with
+`transcribe bakeoff`. Tests for the gemini engine need no key and no network.
+
+## Notes moved from sina_codes memory
+
+- Test local transcription on a real Sina clip before reporting quality. Check Persian accuracy, English terms in Latin and word timing. If local results are poor, recommend a speech-to-text API only after testing it (Sina, 2026-10-12).

@@ -23,6 +23,7 @@ interface LicenceAllowList {
   allowedLicences: string[];
   bannedPackagePatterns: string[];
   ignoredPackages: string[];
+  packageLicences: Record<string, string>;
 }
 
 /** One licence violation reported by the pure checkers. */
@@ -79,10 +80,22 @@ function asStringArray(value: unknown, label: string): string[] {
  */
 function parseAllowList(value: unknown): LicenceAllowList {
   const record = asRecord(value, 'licences.allow.json');
+  const packageLicencesRecord =
+    record.packageLicences === undefined
+      ? {}
+      : asRecord(record.packageLicences, 'licences.allow.json packageLicences');
+  const packageLicences: Record<string, string> = {};
+  for (const [name, expression] of Object.entries(packageLicencesRecord)) {
+    if (typeof expression !== 'string') {
+      throw new Error(`licences.allow.json packageLicences.${name} must be a string`);
+    }
+    packageLicences[name] = expression;
+  }
   return {
     allowedLicences: asStringArray(record.allowedLicences, 'allowedLicences'),
     bannedPackagePatterns: asStringArray(record.bannedPackagePatterns, 'bannedPackagePatterns'),
     ignoredPackages: asStringArray(record.ignoredPackages, 'ignoredPackages'),
+    packageLicences,
   };
 }
 
@@ -297,6 +310,125 @@ describe('checkPythonLicences', () => {
         allowList,
       ),
     ).toEqual([]);
+  });
+
+  it('ignores first-party py/tools workspace packages with no stated licence', async () => {
+    const checker = await loadLicenceCheckerModule();
+    for (const name of ['align', 'cutroom-echo', 'depth', 'mattehq', 'transcribe', 'voiceclean']) {
+      expect(
+        checker.checkPythonLicences(
+          [{ Name: name, Version: '0.1.0', License: 'UNKNOWN' }],
+          allowList,
+        ),
+        name,
+      ).toEqual([]);
+    }
+  });
+
+  it('passes packages checked by their recorded licence in packageLicences', async () => {
+    const checker = await loadLicenceCheckerModule();
+    expect(
+      checker.checkPythonLicences(
+        [
+          {
+            Name: 'numpy',
+            Version: '1.26.4',
+            License: 'BSD License; Copyright (c) 2005-2023, NumPy Developers. All rights reserved.',
+          },
+          {
+            Name: 'pandas',
+            Version: '2.3.3',
+            License: 'BSD 3-Clause License   Copyright (c) 2008-2011, AQR Capital Management, LLC.',
+          },
+          {
+            Name: 'scipy',
+            Version: '1.17.1',
+            License: 'BSD License; Copyright (c) 2001-2002 Enthought, Inc.',
+          },
+          { Name: 'DeepFilterLib', Version: '0.5.6', License: 'UNKNOWN' },
+          { Name: 'cuda-toolkit', Version: '12.6.3', License: 'UNKNOWN' },
+          { Name: 'soxr', Version: '1.2.0', License: 'LGPL-2.1-or-later' },
+        ],
+        allowList,
+      ),
+    ).toEqual([]);
+  });
+
+  it('still fails a package whose recorded licence is GPL, AGPL or non-commercial', async () => {
+    const checker = await loadLicenceCheckerModule();
+    for (const recorded of ['GPL-3.0-only', 'AGPL-3.0-only', 'CC-BY-NC-4.0']) {
+      const bannedAllowList: LicenceAllowList = {
+        ...allowList,
+        packageLicences: { ...allowList.packageLicences, numpy: recorded },
+      };
+      const violations = checker.checkPythonLicences(
+        [
+          {
+            Name: 'numpy',
+            Version: '1.26.4',
+            License: 'BSD License; Copyright (c) 2005-2023, NumPy Developers.',
+          },
+        ],
+        bannedAllowList,
+      );
+      expect(violations, recorded).toHaveLength(1);
+      expect(violations[0]?.packageName, recorded).toBe('numpy');
+      expect(violations[0]?.licence, recorded).toBe(recorded);
+    }
+  });
+
+  it('passes compound SPDX expressions from the real ML tree', async () => {
+    const checker = await loadLicenceCheckerModule();
+    expect(
+      checker.checkPythonLicences(
+        [
+          {
+            Name: 'llvmlite',
+            Version: '0.50.0',
+            License: 'BSD-2-Clause AND Apache-2.0 WITH LLVM-exception',
+          },
+          { Name: 'regex', Version: '2026.12.8', License: 'Apache-2.0 AND CNRI-Python' },
+          { Name: 'tqdm', Version: '4.70.1', License: 'MPL-2.0 AND MIT' },
+          {
+            Name: 'nvidia-cublas-cu12',
+            Version: '12.6.4.1',
+            License: 'NVIDIA Proprietary Software; Other/Proprietary License',
+          },
+          { Name: 'accelerate', Version: '1.14.0', License: 'Apache; Apache Software License' },
+        ],
+        allowList,
+      ),
+    ).toEqual([]);
+  });
+
+  it('fails an unrecorded package whose licence is Other/Proprietary License', async () => {
+    const checker = await loadLicenceCheckerModule();
+    const violations = checker.checkPythonLicences(
+      [{ Name: 'unrecorded-proprietary', Version: '1.0.0', License: 'Other/Proprietary License' }],
+      allowList,
+    );
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.packageName).toBe('unrecorded-proprietary');
+    expect(violations[0]?.reason).toBe('licence-not-allowed');
+  });
+
+  it('fails soxr, an LGPL native extension that is recorded nowhere', async () => {
+    const checker = await loadLicenceCheckerModule();
+    // The committed allowlist records soxr explicitly (see the recorded
+    // licence test above); this case strips that recording, so the LGPL
+    // licence is allowed nowhere and must fail.
+    const unrecordedAllowList: LicenceAllowList = {
+      ...allowList,
+      packageLicences: { ...allowList.packageLicences },
+    };
+    delete unrecordedAllowList.packageLicences.soxr;
+    const violations = checker.checkPythonLicences(
+      [{ Name: 'soxr', Version: '1.2.0', License: 'LGPL-2.1-or-later' }],
+      unrecordedAllowList,
+    );
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.packageName).toBe('soxr');
+    expect(violations[0]?.reason).toBe('licence-not-allowed');
   });
 });
 

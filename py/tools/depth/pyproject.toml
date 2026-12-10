@@ -1,0 +1,53 @@
+[project]
+name = "depth"
+version = "0.1.0"
+description = "Video Depth Anything (Small model, Apache-2.0) depth video for 2.5D parallax on the GPU"
+requires-python = ">=3.12"
+dependencies = [
+    "cutroom-py",
+    "numpy>=1.26",
+    "pydantic>=2",
+]
+
+[project.optional-dependencies]
+# The upstream Video Depth Anything code is not packaged here: setup.sh
+# clones it at a pinned commit into the model cache and run.sh / the bridge
+# handler run its run.py as a subprocess with that clone on PYTHONPATH.
+# torch and friends are heavy and only needed when depth actually runs, so
+# importing the bridge schemas stays light (task P2.10). Install with
+# `uv sync --extra ml` in this tool's project. Upstream pins that predate
+# Python 3.12 (numpy 1.24, torch 2.1, decord, OpenEXR) stay out, as in the
+# Studio tool; the caps below are the Studio tool's proven ones.
+ml = [
+    "opencv-python",
+    "matplotlib>=3.8,<3.9",
+    "pillow",
+    "imageio==2.37.0",
+    "imageio-ffmpeg==0.4.7",
+    "einops>=0.4.1",
+    "easydict",
+    "tqdm",
+    "torch>=2.11.0",
+    "torchvision>=0.25.0",
+    "setuptools<81",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/depth"]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.uv.sources]
+cutroom-py = { workspace = true }
+torch = { index = "pytorch-cu126" }
+torchvision = { index = "pytorch-cu126" }
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]

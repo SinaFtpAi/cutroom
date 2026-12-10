@@ -148,7 +148,8 @@ function buildContext(io: CliIO, globals: MergedGlobals): CommandContext {
     env: io.env,
     repoRoot: io.repoRoot ?? resolve(join(sourceDir, '..', '..', '..')),
     ...(globals.workspaceDir !== undefined ? { workspaceDir: globals.workspaceDir } : {}),
-    ...(io.runSetupCheck !== undefined ? { runSetupCheck: io.runSetupCheck } : {}),
+    ...(io.doctorProbes !== undefined ? { doctorProbes: io.doctorProbes } : {}),
+    ...(io.doctorFixRunner !== undefined ? { doctorFixRunner: io.doctorFixRunner } : {}),
     ...(io.signal !== undefined ? { signal: io.signal } : {}),
   };
 }
