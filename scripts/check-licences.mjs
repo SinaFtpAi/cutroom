@@ -14,6 +14,21 @@
  * The exported checkers are pure: they take already-parsed tool output and
  * an allowlist value, so unit tests can feed fake GPL or `@remotion/*`
  * entries without running pnpm or uv.
+ *
+ * A package named in the allowlist's `packageLicences` map is checked
+ * against the licence expression recorded there instead of the licence
+ * text the tool printed: the recording is an explicit, per-package
+ * exception reviewed in the allowlist. That path exists for tools whose
+ * printed licence field is not a licence name at all (`pip-licenses`
+ * prints the whole bundled licence texts for `numpy`, `pandas` and
+ * `scipy`, whose own licence is BSD-3-Clause, and prints `UNKNOWN` when a
+ * wheel ships without licence metadata, as for `DeepFilterLib`, whose
+ * upstream project is MIT), for packages whose printed licence is a
+ * proprietary runtime redistributed unmodified with torch (the
+ * `nvidia-*-cu12` CUDA wheels), and for the one LGPL dynamic-link native
+ * library in the ML tree (`soxr`, via librosa). A recording never rescues
+ * a GPL, AGPL or non-commercial licence: those stay hard-banned even when
+ * recorded (constitution C6).
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -22,6 +37,30 @@ import { fileURLToPath } from 'node:url';
 
 /** Banned package patterns applied when the allowlist does not name any. */
 const DEFAULT_BANNED_PACKAGE_PATTERNS = ['^remotion$', '^@remotion/'];
+
+/**
+ * Licence patterns no recording may rescue (constitution C6 hard rule):
+ * GPL and AGPL in any SPDX form, and non-commercial terms. The GPL pattern
+ * requires a word boundary before `GPL`, so `LGPL-2.1-or-later` (whose
+ * `GPL` substring follows an `L`) is not matched by it.
+ */
+const HARD_BANNED_LICENCE_PATTERNS = [
+  /\bAGPL(?:-|$|\s)/i,
+  /\bGPL(?:-|$|\s)/i,
+  /-NC(?:-|$|\s)/i,
+  /\bnon-?commercial\b/i,
+];
+
+/**
+ * Decide whether a recorded licence expression is hard-banned however it
+ * was recorded: any GPL or AGPL token, or a non-commercial marker.
+ *
+ * @param {string} expression - The recorded licence expression.
+ * @returns {boolean} True when the expression must fail.
+ */
+function isHardBannedLicence(expression) {
+  return HARD_BANNED_LICENCE_PATTERNS.some((pattern) => pattern.test(expression));
+}
 
 /**
  * Normalise a licence name for comparison: trim, collapse whitespace runs to
@@ -62,7 +101,7 @@ function normaliseIgnoredName(value) {
  * allowed licence names, in which case the default banned patterns apply.
  *
  * @param {unknown} allow - The allowlist value supplied by the caller.
- * @returns {{allowedLicenceNames: Set<string>, bannedPatterns: RegExp[], ignoredPackageNames: Set<string>}} The normalised allowlist.
+ * @returns {{allowedLicenceNames: Set<string>, bannedPatterns: RegExp[], ignoredPackageNames: Set<string>, packageLicences: Map<string, string>}} The normalised allowlist.
  */
 function normaliseAllow(allow) {
   const readStringList = (value) =>
@@ -70,6 +109,7 @@ function normaliseAllow(allow) {
   let allowedLicenceNames = new Set();
   let bannedPatternTexts = DEFAULT_BANNED_PACKAGE_PATTERNS;
   let ignoredPackageNames = new Set();
+  let packageLicences = new Map();
   if (Array.isArray(allow)) {
     allowedLicenceNames = new Set(readStringList(allow).map(normaliseLicenceName));
   } else if (typeof allow === 'object' && allow !== null) {
@@ -83,9 +123,21 @@ function normaliseAllow(allow) {
     }
     const ignoredSource = record.ignoredPackages ?? record.ignoredPackageNames;
     ignoredPackageNames = new Set(readStringList(ignoredSource).map(normaliseIgnoredName));
+    const packageLicenceSource = record.packageLicences ?? record.packageLicenses;
+    if (
+      typeof packageLicenceSource === 'object' &&
+      packageLicenceSource !== null &&
+      !Array.isArray(packageLicenceSource)
+    ) {
+      packageLicences = new Map(
+        Object.entries(packageLicenceSource)
+          .filter((entry) => typeof entry[1] === 'string')
+          .map(([name, expression]) => [normaliseIgnoredName(name), expression]),
+      );
+    }
   }
   const bannedPatterns = bannedPatternTexts.map((pattern) => new RegExp(pattern, 'i'));
-  return { allowedLicenceNames, bannedPatterns, ignoredPackageNames };
+  return { allowedLicenceNames, bannedPatterns, ignoredPackageNames, packageLicences };
 }
 
 /**
@@ -417,6 +469,22 @@ function checkPackages(packages, normalisedAllow, source) {
         licence: pkg.licence,
         reason: 'banned-package',
       });
+      continue;
+    }
+    const recordedLicence = normalisedAllow.packageLicences.get(normaliseIgnoredName(pkg.name));
+    if (recordedLicence !== undefined) {
+      // A recorded licence is an explicit per-package exception, so it is
+      // not re-checked against the global allowlist; the hard GPL, AGPL
+      // and non-commercial ban still applies to it. An empty recording
+      // fails closed, like an empty printed licence.
+      if (recordedLicence.trim() === '' || isHardBannedLicence(recordedLicence)) {
+        violations.push({
+          source,
+          packageName: pkg.name,
+          licence: recordedLicence,
+          reason: 'licence-not-allowed',
+        });
+      }
       continue;
     }
     if (!isExpressionAllowed(normalisedAllow, pkg.licence)) {

@@ -1,0 +1,106 @@
+# align
+
+Forced alignment of known text against audio. The transcriber (`system/tools/transcribe`)
+gives Persian words where about 6 percent have zero length and the times drift. `align` keeps the
+words and their order, and replaces each word's start and end with the times a wav2vec2 model finds
+for it in the audio.
+
+In Studio it reached the model only through the alignment API of
+[whisperx](https://github.com/m-bain/whisperX) (`whisperx.load_align_model` and `whisperx.align`);
+whisperx's transcription was never used. In Cutroom the same model loads directly through
+transformers (`AutoModelForCTC`) and each window is placed with the CTC trellis/backtrack of the
+torchaudio forced-alignment tutorial, the algorithm whisperx's aligner uses. whisperx 3.8.6 pins
+torch~=2.8.0, torchvision~=0.23.0, numpy>=2.1 and `huggingface-hub<1.0.0`, which cannot resolve
+beside the unified workspace's torch 2.11 line, so the direct backend keeps `uv --project py lock`
+clean; the `@real` reel-15 test pins its times to the whisperx-written file within 20 ms.
+
+## The pieces
+
+1. **Load.** transformers loads the wav2vec2 CTC model named in `config/align.yaml` (for Persian,
+   `jonatasgrosman/wav2vec2-large-xlsr-53-persian`, the default whisperx picks for `fa`).
+   The audio is decoded to 16 kHz mono by FFmpeg (`align/audio.py`).
+2. **Clean.** Zero-width characters (ZWNJ, ZWJ, tatweel) and punctuation are removed from each word
+   before it goes to the model. The output keeps the original word text.
+3. **Vocabulary check.** The model only has its own character set. A word that holds a character
+   outside it (English in Latin script, digits, symbols) is not sent to the model. It keeps its old
+   times and is flagged `"aligned": false`. With `vocab_fallback: false` those characters are dropped
+   instead, and the rest of the word is aligned.
+4. **Align.** Each transcript segment is cut from the audio with `window_padding_seconds` of padding
+   on both sides, clamped to the file. The backend places the segment's words in that window with one
+   model call per segment, so the word order cannot get mixed up.
+5. **Support check.** Forced alignment always places every character somewhere in the window. When
+   the audio does not hold a segment's text, the placement is packed at the window edge with
+   near-zero confidence, and the times look like speech (40 ms words, 20 ms apart). A segment whose
+   placed words have a mean `score` below `min_segment_score` is therefore not written. Its words
+   keep their old times and get `"aligned": false`, and the run reports them as unsupported.
+6. **Write.** Each placed word gets its start, end (3 decimals) and `score` (the model's confidence,
+   0 to 1). Words that could not be placed keep their old times, get `"score": null` and
+   `"aligned": false`. The file keeps the transcribe shape, with `words` rebuilt from the segments.
+
+The support check cannot fix a transcript. A segment flagged as unsupported has text the audio does
+not say: silence, or a line the transcriber repeated (on Taraneh's TXNE5265 transcript, three
+segments: one on silence at 842.8 to 847.0 s and two repetition loops at 1376.1 to 1386.0 s and
+1393.7 to 1401.5 s, 229 words in all). Those segments should be removed or re-transcribed by hand.
+The threshold (0.3) sits in the empty gap of the confidence distribution of that full transcript:
+the lowest real segment scores 0.46 and the three gated ones score 0.05, 0.13 and 0.18. A single
+file calibrates it; check the flagged list on a new take before trusting it.
+
+Every value lives in [`config/align.yaml`](config/align.yaml).
+
+## Setup (inside WSL, once)
+
+Needs `ffmpeg` on PATH, a working NVIDIA driver (`nvidia-smi` must work), and
+[uv](https://docs.astral.sh/uv/). In the Cutroom workspace the tool syncs with every other Python
+tool (torch >= 2.11.0 from the CUDA 12.6 index, numpy >= 1.26):
+
+```bash
+UV_CACHE_DIR=/home/sina/.cache/cutroom/uv-cache uv --project py sync --all-packages
+```
+
+Once the model is cached, run with `HF_HUB_OFFLINE=1`. On the slow VPN, `from_pretrained` waited
+on the Hugging Face hub for minutes before loading the cached weights, and the offline run took 10 s.
+
+The first `run` downloads the Persian model into `~/.cache/sina-tools/align` (the `cache_dir` in
+`config/align.yaml`). No nltk sentence data is fetched: the backend places one segment per model
+call, so it never splits text into sentences.
+
+## Use
+
+```bash
+# Aligned transcript next to the input (TXNE5265-aligned.json):
+uv run align run audio/TXNE5265-clean-pre.wav transcripts/TXNE5265.json
+
+# Choose the output:
+uv run align run take.wav take.json -o out/take-aligned.json
+
+# Compare two files: zero-length words, mean word length, mean absolute start-time change:
+uv run align stats transcripts/TXNE5265.json out/TXNE5265-aligned.json
+```
+
+`align run` prints how many words were aligned, how many were out of vocabulary, how many were
+unsupported by the audio, how many were not placed, and how long the alignment took (model loading
+is not counted).
+
+## Models
+
+The alignment model is `jonatasgrosman/wav2vec2-large-xlsr-53-persian` (Apache-2.0 according to its
+model card). It is a wav2vec2 CTC model fine-tuned for Persian, and it places characters, not
+words, so Persian word text is aligned directly. The weights load only through Hugging Face
+transformers, from the cache directory in the config.
+
+## Development
+
+```bash
+UV_CACHE_DIR=/home/sina/.cache/cutroom/uv-cache uv --project py run ruff check py/tools/align
+UV_CACHE_DIR=/home/sina/.cache/cutroom/uv-cache uv --project py run mypy --config-file py/mypy.ini py/tools/align
+UV_CACHE_DIR=/home/sina/.cache/cutroom/uv-cache uv --project py run pytest py/tools/align
+```
+
+The tests replace the model with a fake (`tests/fakes.py`). They need no GPU and no network.
+
+## License
+
+This tool's code is written for this repository. The trellis/backtrack follows the torchaudio
+forced-alignment tutorial (PyTorch tutorial code, BSD-3-Clause family notices apply upstream);
+no whisperx code is copied. The model weights are Apache-2.0 (see above). Alignment output is data
+derived from Sina's own audio.

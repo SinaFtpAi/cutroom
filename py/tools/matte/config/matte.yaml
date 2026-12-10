@@ -1,0 +1,14 @@
+# Settings for `matte` head tracking. Every tunable value lives here; the code only reads this file.
+# (The RVM model/inference/output sections of the Studio tool did not migrate: GPL-3.0, see README.)
+
+head:
+  # A pixel counts as person when its alpha is above this (0 to 1).
+  alpha_threshold: 0.5
+  # The top of the head is the first row where this share of the row is person.
+  row_min_coverage: 0.03
+  # Share of the width ignored on each side when looking for the top of the head (0.15 keeps the middle 70 percent).
+  side_margin: 0.15
+  # Rows below the top used for the head center.
+  head_band_px: 260
+  # Row below the top where the shoulder width is measured.
+  shoulder_offset_px: 600
