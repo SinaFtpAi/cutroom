@@ -51,3 +51,4 @@ Formats:
 - 2026-12-10T04:43+03:30 DONE P2.04 merge=24f89b3 tests=COVERAGE_ENFORCE=1 pnpm --filter @cutroom/media test (127 passed, 89.45% lines) + pnpm -r typecheck/lint -> pass
 - 2026-12-10T04:43+03:30 DONE P2.08 merge=cc0526f tests=uv pytest (74 passed) + ruff + mypy + bridge (35 passed) + nodes (33 passed) + @real align (1425/1430 within 20 ms per Ruling LB-2) + pnpm -r typecheck/lint -> pass
 - 2026-12-10T04:43+03:30 START P2.05 worker=w-p2-05 worktree=/home/sina/projects/.worktrees/cutroom/t-P2.05
+- 2026-12-10T05:01+03:30 START P2.12 worker=w-p2-12 worktree=/home/sina/projects/.worktrees/cutroom/t-P2.12
