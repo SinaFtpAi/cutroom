@@ -1,0 +1,127 @@
+/*
+ * Story caption block, band style (preset captions.style: band).
+ *
+ * The block is a full-frame overlay on story footage: everything outside the
+ * caption band stays transparent so the video below shows through. Text is
+ * ExtraBold Vazirmatn at preset weight 800, white on a near-opaque dark band,
+ * because legibility over moving footage is the lesson the Studio caption
+ * styles converged on.
+ */
+
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('/assets/fonts/Vazirmatn-ExtraBold.ttf') format('truetype');
+  font-weight: 800;
+  font-style: normal;
+  font-display: block;
+}
+
+/*
+ * The capture viewport and the root both take the preset story size, so the
+ * block renders identically standalone, in snapshot and inside the generated
+ * composition. Width and height are on html, body in the width-first form
+ * HyperFrames lint compares with data-width and data-height.
+ */
+html,
+body {
+  width: 1080px;
+  height: 1920px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+body {
+  font-family: 'Vazirmatn', sans-serif;
+}
+
+#caption-root {
+  position: absolute;
+  inset: 0;
+  width: 1080px;
+  height: 1920px;
+  overflow: hidden;
+  direction: rtl;
+}
+
+/*
+ * One caption stack anchored in the lower third, clear of the story safe zone
+ * and of platform UI at the bottom of a 1080x1920 story.
+ */
+#caption-lines {
+  position: absolute;
+  right: 72px;
+  bottom: 300px;
+  left: 72px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  direction: rtl;
+}
+
+.caption-line {
+  display: block;
+  max-width: 936px;
+  padding: 18px 44px 24px;
+  border-radius: 28px;
+  background: rgba(9, 12, 17, 0.86);
+  color: #fbf7ee;
+  font-family: 'Vazirmatn', sans-serif;
+  font-size: 76px;
+  font-weight: 800;
+  line-height: 1.45;
+  text-align: center;
+  overflow-wrap: break-word;
+}
+
+/*
+ * A Latin run travels as one isolated LTR element; the line around it stays
+ * right to left. Inherit the band typography so isolation changes order only.
+ * A run must never break across lines: a split isolate leaves its second
+ * fragment at the far edge of the new RTL line, which reorders the sentence
+ * around it (the two-line corpus line caught this).
+ */
+.caption-line bdi {
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  white-space: nowrap;
+}
+
+.caption-highlight {
+  font-weight: inherit;
+}
+
+.caption-highlight[data-tone='bad'] {
+  color: #ff7a7a;
+}
+
+.caption-highlight[data-tone='safe'] {
+  color: #71e39b;
+}
+
+.caption-highlight[data-tone='blue'] {
+  color: #7ec8ff;
+}
+
+.caption-highlight[data-tone='brand'] {
+  color: #ffd166;
+}
+
+/*
+ * Golden-harness clips: one line per one-second clip, all stacked at the same
+ * anchor. HyperFrames toggles visibility from data-start, so only the clip
+ * whose second is on screen paints.
+ */
+.caption-clip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}

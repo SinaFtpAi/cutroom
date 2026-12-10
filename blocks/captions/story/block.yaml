@@ -1,0 +1,17 @@
+version: 1
+name: captions/story
+description: >-
+  Story caption lines in the preset band style: right-to-left lines, Latin
+  runs isolated as left-to-right text, and preset highlight tones.
+layer: [full]
+duration:
+  min_s: 0.6
+  default: until_segment_end
+variables:
+  - id: lines_html
+    type: string
+    description: >-
+      Caption lines as HTML from the text package: the output of
+      captionLinesToHtml, or one captionLineToHtml element per line.
+safe_zone: story
+composition: index.html

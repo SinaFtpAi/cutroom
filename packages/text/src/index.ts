@@ -10,6 +10,8 @@ export { convertDigits } from './digits.js';
 export type { DigitStyle } from './digits.js';
 export { bidiRuns } from './bidi.js';
 export type { BidiDirection, BidiRun, HighlightSpan } from './bidi.js';
+export { bidiRunsToHtml, captionLineToHtml, captionLinesToHtml } from './dom.js';
+export type { CaptionLine, CaptionLineHighlight } from './dom.js';
 export {
   CAPTION_OVERRIDE_CODE,
   EM_EN_DASH_CODE,

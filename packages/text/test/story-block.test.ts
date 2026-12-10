@@ -64,6 +64,6 @@ describe('story caption block manifest', () => {
     expect(styleCss).toContain('.caption-line');
     expect(styleCss).toContain('@font-face');
     expect(styleCss).toContain('Vazirmatn');
-    expect(styleCss).toContain('data-tone="blue"');
+    expect(styleCss).toContain("[data-tone='blue']");
   });
 });
