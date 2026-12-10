@@ -122,6 +122,7 @@ export {
   parseRmsLevelDb,
   parseSilenceDetectOutput,
   speechSpansFromSilences,
+  stripSilenceLogPrefix,
 } from './silence.js';
 export type {
   BuildRmsMeasureArgsOptions,

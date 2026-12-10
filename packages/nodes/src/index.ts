@@ -19,6 +19,7 @@ export {
   cutPlanNode,
   planCutEdges,
   planSegmentEdges,
+  resolveSourceDurationSeconds,
 } from './cut-plan.js';
 export type {
   CutPlanParams,

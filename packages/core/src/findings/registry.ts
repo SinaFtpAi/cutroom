@@ -195,6 +195,12 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Encoded frame count mismatch',
     hint: 'Re-encode with the exact frame count and frame rate the edit expects.',
   },
+  // Phrase-edge proofing (E32xx, registered by P3.01).
+  'CR-E3201': {
+    severity: 'error',
+    title: 'Cut edge outside its expected range',
+    hint: 'Read the silence lines in the finding, decide the edge by hand, and update the segment skip or expect values; the run stops before rendering.',
+  },
   'CR-I3001': {
     severity: 'info',
     title: 'Apple Log colour detection is unknown',

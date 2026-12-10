@@ -4,16 +4,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
+import { CutroomError, toFrame } from '@cutroom/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   CUT_PLAN_MEMORY_MB,
   CutPlanParamsSchema,
+  buildCutTimeline,
   cutPlanFinding,
   cutPlanNode,
   planCutEdges,
   planSegmentEdges,
+  resolveSourceDurationSeconds,
 } from '../src/cut-plan.js';
 import type { CutPlanParams, CutSourceMeasurement } from '../src/cut-plan.js';
 
@@ -25,9 +27,13 @@ import type { CutPlanParams, CutSourceMeasurement } from '../src/cut-plan.js';
  * the run with CR-E3201, and RMS edge proof in `cut-report.json`.
  *
  * Frame expectations reproduce the settled Siavash story 01 edges at
- * 25 fps (MMPM8985 in 1.52 / out 4.84 from onset 1.633 and offset 4.623;
- * PXHH0466 in 0.08 from onset 0.186): handle_in = 2 frames (0.10 s ties
- * to even), handle_out = 5 frames (0.20 s).
+ * 25 fps where the preset -40 dB floor can (MMPM8985 in 1.52 / out 4.84
+ * from onset 1.633 and offset 4.623; PXHH0466 in 0.08 from onset 0.186).
+ * At -40 dB PAIX7174 has no onset after its skip and PXHH0466 measures
+ * speech to the file end, so those two settled edges are encoded with
+ * `pinFrames` (PAIX7174 in 1.48, PXHH0466 out 3.92) and the unpinned
+ * -40 dB behaviour (stop / file-end out) is pinned by its own tests:
+ * handle_in = 2 frames (0.10 s ties to even), handle_out = 5 (0.20 s).
  */
 
 /** Scratch folder holding generated media, removed after the suite. */
@@ -36,6 +42,8 @@ let scratchDir = '';
 let toneWav = '';
 /** Silent video clip with no audio stream, for the no-audio guard. */
 let silentMp4 = '';
+/** Tone at the file head only (0-1 s of 2 s), for RMS window order proof. */
+let headToneWav = '';
 
 /** Story frame rate used across the pure planner cases. */
 const RATE_25 = { num: 25, den: 1 } as const;
@@ -179,6 +187,26 @@ beforeAll(() => {
     ],
     'tone.wav',
   );
+  headToneWav = join(scratchDir, 'head-tone.wav');
+  generateMedia(
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      "aevalsrc='0.5*sin(2*PI*440*t)*if(between(t\\,0\\,1)\\,1\\,0)':sample_rate=48000:duration=2:channel_layout=mono",
+      '-map',
+      '0:a',
+      '-c:a',
+      'pcm_s16le',
+      headToneWav,
+    ],
+    'head-tone.wav',
+  );
   silentMp4 = join(scratchDir, 'silent.mp4');
   generateMedia(
     [
@@ -222,7 +250,7 @@ describe('planSegmentEdges (pure planner)', () => {
     expect(planned.lastOffsetSeconds).toBe(2.906);
   });
 
-  it('reproduces the settled MMPM8985 and PXHH0466 story edges', () => {
+  it('reproduces the settled MMPM8985 story edges at the -40 dB floor', () => {
     const mmpm = planSegmentEdges(
       { id: 'MMPM8985', source: 'A', sourcePath: '/media/shot.wav', skipBeforeFrames: 33 },
       measurementOf(5.581562, [
@@ -238,6 +266,14 @@ describe('planSegmentEdges (pure planner)', () => {
     // last offset 4.623 ceils to 116, plus handle 5 gives 121 (4.84 s).
     expect(mmpm.inFrame).toBe(38);
     expect(mmpm.outFrame).toBe(121);
+  });
+
+  it('measures PXHH0466 to the file end at -40 dB, not the settled out (pin encodes it)', () => {
+    // At -40 dB the only silence is the head, so speech runs to the
+    // 4.20 s file end: in reproduces the settled 0.08 s (frame 2) but
+    // out lands on frame 105, NOT the settled 98 (3.92 s), which came
+    // from the -35 dB diagnostic (PLAN.md). The pin test below encodes
+    // the settled out; this pins the unpinned -40 dB claim honestly.
     const pxhh = planSegmentEdges(
       { id: 'PXHH0466', source: 'A', sourcePath: '/media/shot.wav' },
       measurementOf(4.2, [{ startSeconds: 0, endSeconds: 0.185521 }]),
@@ -246,6 +282,146 @@ describe('planSegmentEdges (pure planner)', () => {
     );
     expect(pxhh.inFrame).toBe(2);
     expect(pxhh.outFrame).toBe(105);
+  });
+
+  it('stops with CR-E3201 for PAIX7174 at -40 dB: no onset after the skip', () => {
+    // PLAN.md measurement record: the 0.474396-13.140396 speech span
+    // runs straight through the 1.30 s skip point (window start after
+    // skipBeforeFrames 33 is 1.32 s), so no onset qualifies at -40 dB
+    // and the run must stop instead of reaching the settled 1.48 s in
+    // (that came from the -35 dB onset 1.58; see the pin test below).
+    const error = thrownError(() =>
+      planSegmentEdges(
+        {
+          id: 'PAIX7174',
+          source: 'A',
+          sourcePath: '/media/shot.wav',
+          skipBeforeFrames: 33,
+          endFrame: 335,
+          skipAfterFrames: 2,
+        },
+        measurementOf(14.028937, [
+          { startSeconds: 0.332896, endSeconds: 0.474396 },
+          { startSeconds: 13.140396, endSeconds: 13.326854 },
+          { startSeconds: 13.3275, endSeconds: 13.64575 },
+          { startSeconds: 13.676292, endSeconds: 14.028937 },
+        ]),
+        RATE_25,
+        HANDLES,
+      ),
+    );
+    expect(error.finding.code).toBe('CR-E3201');
+    expect(error.finding.data).toMatchObject({ segment: 'PAIX7174', reason: 'no-speech' });
+  });
+
+  it('reproduces the settled PAIX7174 and PXHH0466 edges through pinFrames', () => {
+    // PAIX7174: in pinned to the settled 37 frames (1.48 s, from the
+    // -35 dB onset) because -40 dB bridges the count-in; out measured
+    // at -40 dB before the tail window (end 335 minus skipAfter 2 puts
+    // the window end at 13.32 s, excluding the 13.33 blip): offset
+    // 13.140396 ceils to 329, plus handle 5 gives the settled 334.
+    const paix = planSegmentEdges(
+      {
+        id: 'PAIX7174',
+        source: 'A',
+        sourcePath: '/media/shot.wav',
+        skipBeforeFrames: 33,
+        endFrame: 335,
+        skipAfterFrames: 2,
+        pinFrames: { inFrame: 37 },
+      },
+      measurementOf(14.028937, [
+        { startSeconds: 0.332896, endSeconds: 0.474396 },
+        { startSeconds: 13.140396, endSeconds: 13.326854 },
+        { startSeconds: 13.3275, endSeconds: 13.64575 },
+        { startSeconds: 13.676292, endSeconds: 14.028937 },
+      ]),
+      RATE_25,
+      HANDLES,
+    );
+    expect(paix.inFrame).toBe(37);
+    expect(paix.outFrame).toBe(334);
+    expect(paix.inSeconds).toBe(1.48);
+    expect(paix.outSeconds).toBe(13.36);
+    // A pinned side selects no span, so the onset field falls back to
+    // the pinned in time (documented on PlannedSegment).
+    expect(paix.firstOnsetSeconds).toBe(1.48);
+    expect(paix.lastOffsetSeconds).toBe(13.140396);
+
+    // PXHH0466: out pinned to the settled 98 frames (3.92 s); in is
+    // still measured from the -40 dB onset 0.185521 (floor 4 - 2 = 2).
+    const pxhh = planSegmentEdges(
+      {
+        id: 'PXHH0466',
+        source: 'A',
+        sourcePath: '/media/shot.wav',
+        pinFrames: { outFrame: 98 },
+      },
+      measurementOf(4.2, [{ startSeconds: 0, endSeconds: 0.185521 }]),
+      RATE_25,
+      HANDLES,
+    );
+    expect(pxhh.inFrame).toBe(2);
+    expect(pxhh.outFrame).toBe(98);
+    expect(pxhh.outSeconds).toBe(3.92);
+  });
+
+  it('plans both edges from pins alone when a file has no speech at all', () => {
+    const pinned = planSegmentEdges(
+      {
+        id: 'S1',
+        source: 'A',
+        sourcePath: '/media/shot.wav',
+        pinFrames: { inFrame: 10, outFrame: 50 },
+      },
+      measurementOf(4, [{ startSeconds: 0, endSeconds: 4 }]),
+      RATE_25,
+      HANDLES,
+    );
+    expect(pinned.inFrame).toBe(10);
+    expect(pinned.outFrame).toBe(50);
+    expect(pinned.firstOnsetSeconds).toBe(0.4);
+    expect(pinned.lastOffsetSeconds).toBe(2);
+  });
+
+  it('throws CR-E3003 for invalid pins: fractional, past file end, or crossing', () => {
+    const tone = TONE_MEASUREMENT();
+    expect(
+      thrownError(() =>
+        planSegmentEdges(
+          { id: 'S1', source: 'A', sourcePath: '/media/shot.wav', pinFrames: { inFrame: 1.5 } },
+          tone,
+          RATE_25,
+          HANDLES,
+        ),
+      ).finding.code,
+    ).toBe('CR-E3003');
+    // Tone measurement is 6 s = 150 frames at 25 fps; 151 is past the end.
+    expect(
+      thrownError(() =>
+        planSegmentEdges(
+          { id: 'S1', source: 'A', sourcePath: '/media/shot.wav', pinFrames: { outFrame: 151 } },
+          tone,
+          RATE_25,
+          HANDLES,
+        ),
+      ).finding.code,
+    ).toBe('CR-E3003');
+    expect(
+      thrownError(() =>
+        planSegmentEdges(
+          {
+            id: 'S1',
+            source: 'A',
+            sourcePath: '/media/shot.wav',
+            pinFrames: { inFrame: 100, outFrame: 90 },
+          },
+          tone,
+          RATE_25,
+          HANDLES,
+        ),
+      ).finding.code,
+    ).toBe('CR-E3003');
   });
 
   it('skips a count-in burst with skipBeforeFrames and a tail blip with skipAfterFrames', () => {
@@ -370,6 +546,74 @@ describe('planSegmentEdges (pure planner)', () => {
     expect(pointed.finding.data).toMatchObject({ segment: 'S1', reason: 'expect-out-of-range' });
   });
 
+  it('admits edges exactly at the expected seconds bounds and rejects one frame outside each', () => {
+    // Tone edges are in frame 10 (0.40 s) and out frame 78 (3.12 s) at
+    // 25 fps. Exactly-at-bound must pass (ceil min / floor max), and a
+    // bound one frame away must fail on each of the four sides, so a
+    // ceil/floor swap at the boundary cannot slip through.
+    const atMinima = planSegmentEdges(
+      {
+        id: 'S1',
+        source: 'A',
+        sourcePath: '/media/shot.wav',
+        expect: { in: [0.4, 0.45], out: [3.12, 3.2] },
+      },
+      TONE_MEASUREMENT(),
+      RATE_25,
+      HANDLES,
+    );
+    expect(atMinima.inFrame).toBe(10);
+    expect(atMinima.outFrame).toBe(78);
+
+    const atMaxima = planSegmentEdges(
+      {
+        id: 'S1',
+        source: 'A',
+        sourcePath: '/media/shot.wav',
+        expect: { in: [0.3, 0.4], out: [3.0, 3.12] },
+      },
+      TONE_MEASUREMENT(),
+      RATE_25,
+      HANDLES,
+    );
+    expect(atMaxima.inFrame).toBe(10);
+    expect(atMaxima.outFrame).toBe(78);
+
+    // One frame outside each bound: in min 0.44 s is frame 11, in max
+    // 0.36 s is frame 9, out min 3.16 s is frame 79, out max 3.08 s is
+    // frame 77. Each must stop with CR-E3201.
+    const outsideRanges: readonly [number, number][] = [
+      [0.44, 0.45],
+      [0.3, 0.36],
+    ];
+    for (const inRange of outsideRanges) {
+      const error = thrownError(() =>
+        planSegmentEdges(
+          { id: 'S1', source: 'A', sourcePath: '/media/shot.wav', expect: { in: inRange } },
+          TONE_MEASUREMENT(),
+          RATE_25,
+          HANDLES,
+        ),
+      );
+      expect(error.finding.code).toBe('CR-E3201');
+    }
+    const outsideOutRanges: readonly [number, number][] = [
+      [3.16, 3.2],
+      [3.0, 3.08],
+    ];
+    for (const outRange of outsideOutRanges) {
+      const error = thrownError(() =>
+        planSegmentEdges(
+          { id: 'S1', source: 'A', sourcePath: '/media/shot.wav', expect: { out: outRange } },
+          TONE_MEASUREMENT(),
+          RATE_25,
+          HANDLES,
+        ),
+      );
+      expect(error.finding.code).toBe('CR-E3201');
+    }
+  });
+
   it('throws CR-E3003 for an inverted expect range or an empty search window', () => {
     expect(
       thrownError(() =>
@@ -427,8 +671,53 @@ describe('planCutEdges', () => {
   });
 });
 
-describe('cutPlanFinding local fallback', () => {
-  it('builds the CR-E3201 finding with fallback severity and overrides', () => {
+describe('resolveSourceDurationSeconds', () => {
+  it('converts source-rate frames at the source rate, never the timeline rate', () => {
+    // 150 frames at a 30 fps source rate is 5 s; converting them at a
+    // 25 fps timeline rate would wrongly give 6 s and could invent
+    // tail speech past the real file end.
+    expect(
+      resolveSourceDurationSeconds(
+        { durationSeconds: null, durationFrames: toFrame(150), frameRate: { num: 30, den: 1 } },
+        '/media/shot.mov',
+      ),
+    ).toBe(5);
+    // Probed seconds win over the frame fallback when both exist.
+    expect(
+      resolveSourceDurationSeconds(
+        { durationSeconds: 4.2, durationFrames: toFrame(150), frameRate: { num: 30, den: 1 } },
+        '/media/shot.mov',
+      ),
+    ).toBe(4.2);
+  });
+
+  it('throws CR-E3002 when seconds are unknown and no source frame rate exists', () => {
+    const error = thrownError(() =>
+      resolveSourceDurationSeconds(
+        { durationSeconds: null, durationFrames: toFrame(0), frameRate: null },
+        '/media/shot.wav',
+      ),
+    );
+    expect(error.finding.code).toBe('CR-E3002');
+    expect(error.finding.data).toMatchObject({ path: '/media/shot.wav', reason: 'no-duration' });
+  });
+});
+
+describe('buildCutTimeline frame validation', () => {
+  it('throws CR-E1001 for a fractional planned frame instead of asserting it away', () => {
+    const planned = planSegmentEdges(
+      { id: 'S1', source: 'A', sourcePath: '/media/shot.wav' },
+      TONE_MEASUREMENT(),
+      RATE_25,
+      HANDLES,
+    );
+    const error = thrownError(() => buildCutTimeline([{ ...planned, inFrame: 10.5 }], RATE_25));
+    expect(error.finding.code).toBe('CR-E1001');
+  });
+});
+
+describe('cutPlanFinding (registered CR-E3201)', () => {
+  it('builds the CR-E3201 finding with registry severity and overrides', () => {
     const built = cutPlanFinding({
       message: 'Segment "S1" measured outside its expected range.',
       data: { segment: 'S1' },
@@ -447,6 +736,9 @@ describe('cut-plan node (real ffmpeg)', () => {
     expect(cutPlanNode.outputs).toEqual({ timeline: 'timeline', report: 'report' });
     expect(cutPlanNode.deterministic).toBe(true);
     expect(cutPlanNode.resources.memoryMb).toBe(CUT_PLAN_MEMORY_MB);
+    // Heavy lock: the node spawns capped ffmpeg per source plus two
+    // RMS passes per segment, like every sibling media node.
+    expect(cutPlanNode.resources.heavy).toBe(true);
   });
 
   it('measures edges, writes timeline and cut-report, and stamps both assets', async () => {
@@ -523,6 +815,57 @@ describe('cut-plan node (real ffmpeg)', () => {
     expect(assets.report.bytes).toBeGreaterThan(0);
   }, 180_000);
 
+  it('records first-window sound and last-window silence in order (RMS edge proof)', async () => {
+    // headToneWav sounds only at the head (0-1 s of 2 s), so the first
+    // 0.10 s window must carry the tone RMS (~-9 dB for amplitude 0.5)
+    // and the last window must be silent (null). Swapping the windows
+    // or misplacing their bounds flips this assertion.
+    const params = CutPlanParamsSchema.parse({
+      rate: { num: 25, den: 1 },
+      segments: [{ id: 'HEAD', source: 'A', sourcePath: headToneWav, startFrame: 0, endFrame: 50 }],
+      cut: { handleInFrames: 2, handleOutFrames: 5, silenceDb: -40, silenceMinFrames: 3 },
+    });
+    const { ctx } = makeContext(params, { video: fileAsset(headToneWav) });
+
+    const assets = await cutPlanNode.execute(ctx);
+    const report: unknown = JSON.parse(readFileSync(assets.report.path, 'utf8'));
+    expect(report).toMatchObject({
+      segments: [{ id: 'HEAD', inFrame: 0, edgeProof: { windowSeconds: 0.1, lastRmsDb: null } }],
+    });
+    const segments = (report as { segments: { edgeProof: { firstRmsDb: number | null } }[] })
+      .segments;
+    const firstRmsDb = segments[0]?.edgeProof.firstRmsDb;
+    expect(firstRmsDb).not.toBeNull();
+    expect(firstRmsDb ?? 0).toBeGreaterThan(-9.2);
+    expect(firstRmsDb ?? 0).toBeLessThan(-8.9);
+  }, 180_000);
+
+  it('writes byte-identical reports on two runs of the same input (deterministic)', async () => {
+    // ffmpeg silence lines carry a run-varying pointer address; the
+    // node declares deterministic:true, so two runs over the same
+    // file must produce identical report (and timeline) bytes.
+    const params = CutPlanParamsSchema.parse({
+      rate: { num: 25, den: 1 },
+      segments: [{ id: 'L01', source: 'A', sourcePath: toneWav, startFrame: 0, endFrame: 100 }],
+      cut: { handleInFrames: 2, handleOutFrames: 5, silenceDb: -40, silenceMinFrames: 3 },
+    });
+    const first = makeContext(params, { video: fileAsset(toneWav) });
+    const firstAssets = await cutPlanNode.execute(first.ctx);
+    const firstReport = readFileSync(firstAssets.report.path);
+    const firstTimeline = readFileSync(firstAssets.timeline.path);
+
+    const second = makeContext(params, { video: fileAsset(toneWav) });
+    const secondAssets = await cutPlanNode.execute(second.ctx);
+    const secondReport = readFileSync(secondAssets.report.path);
+    const secondTimeline = readFileSync(secondAssets.timeline.path);
+
+    expect(secondReport.equals(firstReport)).toBe(true);
+    expect(secondTimeline.equals(firstTimeline)).toBe(true);
+    expect(firstReport.toString('utf8')).not.toContain('@ 0x');
+    expect(firstReport.toString('utf8')).not.toContain('Parsed_');
+    expect(secondAssets.report.sha256).toBe(firstAssets.report.sha256);
+  }, 180_000);
+
   it('stops before writing any output when an edge falls outside its expected range', async () => {
     const params = CutPlanParamsSchema.parse({
       rate: { num: 25, den: 1 },
@@ -581,6 +924,7 @@ describe('cut-plan node (real ffmpeg)', () => {
           skipBeforeFrames: 0,
           skipAfterFrames: 0,
           expectFrames: { startFrame: 0, endFrame: 90 },
+          pinFrames: { inFrame: 1, outFrame: 89 },
           shots: [{ startFrame: 0, layout: 'S', zoom: 1.08 }],
         },
       ],
@@ -596,6 +940,7 @@ describe('cut-plan node (real ffmpeg)', () => {
       },
     });
     expect(params.segments[0]?.expectFrames).toEqual({ startFrame: 0, endFrame: 90 });
+    expect(params.segments[0]?.pinFrames).toEqual({ inFrame: 1, outFrame: 89 });
     expect(params.cut.handleInFrames).toBe(2);
   });
 });

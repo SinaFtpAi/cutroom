@@ -3,7 +3,6 @@ import { join } from 'node:path';
 
 import {
   CutroomError,
-  FINDINGS,
   createClip,
   createTimeline,
   createTrack,
@@ -11,6 +10,7 @@ import {
   frameRange,
   frameToSeconds,
   secondsToFrame,
+  toFrame,
   validateTimeline,
 } from '@cutroom/core';
 import type { Asset, Finding, Frame, NodeContext, NodeKind, Rate, Timeline } from '@cutroom/core';
@@ -41,9 +41,18 @@ import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
  *
  * Proofing: `expect` seconds ranges (task P3.01) and the compiler's
  * `expectFrames` point span (architecture section 3.3) both gate the
- * measured edges. A miss throws `CR-E3201` with the raw silence lines
+ * measured edges. A miss throws `CR-E3201` with the silence lines
  * in the finding data before any output is written, so the main model
  * decides the edge instead of the node choosing a new rule silently.
+ *
+ * Manual pins: the settled Siavash story edges cannot all reproduce at
+ * the preset single noise floor (PLAN.md: PAIX7174 at -40 dB has no
+ * onset after its 1.30 s skip, so the run stops; PXHH0466 at -40 dB
+ * measures speech to the file end, not the settled 3.92 s out). The
+ * operator's settled decision is recorded per segment as
+ * `pinFrames`: a pinned edge replaces the measured edge for that side
+ * and is still gated by `expect`/`expectFrames`, so a pin encodes a
+ * decided edge instead of silently changing the measurement rule.
  *
  * Runs past 50 lines in `execute` on purpose, like `ingest` and
  * `proxy`: one dispatch must resolve sources, measure every distinct
@@ -69,17 +78,9 @@ export const EDGE_PROOF_WINDOW_SECONDS = 0.1;
 /**
  * Finding code thrown when a measured edge falls outside its expected
  * range (or no speech sits in the segment window). Registered in the
- * core registry at the P3 gate; until then {@link cutPlanFinding}
- * falls back to the local entry below, the same pattern P3.03 uses.
+ * core registry (P3.01) with its generated docs page.
  */
 export const EXPECTED_EDGE_CODE = 'CR-E3201' as const;
-
-/** Local registry defaults used while CR-E3201 is not yet in the core registry. */
-const EXPECTED_EDGE_FALLBACK = {
-  severity: 'error',
-  title: 'Cut edge outside its expected range',
-  hint: 'Read the silence lines in the finding, decide the edge by hand, and update the segment skip or expect values; the run stops before rendering.',
-} as const;
 
 /** Version of this node kind; bumped when its output can change. */
 const CUT_PLAN_NODE_VERSION = '1' as const;
@@ -102,6 +103,9 @@ const ExpectRangeSchema = z.tuple([z.number().nonnegative(), z.number().nonnegat
  * `expectFrames` the compiler's point span; both gate the result.
  * `setup`, `atempo` and `shots` are accepted from the compiler and
  * carried through untouched: tightening and punch own them later.
+ * `pinFrames` records the operator's settled edge per side when the
+ * single preset noise floor cannot reproduce it (see the module doc);
+ * a pinned edge is still proofed against `expect`/`expectFrames`.
  */
 export const CutPlanSegmentParamsSchema = z.strictObject({
   id: z.string().min(1),
@@ -117,6 +121,12 @@ export const CutPlanSegmentParamsSchema = z.strictObject({
     .strictObject({
       startFrame: z.number().int().nonnegative(),
       endFrame: z.number().int().nonnegative(),
+    })
+    .optional(),
+  pinFrames: z
+    .strictObject({
+      inFrame: z.number().int().nonnegative().optional(),
+      outFrame: z.number().int().nonnegative().optional(),
     })
     .optional(),
   expect: z
@@ -232,6 +242,13 @@ export interface CutPlanSegmentInput {
         out?: readonly [number, number] | undefined;
       }
     | undefined;
+  /**
+   * Operator-settled edges in frames, per side. A side present here
+   * replaces the measured edge on that side; the other side is still
+   * measured. Used where the single preset noise floor cannot
+   * reproduce the settled edge (PAIX7174 in, PXHH0466 out).
+   */
+  pinFrames?: { inFrame?: number | undefined; outFrame?: number | undefined } | undefined;
 }
 
 /**
@@ -255,7 +272,7 @@ export interface CutSourceMeasurement {
   durationSeconds: number;
   /** Silence spans in seconds, in file order. */
   silences: readonly SilenceSpan[];
-  /** Raw `silencedetect` lines, carried into findings and the report. */
+  /** `silencedetect` lines from `silence_` onward, carried into findings and the report. */
   silenceLines: readonly string[];
 }
 
@@ -271,17 +288,24 @@ export interface PlannedSegment {
   source: string;
   /** Measurable source file path. */
   sourcePath: string;
-  /** Measured in frame (onset minus handle, floored, at least 0). */
+  /** Final in frame: onset minus handle floored, or the pinned in frame. */
   inFrame: number;
-  /** Measured out frame (offset plus handle, ceiled, capped at file end). */
+  /** Final out frame: offset plus handle ceiled capped at file end, or the pinned out frame. */
   outFrame: number;
-  /** Measured in time in seconds at the timeline rate. */
+  /** Final in time in seconds at the timeline rate. */
   inSeconds: number;
-  /** Measured out time in seconds at the timeline rate. */
+  /** Final out time in seconds at the timeline rate. */
   outSeconds: number;
-  /** First speech onset that placed the in edge, in seconds. */
+  /**
+   * First qualifying speech onset in seconds. When the in edge is
+   * pinned this is the pinned in time instead (no span is selected
+   * for a pinned side), so the field stays a number.
+   */
   firstOnsetSeconds: number;
-  /** Last speech offset that placed the out edge, in seconds. */
+  /**
+   * Last qualifying speech offset in seconds. When the out edge is
+   * pinned this is the pinned out time instead.
+   */
   lastOffsetSeconds: number;
   /** Search-window start frame after skips. */
   windowStartFrame: number;
@@ -294,27 +318,15 @@ export interface PlannedSegment {
 }
 
 /**
- * Builds the CR-E3201 finding. When the code is registered in
- * `@cutroom/core` the registry entry supplies the defaults, exactly
- * like `finding()`; until Root registers it at the P3 gate the local
- * fallback entry supplies them, with the same docs convention.
+ * Builds the CR-E3201 finding from the core registry entry, exactly
+ * like `finding()`: the registry supplies severity, title, hint and
+ * the docs path, and per-occurrence overrides replace them.
  *
  * @param overrides - Per-occurrence message, location and data.
  * @returns The finding for this occurrence.
  */
 export function cutPlanFinding(overrides: Partial<Omit<Finding, 'code'>> = {}): Finding {
-  if (FINDINGS[EXPECTED_EDGE_CODE] !== undefined) {
-    return finding(EXPECTED_EDGE_CODE, overrides);
-  }
-  return {
-    code: EXPECTED_EDGE_CODE,
-    severity: overrides.severity ?? EXPECTED_EDGE_FALLBACK.severity,
-    message: overrides.message ?? EXPECTED_EDGE_FALLBACK.title,
-    hint: overrides.hint ?? EXPECTED_EDGE_FALLBACK.hint,
-    ...(overrides.location !== undefined ? { location: overrides.location } : {}),
-    docs: overrides.docs ?? `docs/findings/${EXPECTED_EDGE_CODE}.md`,
-    ...(overrides.data !== undefined ? { data: overrides.data } : {}),
-  };
+  return finding(EXPECTED_EDGE_CODE, overrides);
 }
 
 /**
@@ -434,10 +446,10 @@ function expectedEdgeFailure(
  * @param measurement - Silence measurement of the segment's source.
  * @param rate - Timeline frame rate.
  * @param handles - Onset/offset handles in frames.
- * @returns The planned segment with measured edges.
+ * @returns The planned segment with its final (measured or pinned) edges.
  * @throws {CutroomError} CR-E3201 when no speech sits in the window or
- *   a measured edge falls outside its expected range or point frames;
- *   CR-E3003 for an invalid window, skip, handle or expect range;
+ *   a final edge falls outside its expected range or point frames;
+ *   CR-E3003 for an invalid window, skip, handle, expect range or pin;
  *   CR-E1001 for an invalid rate or duration (from the time helpers).
  */
 export function planSegmentEdges(
@@ -454,6 +466,14 @@ export function planSegmentEdges(
   assertFrameCount(handles.handleOutFrames, 'handleOutFrames', segment.id);
   assertExpectRange(segment.expect?.in, 'expect.in', segment.id);
   assertExpectRange(segment.expect?.out, 'expect.out', segment.id);
+  const pinnedInFrame = segment.pinFrames?.inFrame;
+  const pinnedOutFrame = segment.pinFrames?.outFrame;
+  if (pinnedInFrame !== undefined) {
+    assertFrameCount(pinnedInFrame, 'pinFrames.inFrame', segment.id);
+  }
+  if (pinnedOutFrame !== undefined) {
+    assertFrameCount(pinnedOutFrame, 'pinFrames.outFrame', segment.id);
+  }
 
   // The search window is the declared segment span moved by the skips,
   // clamped to the file: handles may reach back before the window, but
@@ -473,29 +493,43 @@ export function planSegmentEdges(
       { segment: segment.id, windowStartFrame, windowEndFrame },
     );
   }
-  const windowStartSeconds = frameToSeconds(windowStartFrame as Frame, rate);
-  const windowEndSeconds = frameToSeconds(windowEndFrame as Frame, rate);
+  const windowStartSeconds = frameToSeconds(toFrame(windowStartFrame), rate);
+  const windowEndSeconds = frameToSeconds(toFrame(windowEndFrame), rate);
 
   // Speech selection: with a skip, only spans that start (head) or end
   // (tail) inside the window count, because speech already sounding at
-  // the skip point is the count-in or tail material being skipped.
+  // the skip point is the count-in or tail material being skipped. A
+  // pinned side selects no span at all: PAIX7174 at -40 dB has no onset
+  // after its skip (a tail blip would otherwise pose as one), so
+  // without the pin this stops as no-speech (the recorded ruling in
+  // PLAN.md) instead of inventing an edge.
+  const hasPinnedIn = pinnedInFrame !== undefined;
+  const hasPinnedOut = pinnedOutFrame !== undefined;
   const speechSpans = speechSpansFromSilences(measurement.silences, measurement.durationSeconds);
-  const firstSpan = speechSpans.find(
-    (span) =>
-      span.endSeconds > windowStartSeconds &&
-      (skipBeforeFrames === 0 || span.startSeconds >= windowStartSeconds),
-  );
-  const lastSpan = [...speechSpans]
-    .reverse()
-    .find(
-      (span) =>
-        span.startSeconds < windowEndSeconds &&
-        (skipAfterFrames === 0 || span.endSeconds <= windowEndSeconds),
-    );
+  const firstSpan = hasPinnedIn
+    ? undefined
+    : speechSpans.find(
+        (span) =>
+          span.endSeconds > windowStartSeconds &&
+          (skipBeforeFrames === 0 || span.startSeconds >= windowStartSeconds),
+      );
+  const lastSpan = hasPinnedOut
+    ? undefined
+    : [...speechSpans]
+        .reverse()
+        .find(
+          (span) =>
+            span.startSeconds < windowEndSeconds &&
+            (skipAfterFrames === 0 || span.endSeconds <= windowEndSeconds),
+        );
   if (
-    firstSpan === undefined ||
-    lastSpan === undefined ||
-    firstSpan.startSeconds >= lastSpan.endSeconds
+    (!hasPinnedIn && firstSpan === undefined) ||
+    (!hasPinnedOut && lastSpan === undefined) ||
+    (!hasPinnedIn &&
+      !hasPinnedOut &&
+      firstSpan !== undefined &&
+      lastSpan !== undefined &&
+      firstSpan.startSeconds >= lastSpan.endSeconds)
   ) {
     throw expectedEdgeFailure(
       segment,
@@ -506,16 +540,48 @@ export function planSegmentEdges(
     );
   }
 
+  // Pins must stay inside the file and keep in before out; a pin that
+  // leaves the file is a spec error, not a measurement to cap silently.
+  if (
+    (pinnedInFrame !== undefined && pinnedInFrame > durationCapFrame) ||
+    (pinnedOutFrame !== undefined && pinnedOutFrame > durationCapFrame)
+  ) {
+    throw cutPlanFailure(
+      'CR-E3003',
+      `Segment "${segment.id}" pins an edge outside the file: in ${String(pinnedInFrame)} / out ${String(pinnedOutFrame)} frames against a ${String(durationCapFrame)}-frame file.`,
+      'Pin edges inside the measured file duration.',
+      { segment: segment.id, pinnedInFrame, pinnedOutFrame, durationCapFrame },
+    );
+  }
+
   // Edge arithmetic in frames: onset floors, offset ceils, handles are
   // already frames at this rate, and the out edge caps at the file end.
-  const inFrame = Math.max(
-    0,
-    Number(secondsToFrame(firstSpan.startSeconds, rate, 'floor')) - handles.handleInFrames,
-  );
-  const outFrame = Math.min(
-    durationCapFrame,
-    Number(secondsToFrame(lastSpan.endSeconds, rate, 'ceil')) + handles.handleOutFrames,
-  );
+  // The window fallbacks are unreachable (the stop above guarantees a
+  // span for every unpinned side); they only satisfy the types.
+  const inFrame =
+    pinnedInFrame ??
+    (firstSpan === undefined
+      ? windowStartFrame
+      : Math.max(
+          0,
+          Number(secondsToFrame(firstSpan.startSeconds, rate, 'floor')) - handles.handleInFrames,
+        ));
+  const outFrame =
+    pinnedOutFrame ??
+    (lastSpan === undefined
+      ? windowEndFrame
+      : Math.min(
+          durationCapFrame,
+          Number(secondsToFrame(lastSpan.endSeconds, rate, 'ceil')) + handles.handleOutFrames,
+        ));
+  if ((hasPinnedIn || hasPinnedOut) && inFrame >= outFrame) {
+    throw cutPlanFailure(
+      'CR-E3003',
+      `Segment "${segment.id}" planned edges cross: in ${String(inFrame)} frames is not before out ${String(outFrame)} frames.`,
+      'Pin the in edge before the out edge.',
+      { segment: segment.id, inFrame, outFrame },
+    );
+  }
 
   // Proofing: seconds ranges admit any frame inside the converted
   // bounds; the compiler's point span must match exactly, because it
@@ -578,10 +644,10 @@ export function planSegmentEdges(
     sourcePath: measurement.sourcePath,
     inFrame,
     outFrame,
-    inSeconds: frameToSeconds(inFrame as Frame, rate),
-    outSeconds: frameToSeconds(outFrame as Frame, rate),
-    firstOnsetSeconds: firstSpan.startSeconds,
-    lastOffsetSeconds: lastSpan.endSeconds,
+    inSeconds: frameToSeconds(toFrame(inFrame), rate),
+    outSeconds: frameToSeconds(toFrame(outFrame), rate),
+    firstOnsetSeconds: firstSpan?.startSeconds ?? frameToSeconds(toFrame(inFrame), rate),
+    lastOffsetSeconds: lastSpan?.endSeconds ?? frameToSeconds(toFrame(outFrame), rate),
     windowStartFrame,
     windowEndFrame,
     skipBeforeFrames,
@@ -627,15 +693,17 @@ export function planCutEdges(
 /**
  * Builds the timeline document for planned segments: one Video track
  * and one Audio track, each holding one clip per segment in order,
- * named by segment id and ranged at the measured source frames.
+ * named by segment id and ranged at the planned source frames.
  *
  * @param segments - Planned segments in timeline order.
  * @param rate - Timeline frame rate.
  * @returns The timeline document the node writes as `timeline.json`.
+ * @throws {CutroomError} CR-E1001 when a segment frame is not a whole
+ *   non-negative count (from `toFrame`/`frameRange` validation).
  */
 export function buildCutTimeline(segments: readonly PlannedSegment[], rate: Rate): Timeline {
   const clips = segments.map((segment) =>
-    createClip(segment.id, frameRange(segment.inFrame as Frame, segment.outFrame as Frame), {
+    createClip(segment.id, frameRange(toFrame(segment.inFrame), toFrame(segment.outFrame)), {
       sourcePath: segment.sourcePath,
     }),
   );
@@ -706,7 +774,7 @@ export interface CutReport {
     highpassHz: number;
     /** Silence spans in seconds. */
     silences: SilenceSpan[];
-    /** Raw `silencedetect` lines. */
+    /** `silencedetect` lines from `silence_` onward (log prefix stripped for determinism). */
     silenceLines: string[];
   }[];
 }
@@ -751,6 +819,43 @@ function resolveSegmentPaths(
 }
 
 /**
+ * Resolves a probed file duration in seconds for planning. The probed
+ * seconds win when present; otherwise `durationFrames` is counted at
+ * the source video rate (`probe.frameRate`), never at the timeline
+ * rate: converting source-rate frames at the timeline rate would
+ * scale the duration by the rate ratio and could invent tail speech
+ * past the real file end.
+ *
+ * @param probe - Probed duration fields of one source file.
+ * @param sourcePath - File the probe came from, for the error data.
+ * @returns The file duration in seconds (the caller checks it is
+ *   finite and positive).
+ * @throws {CutroomError} CR-E3002 when seconds are unknown and no
+ *   source frame rate exists to convert the frame count with.
+ */
+export function resolveSourceDurationSeconds(
+  probe: {
+    durationSeconds: number | null | undefined;
+    durationFrames: Frame;
+    frameRate: Rate | null | undefined;
+  },
+  sourcePath: string,
+): number {
+  if (probe.durationSeconds !== null && probe.durationSeconds !== undefined) {
+    return probe.durationSeconds;
+  }
+  if (probe.frameRate !== null && probe.frameRate !== undefined) {
+    return frameToSeconds(probe.durationFrames, probe.frameRate);
+  }
+  throw cutPlanFailure(
+    'CR-E3002',
+    `Media file has no usable duration to plan cuts against: ${sourcePath}.`,
+    'Check that the file is a complete media file, or re-export it and try again.',
+    { path: sourcePath, reason: 'no-duration' },
+  );
+}
+
+/**
  * Measures one distinct source file: probes its duration and audio
  * presence, then runs the silence measurement with the preset noise
  * floor and minimum duration (converted back to seconds at the
@@ -781,7 +886,7 @@ async function measureSource(
     );
   }
   const rate = params.rate ?? ctx.rate;
-  const durationSeconds = probe.durationSeconds ?? frameToSeconds(probe.durationFrames, rate);
+  const durationSeconds = resolveSourceDurationSeconds(probe, sourcePath);
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
     throw cutPlanFailure(
       'CR-E3002',
@@ -790,7 +895,7 @@ async function measureSource(
       { path: sourcePath, reason: 'no-duration' },
     );
   }
-  const silenceMinSeconds = frameToSeconds(params.cut.silenceMinFrames as Frame, rate);
+  const silenceMinSeconds = frameToSeconds(toFrame(params.cut.silenceMinFrames), rate);
   const silenceReport = await measureSilences(sourcePath, {
     noiseDb: params.cut.silenceDb,
     minDurationSeconds: silenceMinSeconds,
@@ -873,7 +978,11 @@ export function createCutPlanNode(): NodeKind<
     params: CutPlanParamsSchema,
     inputs: { video: 'video' },
     outputs: { timeline: 'timeline', report: 'report' },
-    resources: { memoryMb: CUT_PLAN_MEMORY_MB },
+    // TODO(P3.08): the compiler table declares cut-plan as words in,
+    // timeline out at 256 MB while this node declares video in,
+    // timeline+report out at 512 MB; fix when P3.08 rewires the
+    // compiler ports/resources and supplies per-segment sourcePath.
+    resources: { heavy: true, memoryMb: CUT_PLAN_MEMORY_MB },
     deterministic: true,
     async execute(ctx: NodeContext<CutPlanParams>): Promise<Record<'timeline' | 'report', Asset>> {
       const rate: Rate = ctx.params.rate ?? ctx.rate;

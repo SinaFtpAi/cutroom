@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -14,6 +14,7 @@ import {
   parseRmsLevelDb,
   parseSilenceDetectOutput,
   speechSpansFromSilences,
+  stripSilenceLogPrefix,
 } from '../src/silence.js';
 
 /**
@@ -83,7 +84,22 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  // Best-effort scratch cleanup; the OS tmp reaper owns failures here.
+  rmSync(scratchDir, { recursive: true, force: true });
+});
+
+describe('stripSilenceLogPrefix', () => {
+  it('keeps a detector line from silence_ onward and drops the pointer prefix', () => {
+    expect(stripSilenceLogPrefix('[Parsed_silencedetect_1 @ 0x7f9a] silence_start: 1.075438')).toBe(
+      'silence_start: 1.075438',
+    );
+    expect(
+      stripSilenceLogPrefix(
+        '[Parsed_silencedetect_1 @ 0x1] silence_end: 1.632771 | silence_duration: 0.557333',
+      ),
+    ).toBe('silence_end: 1.632771 | silence_duration: 0.557333');
+    expect(stripSilenceLogPrefix('silence_start: 0')).toBe('silence_start: 0');
+    expect(stripSilenceLogPrefix('no detector marker here')).toBe('no detector marker here');
+  });
 });
 
 describe('parseSilenceDetectOutput', () => {
@@ -208,6 +224,12 @@ describe('measureSilences (real ffmpeg)', () => {
     expect(report.minDurationSeconds).toBe(0.12);
     expect(report.highpassHz).toBe(100);
     expect(report.lines.some((line) => line.includes('silence_start'))).toBe(true);
+    // Log prefixes carry a run-varying pointer address (@ 0x...); the
+    // collected lines must start at silence_ so reports stay identical
+    // between runs (determinism, constitution C3).
+    for (const line of report.lines) {
+      expect(line.startsWith('silence_')).toBe(true);
+    }
     expect(report.spans).toHaveLength(3);
     const [head, middle, tail] = report.spans;
     expect(head?.startSeconds).toBe(0);

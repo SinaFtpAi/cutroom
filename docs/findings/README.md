@@ -50,6 +50,7 @@ prefixes:
 - [`CR-E3002`](CR-E3002.md): Media file is corrupt or unreadable (error)
 - [`CR-E3003`](CR-E3003.md): Invalid ffmpeg filter argument (error)
 - [`CR-E3101`](CR-E3101.md): Encoded frame count mismatch (error)
+- [`CR-E3201`](CR-E3201.md): Cut edge outside its expected range (error)
 - [`CR-E4101`](CR-E4101.md): Timeline is invalid (error)
 - [`CR-E4102`](CR-E4102.md): Malformed timeline value (error)
 - [`CR-E4103`](CR-E4103.md): Timeline operation out of bounds (error)

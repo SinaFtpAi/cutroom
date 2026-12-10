@@ -98,16 +98,17 @@ export interface SilenceMeasureOptions {
 }
 
 /**
- * One finished silence measurement: the parsed spans, the raw
- * `silencedetect` lines behind them (kept verbatim because a
- * phrase-edge proofing failure must show the operator the exact
- * detector lines, PLAN.md section 2), and the settings that produced
- * them.
+ * One finished silence measurement: the parsed spans, the
+ * `silencedetect` lines behind them (log prefix stripped, see
+ * {@link stripSilenceLogPrefix}, because a phrase-edge proofing
+ * failure must show the operator the exact detector lines without
+ * run-varying bytes, PLAN.md section 2), and the settings that
+ * produced them.
  */
 export interface SilenceReport {
   /** Silence spans in file order. */
   spans: SilenceSpan[];
-  /** Raw stderr lines carrying `silence_start` or `silence_end`. */
+  /** Detector lines from `silence_` onward, carrying `silence_start` or `silence_end`. */
   lines: string[];
   /** Silence threshold in dB actually used. */
   noiseDb: number;
@@ -287,10 +288,27 @@ export function buildSilenceDetectArgs(options: BuildSilenceDetectArgsOptions): 
 }
 
 /**
+ * Strips the ffmpeg log prefix from one `silencedetect` line, keeping
+ * everything from `silence_` onward. The prefix (`[Parsed_silencedetect_1
+ * @ 0x...]`) carries a pointer address that changes between runs, so
+ * keeping it would make reports and their hashes differ between
+ * identical runs and break determinism (constitution C3).
+ *
+ * @param line - One stderr line from a silence measurement.
+ * @returns The line from `silence_` onward, or the line unchanged when
+ *   it carries no `silence_` marker.
+ */
+export function stripSilenceLogPrefix(line: string): string {
+  const markerIndex = line.indexOf('silence_');
+  return markerIndex >= 0 ? line.slice(markerIndex) : line;
+}
+
+/**
  * Measures the silences of one media file by running ffmpeg under the
  * shared memory cap. The detector lines arrive on stderr; only the
- * `silence_*` lines are kept in the report, because a full ffmpeg log
- * would bloat every downstream finding and report file.
+ * `silence_*` lines are kept in the report (prefix stripped by
+ * {@link stripSilenceLogPrefix}), because a full ffmpeg log would
+ * bloat every downstream finding and report file.
  *
  * @param inputPath - Media file to measure on its raw audio.
  * @param options - Measurement settings and spawn controls.
@@ -316,7 +334,7 @@ export async function measureSilences(
     ...(options.signal !== undefined ? { signal: options.signal } : {}),
     onStderrLine: (line) => {
       if (line.includes('silence_')) {
-        silenceLines.push(line);
+        silenceLines.push(stripSilenceLogPrefix(line));
       }
     },
   });
