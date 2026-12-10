@@ -2057,20 +2057,24 @@ describe('file lock edge cases (P1.10)', () => {
     const controller = new AbortController();
     const firstAcquire = locks.acquireHeavy(controller.signal);
     const secondAcquire = locks.acquireHeavy(controller.signal);
-    const firstHandle = await firstAcquire;
+    const winner = await Promise.race([
+      firstAcquire.then((handle) => ({ which: 'first' as const, handle })),
+      secondAcquire.then((handle) => ({ which: 'second' as const, handle })),
+    ]);
+    const loserPromise = winner.which === 'first' ? secondAcquire : firstAcquire;
+    // The losing acquirer is still waiting: it never saw an empty file,
+    // so it could not unlink the winner's lock.
+    let loserSettled = false;
+    void loserPromise.then(() => {
+      loserSettled = true;
+    });
     await new Promise((resolvePromise) => {
       setTimeout(resolvePromise, 60);
     });
-    // The second acquirer is still waiting: it never saw an empty file,
-    // so it could not unlink the first holder's lock.
-    let secondSettled = false;
-    void secondAcquire.then(() => {
-      secondSettled = true;
-    });
-    expect(secondSettled).toBe(false);
-    await firstHandle.release();
-    const secondHandle = await secondAcquire;
-    await secondHandle.release();
+    expect(loserSettled).toBe(false);
+    await winner.handle.release();
+    const loserHandle = await loserPromise;
+    await loserHandle.release();
     expect(existsSync(lockPath)).toBe(false);
   });
 
