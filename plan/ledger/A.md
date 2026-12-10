@@ -58,3 +58,6 @@ Formats:
 - 2026-12-09T23:54Z Ruling LA-6: Accept explainPreset name (avoids collision with P1.09 graph explain in core index), CompletePresetSchema (creator optional for base presets, required in P1.11), and preset.ts at 622 lines — preserves single-file task scope — low cost.
 - 2026-12-09T23:54Z FIX P1.06 round=1 sent=export explainPreset/CompletePresetSchema/types from core index, import from index in preset.test.ts, add orderLayers length-reason docstring
 - 2026-12-09T23:56Z DONE P1.06 merge=141c38b tests=COVERAGE_ENFORCE=1 core (253/253, 98.9% lines/97.19% branches) && pnpm -r test (296 core + all pkgs) -> pass
+- 2026-12-10T00:02Z REVIEW P1.09 verdict=approve findings=4(minor) file=pane:w1:p77
+- 2026-12-10T00:02Z Ruling LA-7: Accept outputAssetKey ("<nodeId>:<outputPort>") convention, CR-E4203/CR-E4204 for plan/selection errors, and graph.ts at ~1200 lines — keeps P1.09 within its Files list — low cost.
+- 2026-12-10T00:02Z DONE P1.09 merge=e1f3d23 tests=COVERAGE_ENFORCE=1 core (319 passed, 96.53% lines/93.45% branches) && pnpm -r test (353 core + all pkgs) -> pass
