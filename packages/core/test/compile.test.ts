@@ -231,9 +231,8 @@ describe('compile examples', () => {
       'composite',
       'music',
       'sfx',
-      'mix',
-      'loudness',
-      'encode',
+      'audio-chain',
+      'encode-final',
       'export-qa',
       'cue-qa',
       'stills',
@@ -287,9 +286,8 @@ describe('compile examples', () => {
       'composite',
       'music',
       'sfx',
-      'mix',
-      'loudness',
-      'encode',
+      'audio-chain',
+      'encode-final',
       'export-qa',
       'cue-qa',
       'stills',
@@ -628,6 +626,8 @@ describe('planned node kinds', () => {
       'mix',
       'loudness',
       'encode',
+      'audio-chain',
+      'encode-final',
       'export-qa',
       'cue-qa',
       'stills',
@@ -785,8 +785,17 @@ describe('compile graph shapes', () => {
       erodePx: 2,
       featherPx: 1.5,
     });
-    expect(planNode(plan, 'loudness').params).toMatchObject({
-      master: { lufs: -14, truePeakDb: -1.5, limiter: 0.89 },
+    expect(planNode(plan, 'audio-chain').params).toMatchObject({
+      highpassHz: 80,
+      fadeInSeconds: 0.02,
+      fadeOutSeconds: 0.04,
+      loudness: { integratedLufs: -14, truePeakDb: -1.5, loudnessRange: 11 },
+      limiter: { limit: 0.89 },
+    });
+    expect(planNode(plan, 'encode-final').params).toMatchObject({
+      width: 1080,
+      height: 1920,
+      captionsEngine: 'hyperframes',
     });
   });
 });
@@ -845,6 +854,72 @@ describe('compile declared shape choices', () => {
     expect(nodeKinds).not.toContain('matte');
     expect(nodeKinds).not.toContain('head-track');
     expect(plan.edges).toContainEqual(['base', 'camera']);
+  });
+
+  it('wires the story audio chain and final encode with preset values', () => {
+    const plan = compileExample('examples/story-min');
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(nodeIds.indexOf('audio-chain')).toBe(nodeIds.indexOf('sfx') + 1);
+    expect(nodeIds.indexOf('encode-final')).toBe(nodeIds.indexOf('audio-chain') + 1);
+    expect(plan.edges).toContainEqual(['audio-chain', 'encode-final']);
+    expect(plan.edges).toContainEqual(['encode-final', 'export-qa']);
+    // The base story preset names the libass caption engine (task
+    // P3.08), and the final encode carries it with the story size.
+    expect(planNode(plan, 'captions').params).toMatchObject({ engine: 'libass' });
+    expect(planNode(plan, 'encode-final').params).toMatchObject({
+      profile: 'story',
+      width: 1080,
+      height: 1920,
+      captionsEngine: 'libass',
+      rate: { num: 30, den: 1 },
+    });
+    expect(planNode(plan, 'audio-chain').params).toMatchObject({
+      rate: { num: 30, den: 1 },
+    });
+  });
+
+  it('drops the align node from a story whose preset turns alignment off', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const transcribePreset = resolved.value.transcribe;
+    if (transcribePreset === undefined) {
+      throw new Error('story-min preset must carry a transcribe section');
+    }
+    const preset = {
+      ...resolved,
+      value: {
+        ...resolved.value,
+        transcribe: { ...transcribePreset, align: false },
+      },
+    };
+    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(nodeIds).not.toContain('align:source-A');
+    expect(nodeIds.indexOf('cut-plan')).toBe(nodeIds.indexOf('transcribe:source-A') + 1);
+    expect(plan.edges).toContainEqual(['transcribe:source-A', 'cut-plan']);
+  });
+
+  it('drops the align node from a reel whose preset turns alignment off', () => {
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      'examples/reel-min/edit.yaml',
+      EditSchema,
+    );
+    const resolved = resolveExamplePreset('examples/reel-min');
+    const transcribePreset = resolved.value.transcribe;
+    if (transcribePreset === undefined) {
+      throw new Error('reel-min preset must carry a transcribe section');
+    }
+    const preset = {
+      ...resolved,
+      value: {
+        ...resolved.value,
+        transcribe: { ...transcribePreset, align: false },
+      },
+    };
+    const plan = compile(edit, preset, { editDir: exampleEditDir('examples/reel-min') });
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(nodeIds).not.toContain('align:source-A');
+    expect(nodeIds.indexOf('match-takes')).toBe(nodeIds.indexOf('transcribe:source-A') + 1);
   });
 
   it('expands per-source nodes for a multi-source edit', () => {
