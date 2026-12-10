@@ -246,6 +246,23 @@ describe('caption DOM helpers', () => {
     expect(visibleText(html)).toBe('سلام دنیامن skill Superpowers را دارم');
   });
 
+  it('colours successive occurrences of an identical highlight phrase', () => {
+    const html = captionLinesToHtml([
+      {
+        text: 'Docker و Docker دارم',
+        highlights: [
+          { text: 'Docker', tone: 'blue' },
+          { text: 'Docker', tone: 'blue' },
+        ],
+      },
+    ]);
+    const colouredOccurrences = html.matchAll(
+      /<span class="caption-highlight" data-tone="blue">Docker<\/span>/g,
+    );
+    expect([...colouredOccurrences]).toHaveLength(2);
+    expect(visibleText(html)).toBe('Docker و Docker دارم');
+  });
+
   it('throws a typed finding when a highlight phrase is not in the line', () => {
     let caught: unknown;
     try {

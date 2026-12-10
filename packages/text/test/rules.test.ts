@@ -36,6 +36,29 @@ function withRegisteredCode(code: string, title: string, hint: string, body: () 
 }
 
 /**
+ * Runs `body` with one finding code temporarily removed from the core
+ * registry, then restores the registry exactly as it was. This proves
+ * the fallback path of `persianFinding` regardless of whether Root has
+ * registered the code yet: once registered (as on the P3 lane) the
+ * registry entry wins by default and its hint wording differs from the
+ * local fallback, so the fallback tests must remove it first.
+ *
+ * @param code - Finding code to remove for the duration of `body`.
+ * @param body - Assertions to run while the code is unregistered.
+ */
+function withUnregisteredCode(code: string, body: () => void): void {
+  const original = FINDINGS[code];
+  Reflect.deleteProperty(FINDINGS, code);
+  try {
+    body();
+  } finally {
+    if (original !== undefined) {
+      FINDINGS[code] = original;
+    }
+  }
+}
+
+/**
  * Unit tests for the Persian lint rules and the local finding helper:
  * thousands separators in Persian numbers, em and en dashes, and Latin
  * runs a highlight would split.
@@ -199,31 +222,35 @@ describe('lintPersianText', () => {
  */
 describe('persianFinding', () => {
   it('falls back to local defaults while the code is unregistered', () => {
-    const made: Finding = persianFinding('CR-W5203');
-    expect(made.code).toBe('CR-W5203');
-    expect(made.severity).toBe('warning');
-    expect(made.message.length).toBeGreaterThan(0);
-    expect(made.hint).toContain('Latin run');
-    expect(made.docs).toBe('docs/findings/CR-W5203.md');
+    withUnregisteredCode('CR-W5203', () => {
+      const made: Finding = persianFinding('CR-W5203');
+      expect(made.code).toBe('CR-W5203');
+      expect(made.severity).toBe('warning');
+      expect(made.message).toBe('Highlight splits a Latin run');
+      expect(made.hint).toContain('Latin run');
+      expect(made.docs).toBe('docs/findings/CR-W5203.md');
+    });
   });
 
   it('honours every override in the fallback path', () => {
-    const made = persianFinding('CR-E5201', {
-      severity: 'info',
-      message: 'Custom message.',
-      hint: 'Custom hint.',
-      docs: 'docs/custom.md',
-      location: { file: 'captions.yaml', line: 7 },
-      data: { match: '۱\u066C۴۰۰' },
-    });
-    expect(made).toEqual({
-      code: 'CR-E5201',
-      severity: 'info',
-      message: 'Custom message.',
-      hint: 'Custom hint.',
-      docs: 'docs/custom.md',
-      location: { file: 'captions.yaml', line: 7 },
-      data: { match: '۱\u066C۴۰۰' },
+    withUnregisteredCode('CR-E5201', () => {
+      const made = persianFinding('CR-E5201', {
+        severity: 'info',
+        message: 'Custom message.',
+        hint: 'Custom hint.',
+        docs: 'docs/custom.md',
+        location: { file: 'captions.yaml', line: 7 },
+        data: { match: '۱\u066C۴۰۰' },
+      });
+      expect(made).toEqual({
+        code: 'CR-E5201',
+        severity: 'info',
+        message: 'Custom message.',
+        hint: 'Custom hint.',
+        docs: 'docs/custom.md',
+        location: { file: 'captions.yaml', line: 7 },
+        data: { match: '۱\u066C۴۰۰' },
+      });
     });
   });
 
