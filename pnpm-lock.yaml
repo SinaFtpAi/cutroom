@@ -222,7 +222,14 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
-  packages/cli: {}
+  packages/cli:
+    dependencies:
+      '@cutroom/core':
+        specifier: workspace:*
+        version: link:../core
+      '@cutroom/media':
+        specifier: workspace:*
+        version: link:../media
 
   packages/core:
     dependencies:

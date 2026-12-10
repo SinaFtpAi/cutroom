@@ -11,5 +11,9 @@
     "lint": "eslint . --max-warnings 0",
     "format:check": "prettier --check .",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@cutroom/core": "workspace:*",
+    "@cutroom/media": "workspace:*"
   }
 }

@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -45,6 +46,7 @@ import {
 } from '../src/doctor/parsers.js';
 import {
   computeDirectorySize,
+  createRealDoctorProbes,
   probeFontsStatus,
   probeLockDirWritable,
   probeOpenRouterKeyPresent,
@@ -89,24 +91,25 @@ const HEALTHY_TORCH: TorchCudaProbe = {
  */
 function healthyProbes(): DoctorProbes {
   return {
-    nodeVersion: async () => '22.22.3',
-    pnpmVersion: async () => '12.28.0',
-    uvVersion: async () => '0.13.5',
-    uvSyncCheck: async () => true,
-    ffmpeg: async () => HEALTHY_FFMPEG,
-    hyperframes: async () => ({
-      version: '0.10.27',
-      browserPath: '/fake/chrome-headless-shell',
-      browserLaunches: true,
-    }),
-    nvidiaDriverVersion: async () => '616.56',
-    torchCuda: async () => HEALTHY_TORCH,
-    memoryCapKind: async () => 'systemd-run',
-    diskFreeBytes: async () => 100 * GIB,
-    cacheSizeBytes: async () => GIB,
-    lockDirWritable: async () => true,
-    openRouterKeyPresent: async () => true,
-    fontsStatus: async () => HEALTHY_FONTS,
+    nodeVersion: () => Promise.resolve('22.22.3'),
+    pnpmVersion: () => Promise.resolve('12.28.0'),
+    uvVersion: () => Promise.resolve('0.13.5'),
+    uvSyncCheck: () => Promise.resolve(true),
+    ffmpeg: () => Promise.resolve(HEALTHY_FFMPEG),
+    hyperframes: () =>
+      Promise.resolve({
+        version: '0.10.27',
+        browserPath: '/fake/chrome-headless-shell',
+        browserLaunches: true,
+      }),
+    nvidiaDriverVersion: () => Promise.resolve('616.56'),
+    torchCuda: () => Promise.resolve(HEALTHY_TORCH),
+    memoryCapKind: () => Promise.resolve('systemd-run'),
+    diskFreeBytes: () => Promise.resolve(100 * GIB),
+    cacheSizeBytes: () => Promise.resolve(GIB),
+    lockDirWritable: () => Promise.resolve(true),
+    openRouterKeyPresent: () => Promise.resolve(true),
+    fontsStatus: () => Promise.resolve(HEALTHY_FONTS),
   };
 }
 
@@ -190,7 +193,9 @@ describe('runDoctorChecks healthy machine', () => {
 
 describe('runDoctorChecks tool version failures', () => {
   it('reports a missing node binary with the Ubuntu install hint', async () => {
-    const report = await runDoctorChecks(healthyOptions({ nodeVersion: async () => null }));
+    const report = await runDoctorChecks(
+      healthyOptions({ nodeVersion: () => Promise.resolve(null) }),
+    );
 
     const found = findingByCode(report, NODE_CHECK_CODE);
     expect(found.severity).toBe('error');
@@ -201,7 +206,9 @@ describe('runDoctorChecks tool version failures', () => {
   });
 
   it('reports a node version below the recorded minimum', async () => {
-    const report = await runDoctorChecks(healthyOptions({ nodeVersion: async () => '20.19.0' }));
+    const report = await runDoctorChecks(
+      healthyOptions({ nodeVersion: () => Promise.resolve('20.19.0') }),
+    );
 
     const found = findingByCode(report, NODE_CHECK_CODE);
     expect(found.message).toContain('20.19.0');
@@ -209,7 +216,9 @@ describe('runDoctorChecks tool version failures', () => {
   });
 
   it('reports a missing pnpm with the corepack hint', async () => {
-    const report = await runDoctorChecks(healthyOptions({ pnpmVersion: async () => null }));
+    const report = await runDoctorChecks(
+      healthyOptions({ pnpmVersion: () => Promise.resolve(null) }),
+    );
 
     const found = findingByCode(report, PNPM_CHECK_CODE);
     expect(found.hint).toContain('corepack enable');
@@ -218,13 +227,17 @@ describe('runDoctorChecks tool version failures', () => {
   });
 
   it('reports a pnpm version below the recorded minimum', async () => {
-    const report = await runDoctorChecks(healthyOptions({ pnpmVersion: async () => '9.0.0' }));
+    const report = await runDoctorChecks(
+      healthyOptions({ pnpmVersion: () => Promise.resolve('9.0.0') }),
+    );
 
     expect(findingByCode(report, PNPM_CHECK_CODE).message).toContain('9.0.0');
   });
 
   it('reports a missing uv with the astral install hint', async () => {
-    const report = await runDoctorChecks(healthyOptions({ uvVersion: async () => null }));
+    const report = await runDoctorChecks(
+      healthyOptions({ uvVersion: () => Promise.resolve(null) }),
+    );
 
     const found = findingByCode(report, UV_CHECK_CODE);
     expect(found.hint).toContain('astral.sh/uv/install.sh');
@@ -232,7 +245,9 @@ describe('runDoctorChecks tool version failures', () => {
   });
 
   it('reports a uv version below the recorded minimum', async () => {
-    const report = await runDoctorChecks(healthyOptions({ uvVersion: async () => '0.9.0' }));
+    const report = await runDoctorChecks(
+      healthyOptions({ uvVersion: () => Promise.resolve('0.9.0') }),
+    );
 
     expect(findingByCode(report, UV_CHECK_CODE).message).toContain('0.9.0');
   });
@@ -240,7 +255,9 @@ describe('runDoctorChecks tool version failures', () => {
 
 describe('runDoctorChecks python environment check', () => {
   it('reports unsynced python environments and plans a uv sync fix', async () => {
-    const report = await runDoctorChecks(healthyOptions({ uvSyncCheck: async () => false }));
+    const report = await runDoctorChecks(
+      healthyOptions({ uvSyncCheck: () => Promise.resolve(false) }),
+    );
 
     const found = findingByCode(report, PYTHON_SYNC_CODE);
     expect(found.severity).toBe('error');
@@ -255,7 +272,7 @@ describe('runDoctorChecks python environment check', () => {
   it('treats a throwing uv sync probe as unsynced, not as a crash', async () => {
     const report = await runDoctorChecks(
       healthyOptions({
-        uvSyncCheck: async () => {
+        uvSyncCheck: () => {
           throw new Error('uv exploded');
         },
       }),
@@ -268,7 +285,7 @@ describe('runDoctorChecks python environment check', () => {
 describe('runDoctorChecks ffmpeg failures', () => {
   it('reports a missing ffmpeg with the apt hint', async () => {
     const report = await runDoctorChecks(
-      healthyOptions({ ffmpeg: async () => ({ versionToken: null, encoders: null }) }),
+      healthyOptions({ ffmpeg: () => Promise.resolve({ versionToken: null, encoders: null }) }),
     );
 
     const found = findingByCode(report, FFMPEG_VERSION_CODE);
@@ -280,7 +297,7 @@ describe('runDoctorChecks ffmpeg failures', () => {
   it('reports a numeric ffmpeg below the minimum', async () => {
     const report = await runDoctorChecks(
       healthyOptions({
-        ffmpeg: async () => ({ versionToken: '6.0.1', encoders: HEALTHY_FFMPEG.encoders }),
+        ffmpeg: () => Promise.resolve({ versionToken: '6.0.1', encoders: HEALTHY_FFMPEG.encoders }),
       }),
     );
 
@@ -290,10 +307,11 @@ describe('runDoctorChecks ffmpeg failures', () => {
   it('trusts a git-snapshot ffmpeg when its encoders are present', async () => {
     const report = await runDoctorChecks(
       healthyOptions({
-        ffmpeg: async () => ({
-          versionToken: 'N-127222-g151814650f-20261006',
-          encoders: HEALTHY_FFMPEG.encoders,
-        }),
+        ffmpeg: () =>
+          Promise.resolve({
+            versionToken: 'N-127222-g151814650f-20261006',
+            encoders: HEALTHY_FFMPEG.encoders,
+          }),
       }),
     );
 
@@ -304,7 +322,7 @@ describe('runDoctorChecks ffmpeg failures', () => {
   it('requires exact encoder names, so libx264rgb does not count', async () => {
     const report = await runDoctorChecks(
       healthyOptions({
-        ffmpeg: async () => ({ versionToken: '8.0.1', encoders: ['libx264rgb', 'aac'] }),
+        ffmpeg: () => Promise.resolve({ versionToken: '8.0.1', encoders: ['libx264rgb', 'aac'] }),
       }),
     );
 
@@ -318,7 +336,8 @@ describe('runDoctorChecks HyperFrames failures', () => {
   it('reports a missing HyperFrames install with a pnpm install fix', async () => {
     const report = await runDoctorChecks(
       healthyOptions({
-        hyperframes: async () => ({ version: null, browserPath: null, browserLaunches: false }),
+        hyperframes: () =>
+          Promise.resolve({ version: null, browserPath: null, browserLaunches: false }),
       }),
     );
 
@@ -335,11 +354,12 @@ describe('runDoctorChecks HyperFrames failures', () => {
   it('reports a HyperFrames version other than the pinned one', async () => {
     const report = await runDoctorChecks(
       healthyOptions({
-        hyperframes: async () => ({
-          version: '0.9.0',
-          browserPath: '/fake/chrome-headless-shell',
-          browserLaunches: true,
-        }),
+        hyperframes: () =>
+          Promise.resolve({
+            version: '0.9.0',
+            browserPath: '/fake/chrome-headless-shell',
+            browserLaunches: true,
+          }),
       }),
     );
 
@@ -351,11 +371,12 @@ describe('runDoctorChecks HyperFrames failures', () => {
   it('reports a browser that does not launch headless', async () => {
     const report = await runDoctorChecks(
       healthyOptions({
-        hyperframes: async () => ({
-          version: '0.10.27',
-          browserPath: '/fake/chrome-headless-shell',
-          browserLaunches: false,
-        }),
+        hyperframes: () =>
+          Promise.resolve({
+            version: '0.10.27',
+            browserPath: '/fake/chrome-headless-shell',
+            browserLaunches: false,
+          }),
       }),
     );
 
@@ -372,7 +393,8 @@ describe('runDoctorChecks HyperFrames failures', () => {
   it('reports a missing browser path even when a launch was not attempted', async () => {
     const report = await runDoctorChecks(
       healthyOptions({
-        hyperframes: async () => ({ version: '0.10.27', browserPath: null, browserLaunches: false }),
+        hyperframes: () =>
+          Promise.resolve({ version: '0.10.27', browserPath: null, browserLaunches: false }),
       }),
     );
 
@@ -384,12 +406,13 @@ describe('runDoctorChecks fonts failures', () => {
   it('reports missing and mismatched fonts in one finding with a setup fix', async () => {
     const report = await runDoctorChecks(
       healthyOptions({
-        fontsStatus: async () => ({
-          manifestPresent: true,
-          total: 7,
-          missing: ['Vazirmatn-Bold.ttf'],
-          mismatched: ['Vazirmatn-Regular.ttf'],
-        }),
+        fontsStatus: () =>
+          Promise.resolve({
+            manifestPresent: true,
+            total: 7,
+            missing: ['Vazirmatn-Bold.ttf'],
+            mismatched: ['Vazirmatn-Regular.ttf'],
+          }),
       }),
     );
 
@@ -407,7 +430,8 @@ describe('runDoctorChecks fonts failures', () => {
   it('reports a missing fonts manifest', async () => {
     const report = await runDoctorChecks(
       healthyOptions({
-        fontsStatus: async () => ({ manifestPresent: false, total: 0, missing: [], mismatched: [] }),
+        fontsStatus: () =>
+          Promise.resolve({ manifestPresent: false, total: 0, missing: [], mismatched: [] }),
       }),
     );
 
@@ -417,7 +441,9 @@ describe('runDoctorChecks fonts failures', () => {
 
 describe('runDoctorChecks GPU and torch failures (warnings, CPU fallback)', () => {
   it('reports a missing nvidia-smi as a warning that does not fail the report', async () => {
-    const report = await runDoctorChecks(healthyOptions({ nvidiaDriverVersion: async () => null }));
+    const report = await runDoctorChecks(
+      healthyOptions({ nvidiaDriverVersion: () => Promise.resolve(null) }),
+    );
 
     const found = findingByCode(report, GPU_CODE);
     expect(found.severity).toBe('warning');
@@ -428,7 +454,7 @@ describe('runDoctorChecks GPU and torch failures (warnings, CPU fallback)', () =
 
   it('reports a GPU driver below the recorded minimum as a warning', async () => {
     const report = await runDoctorChecks(
-      healthyOptions({ nvidiaDriverVersion: async () => '550.54' }),
+      healthyOptions({ nvidiaDriverVersion: () => Promise.resolve('550.54') }),
     );
 
     const found = findingByCode(report, GPU_CODE);
@@ -438,7 +464,7 @@ describe('runDoctorChecks GPU and torch failures (warnings, CPU fallback)', () =
 
   it('reports missing torch in the matte env with a uv sync fix', async () => {
     const report = await runDoctorChecks(
-      healthyOptions({ torchCuda: async () => ({ status: 'torch-missing' }) }),
+      healthyOptions({ torchCuda: () => Promise.resolve({ status: 'torch-missing' }) }),
     );
 
     const found = findingByCode(report, TORCH_CUDA_CODE);
@@ -452,7 +478,7 @@ describe('runDoctorChecks GPU and torch failures (warnings, CPU fallback)', () =
 
   it('reports torch without CUDA with the driver hint printed, not run', async () => {
     const report = await runDoctorChecks(
-      healthyOptions({ torchCuda: async () => ({ status: 'cuda-unavailable' }) }),
+      healthyOptions({ torchCuda: () => Promise.resolve({ status: 'cuda-unavailable' }) }),
     );
 
     const found = findingByCode(report, TORCH_CUDA_CODE);
@@ -464,7 +490,7 @@ describe('runDoctorChecks GPU and torch failures (warnings, CPU fallback)', () =
   it('reports a failed torch probe as a warning naming the detail', async () => {
     const report = await runDoctorChecks(
       healthyOptions({
-        torchCuda: async () => ({ status: 'probe-failed', detail: 'uv run timed out' }),
+        torchCuda: () => Promise.resolve({ status: 'probe-failed', detail: 'uv run timed out' }),
       }),
     );
 
@@ -476,7 +502,9 @@ describe('runDoctorChecks GPU and torch failures (warnings, CPU fallback)', () =
 
 describe('runDoctorChecks machine guard failures', () => {
   it('reports the prlimit fallback as a warning naming the mechanism', async () => {
-    const report = await runDoctorChecks(healthyOptions({ memoryCapKind: async () => 'prlimit' }));
+    const report = await runDoctorChecks(
+      healthyOptions({ memoryCapKind: () => Promise.resolve('prlimit') }),
+    );
 
     const found = findingByCode(report, SYSTEMD_SCOPE_CODE);
     expect(found.severity).toBe('warning');
@@ -486,7 +514,9 @@ describe('runDoctorChecks machine guard failures', () => {
   });
 
   it('reports no memory-cap mechanism at all as an error', async () => {
-    const report = await runDoctorChecks(healthyOptions({ memoryCapKind: async () => 'none' }));
+    const report = await runDoctorChecks(
+      healthyOptions({ memoryCapKind: () => Promise.resolve('none') }),
+    );
 
     const found = findingByCode(report, MEMORY_CAP_CODE);
     expect(found.severity).toBe('error');
@@ -496,7 +526,7 @@ describe('runDoctorChecks machine guard failures', () => {
 
   it('reports disk space below the minimum free threshold', async () => {
     const report = await runDoctorChecks(
-      healthyOptions({ diskFreeBytes: async () => MINIMUM_DISK_FREE_BYTES - 1 }),
+      healthyOptions({ diskFreeBytes: () => Promise.resolve(MINIMUM_DISK_FREE_BYTES - 1) }),
     );
 
     const found = findingByCode(report, DISK_FREE_CODE);
@@ -506,21 +536,23 @@ describe('runDoctorChecks machine guard failures', () => {
 
   it('passes disk space exactly at the minimum free threshold', async () => {
     const report = await runDoctorChecks(
-      healthyOptions({ diskFreeBytes: async () => MINIMUM_DISK_FREE_BYTES }),
+      healthyOptions({ diskFreeBytes: () => Promise.resolve(MINIMUM_DISK_FREE_BYTES) }),
     );
 
     expect(report.findings).toEqual([]);
   });
 
   it('reports an unknown disk probe as a failure, not a pass', async () => {
-    const report = await runDoctorChecks(healthyOptions({ diskFreeBytes: async () => null }));
+    const report = await runDoctorChecks(
+      healthyOptions({ diskFreeBytes: () => Promise.resolve(null) }),
+    );
 
     expect(findingByCode(report, DISK_FREE_CODE).severity).toBe('error');
   });
 
   it('reports a cache over the size limit as a warning', async () => {
     const report = await runDoctorChecks(
-      healthyOptions({ cacheSizeBytes: async () => CACHE_SIZE_LIMIT_BYTES + 1 }),
+      healthyOptions({ cacheSizeBytes: () => Promise.resolve(CACHE_SIZE_LIMIT_BYTES + 1) }),
     );
 
     const found = findingByCode(report, CACHE_SIZE_CODE);
@@ -531,14 +563,16 @@ describe('runDoctorChecks machine guard failures', () => {
 
   it('passes a cache exactly at the size limit', async () => {
     const report = await runDoctorChecks(
-      healthyOptions({ cacheSizeBytes: async () => CACHE_SIZE_LIMIT_BYTES }),
+      healthyOptions({ cacheSizeBytes: () => Promise.resolve(CACHE_SIZE_LIMIT_BYTES) }),
     );
 
     expect(report.findings).toEqual([]);
   });
 
   it('reports an unwritable lock directory with the mkdir hint', async () => {
-    const report = await runDoctorChecks(healthyOptions({ lockDirWritable: async () => false }));
+    const report = await runDoctorChecks(
+      healthyOptions({ lockDirWritable: () => Promise.resolve(false) }),
+    );
 
     const found = findingByCode(report, LOCK_DIR_CODE);
     expect(found.severity).toBe('error');
@@ -550,7 +584,7 @@ describe('runDoctorChecks machine guard failures', () => {
 describe('runDoctorChecks OpenRouter key check (name only)', () => {
   it('reports a missing key as a warning that names only the variable', async () => {
     const report = await runDoctorChecks(
-      healthyOptions({ openRouterKeyPresent: async () => false }),
+      healthyOptions({ openRouterKeyPresent: () => Promise.resolve(false) }),
     );
 
     const found = findingByCode(report, OPENROUTER_KEY_CODE);
@@ -565,20 +599,21 @@ describe('applyDoctorFixes', () => {
   it('runs only project-local actions and never system commands', async () => {
     const report = await runDoctorChecks(
       healthyOptions({
-        nodeVersion: async () => null,
-        uvSyncCheck: async () => false,
-        fontsStatus: async () => ({
-          manifestPresent: true,
-          total: 7,
-          missing: ['Vazirmatn-Bold.ttf'],
-          mismatched: [],
-        }),
+        nodeVersion: () => Promise.resolve(null),
+        uvSyncCheck: () => Promise.resolve(false),
+        fontsStatus: () =>
+          Promise.resolve({
+            manifestPresent: true,
+            total: 7,
+            missing: ['Vazirmatn-Bold.ttf'],
+            mismatched: [],
+          }),
       }),
     );
     const calls: string[] = [];
-    const applied = await applyDoctorFixes(report, async (command, args) => {
+    const applied = await applyDoctorFixes(report, (command, args) => {
       calls.push([command, ...args].join(' '));
-      return 0;
+      return Promise.resolve(0);
     });
 
     expect(calls).toEqual(['uv sync --all-packages', 'bash setup.sh --fonts-only']);
@@ -586,24 +621,27 @@ describe('applyDoctorFixes', () => {
     const systemFix = applied.find((candidate) => candidate.action.code === NODE_CHECK_CODE);
     expect(systemFix?.ok).toBe(false);
     expect(systemFix?.skipped).toBe(true);
-    expect(applied.filter((candidate) => !candidate.skipped).every((candidate) => candidate.ok)).toBe(
-      true,
-    );
+    expect(
+      applied.filter((candidate) => !candidate.skipped).every((candidate) => candidate.ok),
+    ).toBe(true);
   });
 
   it('records a failed project fix and continues with the rest', async () => {
     const report = await runDoctorChecks(
       healthyOptions({
-        uvSyncCheck: async () => false,
-        fontsStatus: async () => ({
-          manifestPresent: true,
-          total: 7,
-          missing: ['Vazirmatn-Bold.ttf'],
-          mismatched: [],
-        }),
+        uvSyncCheck: () => Promise.resolve(false),
+        fontsStatus: () =>
+          Promise.resolve({
+            manifestPresent: true,
+            total: 7,
+            missing: ['Vazirmatn-Bold.ttf'],
+            mismatched: [],
+          }),
       }),
     );
-    const applied = await applyDoctorFixes(report, async (command) => (command === 'uv' ? 1 : 0));
+    const applied = await applyDoctorFixes(report, (command) =>
+      Promise.resolve(command === 'uv' ? 1 : 0),
+    );
 
     const uvFix = applied.find((candidate) => candidate.action.command === 'uv');
     const fontsFix = applied.find((candidate) => candidate.action.command === 'bash');
@@ -612,8 +650,10 @@ describe('applyDoctorFixes', () => {
   });
 
   it('records a throwing runner as a failed fix', async () => {
-    const report = await runDoctorChecks(healthyOptions({ uvSyncCheck: async () => false }));
-    const applied = await applyDoctorFixes(report, async () => {
+    const report = await runDoctorChecks(
+      healthyOptions({ uvSyncCheck: () => Promise.resolve(false) }),
+    );
+    const applied = await applyDoctorFixes(report, () => {
       throw new Error('spawn failed');
     });
 
@@ -634,9 +674,10 @@ describe('doctor version and output parsers', () => {
   });
 
   it('parses ffmpeg encoder lines by exact second-column match', () => {
-    const text = [' V..... libx264              libx264 H.264', ' V..... libx264rgb           libx264rgb'].join(
-      '\n',
-    );
+    const text = [
+      ' V..... libx264              libx264 H.264',
+      ' V..... libx264rgb           libx264rgb',
+    ].join('\n');
 
     expect(parseEncoderList(text)).toEqual(['libx264', 'libx264rgb']);
   });
@@ -760,4 +801,172 @@ describe('real filesystem doctor probes', () => {
     writeFileSync(join(tempDirectory, '.env'), 'OPENROUTER_API_KEY=\n');
     await expect(probeOpenRouterKeyPresent({}, tempDirectory)).resolves.toBe(false);
   });
+});
+
+describe('throwing and empty probes become findings, not crashes', () => {
+  it('reports a throwing fonts probe with its message', async () => {
+    const report = await runDoctorChecks(
+      healthyOptions({
+        fontsStatus: () => Promise.reject(new Error('disk read failed')),
+      }),
+    );
+
+    expect(findingByCode(report, FONTS_CODE).message).toContain('disk read failed');
+  });
+
+  it('reports a throwing torch probe as a warning', async () => {
+    const report = await runDoctorChecks(
+      healthyOptions({
+        torchCuda: () => Promise.reject(new Error('uv missing')),
+      }),
+    );
+
+    const found = findingByCode(report, TORCH_CUDA_CODE);
+    expect(found.severity).toBe('warning');
+    expect(found.message).toContain('uv missing');
+    expect(report.ok).toBe(true);
+  });
+
+  it('reports a throwing lock probe as the lock finding', async () => {
+    const report = await runDoctorChecks(
+      healthyOptions({
+        lockDirWritable: () => Promise.reject(new Error('permission denied')),
+      }),
+    );
+
+    expect(findingByCode(report, LOCK_DIR_CODE).severity).toBe('error');
+  });
+
+  it('reports an unknown cache size as a warning', async () => {
+    const report = await runDoctorChecks(
+      healthyOptions({ cacheSizeBytes: () => Promise.resolve(null) }),
+    );
+
+    const found = findingByCode(report, CACHE_SIZE_CODE);
+    expect(found.severity).toBe('warning');
+    expect(report.ok).toBe(true);
+  });
+
+  it('skips ffmpeg header and legend lines when parsing encoders', () => {
+    const text = [
+      'Encoders:',
+      ' V..... = Video',
+      ' V..... libx264              libx264 H.264 (codec h264)',
+      ' A..... aac                  AAC (codec aac)',
+      '',
+    ].join('\n');
+
+    expect(parseEncoderList(text)).toEqual(['libx264', 'aac']);
+    expect(parseDottedVersion('')).toBeNull();
+  });
+
+  it('rejects well-formed JSON with the wrong torch shape', () => {
+    const parsed = parseTorchCudaOutput(JSON.stringify({ something: 'else' }));
+
+    expect(parsed.status).toBe('probe-failed');
+    expect(parsed.detail).toContain('expected JSON');
+  });
+});
+
+describe('applyDoctorFixes with the default real runner', () => {
+  it('maps real exit codes and spawn failures without throwing', async () => {
+    const report: DoctorReport = {
+      ok: false,
+      checks: [],
+      findings: [],
+      repoRoot: '/fake/repo',
+      fixActions: [
+        {
+          checkId: 'fake-ok',
+          code: PYTHON_SYNC_CODE,
+          kind: 'project',
+          command: process.execPath,
+          args: ['--version'],
+          description: 'fake ok fix',
+        },
+        {
+          checkId: 'fake-fail',
+          code: PYTHON_SYNC_CODE,
+          kind: 'project',
+          command: process.execPath,
+          args: ['-e', 'process.exit(3)'],
+          description: 'fake failing fix',
+        },
+        {
+          checkId: 'fake-spawn',
+          code: PYTHON_SYNC_CODE,
+          kind: 'project',
+          command: 'cutroom-doctor-nonexistent-binary-xyz',
+          args: [],
+          description: 'fake unstartable fix',
+        },
+      ],
+    };
+
+    const applied = await applyDoctorFixes(report);
+
+    expect(applied.map((candidate) => candidate.ok)).toEqual([true, false, false]);
+    expect(applied.map((candidate) => candidate.exitCode)).toEqual([0, 3, 1]);
+  });
+});
+
+describe('runDoctorChecks against the real repo policy files', () => {
+  it('loads minimums and the HyperFrames pin from the repo root', async () => {
+    const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+    const report = await runDoctorChecks({ ...healthyOptions(), repoRoot });
+
+    expect(report.ok).toBe(true);
+    expect(checkById(report, 'node').detail).toContain('22.22.3');
+    expect(checkById(report, 'hyperframes').ok).toBe(true);
+  });
+});
+
+describe('real doctor probes against this machine', () => {
+  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+  const probes = createRealDoctorProbes({ repoRoot, env: process.env });
+
+  it('reads the node, pnpm and uv versions', async () => {
+    await expect(probes.nodeVersion()).resolves.toMatch(/^\d+\.\d+/);
+    await expect(probes.pnpmVersion()).resolves.toMatch(/^\d+\.\d+/);
+    await expect(probes.uvVersion()).resolves.toMatch(/^\d+\.\d+/);
+  });
+
+  it('reads the ffmpeg version token and encoders', async () => {
+    const observed = await probes.ffmpeg();
+
+    expect(observed.versionToken).not.toBeNull();
+    expect(observed.encoders).not.toBeNull();
+    expect(observed.encoders).toContain('libx264');
+  });
+
+  it('measures disk, cache and the memory-cap mechanism', async () => {
+    const freeBytes = await probes.diskFreeBytes();
+    expect(typeof freeBytes).toBe('number');
+    expect(freeBytes ?? 0).toBeGreaterThan(0);
+    const cacheBytes = await probes.cacheSizeBytes();
+    expect(typeof cacheBytes).toBe('number');
+    expect(['systemd-run', 'prlimit', 'none']).toContain(await probes.memoryCapKind());
+    const driverVersion = await probes.nvidiaDriverVersion();
+    expect(driverVersion === null || /^\d+\.\d+/.test(driverVersion)).toBe(true);
+  });
+
+  it('probes HyperFrames and its browser via pnpm exec', async () => {
+    const observed = await probes.hyperframes();
+
+    expect(observed.version).not.toBeNull();
+    expect(observed.browserPath).not.toBeNull();
+    expect(observed.browserLaunches).toBe(true);
+  }, 120_000);
+
+  it('answers uv sync --check and the torch probe without installing', async () => {
+    expect(typeof (await probes.uvSyncCheck())).toBe('boolean');
+    const torch = await probes.torchCuda();
+    // A probe-failed here would mean the probe itself is broken (uv
+    // and python are present on the reference machine); the matte env
+    // legitimately answers torch-missing until its ml extra is
+    // synced, or available/cuda-unavailable once torch imports.
+    expect(['available', 'torch-missing', 'cuda-unavailable']).toContain(torch.status);
+    expect(typeof (await probes.openRouterKeyPresent())).toBe('boolean');
+    await expect(probes.lockDirWritable()).resolves.toBe(true);
+  }, 180_000);
 });

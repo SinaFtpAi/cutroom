@@ -31,27 +31,30 @@ const GIB = 1024 * 1024 * 1024;
  */
 function healthyProbes(): DoctorProbes {
   return {
-    nodeVersion: async () => '22.22.3',
-    pnpmVersion: async () => '12.28.0',
-    uvVersion: async () => '0.13.5',
-    uvSyncCheck: async () => true,
-    ffmpeg: async () => ({
-      versionToken: '8.0.1',
-      encoders: ['libx264', 'libvpx-vp9', 'aac', 'prores_ks'],
-    }),
-    hyperframes: async () => ({
-      version: '0.10.27',
-      browserPath: '/fake/chrome-headless-shell',
-      browserLaunches: true,
-    }),
-    nvidiaDriverVersion: async () => '616.56',
-    torchCuda: async () => ({ status: 'available', torchVersion: '2.11.0' }),
-    memoryCapKind: async () => 'systemd-run',
-    diskFreeBytes: async () => 100 * GIB,
-    cacheSizeBytes: async () => GIB,
-    lockDirWritable: async () => true,
-    openRouterKeyPresent: async () => true,
-    fontsStatus: async () => ({ manifestPresent: true, total: 7, missing: [], mismatched: [] }),
+    nodeVersion: () => Promise.resolve('22.22.3'),
+    pnpmVersion: () => Promise.resolve('12.28.0'),
+    uvVersion: () => Promise.resolve('0.13.5'),
+    uvSyncCheck: () => Promise.resolve(true),
+    ffmpeg: () =>
+      Promise.resolve({
+        versionToken: '8.0.1',
+        encoders: ['libx264', 'libvpx-vp9', 'aac', 'prores_ks'],
+      }),
+    hyperframes: () =>
+      Promise.resolve({
+        version: '0.10.27',
+        browserPath: '/fake/chrome-headless-shell',
+        browserLaunches: true,
+      }),
+    nvidiaDriverVersion: () => Promise.resolve('616.56'),
+    torchCuda: () => Promise.resolve({ status: 'available', torchVersion: '2.11.0' }),
+    memoryCapKind: () => Promise.resolve('systemd-run'),
+    diskFreeBytes: () => Promise.resolve(100 * GIB),
+    cacheSizeBytes: () => Promise.resolve(GIB),
+    lockDirWritable: () => Promise.resolve(true),
+    openRouterKeyPresent: () => Promise.resolve(true),
+    fontsStatus: () =>
+      Promise.resolve({ manifestPresent: true, total: 7, missing: [], mismatched: [] }),
   };
 }
 
@@ -85,7 +88,7 @@ describe('runDoctorCommand without --fix', () => {
 
   it('exits 1 and renders the finding code and Ubuntu hint on a required failure', async () => {
     const result = await runDoctorCommand(
-      healthyCommandOptions({ nodeVersion: async () => null }),
+      healthyCommandOptions({ nodeVersion: () => Promise.resolve(null) }),
     );
 
     expect(result.exitCode).toBe(EXIT_CODES.findingsError);
@@ -98,7 +101,7 @@ describe('runDoctorCommand without --fix', () => {
 
   it('exits 0 when only an optional warning fires', async () => {
     const result = await runDoctorCommand(
-      healthyCommandOptions({ nvidiaDriverVersion: async () => null }),
+      healthyCommandOptions({ nvidiaDriverVersion: () => Promise.resolve(null) }),
     );
 
     expect(result.exitCode).toBe(EXIT_CODES.success);
@@ -119,13 +122,11 @@ describe('runDoctorCommand without --fix', () => {
         env: {},
         probes: {
           ...healthyProbes(),
-          openRouterKeyPresent: async () => probeOpenRouterKeyPresent({}, tempDirectory),
+          openRouterKeyPresent: () => Promise.resolve(probeOpenRouterKeyPresent({}, tempDirectory)),
         },
       });
 
-      expect(result.report.findings.map((candidate) => candidate.code)).not.toContain(
-        'CR-E9126',
-      );
+      expect(result.report.findings.map((candidate) => candidate.code)).not.toContain('CR-E9126');
       expect(JSON.stringify(result)).not.toContain(secretValue);
       expect(result.text).not.toContain(secretValue);
     } finally {
@@ -140,15 +141,15 @@ describe('runDoctorCommand with --fix', () => {
     const calls: string[] = [];
     const result = await runDoctorCommand({
       ...healthyCommandOptions({
-        uvSyncCheck: async () => synced,
+        uvSyncCheck: () => Promise.resolve(synced),
       }),
       fix: true,
-      runner: async (command, args, cwd) => {
+      runner: (command, args, cwd) => {
         calls.push(`${command} ${args.join(' ')} @ ${cwd ?? ''}`);
         if (command === 'uv') {
           synced = true;
         }
-        return 0;
+        return Promise.resolve(0);
       },
     });
 
@@ -165,23 +166,25 @@ describe('runDoctorCommand with --fix', () => {
     const calls: string[] = [];
     const result = await runDoctorCommand({
       ...healthyCommandOptions({
-        fontsStatus: async () =>
-          fontsReady
-            ? { manifestPresent: true, total: 7, missing: [], mismatched: [] }
-            : {
-                manifestPresent: true,
-                total: 7,
-                missing: ['Vazirmatn-Bold.ttf'],
-                mismatched: [],
-              },
+        fontsStatus: () =>
+          Promise.resolve(
+            fontsReady
+              ? { manifestPresent: true, total: 7, missing: [], mismatched: [] }
+              : {
+                  manifestPresent: true,
+                  total: 7,
+                  missing: ['Vazirmatn-Bold.ttf'],
+                  mismatched: [],
+                },
+          ),
       }),
       fix: true,
-      runner: async (command, args) => {
+      runner: (command, args) => {
         calls.push(`${command} ${args.join(' ')}`);
         if (args.includes('--fonts-only')) {
           fontsReady = true;
         }
-        return 0;
+        return Promise.resolve(0);
       },
     });
 
@@ -192,11 +195,11 @@ describe('runDoctorCommand with --fix', () => {
   it('prints system commands instead of running them', async () => {
     const calls: string[] = [];
     const result = await runDoctorCommand({
-      ...healthyCommandOptions({ nodeVersion: async () => null }),
+      ...healthyCommandOptions({ nodeVersion: () => Promise.resolve(null) }),
       fix: true,
-      runner: async (command, args) => {
+      runner: (command, args) => {
         calls.push(`${command} ${args.join(' ')}`);
-        return 0;
+        return Promise.resolve(0);
       },
     });
 
@@ -204,17 +207,15 @@ describe('runDoctorCommand with --fix', () => {
     expect(result.exitCode).toBe(EXIT_CODES.findingsError);
     expect(result.printedSystemCommands.join('\n')).toContain('apt-get install -y nodejs');
     expect(result.text).toContain('Run these system commands yourself');
-    const systemFix = result.appliedFixes.find(
-      (candidate) => candidate.action.code === 'CR-E9110',
-    );
+    const systemFix = result.appliedFixes.find((candidate) => candidate.action.code === 'CR-E9110');
     expect(systemFix?.skipped).toBe(true);
   });
 
   it('still exits 1 when a project fix fails to clear the check', async () => {
     const result = await runDoctorCommand({
-      ...healthyCommandOptions({ uvSyncCheck: async () => false }),
+      ...healthyCommandOptions({ uvSyncCheck: () => Promise.resolve(false) }),
       fix: true,
-      runner: async () => 1,
+      runner: () => Promise.resolve(1),
     });
 
     expect(result.exitCode).toBe(EXIT_CODES.findingsError);
