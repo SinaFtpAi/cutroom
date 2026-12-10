@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError, toFrame } from '@cutroom/core';
+import type { Asset, ExternalAsset, Finding, NodeContext, NodeSpec } from '@cutroom/core';
+import { CutroomError, NodeKindRegistry, buildPlan, toFrame } from '@cutroom/core';
 import type { MediaProbe } from '@cutroom/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -555,6 +555,51 @@ describe('punch node kind (P3.02)', () => {
     expect(createPunchNode().kind).toBe('punch');
   });
 
+  it('requires the headTrack port wired at plan level even for a centre punch', () => {
+    // Always-wire contract (finding 1 in the P3.02 review): core graph
+    // semantics require every declared input port wired, so a centre or
+    // manual punch cannot be planned unwired. The P3.08 compiler must
+    // always wire `headTrack`: the real track when a shot anchors on
+    // the head, otherwise a dummy json asset that `execute` never reads
+    // (pinned by the dummy-track execute test below). This test pins
+    // the planner half of that contract so changing it stays a
+    // deliberate core-plus-node decision, not a silent drift.
+    const registry = new NodeKindRegistry();
+    registry.register(punchNode);
+    const params = PunchParamsSchema.parse({
+      outputWidth: SOURCE_WIDTH,
+      outputHeight: SOURCE_HEIGHT,
+      shots: [{ startFrame: 0, endFrame: VIDEO_FRAME_COUNT, zoom: 2, anchor: 'centre' }],
+    });
+    const externalAssets: ExternalAsset[] = [
+      { key: 'source-video', type: 'video', sha256: 'a'.repeat(64) },
+      { key: 'empty-head-track', type: 'json', sha256: 'b'.repeat(64) },
+    ];
+    const unwiredSpec: NodeSpec<unknown> = {
+      id: 'punch-a',
+      kind: 'punch',
+      params,
+      inputs: { video: 'source-video' },
+    };
+    const unwired = thrownError(() => buildPlan([unwiredSpec], registry, { externalAssets }));
+    expect(unwired.finding.code).toBe('CR-E4203');
+    expect(unwired.finding.message).toContain('headTrack');
+
+    const wiredSpec: NodeSpec<unknown> = {
+      id: 'punch-a',
+      kind: 'punch',
+      params,
+      inputs: { video: 'source-video', headTrack: 'empty-head-track' },
+    };
+    const plan = buildPlan([wiredSpec], registry, { externalAssets });
+    expect(plan.nodes).toHaveLength(1);
+    expect(plan.nodes[0]?.inputs).toEqual({
+      video: 'source-video',
+      headTrack: 'empty-head-track',
+    });
+    expect(plan.targets).toEqual(['punch-a']);
+  });
+
   it('is reachable from the package entry point', () => {
     expect(indexPunchNode).toBe(punchNode);
     expect(indexCreatePunchNode().kind).toBe('punch');
@@ -735,6 +780,61 @@ describe('punch node kind (P3.02)', () => {
     ).toEqual({ width: 180, height: 320, x: 110, y: 140 });
   });
 
+  it('snaps a 1 px crop offset down to even instead of passing it through', () => {
+    // Anchor points at source pixels (91, 161) with a 180x320 window
+    // put the raw offsets at x=1, y=1. ffmpeg crop aligns odd offsets
+    // down to even for subsampled formats, so a 1 px offset kept here
+    // would silently shift the window the function promised; it must
+    // snap to 0 like every other odd offset.
+    expect(
+      punchCropRectangle({
+        sourceWidth: SOURCE_WIDTH,
+        sourceHeight: SOURCE_HEIGHT,
+        zoom: 2,
+        anchorXShare: 91 / SOURCE_WIDTH,
+        anchorYShare: 161 / SOURCE_HEIGHT,
+      }),
+    ).toEqual({ width: 180, height: 320, x: 0, y: 0 });
+  });
+
+  it('enforces a minimum 2 px crop', () => {
+    // Zoom 180 on the 360x640 source: width rounds to exactly 2 px and
+    // height to 4 px, so the smallest legal crop is kept.
+    expect(
+      punchCropRectangle({
+        sourceWidth: SOURCE_WIDTH,
+        sourceHeight: SOURCE_HEIGHT,
+        zoom: 180,
+        anchorXShare: 0.5,
+        anchorYShare: 0.5,
+      }),
+    ).toEqual({ width: 2, height: 4, x: 178, y: 318 });
+    // A zoom that would round a side down to 1 px (or 0) is refused
+    // with CR-E3003 instead of emitting an unrepresentable crop.
+    expect(
+      thrownFindingCode(() =>
+        punchCropRectangle({
+          sourceWidth: SOURCE_WIDTH,
+          sourceHeight: SOURCE_HEIGHT,
+          zoom: 360,
+          anchorXShare: 0.5,
+          anchorYShare: 0.5,
+        }),
+      ),
+    ).toBe('CR-E3003');
+    expect(
+      thrownFindingCode(() =>
+        punchCropRectangle({
+          sourceWidth: SOURCE_WIDTH,
+          sourceHeight: SOURCE_HEIGHT,
+          zoom: 1000,
+          anchorXShare: 0.5,
+          anchorYShare: 0.5,
+        }),
+      ),
+    ).toBe('CR-E3003');
+  });
+
   it('rejects invalid crop geometry with CR-E3003', () => {
     const base = {
       sourceWidth: SOURCE_WIDTH,
@@ -758,6 +858,10 @@ describe('punch node kind (P3.02)', () => {
       'CR-E3003',
     );
     expect(thrownFindingCode(() => punchCropRectangle({ ...base, sourceHeight: 640.5 }))).toBe(
+      'CR-E3003',
+    );
+    // A 1 px wide source cannot give the minimum 2 px crop at any zoom.
+    expect(thrownFindingCode(() => punchCropRectangle({ ...base, sourceWidth: 1, zoom: 1 }))).toBe(
       'CR-E3003',
     );
   });
@@ -924,18 +1028,26 @@ describe('punch node kind (P3.02)', () => {
         ),
       ),
     ).toBe('CR-E3003');
-    expect(
-      thrownFindingCode(() =>
-        buildPunchArgs(
-          builderOptions({
-            headTrack: faceHeadTrack(),
-            params: parsed({
-              shots: [{ startFrame: 30, endFrame: VIDEO_FRAME_COUNT, zoom: 2, anchor: 'head' }],
-            }),
+    // The second shot anchors on the head at frame 30 but the track
+    // holds only a frame 0 entry. The shots tile the input exactly
+    // (0-30 centre, 30-60 head), so only the missing shot-start head
+    // entry can fail this call: the message pins that lookup, not the
+    // tiling guard.
+    const noEntry = thrownError(() =>
+      buildPunchArgs(
+        builderOptions({
+          headTrack: faceHeadTrack(),
+          params: parsed({
+            shots: [
+              { startFrame: 0, endFrame: 30, zoom: 1, anchor: 'centre' },
+              { startFrame: 30, endFrame: VIDEO_FRAME_COUNT, zoom: 2, anchor: 'head' },
+            ],
           }),
-        ),
+        }),
       ),
-    ).toBe('CR-E3003');
+    );
+    expect(noEntry.finding.code).toBe('CR-E3003');
+    expect(noEntry.finding.message).toContain('no entry at frame 30');
     // A malformed preset unsharp amount is refused by the filter builder.
     expect(
       thrownFindingCode(() =>
@@ -1141,6 +1253,39 @@ describe('punch node kind (P3.02)', () => {
     expect(Math.abs(centroid.x - SOURCE_WIDTH / 2)).toBeLessThanOrEqual(2);
     expect(Math.abs(centroid.y - SOURCE_HEIGHT / 2)).toBeLessThanOrEqual(2);
     expect(assets.video.producedBy.inputs).toEqual(['video-key', 'json-key']);
+  }, 180_000);
+
+  it('ignores a wired dummy head track when no shot anchors on the head', async () => {
+    // Always-wire contract, execute half: the planner requires the
+    // headTrack port wired even for centre and manual punches, so the
+    // compiler wires a dummy json asset there. `execute` must not read
+    // that file when no shot needs it, or the dummy shape would become
+    // a second, hidden track contract; the file below is not JSON at
+    // all and the punch must still succeed.
+    const dummyTrack = join(scratchDir, 'dummy-head-track.json');
+    writeFileSync(dummyTrack, 'dummy: never read without a head anchor\n', 'utf8');
+    const params = PunchParamsSchema.parse({
+      outputWidth: SOURCE_WIDTH,
+      outputHeight: SOURCE_HEIGHT,
+      shots: [{ startFrame: 0, endFrame: VIDEO_FRAME_COUNT, zoom: 2, anchor: 'centre' }],
+    });
+    const { ctx } = makeContext(params, {
+      video: fileAsset(faceVideo, 'video'),
+      headTrack: fileAsset(dummyTrack, 'json'),
+    });
+
+    const assets = await punchNode.execute(ctx);
+
+    // Same centre framing as the unwired direct call: the dummy track
+    // is not provenance, because it contributed nothing to the output.
+    const centroid = brightCentroid(
+      frameRgbBytes(assets.video.path, 0, SOURCE_WIDTH, SOURCE_HEIGHT),
+      SOURCE_WIDTH,
+      SOURCE_HEIGHT,
+    );
+    expect(Math.abs(centroid.x - 220)).toBeLessThanOrEqual(2);
+    expect(Math.abs(centroid.y - 280)).toBeLessThanOrEqual(2);
+    expect(assets.video.producedBy.inputs).toEqual(['video-key']);
   }, 180_000);
 
   it('throws CR-E2001 for a head anchor without a head track input', async () => {

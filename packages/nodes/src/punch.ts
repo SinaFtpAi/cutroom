@@ -48,7 +48,15 @@ import {
  *
  * Anchors: `centre` keeps the source centre, `manual` names the anchor
  * as shares of the source width and height, and `head` reads the head
- * centre from the optional JSON head-track input. The crop window is
+ * centre from the JSON head-track input. Port contract: `headTrack` is
+ * declared like every other input, and core graph semantics require
+ * every declared input to be wired (`buildPlan` in graph.ts and the
+ * executor both refuse an unwired port); there is no optional-port
+ * concept. Anyone planning or executing this kind must therefore
+ * always wire `headTrack`: the real track when any shot anchors on the
+ * head, otherwise a dummy json asset, which `execute` never reads on
+ * the centre/manual path. The P3.08 compiler owns emitting that dummy
+ * (see the TODO(P3.08) on `createPunchNode`). The crop window is
  * centred on the anchor point and clamped inside the source, so the
  * anchor lands on the output centre unless the clamp moves it. The
  * rectangle is snapped down to even pixels because ffmpeg's `crop`
@@ -58,16 +66,11 @@ import {
  * anchor is resolved at the shot's first frame: the head track entries
  * are per-frame data, but a punch crop is static within a shot (the
  * build.py form above), and per-frame following belongs to the camera
- * rows of P4.06.
- * TODO(P4.08): follow the head track per frame inside a head-anchored
- * shot; fix when the head-track node (P4.08) supplies the track this
- * node consumes and per-frame crop following is defined for it.
- *
- * Runs past 50 lines in `execute` on purpose: the node-kind interface
- * is that one method, which must probe the source, read the head track
- * when a shot anchors on it, punch, verify the output and stamp its
- * asset in one dispatch (the same shape as the other node kinds in
- * this package).
+ * rows of P4.06, which depend on the P4.08a head track.
+ * TODO(P4.06): follow the head track per frame inside a head-anchored
+ * shot; fix when the P4.08a head-track node supplies the track this
+ * node consumes and the P4.06 camera rows define per-frame crop
+ * following for it.
  */
 
 /**
@@ -220,8 +223,10 @@ export const PunchHeadTrackFrameSchema = z.strictObject({
 export type PunchHeadTrackFrame = z.infer<typeof PunchHeadTrackFrameSchema>;
 
 /**
- * The head track document the `punch` node reads from its optional
- * `headTrack` JSON input: version 1, with one entry per tracked frame.
+ * The head track document the `punch` node reads from its `headTrack`
+ * JSON input: version 1, with one entry per tracked frame. The port is
+ * always wired (a dummy json asset stands in when no shot anchors on
+ * the head); this document is read only when a shot actually does.
  */
 export const PunchHeadTrackSchema = z.strictObject({
   version: z.literal(1),
@@ -338,7 +343,8 @@ function requireShare(value: number, label: string, data: Record<string, unknown
  * @param options - Source size, zoom and anchor shares.
  * @returns The crop rectangle in source pixels.
  * @throws {CutroomError} CR-E3003 when a size is not a positive whole
- *   number, the zoom is below 1, or a share is outside 0 to 1.
+ *   number, the zoom is below 1, a share is outside 0 to 1, or the zoom
+ *   would crop either side below the 2 px minimum.
  */
 export function punchCropRectangle(options: PunchCropRectangleOptions): PunchCropRectangle {
   if (!Number.isInteger(options.sourceWidth) || options.sourceWidth < 1) {
@@ -370,14 +376,30 @@ export function punchCropRectangle(options: PunchCropRectangleOptions): PunchCro
   requireShare(options.anchorXShare, 'Punch anchor x share', { zoom: options.zoom });
   requireShare(options.anchorYShare, 'Punch anchor y share', { zoom: options.zoom });
 
-  const width = Math.min(
-    options.sourceWidth,
-    Math.max(1, Math.round(options.sourceWidth / options.zoom)),
-  );
-  const height = Math.min(
-    options.sourceHeight,
-    Math.max(1, Math.round(options.sourceHeight / options.zoom)),
-  );
+  const roundedWidth = Math.round(options.sourceWidth / options.zoom);
+  const roundedHeight = Math.round(options.sourceHeight / options.zoom);
+  // Minimum 2 px crop: after the even snap below, a 1 px side would
+  // snap to 0, and ffmpeg's own alignment for subsampled formats would
+  // move a 1 px geometry this function promised. Such a zoom (or a
+  // source too small to give 2 px at zoom 1) is refused here instead
+  // of being emitted as a rectangle the encode cannot honour.
+  if (roundedWidth < 2 || roundedHeight < 2) {
+    throw punchFailure(
+      'CR-E3003',
+      `Punch zoom ${String(options.zoom)} on a ${String(options.sourceWidth)}x${String(options.sourceHeight)} source would crop to ${String(roundedWidth)}x${String(roundedHeight)} px, below the 2 px minimum crop.`,
+      'Lower the shot zoom so both crop sides stay at least 2 px, or use a larger source.',
+      {
+        field: 'zoom',
+        value: options.zoom,
+        sourceWidth: options.sourceWidth,
+        sourceHeight: options.sourceHeight,
+        cropWidth: roundedWidth,
+        cropHeight: roundedHeight,
+      },
+    );
+  }
+  const width = Math.min(options.sourceWidth, roundedWidth);
+  const height = Math.min(options.sourceHeight, roundedHeight);
   // Centre the window on the anchor point, then clamp inside the
   // source: an anchor near an edge keeps the whole window on the
   // picture and lands off-centre in the output, never off-frame.
@@ -389,12 +411,14 @@ export function punchCropRectangle(options: PunchCropRectangleOptions): PunchCro
     options.sourceHeight - height,
     Math.max(0, Math.round(options.anchorYShare * options.sourceHeight - height / 2)),
   );
-  // Snap down to even pixels (a 1 px size stays 1): ffmpeg's crop
-  // snaps odd sizes and offsets to even for yuv420p, which would
-  // otherwise shift the window by a source pixel after this function
-  // already promised its geometry. Snapping down keeps the window
-  // inside the source, because x+width and y+height only shrink.
-  const evenDown = (value: number): number => (value >= 2 ? Math.floor(value / 2) * 2 : value);
+  // Snap down to even pixels, 1 included (a 1 px offset snaps to 0):
+  // ffmpeg's crop snaps odd sizes and offsets to even for subsampled
+  // formats, which would otherwise shift the window by a source pixel
+  // after this function already promised its geometry. The 2 px
+  // minimum above guarantees no size can snap to 0, and snapping down
+  // keeps the window inside the source, because x+width and y+height
+  // only shrink.
+  const evenDown = (value: number): number => Math.floor(value / 2) * 2;
   return {
     width: evenDown(width),
     height: evenDown(height),
@@ -830,6 +854,23 @@ async function readHeadTrack(path: string): Promise<PunchHeadTrack> {
 /**
  * Creates the `punch` node kind.
  *
+ * Runs past 50 lines in `execute` on purpose: the node-kind interface
+ * is that one method, which must probe the source, read the head track
+ * when a shot anchors on it, punch, verify the output and stamp its
+ * asset in one dispatch (the same shape as the other node kinds in
+ * this package).
+ *
+ * `headTrack` is not an optional port. Core requires every declared
+ * input wired (`buildPlan` refuses an unwired port with CR-E4203 and
+ * the executor refuses it the same way), so planning or executing
+ * this kind always wires it: the real head track when any shot is
+ * head-anchored, otherwise a dummy json asset, which `execute` never
+ * reads on the centre/manual path (the plan-level and dummy-track
+ * tests in punch.test.ts pin both halves of this contract). Support
+ * for an unwired centre punch would need optional-input support in
+ * core graph and executor, taken deliberately in P3.08 or by a
+ * decisions.md ruling, never assumed by this node.
+ *
  * @returns The `punch` node kind.
  */
 export function createPunchNode(): NodeKind<PunchParams, { video: 'video' }> {
@@ -840,12 +881,19 @@ export function createPunchNode(): NodeKind<PunchParams, { video: 'video' }> {
     inputs: { video: 'video', headTrack: 'json' },
     outputs: { video: 'video' },
     // TODO(P3.08): the compiler table declares punch as timeline in,
-    // timeline out at 1024 MB while this node declares video (plus an
-    // optional json head track) in, video out at 2048 MB with one 4K
-    // decoder; fix when P3.08 rewires the compiler ports/resources and
-    // emits the per-shot zoom/anchor params and the head track asset
-    // from the edit spec, so the story pipeline runs this node as the
-    // shot framing step.
+    // timeline out at 1024 MB while this node declares video plus a
+    // json headTrack in, video out at 2048 MB with one 4K decoder;
+    // fix when P3.08 rewires the compiler ports/resources and emits
+    // the per-shot zoom/anchor params and the head track asset from
+    // the edit spec, so the story pipeline runs this node as the shot
+    // framing step. Contract: headTrack is always wired - the real
+    // track when a shot anchors on the head, otherwise a dummy json
+    // asset that execute never reads - because core buildPlan and the
+    // executor require every declared input (an unwired centre punch
+    // is refused with CR-E4203 at plan time). If P3.08 or the lead
+    // wants unwired centre/manual punches instead, that takes
+    // optional-input support in graph.ts and executor.ts by a
+    // decisions.md ruling, a core change outside this task.
     resources: { heavy: true, memoryMb: PUNCH_MEMORY_MB, decoders4k: 1 },
     deterministic: true,
     async execute(ctx: NodeContext<PunchParams>): Promise<Record<'video', Asset>> {
