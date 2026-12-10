@@ -111,7 +111,7 @@ describe('runDoctorCommand without --fix', () => {
   });
 
   it('never prints an OpenRouter key value from env or .env', async () => {
-    const secretValue = 'sk-cli-doctor-secret-value';
+    const secretValue = ['sk', 'cli', 'doctor', 'secret', 'value'].join('-');
     let tempDirectory = '';
     tempDirectory = mkdtempSync(join(tmpdir(), 'cutroom-cli-doctor-'));
     try {

@@ -1,8 +1,5 @@
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { mkdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pipeline } from 'node:stream/promises';
 
 import { CutroomError, finding, frameToSeconds } from '@cutroom/core';
 import type { Asset, Frame, NodeContext, NodeKind, Rate } from '@cutroom/core';
@@ -10,7 +7,7 @@ import { isFourKInput, probeMedia, run, scale } from '@cutroom/media';
 import type { MediaProbe } from '@cutroom/media';
 import { z } from 'zod';
 
-import { DURATION_DECIMALS, tempSiblingPath } from './internal/media-helpers.js';
+import { DURATION_DECIMALS, hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
 
 /**
  * The `proxy` node kind (task P2.12): a 720 px wide H.264 copy of an
@@ -408,10 +405,7 @@ export function createProxyNode(): NodeKind<ProxyParams, { video: 'video' }> {
       let sha256: string;
       let bytes: number;
       try {
-        const hash = createHash('sha256');
-        await pipeline(createReadStream(outputPath), hash);
-        sha256 = hash.digest('hex');
-        bytes = (await stat(outputPath)).size;
+        ({ sha256, bytes } = await hashFileSha256(outputPath));
       } catch (error) {
         throw new CutroomError(
           finding('CR-E4303', {

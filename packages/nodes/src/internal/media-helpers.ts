@@ -1,4 +1,8 @@
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 
 /**
  * Shared media-encoding helpers for the `ingest` and `proxy` node
@@ -25,4 +29,22 @@ export function tempSiblingPath(finalPath: string): string {
   const extension = extname(finalPath);
   const stem = basename(finalPath, extension);
   return join(dirname(finalPath), `${stem}.${String(process.pid)}.tmp${extension}`);
+}
+
+/**
+ * Streams a file through SHA-256 and stats its byte length without
+ * holding the entire file in memory.
+ *
+ * @param filePath - Path to the file to hash.
+ * @param highWaterMark - Optional stream buffer size in bytes.
+ * @returns The hex SHA-256 digest and file size in bytes.
+ */
+export async function hashFileSha256(
+  filePath: string,
+  highWaterMark = 1024 * 1024,
+): Promise<{ sha256: string; bytes: number }> {
+  const hash = createHash('sha256');
+  await pipeline(createReadStream(filePath, { highWaterMark }), hash);
+  const { size: bytes } = await stat(filePath);
+  return { sha256: hash.digest('hex'), bytes };
 }

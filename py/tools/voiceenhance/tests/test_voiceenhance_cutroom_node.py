@@ -1,6 +1,7 @@
 """Tests for the voiceenhance ``enhance`` bridge operation (task P2.09)."""
 
 import io
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -173,12 +174,22 @@ def test_run_enhance_without_audio_fails_with_one_error_finding(tmp_path: Path) 
 
 def test_importing_the_node_does_not_load_the_ml_stack() -> None:
     """Schema generation imports the node without torch or ClearVoice."""
-    loaded = {
-        name
-        for name in sys.modules
-        if name == "torch" or name.startswith(("torch.", "clearvoice"))
-    }
-    assert loaded == set()
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys, voiceenhance.cutroom_node; "
+                "prefixes = ('torch.', 'clearvoice'); "
+                "loaded = [n for n in sys.modules if n == 'torch' or n.startswith(prefixes)]; "
+                "assert not loaded, loaded"
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 class _FakeCuda:

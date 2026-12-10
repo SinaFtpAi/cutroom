@@ -1,11 +1,14 @@
-import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-
-import type { BridgeLogLine, BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
+import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
 import { runBridgeNode } from '@cutroom/bridge';
-import { CutroomError, finding } from '@cutroom/core';
-import type { Asset, Finding, NodeContext, NodeKind } from '@cutroom/core';
+import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
 import { z } from 'zod';
+
+import {
+  forwardBridgeLog,
+  processFailure,
+  stampJsonAsset,
+  throwToolFailure,
+} from './internal/bridge-helpers.js';
 
 /**
  * The `transcribe` node kind (task P2.07): a thin bridge caller that runs
@@ -62,81 +65,6 @@ export type TranscribeBridgeRunner = (options: RunBridgeOptions) => Promise<Brid
  *
  * @param message - One sentence naming what went wrong.
  * @param hint - One sentence saying what to do instead.
- * @param data - Machine-readable details attached to the finding.
- * @param cause - Underlying error, when this failure wraps another one.
- * @returns A `CR-E2001` CutroomError carrying the finding.
- */
-function processFailure(
-  message: string,
-  hint: string,
-  data: Record<string, unknown>,
-  cause?: unknown,
-): CutroomError {
-  const built = finding('CR-E2001', { message, hint, data });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
-}
-
-/**
- * Forwards one bridge log line to the node context logger.
- *
- * Bridge levels `debug`, `warn` and `error` map onto the same logger
- * methods, and every other level (including `info` and tool-specific
- * levels) maps to `info`. Tool-specific fields travel as the meta record;
- * a bare line forwards no meta.
- *
- * @param ctx - Node context whose logger sink receives the line.
- * @param line - One log line from the Python tool.
- */
-function forwardBridgeLog(ctx: NodeContext<TranscribeParams>, line: BridgeLogLine): void {
-  const { level, msg, ...meta } = line;
-  const metaRecord: Record<string, unknown> | undefined =
-    Object.keys(meta).length === 0 ? undefined : meta;
-  switch (level) {
-    case 'debug':
-      ctx.log.debug(msg, metaRecord);
-      break;
-    case 'warn':
-      ctx.log.warn(msg, metaRecord);
-      break;
-    case 'error':
-      ctx.log.error(msg, metaRecord);
-      break;
-    default:
-      ctx.log.info(msg, metaRecord);
-      break;
-  }
-}
-
-/**
- * Reads a caught unknown value as its message.
- *
- * @param error - Value caught while reading the transcript output.
- * @returns The error message, or a generic line for non-Error values.
- */
-function errorDetail(error: unknown): string {
-  return error instanceof Error ? error.message : 'Unknown error.';
-}
-
-/**
- * Throws the tool's first error finding for a failed bridge response, or a
- * synthesized process failure when the tool reported none.
- *
- * @param findings - Every finding of the failed bridge response.
- * @returns Never; this function always throws.
- * @throws {CutroomError} The first error finding, or `CR-E2001`.
- */
-function throwToolFailure(findings: Finding[]): never {
-  const errorFinding = findings.find((item) => item.severity === 'error') ?? findings[0];
-  if (errorFinding !== undefined) {
-    throw new CutroomError(errorFinding);
-  }
-  throw processFailure(
-    'The transcribe tool failed without reporting an error.',
-    'Read the tool log for this run and fix the failing tool or its inputs.',
-    { reason: 'tool-failed-without-finding' },
-  );
-}
-
 /**
  * Creates the `transcribe` node kind around one bridge runner.
  *
@@ -190,7 +118,7 @@ export function createTranscribeNode(
         memoryMb: TRANSCRIBE_MEMORY_MB,
         signal: ctx.signal,
         onLog: (line) => {
-          forwardBridgeLog(ctx, line);
+          forwardBridgeLog(line, ctx.log);
         },
       });
       for (const item of response.findings) {
@@ -199,7 +127,7 @@ export function createTranscribeNode(
         }
       }
       if (!response.ok) {
-        throwToolFailure(response.findings);
+        throwToolFailure(response.findings, 'transcribe');
       }
       const transcriptPath = response.outputs.transcript;
       if (transcriptPath === undefined) {
@@ -209,32 +137,17 @@ export function createTranscribeNode(
           { reason: 'missing-output', output: 'transcript' },
         );
       }
-      let content: Buffer;
-      try {
-        content = await readFile(transcriptPath);
-      } catch (error) {
-        throw processFailure(
-          'The transcript output of the transcribe tool could not be read.',
-          'Check that the transcribe tool finished writing its transcript output.',
-          { reason: 'unreadable-transcript', path: transcriptPath, detail: errorDetail(error) },
-          error,
-        );
-      }
-      const sha256 = createHash('sha256').update(content).digest('hex');
       return {
-        transcript: {
-          key: sha256,
-          type: 'words',
-          path: transcriptPath,
-          sha256,
-          bytes: content.byteLength,
-          producedBy: {
-            node: 'transcribe',
-            kind: 'transcribe',
-            kindVersion: TRANSCRIBE_NODE_VERSION,
-            inputs: [audio.key],
-          },
-        },
+        transcript: await stampJsonAsset({
+          outputPath: transcriptPath,
+          assetType: 'words',
+          node: 'transcribe',
+          kind: 'transcribe',
+          kindVersion: TRANSCRIBE_NODE_VERSION,
+          inputs: [audio.key],
+          outputName: 'transcript',
+          toolName: 'transcribe',
+        }),
       };
     },
   };

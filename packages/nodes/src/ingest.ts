@@ -1,8 +1,5 @@
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import { pipeline } from 'node:stream/promises';
 
 import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
 import type { Asset, Frame, NodeContext, NodeKind, PortType, Rate } from '@cutroom/core';
@@ -10,7 +7,7 @@ import { asetpts, concat, isFourKInput, probeMedia, run, setptsForRate } from '@
 import type { MediaProbe } from '@cutroom/media';
 import { z } from 'zod';
 
-import { DURATION_DECIMALS, tempSiblingPath } from './internal/media-helpers.js';
+import { DURATION_DECIMALS, hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
 
 /**
  * The `ingest` node kind (task P2.12): the first step of every edit. It
@@ -610,11 +607,8 @@ async function assetOfFile(
   outputPathForError: string,
 ): Promise<Asset> {
   try {
-    const hash = createHash('sha256');
-    await pipeline(createReadStream(path), hash);
-    const sha256 = hash.digest('hex');
-    const info = await stat(path);
-    return { key: sha256, type, path, sha256, bytes: info.size, producedBy };
+    const { sha256, bytes } = await hashFileSha256(path);
+    return { key: sha256, type, path, sha256, bytes, producedBy };
   } catch (error) {
     if (error instanceof CutroomError) {
       throw error;

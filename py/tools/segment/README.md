@@ -54,10 +54,10 @@ SAM 2.1 needs a click point instead.
 
 Test clip: 10 s, 1920x3414, 30 fps, 300 frames (`notes/tmp/gpu-tests/clip10.mp4`).
 
-| Track  | Click (x,y) on frame 0 | Ms per frame | Peak VRAM (torch) | Frames without mask |
-|--------|------------------------|--------------|-------------------|---------------------|
-| person | 1024,2219 (shirt)      | 67.3         | 1386 MiB          | 0 of 300            |
-| car    | 1400,563 (blue Lego car on shelf) | 66.9 | 1386 MiB  | 0 of 300            |
+| Track  | Click (x,y) on frame 0            | Ms per frame | Peak VRAM (torch) | Frames without mask |
+| ------ | --------------------------------- | ------------ | ----------------- | ------------------- |
+| person | 1024,2219 (shirt)                 | 67.3         | 1386 MiB          | 0 of 300            |
+| car    | 1400,563 (blue Lego car on shelf) | 66.9         | 1386 MiB          | 0 of 300            |
 
 The run uses `offload_video_to_cpu=True`, so the decoded frames stay in RAM. The `_C` warning at
 start is SAM 2's optional CUDA extension, which is skipped by design; tracking is unaffected.

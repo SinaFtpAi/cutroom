@@ -1,6 +1,8 @@
 """Tests for the voiceclean ``clean`` bridge operation (task P2.09)."""
 
 import io
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -179,22 +181,22 @@ def test_run_clean_without_audio_fails_with_one_error_finding(tmp_path: Path) ->
 
 def test_importing_the_node_does_not_load_the_ml_stack() -> None:
     """Schema generation imports the node module without torch or DeepFilterNet."""
-    assert "torch" not in _loaded_ml_modules()
-
-
-def _loaded_ml_modules() -> set[str]:
-    """Return loaded module names belonging to the heavy ML stacks.
-
-    Returns:
-        The subset of ``sys.modules`` from torch, torchaudio and df.
-    """
-    import sys
-
-    return {
-        name
-        for name in sys.modules
-        if name == "torch" or name.startswith(("torch.", "torchaudio", "df."))
-    }
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys, voiceclean.cutroom_node; "
+                "prefixes = ('torch.', 'torchaudio', 'df.'); "
+                "loaded = [n for n in sys.modules if n == 'torch' or n.startswith(prefixes)]; "
+                "assert not loaded, loaded"
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_main_without_an_operation_argument_exits_two(

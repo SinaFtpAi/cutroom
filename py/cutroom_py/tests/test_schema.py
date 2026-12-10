@@ -20,7 +20,7 @@ if str(_ECHO_SRC) not in sys.path:
 
 def test_load_operations_finds_the_echo_operation() -> None:
     """Import the echo tool and see its registered request/response models."""
-    from echo.cutroom_node import EchoRequest, EchoResponse
+    from echo.cutroom_node import EchoRequest, EchoResponse  # type: ignore[import-untyped]
 
     operations = load_operations("echo")
 

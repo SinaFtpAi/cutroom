@@ -1,15 +1,7 @@
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
-
-import {
-  runBridgeNode,
-  type BridgeLogLine,
-  type BridgeResponse,
-  type RunBridgeOptions,
-} from '@cutroom/bridge';
+import { runBridgeNode, type BridgeResponse, type RunBridgeOptions } from '@cutroom/bridge';
 import {
   CutroomError,
+  finding,
   type Asset,
   type Finding,
   type FindingSink,
@@ -18,6 +10,9 @@ import {
   type NodeKind,
 } from '@cutroom/core';
 import { z } from 'zod';
+
+import { forwardBridgeLog } from './internal/bridge-helpers.js';
+import { hashFileSha256 } from './internal/media-helpers.js';
 
 /**
  * Params of the `voice-clean` node kind, validated at the boundary
@@ -107,29 +102,6 @@ export interface AudioBridgeRunOptions {
 }
 
 /**
- * Forwards one bridge stderr log line to the node logger.
- *
- * @param line - Parsed log line from the tool, with `level` and `msg`.
- * @param log - Logger receiving the forwarded line.
- */
-function forwardBridgeLog(line: BridgeLogLine, log: Logger): void {
-  const meta: Record<string, unknown> = {};
-  for (const [field, value] of Object.entries(line)) {
-    if (field !== 'level' && field !== 'msg') {
-      meta[field] = value;
-    }
-  }
-  if (line.level === 'debug') {
-    log.debug(line.msg, meta);
-  } else if (line.level === 'warn' || line.level === 'warning') {
-    log.warn(line.msg, meta);
-  } else if (line.level === 'error') {
-    log.error(line.msg, meta);
-  } else {
-    log.info(line.msg, meta);
-  }
-}
-
 /**
  * Builds the bridge process-failure error for one audio operation.
  *
@@ -143,12 +115,12 @@ function forwardBridgeLog(line: BridgeLogLine, log: Logger): void {
  * @returns A CutroomError carrying the finding.
  */
 export function audioOperationFailure(message: string): CutroomError {
-  return new CutroomError({
-    code: 'CR-E2001',
-    severity: 'error',
-    message,
-    hint: 'Fix the node wiring or the tool inputs, then run the node again.',
-  });
+  return new CutroomError(
+    finding('CR-E2001', {
+      message,
+      hint: 'Fix the node wiring or the tool inputs, then run the node again.',
+    }),
+  );
 }
 
 /**
@@ -202,23 +174,8 @@ export async function runAudioBridgeOperation(options: AudioBridgeRunOptions): P
   }
   // Stream the hash instead of reading the whole file: a cleaned
   // reel take is about 193 MB (constitution C9, tests must not hold
-  // it in memory). Reading is the only async step here, and the
-  // size comes from stat so no byte is buffered twice.
-  const hash = createHash('sha256');
-  const stream = createReadStream(outputPath, { highWaterMark: 1024 * 1024 });
-  await new Promise<void>((resolveStream, rejectStream) => {
-    stream.on('data', (chunk: string | Buffer) => {
-      hash.update(chunk);
-    });
-    stream.on('end', () => {
-      resolveStream();
-    });
-    stream.on('error', (streamError: Error) => {
-      rejectStream(streamError);
-    });
-  });
-  const sha256 = hash.digest('hex');
-  const { size: byteCount } = await stat(outputPath);
+  // it in memory).
+  const { sha256, bytes: byteCount } = await hashFileSha256(outputPath);
   return {
     key: sha256,
     type: 'audio',

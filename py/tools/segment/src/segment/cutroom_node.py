@@ -17,16 +17,15 @@ lazily inside the tracking runner (task P2.10 lead note).
 # mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
-import fcntl
 import shutil
 import sys
-from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Literal, Self
+from typing import Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from cutroom_py.gpu import GPU_LOCK_PATH, gpu_lock
 from cutroom_py.node import node, run
 from cutroom_py.protocol import BridgeRequest, Finding, Severity, log_stderr
 from segment.segment import (
@@ -37,14 +36,12 @@ from segment.segment import (
     track_clip,
 )
 
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-
 __all__ = [
     "CHECKPOINT_PATH",
     "CPU_FALLBACK_CODE",
     "CPU_SECONDS_PER_FRAME",
     "EXPECTED_CHECKPOINT_SHA256",
+    "GPU_LOCK_PATH",
     "MISSING_INPUT_CODE",
     "ML_MISSING_CODE",
     "SAM2_DIR",
@@ -89,10 +86,6 @@ the same hiera-large propagation far slower. The finding says
 
 EXPECTED_CHECKPOINT_SHA256: Final = CHECKPOINT_SHA256
 """SHA-256 the downloaded checkpoint must match before it is loaded."""
-
-GPU_LOCK_PATH: Final = Path.home() / ".cache" / "sina-tools" / "gpu.lock"
-"""Shared GPU lock file (architecture.md section 9), taken by GPU runs."""
-
 
 class ClickPoint(BaseModel):
     """One positive click point, in clip pixels.
@@ -223,29 +216,6 @@ def _gpu_available() -> bool:
     except (ImportError, OSError, RuntimeError):
         return False
     return bool(torch.cuda.is_available())
-
-
-@contextmanager
-def gpu_lock(lock_path: Path | None = None) -> Iterator[None]:
-    """Hold the shared GPU lock for one GPU run, blocking until it is free.
-
-    Args:
-        lock_path: Lock file to take. Defaults to the shared Studio lock
-            at ``~/.cache/sina-tools/gpu.lock`` (architecture section 9).
-
-    Yields:
-        Nothing; the lock is held for the ``with`` body and released on
-        exit, including on error.
-    """
-    path = GPU_LOCK_PATH if lock_path is None else lock_path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle = path.open("a+")
-    try:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        yield
-    finally:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-        handle.close()
 
 
 def _error_finding(code: str, message: str, hint: str) -> Finding:
