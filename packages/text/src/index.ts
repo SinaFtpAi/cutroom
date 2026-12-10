@@ -35,3 +35,5 @@ export type {
 } from './chunk.js';
 export { timeCaptionGroups } from './caption-times.js';
 export type { CaptionTimingSegment, TimedCaptionGroup } from './caption-times.js';
+export { buildAssScript, defaultHighlightColours, stripTrailingCaptionPunctuation } from './ass.js';
+export type { AssScriptOptions, AssStyleOptions } from './ass.js';

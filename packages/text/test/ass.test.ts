@@ -295,6 +295,23 @@ describe('buildAssScript', () => {
     expect(visibleAssText(eventText ?? '')).toBe(text);
   });
 
+  it('restores the primary colour when a highlight ends the text', () => {
+    const text = 'من skill Superpowers';
+    const script = buildAssScript(
+      [timedGroup(text, 0, 30, [{ text: 'Superpowers', tone: 'blue' }])],
+      RATE_30,
+    );
+    expect(dialogueTexts(script)).toEqual(['من skill {\\c&HFFC87E&}Superpowers{\\c&HFFFFFF&}']);
+  });
+
+  it('parses shorthand and alpha CSS colours into ASS form', () => {
+    const script = buildAssScript([timedGroup('سلام دنیا', 0, 30)], RATE_30, {
+      style: { primaryColour: '#fff', outlineColour: '#090c11db' },
+    });
+    expect(script).toContain('&H00FFFFFF');
+    expect(script).toContain('&H24110C09');
+  });
+
   it('emits no colour tag for a highlight without a tone', () => {
     const text = 'من hard code را دارم';
     const script = buildAssScript([timedGroup(text, 0, 30, [{ text: 'hard code' }])], RATE_30);
@@ -387,6 +404,9 @@ describe('buildAssScript', () => {
     expect(expectAssError(() => buildAssScript([group], RATE_30, { playResX: 0 }))).toContain(
       'playResX',
     );
+    expect(
+      expectAssError(() => buildAssScript([group], RATE_30, { title: 'دو خط\nعنوان' })),
+    ).toContain('title');
     expect(
       expectAssError(() => buildAssScript([group], RATE_30, { style: { name: 'a,b' } })),
     ).toContain('name');
