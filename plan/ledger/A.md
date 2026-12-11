@@ -77,3 +77,4 @@ Formats:
 - 2026-12-10T00:57Z DONE P1.12 merge=0723416 tests=COVERAGE_ENFORCE=1 bash scripts/ci.sh (all 13 TS pkgs + 48 scripts + 25 py + licences + secrets) -> pass (incl. fc445fa lock test race fix)
 - 2026-12-10T00:57Z NOTE lane complete: all P1.01–P1.12 DONE on lane/p1-a; COVERAGE_ENFORCE=1 bash scripts/ci.sh green.
 - 2026-12-11T11:17+0330 START P3.09 worker=ember-headless worktree=/home/sina/projects/.worktrees/cutroom/t-P3.09
+- 2026-12-11T12:40+0330 REVIEW P3.09 verdict=changes findings=18 file=ember/logs/review-P3.09-r0.md
