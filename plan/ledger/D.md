@@ -37,3 +37,4 @@ Formats:
 - 2026-12-11T13:21+0330 REVIEW P4.02 verdict=changes findings=10 file=ember/logs/review-P4.02-r2.md
 - 2026-12-11T13:21+0330 FIX P4.02 round=3 sent=see logs/P4.02.log
 - 2026-12-11T13:47+0330 REVIEW P4.02 verdict=changes findings=11 file=ember/logs/review-P4.02-r3.md
+- 2026-12-11T13:47+0330 PARK P4.02 reason=3 fix rounds without approve+green ruling=root
