@@ -49,6 +49,8 @@ const INVALID_VALUE_CODE = 'CR-E1104';
 const PATH_NOT_FOUND_CODE = 'CR-E8002';
 const FILE_IO_CODE = 'CR-E8004';
 const PROCESS_FAILED_CODE = 'CR-E2001';
+/** Finding code for a HyperFrames process that timed out. */
+const PROCESS_TIMED_OUT_CODE = 'CR-E2002';
 
 /** Where a discovered block came from. */
 export type BlockSource = 'builtin' | 'workspace' | 'registry';
@@ -146,11 +148,13 @@ export interface HyperframesLintFinding {
 /**
  * Outcome of one `hyperframes lint` run: either it ran (and reported
  * findings, possibly none) or it could not run at all, which the block
- * lint reports as a process finding instead of a block problem.
+ * lint reports as a process finding instead of a block problem. A
+ * timeout failure carries `timedOut` so it maps to the registered
+ * timeout code (CR-E2002) rather than the generic process code.
  */
 export type HyperframesLintOutcome =
   | { status: 'ran'; ok: boolean; findings: readonly HyperframesLintFinding[] }
-  | { status: 'failed'; detail: string };
+  | { status: 'failed'; detail: string; timedOut?: boolean };
 
 /**
  * Runs `hyperframes lint` for one composition file. The CLI supplies
@@ -159,9 +163,15 @@ export type HyperframesLintOutcome =
 export type HyperframesLintRunner = (compositionFile: string) => Promise<HyperframesLintOutcome>;
 
 /**
- * Outcome of one registry install attempt by an injected adder.
+ * Outcome of one registry install attempt by an injected adder. A
+ * successful outcome may carry the installed item names parsed from
+ * `hyperframes add --json` (a tag install reports several); `timedOut`
+ * on a failure maps to the timeout finding code instead of the generic
+ * process code.
  */
-export type RegistryAddOutcome = { status: 'added' } | { status: 'failed'; detail: string };
+export type RegistryAddOutcome =
+  | { status: 'added'; installedNames?: readonly string[] }
+  | { status: 'failed'; detail: string; timedOut?: boolean };
 
 /**
  * Installs one registry block into a target folder with the
@@ -281,6 +291,12 @@ function loadDiscoveredBlock(
  * manifests stay in the result carrying their findings, so `blocks
  * lint` can report them all at once.
  *
+ * Size reason (quality section 1): this stays one function because
+ * discovery and shadowing are one pass over the same claimed names: a
+ * workspace claim must shadow a built-in claim from the same grouping,
+ * so splitting loading from grouping would rebuild the name groups in
+ * a second pass for no clearer reading.
+ *
  * @param roots - Built-in and workspace blocks folders.
  * @param env - Environment for the YAML loader.
  * @returns The effective blocks and the duplicate findings.
@@ -357,7 +373,11 @@ export function discoverBlocks(
 export function summarizeBlocks(blocks: readonly LoadedBlock[]): BlockSummary[] {
   const summaries: BlockSummary[] = [];
   for (const block of blocks) {
-    if (block.manifest === undefined) {
+    // Load failures carry no manifest, and semantic failures (a name
+    // that mismatches its folder, an escaping composition) carry one
+    // but are still broken: neither belongs in a list summary, because
+    // `blocks list` shows findings for both instead.
+    if (block.manifest === undefined || block.findings.length > 0) {
       continue;
     }
     summaries.push({
@@ -404,9 +424,11 @@ function compositionPathInsideBlock(block: LoadedBlock): string | undefined {
  * Lints one block end to end: its manifest findings, the composition
  * file's existence, the variables the composition uses against the
  * variables the manifest declares (both directions, unless the
- * composition reads variables dynamically), and `hyperframes lint`
- * when a runner is supplied. HyperFrames findings of any severity
- * fail the block, because the task gate is a clean lint.
+ * composition reads variables dynamically), the composition's own
+ * `data-composition-variables` declarations against the manifest ids
+ * when it carries declarations, and `hyperframes lint` when a runner
+ * is supplied. HyperFrames findings of any severity fail the block,
+ * because the task gate is a clean lint.
  *
  * Size reason (quality section 1): this stays one function because its
  * steps are one ordered short-circuit flow over a single block: each
@@ -477,6 +499,49 @@ export async function lintBlock(
       );
     }
   }
+  // Composition declarations are the HyperFrames interface of the
+  // block: when the composition carries any, every id it declares must
+  // be one the manifest declares, and a manifest variable the
+  // composition reads (or may read, when access is dynamic and the
+  // unused check below stays silent) must be declared there too. A
+  // manifest variable that is provably never used is reported by the
+  // unused check instead, so one id never draws both findings.
+  const declaredInComposition = compositionDeclaredVariables(compositionText);
+  const declaredInCompositionIds = new Set(declaredInComposition.map((variable) => variable.id));
+  if (declaredInCompositionIds.size > 0) {
+    const declarationsIndex = compositionText.indexOf('data-composition-variables');
+    const declarationsLine =
+      declarationsIndex === -1 ? 1 : compositionText.slice(0, declarationsIndex).split('\n').length;
+    for (const declaredId of declaredInCompositionIds) {
+      if (!declaredIds.has(declaredId)) {
+        findings.push(
+          finding(INVALID_VALUE_CODE, {
+            message: `Composition for block '${block.name}' declares variable '${declaredId}' in data-composition-variables, which ${block.manifestFile} does not declare.`,
+            hint: `Add a '${declaredId}' variable under variables in ${block.manifestFile}, or remove its declaration from ${compositionFile}.`,
+            location: { file: compositionFile, line: declarationsLine },
+            data: { block: block.name, variable: declaredId },
+          }),
+        );
+      }
+    }
+    const staticallyUsedIds = new Set(extraction.uses.map((use) => use.id));
+    manifest.variables.forEach((variable, index) => {
+      if (
+        !declaredInCompositionIds.has(variable.id) &&
+        (extraction.usesDynamicVariables || staticallyUsedIds.has(variable.id))
+      ) {
+        findings.push(
+          finding(INVALID_VALUE_CODE, {
+            message: `Variable '${variable.id}' is declared for block '${block.name}' in ${block.manifestFile} but the composition does not declare it in data-composition-variables.`,
+            hint: `Add '${variable.id}' to data-composition-variables in ${compositionFile}, or remove it from variables in ${block.manifestFile}.`,
+            location: { file: block.manifestFile, keyPath: `variables[${String(index)}].id` },
+            data: { block: block.name, variable: variable.id },
+          }),
+        );
+      }
+    });
+  }
+
   if (!extraction.usesDynamicVariables) {
     const usedIds = new Set(extraction.uses.map((use) => use.id));
     manifest.variables.forEach((variable, index) => {
@@ -506,10 +571,15 @@ export async function lintBlock(
       outcome = { status: 'failed', detail };
     }
     if (outcome.status === 'failed') {
+      const timedOut = outcome.timedOut === true;
       findings.push(
-        finding(PROCESS_FAILED_CODE, {
-          message: `hyperframes lint could not run for block '${block.name}': ${outcome.detail}`,
-          hint: 'Run cutroom doctor to fix the local setup, then run cutroom blocks lint again.',
+        finding(timedOut ? PROCESS_TIMED_OUT_CODE : PROCESS_FAILED_CODE, {
+          message: timedOut
+            ? `hyperframes lint timed out for block '${block.name}': ${outcome.detail}`
+            : `hyperframes lint could not run for block '${block.name}': ${outcome.detail}`,
+          hint: timedOut
+            ? 'Fix the slow composition or tool, then run cutroom blocks lint again.'
+            : 'Run cutroom doctor to fix the local setup, then run cutroom blocks lint again.',
           location: { file: compositionFile },
           data: { block: block.name },
         }),
@@ -784,20 +854,22 @@ export function findInstalledComposition(
 }
 
 /**
- * Counts the top-level compositions a registry install dropped, used
- * to refuse a tag install (several blocks at once) that a single
- * `blocks/registry/<name>` folder cannot represent.
+ * Counts the HTML files directly inside one folder (no recursion).
+ * Used as the filesystem fallback for tag-install refusal when an
+ * adder reports no installed names: block items land directly in
+ * `compositions/` and component items directly in
+ * `compositions/components/`, so several files in either folder mean
+ * several items were installed at once.
  *
- * @param targetDir - Block folder the adder installed into.
- * @returns How many direct `compositions/*.html` files exist.
+ * @param folder - Folder to count HTML files in.
+ * @returns How many direct `.html` files exist.
  */
-function countTopLevelCompositions(targetDir: string): number {
-  const compositionsDir = join(targetDir, 'compositions');
-  if (!existsSync(compositionsDir)) {
+function countHtmlFilesIn(folder: string): number {
+  if (!existsSync(folder)) {
     return 0;
   }
   try {
-    return readdirSync(compositionsDir, { withFileTypes: true }).filter(
+    return readdirSync(folder, { withFileTypes: true }).filter(
       (entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.html'),
     ).length;
   } catch {
@@ -841,7 +913,7 @@ export type AddRegistryBlockResult =
  * from the composition's declarations) for the agent to complete.
  * Refusals are precise and leave nothing behind: an existing folder,
  * a failed install, no installed composition, or a tag install that
- * dropped several compositions at once (add those by individual name).
+ * installed several items at once (add those by individual name).
  *
  * Size reason (quality section 1): this stays one function because the
  * add is one atomic sequence with a single cleanup obligation: every
@@ -902,12 +974,17 @@ export async function addRegistryBlock(
   }
   if (outcome.status === 'failed') {
     removeCreatedBlockDir(directory);
+    const timedOut = outcome.timedOut === true;
     return {
       ok: false,
       findings: [
-        finding(PROCESS_FAILED_CODE, {
-          message: `Adding registry block '${registryName}' failed: ${outcome.detail}`,
-          hint: 'Check the registry name and your network connection, then run cutroom blocks add again.',
+        finding(timedOut ? PROCESS_TIMED_OUT_CODE : PROCESS_FAILED_CODE, {
+          message: timedOut
+            ? `Adding registry block '${registryName}' timed out: ${outcome.detail}`
+            : `Adding registry block '${registryName}' failed: ${outcome.detail}`,
+          hint: timedOut
+            ? 'Check your network connection, then run cutroom blocks add again.'
+            : 'Check the registry name and your network connection, then run cutroom blocks add again.',
           location: { file: directory },
           data: { block: `registry/${registryName}`, path: directory },
         }),
@@ -915,7 +992,19 @@ export async function addRegistryBlock(
     };
   }
 
-  if (countTopLevelCompositions(directory) > 1) {
+  // A tag install drops several items at once, which one
+  // `blocks/registry/<name>` folder cannot represent. The installed
+  // names from `hyperframes add --json` are the primary evidence; the
+  // per-folder HTML counts are the fallback for adders that report
+  // none (several direct files in either `compositions/` or
+  // `compositions/components/` means several items, while one of each
+  // is a single block with a component dependency).
+  const installedSeveralItems =
+    outcome.installedNames !== undefined
+      ? outcome.installedNames.length > 1
+      : countHtmlFilesIn(join(directory, 'compositions')) > 1 ||
+        countHtmlFilesIn(join(directory, 'compositions', 'components')) > 1;
+  if (installedSeveralItems) {
     removeCreatedBlockDir(directory);
     return {
       ok: false,

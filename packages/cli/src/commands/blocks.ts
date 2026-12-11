@@ -34,6 +34,13 @@ import type { LoadedWorkspace } from './preset.js';
  * blocks from the checkout always list, and a workspace found from the
  * current folder (or `--workspace`) adds its blocks. `new` and `add`
  * write into the workspace, so they refuse to run without one.
+ *
+ * File-size reason (quality section 1): this file stays together
+ * because the four commands share root resolution and the two
+ * HyperFrames process wrappers share the capture helper and JSON
+ * parsing below; splitting commands from wrappers would thread the
+ * same context and timeout rules through several modules for one
+ * blocks command surface.
  */
 
 /** Milliseconds one `hyperframes lint` file may take before it counts failed. */
@@ -52,6 +59,16 @@ const STDERR_TAIL_LINES = 200;
  * the tail above is drained line by line.
  */
 const MAX_STDERR_BUFFER_CHARS = 64 * 1024;
+
+/**
+ * Per-process timeout overrides for the HyperFrames wrappers. Tests
+ * inject a short timeout for a hanging fake `pnpm`; production callers
+ * omit it and get the module defaults above.
+ */
+export interface HyperframesRunnerOptions {
+  /** Milliseconds one HyperFrames child may run before it is stopped. */
+  timeoutMs?: number;
+}
 
 /**
  * The resolved block roots for one command: the checkout built-in
@@ -328,6 +345,8 @@ interface CapturedChild {
   stderrTail: readonly string[];
   /** Why the child could not run (spawn error, timeout, or abort). */
   failureDetail?: string;
+  /** True when the child was stopped by the wall-clock timeout. */
+  timedOut: boolean;
 }
 
 /**
@@ -368,6 +387,7 @@ function runChildCapture(
   return new Promise<CapturedChild>((resolveCapture) => {
     let settled = false;
     let failureDetail: string | undefined;
+    let timedOut = false;
     let stdoutBytes = 0;
     let stderrBuffer = '';
     const stdoutChunks: Buffer[] = [];
@@ -422,6 +442,7 @@ function runChildCapture(
     };
 
     const timeoutTimer = setTimeout(() => {
+      timedOut = true;
       noteFailure(`${executable} timed out after ${String(options.timeoutMs)} ms`);
       terminateChild();
     }, options.timeoutMs);
@@ -464,6 +485,7 @@ function runChildCapture(
         exitCode,
         stdout: Buffer.concat(stdoutChunks).toString('utf8'),
         stderrTail: [...stderrTail],
+        timedOut,
         ...(failureDetail !== undefined ? { failureDetail } : {}),
       });
     };
@@ -544,10 +566,19 @@ function toHyperframesLintFinding(value: unknown): HyperframesLintFinding | unde
  * cannot run or answers non-JSON reads as a failed outcome, which
  * the block lint reports as a process finding.
  *
+ * Size reason (quality section 1): this stays one function because
+ * spawning, JSON slicing, runtime-error detection, and finding
+ * mapping are one ordered parse of a single child outcome; splitting
+ * them would thread the captured child through several helpers.
+ *
  * @param context - Run context (checkout root, environment, signal).
+ * @param options - Optional timeout override, for tests with a hanging fake.
  * @returns The lint runner for one composition file.
  */
-export function createHyperframesLintRunner(context: CommandContext): HyperframesLintRunner {
+export function createHyperframesLintRunner(
+  context: CommandContext,
+  options: HyperframesRunnerOptions = {},
+): HyperframesLintRunner {
   return async (compositionFile: string): Promise<HyperframesLintOutcome> => {
     const captured = await runChildCapture(
       'pnpm',
@@ -555,12 +586,16 @@ export function createHyperframesLintRunner(context: CommandContext): Hyperframe
       {
         cwd: context.repoRoot,
         env: childEnv(context),
-        timeoutMs: HYPERFRAMES_LINT_TIMEOUT_MS,
+        timeoutMs: options.timeoutMs ?? HYPERFRAMES_LINT_TIMEOUT_MS,
         ...(context.signal !== undefined ? { signal: context.signal } : {}),
       },
     );
     if (captured.failureDetail !== undefined) {
-      return { status: 'failed', detail: captured.failureDetail };
+      return {
+        status: 'failed',
+        detail: captured.failureDetail,
+        ...(captured.timedOut ? { timedOut: true } : {}),
+      };
     }
     const jsonStart = captured.stdout.indexOf('{');
     const jsonEnd = captured.stdout.lastIndexOf('}');
@@ -584,8 +619,16 @@ export function createHyperframesLintRunner(context: CommandContext): Hyperframe
       return { status: 'failed', detail: 'hyperframes lint produced invalid JSON output' };
     }
     const report = parsed as Record<string, unknown>;
-    if (Array.isArray(report.error)) {
-      return { status: 'failed', detail: 'hyperframes lint reported a runtime error' };
+    // Runtime failures emit an error object on stdout, such as
+    // `{"ok":false,"error":{"code":"runtime_error","message":...}}`,
+    // with empty findings; surface its message as the failure detail
+    // instead of synthesising a vague no-finding failure downstream.
+    if (report.error !== undefined && report.error !== null) {
+      return {
+        status: 'failed',
+        detail:
+          hyperframesErrorMessage(captured.stdout) ?? 'hyperframes lint reported a runtime error',
+      };
     }
     const rawFindings = Array.isArray(report.findings) ? report.findings : [];
     const findings = rawFindings
@@ -608,6 +651,21 @@ export function createHyperframesLintRunner(context: CommandContext): Hyperframe
  * @returns The error message, or undefined.
  */
 function hyperframesErrorMessage(stdout: string): string | undefined {
+  const report = parseHyperframesJsonReport(stdout);
+  if (report === undefined) {
+    return undefined;
+  }
+  return hyperframesReportErrorMessage(report);
+}
+
+/**
+ * Parses the JSON report HyperFrames prints on stdout, tolerating the
+ * wrapper lines `pnpm exec` may add around it.
+ *
+ * @param stdout - Captured HyperFrames stdout.
+ * @returns The report object, or undefined when stdout carries none.
+ */
+function parseHyperframesJsonReport(stdout: string): Record<string, unknown> | undefined {
   const jsonStart = stdout.indexOf('{');
   const jsonEnd = stdout.lastIndexOf('}');
   if (jsonStart === -1 || jsonEnd <= jsonStart) {
@@ -622,12 +680,55 @@ function hyperframesErrorMessage(stdout: string): string | undefined {
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     return undefined;
   }
-  const errorValue: unknown = (parsed as Record<string, unknown>).error;
-  if (typeof errorValue !== 'object' || errorValue === null || Array.isArray(errorValue)) {
+  return parsed as Record<string, unknown>;
+}
+
+/**
+ * Reads the `error.message` out of one parsed HyperFrames report. The
+ * error is an object (`{code, message}`); an array form is tolerated by
+ * reading its first entry, so older shapes never degrade to a vague
+ * fallback when a message was reported.
+ *
+ * @param report - Parsed HyperFrames JSON report.
+ * @returns The error message, or undefined when the report has none.
+ */
+function hyperframesReportErrorMessage(report: Record<string, unknown>): string | undefined {
+  const errorValue: unknown = report.error;
+  const errorRecord: unknown = Array.isArray(errorValue) ? errorValue[0] : errorValue;
+  if (typeof errorRecord !== 'object' || errorRecord === null || Array.isArray(errorRecord)) {
     return undefined;
   }
-  const message: unknown = (errorValue as Record<string, unknown>).message;
+  const message: unknown = (errorRecord as Record<string, unknown>).message;
   return typeof message === 'string' && message !== '' ? message : undefined;
+}
+
+/**
+ * Reads the installed item names out of a successful
+ * `hyperframes add --json` report on stdout. A tag install carries a
+ * `tag` field beside its `installed` list; a single install carries
+ * the requested item as `name` (its `installed` list also names any
+ * dependencies, which are not separate requested blocks), so the
+ * single-name form wins there.
+ *
+ * @param stdout - Captured HyperFrames stdout.
+ * @returns The requested installed names, or undefined when unreadable.
+ */
+function hyperframesInstalledNames(stdout: string): string[] | undefined {
+  const report = parseHyperframesJsonReport(stdout);
+  if (report === undefined) {
+    return undefined;
+  }
+  const installedValues = report.installed;
+  const installedNames = Array.isArray(installedValues)
+    ? installedValues.filter((entry): entry is string => typeof entry === 'string')
+    : undefined;
+  if (typeof report.tag === 'string') {
+    return installedNames;
+  }
+  if (typeof report.name === 'string') {
+    return [report.name];
+  }
+  return installedNames;
 }
 
 /**
@@ -637,10 +738,19 @@ function hyperframesErrorMessage(stdout: string): string | undefined {
  * Any non-zero exit or unrunnable child reads as a failed outcome
  * carrying the stderr tail for the finding.
  *
+ * Size reason (quality section 1): this stays one function because
+ * target-folder creation, the spawn, error-message selection, and
+ * installed-name parsing are one ordered sequence over the single
+ * registry name and its captured outcome.
+ *
  * @param context - Run context (checkout root, environment, signal).
+ * @param options - Optional timeout override, for tests with a hanging fake.
  * @returns The adder for one registry item.
  */
-export function createRegistryAdder(context: CommandContext): RegistryAdder {
+export function createRegistryAdder(
+  context: CommandContext,
+  options: HyperframesRunnerOptions = {},
+): RegistryAdder {
   return async (registryName: string, targetDir: string): Promise<RegistryAddOutcome> => {
     // `hyperframes add --dir` is the project root and must already
     // exist (verified against hyperframes 0.10.27: a missing folder
@@ -669,12 +779,16 @@ export function createRegistryAdder(context: CommandContext): RegistryAdder {
       {
         cwd: context.repoRoot,
         env: childEnv(context),
-        timeoutMs: HYPERFRAMES_ADD_TIMEOUT_MS,
+        timeoutMs: options.timeoutMs ?? HYPERFRAMES_ADD_TIMEOUT_MS,
         ...(context.signal !== undefined ? { signal: context.signal } : {}),
       },
     );
     if (captured.failureDetail !== undefined) {
-      return { status: 'failed', detail: captured.failureDetail };
+      return {
+        status: 'failed',
+        detail: captured.failureDetail,
+        ...(captured.timedOut ? { timedOut: true } : {}),
+      };
     }
     if (captured.exitCode !== 0) {
       // With `--json`, HyperFrames reports its real error as a JSON
@@ -692,6 +806,13 @@ export function createRegistryAdder(context: CommandContext): RegistryAdder {
             : tail.trim()),
       };
     }
-    return { status: 'added' };
+    // Carry the requested installed names from the `--json` report so a
+    // tag install (several items) is refused by the graphics add flow
+    // instead of being mistaken for the one requested block.
+    const installedNames = hyperframesInstalledNames(captured.stdout);
+    return {
+      status: 'added',
+      ...(installedNames !== undefined ? { installedNames } : {}),
+    };
   };
 }

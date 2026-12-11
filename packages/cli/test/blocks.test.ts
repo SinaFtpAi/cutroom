@@ -475,6 +475,42 @@ describe('hyperframes process wrappers', () => {
     }
   });
 
+  it('surfaces the runtime error object hyperframes lint prints on stdout', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      writeCounterBlock(fixtureDir);
+      const context = contextWithFakePnpm(
+        fixtureDir,
+        `printf '%s' '{"ok":false,"error":{"code":"runtime_error","message":"Chromium failed to launch"},"findings":[]}'\nexit 1`,
+      );
+      const outcome = await blocksLintCommand(context);
+      const runtimeFinding = outcome.findings.find((item) => item.code === 'CR-E2001');
+      expect(runtimeFinding?.message).toContain('Chromium failed to launch');
+      expect(outcome.findings.map((item) => item.message).join('\n')).not.toContain(
+        'without reporting a finding',
+      );
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('maps a hanging hyperframes lint onto the timeout finding code', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      writeCounterBlock(fixtureDir);
+      const context = contextWithFakePnpm(fixtureDir, 'sleep 5');
+      const runner = createHyperframesLintRunner(context, { timeoutMs: 150 });
+      const outcome = await blocksLintCommand(context, runner);
+      const timeoutFinding = outcome.findings.find((item) => item.code === 'CR-E2002');
+      expect(timeoutFinding?.message).toContain('timed out');
+      expect(timeoutFinding?.message).toContain('150 ms');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  }, 15_000);
+
   it('reports non-JSON hyperframes output as a runner failure', async () => {
     const fixtureDir = makeTempDir();
     try {
@@ -503,6 +539,41 @@ describe('hyperframes process wrappers', () => {
       expect(outcome.findings.map((item) => item.code)).toEqual(['CR-E2001']);
       expect(outcome.findings[0]?.message).toContain('registry unreachable');
       expect(existsSync(join(fixtureDir, 'blocks/registry/lt-clean-bar'))).toBe(false);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('flags a hanging registry adder as timed out', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      const context = contextWithFakePnpm(fixtureDir, 'sleep 5');
+      const adder = createRegistryAdder(context, { timeoutMs: 150 });
+      const outcome = await adder('lt-clean-bar', join(fixtureDir, 'blocks/registry/lt-clean-bar'));
+      expect(outcome.status).toBe('failed');
+      if (outcome.status === 'failed') {
+        expect(outcome.timedOut).toBe(true);
+        expect(outcome.detail).toContain('timed out');
+        expect(outcome.detail).toContain('150 ms');
+      }
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  }, 15_000);
+
+  it('refuses a tag install reported in the hyperframes add JSON', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      const context = contextWithFakePnpm(
+        fixtureDir,
+        `printf '%s' '{"ok":true,"tag":"effects","installed":["comp-a","comp-b"],"warnings":[],"errors":[]}'\nexit 0`,
+      );
+      const outcome = await blocksAddCommand({ name: 'effects' }, context);
+      expect(outcome.findings.map((item) => item.code)).toEqual(['CR-E1104']);
+      expect(outcome.findings[0]?.message).toContain('several blocks');
+      expect(existsSync(join(fixtureDir, 'blocks/registry/effects'))).toBe(false);
     } finally {
       removeTempDir(fixtureDir);
     }

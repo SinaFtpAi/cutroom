@@ -184,6 +184,25 @@ describe('discoverBlocks', () => {
     });
   });
 
+  it('excludes semantically invalid blocks from list summaries', async () => {
+    await withTempDir((directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      // The manifest loads, but its name mismatches its folder, so it is
+      // broken for listing purposes even though a manifest object exists.
+      writeBlock(
+        workspaceDir,
+        'series/counter',
+        { ...scaffoldBlockManifest('series/counter'), name: 'series/other' },
+        TITLE_COMPOSITION,
+      );
+      const discovered = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {});
+      expect(discovered.blocks).toHaveLength(1);
+      expect(discovered.blocks[0]?.manifest).toBeDefined();
+      expect(discovered.blocks[0]?.findings.length).toBeGreaterThan(0);
+      expect(summarizeBlocks(discovered.blocks)).toEqual([]);
+    });
+  });
+
   it('returns nothing for absent roots', () => {
     const discovered = discoverBlocks(
       { builtinBlocksDir: '/definitely/not/here', workspaceBlocksDir: '/also/not/here' },
@@ -293,7 +312,7 @@ describe('lintBlock', () => {
         ...scaffoldBlockManifest('series/counter'),
         variables: [{ id: 'anything', type: 'string' }],
       };
-      const composition = '<script>const v = window.__CUTROOM__.vars;</script>\n';
+      const composition = '<script>render(window.__CUTROOM__.vars);</script>\n';
       writeBlock(workspaceDir, 'series/counter', manifest, composition);
       const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
       if (block === undefined) {
@@ -332,6 +351,143 @@ describe('lintBlock', () => {
         throw new Error('expected one discovered block');
       }
       expect(await lintBlock(block)).toEqual([]);
+    });
+  });
+
+  it('reports a getVariables() destructure variable the manifest does not declare', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const composition = [
+        '<script>',
+        'const { title, missing } = window.__hyperframes.getVariables();',
+        'el.textContent = title + missing;',
+        '</script>',
+        '',
+      ].join('\n');
+      writeBlock(
+        workspaceDir,
+        'series/counter',
+        scaffoldBlockManifest('series/counter'),
+        composition,
+      );
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      const findings = await lintBlock(block);
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("uses variable 'missing'");
+      expect(findings[0]?.message).toContain('does not declare');
+    });
+  });
+
+  it('reports a manifest variable a getVariables() destructure never reads', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const manifest = {
+        ...scaffoldBlockManifest('series/counter'),
+        variables: [
+          { id: 'title', type: 'string', default: 'Hello' },
+          { id: 'unused', type: 'string' },
+        ],
+      };
+      const composition = [
+        '<script>',
+        'const { title } = window.__hyperframes.getVariables();',
+        'el.textContent = title;',
+        '</script>',
+        '',
+      ].join('\n');
+      writeBlock(workspaceDir, 'series/counter', manifest, composition);
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      const findings = await lintBlock(block);
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("'unused'");
+      expect(findings[0]?.message).toContain('never uses it');
+    });
+  });
+
+  it('reports a composition declaration the manifest does not declare', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const composition = TITLE_COMPOSITION.replace(
+        '{"id":"title","type":"string","label":"Title","default":"Hello"}',
+        '{"id":"wrong","type":"string","label":"Wrong","default":"Hello"}',
+      );
+      writeBlock(
+        workspaceDir,
+        'series/counter',
+        scaffoldBlockManifest('series/counter'),
+        composition,
+      );
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      const findings = await lintBlock(block);
+      const declarationFinding = findings.find((item) => item.message.includes("'wrong'"));
+      expect(declarationFinding?.message).toContain('declares variable');
+      expect(declarationFinding?.location?.file?.endsWith('index.html')).toBe(true);
+      expect(declarationFinding?.hint).toContain('block.yaml');
+    });
+  });
+
+  it('reports a used manifest variable the composition does not declare', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const manifest = {
+        ...scaffoldBlockManifest('series/counter'),
+        variables: [
+          { id: 'title', type: 'string', default: 'Hello' },
+          { id: 'from', type: 'number', default: 0 },
+        ],
+      };
+      // TITLE_COMPOSITION declares only `title`; the extra data-var binding
+      // reads `from` without the composition declaring it.
+      const composition = TITLE_COMPOSITION.replace(
+        '</div>\n</body>',
+        '<p data-var-text="from">0</p>\n</div>\n</body>',
+      );
+      writeBlock(workspaceDir, 'series/counter', manifest, composition);
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      const findings = await lintBlock(block);
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("'from'");
+      expect(findings[0]?.message).toContain('does not declare it in data-composition-variables');
+      expect(findings[0]?.location?.keyPath).toBe('variables[1].id');
+    });
+  });
+
+  it('reports a manifest variable missing from declarations when access is dynamic', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const manifest = {
+        ...scaffoldBlockManifest('series/counter'),
+        variables: [
+          { id: 'title', type: 'string', default: 'Hello' },
+          { id: 'extra', type: 'string' },
+        ],
+      };
+      const composition = [
+        `<html data-composition-variables='[{"id":"title","type":"string","default":"Hello"}]'>`,
+        '<script>render(window.__hyperframes.getVariables());</script>',
+        '',
+      ].join('\n');
+      writeBlock(workspaceDir, 'series/counter', manifest, composition);
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      const findings = await lintBlock(block);
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("'extra'");
+      expect(findings[0]?.message).toContain('does not declare it in data-composition-variables');
     });
   });
 
@@ -420,6 +576,32 @@ describe('lintBlock', () => {
       expect(findings[0]?.message).toContain('[video_missing_muted]');
       expect(findings[0]?.hint).toContain('Add muted');
       expect(findings[0]?.location?.line).toBe(4);
+    });
+  });
+
+  it('maps a timed-out hyperframes runner onto the timeout finding code', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      writeBlock(
+        workspaceDir,
+        'series/counter',
+        scaffoldBlockManifest('series/counter'),
+        TITLE_COMPOSITION,
+      );
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      const findings = await lintBlock(block, () =>
+        Promise.resolve({
+          status: 'failed',
+          detail: 'pnpm timed out after 120000 ms',
+          timedOut: true,
+        }),
+      );
+      expect(findings.map((item) => item.code)).toEqual(['CR-E2002']);
+      expect(findings[0]?.message).toContain('timed out');
+      expect(findings[0]?.message).toContain('120000 ms');
     });
   });
 
@@ -621,6 +803,66 @@ describe('addRegistryBlock', () => {
         expect(result.findings[0]?.message).toContain('did not install a composition');
       }
       expect(readdirSync(join(workspaceDir, 'registry'))).toEqual([]);
+    });
+  });
+
+  it('maps a timed-out adder onto the timeout finding code and cleans up', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const adder: RegistryAdder = (_name, targetDir) => {
+        mkdirSync(targetDir, { recursive: true });
+        return Promise.resolve({
+          status: 'failed',
+          detail: 'pnpm timed out after 180000 ms',
+          timedOut: true,
+        });
+      };
+      const result = await addRegistryBlock(workspaceDir, 'lt-clean-bar', adder);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.findings.map((item) => item.code)).toEqual(['CR-E2002']);
+        expect(result.findings[0]?.message).toContain('timed out');
+      }
+      expect(existsSync(join(workspaceDir, 'registry', 'lt-clean-bar'))).toBe(false);
+    });
+  });
+
+  it('refuses a components tag install reported by installed names', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const adder: RegistryAdder = (_name, targetDir) => {
+        const componentsDir = join(targetDir, 'compositions', 'components');
+        mkdirSync(componentsDir, { recursive: true });
+        writeFileSync(join(componentsDir, 'comp-a.html'), registryComposition, 'utf8');
+        writeFileSync(join(componentsDir, 'comp-b.html'), registryComposition, 'utf8');
+        return Promise.resolve({ status: 'added', installedNames: ['comp-a', 'comp-b'] });
+      };
+      const result = await addRegistryBlock(workspaceDir, 'effects', adder);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.findings[0]?.message).toContain('several blocks');
+        expect(result.findings[0]?.hint).toContain('individual');
+      }
+      expect(existsSync(join(workspaceDir, 'registry', 'effects'))).toBe(false);
+    });
+  });
+
+  it('refuses several component files when the adder reports no installed names', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const adder: RegistryAdder = (_name, targetDir) => {
+        const componentsDir = join(targetDir, 'compositions', 'components');
+        mkdirSync(componentsDir, { recursive: true });
+        writeFileSync(join(componentsDir, 'comp-a.html'), registryComposition, 'utf8');
+        writeFileSync(join(componentsDir, 'comp-b.html'), registryComposition, 'utf8');
+        return Promise.resolve({ status: 'added' });
+      };
+      const result = await addRegistryBlock(workspaceDir, 'effects', adder);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.findings[0]?.message).toContain('several blocks');
+      }
+      expect(existsSync(join(workspaceDir, 'registry', 'effects'))).toBe(false);
     });
   });
 

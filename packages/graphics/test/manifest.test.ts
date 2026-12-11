@@ -352,22 +352,17 @@ describe('extractCompositionVariables', () => {
     expect(extraction.uses).toEqual([{ id: 'title', line: 1 }]);
   });
 
-  it('marks getVariables() and bare __CUTROOM__.vars reads as dynamic access', () => {
-    expect(
-      extractCompositionVariables('const vars = window.__hyperframes.getVariables();\n')
-        .usesDynamicVariables,
-    ).toBe(true);
+  it('extracts member reads through a bare __CUTROOM__.vars alias as static uses', () => {
     const bareVars = extractCompositionVariables(
       'const vars = window.__CUTROOM__.vars;\nconst v = vars.title;\n',
     );
-    expect(bareVars.usesDynamicVariables).toBe(true);
-    expect(bareVars.uses).toEqual([]);
+    expect(bareVars.usesDynamicVariables).toBe(false);
+    expect(bareVars.uses).toEqual([{ id: 'title', line: 2 }]);
   });
 
-  it('marks a mixed direct and bare __CUTROOM__.vars read as dynamic access', () => {
-    // A direct read must not mask a bare object reference elsewhere in the
-    // same composition: variables read only through the bare object would
-    // otherwise be falsely reported as declared but never used.
+  it('extracts alias member reads beside a direct read without masking either', () => {
+    // The alias member read is static, so both variables count as used and
+    // the declared-but-unused check may run on the full set.
     const mixed = extractCompositionVariables(
       [
         'const title = window.__CUTROOM__.vars.title;',
@@ -376,8 +371,11 @@ describe('extractCompositionVariables', () => {
         '',
       ].join('\n'),
     );
-    expect(mixed.usesDynamicVariables).toBe(true);
-    expect(mixed.uses).toEqual([{ id: 'title', line: 1 }]);
+    expect(mixed.usesDynamicVariables).toBe(false);
+    expect(mixed.uses).toEqual([
+      { id: 'other', line: 3 },
+      { id: 'title', line: 1 },
+    ]);
     const mixedReversed = extractCompositionVariables(
       [
         'const allVars = window.__CUTROOM__.vars;',
@@ -385,7 +383,117 @@ describe('extractCompositionVariables', () => {
         '',
       ].join('\n'),
     );
-    expect(mixedReversed.usesDynamicVariables).toBe(true);
+    expect(mixedReversed.usesDynamicVariables).toBe(false);
+    expect(mixedReversed.uses).toEqual([{ id: 'title', line: 2 }]);
+  });
+
+  it('extracts optional-chained __CUTROOM__ reads in both spellings as static uses', () => {
+    const extraction = extractCompositionVariables(
+      [
+        'const a = window.__CUTROOM__?.vars?.title;',
+        'const b = window.__CUTROOM__.vars?.count;',
+        'const c = window.__CUTROOM__?.vars?.["mode"];',
+        '',
+      ].join('\n'),
+    );
+    expect(extraction.usesDynamicVariables).toBe(false);
+    expect(extraction.uses).toEqual([
+      { id: 'count', line: 2 },
+      { id: 'mode', line: 3 },
+      { id: 'title', line: 1 },
+    ]);
+  });
+
+  it('extracts the documented getVariables() destructure as static uses', () => {
+    const extraction = extractCompositionVariables(
+      [
+        'const { title, tone: accent, count = 3 } = window.__hyperframes.getVariables();',
+        'el.textContent = title;',
+        '',
+      ].join('\n'),
+    );
+    expect(extraction.usesDynamicVariables).toBe(false);
+    expect(extraction.uses).toEqual([
+      { id: 'count', line: 1 },
+      { id: 'title', line: 1 },
+      { id: 'tone', line: 1 },
+    ]);
+  });
+
+  it('extracts a __CUTROOM__.vars destructure as static uses', () => {
+    const extraction = extractCompositionVariables(
+      'const { title, from } = window.__CUTROOM__?.vars;\n',
+    );
+    expect(extraction.usesDynamicVariables).toBe(false);
+    expect(extraction.uses).toEqual([
+      { id: 'from', line: 1 },
+      { id: 'title', line: 1 },
+    ]);
+  });
+
+  it('extracts direct getVariables() member and literal bracket reads', () => {
+    const extraction = extractCompositionVariables(
+      [
+        'const t = window.__hyperframes.getVariables().title;',
+        'const m = window.__hyperframes?.getVariables?.()["mode"];',
+        '',
+      ].join('\n'),
+    );
+    expect(extraction.usesDynamicVariables).toBe(false);
+    expect(extraction.uses).toEqual([
+      { id: 'mode', line: 2 },
+      { id: 'title', line: 1 },
+    ]);
+  });
+
+  it('extracts member, literal bracket, and destructure reads through a getVariables() alias', () => {
+    const extraction = extractCompositionVariables(
+      [
+        'const vars = window.__hyperframes.getVariables();',
+        'const t = vars.title;',
+        'const c = vars["count"];',
+        'const { tone } = vars;',
+        '',
+      ].join('\n'),
+    );
+    expect(extraction.usesDynamicVariables).toBe(false);
+    expect(extraction.uses).toEqual([
+      { id: 'count', line: 3 },
+      { id: 'title', line: 2 },
+      { id: 'tone', line: 4 },
+    ]);
+  });
+
+  it('marks opaque getVariables() and vars-object uses as dynamic access', () => {
+    expect(
+      extractCompositionVariables(
+        'const vars = window.__hyperframes.getVariables();\nrender(vars);\n',
+      ).usesDynamicVariables,
+    ).toBe(true);
+    expect(
+      extractCompositionVariables('render(window.__hyperframes.getVariables());\n')
+        .usesDynamicVariables,
+    ).toBe(true);
+    expect(
+      extractCompositionVariables('render(window.__CUTROOM__.vars);\n').usesDynamicVariables,
+    ).toBe(true);
+  });
+
+  it('marks computed bracket reads and destructure rest as dynamic access', () => {
+    const computed = extractCompositionVariables(
+      'const vars = window.__hyperframes.getVariables();\nconst v = vars[key];\n',
+    );
+    expect(computed.usesDynamicVariables).toBe(true);
+    expect(computed.uses).toEqual([]);
+    const rest = extractCompositionVariables(
+      'const { title, ...rest } = window.__hyperframes.getVariables();\n',
+    );
+    expect(rest.usesDynamicVariables).toBe(true);
+    expect(rest.uses).toEqual([{ id: 'title', line: 1 }]);
+    const directComputed = extractCompositionVariables(
+      'const v = window.__hyperframes.getVariables()[key];\n',
+    );
+    expect(directComputed.usesDynamicVariables).toBe(true);
   });
 
   it('marks a dynamic bracket read of __CUTROOM__.vars as dynamic access', () => {
@@ -409,8 +517,31 @@ describe('compositionDeclaredVariables', () => {
       { id: 'title', type: 'string', default: 'Hello', description: 'Title' },
       { id: 'count', type: 'number', default: 3 },
       { id: 'tone', type: 'enum', values: ['bad', 'safe'], default: 'safe' },
-      { id: 'mystery', type: 'string', default: true },
+      // An unrecognised type falls back to string, and a boolean default
+      // cannot stay on a string variable, so it is dropped instead of
+      // generating a manifest this package would itself lint-fail.
+      { id: 'mystery', type: 'string' },
     ]);
+  });
+
+  it('extracts string name and url defaults for font and image declarations', () => {
+    const compositionText = `<html data-composition-variables='[
+        {"id":"fontFamily","type":"font","default":{"name":"Inter","source":"google"}},
+        {"id":"fontName","type":"font","default":"Inter"},
+        {"id":"logo","type":"image","default":{"url":"logo.png","alt":"Logo"}}
+      ]'>`;
+    const variables = compositionDeclaredVariables(compositionText);
+    expect(variables).toEqual([
+      { id: 'fontFamily', type: 'string', default: 'Inter' },
+      { id: 'fontName', type: 'string', default: 'Inter' },
+      { id: 'logo', type: 'string', default: 'logo.png' },
+    ]);
+    const findings = lintManifestSemantics(
+      validManifest({ variables }),
+      '/ws/blocks/series/counter/block.yaml',
+      'series/counter',
+    );
+    expect(findings).toEqual([]);
   });
 
   it('returns no declarations when the composition declares none or the JSON is broken', () => {
