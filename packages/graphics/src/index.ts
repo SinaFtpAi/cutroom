@@ -8,6 +8,7 @@ export const packageName = '@cutroom/graphics' as const;
 export {
   compositionDeclaredVariables,
   extractCompositionVariables,
+  findNondeterministicCompositionUses,
   invalidBlockNameFinding,
   lintManifestSemantics,
   loadBlockManifest,
@@ -19,6 +20,8 @@ export type {
   CompositionVariableExtraction,
   CompositionVariableUse,
   LoadBlockManifestResult,
+  NondeterministicApi,
+  NondeterministicCompositionUse,
   ParsedBlockName,
 } from './manifest.js';
 export {

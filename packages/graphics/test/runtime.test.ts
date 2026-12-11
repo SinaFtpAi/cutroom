@@ -160,9 +160,9 @@ describe('interpolate', () => {
     expect(() => interpolate(5, [0, 0], [0, 100])).toThrow(/increasing/);
     expect(() => interpolate(5, [10, 0], [0, 100])).toThrow(/increasing/);
     expect(() => interpolate(Number.NaN, [0, 10], [0, 100])).toThrow(/finite/);
-    expect(() =>
-      interpolate(5, [0, 10, 20], [0, 100, 200], { easing: [EASINGS.linear] }),
-    ).toThrow(/one easing per segment/);
+    expect(() => interpolate(5, [0, 10, 20], [0, 100, 200], { easing: [EASINGS.linear] })).toThrow(
+      /one easing per segment/,
+    );
   });
 });
 
@@ -175,9 +175,19 @@ describe('spring', () => {
   it('reaches its target within 0.5% at durationInFrames for every named spring', () => {
     const presetNames: SpringPresetName[] = ['smooth', 'snappy', 'bouncy', 'heavy'];
     for (const presetName of presetNames) {
-      const valueAtDuration = spring({ frame: 24, fps: 30, preset: presetName, durationInFrames: 24 });
+      const valueAtDuration = spring({
+        frame: 24,
+        fps: 30,
+        preset: presetName,
+        durationInFrames: 24,
+      });
       expect(Math.abs(valueAtDuration - 1), presetName).toBeLessThanOrEqual(0.005);
-      const valueAfterDuration = spring({ frame: 40, fps: 30, preset: presetName, durationInFrames: 24 });
+      const valueAfterDuration = spring({
+        frame: 40,
+        fps: 30,
+        preset: presetName,
+        durationInFrames: 24,
+      });
       expect(valueAfterDuration, presetName).toBe(1);
     }
   });
@@ -202,7 +212,7 @@ describe('spring', () => {
   });
 
   it('ships all four named presets with usable physics', () => {
-    expect(Object.keys(SPRING_PRESETS).sort()).toEqual(['bouncy', 'heavy', 'snappy', 'smooth']);
+    expect(Object.keys(SPRING_PRESETS).sort()).toEqual(['bouncy', 'heavy', 'smooth', 'snappy']);
     for (const preset of Object.values(SPRING_PRESETS)) {
       expect(preset.stiffness).toBeGreaterThan(0);
       expect(preset.damping).toBeGreaterThan(0);
@@ -281,11 +291,11 @@ describe('sequence, all, delay, and loop', () => {
   });
 
   it('refuses invalid timing', () => {
-    expect(() => delay((_frame: number) => 0, Number.NaN)).toThrow(/delay/);
-    expect(() => sequence([{ durationInFrames: 0, run: (_frame: number) => 0 }])).toThrow(/durationInFrames/);
-    expect(() => loop((_frame: number) => 0, 0)).toThrow(/period/);
-    expect(() => loop((_frame: number) => 0, 10, 0)).toThrow(/iterations/);
-    expect(() => loop((_frame: number) => 0, 10, 1.5)).toThrow(/iterations/);
+    expect(() => delay(() => 0, Number.NaN)).toThrow(/delay/);
+    expect(() => sequence([{ durationInFrames: 0, run: () => 0 }])).toThrow(/durationInFrames/);
+    expect(() => loop(() => 0, 0)).toThrow(/period/);
+    expect(() => loop(() => 0, 10, 0)).toThrow(/iterations/);
+    expect(() => loop(() => 0, 10, 1.5)).toThrow(/iterations/);
   });
 });
 

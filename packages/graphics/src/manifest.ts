@@ -1108,6 +1108,73 @@ export function extractCompositionVariables(
   return { uses, usesDynamicVariables };
 }
 
+/**
+ * One nondeterministic browser API a composition must never use
+ * (task P5.02, constitution C3): unseeded randomness and wall-clock
+ * reads make the same cue draw different frames on every render, so
+ * `blocks lint` refuses them and blocks derive values from the
+ * frame and the seeded runtime `random()` instead. The suggested
+ * code for new graphics findings in the E61xx range stays unregistered
+ * until the root registers it, so lint reports these with the
+ * registered invalid-value code the other block findings use.
+ */
+export type NondeterministicApi = 'Math.random' | 'Date.now' | 'new Date' | 'performance.now';
+
+/**
+ * One nondeterministic API use in a composition, with its 1-based
+ * line so the finding points at the exact place to fix.
+ */
+export interface NondeterministicCompositionUse {
+  /** The API as written in the composition. */
+  api: NondeterministicApi;
+  /** 1-based line of the use. */
+  line: number;
+}
+
+/**
+ * The textual patterns for {@link findNondeterministicCompositionUses}.
+ * Word boundaries keep longer identifiers that merely contain a
+ * name (`myMath.random`, `update.now`) from matching, while a
+ * member read on any object (`obj.Math.random`) still flags, since
+ * the capability is what matters, not the receiver spelling.
+ */
+const NONDETERMINISTIC_API_PATTERNS: readonly {
+  api: NondeterministicApi;
+  pattern: RegExp;
+}[] = [
+  { api: 'Math.random', pattern: /\bMath\s*\.\s*random\b/g },
+  { api: 'Date.now', pattern: /\bDate\s*\.\s*now\b/g },
+  { api: 'new Date', pattern: /\bnew\s+Date\b/g },
+  { api: 'performance.now', pattern: /\bperformance\s*\.\s*now\b/g },
+];
+
+/**
+ * Finds every nondeterministic API use in one composition text, in
+ * document order. The scan is textual, like the variable extractor
+ * above: a mention inside a comment or string flags too, because
+ * telling prose from code in an HTML file would need a parser the
+ * lint path does not carry, and removing the mention is cheap.
+ *
+ * @param compositionText - Composition source text.
+ * @returns The uses with their 1-based lines, in document order.
+ */
+export function findNondeterministicCompositionUses(
+  compositionText: string,
+): NondeterministicCompositionUse[] {
+  const usesWithOffsets: (NondeterministicCompositionUse & { offset: number })[] = [];
+  for (const { api, pattern } of NONDETERMINISTIC_API_PATTERNS) {
+    for (const match of compositionText.matchAll(pattern)) {
+      usesWithOffsets.push({
+        api,
+        line: lineAtOffset(compositionText, match.index),
+        offset: match.index,
+      });
+    }
+  }
+  usesWithOffsets.sort((left, right) => left.offset - right.offset);
+  return usesWithOffsets.map(({ api, line }) => ({ api, line }));
+}
+
 /** Variable types a HyperFrames declaration may carry into a manifest. */
 const DECLARED_VARIABLE_TYPES: readonly string[] = ['string', 'number', 'boolean', 'enum', 'color'];
 

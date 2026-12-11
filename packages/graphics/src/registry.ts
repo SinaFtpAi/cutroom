@@ -17,6 +17,7 @@ import type { BlockManifest, BlockVariable } from '@cutroom/schema';
 import {
   compositionDeclaredVariables,
   extractCompositionVariables,
+  findNondeterministicCompositionUses,
   invalidBlockNameFinding,
   lintManifestSemantics,
   loadBlockManifest,
@@ -426,9 +427,11 @@ function compositionPathInsideBlock(block: LoadedBlock): string | undefined {
  * variables the manifest declares (both directions, unless the
  * composition reads variables dynamically), the composition's own
  * `data-composition-variables` declarations against the manifest ids
- * when it carries declarations, and `hyperframes lint` when a runner
- * is supplied. HyperFrames findings of any severity fail the block,
- * because the task gate is a clean lint.
+ * when it carries declarations, any nondeterministic API use (task
+ * P5.02: no unseeded randomness, no wall clock), and
+ * `hyperframes lint` when a runner is supplied. HyperFrames findings
+ * of any severity fail the block, because the task gate is a clean
+ * lint.
  *
  * Size reason (quality section 1): this stays one function because its
  * steps are one ordered short-circuit flow over a single block: each
@@ -556,6 +559,20 @@ export async function lintBlock(
         );
       }
     });
+  }
+
+  // Nondeterministic APIs (Math.random, Date.now, and friends) make
+  // seeded, frame-exact rendering impossible, so each use is its own
+  // finding at its exact line; the hint names the runtime replaces.
+  for (const nondeterministicUse of findNondeterministicCompositionUses(compositionText)) {
+    findings.push(
+      finding(INVALID_VALUE_CODE, {
+        message: `Composition for block '${block.name}' uses ${nondeterministicUse.api}, which makes rendering nondeterministic.`,
+        hint: `Replace ${nondeterministicUse.api} in ${compositionFile} with the seeded runtime random() or a value derived from window.__CUTROOM__.frame.`,
+        location: { file: compositionFile, line: nondeterministicUse.line },
+        data: { block: block.name, api: nondeterministicUse.api },
+      }),
+    );
   }
 
   if (runner !== undefined) {

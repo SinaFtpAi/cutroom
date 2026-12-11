@@ -207,9 +207,15 @@ describe('installCutroomRuntime', () => {
   it('refuses invalid seek frames without moving the current frame', () => {
     const handle = installCutroomRuntime();
     handle.seek(10);
-    expect(() => handle.seek(-1)).toThrow(/frame/);
-    expect(() => handle.seek(1.5)).toThrow(/frame/);
-    expect(() => handle.seek(Number.NaN)).toThrow(/frame/);
+    expect(() => {
+      handle.seek(-1);
+    }).toThrow(/frame/);
+    expect(() => {
+      handle.seek(1.5);
+    }).toThrow(/frame/);
+    expect(() => {
+      handle.seek(Number.NaN);
+    }).toThrow(/frame/);
     expect(handle.context.frame).toBe(10);
   });
 
@@ -218,58 +224,53 @@ describe('installCutroomRuntime', () => {
     handle.onFrame(() => {
       throw new Error('draw failed');
     });
-    expect(() => handle.seek(3)).toThrow(/draw failed/);
+    expect(() => {
+      handle.seek(3);
+    }).toThrow(/draw failed/);
     expect(handle.context.frame).toBe(3);
   });
 });
 
 describe('runtime build', () => {
-  it(
-    'builds to one import-free ES module with no install side effects',
-    async () => {
-      await withTempDir(async (directory) => {
-        const buildOutputDir = join(directory, 'dist');
-        const typeScriptBin = join(repoRoot, 'node_modules/typescript/bin/tsc');
-        expect(existsSync(typeScriptBin)).toBe(true);
-        execFileSync(
-          process.execPath,
-          [
-            typeScriptBin,
-            'runtime/src/index.ts',
-            '--target',
-            'ES2023',
-            '--module',
-            'ES2023',
-            '--lib',
-            'ES2023',
-            '--strict',
-            '--skipLibCheck',
-            '--outDir',
-            buildOutputDir,
-          ],
-          { cwd: graphicsDir, stdio: 'pipe' },
-        );
-        const builtFile = join(buildOutputDir, 'index.js');
-        expect(existsSync(builtFile)).toBe(true);
-        const builtText = readFileSync(builtFile, 'utf8');
-        // One copied-in module must work alone in a layer page: no
-        // relative imports may survive the build.
-        expect(builtText).not.toMatch(/^\s*import\s/m);
-        expect(builtText).toContain('__CUTROOM__');
-        const builtModule = (await import(pathToFileURL(builtFile).href)) as Record<
-          string,
-          unknown
-        >;
-        expect(typeof builtModule.spring).toBe('function');
-        expect(typeof builtModule.installCutroomRuntime).toBe('function');
-        // Importing the built module must not install anything: a
-        // layer page installs deliberately with its own data.
-        expect(globalScope().__CUTROOM__).toBeUndefined();
-        expect(globalScope().seek).toBeUndefined();
-      });
-    },
-    60_000,
-  );
+  it('builds to one import-free ES module with no install side effects', async () => {
+    await withTempDir(async (directory) => {
+      const buildOutputDir = join(directory, 'dist');
+      const typeScriptBin = join(repoRoot, 'node_modules/typescript/bin/tsc');
+      expect(existsSync(typeScriptBin)).toBe(true);
+      execFileSync(
+        process.execPath,
+        [
+          typeScriptBin,
+          'runtime/src/index.ts',
+          '--target',
+          'ES2023',
+          '--module',
+          'ESNext',
+          '--lib',
+          'ES2023',
+          '--strict',
+          '--skipLibCheck',
+          '--outDir',
+          buildOutputDir,
+        ],
+        { cwd: graphicsDir, stdio: 'pipe' },
+      );
+      const builtFile = join(buildOutputDir, 'index.js');
+      expect(existsSync(builtFile)).toBe(true);
+      const builtText = readFileSync(builtFile, 'utf8');
+      // One copied-in module must work alone in a layer page: no
+      // relative imports may survive the build.
+      expect(builtText).not.toMatch(/^\s*import\s/m);
+      expect(builtText).toContain('__CUTROOM__');
+      const builtModule = (await import(pathToFileURL(builtFile).href)) as Record<string, unknown>;
+      expect(typeof builtModule.spring).toBe('function');
+      expect(typeof builtModule.installCutroomRuntime).toBe('function');
+      // Importing the built module must not install anything: a
+      // layer page installs deliberately with its own data.
+      expect(globalScope().__CUTROOM__).toBeUndefined();
+      expect(globalScope().seek).toBeUndefined();
+    });
+  }, 60_000);
 
   it('removes its scratch build folder', () => {
     const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-runtime-build-'));
