@@ -31,6 +31,7 @@ beforeAll(() => {
   workspaceDir = makeTempDir('cutroom-render-');
   writeWorkspaceFixture(workspaceDir);
   editDir = workspaceDir;
+  writeTextFile(join(editDir, 'renders/.keep'), '');
   writeTextFile(join(editDir, 'footage/fixture.mov'), 'fake');
   const finalPath = join(editDir, 'renders/final.mp4');
   const run = spawnSync(
@@ -118,15 +119,49 @@ describe('cutroom render (P3.09)', () => {
   }, 180_000);
 
   it('refuses a named layer render as not implemented yet', async () => {
+    const { exitCode, stdout } = await runRender(['render', '--json', editDir, '--layer', 'back']);
+    expect(exitCode).toBe(1);
+    expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E4401');
+  });
+
+  it('renders the full final with an explicit full layer', async () => {
+    const { exitCode, stdout } = await runRender(['render', '--json', editDir, '--layer', 'full']);
+    expect(exitCode).toBe(0);
+    const result = resultRecord(parseEnvelopeJson(stdout));
+    expect(result.output).toBe(join(editDir, 'renders/render-full.mp4'));
+  }, 180_000);
+
+  it('refuses a frame range past the end of the final', async () => {
     const { exitCode, stdout } = await runRender([
       'render',
       '--json',
       editDir,
-      '--layer',
-      'back',
+      '--frames',
+      '10-9999',
     ]);
     expect(exitCode).toBe(1);
-    expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E4401');
+    expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E3003');
+  });
+
+  it('refuses when no rendered final exists yet', async () => {
+    const bareDir = makeTempDir('cutroom-render-bare-');
+    try {
+      writeWorkspaceFixture(bareDir);
+      let stdout = '';
+      const exitCode = await runCli(['render', '--json', bareDir], {
+        writeOut: (text: string): void => {
+          stdout += text;
+        },
+        writeErr: (): void => undefined,
+        cwd: bareDir,
+        env: {},
+        isTTY: false,
+      });
+      expect(exitCode).toBe(1);
+      expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E8002');
+    } finally {
+      removeTempDir(bareDir);
+    }
   });
 
   it('refuses a malformed frame range as a usage error', async () => {

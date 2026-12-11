@@ -889,22 +889,15 @@ export function createPunchNode(): NodeKind<PunchParams, { video: 'video' }> {
     params: PunchParamsSchema,
     inputs: { video: 'video', headTrack: 'json' },
     outputs: { video: 'video' },
-    // TODO(#P3.09|lane-b): the compiler table declares punch as
-    // timeline in, timeline out at 1024 MB while this node declares
-    // video plus a json headTrack in, video out at 2048 MB with one
-    // 4K decoder; fix when P3.09 run wiring (Files expanded to
-    // `packages/core/src/compile.ts` and this file by the P3.08 fix
-    // round, root acceptance pending as R-15) rewires the compiler
-    // ports/resources and emits the per-shot zoom/anchor params and
-    // the head track asset from the edit spec, so the story pipeline
-    // runs this node as the shot framing step. Contract: headTrack is always wired - the real
-    // track when a shot anchors on the head, otherwise a dummy json
-    // asset that execute never reads - because core buildPlan and the
-    // executor require every declared input (an unwired centre punch
-    // is refused with CR-E4203 at plan time). If P3.08 or the lead
-    // wants unwired centre/manual punches instead, that takes
-    // optional-input support in graph.ts and executor.ts by a
-    // decisions.md ruling, a core change outside this task.
+    // Contract (task P3.09 wiring landed): the compiler declares
+    // punch video plus headTrack in, video out at 2048 MB with one
+    // 4K decoder, emits the declared per-shot zoom params with
+    // centre anchors, and wires the dummy head-track external asset
+    // the run supplies. headTrack is always wired - the real track
+    // when a shot anchors on the head, otherwise the dummy json
+    // asset that execute never reads - because core buildPlan and
+    // the executor require every declared input (an unwired centre
+    // punch is refused with CR-E4203 at plan time).
     resources: { heavy: true, memoryMb: PUNCH_MEMORY_MB, decoders4k: 1 },
     deterministic: true,
     async execute(ctx: NodeContext<PunchParams>): Promise<Record<'video', Asset>> {

@@ -57,6 +57,7 @@ beforeAll(() => {
   });
   editDir = workspaceDir;
   const finalPath = join(editDir, 'renders/final.mp4');
+  writeTextFile(join(editDir, 'renders/.keep'), '');
   writeTextFile(join(editDir, 'footage/fixture.mov'), 'fake');
   const run = spawnSync(
     'ffmpeg',
@@ -156,6 +157,51 @@ describe('cutroom stills (P3.09)', () => {
     expect(exitCode).toBe(1);
     expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E1104');
   });
+
+  it('refuses when no rendered final exists yet', async () => {
+    const bareDir = makeTempDir('cutroom-stills-bare-');
+    try {
+      writeWorkspaceFixture(bareDir);
+      let stdout = '';
+      const exitCode = await runCli(['stills', '--json', bareDir, '--at', '0.5'], {
+        writeOut: (text: string): void => {
+          stdout += text;
+        },
+        writeErr: (): void => undefined,
+        cwd: bareDir,
+        env: {},
+        isTTY: false,
+      });
+      expect(exitCode).toBe(1);
+      expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E8002');
+    } finally {
+      removeTempDir(bareDir);
+    }
+  });
+
+  it('refuses an anchor still when the edit declares no markers', async () => {
+    const bareDir = makeTempDir('cutroom-stills-nomarkers-');
+    try {
+      writeWorkspaceFixture(bareDir);
+      const { copyFileSync, mkdirSync } = await import('node:fs');
+      mkdirSync(join(bareDir, 'renders'), { recursive: true });
+      copyFileSync(join(editDir, 'renders/final.mp4'), join(bareDir, 'renders/final.mp4'));
+      let stdout = '';
+      const exitCode = await runCli(['stills', '--json', bareDir, '--at', 'anchor'], {
+        writeOut: (text: string): void => {
+          stdout += text;
+        },
+        writeErr: (): void => undefined,
+        cwd: bareDir,
+        env: {},
+        isTTY: false,
+      });
+      expect(exitCode).toBe(1);
+      expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E1104');
+    } finally {
+      removeTempDir(bareDir);
+    }
+  }, 180_000);
 
   it('refuses a frame past the end of the final', async () => {
     const { exitCode, stdout } = await runStills(['stills', '--json', editDir, '--at', 'f600']);

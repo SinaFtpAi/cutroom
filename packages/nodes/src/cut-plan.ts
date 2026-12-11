@@ -1020,17 +1020,15 @@ export function createCutPlanNode(): NodeKind<
     params: CutPlanParamsSchema,
     inputs: { video: 'video' },
     outputs: { timeline: 'timeline', report: 'report' },
-    // TODO(#P3.09|lane-b): the compiler table declares cut-plan as
-    // words in, timeline out (512 MB heavy now matches this node)
-    // while this node declares video in, timeline+report out; fix
-    // when P3.09 run wiring rewires the compiler to multi-input
-    // ports and emits pinFrames from the edit spec (the pin encoding
-    // is accepted by R-13 in plan/decisions.md and its emission
-    // deferred here by R-14; the edit schema has no pin field yet,
-    // so that emission needs a schema ruling),
-    // so the settled edges reproduce from edit.yaml end to end. The
-    // compiler already emits per-segment sourcePath and expect
-    // ranges (task P3.08 review, finding 4).
+    // Contract (task P3.09 wiring landed): the compiler declares
+    // cut-plan video in, timeline+report out at 512 MB heavy and
+    // emits per-segment sourcePath and expect ranges (task P3.08
+    // review, finding 4). Emitting pinFrames from the edit spec is
+    // still deferred: the pin encoding is accepted by R-13 in
+    // plan/decisions.md and its emission deferred here by R-14; the
+    // edit schema has no pin field yet, so that emission needs a
+    // schema ruling, so the settled edges reproduce from edit.yaml
+    // end to end.
     resources: { heavy: true, memoryMb: CUT_PLAN_MEMORY_MB },
     deterministic: true,
     async execute(ctx: NodeContext<CutPlanParams>): Promise<Record<'timeline' | 'report', Asset>> {

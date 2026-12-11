@@ -271,6 +271,12 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Stale lock taken over',
     hint: 'Nothing to fix; the lock belonged to a process that is no longer running.',
   },
+  // Human-gate info (I43xx, registered by P3.09 for `cutroom run` exit 3).
+  'CR-I4307': {
+    severity: 'info',
+    title: 'Run is waiting for a human',
+    hint: 'Complete the gate named in the finding, then run the command again.',
+  },
   'CR-E4401': {
     severity: 'error',
     title: 'Node kind is not implemented',

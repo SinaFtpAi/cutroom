@@ -12,11 +12,11 @@ import json
 import subprocess
 from pathlib import Path
 
-from export_qa.checks import CommandRunner, ExportTarget, run_export_checks
-from export_qa.cutroom_node import ExportQaRequest, export_qa_handler
-
 from cutroom_py.node import run
 from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
+
+from export_qa.checks import CommandRunner, ExportTarget, run_export_checks
+from export_qa.cutroom_node import ExportQaRequest, export_qa_handler
 
 PROBE_OK = """{
   "streams": [
@@ -57,9 +57,7 @@ EBUR128_QUIET = (
 )
 
 
-def _fake_runner(
-    probe_json: str = PROBE_OK, loudness_stderr: str = EBUR128_OK
-) -> CommandRunner:
+def _fake_runner(probe_json: str = PROBE_OK, loudness_stderr: str = EBUR128_OK) -> CommandRunner:
     """Build a runner answering ffprobe and ffmpeg from canned text.
 
     Args:
@@ -135,7 +133,7 @@ def test_checks_flag_a_wrong_resolution(tmp_path: Path) -> None:
 
 
 def test_handler_reports_qa_findings_and_writes_the_report(tmp_path: Path) -> None:
-    """A loudness miss becomes a CR-E6005 finding plus a report file.
+    """A loudness miss becomes a CR-E7005 finding plus a report file.
 
     Args:
         tmp_path: Pytest temp directory for the request folders.
@@ -146,14 +144,14 @@ def test_handler_reports_qa_findings_and_writes_the_report(tmp_path: Path) -> No
     result = export_qa_handler(
         params, _request(tmp_path, video), runner=_fake_runner(loudness_stderr=EBUR128_QUIET)
     )
-    assert [finding.code for finding in result.findings] == ["CR-E6005"]
+    assert [finding.code for finding in result.findings] == ["CR-E7005"]
     report = json.loads(Path(result.outputs["report"]).read_text(encoding="utf-8"))
     assert report["ok"] is False
     assert report["errors"] == ["loudness"]
 
 
 def test_handler_refuses_a_missing_video_input(tmp_path: Path) -> None:
-    """No video input is a CR-E6000 refusal, not a crash.
+    """No video input is a CR-E7000 refusal, not a crash.
 
     Args:
         tmp_path: Pytest temp directory for the request folders.
@@ -161,18 +159,80 @@ def test_handler_refuses_a_missing_video_input(tmp_path: Path) -> None:
     params = ExportQaRequest(width=320, height=240)
     result = export_qa_handler(params, _request(tmp_path, None), runner=_fake_runner())
     assert result.outputs == {}
-    assert [finding.code for finding in result.findings] == ["CR-E6000"]
+    assert [finding.code for finding in result.findings] == ["CR-E7000"]
 
 
 def test_run_check_round_trips_one_request_to_one_response(tmp_path: Path) -> None:
     """Dispatch one stdin request to one stdout response with exit 0.
 
+    The round trip checks a real two-second synthetic clip (moving
+    test pattern plus sine tone, so the black/freeze head-tail scans
+    stay clean) with wide loudness tolerances in the params, because
+    the dispatcher's job here is the envelope shape, not the gate
+    values - those are pinned by the fake-runner tests above.
+
     Args:
         tmp_path: Pytest temp directory for the request folders.
     """
     video = tmp_path / "final.mp4"
-    video.write_bytes(b"fake")
-    request = _request(tmp_path, video)
+    generated = subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=320x240:rate=30:duration=2",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=2",
+            "-map",
+            "0:v",
+            "-map",
+            "1:a",
+            "-vf",
+            "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-color_primaries",
+            "bt709",
+            "-color_trc",
+            "bt709",
+            "-colorspace",
+            "bt709",
+            "-color_range",
+            "tv",
+            "-c:a",
+            "aac",
+            "-ac",
+            "2",
+            str(video),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert generated.returncode == 0, generated.stderr
+    base_request = _request(tmp_path, video)
+    request = base_request.model_copy(
+        update={
+            "params": {
+                "width": 320,
+                "height": 240,
+                "fps": 30.0,
+                "loudness": -14.0,
+                "loudnessTolerance": 40.0,
+                "truePeakMaxDb": 0.0,
+            }
+        }
+    )
     stdin = io.StringIO(request.model_dump_json(by_alias=True))
     stdout = io.StringIO()
 

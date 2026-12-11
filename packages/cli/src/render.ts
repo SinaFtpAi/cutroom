@@ -1,5 +1,5 @@
 import { envelope } from '@cutroom/core';
-import type { Envelope, Finding } from '@cutroom/core';
+import type { Envelope, ExecutePlanOptions, Finding, Plan, RunOutcome } from '@cutroom/core';
 import type { DoctorFixRunner, DoctorProbes } from '@cutroom/media';
 
 /**
@@ -27,6 +27,8 @@ export interface CliIO {
   repoRoot?: string;
   /** Aborted when the user interrupts the run. */
   signal?: AbortSignal;
+  /** Plan executor override for tests; the real executor by default. */
+  runExecutor?: (plan: Plan, options: ExecutePlanOptions) => Promise<RunOutcome>;
 }
 
 /**
@@ -49,6 +51,12 @@ export interface CommandContext {
   doctorProbes?: Partial<DoctorProbes>;
   /** Doctor project-fix runner for tests; real spawns by default. */
   doctorFixRunner?: DoctorFixRunner;
+  /** Plan executor override for tests; the real executor by default. */
+  runExecutor?: (plan: Plan, options: ExecutePlanOptions) => Promise<RunOutcome>;
+  /** Stderr writer for streamed progress lines; unset outside the binary. */
+  writeErr?: (text: string) => void;
+  /** Whether `--json` was passed, so progress can stream as JSON lines. */
+  json?: boolean;
 }
 
 /**
@@ -66,6 +74,13 @@ export interface CommandOutcome {
   findings: readonly Finding[];
   /** Human-readable result lines, shown instead of the raw result. */
   humanLines?: readonly string[];
+  /**
+   * Process exit code overriding the findings-derived one, for the
+   * frozen human-gate code 3 (architecture section 7): a run stopped
+   * at a gate carries no error finding, so findings alone would
+   * wrongly report success.
+   */
+  exitCode?: number;
 }
 
 /**

@@ -72,8 +72,8 @@ describe('cutroom new (P3.09)', () => {
     expect(result.presetCreated).toBe(true);
     const editDir = join(workspaceDir, 'creators/sina/stories/first-story');
     expect(result.editDir).toBe(editDir);
-    expect(readTextFile(join(editDir, 'edit.yaml'))).toContain('preset: sina/story');
-    expect(readTextFile(join(editDir, 'edit.yaml'))).toContain('kind: story');
+    expect(readTextFile(join(editDir, 'edit.yaml'))).toContain("preset: 'sina/story'");
+    expect(readTextFile(join(editDir, 'edit.yaml'))).toContain("kind: 'story'");
     expect(readTextFile(join(editDir, 'script.yaml'))).toContain('-');
     expect(pathExists(join(editDir, 'footage'))).toBe(true);
     expect(pathExists(join(editDir, 'renders'))).toBe(true);
@@ -112,6 +112,32 @@ describe('cutroom new (P3.09)', () => {
     const { exitCode, stdout } = await runNew(['new', '--json', 'movie', 'sina', 'x']);
     expect(exitCode).toBe(2);
     expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E8001');
+  });
+
+  it('refuses a creator that is not a short id', async () => {
+    const { exitCode, stdout } = await runNew(['new', '--json', 'story', 'Sina!', 'ok-slug']);
+    expect(exitCode).toBe(2);
+    expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E8001');
+  });
+
+  it('refuses to run outside a workspace', async () => {
+    const emptyDir = makeTempDir('cutroom-new-empty-');
+    try {
+      let stdout = '';
+      const exitCode = await runCli(['new', '--json', 'story', 'sina', 'orphan'], {
+        writeOut: (text: string): void => {
+          stdout += text;
+        },
+        writeErr: (): void => undefined,
+        cwd: emptyDir,
+        env: {},
+        isTTY: false,
+      });
+      expect(exitCode).toBe(1);
+      expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E8002');
+    } finally {
+      removeTempDir(emptyDir);
+    }
   });
 
   it('refuses a slug that is not a folder-safe name', async () => {

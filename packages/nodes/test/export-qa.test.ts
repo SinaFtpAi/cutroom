@@ -72,9 +72,7 @@ function reportFile(dir: string, passed: boolean): string {
  * @param build - Builds the response from the request options.
  * @returns The fake runner.
  */
-function fakeRunner(
-  build: (options: RunBridgeOptions) => BridgeResponse,
-): ExportQaBridgeRunner {
+function fakeRunner(build: (options: RunBridgeOptions) => BridgeResponse): ExportQaBridgeRunner {
   return (options: RunBridgeOptions): Promise<BridgeResponse> => Promise.resolve(build(options));
 }
 
@@ -148,7 +146,7 @@ describe('export-qa node (P3.09)', () => {
 
   it('returns the report and forwards every finding when QA fails', async () => {
     const failure: Finding = {
-      code: 'CR-E6002',
+      code: 'CR-E7002',
       severity: 'error',
       message: 'Resolution is 640x480 (expected 1080x1920).',
       hint: 'Re-encode the final at the delivery size.',
@@ -206,9 +204,11 @@ describe('export-qa node (P3.09)', () => {
   it('refuses a run without its video input', async () => {
     const { ctx } = makeContext(baseParams(), {});
     await expect(
-      createExportQaNode(fakeRunner(() => {
-        throw new Error('runner must not be called');
-      })).execute(ctx),
+      createExportQaNode(
+        fakeRunner(() => {
+          throw new Error('runner must not be called');
+        }),
+      ).execute(ctx),
     ).rejects.toMatchObject({ finding: { code: 'CR-E2001' } });
   });
 });

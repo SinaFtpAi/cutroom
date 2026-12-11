@@ -91,6 +91,21 @@ export const AUDIO_CHAIN_MIN_LIMITER = 0.0625;
 export const AUDIO_CHAIN_MAX_LIMITER = 1;
 
 /**
+ * Export-QA loudness tolerance in LU (task P3.09): the Studio gate
+ * allows the finished loudness within 1 LU of the preset master
+ * (`DEFAULT_LOUDNESS_TOLERANCE` in system/studio/tools/export_qa.py).
+ */
+const EXPORT_QA_LOUDNESS_TOLERANCE_LU = 1;
+
+/**
+ * Export-QA true-peak ceiling in dBTP (task P3.09): the Studio gate
+ * refuses a finished true peak above -1 dBTP
+ * (`DEFAULT_TRUE_PEAK_MAX`), leaving headroom above the -1.5 dBTP
+ * master the audio chain targets for the AAC encode.
+ */
+const EXPORT_QA_TRUE_PEAK_MAX_DB = -1;
+
+/**
  * Options for {@link compile}.
  */
 export interface CompileOptions {
@@ -175,10 +190,10 @@ function plannedKindError(kind: string): CutroomError {
  * measured budgets when it implements the kind.
  */
 interface PlannedKindPorts {
-  /** Input port name and type. */
-  input: { name: string; type: PortType };
-  /** Output port name and type. */
-  output: { name: string; type: PortType };
+  /** Input ports by name (task P3.09: kinds declare every real input). */
+  inputs: Readonly<Record<string, PortType>>;
+  /** Output ports by name (task P3.09: kinds declare every real output). */
+  outputs: Readonly<Record<string, PortType>>;
   /** Heavy machine-guard declaration for the executor. */
   heavy?: boolean;
   /** GPU requirement for the executor. */
@@ -191,242 +206,232 @@ interface PlannedKindPorts {
   humanGate?: boolean;
 }
 
-/** The provisional port table of every architecture section 5 kind. */
+/**
+ * The provisional port table of every architecture section 5 kind.
+ * Task P3.09 rewired the kinds with real nodes to their real ports
+ * (ingest, transcribe, align, cut-plan, punch, captions, audio-chain,
+ * encode-final, export-qa), so a compiled plan executes those kinds
+ * instead of stopping at the provisional single-chain shape. Kinds
+ * without a real node yet stay pass-through placeholders on the video
+ * chain: the story/reel picture flows through them unchanged until
+ * their own tasks widen the ports.
+ */
 const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
   ingest: {
-    input: { name: 'source', type: 'video' },
-    output: { name: 'video', type: 'video' },
-    memoryMb: 512,
+    inputs: { source: 'video' },
+    outputs: { video: 'video', sources: 'json' },
+    memoryMb: 4096,
+    heavy: true,
     decodes4k: true,
   },
   proxy: {
-    input: { name: 'video', type: 'video' },
-    output: { name: 'video', type: 'video' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 512,
   },
   transcribe: {
-    input: { name: 'video', type: 'video' },
-    output: { name: 'words', type: 'words' },
-    memoryMb: 1024,
+    inputs: { audio: 'audio' },
+    outputs: { transcript: 'words' },
+    memoryMb: 16_384,
+    heavy: true,
+    gpu: 'optional',
   },
   align: {
-    input: { name: 'words', type: 'words' },
-    output: { name: 'words', type: 'words' },
-    memoryMb: 512,
+    inputs: { audio: 'audio', transcript: 'words' },
+    outputs: { words: 'words' },
+    memoryMb: 16_384,
+    heavy: true,
+    gpu: 'optional',
   },
   'match-takes': {
-    input: { name: 'words', type: 'words' },
-    output: { name: 'words', type: 'words' },
+    inputs: { words: 'words' },
+    outputs: { words: 'words' },
     memoryMb: 512,
   },
   picks: {
-    input: { name: 'words', type: 'words' },
-    output: { name: 'words', type: 'words' },
+    inputs: { words: 'words' },
+    outputs: { words: 'words' },
     memoryMb: 256,
     humanGate: true,
   },
-  // TODO(#P3.09|lane-b): the real cut-plan node takes video in and
-  // produces timeline+report at 512 MB heavy, while this planned
-  // table wires words in from the single chain above; fix when
-  // P3.09 run wiring rewires the compiler to multi-input ports, so
-  // compiled plans execute the real node (see the same TODO on
-  // `createCutPlanNode` in `@cutroom/nodes`, task P3.08 review
-  // finding 4). Memory and heavy already match the real node.
   'cut-plan': {
-    input: { name: 'words', type: 'words' },
-    output: { name: 'timeline', type: 'timeline' },
+    inputs: { video: 'video' },
+    outputs: { timeline: 'timeline', report: 'report' },
     memoryMb: 512,
     heavy: true,
   },
   'cut-reel': {
-    input: { name: 'timeline', type: 'timeline' },
-    output: { name: 'timeline', type: 'timeline' },
+    inputs: { timeline: 'timeline' },
+    outputs: { video: 'video' },
     memoryMb: 1024,
     decodes4k: true,
   },
   punch: {
-    input: { name: 'timeline', type: 'timeline' },
-    output: { name: 'timeline', type: 'timeline' },
-    memoryMb: 1024,
+    inputs: { video: 'video', headTrack: 'json' },
+    outputs: { video: 'video' },
+    memoryMb: 2048,
+    heavy: true,
+    decodes4k: true,
   },
   'voice-clean': {
-    input: { name: 'timeline', type: 'timeline' },
-    output: { name: 'timeline', type: 'timeline' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 1024,
   },
   'voice-enhance': {
-    input: { name: 'timeline', type: 'timeline' },
-    output: { name: 'timeline', type: 'timeline' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 1024,
     gpu: 'optional',
   },
   tighten: {
-    input: { name: 'timeline', type: 'timeline' },
-    output: { name: 'timeline', type: 'timeline' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 512,
   },
   grade: {
-    input: { name: 'timeline', type: 'timeline' },
-    output: { name: 'timeline', type: 'timeline' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 1024,
     gpu: 'optional',
   },
   base: {
-    input: { name: 'timeline', type: 'timeline' },
-    output: { name: 'timeline', type: 'timeline' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 1024,
   },
-  // The matte chain passes the timeline through in v0 (one input, one
-  // output per kind): `matte` and `head-track` refine the base timeline
-  // in place, so `camera` still receives a timeline after them. The
-  // real matte kinds (P4) declare their own matte ports when landed.
+  // The matte chain passes the picture through until the real matte
+  // kinds (P4) declare their matte ports.
   matte: {
-    input: { name: 'timeline', type: 'timeline' },
-    output: { name: 'timeline', type: 'timeline' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 4096,
     gpu: 'optional',
     heavy: true,
   },
   'head-track': {
-    input: { name: 'timeline', type: 'timeline' },
-    output: { name: 'timeline', type: 'timeline' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 1024,
     gpu: 'optional',
   },
   camera: {
-    input: { name: 'timeline', type: 'timeline' },
-    output: { name: 'timeline', type: 'timeline' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 1024,
   },
   reframe: {
-    input: { name: 'timeline', type: 'timeline' },
-    output: { name: 'timeline', type: 'timeline' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 1024,
   },
   captions: {
-    input: { name: 'timeline', type: 'timeline' },
-    output: { name: 'captions', type: 'captions' },
+    inputs: { words: 'words', timeline: 'timeline' },
+    outputs: { captionsAss: 'captions' },
     memoryMb: 512,
   },
   overlay: {
-    input: { name: 'captions', type: 'captions' },
-    output: { name: 'captions', type: 'captions' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 512,
   },
-  // The v0 chain hands picture frames through the cue step: `cues`
-  // emits a frames asset so a libass story (which skips the
-  // HyperFrames compose chain in `declaredShape`) still wires
-  // `music` after it, and a hyperframes story wires the same frames
-  // into `compose-layers` (task P3.08 review round 2, finding 5).
-  // The real kinds widen these ports when they land (P5/P6).
+  // The cue and compose kinds pass the picture through until the
+  // HyperFrames kinds land (P5/P6); a libass story skips the compose
+  // chain entirely (see `declaredShape`).
   cues: {
-    input: { name: 'captions', type: 'captions' },
-    output: { name: 'cues', type: 'frames' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 512,
   },
   'compose-layers': {
-    input: { name: 'cues', type: 'frames' },
-    output: { name: 'composition', type: 'composition' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 512,
   },
   'render-layer': {
-    input: { name: 'composition', type: 'composition' },
-    output: { name: 'frames', type: 'frames' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 2048,
     heavy: true,
   },
   composite: {
-    input: { name: 'frames', type: 'frames' },
-    output: { name: 'frames', type: 'frames' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 2048,
     heavy: true,
   },
   music: {
-    input: { name: 'frames', type: 'frames' },
-    output: { name: 'audio', type: 'audio' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 512,
   },
   sfx: {
-    input: { name: 'audio', type: 'audio' },
-    output: { name: 'audio', type: 'audio' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 512,
   },
   mix: {
-    input: { name: 'audio', type: 'audio' },
-    output: { name: 'audio', type: 'audio' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 1024,
   },
   loudness: {
-    input: { name: 'audio', type: 'audio' },
-    output: { name: 'audio', type: 'audio' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 512,
   },
   encode: {
-    input: { name: 'audio', type: 'audio' },
-    output: { name: 'video', type: 'video' },
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
     memoryMb: 2048,
     heavy: true,
     decodes4k: true,
   },
-  // The P3.08 story finish kinds keep the v0 chain carrying audio from
-  // `sfx` into `encode-final` (which turns it back into the delivered
-  // video), so compiled plans stay valid chains. The real nodes in
-  // `@cutroom/nodes` take the video file instead (encode-final also
-  // takes the `captionsAss` script asset): audio-chain copies the
-  // picture and chains its audio, encode-final encodes both streams.
-  // TODO(#P3.09|lane-b): rewire these planned ports to the real video
-  // ports (`audio-chain` video in, `encode-final` video plus
-  // `captionsAss` in) and wire `captionsAss` from the captions node
-  // output; fix when P3.09 run wiring lands multi-input compiler
-  // chains (the same deferred rewire the cut-plan TODO above
-  // records), with Files expanded to this file and the two node
-  // files by the P3.08 fix round (root acceptance pending as R-15).
-  // The audio shots half of that rewire is already landed in the
-  // nodes: the compiler emits the `declaredShots` blueprint and the
-  // audio-chain node recomputes spans from the measured timeline
-  // when its `timeline` input is wired (task P3.08 fix round,
-  // finding 3), so the rewire only has to wire the ports.
+  // The story finish kinds carry their real ports (task P3.09): the
+  // audio chain takes the picture plus the measured cut-plan timeline,
+  // and the final encode takes the picture plus the captions node's
+  // ASS asset.
   'audio-chain': {
-    input: { name: 'audio', type: 'audio' },
-    output: { name: 'audio', type: 'audio' },
+    inputs: { video: 'video', timeline: 'timeline' },
+    outputs: { video: 'video' },
     memoryMb: 1024,
     heavy: true,
   },
   'encode-final': {
-    input: { name: 'audio', type: 'audio' },
-    output: { name: 'video', type: 'video' },
+    inputs: { video: 'video', captionsAss: 'captions' },
+    outputs: { video: 'video' },
     memoryMb: 2048,
     heavy: true,
     decodes4k: true,
   },
   'export-qa': {
-    input: { name: 'video', type: 'video' },
-    output: { name: 'report', type: 'report' },
+    inputs: { video: 'video' },
+    outputs: { report: 'report' },
     memoryMb: 512,
   },
   'cue-qa': {
-    input: { name: 'report', type: 'report' },
-    output: { name: 'report', type: 'report' },
+    inputs: { report: 'report' },
+    outputs: { report: 'report' },
     memoryMb: 512,
   },
   stills: {
-    input: { name: 'report', type: 'report' },
-    output: { name: 'image', type: 'image' },
+    inputs: { report: 'report' },
+    outputs: { image: 'image' },
     memoryMb: 1024,
   },
   'contact-sheet': {
-    input: { name: 'image', type: 'image' },
-    output: { name: 'image', type: 'image' },
+    inputs: { image: 'image' },
+    outputs: { image: 'image' },
     memoryMb: 512,
   },
   cover: {
-    input: { name: 'image', type: 'image' },
-    output: { name: 'image', type: 'image' },
+    inputs: { image: 'image' },
+    outputs: { image: 'image' },
     memoryMb: 512,
   },
   'review-pack': {
-    input: { name: 'image', type: 'image' },
-    output: { name: 'report', type: 'report' },
+    inputs: { image: 'image' },
+    outputs: { report: 'report' },
     memoryMb: 512,
   },
 };
@@ -511,13 +516,48 @@ function plannedKind(
     kind,
     version: '0',
     params: z.record(z.string(), z.unknown()),
-    inputs: { [ports.input.name]: ports.input.type },
-    outputs: { [ports.output.name]: ports.output.type },
+    inputs: { ...ports.inputs },
+    outputs: { ...ports.outputs },
     resources,
     deterministic: true,
     ...(ports.humanGate === true ? { humanGate: true } : {}),
     execute: () => Promise.reject(plannedKindError(kind)),
   };
+}
+
+/**
+ * External asset key of the dummy punch head track (task P3.09): the
+ * punch kind always wires its `headTrack` json port, and compiled
+ * plans declare this external asset for it. Run wiring supplies the
+ * dummy file (a centre head track); shots anchor on the centre, so
+ * the file is never read.
+ */
+export const HEAD_TRACK_ASSET_KEY = 'external:head-track';
+
+/**
+ * External asset key of one source's audio for transcription and
+ * alignment (task P3.09): the bridge tools decode any media container
+ * through ffmpeg themselves, so run wiring points this asset at the
+ * source file. Declared per source id so multi-source edits keep
+ * their per-source audio apart.
+ *
+ * @param sourceId - Footage source id, such as `A`.
+ * @returns The external asset key for that source's audio.
+ */
+export function sourceAudioAssetKey(sourceId: string): string {
+  return `external:audio:${sourceId}`;
+}
+
+/**
+ * Hashes an external asset key into its declared content hash: compile
+ * reads no files, so the declaration carries a stable stand-in hash
+ * and run wiring substitutes the real file hash at execution.
+ *
+ * @param key - External asset key.
+ * @returns A 64 character lowercase hex SHA-256.
+ */
+function externalAssetKeyHash(key: string): string {
+  return createHash('sha256').update(key).digest('hex');
 }
 
 /**
@@ -618,7 +658,7 @@ function requireCompletePreset(value: unknown): CompletePreset {
  * @returns The rational frame rate.
  * @throws {CutroomError} `CR-E4601` at `format.fps` when fps is unusable.
  */
-function rateFromFps(fps: number): Rate {
+export function rateFromFps(fps: number): Rate {
   const hundredths = Math.round(fps * 100);
   if (hundredths > 0 && Math.abs(fps * 100 - hundredths) <= 1e-6) {
     return hundredths % 100 === 0
@@ -660,7 +700,7 @@ function resolveEditPath(editDir: string, path: string): string {
  * @param pathAsWritten - Source path exactly as the edit writes it.
  * @returns A 64 character lowercase hex SHA-256.
  */
-function sourceAssetKey(pathAsWritten: string): string {
+export function sourceAssetKey(pathAsWritten: string): string {
   return createHash('sha256').update(pathAsWritten).digest('hex');
 }
 
@@ -1011,12 +1051,14 @@ function durationToFrames(seconds: number, rate: Rate): number {
  * declared segment spans (skips trimmed), and each declared camera
  * shot inside a segment starts a new span, so every shot of the
  * edit must be able to hold the per-shot fade in and fade out. The
- * spans themselves are NOT emitted any more (task P3.08 fix round):
+ * audio spans themselves are not emitted (task P3.08 fix round):
  * measured cut-plan edges supersede declared boundaries at run
  * time, and the audio-chain node recomputes spans from the measured
- * timeline (its `declaredShots` blueprint below). This declared
- * tiling survives only as the compile-time fade-fit proof, mirroring
- * the node's refusal before any upstream work runs. Shots at or
+ * timeline (its `declaredShots` blueprint below). The declared
+ * tiling survives as the compile-time fade-fit proof, mirroring
+ * the node's refusal before any upstream work runs, and (task
+ * P3.09) as the punch node's shot spans with their declared zooms.
+ * Shots at or
  * outside a trimmed segment edge collapse into that segment's span
  * for the same reason.
  *
@@ -1036,8 +1078,8 @@ function durationToFrames(seconds: number, rate: Rate): number {
 function declaredAudioShots(
   compiledSegments: readonly CompiledSegment[],
   rate: Rate,
-): { startFrame: number; endFrame: number }[] {
-  const shots: { startFrame: number; endFrame: number }[] = [];
+): { startFrame: number; endFrame: number; zoom?: number }[] {
+  const shots: { startFrame: number; endFrame: number; zoom?: number }[] = [];
   let timelineFrame = 0;
   compiledSegments.forEach((segment, segmentIndex) => {
     const effectiveStartFrame = segment.startFrame + segment.skipBeforeFrames;
@@ -1051,15 +1093,25 @@ function declaredAudioShots(
       );
     }
     // Each boundary carries the key path of the edit value that starts
-    // the following span, so a fade-fit refusal names the shot to fix.
-    const boundaries: { frame: number; keyPath: string }[] = [
-      { frame: effectiveStartFrame, keyPath: `segments[${String(segmentIndex)}]` },
+    // the following span, so a fade-fit refusal names the shot to fix,
+    // plus that shot's zoom (task P3.09): the same tiling feeds the
+    // punch params, whose spans carry the declared per-shot zoom. A
+    // shot starting exactly at the trimmed segment head zooms the
+    // segment's first span.
+    const headShot = segment.shots.find((shot) => shot.startFrame === effectiveStartFrame);
+    const boundaries: { frame: number; keyPath: string; zoom?: number }[] = [
+      {
+        frame: effectiveStartFrame,
+        keyPath: `segments[${String(segmentIndex)}]`,
+        ...(headShot?.zoom === undefined ? {} : { zoom: headShot.zoom }),
+      },
     ];
     segment.shots.forEach((shot, shotIndex) => {
       if (shot.startFrame > effectiveStartFrame && shot.startFrame < effectiveEndFrame) {
         boundaries.push({
           frame: shot.startFrame,
           keyPath: `segments[${String(segmentIndex)}].shots[${String(shotIndex)}].at`,
+          ...(shot.zoom === undefined ? {} : { zoom: shot.zoom }),
         });
       }
     });
@@ -1100,6 +1152,7 @@ function declaredAudioShots(
       shots.push({
         startFrame: timelineFrame + spanStartFrame,
         endFrame: timelineFrame + spanEndFrame,
+        ...(startBoundary.zoom === undefined ? {} : { zoom: startBoundary.zoom }),
       });
     }
     timelineFrame += effectiveEndFrame - effectiveStartFrame;
@@ -1241,7 +1294,24 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
     case 'cut-reel':
       return { rate: rateParam, segments: segmentParams.map((segment) => segment.id) };
     case 'punch':
-      return { rate: rateParam };
+      // Real punch params (task P3.09): the declared timeline tiling
+      // with per-shot zooms (see `declaredAudioShots`), the preset
+      // output size, and centre anchors - the edit schema carries no
+      // per-shot anchor, and the preset `camera.anchor` head path
+      // needs a head track no node produces yet, so centre is the
+      // only honest emission today.
+      return {
+        rate: rateParam,
+        outputWidth: format.width,
+        outputHeight: format.height,
+        pixelFormat: 'yuv420p',
+        shots: declaredAudioShots(compiledSegments, rate).map((span) => ({
+          startFrame: span.startFrame,
+          endFrame: span.endFrame,
+          zoom: span.zoom ?? 1,
+          anchor: 'centre',
+        })),
+      };
     case 'voice-clean':
       return { engine: sound.voice.clean };
     case 'voice-enhance':
@@ -1286,17 +1356,38 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       };
     case 'reframe':
       return { rate: rateParam };
-    case 'captions':
+    case 'captions': {
+      // Real captions params (task P3.09): the node chunks the aligned
+      // words of `wordsSourceId` (the first source; the words port
+      // carries one asset) against the measured timeline clips named
+      // by this segment blueprint, and burns libass captions from the
+      // preset style. `position` is an open preset record, so only a
+      // numeric `marginV` travels.
+      const marginValue: unknown = captions.position.marginV;
+      const firstSourceId = edit.sources[0]?.id ?? '';
       return {
+        rate: rateParam,
         engine: captions.engine,
         style: captions.style,
         font: captions.font,
         weight: captions.weight,
         words: captions.words,
-        position: captions.position,
+        width: format.width,
+        height: format.height,
+        ...(typeof marginValue === 'number' ? { marginV: marginValue } : {}),
         ...(captions.highlights === undefined ? {} : { highlights: captions.highlights }),
+        digits: preset.language.digits,
         overrides: edit.captions?.overrides ?? {},
+        title: edit.title,
+        wordsSourceId: firstSourceId,
+        segments: compiledSegments.map((segment) => ({
+          id: segment.id,
+          sourceId: segment.source,
+          sourceStartFrame: segment.startFrame,
+          sourceEndFrame: segment.endFrame,
+        })),
       };
+    }
     case 'overlay':
       return { rate: rateParam };
     case 'cues':
@@ -1475,9 +1566,16 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       };
     }
     case 'export-qa':
+      // Flat real-node params (task P3.09), mirroring the Python
+      // export_qa request model: the delivery size and rate from the
+      // preset format, and the Studio gate tolerances above.
       return {
-        format: { width: format.width, height: format.height },
-        master: { lufs: master.lufs, truePeakDb: master.true_peak },
+        width: format.width,
+        height: format.height,
+        fps: rate.num / rate.den,
+        loudness: master.lufs,
+        loudnessTolerance: EXPORT_QA_LOUDNESS_TOLERANCE_LU,
+        truePeakMaxDb: EXPORT_QA_TRUE_PEAK_MAX_DB,
       };
     case 'cue-qa':
       return { rate: rateParam };
@@ -1549,15 +1647,17 @@ interface ChainPredecessor {
 }
 
 /**
- * Wires expanded shape entries into node specs: per-source entries
- * chain within their own source, then the single chain continues from
- * the last per-source node, because v0 kinds declare one input port
- * (see {@link PLANNED_KIND_PORTS}). Every node wires its declared
- * input to the predecessor's output asset key
- * ({@link outputAssetKey}, ruling LA-7), except each per-source
- * `ingest`, which wires the external source asset. This helper runs
- * long because predecessor bookkeeping differs for per-source and
- * single nodes, so splitting it would duplicate the wiring below.
+ * Wires expanded shape entries into node specs (task P3.09 multi-input
+ * wiring): kinds with real nodes wire every declared input to its
+ * producer's output ({@link outputAssetKey}, ruling LA-7) or to a
+ * declared external asset - per-source audio for transcription and
+ * alignment, the dummy head track for punch - while kinds still
+ * planned wire their single input to the chain predecessor's output
+ * of the matching type. Per-source entries chain within their own
+ * source, then the single chain continues from the last per-source
+ * node. This helper runs long because the special wirings and the
+ * predecessor bookkeeping differ per kind, so splitting it would
+ * duplicate the wiring below.
  *
  * @param entries - Declared shape entries in order.
  * @param sourcesById - Sources by id.
@@ -1575,6 +1675,57 @@ function wireChain(
   const previousBySource = new Map<string, ChainPredecessor>();
   let previousSingle: ChainPredecessor | undefined;
   let lastTemplated: ChainPredecessor | undefined;
+  const nodeIdByKind = new Map<string, string>();
+  const ingestBySourceId = new Map<string, string>();
+  const transcribeBySourceId = new Map<string, string>();
+  const alignBySourceId = new Map<string, string>();
+  const firstSourceId = sourceIds[0] ?? '';
+
+  /**
+   * Keys one earlier node's output port, failing as an internal error
+   * when the declared shape did not produce that node first.
+   *
+   * @param nodeId - Producing node id, when the shape emitted it.
+   * @param outputPort - Output port to key.
+   * @param consumerId - Node being wired, for the error message.
+   * @returns The output asset key.
+   */
+  const outputOf = (nodeId: string | undefined, outputPort: string, consumerId: string): string => {
+    if (nodeId === undefined) {
+      throw new Error(
+        `internal error: node "${consumerId}" needs an earlier node producing output "${outputPort}"`,
+      );
+    }
+    return outputAssetKey(nodeId, outputPort);
+  };
+
+  /**
+   * Keys the chain predecessor's output of the wanted type: the
+   * single-chain predecessor for single nodes, the same-source
+   * predecessor for per-source nodes.
+   *
+   * @param concrete - Node being wired.
+   * @param expectedType - Output port type it consumes.
+   * @returns The predecessor output asset key.
+   */
+  const predecessorOutput = (concrete: ConcreteNode, expectedType: PortType): string => {
+    const predecessor =
+      concrete.sourceId === undefined
+        ? (previousSingle ?? lastTemplated)
+        : previousBySource.get(concrete.sourceId);
+    if (predecessor === undefined) {
+      throw new Error(`internal error: chain node "${concrete.id}" has no predecessor`);
+    }
+    const outputPort = Object.entries(plannedPorts(predecessor.kind).outputs).find(
+      ([, portType]) => portType === expectedType,
+    )?.[0];
+    if (outputPort === undefined) {
+      throw new Error(
+        `internal error: predecessor "${predecessor.nodeId}" of "${concrete.id}" has no ${expectedType} output`,
+      );
+    }
+    return outputAssetKey(predecessor.nodeId, outputPort);
+  };
 
   /** Wires one concrete node after its chain predecessor. */
   const pushNode = (concrete: ConcreteNode): void => {
@@ -1592,28 +1743,76 @@ function wireChain(
       ...(concrete.sourceId === undefined ? {} : { sourceId: concrete.sourceId }),
       ...(resolvedSourcePath === undefined ? {} : { resolvedSourcePath }),
     });
-    let inputAssetKey: string;
-    if (concrete.kind === 'ingest' && source !== undefined) {
-      inputAssetKey = sourceAssetKey(source.path);
-    } else {
-      const predecessor =
-        concrete.sourceId === undefined
-          ? (previousSingle ?? lastTemplated)
-          : previousBySource.get(concrete.sourceId);
-      if (predecessor === undefined) {
-        throw new Error(`internal error: chain node "${concrete.id}" has no predecessor`);
+    const inputs: Record<string, string> = {};
+    switch (concrete.kind) {
+      case 'ingest': {
+        if (source === undefined) {
+          throw new Error(`internal error: ingest node "${concrete.id}" has no source`);
+        }
+        inputs.source = sourceAssetKey(source.path);
+        break;
       }
-      inputAssetKey = outputAssetKey(
-        predecessor.nodeId,
-        plannedPorts(predecessor.kind).output.name,
-      );
+      case 'transcribe':
+        inputs.audio = sourceAudioAssetKey(concrete.sourceId ?? firstSourceId);
+        break;
+      case 'align':
+        inputs.audio = sourceAudioAssetKey(concrete.sourceId ?? firstSourceId);
+        inputs.transcript = outputOf(
+          transcribeBySourceId.get(concrete.sourceId ?? ''),
+          'transcript',
+          concrete.id,
+        );
+        break;
+      case 'cut-plan':
+        inputs.video = outputOf(ingestBySourceId.get(firstSourceId), 'video', concrete.id);
+        break;
+      case 'punch':
+        inputs.video = outputOf(nodeIdByKind.get('cut-reel'), 'video', concrete.id);
+        inputs.headTrack = HEAD_TRACK_ASSET_KEY;
+        break;
+      case 'captions': {
+        const alignNodeId = alignBySourceId.get(firstSourceId);
+        inputs.words =
+          alignNodeId === undefined
+            ? outputOf(transcribeBySourceId.get(firstSourceId), 'transcript', concrete.id)
+            : outputAssetKey(alignNodeId, 'words');
+        inputs.timeline = outputOf(nodeIdByKind.get('cut-plan'), 'timeline', concrete.id);
+        break;
+      }
+      case 'overlay':
+        // The planned overlay passes the reframed picture through;
+        // its chain predecessor is captions, whose only output is the
+        // ASS asset for the final encode.
+        inputs.video = outputOf(nodeIdByKind.get('reframe'), 'video', concrete.id);
+        break;
+      case 'audio-chain':
+        inputs.video = predecessorOutput(concrete, 'video');
+        inputs.timeline = outputOf(nodeIdByKind.get('cut-plan'), 'timeline', concrete.id);
+        break;
+      case 'encode-final':
+        inputs.video = outputOf(nodeIdByKind.get('audio-chain'), 'video', concrete.id);
+        inputs.captionsAss = outputOf(nodeIdByKind.get('captions'), 'captionsAss', concrete.id);
+        break;
+      default: {
+        const onlyInput = Object.entries(ports.inputs)[0];
+        if (onlyInput === undefined) {
+          throw new Error(`internal error: kind "${concrete.kind}" declares no inputs`);
+        }
+        inputs[onlyInput[0]] = predecessorOutput(concrete, onlyInput[1]);
+        break;
+      }
     }
-    nodes.push({
-      id: concrete.id,
-      kind: concrete.kind,
-      params,
-      inputs: { [ports.input.name]: inputAssetKey },
-    });
+    nodes.push({ id: concrete.id, kind: concrete.kind, params, inputs });
+    nodeIdByKind.set(concrete.kind, concrete.id);
+    if (concrete.kind === 'ingest' && concrete.sourceId !== undefined) {
+      ingestBySourceId.set(concrete.sourceId, concrete.id);
+    }
+    if (concrete.kind === 'transcribe' && concrete.sourceId !== undefined) {
+      transcribeBySourceId.set(concrete.sourceId, concrete.id);
+    }
+    if (concrete.kind === 'align' && concrete.sourceId !== undefined) {
+      alignBySourceId.set(concrete.sourceId, concrete.id);
+    }
     const current: ChainPredecessor = { nodeId: concrete.id, kind: concrete.kind };
     if (concrete.sourceId === undefined) {
       previousSingle = current;
@@ -1808,6 +2007,26 @@ export function compile(
     if (!externalAssetByKey.has(key)) {
       externalAssetByKey.set(key, { key, type: 'video', sha256: key });
     }
+    // Per-source audio externals for transcription and alignment
+    // (task P3.09): run wiring points each at its source file, whose
+    // audio the bridge tools decode themselves.
+    const audioKey = sourceAudioAssetKey(sourceId);
+    if (!externalAssetByKey.has(audioKey)) {
+      externalAssetByKey.set(audioKey, {
+        key: audioKey,
+        type: 'audio',
+        sha256: externalAssetKeyHash(audioKey),
+      });
+    }
+  }
+  // The punch head-track dummy external, declared whenever a punch
+  // node is planned (task P3.09).
+  if (nodes.some((node) => node.kind === 'punch')) {
+    externalAssetByKey.set(HEAD_TRACK_ASSET_KEY, {
+      key: HEAD_TRACK_ASSET_KEY,
+      type: 'json',
+      sha256: externalAssetKeyHash(HEAD_TRACK_ASSET_KEY),
+    });
   }
   return buildPlan(nodes, plannedRegistry, {
     externalAssets: [...externalAssetByKey.values()],

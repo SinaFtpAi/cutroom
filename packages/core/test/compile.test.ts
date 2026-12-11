@@ -239,13 +239,17 @@ function compileExample(exampleDir: string): Plan {
 describe('compile examples', () => {
   it('compiles examples/story-min to the declared story node list', () => {
     const plan = compileExample('examples/story-min');
+    // Topological order (task P3.09): the cut chain runs off ingest
+    // while transcription and alignment run alongside it, and the
+    // captions node waits for both branches.
     expect(plan.nodes.map((node) => node.id)).toEqual([
       'ingest:source-A',
-      'transcribe:source-A',
-      'align:source-A',
       'cut-plan',
       'cut-reel',
       'punch',
+      'transcribe:source-A',
+      'align:source-A',
+      'captions',
       'voice-clean',
       'voice-enhance',
       'tighten',
@@ -253,7 +257,6 @@ describe('compile examples', () => {
       'base',
       'camera',
       'reframe',
-      'captions',
       'overlay',
       'cues',
       'compose-layers',
@@ -295,13 +298,14 @@ describe('compile examples', () => {
     const plan = compileExample('examples/reel-min');
     expect(plan.nodes.map((node) => node.id)).toEqual([
       'ingest:source-A',
-      'transcribe:source-A',
-      'align:source-A',
-      'match-takes',
-      'picks',
       'cut-plan',
       'cut-reel',
       'punch',
+      'transcribe:source-A',
+      'align:source-A',
+      'captions',
+      'match-takes',
+      'picks',
       'voice-clean',
       'voice-enhance',
       'tighten',
@@ -311,7 +315,6 @@ describe('compile examples', () => {
       'head-track',
       'camera',
       'reframe',
-      'captions',
       'overlay',
       'cues',
       'compose-layers',
@@ -862,8 +865,9 @@ describe('compile declared shape choices', () => {
       editDir: '/tmp/cutroom-compile-test',
     });
     const nodeIds = plan.nodes.map((node) => node.id);
-    expect(nodeIds.indexOf('match-takes')).toBe(nodeIds.indexOf('align:source-A') + 1);
-    expect(nodeIds.indexOf('picks')).toBe(nodeIds.indexOf('match-takes') + 1);
+    expect(nodeIds).toContain('match-takes');
+    expect(plan.edges).toContainEqual(['align:source-A', 'match-takes']);
+    expect(plan.edges).toContainEqual(['match-takes', 'picks']);
     expect(planNode(plan, 'picks').params).toMatchObject({
       choicesPath: join('/tmp/cutroom-compile-test', 'custom/my-choices.json'),
     });
@@ -1211,7 +1215,7 @@ describe('compile declared shape choices', () => {
     const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
     const nodeIds = plan.nodes.map((node) => node.id);
     expect(nodeIds).not.toContain('align:source-A');
-    expect(nodeIds.indexOf('cut-plan')).toBe(nodeIds.indexOf('transcribe:source-A') + 1);
+    expect(nodeIds).toContain('cut-plan');
     // With alignment off, transcription feeds the captions words port
     // directly (task P3.09 wiring).
     expect(planNode(plan, 'captions').inputs.words).toBe('transcribe:source-A:transcript');
@@ -1240,7 +1244,7 @@ describe('compile declared shape choices', () => {
     // optional"); the reel shape keeps its align node until a reel
     // task rules otherwise (P3.08 review, finding 8).
     expect(nodeIds).toContain('align:source-A');
-    expect(nodeIds.indexOf('match-takes')).toBe(nodeIds.indexOf('align:source-A') + 1);
+    expect(plan.edges).toContainEqual(['align:source-A', 'match-takes']);
   });
 
   it('keeps the reel encode exports passthrough from the edit export list', () => {

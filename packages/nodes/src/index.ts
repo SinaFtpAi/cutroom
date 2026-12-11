@@ -21,6 +21,8 @@ export {
   createAudioChainNode,
   deriveAudioShotsFromTimeline,
   parseLoudnormMeasurement,
+  readMeasuredTimeline,
+  timelineVideoSpans,
 } from './audio-chain.js';
 export type {
   AssertAudioChainOutputOptions,
@@ -29,7 +31,16 @@ export type {
   AudioChainShotParams,
   BuildAudioChainArgsOptions,
   BuildAudioChainMeasureArgsOptions,
+  TimelineSpan,
 } from './audio-chain.js';
+export {
+  CAPTIONS_MEMORY_MB,
+  CaptionsParamsSchema,
+  CaptionsSegmentParamsSchema,
+  captionsNode,
+  createCaptionsNode,
+} from './captions.js';
+export type { CaptionsParams, CaptionsSegmentParams } from './captions.js';
 export {
   ENCODE_FINAL_MEMORY_MB,
   EncodeFinalParamsSchema,
@@ -43,6 +54,13 @@ export type {
   BuildCaptionBurnArgsOptions,
   EncodeFinalParams,
 } from './encode-final.js';
+export {
+  EXPORT_QA_MEMORY_MB,
+  ExportQaParamsSchema,
+  createExportQaNode,
+  exportQaNode,
+} from './export-qa.js';
+export type { ExportQaBridgeRunner, ExportQaParams } from './export-qa.js';
 export {
   CUT_PLAN_MEMORY_MB,
   CutPlanParamsSchema,

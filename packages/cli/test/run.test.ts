@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { CutroomError, finding } from '@cutroom/core';
 import type { RunOutcome } from '@cutroom/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -93,6 +94,7 @@ function runContext(
     env: {},
     repoRoot: new URL('../../../', import.meta.url).pathname,
     runExecutor,
+    json: true,
     writeErr: (text: string): void => {
       stderrLines.push(text);
     },
@@ -104,35 +106,32 @@ describe('cutroom run (P3.09)', () => {
     const videoPath = stubVideoPath();
     const stderrLines: string[] = [];
     let calledWithNodeIds: string[] = [];
-    const context = runContext(
-      (plan, options) => {
-        calledWithNodeIds = plan.nodes.map((node) => node.id);
-        options.progress?.emit({ type: 'node-start', nodeId: 'ingest:source-A' });
-        options.progress?.emit({ type: 'node-end', nodeId: 'ingest:source-A' });
-        const outcome: RunOutcome = {
-          exitCode: 0,
-          state: { nodes: { 'ingest:source-A': { status: 'done' } } },
-          assets: {
-            'ingest:source-A:video': {
-              key: 'ingest:source-A:video',
-              type: 'video',
-              path: videoPath,
-              sha256: 'a'.repeat(64),
-              bytes: statSync(videoPath).size,
-              producedBy: {
-                node: 'ingest:source-A',
-                kind: 'ingest',
-                kindVersion: '1',
-                inputs: [],
-              },
+    const context = runContext((plan, options) => {
+      calledWithNodeIds = plan.nodes.map((node) => node.id);
+      options.progress?.emit({ type: 'node-start', nodeId: 'ingest:source-A' });
+      options.progress?.emit({ type: 'node-end', nodeId: 'ingest:source-A' });
+      const outcome: RunOutcome = {
+        exitCode: 0,
+        state: { nodes: { 'ingest:source-A': { status: 'done' } } },
+        assets: {
+          'ingest:source-A:video': {
+            key: 'ingest:source-A:video',
+            type: 'video',
+            path: videoPath,
+            sha256: 'a'.repeat(64),
+            bytes: statSync(videoPath).size,
+            producedBy: {
+              node: 'ingest:source-A',
+              kind: 'ingest',
+              kindVersion: '1',
+              inputs: [],
             },
           },
-          findings: [],
-        };
-        return Promise.resolve(outcome);
-      },
-      stderrLines,
-    );
+        },
+        findings: [],
+      };
+      return Promise.resolve(outcome);
+    }, stderrLines);
     const outcome = await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
     expect(calledWithNodeIds).toEqual(['ingest:source-A']);
     expect(outcome.findings).toEqual([]);
@@ -221,6 +220,35 @@ describe('cutroom run (P3.09)', () => {
     expect(unknownUntil.findings[0]?.code).toBe('CR-E4204');
     const zeroJobs = await runCommand({ path: editDir, jobs: 0 }, context);
     expect(zeroJobs.findings[0]?.code).toBe('CR-E4305');
+  });
+
+  it('refuses a missing path, a non-edit file and a folder without edit.yaml', async () => {
+    const context = runContext(() => {
+      throw new Error('executor must not run');
+    });
+    const missing = await runCommand({ path: join(workspaceDir, 'nope') }, context);
+    expect(missing.findings[0]?.code).toBe('CR-E8002');
+    writeTextFile(join(workspaceDir, 'notes.txt'), 'not an edit');
+    const notEdit = await runCommand({ path: join(workspaceDir, 'notes.txt') }, context);
+    expect(notEdit.findings[0]?.code).toBe('CR-E1104');
+    const emptyDir = makeTempDir('cutroom-run-empty-');
+    try {
+      const noEdit = await runCommand({ path: emptyDir }, context);
+      expect(noEdit.findings[0]?.code).toBe('CR-E8002');
+    } finally {
+      removeTempDir(emptyDir);
+    }
+  });
+
+  it('reports the executor failure with the plan summary kept', async () => {
+    const context = runContext(() =>
+      Promise.reject(
+        new CutroomError(finding('CR-E4304', { message: 'Node "ingest:source-A" failed.' })),
+      ),
+    );
+    const outcome = await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
+    expect(outcome.findings[0]?.code).toBe('CR-E4304');
+    expect(outcome.humanLines?.[0]).toContain('Plan summary:');
   });
 
   it('builds a run registry with the real kinds over the planned ones', () => {

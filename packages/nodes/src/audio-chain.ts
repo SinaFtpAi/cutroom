@@ -283,7 +283,7 @@ function audioChainFailure(
  * frames: a named media clip carries its source range, while a gap
  * carries only its timeline span (it still needs fades to tile).
  */
-interface TimelineSpan {
+export interface TimelineSpan {
   /** Clip name (the segment id), absent for a gap. */
   name?: string;
   /** First timeline frame of the span. */
@@ -298,7 +298,9 @@ interface TimelineSpan {
 
 /**
  * Flattens the first enabled Video track of a timeline into spans in
- * play order, placing every child with the core timeline placement
+ * play order (also consumed by the `captions` node, task P3.09, so
+ * both nodes place measured clips with one placement semantics),
+ * placing every child with the core timeline placement
  * (`flatten` + `rangeOf` in `@cutroom/core`) instead of re-deriving
  * positions here (task P3.08 review round 2, finding 6): one
  * placement semantics means a disabled clip still occupies its range,
@@ -314,7 +316,7 @@ interface TimelineSpan {
  * @param timeline - Measured timeline document.
  * @returns Spans in timeline order, empty when no Video track exists.
  */
-function timelineVideoSpans(timeline: Timeline): TimelineSpan[] {
+export function timelineVideoSpans(timeline: Timeline): TimelineSpan[] {
   const findVideoTrack = (node: Stack): Track | undefined => {
     for (const child of node.children) {
       if (child.type === 'Track' && child.kind === 'Video' && child.enabled) {
@@ -470,7 +472,7 @@ export function deriveAudioShotsFromTimeline(
  * @throws {CutroomError} CR-E4303 when the file cannot be read;
  *   CR-E3003 when it is not valid JSON or fails timeline validation.
  */
-async function readMeasuredTimeline(path: string): Promise<Timeline> {
+export async function readMeasuredTimeline(path: string): Promise<Timeline> {
   let text: string;
   try {
     text = await readFile(path, 'utf8');

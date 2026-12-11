@@ -97,11 +97,15 @@ export {
   AUDIO_CHAIN_MIN_LIMITER,
   AUDIO_CHAIN_MIN_TRUE_PEAK_DB,
   COMPILE_ERROR_CODE,
+  HEAD_TRACK_ASSET_KEY,
   compile,
   compileReelShape,
   compileStoryShape,
   plannedNodeKinds,
   plannedRegistry,
+  rateFromFps,
+  sourceAssetKey,
+  sourceAudioAssetKey,
 } from './compile.js';
 export type { CompileOptions, CompileShapeEntry } from './compile.js';
 export {

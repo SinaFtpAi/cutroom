@@ -97,6 +97,7 @@ prefixes:
 - [`CR-I2110`](CR-I2110.md): Tool ran on the CPU (info)
 - [`CR-I3001`](CR-I3001.md): Apple Log colour detection is unknown (info)
 - [`CR-I4301`](CR-I4301.md): Stale lock taken over (info)
+- [`CR-I4307`](CR-I4307.md): Run is waiting for a human (info)
 - [`CR-I9001`](CR-I9001.md): Optional tool is not available (info)
 - [`CR-I9002`](CR-I9002.md): Doctor repair is not run yet (info)
 - [`CR-W2103`](CR-W2103.md): Transcribe fell back to the CPU after a CUDA request (warning)

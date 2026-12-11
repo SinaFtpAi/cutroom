@@ -162,6 +162,27 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
       }),
     },
   },
+  'export-qa': {
+    check: {
+      request: z.strictObject({
+        width: z.number().int().min(1).default(1080),
+        height: z.number().int().min(1).default(1920),
+        fps: z.number().positive().default(30),
+        pixelFormat: z.string().min(1).default('yuv420p'),
+        videoCodec: z.string().min(1).default('h264'),
+        audioCodec: z.string().min(1).default('aac'),
+        sampleRate: z.number().int().min(1).default(48_000),
+        channels: z.number().int().min(1).default(2),
+        loudness: z.number().default(-14),
+        loudnessTolerance: z.number().min(0).default(1),
+        truePeakMaxDb: z.number().default(-1),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
   mattehq: {
     matte: {
       request: z.strictObject({
