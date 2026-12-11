@@ -661,17 +661,20 @@ describe('schema issue mapping', () => {
   });
 
   it('maps a nested missing key to CR-E1103 at the parent object', () => {
+    // A preset layer may omit nested keys (inheritance fills them), so
+    // the complete-when-present workspace paths object carries this
+    // mapping case now.
     const result = loadYamlWithSchema(
-      yamlDocument(['version: 1', 'format:', '  width: 1080', '  height: 1920', '  export: reel']),
-      PresetSchema,
-      { file: 'preset.yaml', env: {} },
+      yamlDocument(['version: 1', 'name: studio', 'creators: []', 'paths:', '  blocks: blocks']),
+      WorkspaceSchema,
+      { file: 'cutroom.workspace.yaml', env: {} },
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1103');
-    expect(foundFinding.location.keyPath).toBe('format.fps');
-    expect(foundFinding.location.line).toBe(3);
+    expect(foundFinding.location.keyPath).toBe('paths.presets');
+    expect(foundFinding.location.line).toBe(5);
     expect(foundFinding.location.column).toBe(3);
-    expect(foundFinding.hint).toContain('fps');
+    expect(foundFinding.hint).toContain('presets');
   });
 
   it('maps a missing tuple element to CR-E1103 at the pair', () => {

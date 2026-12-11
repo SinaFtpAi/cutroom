@@ -151,7 +151,7 @@ describe('@cutroom/schema section 3 examples', () => {
     const parsed: Preset = PresetSchema.parse(presetExample);
     expect(parsed.format?.width).toBe(1080);
     expect(parsed.cut?.gap_s).toEqual([0.12, 0.18]);
-    expect(parsed.sound?.master.lufs).toBe(-14);
+    expect(parsed.sound?.master?.lufs).toBe(-14);
     expect(parsed.transcribe?.engine).toBe('local');
   });
 

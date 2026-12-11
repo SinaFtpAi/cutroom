@@ -449,12 +449,53 @@ export const ReviewPresetSchema = z
 export type ReviewPreset = z.infer<typeof ReviewPresetSchema>;
 
 /**
+ * Recursive-partial variants of the sections that nest objects
+ * (`camera.drift`, `captions.highlights`, `sound.*`): built level by
+ * level with `.partial()` and explicit descriptions, because
+ * `z.deepPartial` rebuilds nested object schemas and drops the
+ * description metadata the JSON Schema export requires on every
+ * property. Flat sections use `z.deepPartial` directly in
+ * {@link PresetSchema}.
+ */
+const PartialCameraDriftSchema = CameraPresetSchema.shape.drift
+  .partial()
+  .describe('Slow camera drift (zoom move) applied within a shot.');
+
+const PartialCameraPresetSchema = CameraPresetSchema.extend({
+  drift: PartialCameraDriftSchema,
+})
+  .partial()
+  .describe('Camera layouts, drift and anchor of a preset.');
+
+const PartialCaptionHighlightsSchema = CaptionHighlightsSchema.partial().describe(
+  'Highlight colours by swatch name (bad, safe, blue, brand).',
+);
+
+const PartialCaptionsPresetSchema = CaptionsPresetSchema.extend({
+  highlights: PartialCaptionHighlightsSchema,
+})
+  .partial()
+  .describe('Caption engine, style, font, grouping and highlight colours of a preset.');
+
+const PartialSoundPresetSchema = SoundPresetSchema.extend({
+  voice: VoicePresetSchema.partial().describe('Voice-cleaning choice for this preset.'),
+  bed: BedPresetSchema.partial().describe('Music-bed placement under the voice.'),
+  master: MasterPresetSchema.partial().describe('Loudness master for the final mix.'),
+})
+  .partial()
+  .describe('Sound preset section grouping voice clean, bed and master.');
+
+/**
  * Preset file `presets/<creator>/<kind>.yaml` (architecture section 3.2).
  *
  * Only `version` is required of a single layer file: a preset layer extends
  * a parent (`extends`) and may set only the sections it changes, with the
- * base preset supplying the rest during resolution. Sections that are
- * present must still have exactly the keys section 3.2 shows.
+ * base preset supplying the rest during resolution. Sections are
+ * recursive partials (R5b P1 major 8): a layer may override a single
+ * nested field such as `sound.master.lufs`, and the full merged preset
+ * is validated whole by the completeness schema at resolution time.
+ * Keys a section presents must still be keys section 3.2 shows, and
+ * values must still satisfy the section's own rules.
  */
 export const PresetSchema = z
   .strictObject({
@@ -462,24 +503,49 @@ export const PresetSchema = z
     extends: PathSchema.describe(
       'Parent preset to inherit from: a built-in base preset or another workspace preset.',
     ).optional(),
-    creator: CreatorIdentitySchema.describe('Creator identity for this preset.').optional(),
-    format: PresetFormatSchema.describe(
-      'Output format (size in pixels, fps, export profile).',
-    ).optional(),
-    language: PresetLanguageSchema.describe(
-      'Display-language choices (digits, Latin terms).',
-    ).optional(),
-    cut: CutPresetSchema.describe('Silence-cut settings in seconds and decibels.').optional(),
-    camera: CameraPresetSchema.describe('Camera layouts, drift and anchor.').optional(),
-    grade: GradePresetSchema.describe('Colour input, LUT, look and skin check.').optional(),
-    matte: MattePresetSchema.describe('Person-matte settings; sizes in pixels.').optional(),
-    captions: CaptionsPresetSchema.describe(
+    creator: z
+      .deepPartial(CreatorIdentitySchema)
+      .describe('Creator identity for this preset.')
+      .optional(),
+    format: z
+      .deepPartial(PresetFormatSchema)
+      .describe('Output format (size in pixels, fps, export profile).')
+      .optional(),
+    language: z
+      .deepPartial(PresetLanguageSchema)
+      .describe('Display-language choices (digits, Latin terms).')
+      .optional(),
+    cut: z
+      .deepPartial(CutPresetSchema)
+      .describe('Silence-cut settings in seconds and decibels.')
+      .optional(),
+    camera: PartialCameraPresetSchema.describe('Camera layouts, drift and anchor.').optional(),
+    grade: z
+      .deepPartial(GradePresetSchema)
+      .describe('Colour input, LUT, look and skin check.')
+      .optional(),
+    matte: z
+      .deepPartial(MattePresetSchema)
+      .describe('Person-matte settings; sizes in pixels.')
+      .optional(),
+    captions: PartialCaptionsPresetSchema.describe(
       'Caption engine, style and highlight colours.',
     ).optional(),
-    graphics: GraphicsPresetSchema.describe('Graphics blocks, palette and safe zone.').optional(),
-    sound: SoundPresetSchema.describe('Voice clean, music bed and loudness master.').optional(),
-    transcribe: TranscribePresetSchema.describe('Transcription engine and alignment.').optional(),
-    review: ReviewPresetSchema.describe('Review stills and critic toggle.').optional(),
+    graphics: z
+      .deepPartial(GraphicsPresetSchema)
+      .describe('Graphics blocks, palette and safe zone.')
+      .optional(),
+    sound: PartialSoundPresetSchema.describe(
+      'Voice clean, music bed and loudness master.',
+    ).optional(),
+    transcribe: z
+      .deepPartial(TranscribePresetSchema)
+      .describe('Transcription engine and alignment.')
+      .optional(),
+    review: z
+      .deepPartial(ReviewPresetSchema)
+      .describe('Review stills and critic toggle.')
+      .optional(),
   })
   .describe(
     'Preset file for one creator and kind (reel or story); a layer may set only the sections it changes.',

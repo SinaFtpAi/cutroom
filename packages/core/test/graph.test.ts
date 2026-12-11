@@ -778,6 +778,56 @@ describe('explainPlan (P1.09)', () => {
     expect(rerunIngest.cacheKey).not.toBe(ingestSnapshot.cacheKey);
   });
 
+  it('treats a changed execution rate as a rerun reason and normalizes equal ratios', () => {
+    const specs = sampleSpecs();
+    const previous = previousSnapshots(specs, sampleInputHashes);
+    for (const spec of specs) {
+      const snapshot = previous[spec.id];
+      const nodeInputHashes = sampleInputHashes[spec.id] ?? {};
+      if (snapshot === undefined) {
+        throw new Error(`no snapshot for ${spec.id}`);
+      }
+      snapshot.rate = { num: 30, den: 1 };
+      snapshot.cacheKey = cacheKey({
+        kind: spec.kind,
+        kindVersion: '1',
+        params: spec.params,
+        inputs: Object.keys(nodeInputHashes)
+          .sort()
+          .map((portName) => nodeInputHashes[portName] ?? ''),
+        tools: { ffmpeg: '7.0' },
+        rate: { num: 30, den: 1 },
+      });
+    }
+    const unchanged = explainPlan(samplePlan(specs), {
+      registry: fakeRegistry(),
+      previous,
+      currentInputHashes: copySampleInputHashes(),
+      tools: { ffmpeg: '7.0' },
+      rate: { num: 60, den: 2 },
+    });
+    const cachedIngest = explanationFor(unchanged, 'ingest-a');
+    expect(cachedIngest.decision).toBe('cached');
+    expect(cachedIngest.cacheKey).toBe(previous['ingest-a']?.cacheKey);
+
+    const changed = explainPlan(samplePlan(specs), {
+      registry: fakeRegistry(),
+      previous,
+      currentInputHashes: copySampleInputHashes(),
+      tools: { ffmpeg: '7.0' },
+      rate: { num: 30000, den: 1001 },
+    });
+    const rerunIngest = explanationFor(changed, 'ingest-a');
+    expect(rerunIngest.decision).toBe('will-run');
+    expect(rerunIngest.reasons).toContainEqual({
+      kind: 'rate-changed',
+      previousRate: { num: 30, den: 1 },
+      currentRate: { num: 30000, den: 1001 },
+    });
+    expect(rerunIngest.message).toContain('frame rate changed');
+    expect(rerunIngest.cacheKey).not.toBe(previous['ingest-a']?.cacheKey);
+  });
+
   it('reports will-run with no previous result for every node', () => {
     // No tools are passed either: with no snapshot to compare against,
     // the current key is computed with an empty tool set.

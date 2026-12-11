@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { CacheKeyInput } from '../src/index.js';
+import { writeAllToFileHandle } from '../src/cache.js';
 import { ContentStore, CutroomError, cacheKey } from '../src/index.js';
 
 /** Repository root, resolved from this test file (`packages/core/test/`). */
@@ -209,6 +210,25 @@ describe('content store (P1.08)', () => {
         cacheKey({ ...sampleCacheKeyInput, params: { gain: Number.NaN } }),
       );
       expect(error.finding.code).toBe('CR-E4501');
+    });
+
+    it('includes the normalized rate so equal ratios share a key', async () => {
+      const at30 = cacheKey({ ...sampleCacheKeyInput, rate: { num: 30, den: 1 } });
+      const at60Over2 = cacheKey({ ...sampleCacheKeyInput, rate: { num: 60, den: 2 } });
+      const atNtsc = cacheKey({ ...sampleCacheKeyInput, rate: { num: 30000, den: 1001 } });
+      expect(at60Over2).toBe(at30);
+      expect(atNtsc).not.toBe(at30);
+      expect(at30).not.toBe(cacheKey(sampleCacheKeyInput));
+      for (const badRate of [
+        { num: 0, den: 1 },
+        { num: 30, den: 0 },
+        { num: 1.5, den: 1 },
+      ]) {
+        const error = await catchCutroomError(() =>
+          cacheKey({ ...sampleCacheKeyInput, rate: badRate }),
+        );
+        expect(error.finding.code).toBe('CR-E4504');
+      }
     });
   });
 
@@ -517,6 +537,63 @@ describe('content store (P1.08)', () => {
         const error = await catchCutroomError(async () => store.prune(badBudget));
         expect(error.finding.code, String(badBudget)).toBe('CR-E4504');
       }
+    });
+
+    it('waits out a publish lease instead of deleting its uncommitted blob', async () => {
+      let prunePromise: ReturnType<ContentStore['prune']> | undefined;
+      let publishedSha256 = '';
+      const leaseKey = await store.withExclusiveLock(async () => {
+        const blob = await store.putBlob('leased-blob-content');
+        publishedSha256 = blob.sha256;
+        // A second store instance on the same root must wait for this
+        // lease: the blob is still unreferenced until the action below
+        // commits inside the same lease.
+        const otherStore = new ContentStore(rootDirectory);
+        prunePromise = otherStore.prune(1_000_000);
+        await new Promise((resolveDelay) => {
+          setTimeout(resolveDelay, 150);
+        });
+        const key = cacheKey({ ...sampleCacheKeyInput, kind: 'leased-node' });
+        await store.putAction(key, { out: blob.sha256 });
+        return key;
+      });
+      const report = await prunePromise;
+      expect(report?.removedBlobs ?? []).not.toContain(publishedSha256);
+      expect(await store.getBlob(publishedSha256)).not.toBeNull();
+      expect(await store.getAction(leaseKey)).not.toBeNull();
+    });
+  });
+
+  describe('complete writes', () => {
+    it('loops over short writes until every byte lands', async () => {
+      const appended: Uint8Array[] = [];
+      const fakeHandle = {
+        write: (buffer: Uint8Array, offset: number, length: number) => {
+          const written = Math.min(3, length);
+          appended.push(Buffer.from(buffer.subarray(offset, offset + written)));
+          return Promise.resolve({ bytesWritten: written, buffer });
+        },
+      };
+      const chunk = Buffer.from('0123456789', 'utf8');
+      await writeAllToFileHandle(
+        fakeHandle as unknown as Parameters<typeof writeAllToFileHandle>[0],
+        chunk,
+      );
+      expect(Buffer.concat(appended).toString('utf8')).toBe('0123456789');
+      expect(appended).toHaveLength(4);
+    });
+
+    it('fails instead of spinning when a write makes no progress', async () => {
+      const fakeHandle = {
+        write: (buffer: Uint8Array) => Promise.resolve({ bytesWritten: 0, buffer }),
+      };
+      const error = await catchCutroomError(() =>
+        writeAllToFileHandle(
+          fakeHandle as unknown as Parameters<typeof writeAllToFileHandle>[0],
+          Buffer.from('data', 'utf8'),
+        ),
+      );
+      expect(error.finding.code).toBe('CR-E4503');
     });
   });
 

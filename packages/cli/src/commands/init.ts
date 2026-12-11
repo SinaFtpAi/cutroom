@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:f
 import { basename, join, resolve } from 'node:path';
 
 import { finding } from '@cutroom/core';
+import { stringifyYamlValue } from '@cutroom/schema';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { WORKSPACE_FILE_NAME } from './preset.js';
@@ -36,15 +37,16 @@ function workspaceNameFromFolder(folderName: string): string {
  * @returns The file content, ending with a newline.
  */
 function scaffoldWorkspaceYaml(name: string): string {
-  return [
-    'version: 1',
-    `name: ${name}`,
-    'creators: []',
-    'paths:',
-    '  presets: presets',
-    '  blocks: blocks',
-    '',
-  ].join('\n');
+  // Serialized with the YAML library, never by interpolation: a
+  // numeric-looking name such as `123` stays a quoted string that
+  // parses back as a string, so the scaffolded workspace passes lint
+  // (R5b P1 major 11).
+  return stringifyYamlValue({
+    version: 1,
+    name,
+    creators: [],
+    paths: { presets: 'presets', blocks: 'blocks' },
+  });
 }
 
 /**

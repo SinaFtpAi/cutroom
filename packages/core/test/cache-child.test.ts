@@ -25,7 +25,10 @@ const childTag = process.env.CUTROOM_CACHE_CHILD_TAG ?? 'child';
 const isWriterChild = childRootDirectory !== undefined && childRootDirectory !== '';
 
 describe.skipIf(!isWriterChild)('content store concurrent writer child', () => {
-  it('writes blobs and actions into the shared store', async () => {
+  // The timeout is generous because every action commit takes the
+  // workspace cache flock (R5b P1 major 3) and two children contend
+  // for it while also paying vitest startup under suite load.
+  it('writes blobs and actions into the shared store', { timeout: 60_000 }, async () => {
     const rootDirectory = childRootDirectory ?? '';
     if (rootDirectory === '') {
       throw new Error('writer child requires CUTROOM_CACHE_CHILD_ROOT');

@@ -1,4 +1,13 @@
-import { LineCounter, isAlias, isMap, isNode, isScalar, isSeq, parseDocument } from 'yaml';
+import {
+  LineCounter,
+  isAlias,
+  isMap,
+  isNode,
+  isScalar,
+  isSeq,
+  parseDocument,
+  stringify,
+} from 'yaml';
 import type { Document, Node } from 'yaml';
 import { z } from 'zod';
 
@@ -770,6 +779,21 @@ function parseYamlText(text: string, options: NormalizedLoadOptions): ParsedYaml
 export function loadYaml(text: string, options?: LoadYamlOptions): LoadYamlParseResult {
   const parsed = parseYamlText(text, normalizeLoadOptions(options));
   return { data: parsed.data, findings: parsed.findings };
+}
+
+/**
+ * Serializes one plain value to YAML text with the `yaml` library, so
+ * strings that look like other scalars (a workspace named `123`)
+ * stay quoted strings on disk instead of becoming numbers when the
+ * file is read back (R5b P1 major 11). The result always ends with a
+ * newline.
+ *
+ * @param value - Plain JSON-shaped value to serialize.
+ * @returns The YAML document text.
+ */
+export function stringifyYamlValue(value: unknown): string {
+  const serialized = stringify(value);
+  return serialized.endsWith('\n') ? serialized : `${serialized}\n`;
 }
 
 /**

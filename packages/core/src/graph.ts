@@ -1,7 +1,7 @@
 import { suggest } from '@cutroom/schema';
 import type { ZodType } from 'zod';
 
-import { cacheKey } from './cache.js';
+import { cacheKey, normalizeRate } from './cache.js';
 import { canonicalJson } from './canonical.js';
 import type { FindingSink } from './findings.js';
 import { CutroomError, finding } from './findings.js';
@@ -106,6 +106,14 @@ export interface NodeKind<P, O extends Record<string, PortType>> {
   deterministic: boolean;
   /** True means the run stops here until the gate's file exists. */
   humanGate?: boolean;
+  /**
+   * Names the file whose appearance satisfies a human gate, read from
+   * the parsed params (the picks gate's `choicesPath`, for example).
+   * The executor hashes that file into the gate's cache key and only
+   * stops the run while it is missing (R5b P1 major 6). Absent means
+   * the gate can never be satisfied from outside the run.
+   */
+  humanGateFile?(params: P): string | undefined;
   execute(ctx: NodeContext<P>): Promise<Record<keyof O, Asset>>;
   /**
    * Extra content hashes, in order, appended to the input-port hashes
@@ -141,6 +149,13 @@ export interface CacheKeyInput {
   params: unknown;
   inputs: string[];
   tools: Record<string, string>;
+  /**
+   * Execution frame rate a node reading `ctx.rate` can observe. When
+   * present it joins the key in normalized (reduced) form, so a node
+   * never reuses a result computed at a different rate (R5b P1 major
+   * 2). Absent means the key predates rate-aware keys.
+   */
+  rate?: Rate;
 }
 
 /**
@@ -1010,6 +1025,8 @@ export interface NodeCacheSnapshot {
   extraInputHashes?: readonly string[] | undefined;
   /** Tool versions the previous run used. */
   tools: Record<string, string>;
+  /** Execution frame rate the previous run used, when recorded. */
+  rate?: Rate;
 }
 
 /**
@@ -1027,6 +1044,7 @@ export type PlanExplanationReason =
   | { kind: 'inputs-changed'; changedInputPorts: string[] }
   | { kind: 'extra-inputs-changed' }
   | { kind: 'tools-changed'; changedToolNames: string[] }
+  | { kind: 'rate-changed'; previousRate: Rate; currentRate: Rate }
   | { kind: 'ancestor-will-run'; ancestorNodeIds: string[] }
   | { kind: 'unchanged'; cacheKey: string };
 
@@ -1087,6 +1105,12 @@ export interface ExplainPlanOptions {
   extraCacheInputHashes?: Readonly<Record<string, readonly string[]>>;
   /** Nodes forced by `--force`, as a selection reports them. */
   forcedNodeIds?: readonly string[];
+  /**
+   * Current execution frame rate. When supplied it joins every
+   * computed key in normalized form and is compared with each
+   * snapshot's recorded rate (R5b P1 major 2).
+   */
+  rate?: Rate;
 }
 
 /**
@@ -1166,6 +1190,12 @@ function reasonClause(reason: PlanExplanationReason): string {
     case 'tools-changed': {
       return `tool versions changed (${reason.changedToolNames.join(', ')})`;
     }
+    case 'rate-changed': {
+      return (
+        `frame rate changed from ${String(reason.previousRate.num)}/${String(reason.previousRate.den)} ` +
+        `to ${String(reason.currentRate.num)}/${String(reason.currentRate.den)}`
+      );
+    }
     case 'ancestor-will-run': {
       return (
         `ancestor${reason.ancestorNodeIds.length === 1 ? '' : 's'} ` +
@@ -1193,7 +1223,8 @@ function reasonClause(reason: PlanExplanationReason): string {
  * @throws {CutroomError} CR-E4202 on a cyclic plan; CR-E4203 on a
  *   malformed plan; CR-E4204 on a forced node outside the plan;
  *   CR-E4401 on a node whose kind is not registered; CR-E4501 when a
- *   node's params are not plain JSON data.
+ *   node's params are not plain JSON data; CR-E4504 on an invalid
+ *   compared frame rate.
  */
 export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeExplanation[] {
   const orderedNodeIds = topologicalOrder(plan);
@@ -1286,6 +1317,16 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
           });
         }
       }
+      // A node reading ctx.rate at another rate cannot reuse the
+      // previous result, however equal its params and hashes look;
+      // ratios compare normalized, so 60/2 still matches 30/1.
+      if (options.rate !== undefined && previousSnapshot.rate !== undefined) {
+        const previousRate = normalizeRate(previousSnapshot.rate);
+        const currentRate = normalizeRate(options.rate);
+        if (previousRate.num !== currentRate.num || previousRate.den !== currentRate.den) {
+          reasons.push({ kind: 'rate-changed', previousRate, currentRate });
+        }
+      }
     }
     const willRunAncestorIds = requiredAdjacencyList(predecessorsByNode, nodeId).filter(
       (predecessorNodeId) => decisionByNodeId.get(predecessorNodeId) === 'will-run',
@@ -1311,6 +1352,7 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
     }
     // Extra hashes join after the port hashes, matching the executor.
     const extraInputHashList = options.extraCacheInputHashes?.[nodeId] ?? [];
+    const keyRate = options.rate ?? previousSnapshot?.rate;
     const computedCacheKey = allInputHashesKnown
       ? cacheKey({
           kind: spec.kind,
@@ -1318,6 +1360,7 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
           params: spec.params,
           inputs: [...currentInputHashList, ...extraInputHashList],
           tools: options.tools ?? previousSnapshot?.tools ?? {},
+          ...(keyRate === undefined ? {} : { rate: keyRate }),
         })
       : undefined;
 

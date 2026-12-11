@@ -868,6 +868,32 @@ describe('compile declared shape choices', () => {
     ]);
     expect(plan.edges).toContainEqual(['ingest:source-B', 'transcribe:source-B']);
     expect(plan.edges).toContainEqual(['align:source-B', 'cut-plan']);
+    // Fan-in: the shared chain waits for every per-source terminal,
+    // so neither used source is dropped from the target's ancestry.
+    expect(plan.edges).toContainEqual(['align:source-A', 'cut-plan']);
+    const successorsByNode = new Map<string, string[]>();
+    for (const [fromNodeId, toNodeId] of plan.edges) {
+      const successors = successorsByNode.get(fromNodeId) ?? [];
+      successors.push(toNodeId);
+      successorsByNode.set(fromNodeId, successors);
+    }
+    const reachableFrom = (startNodeId: string): Set<string> => {
+      const reached = new Set<string>([startNodeId]);
+      const pending = [startNodeId];
+      for (const currentNodeId of pending) {
+        for (const successor of successorsByNode.get(currentNodeId) ?? []) {
+          if (!reached.has(successor)) {
+            reached.add(successor);
+            pending.push(successor);
+          }
+        }
+      }
+      return reached;
+    };
+    for (const targetNodeId of plan.targets) {
+      expect(reachableFrom('ingest:source-A').has(targetNodeId)).toBe(true);
+      expect(reachableFrom('ingest:source-B').has(targetNodeId)).toBe(true);
+    }
   });
 });
 
@@ -905,7 +931,7 @@ describe('compile params carry frames for anchors, bed and skips', () => {
     });
   });
 
-  it('derives a hundredth rate for 29.97 fps', () => {
+  it('maps the NTSC alias 29.97 to the exact 30000/1001 rate', () => {
     const data = storyEditData();
     data.segments = [{ id: 'L01', source: 'A', in: 0, out: 1 }];
     const edit = EditSchema.parse(data);
@@ -920,12 +946,31 @@ describe('compile params carry frames for anchors, bed and skips', () => {
     };
     const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
     expect(planNode(plan, 'cut-plan').params).toMatchObject({
-      rate: { num: 2997, den: 100 },
+      rate: { num: 30000, den: 1001 },
       segments: [{ id: 'L01', startFrame: 0, endFrame: 29 }],
     });
   });
 
-  it('derives a thousandth rate for 23.976 fps', () => {
+  it('floors a 1001 second span to frame 30000 at the exact NTSC rate', () => {
+    const data = storyEditData();
+    data.segments = [{ id: 'L01', source: 'A', in: 0, out: 1001 }];
+    const edit = EditSchema.parse(data);
+    const resolved = resolveExamplePreset('examples/story-min');
+    const presetFormat = resolved.value.format;
+    if (presetFormat === undefined) {
+      throw new Error('story-min preset must carry a format section');
+    }
+    const preset = {
+      ...resolved,
+      value: { ...resolved.value, format: { ...presetFormat, fps: 29.97 } },
+    };
+    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    expect(planNode(plan, 'cut-plan').params).toMatchObject({
+      segments: [{ id: 'L01', startFrame: 0, endFrame: 30000 }],
+    });
+  });
+
+  it('maps the NTSC alias 23.976 to the exact 24000/1001 rate', () => {
     const data = storyEditData();
     data.segments = [{ id: 'L01', source: 'A', in: 0, out: 1 }];
     const edit = EditSchema.parse(data);
@@ -940,8 +985,28 @@ describe('compile params carry frames for anchors, bed and skips', () => {
     };
     const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
     expect(planNode(plan, 'cut-plan').params).toMatchObject({
-      rate: { num: 23976, den: 1000 },
+      rate: { num: 24000, den: 1001 },
       segments: [{ id: 'L01', startFrame: 0, endFrame: 23 }],
+    });
+  });
+
+  it('maps the NTSC alias 59.94 to the exact 60000/1001 rate', () => {
+    const data = storyEditData();
+    data.segments = [{ id: 'L01', source: 'A', in: 0, out: 1001 }];
+    const edit = EditSchema.parse(data);
+    const resolved = resolveExamplePreset('examples/story-min');
+    const presetFormat = resolved.value.format;
+    if (presetFormat === undefined) {
+      throw new Error('story-min preset must carry a format section');
+    }
+    const preset = {
+      ...resolved,
+      value: { ...resolved.value, format: { ...presetFormat, fps: 59.94 } },
+    };
+    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    expect(planNode(plan, 'cut-plan').params).toMatchObject({
+      rate: { num: 60000, den: 1001 },
+      segments: [{ id: 'L01', startFrame: 0, endFrame: 60000 }],
     });
   });
 

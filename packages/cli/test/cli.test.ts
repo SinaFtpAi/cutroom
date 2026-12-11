@@ -55,6 +55,40 @@ describe('CLI shell: help, usage errors and exit codes', () => {
     expect(captured.stdoutText().trim()).toMatch(/^\d+\.\d+\.\d+/);
   });
 
+  it('routes --json --help through the envelope instead of plain text', async () => {
+    const captured = captureCli();
+    const exitCode = await runCli(['--json', '--help'], captured.io);
+    expect(exitCode).toBe(0);
+    const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
+    expect(capturedEnvelope.ok).toBe(true);
+    expect(capturedEnvelope.command).toBe('cutroom');
+    expect(capturedEnvelope.findings).toEqual([]);
+    const result = resultRecord(capturedEnvelope);
+    expect(result.help).toBeTypeOf('string');
+    expect(result.help).toContain('Usage:');
+  });
+
+  it('routes --json --version through the envelope instead of plain text', async () => {
+    const captured = captureCli();
+    const exitCode = await runCli(['--json', '--version'], captured.io);
+    expect(exitCode).toBe(0);
+    const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
+    expect(capturedEnvelope.ok).toBe(true);
+    expect(capturedEnvelope.command).toBe('cutroom');
+    const result = resultRecord(capturedEnvelope);
+    expect(result.version).toBeTypeOf('string');
+    expect(result.version).toMatch(/^\d+\.\d+\.\d+/);
+  });
+
+  it('routes subcommand --json --help through the envelope with its command name', async () => {
+    const captured = captureCli();
+    const exitCode = await runCli(['lint', '--json', '--help'], captured.io);
+    expect(exitCode).toBe(0);
+    const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
+    expect(capturedEnvelope.command).toBe('lint');
+    expect(resultRecord(capturedEnvelope).help).toContain('Usage:');
+  });
+
   it('rejects an unknown command with usage exit 2 and a JSON envelope', async () => {
     const captured = captureCli();
     const exitCode = await runCli(['bogus-command', '--json'], captured.io);

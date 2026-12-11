@@ -47,6 +47,7 @@ export {
   CACHE_IO_CODE,
   ContentStore,
   cacheKey,
+  normalizeRate,
 } from './cache.js';
 export type {
   ActionEntry,
@@ -103,6 +104,7 @@ export {
   EXECUTOR_ARGUMENT_CODE,
   EXECUTOR_INTERRUPTED_CODE,
   EXECUTOR_NODE_FAILED_CODE,
+  EXECUTOR_PARAMS_INVALID_CODE,
   executePlan,
 } from './executor.js';
 export type { ExecutePlanOptions, RunOutcome } from './executor.js';
