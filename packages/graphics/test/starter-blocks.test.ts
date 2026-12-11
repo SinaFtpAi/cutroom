@@ -19,8 +19,9 @@ import {
  * review): twenty Cutroom-authored talking-head blocks under
  * `blocks/starter/` that discover and lint clean, carry Persian-safe
  * text variables whose defaults agree across every copy, and ship a
- * golden still each. Seek behaviour lives in `starter-motion.test.ts`
- * and the shared vm harness in `starter-harness.ts` (finding 7).
+ * golden still each. Seek behaviour lives in `starter-motion.test.ts` and
+ * `starter-numeric.test.ts`; the harnesses are `starter-harness.ts` and
+ * `starter-vm-harness.ts` (findings 7 and fix-round finding 5).
  *
  * These blocks are authored starters, not HyperFrames registry installs;
  * real registry items still arrive through `blocks add` into
@@ -151,7 +152,9 @@ describe('starter set (P5.11)', () => {
       expect(compositionText, block.name).not.toMatch(BANNED_DASH_PATTERN);
       expect(manifestText, block.name).not.toMatch(BANNED_DASH_PATTERN);
       // The per-block font copies carry an owner-and-trigger TODO (finding 6).
-      expect(compositionText, block.name).toContain('TODO(owner): dedupe per-block Vazirmatn');
+      expect(compositionText, block.name).toContain(
+        'TODO(#P5.04|lead): dedupe per-block Vazirmatn',
+      );
       const stringVariables = manifest.variables.filter((variable) => variable.type === 'string');
       expect(stringVariables.length, block.name).toBeGreaterThan(0);
       for (const variable of stringVariables) {
@@ -287,7 +290,7 @@ describe('starter set (P5.11)', () => {
     expect(noticeText).toContain('authored starter set');
     expect(noticeText).toContain('not HyperFrames registry installs');
     expect(noticeText).toContain('Vazirmatn');
-    expect(noticeText).toContain('TODO(owner): dedupe per-block Vazirmatn');
+    expect(noticeText).toContain('TODO(#P5.04|lead): dedupe per-block Vazirmatn');
   });
 
   it('keeps vendored font licences free of trailing whitespace', () => {

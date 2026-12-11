@@ -18,7 +18,7 @@ the lead to enter in plan/decisions.md.
 Each block carries its own Vazirmatn font files (Regular and Bold) under
 assets/fonts/ with the font licence text in OFL.txt. Vendoring decision:
 per-block copies are deliberate until the generator injects fonts.
-TODO(owner): dedupe per-block Vazirmatn copies; fix when the P5.04
+TODO(#P5.04|lead): dedupe per-block Vazirmatn copies; fix when the P5.04
 generator injects fonts from assets/fonts (fetched-fonts decision R-05).
 Vazirmatn, Copyright 2015 The Vazirmatn Project Authors
 (https://github.com/rastikerdar/vazirmatn), licensed under the SIL Open

@@ -49,4 +49,4 @@ Each block vendors its own Vazirmatn Regular and Bold under `assets/fonts/`
 setup fetch. This bypasses the fetched-fonts mechanism on purpose until
 the generator exists:
 
-TODO(owner): dedupe per-block Vazirmatn copies; fix when the P5.04 generator injects fonts from assets/fonts (decision R-05).
+TODO(#P5.04|lead): dedupe per-block Vazirmatn copies; fix when the P5.04 generator injects fonts from assets/fonts (decision R-05).
