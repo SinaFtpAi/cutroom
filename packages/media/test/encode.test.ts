@@ -9,6 +9,7 @@ import type { Rate } from '@cutroom/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { buildEncodeArgs, encodeMedia, isFourKInput } from '../src/encode.js';
+import type { EncodeOptions } from '../src/encode.js';
 import { probeMedia } from '../src/probe.js';
 
 /**
@@ -207,6 +208,7 @@ describe('buildEncodeArgs preset arguments', () => {
     expect(hasPair(args, '-g', '30')).toBe(true);
     expect(hasPair(args, '-frames:v', '45')).toBe(true);
     expect(hasPair(args, '-t', '1.500000')).toBe(true);
+    expect(hasPair(args, '-r', '30/1')).toBe(true);
     expect(hasPair(args, '-map_metadata', '-1')).toBe(true);
     expect(hasPair(args, '-map', '0:v:0')).toBe(true);
     expect(args).not.toContain('-threads');
@@ -298,6 +300,7 @@ describe('buildEncodeArgs preset arguments', () => {
     });
     expect(hasPair(audioOnly, '-c:a', 'pcm_f32le')).toBe(true);
     expect(audioOnly).not.toContain('-c:v');
+    expect(audioOnly).not.toContain('-r');
     expect(hasPair(audioOnly, '-frames:v', '45')).toBe(true);
     expect(hasPair(audioOnly, '-t', '1.500000')).toBe(true);
   });
@@ -531,6 +534,7 @@ describe('encodeMedia on synthetic media', () => {
       preset: 'master',
       frameCount: toFrame(45),
       frameRate: RATE_30,
+      memoryMb: 4096,
     });
     expect(result.expectedFrameCount).toBe(45);
     expect(result.actualFrameCount).toBe(45);
@@ -552,6 +556,7 @@ describe('encodeMedia on synthetic media', () => {
       preset: 'delivery',
       frameCount: toFrame(45),
       frameRate: RATE_30,
+      memoryMb: 4096,
     });
     expect(result.actualFrameCount).toBe(45);
     await expect(countVideoFrames(outputPath)).resolves.toBe(45);
@@ -595,6 +600,7 @@ describe('encodeMedia on synthetic media', () => {
       preset: 'alpha',
       frameCount: toFrame(30),
       frameRate: RATE_30,
+      memoryMb: 4096,
     });
     expect(result.actualFrameCount).toBe(30);
     await expect(countVideoFrames(outputPath)).resolves.toBe(30);
@@ -649,6 +655,7 @@ describe('encodeMedia on synthetic media', () => {
       preset: 'intermediate-pcm',
       frameCount: toFrame(45),
       frameRate: RATE_30,
+      memoryMb: 4096,
     });
     expect(result.actualFrameCount).toBe(45);
     await expect(countVideoFrames(outputPath)).resolves.toBe(45);
@@ -664,6 +671,7 @@ describe('encodeMedia on synthetic media', () => {
       preset: 'intermediate-pcm',
       frameCount: toFrame(30),
       frameRate: RATE_30,
+      memoryMb: 4096,
     });
     expect(result.actualFrameCount).toBe(30);
     expect(result.durationSeconds).toBeCloseTo(1, 6);
@@ -671,6 +679,38 @@ describe('encodeMedia on synthetic media', () => {
     expect(probe.video).toBeNull();
     expect(probe.audio?.codecName).toBe('pcm_f32le');
     expect(probe.durationSeconds).toBeCloseTo(1, 3);
+  }, 60_000);
+
+  it('converts the output rate explicitly: 24 frames at 24 fps from the 30 fps source span 1 second (finding 6)', async () => {
+    const outputPath = join(scratchDir, 'rate24-out.mp4');
+    const result = await encodeMedia({
+      inputPath: avClip,
+      outputPath,
+      preset: 'master',
+      frameCount: toFrame(24),
+      frameRate: { num: 24, den: 1 },
+      memoryMb: 4096,
+    });
+    expect(result.actualFrameCount).toBe(24);
+    expect(result.durationSeconds).toBeCloseTo(1, 6);
+    expect(hasPair(result.argv, '-r', '24/1')).toBe(true);
+    await expect(countVideoFrames(outputPath)).resolves.toBe(24);
+    const probe = await probeMedia(outputPath);
+    expect(probe.frameRate).toEqual({ num: 24, den: 1 });
+    expect(probe.durationSeconds).toBeCloseTo(1, 2);
+  }, 60_000);
+
+  it('rejects an encode with no memory cap before spawning (finding 4)', async () => {
+    const outputPath = join(scratchDir, 'nocap-out.mp4');
+    const withoutCap = {
+      inputPath: avClip,
+      outputPath,
+      preset: 'master',
+      frameCount: toFrame(30),
+      frameRate: RATE_30,
+    } as unknown as EncodeOptions;
+    await expect(rejectionCode(encodeMedia(withoutCap))).resolves.toBe('CR-E4305');
+    expect(existsSync(outputPath)).toBe(false);
   }, 60_000);
 
   it('frame count mismatch throws CR-E3101 and leaves no output or temp file', async () => {
@@ -681,6 +721,7 @@ describe('encodeMedia on synthetic media', () => {
       preset: 'master',
       frameCount: toFrame(90),
       frameRate: RATE_30,
+      memoryMb: 4096,
     });
     await expect(promise).rejects.toMatchObject({
       finding: {
@@ -701,6 +742,7 @@ describe('encodeMedia on synthetic media', () => {
       preset: 'master',
       frameCount: toFrame(15),
       frameRate: RATE_30,
+      memoryMb: 4096,
     });
     expect(result.threads).toBe(2);
     expect(hasPair(result.argv, '-threads', '2')).toBe(true);
@@ -718,6 +760,7 @@ describe('encodeMedia on synthetic media', () => {
         preset: 'master',
         frameCount: toFrame(30),
         frameRate: RATE_30,
+        memoryMb: 4096,
       }),
     );
     expect(code).toBe('CR-E3001');
@@ -735,6 +778,7 @@ describe('encodeMedia on synthetic media', () => {
         preset: 'master',
         frameCount: toFrame(30),
         frameRate: RATE_30,
+        memoryMb: 4096,
         signal: controller.signal,
       }),
     );

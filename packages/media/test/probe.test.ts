@@ -171,6 +171,7 @@ describe('parseProbeOutput', () => {
       channels: 1,
       sampleRate: 48000,
       channelLayout: 'mono',
+      durationSeconds: 1,
     });
   });
 

@@ -15,7 +15,7 @@ import {
   detectMemoryCapKind,
   isOutOfMemoryOutcome,
 } from './spawn.js';
-import type { MemoryCapKind } from './spawn.js';
+import type { MemoryCapKind, MemoryCapProbes } from './spawn.js';
 
 /**
  * LRU frame server (task P2.05, constitution C3/C9): {@link FrameServer}
@@ -137,6 +137,11 @@ export interface FrameServerOptions {
    * a call gives no signal of its own (see {@link GetFrameOptions}).
    */
   signal?: AbortSignal | undefined;
+  /**
+   * Cap availability probes, forwarded to {@link detectMemoryCapKind}
+   * per segment decode. For tests and diagnosis.
+   */
+  memoryCapProbes?: MemoryCapProbes | undefined;
 }
 
 /**
@@ -601,6 +606,9 @@ export class FrameServer {
   /** Cancellation signal for the opening probe, when given. */
   readonly #probeSignal: AbortSignal | undefined;
 
+  /** Cap availability probes for segment decodes, when given. */
+  readonly #memoryCapProbes: MemoryCapProbes | undefined;
+
   /** Shared opening probe, so concurrent first calls probe once. */
   #openPromise: Promise<void> | undefined;
 
@@ -632,6 +640,7 @@ export class FrameServer {
     );
     this.#requestedMemoryMb = memoryCapOption(options.memoryMb, path);
     this.#probeSignal = options.signal;
+    this.#memoryCapProbes = options.memoryCapProbes;
     this.memoryMb = this.#requestedMemoryMb;
   }
 
@@ -876,7 +885,26 @@ export class FrameServer {
         signal?.reason,
       );
     }
-    const capKind = await detectMemoryCapKind();
+    const capKind =
+      this.#memoryCapProbes === undefined
+        ? await detectMemoryCapKind()
+        : await detectMemoryCapKind(this.#memoryCapProbes);
+    // Frame decoding always runs capped (a default cap is set at open):
+    // when neither mechanism works, refuse before spawning instead of
+    // silently running bare ffmpeg (R5b P2 finding 4).
+    if (capKind === 'none') {
+      throw processFailedError(
+        `No memory cap mechanism is available for the requested ${String(memoryMb)} MB cap: ffmpeg.`,
+        {
+          argv: ['ffmpeg', ...args],
+          capKind,
+          memoryMb,
+          reason: 'memory-cap-unavailable',
+          segmentStartFrame: Number(segmentStartFrame),
+          segmentFrameCount,
+        },
+      );
+    }
     const capped = buildCappedCommand('ffmpeg', args, memoryMb, capKind);
     const argv = [capped.executable, ...capped.args];
     if (signalAborted(signal)) {
@@ -934,11 +962,9 @@ export class FrameServer {
         outcome.spawnErrorCause,
       );
     }
-    if (
-      (outcome.exitCode !== 0 || outcome.signal !== null) &&
-      capKind !== 'none' &&
-      isOutOfMemoryOutcome(outcome)
-    ) {
+    // `capKind` cannot be 'none' here: the decode was refused above
+    // when no cap mechanism works.
+    if ((outcome.exitCode !== 0 || outcome.signal !== null) && isOutOfMemoryOutcome(outcome)) {
       throw memoryLimitError(argv, memoryMb, capKind, outcome);
     }
     if (outcome.exitCode !== 0 || outcome.signal !== null) {

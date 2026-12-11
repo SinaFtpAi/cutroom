@@ -337,6 +337,24 @@ describe('memory caps', () => {
     expect(result.stdout).toBe('auto-ok\n');
   });
 
+  it('refuses a capped run before spawning when no cap mechanism works (finding 4)', async () => {
+    const args = nodeScript('hello', "process.stdout.write('must not run\\n');");
+    const finding = await rejectionFinding(
+      run(process.execPath, args, {
+        memoryMb: 512,
+        memoryCapProbes: {
+          systemdRunScopeWorks: () => Promise.resolve(false),
+          prlimitWorks: () => Promise.resolve(false),
+        },
+      }),
+    );
+
+    expect(finding.code).toBe('CR-E2001');
+    expect(finding.message).toContain('No memory cap mechanism is available');
+    expect(finding.data?.reason).toBe('memory-cap-unavailable');
+    expect(finding.data?.memoryMb).toBe(512);
+  });
+
   it('runs uncapped when the cap kind is forced to none', async () => {
     const args = nodeScript('hello', "process.stdout.write('uncapped-ok\\n');");
     const result = await run(process.execPath, args, {
