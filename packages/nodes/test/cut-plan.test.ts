@@ -13,6 +13,7 @@ import {
   buildCutTimeline,
   cutPlanFinding,
   cutPlanNode,
+  cutPlanParamFilePaths,
   planCutEdges,
   planSegmentEdges,
   resolveSourceDurationSeconds,
@@ -49,8 +50,12 @@ const contextRoots: string[] = [];
 
 /** Story frame rate used across the pure planner cases. */
 const RATE_25 = { num: 25, den: 1 } as const;
-/** Handles at 25 fps: 0.10 s ties to even at 2 frames, 0.20 s is 5. */
-const HANDLES = { handleInFrames: 2, handleOutFrames: 5 } as const;
+/**
+ * Handles in seconds (preset `handle_in_s` / `handle_out_s`), applied
+ * before the final frame floor/ceil (finding 3): at 25 fps these are
+ * the old 2 / 5 frame handles for the settled edges below.
+ */
+const HANDLES = { handleInSeconds: 0.1, handleOutSeconds: 0.2 } as const;
 
 /**
  * Runs one synthetic-media generation command, failing setup loudly.
@@ -254,8 +259,8 @@ describe('planSegmentEdges (pure planner)', () => {
       RATE_25,
       HANDLES,
     );
-    // Onset 0.50 floors to frame 12, minus handle 2 gives frame 10 (0.40 s);
-    // offset 2.906 ceils to frame 73, plus handle 5 gives frame 78 (3.12 s).
+    // Onset 0.50 minus the 0.10 s handle floors to frame 10 (0.40 s);
+    // offset 2.906 plus the 0.20 s handle ceils to frame 78 (3.12 s).
     expect(planned.inFrame).toBe(10);
     expect(planned.outFrame).toBe(78);
     expect(planned.firstOnsetSeconds).toBe(0.5);
@@ -264,6 +269,86 @@ describe('planSegmentEdges (pure planner)', () => {
     // onset/offset above are real measurements, never pin fallbacks.
     expect(planned.inPinned).toBe(false);
     expect(planned.outPinned).toBe(false);
+  });
+
+  it('lists distinct measured sourcePaths for the cache key (finding 1)', () => {
+    expect(cutPlanNode.paramFilePaths).toBe(cutPlanParamFilePaths);
+    expect(
+      cutPlanParamFilePaths({
+        segments: [
+          { sourcePath: '/media/a.wav' },
+          { sourcePath: '/media/b.wav' },
+          { sourcePath: '/media/a.wav' },
+          { source: 'A' },
+          { sourcePath: '' },
+          { sourcePath: 42 },
+        ],
+      }),
+    ).toEqual(['/media/a.wav', '/media/b.wav']);
+    expect(cutPlanParamFilePaths(null)).toEqual([]);
+    expect(cutPlanParamFilePaths({})).toEqual([]);
+    expect(cutPlanParamFilePaths({ segments: 'nope' })).toEqual([]);
+  });
+
+  it('applies the second handles before the frame floor (finding 3: 1.60 s onset lands at frame 37)', () => {
+    // Regression: pre-quantizing 0.10 s at 25 fps ties to even (2
+    // frames) and floor(1.60*25)-2 lands at 38; subtracting in seconds
+    // first gives floor((1.60-0.10)*25) = 37.
+    const planned = planSegmentEdges(
+      { id: 'S1', source: 'A', sourcePath: '/media/shot.wav' },
+      measurementOf(6, [
+        { startSeconds: 0, endSeconds: 1.6 },
+        { startSeconds: 3, endSeconds: 6 },
+      ]),
+      RATE_25,
+      { handleInSeconds: 0.1, handleOutSeconds: 0.2 },
+    );
+    expect(planned.inFrame).toBe(37);
+    // Offset 3.0 + 0.20 s handle ceils to frame 80.
+    expect(planned.outFrame).toBe(80);
+    // Invalid second handles refuse like invalid frame counts did.
+    for (const badHandles of [
+      { handleInSeconds: -0.1, handleOutSeconds: 0.2 },
+      { handleInSeconds: Number.NaN, handleOutSeconds: 0.2 },
+      { handleInSeconds: 0.1, handleOutSeconds: Number.POSITIVE_INFINITY },
+    ]) {
+      expect(
+        thrownError(() =>
+          planSegmentEdges(
+            { id: 'S1', source: 'A', sourcePath: '/media/shot.wav' },
+            TONE_MEASUREMENT(),
+            RATE_25,
+            badHandles,
+          ),
+        ).finding.code,
+      ).toBe('CR-E3003');
+    }
+  });
+
+  it('intersects speech with the search window before handles (finding 4)', () => {
+    // Regression: one continuous 1-9 s speech span around a 4-6 s
+    // segment must plan the window (4 s minus handle in, 6 s plus
+    // handle out), not expand to the whole span.
+    const planned = planSegmentEdges(
+      {
+        id: 'S1',
+        source: 'A',
+        sourcePath: '/media/shot.wav',
+        startFrame: 100,
+        endFrame: 150,
+      },
+      measurementOf(10, [
+        { startSeconds: 0, endSeconds: 1 },
+        { startSeconds: 9, endSeconds: 10 },
+      ]),
+      RATE_25,
+      HANDLES,
+    );
+    // (4.0 - 0.10) s floors to frame 97; (6.0 + 0.20) s ceils to 155.
+    expect(planned.inFrame).toBe(97);
+    expect(planned.outFrame).toBe(155);
+    expect(planned.firstOnsetSeconds).toBe(4);
+    expect(planned.lastOffsetSeconds).toBe(6);
   });
 
   it('reproduces the settled MMPM8985 story edges at the -40 dB floor', () => {
@@ -937,7 +1022,7 @@ describe('cut-plan node (real ffmpeg)', () => {
           endFrame: 100,
         },
       ],
-      cut: { handleInFrames: 2, handleOutFrames: 5, silenceDb: -40, silenceMinFrames: 3 },
+      cut: { handleInSeconds: 0.1, handleOutSeconds: 0.2, silenceDb: -40, silenceMinSeconds: 0.12 },
     });
     const { ctx, tmpDir, outDir } = makeContext(params, { video: fileAsset(toneWav) });
 
@@ -1016,7 +1101,7 @@ describe('cut-plan node (real ffmpeg)', () => {
           pinFrames: { inFrame: 10, outFrame: 78 },
         },
       ],
-      cut: { handleInFrames: 2, handleOutFrames: 5, silenceDb: -40, silenceMinFrames: 3 },
+      cut: { handleInSeconds: 0.1, handleOutSeconds: 0.2, silenceDb: -40, silenceMinSeconds: 0.12 },
     });
     const { ctx } = makeContext(params, { video: fileAsset(toneWav) });
 
@@ -1045,7 +1130,7 @@ describe('cut-plan node (real ffmpeg)', () => {
     const params = CutPlanParamsSchema.parse({
       rate: { num: 25, den: 1 },
       segments: [{ id: 'HEAD', source: 'A', sourcePath: headToneWav, startFrame: 0, endFrame: 50 }],
-      cut: { handleInFrames: 2, handleOutFrames: 5, silenceDb: -40, silenceMinFrames: 3 },
+      cut: { handleInSeconds: 0.1, handleOutSeconds: 0.2, silenceDb: -40, silenceMinSeconds: 0.12 },
     });
     const { ctx } = makeContext(params, { video: fileAsset(headToneWav) });
 
@@ -1069,7 +1154,7 @@ describe('cut-plan node (real ffmpeg)', () => {
     const params = CutPlanParamsSchema.parse({
       rate: { num: 25, den: 1 },
       segments: [{ id: 'L01', source: 'A', sourcePath: toneWav, startFrame: 0, endFrame: 100 }],
-      cut: { handleInFrames: 2, handleOutFrames: 5, silenceDb: -40, silenceMinFrames: 3 },
+      cut: { handleInSeconds: 0.1, handleOutSeconds: 0.2, silenceDb: -40, silenceMinSeconds: 0.12 },
     });
     const first = makeContext(params, { video: fileAsset(toneWav) });
     const firstAssets = await cutPlanNode.execute(first.ctx);
@@ -1101,7 +1186,7 @@ describe('cut-plan node (real ffmpeg)', () => {
           expect: { in: [0.5, 0.6] },
         },
       ],
-      cut: { handleInFrames: 2, handleOutFrames: 5 },
+      cut: { handleInSeconds: 0.1, handleOutSeconds: 0.2 },
     });
     const { ctx, tmpDir } = makeContext(params, { video: fileAsset(toneWav) });
 
@@ -1153,16 +1238,18 @@ describe('cut-plan node (real ffmpeg)', () => {
       cut: {
         gap: { minFrames: 3, maxFrames: 5 },
         chapterGap: { minFrames: 8, maxFrames: 10 },
-        handleInFrames: 2,
-        handleOutFrames: 5,
+        handleInSeconds: 0.1,
+        handleOutSeconds: 0.2,
         silenceDb: -40,
-        silenceMinFrames: 3,
+        silenceMinSeconds: 0.12,
         joinFadeFrames: 0,
         setupAtempo: 1,
       },
     });
     expect(params.segments[0]?.expectFrames).toEqual({ startFrame: 0, endFrame: 90 });
     expect(params.segments[0]?.pinFrames).toEqual({ inFrame: 1, outFrame: 89 });
-    expect(params.cut.handleInFrames).toBe(2);
+    expect(params.cut.handleInSeconds).toBe(0.1);
+    expect(params.cut.handleOutSeconds).toBe(0.2);
+    expect(params.cut.silenceMinSeconds).toBe(0.12);
   });
 });

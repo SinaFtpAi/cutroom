@@ -386,10 +386,10 @@ describe('story pipeline (P3.08)', () => {
             { id: 'L02', source: 'A', ...SEGMENT_TWO },
           ],
           cut: {
-            handleInFrames: 3,
-            handleOutFrames: 6,
+            handleInSeconds: 0.1,
+            handleOutSeconds: 0.2,
             silenceDb: -40,
-            silenceMinFrames: 4,
+            silenceMinSeconds: 0.12,
             highpassHz: 100,
           },
         }),
