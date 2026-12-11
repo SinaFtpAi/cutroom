@@ -413,6 +413,7 @@ describe('compile path resolution', () => {
     });
     expect(paramsOf('picks')).toMatchObject({
       choicesPath: join(editDir, 'edit/choices.json'),
+      reelRoot: editDir,
     });
   });
 

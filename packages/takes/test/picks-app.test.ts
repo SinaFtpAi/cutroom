@@ -9,11 +9,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import type { PicksManifest, TakesDocument, TimedWord } from '../src/index.js';
 import {
+  PICKS_CLIP_MEMORY_MB,
+  assertSub4kProxy,
   buildPicksManifest,
   createPicksCommandRunner,
   execPicksCommand,
   manifestClipFiles,
   probeProxyDurationSeconds,
+  probeProxyMedia,
   prunePicksClips,
   readChoicesText,
   renderChoicesTable,
@@ -532,6 +535,71 @@ describe('clips (P4.02)', () => {
     }
   });
 
+  it('refuses a 4K proxy before rendering clips from it', async () => {
+    // The picker declares no 4K decoder, so a 4K proxy must be
+    // refused (CR-E3701) instead of decoding 4K streams uncapped;
+    // either dimension reaching 4K qualifies.
+    const refused = thrownFinding(() => {
+      assertSub4kProxy({ width: 3840, height: 2160 }, '/reel/proxy.mp4');
+    });
+    expect(refused.code).toBe('CR-E3701');
+    expect(refused.message).toContain('4K');
+    const tallRefused = thrownFinding(() => {
+      assertSub4kProxy({ width: 720, height: 2160 }, '/reel/proxy.mp4');
+    });
+    expect(tallRefused.code).toBe('CR-E3701');
+    // A sub-4K proxy (the proxy node's output) passes untouched.
+    expect(() => {
+      assertSub4kProxy({ width: 720, height: 1280 }, '/reel/proxy.mp4');
+    }).not.toThrow();
+    // The shared probe reports real dimensions for the guard.
+    const dir = scratchDir();
+    const proxyPath = join(dir, 'proxy.mp4');
+    execFileSync(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc=size=320x568:rate=10:duration=1',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:duration=1',
+        '-map',
+        '0:v',
+        '-map',
+        '1:a',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-shortest',
+        proxyPath,
+      ],
+      { stdio: 'pipe' },
+    );
+    const info = await probeProxyMedia(proxyPath);
+    expect(info.width).toBe(320);
+    expect(info.height).toBe(568);
+    expect(info.durationSeconds).toBeGreaterThan(0.5);
+  });
+
+  it('runs real picker commands through the capped media runner', async () => {
+    // execPicksCommand is the capped @cutroom/media runner at
+    // PICKS_CLIP_MEMORY_MB: a real ffmpeg answers, and a missing
+    // program still maps to CR-E2001 (never a bare execFile spawn).
+    expect(PICKS_CLIP_MEMORY_MB).toBeGreaterThan(0);
+    const version = await execPicksCommand(['ffmpeg', '-version']);
+    expect(version).toContain('ffmpeg version');
+  });
+
   it('retries a poster after an interrupted render instead of skipping a corrupt one', async () => {
     const dir = scratchDir();
     const clipsDir = join(dir, 'clips');
@@ -814,6 +882,65 @@ describe('picks server (P4.02)', () => {
         expect(secondBind.finding.code).toBe('CR-E4307');
         expect(secondBind.finding.hint).toContain('--status');
       }
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('refuses non-loopback Host on every GET and serves only manifest clips', async () => {
+    const dir = scratchDir();
+    const clipsDir = join(dir, 'clips');
+    mkdirSync(clipsDir, { recursive: true });
+    const manifest = testManifest();
+    const clipName = manifest.lines[0]?.takes[0]?.clip_name ?? '';
+    writeFileSync(join(clipsDir, clipName), 'clip-bytes');
+    // Pattern-shaped but never listed by this manifest: must stay private.
+    const unlistedName = '1-09-000100-000200.mp4';
+    writeFileSync(join(clipsDir, unlistedName), 'planted-bytes');
+    const server = await startPicksServer({
+      manifest,
+      clipsDir,
+      choicesPath: join(dir, 'choices.json'),
+      port: 0,
+      takesHash: 'a'.repeat(64),
+      instanceId: 'test-instance-id',
+    });
+    try {
+      const rawGet = (path: string, host: string): Promise<number> =>
+        new Promise((resolvePromise, rejectPromise) => {
+          const request = httpRequest(
+            { host: '127.0.0.1', port: server.port, path, method: 'GET', headers: { Host: host } },
+            (response) => {
+              response.resume();
+              response.on('end', () => {
+                resolvePromise(response.statusCode ?? 0);
+              });
+            },
+          );
+          request.on('error', rejectPromise);
+          request.end();
+        });
+      // DNS rebinding reaches the server under the attacker's host:
+      // every read route refuses it before routing, not just POSTs.
+      for (const path of ['/', '/health', '/choices.json', `/clips/${clipName}`]) {
+        expect(await rawGet(path, 'evil.example'), path).toBe(400);
+      }
+      // Loopback reads still work, and /health proves this instance.
+      const health = await fetch(`${server.url}/health`);
+      expect(health.status).toBe(200);
+      expect(await health.json()).toMatchObject({
+        ok: true,
+        port: server.port,
+        pid: process.pid,
+        instanceId: 'test-instance-id',
+        takesHash: 'a'.repeat(64),
+      });
+      const listed = await fetch(`${server.url}/clips/${clipName}`);
+      expect(listed.status).toBe(200);
+      expect(await listed.text()).toBe('clip-bytes');
+      // A pattern-matching but unlisted clip file is never served.
+      const unlisted = await fetch(`${server.url}/clips/${unlistedName}`);
+      expect(unlisted.status).toBe(404);
     } finally {
       await server.close();
     }

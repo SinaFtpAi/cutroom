@@ -116,5 +116,6 @@ export {
   ScriptPartSchema,
   expandScriptLines,
   normalizeScriptEntries,
+  pickerLineId,
 } from './script.js';
 export type { ScriptEntry, ScriptFile, ScriptLine, ScriptLineId, ScriptPart } from './script.js';

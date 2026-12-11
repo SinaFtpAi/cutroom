@@ -17,6 +17,7 @@ import {
   writePicksServerState,
 } from '../src/commands/picks.js';
 import {
+  acquirePicksServerLock,
   probePicksServerHealth,
   removePicksServerState,
   spawnManagedPicksServer,
@@ -477,6 +478,146 @@ describe('cutroom picks --status and --open (P4.02)', () => {
     expect(outcome.humanLines?.join('\n')).toContain('starting');
   });
 
+  it('two concurrent --open calls spawn exactly one server', async () => {
+    const { reelDir } = writeReel(validChoices());
+    let spawnCount = 0;
+    const { deps } = fakeDeps({
+      isProcessAlive: () => true,
+      startManagedServer: async (request) => {
+        spawnCount += 1;
+        // Simulate a slow first startup: without the ownership lock
+        // the second --open would also pass the absent check here
+        // and spawn a duplicate rendering the same clips.
+        await new Promise<void>((resolvePromise) => {
+          setTimeout(resolvePromise, 200);
+        });
+        const state = {
+          pid: process.pid,
+          port: 18768,
+          url: 'http://127.0.0.1:18768',
+          takesPath: request.takesPath,
+          choicesPath: join(request.reelDir, 'edit', 'choices.json'),
+          takesHash: hashTakesDocumentText(TAKES_YAML),
+          ...(request.instanceId === undefined ? {} : { instanceId: request.instanceId }),
+        };
+        await writePicksServerState(reelDir, state);
+        return state;
+      },
+    });
+    const [first, second] = await Promise.all([
+      picksCommand({ path: reelDir, open: true }, contextFor(reelDir), deps),
+      picksCommand({ path: reelDir, open: true }, contextFor(reelDir), deps),
+    ]);
+    expect(spawnCount).toBe(1);
+    expect(first.findings).toEqual([]);
+    expect(second.findings).toEqual([]);
+    const reusedFlags = [first.result, second.result]
+      .map((result) => (result as { reused?: boolean }).reused)
+      .sort();
+    expect(reusedFlags).toEqual([false, true]);
+  });
+
+  it('keeps server state another instance owns during cleanup', async () => {
+    const { reelDir } = writeReel();
+    await writePicksServerState(reelDir, {
+      pid: process.pid,
+      port: 18768,
+      url: 'http://127.0.0.1:18768',
+      takesPath: join(reelDir, 'edit', 'takes.yaml'),
+      choicesPath: join(reelDir, 'edit', 'choices.json'),
+      instanceId: 'owner-instance',
+    });
+    const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
+    // A cleanup naming a different instance (recycled pid) must not
+    // delete the current owner's record; only its own instance may.
+    await removePicksServerState(reelDir, process.pid, 'other-instance');
+    expect(existsSync(statePath)).toBe(true);
+    await removePicksServerState(reelDir, process.pid, 'owner-instance');
+    expect(existsSync(statePath)).toBe(false);
+  });
+
+  it('health answers prove the recorded instance before reuse', async () => {
+    const { reelDir } = writeReel();
+    let payload: Record<string, unknown> = {};
+    const fakeServer = createServer((_request, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(`${JSON.stringify(payload)}\n`);
+    });
+    await new Promise<void>((resolvePromise) => {
+      fakeServer.listen(0, '127.0.0.1', resolvePromise);
+    });
+    try {
+      const address = fakeServer.address();
+      if (address === null || typeof address === 'string') {
+        throw new Error('fake health server has no port');
+      }
+      const state = {
+        pid: process.pid,
+        port: address.port,
+        url: `http://127.0.0.1:${String(address.port)}`,
+        takesPath: join(reelDir, 'edit', 'takes.yaml'),
+        choicesPath: join(reelDir, 'edit', 'choices.json'),
+        takesHash: hashTakesDocumentText(TAKES_YAML),
+        instanceId: 'owner-instance',
+      };
+      // Wrong instance on the port: never the recorded server.
+      payload = {
+        ok: true,
+        port: address.port,
+        pid: process.pid,
+        instanceId: 'someone-else',
+        takesHash: state.takesHash,
+      };
+      expect(await probePicksServerHealth(state)).toBeUndefined();
+      // Right instance but a recycled pid: still not proven.
+      payload = {
+        ok: true,
+        port: address.port,
+        pid: process.pid + 4242,
+        instanceId: 'owner-instance',
+        takesHash: state.takesHash,
+      };
+      expect(await probePicksServerHealth(state)).toBeUndefined();
+      // The recorded instance itself answers with its hash.
+      payload = {
+        ok: true,
+        port: address.port,
+        pid: process.pid,
+        instanceId: 'owner-instance',
+        takesHash: state.takesHash,
+      };
+      expect(await probePicksServerHealth(state)).toBe(state.takesHash);
+    } finally {
+      await new Promise<void>((resolvePromise) => {
+        fakeServer.close(() => {
+          resolvePromise();
+        });
+      });
+    }
+  });
+
+  it('the reel ownership lock admits one startup at a time', async () => {
+    const { reelDir } = writeReel();
+    const first = await acquirePicksServerLock(reelDir);
+    const controller = new AbortController();
+    setTimeout(() => {
+      controller.abort();
+    }, 80);
+    const blocked = await acquirePicksServerLock(reelDir, {
+      signal: controller.signal,
+      isProcessAlive: () => true,
+    }).catch((error: unknown) => error);
+    expect(blocked).toBeInstanceOf(CutroomError);
+    if (blocked instanceof CutroomError) {
+      expect(blocked.finding.code).toBe('CR-E8004');
+    }
+    await first.release();
+    const second = await acquirePicksServerLock(reelDir);
+    await second.release();
+    // Releasing twice never deletes a later holder's lock file.
+    await first.release();
+  });
+
   it('surfaces a probe failure as its finding', async () => {
     const { reelDir } = writeReel(validChoices());
     const { deps } = fakeDeps({
@@ -756,6 +897,76 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
     expect(readFileSync(logPath, 'utf8')).toContain('could not spawn');
   });
 
+  it('refuses to render clips from a 4K proxy', async () => {
+    const { reelDir } = writeReel(validChoices());
+    writeRealProxy(reelDir);
+    let heavyAcquired = false;
+    const { deps } = fakeDeps({
+      probeProxyDimensions: () => Promise.resolve({ width: 3840, height: 2160 }),
+      acquireHeavyLock: () => {
+        heavyAcquired = true;
+        return Promise.resolve({ release: () => Promise.resolve() });
+      },
+    });
+    const caught = await servePicksCommand({ path: reelDir }, contextFor(reelDir), deps).catch(
+      (error: unknown) => error,
+    );
+    expect(caught).toBeInstanceOf(CutroomError);
+    if (caught instanceof CutroomError) {
+      expect(caught.finding.code).toBe('CR-E3701');
+      expect(caught.finding.message).toContain('4K');
+    }
+    // Refused before any render (and before taking the heavy lock).
+    expect(heavyAcquired).toBe(false);
+    expect(existsSync(join(reelDir, 'tmp', 'take-choice', 'clips', '1-01-001190-001620.mp4'))).toBe(
+      false,
+    );
+    expect(readPicksServerState(reelDir)).toBeUndefined();
+  });
+
+  it('holds the heavy lock across the clip render', async () => {
+    const { reelDir } = writeReel(validChoices());
+    writeRealProxy(reelDir);
+    const events: string[] = [];
+    let clipsExistedAtRelease = false;
+    const firstClipPath = join(reelDir, 'tmp', 'take-choice', 'clips', '1-01-001190-001620.mp4');
+    const { deps } = fakeDeps({
+      probeProxyDimensions: () => Promise.resolve({ width: 320, height: 568 }),
+      acquireHeavyLock: () => {
+        events.push('acquired');
+        return Promise.resolve({
+          release: () => {
+            events.push('released');
+            clipsExistedAtRelease = existsSync(firstClipPath);
+            return Promise.resolve();
+          },
+        });
+      },
+    });
+    const controller = new AbortController();
+    const serving = servePicksCommand(
+      { path: reelDir },
+      { ...contextFor(reelDir), signal: controller.signal },
+      deps,
+    );
+    try {
+      const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
+      await waitForFile(statePath);
+      while (readPicksServerState(reelDir)?.starting === true) {
+        await new Promise<void>((resolvePromise) => {
+          setTimeout(resolvePromise, 50);
+        });
+      }
+      expect(readPicksServerState(reelDir)?.starting).toBeUndefined();
+      expect(events).toEqual(['acquired', 'released']);
+      // The lock was still held when the rendered clip landed.
+      expect(clipsExistedAtRelease).toBe(true);
+    } finally {
+      controller.abort();
+      await serving.catch(() => undefined);
+    }
+  });
+
   it('--open spawns the real managed server through the bin', async () => {
     const { reelDir } = writeReel(validChoices());
     writeRealProxy(reelDir);
@@ -784,7 +995,9 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
       });
     }
     expect(existsSync(join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE))).toBe(false);
-  });
+    // The real spawn renders under the shared heavy lock, which a
+    // parallel real-world test may legitimately hold for a while.
+  }, 60_000);
 });
 
 describe('cutroom picks through runCli (P4.02)', () => {

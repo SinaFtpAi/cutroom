@@ -115,6 +115,14 @@ export interface NodeKind<P, O extends Record<string, PortType>> {
    * changing.
    */
   humanGateFile?(params: P): string;
+  /**
+   * Files named by the params whose contents feed the cache key
+   * alongside the input hashes (for example `match-takes`'
+   * `scriptPath`): editing such a file in place changes the key, so
+   * a stale cached output is never served for edited params. The
+   * executor hashes each returned path; omitted means no param files.
+   */
+  paramFilePaths?(params: P): readonly string[];
   execute(ctx: NodeContext<P>): Promise<Record<keyof O, Asset>>;
 }
 

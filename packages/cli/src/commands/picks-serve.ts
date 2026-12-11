@@ -3,12 +3,14 @@ import { existsSync, statSync } from 'node:fs';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutroomError, FileLocks, finding } from '@cutroom/core';
 import {
+  assertSub4kProxy,
   buildPicksManifest,
   execPicksCommand,
   parseTakesYaml,
   probeProxyDurationSeconds,
+  probeProxyMedia,
   prunePicksClips,
   readTranscriptWordsFile,
   renderPicksClips,
@@ -20,10 +22,13 @@ import type { PicksManifest, TakesDocument } from '@cutroom/takes';
 import type { CommandContext, CommandOutcome } from '../render.js';
 import type { PicksCommandDeps } from './picks.js';
 import {
+  PICKS_SERVER_INSTANCE_ENV,
+  acquirePicksServerLock,
   hashTakesDocumentText,
   removePicksServerState,
   writePicksServerState,
 } from './picks-server.js';
+import type { PicksServerLock } from './picks-server.js';
 
 /**
  * The serve mode of `cutroom picks` (task P4.02, split from the
@@ -244,6 +249,25 @@ async function serveMode(
   // narrowed to its initial false at the catch site.
   const startingState = { written: false };
   let handle: Awaited<ReturnType<typeof startPicksServer>> | undefined;
+  // Exclusive reel ownership before ANY rendering: an `--open` parent
+  // holds this lock and passes its instance id to this child through
+  // the environment; a directly run serve takes the lock itself.
+  // Either way exactly one startup renders clips for the reel, and
+  // the instance id ties the state record and /health to this owner.
+  const lockHolder: { value: PicksServerLock | undefined } = { value: undefined };
+  const envInstanceId = process.env[PICKS_SERVER_INSTANCE_ENV];
+  let instanceId = envInstanceId ?? '';
+  if (instanceId === '') {
+    const acquireLock =
+      deps.acquireServerLock ??
+      ((reelDir: string, lockSignal: AbortSignal | undefined) =>
+        acquirePicksServerLock(reelDir, {
+          ...(lockSignal === undefined ? {} : { signal: lockSignal }),
+          ...(deps.isProcessAlive === undefined ? {} : { isProcessAlive: deps.isProcessAlive }),
+        }));
+    lockHolder.value = await acquireLock(paths.reelDir, signal);
+    instanceId = lockHolder.value.instanceId;
+  }
   try {
     // The starting state lands right after the takes text is parsed,
     // before the probe, transcript and clips: until it exists a
@@ -263,6 +287,7 @@ async function serveMode(
           choicesPath: paths.choicesPath,
           takesHash: hashTakesDocumentText(text),
           starting: true,
+          instanceId,
         });
         startingState.written = true;
       },
@@ -292,14 +317,34 @@ async function serveMode(
     );
     await writeTextFileAtomic(join(paths.editDir, 'picks.html'), renderPicksPage(manifest));
     const proxyPath = join(paths.reelDir, document.proxy);
-    await renderPicksClips(manifest, proxyPath, clipsDir, execPicksCommand, signal);
-    await prunePicksClips(clipsDir, manifest);
+    // Machine guards for the render (constitution C9): the proxy
+    // must be sub-4K (the picker budgets no 4K decoder), and the
+    // shared heavy lock is held for the whole render+prune.
+    const probeDimensions =
+      deps.probeProxyDimensions ??
+      (async (probePath: string, probeSignal: AbortSignal | undefined) => {
+        const info = await probeProxyMedia(probePath, probeSignal);
+        return { width: info.width, height: info.height };
+      });
+    assertSub4kProxy(await probeDimensions(proxyPath, signal), proxyPath);
+    const acquireHeavy =
+      deps.acquireHeavyLock ??
+      ((lockSignal: AbortSignal | undefined) =>
+        new FileLocks().acquireHeavy(lockSignal ?? new AbortController().signal));
+    const heavyHandle = await acquireHeavy(signal);
+    try {
+      await renderPicksClips(manifest, proxyPath, clipsDir, execPicksCommand, signal);
+      await prunePicksClips(clipsDir, manifest);
+    } finally {
+      await heavyHandle.release().catch(() => undefined);
+    }
     handle = await startPicksServer({
       manifest,
       clipsDir,
       choicesPath: paths.choicesPath,
       port: document.port,
       takesHash,
+      instanceId,
     });
     await writeServerState(paths.reelDir, {
       pid: process.pid,
@@ -308,10 +353,18 @@ async function serveMode(
       takesPath: paths.takesPath,
       choicesPath: paths.choicesPath,
       takesHash,
+      instanceId,
     });
+    // Startup is complete and recorded: hand ownership back so a
+    // concurrent --open can inspect and reuse this ready server
+    // while it keeps serving.
+    if (lockHolder.value !== undefined) {
+      await lockHolder.value.release().catch(() => undefined);
+      lockHolder.value = undefined;
+    }
     await waitUntilAborted(signal);
     await handle.close();
-    await removePicksServerState(paths.reelDir, process.pid);
+    await removePicksServerState(paths.reelDir, process.pid, instanceId);
     return {
       command: 'picks',
       result: { running: false, url: handle.url },
@@ -325,9 +378,14 @@ async function serveMode(
       await handle.close().catch(() => undefined);
     }
     if (startingState.written) {
-      await removePicksServerState(paths.reelDir, process.pid).catch(() => undefined);
+      await removePicksServerState(paths.reelDir, process.pid, instanceId).catch(() => undefined);
     }
     throw error;
+  } finally {
+    if (lockHolder.value !== undefined) {
+      await lockHolder.value.release().catch(() => undefined);
+      lockHolder.value = undefined;
+    }
   }
 }
 

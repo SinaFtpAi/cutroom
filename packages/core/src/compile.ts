@@ -958,6 +958,11 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
           edit.choices === undefined
             ? resolveEditPath(editDir, 'edit/choices.json')
             : resolveEditPath(editDir, edit.choices),
+        // The takes asset reaches the gate from the executor's
+        // work/cache layout, so the reel the document's proxy
+        // resolves against is passed explicitly (the folder the
+        // edit's relative paths already resolve against).
+        reelRoot: editDir,
       };
     case 'cut-plan':
       return {

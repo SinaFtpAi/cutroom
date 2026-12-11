@@ -1,11 +1,10 @@
-import { execFile } from 'node:child_process';
 import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { CutroomError } from '@cutroom/core';
-import { probeMediaDurationSeconds } from '@cutroom/media';
+import { isFourKInput, probeMedia, probeMediaDurationSeconds, run } from '@cutroom/media';
 
-import { fileOperationError, runnerFailureError } from '../finding.js';
+import { fileOperationError, inputError, runnerFailureError } from '../finding.js';
 import { CLIP_NAME_PATTERN, manifestClipFiles } from './manifest.js';
 import type { PicksManifest } from './manifest.js';
 
@@ -42,6 +41,13 @@ const CLIP_AUDIO_BITRATE = '160k';
 const POSTER_SECONDS = '0.6';
 /** JPEG quality of poster stills (the takepick value). */
 const POSTER_QUALITY = '3';
+
+/**
+ * Memory cap in megabytes for one picker clip render, through the
+ * capped `@cutroom/media` runner (the proxy node's budget): picker
+ * renders are machine work and must never run uncapped.
+ */
+export const PICKS_CLIP_MEMORY_MB = 2048;
 
 /** Default timeout of one external program run, in milliseconds. */
 const RUNNER_TIMEOUT_MS = 600_000;
@@ -120,10 +126,12 @@ async function runOnce(
 }
 
 /**
- * Creates the real command runner with one timeout budget: it spawns
- * the program with `execFile` (no shell), capturing stdout and
- * stderr. The factory exists so tests can inject a short timeout and
- * pin the timeout branch instead of waiting out the 600 s production
+ * Creates the real command runner with one timeout budget: every
+ * program runs through the capped `@cutroom/media` runner
+ * ({@link PICKS_CLIP_MEMORY_MB}), never a bare spawn, so picker
+ * renders obey the machine guards like every other ffmpeg caller.
+ * The factory exists so tests can inject a short timeout and pin
+ * the timeout branch instead of waiting out the 600 s production
  * budget.
  *
  * @param timeoutMs - Milliseconds one program run may take before it
@@ -134,46 +142,79 @@ async function runOnce(
 export function createPicksCommandRunner(
   timeoutMs: number = RUNNER_TIMEOUT_MS,
 ): PicksCommandRunner {
-  return (command: readonly string[], signal?: AbortSignal): Promise<string> => {
+  return async (command: readonly string[], signal?: AbortSignal): Promise<string> => {
     const program = command[0] ?? '';
     const args = command.slice(1);
-    return new Promise<string>((resolvePromise, rejectPromise) => {
-      execFile(
-        program,
-        args,
-        {
-          encoding: 'utf8',
-          timeout: timeoutMs,
-          maxBuffer: 10 * 1024 * 1024,
-          ...(signal === undefined ? {} : { signal }),
-        },
-        (error, stdout, stderr) => {
-          if (error !== null) {
-            // execFile kills the program on timeout and on abort alike;
-            // the caller's signal separates the two so a timeout is
-            // CR-E2002 and an interruption CR-E4306, not a crash.
-            const execError = error as Error & { killed?: boolean };
-            const kind =
-              signal?.aborted === true
-                ? 'interrupted'
-                : execError.killed === true
-                  ? 'timeout'
-                  : 'failed';
-            rejectPromise(runnerFailureError(program, sanitizeStderrTail(stderr), error, kind));
-            return;
-          }
-          resolvePromise(stdout);
-        },
-      );
-    });
+    // One controller couples the caller's signal with this run's
+    // timeout budget into the signal the capped media runner sees,
+    // so the timeout (CR-E2002) and the caller's interrupt
+    // (CR-E4306) stay distinguishable after the runner maps both to
+    // a plain process failure.
+    const controller = new AbortController();
+    const timeoutState = { timedOut: false };
+    const onCallerAbort = (): void => {
+      controller.abort(signal?.reason);
+    };
+    if (signal?.aborted === true) {
+      controller.abort(signal.reason);
+    } else {
+      signal?.addEventListener('abort', onCallerAbort, { once: true });
+    }
+    const timer = setTimeout(() => {
+      timeoutState.timedOut = true;
+      controller.abort(new Error('picker command timed out'));
+    }, timeoutMs);
+    try {
+      const result = await run(program, args, {
+        memoryMb: PICKS_CLIP_MEMORY_MB,
+        signal: controller.signal,
+      });
+      return result.stdout;
+    } catch (error) {
+      if (signal?.aborted === true) {
+        throw runnerFailureError(program, '', error, 'interrupted');
+      }
+      if (timeoutState.timedOut) {
+        throw runnerFailureError(program, mediaStderrDetail(error), error, 'timeout');
+      }
+      // A memory-cap death (CR-E9101) keeps the media runner's own
+      // finding, cap and hint included; every other process failure
+      // is remapped to the picks runner shape (install hint) once.
+      if (error instanceof CutroomError && error.finding.code !== 'CR-E2001') {
+        throw error;
+      }
+      throw runnerFailureError(program, mediaStderrDetail(error), error, 'failed');
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onCallerAbort);
+    }
   };
 }
 
 /**
- * The real command runner at the production timeout: spawns the
- * program with `execFile` (no shell), capturing stdout and stderr. A
- * failure is wrapped once with a sanitized stderr tail and the
- * ffmpeg install hint, under the code that names the failure kind.
+ * Extracts a sanitized stderr detail from a media-runner failure, whose
+ * finding data carries the stderr tail lines.
+ *
+ * @param error - The caught runner failure.
+ * @returns The sanitized tail, empty when the failure kept none.
+ */
+function mediaStderrDetail(error: unknown): string {
+  if (error instanceof CutroomError) {
+    const tail = error.finding.data?.stderrTail;
+    if (Array.isArray(tail)) {
+      return sanitizeStderrTail(tail.map((line) => String(line)).join('\n'));
+    }
+    return sanitizeStderrTail(error.finding.message);
+  }
+  return '';
+}
+
+/**
+ * The real command runner at the production timeout: runs the
+ * program through the capped media runner. A failure is wrapped
+ * once with a sanitized stderr tail and the ffmpeg install hint,
+ * under the code that names the failure kind (a memory-cap death
+ * keeps the media runner's `CR-E9101`).
  *
  * @param command - Program and arguments, program first.
  * @param signal - Cancellation signal; an aborted run kills the program.
@@ -207,6 +248,62 @@ export async function probeProxyDurationSeconds(
   signal?: AbortSignal,
 ): Promise<number> {
   return probeMediaDurationSeconds(proxyPath, signal === undefined ? {} : { signal });
+}
+
+/** The proxy facts the picker render guards need: dimensions and duration. */
+export interface ProxyMediaInfo {
+  /** Coded proxy width in pixels, or null when the proxy has no video. */
+  width: number | null;
+  /** Coded proxy height in pixels, or null when the proxy has no video. */
+  height: number | null;
+  /** Proxy duration in seconds. */
+  durationSeconds: number;
+}
+
+/**
+ * Probes a proxy's dimensions and duration through the shared media
+ * probe, so the serve path can enforce the 4K decoder budget before
+ * rendering any clip from it.
+ *
+ * @param proxyPath - The proxy video file.
+ * @param signal - Cancellation signal for the probe, when wired.
+ * @returns The proxy dimensions and duration.
+ * @throws {CutroomError} `CR-E3001`/`CR-E3002` from the shared probe;
+ *   `CR-E3701` when the proxy has video dimensions but no duration.
+ */
+export async function probeProxyMedia(
+  proxyPath: string,
+  signal?: AbortSignal,
+): Promise<ProxyMediaInfo> {
+  const probe = await probeMedia(proxyPath, signal === undefined ? {} : { signal });
+  if (probe.durationSeconds === null) {
+    throw inputError(`The proxy ${proxyPath} has no readable duration.`, { path: proxyPath });
+  }
+  return { width: probe.width, height: probe.height, durationSeconds: probe.durationSeconds };
+}
+
+/**
+ * Enforces the 4K decoder budget for picker clip renders: the picker
+ * declares no 4K decoder, so its proxy must be sub-4K (the proxy
+ * node's output always is). A 4K proxy is refused before any render
+ * instead of decoding 4K streams the machine guard never budgeted.
+ *
+ * @param info - Probed proxy dimensions.
+ * @param proxyPath - The proxy video file, named in the refusal.
+ * @throws {CutroomError} `CR-E3701` when either dimension reaches 4K.
+ */
+export function assertSub4kProxy(
+  info: Pick<ProxyMediaInfo, 'width' | 'height'>,
+  proxyPath: string,
+): void {
+  if (isFourKInput(info.width, info.height)) {
+    throw inputError(
+      `The picker proxy ${proxyPath} is 4K (${String(info.width)}x${String(info.height)}), so rendering preview clips from it would exceed the decoder budget.`,
+      { path: proxyPath, width: info.width, height: info.height },
+      undefined,
+      'Use a sub-4K proxy (the proxy node output), then run cutroom picks --open again.',
+    );
+  }
 }
 
 /**

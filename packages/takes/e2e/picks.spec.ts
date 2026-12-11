@@ -1,5 +1,13 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -290,4 +298,285 @@ test('cutroom picks --read validates the saved choices past the gate', async () 
   // Line 1 is now the typed other range 1.20 to 2.10: length 0.90.
   expect(read.stdout).toContain('0.90');
   expect(read.stdout).toContain('full frame this time');
+});
+
+test('a saved custom range restores with its exact values', async ({ page }) => {
+  await page.goto(serverUrl, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#line-1')).toBeVisible();
+  await page.locator('input[name="1"][value="other"]').check();
+  await page.locator('#other-1').fill('1.234 - 2.345');
+  await page.getByRole('button', { name: 'Save choices' }).click();
+  await expect(page.locator('#status')).toHaveText('All 2 lines saved');
+
+  const saved = JSON.parse(readFileSync(join(reelDir, 'edit', 'choices.json'), 'utf8')) as {
+    lines: Record<string, { start?: number; end?: number }>;
+  };
+  expect(saved.lines['1']).toMatchObject({ start: 1.234, end: 2.345 });
+
+  // Reload: the restore must show 1.234 exactly, never the
+  // two-decimal rounding the clock format would produce (1.23).
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#other-1')).toHaveValue('1.234 - 2.345');
+});
+
+test('a saved take whose range no longer matches is flagged stale', async ({ page }) => {
+  // Simulate a rematch: take 1 now covers different footage than the
+  // saved choice recorded, so restoring by number alone would
+  // silently point the choice at the wrong range.
+  writeFileSync(
+    join(reelDir, 'edit', 'choices.json'),
+    JSON.stringify({
+      lines: {
+        '1': { choice: 'take', take: 1, start: 0.5, end: 0.9, note: 'saved before rematch' },
+        '2': { choice: 'skip', note: '' },
+      },
+      answers: { layout: { options: ['split'], note: '' } },
+    }),
+  );
+  await page.goto(serverUrl, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#line-1')).toBeVisible();
+  await expect(page.locator('#status')).toContainText('no longer match');
+  await expect(page.locator('#line-1.stale-choice')).toBeVisible();
+  // The stale choice is left for reselection: the current default
+  // (take 2, the agent pick) stays selected, take 1 is not applied.
+  await expect(page.locator('input[name="1"][value="take-1"]')).not.toBeChecked();
+  await expect(page.locator('input[name="1"][value="take-2"]')).toBeChecked();
+});
+
+test('executePlan graph waits at picks, the browser saves, then the same run resumes', async ({
+  page,
+}) => {
+  // The full gate journey (finding 11): a real executePlan graph
+  // match-takes -> picks -> downstream stops waiting-human, the
+  // browser picks and saves through the real --open server, --read
+  // validates, and resuming the SAME run id finishes downstream.
+  const core = await import('../../core/src/index.js');
+  const nodes = await import('../../nodes/src/index.js');
+  const graphReel = mkdtempSync(join(tmpdir(), 'cutroom-picks-graph-e2e-'));
+  let graphPid = 0;
+  try {
+    const graphEditDir = join(graphReel, 'edit');
+    mkdirSync(graphEditDir, { recursive: true });
+    mkdirSync(join(graphReel, 'transcripts'), { recursive: true });
+    mkdirSync(join(graphReel, 'tmp', 'take-choice'), { recursive: true });
+    copyFileSync(
+      join(reelDir, 'tmp', 'take-choice', 'proxy.mp4'),
+      join(graphReel, 'tmp', 'take-choice', 'proxy.mp4'),
+    );
+    const scriptPath = join(graphEditDir, 'script.yaml');
+    writeFileSync(
+      scriptPath,
+      '- id: "1"\n  text: "First fixture line"\n- id: "2"\n  text: "Second fixture line"\n',
+    );
+    const wordsPath = join(graphReel, 'transcripts', 'TEST.json');
+    writeFileSync(
+      wordsPath,
+      JSON.stringify({
+        words: [
+          { text: 'First', start: 1.0, end: 1.3 },
+          { text: 'fixture', start: 1.4, end: 1.7 },
+          { text: 'line', start: 1.8, end: 2.1 },
+          { text: 'First', start: 3.0, end: 3.3 },
+          { text: 'fixture', start: 3.4, end: 3.7 },
+          { text: 'line', start: 3.8, end: 4.1 },
+          { text: 'Second', start: 5.0, end: 5.3 },
+          { text: 'fixture', start: 5.4, end: 5.7 },
+          { text: 'line', start: 5.8, end: 6.1 },
+        ],
+      }),
+    );
+    const wordsAsset = {
+      key: 'graph-words',
+      type: 'words' as const,
+      path: wordsPath,
+      sha256: 'd'.repeat(64),
+      bytes: 10,
+      producedBy: { node: 'align', kind: 'align', kindVersion: '1', inputs: [] },
+    };
+    const audioAsset = {
+      key: 'graph-audio',
+      type: 'audio' as const,
+      path: join(graphReel, 'tmp', 'take-choice', 'proxy.mp4'),
+      sha256: 'e'.repeat(64),
+      bytes: 10,
+      producedBy: { node: 'ingest', kind: 'ingest', kindVersion: '1', inputs: [] },
+    };
+    const matchNode = nodes.createMatchTakesNode({
+      bridgeRunner: (options: { outDir: string; params: Record<string, unknown> }) => {
+        mkdirSync(options.outDir, { recursive: true });
+        const params = options.params as {
+          lines: { id: string; takes: { start: number; end: number }[] }[];
+        };
+        const rows: unknown[] = [];
+        for (const line of params.lines) {
+          line.takes.forEach((take, index) => {
+            rows.push({
+              lineId: line.id,
+              takeNumber: index + 1,
+              start: take.start,
+              end: take.end,
+              score: 0.9,
+              coverage: 1,
+              silenceScore: 1,
+              repeatedPrefixWords: 0,
+              reasons: [],
+            });
+          });
+        }
+        const scoresPath = join(options.outDir, 'scores.json');
+        writeFileSync(scoresPath, JSON.stringify({ scores: rows }));
+        return Promise.resolve({
+          protocol: 1,
+          ok: true,
+          outputs: { scores: scoresPath },
+          findings: [],
+          tool_version: 'test',
+        });
+      },
+      measureSpeechBursts: () => Promise.resolve([]),
+    });
+    const executions = { count: 0 };
+    const afterKind = {
+      kind: 'after-picks-graph',
+      version: '1',
+      params: matchNode.params,
+      inputs: { choices: 'json' as const },
+      outputs: { summary: 'json' as const },
+      resources: { memoryMb: 64 },
+      deterministic: true,
+      execute(ctx: {
+        tmpDir: string;
+        inputs: Record<string, { path: string }>;
+      }): Promise<Record<'summary', never>> {
+        executions.count += 1;
+        const choicesAsset = ctx.inputs.choices;
+        if (choicesAsset === undefined) {
+          return Promise.reject(new Error('after-picks needs its choices input'));
+        }
+        const summaryPath = join(ctx.tmpDir, 'summary.json');
+        writeFileSync(summaryPath, readFileSync(choicesAsset.path, 'utf8'));
+        return Promise.resolve({
+          summary: {
+            key: core.outputAssetKey('after-node', 'summary'),
+            type: 'json',
+            path: summaryPath,
+            sha256: '0'.repeat(64),
+            bytes: 0,
+            producedBy: {
+              node: 'after-node',
+              kind: 'after-picks-graph',
+              kindVersion: '1',
+              inputs: [],
+            },
+          },
+        } as Record<'summary', never>);
+      },
+    };
+    const registry = new core.NodeKindRegistry([matchNode, nodes.createPicksNode(), afterKind]);
+    const choicesPath = join(graphEditDir, 'choices.json');
+    const graphPort = await freePort();
+    const plan = core.buildPlan(
+      [
+        {
+          id: 'match-node',
+          kind: 'match-takes',
+          params: {
+            scriptPath,
+            title: 'Graph e2e reel',
+            key: 'graph-e2e-reel',
+            port: graphPort,
+            source: 'footage/TEST.MOV',
+            proxy: 'tmp/take-choice/proxy.mp4',
+            transcript: 'transcripts/TEST.json',
+          },
+          inputs: { words: 'graph-words', audio: 'graph-audio' },
+        },
+        {
+          id: 'picks-node',
+          kind: 'picks',
+          params: { choicesPath, reelRoot: graphReel },
+          inputs: { takes: core.outputAssetKey('match-node', 'takes') },
+        },
+        {
+          id: 'after-node',
+          kind: 'after-picks-graph',
+          params: {},
+          inputs: { choices: core.outputAssetKey('picks-node', 'choices') },
+        },
+      ],
+      registry,
+      {
+        externalAssets: [
+          { key: 'graph-words', type: 'words', sha256: wordsAsset.sha256 },
+          { key: 'graph-audio', type: 'audio', sha256: audioAsset.sha256 },
+        ],
+      },
+    );
+    const workDir = join(graphReel, 'work');
+    const silentLogger = {
+      debug: (): void => undefined,
+      info: (): void => undefined,
+      warn: (): void => undefined,
+      error: (): void => undefined,
+    };
+    const runPlan = () =>
+      core.executePlan(plan, {
+        registry,
+        editDir: graphEditDir,
+        workDir,
+        runId: 'graph-resume-run',
+        cacheRootDir: join(graphReel, 'cache'),
+        jobs: 1,
+        memoryBudgetMb: 2048,
+        rate: { num: 30, den: 1 },
+        log: silentLogger,
+        inputAssets: { 'graph-words': wordsAsset, 'graph-audio': audioAsset },
+      });
+
+    // Until choices exist the executor stops at the gate and
+    // nothing downstream runs.
+    const stopped = await runPlan();
+    expect(stopped.exitCode).toBe(3);
+    expect(stopped.waitingNodeId).toBe('picks-node');
+    expect(stopped.state.nodes['picks-node']?.status).toBe('waiting-human');
+    expect(executions.count).toBe(0);
+
+    // Serve the generated takes through the real picks server.
+    copyFileSync(join(workDir, 'match-node-takes.yaml'), join(graphEditDir, 'takes.yaml'));
+    const opened = await runProgram(BIN_PATH, ['picks', graphReel, '--open'], graphReel);
+    expect(opened.exitCode, opened.stderr).toBe(0);
+    const graphStatePath = join(graphReel, '.cutroom', 'picks-server.json');
+    await waitFor(() => existsSync(graphStatePath), 'the graph picks server state');
+    const graphState = JSON.parse(readFileSync(graphStatePath, 'utf8')) as {
+      pid: number;
+      url: string;
+    };
+    graphPid = graphState.pid;
+
+    await page.goto(graphState.url, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#line-1')).toBeVisible();
+    await page.locator('input[name="1"][value="take-2"]').check();
+    await page.locator('input[name="2"][value="take-1"]').check();
+    await page.getByRole('button', { name: 'Save choices' }).click();
+    await expect(page.locator('#status')).toHaveText('All 2 lines saved');
+
+    const read = await runProgram(BIN_PATH, ['picks', graphReel, '--read'], graphReel);
+    expect(read.exitCode, read.stderr).toBe(0);
+
+    // Resume the SAME run id: the gate revalidates the browser-saved
+    // choices and the downstream node finally runs.
+    const resumed = await runPlan();
+    expect(resumed.exitCode).toBe(0);
+    expect(executions.count).toBe(1);
+    const summary = resumed.assets[core.outputAssetKey('after-node', 'summary')];
+    expect(summary).toBeDefined();
+    if (summary !== undefined) {
+      expect(readFileSync(summary.path, 'utf8')).toMatch(/"take":\s*2/);
+    }
+  } finally {
+    if (graphPid > 0) {
+      process.kill(graphPid, 'SIGTERM');
+    }
+    rmSync(graphReel, { recursive: true, force: true });
+  }
 });

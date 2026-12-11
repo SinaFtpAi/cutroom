@@ -797,6 +797,127 @@ describe('executor resource guards (P1.10)', () => {
     expect(resumed.state.nodes['after-node']?.status).toBe('done');
   });
 
+  it('folds param file contents into the cache key so an in-place edit misses', async () => {
+    const paramFilePath = join(editDirectory, 'params-note.txt');
+    writeFileSync(paramFilePath, 'first version', 'utf8');
+    const executions = { count: 0 };
+    const baseKind = fakeNodeKind(
+      'param-file-fake',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions },
+    );
+    const kind: NodeKind<unknown, Record<string, PortType>> = {
+      ...baseKind,
+      paramFilePaths: () => [paramFilePath],
+    };
+    const registry = new NodeKindRegistry([kind]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'param-node',
+          kind: 'param-file-fake',
+          params: { nodeId: 'param-node' },
+          inputs: { source: 'source-a' },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const cacheRootDirectory = join(editDirectory, 'cache-root');
+    const runOnce = (runId: string) =>
+      executePlan(plan, {
+        registry,
+        editDir: editDirectory,
+        workDir: workDirectory,
+        cacheRootDir: cacheRootDirectory,
+        runId,
+        jobs: 1,
+        memoryBudgetMb: 1024,
+        rate: { num: 30, den: 1 },
+        log: silentLogger,
+        now: () => FIXED_NOW,
+        inputAssets: externalInputAssets,
+      });
+    const first = await runOnce('param-run-1');
+    expect(executions.count).toBe(1);
+    const second = await runOnce('param-run-2');
+    expect(executions.count).toBe(1);
+    expect(second.state.nodes['param-node']?.cacheKey).toBe(
+      first.state.nodes['param-node']?.cacheKey,
+    );
+    writeFileSync(paramFilePath, 'second version', 'utf8');
+    const third = await runOnce('param-run-3');
+    expect(executions.count).toBe(2);
+    expect(third.state.nodes['param-node']?.cacheKey).not.toBe(
+      first.state.nodes['param-node']?.cacheKey,
+    );
+  });
+
+  it('binds a human gate cache key to the gate file and never publishes its action', async () => {
+    const gateFilePath = join(editDirectory, 'gate-choices.txt');
+    writeFileSync(gateFilePath, 'choices v1', 'utf8');
+    const executions = { count: 0 };
+    const baseKind = fakeNodeKind(
+      'gate-cache-fake',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions },
+    );
+    const kind: NodeKind<unknown, Record<string, PortType>> = {
+      ...baseKind,
+      humanGate: true,
+      humanGateFile: (params: unknown): string =>
+        typeof params === 'object' && params !== null && 'gatePath' in params
+          ? String(params.gatePath)
+          : '',
+    };
+    const registry = new NodeKindRegistry([kind]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'gate-node',
+          kind: 'gate-cache-fake',
+          params: { nodeId: 'gate-node', gatePath: gateFilePath },
+          inputs: { source: 'source-a' },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const cacheRootDirectory = join(editDirectory, 'cache-root');
+    const store = new ContentStore(cacheRootDirectory);
+    const runOnce = (runId: string) =>
+      executePlan(plan, {
+        registry,
+        editDir: editDirectory,
+        workDir: workDirectory,
+        cacheRootDir: cacheRootDirectory,
+        runId,
+        jobs: 1,
+        memoryBudgetMb: 1024,
+        rate: { num: 30, den: 1 },
+        log: silentLogger,
+        now: () => FIXED_NOW,
+        inputAssets: externalInputAssets,
+      });
+    const first = await runOnce('gate-run-1');
+    expect(first.exitCode).toBe(0);
+    const firstKey = first.state.nodes['gate-node']?.cacheKey ?? '';
+    expect(firstKey).toMatch(/^[0-9a-f]{64}$/);
+    // The gate output depends on the gate file, which no input hash
+    // covers: its action is never published for a stale hit to serve.
+    expect(await store.getAction(firstKey)).toBeNull();
+    writeFileSync(gateFilePath, 'choices v2', 'utf8');
+    const second = await runOnce('gate-run-2');
+    const secondKey = second.state.nodes['gate-node']?.cacheKey ?? '';
+    expect(secondKey).not.toBe(firstKey);
+    expect(executions.count).toBe(2);
+    expect(await store.getAction(secondKey)).toBeNull();
+  });
+
   it('emits node-start, node-progress and node-end progress events', async () => {
     const progressKind = fakeNodeKind(
       'progress-fake',

@@ -9,6 +9,7 @@ import type { CommandContext, CommandOutcome } from '../render.js';
 import { loadPicksFixture, resolvePicksPaths } from './picks-serve.js';
 import type { PicksPaths } from './picks-serve.js';
 import {
+  acquirePicksServerLock,
   defaultIsProcessAlive,
   hashTakesDocumentFile,
   probePicksServerHealth,
@@ -19,13 +20,17 @@ import {
 import type {
   PicksDurationProbe,
   PicksServerHealthProbe,
+  PicksServerLock,
   PicksServerRequest,
   PicksServerState,
 } from './picks-server.js';
 
 export { servePicksCommand } from './picks-serve.js';
 export {
+  PICKS_SERVER_INSTANCE_ENV,
+  PICKS_SERVER_LOCK_FILE,
   PICKS_SERVER_STATE_FILE,
+  acquirePicksServerLock,
   hashTakesDocumentText,
   readPicksServerState,
   removePicksServerState,
@@ -35,6 +40,7 @@ export {
 export type {
   PicksDurationProbe,
   PicksServerHealthProbe,
+  PicksServerLock,
   PicksServerRequest,
   PicksServerSpawnDeps,
   PicksServerState,
@@ -77,6 +83,18 @@ export interface PicksCommandDeps {
   stopProcess?: (pid: number) => void;
   /** Records managed-server state; defaults to the atomic state writer (serve mode seam). */
   writeServerState?: (reelDir: string, state: PicksServerState) => Promise<void>;
+  /** Probes the proxy dimensions for the 4K render guard; defaults to the shared media probe. */
+  probeProxyDimensions?: (
+    proxyPath: string,
+    signal: AbortSignal | undefined,
+  ) => Promise<{ width: number | null; height: number | null }>;
+  /** Takes the shared heavy lock for clip renders; defaults to the machine file lock. */
+  acquireHeavyLock?: (signal: AbortSignal | undefined) => Promise<{ release: () => Promise<void> }>;
+  /** Takes the exclusive picks-server ownership lock; defaults to the reel lock file. */
+  acquireServerLock?: (
+    reelDir: string,
+    signal: AbortSignal | undefined,
+  ) => Promise<PicksServerLock>;
 }
 
 /**
@@ -250,63 +268,103 @@ async function waitForProcessExit(
  * @param deps - Command seams.
  * @returns The outcome.
  */
-async function openOutcome(paths: PicksPaths, deps: PicksCommandDeps): Promise<CommandOutcome> {
-  const expectedHash = await currentTakesHash(paths.takesPath);
-  let inspection = await inspectPicksServer(paths, expectedHash, deps);
-  if (inspection.verdict === 'starting') {
-    // The recorded child is alive and rendering; wait for its ready
-    // state (as long as the child lives), then judge it afresh.
-    const isAlive = deps.isProcessAlive ?? defaultIsProcessAlive;
-    const startingPid = inspection.state.pid;
-    await waitForManagedPicksServer({
+async function openOutcome(
+  paths: PicksPaths,
+  deps: PicksCommandDeps,
+  signal?: AbortSignal,
+): Promise<CommandOutcome> {
+  // Exclusive reel ownership for the whole inspect/spawn/wait: two
+  // concurrent --open calls can never both pass the absent check
+  // and spawn children that render the same clips on the same port.
+  // The second waits here, then re-inspects and reuses the first's
+  // ready server.
+  const acquireLock =
+    deps.acquireServerLock ??
+    ((reelDir: string, lockSignal: AbortSignal | undefined) =>
+      acquirePicksServerLock(reelDir, {
+        ...(lockSignal === undefined ? {} : { signal: lockSignal }),
+        ...(deps.isProcessAlive === undefined ? {} : { isProcessAlive: deps.isProcessAlive }),
+      }));
+  const lock = await acquireLock(paths.reelDir, signal);
+  try {
+    const expectedHash = await currentTakesHash(paths.takesPath);
+    let inspection = await inspectPicksServer(paths, expectedHash, deps);
+    if (inspection.verdict === 'starting') {
+      // The recorded child is alive and rendering; wait for its ready
+      // state (as long as the child lives), then judge it afresh.
+      const isAlive = deps.isProcessAlive ?? defaultIsProcessAlive;
+      const startingPid = inspection.state.pid;
+      await waitForManagedPicksServer({
+        reelDir: paths.reelDir,
+        childPid: startingPid,
+        logPath: join(paths.reelDir, '.cutroom', 'picks-server.log'),
+        isChildAlive: () => isAlive(startingPid),
+        ...(inspection.state.instanceId === undefined
+          ? {}
+          : { instanceId: inspection.state.instanceId }),
+      });
+      inspection = await inspectPicksServer(paths, expectedHash, deps);
+    }
+    if (inspection.verdict === 'reusable') {
+      return {
+        command: 'picks',
+        result: {
+          running: true,
+          pid: inspection.state.pid,
+          port: inspection.state.port,
+          url: inspection.state.url,
+          reused: true,
+        },
+        findings: [],
+        humanLines: [`Picks server already running at ${inspection.state.url}.`],
+      };
+    }
+    if (inspection.verdict === 'stale') {
+      // SIGTERM only a server still proven to be the recorded instance
+      // (health answered with its pid + instance id, and the record on
+      // disk still names it): a replaced record is never signalled.
+      const current = readPicksServerState(paths.reelDir);
+      if (
+        current?.pid === inspection.state.pid &&
+        current.instanceId === inspection.state.instanceId
+      ) {
+        const stopProcess =
+          deps.stopProcess ??
+          ((pid: number): void => {
+            try {
+              process.kill(pid, 'SIGTERM');
+            } catch {
+              // Already gone: the spawn below is the recovery.
+            }
+          });
+        stopProcess(inspection.state.pid);
+        await waitForProcessExit(
+          inspection.state.pid,
+          deps.isProcessAlive ?? defaultIsProcessAlive,
+        );
+      }
+    }
+    const start = deps.startManagedServer ?? spawnManagedPicksServer;
+    const started = await start({
+      takesPath: paths.takesPath,
       reelDir: paths.reelDir,
-      childPid: startingPid,
-      logPath: join(paths.reelDir, '.cutroom', 'picks-server.log'),
-      isChildAlive: () => isAlive(startingPid),
+      instanceId: lock.instanceId,
     });
-    inspection = await inspectPicksServer(paths, expectedHash, deps);
-  }
-  if (inspection.verdict === 'reusable') {
     return {
       command: 'picks',
       result: {
         running: true,
-        pid: inspection.state.pid,
-        port: inspection.state.port,
-        url: inspection.state.url,
-        reused: true,
+        pid: started.pid,
+        port: started.port,
+        url: started.url,
+        reused: false,
       },
       findings: [],
-      humanLines: [`Picks server already running at ${inspection.state.url}.`],
+      humanLines: [`Picks page: ${started.url}`],
     };
+  } finally {
+    await lock.release().catch(() => undefined);
   }
-  if (inspection.verdict === 'stale') {
-    const stopProcess =
-      deps.stopProcess ??
-      ((pid: number): void => {
-        try {
-          process.kill(pid, 'SIGTERM');
-        } catch {
-          // Already gone: the spawn below is the recovery.
-        }
-      });
-    stopProcess(inspection.state.pid);
-    await waitForProcessExit(inspection.state.pid, deps.isProcessAlive ?? defaultIsProcessAlive);
-  }
-  const start = deps.startManagedServer ?? spawnManagedPicksServer;
-  const started = await start({ takesPath: paths.takesPath, reelDir: paths.reelDir });
-  return {
-    command: 'picks',
-    result: {
-      running: true,
-      pid: started.pid,
-      port: started.port,
-      url: started.url,
-      reused: false,
-    },
-    findings: [],
-    humanLines: [`Picks page: ${started.url}`],
-  };
 }
 
 /**
@@ -416,7 +474,7 @@ export async function picksCommand(
     if (args.read === true) {
       return await readOutcome(paths, deps, context.signal);
     }
-    return await openOutcome(paths, deps);
+    return await openOutcome(paths, deps, context.signal);
   } catch (error) {
     if (error instanceof CutroomError) {
       return { command: 'picks', findings: [error.finding] };

@@ -771,7 +771,11 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
           bytes,
         });
       }
-      if (contentStore !== undefined) {
+      // A human gate's output depends on its gate file content at
+      // run time, so its action is never published: lookup already
+      // refuses gate kinds, and publishing would only leave a stale
+      // entry keyed without the owner's latest choices.
+      if (contentStore !== undefined && kindDefinition.humanGate !== true) {
         await contentStore.putAction(nodeCacheKey, outputHashes);
       }
       await mkdir(options.workDir, { recursive: true });
@@ -838,6 +842,39 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
             throw new Error(`internal error: no resolved input "${portName}" for node "${nodeId}"`);
           }
           inputHashes.push(inputAsset.sha256);
+        }
+        // Param files (match-takes' scriptPath) and a human gate's
+        // gate file feed the cache key by content hash: neither an
+        // in-place script edit nor changed saved choices may serve a
+        // stale cached output. An unreadable param file fails the
+        // node here rather than falling back to a path-only key.
+        const paramFilePaths = kindDefinition.paramFilePaths?.(spec.params) ?? [];
+        for (const paramFilePath of paramFilePaths) {
+          let paramFileHash: { sha256: string };
+          try {
+            paramFileHash = await hashFile(resolve(paramFilePath), controller.signal);
+          } catch (error) {
+            throw nodeFailedError(
+              nodeId,
+              new Error(`could not hash param file ${paramFilePath}`, { cause: error }),
+            );
+          }
+          inputHashes.push(paramFileHash.sha256);
+        }
+        if (kindDefinition.humanGate === true) {
+          const gateFilePath = kindDefinition.humanGateFile?.(spec.params);
+          if (gateFilePath !== undefined) {
+            let gateFileHash: { sha256: string };
+            try {
+              gateFileHash = await hashFile(resolve(gateFilePath), controller.signal);
+            } catch (error) {
+              throw nodeFailedError(
+                nodeId,
+                new Error(`could not hash human gate file ${gateFilePath}`, { cause: error }),
+              );
+            }
+            inputHashes.push(gateFileHash.sha256);
+          }
         }
         nodeCacheKey = cacheKey({
           kind: spec.kind,

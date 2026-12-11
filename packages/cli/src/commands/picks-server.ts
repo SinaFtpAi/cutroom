@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync } from 'node:fs';
-import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { link, mkdir, open, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -20,6 +20,12 @@ import { z } from 'zod';
 
 /** State file of the managed picks server, under the reel's `.cutroom/` folder. */
 export const PICKS_SERVER_STATE_FILE = 'picks-server.json';
+
+/** Ownership lock file of the managed picks server, beside the state file. */
+export const PICKS_SERVER_LOCK_FILE = 'picks-server.lock';
+
+/** Environment variable carrying the startup owner's instance id to the serve child. */
+export const PICKS_SERVER_INSTANCE_ENV = 'CUTROOM_PICKS_INSTANCE_ID';
 
 /** Finding code for a file that cannot be read or written. */
 const FILE_PROBLEM_CODE = 'CR-E8004';
@@ -48,6 +54,12 @@ export interface PicksServerState {
   takesHash?: string;
   /** True while the child is still rendering clips before it listens. */
   starting?: boolean;
+  /**
+   * Instance id of the startup that owns this record: the health
+   * route reports the same id (with pid) so reuse and stop decisions
+   * act only on the recorded instance, never a recycled pid.
+   */
+  instanceId?: string;
 }
 
 /**
@@ -69,6 +81,7 @@ const PicksServerStateSchema = z.looseObject({
     .regex(/^[0-9a-f]{64}$/)
     .optional(),
   starting: z.boolean().optional(),
+  instanceId: z.string().min(1).optional(),
 });
 
 /**
@@ -91,6 +104,19 @@ export interface PicksServerRequest {
   takesPath: string;
   /** Reel folder (the parent of the folder holding takes.yaml). */
   reelDir: string;
+  /**
+   * Instance id of the startup owning the serve child (the `--open`
+   * lock holder passes its own); generated when absent.
+   */
+  instanceId?: string;
+}
+
+/** The exclusive picks-server ownership lock: one startup at a time per reel. */
+export interface PicksServerLock {
+  /** Instance id naming this lock acquisition (and the server state it starts). */
+  instanceId: string;
+  /** Frees the lock when it still carries this instance id. */
+  release: () => Promise<void>;
 }
 
 /**
@@ -140,7 +166,8 @@ export function readPicksServerState(reelDir: string): PicksServerState | undefi
   if (Number(urlPort) !== validated.data.port) {
     return undefined;
   }
-  const { pid, port, url, takesPath, choicesPath, takesHash, starting } = validated.data;
+  const { pid, port, url, takesPath, choicesPath, takesHash, starting, instanceId } =
+    validated.data;
   return {
     pid,
     port,
@@ -149,6 +176,7 @@ export function readPicksServerState(reelDir: string): PicksServerState | undefi
     choicesPath,
     ...(takesHash === undefined ? {} : { takesHash }),
     ...(starting === undefined ? {} : { starting }),
+    ...(instanceId === undefined ? {} : { instanceId }),
   };
 }
 
@@ -203,14 +231,21 @@ export async function writePicksServerState(
 
 /**
  * Removes the managed server state file when it still names the
- * given pid (a newer server may have replaced it).
+ * given pid (and, when an instance id is given, that instance: a
+ * newer server may have replaced the record, and a recycled pid
+ * must never let cleanup delete another instance's state).
  *
  * @param reelDir - Reel folder.
  * @param pid - Process id that owned the state.
+ * @param instanceId - Instance id that owned the state, when known.
  */
-export async function removePicksServerState(reelDir: string, pid: number): Promise<void> {
+export async function removePicksServerState(
+  reelDir: string,
+  pid: number,
+  instanceId?: string,
+): Promise<void> {
   const current = readPicksServerState(reelDir);
-  if (current?.pid === pid) {
+  if (current?.pid === pid && (instanceId === undefined || current.instanceId === instanceId)) {
     const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
     try {
       await rm(statePath, { force: true });
@@ -228,6 +263,140 @@ export async function removePicksServerState(reelDir: string, pid: number): Prom
         { cause: error },
       );
     }
+  }
+}
+
+/** Boundary schema for one ownership lock file body. */
+const PicksServerLockSchema = z.looseObject({
+  pid: z.number().int().positive(),
+  instanceId: z.string().min(1),
+});
+
+/** Poll interval while a live startup owns the reel. */
+const SERVER_LOCK_POLL_INTERVAL_MS = 25;
+
+/**
+ * Takes the exclusive picks-server ownership lock of one reel:
+ * exactly one startup (an `--open` parent, or a directly run serve)
+ * may inspect, render and spawn at a time, so concurrent `--open`
+ * calls can never both render the same clips or bind the same port.
+ * The lock file is created by hard-linking a fully written staging
+ * file (atomic, like the machine locks); a live holder is waited
+ * out (the signal still stops the wait), a dead holder's file is
+ * taken over only while a re-read still shows that same holder.
+ * Release unlinks only while the file still carries this instance.
+ *
+ * @param reelDir - Reel folder holding `.cutroom/`.
+ * @param options - Instance id, cancellation signal, liveness and poll seams.
+ * @returns The held lock, naming its instance id.
+ * @throws {CutroomError} `CR-E8004` when the wait is aborted or the
+ *   lock file cannot be created or removed.
+ */
+export async function acquirePicksServerLock(
+  reelDir: string,
+  options: {
+    instanceId?: string;
+    signal?: AbortSignal;
+    isProcessAlive?: (pid: number) => boolean;
+    pollIntervalMs?: number;
+  } = {},
+): Promise<PicksServerLock> {
+  const instanceId = options.instanceId ?? randomUUID();
+  const isAlive = options.isProcessAlive ?? defaultIsProcessAlive;
+  const pollIntervalMs = options.pollIntervalMs ?? SERVER_LOCK_POLL_INTERVAL_MS;
+  const lockPath = join(reelDir, '.cutroom', PICKS_SERVER_LOCK_FILE);
+  const holderRecord = `${JSON.stringify({ pid: process.pid, instanceId })}\n`;
+  const lockIoError = (message: string, cause?: unknown): CutroomError =>
+    new CutroomError(
+      finding(FILE_PROBLEM_CODE, {
+        message,
+        hint: 'Check that the reel folder is writable, then run cutroom picks --open again.',
+        location: { file: lockPath },
+        data: { path: lockPath, instanceId },
+      }),
+      cause === undefined ? undefined : { cause },
+    );
+  try {
+    await mkdir(dirname(lockPath), { recursive: true });
+  } catch (error) {
+    throw lockIoError(`The picks server lock folder for ${lockPath} could not be created.`, error);
+  }
+  for (;;) {
+    if (options.signal?.aborted === true) {
+      throw lockIoError(
+        `Waiting for the picks server lock at ${lockPath} was cancelled.`,
+        options.signal.reason,
+      );
+    }
+    const stagingPath = `${lockPath}.tmp-${String(process.pid)}-${instanceId}`;
+    try {
+      await writeFile(stagingPath, holderRecord, { flag: 'wx', encoding: 'utf8' });
+    } catch (error) {
+      throw lockIoError(`The picks server lock ${lockPath} could not be created.`, error);
+    }
+    let created = false;
+    try {
+      await link(stagingPath, lockPath);
+      created = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+        await unlink(stagingPath).catch(() => undefined);
+        throw lockIoError(`The picks server lock ${lockPath} could not be created.`, error);
+      }
+    }
+    await unlink(stagingPath).catch(() => undefined);
+    if (created) {
+      return {
+        instanceId,
+        release: async (): Promise<void> => {
+          try {
+            const current = PicksServerLockSchema.safeParse(
+              JSON.parse(await readFile(lockPath, 'utf8')) as unknown,
+            );
+            if (current.success && current.data.instanceId === instanceId) {
+              await rm(lockPath, { force: true });
+            }
+          } catch {
+            // Already gone or replaced: never delete another holder's lock.
+          }
+        },
+      };
+    }
+    // The lock is held: read its holder and wait, or take over a dead one.
+    let holder: z.infer<typeof PicksServerLockSchema> | null = null;
+    let missing = false;
+    try {
+      const parsed = PicksServerLockSchema.safeParse(
+        JSON.parse(await readFile(lockPath, 'utf8')) as unknown,
+      );
+      holder = parsed.success ? parsed.data : null;
+    } catch {
+      missing = true;
+    }
+    if (missing) {
+      continue;
+    }
+    if (holder !== null && !isAlive(holder.pid)) {
+      // Dead holder: unlink only while a re-read still shows it.
+      try {
+        const reread = PicksServerLockSchema.safeParse(
+          JSON.parse(await readFile(lockPath, 'utf8')) as unknown,
+        );
+        if (
+          reread.success &&
+          reread.data.pid === holder.pid &&
+          reread.data.instanceId === holder.instanceId
+        ) {
+          await rm(lockPath, { force: true });
+        }
+      } catch {
+        // Vanished or replaced meanwhile: the next loop retries cleanly.
+      }
+      continue;
+    }
+    await new Promise<void>((resolvePromise) => {
+      setTimeout(resolvePromise, pollIntervalMs);
+    });
   }
 }
 
@@ -269,11 +438,17 @@ export async function waitForManagedPicksServer(options: {
   logPath: string;
   isChildAlive: () => boolean;
   pollIntervalMs?: number;
+  /** When given, only the ready state of this instance counts (a recycled pid never does). */
+  instanceId?: string;
 }): Promise<PicksServerState> {
   const pollIntervalMs = options.pollIntervalMs ?? SERVER_POLL_INTERVAL_MS;
   for (;;) {
     const state = readPicksServerState(options.reelDir);
-    if (state?.pid === options.childPid && state.starting !== true) {
+    if (
+      state?.pid === options.childPid &&
+      state.starting !== true &&
+      (options.instanceId === undefined || state.instanceId === options.instanceId)
+    ) {
       return state;
     }
     if (!options.isChildAlive()) {
@@ -338,9 +513,11 @@ export async function spawnManagedPicksServer(
       { cause: error },
     );
   }
+  const instanceId = request.instanceId ?? randomUUID();
   const child = spawn(binPath, [request.takesPath], {
     detached: true,
     stdio: ['ignore', logFd, logFd],
+    env: { ...process.env, [PICKS_SERVER_INSTANCE_ENV]: instanceId },
   });
   closeSync(logFd);
   // A spawn failure (the bin missing or not executable) fires
@@ -361,6 +538,7 @@ export async function spawnManagedPicksServer(
     reelDir: request.reelDir,
     childPid,
     logPath,
+    instanceId,
     isChildAlive: () => !spawnFailed && child.exitCode === null && child.signalCode === null,
   });
 }
@@ -386,6 +564,15 @@ export async function probePicksServerHealth(state: PicksServerState): Promise<s
     // The payload must claim this port and health: any program that
     // merely answers JSON on the recorded port is not our server.
     if (payload.ok !== true || payload.port !== state.port) {
+      return undefined;
+    }
+    // When the record names an instance, the answering process must
+    // prove it is that instance (pid + instance id from /health): a
+    // recycled pid or a newer server on the port never passes.
+    if (
+      state.instanceId !== undefined &&
+      (payload.instanceId !== state.instanceId || payload.pid !== state.pid)
+    ) {
       return undefined;
     }
     return typeof payload.takesHash === 'string' ? payload.takesHash : undefined;

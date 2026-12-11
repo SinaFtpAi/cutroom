@@ -13,7 +13,7 @@ import {
   validateChoices,
   writeChoices,
 } from './choices.js';
-import { CLIP_NAME_PATTERN } from './manifest.js';
+import { CLIP_NAME_PATTERN, manifestClipFiles } from './manifest.js';
 import type { PicksManifest } from './manifest.js';
 import { readPicksPageAssets, renderPicksPage } from './page.js';
 
@@ -59,6 +59,12 @@ export interface PicksServerOptions {
   port: number;
   /** Hash of the takes document served; reported by the health route so a caller can tell a stale server from a fresh one. */
   takesHash?: string;
+  /**
+   * Instance id of this server process, reported by the health route
+   * (with the pid) so a caller can prove the answering process is the
+   * recorded instance before reusing or stopping it.
+   */
+  instanceId?: string;
 }
 
 /**
@@ -287,13 +293,24 @@ async function handleRequest(
   assets: { js: string; css: string },
   boundPort: number,
 ): Promise<void> {
+  // Loopback Host authority on EVERY request, before routing: a
+  // DNS-rebinding page reaches this server under its own host name,
+  // so no GET read (page, choices, clips, health) may answer unless
+  // the Host is the loopback address this server bound. The POST
+  // route repeats the check with Origin, as before.
+  if (request.headers.host !== `${BIND_ADDRESS}:${String(boundPort)}`) {
+    sendText(response, 400, 'host does not match this local page');
+    return;
+  }
   const route = new URL(request.url ?? '/', `http://${BIND_ADDRESS}`).pathname;
   if (request.method === 'GET') {
     if (route === '/health') {
       const body = `${JSON.stringify({
         ok: true,
         port: boundPort,
+        pid: process.pid,
         ...(options.takesHash === undefined ? {} : { takesHash: options.takesHash }),
+        ...(options.instanceId === undefined ? {} : { instanceId: options.instanceId }),
       })}\n`;
       sendText(response, 200, body, JSON_CONTENT_TYPE);
       return;
@@ -323,7 +340,10 @@ async function handleRequest(
     }
     if (route.startsWith('/clips/')) {
       const name = route.slice('/clips/'.length);
-      if (!CLIP_NAME_PATTERN.test(name)) {
+      // Only files this manifest lists are served: a pattern-shaped
+      // name alone never suffices, so a stale or planted clip file in
+      // the folder stays private to the manifest that rendered it.
+      if (!CLIP_NAME_PATTERN.test(name) || !manifestClipFiles(options.manifest).includes(name)) {
         sendText(response, 404, 'Not found');
         return;
       }

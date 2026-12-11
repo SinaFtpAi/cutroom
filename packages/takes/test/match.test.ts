@@ -458,6 +458,40 @@ describe('words not timed (audio-level bursts)', () => {
     expect(result.unassignedBursts).toEqual([]);
   });
 
+  it('assigns bursts to a single-line recording with speech but no aligned words', () => {
+    const result = matchScriptToWords(
+      [{ id: '1', text: 'سلام دنیا' }],
+      [],
+      [
+        { start: 10, end: 12 },
+        { start: 20, end: 21.5 },
+      ],
+    );
+    expect(
+      (result.lines[0]?.takes ?? [])
+        .filter((take) => take.wordsNotTimed)
+        .map((take) => [take.start, take.end]),
+    ).toEqual([
+      [10, 12],
+      [20, 21.5],
+    ]);
+    expect(result.unassignedBursts).toEqual([]);
+  });
+
+  it('preserves ambiguous bursts for review in a multi-line recording with no timed takes', () => {
+    const result = matchScriptToWords(
+      [
+        { id: 'A', text: 'alpha bravo' },
+        { id: 'B', text: 'charlie delta' },
+      ],
+      [],
+      [{ start: 10, end: 12 }],
+    );
+    expect(result.lines[0]?.takes).toEqual([]);
+    expect(result.lines[1]?.takes).toEqual([]);
+    expect(result.unassignedBursts).toEqual([{ start: 10, end: 12 }]);
+  });
+
   it('throws CR-E3701 for malformed speech bursts instead of dropping them silently', () => {
     // Bursts cross the node boundary from the audio measure; a burst with
     // impossible times is a broken input, not silence to skip (the same
@@ -684,6 +718,50 @@ describe('parseAlignedWords', () => {
     ).toBe(MATCH_INPUT_CODE);
   });
 
+  it('filters flagged zero-length unplaced aligner words and keeps timed words', () => {
+    // py/tools/align emits unplaced words with aligned=false,
+    // zero_length=true, confidence=null and start == end; they carry
+    // no usable time and must not abort matching or scoring.
+    const words = parseAlignedWords({
+      words: [
+        { text: 'سلام', start: 1, end: 1.4, aligned: true, zero_length: false, confidence: 0.9 },
+        {
+          text: 'ایمان',
+          start: 1.5,
+          end: 1.5,
+          aligned: false,
+          zero_length: true,
+          confidence: null,
+        },
+        { text: 'دنیا', start: 1.6, end: 2, aligned: true, zero_length: false },
+      ],
+    });
+    expect(words).toEqual([
+      { text: 'سلام', start: 1, end: 1.4 },
+      { text: 'دنیا', start: 1.6, end: 2 },
+    ]);
+    // Segment words follow the same rule.
+    expect(
+      parseAlignedWords({
+        segments: [
+          {
+            start: 0,
+            end: 3,
+            text: 'سلام ایمان',
+            words: [
+              { text: 'سلام', start: 1, end: 1.4 },
+              { text: 'ایمان', start: 1.5, end: 1.5, aligned: false, zero_length: true },
+            ],
+          },
+        ],
+      }),
+    ).toEqual([{ text: 'سلام', start: 1, end: 1.4 }]);
+    // An unflagged zero-length word is still malformed, not unplaced.
+    expect(
+      thrownCode(() => parseAlignedWords({ words: [{ text: 'سلام', start: 1, end: 1 }] })),
+    ).toBe(MATCH_INPUT_CODE);
+  });
+
   it('rejects malformed transcript documents with CR-E3701', () => {
     for (const document of [
       'not an object',
@@ -710,6 +788,31 @@ describe('parseScriptYaml', () => {
     expect(
       thrownCode(() => parseScriptYaml('- id: "1"\n  text: "x"\n- id: "1"\n  text: "y"\n')),
     ).toBe(MATCH_INPUT_CODE);
+  });
+
+  it('expands a merged 3+4 script id to the picker-compatible 3plus4', () => {
+    const lines = parseScriptYaml(
+      '- id: "3+4"\n  text: "merged breath"\n- id: "5"\n  text: "next"\n',
+    );
+    expect(lines.map((line) => line.id)).toEqual(['3plus4', '5']);
+    // The expanded lines build a takepick document unchanged, while a
+    // raw merged id reaching the document builder is still refused
+    // (see the takes-document tests below).
+    const document = buildTakesDocument(
+      {
+        title: 'T',
+        key: 't-1',
+        port: 8779,
+        source: 'f.mov',
+        proxy: 'p.mp4',
+        transcript: 't.json',
+        handles: 0.4,
+        regionPad: 2,
+        intro: 'Hi',
+      },
+      lines.map((line) => ({ id: line.id, script: line.text, optional: false, takes: [] })),
+    );
+    expect(document.lines.map((line) => line.id)).toEqual(['3plus4', '5']);
   });
 
   it('accepts an unquoted numeric line id and rejects a blank line', () => {

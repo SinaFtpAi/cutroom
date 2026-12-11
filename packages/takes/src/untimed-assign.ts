@@ -131,6 +131,16 @@ function bracketAnchors(
  * @returns The claiming line index, or -1.
  */
 function untimedOnlyClaimant(lines: readonly MatchedLine[], range: SpeechBurst): number {
+  // A single-line recording with speech but no timed take on its only
+  // line: every burst belongs to that line (there is nothing else it
+  // could be), even though no timed anchors bracket it. A timed
+  // single line keeps the distance rules below, so its far bursts
+  // stay unassigned; in a multi-line recording an unbracketed range
+  // stays unassigned for review instead of being guessed at a line.
+  if (lines.length === 1) {
+    const onlyLine = lines[0];
+    return onlyLine !== undefined && !onlyLine.takes.some((take) => !take.wordsNotTimed) ? 0 : -1;
+  }
   const { previousLine, previousDistance, nextLine, nextDistance } = bracketAnchors(lines, range);
   // Both anchors must exist: a range before the first timed take or
   // after the last one cannot be told from the neighbouring line's
