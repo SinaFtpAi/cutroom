@@ -17,6 +17,7 @@ from grade.pipeline import _is_four_k
 from grade.probe import (
     ColorMetadata,
     InputColourError,
+    audio_streams,
     crop_pixels,
     detect_input_colour,
     expected_transform,
@@ -25,6 +26,7 @@ from grade.probe import (
     media_duration_seconds,
     probe_color,
     skin_region_from_matte,
+    video_frame_timestamps,
 )
 from grade.rotation import display_rotation
 
@@ -102,7 +104,9 @@ def test_expected_transform_strings() -> None:
     """Each transfer family gets its Studio grade_check transform text."""
     assert expected_transform("arib-std-b67", "bt2020", "tv", {}) .startswith("HLG")
     assert expected_transform("smpte2084", "bt2020", "tv", {}).startswith("PQ")
-    assert "Camera Log" in expected_transform("unknown", "bt2020", "tv", {"x": "Apple Log"})
+    assert "Camera Log" in expected_transform(
+        "unknown", "bt2020", "tv", {"imageFormat": "Apple Log"}
+    )
     # A hyphenated bare-log tag on a bt709 file is still a log hint, so
     # the check report must not call it plain Rec.709 SDR (review
     # P4.05 finding 6): detect_input_colour already rejects it, and
@@ -199,6 +203,49 @@ def test_detect_apple_log_tag_wins_over_bare_log_hint() -> None:
     """Only an Apple Log tag proves Apple Log, even beside other hints."""
     meta = _metadata("bt709", {"imageFormat": "Apple Log", "camera": "S-Log3"})
     assert detect_input_colour(meta) == "apple-log"
+
+
+def test_detect_ignores_title_and_comment_log_words() -> None:
+    """Titles and comments are prose, never camera colour metadata.
+
+    A bt709 file titled "Weekend vlog" must still detect as rec709 (the
+    old whole-tag substring search raised the bare-log error), and a
+    comment mentioning Apple Log must not prove an Apple Log source.
+    """
+    assert detect_input_colour(_metadata("bt709", {"title": "Weekend vlog"})) == "rec709"
+    assert (
+        detect_input_colour(_metadata("bt709", {"comment": "Apple Log tutorial"})) == "rec709"
+    )
+    assert detect_input_colour(_metadata("bt709", {"title": "Apple Log"})) == "rec709"
+
+
+def test_detect_requires_exact_values_on_recognized_camera_fields() -> None:
+    """Only recognized camera/profile fields with exact values count.
+
+    Prose inside a recognized field ("my slog3 camera", "Apple Log
+    tutorial") is not an exact profile value, while the exact Apple
+    Log value on the Apple imageFormat field still detects.
+    """
+    assert detect_input_colour(_metadata("bt709", {"camera": "my slog3 camera"})) == "rec709"
+    assert (
+        detect_input_colour(_metadata("bt709", {"imageFormat": "Apple Log tutorial"}))
+        == "rec709"
+    )
+    apple = _metadata("bt709", {"com.apple.proapps.imageFormat": " Apple Log "})
+    assert detect_input_colour(apple) == "apple-log"
+
+
+def test_expected_transform_shares_the_title_safe_detection() -> None:
+    """The check report text follows the same recognized-field rule."""
+    assert expected_transform(
+        "bt709", "bt709", "tv", {"title": "Weekend vlog"}
+    ).startswith("Rec.709 SDR")
+    assert expected_transform(
+        "bt709", "bt709", "tv", {"comment": "Apple Log tutorial"}
+    ).startswith("Rec.709 SDR")
+    assert "Camera Log" in expected_transform(
+        "bt709", "bt709", "tv", {"imageFormat": "Apple Log"}
+    )
 
 
 def test_detect_pq_transfer_is_unsupported() -> None:
@@ -366,6 +413,75 @@ def test_probe_tag_only_rotation_swaps_display_dimensions(tmp_path: Path) -> Non
     assert meta.rotation == 90
     assert (meta.width, meta.height) == (64, 128)
     assert meta.tags["rotate"] == "90"
+
+
+@needs_ffmpeg
+def test_probe_carries_video_stream_index_and_every_audio_stream(tmp_path: Path) -> None:
+    """The probed picture index and each audio stream survive the probe.
+
+    The fixture orders streams audio, video, audio (absolute indexes 0,
+    1, 2): the probe must report picture stream 1 so encode and
+    measurement map that stream instead of assuming stream 0, and the
+    audio listing must carry both streams with their own codecs so the
+    encode can decide copy-or-AAC per stream.
+    """
+    path = tmp_path / "streams.mkv"
+    subprocess.run(
+        [
+            "ffmpeg", "-nostdin", "-v", "error",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:d=0.4",
+            "-f", "lavfi", "-i", "color=c=#808080:s=64x64:r=25:d=0.4",
+            "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000:d=0.4",
+            "-map", "0:a", "-map", "1:v:0", "-map", "2:a",
+            "-c:a:0", "aac", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a:1", "pcm_s16le", "-y", str(path),
+        ],
+        capture_output=True, check=True,
+    )
+    assert probe_color(path).video_stream_index == 1
+    assert audio_streams(path) == [(0, "aac"), (2, "pcm_s16le")]
+    # Measurement at the carried index reads the video stream, not the
+    # audio stream that happens to sit at stream 0.
+    stats = measure_region(path, 0.1, (16, 16, 32, 32), 8, video_stream_index=1)
+    assert stats.yavg == pytest.approx(126, abs=6)
+
+
+@needs_ffmpeg
+def test_video_frame_timestamps_stay_on_actual_video_frames(tmp_path: Path) -> None:
+    """Sample timestamps come from video frames, never container length.
+
+    A one-frame video with a two-second audio track samples its single
+    frame once; a ten-frame video samples frames 1, 4 and 8 of 25 fps
+    instead of fractions of the longer container duration.
+    """
+    one_frame = tmp_path / "one-frame.mkv"
+    subprocess.run(
+        [
+            "ffmpeg", "-nostdin", "-v", "error",
+            "-f", "lavfi", "-i", "color=c=#101010:s=64x64:r=25:d=0.04",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:d=2",
+            "-map", "0:v:0", "-map", "1:a",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+            "-y", str(one_frame),
+        ],
+        capture_output=True, check=True,
+    )
+    assert video_frame_timestamps(one_frame, (0.1, 0.5, 0.9)) == [pytest.approx(0.0)]
+
+    ten_frames = tmp_path / "ten-frames.mkv"
+    subprocess.run(
+        [
+            "ffmpeg", "-nostdin", "-v", "error",
+            "-f", "lavfi", "-i", "color=c=#101010:s=64x64:r=25:d=0.4",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:d=2",
+            "-map", "0:v:0", "-map", "1:a",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+            "-y", str(ten_frames),
+        ],
+        capture_output=True, check=True,
+    )
+    timestamps = video_frame_timestamps(ten_frames, (0.1, 0.5, 0.9))
+    assert timestamps == [pytest.approx(0.04), pytest.approx(0.16), pytest.approx(0.32)]
 
 
 def test_four_k_thread_rule_judges_display_dimensions() -> None:

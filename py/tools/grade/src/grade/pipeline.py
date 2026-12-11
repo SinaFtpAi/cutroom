@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Final
 
 from grade.lut import GradeKind, bake_lut
-from grade.probe import LOCAL_PROTOCOLS, ColorMetadata, first_audio_codec
+from grade.probe import LOCAL_PROTOCOLS, ColorMetadata, audio_streams
 
 __all__ = [
     "DENOISE_FILTER",
@@ -171,18 +171,30 @@ def run_grade_encode(
     ]
     if _is_four_k(metadata):
         command += ["-threads", "2"]
-    command += ["-i", str(source), "-map", "0:v:0"]
-    # Audio branch by codec (review P4.05 finding 5): AAC is native
-    # to the MP4 output and copies losslessly; any other codec a
-    # MOV camera records (PCM above all) can fail in ffmpeg's MP4
-    # muxer when copied, so it is re-encoded to AAC instead.
-    audio_codec = first_audio_codec(source)
-    if audio_codec is None:
+    # Map the probed picture stream by its absolute index (review
+    # finding 6): the encode must grade the stream the probe read,
+    # never a same-typed neighbour a default pick might choose.
+    command += ["-i", str(source), "-map", f"0:{metadata.video_stream_index}"]
+    # Every audio stream maps with its own codec decision (review
+    # findings 5 and 6): AAC is native to the MP4 output and copies
+    # losslessly; any other codec a MOV camera records (PCM above
+    # all) can fail in ffmpeg's MP4 muxer when copied, so it is
+    # re-encoded to AAC instead. No stream is dropped behind the first.
+    source_audio_streams = audio_streams(source)
+    if not source_audio_streams:
         command += ["-an"]
-    elif audio_codec == "aac":
-        command += ["-map", "0:a:0", "-c:a", "copy"]
     else:
-        command += ["-map", "0:a:0", "-c:a", "aac", "-b:a", _AUDIO_REENCODE_BITRATE]
+        for output_audio_index, (source_stream_index, codec_name) in enumerate(
+            source_audio_streams
+        ):
+            command += ["-map", f"0:{source_stream_index}"]
+            if codec_name == "aac":
+                command += [f"-c:a:{output_audio_index}", "copy"]
+            else:
+                command += [
+                    f"-c:a:{output_audio_index}", "aac",
+                    f"-b:a:{output_audio_index}", _AUDIO_REENCODE_BITRATE,
+                ]
     command += ["-vf", chain, "-c:v", "libx264", "-preset", "medium", "-crf", _GRADE_CRF]
     if _is_four_k(metadata):
         command += ["-threads", "2"]

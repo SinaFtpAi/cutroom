@@ -239,19 +239,29 @@ def test_check_scope_stills_move_only_after_all_timestamps_succeed(
     real_writer = check_module.write_scope_still
     calls = {"count": 0}
 
-    def failing_writer(source: Path, timestamp: float, destination: Path) -> None:
+    def failing_writer(
+        source: Path,
+        timestamp: float,
+        destination: Path,
+        *,
+        video_stream_index: int | None = None,
+    ) -> None:
         """Render stills until the third call (second timestamp), then fail.
 
         Args:
             source: Media file to render from.
             timestamp: Frame time in seconds.
             destination: PNG path to write.
+            video_stream_index: Probed picture stream index forwarded
+                to the real writer.
         """
         calls["count"] += 1
         if calls["count"] > 2:
             msg = "simulated scope-still failure on the second timestamp"
             raise RuntimeError(msg)
-        real_writer(source, timestamp, destination)
+        real_writer(
+            source, timestamp, destination, video_stream_index=video_stream_index
+        )
 
     monkeypatch.setattr(check_module, "write_scope_still", failing_writer)
     params: dict[str, Any] = {"timestampsSeconds": [0.2, 0.3], "scopeStills": True}
@@ -260,6 +270,33 @@ def test_check_scope_stills_move_only_after_all_timestamps_succeed(
         check_handler(CheckRequest.model_validate(params), request)
     out_dir = tmp_path / "out"
     assert not out_dir.exists() or list(out_dir.iterdir()) == []
+
+
+@needs_ffmpeg
+def test_check_duplicate_timestamps_publish_distinct_scope_stills(
+    tmp_path: Path, clips: dict[str, Path]
+) -> None:
+    """Duplicate timestamps get distinct stills and one staged publish.
+
+    Naming stills by timestamp alone collides when a timestamp repeats:
+    the second render overwrites the first temp file and the publish
+    move then fails partway, leaving partial results. The sample index
+    belongs in every scope filename, and both pairs plus the report
+    must land together.
+    """
+    params: dict[str, Any] = {"timestampsSeconds": [0.2, 0.2], "scopeStills": True}
+    request = _request(tmp_path, clips["dark"], clips["dark_copy"], params)
+    result = check_handler(CheckRequest.model_validate(params), request)
+
+    preview_paths = {result.outputs["previewScope0"], result.outputs["previewScope1"]}
+    final_paths = {result.outputs["finalScope0"], result.outputs["finalScope1"]}
+    assert len(preview_paths) == 2
+    assert len(final_paths) == 2
+    for output_path in [*preview_paths, *final_paths, result.outputs["report"]]:
+        assert Path(output_path).is_file()
+    report = _read_report(Path(result.outputs["report"]))
+    assert len(report["scope_pairs"]) == 2
+    assert report["scope_pairs"][0]["preview"] != report["scope_pairs"][1]["preview"]
 
 
 def test_check_handler_without_final_input_raises(tmp_path: Path, clips: dict[str, Path]) -> None:

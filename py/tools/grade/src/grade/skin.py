@@ -17,9 +17,9 @@ from grade.probe import (
     ColorMetadata,
     crop_pixels,
     measure_region,
-    media_duration_seconds,
     probe_color,
     skin_region_from_matte,
+    video_frame_timestamps,
 )
 
 __all__ = [
@@ -66,9 +66,11 @@ def skin_findings(
     if not params.skin_check:
         return []
     output_metadata = probe_color(graded_path)
-    duration = media_duration_seconds(graded_path)
-    fractions = SKIN_SAMPLE_FRACTIONS if duration > 0 else (0.0,)
-    timestamps = [duration * fraction for fraction in fractions]
+    # Actual video-frame times (review finding 7): container-length
+    # fractions land past the last frame of a one-frame clip riding a
+    # long audio track and fail the whole grade. The same exact
+    # timestamps drive the matte read below, so both measure one frame.
+    timestamps = video_frame_timestamps(graded_path, SKIN_SAMPLE_FRACTIONS)
     findings: list[Finding] = []
     matte_fallback_warned = False
     for timestamp in timestamps:
@@ -103,7 +105,13 @@ def skin_findings(
             region = CENTRE_SKIN_REGION
         region_data = {"x": region[0], "y": region[1], "width": region[2], "height": region[3]}
         crop = crop_pixels(region, output_metadata.width, output_metadata.height)
-        stats = measure_region(graded_path, timestamp, crop, output_metadata.bit_depth)
+        stats = measure_region(
+            graded_path,
+            timestamp,
+            crop,
+            output_metadata.bit_depth,
+            video_stream_index=output_metadata.video_stream_index,
+        )
         skin_luma = round(stats.yavg / 255.0, 4)
         if skin_luma < params.skin_luma_min or skin_luma > params.skin_luma_max:
             findings.append(
