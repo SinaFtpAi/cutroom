@@ -62,22 +62,34 @@ const expectedRegisteredCodes = [
 ] as const;
 
 /**
+ * Collects every source file with one extension under a directory,
+ * recursively.
+ *
+ * @param directory - Directory to walk.
+ * @param extension - File suffix to collect, such as `.ts` or `.py`.
+ * @returns Sorted absolute paths of the matching files below it.
+ */
+function collectSourceFiles(directory: string, extension: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const entryPath = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectSourceFiles(entryPath, extension));
+    } else if (entry.isFile() && entry.name.endsWith(extension)) {
+      files.push(entryPath);
+    }
+  }
+  return files.sort();
+}
+
+/**
  * Collects every TypeScript file under one directory, recursively.
  *
  * @param directory - Directory to walk.
  * @returns Sorted absolute paths of the `.ts` files below it.
  */
 function collectTypeScriptFiles(directory: string): string[] {
-  const files: string[] = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const entryPath = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...collectTypeScriptFiles(entryPath));
-    } else if (entry.isFile() && entry.name.endsWith('.ts')) {
-      files.push(entryPath);
-    }
-  }
-  return files.sort();
+  return collectSourceFiles(directory, '.ts');
 }
 
 /**
@@ -103,14 +115,44 @@ function packageSourceFiles(): string[] {
 }
 
 /**
- * Scans every package source file for finding-code literals.
+ * Collects the Python source files whose emitted finding codes the
+ * registry must cover (fix round, finding 9): every tool's `src/`
+ * tree plus the shared bridge package, test folders excluded (they
+ * legitimately carry fake codes such as `CR-I0001`).
+ *
+ * @returns Sorted absolute paths of all Python package sources.
+ */
+function pythonSourceFiles(): string[] {
+  const files: string[] = [];
+  const toolsDirectory = join(repoRoot, 'py', 'tools');
+  for (const entry of readdirSync(toolsDirectory, { withFileTypes: true })) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    const sourceDirectory = join(toolsDirectory, entry.name, 'src');
+    if (existsSync(sourceDirectory)) {
+      files.push(...collectSourceFiles(sourceDirectory, '.py'));
+    }
+  }
+  const bridgeSourceDirectory = join(repoRoot, 'py', 'cutroom_py', 'src');
+  if (existsSync(bridgeSourceDirectory)) {
+    files.push(...collectSourceFiles(bridgeSourceDirectory, '.py'));
+  }
+  return files.sort();
+}
+
+/**
+ * Scans every TypeScript and Python package source file for
+ * finding-code literals, so a code a Python tool emits over the
+ * bridge must be registered and documented exactly like a
+ * TypeScript one.
  *
  * @returns The distinct `CR-E####`, `CR-W####` and `CR-I####` codes used.
  */
 function scannedFindingCodes(): Set<string> {
   const codePattern = /CR-[EWI]\d{4}/g;
   const codes = new Set<string>();
-  for (const file of packageSourceFiles()) {
+  for (const file of [...packageSourceFiles(), ...pythonSourceFiles()]) {
     for (const match of readFileSync(file, 'utf8').matchAll(codePattern)) {
       codes.add(match[0]);
     }

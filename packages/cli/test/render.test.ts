@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { probeMedia } from '@cutroom/media';
@@ -186,5 +187,93 @@ describe('cutroom render (P3.09)', () => {
     ]);
     expect(exitCode).toBe(2);
     expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E8001');
+  });
+
+  it('refuses a reversed frame range as a usage error', async () => {
+    const { exitCode, stdout } = await runRender([
+      'render',
+      '--json',
+      editDir,
+      '--frames',
+      '40-10',
+    ]);
+    expect(exitCode).toBe(2);
+    expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E8001');
+  });
+
+  it('renders a frame range from a silent final (no-audio branch)', async () => {
+    const bareDir = makeTempDir('cutroom-render-silent-');
+    try {
+      writeWorkspaceFixture(bareDir);
+      mkdirSync(join(bareDir, 'renders'), { recursive: true });
+      const silentFinal = join(bareDir, 'renders/final.mp4');
+      const generated = spawnSync(
+        'ffmpeg',
+        [
+          '-nostdin',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=c=blue:size=320x240:rate=30:duration=2',
+          '-c:v',
+          'libx264',
+          '-pix_fmt',
+          'yuv420p',
+          '-an',
+          silentFinal,
+        ],
+        { encoding: 'utf8', timeout: 120_000 },
+      );
+      expect(generated.status, generated.stderr).toBe(0);
+      let stdout = '';
+      const exitCode = await runCli(['render', '--json', bareDir, '--frames', '10-40'], {
+        writeOut: (text: string): void => {
+          stdout += text;
+        },
+        writeErr: (): void => undefined,
+        cwd: bareDir,
+        env: {},
+        isTTY: false,
+      });
+      expect(exitCode).toBe(0);
+      const output = resultRecord(parseEnvelopeJson(stdout)).output as string;
+      const probe = await probeMedia(output);
+      expect(Number(probe.durationFrames)).toBe(30);
+      expect(probe.audio).toBeNull();
+    } finally {
+      removeTempDir(bareDir);
+    }
+  }, 180_000);
+
+  it('reports a read-only renders folder as CR-E8004 and leaves no temp file', async () => {
+    const bareDir = makeTempDir('cutroom-render-readonly-');
+    const rendersDir = join(bareDir, 'renders');
+    try {
+      writeWorkspaceFixture(bareDir);
+      mkdirSync(rendersDir, { recursive: true });
+      copyFileSync(join(editDir, 'renders/final.mp4'), join(rendersDir, 'final.mp4'));
+      chmodSync(rendersDir, 0o500);
+      let stdout = '';
+      const exitCode = await runCli(['render', '--json', bareDir], {
+        writeOut: (text: string): void => {
+          stdout += text;
+        },
+        writeErr: (): void => undefined,
+        cwd: bareDir,
+        env: {},
+        isTTY: false,
+      });
+      expect(exitCode).toBe(1);
+      expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E8004');
+      chmodSync(rendersDir, 0o700);
+      expect(readdirSync(rendersDir)).not.toContain('.render-full.mp4.tmp');
+    } finally {
+      chmodSync(rendersDir, 0o700);
+      removeTempDir(bareDir);
+    }
   });
 });

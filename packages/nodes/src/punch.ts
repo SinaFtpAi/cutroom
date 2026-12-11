@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { CutroomError, finding, frameToSeconds } from '@cutroom/core';
-import type { Asset, Frame, NodeContext, NodeKind, Rate } from '@cutroom/core';
+import type { Asset, Frame, NodeContext, NodeKind, Rate, Timeline } from '@cutroom/core';
 import {
   concat as concatFilter,
   crop as cropFilter,
@@ -21,6 +21,7 @@ import {
 import type { MediaProbe } from '@cutroom/media';
 import { z } from 'zod';
 
+import { readMeasuredTimeline, timelineVideoSpans } from './audio-chain.js';
 import {
   DURATION_DECIMALS,
   displayedSize,
@@ -109,7 +110,7 @@ const PUNCH_VIDEO_CRF = 12;
  * Version of this node kind; bumped when its output can change, and
  * part of every cache key and of each produced asset's provenance.
  */
-const PUNCH_NODE_VERSION = '2' as const;
+const PUNCH_NODE_VERSION = '3' as const;
 
 /** A rational frame rate at a params boundary, as the compiler emits it. */
 const RateSchema = z.strictObject({
@@ -191,18 +192,45 @@ export const PunchShotParamsSchema = z.strictObject({
 export type PunchShotParams = z.infer<typeof PunchShotParamsSchema>;
 
 /**
+ * One declared camera shot of the blueprint the compiler emits: the
+ * segment it belongs to and its start frame in SOURCE time, plus its
+ * zoom. With the measured timeline wired, the node derives timeline
+ * shots from this blueprint ({@link derivePunchShotsFromTimeline});
+ * it is never a timeline span itself, because measured segment edges
+ * move every span boundary.
+ */
+export const PunchDeclaredShotSchema = z.strictObject({
+  segmentId: z.string().min(1),
+  startFrame: z.number().int().nonnegative(),
+  zoom: z.number().positive().default(1),
+});
+
+/**
+ * Parsed params of one declared punch shot.
+ */
+export type PunchDeclaredShotParams = z.infer<typeof PunchDeclaredShotSchema>;
+
+/**
  * Params of the `punch` node kind: the timeline rate (falling back to
  * the node context rate when omitted), the output size and pixel
- * format, the preset unsharp, and the shots tiling the input video.
+ * format, the preset unsharp, and either the shots tiling the input
+ * video (direct callers) or the declared-shot blueprint the measured
+ * timeline derives shots from (compiled runs).
  */
-export const PunchParamsSchema = z.strictObject({
-  rate: RateSchema.optional(),
-  outputWidth: z.number().int().positive().default(1080),
-  outputHeight: z.number().int().positive().default(1920),
-  pixelFormat: z.string().min(1).default('yuv420p'),
-  unsharp: PunchUnsharpSchema.default({ ...PUNCH_DEFAULT_UNSHARP }),
-  shots: z.array(PunchShotParamsSchema).min(1),
-});
+export const PunchParamsSchema = z
+  .strictObject({
+    rate: RateSchema.optional(),
+    outputWidth: z.number().int().positive().default(1080),
+    outputHeight: z.number().int().positive().default(1920),
+    pixelFormat: z.string().min(1).default('yuv420p'),
+    unsharp: PunchUnsharpSchema.default({ ...PUNCH_DEFAULT_UNSHARP }),
+    shots: z.array(PunchShotParamsSchema).min(1).optional(),
+    declaredShots: z.array(PunchDeclaredShotSchema).optional(),
+  })
+  .refine((params) => params.shots !== undefined || (params.declaredShots?.length ?? 0) > 0, {
+    error: 'Punch params need shots or a non-empty declaredShots blueprint.',
+    path: ['shots'],
+  });
 
 /**
  * Parsed params of the `punch` node kind.
@@ -316,6 +344,115 @@ function punchFailure(
   data: Record<string, unknown>,
 ): CutroomError {
   return new CutroomError(finding(code, { message, hint, data }));
+}
+
+/**
+ * Recomputes punch shots from a measured timeline (fix round,
+ * finding 6): each measured clip starts a span at the clip's measured
+ * timeline start, and every declared camera shot strictly inside the
+ * clip's measured source range starts another span at the measured
+ * offset with its zoom. Measured edges supersede declared ones, so
+ * the result tiles the measured timeline the cut input actually has,
+ * where the declared tiling would refuse `CR-E3003` against the
+ * input's last frame. The opening span of a clip takes the zoom of
+ * the clip's first declared shot (its framing, handles included);
+ * spans for unnamed gap clips keep zoom 1 so the tiling stays exact.
+ *
+ * @param timeline - Measured cut-plan timeline document.
+ * @param declaredShots - Declared camera shots in source frames.
+ * @param expectedRate - Run rate the spans must be read at.
+ * @returns Punch shots tiling the measured timeline, centre anchors.
+ * @throws {CutroomError} CR-E3003 when the timeline has no clips, a
+ *   declared shot names a segment the timeline lacks, or the timeline
+ *   rate disagrees with `expectedRate`.
+ */
+export function derivePunchShotsFromTimeline(
+  timeline: Timeline,
+  declaredShots: readonly PunchDeclaredShotParams[],
+  expectedRate?: Rate,
+): PunchShotParams[] {
+  if (
+    expectedRate !== undefined &&
+    timeline.rate.num * expectedRate.den !== expectedRate.num * timeline.rate.den
+  ) {
+    throw punchFailure(
+      'CR-E3003',
+      `Measured timeline rate ${String(timeline.rate.num)}/${String(timeline.rate.den)} fps does not match the run rate ${String(expectedRate.num)}/${String(expectedRate.den)} fps.`,
+      'Wire the timeline the cut-plan node measured at the run frame rate, or set the run rate to the timeline rate.',
+      {
+        reason: 'timeline-rate-mismatch',
+        timelineRate: timeline.rate,
+        expectedRate,
+      },
+    );
+  }
+  const spans = timelineVideoSpans(timeline);
+  const clipNames = new Set(spans.flatMap((span) => (span.name === undefined ? [] : [span.name])));
+  if (clipNames.size === 0) {
+    throw punchFailure(
+      'CR-E3003',
+      'The measured timeline carries no video clips to derive punch shots from.',
+      'Wire the cut-plan timeline asset, which carries one clip per measured segment.',
+      { reason: 'timeline-no-clips' },
+    );
+  }
+  for (const declaredShot of declaredShots) {
+    if (!clipNames.has(declaredShot.segmentId)) {
+      throw punchFailure(
+        'CR-E3003',
+        `Declared punch shot names segment "${declaredShot.segmentId}", which the measured timeline has no clip for.`,
+        'Declare shots only for segments in the edit, so the measured timeline carries their clips.',
+        { segmentId: declaredShot.segmentId, reason: 'timeline-unknown-segment' },
+      );
+    }
+  }
+  const shots: PunchShotParams[] = [];
+  for (const span of spans) {
+    const segmentShots = [...declaredShots]
+      .filter((declaredShot) => declaredShot.segmentId === span.name)
+      .sort((first, second) => first.startFrame - second.startFrame);
+    const headZoom = segmentShots[0]?.zoom ?? 1;
+    const boundaries: { frame: number; zoom: number }[] = [
+      { frame: span.timelineStartFrame, zoom: headZoom },
+    ];
+    if (
+      span.name !== undefined &&
+      span.sourceStartFrame !== undefined &&
+      span.sourceEndFrame !== undefined
+    ) {
+      for (const declaredShot of segmentShots) {
+        if (
+          declaredShot.startFrame > span.sourceStartFrame &&
+          declaredShot.startFrame < span.sourceEndFrame
+        ) {
+          boundaries.push({
+            frame: span.timelineStartFrame + (declaredShot.startFrame - span.sourceStartFrame),
+            zoom: declaredShot.zoom,
+          });
+        }
+      }
+    }
+    boundaries.push({ frame: span.timelineEndFrame, zoom: 1 });
+    for (let boundaryIndex = 0; boundaryIndex + 1 < boundaries.length; boundaryIndex += 1) {
+      const startBoundary = boundaries[boundaryIndex] ?? {
+        frame: span.timelineStartFrame,
+        zoom: 1,
+      };
+      const endBoundary = boundaries[boundaryIndex + 1] ?? {
+        frame: span.timelineEndFrame,
+        zoom: 1,
+      };
+      if (endBoundary.frame > startBoundary.frame) {
+        shots.push({
+          startFrame: startBoundary.frame,
+          endFrame: endBoundary.frame,
+          zoom: startBoundary.zoom,
+          anchor: 'centre',
+        });
+      }
+    }
+  }
+  return shots;
 }
 
 /**
@@ -612,19 +749,22 @@ export function buildPunchArgs(options: BuildPunchArgsOptions): string[] {
   }
 
   // Shots must tile the input exactly: a gap would drop frames and an
-  // overlap would repeat them, and neither may pass silently.
-  if (params.shots.length < 1) {
+  // overlap would repeat them, and neither may pass silently. Direct
+  // callers pass `shots`; compiled runs pass the timeline-derived
+  // shots `execute` computed into this same shape.
+  const shots = params.shots ?? [];
+  if (shots.length < 1) {
     throw punchFailure(
       'CR-E3003',
       'Punch needs at least one shot.',
       'Declare one shot spanning the whole input, such as startFrame 0 to the last frame.',
-      { field: 'shots', value: params.shots.length },
+      { field: 'shots', value: shots.length },
     );
   }
   const totalFrames = Number(options.frameCount);
   const chains: string[] = [];
   let expectedStartFrame = 0;
-  for (const shot of params.shots) {
+  for (const shot of shots) {
     if (
       !Number.isInteger(shot.startFrame) ||
       shot.startFrame < 0 ||
@@ -887,17 +1027,18 @@ export function createPunchNode(): NodeKind<PunchParams, { video: 'video' }> {
     kind: 'punch',
     version: PUNCH_NODE_VERSION,
     params: PunchParamsSchema,
-    inputs: { video: 'video', headTrack: 'json' },
+    inputs: { video: 'video', headTrack: 'json', timeline: 'timeline' },
     outputs: { video: 'video' },
-    // Contract (task P3.09 wiring landed): the compiler declares
-    // punch video plus headTrack in, video out at 2048 MB with one
-    // 4K decoder, emits the declared per-shot zoom params with
-    // centre anchors, and wires the dummy head-track external asset
-    // the run supplies. headTrack is always wired - the real track
-    // when a shot anchors on the head, otherwise the dummy json
-    // asset that execute never reads - because core buildPlan and
-    // the executor require every declared input (an unwired centre
-    // punch is refused with CR-E4203 at plan time).
+    // Contract (fix round): the compiler declares punch video,
+    // headTrack and the measured timeline in, video out at 2048 MB
+    // with one 4K decoder, emits the declared-shot blueprint, and
+    // wires the dummy head-track external asset the run supplies.
+    // headTrack is always wired - the real track when a shot anchors
+    // on the head, otherwise the dummy json asset that execute never
+    // reads - because core buildPlan and the executor require every
+    // declared input (an unwired centre punch is refused with
+    // CR-E4203 at plan time). Direct callers that wire no timeline
+    // keep the params `shots` fallback, as audio-chain does.
     resources: { heavy: true, memoryMb: PUNCH_MEMORY_MB, decoders4k: 1 },
     deterministic: true,
     async execute(ctx: NodeContext<PunchParams>): Promise<Record<'video', Asset>> {
@@ -910,9 +1051,25 @@ export function createPunchNode(): NodeKind<PunchParams, { video: 'video' }> {
           { reason: 'missing-input', input: 'video' },
         );
       }
+      // Measured spans win over the declared tiling (finding 6): a
+      // wired timeline recomputes the shots from measured edges;
+      // without one, direct callers keep the params `shots` fallback.
+      const earlyRate: Rate = ctx.params.rate ?? ctx.rate;
+      const timelineInput = ctx.inputs.timeline;
+      const effectiveParams: PunchParams =
+        timelineInput === undefined
+          ? ctx.params
+          : {
+              ...ctx.params,
+              shots: derivePunchShotsFromTimeline(
+                await readMeasuredTimeline(timelineInput.path),
+                ctx.params.declaredShots ?? [],
+                earlyRate,
+              ),
+            };
       // A head anchor without a wired track can never resolve; refuse
       // before probing so the wiring error names the missing port.
-      const needsHeadTrack = ctx.params.shots.some((shot) => shot.anchor === 'head');
+      const needsHeadTrack = (effectiveParams.shots ?? []).some((shot) => shot.anchor === 'head');
       const headTrackInput = ctx.inputs.headTrack;
       if (needsHeadTrack && headTrackInput === undefined) {
         throw punchFailure(
@@ -992,7 +1149,7 @@ export function createPunchNode(): NodeKind<PunchParams, { video: 'video' }> {
         const argv = buildPunchArgs({
           inputPath: video.path,
           outputPath: tempPath,
-          params: ctx.params,
+          params: effectiveParams,
           sourceWidth: sourceSize.width,
           sourceHeight: sourceSize.height,
           frameCount: probe.durationFrames,
@@ -1049,7 +1206,7 @@ export function createPunchNode(): NodeKind<PunchParams, { video: 'video' }> {
         );
       }
       ctx.log.info(
-        `Punched ${video.path} in ${String(ctx.params.shots.length)} shot(s) at ${String(ctx.params.outputWidth)}x${String(ctx.params.outputHeight)}.`,
+        `Punched ${video.path} in ${String(effectiveParams.shots?.length ?? 0)} shot(s) at ${String(ctx.params.outputWidth)}x${String(ctx.params.outputHeight)}.`,
       );
       return {
         video: {
@@ -1062,10 +1219,11 @@ export function createPunchNode(): NodeKind<PunchParams, { video: 'video' }> {
             node: 'punch',
             kind: 'punch',
             kindVersion: PUNCH_NODE_VERSION,
-            inputs:
-              needsHeadTrack && headTrackInput !== undefined
-                ? [video.key, headTrackInput.key]
-                : [video.key],
+            inputs: [
+              video.key,
+              ...(needsHeadTrack && headTrackInput !== undefined ? [headTrackInput.key] : []),
+              ...(timelineInput === undefined ? [] : [timelineInput.key]),
+            ],
           },
         },
       };

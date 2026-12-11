@@ -371,34 +371,54 @@ def _detect_head_tail_issues(
         f"blackdetect=d={BLACK_MINIMUM_SECONDS}:pix_th={BLACK_PIXEL_THRESHOLD},"
         f"freezedetect=n={FREEZE_NOISE_THRESHOLD}:d={FREEZE_MINIMUM_SECONDS}"
     )
-    result = runner(
-        [
-            "ffmpeg",
-            "-nostdin",
-            "-hide_banner",
-            "-v",
-            "info",
-            "-protocol_whitelist",
-            LOCAL_PROTOCOLS,
-            "-i",
-            str(path),
-            "-vf",
-            filter_chain,
-            "-an",
-            "-f",
-            "null",
-            "-",
-        ]
-    )
-    if result.returncode != 0:
-        detail = result.stderr.strip() or f"exit {result.returncode}"
-        message = f"ffmpeg frame scan failed for {path}: {detail}"
-        raise QaToolError(message)
-
+    # Scan only the two windows the gate judges (constitution C9): the
+    # head from the start and the tail from its seek point, each capped
+    # at the window length, instead of decoding the whole file. Tail
+    # intervals come back relative to the seek point, so they are
+    # offset by the tail start before the window tests below.
     head_end = min(duration, head_tail_seconds)
     tail_start = max(0.0, duration - head_tail_seconds)
-    black_intervals = _parse_intervals(result.stderr, BLACK_INTERVAL_RE)
-    freeze_intervals = _parse_intervals(result.stderr, FREEZE_INTERVAL_RE)
+    windows = [(0.0, head_end, [])]
+    if tail_start > 0:
+        tail_window = min(duration - tail_start, head_tail_seconds)
+        windows.append((tail_start, tail_window, ["-ss", f"{tail_start:.3f}"]))
+    black_intervals: list[tuple[float, float]] = []
+    freeze_intervals: list[tuple[float, float]] = []
+    for offset, window_seconds, seek_args in windows:
+        result = runner(
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-hide_banner",
+                "-v",
+                "info",
+                "-protocol_whitelist",
+                LOCAL_PROTOCOLS,
+                *seek_args,
+                "-i",
+                str(path),
+                "-t",
+                f"{window_seconds:.3f}",
+                "-vf",
+                filter_chain,
+                "-an",
+                "-f",
+                "null",
+                "-",
+            ]
+        )
+        if result.returncode != 0:
+            detail = result.stderr.strip() or f"exit {result.returncode}"
+            message = f"ffmpeg frame scan failed for {path}: {detail}"
+            raise QaToolError(message)
+        black_intervals.extend(
+            (start + offset, end + offset)
+            for start, end in _parse_intervals(result.stderr, BLACK_INTERVAL_RE)
+        )
+        freeze_intervals.extend(
+            (start + offset, end + offset)
+            for start, end in _parse_intervals(result.stderr, FREEZE_INTERVAL_RE)
+        )
 
     black_findings: list[str] = []
     if _interval_touches(black_intervals, 0.0, head_end):
@@ -478,6 +498,203 @@ def _duration(payload: dict[str, object]) -> float:
         return 0.0
 
 
+def _video_checks(
+    video_streams: list[dict[str, object]],
+    target: ExportTarget,
+    resolved: Path,
+    duration: float,
+    run: CommandRunner,
+) -> list[Check]:
+    """Judge every video stream plus the head/tail windows.
+
+    Args:
+        video_streams: FFprobe video streams, in file order.
+        target: The delivery profile.
+        resolved: The resolved video file path.
+        duration: Container duration in seconds.
+        run: Runs FFmpeg for the head/tail scan.
+
+    Returns:
+        The video, colour and head/tail checks.
+    """
+    checks: list[Check] = [
+        Check(
+            "video_stream",
+            len(video_streams) == 1,
+            f"{len(video_streams)} video stream(s)",
+        )
+    ]
+    if video_streams:
+        codec_details: list[str] = []
+        resolution_details: list[str] = []
+        fps_details: list[str] = []
+        pixel_format_details: list[str] = []
+        codec_ok = resolution_ok = fps_ok = pixel_format_ok = True
+        color_results: dict[str, list[Check]] = {
+            "color_primaries": [],
+            "color_transfer": [],
+            "color_space": [],
+            "color_range": [],
+        }
+        for stream in video_streams:
+            width = _int_value(stream.get("width"))
+            height = _int_value(stream.get("height"))
+            rotation = _rotation(stream)
+            display_width, display_height = _display_dimensions(width, height, rotation)
+            codec = str(stream.get("codec_name") or "unknown")
+            codec_details.append(f"{codec} (expected {target.video_codec})")
+            codec_ok = codec_ok and codec == target.video_codec
+            resolution_ok = resolution_ok and (display_width, display_height) == (
+                target.width,
+                target.height,
+            )
+            resolution_details.append(
+                f"displayed {display_width}x{display_height} (coded {width}x{height}, "
+                f"rotation {rotation:g}) expected {target.width}x{target.height}"
+            )
+            frame_rate = _frame_rate(stream)
+            fps_ok = fps_ok and (
+                frame_rate is not None and abs(frame_rate - target.fps) <= FPS_TOLERANCE
+            )
+            fps_details.append(
+                f"{frame_rate if frame_rate is not None else 'unknown'} fps "
+                f"(expected {target.fps:g})"
+            )
+            pixel_format = str(stream.get("pix_fmt") or "unknown")
+            pixel_format_ok = pixel_format_ok and pixel_format == target.pixel_format
+            pixel_format_details.append(f"{pixel_format} (expected {target.pixel_format})")
+            color_results["color_primaries"].append(
+                _color_check("color_primaries", stream.get("color_primaries"), "bt709")
+            )
+            color_results["color_transfer"].append(
+                _color_check("color_transfer", stream.get("color_transfer"), "bt709")
+            )
+            color_results["color_space"].append(
+                _color_check("color_space", stream.get("color_space"), "bt709")
+            )
+            color_results["color_range"].append(
+                _color_check("color_range", stream.get("color_range"), "tv")
+            )
+        checks.append(Check("video_codec", codec_ok, "; ".join(codec_details)))
+        checks.append(Check("resolution", resolution_ok, "; ".join(resolution_details)))
+        checks.append(Check("fps", fps_ok, "; ".join(fps_details)))
+        checks.append(Check("pixel_format", pixel_format_ok, "; ".join(pixel_format_details)))
+        for color_name in ("color_primaries", "color_transfer", "color_space", "color_range"):
+            per_stream = color_results[color_name]
+            checks.append(
+                Check(
+                    color_name,
+                    all(item.ok for item in per_stream),
+                    "; ".join(item.detail for item in per_stream),
+                )
+            )
+        black_findings, freeze_findings = _detect_head_tail_issues(
+            resolved, duration, target.head_tail_seconds, run
+        )
+        checks.append(
+            Check(
+                "head_tail_black",
+                not black_findings,
+                ", ".join(black_findings) or "clean head and tail",
+            )
+        )
+        checks.append(
+            Check(
+                "head_tail_freeze",
+                not freeze_findings,
+                ", ".join(freeze_findings) or "no frozen head or tail",
+            )
+        )
+    return checks
+
+
+def _audio_checks(
+    audio_streams: list[dict[str, object]],
+    target: ExportTarget,
+    resolved: Path,
+    run: CommandRunner,
+) -> list[Check]:
+    """Judge every audio stream plus loudness and true peak.
+
+    Args:
+        audio_streams: FFprobe audio streams, in file order.
+        target: The delivery profile.
+        resolved: The resolved video file path.
+        run: Runs FFmpeg for the loudness scan.
+
+    Returns:
+        The audio stream, codec and loudness checks.
+    """
+    checks: list[Check] = [
+        Check(
+            "audio_stream",
+            len(audio_streams) == 1,
+            f"{len(audio_streams)} audio stream(s)" if audio_streams else "no audio stream",
+        )
+    ]
+    if not audio_streams:
+        # Loudness findings must still appear without audio: omitting
+        # them would let a silent file pass the loudness gate by having
+        # no measurement at all.
+        checks.append(
+            Check(
+                "loudness",
+                ok=False,
+                detail=(
+                    f"no audio stream to measure (expected {target.loudness:g} "
+                    f"+/- {target.loudness_tolerance:g} LUFS)"
+                ),
+            )
+        )
+        checks.append(
+            Check(
+                "true_peak",
+                ok=False,
+                detail=f"no audio stream to measure (maximum {target.true_peak_max:g} dBTP)",
+            )
+        )
+        return checks
+    codec_details: list[str] = []
+    sample_rate_details: list[str] = []
+    channel_details: list[str] = []
+    codec_ok = sample_rate_ok = channels_ok = True
+    for audio in audio_streams:
+        codec = str(audio.get("codec_name") or "unknown")
+        codec_details.append(f"{codec} (expected {target.audio_codec})")
+        codec_ok = codec_ok and codec == target.audio_codec
+        sample_rate = _int_value(audio.get("sample_rate"))
+        sample_rate_ok = sample_rate_ok and sample_rate == target.sample_rate
+        sample_rate_details.append(f"{sample_rate} Hz (expected {target.sample_rate} Hz)")
+        channels = _int_value(audio.get("channels"))
+        channels_ok = channels_ok and channels == target.channels
+        channel_details.append(f"{channels} channel(s) (expected {target.channels})")
+    checks.append(Check("audio_codec", codec_ok, "; ".join(codec_details)))
+    checks.append(Check("audio_sample_rate", sample_rate_ok, "; ".join(sample_rate_details)))
+    checks.append(Check("audio_channels", channels_ok, "; ".join(channel_details)))
+    loudness, true_peak = _measure_loudness(resolved, run)
+    loudness_ok = (
+        loudness is not None and abs(loudness - target.loudness) <= target.loudness_tolerance
+    )
+    checks.append(
+        Check(
+            "loudness",
+            loudness_ok,
+            f"{loudness if loudness is not None else 'unknown'} LUFS "
+            f"(expected {target.loudness:g} +/- {target.loudness_tolerance:g})",
+        )
+    )
+    peak_ok = true_peak is not None and true_peak <= target.true_peak_max
+    checks.append(
+        Check(
+            "true_peak",
+            peak_ok,
+            f"{true_peak if true_peak is not None else 'unknown'} dBTP "
+            f"(maximum {target.true_peak_max:g})",
+        )
+    )
+    return checks
+
+
 def run_export_checks(
     path: Path, target: ExportTarget, runner: CommandRunner | None = None
 ) -> list[Check]:
@@ -513,130 +730,6 @@ def run_export_checks(
             f"{container_name}, duration {duration:.3f}s",
         )
     )
-    checks.append(
-        Check("video_stream", bool(video_streams), f"{len(video_streams)} video stream(s)")
-    )
-
-    if video_streams:
-        stream = video_streams[0]
-        width = _int_value(stream.get("width"))
-        height = _int_value(stream.get("height"))
-        rotation = _rotation(stream)
-        display_width, display_height = _display_dimensions(width, height, rotation)
-
-        codec = str(stream.get("codec_name") or "unknown")
-        checks.append(
-            Check(
-                "video_codec",
-                codec == target.video_codec,
-                f"{codec} (expected {target.video_codec})",
-            )
-        )
-        resolution_ok = (display_width, display_height) == (target.width, target.height)
-        checks.append(
-            Check(
-                "resolution",
-                resolution_ok,
-                f"displayed {display_width}x{display_height} (coded {width}x{height}, "
-                f"rotation {rotation:g}) expected {target.width}x{target.height}",
-            )
-        )
-
-        frame_rate = _frame_rate(stream)
-        checks.append(
-            Check(
-                "fps",
-                frame_rate is not None and abs(frame_rate - target.fps) <= FPS_TOLERANCE,
-                f"{frame_rate if frame_rate is not None else 'unknown'} fps "
-                f"(expected {target.fps:g})",
-            )
-        )
-
-        pixel_format = str(stream.get("pix_fmt") or "unknown")
-        checks.append(
-            Check(
-                "pixel_format",
-                pixel_format == target.pixel_format,
-                f"{pixel_format} (expected {target.pixel_format})",
-            )
-        )
-
-        checks.extend(
-            [
-                _color_check("color_primaries", stream.get("color_primaries"), "bt709"),
-                _color_check("color_transfer", stream.get("color_transfer"), "bt709"),
-                _color_check("color_space", stream.get("color_space"), "bt709"),
-                _color_check("color_range", stream.get("color_range"), "tv"),
-            ]
-        )
-
-        black_findings, freeze_findings = _detect_head_tail_issues(
-            resolved, duration, target.head_tail_seconds, run
-        )
-        checks.append(
-            Check(
-                "head_tail_black",
-                not black_findings,
-                ", ".join(black_findings) or "clean head and tail",
-            )
-        )
-        checks.append(
-            Check(
-                "head_tail_freeze",
-                not freeze_findings,
-                ", ".join(freeze_findings) or "no frozen head or tail",
-            )
-        )
-
-    if not audio_streams:
-        checks.append(Check("audio_stream", ok=False, detail="no audio stream"))
-    else:
-        audio = audio_streams[0]
-        codec = str(audio.get("codec_name") or "unknown")
-        checks.append(
-            Check(
-                "audio_codec",
-                codec == target.audio_codec,
-                f"{codec} (expected {target.audio_codec})",
-            )
-        )
-        sample_rate = _int_value(audio.get("sample_rate"))
-        checks.append(
-            Check(
-                "audio_sample_rate",
-                sample_rate == target.sample_rate,
-                f"{sample_rate} Hz (expected {target.sample_rate} Hz)",
-            )
-        )
-        channels = _int_value(audio.get("channels"))
-        checks.append(
-            Check(
-                "audio_channels",
-                channels == target.channels,
-                f"{channels} channel(s) (expected {target.channels})",
-            )
-        )
-
-        loudness, true_peak = _measure_loudness(resolved, run)
-        loudness_ok = (
-            loudness is not None and abs(loudness - target.loudness) <= target.loudness_tolerance
-        )
-        checks.append(
-            Check(
-                "loudness",
-                loudness_ok,
-                f"{loudness if loudness is not None else 'unknown'} LUFS "
-                f"(expected {target.loudness:g} +/- {target.loudness_tolerance:g})",
-            )
-        )
-        peak_ok = true_peak is not None and true_peak <= target.true_peak_max
-        checks.append(
-            Check(
-                "true_peak",
-                peak_ok,
-                f"{true_peak if true_peak is not None else 'unknown'} dBTP "
-                f"(maximum {target.true_peak_max:g})",
-            )
-        )
-
+    checks.extend(_video_checks(video_streams, target, resolved, duration, run))
+    checks.extend(_audio_checks(audio_streams, target, resolved, run))
     return checks

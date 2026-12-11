@@ -255,7 +255,11 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     humanGate: true,
   },
   'cut-plan': {
-    inputs: { video: 'video' },
+    // The `gate` words input is the takes-gate ordering edge (fix
+    // round, finding 4): the cut work must not start until the human
+    // gate after alignment has passed, so `gate` wires the picks
+    // output when gated and the alignment words otherwise.
+    inputs: { video: 'video', gate: 'words' },
     outputs: { timeline: 'timeline', report: 'report' },
     memoryMb: 512,
     heavy: true,
@@ -267,7 +271,10 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     decodes4k: true,
   },
   punch: {
-    inputs: { video: 'video', headTrack: 'json' },
+    // The measured cut-plan `timeline` input lets punch derive its
+    // shots from measured edges instead of the declared tiling (fix
+    // round, finding 6), exactly as audio-chain does.
+    inputs: { video: 'video', headTrack: 'json', timeline: 'timeline' },
     outputs: { video: 'video' },
     memoryMb: 2048,
     heavy: true,
@@ -1183,6 +1190,30 @@ function declaredShotBlueprint(
 }
 
 /**
+ * Builds the declared camera-shot blueprint the punch node carries
+ * (fix round, finding 6): every declared shot as its segment id, its
+ * SOURCE start frame and its zoom. The node maps each blueprint entry
+ * onto the measured cut-plan timeline, so measured segment edges, not
+ * this declared list, decide the spans it punches; the declared
+ * tiling would refuse `CR-E3003` against the cut input's measured
+ * last frame on real footage.
+ *
+ * @param compiledSegments - Segments already converted to frames.
+ * @returns Blueprint entries in declared order, zoom defaulted to 1.
+ */
+function declaredPunchBlueprint(
+  compiledSegments: readonly CompiledSegment[],
+): { segmentId: string; startFrame: number; zoom: number }[] {
+  return compiledSegments.flatMap((segment) =>
+    segment.shots.map((shot) => ({
+      segmentId: segment.id,
+      startFrame: shot.startFrame,
+      zoom: shot.zoom ?? 1,
+    })),
+  );
+}
+
+/**
  * Everything a node params builder reads.
  */
 interface NodeParamsContext {
@@ -1294,23 +1325,23 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
     case 'cut-reel':
       return { rate: rateParam, segments: segmentParams.map((segment) => segment.id) };
     case 'punch':
-      // Real punch params (task P3.09): the declared timeline tiling
-      // with per-shot zooms (see `declaredAudioShots`), the preset
-      // output size, and centre anchors - the edit schema carries no
-      // per-shot anchor, and the preset `camera.anchor` head path
-      // needs a head track no node produces yet, so centre is the
-      // only honest emission today.
+      // Real punch params (fix round, finding 6): the declared
+      // camera-shot blueprint (segment, source start, zoom) plus the
+      // preset output size. The node derives timeline shots from the
+      // measured cut-plan timeline wired to its `timeline` input, so
+      // measured edges supersede this blueprint exactly as they do
+      // for audio-chain. The declared tiling still runs as a proof
+      // (segments trimming to nothing refuse here at compile time).
+      // Anchors stay centre: the edit schema carries no per-shot
+      // anchor, and the preset `camera.anchor` head path needs a head
+      // track no node produces yet.
+      declaredAudioShots(compiledSegments, rate);
       return {
         rate: rateParam,
         outputWidth: format.width,
         outputHeight: format.height,
         pixelFormat: 'yuv420p',
-        shots: declaredAudioShots(compiledSegments, rate).map((span) => ({
-          startFrame: span.startFrame,
-          endFrame: span.endFrame,
-          zoom: span.zoom ?? 1,
-          anchor: 'centre',
-        })),
+        declaredShots: declaredPunchBlueprint(compiledSegments),
       };
     case 'voice-clean':
       return { engine: sound.voice.clean };
@@ -1357,13 +1388,55 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
     case 'reframe':
       return { rate: rateParam };
     case 'captions': {
-      // Real captions params (task P3.09): the node chunks the aligned
-      // words of `wordsSourceId` (the first source; the words port
-      // carries one asset) against the measured timeline clips named
-      // by this segment blueprint, and burns libass captions from the
-      // preset style. `position` is an open preset record, so only a
-      // numeric `marginV` travels.
-      const marginValue: unknown = captions.position.marginV;
+      // Real captions params (fix round, findings 4 and 13): the node
+      // chunks the words of `wordsSourceId` (the first source; the
+      // words port carries one asset, wired from the picks output
+      // when the takes gate runs) against the measured timeline clips
+      // named by this segment blueprint, and burns libass captions
+      // from the preset style. `position` is an open preset record:
+      // the numeric geometry keys the ASS generator understands
+      // travel, anything else refuses here at its preset key path
+      // instead of silently rendering band defaults. A libass engine
+      // supports only the `band` style today, so any other style
+      // refuses at compile rather than after the upstream work.
+      if (captions.engine === 'libass' && captions.style !== 'band') {
+        throw compileError(
+          `Caption style "${captions.style}" is not supported by the libass engine.`,
+          'Set captions.style to band in the preset, or switch captions.engine to hyperframes.',
+          'captions.style',
+          { style: captions.style, engine: captions.engine },
+        );
+      }
+      const captionPosition: Record<string, number> = {};
+      for (const [positionKey, positionValue] of Object.entries(captions.position)) {
+        if (
+          positionKey !== 'marginV' &&
+          positionKey !== 'marginL' &&
+          positionKey !== 'marginR' &&
+          positionKey !== 'alignment'
+        ) {
+          throw compileError(
+            `Caption position setting "${positionKey}" is not supported.`,
+            'Remove the setting from captions.position in the preset; supported settings are marginV, marginL, marginR and alignment.',
+            `captions.position.${positionKey}`,
+            { positionKey },
+          );
+        }
+        if (
+          typeof positionValue !== 'number' ||
+          !Number.isInteger(positionValue) ||
+          positionValue < 0 ||
+          (positionKey === 'alignment' && (positionValue < 1 || positionValue > 9))
+        ) {
+          throw compileError(
+            `Caption position setting "${positionKey}" must be a whole number (${positionKey === 'alignment' ? 'from 1 to 9' : 'at least 0'}).`,
+            `Set captions.position.${positionKey} in the preset to a whole number.`,
+            `captions.position.${positionKey}`,
+            { positionKey, value: positionValue },
+          );
+        }
+        captionPosition[positionKey] = positionValue;
+      }
       const firstSourceId = edit.sources[0]?.id ?? '';
       return {
         rate: rateParam,
@@ -1374,7 +1447,7 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         words: captions.words,
         width: format.width,
         height: format.height,
-        ...(typeof marginValue === 'number' ? { marginV: marginValue } : {}),
+        ...captionPosition,
         ...(captions.highlights === undefined ? {} : { highlights: captions.highlights }),
         digits: preset.language.digits,
         overrides: edit.captions?.overrides ?? {},
@@ -1763,19 +1836,40 @@ function wireChain(
           concrete.id,
         );
         break;
-      case 'cut-plan':
+      case 'cut-plan': {
         inputs.video = outputOf(ingestBySourceId.get(firstSourceId), 'video', concrete.id);
+        // The gate edge (fix round, finding 4): cut work waits for the
+        // takes gate when the shape carries one, and for alignment
+        // (or transcription, when alignment is dropped) otherwise, so
+        // a human gate stops the run before any cut node starts.
+        const picksNodeIdForCutPlan = nodeIdByKind.get('picks');
+        if (picksNodeIdForCutPlan !== undefined) {
+          inputs.gate = outputAssetKey(picksNodeIdForCutPlan, 'words');
+        } else {
+          const alignNodeIdForCutPlan = alignBySourceId.get(firstSourceId);
+          inputs.gate =
+            alignNodeIdForCutPlan === undefined
+              ? outputOf(transcribeBySourceId.get(firstSourceId), 'transcript', concrete.id)
+              : outputAssetKey(alignNodeIdForCutPlan, 'words');
+        }
         break;
+      }
       case 'punch':
         inputs.video = outputOf(nodeIdByKind.get('cut-reel'), 'video', concrete.id);
         inputs.headTrack = HEAD_TRACK_ASSET_KEY;
+        inputs.timeline = outputOf(nodeIdByKind.get('cut-plan'), 'timeline', concrete.id);
         break;
       case 'captions': {
+        // Gated edits caption the picks output (the matched takes the
+        // human approved), ungated edits the alignment words.
+        const picksNodeId = nodeIdByKind.get('picks');
         const alignNodeId = alignBySourceId.get(firstSourceId);
         inputs.words =
-          alignNodeId === undefined
-            ? outputOf(transcribeBySourceId.get(firstSourceId), 'transcript', concrete.id)
-            : outputAssetKey(alignNodeId, 'words');
+          picksNodeId !== undefined
+            ? outputAssetKey(picksNodeId, 'words')
+            : alignNodeId === undefined
+              ? outputOf(transcribeBySourceId.get(firstSourceId), 'transcript', concrete.id)
+              : outputAssetKey(alignNodeId, 'words');
         inputs.timeline = outputOf(nodeIdByKind.get('cut-plan'), 'timeline', concrete.id);
         break;
       }

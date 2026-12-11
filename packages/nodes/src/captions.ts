@@ -50,7 +50,7 @@ import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
 export const CAPTIONS_MEMORY_MB = 512;
 
 /** Version of this node kind; bumped when its output can change. */
-const CAPTIONS_NODE_VERSION = '1' as const;
+const CAPTIONS_NODE_VERSION = '2' as const;
 
 /** A rational frame rate at a params boundary, as the compiler emits it. */
 const RateSchema = z.strictObject({
@@ -108,6 +108,9 @@ export const CaptionsParamsSchema = z
     width: z.number().int().positive().optional(),
     height: z.number().int().positive().optional(),
     marginV: z.number().int().nonnegative().optional(),
+    marginL: z.number().int().nonnegative().optional(),
+    marginR: z.number().int().nonnegative().optional(),
+    alignment: z.number().int().min(1).max(9).optional(),
     highlights: z.record(z.string(), z.string()).optional(),
     digits: z.enum(['persian', 'latin']).optional(),
     overrides: z.record(z.string(), z.array(CaptionOverrideGroupSchema)).default({}),
@@ -130,14 +133,31 @@ export type CaptionsParams = z.infer<typeof CaptionsParamsSchema>;
  * align tool writes: text plus source-time start and end in seconds.
  * Extra tool fields (confidence, flags) are stripped by the schema.
  */
-const AlignedWordSchema = z.object({
-  text: z.string().min(1),
-  start: z.number().nonnegative(),
-  end: z.number().nonnegative(),
-});
+const AlignedWordSchema = z
+  .object({
+    text: z.string().min(1),
+    start: z.number().nonnegative(),
+    end: z.number().nonnegative(),
+  })
+  .refine((word) => word.end >= word.start, {
+    error: 'Aligned word end must not be before its start.',
+    path: ['end'],
+  });
 
-/** The aligned-words document shape this node reads. */
-const WordsDocumentSchema = z.object({ words: z.array(AlignedWordSchema) });
+/**
+ * The aligned-words document shape this node reads. Words must arrive
+ * in start order (fix round, finding 12): chunking assumes document
+ * order is spoken order, so an unsorted list refuses at this boundary
+ * as an unreadable words document instead of captioning out of order.
+ */
+const WordsDocumentSchema = z.object({ words: z.array(AlignedWordSchema) }).refine(
+  (document) =>
+    document.words.every((word, index) => {
+      const previousWord = document.words[index - 1];
+      return previousWord === undefined || word.start >= previousWord.start;
+    }),
+  { error: 'Aligned words must be sorted by start time.', path: ['words'] },
+);
 
 /**
  * Builds a registered error for one captions failure.
@@ -245,17 +265,43 @@ export function createCaptionsNode(): NodeKind<CaptionsParams, { captionsAss: 'c
         );
       }
 
+      // Only the `band` style has an ASS rendering (fix round,
+      // finding 13): any other libass style refuses here instead of
+      // silently rendering band defaults. Other engines carry the
+      // style name into their JSON document for their own path.
+      if (ctx.params.engine === 'libass' && ctx.params.style !== 'band') {
+        throw captionsFailure(
+          'CR-E3003',
+          `Caption style "${ctx.params.style}" is not supported by the libass engine.`,
+          'Set the captions style to band, or use the hyperframes engine for another style.',
+          { reason: 'unsupported-style', style: ctx.params.style },
+        );
+      }
+
       const blueprintById = new Map(ctx.params.segments.map((segment) => [segment.id, segment]));
       const chunkSegments: CaptionSegmentInput[] = [];
       const timingSegments: CaptionTimingSegment[] = [];
+      const seenSegmentIds = new Set<string>();
       for (const span of timelineVideoSpans(timeline)) {
-        if (
-          span.name === undefined ||
-          span.sourceStartFrame === undefined ||
-          span.sourceEndFrame === undefined
-        ) {
+        if (span.sourceStartFrame === undefined || span.sourceEndFrame === undefined) {
           continue;
         }
+        // An unnamed media clip carries spoken words this node cannot
+        // place (fix round, finding 12): refuse instead of dropping
+        // them silently, exactly as the unknown-segment case below.
+        if (span.name === undefined || span.name === '') {
+          throw captionsFailure(
+            'CR-E3003',
+            `Measured timeline carries an unnamed media clip at frames ${String(span.timelineStartFrame)} to ${String(span.timelineEndFrame)}, whose words cannot be captioned.`,
+            'Name every measured timeline clip after its segment, as the cut-plan node writes them.',
+            {
+              timelineStartFrame: span.timelineStartFrame,
+              timelineEndFrame: span.timelineEndFrame,
+              reason: 'timeline-unnamed-clip',
+            },
+          );
+        }
+        seenSegmentIds.add(span.name);
         const blueprint = blueprintById.get(span.name);
         if (blueprint === undefined) {
           throw captionsFailure(
@@ -295,6 +341,20 @@ export function createCaptionsNode(): NodeKind<CaptionsParams, { captionsAss: 'c
           range: frameRange(toFrame(span.timelineStartFrame), toFrame(span.timelineEndFrame)),
           words: segmentWords,
         });
+      }
+      // Every blueprint segment must appear in the measured timeline
+      // (fix round, finding 12): a segment the cut plan dropped would
+      // lose its words silently if the loop above simply never saw it.
+      const missingSegmentIds = ctx.params.segments
+        .map((segment) => segment.id)
+        .filter((segmentId) => !seenSegmentIds.has(segmentId));
+      if (missingSegmentIds.length > 0) {
+        throw captionsFailure(
+          'CR-E3003',
+          `Measured timeline has no clip for segment(s) ${missingSegmentIds.join(', ')}, whose words cannot be captioned.`,
+          'Run the cut plan again so the measured timeline carries every segment, or remove the segment from the edit.',
+          { missingSegmentIds, reason: 'timeline-missing-segments' },
+        );
       }
       if (chunkSegments.length === 0) {
         throw captionsFailure(
@@ -340,6 +400,9 @@ export function createCaptionsNode(): NodeKind<CaptionsParams, { captionsAss: 'c
               style: {
                 ...(fontName === undefined ? {} : { fontName }),
                 ...(ctx.params.marginV === undefined ? {} : { marginV: ctx.params.marginV }),
+                ...(ctx.params.marginL === undefined ? {} : { marginL: ctx.params.marginL }),
+                ...(ctx.params.marginR === undefined ? {} : { marginR: ctx.params.marginR }),
+                ...(ctx.params.alignment === undefined ? {} : { alignment: ctx.params.alignment }),
                 ...(ctx.params.highlights === undefined
                   ? {}
                   : { highlightColours: ctx.params.highlights }),
@@ -348,6 +411,7 @@ export function createCaptionsNode(): NodeKind<CaptionsParams, { captionsAss: 'c
           : `${JSON.stringify(
               {
                 engine: ctx.params.engine,
+                style: ctx.params.style,
                 rate: { num: rate.num, den: rate.den },
                 groups: timed.map((group) => ({
                   segmentId: group.segmentId,

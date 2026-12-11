@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 
 import { finding } from '@cutroom/core';
 
@@ -72,8 +73,13 @@ function titleFromSlug(slug: string): string {
  */
 function writeFileAtomic(path: string, content: string): void {
   const tempPath = `${path}.tmp`;
-  writeFileSync(tempPath, content, 'utf8');
-  renameSync(tempPath, path);
+  try {
+    writeFileSync(tempPath, content, 'utf8');
+    renameSync(tempPath, path);
+  } catch (error) {
+    rmSync(tempPath, { force: true });
+    throw error;
+  }
 }
 
 /**
@@ -83,7 +89,10 @@ function writeFileAtomic(path: string, content: string): void {
  * `edit.yaml` from the kind template that passes `lint`, a starter
  * `script.yaml`, and the creator preset from the template when the
  * workspace has none yet. An existing edit folder is never
- * overwritten.
+ * overwritten. This function runs long on purpose: validation, the
+ * atomic temp-folder build and the preset rollback share one flow,
+ * so splitting them would thread the same cleanup state through
+ * every helper.
  *
  * @param args - Kind, creator and slug as given.
  * @param context - Run context (cwd, workspace, checkout root).
@@ -183,11 +192,18 @@ export function newCommand(
   const editFile = join(editDir, 'edit.yaml');
   const scriptFile = join(editDir, 'script.yaml');
   const filesCreated: string[] = [];
+  // Atomic build (fix round, finding 11): the whole edit is scaffolded
+  // in a temp sibling folder and renamed into place only when every
+  // file succeeded, so a mid-failure never leaves an edit folder that
+  // makes every retry refuse CR-E8003. A preset written before the
+  // rename rolls back with the temp folder.
+  const tempEditDir = join(dirname(editDir), `.${args.slug}.tmp-${randomUUID()}`);
+  let presetWritten = false;
   try {
-    mkdirSync(join(editDir, 'footage'), { recursive: true });
-    mkdirSync(join(editDir, 'edit'), { recursive: true });
-    mkdirSync(join(editDir, 'renders'), { recursive: true });
-    mkdirSync(join(editDir, 'audio'), { recursive: true });
+    mkdirSync(join(tempEditDir, 'footage'), { recursive: true });
+    mkdirSync(join(tempEditDir, 'edit'), { recursive: true });
+    mkdirSync(join(tempEditDir, 'renders'), { recursive: true });
+    mkdirSync(join(tempEditDir, 'audio'), { recursive: true });
     if (presetCreated) {
       mkdirSync(join(workspace.dir, workspace.data.paths.presets, args.creator), {
         recursive: true,
@@ -196,10 +212,13 @@ export function newCommand(
         presetFile,
         fillTemplate(presetTemplate, { creator: args.creator, kind: args.kind }),
       );
+      presetWritten = true;
       filesCreated.push(presetFile);
     }
+    const tempEditFile = join(tempEditDir, 'edit.yaml');
+    const tempScriptFile = join(tempEditDir, 'script.yaml');
     writeFileAtomic(
-      editFile,
+      tempEditFile,
       fillTemplate(editTemplate, {
         kind: args.kind,
         preset: presetName,
@@ -208,9 +227,14 @@ export function newCommand(
       }),
     );
     filesCreated.push(editFile);
-    writeFileAtomic(scriptFile, scriptTemplate);
+    writeFileAtomic(tempScriptFile, scriptTemplate);
     filesCreated.push(scriptFile);
+    renameSync(tempEditDir, editDir);
   } catch (error) {
+    rmSync(tempEditDir, { recursive: true, force: true });
+    if (presetWritten) {
+      rmSync(presetFile, { force: true });
+    }
     const detail = error instanceof Error ? error.message : String(error);
     return {
       command,

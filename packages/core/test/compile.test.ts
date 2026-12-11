@@ -239,17 +239,18 @@ function compileExample(exampleDir: string): Plan {
 describe('compile examples', () => {
   it('compiles examples/story-min to the declared story node list', () => {
     const plan = compileExample('examples/story-min');
-    // Topological order (task P3.09): the cut chain runs off ingest
-    // while transcription and alignment run alongside it, and the
-    // captions node waits for both branches.
+    // Topological order (fix round, finding 4): the cut plan waits
+    // for alignment through its gate input, so transcription and
+    // alignment run before any cut work; captions waits for both
+    // branches.
     expect(plan.nodes.map((node) => node.id)).toEqual([
       'ingest:source-A',
-      'cut-plan',
-      'cut-reel',
-      'punch',
       'transcribe:source-A',
       'align:source-A',
+      'cut-plan',
       'captions',
+      'cut-reel',
+      'punch',
       'voice-clean',
       'voice-enhance',
       'tighten',
@@ -286,6 +287,7 @@ describe('compile examples', () => {
     // node, not the cut plan.
     expect(plan.edges).toContainEqual(['transcribe:source-A', 'align:source-A']);
     expect(plan.edges).toContainEqual(['ingest:source-A', 'cut-plan']);
+    expect(plan.edges).toContainEqual(['align:source-A', 'cut-plan']);
     expect(plan.edges).toContainEqual(['align:source-A', 'captions']);
     expect(plan.edges).toContainEqual(['cut-plan', 'captions']);
     expect(plan.edges).toContainEqual(['cut-plan', 'cut-reel']);
@@ -298,14 +300,14 @@ describe('compile examples', () => {
     const plan = compileExample('examples/reel-min');
     expect(plan.nodes.map((node) => node.id)).toEqual([
       'ingest:source-A',
-      'cut-plan',
-      'cut-reel',
-      'punch',
       'transcribe:source-A',
       'align:source-A',
-      'captions',
       'match-takes',
       'picks',
+      'cut-plan',
+      'captions',
+      'cut-reel',
+      'punch',
       'voice-clean',
       'voice-enhance',
       'tighten',
@@ -338,6 +340,14 @@ describe('compile examples', () => {
     // and the cut, and between the base and the camera.
     expect(plan.edges).toContainEqual(['align:source-A', 'match-takes']);
     expect(plan.edges).toContainEqual(['match-takes', 'picks']);
+    // The human gate stops the run before cut work (fix round,
+    // finding 4): picks feeds cut-plan's gate input and captions'
+    // words, never a dead sink ordered after the cut.
+    expect(plan.edges).toContainEqual(['picks', 'cut-plan']);
+    expect(plan.edges).toContainEqual(['picks', 'captions']);
+    const reelNodeIds = plan.nodes.map((node) => node.id);
+    expect(reelNodeIds.indexOf('picks')).toBeLessThan(reelNodeIds.indexOf('cut-plan'));
+    expect(planNode(plan, 'captions').inputs.words).toBe('picks:words');
     expect(plan.edges).toContainEqual(['ingest:source-A', 'cut-plan']);
     expect(plan.edges).toContainEqual(['base', 'matte']);
     expect(plan.edges).toContainEqual(['matte', 'head-track']);
@@ -1550,10 +1560,14 @@ describe('compile multi-input wiring (P3.09)', () => {
       audio: sourceAudioAssetKey('A'),
       transcript: 'transcribe:source-A:transcript',
     });
-    expect(planNode(plan, 'cut-plan').inputs).toEqual({ video: 'ingest:source-A:video' });
+    expect(planNode(plan, 'cut-plan').inputs).toEqual({
+      video: 'ingest:source-A:video',
+      gate: 'align:source-A:words',
+    });
     expect(planNode(plan, 'punch').inputs).toEqual({
       video: 'cut-reel:video',
       headTrack: HEAD_TRACK_ASSET_KEY,
+      timeline: 'cut-plan:timeline',
     });
     expect(planNode(plan, 'captions').inputs).toEqual({
       words: 'align:source-A:words',
@@ -1569,18 +1583,58 @@ describe('compile multi-input wiring (P3.09)', () => {
     });
   });
 
-  it('emits real punch shots tiling the declared timeline with zooms', () => {
+  it('emits the declared punch blueprint the measured timeline derives shots from', () => {
     const plan = compileExample('examples/story-min');
     expect(planNode(plan, 'punch').params).toMatchObject({
       outputWidth: 1080,
       outputHeight: 1920,
       pixelFormat: 'yuv420p',
-      shots: [
-        { startFrame: 0, endFrame: 54, zoom: 1 },
-        { startFrame: 54, endFrame: 108, zoom: 1.08 },
-        { startFrame: 108, endFrame: 219, zoom: 1 },
+      declaredShots: [
+        { segmentId: 'L01', startFrame: 0, zoom: 1 },
+        { segmentId: 'L01', startFrame: 54, zoom: 1.08 },
+        { segmentId: 'L02', startFrame: 132, zoom: 1 },
       ],
     });
+    expect(planNode(plan, 'punch').params).not.toHaveProperty('shots');
+  });
+
+  it('refuses a non-band libass caption style and unknown position keys at compile', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const captionsPreset = resolved.value.captions;
+    if (captionsPreset === undefined) {
+      throw new Error('story-min preset must carry a captions section');
+    }
+    const stylePreset = {
+      ...resolved,
+      value: libassPresetValue(resolved, { ...captionsPreset, style: 'outline' }),
+    };
+    const styleFinding = expectFindingCode(
+      () =>
+        compile(edit, stylePreset, {
+          editDir: '/tmp/cutroom-compile-test',
+          fontsDir: '/opt/cutroom/assets/fonts',
+        }),
+      'CR-E4601',
+    );
+    expect(styleFinding.location?.keyPath).toBe('captions.style');
+
+    const positionPreset = {
+      ...resolved,
+      value: libassPresetValue(resolved, {
+        ...captionsPreset,
+        position: { marginV: 165, bogusKey: 3 },
+      }),
+    };
+    const positionFinding = expectFindingCode(
+      () =>
+        compile(edit, positionPreset, {
+          editDir: '/tmp/cutroom-compile-test',
+          fontsDir: '/opt/cutroom/assets/fonts',
+        }),
+      'CR-E4601',
+    );
+    expect(positionFinding.location?.keyPath).toBe('captions.position.bogusKey');
   });
 
   it('emits captions and export-qa params in the real node shapes', () => {

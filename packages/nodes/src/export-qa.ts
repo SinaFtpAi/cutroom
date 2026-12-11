@@ -93,7 +93,9 @@ export function createExportQaNode(
     params: ExportQaParamsSchema,
     inputs: { video: 'video' },
     outputs: { report: 'report' },
-    resources: { memoryMb: EXPORT_QA_MEMORY_MB },
+    // The Python tool decodes the video head/tail windows, so a 4K
+    // final takes the executor's single 4K decoder slot (C9).
+    resources: { memoryMb: EXPORT_QA_MEMORY_MB, decoders4k: 1 },
     deterministic: true,
     async execute(ctx: NodeContext<ExportQaParams>): Promise<Record<'report', Asset>> {
       const video = ctx.inputs.video;

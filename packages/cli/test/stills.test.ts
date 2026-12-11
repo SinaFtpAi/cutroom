@@ -1,7 +1,10 @@
 import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { probeMedia } from '@cutroom/media';
+import { buildCutTimeline } from '@cutroom/nodes';
+import type { PlannedSegment } from '@cutroom/nodes';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { runCli } from '../src/index.js';
@@ -198,6 +201,90 @@ describe('cutroom stills (P3.09)', () => {
       });
       expect(exitCode).toBe(1);
       expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E1104');
+    } finally {
+      removeTempDir(bareDir);
+    }
+  }, 180_000);
+
+  it('resolves cut and anchor stills from the measured timeline, not the declared spans', async () => {
+    // Fix round, finding 8: the persisted measured timeline has L01
+    // spanning timeline frames 0-20 and L02 starting at frame 20,
+    // while the declared edit spans put the cut at frame 30. The
+    // final was built from the measured edges, so stills follow them.
+    const bareDir = makeTempDir('cutroom-stills-measured-');
+    try {
+      writeWorkspaceFixture(bareDir, {
+        editYaml: [
+          'version: 1',
+          'kind: story',
+          'preset: sina/reel',
+          'title: Measured stills story',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: script.yaml',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 1.0',
+          '  - id: L02',
+          '    source: A',
+          '    in: 1.2',
+          '    out: 2.0',
+          'markers:',
+          '  - { name: middle, at: 1.5 }',
+          'export:',
+          '  - story',
+          '',
+        ].join('\n'),
+      });
+      mkdirSync(join(bareDir, 'renders'), { recursive: true });
+      copyFileSync(join(editDir, 'renders/final.mp4'), join(bareDir, 'renders/final.mp4'));
+      const planned = (id: string, inFrame: number, outFrame: number): PlannedSegment => ({
+        id,
+        source: 'A',
+        sourcePath: 'footage/fixture.mov',
+        inFrame,
+        outFrame,
+        inSeconds: inFrame / 30,
+        outSeconds: outFrame / 30,
+        inPinned: false,
+        outPinned: false,
+        firstOnsetSeconds: inFrame / 30,
+        lastOffsetSeconds: outFrame / 30,
+        windowStartFrame: inFrame,
+        windowEndFrame: outFrame,
+        skipBeforeFrames: 0,
+        skipAfterFrames: 0,
+      });
+      const measured = buildCutTimeline([planned('L01', 0, 20), planned('L02', 36, 56)], {
+        num: 30,
+        den: 1,
+      });
+      writeTextFile(join(bareDir, 'edit/timeline.json'), `${JSON.stringify(measured)}\n`);
+      let stdout = '';
+      const exitCode = await runCli(
+        ['stills', '--json', bareDir, '--at', 'cut', '--at', 'anchor'],
+        {
+          writeOut: (text: string): void => {
+            stdout += text;
+          },
+          writeErr: (): void => undefined,
+          cwd: bareDir,
+          env: {},
+          isTTY: false,
+        },
+      );
+      expect(exitCode).toBe(0);
+      const stills = resultRecord(parseEnvelopeJson(stdout)).stills as {
+        frame: number;
+        path: string;
+      }[];
+      // Cut at measured frame 20 (declared would be 30); the marker at
+      // source frame 45 sits 9 frames into measured L02 (36-56), so
+      // timeline frame 29 (declared would be 39).
+      expect(stills.map((still) => still.frame)).toEqual([20, 29]);
     } finally {
       removeTempDir(bareDir);
     }

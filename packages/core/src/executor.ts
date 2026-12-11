@@ -428,7 +428,14 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
     runLockHandle = await locks.acquireRunLock(options.editDir, controller.signal);
 
     const loadedState = options.previousState ?? (await loadRunState(options.editDir, runId));
-    if (loadedState !== null) {
+    // An explicitly passed previous state naming a node outside the
+    // plan is corrupt (the caller handed us the wrong run's state).
+    // Records loaded from disk for nodes outside this (possibly
+    // selected) plan are instead dropped: `--until`/`--from`
+    // selections legitimately run a slice of a plan a previous run
+    // recorded whole, and the cache-key comparison below is what
+    // protects reuse correctness there.
+    if (options.previousState !== undefined && loadedState !== null) {
       for (const loadedNodeId of Object.keys(loadedState.nodes)) {
         if (!specById.has(loadedNodeId)) {
           throw new CutroomError(
@@ -449,18 +456,62 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
     }
     const completedNodeIds = new Set<string>();
 
-    // Nodes recorded done by the earlier run are reused up
-    // front, in plan order, unless forced or non-deterministic: a
-    // non-deterministic kind's output hash is recorded but never reused
-    // across runs, so its done record must not skip the re-run.
+    // Nodes recorded done by the earlier run are reused up front, in
+    // topological order, only when the cache key recomputed from the
+    // current params, tool versions and input hashes equals the key
+    // the previous run recorded: an edit, preset or footage change
+    // must never silently reuse yesterday's outputs (task P3.09 fix
+    // round, finding 3). Reuse therefore cascades only through a
+    // prefix whose every input hash is already known (supplied assets
+    // and reused predecessors); the first node that must rerun leaves
+    // its descendants' hashes unknown here, and their own cache keys
+    // are recomputed when their inputs exist. `noCache` and forced
+    // nodes never reuse, and a missing output file never reuses.
     for (const nodeId of orderedNodeIds) {
       const spec = requiredMapValue(specById, nodeId);
       const kindDefinition = requiredMapValue(kindById, nodeId);
       const previousRecord = loadedState?.nodes[nodeId];
+      const sortedPortNames = Object.keys(kindDefinition.inputs).sort();
+      const inputHashes: string[] = [];
+      let allInputHashesKnown = true;
+      for (const portName of sortedPortNames) {
+        const assetKey = spec.inputs[portName];
+        const inputAsset = assetKey === undefined ? undefined : assetsByKey.get(assetKey);
+        if (inputAsset === undefined || inputAsset.sha256 === '') {
+          allInputHashesKnown = false;
+          break;
+        }
+        inputHashes.push(inputAsset.sha256);
+      }
+      const currentCacheKey = allInputHashesKnown
+        ? cacheKey({
+            kind: spec.kind,
+            kindVersion: kindDefinition.version,
+            params: spec.params,
+            inputs: inputHashes,
+            tools: options.tools ?? {},
+          })
+        : undefined;
+      let outputsExist = previousRecord?.status === 'done';
+      if (outputsExist && previousRecord !== undefined) {
+        for (const portName of Object.keys(kindDefinition.outputs)) {
+          const outputPath =
+            previousRecord.outputPaths?.[portName] ??
+            join(options.workDir, `${nodeId}-${portName}.bin`);
+          if (!(await pathExists(outputPath))) {
+            outputsExist = false;
+            break;
+          }
+        }
+      }
       if (
         previousRecord?.status === 'done' &&
         kindDefinition.deterministic &&
-        !forcedNodeIds.has(nodeId)
+        !forcedNodeIds.has(nodeId) &&
+        options.noCache !== true &&
+        currentCacheKey !== undefined &&
+        previousRecord.cacheKey === currentCacheKey &&
+        outputsExist
       ) {
         state.nodes[nodeId] = cloneNodeRunRecord(previousRecord);
         for (const [portName, portType] of Object.entries(kindDefinition.outputs)) {

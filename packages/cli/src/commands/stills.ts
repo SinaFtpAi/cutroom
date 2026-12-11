@@ -1,13 +1,22 @@
-import { existsSync, statSync } from 'node:fs';
-import { mkdir, rename } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { mkdir, rename, rm } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 
-import { finding, frameToSeconds, rateFromFps, secondsToFrame, toFrame } from '@cutroom/core';
+import {
+  CutroomError,
+  FileLocks,
+  finding,
+  frameToSeconds,
+  rateFromFps,
+  secondsToFrame,
+  toFrame,
+} from '@cutroom/core';
 import type { Finding, Rate } from '@cutroom/core';
 import { probeMedia, run } from '@cutroom/media';
+import { readMeasuredTimeline, timelineVideoSpans } from '@cutroom/nodes';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
-import { loadEditWithSegments } from './lint.js';
+import { locateEditTarget, loadEditWithSegments } from './lint.js';
 import { resolveNamedPreset } from './preset.js';
 
 /** Finding code for a path, script or workspace that does not exist. */
@@ -21,6 +30,8 @@ const USAGE_FINDING_CODE = 'CR-E8001';
 
 /** Memory cap for one still extraction, in megabytes. */
 const STILL_MEMORY_MB = 512;
+/** Finding code for a file that cannot be read or written. */
+const FILE_IO_CODE = 'CR-E8004';
 /** Frame-number still spelling: `f` followed by whole frames. */
 const FRAME_VALUE_PATTERN = /^f(\d+)$/;
 /** Seconds still spelling: a plain non-negative decimal. */
@@ -33,8 +44,10 @@ const SECONDS_VALUE_PATTERN = /^\d+(?:\.\d+)?$/;
 interface DeclaredSegmentSpan {
   /** Segment id. */
   id: string;
-  /** Timeline start frame (cumulative declared durations). */
+  /** Timeline start frame (cumulative durations on its timeline). */
   timelineStartFrame: number;
+  /** Source start frame after the head skip (declared) or measured. */
+  sourceStartFrame: number;
   /** Source start seconds after the head skip. */
   sourceStartSeconds: number;
   /** Source end seconds after the tail skip. */
@@ -42,45 +55,24 @@ interface DeclaredSegmentSpan {
 }
 
 /**
- * Locates the edit folder a stills target names (the edit folder
- * itself or an `edit.yaml` inside it), mirroring `plan`.
+ * Scales a frame from the timeline rate to the final file's rate:
+ * `select eq(n)` counts file frames, so a timeline frame at the
+ * preset rate names a different file frame when the encode rate
+ * differs (fix round, finding 8).
  *
- * @param targetPath - Absolute target path.
- * @returns The edit folder, or the findings that stopped the lookup.
+ * @param timelineFrame - Frame at the timeline rate.
+ * @param timelineRate - Rate the timeline frames are counted at.
+ * @param fileRate - Rate the final file's frames are counted at.
+ * @returns The nearest file frame.
  */
-function locateEditDir(
-  targetPath: string,
-): { ok: true; editDir: string } | { ok: false; findings: Finding[] } {
-  if (statSync(targetPath).isFile()) {
-    if (basename(targetPath) === 'edit.yaml') {
-      return { ok: true, editDir: dirname(targetPath) };
-    }
-    return {
-      ok: false,
-      findings: [
-        finding(INVALID_VALUE_CODE, {
-          message: `Cannot capture stills from ${basename(targetPath)}: it is not an edit.yaml.`,
-          hint: 'Pass an edit folder containing edit.yaml, or the edit.yaml file itself.',
-          location: { file: targetPath },
-          data: { path: targetPath },
-        }),
-      ],
-    };
-  }
-  if (!existsSync(join(targetPath, 'edit.yaml'))) {
-    return {
-      ok: false,
-      findings: [
-        finding(PATH_NOT_FOUND_CODE, {
-          message: `No edit.yaml found in ${targetPath}.`,
-          hint: 'Pass an edit folder containing edit.yaml, or the edit.yaml file itself.',
-          location: { file: targetPath },
-          data: { path: targetPath },
-        }),
-      ],
-    };
-  }
-  return { ok: true, editDir: targetPath };
+function scaleTimelineFrameToFileFrame(
+  timelineFrame: number,
+  timelineRate: Rate,
+  fileRate: Rate,
+): number {
+  return Math.round(
+    (timelineFrame * fileRate.num * timelineRate.den) / (fileRate.den * timelineRate.num),
+  );
 }
 
 /**
@@ -120,6 +112,7 @@ function declaredSegmentSpans(
     spans.push({
       id: segment.id,
       timelineStartFrame: timelineFrame,
+      sourceStartFrame: startFrame,
       sourceStartSeconds: segment.in + (segment.skip_before_s ?? 0),
       sourceEndSeconds: segment.out - (segment.skip_after_s ?? 0),
     });
@@ -129,32 +122,43 @@ function declaredSegmentSpans(
 }
 
 /**
- * Resolves one `--at` value to timeline frames.
+ * Resolves one `--at` value to frames of the final file.
  *
  * @param value - The value as given: seconds, `f<frame>`, `cut` or `anchor`.
- * @param spans - Declared timeline spans.
+ * @param spans - Timeline spans (measured when a timeline was persisted).
  * @param markers - Edit markers in source seconds.
- * @param rate - Timeline rate.
- * @returns The frames it names, or the finding that stops it.
+ * @param timelineRate - Rate the span frames are counted at.
+ * @param fileRate - Rate the final file's frames are counted at.
+ * @returns The file frames it names, or the finding that stops it.
  */
 function resolveAtValue(
   value: string,
   spans: readonly DeclaredSegmentSpan[],
   markers: readonly { name: string; at: number }[],
-  rate: Rate,
+  timelineRate: Rate,
+  fileRate: Rate,
 ): { ok: true; frames: number[] } | { ok: false; findings: Finding[] } {
   const frameMatch = FRAME_VALUE_PATTERN.exec(value);
   if (frameMatch !== null) {
+    // `f<n>` counts file frames directly: that is what the user named
+    // and what `select eq(n)` extracts.
     return { ok: true, frames: [Number(frameMatch[1])] };
   }
   if (SECONDS_VALUE_PATTERN.test(value)) {
     return {
       ok: true,
-      frames: [Number(secondsToFrame(Number(value), rate, 'nearest'))],
+      frames: [Number(secondsToFrame(Number(value), fileRate, 'nearest'))],
     };
   }
   if (value === 'cut') {
-    return { ok: true, frames: spans.slice(1).map((span) => span.timelineStartFrame) };
+    return {
+      ok: true,
+      frames: spans
+        .slice(1)
+        .map((span) =>
+          scaleTimelineFrameToFileFrame(span.timelineStartFrame, timelineRate, fileRate),
+        ),
+    };
   }
   if (value === 'anchor') {
     if (markers.length === 0) {
@@ -189,10 +193,9 @@ function resolveAtValue(
           ],
         };
       }
-      const timelineSeconds =
-        frameToSeconds(toFrame(span.timelineStartFrame), rate) +
-        (marker.at - span.sourceStartSeconds);
-      frames.push(Number(secondsToFrame(timelineSeconds, rate, 'nearest')));
+      const markerSourceFrame = Number(secondsToFrame(marker.at, timelineRate, 'nearest'));
+      const timelineFrame = span.timelineStartFrame + (markerSourceFrame - span.sourceStartFrame);
+      frames.push(scaleTimelineFrameToFileFrame(timelineFrame, timelineRate, fileRate));
     }
     return { ok: true, frames };
   }
@@ -211,7 +214,11 @@ function resolveAtValue(
 /**
  * Runs `cutroom stills [path] --at <time|frame|cut|anchor>...`:
  * captures one PNG per resolved frame from the rendered final
- * (`renders/final.mp4`) into `renders/stills/`, atomically.
+ * (`renders/final.mp4`) into `renders/stills/`, atomically. This
+ * function runs long on purpose: edit loading, measured-timeline
+ * resolution, probing and the locked extraction loop share one flow
+ * of findings, so splitting them would thread the same state
+ * through every helper.
  *
  * @param args - Target path and `--at` values.
  * @param context - Run context.
@@ -236,7 +243,7 @@ export async function stillsCommand(
       ],
     };
   }
-  const located = locateEditDir(targetPath);
+  const located = locateEditTarget(targetPath, 'capture stills from');
   if (!located.ok) {
     return { command, findings: located.findings };
   }
@@ -287,12 +294,55 @@ export async function stillsCommand(
   const rate: Rate = rateFromFps(resolution.resolved.value.format?.fps ?? 30);
 
   const segments = Array.isArray(edit.segments) ? edit.segments : [];
-  const spans = declaredSegmentSpans(segments, rate);
+  let spans = declaredSegmentSpans(segments, rate);
+  let timelineRate: Rate = rate;
+  // Measured edges supersede declared spans (finding 8): the run
+  // persists the cut-plan timeline at edit/timeline.json, and the
+  // final was built from those edges, so cut and anchor stills must
+  // resolve there. A corrupt persisted timeline refuses loudly.
+  const measuredTimelinePath = join(editDir, 'edit', 'timeline.json');
+  if (existsSync(measuredTimelinePath)) {
+    try {
+      const measuredTimeline = await readMeasuredTimeline(measuredTimelinePath);
+      timelineRate = measuredTimeline.rate;
+      spans = timelineVideoSpans(measuredTimeline)
+        .filter(
+          (span) =>
+            span.name !== undefined &&
+            span.name !== '' &&
+            span.sourceStartFrame !== undefined &&
+            span.sourceEndFrame !== undefined,
+        )
+        .map((span) => ({
+          id: span.name ?? '',
+          timelineStartFrame: span.timelineStartFrame,
+          sourceStartFrame: span.sourceStartFrame ?? 0,
+          sourceStartSeconds: frameToSeconds(
+            toFrame(span.sourceStartFrame ?? 0),
+            measuredTimeline.rate,
+          ),
+          sourceEndSeconds: frameToSeconds(
+            toFrame(span.sourceEndFrame ?? 0),
+            measuredTimeline.rate,
+          ),
+        }));
+    } catch (error) {
+      if (error instanceof CutroomError) {
+        return { command, findings: [error.finding] };
+      }
+      throw error;
+    }
+  }
+
+  const probe = await probeMedia(finalPath, {
+    ...(context.signal === undefined ? {} : { signal: context.signal }),
+  });
+  const fileRate: Rate = probe.frameRate ?? rate;
   const markers = edit.markers ?? [];
   const resolvedFrames = new Set<number>();
   const findings: Finding[] = [];
   for (const value of args.at ?? []) {
-    const resolved = resolveAtValue(value, spans, markers, rate);
+    const resolved = resolveAtValue(value, spans, markers, timelineRate, fileRate);
     if (!resolved.ok) {
       findings.push(...resolved.findings);
     } else {
@@ -305,9 +355,6 @@ export async function stillsCommand(
     return { command, findings };
   }
 
-  const probe = await probeMedia(finalPath, {
-    ...(context.signal === undefined ? {} : { signal: context.signal }),
-  });
   const totalFrames = Number(probe.durationFrames);
   const outOfRange = [...resolvedFrames].filter((frame) => frame < 0 || frame >= totalFrames);
   if (outOfRange.length > 0) {
@@ -325,37 +372,88 @@ export async function stillsCommand(
   }
 
   const stillsDir = join(editDir, 'renders', 'stills');
-  await mkdir(stillsDir, { recursive: true });
+  try {
+    await mkdir(stillsDir, { recursive: true });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return {
+      command,
+      findings: [
+        finding(FILE_IO_CODE, {
+          message: `Could not create the stills folder ${stillsDir}: ${detail}`,
+          hint: 'Check the renders folder is writable and has enough free space, then run again.',
+          location: { file: stillsDir },
+          data: { path: stillsDir },
+        }),
+      ],
+    };
+  }
+  // Extracting frames decodes the final (constitution C9): hold the
+  // machine-wide heavy lock for the loop, executor-style.
+  let heavyHandle: Awaited<ReturnType<FileLocks['acquireHeavy']>> | undefined;
+  try {
+    heavyHandle = await new FileLocks().acquireHeavy(
+      context.signal ?? new AbortController().signal,
+    );
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      return { command, findings: [error.finding] };
+    }
+    throw error;
+  }
   const stills: { frame: number; path: string }[] = [];
   const sortedFrames = [...resolvedFrames].sort((left, right) => left - right);
-  for (const frame of sortedFrames) {
-    const outputPath = join(stillsDir, `still-${String(frame)}.png`);
-    const tempPath = `${outputPath}.tmp.png`;
-    await run(
-      'ffmpeg',
-      [
-        '-nostdin',
-        '-hide_banner',
-        '-loglevel',
-        'error',
-        '-y',
-        '-i',
-        finalPath,
-        '-vf',
-        `select='eq(n\\,${String(frame)})'`,
-        '-fps_mode',
-        'vfr',
-        '-frames:v',
-        '1',
-        tempPath,
-      ],
-      {
-        memoryMb: STILL_MEMORY_MB,
-        ...(context.signal === undefined ? {} : { signal: context.signal }),
-      },
-    );
-    await rename(tempPath, outputPath);
-    stills.push({ frame, path: outputPath });
+  try {
+    for (const frame of sortedFrames) {
+      const outputPath = join(stillsDir, `still-${String(frame)}.png`);
+      const tempPath = `${outputPath}.tmp.png`;
+      try {
+        await run(
+          'ffmpeg',
+          [
+            '-nostdin',
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-y',
+            '-i',
+            finalPath,
+            '-vf',
+            `select='eq(n\\,${String(frame)})'`,
+            '-fps_mode',
+            'vfr',
+            '-frames:v',
+            '1',
+            tempPath,
+          ],
+          {
+            memoryMb: STILL_MEMORY_MB,
+            ...(context.signal === undefined ? {} : { signal: context.signal }),
+          },
+        );
+        await rename(tempPath, outputPath);
+      } catch (error) {
+        await rm(tempPath, { force: true }).catch(() => undefined);
+        if (error instanceof CutroomError) {
+          return { command, findings: [error.finding] };
+        }
+        const detail = error instanceof Error ? error.message : String(error);
+        return {
+          command,
+          findings: [
+            finding(FILE_IO_CODE, {
+              message: `Could not capture the still at frame ${String(frame)} to ${outputPath}: ${detail}`,
+              hint: 'Check the renders folder is writable and has enough free space, then run again.',
+              location: { file: outputPath },
+              data: { path: outputPath },
+            }),
+          ],
+        };
+      }
+      stills.push({ frame, path: outputPath });
+    }
+  } finally {
+    await heavyHandle.release().catch(() => undefined);
   }
 
   return {

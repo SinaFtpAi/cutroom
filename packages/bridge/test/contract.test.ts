@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -477,4 +477,46 @@ describe('bridge contract (architecture section 6, testing section 2)', () => {
 
     expect(schemasMatch(pythonRequest, zodJsonSchema(wrongRequest))).toBe(false);
   }, 300_000);
+
+  it('requires every Python-emitted finding code to be registered with docs', () => {
+    // Finding 9 (P3.09 fix round): codes a Python tool ships over the
+    // bridge must exist in the core registry with a docs page, or the
+    // envelope carries a code no user can look up.
+    const collectPython = (directory: string): string[] => {
+      const files: string[] = [];
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        const entryPath = join(directory, entry.name);
+        if (entry.isDirectory()) {
+          files.push(...collectPython(entryPath));
+        } else if (entry.isFile() && entry.name.endsWith('.py')) {
+          files.push(entryPath);
+        }
+      }
+      return files;
+    };
+    const emittedCodes = new Set<string>();
+    for (const entry of readdirSync(toolsDirectory, { withFileTypes: true })) {
+      if (!entry.isDirectory()) {
+        continue;
+      }
+      const sourceDirectory = join(toolsDirectory, entry.name, 'src');
+      if (!existsSync(sourceDirectory)) {
+        continue;
+      }
+      for (const file of collectPython(sourceDirectory)) {
+        for (const match of readFileSync(file, 'utf8').matchAll(/CR-[EWI]\d{4}/g)) {
+          emittedCodes.add(match[0]);
+        }
+      }
+    }
+    expect(emittedCodes.size).toBeGreaterThan(0);
+    const registryText = readFileSync(
+      join(repoRoot, 'packages/core/src/findings/registry.ts'),
+      'utf8',
+    );
+    for (const code of emittedCodes) {
+      expect(registryText, code).toContain(`'${code}'`);
+      expect(existsSync(join(repoRoot, 'docs/findings', `${code}.md`)), code).toBe(true);
+    }
+  });
 });

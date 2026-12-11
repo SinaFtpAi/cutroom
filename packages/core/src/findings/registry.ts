@@ -489,4 +489,36 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Caption override word count does not match segment word count',
     hint: 'Make the sum of word_count entries in the segment override equal the number of words in that segment.',
   },
+  // Export QA codes (E7xxx, registered by the P3.09 fix round for the
+  // Python export-qa tool, which emits them over the bridge).
+  'CR-E7000': {
+    severity: 'error',
+    title: 'Export QA request is missing its video input',
+    hint: 'Connect the finished video asset to the video input of the export-qa node.',
+  },
+  'CR-E7001': {
+    severity: 'error',
+    title: 'Export QA container or stream check failed',
+    hint: 'Re-export the final so the container and streams match the delivery profile.',
+  },
+  'CR-E7002': {
+    severity: 'error',
+    title: 'Export QA video check failed',
+    hint: 'Re-encode the final at the delivery size, frame rate and colour tags.',
+  },
+  'CR-E7003': {
+    severity: 'error',
+    title: 'Export QA head or tail check failed',
+    hint: 'Fix the head or tail of the edit so no black or frozen frames remain.',
+  },
+  'CR-E7004': {
+    severity: 'error',
+    title: 'Export QA audio check failed',
+    hint: 'Re-encode the final audio at the delivery codec, sample rate and channels.',
+  },
+  'CR-E7005': {
+    severity: 'error',
+    title: 'Export QA loudness check failed',
+    hint: 'Re-master the audio to the preset loudness and true-peak ceiling, then re-encode.',
+  },
 };

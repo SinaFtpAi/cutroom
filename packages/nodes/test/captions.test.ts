@@ -248,6 +248,109 @@ describe('captions node (P3.09)', () => {
     });
   });
 
+  it('refuses blueprint segments missing from the measured timeline instead of dropping their words', async () => {
+    const params = libassParams({
+      segments: [
+        { id: 'L01', sourceId: 'A', sourceStartFrame: 0, sourceEndFrame: 108 },
+        { id: 'L02', sourceId: 'A', sourceStartFrame: 132, sourceEndFrame: 243 },
+        { id: 'L03', sourceId: 'A', sourceStartFrame: 250, sourceEndFrame: 300 },
+      ],
+    });
+    const { ctx } = makeContext(params, { words: wordsAsset(), timeline: timelineAsset() });
+    const failure = await createCaptionsNode()
+      .execute(ctx)
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(CutroomError);
+    if (failure instanceof CutroomError) {
+      expect(failure.finding.code).toBe('CR-E3003');
+      expect(failure.finding.data).toMatchObject({
+        reason: 'timeline-missing-segments',
+        missingSegmentIds: ['L03'],
+      });
+    }
+  });
+
+  it('refuses unsorted or reversed aligned words at the boundary', async () => {
+    const makeWordsFile = (words: { text: string; start: number; end: number }[]): Asset => {
+      const dir = scratchDir();
+      const path = join(dir, 'words.json');
+      writeFileSync(path, `${JSON.stringify({ words })}\n`, 'utf8');
+      return fileAsset(path, 'words');
+    };
+    const unsorted = makeContext(libassParams(), {
+      words: makeWordsFile([
+        { text: 'beta', start: 1.0, end: 1.4 },
+        { text: 'alpha', start: 0.5, end: 0.9 },
+      ]),
+      timeline: timelineAsset(),
+    });
+    await expect(createCaptionsNode().execute(unsorted.ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3003' },
+    });
+
+    const reversed = makeContext(libassParams(), {
+      words: makeWordsFile([{ text: 'alpha', start: 1.0, end: 0.5 }]),
+      timeline: timelineAsset(),
+    });
+    await expect(createCaptionsNode().execute(reversed.ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3003' },
+    });
+  });
+
+  it('refuses a non-band libass style and maps position margins into the ASS style', async () => {
+    const styled = makeContext(libassParams({ style: 'outline' }), {
+      words: wordsAsset(),
+      timeline: timelineAsset(),
+    });
+    await expect(createCaptionsNode().execute(styled.ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3003', data: { reason: 'unsupported-style' } },
+    });
+
+    const positioned = makeContext(libassParams({ marginL: 40, marginR: 50, alignment: 8 }), {
+      words: wordsAsset(),
+      timeline: timelineAsset(),
+    });
+    const result = await createCaptionsNode().execute(positioned.ctx);
+    const script = readFileSync(result.captionsAss.path, 'utf8');
+    expect(script).toContain(',40,50,165,');
+    expect(script).toMatch(/Style: Default,[^\n]*,6,8,/);
+  });
+
+  it('keeps Persian ZWNJ text and converts digits through the captions node', async () => {
+    const dir = scratchDir();
+    const wordsPath = join(dir, 'words.json');
+    const words = [
+      { text: 'می‌خواهم', start: 0.5, end: 0.9 },
+      { text: 'نسخه‌ی', start: 1.0, end: 1.4 },
+      { text: 'يك', start: 1.5, end: 1.9 },
+      { text: '1400', start: 2.0, end: 2.4 },
+    ];
+    writeFileSync(wordsPath, `${JSON.stringify({ words })}\n`, 'utf8');
+    const params = libassParams({
+      digits: 'persian',
+      segments: [{ id: 'L01', sourceId: 'A', sourceStartFrame: 0, sourceEndFrame: 108 }],
+    });
+    const timelinePath = join(dir, 'timeline.json');
+    writeFileSync(
+      timelinePath,
+      `${JSON.stringify(buildCutTimeline([plannedSegment('L01', 12, 102)], { num: 30, den: 1 }))}\n`,
+      'utf8',
+    );
+    const { ctx } = makeContext(params, {
+      words: fileAsset(wordsPath, 'words'),
+      timeline: fileAsset(timelinePath, 'timeline'),
+    });
+    const result = await createCaptionsNode().execute(ctx);
+    const script = readFileSync(result.captionsAss.path, 'utf8');
+    // ZWNJ survives, Arabic yeh/kaf fold to Persian, Latin digits
+    // become Persian digits under the preset digit style (C8).
+    expect(script).toContain('می‌خواهم');
+    expect(script).toContain('نسخه‌ی');
+    expect(script).toContain('یک');
+    expect(script).toContain('۱۴۰۰');
+    expect(script).not.toContain('1400');
+  });
+
   it('refuses segments from a source the words asset does not cover', async () => {
     const params = libassParams({ wordsSourceId: 'B' });
     const { ctx } = makeContext(params, { words: wordsAsset(), timeline: timelineAsset() });

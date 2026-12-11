@@ -1,3 +1,4 @@
+import { chmodSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -40,6 +41,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  chmodSync(workspaceDir, 0o700);
   removeTempDir(workspaceDir);
 });
 
@@ -145,5 +147,23 @@ describe('cutroom new (P3.09)', () => {
     expect(exitCode).toBe(2);
     expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E8001');
     expect(pathExists(join(workspaceDir, 'escape'))).toBe(false);
+  });
+
+  it('leaves no edit folder behind on a write failure, so a retry succeeds', async () => {
+    // Fix round, finding 11: the scaffold builds in a temp sibling
+    // and renames atomically; a read-only workspace must fail with
+    // CR-E8004 and no half-created edit folder for the retry to trip
+    // over (CR-E8003).
+    const editDir = join(workspaceDir, 'creators/sina/stories/retry-story');
+    chmodSync(workspaceDir, 0o500);
+    const failed = await runNew(['new', '--json', 'story', 'sina', 'retry-story']);
+    expect(failed.exitCode).toBe(1);
+    expect(parseEnvelopeJson(failed.stdout).findings[0]?.code).toBe('CR-E8004');
+    expect(pathExists(editDir)).toBe(false);
+
+    chmodSync(workspaceDir, 0o700);
+    const retried = await runNew(['new', '--json', 'story', 'sina', 'retry-story']);
+    expect(retried.exitCode).toBe(0);
+    expect(pathExists(join(editDir, 'edit.yaml'))).toBe(true);
   });
 });

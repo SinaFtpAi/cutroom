@@ -12,10 +12,11 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
 from cutroom_py.node import run
 from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
 
-from export_qa.checks import CommandRunner, ExportTarget, run_export_checks
+from export_qa.checks import Check, CommandRunner, ExportTarget, run_export_checks
 from export_qa.cutroom_node import ExportQaRequest, export_qa_handler
 
 PROBE_OK = """{
@@ -243,3 +244,120 @@ def test_run_check_round_trips_one_request_to_one_response(tmp_path: Path) -> No
     assert response.ok is True
     assert response.outputs == {"report": str(tmp_path / "out" / "export-qa-report.json")}
     assert (tmp_path / "out" / "export-qa-report.json").is_file()
+
+
+def test_request_accepts_ts_shaped_integer_tokens() -> None:
+    """Integral fps/loudness arrive as JSON integers from TypeScript.
+
+    The compiler emits ``30`` and ``-14`` (not ``30.0``) when the
+    values are whole; the strict pydantic models must still accept
+    that wire shape (fix round, finding 18).
+    """
+    request = ExportQaRequest.model_validate_json(
+        '{"fps": 30, "loudness": -14, "loudnessTolerance": 1, "truePeakMaxDb": -1}'
+    )
+    assert request.fps == 30.0
+    assert isinstance(request.fps, float)
+    assert request.loudness == -14.0
+    assert isinstance(request.loudness, float)
+
+
+def test_checks_judge_every_stream_not_only_the_first(tmp_path: Path) -> None:
+    """A second wrong video or audio stream fails its stream check.
+
+    Args:
+        tmp_path: Pytest temp directory holding the fake final.
+    """
+    video = tmp_path / "final.mp4"
+    video.write_bytes(b"fake")
+    payload = json.loads(PROBE_OK)
+    payload["streams"].append(
+        {
+            "codec_type": "video",
+            "codec_name": "vp9",
+            "width": 320,
+            "height": 240,
+            "avg_frame_rate": "30/1",
+            "pix_fmt": "yuv420p",
+            "color_primaries": "bt709",
+            "color_transfer": "bt709",
+            "color_space": "bt709",
+            "color_range": "tv",
+        }
+    )
+    payload["streams"].append(
+        {"codec_type": "audio", "codec_name": "aac", "sample_rate": "44100", "channels": 2}
+    )
+    checks = run_export_checks(
+        video, _target(), _fake_runner(probe_json=json.dumps(payload))
+    )
+    by_name = {check.name: check for check in checks}
+    assert by_name["video_stream"].ok is False
+    assert by_name["video_codec"].ok is False
+    assert by_name["audio_stream"].ok is False
+    assert by_name["audio_sample_rate"].ok is False
+
+
+def test_checks_report_loudness_failures_without_audio(tmp_path: Path) -> None:
+    """A silent file fails loudness and true peak instead of omitting them.
+
+    Args:
+        tmp_path: Pytest temp directory holding the fake final.
+    """
+    video = tmp_path / "final.mp4"
+    video.write_bytes(b"fake")
+    payload = json.loads(PROBE_OK)
+    payload["streams"] = [
+        stream for stream in payload["streams"] if stream["codec_type"] != "audio"
+    ]
+    checks = run_export_checks(
+        video, _target(), _fake_runner(probe_json=json.dumps(payload))
+    )
+    by_name = {check.name: check for check in checks}
+    assert by_name["audio_stream"].ok is False
+    assert by_name["loudness"].ok is False
+    assert by_name["true_peak"].ok is False
+
+
+def test_head_tail_scan_only_decodes_the_two_windows(tmp_path: Path) -> None:
+    """The black/freeze scan seeks and caps instead of decoding all.
+
+    Args:
+        tmp_path: Pytest temp directory holding the fake final.
+    """
+    video = tmp_path / "final.mp4"
+    video.write_bytes(b"fake")
+    commands: list[list[str]] = []
+    base_runner = _fake_runner()
+
+    def recording_runner(command: list[str]) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        return base_runner(command)
+
+    run_export_checks(video, _target(), recording_runner)
+    scans = [command for command in commands if "blackdetect" in " ".join(command)]
+    assert len(scans) == 2
+    assert all("-t" in command for command in scans)
+    assert any("-ss" in command for command in scans)
+
+
+def test_handler_refuses_loudly_on_an_unmapped_failed_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unmapped failed check becomes CR-E2001, never a guessed code.
+
+    Args:
+        tmp_path: Pytest temp directory for the request folders.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(
+        "export_qa.cutroom_node.run_export_checks",
+        lambda path, target, runner=None: [Check("bogus_check", ok=False, detail="nope")],
+    )
+    video = tmp_path / "final.mp4"
+    video.write_bytes(b"fake")
+    params = ExportQaRequest(width=320, height=240)
+    result = export_qa_handler(params, _request(tmp_path, video), runner=_fake_runner())
+    assert result.outputs == {}
+    assert [finding.code for finding in result.findings] == ["CR-E2001"]
+    assert result.findings[0].data == {"unmappedChecks": ["bogus_check"]}

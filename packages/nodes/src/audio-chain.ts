@@ -294,6 +294,8 @@ export interface TimelineSpan {
   sourceStartFrame?: number;
   /** Source end frame of a media clip (exclusive). */
   sourceEndFrame?: number;
+  /** Source file path of a media clip, when the timeline carries it. */
+  sourcePath?: string;
 }
 
 /**
@@ -353,6 +355,7 @@ export function timelineVideoSpans(timeline: Timeline): TimelineSpan[] {
         timelineEndFrame: Number(placed.end),
         sourceStartFrame: Number(child.sourceRange.start),
         sourceEndFrame: Number(child.sourceRange.end),
+        ...(child.sourcePath === undefined ? {} : { sourcePath: child.sourcePath }),
       });
     } else {
       spans.push({

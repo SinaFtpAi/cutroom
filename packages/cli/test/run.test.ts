@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { CutroomError, finding, saveRunState } from '@cutroom/core';
+import { CutroomError, cacheKey, finding, saveRunState } from '@cutroom/core';
 import type { RunOutcome } from '@cutroom/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -88,13 +89,14 @@ function stubVideoPath(): string {
 function runContext(
   runExecutor: NonNullable<CommandContext['runExecutor']>,
   stderrLines: string[] = [],
+  jsonMode = true,
 ): CommandContext {
   return {
     cwd: workspaceDir,
     env: {},
     repoRoot: new URL('../../../', import.meta.url).pathname,
     runExecutor,
-    json: true,
+    json: jsonMode,
     writeErr: (text: string): void => {
       stderrLines.push(text);
     },
@@ -102,7 +104,7 @@ function runContext(
 }
 
 describe('cutroom run (P3.09)', () => {
-  it('summarizes the plan, reports progress and copies the final video', async () => {
+  it('summarizes the plan and reports progress without publishing a final for a non-encode target', async () => {
     const videoPath = stubVideoPath();
     const stderrLines: string[] = [];
     let calledWithNodeIds: string[] = [];
@@ -144,10 +146,80 @@ describe('cutroom run (P3.09)', () => {
     });
     expect(outcome.humanLines?.[0]).toContain('1 node(s) to run');
     expect(outcome.humanLines?.join('\n')).toContain('ingest:source-A done');
+    // Fix round, finding 16: an `--until ingest` partial run must not
+    // pose as the final for stills/render.
     const finalPath = join(editDir, 'renders/final.mp4');
-    expect(pathExists(finalPath)).toBe(true);
+    expect(pathExists(finalPath)).toBe(false);
+    expect(result.finalPath).toBeUndefined();
     expect(stderrLines.join('')).toContain('ingest:source-A');
   }, 120_000);
+
+  it('publishes renders/final.mp4 only for an encode target', async () => {
+    const videoPath = stubVideoPath();
+    const context = runContext((plan) => {
+      const outcome: RunOutcome = {
+        exitCode: 0,
+        state: { nodes: {} },
+        assets: {
+          'encode:video': {
+            key: 'encode:video',
+            type: 'video',
+            path: videoPath,
+            sha256: 'b'.repeat(64),
+            bytes: statSync(videoPath).size,
+            producedBy: {
+              node: 'encode',
+              kind: 'encode',
+              kindVersion: '2',
+              inputs: [],
+            },
+          },
+        },
+        findings: [],
+      };
+      // The fixture edit is a reel, whose finish kind is `encode`.
+      expect(plan.nodes.map((node) => node.id)).toContain('encode');
+      return Promise.resolve(outcome);
+    });
+    const outcome = await runCommand({ path: editDir, until: 'encode' }, context);
+    expect(outcome.findings).toEqual([]);
+    const finalPath = join(editDir, 'renders/final.mp4');
+    expect(pathExists(finalPath)).toBe(true);
+    expect(asRecord(outcome.result, 'run result').finalPath).toBe(finalPath);
+  }, 120_000);
+
+  it('streams a throttled progress line in human mode', async () => {
+    const stderrLines: string[] = [];
+    const context = runContext(
+      (_plan, options) => {
+        options.progress?.emit({ type: 'node-start', nodeId: 'ingest:source-A' });
+        options.progress?.emit({
+          type: 'node-progress',
+          nodeId: 'ingest:source-A',
+          framesDone: 10,
+          framesTotal: 100,
+        });
+        options.progress?.emit({
+          type: 'node-progress',
+          nodeId: 'ingest:source-A',
+          framesDone: 20,
+          framesTotal: 100,
+        });
+        options.progress?.emit({ type: 'node-end', nodeId: 'ingest:source-A' });
+        const outcome: RunOutcome = { exitCode: 0, state: { nodes: {} }, assets: {}, findings: [] };
+        return Promise.resolve(outcome);
+      },
+      stderrLines,
+      false,
+    );
+    const outcome = await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
+    expect(outcome.findings).toEqual([]);
+    const streamed = stderrLines.join('');
+    expect(streamed).toContain('ingest:source-A running');
+    expect(streamed).toContain('ingest:source-A 10/100 frames');
+    expect(streamed).not.toContain('20/100');
+    expect(streamed).toContain('ingest:source-A done');
+  });
 
   it('exits 3 with the exact next command at a human gate', async () => {
     const context = runContext(() => {
@@ -285,12 +357,141 @@ describe('cutroom run (P3.09)', () => {
     expect(outcome.humanLines?.[0]).toContain('Plan summary:');
   });
 
+  it('reports cached nodes on a second run and honours --force, --no-cache and source changes', async () => {
+    // Fix rounds, findings 5 and 7: the stub mimics the real
+    // executor's persisted state (cache keys computed from params,
+    // input hashes and tools), so the summary explanation must find
+    // the first run's nodes cached on the second.
+    const outputHashFor = (nodeId: string, portName: string): string =>
+      createHash('sha256').update(`${nodeId}:${portName}`).digest('hex');
+    let lastCutPlanSourceHashes: unknown;
+    const context = runContext((plan, options) => {
+      for (const node of plan.nodes) {
+        if (node.id === 'cut-plan') {
+          lastCutPlanSourceHashes = (node.params as { sourceHashes?: unknown }).sourceHashes;
+        }
+      }
+      const nodes: Record<
+        string,
+        {
+          status: 'done';
+          cacheKey: string;
+          outputHashes: Record<string, string>;
+          outputPaths: Record<string, string>;
+          outputBytes: Record<string, number>;
+        }
+      > = {};
+      for (const node of plan.nodes) {
+        const kindDefinition = options.registry.get(node.kind);
+        if (kindDefinition === undefined) {
+          throw new Error(`stub executor: no kind ${node.kind}`);
+        }
+        const inputHashes = Object.keys(kindDefinition.inputs)
+          .sort()
+          .map((portName) => {
+            const assetKey = node.inputs[portName] ?? '';
+            const externalHash = options.inputAssets?.[assetKey]?.sha256;
+            if (externalHash !== undefined && externalHash !== '') {
+              return externalHash;
+            }
+            const separatorIndex = assetKey.lastIndexOf(':');
+            return outputHashFor(
+              assetKey.slice(0, separatorIndex),
+              assetKey.slice(separatorIndex + 1),
+            );
+          });
+        const outputHashes: Record<string, string> = {};
+        const outputPaths: Record<string, string> = {};
+        const outputBytes: Record<string, number> = {};
+        for (const portName of Object.keys(kindDefinition.outputs)) {
+          outputHashes[portName] = outputHashFor(node.id, portName);
+          outputPaths[portName] = join(workspaceDir, 'footage/fixture.mov');
+          outputBytes[portName] = 1;
+        }
+        nodes[node.id] = {
+          status: 'done',
+          cacheKey: cacheKey({
+            kind: node.kind,
+            kindVersion: kindDefinition.version,
+            params: node.params,
+            inputs: inputHashes,
+            tools: options.tools ?? {},
+          }),
+          outputHashes,
+          outputPaths,
+          outputBytes,
+        };
+      }
+      return saveRunState(editDir, 'run-current', { nodes }).then(() => ({
+        exitCode: 0 as const,
+        state: { nodes },
+        assets: {},
+        findings: [],
+      }));
+    });
+    const summaryOf = async (args: Parameters<typeof runCommand>[0]) => {
+      const outcome = await runCommand(args, context);
+      expect(outcome.findings).toEqual([]);
+      return asRecord(asRecord(outcome.result, 'run result').summary, 'summary');
+    };
+
+    // Ingest is the deterministic root of the fixture plan (the
+    // transcribe kind is declared non-deterministic, so nothing
+    // downstream of it can ever report cached).
+    const first = await summaryOf({ path: editDir, until: 'ingest:source-A' });
+    expect(first.cached).toEqual([]);
+
+    const second = await summaryOf({ path: editDir, until: 'ingest:source-A' });
+    expect(second.cached).toContain('ingest:source-A');
+
+    const forced = await summaryOf({
+      path: editDir,
+      until: 'ingest:source-A',
+      force: 'ingest:source-A',
+    });
+    expect(forced.cached).not.toContain('ingest:source-A');
+    expect(forced.nodesToRun).toContain('ingest:source-A');
+
+    const uncached = await summaryOf({ path: editDir, until: 'ingest:source-A', noCache: true });
+    expect(uncached.cached).toEqual([]);
+
+    // Finding 7 at run wiring: cut-plan params carry the per-source
+    // content hashes, so changing source bytes at the same path
+    // changes its cache key even though it declares only the first
+    // source's video input.
+    await summaryOf({ path: editDir, until: 'cut-plan' });
+    const hashesBefore = lastCutPlanSourceHashes;
+    expect(hashesBefore).toBeTypeOf('object');
+    expect((hashesBefore as Record<string, unknown>).A).toMatch(/^[0-9a-f]{64}$/);
+
+    writeTextFile(join(workspaceDir, 'footage/fixture.mov'), 'changed footage bytes');
+    const afterSourceChange = await summaryOf({ path: editDir, until: 'ingest:source-A' });
+    expect(afterSourceChange.cached).not.toContain('ingest:source-A');
+    await summaryOf({ path: editDir, until: 'cut-plan' });
+    expect(lastCutPlanSourceHashes).not.toEqual(hashesBefore);
+  });
+
   it('builds a run registry with the real kinds over the planned ones', () => {
     const registry = buildRunRegistry();
-    expect(registry.get('punch')?.inputs).toEqual({ video: 'video', headTrack: 'json' });
+    expect(registry.get('punch')?.inputs).toEqual({
+      video: 'video',
+      headTrack: 'json',
+      timeline: 'timeline',
+    });
+    expect(registry.get('cut-plan')?.inputs).toEqual({ video: 'video', gate: 'words' });
+    expect(registry.get('cut-reel')?.inputs).toEqual({ timeline: 'timeline' });
+    expect(registry.get('cut-reel')?.version).toBe('1');
     expect(registry.get('captions')?.inputs).toEqual({ words: 'words', timeline: 'timeline' });
     expect(registry.get('export-qa')?.outputs).toEqual({ report: 'report' });
-    // Kinds with no real node yet stay planned, so a run stops honestly.
+    // Kinds with no real node yet stay planned, so a reel run stops honestly.
     expect(registry.get('tighten')?.version).toBe('0');
+
+    // Story runs pass single-port planned kinds through unchanged so
+    // the implemented finish can complete (fix round, findings 1-2);
+    // the human gate never passes through.
+    const storyRegistry = buildRunRegistry('story');
+    expect(storyRegistry.get('tighten')?.version).toBe('1');
+    expect(storyRegistry.get('picks')?.version).toBe('0');
+    expect(storyRegistry.get('picks')?.humanGate).toBe(true);
   });
 });

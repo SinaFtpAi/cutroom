@@ -129,6 +129,10 @@ function baseParams(): ExportQaParams {
 }
 
 describe('export-qa node (P3.09)', () => {
+  it('declares one 4K decoder for its video decode (fix round, finding 15)', () => {
+    expect(createExportQaNode().resources.decoders4k).toBe(1);
+  });
+
   it('stamps the report asset the tool wrote', async () => {
     const runner = fakeRunner((options) => ({
       protocol: 1,

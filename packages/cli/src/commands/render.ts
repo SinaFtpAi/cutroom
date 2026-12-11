@@ -1,17 +1,16 @@
-import { copyFile, mkdir, rename } from 'node:fs/promises';
-import { existsSync, statSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { copyFile, mkdir, rename, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
-import { finding, frameToSeconds, toFrame } from '@cutroom/core';
+import { CutroomError, FileLocks, finding, frameToSeconds, toFrame } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
 import { probeMedia, run } from '@cutroom/media';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
+import { locateEditTarget } from './lint.js';
 
 /** Finding code for a path that does not exist. */
 const PATH_NOT_FOUND_CODE = 'CR-E8002';
-/** Finding code for a render target that is not an edit. */
-const INVALID_VALUE_CODE = 'CR-E1104';
 /** Finding code for a layer render that has no implementing node yet. */
 const NOT_IMPLEMENTED_CODE = 'CR-E4401';
 /** Finding code for a request the media does not satisfy. */
@@ -21,49 +20,35 @@ const USAGE_FINDING_CODE = 'CR-E8001';
 
 /** Memory cap for one frame-range render, in megabytes. */
 const RENDER_MEMORY_MB = 2048;
+/**
+ * x264 CRF of a frame-range review render: 18 is the delivery CRF of
+ * the media package's delivery profile (`encode-final` re-encodes at
+ * the same level), so a range render previews the delivered quality
+ * instead of an arbitrary one.
+ */
+const RENDER_VIDEO_CRF = 18;
+/** Finding code for a file that cannot be read or written. */
+const FILE_IO_CODE = 'CR-E8004';
 /** Frame range spelling: two whole frame numbers joined by a dash. */
 const FRAME_RANGE_PATTERN = /^(\d+)-(\d+)$/;
 
 /**
- * Locates the edit folder a render target names (the edit folder
- * itself or an `edit.yaml` inside it), mirroring `plan`.
+ * Builds the `CR-E8004` finding for one failed filesystem step
+ * (fix round, finding 11): mkdir, copy, rename and temp handling
+ * must surface as typed findings, never the generic internal code.
  *
- * @param targetPath - Absolute target path.
- * @returns The edit folder, or the findings that stopped the lookup.
+ * @param step - What the command was doing, in plain words.
+ * @param path - Path the step failed on.
+ * @param detail - Underlying error detail.
+ * @returns The error finding.
  */
-function locateEditDir(
-  targetPath: string,
-): { ok: true; editDir: string } | { ok: false; findings: Finding[] } {
-  if (statSync(targetPath).isFile()) {
-    if (basename(targetPath) === 'edit.yaml') {
-      return { ok: true, editDir: dirname(targetPath) };
-    }
-    return {
-      ok: false,
-      findings: [
-        finding(INVALID_VALUE_CODE, {
-          message: `Cannot render ${basename(targetPath)}: it is not an edit.yaml.`,
-          hint: 'Pass an edit folder containing edit.yaml, or the edit.yaml file itself.',
-          location: { file: targetPath },
-          data: { path: targetPath },
-        }),
-      ],
-    };
-  }
-  if (!existsSync(join(targetPath, 'edit.yaml'))) {
-    return {
-      ok: false,
-      findings: [
-        finding(PATH_NOT_FOUND_CODE, {
-          message: `No edit.yaml found in ${targetPath}.`,
-          hint: 'Pass an edit folder containing edit.yaml, or the edit.yaml file itself.',
-          location: { file: targetPath },
-          data: { path: targetPath },
-        }),
-      ],
-    };
-  }
-  return { ok: true, editDir: targetPath };
+function fileIoFinding(step: string, path: string, detail: string): Finding {
+  return finding(FILE_IO_CODE, {
+    message: `${step} ${path}: ${detail}`,
+    hint: 'Check the renders folder exists, is writable and has enough free space, then run again.',
+    location: { file: path },
+    data: { path },
+  });
 }
 
 /**
@@ -71,7 +56,10 @@ function locateEditDir(
  * a-b]`: renders an exact frame range of the final video into
  * `renders/`, the full final when neither switch is given, and
  * refuses named layer renders until the HyperFrames layer pipeline
- * lands (P5/P6).
+ * lands (P5/P6). This function runs long on purpose: validation,
+ * probing, the audio/no-audio filter shapes and the atomic publish
+ * share one flow, so splitting them would thread the same state
+ * through every helper.
  *
  * @param args - Target path and render switches.
  * @param context - Run context.
@@ -96,7 +84,7 @@ export async function renderCommand(
       ],
     };
   }
-  const located = locateEditDir(targetPath);
+  const located = locateEditTarget(targetPath, 'render');
   if (!located.ok) {
     return { command, findings: located.findings };
   }
@@ -147,13 +135,30 @@ export async function renderCommand(
   }
 
   const rendersDir = join(editDir, 'renders');
-  await mkdir(rendersDir, { recursive: true });
+  try {
+    await mkdir(rendersDir, { recursive: true });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return {
+      command,
+      findings: [fileIoFinding('Could not create the renders folder', rendersDir, detail)],
+    };
+  }
 
   if (args.frames === undefined) {
     const outputPath = join(rendersDir, 'render-full.mp4');
     const tempPath = join(rendersDir, '.render-full.mp4.tmp');
-    await copyFile(finalPath, tempPath);
-    await rename(tempPath, outputPath);
+    try {
+      await copyFile(finalPath, tempPath);
+      await rename(tempPath, outputPath);
+    } catch (error) {
+      await rm(tempPath, { force: true }).catch(() => undefined);
+      const detail = error instanceof Error ? error.message : String(error);
+      return {
+        command,
+        findings: [fileIoFinding('Could not publish the rendered final to', outputPath, detail)],
+      };
+    }
     return {
       command,
       result: {
@@ -246,16 +251,44 @@ export async function renderCommand(
     '-pix_fmt',
     'yuv420p',
     '-crf',
-    '18',
+    String(RENDER_VIDEO_CRF),
     '-frames:v',
     String(endFrame - startFrame),
     tempPath,
   );
-  await run('ffmpeg', ffmpegArgs, {
-    memoryMb: RENDER_MEMORY_MB,
-    ...(context.signal === undefined ? {} : { signal: context.signal }),
-  });
-  await rename(tempPath, outputPath);
+  // Decoding the final is heavy work (constitution C9): it runs
+  // under the machine-wide heavy lock so no other heavy or 4K decode
+  // overlaps it, and the temp file is cleaned up on any failure.
+  let heavyHandle: Awaited<ReturnType<FileLocks['acquireHeavy']>> | undefined;
+  try {
+    heavyHandle = await new FileLocks().acquireHeavy(
+      context.signal ?? new AbortController().signal,
+    );
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      return { command, findings: [error.finding] };
+    }
+    throw error;
+  }
+  try {
+    await run('ffmpeg', ffmpegArgs, {
+      memoryMb: RENDER_MEMORY_MB,
+      ...(context.signal === undefined ? {} : { signal: context.signal }),
+    });
+    await rename(tempPath, outputPath);
+  } catch (error) {
+    await rm(tempPath, { force: true }).catch(() => undefined);
+    if (error instanceof CutroomError) {
+      return { command, findings: [error.finding] };
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    return {
+      command,
+      findings: [fileIoFinding('Could not publish the frame-range render to', outputPath, detail)],
+    };
+  } finally {
+    await heavyHandle.release().catch(() => undefined);
+  }
 
   return {
     command,

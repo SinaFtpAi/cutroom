@@ -62,6 +62,14 @@ export {
 } from './export-qa.js';
 export type { ExportQaBridgeRunner, ExportQaParams } from './export-qa.js';
 export {
+  CUT_REEL_MEMORY_MB,
+  CutReelParamsSchema,
+  buildCutReelArgs,
+  createCutReelNode,
+  cutReelNode,
+} from './cut-reel.js';
+export type { BuildCutReelArgsOptions, CutReelClip, CutReelParams } from './cut-reel.js';
+export {
   CUT_PLAN_MEMORY_MB,
   CutPlanParamsSchema,
   CutPlanSegmentParamsSchema,
@@ -138,6 +146,7 @@ export {
   PUNCH_DEFAULT_UNSHARP,
   PUNCH_MEMORY_MB,
   PunchAnchorSchema,
+  PunchDeclaredShotSchema,
   PunchHeadTrackFrameSchema,
   PunchHeadTrackSchema,
   PunchParamsSchema,
@@ -146,6 +155,7 @@ export {
   anchorShareForShot,
   assertPunchOutput,
   buildPunchArgs,
+  derivePunchShotsFromTimeline,
   createPunchNode,
   punchCropRectangle,
   punchNode,
@@ -156,6 +166,7 @@ export type {
   PunchAnchor,
   PunchCropRectangle,
   PunchCropRectangleOptions,
+  PunchDeclaredShotParams,
   PunchHeadTrack,
   PunchHeadTrackFrame,
   PunchParams,

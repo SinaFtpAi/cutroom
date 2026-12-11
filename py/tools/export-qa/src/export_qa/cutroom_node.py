@@ -11,8 +11,10 @@ response. Failed hard checks become error findings (codes
 ``CR-E7001`` to ``CR-E7005``) while the report still ships, so the
 run keeps the evidence of why the export was refused; a missing
 video input is ``CR-E7000`` and a tool failure is ``CR-E2001``.
-These codes are local to this tool until the core registry gains
-the export-QA range (root follow-up, task P3.09 report).
+Every code here is registered in the core finding registry
+(``CR-E7000`` to ``CR-E7005``); a failed check with no mapping
+refuses loudly under ``CR-E2001`` instead of silently falling
+back to a neighbour code.
 
 The interim Python tool serves until the TypeScript port replaces
 it in P6.06 (ruling R-15).
@@ -27,7 +29,7 @@ from typing import Final
 
 from cutroom_py.node import node, run
 from cutroom_py.protocol import BridgeRequest, Finding, Severity, log_stderr
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from export_qa.checks import (
     Check,
@@ -123,6 +125,30 @@ class ExportQaRequest(BaseModel):
     loudness_tolerance: float = Field(default=1.0, alias="loudnessTolerance", ge=0)
     true_peak_max_db: float = Field(default=-1.0, alias="truePeakMaxDb")
 
+    @field_validator(
+        "fps", "loudness", "loudness_tolerance", "true_peak_max_db", mode="before"
+    )
+    @classmethod
+    def _integer_tokens_become_floats(cls, value: object) -> object:
+        """Accept the TypeScript bridge's integer JSON tokens for float fields.
+
+        The compiler emits integral rates and loudness targets as JSON
+        integers (``30``, ``-14``); strict pydantic float fields would
+        refuse them, so an ``int`` token is widened to ``float`` before
+        validation while every other token keeps strict checking.
+
+        Args:
+            value: The raw token for one float field.
+
+        Returns:
+            The token as a float when it was an integer, else unchanged.
+        """
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, int):
+            return float(value)
+        return value
+
 
 class ExportQaResponse(BaseModel):
     """Result of the check operation.
@@ -149,13 +175,21 @@ def _finding_for_check(check: Check) -> Finding:
 
     Returns:
         The error finding naming the check and its measured detail.
+
+    Raises:
+        ValueError: When the check name has no registered code mapping;
+            silently falling back to a neighbour code would mislabel
+            the refusal, so the caller refuses the whole operation.
     """
-    code = _CHECK_CODES.get(check.name, "CR-E7002")
+    code = _CHECK_CODES.get(check.name)
+    if code is None:
+        message = f"Export QA check '{check.name}' has no finding code mapping."
+        raise ValueError(message)
     return Finding(
         code=code,
         severity=Severity.ERROR,
         message=f"Export QA check '{check.name}' failed: {check.detail}.",
-        hint=_CHECK_HINTS.get(code, _CHECK_HINTS["CR-E7002"]),
+        hint=_CHECK_HINTS[code],
         data={"check": check.name},
     )
 
@@ -235,6 +269,34 @@ def export_qa_handler(
             ],
         )
     errors = [check.name for check in checks if check.hard and not check.ok]
+    unmapped = sorted({name for name in errors if name not in _CHECK_CODES})
+    if unmapped:
+        # A failed check nobody mapped to a registered code must refuse
+        # loudly (quality section 3 item 5), never ship under a guessed
+        # neighbour code and never write a report that looks decided.
+        log_stderr(
+            "error",
+            f"Export QA checks have no finding code mapping: {', '.join(unmapped)}.",
+            operation="check",
+        )
+        return ExportQaResponse(
+            outputs={},
+            findings=[
+                Finding(
+                    code=_TOOL_FAILURE_CODE,
+                    severity=Severity.ERROR,
+                    message=(
+                        "Export QA could not map failed check(s) to a finding "
+                        f"code: {', '.join(unmapped)}."
+                    ),
+                    hint=(
+                        "Register a finding code for the unmapped check in the "
+                        "core registry and this tool, then run again."
+                    ),
+                    data={"unmappedChecks": unmapped},
+                )
+            ],
+        )
     report_data = {
         "file": str(video_path.resolve()),
         "ok": not errors,
