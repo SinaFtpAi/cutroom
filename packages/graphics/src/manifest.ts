@@ -1112,13 +1112,15 @@ export function extractCompositionVariables(
  * One nondeterministic browser API a composition must never use
  * (task P5.02, constitution C3): unseeded randomness and wall-clock
  * reads make the same cue draw different frames on every render, so
- * `blocks lint` refuses them and blocks derive values from the
- * frame and the seeded runtime `random()` instead. The suggested
- * code for new graphics findings in the E61xx range stays unregistered
- * until the root registers it, so lint reports these with the
- * registered invalid-value code the other block findings use.
+ * `blocks lint` refuses them (finding code `CR-E6102`, registered by
+ * the P5.02 review fix) and blocks derive values from the frame and
+ * the seeded runtime stream `window.__CUTROOM_RUNTIME__.random(seed)`
+ * instead. The bare `Date()` call form is the wall-clock read the
+ * task's "no `Date`" bullet covers; it is reported as `Date()` and
+ * deduped against the `new Date` form that also contains it.
  */
-export type NondeterministicApi = 'Math.random' | 'Date.now' | 'new Date' | 'performance.now';
+export type NondeterministicApi =
+  'Math.random' | 'Date.now' | 'new Date' | 'Date()' | 'performance.now';
 
 /**
  * One nondeterministic API use in a composition, with its 1-based
@@ -1145,6 +1147,7 @@ const NONDETERMINISTIC_API_PATTERNS: readonly {
   { api: 'Math.random', pattern: /\bMath\s*\.\s*random\b/g },
   { api: 'Date.now', pattern: /\bDate\s*\.\s*now\b/g },
   { api: 'new Date', pattern: /\bnew\s+Date\b/g },
+  { api: 'Date()', pattern: /\bDate\s*\(/g },
   { api: 'performance.now', pattern: /\bperformance\s*\.\s*now\b/g },
 ];
 
@@ -1154,6 +1157,9 @@ const NONDETERMINISTIC_API_PATTERNS: readonly {
  * above: a mention inside a comment or string flags too, because
  * telling prose from code in an HTML file would need a parser the
  * lint path does not carry, and removing the mention is cheap.
+ * `new Date(...)` contains the bare `Date()` call shape, so a
+ * `Date(` match inside a `new Date` match is reported once, as
+ * `new Date`, never twice.
  *
  * @param compositionText - Composition source text.
  * @returns The uses with their 1-based lines, in document order.
@@ -1161,9 +1167,21 @@ const NONDETERMINISTIC_API_PATTERNS: readonly {
 export function findNondeterministicCompositionUses(
   compositionText: string,
 ): NondeterministicCompositionUse[] {
+  // Ranges covered by `new Date`, so the bare `Date(` pattern below
+  // does not report the same call a second time.
+  const newDateRanges = [...compositionText.matchAll(/\bnew\s+Date\b/g)].map((match) => ({
+    start: match.index,
+    end: match.index + match[0].length,
+  }));
   const usesWithOffsets: (NondeterministicCompositionUse & { offset: number })[] = [];
   for (const { api, pattern } of NONDETERMINISTIC_API_PATTERNS) {
     for (const match of compositionText.matchAll(pattern)) {
+      if (
+        api === 'Date()' &&
+        newDateRanges.some((range) => match.index >= range.start && match.index < range.end)
+      ) {
+        continue;
+      }
       usesWithOffsets.push({
         api,
         line: lineAtOffset(compositionText, match.index),

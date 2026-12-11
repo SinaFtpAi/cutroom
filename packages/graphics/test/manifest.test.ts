@@ -644,6 +644,25 @@ describe('findNondeterministicCompositionUses', () => {
     ]);
   });
 
+  it('flags the bare Date() call and does not double-report new Date()', () => {
+    // Regression (P5.02 review finding 7): the task's "no Date"
+    // bullet covers the bare call form, and new Date() contains
+    // that shape, so it must report once as new Date.
+    const uses = findNondeterministicCompositionUses(
+      [
+        '<script>', // line 1
+        'const nowText = Date();', // line 2
+        'const birthday = new Date(2024, 0, 1);', // line 3
+        '</script>',
+        '',
+      ].join('\n'),
+    );
+    expect(uses).toEqual([
+      { api: 'Date()', line: 2 },
+      { api: 'new Date', line: 3 },
+    ]);
+  });
+
   it('returns nothing for frame-derived compositions', () => {
     const uses = findNondeterministicCompositionUses(
       [

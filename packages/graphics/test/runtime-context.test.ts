@@ -1,25 +1,29 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  CutroomRuntimeError,
   atMarker,
+  atMarkerInContext,
   cameraAtFrame,
   createCutroomContext,
   installCutroomRuntime,
+  random,
   wordFrame,
+  wordFrameInContext,
 } from '../runtime/src/index.js';
-import type { CutroomContext, CutroomRuntimeHandle } from '../runtime/src/index.js';
-import { withTempDir } from './support.js';
+import type {
+  CutroomContext,
+  CutroomRuntimeHandle,
+  CutroomRuntimeHelpers,
+} from '../runtime/src/index.js';
 
 /** Repository root, resolved from this test file (`packages/graphics/test/`). */
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-/** Graphics package folder, the working directory for build commands. */
-const graphicsDir = join(repoRoot, 'packages/graphics');
 
 /**
  * The global scope as the runtime installs onto it, for assertions.
@@ -29,6 +33,27 @@ interface InstalledGlobalScope {
   __CUTROOM__?: CutroomContext;
   /** The installed HyperFrames-compatible seek function, when present. */
   seek?: (frame: number) => void;
+  /** The published helper surface, when present. */
+  __CUTROOM_RUNTIME__?: CutroomRuntimeHelpers;
+}
+
+/**
+ * Runs one call expected to throw a {@link CutroomRuntimeError} and
+ * returns the caught error, so tests can pin its finding code.
+ *
+ * @param call - Call that must throw.
+ * @returns The caught coded runtime error.
+ */
+function captureRuntimeError(call: () => unknown): CutroomRuntimeError {
+  try {
+    call();
+  } catch (error) {
+    if (error instanceof CutroomRuntimeError) {
+      return error;
+    }
+    throw error;
+  }
+  throw new Error('expected the call to throw a CutroomRuntimeError');
 }
 
 /**
@@ -48,6 +73,7 @@ function globalScope(): InstalledGlobalScope {
 function clearInstalledRuntime(): void {
   delete globalScope().__CUTROOM__;
   delete globalScope().seek;
+  delete globalScope().__CUTROOM_RUNTIME__;
 }
 
 afterEach(() => {
@@ -55,13 +81,14 @@ afterEach(() => {
 });
 
 /**
- * Builds a context with known words, segments, camera, and markers for
- * the lookup tests.
+ * Context init with known words, segments, camera, and markers for
+ * the lookup tests, shared by the explicit-context and installed
+ * forms so both read identical data.
  *
- * @returns The context under test.
+ * @returns The init data under test.
  */
-function lookupContext(): CutroomContext {
-  return createCutroomContext({
+function lookupInit(): Parameters<typeof createCutroomContext>[0] {
+  return {
     words: [
       { segmentId: 'L01', text: 'سلام', startFrame: 30, endFrame: 42 },
       { segmentId: 'L01', text: 'دنیا', startFrame: 42, endFrame: 55 },
@@ -80,7 +107,16 @@ function lookupContext(): CutroomContext {
       { name: 'intro', frame: 12 },
       { name: 'punch', frame: 90 },
     ],
-  });
+  };
+}
+
+/**
+ * Builds a context with the lookup data for the lookup tests.
+ *
+ * @returns The context under test.
+ */
+function lookupContext(): CutroomContext {
+  return createCutroomContext(lookupInit());
 }
 
 describe('createCutroomContext', () => {
@@ -145,13 +181,57 @@ describe('wordFrame', () => {
     expect(() => wordFrame(context, 'L01', 'دنیا', { occurrence: -1 })).toThrow(/occurrence/);
     expect(() => wordFrame(context, 'L01', 'دنیا', { occurrence: 0.5 })).toThrow(/occurrence/);
   });
+
+  it('supports the task signature against the installed context (finding 1)', () => {
+    // Regression: the task text is wordFrame(segmentId, text) with no
+    // context argument, modelled on the engine's W(seg, w); it must
+    // read the installed context and agree with the explicit form.
+    installCutroomRuntime(lookupInit());
+    expect(wordFrame('L01', 'دنیا')).toBe(42);
+    expect(wordFrame('L01', 'دنیا', { occurrence: 1 })).toBe(60);
+    expect(wordFrame('L01', 'سلام', { end: true })).toBe(42);
+    expect(wordFrameInContext(lookupContext(), 'L01', 'دنیا')).toBe(42);
+  });
+
+  it('refuses the installed-context form when nothing is installed', () => {
+    const missingWord = captureRuntimeError(() => wordFrame('L01', 'دنیا'));
+    expect(missingWord.code).toBe('CR-E6104');
+    expect(missingWord.message).toContain('No Cutroom context is installed');
+    const missingMarker = captureRuntimeError(() => atMarker('punch'));
+    expect(missingMarker.code).toBe('CR-E6104');
+  });
+
+  it('throws coded errors for invalid arguments and failed lookups (finding 2)', () => {
+    const context = lookupContext();
+    const invalidOccurrence = captureRuntimeError(() =>
+      wordFrameInContext(context, 'L01', 'دنیا', { occurrence: -1 }),
+    );
+    expect(invalidOccurrence.code).toBe('CR-E6103');
+    expect(invalidOccurrence.finding.docs).toBe('docs/findings/CR-E6103.md');
+    const missingWord = captureRuntimeError(() => wordFrameInContext(context, 'L01', 'غایب'));
+    expect(missingWord.code).toBe('CR-E6104');
+    expect(missingWord.finding).toMatchObject({
+      severity: 'error',
+      docs: 'docs/findings/CR-E6104.md',
+    });
+    const invalidFormat = captureRuntimeError(() => createCutroomContext({ fps: 0 }));
+    expect(invalidFormat).toBeInstanceOf(TypeError);
+    expect(invalidFormat.code).toBe('CR-E6103');
+  });
 });
 
 describe('atMarker and cameraAtFrame', () => {
   it('finds markers by name', () => {
     const context = lookupContext();
     expect(atMarker(context, 'punch')).toBe(90);
+    expect(atMarkerInContext(context, 'punch')).toBe(90);
     expect(() => atMarker(context, 'missing')).toThrow(/missing/);
+  });
+
+  it('supports the task signature atMarker(name) against the installed context', () => {
+    installCutroomRuntime(lookupInit());
+    expect(atMarker('punch')).toBe(90);
+    expect(atMarkerInContext(lookupContext(), 'intro')).toBe(12);
   });
 
   it('clamps camera lookups to the recorded frames like the series engine', () => {
@@ -174,9 +254,32 @@ describe('installCutroomRuntime', () => {
     const handle: CutroomRuntimeHandle = installCutroomRuntime({ fps: 25 });
     expect(globalScope().__CUTROOM__).toBe(handle.context);
     expect(globalScope().seek).toBe(handle.seek);
+    expect(globalScope().__CUTROOM_RUNTIME__).toBe(handle.runtime);
     handle.seek(48);
     expect(handle.context.frame).toBe(48);
     expect(globalScope().__CUTROOM__?.frame).toBe(48);
+  });
+
+  it('publishes helpers bound to the installed context as __CUTROOM_RUNTIME__ (finding 4)', () => {
+    // Regression: the lint fixture called
+    // window.__CUTROOM_RUNTIME__.random(frame)() on a global nothing
+    // installed. Install must publish it, with random(seed) keeping
+    // its stream contract: random(seed) returns a function, and one
+    // frame-pure value is random(frame)().
+    const handle = installCutroomRuntime(lookupInit());
+    const runtime = globalScope().__CUTROOM_RUNTIME__;
+    expect(runtime).toBe(handle.runtime);
+    expect(runtime?.context).toBe(handle.context);
+    expect(runtime?.wordFrame('L01', 'دنیا')).toBe(42);
+    expect(runtime?.atMarker('punch')).toBe(90);
+    expect(runtime?.cameraAtFrame(1).layout).toBe('S');
+    expect(typeof runtime?.spring).toBe('function');
+    expect(runtime?.EASINGS.easeOut(0.5)).toBeGreaterThan(0.5);
+    const stream = runtime?.random(42);
+    expect(typeof stream).toBe('function');
+    expect(stream?.()).toBe(random(42)());
+    expect(runtime?.random(7)()).toBe(random(7)());
+    expect(runtime?.random('segment-L04')()).toBe(random('segment-L04')());
   });
 
   it('runs frame callbacks in registration order with the context', () => {
@@ -232,49 +335,46 @@ describe('installCutroomRuntime', () => {
 });
 
 describe('runtime build', () => {
-  it('builds to one import-free ES module with no install side effects', async () => {
-    await withTempDir(async (directory) => {
-      const buildOutputDir = join(directory, 'dist');
-      const typeScriptBin = join(repoRoot, 'node_modules/typescript/bin/tsc');
-      expect(existsSync(typeScriptBin)).toBe(true);
-      execFileSync(
-        process.execPath,
-        [
-          typeScriptBin,
-          'runtime/src/index.ts',
-          '--target',
-          'ES2023',
-          '--module',
-          'ESNext',
-          '--lib',
-          'ES2023',
-          '--strict',
-          '--skipLibCheck',
-          '--outDir',
-          buildOutputDir,
-        ],
-        { cwd: graphicsDir, stdio: 'pipe' },
-      );
-      const builtFile = join(buildOutputDir, 'index.js');
-      expect(existsSync(builtFile)).toBe(true);
-      const builtText = readFileSync(builtFile, 'utf8');
-      // One copied-in module must work alone in a layer page: no
-      // relative imports may survive the build.
-      expect(builtText).not.toMatch(/^\s*import\s/m);
-      expect(builtText).toContain('__CUTROOM__');
-      const builtModule = (await import(pathToFileURL(builtFile).href)) as Record<string, unknown>;
-      expect(typeof builtModule.spring).toBe('function');
-      expect(typeof builtModule.installCutroomRuntime).toBe('function');
-      // Importing the built module must not install anything: a
-      // layer page installs deliberately with its own data.
-      expect(globalScope().__CUTROOM__).toBeUndefined();
-      expect(globalScope().seek).toBeUndefined();
+  it('runs the build:runtime script to one import-free ES module with no install side effects', async () => {
+    // Regression (P5.02 review finding 3): this test used to
+    // duplicate the tsc flags inline, so the actual build:runtime
+    // entrypoint went untested in CI and the two copies drifted.
+    // It now runs the package script itself and imports its output.
+    execFileSync('pnpm', ['--filter', '@cutroom/graphics', 'run', 'build:runtime'], {
+      cwd: repoRoot,
+      stdio: 'pipe',
+      timeout: 120_000,
     });
-  }, 60_000);
-
-  it('removes its scratch build folder', () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-runtime-build-'));
-    rmSync(scratchDir, { recursive: true, force: true });
-    expect(existsSync(scratchDir)).toBe(false);
-  });
+    const builtFile = join(repoRoot, 'packages/graphics/runtime/dist/index.js');
+    expect(existsSync(builtFile)).toBe(true);
+    const builtText = readFileSync(builtFile, 'utf8');
+    // One copied-in module must work alone in a layer page: no
+    // relative imports may survive the build.
+    expect(builtText).not.toMatch(/^\s*import\s/m);
+    expect(builtText).toContain('__CUTROOM__');
+    expect(builtText).toContain('__CUTROOM_RUNTIME__');
+    const builtModule = (await import(pathToFileURL(builtFile).href)) as Record<string, unknown>;
+    expect(typeof builtModule.spring).toBe('function');
+    expect(typeof builtModule.installCutroomRuntime).toBe('function');
+    expect(typeof builtModule.CutroomRuntimeError).toBe('function');
+    expect(typeof builtModule.wordFrameInContext).toBe('function');
+    // The single-file bundle carries its coded errors without
+    // importing core/zod, including frame-zero spring validation.
+    const builtSpring = builtModule.spring as (options: unknown) => number;
+    expect(() => builtSpring({ frame: 0, fps: 30, stiffness: 0 })).toThrow(/stiffness/);
+    // The built bundle has its own copy of the error class, so read
+    // the code off the caught value instead of instanceof.
+    let builtErrorCode: unknown;
+    try {
+      builtSpring({ frame: 0, fps: 30, stiffness: 0 });
+    } catch (error) {
+      builtErrorCode = (error as { code?: unknown }).code;
+    }
+    expect(builtErrorCode).toBe('CR-E6103');
+    // Importing the built module must not install anything: a
+    // layer page installs deliberately with its own data.
+    expect(globalScope().__CUTROOM__).toBeUndefined();
+    expect(globalScope().seek).toBeUndefined();
+    expect(globalScope().__CUTROOM_RUNTIME__).toBeUndefined();
+  }, 180_000);
 });

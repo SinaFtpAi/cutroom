@@ -47,6 +47,12 @@ import {
 /** Finding codes reused from the registry ranges (see manifest.ts). */
 const INVALID_BLOCK_NAME_CODE = 'CR-E8001';
 const INVALID_VALUE_CODE = 'CR-E1104';
+/**
+ * Finding code for a nondeterministic API in a composition
+ * (`CR-E6102`, registered by P5.02; the preceding E61xx code stays
+ * reserved for P5.03 cue-variable validation).
+ */
+const NONDETERMINISTIC_API_CODE = 'CR-E6102';
 const PATH_NOT_FOUND_CODE = 'CR-E8002';
 const FILE_IO_CODE = 'CR-E8004';
 const PROCESS_FAILED_CODE = 'CR-E2001';
@@ -566,9 +572,9 @@ export async function lintBlock(
   // finding at its exact line; the hint names the runtime replaces.
   for (const nondeterministicUse of findNondeterministicCompositionUses(compositionText)) {
     findings.push(
-      finding(INVALID_VALUE_CODE, {
+      finding(NONDETERMINISTIC_API_CODE, {
         message: `Composition for block '${block.name}' uses ${nondeterministicUse.api}, which makes rendering nondeterministic.`,
-        hint: `Replace ${nondeterministicUse.api} in ${compositionFile} with the seeded runtime random() or a value derived from window.__CUTROOM__.frame.`,
+        hint: `Replace ${nondeterministicUse.api} in ${compositionFile} with a value derived from window.__CUTROOM__.frame, or with the seeded runtime stream window.__CUTROOM_RUNTIME__.random(seed)() where a pseudo-random value is needed (random(seed) returns a stream function; call it once to create the stream, or random(frame)() for one frame-pure value).`,
         location: { file: compositionFile, line: nondeterministicUse.line },
         data: { block: block.name, api: nondeterministicUse.api },
       }),

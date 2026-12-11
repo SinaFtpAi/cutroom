@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  CutroomRuntimeError,
   EASINGS,
   SPRING_PRESETS,
   all,
@@ -19,6 +20,25 @@ import {
   spring,
 } from '../runtime/src/index.js';
 import type { SpringPresetName } from '../runtime/src/index.js';
+
+/**
+ * Runs one call expected to throw a {@link CutroomRuntimeError} and
+ * returns the caught error, so tests can pin its finding code.
+ *
+ * @param call - Call that must throw.
+ * @returns The caught coded runtime error.
+ */
+function captureRuntimeError(call: () => unknown): CutroomRuntimeError {
+  try {
+    call();
+  } catch (error) {
+    if (error instanceof CutroomRuntimeError) {
+      return error;
+    }
+    throw error;
+  }
+  throw new Error('expected the call to throw a CutroomRuntimeError');
+}
 
 /**
  * Samples one spring at every frame of a span and returns the largest
@@ -245,6 +265,64 @@ describe('spring', () => {
     expect(() => spring({ frame: 1, fps: 30, durationInFrames: 0 })).toThrow(/durationInFrames/);
     expect(() => spring({ frame: 1, fps: 30, durationInFrames: 1.5 })).toThrow(/durationInFrames/);
     expect(() => spring({ frame: Number.NaN, fps: 30 })).toThrow(/frame/);
+  });
+
+  it('validates physics at frame zero instead of silently returning from', () => {
+    // Regression (P5.02 review finding 6): the frame <= 0 early
+    // return used to skip preset and physics validation, so a
+    // plain-JS block script with bad physics passed at frame 0.
+    expect(() => spring({ frame: 0, fps: 30, stiffness: 0 })).toThrow(/stiffness/);
+    expect(() => spring({ frame: 0, fps: 30, damping: -1 })).toThrow(/damping/);
+    expect(() => spring({ frame: -3, fps: 30, mass: 0 })).toThrow(/mass/);
+    const unknownPreset = 'nope' as unknown as SpringPresetName;
+    expect(() => spring({ frame: 0, fps: 30, preset: unknownPreset })).toThrow(
+      /Unknown spring preset/,
+    );
+    expect(() => spring({ frame: 1, fps: 30, preset: unknownPreset })).toThrow(
+      /Unknown spring preset/,
+    );
+  });
+
+  it('stretches settled physics monotonically onto the exact duration', () => {
+    const sampled = [0, 6, 12, 18, 24].map((frame) =>
+      spring({ frame, fps: 30, preset: 'smooth', durationInFrames: 24 }),
+    );
+    expect(sampled[0]).toBe(0);
+    expect(sampled[4]).toBe(1);
+    for (let sampleIndex = 1; sampleIndex < sampled.length; sampleIndex += 1) {
+      expect(sampled[sampleIndex]).toBeGreaterThan(sampled[sampleIndex - 1] ?? 0);
+    }
+  });
+
+  it('refuses an exact duration for physics that never settles', () => {
+    // Regression (finding 6): zero damping never settles, so scaling
+    // the capped simulation used to jump from mid-swing to the
+    // target at durationInFrames. It must refuse instead.
+    expect(() =>
+      spring({ frame: 12, fps: 30, stiffness: 100, damping: 0, mass: 1, durationInFrames: 24 }),
+    ).toThrow(/does not settle/);
+    const caught = captureRuntimeError(() =>
+      spring({ frame: 12, fps: 30, stiffness: 100, damping: 0, mass: 1, durationInFrames: 24 }),
+    );
+    expect(caught.code).toBe('CR-E6103');
+    expect(caught.finding.hint).toContain('damping');
+  });
+
+  it('throws coded runtime errors carrying their finding (finding 2)', () => {
+    const invalid = captureRuntimeError(() => spring({ frame: 1, fps: 30, stiffness: 0 }));
+    expect(invalid).toBeInstanceOf(TypeError);
+    expect(invalid.code).toBe('CR-E6103');
+    expect(invalid.finding).toMatchObject({
+      code: 'CR-E6103',
+      severity: 'error',
+      docs: 'docs/findings/CR-E6103.md',
+    });
+    expect(invalid.finding.message).toContain('stiffness');
+    const badSeed = captureRuntimeError(() => random(Number.NaN));
+    expect(badSeed.code).toBe('CR-E6103');
+    const badCurve = captureRuntimeError(() => cubicBezier(1.5, 0, 0.5, 1));
+    expect(badCurve).toBeInstanceOf(TypeError);
+    expect(badCurve.code).toBe('CR-E6103');
   });
 });
 

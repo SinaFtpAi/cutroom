@@ -24,11 +24,27 @@
  * and the parts share only this file (the same documented size
  * reason as the manifest module in P5.01).
  *
- * Errors are plain `TypeError`/`Error` values, not Cutroom findings:
- * this module must run alone in a browser page, where importing the
- * Node-side finding registry would break the single-file build.
+ * Errors are {@link CutroomRuntimeError} values carrying a registered
+ * finding code (`CR-E6103` for an invalid argument, `CR-E6104` for a
+ * failed lookup) plus a finding-shaped record, so a host can render
+ * them like any Cutroom finding. The bundle cannot import the
+ * Node-side `@cutroom/core` error type (it pulls in zod, which breaks
+ * the single-file browser build), so this module carries its own
+ * coded type with the same `finding` shape instead of importing one.
  * Messages still follow the house style: what is wrong, the exact
  * fix, and the offending value.
+ *
+ * Helper access contract for block scripts (task P5.04): importing
+ * installs nothing. A layer page calls {@link installCutroomRuntime},
+ * which publishes the context as `window.__CUTROOM__`, the seek as
+ * `window.seek`, and every helper bound to that context as
+ * `window.__CUTROOM_RUNTIME__` (for example
+ * `window.__CUTROOM_RUNTIME__.random(seed)()`), so plain composition
+ * scripts need no module import. The task's `wordFrame(segmentId,
+ * text)` and `atMarker(name)` signatures read the installed context;
+ * the explicit-context forms stay available as {@link wordFrameInContext}
+ * and {@link atMarkerInContext} (and as overloads) for tests and hosts
+ * that hold more than one context.
  */
 
 /** Default frame rate when a page provides none (the series engine's 30). */
@@ -55,6 +71,110 @@ const SPRING_SETTLE_VELOCITY_TOLERANCE = 0.001;
 const SPRING_MAX_SIMULATION_SECONDS = 30;
 /** Solver tolerance for the cubic-bezier x-curve inversion. */
 const BEZIER_SOLVER_TOLERANCE = 1e-6;
+
+/**
+ * Finding code for a runtime helper called with an invalid argument:
+ * registered in `@cutroom/core` as `CR-E6103` (task P5.02 review
+ * finding 2). The literal lives here too because the single-file
+ * browser bundle cannot import the core registry.
+ */
+export const RUNTIME_INVALID_ARGUMENT_CODE = 'CR-E6103' as const;
+
+/**
+ * Finding code for a runtime lookup that found nothing (a word, a
+ * marker, a camera frame, or no installed context at all): registered
+ * in `@cutroom/core` as `CR-E6104` (task P5.02 review finding 2).
+ */
+export const RUNTIME_LOOKUP_FAILED_CODE = 'CR-E6104' as const;
+
+/**
+ * The finding-shaped record a {@link CutroomRuntimeError} carries. It
+ * mirrors the core `Finding` shape (code, severity, message, hint,
+ * docs page) so a Node host can render a browser runtime failure
+ * without importing browser code into the finding pipeline.
+ */
+export interface CutroomRuntimeFinding {
+  /** Registered finding code, such as `CR-E6103`. */
+  code: string;
+  /** Always `error`: a thrown runtime failure stops the draw. */
+  severity: 'error';
+  /** What is wrong, with the offending value. */
+  message: string;
+  /** The exact fix. */
+  hint: string;
+  /** Generated docs page for the code. */
+  docs: string;
+}
+
+/**
+ * The one error type this browser bundle throws. It extends
+ * `TypeError` so plain-JavaScript callers that probe argument types
+ * keep working, and it carries its registered finding code and
+ * finding-shaped record for hosts that render findings. It exists
+ * here, rather than importing `CutroomError` from `@cutroom/core`,
+ * because the bundle must run alone in a layer page with no imports.
+ */
+export class CutroomRuntimeError extends TypeError {
+  /** Registered finding code for this failure. */
+  readonly code: string;
+  /** Finding-shaped record for this failure. */
+  readonly finding: CutroomRuntimeFinding;
+
+  /**
+   * Builds one coded runtime failure.
+   *
+   * @param code - Registered finding code, such as `CR-E6103`.
+   * @param message - What is wrong, with the offending value.
+   * @param hint - The exact fix.
+   */
+  constructor(code: string, message: string, hint: string) {
+    super(message);
+    this.name = 'CutroomRuntimeError';
+    this.code = code;
+    this.finding = {
+      code,
+      severity: 'error',
+      message,
+      hint,
+      docs: `docs/findings/${code}.md`,
+    };
+  }
+}
+
+/** Default hint for {@link RUNTIME_INVALID_ARGUMENT_CODE} failures. */
+const INVALID_ARGUMENT_HINT =
+  'Fix the argument named in the message to a finite, in-range value, then call the helper again.';
+/** Default hint for {@link RUNTIME_LOOKUP_FAILED_CODE} failures. */
+const LOOKUP_FAILED_HINT =
+  'Check the data installed with installCutroomRuntime (words, markers, camera) and fix the segment id, marker name, or frame named in the message.';
+
+/**
+ * Builds an invalid-argument runtime error (`CR-E6103`).
+ *
+ * @param message - What is wrong, with the offending value.
+ * @param hint - The exact fix; defaults to the generic argument hint.
+ * @returns The coded error to throw.
+ */
+function invalidArgumentError(
+  message: string,
+  hint: string = INVALID_ARGUMENT_HINT,
+): CutroomRuntimeError {
+  return new CutroomRuntimeError(RUNTIME_INVALID_ARGUMENT_CODE, message, hint);
+}
+
+/**
+ * Builds a failed-lookup runtime error (`CR-E6104`).
+ *
+ * @param message - What was looked up and not found.
+ * @param hint - The exact fix; defaults to the generic lookup hint.
+ * @returns The coded error to throw.
+ */
+function lookupFailedError(
+  message: string,
+  hint: string = LOOKUP_FAILED_HINT,
+): CutroomRuntimeError {
+  return new CutroomRuntimeError(RUNTIME_LOOKUP_FAILED_CODE, message, hint);
+}
 
 /**
  * One spoken word on the reel timeline, in integer frames. The
@@ -177,6 +297,8 @@ interface InstalledGlobalScope {
   __CUTROOM__?: CutroomContext;
   /** Installed frame seek, callable as `window.seek(frame)`. */
   seek?: (frame: number) => void;
+  /** Helpers bound to the installed context, as `window.__CUTROOM_RUNTIME__`. */
+  __CUTROOM_RUNTIME__?: CutroomRuntimeHelpers;
 }
 
 /**
@@ -184,11 +306,11 @@ interface InstalledGlobalScope {
  *
  * @param value - Value to check.
  * @param label - Argument name for the message, such as `fps`.
- * @throws {TypeError} When the value is not a finite number.
+ * @throws {CutroomRuntimeError} When the value is not a finite number.
  */
 function assertFiniteNumber(value: number, label: string): void {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new TypeError(`${label} must be a finite number; got ${String(value)}.`);
+    throw invalidArgumentError(`${label} must be a finite number; got ${String(value)}.`);
   }
 }
 
@@ -197,12 +319,12 @@ function assertFiniteNumber(value: number, label: string): void {
  *
  * @param value - Value to check.
  * @param label - Argument name for the message, such as `width`.
- * @throws {TypeError} When the value is not finite or not above zero.
+ * @throws {CutroomRuntimeError} When the value is not finite or not above zero.
  */
 function assertPositiveNumber(value: number, label: string): void {
   assertFiniteNumber(value, label);
   if (value <= 0) {
-    throw new TypeError(`${label} must be greater than 0; got ${String(value)}.`);
+    throw invalidArgumentError(`${label} must be greater than 0; got ${String(value)}.`);
   }
 }
 
@@ -215,7 +337,7 @@ function assertPositiveNumber(value: number, label: string): void {
  *
  * @param init - Context data from the layer page generator.
  * @returns The context to install as `window.__CUTROOM__`.
- * @throws {TypeError} When fps, width, or height is not positive and
+ * @throws {CutroomRuntimeError} When fps, width, or height is not positive and
  *   finite, or frame is not a whole frame at or after 0.
  */
 export function createCutroomContext(init: CutroomContextInit = {}): CutroomContext {
@@ -227,7 +349,7 @@ export function createCutroomContext(init: CutroomContextInit = {}): CutroomCont
   assertPositiveNumber(width, 'width');
   assertPositiveNumber(height, 'height');
   if (!Number.isInteger(frame) || frame < 0) {
-    throw new TypeError(
+    throw invalidArgumentError(
       `frame must be a whole frame number greater than or equal to 0; got ${String(frame)}.`,
     );
   }
@@ -246,24 +368,46 @@ export function createCutroomContext(init: CutroomContextInit = {}): CutroomCont
 }
 
 /**
- * Finds the nth occurrence of one word inside one segment and
- * returns its frame: the start frame by default, or the end frame
- * when `end` is set. Matching is exact text equality against the
- * aligned words (no normalisation here, because the generator owns
- * the word text and a silent rewrite would anchor cues to the wrong
- * word). The context is explicit instead of read from the global,
- * so the same call works in Node tests and in a page:
- * `wordFrame(window.__CUTROOM__, 'L04', 'نسخه‌ی')`.
+ * Returns the context {@link installCutroomRuntime} installed on the
+ * global scope, for the task-signature forms of `wordFrame` and
+ * `atMarker` that read it implicitly.
  *
- * @param context - Installed Cutroom context holding the words.
+ * @returns The installed `window.__CUTROOM__` context.
+ * @throws {CutroomRuntimeError} `CR-E6104` when nothing is installed:
+ *   the caller must install the runtime (or use the explicit-context
+ *   helpers) before looking words or markers up.
+ */
+function requireInstalledContext(): CutroomContext {
+  const installedContext = (globalThis as unknown as InstalledGlobalScope).__CUTROOM__;
+  if (installedContext === undefined) {
+    throw lookupFailedError(
+      'No Cutroom context is installed; call installCutroomRuntime(data) first, or use wordFrameInContext / atMarkerInContext with an explicit context.',
+      'Install the runtime once per layer page with installCutroomRuntime(data), or pass a context to wordFrameInContext / atMarkerInContext.',
+    );
+  }
+  return installedContext;
+}
+
+/**
+ * Finds the nth occurrence of one word inside one segment of an
+ * explicit context and returns its frame: the start frame by
+ * default, or the end frame when `end` is set. Matching is exact
+ * text equality against the aligned words (no normalisation here,
+ * because the generator owns the word text and a silent rewrite
+ * would anchor cues to the wrong word). This explicit-context form
+ * is what {@link wordFrame} delegates to, and what tests and hosts
+ * holding more than one context call directly.
+ *
+ * @param context - Cutroom context holding the words.
  * @param segmentId - Segment the word belongs to, such as `L04`.
  * @param text - Word text exactly as aligned.
  * @param options - Occurrence index (from 0) and end-frame choice.
  * @returns The word's start frame, or its end frame with `end: true`.
- * @throws {TypeError} When occurrence is not a whole number at least 0.
- * @throws {Error} When the segment holds no such occurrence.
+ * @throws {CutroomRuntimeError} `CR-E6103` when occurrence is not a
+ *   whole number at least 0; `CR-E6104` when the segment holds no
+ *   such occurrence.
  */
-export function wordFrame(
+export function wordFrameInContext(
   context: CutroomContext,
   segmentId: string,
   text: string,
@@ -271,7 +415,7 @@ export function wordFrame(
 ): number {
   const occurrence = options?.occurrence ?? 0;
   if (!Number.isInteger(occurrence) || occurrence < 0) {
-    throw new TypeError(
+    throw invalidArgumentError(
       `occurrence must be a whole number greater than or equal to 0; got ${String(occurrence)}.`,
     );
   }
@@ -280,11 +424,71 @@ export function wordFrame(
   );
   const match = matches[occurrence];
   if (match === undefined) {
-    throw new Error(
+    throw lookupFailedError(
       `Word '${text}' occurrence ${String(occurrence)} was not found in segment '${segmentId}' (${String(matches.length)} matching word(s) there).`,
+      `Check the segment id and word text against the words installed in the Cutroom context; segment '${segmentId}' holds ${String(matches.length)} matching word(s).`,
     );
   }
   return options?.end === true ? match.endFrame : match.startFrame;
+}
+
+/**
+ * Finds a word frame in the installed context: the task signature
+ * `wordFrame(segmentId, text)`, modelled on the series engine's
+ * `W(seg, w)`, for block scripts running after install. The
+ * explicit-context overload keeps the pre-review call shape working
+ * for hosts and tests that hold a context directly.
+ *
+ * @param segmentId - Segment the word belongs to, in the installed context.
+ * @param text - Word text exactly as aligned.
+ * @param options - Occurrence index (from 0) and end-frame choice.
+ * @returns The word's start frame, or its end frame with `end: true`.
+ * @throws {CutroomRuntimeError} `CR-E6104` when no context is
+ *   installed or the segment holds no such occurrence; `CR-E6103`
+ *   when occurrence is invalid.
+ */
+export function wordFrame(segmentId: string, text: string, options?: WordFrameOptions): number;
+/**
+ * Finds a word frame in an explicit context (see
+ * {@link wordFrameInContext}).
+ *
+ * @param context - Cutroom context holding the words.
+ * @param segmentId - Segment the word belongs to, such as `L04`.
+ * @param text - Word text exactly as aligned.
+ * @param options - Occurrence index (from 0) and end-frame choice.
+ * @returns The word's start frame, or its end frame with `end: true`.
+ * @throws {CutroomRuntimeError} When occurrence is invalid or no
+ *   such occurrence exists in the context.
+ */
+export function wordFrame(
+  context: CutroomContext,
+  segmentId: string,
+  text: string,
+  options?: WordFrameOptions,
+): number;
+export function wordFrame(
+  contextOrSegmentId: CutroomContext | string,
+  segmentIdOrText: string,
+  textOrOptions?: string | WordFrameOptions,
+  maybeOptions?: WordFrameOptions,
+): number {
+  // The overloads differ only in whether the first argument is the
+  // context object or the segment id string, so one typeof check
+  // selects the installed-context task form from the explicit form.
+  if (typeof contextOrSegmentId === 'string') {
+    return wordFrameInContext(
+      requireInstalledContext(),
+      contextOrSegmentId,
+      segmentIdOrText,
+      textOrOptions as WordFrameOptions | undefined,
+    );
+  }
+  return wordFrameInContext(
+    contextOrSegmentId,
+    segmentIdOrText,
+    textOrOptions as string,
+    maybeOptions,
+  );
 }
 
 /**
@@ -298,24 +502,65 @@ export interface WordFrameOptions {
 }
 
 /**
- * Returns the frame a named marker sits on. Duplicate marker names
- * resolve to the first recorded occurrence, so a generator that
- * emits one marker per name never depends on map ordering.
+ * Returns the frame a named marker sits on in an explicit context.
+ * Duplicate marker names resolve to the first recorded occurrence,
+ * so a generator that emits one marker per name never depends on map
+ * ordering. This explicit-context form is what {@link atMarker}
+ * delegates to.
  *
- * @param context - Installed Cutroom context holding the markers.
+ * @param context - Cutroom context holding the markers.
  * @param name - Marker name, such as `punch`.
  * @returns The marker frame.
- * @throws {Error} When no marker carries that name.
+ * @throws {CutroomRuntimeError} `CR-E6104` when no marker carries
+ *   that name in the context.
  */
-export function atMarker(context: CutroomContext, name: string): number {
+export function atMarkerInContext(context: CutroomContext, name: string): number {
   const marker = context.markers.find((candidate) => candidate.name === name);
   if (marker === undefined) {
     const knownNames = context.markers.map((candidate) => `'${candidate.name}'`).join(', ');
-    throw new Error(
+    throw lookupFailedError(
       `Marker '${name}' was not found in the Cutroom context (known markers: ${knownNames === '' ? 'none' : knownNames}).`,
+      `Use one of the marker names installed in the Cutroom context: ${knownNames === '' ? 'none are installed' : knownNames}.`,
     );
   }
   return marker.frame;
+}
+
+/**
+ * Returns the frame a named marker sits on in the installed
+ * context: the task signature `atMarker(name)` for block scripts
+ * running after install. The explicit-context overload keeps the
+ * pre-review call shape working for hosts and tests.
+ *
+ * @param name - Marker name in the installed context, such as `punch`.
+ * @returns The marker frame.
+ * @throws {CutroomRuntimeError} `CR-E6104` when no context is
+ *   installed or no marker carries that name.
+ */
+export function atMarker(name: string): number;
+/**
+ * Returns the frame a named marker sits on in an explicit context
+ * (see {@link atMarkerInContext}).
+ *
+ * @param context - Cutroom context holding the markers.
+ * @param name - Marker name, such as `punch`.
+ * @returns The marker frame.
+ * @throws {CutroomRuntimeError} `CR-E6104` when no marker carries
+ *   that name in the context.
+ */
+export function atMarker(context: CutroomContext, name: string): number;
+export function atMarker(contextOrName: CutroomContext | string, maybeName?: string): number {
+  // Same selection rule as wordFrame: a string first argument is the
+  // marker name in the installed context, an object is the context.
+  if (typeof contextOrName === 'string') {
+    return atMarkerInContext(requireInstalledContext(), contextOrName);
+  }
+  if (maybeName === undefined) {
+    // Only a plain-JavaScript caller can reach this: the typed
+    // overload always carries the name after the context.
+    throw invalidArgumentError('atMarker with an explicit context needs a marker name string.');
+  }
+  return atMarkerInContext(contextOrName, maybeName);
 }
 
 /**
@@ -327,13 +572,13 @@ export function atMarker(context: CutroomContext, name: string): number {
  * @param context - Installed Cutroom context holding the camera.
  * @param frame - Output frame to look up.
  * @returns The camera state for that frame.
- * @throws {TypeError} When frame is not a finite number.
- * @throws {Error} When the context recorded no camera frames.
+ * @throws {CutroomRuntimeError} When frame is not a finite number.
+ * @throws {CutroomRuntimeError} When the context recorded no camera frames.
  */
 export function cameraAtFrame(context: CutroomContext, frame: number): CutroomCameraFrame {
   assertFiniteNumber(frame, 'frame');
   if (context.camera.length === 0) {
-    throw new Error(
+    throw lookupFailedError(
       'No camera frames are recorded in the Cutroom context; record one camera entry per output frame in the layer data.',
     );
   }
@@ -343,7 +588,7 @@ export function cameraAtFrame(context: CutroomContext, frame: number): CutroomCa
   if (cameraFrame === undefined) {
     // Unreachable for a dense recorded array; guards sparse arrays a
     // page script could hand in by mistake.
-    throw new Error(
+    throw lookupFailedError(
       `Camera frame ${String(clampedIndex)} is missing from the recorded camera array.`,
     );
   }
@@ -399,7 +644,7 @@ export type EasingFunction = (progress: number) => number;
  * @param y2 - Second control point y; may overshoot either end.
  * @returns The easing function; inputs outside the unit range clamp
  *   to the endpoints.
- * @throws {TypeError} When an x control point leaves the unit range
+ * @throws {CutroomRuntimeError} When an x control point leaves the unit range
  *   or any control point is not finite.
  */
 export function cubicBezier(x1: number, y1: number, x2: number, y2: number): EasingFunction {
@@ -412,7 +657,7 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): Eas
     assertFiniteNumber(controlPoint, `cubicBezier ${label}`);
   }
   if (x1 < 0 || x1 > 1 || x2 < 0 || x2 > 1) {
-    throw new TypeError(
+    throw invalidArgumentError(
       `cubicBezier x1 and x2 must lie between 0 and 1; got x1 ${String(x1)} and x2 ${String(x2)}.`,
     );
   }
@@ -588,7 +833,7 @@ export interface InterpolateOptions {
  * @param inputRange - Rising stop positions (usually frames).
  * @param outputRange - Stop values to map between.
  * @returns The validated ranges as plain arrays.
- * @throws {TypeError} When the ranges differ in length, hold fewer
+ * @throws {CutroomRuntimeError} When the ranges differ in length, hold fewer
  *   than two stops, contain non-finite numbers, or are not strictly
  *   increasing on the input side.
  */
@@ -597,12 +842,14 @@ function validatedInterpolateRanges(
   outputRange: readonly number[],
 ): { inputStops: readonly number[]; outputStops: readonly number[] } {
   if (inputRange.length !== outputRange.length) {
-    throw new TypeError(
+    throw invalidArgumentError(
       `interpolate input and output ranges must have the same length; got ${String(inputRange.length)} inputs and ${String(outputRange.length)} outputs.`,
     );
   }
   if (inputRange.length < 2) {
-    throw new TypeError(`interpolate needs at least two stops; got ${String(inputRange.length)}.`);
+    throw invalidArgumentError(
+      `interpolate needs at least two stops; got ${String(inputRange.length)}.`,
+    );
   }
   for (const stopValue of [...inputRange, ...outputRange]) {
     assertFiniteNumber(stopValue, 'interpolate stop');
@@ -611,7 +858,7 @@ function validatedInterpolateRanges(
     const previousStop = inputRange[stopIndex - 1] ?? Number.NaN;
     const currentStop = inputRange[stopIndex] ?? Number.NaN;
     if (currentStop <= previousStop) {
-      throw new TypeError(
+      throw invalidArgumentError(
         `interpolate input stops must be strictly increasing; stop ${String(stopIndex)} (${String(currentStop)}) does not rise past stop ${String(stopIndex - 1)} (${String(previousStop)}).`,
       );
     }
@@ -639,7 +886,7 @@ function validatedInterpolateRanges(
  * @param outputRange - Values at the stops, same length as the input.
  * @param options - Easing choice and clamp behaviour.
  * @returns The mapped value.
- * @throws {TypeError} When the ranges are malformed, the frame is
+ * @throws {CutroomRuntimeError} When the ranges are malformed, the frame is
  *   not finite, or a per-segment easing array has the wrong length.
  */
 export function interpolate(
@@ -660,7 +907,7 @@ export function interpolate(
     singleEasing = easingOption;
   } else if (Array.isArray(easingOption)) {
     if (easingOption.length !== segmentCount) {
-      throw new TypeError(
+      throw invalidArgumentError(
         `interpolate needs one easing per segment (${String(segmentCount)} segments); got ${String(easingOption.length)} easings.`,
       );
     }
@@ -775,14 +1022,14 @@ export interface SpringOptions {
  *
  * @param options - Caller spring options.
  * @returns The physics triple to simulate.
- * @throws {TypeError} When a physics value is invalid or the preset
+ * @throws {CutroomRuntimeError} When a physics value is invalid or the preset
  *   name names no known preset (possible from plain JavaScript).
  */
 function resolveSpringPhysics(options: SpringOptions): SpringPreset {
   let preset: SpringPreset | undefined;
   if (options.preset !== undefined) {
     if (!Object.hasOwn(SPRING_PRESETS, options.preset)) {
-      throw new TypeError(
+      throw invalidArgumentError(
         `Unknown spring preset '${options.preset}'; use one of: ${Object.keys(SPRING_PRESETS).sort().join(', ')}.`,
       );
     }
@@ -796,7 +1043,7 @@ function resolveSpringPhysics(options: SpringOptions): SpringPreset {
   assertPositiveNumber(physics.stiffness, 'stiffness');
   assertFiniteNumber(physics.damping, 'damping');
   if (physics.damping < 0) {
-    throw new TypeError(
+    throw invalidArgumentError(
       `damping must be greater than or equal to 0; got ${String(physics.damping)}.`,
     );
   }
@@ -814,13 +1061,20 @@ function resolveSpringPhysics(options: SpringOptions): SpringPreset {
  * @param physics - Spring physics triple.
  * @param fps - Physics steps per second (one step per frame).
  * @param maxSteps - Most steps to simulate.
- * @returns Normalized positions, index 0 at frame 0.
+ * @returns Normalized positions (index 0 at frame 0) and whether the
+ *   spring settled inside the cap, so exact-duration scaling can
+ *   refuse to stretch a simulation that never settled.
  */
-function simulateSpring(physics: SpringPreset, fps: number, maxSteps: number): number[] {
+function simulateSpring(
+  physics: SpringPreset,
+  fps: number,
+  maxSteps: number,
+): { positions: number[]; settled: boolean } {
   const positions: number[] = [0];
   const stepSeconds = 1 / fps;
   let position = 0;
   let velocity = 0;
+  let settled = false;
   for (let stepIndex = 0; stepIndex < maxSteps; stepIndex += 1) {
     const acceleration =
       (-physics.stiffness * (position - 1) - physics.damping * velocity) / physics.mass;
@@ -831,10 +1085,11 @@ function simulateSpring(physics: SpringPreset, fps: number, maxSteps: number): n
       Math.abs(position - 1) <= SPRING_SETTLE_POSITION_TOLERANCE &&
       Math.abs(velocity) <= SPRING_SETTLE_VELOCITY_TOLERANCE
     ) {
+      settled = true;
       break;
     }
   }
-  return positions;
+  return { positions, settled };
 }
 
 /**
@@ -870,10 +1125,19 @@ function sampleSpringPositions(positions: readonly number[], fractionalIndex: nu
  * the frame alone: seeking backwards or across parallel renders
  * gives the same value.
  *
+ * Physics is validated before the frame-zero early return, so a
+ * plain-JavaScript block script with a bad preset or stiffness fails
+ * at every frame including frame 0, where the spring sits at `from`.
+ * With `durationInFrames`, physics that never settles inside the
+ * simulation cap (for example zero damping) is refused instead of
+ * scaling a capped mid-swing simulation and jumping to `to` at the
+ * duration: stretching needs a measured natural settle time.
+ *
  * @param options - Frame, rate, physics, and target range.
  * @returns The spring value at the frame.
- * @throws {TypeError} When fps, physics, frame, or duration values
- *   are invalid, or the preset name is unknown.
+ * @throws {CutroomRuntimeError} When fps, physics, frame, or duration values
+ *   are invalid, the preset name is unknown, or exact-duration
+ *   physics never settles.
  */
 export function spring(options: SpringOptions): number {
   assertFiniteNumber(options.frame, 'frame');
@@ -885,28 +1149,37 @@ export function spring(options: SpringOptions): number {
   const durationInFrames = options.durationInFrames;
   if (durationInFrames !== undefined) {
     if (!Number.isInteger(durationInFrames) || durationInFrames <= 0) {
-      throw new TypeError(
+      throw invalidArgumentError(
         `durationInFrames must be a whole frame count above 0; got ${String(durationInFrames)}.`,
       );
     }
   }
+  // Validate physics before the frame-zero return below: a bad
+  // preset or stiffness from a plain-JS block must fail at frame 0
+  // too, not silently pass until the spring starts moving.
+  const physics = resolveSpringPhysics(options);
   if (options.frame <= 0) {
     return fromValue;
   }
-  const physics = resolveSpringPhysics(options);
   const maxSimulationSteps = Math.ceil(options.fps * SPRING_MAX_SIMULATION_SECONDS);
   let normalizedValue: number;
   if (durationInFrames !== undefined) {
+    const { positions, settled } = simulateSpring(physics, options.fps, maxSimulationSteps);
+    if (!settled) {
+      throw invalidArgumentError(
+        `Spring physics (stiffness ${String(physics.stiffness)}, damping ${String(physics.damping)}, mass ${String(physics.mass)}) does not settle within ${String(SPRING_MAX_SIMULATION_SECONDS)} seconds, so it cannot be stretched onto durationInFrames ${String(durationInFrames)}.`,
+        'Add damping above 0 (or use a named preset such as smooth) so the spring settles, then stretch it onto durationInFrames.',
+      );
+    }
     if (options.frame >= durationInFrames) {
       return toValue;
     }
-    const positions = simulateSpring(physics, options.fps, maxSimulationSteps);
     const naturalFrameCount = positions.length - 1;
     const scaledIndex = (options.frame / durationInFrames) * naturalFrameCount;
     normalizedValue = sampleSpringPositions(positions, scaledIndex);
   } else {
     const stepsNeeded = Math.ceil(options.frame);
-    const positions = simulateSpring(physics, options.fps, stepsNeeded);
+    const { positions } = simulateSpring(physics, options.fps, stepsNeeded);
     normalizedValue = sampleSpringPositions(positions, options.frame);
   }
   return fromValue + (toValue - fromValue) * normalizedValue;
@@ -929,7 +1202,7 @@ export type FrameFunction<T> = (frame: number) => T;
  * @param frameFunction - Function to shift.
  * @param delayFrames - Frames to shift by; may be negative.
  * @returns The shifted frame function.
- * @throws {TypeError} When delayFrames is not a finite number.
+ * @throws {CutroomRuntimeError} When delayFrames is not a finite number.
  */
 export function delay<T>(frameFunction: FrameFunction<T>, delayFrames: number): FrameFunction<T> {
   assertFiniteNumber(delayFrames, 'delay frames');
@@ -975,14 +1248,14 @@ export interface SequenceStep<T> {
  *
  * @param steps - Ordered steps with their spans.
  * @returns A frame function returning the active step's value.
- * @throws {TypeError} When a step duration is not a positive finite
+ * @throws {CutroomRuntimeError} When a step duration is not a positive finite
  *   number of frames.
  */
 export function sequence<T>(steps: readonly SequenceStep<T>[]): FrameFunction<T | undefined> {
   for (const step of steps) {
     assertFiniteNumber(step.durationInFrames, 'durationInFrames');
     if (step.durationInFrames <= 0) {
-      throw new TypeError(
+      throw invalidArgumentError(
         `durationInFrames must be greater than 0 for every sequence step; got ${String(step.durationInFrames)}.`,
       );
     }
@@ -1014,7 +1287,7 @@ export function sequence<T>(steps: readonly SequenceStep<T>[]): FrameFunction<T 
  * @param periodFrames - Frames per loop; must be above 0.
  * @param iterations - Loop count, or Infinity (the default).
  * @returns The looping frame function.
- * @throws {TypeError} When the period is not positive and finite,
+ * @throws {CutroomRuntimeError} When the period is not positive and finite,
  *   or iterations is neither Infinity nor a positive whole number.
  */
 export function loop<T>(
@@ -1025,7 +1298,7 @@ export function loop<T>(
   assertPositiveNumber(periodFrames, 'period frames');
   if (iterations !== Number.POSITIVE_INFINITY) {
     if (!Number.isInteger(iterations) || iterations <= 0) {
-      throw new TypeError(
+      throw invalidArgumentError(
         `iterations must be a positive whole number or Infinity; got ${String(iterations)}.`,
       );
     }
@@ -1056,7 +1329,7 @@ export type RandomSeed = number | string;
  *
  * @param seed - Numeric or string seed.
  * @returns Unsigned 32-bit starting state.
- * @throws {TypeError} When a numeric seed is not finite.
+ * @throws {CutroomRuntimeError} When a numeric seed is not finite.
  */
 function seedState(seed: RandomSeed): number {
   if (typeof seed === 'string') {
@@ -1080,9 +1353,17 @@ function seedState(seed: RandomSeed): number {
  * render-after-render. The mulberry32 generator mixes a wrapping
  * counter, so no state is shared between streams.
  *
+ * The contract is a stream, not a number (`random(seed)` returns a
+ * function), because layouts draw several values from one seed:
+ * create the stream once (`const nextValue = random('L04')`) and
+ * call it per value. For one frame-pure value inside a draw, seed
+ * from the frame and take the first draw: `random(frame)()`. Block
+ * scripts reach this as `window.__CUTROOM_RUNTIME__.random(...)`
+ * after install (see {@link CutroomRuntimeHelpers}).
+ *
  * @param seed - Numeric or string seed for the stream.
  * @returns A function returning the next value in [0, 1) per call.
- * @throws {TypeError} When a numeric seed is not finite.
+ * @throws {CutroomRuntimeError} When a numeric seed is not finite.
  */
 export function random(seed: RandomSeed): () => number {
   let state = seedState(seed);
@@ -1102,8 +1383,72 @@ export function random(seed: RandomSeed): () => number {
 export type FrameCallback = (frame: number, context: CutroomContext) => void;
 
 /**
- * The handle {@link installCutroomRuntime} installs: the live
- * context, the frame seek, and frame-callback registration.
+ * The helper surface {@link installCutroomRuntime} publishes as
+ * `window.__CUTROOM_RUNTIME__`: the installed context and seek plus
+ * every pure helper, with the context-bound lookups (`wordFrame`,
+ * `atMarker`, `cameraAtFrame`) pre-bound to the installed context.
+ * This is the access contract block scripts use (task P5.04): a
+ * plain composition script calls
+ * `window.__CUTROOM_RUNTIME__.spring({...})` or
+ * `window.__CUTROOM_RUNTIME__.random(seed)()` with no module import,
+ * because a copied-in ES module's exports are not globals in a page.
+ */
+export interface CutroomRuntimeHelpers {
+  /** The installed context these helpers are bound to. */
+  context: CutroomContext;
+  /** Seeks the runtime to a whole frame, then draws every callback. */
+  seek: (frame: number) => void;
+  /** Registers a draw callback for seeks after this call. */
+  onFrame: (callback: FrameCallback) => () => void;
+  /** Task-form word lookup in the installed context. */
+  wordFrame: (segmentId: string, text: string, options?: WordFrameOptions) => number;
+  /** Task-form marker lookup in the installed context. */
+  atMarker: (name: string) => number;
+  /** Camera lookup in the installed context, clamped like the engine. */
+  cameraAtFrame: (frame: number) => CutroomCameraFrame;
+  /** Keyframed range mapping; see {@link interpolate}. */
+  interpolate: typeof interpolate;
+  /** Physics spring with named presets; see {@link spring}. */
+  spring: typeof spring;
+  /** Cubic-bezier easing factory; see {@link cubicBezier}. */
+  cubicBezier: typeof cubicBezier;
+  /** CSS named easing presets; see {@link EASINGS}. */
+  EASINGS: typeof EASINGS;
+  /** Named spring physics presets; see {@link SPRING_PRESETS}. */
+  SPRING_PRESETS: typeof SPRING_PRESETS;
+  /** Series-engine polynomial easings; see {@link easeOutCubic}. */
+  easeOutCubic: typeof easeOutCubic;
+  /** Series-engine polynomial easings; see {@link easeInCubic}. */
+  easeInCubic: typeof easeInCubic;
+  /** Series-engine polynomial easings; see {@link easeInOutCubic}. */
+  easeInOutCubic: typeof easeInOutCubic;
+  /** Series-engine polynomial easings; see {@link easeOutQuart}. */
+  easeOutQuart: typeof easeOutQuart;
+  /** Clamp helper; see {@link clamp}. */
+  clamp: typeof clamp;
+  /** Linear interpolation helper; see {@link lerp}. */
+  lerp: typeof lerp;
+  /** Shifts a frame function later; see {@link delay}. */
+  delay: typeof delay;
+  /** Runs frame functions together; see {@link all}. */
+  all: typeof all;
+  /** Plays frame functions back to back; see {@link sequence}. */
+  sequence: typeof sequence;
+  /** Repeats a frame function on a period; see {@link loop}. */
+  loop: typeof loop;
+  /** Seeded random stream factory returning a stream function. */
+  random: typeof random;
+  /** Context factory; see {@link createCutroomContext}. */
+  createCutroomContext: typeof createCutroomContext;
+  /** Replaces the installed runtime; see {@link installCutroomRuntime}. */
+  installCutroomRuntime: typeof installCutroomRuntime;
+}
+
+/**
+ * The handle {@link installCutroomRuntime} returns: the live
+ * context, the frame seek, frame-callback registration, and the
+ * published helper surface (`runtime`, the same object installed as
+ * `window.__CUTROOM_RUNTIME__`).
  */
 export interface CutroomRuntimeHandle {
   /** The installed context; its `frame` field follows `seek`. */
@@ -1117,20 +1462,25 @@ export interface CutroomRuntimeHandle {
    * @returns An unsubscribe function; later seeks skip the callback.
    */
   onFrame: (callback: FrameCallback) => () => void;
+  /** The helper surface published as `window.__CUTROOM_RUNTIME__`. */
+  runtime: CutroomRuntimeHelpers;
 }
 
 /**
  * Installs the runtime on the global scope: creates the context,
  * publishes it as `window.__CUTROOM__`, publishes `window.seek`
  * (the HyperFrames-compatible seek contract the series engine
- * uses), and returns the handle for registering draw callbacks.
- * Installing twice replaces the previous context and seek; a layer
- * page installs once. Callback errors propagate out of `seek`
- * after the frame has moved, so a broken draw never fails silently.
+ * uses), publishes the helper surface as
+ * `window.__CUTROOM_RUNTIME__` (see {@link CutroomRuntimeHelpers}),
+ * and returns the handle for registering draw callbacks.
+ * Installing twice replaces the previous context, seek, and helper
+ * surface; a layer page installs once. Callback errors propagate
+ * out of `seek` after the frame has moved, so a broken draw never
+ * fails silently.
  *
  * @param init - Context data from the layer page generator.
  * @returns The installed runtime handle.
- * @throws {TypeError} When the context data is invalid (see
+ * @throws {CutroomRuntimeError} When the context data is invalid (see
  *   {@link createCutroomContext}).
  */
 export function installCutroomRuntime(init: CutroomContextInit = {}): CutroomRuntimeHandle {
@@ -1138,7 +1488,7 @@ export function installCutroomRuntime(init: CutroomContextInit = {}): CutroomRun
   const frameCallbacks: FrameCallback[] = [];
   const seek = (frame: number): void => {
     if (!Number.isInteger(frame) || frame < 0) {
-      throw new TypeError(
+      throw invalidArgumentError(
         `seek frame must be a whole frame number greater than or equal to 0; got ${String(frame)}.`,
       );
     }
@@ -1157,8 +1507,38 @@ export function installCutroomRuntime(init: CutroomContextInit = {}): CutroomRun
       }
     };
   };
+  // The published helpers close over this install's context, so a
+  // block script calling window.__CUTROOM_RUNTIME__.wordFrame(...)
+  // reads the same data the page installed, never a stale global.
+  const runtime: CutroomRuntimeHelpers = {
+    context,
+    seek,
+    onFrame,
+    wordFrame: (segmentId, text, options) => wordFrameInContext(context, segmentId, text, options),
+    atMarker: (name) => atMarkerInContext(context, name),
+    cameraAtFrame: (frame) => cameraAtFrame(context, frame),
+    interpolate,
+    spring,
+    cubicBezier,
+    EASINGS,
+    SPRING_PRESETS,
+    easeOutCubic,
+    easeInCubic,
+    easeInOutCubic,
+    easeOutQuart,
+    clamp,
+    lerp,
+    delay,
+    all,
+    sequence,
+    loop,
+    random,
+    createCutroomContext,
+    installCutroomRuntime,
+  };
   const globalScope = globalThis as unknown as InstalledGlobalScope;
   globalScope.__CUTROOM__ = context;
   globalScope.seek = seek;
-  return { context, seek, onFrame };
+  globalScope.__CUTROOM_RUNTIME__ = runtime;
+  return { context, seek, onFrame, runtime };
 }

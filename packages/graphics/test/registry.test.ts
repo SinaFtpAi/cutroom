@@ -648,10 +648,13 @@ describe('lintBlock', () => {
       }
       const findings = await lintBlock(block);
       expect(findings).toHaveLength(1);
-      expect(findings[0]?.code).toBe('CR-E1104');
+      // CR-E6102 is the registered nondeterminism code (P5.02 review
+      // finding 5); CR-E6101 stays reserved for P5.03 cue variables.
+      expect(findings[0]?.code).toBe('CR-E6102');
       expect(findings[0]?.message).toContain('uses Math.random');
       expect(findings[0]?.message).toContain('nondeterministic');
       expect(findings[0]?.hint).toContain('seeded');
+      expect(findings[0]?.hint).toContain('window.__CUTROOM_RUNTIME__.random(seed)()');
       expect(findings[0]?.location?.file?.endsWith('index.html')).toBe(true);
       expect(findings[0]?.location?.line).toBe(7);
       expect(findings[0]?.data).toMatchObject({ block: 'series/counter', api: 'Math.random' });
@@ -667,6 +670,7 @@ describe('lintBlock', () => {
           '<script>',
           'const a = Date.now();',
           'const b = new Date();',
+          'const d = Date();',
           'const c = performance.now();',
           '</script>',
           '</body>',
@@ -684,8 +688,14 @@ describe('lintBlock', () => {
       }
       const findings = await lintBlock(block);
       const apis = findings.map((item) => item.data?.api);
-      expect(apis).toEqual(['Date.now', 'new Date', 'performance.now']);
-      expect(findings.map((item) => item.location?.line)).toEqual([8, 9, 10]);
+      expect(apis).toEqual(['Date.now', 'new Date', 'Date()', 'performance.now']);
+      expect(findings.map((item) => item.code)).toEqual([
+        'CR-E6102',
+        'CR-E6102',
+        'CR-E6102',
+        'CR-E6102',
+      ]);
+      expect(findings.map((item) => item.location?.line)).toEqual([8, 9, 10, 11]);
     });
   });
 
