@@ -114,6 +114,16 @@ export interface NodeKind<P, O extends Record<string, PortType>> {
   };
   /** False means the output hash is recorded and never reused across runs. */
   deterministic: boolean;
+  /**
+   * Files the params name directly, whose content hashes join every
+   * cache key for this kind (see {@link CacheKeyInput.paramFiles}).
+   * Pure and synchronous: it only reads the params shape; the
+   * executor hashes the returned paths before its cache lookup. Omit
+   * for kinds whose inputs are all wired assets. The grade node's
+   * preset LUT is the first user: replacing the file at the same
+   * path must miss the cache even though the path string is unchanged.
+   */
+  paramFilePaths?: ((params: unknown) => string[]) | undefined;
   /** True means the run stops here until the gate's file exists. */
   humanGate?: boolean;
   execute(ctx: NodeContext<P>): Promise<Record<keyof O, Asset>>;
@@ -130,16 +140,37 @@ export interface Plan {
 }
 
 /**
+ * One wired input's contribution to a cache key: the port it is
+ * wired to and the content hash of the asset it carries. The port
+ * name travels with the hash because bare ordered hash lists
+ * coincide when a different optional socket carries the same
+ * content, which must never share a cache identity.
+ */
+export interface PortInputHash {
+  /** Input port name the asset is wired to. */
+  portName: string;
+  /** Lowercase hex SHA-256 of the asset content. */
+  sha256: string;
+}
+
+/**
  * Everything a cache key is hashed from (architecture section 4): the kind
- * and its version, the canonical params, the input hashes, and the versions
- * of the external tools that can change the output.
+ * and its version, the canonical params, the (port, hash) input pairs, and
+ * the versions of the external tools that can change the output.
  */
 export interface CacheKeyInput {
   kind: string;
   kindVersion: string;
   params: unknown;
-  inputs: string[];
+  inputs: PortInputHash[];
   tools: Record<string, string>;
+  /**
+   * Content hashes of files the params name directly (the grade
+   * node's preset LUT): replacing such a file at the same path
+   * changes the key even though the path string in params is
+   * identical. Absent or empty keeps the plain key.
+   */
+  paramFiles?: { path: string; sha256: string }[] | undefined;
 }
 
 /**
@@ -1058,6 +1089,11 @@ export interface NodeCacheSnapshot {
   inputHashes: Record<string, string>;
   /** Tool versions the previous run used. */
   tools: Record<string, string>;
+  /**
+   * Content hash per param-referenced file path the previous run
+   * used; absent for kinds (or runs) that declare none.
+   */
+  paramFileHashes?: Record<string, string> | undefined;
 }
 
 /**
@@ -1073,6 +1109,7 @@ export type PlanExplanationReason =
   | { kind: 'kind-version-changed'; previousVersion: string; currentVersion: string }
   | { kind: 'params-changed'; changedParamKeys: string[] }
   | { kind: 'inputs-changed'; changedInputPorts: string[] }
+  | { kind: 'param-files-changed'; paramPaths: string[] }
   | { kind: 'tools-changed'; changedToolNames: string[] }
   | { kind: 'ancestor-will-run'; ancestorNodeIds: string[] }
   | { kind: 'unchanged'; cacheKey: string };
@@ -1122,6 +1159,12 @@ export interface ExplainPlanOptions {
    * known removal and is reported as changed.
    */
   currentInputHashes?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /**
+   * Current content hash per node id and param-referenced file path
+   * (see {@link NodeKind.paramFilePaths}). A path absent here is
+   * unknown until hashed and is never reported as changed on its own.
+   */
+  currentParamFileHashes?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /**
    * Current tool versions, compared with each snapshot's tools. When
    * omitted, tool comparison is skipped.
@@ -1202,6 +1245,9 @@ function reasonClause(reason: PlanExplanationReason): string {
     case 'inputs-changed': {
       return `input hashes changed (${reason.changedInputPorts.join(', ')})`;
     }
+    case 'param-files-changed': {
+      return `param file hashes changed (${reason.paramPaths.join(', ')})`;
+    }
     case 'tools-changed': {
       return `tool versions changed (${reason.changedToolNames.join(', ')})`;
     }
@@ -1275,6 +1321,15 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
     }
     const previousSnapshot = options.previous?.[nodeId];
     const currentHashes = options.currentInputHashes?.[nodeId] ?? {};
+    // Param-referenced files hash in extractor order (deduped, empty
+    // paths dropped, matching the executor), so an unchanged node
+    // reproduces its previous key exactly.
+    const paramPaths = [
+      ...new Set(
+        (kindDefinition.paramFilePaths?.(spec.params) ?? []).filter((entry) => entry !== ''),
+      ),
+    ];
+    const currentParamHashes = options.currentParamFileHashes?.[nodeId] ?? {};
     // The current port set is the declared inputs plus the
     // optional ports this plan wires: exactly the ports hashed
     // into the cache key below.
@@ -1319,11 +1374,30 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
           changedPorts.add(portName);
         }
       }
+      // A port in the current port set that the previous run never
+      // hashed was newly wired (an optional matte added to the plan):
+      // the wiring itself is known even when the new hash is not yet
+      // (its producer will run first), so it must read as changed
+      // instead of silently keeping the unwired node's cached verdict.
+      for (const portName of currentPortNames) {
+        if (!(portName in previousSnapshot.inputHashes)) {
+          changedPorts.add(portName);
+        }
+      }
       if (changedPorts.size > 0) {
         reasons.push({
           kind: 'inputs-changed',
           changedInputPorts: [...changedPorts].sort(compareStrings),
         });
+      }
+      const previousParamHashes = previousSnapshot.paramFileHashes ?? {};
+      const changedParamPaths = paramPaths.filter(
+        (paramPath) =>
+          currentParamHashes[paramPath] !== undefined &&
+          currentParamHashes[paramPath] !== previousParamHashes[paramPath],
+      );
+      if (changedParamPaths.length > 0) {
+        reasons.push({ kind: 'param-files-changed', paramPaths: changedParamPaths });
       }
       if (options.tools !== undefined) {
         const changedTools = new Set<string>();
@@ -1357,25 +1431,37 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
     // Wired optional ports hash too: adding a matte input must
     // change the grade node's key, omitting it must not.
     const sortedPortNames = [...currentPortNames].sort(compareStrings);
-    const currentInputHashList: string[] = [];
+    const currentInputHashList: PortInputHash[] = [];
     let allInputHashesKnown = true;
     for (const portName of sortedPortNames) {
       const portHash = currentHashes[portName];
       if (portHash === undefined) {
         allInputHashesKnown = false;
       } else {
-        currentInputHashList.push(portHash);
+        currentInputHashList.push({ portName, sha256: portHash });
       }
     }
-    const computedCacheKey = allInputHashesKnown
-      ? cacheKey({
-          kind: spec.kind,
-          kindVersion: kindDefinition.version,
-          params: spec.params,
-          inputs: currentInputHashList,
-          tools: options.tools ?? previousSnapshot?.tools ?? {},
-        })
-      : undefined;
+    const allParamFileHashesKnown = paramPaths.every(
+      (paramPath) => currentParamHashes[paramPath] !== undefined,
+    );
+    const computedCacheKey =
+      allInputHashesKnown && (paramPaths.length === 0 || allParamFileHashesKnown)
+        ? cacheKey({
+            kind: spec.kind,
+            kindVersion: kindDefinition.version,
+            params: spec.params,
+            inputs: currentInputHashList,
+            tools: options.tools ?? previousSnapshot?.tools ?? {},
+            ...(paramPaths.length === 0
+              ? {}
+              : {
+                  paramFiles: paramPaths.map((paramPath) => ({
+                    path: paramPath,
+                    sha256: currentParamHashes[paramPath] ?? '',
+                  })),
+                }),
+          })
+        : undefined;
 
     const decision: PlanNodeExplanation['decision'] = reasons.length > 0 ? 'will-run' : 'cached';
     let nodeCacheKey: string;

@@ -106,6 +106,8 @@ function plannedKindError(kind: string): CutroomError {
 interface PlannedKindPorts {
   /** Input port name and type. */
   input: { name: string; type: PortType };
+  /** Optional input ports a plan may wire or omit. */
+  optionalInputs?: Record<string, PortType> | undefined;
   /** Output port name and type. */
   output: { name: string; type: PortType };
   /** Heavy machine-guard declaration for the executor. */
@@ -183,7 +185,10 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
   },
   tighten: {
     input: { name: 'timeline', type: 'timeline' },
-    output: { name: 'timeline', type: 'timeline' },
+    // Provisional bridge into the real grade ports below: tighten
+    // (P4.04) has not landed with its real multi-output shape yet,
+    // so its planned output is the video the grade node consumes.
+    output: { name: 'video', type: 'video' },
     memoryMb: 512,
   },
   // The planned grade entry mirrors the real grade node's declared
@@ -192,14 +197,21 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
   // node's own declaration in packages/nodes/src/grade.ts is the
   // measured one and wins once the kind is registered.
   grade: {
-    input: { name: 'timeline', type: 'timeline' },
-    output: { name: 'timeline', type: 'timeline' },
+    // The implemented grade node's real ports (packages/nodes):
+    // compiled grade specs must validate against the real registry,
+    // so the planned entry mirrors them exactly, optional matte
+    // included; no compiled plan wires the matte yet (P4.07/P4.08).
+    input: { name: 'video', type: 'video' },
+    optionalInputs: { matte: 'matte' },
+    output: { name: 'graded', type: 'video' },
     memoryMb: 2048,
     heavy: true,
     decodes4k: true,
   },
   base: {
-    input: { name: 'timeline', type: 'timeline' },
+    // Provisional bridge back into the timeline chain (base lands
+    // with its real shape in P4.07).
+    input: { name: 'graded', type: 'video' },
     output: { name: 'timeline', type: 'timeline' },
     memoryMb: 1024,
   },
@@ -400,6 +412,7 @@ function plannedKind(
     version: '0',
     params: z.record(z.string(), z.unknown()),
     inputs: { [ports.input.name]: ports.input.type },
+    ...(ports.optionalInputs === undefined ? {} : { optionalInputs: ports.optionalInputs }),
     outputs: { [ports.output.name]: ports.output.type },
     resources,
     deterministic: true,

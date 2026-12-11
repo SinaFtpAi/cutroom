@@ -39,6 +39,7 @@ __all__ = [
     "InputColour",
     "InputColourError",
     "RegionStats",
+    "audio_streams",
     "crop_pixels",
     "detect_input_colour",
     "display_rotation",
@@ -50,6 +51,7 @@ __all__ = [
     "metadata_report",
     "probe_color",
     "skin_region_from_matte",
+    "video_frame_timestamps",
     "write_scope_still",
 ]
 
@@ -73,6 +75,9 @@ class ColorMetadata:
             the Apple Log detection reads them.
         rotation: Display rotation normalised to 0..359 degrees;
             0 when the stream stores none.
+        video_stream_index: Absolute index of the probed picture
+            stream, carried through the encode and every measurement
+            so they all select the stream this probe read.
     """
 
     width: int
@@ -86,6 +91,7 @@ class ColorMetadata:
     expected_transform: str
     tags: dict[str, str] = field(default_factory=dict)
     rotation: int = 0
+    video_stream_index: int = 0
 
 
 def metadata_report(metadata: ColorMetadata, path: Path) -> dict[str, object]:
@@ -149,7 +155,7 @@ def probe_color(path: Path) -> ColorMetadata:
             "ffprobe", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
             "-select_streams", "V:0",
             "-show_entries",
-            "stream=width,height,pix_fmt,bits_per_raw_sample,color_range,color_space,"
+            "stream=index,width,height,pix_fmt,bits_per_raw_sample,color_range,color_space,"
             "color_transfer,color_primaries:stream_side_data=rotation:"
             "stream_tags:format_tags",
             "-of", "json", str(path),
@@ -200,6 +206,9 @@ def probe_color(path: Path) -> ColorMetadata:
         expected_transform=expected_transform(color_transfer, color_primaries, color_range, tags),
         tags={key: str(value) for key, value in tags.items()},
         rotation=rotation,
+        video_stream_index=(
+            stream["index"] if isinstance(stream.get("index"), int) else 0
+        ),
     )
 
 
@@ -233,13 +242,51 @@ def media_duration_seconds(path: Path) -> float:
     return 0.0
 
 
+def audio_streams(path: Path) -> list[tuple[int, str]]:
+    """List every audio stream as (absolute index, codec name).
+
+    The grade encode maps each stream by its own absolute index with
+    its own copy-or-AAC decision (review finding 6): an AAC stream
+    copies losslessly while MOV-native codecs such as PCM must be
+    re-encoded, and no stream may be dropped behind the first.
+
+    Args:
+        path: Media file to probe.
+
+    Returns:
+        One (stream index, codec name) pair per audio stream, in
+        container order; empty when the file carries no audio.
+    """
+    if not path.is_file():
+        raise ValueError(f"video file not found: {path}")
+    output = run_media(
+        [
+            "ffprobe", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
+            "-select_streams", "a", "-show_entries", "stream=index,codec_name",
+            "-of", "json", str(path),
+        ],
+        path,
+    )
+    payload = json.loads(output)
+    streams = payload.get("streams") if isinstance(payload, dict) else None
+    found: list[tuple[int, str]] = []
+    if isinstance(streams, list):
+        for stream in streams:
+            if isinstance(stream, dict):
+                index = stream.get("index")
+                codec_name = stream.get("codec_name")
+                if (
+                    isinstance(index, int)
+                    and not isinstance(index, bool)
+                    and isinstance(codec_name, str)
+                    and codec_name
+                ):
+                    found.append((index, codec_name))
+    return found
+
+
 def first_audio_codec(path: Path) -> str | None:
     """Read the codec name of the first audio stream, if one exists.
-
-    The grade encode branches on this: an MP4-native AAC stream can
-    be copied losslessly, while MOV-native codecs such as PCM can
-    fail in ffmpeg's MP4 muxer when copied and must be re-encoded
-    instead (review P4.05 finding 5).
 
     Args:
         path: Media file to probe.
@@ -248,21 +295,60 @@ def first_audio_codec(path: Path) -> str | None:
         The first audio stream's codec name, or None when the file
         carries no audio stream.
     """
+    streams = audio_streams(path)
+    return streams[0][1] if streams else None
+
+
+def video_frame_timestamps(path: Path, fractions: tuple[float, ...]) -> list[float]:
+    """Pick actual video-frame timestamps at the given duration fractions.
+
+    Fractions apply to the video stream's own frames, never the
+    container duration: a one-frame video over a long audio track
+    yields its single frame time once, and every sampled time lands
+    on a frame the graded picture actually holds, so measurement and
+    the matte read the same frames (review finding 7). Packet times
+    are read by demuxing only — no frame is decoded to count them,
+    and containers that report no stream frame count (Matroska)
+    still answer exactly.
+
+    Args:
+        path: Video file to probe.
+        fractions: Sample points as fractions of the frame span.
+
+    Returns:
+        Frame presentation times in seconds, de-duplicated in
+        fraction order; ``[0.0]`` when the stream holds no packet
+        with a usable time.
+    """
+    if not path.is_file():
+        raise ValueError(f"video file not found: {path}")
     output = run_media(
         [
             "ffprobe", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
-            "-select_streams", "a:0", "-show_entries", "stream=codec_name",
-            "-of", "json", str(path),
+            "-select_streams", "V:0", "-show_entries", "packet=pts_time",
+            "-of", "csv=p=0", str(path),
         ],
         path,
     )
-    payload = json.loads(output)
-    streams = payload.get("streams") if isinstance(payload, dict) else None
-    if isinstance(streams, list) and streams and isinstance(streams[0], dict):
-        codec_name = streams[0].get("codec_name")
-        if isinstance(codec_name, str) and codec_name:
-            return codec_name
-    return None
+    packet_times: list[float] = []
+    for line in output.splitlines():
+        try:
+            packet_times.append(float(line.strip()))
+        except ValueError:
+            continue
+    if not packet_times:
+        return [0.0]
+    # Packets arrive in decode order; presentation times sort the
+    # frames back into the order a viewer sees them.
+    packet_times.sort()
+    frame_count = len(packet_times)
+    timestamps: list[float] = []
+    for fraction in fractions:
+        frame_index = min(frame_count - 1, max(0, round(fraction * (frame_count - 1))))
+        timestamp = packet_times[frame_index]
+        if timestamp not in timestamps:
+            timestamps.append(timestamp)
+    return timestamps
 
 
 def has_audio_stream(path: Path) -> bool:

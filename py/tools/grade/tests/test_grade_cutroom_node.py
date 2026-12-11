@@ -874,6 +874,79 @@ def test_grade_unknown_look_name_is_a_clear_error(tmp_path: Path, clips: dict[st
     assert [f.code for f in result.findings] == ["CR-E3403"]
 
 
+@needs_ffmpeg
+def test_grade_maps_every_audio_stream_with_its_own_codec_decision(
+    tmp_path: Path,
+) -> None:
+    """Every audio stream is mapped: AAC copied, PCM re-encoded.
+
+    The source orders streams audio (AAC), video, audio (PCM). The
+    graded MP4 must carry the probed video stream and both audio
+    streams, each decided by its own codec, instead of dropping every
+    stream after the first audio.
+    """
+    tagged = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
+    source = tmp_path / "two-audio.mkv"
+    _run_ffmpeg([
+        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:d=0.4",
+        "-f", "lavfi", "-i", "color=c=#808080:s=64x64:r=25:d=0.4",
+        "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000:d=0.4",
+        "-map", "0:a", "-map", "1:v:0", "-map", "2:a",
+        "-vf", tagged,
+        "-c:a:0", "aac", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "-c:a:1", "pcm_s16le", "-y", str(source),
+    ])
+    request = _request(tmp_path, "video", source, {})
+    result = grade_handler(GradeRequest(), request)
+    graded = Path(result.outputs["graded"])
+    assert graded.is_file()
+    listing = subprocess.run(
+        [
+            "ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name",
+            "-of", "csv=p=0", str(graded),
+        ],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    # ffprobe csv column order varies across builds; classify each
+    # row by whichever field names the codec type.
+    stream_kinds: list[tuple[str, str]] = []
+    for line in listing.strip().splitlines():
+        if not line:
+            continue
+        first, second = line.split(",", 1)
+        if first in {"video", "audio"}:
+            stream_kinds.append((first, second))
+        else:
+            stream_kinds.append((second, first))
+    assert [kind for kind, _name in stream_kinds] == ["video", "audio", "audio"]
+    assert [name for kind, name in stream_kinds if kind == "audio"] == ["aac", "aac"]
+
+
+@needs_ffmpeg
+def test_grade_one_frame_clip_with_long_audio_passes_skin_check(tmp_path: Path) -> None:
+    """A one-frame video grades cleanly under the default skin check.
+
+    The container runs two seconds of audio over a single dark video
+    frame; sampling by container fractions lands past the only frame
+    and fails the grade. Sampling actual video frames measures the
+    one frame once and flags its dark skin exactly once.
+    """
+    tagged = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
+    source = tmp_path / "one-frame.mkv"
+    _run_ffmpeg([
+        "-f", "lavfi", "-i", "color=c=#101010:s=64x64:r=25:d=0.04",
+        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:d=2",
+        "-vf", tagged,
+        "-map", "0:v:0", "-map", "1:a",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+        "-y", str(source),
+    ])
+    request = _request(tmp_path, "video", source, {"input": "rec709"})
+    result = grade_handler(GradeRequest(input="rec709"), request)
+    assert Path(result.outputs["graded"]).is_file()
+    assert [finding.code for finding in result.findings] == ["CR-W3401"]
+
+
 def test_grade_handler_without_video_input_raises(tmp_path: Path) -> None:
     """A request without the video input is a clear handler error.
 

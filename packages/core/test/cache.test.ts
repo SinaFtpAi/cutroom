@@ -25,7 +25,7 @@ const sampleCacheKeyInput: CacheKeyInput = {
   kind: 'captions',
   kindVersion: '1',
   params: { style: 'band', words: 3 },
-  inputs: ['a'.repeat(64)],
+  inputs: [{ portName: 'source', sha256: 'a'.repeat(64) }],
   tools: { ffmpeg: '7.0' },
 };
 
@@ -157,16 +157,16 @@ describe('content store (P1.08)', () => {
   describe('cacheKey', () => {
     it('hashes the canonical JSON of the frozen input shape', () => {
       const expectedCanonical =
-        '{"inputs":["' +
+        '{"inputs":[{"portName":"source","sha256":"' +
         'a'.repeat(64) +
-        '"],"kind":"captions","kindVersion":"1","params":{"style":"band","words":3},"tools":{"ffmpeg":"7.0"}}';
+        '"}],"kind":"captions","kindVersion":"1","params":{"style":"band","words":3},"tools":{"ffmpeg":"7.0"}}';
       expect(cacheKey(sampleCacheKeyInput)).toBe(sha256Hex(expectedCanonical));
     });
 
     it('is independent of key order in params and tools', () => {
       const reordered: CacheKeyInput = {
         tools: { hyperframes: '0.10.27', ffmpeg: '7.0' },
-        inputs: ['a'.repeat(64)],
+        inputs: [{ portName: 'source', sha256: 'a'.repeat(64) }],
         params: { words: 3, style: 'band' },
         kindVersion: '1',
         kind: 'captions',
@@ -175,7 +175,7 @@ describe('content store (P1.08)', () => {
         kind: 'captions',
         kindVersion: '1',
         params: { style: 'band', words: 3 },
-        inputs: ['a'.repeat(64)],
+        inputs: [{ portName: 'source', sha256: 'a'.repeat(64) }],
         tools: { ffmpeg: '7.0', hyperframes: '0.10.27' },
       };
       expect(cacheKey(reordered)).toBe(cacheKey(canonical));
@@ -195,13 +195,31 @@ describe('content store (P1.08)', () => {
         { ...sampleCacheKeyInput, kind: 'overlay' },
         { ...sampleCacheKeyInput, kindVersion: '2' },
         { ...sampleCacheKeyInput, params: { style: 'band', words: 4 } },
-        { ...sampleCacheKeyInput, inputs: ['b'.repeat(64)] },
+        { ...sampleCacheKeyInput, inputs: [{ portName: 'source', sha256: 'b'.repeat(64) }] },
+        { ...sampleCacheKeyInput, inputs: [{ portName: 'matte', sha256: 'a'.repeat(64) }] },
         { ...sampleCacheKeyInput, inputs: [] },
         { ...sampleCacheKeyInput, tools: { ffmpeg: '7.1' } },
       ];
       for (const variant of variants) {
         expect(cacheKey(variant)).not.toBe(baseKey);
       }
+    });
+
+    it('keys param-referenced file contents by path and hash', () => {
+      // A file named only by a param path (the grade preset LUT)
+      // changes the key when its content hash changes, even though
+      // the path string in params is identical; no param files (or
+      // an empty list) keeps the plain key.
+      const withFile = (sha256: string): CacheKeyInput => ({
+        ...sampleCacheKeyInput,
+        paramFiles: [{ path: '/media/looks/base.cube', sha256 }],
+      });
+      expect(cacheKey(withFile('a'.repeat(64)))).not.toBe(cacheKey(sampleCacheKeyInput));
+      expect(cacheKey(withFile('a'.repeat(64)))).toBe(cacheKey(withFile('a'.repeat(64))));
+      expect(cacheKey(withFile('a'.repeat(64)))).not.toBe(cacheKey(withFile('b'.repeat(64))));
+      expect(cacheKey({ ...sampleCacheKeyInput, paramFiles: [] })).toBe(
+        cacheKey(sampleCacheKeyInput),
+      );
     });
 
     it('rejects params canonical JSON cannot represent', async () => {
@@ -326,7 +344,7 @@ describe('content store (P1.08)', () => {
         kind: 'mix',
         kindVersion: '3',
         params: { loudness: -14, limiter: 0.89 },
-        inputs: [sha256Hex('voice')],
+        inputs: [{ portName: 'voice', sha256: sha256Hex('voice') }],
         tools: { ffmpeg: '7.0' },
       };
       const key = cacheKey(firstInput);
@@ -347,7 +365,7 @@ describe('content store (P1.08)', () => {
 
       const sameInputDifferentOrder: CacheKeyInput = {
         tools: { ffmpeg: '7.0' },
-        inputs: [sha256Hex('voice')],
+        inputs: [{ portName: 'voice', sha256: sha256Hex('voice') }],
         params: { limiter: 0.89, loudness: -14 },
         kindVersion: '3',
         kind: 'mix',
@@ -550,7 +568,9 @@ describe('content store (P1.08)', () => {
             kind: 'concurrent-writer-child',
             kindVersion: '1',
             params: { child: childTag, iteration },
-            inputs: [sha256Hex(`shared-blob-${String(iteration % 3)}`)],
+            inputs: [
+              { portName: 'data', sha256: sha256Hex(`shared-blob-${String(iteration % 3)}`) },
+            ],
             tools: { writer: 'cache-child-test' },
           });
           const entry = await store.getAction(key);

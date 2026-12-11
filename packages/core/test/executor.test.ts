@@ -1214,7 +1214,7 @@ describe('run state persistence (P1.10)', () => {
       kind: 'store-fake',
       kindVersion: '1',
       params: { nodeId: 'store-node' },
-      inputs: ['a'.repeat(64)],
+      inputs: [{ portName: 'source', sha256: 'a'.repeat(64) }],
       tools: {},
     });
     expect(record?.cacheKey).toBe(expectedKey);
@@ -1527,6 +1527,138 @@ describe('executor optional inputs', () => {
     expect(unwiredRepeat.assets['shared-node:video']?.sha256).toBe(
       unwiredOutcome.assets['shared-node:video']?.sha256,
     );
+  });
+});
+
+describe('executor optional socket names in cache keys', () => {
+  let testDirectory = '';
+  let editDirectory = '';
+  let workDirectory = '';
+
+  beforeEach(async () => {
+    testDirectory = await mkdtemp(join(tmpdir(), 'cutroom-executor-sockets-'));
+    editDirectory = join(testDirectory, 'edit');
+    workDirectory = join(testDirectory, 'work');
+    await mkdir(editDirectory, { recursive: true });
+    await mkdir(workDirectory, { recursive: true });
+  });
+
+  afterEach(async () => {
+    await rm(testDirectory, { recursive: true, force: true });
+  });
+
+  it('misses the cache when a different optional socket carries the same hash', async () => {
+    // Matte and poster assets share one content hash, so bare ordered
+    // hash lists coincide for both wirings ([hash, source]); only
+    // (port name, hash) pairs tell them apart. Swapping which socket
+    // is wired must re-run, and each wiring must then hit its own entry.
+    const executions = { count: 0 };
+    const baseKind = fakeNodeKind(
+      'socket-fake',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions },
+    );
+    const kind: NodeKind<unknown, Record<string, PortType>> = {
+      ...baseKind,
+      optionalInputs: { matte: 'matte', poster: 'image' },
+    };
+    const registry = new NodeKindRegistry([kind]);
+    const sharedExternal: ExternalAsset = {
+      key: 'shared-a',
+      type: 'matte',
+      sha256: 'b'.repeat(64),
+    };
+    const matteAsset: Asset = {
+      key: 'matte-a',
+      type: 'matte',
+      path: 'matte-a',
+      sha256: 'b'.repeat(64),
+      bytes: 0,
+      producedBy: { node: 'external', kind: 'external', kindVersion: '0', inputs: [] },
+    };
+    const posterAsset: Asset = {
+      key: 'poster-a',
+      type: 'image',
+      path: 'poster-a',
+      sha256: 'b'.repeat(64),
+      bytes: 0,
+      producedBy: { node: 'external', kind: 'external', kindVersion: '0', inputs: [] },
+    };
+    const sharedParams = { nodeId: 'shared-node' };
+    const mattePlan = buildPlan(
+      [
+        {
+          id: 'shared-node',
+          kind: 'socket-fake',
+          params: sharedParams,
+          inputs: { source: 'source-a', matte: 'matte-a' },
+        },
+      ],
+      registry,
+      {
+        externalAssets: [
+          externalSource,
+          { key: 'matte-a', type: 'matte', sha256: sharedExternal.sha256 },
+          { key: 'poster-a', type: 'image', sha256: sharedExternal.sha256 },
+        ],
+      },
+    );
+    const posterPlan = buildPlan(
+      [
+        {
+          id: 'shared-node',
+          kind: 'socket-fake',
+          params: sharedParams,
+          inputs: { source: 'source-a', poster: 'poster-a' },
+        },
+      ],
+      registry,
+      {
+        externalAssets: [
+          externalSource,
+          { key: 'matte-a', type: 'matte', sha256: sharedExternal.sha256 },
+          { key: 'poster-a', type: 'image', sha256: sharedExternal.sha256 },
+        ],
+      },
+    );
+    const cacheOptions = {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      cacheRootDir: join(editDirectory, 'cache-root'),
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+    } as const;
+
+    await executePlan(mattePlan, {
+      ...cacheOptions,
+      inputAssets: { ...externalInputAssets, 'matte-a': matteAsset },
+    });
+    expect(executions.count).toBe(1);
+
+    await executePlan(posterPlan, {
+      ...cacheOptions,
+      inputAssets: { ...externalInputAssets, 'poster-a': posterAsset },
+    });
+    // Different socket, same hash: this ran, not reused.
+    expect(executions.count).toBe(2);
+
+    await executePlan(posterPlan, {
+      ...cacheOptions,
+      inputAssets: { ...externalInputAssets, 'poster-a': posterAsset },
+    });
+    expect(executions.count).toBe(2);
+
+    await executePlan(mattePlan, {
+      ...cacheOptions,
+      inputAssets: { ...externalInputAssets, 'matte-a': matteAsset },
+    });
+    expect(executions.count).toBe(2);
   });
 });
 

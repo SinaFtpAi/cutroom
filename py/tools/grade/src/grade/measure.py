@@ -101,7 +101,12 @@ def crop_pixels(
 
 
 def measure_region(
-    path: Path, timestamp: float, crop_px: tuple[int, int, int, int], bit_depth: int = 8
+    path: Path,
+    timestamp: float,
+    crop_px: tuple[int, int, int, int],
+    bit_depth: int = 8,
+    *,
+    video_stream_index: int | None = None,
 ) -> RegionStats:
     """Run signalstats on one cropped frame at the requested timestamp.
 
@@ -113,15 +118,21 @@ def measure_region(
         timestamp: Frame time in seconds.
         crop_px: (x, y, width, height) crop in pixels.
         bit_depth: Component bit depth of the source.
+        video_stream_index: Absolute index of the probed picture
+            stream to measure; None lets ffmpeg pick its default.
 
     Returns:
         The normalised region statistics.
     """
     x, y, w, h = crop_px
+    stream_map: list[str] = (
+        [] if video_stream_index is None else ["-map", f"0:{video_stream_index}"]
+    )
     stdout = run_media(
         [
             "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
             "-threads", "2", "-ss", f"{timestamp:.6f}", "-i", str(path),
+            *stream_map,
             "-vf", f"crop={w}:{h}:{x}:{y},signalstats,metadata=mode=print:file=-",
             "-frames:v", "1", "-an", "-f", "null", "-",
         ],
@@ -189,21 +200,26 @@ def skin_region_from_matte(
     return (head_x / width, head_y / height, head_w / width, head_h / height)
 
 
-def write_scope_still(path: Path, timestamp: float, out_path: Path) -> None:
+def write_scope_still(
+    path: Path, timestamp: float, out_path: Path, *, video_stream_index: int | None = None
+) -> None:
     """Render a side-by-side waveform and vectorscope still for human inspection.
 
     Args:
         path: Video file to render the scopes from.
         timestamp: Frame time in seconds.
         out_path: Destination PNG path.
+        video_stream_index: Absolute index of the probed picture
+            stream to render; None uses the first video stream.
     """
+    video_label = "0:v" if video_stream_index is None else f"0:{video_stream_index}"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     run_media(
         [
             "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
             "-threads", "2", "-ss", f"{timestamp:.6f}", "-i", str(path),
             "-filter_complex",
-            "[0:v]split=2[a][b];"
+            f"[{video_label}]split=2[a][b];"
             "[a]waveform=filter=lowpass:scale=ire:graticule=green,scale=512:256[w];"
             "[b]vectorscope=mode=color3:graticule=green,scale=256:256[v];"
             "[w][v]hstack=inputs=2",

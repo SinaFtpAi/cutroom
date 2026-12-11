@@ -607,6 +607,20 @@ describe('planned node kinds', () => {
       throw new Error('planned kinds are missing grade');
     }
     expect(grade.resources).toEqual({ heavy: true, memoryMb: 2048, decoders4k: 1 });
+    // The planned entry must call the implemented grade node: compiled
+    // grade specs wire `video` in and `graded` out (plus the optional
+    // matte), exactly like the real kind in packages/nodes, or a plan
+    // built against the real registry rejects every compiled grade.
+    expect(grade.inputs).toEqual({ video: 'video' });
+    expect(grade.outputs).toEqual({ graded: 'video' });
+    expect(grade.optionalInputs).toEqual({ matte: 'matte' });
+    // The provisional neighbours bridge the single timeline chain into
+    // and out of those real ports until tighten (P4.04) and base
+    // (P4.07) land with their own multi-port shapes.
+    const tighten = plannedNodeKinds.find((kind) => kind.kind === 'tighten');
+    const base = plannedNodeKinds.find((kind) => kind.kind === 'base');
+    expect(tighten?.outputs).toEqual({ video: 'video' });
+    expect(base?.inputs).toEqual({ graded: 'video' });
   });
 
   it('passes the preset numeric grade look through to the grade node params', () => {

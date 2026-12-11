@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,12 +7,20 @@ import { fileURLToPath } from 'node:url';
 import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
 import { runBridgeNode } from '@cutroom/bridge';
 import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
+import {
+  CutroomError,
+  NodeKindRegistry,
+  buildPlan,
+  executePlan,
+  outputAssetKey,
+  plannedNodeKinds,
+} from '@cutroom/core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import type { GradeParams } from '../src/grade.js';
 import { GRADE_MEMORY_MB, GradeParamsSchema, createGradeNode, gradeNode } from '../src/grade.js';
+import { hashFileSha256 } from '../src/internal/media-helpers.js';
 
 /**
  * Tests for the `grade` node kind (task P4.05): params defaults and
@@ -208,6 +216,43 @@ describe('grade node kind', () => {
     expect(gradeNode.deterministic).toBe(true);
   });
 
+  it('matches the compiled planned grade ports against the real node', () => {
+    // A compiled plan must be callable against the real registry: the
+    // planned grade entry mirrors this kind's ports and resources, or
+    // buildPlan rejects the compiled grade spec before it can run.
+    const plannedGrade = plannedNodeKinds.find((kind) => kind.kind === 'grade');
+    expect(plannedGrade).toBeDefined();
+    expect(plannedGrade?.inputs).toEqual(gradeNode.inputs);
+    expect(plannedGrade?.outputs).toEqual(gradeNode.outputs);
+    expect(plannedGrade?.optionalInputs).toEqual(gradeNode.optionalInputs);
+    expect(plannedGrade?.resources).toEqual(gradeNode.resources);
+
+    const registry = new NodeKindRegistry([gradeNode]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'grade',
+          kind: 'grade',
+          params: GradeParamsSchema.parse({}),
+          inputs: { video: 'source-a' },
+        },
+      ],
+      registry,
+      { externalAssets: [{ key: 'source-a', type: 'video', sha256: 'a'.repeat(64) }] },
+    );
+    expect(plan.nodes[0]?.inputs).toEqual({ video: 'source-a' });
+  });
+
+  it('declares the preset LUT path as a cache-keyed param file', () => {
+    // The LUT lives only inside params, so its content hash must join
+    // the cache key: replacing the file at the same path misses.
+    expect(gradeNode.paramFilePaths?.({ lut: '/media/looks/base.cube' })).toEqual([
+      '/media/looks/base.cube',
+    ]);
+    expect(gradeNode.paramFilePaths?.({ lut: null })).toEqual([]);
+    expect(gradeNode.paramFilePaths?.({})).toEqual([]);
+  });
+
   it('documents exposureStops as HLG and Apple Log only in the schema', () => {
     const schemaText = JSON.stringify(z.toJSONSchema(GradeParamsSchema));
     expect(schemaText).toContain('ignored for Rec.709');
@@ -248,7 +293,7 @@ describe('grade node kind', () => {
     expect(call?.params).toEqual(params);
     expect(findings).toEqual([skinWarning]);
     expect(assets.graded.type).toBe('video');
-    expect(assets.graded.path).toBe(join(tempDirectory, 'out', 'graded.mp4'));
+    expect(assets.graded.path).toBe(join(tempDirectory, 'tmp', 'out', 'graded.mp4'));
     expect(assets.graded.bytes).toBe('graded-video-bytes'.length);
     expect(assets.graded.sha256).toHaveLength(64);
     expect(assets.graded.producedBy).toEqual({
@@ -291,6 +336,95 @@ describe('grade node kind', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.inputs).toEqual({ video: input.path, matte: mattePath });
     expect(assets.graded.producedBy.inputs).toEqual(['input-asset-key', 'matte-asset-key']);
+  });
+
+  it('stages the bridge output inside tmpDir so the executor can publish it', async () => {
+    // The executor hands nodes the work folder as outDir and only
+    // publishes files returned from inside tmpDir; passing ctx.outDir
+    // through made every executor grade fail as "outside its
+    // temporary directory". The bridge output folder must be a
+    // staging folder inside tmpDir instead.
+    const input = fakeInputAsset();
+    const { context } = fakeContext(GradeParamsSchema.parse({}), { video: input });
+    const calls: RunBridgeOptions[] = [];
+    const runner = (options: RunBridgeOptions): Promise<BridgeResponse> => {
+      calls.push(options);
+      const gradedPath = join(options.outDir, 'graded.mp4');
+      writeFileSync(gradedPath, 'graded-video-bytes');
+      return Promise.resolve({
+        protocol: 1,
+        ok: true,
+        outputs: { graded: gradedPath },
+        findings: [],
+        tool_version: '0.1.0',
+      });
+    };
+
+    const assets = await createGradeNode(runner).execute(context);
+
+    expect(calls[0]?.outDir).toBe(join(context.tmpDir, 'out'));
+    expect(assets.graded.path).toBe(join(context.tmpDir, 'out', 'graded.mp4'));
+  });
+
+  it('grades from a snapshot of the preset LUT bytes', async () => {
+    // The bridge must read the bytes copied at execute time, not
+    // whatever the preset path holds later: the node snapshots the
+    // LUT into tmpDir and passes the snapshot path as the lut param.
+    const input = fakeInputAsset();
+    const lutPath = join(tempDirectory, 'looks', 'base.cube');
+    mkdirSync(join(tempDirectory, 'looks'), { recursive: true });
+    writeFileSync(lutPath, 'lut-bytes-v1');
+    const { context } = fakeContext(GradeParamsSchema.parse({ lut: lutPath }), {
+      video: input,
+    });
+    const calls: RunBridgeOptions[] = [];
+    const runner = (options: RunBridgeOptions): Promise<BridgeResponse> => {
+      calls.push(options);
+      mkdirSync(options.outDir, { recursive: true });
+      const gradedPath = join(options.outDir, 'graded.mp4');
+      writeFileSync(gradedPath, 'graded-video-bytes');
+      return Promise.resolve({
+        protocol: 1,
+        ok: true,
+        outputs: { graded: gradedPath },
+        findings: [],
+        tool_version: '0.1.0',
+      });
+    };
+
+    await createGradeNode(runner).execute(context);
+
+    const snapshotPath = calls[0]?.params.lut;
+    expect(typeof snapshotPath).toBe('string');
+    if (typeof snapshotPath === 'string') {
+      expect(snapshotPath).not.toBe(lutPath);
+      expect(snapshotPath.startsWith(context.tmpDir)).toBe(true);
+      expect(readFileSync(snapshotPath, 'utf8')).toBe('lut-bytes-v1');
+    }
+  });
+
+  it('throws CR-E3402 for a missing preset LUT without calling the tool', async () => {
+    const input = fakeInputAsset();
+    const missingLut = join(tempDirectory, 'looks', 'missing.cube');
+    const { context } = fakeContext(GradeParamsSchema.parse({ lut: missingLut }), {
+      video: input,
+    });
+    let called = false;
+    const runner = (): Promise<BridgeResponse> => {
+      called = true;
+      return Promise.resolve({
+        protocol: 1,
+        ok: true,
+        outputs: {},
+        findings: [],
+        tool_version: '0.1.0',
+      });
+    };
+
+    const error = await captureCutroomError(createGradeNode(runner).execute(context));
+
+    expect(error.finding.code).toBe('CR-E3402');
+    expect(called).toBe(false);
   });
 
   it('throws the tool error finding when the grade operation fails', async () => {
@@ -353,6 +487,88 @@ describe('grade node kind', () => {
 
     expect(error.finding.code).toBe('CR-E2001');
     expect(called).toBe(false);
+  });
+});
+
+describe('grade node through the executor', () => {
+  it('invalidates the cache when the preset LUT is replaced at the same path', async () => {
+    // The LUT path string in params never changes, so only its
+    // content hash can tell the runs apart: the second run reuses the
+    // cache, replacing the file at the same path must re-run and
+    // grade from the new bytes.
+    const input = fakeInputAsset();
+    const lutPath = join(tempDirectory, 'looks', 'base.cube');
+    mkdirSync(join(tempDirectory, 'looks'), { recursive: true });
+    writeFileSync(lutPath, 'lut-bytes-v1');
+    const calls: RunBridgeOptions[] = [];
+    const runner = (options: RunBridgeOptions): Promise<BridgeResponse> => {
+      calls.push(options);
+      mkdirSync(options.outDir, { recursive: true });
+      const gradedPath = join(options.outDir, 'graded.mp4');
+      const lutParam: unknown = options.params.lut;
+      const lutBytes = typeof lutParam === 'string' ? readFileSync(lutParam, 'utf8') : 'no-lut';
+      writeFileSync(gradedPath, `graded-from:${lutBytes}`);
+      return Promise.resolve({
+        protocol: 1,
+        ok: true,
+        outputs: { graded: gradedPath },
+        findings: [],
+        tool_version: '0.1.0',
+      });
+    };
+    const node = createGradeNode(runner);
+    const registry = new NodeKindRegistry([node]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'grade-cache',
+          kind: 'grade',
+          params: GradeParamsSchema.parse({ lut: lutPath }),
+          inputs: { video: 'input-asset-key' },
+        },
+      ],
+      registry,
+      {
+        externalAssets: [{ key: input.key, type: 'video', sha256: input.sha256 }],
+      },
+    );
+    const runOptions = {
+      registry,
+      editDir: join(tempDirectory, 'exec-edit'),
+      workDir: join(tempDirectory, 'exec-work'),
+      cacheRootDir: join(tempDirectory, 'exec-cache'),
+      jobs: 1,
+      memoryBudgetMb: 4096,
+      rate: { num: 30, den: 1 },
+      log: {
+        debug: (): void => undefined,
+        info: (): void => undefined,
+        warn: (): void => undefined,
+        error: (): void => undefined,
+      },
+      locks: fakeLocks,
+      inputAssets: { [input.key]: input },
+    } as const;
+    const gradedKey = outputAssetKey('grade-cache', 'graded');
+
+    const first = await executePlan(plan, runOptions);
+    expect(first.exitCode).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(readFileSync(first.assets[gradedKey]?.path ?? '', 'utf8')).toBe(
+      'graded-from:lut-bytes-v1',
+    );
+
+    const second = await executePlan(plan, runOptions);
+    expect(second.exitCode).toBe(0);
+    expect(calls).toHaveLength(1);
+
+    writeFileSync(lutPath, 'lut-bytes-v2');
+    const third = await executePlan(plan, runOptions);
+    expect(third.exitCode).toBe(0);
+    expect(calls).toHaveLength(2);
+    expect(readFileSync(third.assets[gradedKey]?.path ?? '', 'utf8')).toBe(
+      'graded-from:lut-bytes-v2',
+    );
   });
 });
 
@@ -458,5 +674,60 @@ describe('grade node with the real bridge', () => {
       { encoding: 'utf8', timeout: 120_000 },
     );
     expect(probe.stdout.trim()).toBe('bt709');
+  }, 300_000);
+
+  it('publishes a real bridge grade through executePlan', async () => {
+    // Direct node execution hid the executor contract: the executor
+    // only publishes outputs returned from inside the node's tmpDir,
+    // so the real grade must survive publish, hashing and the
+    // published-name rename, with its skin warnings collected.
+    const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+    const node = createGradeNode((options) => runBridgeNode({ ...options, cwd: repoRoot }));
+    const registry = new NodeKindRegistry([node]);
+    const { sha256, bytes } = await hashFileSha256(darkClipPath);
+    const inputAsset: Asset = {
+      key: 'dark-clip-key',
+      type: 'video',
+      path: darkClipPath,
+      sha256,
+      bytes,
+      producedBy: { node: 'ingest', kind: 'ingest', kindVersion: '1', inputs: [] },
+    };
+    const plan = buildPlan(
+      [
+        {
+          id: 'grade-exec',
+          kind: 'grade',
+          params: GradeParamsSchema.parse({ skinCheck: true }),
+          inputs: { video: 'dark-clip-key' },
+        },
+      ],
+      registry,
+      { externalAssets: [{ key: inputAsset.key, type: 'video', sha256 }] },
+    );
+    const workDir = join(realScratchDir, 'exec-work');
+    const outcome = await executePlan(plan, {
+      registry,
+      editDir: join(realScratchDir, 'exec-edit'),
+      workDir,
+      jobs: 1,
+      memoryBudgetMb: 4096,
+      rate: { num: 25, den: 1 },
+      log: {
+        debug: (): void => undefined,
+        info: (): void => undefined,
+        warn: (): void => undefined,
+        error: (): void => undefined,
+      },
+      locks: fakeLocks,
+      inputAssets: { [inputAsset.key]: inputAsset },
+    });
+
+    expect(outcome.exitCode).toBe(0);
+    const graded = outcome.assets[outputAssetKey('grade-exec', 'graded')];
+    expect(graded).toBeDefined();
+    expect(graded?.path).toBe(join(workDir, 'grade-exec-graded.mp4'));
+    expect(existsSync(graded?.path ?? '')).toBe(true);
+    expect(outcome.findings.filter((item) => item.code === 'CR-W3401')).toHaveLength(3);
   }, 300_000);
 });

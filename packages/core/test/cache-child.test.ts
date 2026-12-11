@@ -38,7 +38,7 @@ describe.skipIf(!isWriterChild)('content store concurrent writer child', () => {
         kind: 'concurrent-writer-child',
         kindVersion: '1',
         params: { child: childTag, iteration },
-        inputs: [sharedBlob.sha256],
+        inputs: [{ portName: 'data', sha256: sharedBlob.sha256 }],
         tools: { writer: 'cache-child-test' },
       });
       await store.putAction(key, { data: ownBlob.sha256, shared: sharedBlob.sha256 });

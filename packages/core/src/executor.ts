@@ -816,13 +816,31 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
         // here. Wired optional ports are in the resolved inputs, so
         // they hash too; unwired ones are absent from both sides.
         const sortedPortNames = Object.keys(inputs).sort();
-        const inputHashes: string[] = [];
+        const inputHashes: { portName: string; sha256: string }[] = [];
         for (const portName of sortedPortNames) {
           const inputAsset = inputs[portName];
           if (inputAsset === undefined) {
             throw new Error(`internal error: no resolved input "${portName}" for node "${nodeId}"`);
           }
-          inputHashes.push(inputAsset.sha256);
+          // The port name hashes with the content hash: bare ordered
+          // lists coincide when a different optional socket carries
+          // the same content, which must never share a cache identity.
+          inputHashes.push({ portName, sha256: inputAsset.sha256 });
+        }
+        // Param-referenced files: a kind may name files only inside
+        // its params (the grade node's preset LUT). Hash each
+        // distinct path by content before the cache lookup so
+        // replacing the file at the same path misses; a missing
+        // file fails the node here instead of reusing a stale result.
+        const paramFilePaths = [
+          ...new Set(
+            (kindDefinition.paramFilePaths?.(spec.params) ?? []).filter((entry) => entry !== ''),
+          ),
+        ];
+        const paramFiles: { path: string; sha256: string }[] = [];
+        for (const paramFilePath of paramFilePaths) {
+          const hashed = await hashFile(paramFilePath, controller.signal);
+          paramFiles.push({ path: paramFilePath, sha256: hashed.sha256 });
         }
         nodeCacheKey = cacheKey({
           kind: spec.kind,
@@ -830,6 +848,7 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
           params: spec.params,
           inputs: inputHashes,
           tools: options.tools ?? {},
+          ...(paramFiles.length === 0 ? {} : { paramFiles }),
         });
 
         const cachedAssets = await lookupCache(spec, kindDefinition, nodeCacheKey);

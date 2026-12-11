@@ -42,7 +42,7 @@ const cacheKeyInput: CacheKeyInput = {
   kind: 'captions',
   kindVersion: '1',
   params: { style: 'band' },
-  inputs: ['a'.repeat(64)],
+  inputs: [{ portName: 'source', sha256: 'a'.repeat(64) }],
   tools: { ffmpeg: '7.0' },
 };
 
@@ -167,8 +167,9 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
       kind: string;
       kindVersion: string;
       params: unknown;
-      inputs: string[];
+      inputs: { portName: string; sha256: string }[];
       tools: Record<string, string>;
+      paramFiles?: { path: string; sha256: string }[] | undefined;
     }>();
   });
 

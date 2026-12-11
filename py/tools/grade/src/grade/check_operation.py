@@ -166,12 +166,14 @@ def check_handler(params: CheckRequest, request: BridgeRequest) -> CheckResponse
                 timestamp,
                 crop_pixels(norm_rect, preview_meta.width, preview_meta.height),
                 preview_meta.bit_depth,
+                video_stream_index=preview_meta.video_stream_index,
             )
             final_stats = measure_region(
                 final_path,
                 timestamp,
                 crop_pixels(norm_rect, final_meta.width, final_meta.height),
                 final_meta.bit_depth,
+                video_stream_index=final_meta.video_stream_index,
             )
             y_delta = round(final_stats.yavg - preview_stats.yavg, 3)
             exceeded = abs(y_delta) > params.max_y_delta
@@ -212,13 +214,26 @@ def check_handler(params: CheckRequest, request: BridgeRequest) -> CheckResponse
                 )
         checks.append({"timestamp": timestamp, "regions": region_results})
         if params.scope_stills:
+            # The sample index belongs in the filename (review
+            # finding 8): duplicate timestamps must never collide on
+            # one staged path and fail the publish move partway.
             tag = f"{timestamp:.3f}".replace(".", "_")
-            preview_scope_tmp = tmp_dir / f"preview_t{tag}_scope.png"
-            final_scope_tmp = tmp_dir / f"final_t{tag}_scope.png"
+            preview_scope_tmp = tmp_dir / f"preview_s{index}_t{tag}_scope.png"
+            final_scope_tmp = tmp_dir / f"final_s{index}_t{tag}_scope.png"
             preview_scope = out_dir / preview_scope_tmp.name
             final_scope = out_dir / final_scope_tmp.name
-            write_scope_still(preview_path, timestamp, preview_scope_tmp)
-            write_scope_still(final_path, timestamp, final_scope_tmp)
+            write_scope_still(
+                preview_path,
+                timestamp,
+                preview_scope_tmp,
+                video_stream_index=preview_meta.video_stream_index,
+            )
+            write_scope_still(
+                final_path,
+                timestamp,
+                final_scope_tmp,
+                video_stream_index=final_meta.video_stream_index,
+            )
             pending_still_moves.append((preview_scope_tmp, preview_scope))
             pending_still_moves.append((final_scope_tmp, final_scope))
             outputs[f"previewScope{index}"] = str(preview_scope)
@@ -241,10 +256,16 @@ def check_handler(params: CheckRequest, request: BridgeRequest) -> CheckResponse
     tmp_report = tmp_dir / "grade-check.json"
     out_report = out_dir / "grade-check.json"
     tmp_report.write_text(f"{json.dumps(report, indent=2)}\n", encoding="utf-8")
-    # Every timestamp succeeded: move the stills and the report into
-    # their final names in one go (architecture section 6).
-    for tmp_still, final_still in pending_still_moves:
-        shutil.move(str(tmp_still), str(final_still))
-    shutil.move(str(tmp_report), str(out_report))
+    # Every timestamp succeeded: publish the staged stills and report
+    # as one result (architecture section 6). Verify every staged
+    # file exists before the first move, so a missing still can never
+    # leave a half-published set behind.
+    staged_moves = [*pending_still_moves, (tmp_report, out_report)]
+    missing_staged = [str(staged) for staged, _final in staged_moves if not staged.is_file()]
+    if missing_staged:
+        msg = f"staged check outputs missing before publish: {', '.join(missing_staged)}"
+        raise ValueError(msg)
+    for staged_path, final_path in staged_moves:
+        shutil.move(str(staged_path), str(final_path))
     outputs["report"] = str(out_report)
     return CheckResponse(outputs=outputs, findings=findings)
