@@ -218,6 +218,50 @@ def test_check_apple_log_tag_reads_as_camera_log(tmp_path: Path) -> None:
     assert "Camera Log" in report["preview"]["expected_transform"]
 
 
+@needs_ffmpeg
+def test_check_scope_stills_move_only_after_all_timestamps_succeed(
+    tmp_path: Path, clips: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failure on the second timestamp leaves no final-named stills or report.
+
+    Scope stills render into ``tmp_dir`` per timestamp and move into
+    ``out_dir`` only after the whole loop succeeds (architecture
+    section 6), so a crash mid-loop cannot leave final-named PNGs
+    from the first timestamp behind.
+
+    Args:
+        tmp_path: Pytest temp directory.
+        clips: The generated fixture clips.
+        monkeypatch: Pytest monkeypatch fixture for the still writer.
+    """
+    import grade.check_operation as check_module
+
+    real_writer = check_module.write_scope_still
+    calls = {"count": 0}
+
+    def failing_writer(source: Path, timestamp: float, destination: Path) -> None:
+        """Render stills until the third call (second timestamp), then fail.
+
+        Args:
+            source: Media file to render from.
+            timestamp: Frame time in seconds.
+            destination: PNG path to write.
+        """
+        calls["count"] += 1
+        if calls["count"] > 2:
+            msg = "simulated scope-still failure on the second timestamp"
+            raise RuntimeError(msg)
+        real_writer(source, timestamp, destination)
+
+    monkeypatch.setattr(check_module, "write_scope_still", failing_writer)
+    params: dict[str, Any] = {"timestampsSeconds": [0.2, 0.3], "scopeStills": True}
+    request = _request(tmp_path, clips["dark"], clips["dark_copy"], params)
+    with pytest.raises(RuntimeError, match="simulated"):
+        check_handler(CheckRequest.model_validate(params), request)
+    out_dir = tmp_path / "out"
+    assert not out_dir.exists() or list(out_dir.iterdir()) == []
+
+
 def test_check_handler_without_final_input_raises(tmp_path: Path, clips: dict[str, Path]) -> None:
     """A request without the final input is a clear handler error.
 

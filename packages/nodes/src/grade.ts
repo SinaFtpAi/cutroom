@@ -1,10 +1,10 @@
-import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
 import { runBridgeNode } from '@cutroom/bridge';
 import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
 import { z } from 'zod';
 
-import { forwardBridgeLog, processFailure, throwToolFailure } from './internal/bridge-helpers.js';
-import { hashFileSha256 } from './internal/media-helpers.js';
+import { processFailure } from './internal/bridge-helpers.js';
+import type { AudioBridgeRunner } from './voice-clean.js';
+import { runSingleOutputBridgeOperation } from './voice-clean.js';
 
 /**
  * The `grade` node kind (task P4.05): a thin bridge caller that runs
@@ -17,18 +17,28 @@ import { hashFileSha256 } from './internal/media-helpers.js';
  * HLG technical conversion, or the look alone for Rec.709), encodes the graded
  * picture, and measures skin luma on the graded output, flagging
  * out-of-range samples as warnings the context sink receives here
- * (the code itself is registered by root at the phase gate, like
- * the P3 caption codes before it). Grading is a pure point operation
- * plus one encode, so the kind promises byte-identical outputs
- * across runs.
+ * (`CR-W3401`, registered in the core findings registry). Grading
+ * is a pure point operation plus one encode, so the kind promises
+ * byte-identical outputs across runs.
+ *
+ * The matte skin region is bridge-only in v0: this kind wires only
+ * the `video` input (node-kind inputs are all required, so an
+ * optional matte port cannot be declared yet), and the Python
+ * tool accepts an optional `matte` bridge input that direct bridge
+ * callers may supply. Wiring an optional matte port for the node
+ * waits on graph support for optional inputs (see the lane ledger
+ * proposal).
  */
 
 /**
  * Memory cap for one grade run, in megabytes. The tool decodes one
  * stream (constitution C9, held via `decoders4k: 1`), bakes a 65^3
  * LUT (a few hundred MB of float64 grid at most) and encodes with
- * `lut3d` in 16-bit RGB; the cap matches the compiler's planned
- * grade resources with headroom for the bake.
+ * `lut3d` in 16-bit RGB. The compiler's planned `grade` entry in
+ * `packages/core/src/compile.ts` mirrors this declaration (2048 MB,
+ * heavy, one 4K decoder, no GPU) so a plan made before this kind
+ * registered budgets the executor the same way; this constant is
+ * the measured value and wins once the kind is registered.
  */
 export const GRADE_MEMORY_MB = 2048;
 
@@ -71,8 +81,13 @@ export type SkinRegion = z.infer<typeof SkinRegionSchema>;
  * mirrored by the grade tool's pydantic request model (the bridge
  * contract test compares the two JSON Schemas). The surface starts
  * from the compiler's grade params (`input`, `lut`, `look`,
- * `skinCheck`) and adds the numeric look and skin range the preset
- * grade block has no keys for yet. `exposureStops` applies only to
+ * `skinCheck`) and adds the numeric look and skin range; the preset
+ * grade block now carries the same values as optional snake_case
+ * keys (`saturation`, `s_curve_gain`, `warm_skin`, `exposure_stops`,
+ * `denoise`, `skin_luma_min`, `skin_luma_max`, `skin_region`) and
+ * the compiler passes through whichever of them a preset sets, so
+ * the look is reachable per preset in the integrated pipeline.
+ * `exposureStops` applies only to
  * the HLG and Apple Log technical bases (linear-light exposure
  * before the tone map); Rec.709 input is already display-referred,
  * so a non-zero exposure there is ignored by design.
@@ -116,7 +131,7 @@ export type GradeParams = z.infer<typeof GradeParamsSchema>;
  * default, or a fake in tests so the node's mapping can be exercised
  * without spawning Python.
  */
-export type GradeBridgeRunner = (options: RunBridgeOptions) => Promise<BridgeResponse>;
+export type GradeBridgeRunner = AudioBridgeRunner;
 
 /**
  * Creates the `grade` node kind around one bridge runner.
@@ -153,52 +168,29 @@ export function createGradeNode(
           { reason: 'missing-input', input: 'video' },
         );
       }
-      const response = await runner({
+      // The shared single-output helper forwards findings and log
+      // lines, throws the tool's first error on failure, and hashes
+      // and stamps the graded file here (streamed, constitution C9).
+      const graded = await runSingleOutputBridgeOperation({
         tool: 'grade',
         operation: 'grade',
+        outputName: 'graded',
+        inputName: 'video',
+        outputType: 'video',
         params: { ...ctx.params },
-        inputs: { video: video.path },
+        input: video,
         outDir: ctx.outDir,
         tmpDir: ctx.tmpDir,
+        signal: ctx.signal,
+        log: ctx.log,
+        findings: ctx.findings,
+        runner,
         memoryMb: GRADE_MEMORY_MB,
         timeoutMs: GRADE_TIMEOUT_MS,
-        signal: ctx.signal,
-        onLog: (line) => {
-          forwardBridgeLog(line, ctx.log);
-        },
+        kind: 'grade',
+        kindVersion: GRADE_NODE_VERSION,
       });
-      for (const item of response.findings) {
-        ctx.findings.add(item);
-      }
-      if (!response.ok) {
-        throwToolFailure(response.findings, 'grade', response.stderrTail);
-      }
-      const gradedPath = response.outputs.graded;
-      if (gradedPath === undefined) {
-        throw processFailure(
-          'The grade tool reported success without a "graded" output.',
-          'Fix the grade tool so it returns its graded output, or check its log.',
-          { reason: 'missing-output', output: 'graded' },
-        );
-      }
-      // Stream the hash instead of reading the whole file: a graded
-      // 4K asset can be gigabytes (constitution C9).
-      const { sha256, bytes: byteCount } = await hashFileSha256(gradedPath);
-      return {
-        graded: {
-          key: sha256,
-          type: 'video',
-          path: gradedPath,
-          sha256,
-          bytes: byteCount,
-          producedBy: {
-            node: 'grade',
-            kind: 'grade',
-            kindVersion: GRADE_NODE_VERSION,
-            inputs: [video.key],
-          },
-        },
-      };
+      return { graded };
     },
   };
 }

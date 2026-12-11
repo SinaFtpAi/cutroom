@@ -180,6 +180,213 @@ def _frame_count(path: Path) -> int:
     return int(result.stdout.strip())
 
 
+def _write_cube(path: Path, transform: str) -> Path:
+    """Write one small 2x2x2 ``.cube`` preset LUT (red fastest, then green, then blue).
+
+    Args:
+        path: Destination cube path.
+        transform: ``identity`` keeps each entry, ``swap_rb`` exchanges
+            the red and blue channels of every entry.
+
+    Returns:
+        The written cube path.
+    """
+    lines = ['TITLE "test preset"', "LUT_3D_SIZE 2"]
+    for blue in (0.0, 1.0):
+        for green in (0.0, 1.0):
+            for red in (0.0, 1.0):
+                out = (blue, green, red) if transform == "swap_rb" else (red, green, blue)
+                lines.append(f"{out[0]:.6f} {out[1]:.6f} {out[2]:.6f}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def _temporal_jitter(path: Path) -> float:
+    """Mean absolute centre-luma change between consecutive frames (denoise probe).
+
+    Args:
+        path: Clip to measure.
+
+    Returns:
+        Mean absolute YAVG delta over the sampled frames.
+    """
+    values = [
+        measure_region(path, t, (16, 16, 32, 32), 10).yavg for t in (0.08, 0.16, 0.24, 0.32)
+    ]
+    return sum(abs(b - a) for a, b in itertools.pairwise(values)) / (len(values) - 1)
+
+
+@needs_ffmpeg
+def test_grade_preset_lut_identity_keeps_rec709_red(tmp_path: Path, clips: dict[str, Path]) -> None:
+    """An identity preset cube leaves a neutral Rec.709 grade unchanged.
+
+    Args:
+        tmp_path: Pytest temp directory.
+        clips: The generated fixture clips.
+    """
+    cube = _write_cube(tmp_path / "identity.cube", "identity")
+    plain_request = _request(tmp_path / "plain", "video", clips["red709"], {})
+    plain = grade_handler(GradeRequest(), plain_request)
+    lut_request = _request(tmp_path / "lut", "video", clips["red709"], {"lut": str(cube)})
+    with_lut = grade_handler(GradeRequest(lut=str(cube)), lut_request)
+    plain_rgb = _mean_rgb(Path(plain.outputs["graded"]))
+    lut_rgb = _mean_rgb(Path(with_lut.outputs["graded"]))
+    assert lut_rgb[0] > 180
+    assert lut_rgb[1] < 110
+    for with_preset, without_preset in zip(lut_rgb, plain_rgb, strict=True):
+        assert abs(with_preset - without_preset) < 12
+    # The preset cube is copied beside the baked cube so both lut3d
+    # filters share the cwd-basename wiring.
+    assert (tmp_path / "lut" / "tmp" / "preset-look.cube").is_file()
+
+
+@needs_ffmpeg
+def test_grade_preset_lut_applied_after_base_on_rec709_and_apple_log(
+    tmp_path: Path, clips: dict[str, Path]
+) -> None:
+    """A red/blue-swap preset cube turns red dominant clips blue on both paths.
+
+    The base alone keeps saturated red red on Rec.709 and through the
+    Apple Log AgX path, so a blue-dominant result proves the preset
+    cube ran, and ran after the base produced its red picture.
+
+    Args:
+        tmp_path: Pytest temp directory.
+        clips: The generated fixture clips.
+    """
+    cube = _write_cube(tmp_path / "swap.cube", "swap_rb")
+    for label, clip_key, params in (
+        ("rec709", "red709", {}),
+        ("apple", "apple_red", {"exposureStops": 1.0}),
+    ):
+        sub = tmp_path / label
+        plain_request = _request(sub / "plain", "video", clips[clip_key], params)
+        plain_params = GradeRequest(exposure_stops=1.0) if label == "apple" else GradeRequest()
+        plain = grade_handler(plain_params, plain_request)
+        plain_red, _plain_green, plain_blue = _mean_rgb(Path(plain.outputs["graded"]))
+        lut_params_dict = {**params, "lut": str(cube)}
+        lut_request = _request(sub / "lut", "video", clips[clip_key], lut_params_dict)
+        lut_params = (
+            GradeRequest(exposure_stops=1.0, lut=str(cube))
+            if label == "apple"
+            else GradeRequest(lut=str(cube))
+        )
+        with_lut = grade_handler(lut_params, lut_request)
+        red, green, blue = _mean_rgb(Path(with_lut.outputs["graded"]))
+        assert plain_red > plain_blue + 25, label
+        assert blue > red + 25, label
+        assert blue > green + 10, label
+        assert blue - plain_blue > 30, label
+
+
+@needs_ffmpeg
+def test_grade_denoise_auto_applies_only_to_apple_log(
+    tmp_path: Path, clips: dict[str, Path]
+) -> None:
+    """``denoise: auto`` matches forced on for Apple Log and forced off for Rec.709.
+
+    Args:
+        tmp_path: Pytest temp directory.
+        clips: The generated fixture clips.
+    """
+    tags709 = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
+    noisy709 = tmp_path / "noisy709.mkv"
+    _run_ffmpeg([
+        "-f", "lavfi", "-i", "color=c=#808080:s=64x64:r=25:d=0.4",
+        "-vf", f"noise=alls=40:allf=t,{tags709}",
+        "-c:v", "ffv1", "-pix_fmt", "yuv420p10le",
+        "-y", str(noisy709),
+    ])
+    noisy_apple = tmp_path / "noisy-apple.mkv"
+    _run_ffmpeg([
+        "-f", "lavfi", "-i", "color=c=#808080:s=64x64:r=25:d=0.4",
+        "-vf", "noise=alls=40:allf=t",
+        "-c:v", "ffv1", "-pix_fmt", "yuv420p10le",
+        "-metadata:s:v:0", "com.apple.proapps.imageFormat=Apple Log",
+        "-y", str(noisy_apple),
+    ])
+
+    def jitter_for(source: Path, label: str, denoise: str) -> float:
+        """Grade one noisy clip at one denoise setting and read its jitter.
+
+        Args:
+            source: Noisy clip to grade.
+            label: Subdirectory name keeping the runs apart.
+            denoise: Denoise setting, ``auto``, ``on`` or ``off``.
+
+        Returns:
+            The graded clip temporal jitter.
+        """
+        request = _request(tmp_path / label, "video", source, {"denoise": denoise})
+        result = grade_handler(GradeRequest(denoise=denoise), request)  # type: ignore[arg-type]
+        return _temporal_jitter(Path(result.outputs["graded"]))
+
+    apple_auto = jitter_for(noisy_apple, "apple-auto", "auto")
+    apple_on = jitter_for(noisy_apple, "apple-on", "on")
+    apple_off = jitter_for(noisy_apple, "apple-off", "off")
+    assert apple_auto == pytest.approx(apple_on)
+    assert apple_on < apple_off
+    rec709_auto = jitter_for(noisy709, "rec709-auto", "auto")
+    rec709_off = jitter_for(noisy709, "rec709-off", "off")
+    rec709_on = jitter_for(noisy709, "rec709-on", "on")
+    assert rec709_auto == pytest.approx(rec709_off)
+    # Forced-on takes a different filter chain, so its (already lightly
+    # denoised at this strength) jitter must not coincide with auto.
+    assert rec709_on != pytest.approx(rec709_auto)
+
+
+@needs_ffmpeg
+def test_grade_matte_skin_region_follows_the_moving_face(
+    tmp_path: Path, clips: dict[str, Path]
+) -> None:
+    """The matte skin region is re-derived per sampled timestamp.
+
+    The bright square (the face) and its matte sit upper left for the
+    first sample and upper right afterwards. A region derived once at
+    the 10% timestamp and reused would measure black at 50% and 90%
+    and report no (or dark) skin there; per-timestamp derivation
+    flags the bright face at all three samples with different region
+    x values.
+
+    Args:
+        tmp_path: Pytest temp directory.
+        clips: The generated fixture clips.
+    """
+    tagged = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
+    face_vf = (
+        "drawbox=x=4:y=4:w=18:h=24:color=#e0e0e0:t=fill:enable='between(t,0,0.3)',"
+        "drawbox=x=42:y=4:w=18:h=24:color=#e0e0e0:t=fill:enable='gte(t,0.3)',"
+        f"{tagged}"
+    )
+    face = tmp_path / "moving-face.mp4"
+    _run_ffmpeg([
+        "-f", "lavfi", "-i", "color=c=black:s=64x64:r=25:d=1.2",
+        "-vf", face_vf, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-y", str(face),
+    ])
+    matte_vf = (
+        "drawbox=x=4:y=4:w=18:h=24:color=white:t=fill:enable='between(t,0,0.3)',"
+        "drawbox=x=42:y=4:w=18:h=24:color=white:t=fill:enable='gte(t,0.3)'"
+    )
+    matte = tmp_path / "moving-matte.mkv"
+    _run_ffmpeg([
+        "-f", "lavfi", "-i", "color=c=black:s=64x64:r=25:d=1.2",
+        "-vf", matte_vf, "-c:v", "ffv1", "-pix_fmt", "gray", "-y", str(matte),
+    ])
+    request = _request(
+        tmp_path, "video", face, {"skinLumaMax": 0.5}, extra_inputs={"matte": str(matte)}
+    )
+    result = grade_handler(GradeRequest(skin_luma_max=0.5), request)
+    assert [finding.code for finding in result.findings] == ["CR-W3401"] * 3
+    regions = []
+    for finding in result.findings:
+        assert finding.data is not None
+        assert finding.data["skinLuma"] > 0.5
+        regions.append(finding.data["region"])
+    assert regions[0]["x"] < 0.3
+    assert regions[1]["x"] > 0.5
+    assert regions[2]["x"] > 0.5
+
+
 @needs_ffmpeg
 def test_grade_rec709_saturation_zero_desaturates(tmp_path: Path, clips: dict[str, Path]) -> None:
     """Rec.709 saturation 0 turns saturated red into luma grey.

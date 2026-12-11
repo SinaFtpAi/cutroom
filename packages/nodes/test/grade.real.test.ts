@@ -13,33 +13,46 @@ import { GradeParamsSchema, createGradeNode } from '../src/grade.js';
 import type { GradeParams } from '../src/grade.js';
 
 /**
- * Real-world grade checks (task P4.05, `@real`): the two Done-when
- * clauses of `plan/tasks/P4.md` P4.05 against Sina's stored footage.
+ * Real-world grade checks (task P4.05, `@real`) against Sina's
+ * stored footage. Neither check below is the P4.05 Done-when
+ * acceptance clause as written; both are labelled diagnostics and
+ * say why, because the stored footage does not support the clause
+ * at the grade-node layer (a recorded ruling is needed to move or
+ * repoint either clause, see the lane ledger proposals).
  *
- * Reel 11 (RW-3): face luma in the preset range on 5 key frames. The
- * manifest source `YEID8520.MOV` is bt709-tagged SDR with no Apple
- * Log tag (sha256 in `fixtures.manifest.yaml` matches the file on
- * disk), so `auto` correctly detects rec709 and the rec709 path has
- * no exposure lift to bring the night face (raw luma about 0.23 to
- * 0.28 in the measured face box) into the default skin range. This
- * check therefore forces `input: apple-log` with +5.5 stops of
- * exposure, the documented assumption the RW-3 clause presumes
- * (night Apple Log); the root may repoint the fixture if the
- * original Apple Log file lives elsewhere. Key frames are the
- * `in` points of segments L01, L02, L03, L06 and L07 in reel 11's
- * `cut.yaml`, measured half a second in, on the frontal face box
- * (portrait fractions x 0.40, y 0.38, w 0.18, h 0.12).
+ * Reel 11 (RW-3) diagnostic: the manifest source `YEID8520.MOV` is
+ * the reel's only footage and it is bt709-tagged SDR terrace
+ * footage (sha256 in `fixtures.manifest.yaml` matches the file on
+ * disk; an Apple Log source for reel 11 does not exist on this
+ * machine), graded in `cut.yaml` with a matte split
+ * (`person_contrast: 1.11`, background saturation/exposure) that
+ * belongs to P4.07's base render. This check grades it the honest
+ * whole-frame way, `input: auto` (which detects rec709) with the
+ * reel's real person contrast as `sCurveGain: 1.11` and the skin
+ * check on over the frontal face box (portrait fractions x 0.40,
+ * y 0.38, w 0.18, h 0.12 at the `in` points of segments L01, L02,
+ * L03, L06 and L07), and asserts the node's own `CR-W3401`
+ * findings: the graded face measures about 0.21 to 0.27, below the
+ * node default skin range floor of 0.35, so the node must flag it
+ * and the finding luma must match an independent signalstats
+ * measurement of the same box. The Done-when clause (face luma in
+ * the preset range) is not claimed: passing it needs either the
+ * intended Apple Log source repointed as RW-3, or a preset skin
+ * range that includes the measured terrace face, which is a root
+ * ruling, not a test change.
  *
- * Reel 15: grade within PSNR 38 dB of the stored base on 10 frames.
- * The stored base is matte-split (person S-curve vs background
- * saturation/exposure) and warped through the kit camera windows,
- * which is P4.07's base render, not this node's whole-frame grade.
- * Measured here with a direct lanczos window map, the comparison
- * floors at about 26.7 dB average PSNR (frame 100) from resampling
- * differences alone, so 38 dB cannot be evaluated until P4.07
- * replicates the kit warp; this check pins the grade itself with a
- * 24 dB floor per frame (a wrong detection or look collapses it)
- * and the 38 dB clause is proposed for P4.07 in the lane ledger.
+ * Reel 15 interim diagnostic (not P4.05 acceptance): the Done-when
+ * clause asks for PSNR 38 dB on 10 frames against the stored base,
+ * but the stored base is matte-split and warped through the kit
+ * camera windows, which is P4.07's base render, not this node's
+ * whole-frame grade. Measured here with a direct lanczos window
+ * map, the comparison floors at about 26.7 dB average PSNR (frame
+ * 100) from resampling differences alone, so 38 dB cannot be
+ * evaluated against the warped base at this layer. This check
+ * pins the grade itself with an interim 24 dB floor per frame (a
+ * wrong detection or look collapses it) and the 38 dB acceptance
+ * clause lives in P4.07's Done-when, where the kit warp is
+ * replicated; the lane ledger records the deferral proposal.
  * Outputs land under `~/.cache/cutroom/real/grade/` and are removed
  * after each check; fixtures are never copied into the repo.
  */
@@ -74,13 +87,23 @@ const reel15Present =
 const realCacheDir = join(homedir(), '.cache/cutroom/real/grade');
 /** Reel 11 segment in-points (seconds) for L01, L02, L03, L06, L07. */
 const REEL11_KEY_TIMES = [31.6, 37.84, 67.48, 109.82, 143.46];
-/** Default skin range the node ships (preset grade block has no keys yet). */
-const SKIN_LUMA_MIN = 0.35;
-const SKIN_LUMA_MAX = 0.75;
+/** Face-box portrait fractions for reel 11 (see header). */
+const REEL11_FACE_REGION = { x: 0.4, y: 0.38, width: 0.18, height: 0.12 } as const;
+/**
+ * Measured graded face-luma band for reel 11 on the auto path (see
+ * header): every key clip must land inside it and below the node's
+ * default skin floor, with the node's CR-W3401 finding agreeing.
+ */
+const REEL11_FACE_LUMA_MIN = 0.15;
+const REEL11_FACE_LUMA_MAX = 0.35;
 /** Reel 15 frames compared against the stored base (first segment). */
 const REEL15_COMPARE_FRAMES = [0, 15, 30, 45, 60, 75, 90, 105, 120, 135];
-/** Per-frame PSNR floor: resampling floor is about 26.7 dB (see header). */
-const REEL15_MIN_PSNR_DB = 24;
+/**
+ * Interim diagnostic PSNR floor per frame, NOT the P4.05 Done-when
+ * acceptance bar (38 dB lives in P4.07; resampling floor is about
+ * 26.7 dB, see header).
+ */
+const REEL15_INTERIM_MIN_PSNR_DB = 24;
 
 /**
  * Runs one ffmpeg/ffprobe command, expecting success.
@@ -321,13 +344,18 @@ function framePsnrDb(firstPath: string, secondPath: string): number {
 
 describe('grade node on real footage (@real)', () => {
   it.skipIf(!reel11Present)(
-    'reel 11 key frames land in the skin range (RW-3)',
+    'reel 11 diagnostic: auto path flags the graded face luma with CR-W3401 (RW-3, see header)',
     async () => {
       mkdirSync(realCacheDir, { recursive: true });
+      // The reel's real whole-frame params: auto detection (rec709
+      // for this bt709 SDR source) plus its cut.yaml person contrast.
+      // The background half of the matte split is P4.07's, not this
+      // node's, and no exposure is forced on a display-referred input.
       const params = GradeParamsSchema.parse({
-        input: 'apple-log',
-        exposureStops: 5.5,
-        skinCheck: false,
+        input: 'auto',
+        sCurveGain: 1.11,
+        skinCheck: true,
+        skinRegion: REEL11_FACE_REGION,
       });
       const measured: string[] = [];
       for (const [index, startSeconds] of REEL11_KEY_TIMES.entries()) {
@@ -335,14 +363,33 @@ describe('grade node on real footage (@real)', () => {
         trimClip(reel11Source, startSeconds, 1.2, 720, trimPath);
         const { findings, gradedPath, runDir } = await gradeRealClip(params, trimPath);
         try {
-          expect(findings).toEqual([]);
           const luma = measureFaceLuma(gradedPath, 0.5);
           measured.push(`${String(startSeconds)}s:${luma.toFixed(3)}`);
           expect(
             luma,
-            `reel 11 face luma at ${String(startSeconds)} s: ${measured.join(', ')}`,
-          ).toBeGreaterThanOrEqual(SKIN_LUMA_MIN);
-          expect(luma).toBeLessThanOrEqual(SKIN_LUMA_MAX);
+            `reel 11 graded face luma at ${String(startSeconds)} s: ${measured.join(', ')}`,
+          ).toBeGreaterThanOrEqual(REEL11_FACE_LUMA_MIN);
+          expect(luma).toBeLessThan(REEL11_FACE_LUMA_MAX);
+          // The node's own skin check ran over the face box: one
+          // CR-W3401 per sampled timestamp (10/50/90 percent of the
+          // 1.2 s clip), each reporting a luma that agrees with the
+          // independent measurement of the same graded frame.
+          expect(findings.map((finding) => finding.code)).toEqual([
+            'CR-W3401',
+            'CR-W3401',
+            'CR-W3401',
+          ]);
+          for (const finding of findings) {
+            expect(finding.severity).toBe('warning');
+            expect(finding.data?.skinLumaMin).toBe(0.35);
+            expect(finding.data?.skinLumaMax).toBe(0.75);
+            expect(finding.data?.region).toEqual(REEL11_FACE_REGION);
+            const findingLuma = finding.data?.skinLuma;
+            expect(typeof findingLuma).toBe('number');
+            if (typeof findingLuma === 'number') {
+              expect(Math.abs(findingLuma - luma)).toBeLessThan(0.09);
+            }
+          }
         } finally {
           rmSync(runDir, { recursive: true, force: true });
           rmSync(trimPath, { force: true });
@@ -353,7 +400,7 @@ describe('grade node on real footage (@real)', () => {
   );
 
   it.skipIf(!reel15Present)(
-    'reel 15 grade tracks the stored base (10 frames, warp floor)',
+    'INTERIM DIAGNOSTIC (not P4.05 acceptance): reel 15 grade tracks the stored base (10 frames, warp floor)',
     async () => {
       mkdirSync(realCacheDir, { recursive: true });
       const timeline = TimelineFileSchema.parse(
@@ -404,8 +451,8 @@ describe('grade node on real footage (@real)', () => {
           measured.push(`${String(frame)}:${psnr.toFixed(1)}`);
           expect(
             psnr,
-            `reel 15 frame ${String(frame)} PSNR dB: ${measured.join(', ')}`,
-          ).toBeGreaterThanOrEqual(REEL15_MIN_PSNR_DB);
+            `reel 15 frame ${String(frame)} interim PSNR dB: ${measured.join(', ')}`,
+          ).toBeGreaterThanOrEqual(REEL15_INTERIM_MIN_PSNR_DB);
           rmSync(windowPath, { force: true });
           rmSync(storedPath, { force: true });
         }

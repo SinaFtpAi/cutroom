@@ -7,6 +7,7 @@ import {
   type Logger,
   type NodeContext,
   type NodeKind,
+  type PortType,
 } from '@cutroom/core';
 import { z } from 'zod';
 
@@ -64,6 +65,51 @@ const VOICE_CLEAN_MEMORY_MB = 16384;
  * allows thirty minutes rather than failing a healthy clean.
  */
 const VOICE_CLEAN_TIMEOUT_MS = 30 * 60_000;
+
+/**
+ * Options for {@link runSingleOutputBridgeOperation}, the shared
+ * execution path of every single-output bridge node (the audio nodes
+ * in this file and `voice-enhance`, and the `grade` video node): one
+ * input port in, one named output file out, findings and log lines
+ * forwarded, the produced file hashed and stamped once here instead
+ * of re-implemented per node.
+ */
+export interface SingleOutputBridgeRunOptions {
+  /** Bridge tool directory name under `py/tools`, such as `grade`. */
+  tool: string;
+  /** Operation the tool should perform, such as `grade`. */
+  operation: string;
+  /** Output name the response must carry, such as `graded`. */
+  outputName: string;
+  /** Input port name carrying the one input asset, such as `video`. */
+  inputName: string;
+  /** Port type stamped on the produced asset, such as `video`. */
+  outputType: PortType;
+  /** Validated node params, sent as the request `params`. */
+  params: Record<string, unknown>;
+  /** The input asset the operation reads. */
+  input: Asset;
+  /** Folder the tool moves its finished output into. */
+  outDir: string;
+  /** Scratch folder the tool writes its output to while running. */
+  tmpDir: string;
+  /** Cancellation signal forwarded to the bridge runner. */
+  signal: AbortSignal;
+  /** Node logger bridge log lines are forwarded to. */
+  log: Logger;
+  /** Sink receiving every finding the tool reports. */
+  findings: FindingSink;
+  /** Runner to invoke; defaults are owned by the node factories. */
+  runner: AudioBridgeRunner;
+  /** Node memory cap forwarded to the runner, in megabytes. */
+  memoryMb: number;
+  /** Bridge timeout forwarded to the runner, in milliseconds. */
+  timeoutMs: number;
+  /** Node kind name stamped on the produced asset. */
+  kind: string;
+  /** Node kind version stamped on the produced asset. */
+  kindVersion: string;
+}
 
 /**
  * Options for {@link runAudioBridgeOperation}, the shared execution
@@ -125,26 +171,30 @@ export function audioOperationFailure(message: string): CutroomError {
 }
 
 /**
- * Runs one single-output audio bridge operation and hashes its file.
+ * Runs one single-output bridge operation and hashes its file.
  *
- * Shared by `voice-clean` here and `voice-enhance` in its own file:
- * both call one Python operation on one audio asset, forward its
- * findings and log lines, and return one hashed audio asset, so
- * the behaviour lives in one place. A tool failure (`ok: false`)
+ * Shared by `voice-clean` and `voice-enhance` (through
+ * {@link runAudioBridgeOperation}) and by the `grade` video node:
+ * each calls one Python operation on one input asset at one named
+ * port, forwards its findings and log lines, and returns one hashed
+ * asset of the caller's port type under the named output, so the
+ * behaviour lives in one place. A tool failure (`ok: false`)
  * forwards every finding to the sink and then throws the first
  * error finding, so the run stops with the tool's own words.
  *
- * @param options - Tool, operation, params, folders and sinks.
- * @returns The single produced audio asset, keyed by its SHA-256.
+ * @param options - Tool, operation, ports, params, folders and sinks.
+ * @returns The single produced asset, keyed by its SHA-256.
  * @throws {CutroomError} The first error finding on tool failure, or
  *   `CR-E2001` when a successful response names no output file.
  */
-export async function runAudioBridgeOperation(options: AudioBridgeRunOptions): Promise<Asset> {
+export async function runSingleOutputBridgeOperation(
+  options: SingleOutputBridgeRunOptions,
+): Promise<Asset> {
   const response = await options.runner({
     tool: options.tool,
     operation: options.operation,
     params: options.params,
-    inputs: { audio: options.input.path },
+    inputs: { [options.inputName]: options.input.path },
     outDir: options.outDir,
     tmpDir: options.tmpDir,
     signal: options.signal,
@@ -169,12 +219,13 @@ export async function runAudioBridgeOperation(options: AudioBridgeRunOptions): P
     );
   }
   // Stream the hash instead of reading the whole file: a cleaned
-  // reel take is about 193 MB (constitution C9, tests must not hold
-  // it in memory).
+  // reel take is about 193 MB and a graded 4K asset can be
+  // gigabytes (constitution C9, tests must not hold either in
+  // memory).
   const { sha256, bytes: byteCount } = await hashFileSha256(outputPath);
   return {
     key: sha256,
-    type: 'audio',
+    type: options.outputType,
     path: outputPath,
     sha256,
     bytes: byteCount,
@@ -185,6 +236,41 @@ export async function runAudioBridgeOperation(options: AudioBridgeRunOptions): P
       inputs: [options.input.key],
     },
   };
+}
+
+/**
+ * Runs one single-output audio bridge operation and hashes its file.
+ *
+ * The audio spelling of {@link runSingleOutputBridgeOperation}:
+ * shared by `voice-clean` here and `voice-enhance` in its own file,
+ * both of which wire the `audio` input port to one named audio
+ * output.
+ *
+ * @param options - Tool, operation, params, folders and sinks.
+ * @returns The single produced audio asset, keyed by its SHA-256.
+ * @throws {CutroomError} The first error finding on tool failure, or
+ *   `CR-E2001` when a successful response names no output file.
+ */
+export async function runAudioBridgeOperation(options: AudioBridgeRunOptions): Promise<Asset> {
+  return runSingleOutputBridgeOperation({
+    tool: options.tool,
+    operation: options.operation,
+    outputName: options.outputName,
+    inputName: 'audio',
+    outputType: 'audio',
+    params: options.params,
+    input: options.input,
+    outDir: options.outDir,
+    tmpDir: options.tmpDir,
+    signal: options.signal,
+    log: options.log,
+    findings: options.findings,
+    runner: options.runner,
+    memoryMb: options.memoryMb,
+    timeoutMs: options.timeoutMs,
+    kind: options.kind,
+    kindVersion: options.kindVersion,
+  });
 }
 
 /**

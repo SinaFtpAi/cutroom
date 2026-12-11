@@ -24,5 +24,23 @@ Behaviour notes:
   already display-referred, so the value is ignored there.
 - A bare S-Log or V-Log hint (no Apple Log tag) is undetectable and
   fails with `CR-E3401` instead of silently grading as Rec.709.
+- The numeric look (`saturation`, `sCurveGain`, `warmSkin`,
+  `exposureStops`, `denoise`, `skinLumaMin`, `skinLumaMax`,
+  `skinRegion`) is now reachable per preset: the preset `grade:`
+  block carries the same values as optional snake_case keys
+  (`saturation`, `s_curve_gain`, `warm_skin`, `exposure_stops`,
+  `denoise`, `skin_luma_min`, `skin_luma_max`, `skin_region`) and
+  the compiler passes through whichever keys a preset sets; keys a
+  preset omits fall back to the node defaults (neutral look, skin
+  range 0.35 to 0.75, centre-box skin region).
+- The matte skin region is bridge-only in v0: the grade node wires
+  only its `video` input, and this tool accepts an optional
+  `matte` bridge input for direct callers. When a matte is given,
+  the region is re-derived from the matte at every sampled
+  timestamp (10/50/90 percent), so camera drift cannot stale it.
+- Finding codes `CR-E3401`, `CR-E3402`, `CR-E3403`, `CR-W3401` and
+  `CR-W3402` are registered in
+  `packages/core/src/findings/registry.ts` with generated pages
+  under `docs/findings/`.
 
 Run the tests from `py/` with `uv run --project tools/grade pytest tools/grade/tests`.

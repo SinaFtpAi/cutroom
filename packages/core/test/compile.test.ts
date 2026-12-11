@@ -597,6 +597,76 @@ describe('compile errors are findings with keyPaths', () => {
 });
 
 describe('planned node kinds', () => {
+  it('mirrors the real grade node resources in the planned grade entry', () => {
+    // The planned entry budgets a not-yet-registered kind; it must
+    // match the measured grade node declaration (2048 MB, heavy,
+    // one 4K decoder, no GPU) or the executor under-budgets the run.
+    const grade = plannedNodeKinds.find((kind) => kind.kind === 'grade');
+    expect(grade).toBeDefined();
+    if (grade === undefined) {
+      throw new Error('planned kinds are missing grade');
+    }
+    expect(grade.resources).toEqual({ heavy: true, memoryMb: 2048, decoders4k: 1 });
+  });
+
+  it('passes the preset numeric grade look through to the grade node params', () => {
+    const exampleDir = 'examples/reel-min';
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      `${exampleDir}/edit.yaml`,
+      EditSchema,
+    );
+    const workspace = loadRepoYaml<ReturnType<typeof WorkspaceSchema.parse>>(
+      `${exampleDir}/cutroom.workspace.yaml`,
+      WorkspaceSchema,
+    );
+    const resolved = resolveExamplePreset(exampleDir);
+    // Without numeric keys the compiled params carry only the
+    // section 3.2 keys, so the grade node's own defaults apply.
+    const plainPlan = compile(edit, resolved, {
+      editDir: exampleEditDir(exampleDir),
+      workspace: { paths: workspace.paths },
+    });
+    expect(planNode(plainPlan, 'grade').params).toEqual({
+      input: 'auto',
+      lut: null,
+      look: null,
+      skinCheck: true,
+    });
+    // With numeric keys set on the preset, every one of them reaches
+    // the grade node under its camelCase param name.
+    const gradePreset = resolved.value.grade;
+    expect(gradePreset).toBeDefined();
+    if (gradePreset === undefined) {
+      throw new Error('resolved preset has no grade block');
+    }
+    gradePreset.saturation = 0.85;
+    gradePreset.s_curve_gain = 1.11;
+    gradePreset.warm_skin = 0.4;
+    gradePreset.exposure_stops = 2.5;
+    gradePreset.denoise = 'on';
+    gradePreset.skin_luma_min = 0.3;
+    gradePreset.skin_luma_max = 0.7;
+    gradePreset.skin_region = { x: 0.4, y: 0.38, width: 0.18, height: 0.12 };
+    const plan = compile(edit, resolved, {
+      editDir: exampleEditDir(exampleDir),
+      workspace: { paths: workspace.paths },
+    });
+    expect(planNode(plan, 'grade').params).toEqual({
+      input: 'auto',
+      lut: null,
+      look: null,
+      skinCheck: true,
+      saturation: 0.85,
+      sCurveGain: 1.11,
+      warmSkin: 0.4,
+      exposureStops: 2.5,
+      denoise: 'on',
+      skinLumaMin: 0.3,
+      skinLumaMax: 0.7,
+      skinRegion: { x: 0.4, y: 0.38, width: 0.18, height: 0.12 },
+    });
+  });
+
   it('registers every architecture section 5 kind as planned and stops run with CR-E4401', async () => {
     const expectedKinds = [
       'ingest',

@@ -186,10 +186,17 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     output: { name: 'timeline', type: 'timeline' },
     memoryMb: 512,
   },
+  // The planned grade entry mirrors the real grade node's declared
+  // resources (2048 MB, heavy, one 4K decoder, no GPU) so a plan made
+  // before the kind lands budgets the executor the same way; the
+  // node's own declaration in packages/nodes/src/grade.ts is the
+  // measured one and wins once the kind is registered.
   grade: {
     input: { name: 'timeline', type: 'timeline' },
     output: { name: 'timeline', type: 'timeline' },
-    memoryMb: 1024,
+    memoryMb: 2048,
+    heavy: true,
+    decodes4k: true,
   },
   base: {
     input: { name: 'timeline', type: 'timeline' },
@@ -976,11 +983,24 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         joinFadeFrames: durationToFrames(cut.join_fade_s, rate),
       };
     case 'grade':
+      // Pass through only the numeric look keys the resolved preset
+      // actually sets: an absent key must keep the grade node's own
+      // default (neutral look, default skin range) instead of
+      // arriving as an explicit undefined the node schema would
+      // reject, and a set key reaches the node unchanged.
       return {
         input: grade.input,
         lut: grade.lut,
         look: grade.look,
         skinCheck: grade.skin_check,
+        ...(grade.saturation === undefined ? {} : { saturation: grade.saturation }),
+        ...(grade.s_curve_gain === undefined ? {} : { sCurveGain: grade.s_curve_gain }),
+        ...(grade.warm_skin === undefined ? {} : { warmSkin: grade.warm_skin }),
+        ...(grade.exposure_stops === undefined ? {} : { exposureStops: grade.exposure_stops }),
+        ...(grade.denoise === undefined ? {} : { denoise: grade.denoise }),
+        ...(grade.skin_luma_min === undefined ? {} : { skinLumaMin: grade.skin_luma_min }),
+        ...(grade.skin_luma_max === undefined ? {} : { skinLumaMax: grade.skin_luma_max }),
+        ...(grade.skin_region === undefined ? {} : { skinRegion: grade.skin_region }),
       };
     case 'base':
       return {

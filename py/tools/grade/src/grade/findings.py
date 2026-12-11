@@ -1,11 +1,12 @@
 """Finding codes and tool version for the grade tool (task P4.05).
 
-The 34xx codes are local to this tool until the core registry gains
-the range at the P4 phase gate (the P3 local-fallback pattern, the
-``3421804`` registration): CR-E3401 undetectable input colour,
+The 34xx codes are registered in the core registry
+(``packages/core/src/findings/registry.ts``) with generated pages
+under ``docs/findings/``: CR-E3401 undetectable input colour,
 CR-E3402 missing preset LUT, CR-E3403 unknown named look, CR-W3401
 skin luma outside the preset range and CR-W3402 region luma delta
-over the check maximum.
+over the check maximum. This module stays the tool-local mirror the
+Python handlers import.
 """
 
 from typing import Final

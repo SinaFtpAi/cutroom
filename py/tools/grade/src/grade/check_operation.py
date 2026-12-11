@@ -154,6 +154,10 @@ def check_handler(params: CheckRequest, request: BridgeRequest) -> CheckResponse
     flagged: list[dict[str, object]] = []
     checks: list[dict[str, object]] = []
     scope_pairs: list[dict[str, str]] = []
+    # Stills render into tmp_dir and move into out_dir only after the
+    # whole timestamp loop succeeds (architecture section 6), so a
+    # failure on a later timestamp leaves no final-named PNGs behind.
+    pending_still_moves: list[tuple[Path, Path]] = []
     for index, timestamp in enumerate(params.timestamps_seconds):
         region_results: list[dict[str, object]] = []
         for name, norm_rect in regions:
@@ -215,8 +219,8 @@ def check_handler(params: CheckRequest, request: BridgeRequest) -> CheckResponse
             final_scope = out_dir / final_scope_tmp.name
             write_scope_still(preview_path, timestamp, preview_scope_tmp)
             write_scope_still(final_path, timestamp, final_scope_tmp)
-            shutil.move(str(preview_scope_tmp), str(preview_scope))
-            shutil.move(str(final_scope_tmp), str(final_scope))
+            pending_still_moves.append((preview_scope_tmp, preview_scope))
+            pending_still_moves.append((final_scope_tmp, final_scope))
             outputs[f"previewScope{index}"] = str(preview_scope)
             outputs[f"finalScope{index}"] = str(final_scope)
             scope_pairs.append(
@@ -237,6 +241,10 @@ def check_handler(params: CheckRequest, request: BridgeRequest) -> CheckResponse
     tmp_report = tmp_dir / "grade-check.json"
     out_report = out_dir / "grade-check.json"
     tmp_report.write_text(f"{json.dumps(report, indent=2)}\n", encoding="utf-8")
+    # Every timestamp succeeded: move the stills and the report into
+    # their final names in one go (architecture section 6).
+    for tmp_still, final_still in pending_still_moves:
+        shutil.move(str(tmp_still), str(final_still))
     shutil.move(str(tmp_report), str(out_report))
     outputs["report"] = str(out_report)
     return CheckResponse(outputs=outputs, findings=findings)

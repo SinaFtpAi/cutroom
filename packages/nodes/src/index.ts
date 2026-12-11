@@ -51,11 +51,13 @@ export {
   audioOperationFailure,
   createVoiceCleanNode,
   runAudioBridgeOperation,
+  runSingleOutputBridgeOperation,
   voiceCleanNode,
 } from './voice-clean.js';
 export type {
   AudioBridgeRunOptions,
   AudioBridgeRunner,
+  SingleOutputBridgeRunOptions,
   VoiceCleanBridgeRunner,
   VoiceCleanParams,
 } from './voice-clean.js';

@@ -262,6 +262,79 @@
         "skin_check": {
           "type": "boolean",
           "description": "Whether to check that skin tones stay in the preset range after grading."
+        },
+        "saturation": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3,
+          "description": "Look saturation multiplier around Rec.709 luma; 1 is neutral."
+        },
+        "s_curve_gain": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3,
+          "description": "Look S-curve gain; 1 is neutral and higher gains deepen shadows and highlights."
+        },
+        "warm_skin": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Warm midtone tint amount for skin, 0 to 1; 0 is off."
+        },
+        "exposure_stops": {
+          "type": "number",
+          "minimum": -6,
+          "maximum": 6,
+          "description": "Linear-light exposure before the tone map; applies to HLG and Apple Log only, ignored for Rec.709 input."
+        },
+        "denoise": {
+          "type": "string",
+          "enum": ["auto", "on", "off"],
+          "description": "Light 16-bit denoise before grading: auto (on for Apple Log only), on, or off."
+        },
+        "skin_luma_min": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Lowest acceptable skin luma on the graded output, 0 to 1."
+        },
+        "skin_luma_max": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Highest acceptable skin luma on the graded output, 0 to 1."
+        },
+        "skin_region": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Left edge of the skin rectangle as a frame fraction, 0 to 1."
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Top edge of the skin rectangle as a frame fraction, 0 to 1."
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "description": "Width of the skin rectangle as a frame fraction, 0 to 1."
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "description": "Height of the skin rectangle as a frame fraction, 0 to 1."
+            }
+          },
+          "required": ["x", "y", "width", "height"],
+          "additionalProperties": false,
+          "description": "Normalized face rectangle the skin check measures, instead of the centre-box fallback."
         }
       },
       "required": ["input", "lut", "look", "skin_check"],

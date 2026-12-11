@@ -292,7 +292,7 @@ describe('grade node kind', () => {
     const error = await captureCutroomError(createGradeNode(runner).execute(context));
 
     expect(error.finding.code).toBe('CR-E2001');
-    expect(error.finding.message).toContain('without a "graded" output');
+    expect(error.finding.message).toContain('returned no "graded" output');
   });
 
   it('throws CR-E2001 without calling the tool when no video input is wired', async () => {

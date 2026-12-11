@@ -155,6 +155,53 @@ describe('@cutroom/schema section 3 examples', () => {
     expect(parsed.transcribe?.engine).toBe('local');
   });
 
+  it('accepts the optional numeric grade look keys on a preset', () => {
+    const parsed = PresetSchema.parse({
+      ...presetExample,
+      grade: {
+        input: 'auto',
+        lut: null,
+        look: null,
+        skin_check: true,
+        saturation: 0.85,
+        s_curve_gain: 1.11,
+        warm_skin: 0.4,
+        exposure_stops: 2.5,
+        denoise: 'on',
+        skin_luma_min: 0.3,
+        skin_luma_max: 0.7,
+        skin_region: { x: 0.4, y: 0.38, width: 0.18, height: 0.12 },
+      },
+    });
+    expect(parsed.grade?.saturation).toBe(0.85);
+    expect(parsed.grade?.s_curve_gain).toBe(1.11);
+    expect(parsed.grade?.warm_skin).toBe(0.4);
+    expect(parsed.grade?.exposure_stops).toBe(2.5);
+    expect(parsed.grade?.denoise).toBe('on');
+    expect(parsed.grade?.skin_luma_min).toBe(0.3);
+    expect(parsed.grade?.skin_luma_max).toBe(0.7);
+    expect(parsed.grade?.skin_region).toEqual({ x: 0.4, y: 0.38, width: 0.18, height: 0.12 });
+  });
+
+  it('rejects an inverted preset skin range and a skin region outside the frame', () => {
+    const grade = { input: 'auto', lut: null, look: null, skin_check: true };
+    expect(() =>
+      PresetSchema.parse({
+        ...presetExample,
+        grade: { ...grade, skin_luma_min: 0.8, skin_luma_max: 0.2 },
+      }),
+    ).toThrow(ZodError);
+    expect(() =>
+      PresetSchema.parse({
+        ...presetExample,
+        grade: { ...grade, skin_region: { x: 0.8, y: 0, width: 0.5, height: 0.5 } },
+      }),
+    ).toThrow(ZodError);
+    expect(() =>
+      PresetSchema.parse({ ...presetExample, grade: { ...grade, saturation: 4 } }),
+    ).toThrow(ZodError);
+  });
+
   it('accepts the siavash transcribe variant noted in section 3.2', () => {
     const parsed = PresetSchema.parse({
       ...presetExample,

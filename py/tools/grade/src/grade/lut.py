@@ -227,7 +227,11 @@ def apply_look(
     luma = (values @ _LUMA_709)[:, None]
     values = luma + saturation * (values - luma)
     if warm_skin > 0:
-        luma = (values @ _LUMA_709)[:, None]
+        # Clamp the luma feeding the weight: post-saturation channels
+        # can leave 0..1, and an unclamped luma outside the range
+        # would make 4y(1-y) negative and invert the tint into a
+        # cooling one before the final clip.
+        luma = np.clip((values @ _LUMA_709)[:, None], 0.0, 1.0)
         midtone_weight = 4.0 * luma * (1.0 - luma)
         values = values + warm_skin * midtone_weight * _WARM_TINT
     return cast("NDArray[np.float64]", np.clip(values, 0, 1))

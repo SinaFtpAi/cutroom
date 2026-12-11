@@ -13,9 +13,9 @@ report grade_check wrote.
 Finding codes CR-E3401 (undetectable input colour), CR-E3402
 (missing preset LUT), CR-E3403 (unknown named look), CR-W3401 (skin
 luma outside the preset range) and CR-W3402 (region luma delta over
-the check maximum) are local to this tool until the core registry
-gains the 34xx range at the phase gate, the same fallback the P3
-caption codes used.
+the check maximum) are registered in the core registry
+(``packages/core/src/findings/registry.ts``) with generated pages
+under ``docs/findings/``.
 """
 
 import shutil
@@ -221,7 +221,10 @@ def _skin_findings(
     The region resolves explicit param first, then the matte head
     box, then the centre box; timestamps spread over the graded
     file (playbook 2026-11-18: measure the face on the real frames,
-    not a single guessed still).
+    not a single guessed still). The matte region is derived per
+    sampled timestamp, because the head moves between the 10%, 50%
+    and 90% samples and a region frozen at the first sample would
+    measure background by the last one.
 
     Args:
         params: Validated grade params carrying the skin settings.
@@ -238,28 +241,32 @@ def _skin_findings(
     duration = media_duration_seconds(graded_path)
     fractions = _SKIN_SAMPLE_FRACTIONS if duration > 0 else (0.0,)
     timestamps = [duration * fraction for fraction in fractions]
-    if params.skin_region is not None:
-        region = params.skin_region.as_tuple()
-    elif matte_path is not None:
-        try:
-            region = skin_region_from_matte(
-                matte_path, timestamps[0], source_metadata.width, source_metadata.height
-            )
-        except ValueError:
-            # An empty or unreadable matte frame must not fail a
-            # finished grade; measure the centre box instead.
-            log_stderr(
-                "warning",
-                "Matte skin region unavailable; falling back to the centre box.",
-                operation="grade",
-            )
-            region = CENTRE_SKIN_REGION
-    else:
-        region = CENTRE_SKIN_REGION
-    region_data = {"x": region[0], "y": region[1], "width": region[2], "height": region[3]}
-    crop = crop_pixels(region, output_metadata.width, output_metadata.height)
     findings: list[Finding] = []
+    matte_fallback_warned = False
     for timestamp in timestamps:
+        if params.skin_region is not None:
+            region = params.skin_region.as_tuple()
+        elif matte_path is not None:
+            try:
+                region = skin_region_from_matte(
+                    matte_path, timestamp, source_metadata.width, source_metadata.height
+                )
+            except ValueError:
+                # An empty or unreadable matte frame must not fail a
+                # finished grade; measure the centre box instead, and
+                # say so once rather than once per sample.
+                if not matte_fallback_warned:
+                    log_stderr(
+                        "warning",
+                        "Matte skin region unavailable; falling back to the centre box.",
+                        operation="grade",
+                    )
+                    matte_fallback_warned = True
+                region = CENTRE_SKIN_REGION
+        else:
+            region = CENTRE_SKIN_REGION
+        region_data = {"x": region[0], "y": region[1], "width": region[2], "height": region[3]}
+        crop = crop_pixels(region, output_metadata.width, output_metadata.height)
         stats = measure_region(graded_path, timestamp, crop, output_metadata.bit_depth)
         skin_luma = round(stats.yavg / 255.0, 4)
         if skin_luma < params.skin_luma_min or skin_luma > params.skin_luma_max:

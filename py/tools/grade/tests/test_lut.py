@@ -149,6 +149,28 @@ def test_apply_look_warm_skin_warms_midtones_only() -> None:
     assert black[0] == pytest.approx([0.0, 0.0, 0.0], abs=1e-9)
 
 
+def test_apply_look_warm_skin_on_saturated_colour_clips_cleanly() -> None:
+    """Warm skin at saturation 3 on saturated primaries clips to the primary.
+
+    Hand-computed: pure red (1,0,0) at saturation 3 lands at
+    (2.575, -0.425, -0.425) before the warm tint; its luma is the
+    Rec.709 coefficient 0.2126, the midtone weight 4y(1-y) is 0.67,
+    and the tint cannot pull any channel back inside 0..1, so the
+    clip is exactly (1, 0, 0). Pure green saturates the same way to
+    (0, 1, 0). The luma feeding the weight is clamped to 0..1 so a
+    post-saturation luma outside the range can never invert the
+    weight into a negative (cooling) tint.
+    """
+    red = apply_look(
+        np.array([[1.0, 0.0, 0.0]]), saturation=3.0, s_curve_gain=1.0, warm_skin=1.0
+    )
+    assert red[0] == pytest.approx([1.0, 0.0, 0.0], abs=1e-9)
+    green = apply_look(
+        np.array([[0.0, 1.0, 0.0]]), saturation=3.0, s_curve_gain=1.0, warm_skin=1.0
+    )
+    assert green[0] == pytest.approx([0.0, 1.0, 0.0], abs=1e-9)
+
+
 def test_bake_lut_rec709_neutral_is_the_identity_cube(tmp_path: Path) -> None:
     """A neutral Rec.709 look bakes to the identity cube (0 and 1 fixed)."""
     path = tmp_path / "rec709.cube"
