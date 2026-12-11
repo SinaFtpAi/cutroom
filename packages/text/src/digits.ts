@@ -1,14 +1,19 @@
-import { latinRunSpans } from './bidi.js';
+import { latinTokenSpans } from './bidi.js';
+import type { LatinTokenSpan } from './bidi.js';
 
 /**
  * Digit conversion for Persian captions (constitution C8).
  *
  * A creator preset picks a digit style (`language.digits`: `persian` or
- * `latin`). Converting changes only digit glyphs in text outside Latin
- * terms: a number inside a Latin run that contains a Latin letter, such
- * as SQLite3, the 11 in Windows 11, or the 4 in 4K, is part of the term
- * and is never touched. A thousands separator (a Latin comma or the
- * Persian separator U+066C) between two digits is dropped while
+ * `latin`). Converting changes only digit glyphs outside protected Latin
+ * terms: digits glued to Latin letters (SQLite3, the 4 in 4K) and a
+ * version number right after a Latin word (Windows 11, Python 3.12) are
+ * part of the term and never touched. Protection works on individual
+ * Latin tokens, not on the merged visual runs `bidiRuns` isolates for
+ * display, so a quantity after a Latin word (`Docker 1,000 کاربر دارد`)
+ * still converts as a Persian quantity: a thousands-grouped number is a
+ * quantity, never a version. A thousands separator (a Latin comma or
+ * the Persian separator U+066C) between two digits is dropped while
  * converting, because Persian numbers are written without one (the
  * separator reversed in Studio reel 15); a separator that is not between
  * digits is ordinary punctuation and stays.
@@ -65,18 +70,76 @@ function digitChar(value: number, style: DigitStyle): string {
 }
 
 /**
+ * Whether one digit-only token is the version number of the Latin word
+ * right before it: whitespace only between the word and the number, and
+ * no thousands grouping after the number. `Windows 11` and `Python
+ * 3.12` qualify; `Docker 1,000` does not, because the grouping comma
+ * makes the number a quantity of the following Persian noun.
+ *
+ * @param text - Full text the tokens came from.
+ * @param previous - Latin token before the candidate version token.
+ * @param candidate - Digit-only token after `previous`.
+ * @returns True when `candidate` reads as a version number.
+ */
+function isVersionToken(
+  text: string,
+  previous: LatinTokenSpan,
+  candidate: LatinTokenSpan,
+): boolean {
+  if (!previous.hasLatinLetter || candidate.hasLatinLetter) {
+    return false;
+  }
+  const firstChar = text[candidate.start];
+  if (firstChar === undefined || digitValue(firstChar) < 0) {
+    return false;
+  }
+  const gap = text.slice(previous.end, candidate.start);
+  if (!/^\s+$/u.test(gap)) {
+    return false;
+  }
+  const after = text[candidate.end];
+  const afterNext = text[candidate.end + 1];
+  const isThousandsGrouping =
+    (after === ',' || after === PERSIAN_THOUSANDS_SEPARATOR) &&
+    afterNext !== undefined &&
+    digitValue(afterNext) >= 0;
+  return !isThousandsGrouping;
+}
+
+/**
+ * The spans whose digits conversion must never touch: every token
+ * containing a Latin letter, plus digit-only version tokens directly
+ * after a Latin word (see {@link isVersionToken}). Display runs are
+ * deliberately not reused here, because a merged run would protect the
+ * quantity in `Docker 1,000 کاربر دارد` along with the word Docker.
+ *
+ * @param text - User-visible text.
+ * @returns Protected token spans in text order.
+ */
+function protectedTokenSpans(text: string): LatinTokenSpan[] {
+  const tokens = latinTokenSpans(text);
+  const protectedSpans: LatinTokenSpan[] = [];
+  for (const [index, token] of tokens.entries()) {
+    const previous = tokens[index - 1];
+    if (token.hasLatinLetter || (previous !== undefined && isVersionToken(text, previous, token))) {
+      protectedSpans.push(token);
+    }
+  }
+  return protectedSpans;
+}
+
+/**
  * Converts every digit outside a Latin term to the preset style.
  * Persian and Arabic-Indic digits and Latin digits are all accepted as
- * input; digits inside a Latin run containing a Latin letter (the same
- * runs `bidiRuns` isolates) are left exactly as written. Conversion is
- * idempotent within a style.
+ * input; digits inside a protected Latin token or version number are
+ * left exactly as written. Conversion is idempotent within a style.
  *
  * @param text - User-visible text, already normalised if desired.
  * @param style - Digit system from the preset (`persian` or `latin`).
  * @returns The text with digit glyphs in the requested style.
  */
 export function convertDigits(text: string, style: DigitStyle): string {
-  const protectedSpans = latinRunSpans(text).filter((span) => span.hasLatinLetter);
+  const protectedSpans = protectedTokenSpans(text);
   /**
    * Whether an offset sits inside a protected Latin term.
    *

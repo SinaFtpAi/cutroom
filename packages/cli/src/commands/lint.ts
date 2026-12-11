@@ -2,9 +2,11 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 
 import { CutroomError, compile, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import type { Finding, Location } from '@cutroom/core';
 import { EditSchema, PresetSchema, SegmentSchema, loadYamlWithSchema } from '@cutroom/schema';
-import type { Edit } from '@cutroom/schema';
+import type { Edit, YamlSourceLocation } from '@cutroom/schema';
+import { lintPersianText } from '@cutroom/text';
+import type { HighlightSpan } from '@cutroom/text';
 import { z } from 'zod';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
@@ -35,7 +37,15 @@ const SegmentsFileSchema = z.array(SegmentSchema);
  * the compile-ready edit, or every finding that stopped the load.
  */
 export type EditLoad =
-  | { ok: true; edit: Edit; editFile: string; editDir: string; segmentsFile?: string }
+  | {
+      ok: true;
+      edit: Edit;
+      editFile: string;
+      editDir: string;
+      segmentsFile?: string;
+      /** Edit-file value positions by key path, for caption lint lines. */
+      locations: Readonly<Record<string, YamlSourceLocation>>;
+    }
   | { ok: false; findings: Finding[]; editFile: string; editDir: string; segmentsFile?: string };
 
 /**
@@ -67,7 +77,7 @@ export function loadEditWithSegments(
   }
   const edit = loaded.data;
   if (typeof edit.segments !== 'string') {
-    return { ok: true, edit, editFile, editDir };
+    return { ok: true, edit, editFile, editDir, locations: loaded.locations };
   }
   const segmentsFile = resolve(editDir, edit.segments);
   if (!existsSync(segmentsFile)) {
@@ -110,6 +120,7 @@ export function loadEditWithSegments(
     editFile,
     editDir,
     segmentsFile,
+    locations: loaded.locations,
   };
 }
 
@@ -170,7 +181,32 @@ function walkFiles(dir: string, excludedDirs: ReadonlySet<string>): string[] {
 }
 
 /**
- * Validates one `script.yaml` (a list of spoken lines) into the lint state.
+ * Builds the location `lintPersianText` reports authored caption text
+ * at: its file, its YAML line when the loader recorded one, and the key
+ * path of the exact value inside that file.
+ *
+ * @param file - File the text lives in.
+ * @param keyPath - Key path of the text value in that file.
+ * @param source - Loader-recorded value position, when known.
+ * @returns The base location for Persian lint findings.
+ */
+function persianTextLocation(
+  file: string,
+  keyPath: string,
+  source: YamlSourceLocation | undefined,
+): Location {
+  return {
+    file,
+    keyPath,
+    ...(source === undefined ? {} : { line: source.line, column: source.column }),
+  };
+}
+
+/**
+ * Validates one `script.yaml` (a list of spoken lines) into the lint
+ * state and lints every authored line as caption text, so an em dash
+ * or a thousands separator in a spoken line fails lint at its own line
+ * instead of reaching a renderer.
  *
  * @param scriptFile - Absolute script path.
  * @param context - Run context (environment for the loader).
@@ -190,6 +226,61 @@ function lintScriptFile(scriptFile: string, context: CommandContext, state: Lint
   });
   if (!loaded.ok) {
     state.findings.push(...toCoreFindings(loaded.findings));
+    return;
+  }
+  for (const [lineIndex, lineText] of loaded.data.entries()) {
+    const keyPath = `[${String(lineIndex)}]`;
+    state.findings.push(
+      ...lintPersianText(lineText, {
+        location: persianTextLocation(scriptFile, keyPath, loaded.locations[keyPath]),
+      }),
+    );
+  }
+}
+
+/**
+ * Lints the authored caption text of one edit's `captions.overrides`:
+ * every replacement group text is Persian-linted at its own key path
+ * and file line, with its highlight phrases resolved to spans so the
+ * Latin-run split warning fires too. A phrase missing from its group
+ * text contributes no span here; chunking validation owns that error.
+ *
+ * @param edit - Loaded edit whose overrides are linted.
+ * @param editFile - Absolute `edit.yaml` path for finding locations.
+ * @param locations - Edit-file value positions by key path.
+ * @param state - Accumulator to fill.
+ */
+function lintCaptionOverrides(
+  edit: Edit,
+  editFile: string,
+  locations: Readonly<Record<string, YamlSourceLocation>>,
+  state: LintState,
+): void {
+  const overrides = edit.captions?.overrides;
+  if (overrides === undefined) {
+    return;
+  }
+  for (const [segmentId, groups] of Object.entries(overrides)) {
+    for (const [groupIndex, group] of groups.entries()) {
+      const text = group[1];
+      const highlights: HighlightSpan[] = [];
+      const searchFromByPhrase = new Map<string, number>();
+      for (const [phrase, tone] of Object.entries(group[2]?.highlight ?? {})) {
+        const searchFrom = searchFromByPhrase.get(phrase) ?? 0;
+        const start = text.indexOf(phrase, searchFrom);
+        if (start >= 0) {
+          highlights.push({ start, end: start + phrase.length, tone });
+          searchFromByPhrase.set(phrase, start + phrase.length);
+        }
+      }
+      const keyPath = `captions.overrides.${segmentId}[${String(groupIndex)}][1]`;
+      state.findings.push(
+        ...lintPersianText(text, {
+          highlights,
+          location: persianTextLocation(editFile, keyPath, locations[keyPath]),
+        }),
+      );
+    }
   }
 }
 
@@ -307,9 +398,10 @@ function presetNameBelow(presetFile: string, presetsDir: string): string | undef
 
 /**
  * Lints one edit file end to end: schema (with external segments merged),
- * its script reference, its preset resolution, and a compile pass so
- * semantic problems (unknown sources, broken anchors) surface at lint
- * time instead of at run time.
+ * its script reference and authored caption overrides (Persian text
+ * rules), its preset resolution, and a compile pass so semantic
+ * problems (unknown sources, broken anchors) surface at lint time
+ * instead of at run time.
  *
  * @param editFile - Absolute `edit.yaml` path.
  * @param context - Run context.
@@ -341,6 +433,9 @@ function lintEditFile(editFile: string, context: CommandContext, state: LintStat
       lintScriptFile(scriptFile, context, state);
     }
   }
+  // Authored caption overrides are linted before preset resolution so a
+  // missing preset never hides a Persian problem in the override text.
+  lintCaptionOverrides(edit, loaded.editFile, loaded.locations, state);
   const explicitDir =
     context.workspaceDir === undefined ? undefined : resolve(context.cwd, context.workspaceDir);
   const resolution = resolveNamedPreset(edit.preset, {

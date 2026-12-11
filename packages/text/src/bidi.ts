@@ -418,8 +418,8 @@ function mergeLatinTokens(
 
 /**
  * Computes the spans of the maximal Latin sequences in a text, using the
- * same merging rules as {@link bidiRuns}. `convertDigits` relies on this
- * so a Latin term means the same thing in both modules.
+ * same merging rules as {@link bidiRuns}. Display code relies on this so
+ * a Latin run means the same thing in both modules.
  *
  * @param text - Input text.
  * @returns Latin run spans in text order.
@@ -427,6 +427,37 @@ function mergeLatinTokens(
 export function latinRunSpans(text: string): LatinRunSpan[] {
   const items = splitCodePoints(text);
   return mergeLatinTokens(items, findLatinTokens(items));
+}
+
+/**
+ * One Latin token span: a single word, term fragment or number made of
+ * Latin letters and digits, before any merging into visual runs.
+ */
+export interface LatinTokenSpan {
+  /** Start offset in the input text, inclusive. */
+  start: number;
+  /** End offset in the input text, exclusive. */
+  end: number;
+  /** Whether the token contains at least one Latin letter. */
+  hasLatinLetter: boolean;
+}
+
+/**
+ * Computes the spans of the individual Latin tokens in a text, without
+ * merging them into visual runs. `convertDigits` relies on this (plus
+ * its version-pattern rule) so a quantity standing after a Latin word
+ * converts even though display merges both into one run.
+ *
+ * @param text - Input text.
+ * @returns Latin token spans in text order.
+ */
+export function latinTokenSpans(text: string): LatinTokenSpan[] {
+  const items = splitCodePoints(text);
+  return findLatinTokens(items).map((token) => ({
+    start: token.start,
+    end: token.end,
+    hasLatinLetter: token.hasLatinLetter,
+  }));
 }
 
 /**

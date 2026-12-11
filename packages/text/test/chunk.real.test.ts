@@ -15,12 +15,13 @@ import { chunkCaptions, groupsFromOverrides, timeCaptionGroups } from '../src/in
  * Real-world caption tests (`@real`, `plan/testing.md` section 5):
  * fixtures stay outside the repo under `$CUTROOM_FIXTURES` (default the
  * Studio checkout, as `fixtures.manifest.yaml` records). These tests
- * skip when a reel folder is absent so a bare checkout stays green;
- * on the run machine they prove reel 15's stored caption groups are
- * reproduced from overrides and that automatic chunking on reels 10 to
- * 15 passes the cue-QA invariants (partitioned words, groups inside
- * their segment, ordered non-overlapping frame spans that stay inside
- * the cut).
+ * fail explicitly, naming the missing files, when a required reel is
+ * absent: a `@real` gate that silently passes without checking a reel
+ * proves nothing. With fixtures present they prove reel 15's stored
+ * caption groups are reproduced from overrides and that automatic
+ * chunking on reels 10 to 15 passes the cue-QA invariants on the
+ * auto-chunked output (partitioned words, groups inside their segment,
+ * ordered non-overlapping frame spans that stay inside the cut).
  */
 
 /** Fixtures root: environment override, else the Studio default. */
@@ -139,26 +140,29 @@ function toOverrides(groups: readonly StoredGroup[]): CaptionOverrideGroup[] {
 }
 
 /**
- * Whether a reel edit folder with the three inputs exists.
+ * Fails the test explicitly when a required reel's three inputs are
+ * missing, naming every missing file and the fixtures root to fix, so
+ * `@real` can never pass without actually checking the reel.
  *
  * @param reel - Reel folder name.
- * @returns True when every input file is present.
  */
-function reelPresent(reel: string): boolean {
+function requireReel(reel: string): void {
   const editDir = join(FIXTURES_ROOT, 'creators', 'sina', 'reels', reel, 'edit');
-  return (
-    existsSync(join(editDir, 'captions.yaml')) &&
-    existsSync(join(editDir, 'words.json')) &&
-    existsSync(join(editDir, 'timeline.json'))
-  );
+  const missing = ['captions.yaml', 'words.json', 'timeline.json']
+    .map((fileName) => join(editDir, fileName))
+    .filter((path) => !existsSync(path));
+  expect(
+    missing,
+    `real fixtures for reel ${reel} are missing under CUTROOM_FIXTURES=${FIXTURES_ROOT}; ` +
+      `set CUTROOM_FIXTURES to the Studio checkout (see fixtures.manifest.yaml): ${missing.join(', ')}`,
+  ).toEqual([]);
 }
 
 describe('@real reel 15 stored captions reproduced from overrides', () => {
   it('reproduces every stored group of the chosen cut', () => {
-    if (!reelPresent('15-twenty-times-faster')) {
-      return;
-    }
+    requireReel('15-twenty-times-faster');
     const reel = loadReel('15-twenty-times-faster');
+    expect(reel.inputs.length).toBeGreaterThan(0);
     for (const input of reel.inputs) {
       const storedGroups = reel.stored[input.id];
       expect(storedGroups, `stored captions for ${input.id}`).toBeDefined();
@@ -185,10 +189,9 @@ describe('@real reel 15 stored captions reproduced from overrides', () => {
   });
 
   it('times the reproduced reel 15 groups inside their cuts', () => {
-    if (!reelPresent('15-twenty-times-faster')) {
-      return;
-    }
+    requireReel('15-twenty-times-faster');
     const reel = loadReel('15-twenty-times-faster');
+    expect(reel.inputs.length).toBeGreaterThan(0);
     const groups = reel.inputs.flatMap((input) =>
       groupsFromOverrides(input, toOverrides(reel.stored[input.id] ?? [])),
     );
@@ -224,11 +227,11 @@ describe('@real reel 15 stored captions reproduced from overrides', () => {
 for (const reelName of REELS) {
   describe(`@real auto chunking cue QA on ${reelName}`, () => {
     it('partitions every word once and times groups inside their segment', () => {
-      if (!reelPresent(reelName)) {
-        return;
-      }
+      requireReel(reelName);
       const reel = loadReel(reelName);
+      expect(reel.inputs.length).toBeGreaterThan(0);
       const groups = chunkCaptions(reel.inputs, { minWords: 3, maxWords: 5 });
+      expect(groups.length).toBeGreaterThan(0);
       for (const input of reel.inputs) {
         const own = groups.filter((group) => group.segmentId === input.id);
         expect(own.map((group) => group.wordCount).reduce((a, b) => a + b, 0)).toBe(

@@ -20,7 +20,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // may not add one, so the corpus YAML parser and the DOM helpers are
 // reached through `@cutroom/text` by relative path. The package direction
 // rule allows render to depend on text (architecture section 2).
-import { captionLineToHtml } from '../../text/src/index.js';
+import { captionLineToHtml, captionLinesToHtml } from '../../text/src/index.js';
 import { parse as parseYaml } from '../../text/node_modules/yaml/dist/index.js';
 
 /**
@@ -35,8 +35,12 @@ import { parse as parseYaml } from '../../text/node_modules/yaml/dist/index.js';
  * is one caption clip of one second, built with the shipped block files
  * and the `dom.ts` line HTML, captured in a single headless snapshot run
  * with `PRODUCER_DISABLE_GPU=1` and `--no-browser-gpu` (one worker, no
- * network). Regenerate the goldens with `CUTROOM_UPDATE_GOLDEN=1` (or
- * `--update-golden`) on the test command, and say why in the ledger.
+ * network). One extra golden instead goes through the shipped mount
+ * path itself: `captionLinesToHtml` markup handed to the block script
+ * as `window.__CUTROOM__.vars.lines_html`, proving the wrapper stack
+ * the generator mounts renders stacked and centred. Regenerate the
+ * goldens with `CUTROOM_UPDATE_GOLDEN=1` (or `--update-golden`) on the
+ * test command, and say why in the ledger.
  */
 
 /**
@@ -51,6 +55,11 @@ const BLOCK_DIR = join(REPO_ROOT, 'blocks', 'captions', 'story');
  * Golden stills for this suite.
  */
 const GOLDEN_DIR = join(REPO_ROOT, 'tests', 'golden', 'story-captions');
+/**
+ * Golden id of the multiline still captured through the shipped
+ * `window.__CUTROOM__.vars.lines_html` mount script.
+ */
+const MULTILINE_GOLDEN_ID = 'multiline-lines-html';
 /**
  * The pinned HyperFrames CLI entry point inside `@cutroom/render`.
  */
@@ -386,6 +395,97 @@ function captureGoldenStills(cases: readonly GoldenCase[]): Map<string, string> 
 }
 
 /**
+ * Captures the multiline golden through the shipped mount path: a copy
+ * of the block composition whose `window.__CUTROOM__.vars.lines_html`
+ * holds two `captionLinesToHtml` lines, set before the block's own
+ * mount script runs (exactly where the composition generator puts it).
+ * The shipped script itself must read the vars and replace the host
+ * contents; nothing in the harness touches the host directly.
+ *
+ * @returns The rendered still path.
+ * @throws When the scratch project or the snapshot fails.
+ */
+function captureMultilineStill(): string {
+  if (scratchRoot === undefined) {
+    throw new Error('Multiline capture ran before the scratch folder was created.');
+  }
+  const linesHtml = captionLinesToHtml([
+    { text: 'سلام دنیا' },
+    {
+      text: 'من skill Superpowers را دوست دارم',
+      highlights: [{ text: 'Superpowers', tone: 'blue' }],
+    },
+  ]);
+  const shipped = readFileSync(join(BLOCK_DIR, 'index.html'), 'utf8');
+  const mainClose = shipped.indexOf('</main>');
+  if (mainClose < 0) {
+    throw new Error('blocks/captions/story/index.html has no </main> for the vars script.');
+  }
+  // Encode `<` so caption markup can never terminate the script element.
+  const varsScript =
+    `<script>window.__CUTROOM__ = { vars: { lines_html: ` +
+    `${JSON.stringify(linesHtml).replaceAll('<', String.raw`\u003c`)} } };</script>\n`;
+  const patched =
+    shipped.slice(0, mainClose + '</main>'.length) +
+    varsScript +
+    shipped.slice(mainClose + '</main>'.length);
+
+  const projectDir = join(scratchRoot, 'multiline-project');
+  mkdirSync(join(projectDir, 'assets'), { recursive: true });
+  symlinkSync(join(REPO_ROOT, 'assets', 'fonts'), join(projectDir, 'assets', 'fonts'), 'dir');
+  writeFileSync(join(projectDir, 'index.html'), patched);
+  copyFileSync(join(BLOCK_DIR, 'style.css'), join(projectDir, 'style.css'));
+
+  const outDir = join(scratchRoot, 'multiline-stills');
+  const run = runHyperframes(
+    [
+      'snapshot',
+      projectDir,
+      '--at',
+      '0.5',
+      '--no-end',
+      '--keep',
+      '-o',
+      outDir,
+      '--no-browser-gpu',
+      '--json',
+    ],
+    600_000,
+  );
+  if (run.status !== 0) {
+    throw new Error(
+      `hyperframes multiline snapshot failed (exit ${String(run.status)}):\n${run.stdout}\n${run.stderr}`,
+    );
+  }
+  const stillPath = join(outDir, 'at-0.5s.png');
+  if (!existsSync(stillPath)) {
+    throw new Error(`hyperframes snapshot did not write ${stillPath}.`);
+  }
+  return stillPath;
+}
+
+/**
+ * Asserts one rendered still matches its golden still at the browser
+ * PSNR floor, regenerating the golden first when update mode is on.
+ *
+ * @param caseId - Golden file name stem.
+ * @param rendered - Rendered still path.
+ * @param update - Whether to copy the render over the golden first.
+ */
+function expectStillMatchesGolden(caseId: string, rendered: string, update: boolean): void {
+  const golden = join(GOLDEN_DIR, `${caseId}.png`);
+  if (update) {
+    copyFileSync(rendered, golden);
+  }
+  expect(existsSync(golden), `missing golden still for ${caseId}`).toBe(true);
+  const goldenBytes = statSync(golden).size;
+  expect(goldenBytes, `golden ${caseId} size`).toBeLessThan(MAX_GOLDEN_BYTES);
+  expect(goldenBytes).toBeGreaterThan(0);
+  const psnr = psnrAverageDb(rendered, golden);
+  expect(psnr, `golden ${caseId} PSNR`).toBeGreaterThanOrEqual(MIN_GOLDEN_PSNR_DB);
+}
+
+/**
  * Whether this run should regenerate goldens instead of comparing them.
  *
  * @returns True when CUTROOM_UPDATE_GOLDEN=1 or --update-golden was passed.
@@ -399,6 +499,7 @@ describe('story caption block', () => {
 
   beforeAll(() => {
     renderedStills = captureGoldenStills(cases);
+    renderedStills.set(MULTILINE_GOLDEN_ID, captureMultilineStill());
   }, 900_000);
 
   afterAll(() => {
@@ -437,16 +538,12 @@ describe('story caption block', () => {
       if (rendered === undefined) {
         throw new Error(`No captured still for corpus case ${goldenCase.id}.`);
       }
-      const golden = join(GOLDEN_DIR, `${goldenCase.id}.png`);
-      if (update) {
-        copyFileSync(rendered, golden);
-      }
-      expect(existsSync(golden), `missing golden still for ${goldenCase.id}`).toBe(true);
-      const goldenBytes = statSync(golden).size;
-      expect(goldenBytes, `golden ${goldenCase.id} size`).toBeLessThan(MAX_GOLDEN_BYTES);
-      expect(goldenBytes).toBeGreaterThan(0);
-      const psnr = psnrAverageDb(rendered, golden);
-      expect(psnr, `golden ${goldenCase.id} PSNR`).toBeGreaterThanOrEqual(MIN_GOLDEN_PSNR_DB);
+      expectStillMatchesGolden(goldenCase.id, rendered, update);
     }
+    const multilineRendered = renderedStills.get(MULTILINE_GOLDEN_ID);
+    if (multilineRendered === undefined) {
+      throw new Error('No captured multiline still.');
+    }
+    expectStillMatchesGolden(MULTILINE_GOLDEN_ID, multilineRendered, update);
   }, 300_000);
 });

@@ -208,6 +208,64 @@ describe('cutroom lint: every finding at once', () => {
     }
   });
 
+  it('reports an em dash in a caption override with its file line and key path', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      const editLines = [
+        'version: 1',
+        'kind: reel',
+        'preset: sina/reel',
+        'title: Dash override reel',
+        'sources:',
+        '  - id: A',
+        '    path: footage/fixture.mov',
+        'script: script.yaml',
+        'segments:',
+        '  - id: L01',
+        '    source: A',
+        '    in: 0.0',
+        '    out: 4.2',
+        'captions:',
+        '  overrides:',
+        '    L01:',
+        '      - [2, "سلام \u2014 دنیا", {highlight: {"دنیا": blue}}]',
+        'export:',
+        '  - reel',
+        '',
+      ];
+      writeWorkspaceFixture(fixtureDir, { editYaml: editLines.join('\n') });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      const dashFinding = envelope.findings.find((item) => item.code === 'CR-E5202');
+      expect(dashFinding).toBeDefined();
+      expect(dashFinding?.location?.file?.endsWith('edit.yaml')).toBe(true);
+      expect(dashFinding?.location?.line).toBe(
+        editLines.findIndex((line) => line.includes('\u2014')) + 1,
+      );
+      expect(dashFinding?.location?.keyPath).toBe('captions.overrides.L01[0][1]');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports an em dash in a script line with its file line and key path', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        scriptYaml: '- خط اول سالم است\n- خط دوم \u2014 بد است\n',
+      });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      const dashFinding = envelope.findings.find((item) => item.code === 'CR-E5202');
+      expect(dashFinding).toBeDefined();
+      expect(dashFinding?.location?.file?.endsWith('script.yaml')).toBe(true);
+      expect(dashFinding?.location?.line).toBe(2);
+      expect(dashFinding?.location?.keyPath).toBe('[1]');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
   it('reports a path that does not exist', async () => {
     const missingPath = join(makeTempDir(), 'no-such-place');
     const { exitCode, envelope } = await lintJson([missingPath], repoRoot);
