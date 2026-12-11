@@ -76,3 +76,4 @@ Formats:
 - 2026-12-10T00:54Z Ruling LA-10: Accept P1.12 v0 CLI choices (bin/cutroom uses Node 22 --experimental-transform-types + .js->.ts hook, plan --target accepts node ids in v0, plan --explain uses empty snapshot, doctor --fix emits CR-I9002 stub) and CR-E0003/E8001..E8004/E9001..E9002/I9001..I9002 — keeps P1.12 dependency-minimal and reversible — low cost.
 - 2026-12-10T00:57Z DONE P1.12 merge=0723416 tests=COVERAGE_ENFORCE=1 bash scripts/ci.sh (all 13 TS pkgs + 48 scripts + 25 py + licences + secrets) -> pass (incl. fc445fa lock test race fix)
 - 2026-12-10T00:57Z NOTE lane complete: all P1.01–P1.12 DONE on lane/p1-a; COVERAGE_ENFORCE=1 bash scripts/ci.sh green.
+- 2026-12-11T11:17+0330 START P3.09 worker=ember-headless worktree=/home/sina/projects/.worktrees/cutroom/t-P3.09
