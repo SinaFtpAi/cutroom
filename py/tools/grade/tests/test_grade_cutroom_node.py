@@ -558,6 +558,12 @@ def test_grade_empty_matte_falls_back_to_centre_box(
     result = grade_handler(GradeRequest(), request)
     assert Path(result.outputs["graded"]).is_file()
     assert [f.code for f in result.findings] == ["CR-W3401"] * 3
+    # The matte fallback is stamped into every finding's data so a
+    # reader of the findings alone can see the centre box was measured.
+    for finding in result.findings:
+        assert finding.data is not None
+        assert finding.data["regionSource"] == "centreBox"
+        assert finding.data["matteFallback"] is True
 
 
 @needs_ffmpeg
@@ -627,6 +633,10 @@ def test_grade_skin_check_flags_dark_face(tmp_path: Path, clips: dict[str, Path]
     assert finding.data["skinLuma"] < 0.3
     assert finding.data["skinLumaMin"] == pytest.approx(0.3)
     assert finding.data["skinLumaMax"] == pytest.approx(0.75)
+    # No param region and no matte: the centre-box fallback is stamped
+    # into the finding data, not only logged.
+    assert finding.data["regionSource"] == "centreBox"
+    assert finding.data.get("matteFallback") is not True
 
 
 @needs_ffmpeg
@@ -673,6 +683,54 @@ def test_grade_skin_region_from_matte(tmp_path: Path, clips: dict[str, Path]) ->
     assert [f.code for f in result.findings] == ["CR-W3401"] * 3
     assert result.findings[0].data is not None
     assert result.findings[0].data["skinLuma"] > 0.5
+    assert result.findings[0].data["regionSource"] == "matte"
+
+
+@needs_ffmpeg
+def test_grade_rotated_source_measures_skin_at_display_size(
+    tmp_path: Path,
+) -> None:
+    """A quarter-turn source grades and measures skin at display size.
+
+    The coded frame is 128x64 landscape with a -90 display matrix, so
+    the encode autorotates to 64x128 portrait; the portrait matte's
+    head box must come back in portrait fractions. Before the probe
+    swapped dims, the matte derivation ran at coded size.
+
+    Args:
+        tmp_path: Pytest temp directory for the rotated fixtures.
+    """
+    tagged = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
+    scratch = tmp_path / "rotated-scratch.mp4"
+    _run_ffmpeg([
+        "-f", "lavfi", "-i", "color=c=#101010:s=128x64:r=25:d=0.4",
+        "-vf", tagged, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-y", str(scratch),
+    ])
+    rotated = tmp_path / "rotated.mov"
+    _run_ffmpeg([
+        "-display_rotation:v:0", "-90", "-i", str(scratch),
+        "-c", "copy", "-y", str(rotated),
+    ])
+    matte = tmp_path / "portrait-matte.mkv"
+    _run_ffmpeg([
+        "-f", "lavfi", "-i", "color=c=black:s=64x128:r=25:d=0.4",
+        "-vf", "drawbox=x=26:y=12:w=12:h=40:color=white:t=fill",
+        "-c:v", "ffv1", "-pix_fmt", "gray", "-y", str(matte),
+    ])
+    request = _request(
+        tmp_path, "video", rotated, {"skinLumaMax": 0.5},
+        extra_inputs={"matte": str(matte)},
+    )
+    result = grade_handler(GradeRequest(skin_luma_max=0.5), request)
+    assert [f.code for f in result.findings] == ["CR-W3401"] * 3
+    finding = result.findings[0]
+    assert finding.data is not None
+    assert finding.data["regionSource"] == "matte"
+    region = finding.data["region"]
+    assert region["x"] == pytest.approx((26 + 0.30 * 12) / 64, abs=0.03)
+    assert region["y"] == pytest.approx(12 / 128, abs=0.03)
+    graded_meta = probe_color(Path(result.outputs["graded"]))
+    assert (graded_meta.width, graded_meta.height) == (64, 128)
 
 
 @needs_ffmpeg

@@ -64,8 +64,9 @@ class ColorMetadata:
     """Color signaling and stream dimensions read from FFprobe.
 
     Attributes:
-        width: Coded picture width in pixels.
-        height: Coded picture height in pixels.
+        width: Display picture width in pixels (rotation applied,
+            matching what ffmpeg autorotates to on decode).
+        height: Display picture height in pixels (rotation applied).
         pixel_format: Decoded pixel format name.
         color_range: Colour range tag, or ``unknown``.
         color_space: Colour space (matrix) tag, or ``unknown``.
@@ -75,6 +76,8 @@ class ColorMetadata:
         expected_transform: Technical transform grade_check expects.
         tags: Stream and format metadata tags, lowercased keys kept
             as reported; the Apple Log detection reads them.
+        rotation: Display rotation normalised to 0..359 degrees;
+            0 when the stream stores none.
     """
 
     width: int
@@ -87,6 +90,7 @@ class ColorMetadata:
     bit_depth: int
     expected_transform: str
     tags: dict[str, str] = field(default_factory=dict)
+    rotation: int = 0
 
 
 @dataclass(frozen=True)
@@ -203,8 +207,53 @@ def _pixel_format_bit_depth(path: Path, pixel_format: str) -> int:
     return 8
 
 
+def _display_rotation(stream: dict[str, object], tags: dict[str, object]) -> int:
+    """Read the display rotation normalised to 0..359 degrees.
+
+    Side-data display matrix wins (the shape Blackmagic and phone
+    MOV files probe as); the legacy stream ``rotate`` tag is the
+    fallback, matching the TS media probe's order. A quarter turn
+    matters because ffmpeg autorotates on decode: every consumer of
+    the probed size (encode threads, matte skin region) must judge
+    the display size, not the coded size.
+
+    Args:
+        stream: First video stream dict from ffprobe JSON.
+        tags: Merged stream and format tags.
+
+    Returns:
+        Normalised rotation in degrees, 0 when none is stored.
+    """
+    raw: object = None
+    side_data = stream.get("side_data_list")
+    if isinstance(side_data, list):
+        for entry in side_data:
+            if isinstance(entry, dict) and "rotation" in entry:
+                raw = entry["rotation"]
+    if raw is None:
+        raw = tags.get("rotate")
+    if isinstance(raw, bool):
+        return 0
+    if isinstance(raw, int):
+        return raw % 360
+    if isinstance(raw, float):
+        return int(raw) % 360
+    if isinstance(raw, str):
+        try:
+            return int(raw) % 360
+        except ValueError:
+            return 0
+    return 0
+
+
 def probe_color(path: Path) -> ColorMetadata:
-    """Read color metadata and dimensions of the first video stream.
+    """Read color metadata and display dimensions of the first stream.
+
+    Width and height are the display size with rotation applied,
+    because the grade encode autorotates by default (no
+    ``-noautorotate``): skin regions and the 4K thread rule judge
+    the autorotated picture, exactly as the mattehq probe swaps
+    quarter-turn dims.
 
     Args:
         path: Video file to probe.
@@ -220,7 +269,8 @@ def probe_color(path: Path) -> ColorMetadata:
             "-select_streams", "V:0",
             "-show_entries",
             "stream=width,height,pix_fmt,bits_per_raw_sample,color_range,color_space,"
-            "color_transfer,color_primaries:stream_tags:format_tags",
+            "color_transfer,color_primaries:stream_side_data=rotation:"
+            "stream_tags:format_tags",
             "-of", "json", str(path),
         ],
         path,
@@ -250,9 +300,16 @@ def probe_color(path: Path) -> ColorMetadata:
         if parsed_bits >= 8:
             bit_depth = parsed_bits
 
+    rotation = _display_rotation(stream, tags)
+    coded_width = int(stream["width"])
+    coded_height = int(stream["height"])
+    # ffmpeg autorotates quarter-turn sources on decode, so the
+    # display size swaps coded width and height at 90 or 270 degrees.
+    if rotation in (90, 270):
+        coded_width, coded_height = coded_height, coded_width
     return ColorMetadata(
-        width=int(stream["width"]),
-        height=int(stream["height"]),
+        width=coded_width,
+        height=coded_height,
         pixel_format=pixel_format,
         color_range=color_range,
         color_space=color_space,
@@ -261,6 +318,7 @@ def probe_color(path: Path) -> ColorMetadata:
         bit_depth=bit_depth,
         expected_transform=expected_transform(color_transfer, color_primaries, color_range, tags),
         tags={key: str(value) for key, value in tags.items()},
+        rotation=rotation,
     )
 
 

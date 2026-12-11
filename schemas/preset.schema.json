@@ -245,7 +245,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional LUT file path, or null when no LUT is applied."
+          "description": "Optional LUT file path, or null when no LUT is applied. A relative path resolves against the edit folder at compile time, like other edit paths; an absolute path passes through unchanged."
         },
         "look": {
           "anyOf": [

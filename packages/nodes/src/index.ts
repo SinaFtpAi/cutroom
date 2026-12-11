@@ -46,18 +46,17 @@ export {
   transcribeNode,
 } from './transcribe.js';
 export type { TranscribeBridgeRunner, TranscribeParams } from './transcribe.js';
+export { audioOperationFailure } from './internal/bridge-helpers.js';
+export type { BridgeRunner } from './internal/bridge-helpers.js';
 export {
   VoiceCleanParamsSchema,
-  audioOperationFailure,
   createVoiceCleanNode,
   runAudioBridgeOperation,
-  runSingleOutputBridgeOperation,
   voiceCleanNode,
 } from './voice-clean.js';
 export type {
   AudioBridgeRunOptions,
   AudioBridgeRunner,
-  SingleOutputBridgeRunOptions,
   VoiceCleanBridgeRunner,
   VoiceCleanParams,
 } from './voice-clean.js';

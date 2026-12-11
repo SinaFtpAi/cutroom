@@ -53,13 +53,18 @@ function fakeNodeKind(
   kind: string,
   inputs: Record<string, PortType>,
   outputs: Record<string, PortType>,
-  options: { version?: string; deterministic?: boolean } = {},
+  options: {
+    version?: string;
+    deterministic?: boolean;
+    optionalInputs?: Record<string, PortType>;
+  } = {},
 ): NodeKind<unknown, Record<string, PortType>> {
   return {
     kind,
     version: options.version ?? '1',
     params: z.unknown(),
     inputs,
+    ...(options.optionalInputs === undefined ? {} : { optionalInputs: options.optionalInputs }),
     outputs,
     resources: { memoryMb: 256 },
     deterministic: options.deterministic ?? true,
@@ -393,6 +398,81 @@ describe('buildPlan (P1.09)', () => {
     const error = catchCutroomError(() => samplePlan(specs));
     expect(error.finding.code).toBe('CR-E4203');
     expect(error.finding.message).toContain('"bonus"');
+  });
+
+  it('accepts a plan that omits a declared optional input port', () => {
+    // The grade node's optional matte port: a plan wiring only the
+    // required video input must build, with no matte edge.
+    const registry = new NodeKindRegistry([
+      fakeNodeKind(
+        'grade',
+        { video: 'video' },
+        { graded: 'video' },
+        {
+          optionalInputs: { matte: 'video' },
+        },
+      ),
+    ]);
+    const externalVideo = { key: 'source-a', type: 'video', sha256: 'a'.repeat(64) } as const;
+    const plan = buildPlan(
+      [{ id: 'grade-a', kind: 'grade', params: {}, inputs: { video: 'source-a' } }],
+      registry,
+      { externalAssets: [externalVideo] },
+    );
+    expect(plan.edges).toEqual([]);
+    expect(plan.targets).toEqual(['grade-a']);
+  });
+
+  it('type-checks a wired optional input and rejects a wrong type', () => {
+    const registry = new NodeKindRegistry([
+      fakeNodeKind(
+        'grade',
+        { video: 'video' },
+        { graded: 'video' },
+        {
+          optionalInputs: { matte: 'video' },
+        },
+      ),
+    ]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'grade-a',
+          kind: 'grade',
+          params: {},
+          inputs: { video: 'source-a', matte: 'matte-a' },
+        },
+      ],
+      registry,
+      {
+        externalAssets: [
+          { key: 'source-a', type: 'video', sha256: 'a'.repeat(64) },
+          { key: 'matte-a', type: 'video', sha256: 'b'.repeat(64) },
+        ],
+      },
+    );
+    expect(plan.nodes[0]?.inputs).toEqual({ video: 'source-a', matte: 'matte-a' });
+    const error = catchCutroomError(() =>
+      buildPlan(
+        [
+          {
+            id: 'grade-a',
+            kind: 'grade',
+            params: {},
+            inputs: { video: 'source-a', matte: 'matte-a' },
+          },
+        ],
+        registry,
+        {
+          externalAssets: [
+            { key: 'source-a', type: 'video', sha256: 'a'.repeat(64) },
+            { key: 'matte-a', type: 'audio', sha256: 'b'.repeat(64) },
+          ],
+        },
+      ),
+    );
+    expect(error.finding.code).toBe('CR-E4201');
+    expect(error.finding.data).toMatchObject({ node: 'grade-a', port: 'matte' });
   });
 
   it('rejects the same external asset key twice as CR-E4203', () => {

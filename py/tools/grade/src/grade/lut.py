@@ -252,7 +252,9 @@ def bake_lut(
         path: Destination ``.cube`` file (parent must exist).
         kind: Detected input colour kind.
         exposure_stops: Exposure applied in linear light before the
-            tone map (per-shot Apple Log exposure; HLG shoulder trim).
+            tone map for the whole file this bake grades (one bake is
+            one invocation, hence one shot; shots needing different
+            exposures bake separately).
         saturation: Look saturation multiplier; 1 is neutral.
         s_curve_gain: Look S-curve gain; 1 is neutral.
         warm_skin: Look warm-skin amount in 0..1.
@@ -275,7 +277,7 @@ def bake_lut(
         base = aces_tone_map(hlg_to_linear_709(rgb) * exposure) ** (1 / 2.4)
     else:
         # Apple Log: linearise, convert BT.2020 to Rec.709 primaries,
-        # expose per shot, then AgX (reel 11 night lesson 2026-11-18:
+        # expose this file, then AgX (reel 11 night lesson 2026-11-18:
         # measure first, then lift in linear light before AgX).
         linear = apple_log_to_linear(rgb) @ _BT2020_TO_709.T * exposure
         base = agx_tone_map(linear)

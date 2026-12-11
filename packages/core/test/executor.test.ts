@@ -1325,6 +1325,105 @@ describe('kill and resume (P1.10)', () => {
   }, 30_000);
 });
 
+describe('executor optional inputs', () => {
+  let testDirectory = '';
+  let editDirectory = '';
+  let workDirectory = '';
+
+  beforeEach(async () => {
+    testDirectory = await mkdtemp(join(tmpdir(), 'cutroom-executor-optional-'));
+    editDirectory = join(testDirectory, 'edit');
+    workDirectory = join(testDirectory, 'work');
+    await mkdir(editDirectory, { recursive: true });
+    await mkdir(workDirectory, { recursive: true });
+  });
+
+  afterEach(async () => {
+    await rm(testDirectory, { recursive: true, force: true });
+  });
+
+  it('resolves an optional input only when the plan wires it', async () => {
+    // The grade node's optional matte port: unwired plans execute
+    // with just the required input; wired plans hand the node the
+    // extra asset in its context inputs.
+    const seenInputPorts: string[][] = [];
+    const baseKind = fakeNodeKind(
+      'optional-fake',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+    );
+    const kind: NodeKind<unknown, Record<string, PortType>> = {
+      ...baseKind,
+      optionalInputs: { matte: 'video' },
+      execute: async (ctx: NodeContext<unknown>) => {
+        seenInputPorts.push(Object.keys(ctx.inputs).sort());
+        return baseKind.execute(ctx);
+      },
+    };
+    const registry = new NodeKindRegistry([kind]);
+    const matteExternal: ExternalAsset = {
+      key: 'matte-a',
+      type: 'video',
+      sha256: 'b'.repeat(64),
+    };
+    const matteAsset: Asset = {
+      key: matteExternal.key,
+      type: 'video',
+      path: 'matte-a',
+      sha256: matteExternal.sha256,
+      bytes: 0,
+      producedBy: { node: 'external', kind: 'external', kindVersion: '0', inputs: [] },
+    };
+    const unwiredPlan = buildPlan(
+      [
+        {
+          id: 'bare-node',
+          kind: 'optional-fake',
+          params: { nodeId: 'bare-node' },
+          inputs: { source: 'source-a' },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const wiredPlan = buildPlan(
+      [
+        {
+          id: 'wired-node',
+          kind: 'optional-fake',
+          params: { nodeId: 'wired-node' },
+          inputs: { source: 'source-a', matte: 'matte-a' },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource, matteExternal] },
+    );
+    const baseOptions = {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      noCache: true,
+    } as const;
+    const bareOutcome = await executePlan(unwiredPlan, {
+      ...baseOptions,
+      inputAssets: externalInputAssets,
+    });
+    expect(bareOutcome.exitCode).toBe(0);
+    const wiredOutcome = await executePlan(wiredPlan, {
+      ...baseOptions,
+      inputAssets: { ...externalInputAssets, 'matte-a': matteAsset },
+    });
+    expect(wiredOutcome.exitCode).toBe(0);
+    expect(seenInputPorts).toEqual([['source'], ['matte', 'source']]);
+  });
+});
+
 describe('executor validation (P1.10)', () => {
   let testDirectory = '';
   let editDirectory = '';

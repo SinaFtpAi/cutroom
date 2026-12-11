@@ -35,11 +35,14 @@ import type { GradeParams } from '../src/grade.js';
  * findings: the graded face measures about 0.21 to 0.27, below the
  * node default skin range floor of 0.35, so the node must flag it
  * and the finding luma must match an independent signalstats
- * measurement of the same box. The Done-when clause (face luma in
- * the preset range) is not claimed: passing it needs either the
- * intended Apple Log source repointed as RW-3, or a preset skin
- * range that includes the measured terrace face, which is a root
- * ruling, not a test change.
+ * measurement of the same box. The other RW-3 half is checked
+ * outright: the face box's broad-highlight level (signalstats
+ * YHIGH, not a single-pixel YMAX) must stay below the tv-range
+ * clip level of 235, so no broad area of face is clipped. The
+ * Done-when clause (face luma in the preset range) is still not
+ * claimed: passing it needs either the intended Apple Log source
+ * repointed as RW-3, or a preset skin range that includes the
+ * measured terrace face, which is a root ruling, not a test change.
  *
  * Reel 15 interim diagnostic (not P4.05 acceptance): the Done-when
  * clause asks for PSNR 38 dB on 10 frames against the stored base,
@@ -230,14 +233,18 @@ async function gradeRealClip(
 }
 
 /**
- * Measures mean luma (0..1) of the reel 11 face box at one timestamp
- * of a 720x1280 portrait clip via signalstats.
+ * Measures the reel 11 face box at one timestamp of a 720x1280
+ * portrait clip via signalstats: mean luma and the broad-highlight
+ * level (YHIGH), both normalised to 0..1. YHIGH, not the
+ * single-pixel YMAX, is the clipped-highlight signal: one bright
+ * pixel in the box says nothing about the face, while YHIGH at the
+ * tv-range ceiling means a broad area of face is clipped.
  *
  * @param path - Graded clip to measure.
  * @param timestampSeconds - Frame time inside the clip.
- * @returns The face box mean luma.
+ * @returns The face box mean luma and broad-highlight level.
  */
-function measureFaceLuma(path: string, timestampSeconds: number): number {
+function measureFaceStats(path: string, timestampSeconds: number): { luma: number; yHigh: number } {
   const stdout = runMediaTool('ffmpeg', [
     '-nostdin',
     '-v',
@@ -255,9 +262,14 @@ function measureFaceLuma(path: string, timestampSeconds: number): number {
     'null',
     '-',
   ]);
-  const match = /lavfi\.signalstats\.YAVG=([0-9.]+)/.exec(stdout);
-  expect(match, `no YAVG in signalstats output for ${path}`).not.toBeNull();
-  return Number(match?.[1] ?? '0') / 255;
+  const lumaMatch = /lavfi\.signalstats\.YAVG=([0-9.]+)/.exec(stdout);
+  expect(lumaMatch, `no YAVG in signalstats output for ${path}`).not.toBeNull();
+  const yHighMatch = /lavfi\.signalstats\.YHIGH=([0-9.]+)/.exec(stdout);
+  expect(yHighMatch, `no YHIGH in signalstats output for ${path}`).not.toBeNull();
+  return {
+    luma: Number(lumaMatch?.[1] ?? '0') / 255,
+    yHigh: Number(yHighMatch?.[1] ?? '0') / 255,
+  };
 }
 
 /** Stored camera row shape read from reel 15 `edit/camera.json`. */
@@ -363,13 +375,23 @@ describe('grade node on real footage (@real)', () => {
         trimClip(reel11Source, startSeconds, 1.2, 720, trimPath);
         const { findings, gradedPath, runDir } = await gradeRealClip(params, trimPath);
         try {
-          const luma = measureFaceLuma(gradedPath, 0.5);
-          measured.push(`${String(startSeconds)}s:${luma.toFixed(3)}`);
+          const faceStats = measureFaceStats(gradedPath, 0.5);
+          const luma = faceStats.luma;
+          measured.push(
+            `${String(startSeconds)}s:luma ${luma.toFixed(3)} yhigh ${faceStats.yHigh.toFixed(3)}`,
+          );
           expect(
             luma,
             `reel 11 graded face luma at ${String(startSeconds)} s: ${measured.join(', ')}`,
           ).toBeGreaterThanOrEqual(REEL11_FACE_LUMA_MIN);
           expect(luma).toBeLessThan(REEL11_FACE_LUMA_MAX);
+          // RW-3's no-clipped-highlights half: the broad-highlight
+          // level stays under the tv-range clip level (235/255), so
+          // no broad area of the measured face is clipped.
+          expect(
+            faceStats.yHigh,
+            `reel 11 face broad highlights clipped at ${String(startSeconds)} s: ${measured.join(', ')}`,
+          ).toBeLessThan(235 / 255);
           // The node's own skin check ran over the face box: one
           // CR-W3401 per sampled timestamp (10/50/90 percent of the
           // 1.2 s clip), each reporting a luma that agrees with the
@@ -384,6 +406,7 @@ describe('grade node on real footage (@real)', () => {
             expect(finding.data?.skinLumaMin).toBe(0.35);
             expect(finding.data?.skinLumaMax).toBe(0.75);
             expect(finding.data?.region).toEqual(REEL11_FACE_REGION);
+            expect(finding.data?.regionSource).toBe('skinRegion');
             const findingLuma = finding.data?.skinLuma;
             expect(typeof findingLuma).toBe('number');
             if (typeof findingLuma === 'number') {

@@ -95,6 +95,15 @@ export interface NodeKind<P, O extends Record<string, PortType>> {
   version: string;
   params: ZodType<P>;
   inputs: Record<string, PortType>;
+  /**
+   * Input ports a plan may wire or omit. A wired optional port is
+   * type-checked and hashed into the cache key like a required one;
+   * an omitted one is simply absent from the node's context inputs.
+   * The grade node's matte port is the first user (task P4.05): the
+   * skin region comes from the matte when a caller wires one, and
+   * from the centre box when none does.
+   */
+  optionalInputs?: Record<string, PortType>;
   outputs: O;
   resources: {
     heavy?: boolean;
@@ -684,7 +693,9 @@ export function buildPlan(
   const edgeKeys = new Set<string>();
   for (const { spec, kind: kindDefinition } of nodeById.values()) {
     for (const wiredPort of Object.keys(spec.inputs)) {
-      if (!(wiredPort in kindDefinition.inputs)) {
+      const isRequired = wiredPort in kindDefinition.inputs;
+      const isOptional = wiredPort in (kindDefinition.optionalInputs ?? {});
+      if (!isRequired && !isOptional) {
         throw graphPlanInvalidError(
           `Node "${spec.id}" wires unknown input port "${wiredPort}" that kind "${spec.kind}" does not declare.`,
           `Remove "${wiredPort}" from node "${spec.id}", or add it to the inputs of kind "${spec.kind}".`,
@@ -693,9 +704,25 @@ export function buildPlan(
         );
       }
     }
-    for (const [portName, expectedType] of Object.entries(kindDefinition.inputs)) {
+    // Required ports come first, then wired optional ports: both are
+    // type-checked the same way, but an omitted optional port (the
+    // grade node's matte when no caller wires one) is not an error.
+    const declaredPorts: { portName: string; expectedType: PortType; required: boolean }[] = [
+      ...Object.entries(kindDefinition.inputs).map(([portName, expectedType]) => ({
+        portName,
+        expectedType,
+        required: true,
+      })),
+      ...Object.entries(kindDefinition.optionalInputs ?? {})
+        .filter(([portName]) => portName in spec.inputs)
+        .map(([portName, expectedType]) => ({ portName, expectedType, required: false })),
+    ];
+    for (const { portName, expectedType, required } of declaredPorts) {
       const assetKey = spec.inputs[portName];
       if (assetKey === undefined) {
+        if (!required) {
+          continue;
+        }
         throw graphPlanInvalidError(
           `Node "${spec.id}" does not wire its required input "${portName}".`,
           `Wire input "${portName}" of node "${spec.id}" to an asset of type ${expectedType}.`,
@@ -1261,7 +1288,14 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
     // snapshot key is rebuilt, so an unchanged node reproduces its
     // previous key exactly. A missing hash means an ancestor will
     // produce it, and the honest key is then the previous one.
-    const sortedPortNames = Object.keys(kindDefinition.inputs).sort(compareStrings);
+    // Wired optional ports hash too: adding a matte input must
+    // change the grade node's key, omitting it must not.
+    const sortedPortNames = [
+      ...Object.keys(kindDefinition.inputs),
+      ...Object.keys(kindDefinition.optionalInputs ?? {}).filter(
+        (portName) => portName in spec.inputs,
+      ),
+    ].sort(compareStrings);
     const currentInputHashList: string[] = [];
     let allInputHashesKnown = true;
     for (const portName of sortedPortNames) {

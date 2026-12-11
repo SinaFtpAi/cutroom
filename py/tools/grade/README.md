@@ -21,7 +21,9 @@ Behaviour notes:
   unless the preset forces it off (2026-11-04).
 - `exposureStops` is linear-light exposure before the tone map and
   applies only to the HLG and Apple Log bases; Rec.709 input is
-  already display-referred, so the value is ignored there.
+  already display-referred, so the value is ignored there. It is a
+  whole-file scalar: one invocation grades one file (one shot), so
+  shots needing different exposures are separate grade calls.
 - A bare S-Log or V-Log hint (no Apple Log tag) is undetectable and
   fails with `CR-E3401` instead of silently grading as Rec.709.
 - The numeric look (`saturation`, `sCurveGain`, `warmSkin`,
@@ -33,11 +35,19 @@ Behaviour notes:
   the compiler passes through whichever keys a preset sets; keys a
   preset omits fall back to the node defaults (neutral look, skin
   range 0.35 to 0.75, centre-box skin region).
-- The matte skin region is bridge-only in v0: the grade node wires
-  only its `video` input, and this tool accepts an optional
-  `matte` bridge input for direct callers. When a matte is given,
-  the region is re-derived from the matte at every sampled
-  timestamp (10/50/90 percent), so camera drift cannot stale it.
+- The grade node declares an optional `matte` input port and this
+  tool accepts the matching optional `matte` bridge input. When a
+  matte is given, the region is re-derived from the matte at every
+  sampled timestamp (10/50/90 percent), so camera drift cannot
+  stale it; each `CR-W3401` finding stamps `regionSource`
+  (`skinRegion`, `matte` or `centreBox`, plus `matteFallback` when
+  an empty matte degraded to the centre box). The compiler's
+  declared graph does not wire the port yet (matte runs after grade
+  there); pipeline timing is P4.07/P4.08 work.
+- A preset `lut` path is read exactly as given by this tool; the
+  compiler resolves a relative preset path against the edit folder
+  before the node ever sees it, so the bridge never depends on its
+  own working directory.
 - Finding codes `CR-E3401`, `CR-E3402`, `CR-E3403`, `CR-W3401` and
   `CR-W3402` are registered in
   `packages/core/src/findings/registry.ts` with generated pages

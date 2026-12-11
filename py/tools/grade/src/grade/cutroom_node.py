@@ -123,10 +123,12 @@ class GradeRequest(BaseModel):
         warm_skin: Warm midtone amount 0..1. Serialized as
             ``warmSkin``.
         exposure_stops: Linear-light exposure before the tone map
-            (per-shot Apple Log exposure); applies to HLG and Apple
-            Log only and is ignored for Rec.709 input, which is
-            already display-referred. Serialized as
-            ``exposureStops``.
+            for this one invocation; applies to HLG and Apple Log
+            only and is ignored for Rec.709 input, which is already
+            display-referred. Serialized as ``exposureStops``. One
+            invocation grades one file (one shot): a reel whose
+            shots need different exposures grades each shot with its
+            own call, because this scalar is whole-file.
         denoise: Light 16-bit denoise before grading: ``auto`` for
             the per-kind default (on for Apple Log, off otherwise),
             ``on`` or ``off`` to force it.
@@ -233,7 +235,9 @@ def _skin_findings(
         matte_path: Optional matte input for the region geometry.
 
     Returns:
-        One CR-W3401 warning per out-of-range sample.
+        One CR-W3401 warning per out-of-range sample, each stamped
+        with ``regionSource`` (and ``matteFallback`` when an empty
+        matte degraded the region to the centre box).
     """
     if not params.skin_check:
         return []
@@ -244,13 +248,20 @@ def _skin_findings(
     findings: list[Finding] = []
     matte_fallback_warned = False
     for timestamp in timestamps:
+        # region_source names what chose the region so the finding
+        # data alone explains the measurement; matte_fallback marks
+        # the degraded centre-box case that used to be log-only.
+        region_source = "centreBox"
+        matte_fallback = False
         if params.skin_region is not None:
             region = params.skin_region.as_tuple()
+            region_source = "skinRegion"
         elif matte_path is not None:
             try:
                 region = skin_region_from_matte(
                     matte_path, timestamp, source_metadata.width, source_metadata.height
                 )
+                region_source = "matte"
             except ValueError:
                 # An empty or unreadable matte frame must not fail a
                 # finished grade; measure the centre box instead, and
@@ -263,6 +274,7 @@ def _skin_findings(
                     )
                     matte_fallback_warned = True
                 region = CENTRE_SKIN_REGION
+                matte_fallback = True
         else:
             region = CENTRE_SKIN_REGION
         region_data = {"x": region[0], "y": region[1], "width": region[2], "height": region[3]}
@@ -290,6 +302,8 @@ def _skin_findings(
                         "skinLumaMax": params.skin_luma_max,
                         "timestampSeconds": round(timestamp, 6),
                         "region": region_data,
+                        "regionSource": region_source,
+                        **({"matteFallback": True} if matte_fallback else {}),
                     },
                 )
             )

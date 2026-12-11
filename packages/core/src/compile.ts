@@ -982,15 +982,41 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         gapFrames: durationPairToFrames(cut.gap_s, rate),
         joinFadeFrames: durationToFrames(cut.join_fade_s, rate),
       };
-    case 'grade':
+    case 'grade': {
       // Pass through only the numeric look keys the resolved preset
       // actually sets: an absent key must keep the grade node's own
       // default (neutral look, default skin range) instead of
       // arriving as an explicit undefined the node schema would
       // reject, and a set key reaches the node unchanged.
+      //
+      // A preset may set only one skin bound; the other side inherits
+      // the grade node's default range (0.35 to 0.75, mirrored in
+      // packages/nodes/src/grade.ts). A lone bound past the opposite
+      // default passes the preset refine (which only compares two
+      // bounds the preset itself set) and would fail late against
+      // the node schema, so the effective range is checked here,
+      // where compile errors belong.
+      const effectiveSkinLumaMin = grade.skin_luma_min ?? 0.35;
+      const effectiveSkinLumaMax = grade.skin_luma_max ?? 0.75;
+      if (effectiveSkinLumaMin > effectiveSkinLumaMax) {
+        const loneBoundIsMin =
+          grade.skin_luma_min !== undefined && grade.skin_luma_max === undefined;
+        throw compileError(
+          `Preset grade skin range ${String(effectiveSkinLumaMin)} to ${String(effectiveSkinLumaMax)} is inverted against the grade node defaults.`,
+          loneBoundIsMin
+            ? 'Set grade.skin_luma_min at or below 0.75, or set grade.skin_luma_max above it, in the preset.'
+            : 'Set grade.skin_luma_max at or above 0.35, or set grade.skin_luma_min below it, in the preset.',
+          loneBoundIsMin ? 'grade.skin_luma_min' : 'grade.skin_luma_max',
+          { skinLumaMin: effectiveSkinLumaMin, skinLumaMax: effectiveSkinLumaMax },
+        );
+      }
       return {
         input: grade.input,
-        lut: grade.lut,
+        // A relative preset lut resolves against the edit folder,
+        // like sources, script and choices: CompileOptions carries
+        // no preset file location, and a verbatim relative path
+        // would be read against the bridge process cwd instead.
+        lut: grade.lut === null ? null : resolveEditPath(editDir, grade.lut),
         look: grade.look,
         skinCheck: grade.skin_check,
         ...(grade.saturation === undefined ? {} : { saturation: grade.saturation }),
@@ -1002,6 +1028,7 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         ...(grade.skin_luma_max === undefined ? {} : { skinLumaMax: grade.skin_luma_max }),
         ...(grade.skin_region === undefined ? {} : { skinRegion: grade.skin_region }),
       };
+    }
     case 'base':
       return {
         format: {

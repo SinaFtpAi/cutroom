@@ -192,6 +192,9 @@ describe('grade node kind', () => {
     expect(gradeNode.kind).toBe('grade');
     expect(gradeNode.version).toBe('1');
     expect(gradeNode.inputs).toEqual({ video: 'video' });
+    // The matte port is optional: plans without a matte still run,
+    // and a wired matte reaches the bridge as its own input.
+    expect(gradeNode.optionalInputs).toEqual({ matte: 'video' });
     expect(gradeNode.outputs).toEqual({ graded: 'video' });
     expect(gradeNode.resources.heavy).toBe(true);
     // CPU-only tool: declaring gpu would take the machine GPU lock
@@ -251,6 +254,40 @@ describe('grade node kind', () => {
       kindVersion: '1',
       inputs: ['input-asset-key'],
     });
+  });
+
+  it('forwards a wired matte input to the bridge and stamps its key', async () => {
+    const input = fakeInputAsset();
+    const mattePath = join(tempDirectory, 'matte.mp4');
+    writeFileSync(mattePath, 'matte-bytes');
+    const matteAsset: Asset = {
+      key: 'matte-asset-key',
+      type: 'video',
+      path: mattePath,
+      sha256: 'c'.repeat(64),
+      bytes: 11,
+      producedBy: { node: 'matte', kind: 'matte', kindVersion: '1', inputs: [] },
+    };
+    const params = GradeParamsSchema.parse({ skinCheck: true });
+    const { context } = fakeContext(params, { video: input, matte: matteAsset });
+    const calls: RunBridgeOptions[] = [];
+    const runner = (options: RunBridgeOptions): Promise<BridgeResponse> => {
+      calls.push(options);
+      writeFileSync(join(options.outDir, 'graded.mp4'), 'graded-video-bytes');
+      return Promise.resolve({
+        protocol: 1,
+        ok: true,
+        outputs: { graded: join(options.outDir, 'graded.mp4') },
+        findings: [],
+        tool_version: '0.1.0',
+      });
+    };
+
+    const assets = await createGradeNode(runner).execute(context);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.inputs).toEqual({ video: input.path, matte: mattePath });
+    expect(assets.graded.producedBy.inputs).toEqual(['input-asset-key', 'matte-asset-key']);
   });
 
   it('throws the tool error finding when the grade operation fails', async () => {

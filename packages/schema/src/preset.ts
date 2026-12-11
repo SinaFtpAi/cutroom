@@ -230,7 +230,9 @@ export const GradePresetSchema = z
       .describe('Input colour space of the footage, such as auto to detect it.'),
     lut: z
       .union([PathSchema, z.null()])
-      .describe('Optional LUT file path, or null when no LUT is applied.'),
+      .describe(
+        'Optional LUT file path, or null when no LUT is applied. A relative path resolves against the edit folder at compile time, like other edit paths; an absolute path passes through unchanged.',
+      ),
     look: z
       .union([z.string().trim().min(1), z.null()])
       .describe('Optional named look to apply, or null for no look.'),

@@ -2,9 +2,8 @@ import { runBridgeNode } from '@cutroom/bridge';
 import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
 import { z } from 'zod';
 
-import { processFailure } from './internal/bridge-helpers.js';
-import type { AudioBridgeRunner } from './voice-clean.js';
-import { runSingleOutputBridgeOperation } from './voice-clean.js';
+import type { BridgeRunner } from './internal/bridge-helpers.js';
+import { processFailure, runSingleOutputBridgeOperation } from './internal/bridge-helpers.js';
 
 /**
  * The `grade` node kind (task P4.05): a thin bridge caller that runs
@@ -21,13 +20,22 @@ import { runSingleOutputBridgeOperation } from './voice-clean.js';
  * is a pure point operation plus one encode, so the kind promises
  * byte-identical outputs across runs.
  *
- * The matte skin region is bridge-only in v0: this kind wires only
- * the `video` input (node-kind inputs are all required, so an
- * optional matte port cannot be declared yet), and the Python
- * tool accepts an optional `matte` bridge input that direct bridge
- * callers may supply. Wiring an optional matte port for the node
- * waits on graph support for optional inputs (see the lane ledger
- * proposal).
+ * The matte skin region rides the optional `matte` input port: a
+ * plan that wires a matte asset gets its head box as the skin
+ * region (the Python tool re-derives it per sampled timestamp and
+ * stamps `regionSource` into each `CR-W3401` finding); a plan that
+ * omits it measures the explicit `skinRegion` param or the centre
+ * box. The compiler's declared graph still runs matte after grade,
+ * so no compiled plan wires the port yet; wiring it into the
+ * pipeline order is P4.07/P4.08 work, not a node change.
+ *
+ * One node execution grades one file (one shot): `exposureStops`
+ * is a whole-file scalar, so shots needing different exposures are
+ * separate grade executions, never one blended value.
+ *
+ * A relative `lut` path resolves in the compiler against the edit
+ * folder (like sources and choices); the node and the bridge read
+ * the path they are given, never their own working directory.
  */
 
 /**
@@ -90,7 +98,11 @@ export type SkinRegion = z.infer<typeof SkinRegionSchema>;
  * `exposureStops` applies only to
  * the HLG and Apple Log technical bases (linear-light exposure
  * before the tone map); Rec.709 input is already display-referred,
- * so a non-zero exposure there is ignored by design.
+ * so a non-zero exposure there is ignored by design. It is one
+ * whole-file value for this one execution (one shot per grade);
+ * per-shot exposure on a multi-shot reel means one grade execution
+ * per shot, because neither the preset, the compiler nor this node
+ * carries a per-segment exposure list.
  */
 export const GradeParamsSchema = z
   .strictObject({
@@ -131,7 +143,7 @@ export type GradeParams = z.infer<typeof GradeParamsSchema>;
  * default, or a fake in tests so the node's mapping can be exercised
  * without spawning Python.
  */
-export type GradeBridgeRunner = AudioBridgeRunner;
+export type GradeBridgeRunner = BridgeRunner;
 
 /**
  * Creates the `grade` node kind around one bridge runner.
@@ -153,6 +165,11 @@ export function createGradeNode(
     version: GRADE_NODE_VERSION,
     params: GradeParamsSchema,
     inputs: { video: 'video' },
+    // Optional matte: when a plan wires one, the skin check reads
+    // its head box; when it omits one, the skinRegion param or the
+    // centre box applies. Declaring it optional (not required)
+    // keeps every existing plan valid.
+    optionalInputs: { matte: 'video' },
     outputs: { graded: 'video' },
     // No gpu declaration: the tool is CPU-only ffmpeg plus numpy, so
     // taking the machine GPU lock would block real GPU work for the
@@ -168,9 +185,13 @@ export function createGradeNode(
           { reason: 'missing-input', input: 'video' },
         );
       }
+      const matte: Asset | undefined = ctx.inputs.matte;
       // The shared single-output helper forwards findings and log
       // lines, throws the tool's first error on failure, and hashes
       // and stamps the graded file here (streamed, constitution C9).
+      // A wired matte travels as the bridge's optional `matte`
+      // input and joins the stamped provenance inputs, so runs
+      // with and without one never share a cache identity.
       const graded = await runSingleOutputBridgeOperation({
         tool: 'grade',
         operation: 'grade',
@@ -179,6 +200,7 @@ export function createGradeNode(
         outputType: 'video',
         params: { ...ctx.params },
         input: video,
+        ...(matte === undefined ? {} : { additionalInputs: { matte } }),
         outDir: ctx.outDir,
         tmpDir: ctx.tmpDir,
         signal: ctx.signal,

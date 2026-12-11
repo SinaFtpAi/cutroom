@@ -9,9 +9,11 @@ ffmpeg in a pytest temp directory.
 
 import shutil
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from grade.pipeline import _is_four_k
 from grade.probe import (
     ColorMetadata,
     InputColourError,
@@ -269,3 +271,54 @@ def test_skin_region_from_matte_boxes_the_head(tmp_path: Path) -> None:
     assert 0.09 < region[1] < 0.13
     assert region[0] + region[2] <= 1.0
     assert region[1] + region[3] <= 1.0
+
+
+@needs_ffmpeg
+def test_probe_rotated_source_reports_display_dimensions(tmp_path: Path) -> None:
+    """A quarter-turn source probes at its display (autorotated) size.
+
+    The coded frame is 128x64 landscape; a -90 display matrix makes
+    ffmpeg decode it as 64x128 portrait, which is what the grade
+    encode produces and what skin crops and the 4K thread rule must
+    judge. Current ffmpeg writes a display matrix only from an input
+    ``-display_rotation`` during a stream-copy remux (the ingest
+    test's pattern).
+
+    Args:
+        tmp_path: Pytest temp directory for the rotated fixture.
+    """
+    scratch = tmp_path / "rotation-scratch.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi",
+            "-i", "color=c=#808080:s=128x64:r=25:d=0.4",
+            "-vf",
+            "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-y", str(scratch),
+        ],
+        capture_output=True, check=True,
+    )
+    rotated = tmp_path / "rotated.mov"
+    subprocess.run(
+        [
+            "ffmpeg", "-nostdin", "-v", "error", "-y",
+            "-display_rotation:v:0", "-90", "-i", str(scratch),
+            "-c", "copy", str(rotated),
+        ],
+        capture_output=True, check=True,
+    )
+    meta = probe_color(rotated)
+    assert (meta.width, meta.height) == (64, 128)
+    assert meta.rotation == 270
+
+
+def test_four_k_thread_rule_judges_display_dimensions() -> None:
+    """The 2-thread 4K rule reads display dims, matching the encode.
+
+    A quarter-turn QHD frame displays as 1440x2560 (height over the
+    2160 line) even though its coded landscape form reads 2560x1440.
+    """
+    display = replace(_metadata("bt709", {}), width=1440, height=2560)
+    coded = replace(_metadata("bt709", {}), width=2560, height=1440)
+    assert _is_four_k(display) is True
+    assert _is_four_k(coded) is False

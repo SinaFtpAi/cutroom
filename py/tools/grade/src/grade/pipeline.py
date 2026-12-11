@@ -38,7 +38,12 @@ base render downstream re-encodes from this picture."""
 
 
 def _is_four_k(metadata: ColorMetadata) -> bool:
-    """Apply the machine 4K rule: width 3840 or height 2160 forces 2 threads."""
+    """Apply the machine 4K rule: width 3840 or height 2160 forces 2 threads.
+
+    The metadata carries display dimensions (probe applies rotation),
+    matching the autorotated decode this encode runs, so a
+    quarter-turn source is judged at the size actually decoded.
+    """
     return metadata.width >= 3840 or metadata.height >= 2160
 
 
