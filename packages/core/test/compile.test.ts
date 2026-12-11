@@ -1190,6 +1190,76 @@ describe('compile declared shape choices', () => {
     expect(findingError.location?.keyPath).toBe('segments[0].shots[1].at');
   });
 
+  it('refuses segments from a second source at compile time (finding 6)', () => {
+    // The captions words port is wired from the first source only, so
+    // a segment from source B would lose its words after transcription
+    // already ran. Compile refuses where lint sees it.
+    const data = storyEditData();
+    data.sources = [
+      { id: 'A', path: 'footage/a.mov' },
+      { id: 'B', path: 'footage/b.mov' },
+    ];
+    data.segments = [
+      { id: 'L01', source: 'A', in: 0, out: 1 },
+      { id: 'L02', source: 'B', in: 0, out: 1 },
+    ];
+    const edit = EditSchema.parse(data);
+    const findingError = expectFindingCode(
+      () =>
+        compile(edit, resolveExamplePreset('examples/story-min'), {
+          editDir: '/tmp/cutroom-compile-test',
+        }),
+      'CR-E4601',
+    );
+    expect(findingError.data).toMatchObject({
+      segmentId: 'L02',
+      sourceId: 'B',
+      wordsSourceId: 'A',
+      reason: 'words-source-mismatch',
+    });
+  });
+
+  it('refuses a beyond-base camera anchor while the base preset anchor still compiles (finding 7)', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    // The base preset's own anchor compiles (and `run` warns CR-W4309
+    // under it); the camera work lands with the head-track node.
+    expect(() => compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' })).not.toThrow();
+    const cameraPreset = resolved.value.camera;
+    if (cameraPreset === undefined) {
+      throw new Error('story-min preset must carry a camera section');
+    }
+    const preset = {
+      ...resolved,
+      value: { ...resolved.value, camera: { ...cameraPreset, anchor: 'head' } },
+      origin: { ...resolved.origin, 'camera.anchor': 'sina/story' },
+    };
+    const findingError = expectFindingCode(
+      () => compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('camera.anchor');
+    expect(findingError.data).toMatchObject({ reason: 'camera-anchor-not-centre' });
+  });
+
+  it('refuses caption overrides naming an unknown segment (finding 9)', () => {
+    const data = storyEditData();
+    data.captions = { overrides: { L99: [[2, 'typo caption']] } };
+    const edit = EditSchema.parse(data);
+    const findingError = expectFindingCode(
+      () =>
+        compile(edit, resolveExamplePreset('examples/story-min'), {
+          editDir: '/tmp/cutroom-compile-test',
+        }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('captions.overrides');
+    expect(findingError.data).toMatchObject({
+      unknownSegmentIds: ['L99'],
+      reason: 'caption-override-unknown-segment',
+    });
+  });
+
   it('refuses an export profile the final encode does not implement', () => {
     const edit = EditSchema.parse(storyEditData());
     const resolved = resolveExamplePreset('examples/story-min');
@@ -1274,9 +1344,13 @@ describe('compile declared shape choices', () => {
       { id: 'A', path: 'footage/a.mov' },
       { id: 'B', path: 'footage/b.mov' },
     ];
+    // Segments stay on the first source here: a segment from source B
+    // now refuses at compile time (words-source mismatch, finding 6,
+    // pinned below), while per-source expansion is about the declared
+    // sources becoming ingest/transcribe/align nodes.
     data.segments = [
       { id: 'L01', source: 'A', in: 0, out: 1 },
-      { id: 'L02', source: 'B', in: 0, out: 1 },
+      { id: 'L02', source: 'A', in: 0, out: 1 },
     ];
     const edit = EditSchema.parse(data);
     const plan = compile(edit, resolveExamplePreset('examples/story-min'), {

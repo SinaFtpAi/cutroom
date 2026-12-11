@@ -20,6 +20,18 @@ import { pipeline } from 'node:stream/promises';
 export const DURATION_DECIMALS = 6;
 
 /**
+ * Formats seconds for an ffmpeg trim value at microsecond precision, so
+ * every node and CLI command spells trim times alike (fix round, finding
+ * 14: this lived as a private copy in `render.ts` and `cut-reel.ts`).
+ *
+ * @param seconds - Seconds to format.
+ * @returns The seconds text.
+ */
+export function secondsText(seconds: number): string {
+  return seconds.toFixed(DURATION_DECIMALS);
+}
+
+/**
  * Names the temp sibling a write goes to: same directory (so the
  * rename stays on one filesystem), marked `.tmp` and pid-stamped so
  * parallel encodes cannot share a temp file.

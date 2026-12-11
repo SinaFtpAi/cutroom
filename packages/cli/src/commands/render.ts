@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { CutroomError, FileLocks, finding, frameToSeconds, toFrame } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
 import { probeMedia, run } from '@cutroom/media';
+import { secondsText } from '@cutroom/nodes';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { locateEditTarget } from './lint.js';
@@ -202,6 +203,23 @@ export async function renderCommand(
   const probe = await probeMedia(finalPath, {
     ...(context.signal === undefined ? {} : { signal: context.signal }),
   });
+  // Probe findings surface instead of being ignored (fix round, finding
+  // 12): a corrupt final must refuse naming the probe problem, never
+  // fall back to a guessed rate that mistimes the audio trim.
+  if (probe.frameRate === null) {
+    return {
+      command,
+      findings: [
+        ...probe.findings,
+        finding(INVALID_MEDIA_CODE, {
+          message: `The final video frame rate could not be read: ${finalPath}.`,
+          hint: 'Check the final is a complete media file, or re-render it with cutroom run, then run again.',
+          location: { file: finalPath },
+          data: { path: finalPath, reason: 'unknown-frame-rate' },
+        }),
+      ],
+    };
+  }
   const totalFrames = Number(probe.durationFrames);
   if (endFrame > totalFrames) {
     return {
@@ -216,7 +234,7 @@ export async function renderCommand(
       ],
     };
   }
-  const frameRate = probe.frameRate ?? { num: 30, den: 1 };
+  const frameRate = probe.frameRate;
   const startSeconds = frameToSeconds(toFrame(startFrame), frameRate);
   const endSeconds = frameToSeconds(toFrame(endFrame), frameRate);
   const outputPath = join(rendersDir, `render-${String(startFrame)}-${String(endFrame)}.mp4`);
@@ -301,14 +319,4 @@ export async function renderCommand(
     findings: [],
     humanLines: [`Rendered frames ${String(startFrame)}-${String(endFrame)} to ${outputPath}`],
   };
-}
-
-/**
- * Formats seconds for an ffmpeg trim value at microsecond precision.
- *
- * @param seconds - Seconds to format.
- * @returns The formatted value.
- */
-function secondsText(seconds: number): string {
-  return seconds.toFixed(6);
 }

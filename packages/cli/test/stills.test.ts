@@ -93,6 +93,31 @@ beforeAll(() => {
     { encoding: 'utf8', timeout: 120_000 },
   );
   expect(run.status, `fixture final failed: ${run.stderr}`).toBe(0);
+  // Fix round, finding 15: cut/anchor stills refuse without a measured
+  // timeline, so the shared fixture carries one matching the declared
+  // spans (L01 source frames 0-30, L02 36-60 at 30 fps).
+  const planned = (id: string, inFrame: number, outFrame: number): PlannedSegment => ({
+    id,
+    source: 'A',
+    sourcePath: 'footage/fixture.mov',
+    inFrame,
+    outFrame,
+    inSeconds: inFrame / 30,
+    outSeconds: outFrame / 30,
+    inPinned: false,
+    outPinned: false,
+    firstOnsetSeconds: inFrame / 30,
+    lastOffsetSeconds: outFrame / 30,
+    windowStartFrame: inFrame,
+    windowEndFrame: outFrame,
+    skipBeforeFrames: 0,
+    skipAfterFrames: 0,
+  });
+  const measured = buildCutTimeline([planned('L01', 0, 30), planned('L02', 36, 60)], {
+    num: 30,
+    den: 1,
+  });
+  writeTextFile(join(editDir, 'edit/timeline.json'), `${JSON.stringify(measured)}\n`);
 }, 180_000);
 
 afterAll(() => {
@@ -189,6 +214,11 @@ describe('cutroom stills (P3.09)', () => {
       const { copyFileSync, mkdirSync } = await import('node:fs');
       mkdirSync(join(bareDir, 'renders'), { recursive: true });
       copyFileSync(join(editDir, 'renders/final.mp4'), join(bareDir, 'renders/final.mp4'));
+      // A measured timeline must sit beside the final, or anchor
+      // resolution refuses earlier for its absence (finding 15); this
+      // test pins the no-markers refusal behind it.
+      mkdirSync(join(bareDir, 'edit'), { recursive: true });
+      copyFileSync(join(editDir, 'edit/timeline.json'), join(bareDir, 'edit/timeline.json'));
       let stdout = '';
       const exitCode = await runCli(['stills', '--json', bareDir, '--at', 'anchor'], {
         writeOut: (text: string): void => {
@@ -285,6 +315,76 @@ describe('cutroom stills (P3.09)', () => {
       // source frame 45 sits 9 frames into measured L02 (36-56), so
       // timeline frame 29 (declared would be 39).
       expect(stills.map((still) => still.frame)).toEqual([20, 29]);
+    } finally {
+      removeTempDir(bareDir);
+    }
+  }, 180_000);
+
+  it('refuses cut stills when no measured timeline sits beside the final (finding 15)', async () => {
+    const bareDir = makeTempDir('cutroom-stills-no-timeline-');
+    try {
+      writeWorkspaceFixture(bareDir);
+      mkdirSync(join(bareDir, 'renders'), { recursive: true });
+      copyFileSync(join(editDir, 'renders/final.mp4'), join(bareDir, 'renders/final.mp4'));
+      let stdout = '';
+      const exitCode = await runCli(['stills', '--json', bareDir, '--at', 'cut'], {
+        writeOut: (text: string): void => {
+          stdout += text;
+        },
+        writeErr: (): void => undefined,
+        cwd: bareDir,
+        env: {},
+        isTTY: false,
+      });
+      expect(exitCode).toBe(1);
+      const findings = parseEnvelopeJson(stdout).findings;
+      expect(findings[0]?.code).toBe('CR-E3003');
+      expect(findings[0]?.data).toMatchObject({ reason: 'missing-measured-timeline' });
+    } finally {
+      removeTempDir(bareDir);
+    }
+  }, 180_000);
+
+  it('refuses a final with no readable frame rate instead of guessing one (finding 12)', async () => {
+    const bareDir = makeTempDir('cutroom-stills-corrupt-');
+    try {
+      writeWorkspaceFixture(bareDir);
+      mkdirSync(join(bareDir, 'renders'), { recursive: true });
+      // An audio-only final probes cleanly but carries no frame rate:
+      // the fallback used to guess the preset rate and mistime stills.
+      const generated = spawnSync(
+        'ffmpeg',
+        [
+          '-nostdin',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=frequency=440:sample_rate=48000:duration=2',
+          '-c:a',
+          'aac',
+          join(bareDir, 'renders/final.mp4'),
+        ],
+        { encoding: 'utf8', timeout: 120_000 },
+      );
+      expect(generated.status, generated.stderr).toBe(0);
+      let stdout = '';
+      const exitCode = await runCli(['stills', '--json', bareDir, '--at', '0.5'], {
+        writeOut: (text: string): void => {
+          stdout += text;
+        },
+        writeErr: (): void => undefined,
+        cwd: bareDir,
+        env: {},
+        isTTY: false,
+      });
+      expect(exitCode).toBe(1);
+      const findings = parseEnvelopeJson(stdout).findings;
+      expect(findings.map((item) => item.code)).toContain('CR-E3003');
+      expect(findings.at(-1)?.data).toMatchObject({ reason: 'unknown-frame-rate' });
     } finally {
       removeTempDir(bareDir);
     }

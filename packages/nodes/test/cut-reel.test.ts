@@ -7,7 +7,12 @@ import type { Asset, Finding, NodeContext } from '@cutroom/core';
 import { probeMedia } from '@cutroom/media';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { CutReelParamsSchema, buildCutReelArgs, createCutReelNode } from '../src/cut-reel.js';
+import {
+  CutReelParamsSchema,
+  buildCutReelClipArgs,
+  buildCutReelConcatArgs,
+  createCutReelNode,
+} from '../src/cut-reel.js';
 import type { CutReelParams } from '../src/cut-reel.js';
 import { buildCutTimeline } from '../src/cut-plan.js';
 import type { PlannedSegment } from '../src/cut-plan.js';
@@ -169,25 +174,32 @@ function plannedSegment(
 }
 
 describe('cut-reel node (fix round, finding 1)', () => {
-  it('builds one input per distinct source and a frame-trimmed concat graph', () => {
-    const args = buildCutReelArgs({
-      clips: [
-        { sourcePath: 'a.mp4', startFrame: 15, endFrame: 45 },
-        { sourcePath: 'b.mp4', startFrame: 30, endFrame: 60 },
-        { sourcePath: 'a.mp4', startFrame: 90, endFrame: 105 },
-      ],
+  it('builds one single-input clip trim and a stream-copy concat join (finding 8)', () => {
+    // One ffmpeg invocation per clip with exactly one input, so only
+    // one source decodes at a time under the declared single decoder;
+    // the join copies packets through the concat demuxer.
+    const clipArgs = buildCutReelClipArgs({
+      clip: { sourcePath: 'b.mp4', startFrame: 30, endFrame: 60 },
       canvasWidth: 320,
       canvasHeight: 240,
       rate: { num: 30, den: 1 },
       hasAudio: true,
+      outputPath: 'clip-0001.mp4',
+    });
+    expect(clipArgs.filter((arg) => arg === '-i')).toHaveLength(1);
+    const clipJoined = clipArgs.join(' ');
+    expect(clipJoined).toContain('trim=start_frame=30:end_frame=60');
+    expect(clipJoined).toContain('scale=320:240');
+    expect(clipArgs.at(-2)).toBe('30');
+
+    const concatArgs = buildCutReelConcatArgs({
+      listPath: 'concat-list.txt',
+      hasAudio: true,
       outputPath: 'out.mp4',
     });
-    expect(args.filter((arg) => arg === '-i')).toHaveLength(2);
-    const joined = args.join(' ');
-    expect(joined).toContain('trim=start_frame=15:end_frame=45');
-    expect(joined).toContain('trim=start_frame=30:end_frame=60');
-    expect(joined).toContain('concat=n=3:v=1:a=1');
-    expect(args.at(-2)).toBe(String(30 + 30 + 15));
+    expect(concatArgs).toContain('concat');
+    expect(concatArgs).toContain('copy');
+    expect(concatArgs.at(-1)).toBe('out.mp4');
   });
 
   it('assembles measured clips from two sources into one cut video', async () => {
@@ -195,7 +207,9 @@ describe('cut-reel node (fix round, finding 1)', () => {
     const sourceA = join(dir, 'a.mp4');
     const sourceB = join(dir, 'b.mp4');
     generateSource(sourceA, '320x240', 30, 3);
-    generateSource(sourceB, '160x120', 30, 3);
+    // Same displayed size: mixed sizes refuse now (finding 8), so the
+    // assembly case cuts from same-size sources.
+    generateSource(sourceB, '320x240', 30, 3);
     const timelinePath = join(dir, 'timeline.json');
     const timeline = buildCutTimeline(
       [plannedSegment('L01', sourceA, 15, 45), plannedSegment('L02', sourceB, 30, 60)],
@@ -242,6 +256,43 @@ describe('cut-reel node (fix round, finding 1)', () => {
     const { ctx } = makeContext(params, { timeline: fileAsset(timelinePath, 'timeline') });
     await expect(createCutReelNode().execute(ctx)).rejects.toMatchObject({
       finding: { code: 'CR-E3003', data: { reason: 'timeline-gap' } },
+    });
+  });
+
+  it('refuses mixed displayed source sizes instead of distorting to the first canvas (finding 8)', async () => {
+    const dir = scratchDir();
+    const sourceA = join(dir, 'a.mp4');
+    const sourceB = join(dir, 'b.mp4');
+    generateSource(sourceA, '320x240', 30, 2);
+    generateSource(sourceB, '160x120', 30, 2);
+    const timelinePath = join(dir, 'timeline.json');
+    const timeline = buildCutTimeline(
+      [plannedSegment('L01', sourceA, 0, 30), plannedSegment('L02', sourceB, 0, 30)],
+      { num: 30, den: 1 },
+    );
+    writeFileSync(timelinePath, `${JSON.stringify(timeline)}\n`, 'utf8');
+    const params = CutReelParamsSchema.parse({ rate: { num: 30, den: 1 } });
+    const { ctx } = makeContext(params, { timeline: fileAsset(timelinePath, 'timeline') });
+    await expect(createCutReelNode().execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3003', data: { reason: 'mixed-source-sizes' } },
+    });
+  }, 180_000);
+
+  it('refuses planned segments that do not match the measured timeline clips (finding 13)', async () => {
+    const dir = scratchDir();
+    const timelinePath = join(dir, 'timeline.json');
+    const timeline = buildCutTimeline(
+      [plannedSegment('L01', 'a.mp4', 0, 30), plannedSegment('L02', 'b.mp4', 0, 30)],
+      { num: 30, den: 1 },
+    );
+    writeFileSync(timelinePath, `${JSON.stringify(timeline)}\n`, 'utf8');
+    const params = CutReelParamsSchema.parse({
+      rate: { num: 30, den: 1 },
+      segments: ['L01', 'L99'],
+    });
+    const { ctx } = makeContext(params, { timeline: fileAsset(timelinePath, 'timeline') });
+    await expect(createCutReelNode().execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3003', data: { reason: 'segments-timeline-mismatch' } },
     });
   });
 });

@@ -277,6 +277,18 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Run is waiting for a human',
     hint: 'Complete the gate named in the finding, then run the command again.',
   },
+  // Story pass-through and camera warnings (W43xx, registered by the
+  // P3.09 fix round for `cutroom run` on stories).
+  'CR-W4308': {
+    severity: 'warning',
+    title: 'Story node kind is not implemented yet and was passed through unchanged',
+    hint: 'The named kind has no implementation yet, so the run copied its input to its output without the requested processing; implement the kind in its own task to get the real result.',
+  },
+  'CR-W4309': {
+    severity: 'warning',
+    title: 'Preset camera anchor or layouts are not honoured yet',
+    hint: 'The compiled punch anchors on the centre until the head-track work lands; set camera.anchor to centre and clear camera.layouts in the preset to silence this, or continue with centre framing.',
+  },
   'CR-E4401': {
     severity: 'error',
     title: 'Node kind is not implemented',

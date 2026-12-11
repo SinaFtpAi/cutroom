@@ -144,6 +144,51 @@ describe('cutroom render (P3.09)', () => {
     expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E3003');
   });
 
+  it('refuses a final with no readable frame rate instead of guessing 30 fps (finding 12)', async () => {
+    const bareDir = makeTempDir('cutroom-render-corrupt-');
+    try {
+      writeWorkspaceFixture(bareDir);
+      mkdirSync(join(bareDir, 'renders'), { recursive: true });
+      // An audio-only final probes cleanly but carries no frame rate:
+      // the fallback used to guess 30 fps and mistime the trim.
+      const generated = spawnSync(
+        'ffmpeg',
+        [
+          '-nostdin',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=frequency=440:sample_rate=48000:duration=2',
+          '-c:a',
+          'aac',
+          join(bareDir, 'renders/final.mp4'),
+        ],
+        { encoding: 'utf8', timeout: 120_000 },
+      );
+      expect(generated.status, generated.stderr).toBe(0);
+      let stdout = '';
+      const exitCode = await runCli(['render', '--json', bareDir, '--frames', '10-40'], {
+        writeOut: (text: string): void => {
+          stdout += text;
+        },
+        writeErr: (): void => undefined,
+        cwd: bareDir,
+        env: {},
+        isTTY: false,
+      });
+      expect(exitCode).toBe(1);
+      const findings = parseEnvelopeJson(stdout).findings;
+      expect(findings.map((item) => item.code)).toContain('CR-E3003');
+      expect(findings.at(-1)?.data).toMatchObject({ reason: 'unknown-frame-rate' });
+    } finally {
+      removeTempDir(bareDir);
+    }
+  });
+
   it('refuses when no rendered final exists yet', async () => {
     const bareDir = makeTempDir('cutroom-render-bare-');
     try {

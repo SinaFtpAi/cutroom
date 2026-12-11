@@ -1,7 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { createReadStream, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 
 import {
@@ -12,6 +11,7 @@ import {
   cutReelNode,
   encodeFinalNode,
   exportQaNode,
+  hashFileSha256,
   ingestNode,
   punchNode,
   transcribeNode,
@@ -46,6 +46,7 @@ import type {
   RunOutcome,
   RunState,
 } from '@cutroom/core';
+import type { Preset } from '@cutroom/schema';
 import { z } from 'zod';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
@@ -64,6 +65,22 @@ const FILE_IO_CODE = 'CR-E8004';
  * the waiting node with this registered finding instead.
  */
 const HUMAN_GATE_INFO_CODE = 'CR-I4307';
+/**
+ * Warning code for a story node kind with no implementation yet that
+ * this run passes through unchanged (fix round, finding 3): emitted by
+ * the run command itself per skipped kind, so it survives node caching.
+ */
+const PASS_THROUGH_WARNING_CODE = 'CR-W4308';
+/**
+ * Warning code for a preset camera anchor or layout the compiled punch
+ * cannot honour yet (fix round, finding 7): the base story preset sets
+ * `camera.anchor: head`, and compiled shots anchor on the centre.
+ */
+const CAMERA_ANCHOR_WARNING_CODE = 'CR-W4309';
+/** Finding code for a pass-through kind the preset or edit requests. */
+const PASS_THROUGH_REQUESTED_CODE = 'CR-E4401';
+/** Finding code for an internal pass-through wiring failure. */
+const INTERNAL_ERROR_CODE = 'CR-E0003';
 
 /**
  * Stable run id: one resumed run per edit, under `.cutroom/runs/`.
@@ -96,8 +113,14 @@ function storyPassThroughKind(
   const inputPort = inputEntries[0];
   const outputPort = outputEntries[0];
   if (inputPort === undefined || outputPort === undefined) {
-    throw new Error(
-      `internal error: planned kind "${plannedKind.kind}" has no ports to pass through`,
+    // Only CutroomError reaches users (quality section 1), even for this
+    // internal wiring failure; CR-E0003 names it without a stack trace.
+    throw new CutroomError(
+      finding(INTERNAL_ERROR_CODE, {
+        message: `Planned kind "${plannedKind.kind}" has no ports to pass through.`,
+        hint: 'This is an internal Cutroom error; rerun with --debug and report what you ran.',
+        data: { kind: plannedKind.kind },
+      }),
     );
   }
   const [inputName] = inputPort;
@@ -113,17 +136,37 @@ function storyPassThroughKind(
     async execute(ctx: NodeContext<Record<string, unknown>>): Promise<Record<string, Asset>> {
       const input = ctx.inputs[inputName];
       if (input === undefined) {
-        throw new Error(
-          `internal error: pass-through kind "${plannedKind.kind}" has no input "${inputName}"`,
+        throw new CutroomError(
+          finding(INTERNAL_ERROR_CODE, {
+            message: `Pass-through kind "${plannedKind.kind}" has no input "${inputName}".`,
+            hint: 'This is an internal Cutroom error; rerun with --debug and report what you ran.',
+            data: { kind: plannedKind.kind, input: inputName },
+          }),
         );
       }
       ctx.log.info(
         `Node kind "${plannedKind.kind}" is not implemented yet; passing its input through unchanged (story v0).`,
       );
-      await mkdir(ctx.tmpDir, { recursive: true });
+      // IO failures surface as the CR-E8004 class used across this file,
+      // never as a bare Error the executor would misreport (finding 13).
+      let hashed: { sha256: string; bytes: number };
       const outputPath = join(ctx.tmpDir, `output${extname(input.path) || '.bin'}`);
-      await copyFile(input.path, outputPath);
-      const hashed = await hashFileSha256(outputPath);
+      try {
+        await mkdir(ctx.tmpDir, { recursive: true });
+        await copyFile(input.path, outputPath);
+        hashed = await hashFileSha256(outputPath);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new CutroomError(
+          finding(FILE_IO_CODE, {
+            message: `Pass-through kind "${plannedKind.kind}" could not copy its input to ${outputPath}: ${detail}`,
+            hint: 'Check the run folders are writable and have enough free space, then run again.',
+            location: { file: outputPath },
+            data: { path: outputPath, kind: plannedKind.kind },
+          }),
+          { cause: error },
+        );
+      }
       return {
         [outputName]: {
           key: hashed.sha256,
@@ -144,6 +187,24 @@ function storyPassThroughKind(
 }
 
 /**
+ * The implemented node kinds a real run executes, shared by
+ * {@link buildRunRegistry} and the pass-through detection below so the
+ * two cannot drift apart on what counts as implemented.
+ */
+const RUN_REAL_KINDS = [
+  ingestNode,
+  transcribeNode,
+  alignNode,
+  cutPlanNode,
+  cutReelNode,
+  punchNode,
+  captionsNode,
+  audioChainNode,
+  encodeFinalNode,
+  exportQaNode,
+];
+
+/**
  * Builds the registry a real run executes: the implemented node kinds
  * from `@cutroom/nodes` over the planned placeholders for the kinds
  * whose tasks have not landed. A planned kind stops the run with
@@ -157,18 +218,7 @@ function storyPassThroughKind(
  * @returns The run registry.
  */
 export function buildRunRegistry(editKind?: string): NodeKindRegistry {
-  const realKinds = [
-    ingestNode,
-    transcribeNode,
-    alignNode,
-    cutPlanNode,
-    cutReelNode,
-    punchNode,
-    captionsNode,
-    audioChainNode,
-    encodeFinalNode,
-    exportQaNode,
-  ];
+  const realKinds = RUN_REAL_KINDS;
   const realKindNames = new Set(realKinds.map((kind) => kind.kind));
   const plannedKinds = plannedRegistry.list().filter((kind) => {
     if (realKindNames.has(kind.kind)) {
@@ -200,6 +250,107 @@ export function buildRunRegistry(editKind?: string): NodeKindRegistry {
           })
       : plannedKinds;
   return new NodeKindRegistry([...realKinds, ...effectivePlanned]);
+}
+
+/**
+ * Tests whether one kind in a run registry is a story pass-through: a
+ * planned kind (version `0` in {@link plannedRegistry}) that the story
+ * registry lifts to a copying kind, excluding the implemented kinds.
+ * Reels never pass through, so their planned kinds stay version `0`.
+ *
+ * @param kindName - Kind name to test.
+ * @param registry - The run registry under test.
+ * @returns True when executing the kind would only copy its input.
+ */
+function isPassThroughKind(kindName: string, registry: NodeKindRegistry): boolean {
+  if (RUN_REAL_KINDS.some((kind) => kind.kind === kindName)) {
+    return false;
+  }
+  const plannedKind = plannedRegistry.get(kindName);
+  const effectiveKind = registry.get(kindName);
+  return (
+    plannedKind?.version === '0' && effectiveKind !== undefined && effectiveKind.version !== '0'
+  );
+}
+
+/**
+ * Tests whether one preset key path was set beyond the base preset: the
+ * base layers are named `base` or `base/<kind>`, a creator layer carries
+ * the preset name, and edit overrides carry `edit`. A base value is the
+ * v0 expectation a warning covers; a beyond-base value is an explicit
+ * request (fix round, finding 3, mirroring the compiler's camera rule).
+ *
+ * @param origin - Per-key-path layer origins of the resolved preset.
+ * @param keyPath - Key path to test, such as `sound.voice.clean`.
+ * @returns True when a non-base layer set the key path.
+ */
+function presetKeySetBeyondBase(
+  origin: Readonly<Record<string, string>>,
+  keyPath: string,
+): boolean {
+  const layer = origin[keyPath];
+  return layer !== undefined && layer !== 'base' && !layer.startsWith('base/');
+}
+
+/**
+ * Tests whether the preset or edit actually requests the processing of
+ * one pass-through kind (fix round, finding 3): a creator or edit layer
+ * naming the kind's engine or look, matte switched on, or an edit music
+ * bed or sound effect the pass-through would silently drop. Base preset
+ * defaults alone never request: they are what the warning covers until
+ * each kind's own task lands its implementation.
+ *
+ * @param kindName - Pass-through kind name.
+ * @param editSound - The edit's sound payload, when declared.
+ * @param presetValue - Effective preset values for the kind's keys.
+ * @param origin - Per-key-path layer origins of the resolved preset.
+ * @returns True when skipping the kind would drop requested work.
+ */
+function passThroughProcessingRequested(
+  kindName: string,
+  editSound: { bed?: unknown; sfx?: readonly unknown[] | undefined } | undefined,
+  presetValue: Preset,
+  origin: Readonly<Record<string, string>>,
+): boolean {
+  switch (kindName) {
+    case 'voice-clean': {
+      const cleanEngine = presetValue.sound?.voice.clean;
+      return (
+        cleanEngine !== undefined &&
+        cleanEngine !== '' &&
+        cleanEngine !== 'none' &&
+        presetKeySetBeyondBase(origin, 'sound.voice.clean')
+      );
+    }
+    case 'grade': {
+      const grade = presetValue.grade;
+      const lookRequested =
+        grade !== undefined &&
+        (grade.lut !== null ||
+          grade.look !== null ||
+          (grade.input !== 'auto' && grade.input !== ''));
+      return (
+        lookRequested &&
+        (presetKeySetBeyondBase(origin, 'grade.lut') ||
+          presetKeySetBeyondBase(origin, 'grade.look') ||
+          presetKeySetBeyondBase(origin, 'grade.input'))
+      );
+    }
+    case 'camera':
+      return (
+        presetKeySetBeyondBase(origin, 'camera.drift.rate') ||
+        presetKeySetBeyondBase(origin, 'camera.drift.cap')
+      );
+    case 'matte':
+    case 'head-track':
+      return presetValue.matte?.enabled === true;
+    case 'music':
+      return editSound?.bed !== undefined;
+    case 'sfx':
+      return (editSound?.sfx?.length ?? 0) > 0;
+    default:
+      return false;
+  }
 }
 
 /**
@@ -252,6 +403,26 @@ interface RunPlanSidecar {
 }
 
 /**
+ * Boundary schema for the plan sidecar file (fix round, finding 11):
+ * file data is parsed with zod at the file edge before any entry is
+ * trusted, so a malformed entry reads as no previous run instead of
+ * throwing a bare TypeError out of the command.
+ */
+const RunPlanSidecarSchema = z.strictObject({
+  nodes: z.array(
+    z.strictObject({
+      id: z.string().min(1),
+      kind: z.string().min(1),
+      params: z.unknown(),
+      inputs: z.record(z.string(), z.string()),
+    }),
+  ),
+  tools: z.record(z.string(), z.string()),
+  externalHashes: z.record(z.string(), z.string()),
+  kindVersions: z.record(z.string(), z.string()),
+});
+
+/**
  * Writes one file atomically (temp sibling, then rename) and maps any
  * filesystem failure to a `CR-E8004` finding (fix round, finding 11):
  * no command leaves a half-written file under a final name.
@@ -284,24 +455,6 @@ async function publishFileAtomic(
       data: { path: destinationPath },
     });
   }
-}
-
-/**
- * Streams one file through SHA-256, counting bytes, so a source
- * footage file is never loaded whole to be named in the cache keys.
- *
- * @param path - File to hash.
- * @returns The content hash and byte count.
- */
-async function hashFileSha256(path: string): Promise<{ sha256: string; bytes: number }> {
-  const hash = createHash('sha256');
-  let bytes = 0;
-  const fileStream: AsyncIterable<Uint8Array> = createReadStream(path);
-  for await (const chunk of fileStream) {
-    hash.update(chunk);
-    bytes += chunk.length;
-  }
-  return { sha256: hash.digest('hex'), bytes };
 }
 
 /**
@@ -458,6 +611,76 @@ export async function runCommand(
   const selectedPlan = selection.plan;
   const registry = buildRunRegistry(edit.kind);
 
+  // Story pass-through kinds copy their input unchanged (fix round,
+  // finding 3): warn once per skipped kind from the run command itself,
+  // computed from the selected plan on every invocation, so the warning
+  // survives node caching and reuse. When the preset or edit actually
+  // requests a skipped kind's processing, refuse with CR-E4401 before
+  // any work starts instead of delivering an unprocessed story as if
+  // it were finished.
+  const passThroughWarnings: Finding[] = [];
+  const requestedPassThroughFindings: Finding[] = [];
+  for (const node of selectedPlan.nodes) {
+    if (!isPassThroughKind(node.kind, registry)) {
+      continue;
+    }
+    if (
+      passThroughProcessingRequested(
+        node.kind,
+        edit.sound,
+        resolution.resolved.value,
+        resolution.resolved.origin,
+      )
+    ) {
+      requestedPassThroughFindings.push(
+        finding(PASS_THROUGH_REQUESTED_CODE, {
+          message: `Node kind "${node.kind}" is planned but not implemented yet, and the preset or edit requests its processing.`,
+          hint: `Implement node kind "${node.kind}" in its own task before running this plan, or remove the request for it from the preset or edit.`,
+          location: { node: node.id },
+          data: { kind: node.kind, node: node.id },
+        }),
+      );
+    } else {
+      passThroughWarnings.push(
+        finding(PASS_THROUGH_WARNING_CODE, {
+          message: `Node kind "${node.kind}" is not implemented yet; the run passes its input through unchanged.`,
+          hint: `The finished video will not have the processing node kind "${node.kind}" would add; implement the kind in its own task to get the real result.`,
+          location: { node: node.id },
+          data: { kind: node.kind, node: node.id },
+        }),
+      );
+    }
+  }
+  if (requestedPassThroughFindings.length > 0) {
+    return { command, findings: [...passThroughWarnings, ...requestedPassThroughFindings] };
+  }
+  // The compiled punch anchors on the centre until the head-track work
+  // lands (fix round, finding 7): warn whenever the effective preset
+  // camera asks for anything else and a punch node is in the selected
+  // plan (a partial `--until ingest` slice frames nothing, so it
+  // stays silent). A beyond-base request already refused at compile
+  // time; this covers the base preset's own values.
+  const presetCamera = resolution.resolved.value.camera;
+  const cameraLayouts = presetCamera?.layouts ?? {};
+  const planHasPunch = selectedPlan.nodes.some((node) => node.kind === 'punch');
+  if (
+    planHasPunch &&
+    presetCamera !== undefined &&
+    (presetCamera.anchor !== 'centre' || Object.keys(cameraLayouts).length > 0)
+  ) {
+    passThroughWarnings.push(
+      finding(CAMERA_ANCHOR_WARNING_CODE, {
+        message: `Preset camera anchor "${presetCamera.anchor}" and layouts are not honoured yet; compiled shots anchor on the centre.`,
+        hint: 'Set camera.anchor to centre and clear camera.layouts in the preset to silence this, or continue with centre framing.',
+        location: { keyPath: 'camera.anchor' },
+        data: {
+          anchor: presetCamera.anchor,
+          layouts: Object.keys(cameraLayouts),
+        },
+      }),
+    );
+  }
+
   // Preflight: every declared source file must exist before heavy work
   // starts (constitution C4), one finding per missing source.
   const sourcePaths = edit.sources.map((source) => ({
@@ -526,7 +749,12 @@ export async function runCommand(
     }
     const headTrackPath = join(editDir, '.cutroom', 'head-track.json');
     await mkdir(join(editDir, '.cutroom'), { recursive: true });
-    await writeFile(headTrackPath, DUMMY_HEAD_TRACK_JSON, 'utf8');
+    // Never overwrite an existing head-track file (fix round, finding
+    // 7): a real track a user or a future node placed there must
+    // survive every run; the centre dummy is only a first-run stand-in.
+    if (!existsSync(headTrackPath)) {
+      await writeFile(headTrackPath, DUMMY_HEAD_TRACK_JSON, 'utf8');
+    }
     const headTrackHash = await hashFileSha256(headTrackPath);
     inputAssets[HEAD_TRACK_ASSET_KEY] = {
       key: HEAD_TRACK_ASSET_KEY,
@@ -630,11 +858,9 @@ export async function runCommand(
       'utf8',
     );
     const parsedSidecar: unknown = JSON.parse(sidecarText);
-    if (typeof parsedSidecar === 'object' && parsedSidecar !== null) {
-      const candidate = parsedSidecar as Partial<RunPlanSidecar>;
-      if (Array.isArray(candidate.nodes)) {
-        sidecar = parsedSidecar as RunPlanSidecar;
-      }
+    const validatedSidecar = RunPlanSidecarSchema.safeParse(parsedSidecar);
+    if (validatedSidecar.success) {
+      sidecar = validatedSidecar.data;
     }
   } catch {
     sidecar = undefined;
@@ -724,7 +950,11 @@ export async function runCommand(
     )}\n`,
   });
   if (sidecarFinding !== undefined) {
-    return { command, findings: [sidecarFinding], humanLines: [summaryHumanLine] };
+    return {
+      command,
+      findings: [...passThroughWarnings, sidecarFinding],
+      humanLines: [summaryHumanLine],
+    };
   }
 
   const jobs = args.jobs ?? 1;
@@ -811,28 +1041,17 @@ export async function runCommand(
     if (error instanceof CutroomError) {
       return {
         command,
-        findings: [error.finding],
+        findings: [...passThroughWarnings, error.finding],
         humanLines: [summaryHumanLine, ...progressHumanLines(progressEvents)],
       };
     }
     throw error;
   }
 
-  // Persist the measured timeline under edit/ (architecture section
-  // 8, finding 8) so stills and render resolve cuts on measured edges
-  // rather than the declared spans an edit change may have moved.
-  const outcomeFindings: Finding[] = [...outcome.findings];
-  const timelineAsset = Object.values(outcome.assets).find(
-    (asset) => asset.producedBy.node === 'cut-plan' && asset.type === 'timeline',
-  );
-  if (timelineAsset !== undefined) {
-    const timelineFinding = await publishFileAtomic(join(editDir, 'edit', 'timeline.json'), {
-      copyFrom: timelineAsset.path,
-    });
-    if (timelineFinding !== undefined) {
-      outcomeFindings.push(timelineFinding);
-    }
-  }
+  // Pass-through warnings ride along on every outcome path below, so a
+  // skipped kind is visible even when every node came from the cache.
+  const outcomeFindings: Finding[] = [...passThroughWarnings, ...outcome.findings];
+  const outcomeErrorFree = outcomeFindings.every((item) => item.severity !== 'error');
 
   const statusByNode: Record<string, string> = {};
   for (const [nodeId, record] of Object.entries(outcome.state.nodes)) {
@@ -879,28 +1098,35 @@ export async function runCommand(
     };
   }
 
-  // Copy the target node's finished video into renders/ as the final
+  // Copy the encode node's finished video into renders/ as the final
   // the stills and render commands read: published atomically, so a
-  // reader never sees a half-copied final. Only encode targets
-  // publish a final (finding 16): a partial `--until ingest` run must
-  // not pose as the finished video for stills or render.
+  // reader never sees a half-copied final. The encode asset publishes
+  // whenever an encode node is in the selected plan and the outcome is
+  // error-free (fix round, findings 1 and 2): the default story target
+  // is export-qa, which sits behind encode-final in the plan, while a
+  // partial `--until ingest` slice carries no encode node and still
+  // publishes nothing. An outcome with error findings (a failed QA
+  // gate included) publishes no final.
   let finalPath: string | undefined;
   const findings: Finding[] = [...outcomeFindings];
-  const targetNodeId = selectedPlanWithHashes.targets[0];
-  const targetKind = selectedPlanWithHashes.nodes.find((node) => node.id === targetNodeId)?.kind;
-  const isEncodeTarget = targetKind === 'encode-final' || targetKind === 'encode';
-  const targetVideo = isEncodeTarget
-    ? Object.values(outcome.assets).find(
-        (asset) => asset.producedBy.node === targetNodeId && asset.type === 'video',
-      )
-    : undefined;
-  if (targetVideo !== undefined) {
+  const encodeNode = selectedPlanWithHashes.nodes.find(
+    (node) => node.kind === 'encode-final' || node.kind === 'encode',
+  );
+  const encodeVideo =
+    encodeNode !== undefined && outcomeErrorFree
+      ? Object.values(outcome.assets).find(
+          (asset) => asset.producedBy.node === encodeNode.id && asset.type === 'video',
+        )
+      : undefined;
+  let finalPublished = false;
+  if (encodeVideo !== undefined) {
     finalPath = join(editDir, 'renders', 'final.mp4');
     try {
       await mkdir(join(editDir, 'renders'), { recursive: true });
       const tempPath = join(editDir, 'renders', '.final.mp4.tmp');
-      await copyFile(targetVideo.path, tempPath);
+      await copyFile(encodeVideo.path, tempPath);
       await rename(tempPath, finalPath);
+      finalPublished = true;
     } catch (error) {
       await rm(join(editDir, 'renders', '.final.mp4.tmp'), { force: true }).catch(() => undefined);
       const detail = error instanceof Error ? error.message : String(error);
@@ -913,6 +1139,25 @@ export async function runCommand(
         }),
       );
       finalPath = undefined;
+    }
+  }
+
+  // Persist the measured timeline under edit/ (architecture section 8,
+  // old finding 8) only together with the final publish above (fix
+  // round, finding 5): stills and render resolve cuts on measured
+  // edges, so a partial or failed run must never leave a new timeline
+  // describing an old final.
+  if (finalPublished) {
+    const timelineAsset = Object.values(outcome.assets).find(
+      (asset) => asset.producedBy.node === 'cut-plan' && asset.type === 'timeline',
+    );
+    if (timelineAsset !== undefined) {
+      const timelineFinding = await publishFileAtomic(join(editDir, 'edit', 'timeline.json'), {
+        copyFrom: timelineAsset.path,
+      });
+      if (timelineFinding !== undefined) {
+        findings.push(timelineFinding);
+      }
     }
   }
 

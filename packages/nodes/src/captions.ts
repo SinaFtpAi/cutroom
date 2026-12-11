@@ -365,6 +365,26 @@ export function createCaptionsNode(): NodeKind<CaptionsParams, { captionsAss: 'c
         );
       }
 
+      // Overrides naming a segment outside the blueprint would be
+      // silently dropped by the chunker, which only reads overrides
+      // for segments it visits (fix round, finding 9): refuse naming
+      // them, as the compile-time check does for compiled plans. This
+      // node-level check covers hand-built plans the compiler never saw.
+      const unknownOverrideSegmentIds = Object.keys(ctx.params.overrides).filter(
+        (segmentId) => !blueprintById.has(segmentId),
+      );
+      if (unknownOverrideSegmentIds.length > 0) {
+        throw captionsFailure(
+          'CR-E3003',
+          `Caption overrides name unknown segment(s): ${unknownOverrideSegmentIds.join(', ')}.`,
+          'Fix the segment id in the caption overrides, or remove the override.',
+          {
+            unknownSegmentIds: unknownOverrideSegmentIds,
+            reason: 'caption-override-unknown-segment',
+          },
+        );
+      }
+
       const displayText = (text: string): string => {
         const normalized = normalizePersianText(text);
         return ctx.params.digits === undefined

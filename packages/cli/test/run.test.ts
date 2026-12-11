@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { CutroomError, cacheKey, finding, saveRunState } from '@cutroom/core';
@@ -53,8 +54,8 @@ afterEach(() => {
  *
  * @returns The video path.
  */
-function stubVideoPath(): string {
-  const path = join(workspaceDir, 'stub-final.mp4');
+function stubVideoPath(directory: string = workspaceDir): string {
+  const path = join(directory, 'stub-final.mp4');
   const run = spawnSync(
     'ffmpeg',
     [
@@ -77,6 +78,90 @@ function stubVideoPath(): string {
   );
   expect(run.status, `stub video generation failed: ${run.stderr}`).toBe(0);
   return path;
+}
+
+/**
+ * Writes a minimal story workspace for the fix-round run tests: the
+ * default story target is `export-qa`, behind `encode-final`, with
+ * pass-through kinds (voice-clean, grade, camera, music, sfx) in the
+ * slice.
+ *
+ * @param directory - Folder to write the workspace into.
+ * @param options - Whether the edit declares a music bed.
+ * @returns The edit folder (the directory itself).
+ */
+function writeStoryFixture(directory: string, options: { withMusicBed?: boolean } = {}): string {
+  const soundLines =
+    options.withMusicBed === true ? ['sound:', '  bed:', '    path: music/bed.mp3', ''] : [];
+  writeWorkspaceFixture(directory, {
+    // A story preset (extends base/story, matte off): the reel preset
+    // would enable the matte chain and count as a processing request.
+    extraFiles: {
+      'presets/sina/story.yaml': [
+        'version: 1',
+        'extends: base/story',
+        'creator:',
+        '  id: sina',
+        'language:',
+        '  ui: fa',
+        '  digits: persian',
+        '  latin_terms: latin',
+        '',
+      ].join('\n'),
+    },
+    editYaml: [
+      'version: 1',
+      'kind: story',
+      'preset: sina/story',
+      'title: Fix round story',
+      'sources:',
+      '  - id: A',
+      '    path: footage/fixture.mov',
+      'script: script.yaml',
+      'segments:',
+      '  - id: L01',
+      '    source: A',
+      '    in: 0.0',
+      '    out: 1.0',
+      '  - id: L02',
+      '    source: A',
+      '    in: 1.2',
+      '    out: 2.0',
+      'export:',
+      '  - story',
+      ...soundLines,
+      '',
+    ].join('\n'),
+  });
+  writeTextFile(join(directory, 'footage/fixture.mov'), SOURCE_BYTES);
+  return directory;
+}
+
+/**
+ * Builds one stub video asset for `runCommand` executor doubles.
+ *
+ * @param directory - Folder holding the stub video file.
+ * @param nodeId - Producing node id the asset claims.
+ * @param kind - Producing node kind the asset claims.
+ * @returns The asset record for a `RunOutcome`.
+ */
+function stubVideoAsset(
+  directory: string,
+  nodeId: string,
+  kind: string,
+): { key: string; asset: RunOutcome['assets'][string] } {
+  const path = stubVideoPath(directory);
+  return {
+    key: `${nodeId}:video`,
+    asset: {
+      key: `${nodeId}:video`,
+      type: 'video',
+      path,
+      sha256: 'c'.repeat(64),
+      bytes: statSync(path).size,
+      producedBy: { node: nodeId, kind, kindVersion: '1', inputs: [] },
+    },
+  };
 }
 
 /**
@@ -182,7 +267,10 @@ describe('cutroom run (P3.09)', () => {
       return Promise.resolve(outcome);
     });
     const outcome = await runCommand({ path: editDir, until: 'encode' }, context);
-    expect(outcome.findings).toEqual([]);
+    // The reel plan to `encode` includes punch, and the base preset's
+    // camera anchor is not centre: the run warns CR-W4309 (finding 7)
+    // instead of silently centre-framing.
+    expect(outcome.findings.map((item) => item.code)).toEqual(['CR-W4309']);
     const finalPath = join(editDir, 'renders/final.mp4');
     expect(pathExists(finalPath)).toBe(true);
     expect(asRecord(outcome.result, 'run result').finalPath).toBe(finalPath);
@@ -469,6 +557,229 @@ describe('cutroom run (P3.09)', () => {
     expect(afterSourceChange.cached).not.toContain('ingest:source-A');
     await summaryOf({ path: editDir, until: 'cut-plan' });
     expect(lastCutPlanSourceHashes).not.toEqual(hashesBefore);
+  });
+
+  it('publishes the encode-final asset and measured timeline for the default story target (findings 2 and 5)', async () => {
+    // The default story target is export-qa, which sits behind
+    // encode-final in the plan: a successful default run must still
+    // publish renders/final.mp4, and the measured timeline lands
+    // beside it in the same publish.
+    const storyDir = makeTempDir('cutroom-run-story-');
+    try {
+      writeStoryFixture(storyDir);
+      const video = stubVideoAsset(storyDir, 'encode-final', 'encode-final');
+      const timelinePath = join(storyDir, 'stub-timeline.json');
+      writeTextFile(timelinePath, 'measured timeline v1\n');
+      const context = runContext((plan) => {
+        expect(plan.nodes.map((node) => node.id)).toContain('export-qa');
+        expect(plan.nodes.map((node) => node.id)).toContain('encode-final');
+        const outcome: RunOutcome = {
+          exitCode: 0,
+          state: { nodes: {} },
+          assets: {
+            [video.key]: video.asset,
+            'cut-plan:timeline': {
+              key: 'cut-plan:timeline',
+              type: 'timeline',
+              path: timelinePath,
+              sha256: 'd'.repeat(64),
+              bytes: 21,
+              producedBy: { node: 'cut-plan', kind: 'cut-plan', kindVersion: '1', inputs: [] },
+            },
+          },
+          findings: [],
+        };
+        return Promise.resolve(outcome);
+      });
+      // runContext points cwd at the suite workspace; the story
+      // folder carries its own workspace file, located from the path.
+      const outcome = await runCommand({ path: storyDir }, context);
+      const codes = outcome.findings.map((item) => item.code);
+      // Pass-through kinds warn CR-W4308 per skipped kind (finding 3)
+      // and the base camera warns CR-W4309 (finding 7); neither is an
+      // error, so the final still publishes.
+      expect(codes).toContain('CR-W4308');
+      expect(codes).toContain('CR-W4309');
+      expect(outcome.findings.every((item) => item.severity !== 'error')).toBe(true);
+      expect(pathExists(join(storyDir, 'renders/final.mp4'))).toBe(true);
+      expect(readFileSync(join(storyDir, 'edit/timeline.json'), 'utf8')).toBe(
+        'measured timeline v1\n',
+      );
+    } finally {
+      removeTempDir(storyDir);
+    }
+  }, 120_000);
+
+  it('publishes nothing when the story outcome carries errors, and a later partial run leaves the published timeline byte-identical (findings 1 and 5)', async () => {
+    const storyDir = makeTempDir('cutroom-run-story-errors-');
+    try {
+      writeStoryFixture(storyDir);
+      const video = stubVideoAsset(storyDir, 'encode-final', 'encode-final');
+      const timelinePath = join(storyDir, 'stub-timeline.json');
+      writeTextFile(timelinePath, 'measured timeline v1\n');
+      const timelineAsset = {
+        key: 'cut-plan:timeline',
+        type: 'timeline' as const,
+        path: timelinePath,
+        sha256: 'd'.repeat(64),
+        bytes: 21,
+        producedBy: { node: 'cut-plan', kind: 'cut-plan', kindVersion: '1', inputs: [] },
+      };
+      // First: a failed QA outcome (error finding) publishes no final
+      // and no timeline, even though the encode asset exists.
+      const failingContext = runContext(() => {
+        const outcome: RunOutcome = {
+          exitCode: 0,
+          state: { nodes: {} },
+          assets: { [video.key]: video.asset, 'cut-plan:timeline': timelineAsset },
+          findings: [
+            finding('CR-E3003', {
+              message: 'Export QA check failed.',
+              data: { check: 'loudness' },
+            }),
+          ],
+        };
+        return Promise.resolve(outcome);
+      });
+      const failed = await runCommand({ path: storyDir }, failingContext);
+      expect(failed.findings.map((item) => item.code)).toContain('CR-E3003');
+      expect(pathExists(join(storyDir, 'renders/final.mp4'))).toBe(false);
+      expect(pathExists(join(storyDir, 'edit/timeline.json'))).toBe(false);
+
+      // Then a clean full run publishes timeline v1.
+      const cleanContext = runContext(() => {
+        const outcome: RunOutcome = {
+          exitCode: 0,
+          state: { nodes: {} },
+          assets: { [video.key]: video.asset, 'cut-plan:timeline': timelineAsset },
+          findings: [],
+        };
+        return Promise.resolve(outcome);
+      });
+      await runCommand({ path: storyDir }, cleanContext);
+      expect(readFileSync(join(storyDir, 'edit/timeline.json'), 'utf8')).toBe(
+        'measured timeline v1\n',
+      );
+
+      // Finally a partial `--until ingest` run whose outcome happens
+      // to carry a newer cut-plan timeline asset: it must not replace
+      // the published timeline that describes the current final.
+      writeTextFile(timelinePath, 'measured timeline v2 CHANGED\n');
+      const partialContext = runContext(() => {
+        const outcome: RunOutcome = {
+          exitCode: 0,
+          state: { nodes: {} },
+          assets: { 'cut-plan:timeline': timelineAsset },
+          findings: [],
+        };
+        return Promise.resolve(outcome);
+      });
+      await runCommand({ path: storyDir, until: 'ingest:source-A' }, partialContext);
+      expect(readFileSync(join(storyDir, 'edit/timeline.json'), 'utf8')).toBe(
+        'measured timeline v1\n',
+      );
+    } finally {
+      removeTempDir(storyDir);
+    }
+  }, 120_000);
+
+  it('executes a story pass-through kind as an unchanged copy (finding 3)', async () => {
+    // Execution pin, not just registry shape: the lifted voice-clean
+    // kind copies its input bytes to its output unchanged.
+    const registry = buildRunRegistry('story');
+    const kind = registry.get('voice-clean');
+    expect(kind).toBeDefined();
+    if (kind === undefined) {
+      throw new Error('story registry must carry voice-clean');
+    }
+    const dir = makeTempDir('cutroom-run-passthrough-');
+    try {
+      const inputPath = join(dir, 'voice.wav');
+      writeTextFile(inputPath, 'voice bytes');
+      await mkdir(join(dir, 'tmp'), { recursive: true });
+      const silent = (): void => undefined;
+      const lock = (): Promise<{ path: string; release: () => Promise<void> }> =>
+        Promise.resolve({ path: 'lock', release: () => Promise.resolve() });
+      const lockApi = { acquireHeavy: lock, acquireGpu: lock, acquireRunLock: lock };
+      const result = await kind.execute({
+        params: {},
+        inputs: {
+          video: {
+            key: 'video-in',
+            type: 'video',
+            path: inputPath,
+            sha256: 'a'.repeat(64),
+            bytes: 11,
+            producedBy: { node: 'test', kind: 'test', kindVersion: '1', inputs: [] },
+          },
+        },
+        tmpDir: join(dir, 'tmp'),
+        outDir: dir,
+        rate: { num: 30, den: 1 },
+        log: { debug: silent, info: silent, warn: silent, error: silent },
+        signal: new AbortController().signal,
+        findings: { add: silent },
+        locks: lockApi,
+      });
+      const output = Object.values(result)[0];
+      expect(output).toBeDefined();
+      if (output === undefined) {
+        throw new Error('pass-through must produce one output');
+      }
+      expect(readFileSync(output.path, 'utf8')).toBe('voice bytes');
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+
+  it('refuses a story edit that requests a pass-through kind processing (finding 3)', async () => {
+    // A music bed in the edit requests the music kind, which is only
+    // a pass-through: the run refuses CR-E4401 before executing
+    // anything instead of delivering a story with no music bed.
+    const storyDir = makeTempDir('cutroom-run-story-bed-');
+    try {
+      writeStoryFixture(storyDir, { withMusicBed: true });
+      let executed = false;
+      const context = runContext(() => {
+        executed = true;
+        throw new Error('executor must not run');
+      });
+      const outcome = await runCommand({ path: storyDir }, context);
+      expect(executed).toBe(false);
+      const refusal = outcome.findings.filter((item) => item.code === 'CR-E4401');
+      expect(refusal).toHaveLength(1);
+      expect(refusal[0]?.data).toMatchObject({ kind: 'music' });
+    } finally {
+      removeTempDir(storyDir);
+    }
+  }, 120_000);
+
+  it('treats a corrupt plan sidecar as no previous run instead of throwing (finding 11)', async () => {
+    writeTextFile(
+      join(workspaceDir, '.cutroom/runs/run-current/plan.json'),
+      '{"nodes":[{}],"tools":{},"externalHashes":{},"kindVersions":{}}\n',
+    );
+    let executed = false;
+    const context = runContext(() => {
+      executed = true;
+      const outcome: RunOutcome = { exitCode: 0, state: { nodes: {} }, assets: {}, findings: [] };
+      return Promise.resolve(outcome);
+    });
+    const outcome = await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
+    expect(executed).toBe(true);
+    expect(outcome.findings).toEqual([]);
+  });
+
+  it('never overwrites an existing head-track file (finding 7)', async () => {
+    writeTextFile(join(workspaceDir, '.cutroom/head-track.json'), '{"custom":true}\n');
+    const context = runContext(() => {
+      const outcome: RunOutcome = { exitCode: 0, state: { nodes: {} }, assets: {}, findings: [] };
+      return Promise.resolve(outcome);
+    });
+    await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
+    expect(readFileSync(join(workspaceDir, '.cutroom/head-track.json'), 'utf8')).toBe(
+      '{"custom":true}\n',
+    );
   });
 
   it('builds a run registry with the real kinds over the planned ones', () => {

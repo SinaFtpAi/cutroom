@@ -190,3 +190,37 @@ export const FindingSchema = z.strictObject({
   docs: z.string().min(1).optional(),
   data: z.record(z.string(), z.unknown()).optional(),
 });
+
+/**
+ * Converts one finding parsed through {@link FindingSchema} back to a
+ * {@link Finding} the rest of the engine carries. Zod's output spells
+ * every absent optional field as present-but-undefined, which the
+ * strict optional types on {@link Finding} reject, so this strips the
+ * undefined fields (and copies `location` and `data`) instead of
+ * spreading the parsed shape verbatim.
+ *
+ * @param parsedFinding - One finding as parsed from a file boundary.
+ * @returns The finding, with no undefined optional fields.
+ */
+export function parsedFindingToFinding(parsedFinding: z.infer<typeof FindingSchema>): Finding {
+  const { location, data, docs, ...requiredFields } = parsedFinding;
+  const cleanLocation: Location | undefined =
+    location === undefined
+      ? undefined
+      : {
+          ...(location.file === undefined ? {} : { file: location.file }),
+          ...(location.line === undefined ? {} : { line: location.line }),
+          ...(location.column === undefined ? {} : { column: location.column }),
+          ...(location.keyPath === undefined ? {} : { keyPath: location.keyPath }),
+          ...(location.frame === undefined ? {} : { frame: location.frame }),
+          ...(location.seconds === undefined ? {} : { seconds: location.seconds }),
+          ...(location.node === undefined ? {} : { node: location.node }),
+          ...(location.selector === undefined ? {} : { selector: location.selector }),
+        };
+  return {
+    ...requiredFields,
+    ...(cleanLocation === undefined ? {} : { location: cleanLocation }),
+    ...(docs === undefined ? {} : { docs }),
+    ...(data === undefined ? {} : { data: { ...data } }),
+  };
+}

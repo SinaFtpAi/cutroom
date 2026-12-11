@@ -1,4 +1,4 @@
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
@@ -7,7 +7,12 @@ import { probeMedia, run } from '@cutroom/media';
 import { z } from 'zod';
 
 import { readMeasuredTimeline, timelineVideoSpans } from './audio-chain.js';
-import { displayedSize, hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
+import {
+  displayedSize,
+  hashFileSha256,
+  secondsText,
+  tempSiblingPath,
+} from './internal/media-helpers.js';
 
 /**
  * The `cut-reel` node kind (pulled forward from task P4.03 by the
@@ -15,13 +20,15 @@ import { displayedSize, hashFileSha256, tempSiblingPath } from './internal/media
  * timeline into one cut video. Each measured clip is trimmed by
  * frame from its own source file (the timeline clip's `sourcePath`,
  * written by cut-plan), scaled to the first clip's canvas, stamped
- * at the timeline rate, and concatenated in
- * timeline order with its audio trimmed to the same span. The
- * output is a near-lossless intermediate: punch reframes it
- * per shot and the final encode replaces it, so the assembly encode
- * never decides delivery quality. Gaps and mixed audio presence
- * refuse `CR-E3003` instead of fabricating black or silent frames
- * the cut plan never measured.
+ * at the timeline rate, one clip per ffmpeg invocation so only one
+ * source decodes at a time under the declared single 4K decoder, then
+ * joined by stream copy in timeline order with its audio trimmed to
+ * the same span. The output is a near-lossless intermediate: punch
+ * reframes it per shot and the final encode replaces it, so the
+ * assembly encode never decides delivery quality. Gaps, mixed audio
+ * presence and mixed displayed source sizes refuse `CR-E3003`
+ * instead of fabricating black or silent frames the cut plan never
+ * measured, or distorting a source onto a foreign canvas.
  */
 
 /**
@@ -48,9 +55,10 @@ const RateSchema = z.strictObject({
 
 /**
  * Params of the `cut-reel` node kind: the timeline rate, the segment
- * ids the compiler planned (the measured timeline is authoritative),
- * and per-source hashes run wiring stamps so the cache key sees
- * every source's bytes (fix round, finding 7 twin).
+ * ids the compiler planned (validated against the measured timeline
+ * clip names, which stay authoritative for the assembly itself; fix
+ * round, finding 13), and per-source hashes run wiring stamps so the
+ * cache key sees every source's bytes (fix round, finding 7 twin).
  */
 export const CutReelParamsSchema = z.strictObject({
   rate: RateSchema.optional(),
@@ -76,18 +84,30 @@ export interface CutReelClip {
 }
 
 /**
- * Options for {@link buildCutReelArgs}.
+ * Options for {@link buildCutReelClipArgs}.
  */
-export interface BuildCutReelArgsOptions {
-  /** Clips to assemble, in timeline order. */
-  clips: readonly CutReelClip[];
-  /** Canvas width every clip scales to, in pixels. */
+export interface BuildCutReelClipArgsOptions {
+  /** The one clip to trim and scale. */
+  clip: CutReelClip;
+  /** Canvas width the clip scales to, in pixels. */
   canvasWidth: number;
-  /** Canvas height every clip scales to, in pixels. */
+  /** Canvas height the clip scales to, in pixels. */
   canvasHeight: number;
   /** Timeline rate the output is stamped at. */
   rate: Rate;
-  /** True when every clip source carries audio to trim along. */
+  /** True when the clip source carries audio to trim along. */
+  hasAudio: boolean;
+  /** Output file path (the per-clip intermediate path). */
+  outputPath: string;
+}
+
+/**
+ * Options for {@link buildCutReelConcatArgs}.
+ */
+export interface BuildCutReelConcatArgsOptions {
+  /** Path of the concat list file naming every clip intermediate. */
+  listPath: string;
+  /** True when the clip intermediates carry an audio stream. */
   hasAudio: boolean;
   /** Output file path (the temp path when called from the node). */
   outputPath: string;
@@ -112,34 +132,41 @@ function cutReelFailure(
 }
 
 /**
- * Formats a frame count as seconds for an ffmpeg trim value at
- * microsecond precision, the frame count converted through the rate
- * so the audio trim lands on the same instant as the video trim.
+ * Formats a frame count as seconds for an ffmpeg trim value, the frame
+ * count converted through the rate so the audio trim lands on the same
+ * instant as the video trim. The spelling itself is the shared
+ * {@link secondsText} from the media helpers (fix round, finding 14).
  *
  * @param frame - Frame count to format.
  * @param rate - Timeline rate.
  * @returns The seconds text.
  */
-function secondsText(frame: number, rate: Rate): string {
-  return frameToSeconds(toFrame(frame), rate).toFixed(6);
+function frameSecondsText(frame: number, rate: Rate): string {
+  return secondsText(frameToSeconds(toFrame(frame), rate));
 }
 
 /**
- * Builds the ffmpeg arguments assembling the clips: one input per
- * distinct source file, a frame-trimmed branch per clip scaled to
- * the canvas when its source size differs, then one concat. Pure
- * string building over probed dimensions, so the graph shape is
- * testable without spawning ffmpeg.
+ * Builds the ffmpeg arguments trimming and scaling one clip: exactly
+ * one input, so the node decodes one source at a time under its
+ * declared single 4K decoder (constitution C9, fix round finding 8).
+ * The audio spelling is fixed (AAC, 48 kHz stereo) so the per-clip
+ * intermediates share stream parameters the concat step can copy.
+ * Pure string building, so the graph shape is testable without
+ * spawning ffmpeg.
  *
- * @param options - Clips, canvas, rate, audio flag and output path.
+ * @param options - Clip, canvas, rate, audio flag and output path.
  * @returns The ffmpeg argument list.
  */
-export function buildCutReelArgs(options: BuildCutReelArgsOptions): string[] {
-  const inputIndexByPath = new Map<string, number>();
-  for (const clip of options.clips) {
-    if (!inputIndexByPath.has(clip.sourcePath)) {
-      inputIndexByPath.set(clip.sourcePath, inputIndexByPath.size);
-    }
+export function buildCutReelClipArgs(options: BuildCutReelClipArgsOptions): string[] {
+  const { clip } = options;
+  const rateText = `${String(options.rate.num)}/${String(options.rate.den)}`;
+  const branches = [
+    `[0:v]trim=start_frame=${String(clip.startFrame)}:end_frame=${String(clip.endFrame)},setpts=PTS-STARTPTS,scale=${String(options.canvasWidth)}:${String(options.canvasHeight)}:flags=lanczos,setsar=1,fps=${rateText}[vout]`,
+  ];
+  if (options.hasAudio) {
+    branches.push(
+      `[0:a]atrim=start=${frameSecondsText(clip.startFrame, options.rate)}:end=${frameSecondsText(clip.endFrame, options.rate)},asetpts=PTS-STARTPTS[aout]`,
+    );
   }
   const args: string[] = [
     '-nostdin',
@@ -149,61 +176,18 @@ export function buildCutReelArgs(options: BuildCutReelArgsOptions): string[] {
     '-y',
     '-protocol_whitelist',
     'file,pipe',
+    '-i',
+    clip.sourcePath,
+    '-filter_complex',
+    branches.join(';'),
+    '-map',
+    '[vout]',
   ];
-  for (const sourcePath of inputIndexByPath.keys()) {
-    args.push('-i', sourcePath);
-  }
-  const rateText = `${String(options.rate.num)}/${String(options.rate.den)}`;
-  const branches: string[] = [];
-  const videoLabels: string[] = [];
-  options.clips.forEach((clip, clipIndex) => {
-    const inputIndex = inputIndexByPath.get(clip.sourcePath) ?? 0;
-    const videoLabel = `v${String(clipIndex)}`;
-    const audioLabel = `a${String(clipIndex)}`;
-    branches.push(
-      `[${String(inputIndex)}:v]trim=start_frame=${String(clip.startFrame)}:end_frame=${String(clip.endFrame)},setpts=PTS-STARTPTS,scale=${String(options.canvasWidth)}:${String(options.canvasHeight)}:flags=lanczos,setsar=1,fps=${rateText}[${videoLabel}]`,
-    );
-    videoLabels.push(`[${videoLabel}]`);
-    if (options.hasAudio) {
-      branches.push(
-        `[${String(inputIndex)}:a]atrim=start=${secondsText(clip.startFrame, options.rate)}:end=${secondsText(clip.endFrame, options.rate)},asetpts=PTS-STARTPTS[${audioLabel}]`,
-      );
-    }
-  });
-  if (options.clips.length === 1) {
-    args.push('-filter_complex', branches.join(';'), '-map', '[v0]');
-    if (options.hasAudio) {
-      args.push('-map', '[a0]', '-c:a', 'aac');
-    }
-  } else if (options.hasAudio) {
-    // Concat pads interleave per segment (video then audio), never
-    // all videos followed by all audios.
-    const interleavedLabels = options.clips
-      .map((unused, clipIndex) => `[v${String(clipIndex)}][a${String(clipIndex)}]`)
-      .join('');
-    args.push(
-      '-filter_complex',
-      `${branches.join(';')};${interleavedLabels}concat=n=${String(options.clips.length)}:v=1:a=1[vout][aout]`,
-      '-map',
-      '[vout]',
-      '-map',
-      '[aout]',
-      '-c:a',
-      'aac',
-    );
+  if (options.hasAudio) {
+    args.push('-map', '[aout]', '-c:a', 'aac', '-ar', '48000', '-ac', '2');
   } else {
-    args.push(
-      '-filter_complex',
-      `${branches.join(';')};${videoLabels.join('')}concat=n=${String(options.clips.length)}:v=1:a=0[vout]`,
-      '-map',
-      '[vout]',
-      '-an',
-    );
+    args.push('-an');
   }
-  const totalFrames = options.clips.reduce(
-    (total, clip) => total + (clip.endFrame - clip.startFrame),
-    0,
-  );
   args.push(
     '-c:v',
     'libx264',
@@ -212,9 +196,41 @@ export function buildCutReelArgs(options: BuildCutReelArgsOptions): string[] {
     '-crf',
     String(CUT_REEL_VIDEO_CRF),
     '-frames:v',
-    String(totalFrames),
+    String(clip.endFrame - clip.startFrame),
     options.outputPath,
   );
+  return args;
+}
+
+/**
+ * Builds the ffmpeg arguments joining the per-clip intermediates with
+ * the concat demuxer and stream copy: no decoding happens here, so the
+ * join never opens a second decoder beside the clip trims. Pure string
+ * building, testable without spawning ffmpeg.
+ *
+ * @param options - Concat list path, audio flag and output path.
+ * @returns The ffmpeg argument list.
+ */
+export function buildCutReelConcatArgs(options: BuildCutReelConcatArgsOptions): string[] {
+  const args: string[] = [
+    '-nostdin',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-y',
+    '-f',
+    'concat',
+    '-safe',
+    '0',
+    '-i',
+    options.listPath,
+    '-c',
+    'copy',
+  ];
+  if (!options.hasAudio) {
+    args.push('-an');
+  }
+  args.push(options.outputPath);
   return args;
 }
 
@@ -253,6 +269,7 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
         );
       }
       const clips: CutReelClip[] = [];
+      const clipNames: string[] = [];
       for (const span of timelineVideoSpans(timeline)) {
         if (span.sourceStartFrame === undefined || span.sourceEndFrame === undefined) {
           throw cutReelFailure(
@@ -279,6 +296,29 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
           startFrame: span.sourceStartFrame,
           endFrame: span.sourceEndFrame,
         });
+        clipNames.push(span.name ?? '');
+      }
+      // The compiler emits the planned segment ids (fix round, finding
+      // 13): validate them against the measured clip names instead of
+      // declaring a param nothing reads, so a hand-built plan pairing
+      // the wrong segments with this timeline refuses before assembly.
+      if (ctx.params.segments !== undefined) {
+        const plannedSegments = ctx.params.segments;
+        const segmentsMatch =
+          plannedSegments.length === clipNames.length &&
+          plannedSegments.every((segmentId, index) => segmentId === clipNames[index]);
+        if (!segmentsMatch) {
+          throw cutReelFailure(
+            'CR-E3003',
+            `Planned segments ${plannedSegments.join(', ')} do not match the measured timeline clips ${clipNames.join(', ')}.`,
+            'Wire the cut-plan timeline asset for the planned segments, or rebuild the plan from the edit.',
+            {
+              plannedSegments,
+              timelineSegments: clipNames,
+              reason: 'segments-timeline-mismatch',
+            },
+          );
+        }
       }
       if (clips.length === 0) {
         throw cutReelFailure(
@@ -337,8 +377,35 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
       }
       const firstClip = clips[0];
       const canvas = firstClip === undefined ? undefined : factsByPath.get(firstClip.sourcePath);
+      if (canvas === undefined) {
+        throw cutReelFailure(
+          'CR-E3003',
+          'The measured timeline carries no clips to assemble.',
+          'Wire the cut-plan timeline asset, which carries one clip per measured segment.',
+          { reason: 'timeline-no-clips' },
+        );
+      }
+      // Mixed displayed sizes refuse (fix round, finding 8): scaling a
+      // differently sized source onto the first clip's canvas silently
+      // distorts it whenever the aspects differ, and the cut plan never
+      // measured a canvas change.
+      const displayedSizes = [
+        ...new Set(
+          [...factsByPath.values()].map(
+            (facts) => `${String(facts.width)}x${String(facts.height)}`,
+          ),
+        ),
+      ];
+      if (displayedSizes.length > 1) {
+        throw cutReelFailure(
+          'CR-E3003',
+          `Cut sources have mixed displayed sizes (${displayedSizes.join(', ')}), which the reel cannot assemble on one canvas.`,
+          'Cut from sources that share one displayed size, or split the edit so each run cuts from one size.',
+          { displayedSizes, reason: 'mixed-source-sizes' },
+        );
+      }
       const audioPresence = new Set([...factsByPath.values()].map((facts) => facts.hasAudio));
-      if (canvas === undefined || audioPresence.size !== 1) {
+      if (audioPresence.size !== 1) {
         throw cutReelFailure(
           'CR-E3003',
           'Cut sources disagree on audio presence, so the reel cannot keep one audio stream.',
@@ -356,18 +423,39 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
       const tempPath = tempSiblingPath(outputPath);
       try {
         await mkdir(ctx.tmpDir, { recursive: true });
-        await run(
-          'ffmpeg',
-          buildCutReelArgs({
-            clips,
-            canvasWidth: canvas.width,
-            canvasHeight: canvas.height,
-            rate,
-            hasAudio,
-            outputPath: tempPath,
-          }),
-          { memoryMb: CUT_REEL_MEMORY_MB, signal: ctx.signal },
-        );
+        // One ffmpeg invocation per clip, in timeline order: each opens
+        // exactly one input, so concurrent decoding never exceeds the
+        // declared single 4K decoder however many sources the timeline
+        // cuts from (fix round, finding 8).
+        const clipPaths: string[] = [];
+        for (const [clipIndex, clip] of clips.entries()) {
+          const clipPath = join(ctx.tmpDir, `clip-${String(clipIndex).padStart(4, '0')}.mp4`);
+          await run(
+            'ffmpeg',
+            buildCutReelClipArgs({
+              clip,
+              canvasWidth: canvas.width,
+              canvasHeight: canvas.height,
+              rate,
+              hasAudio,
+              outputPath: clipPath,
+            }),
+            { memoryMb: CUT_REEL_MEMORY_MB, signal: ctx.signal },
+          );
+          clipPaths.push(clipPath);
+        }
+        // Join by stream copy through the concat demuxer: the join
+        // decodes nothing, and every intermediate shares encoder
+        // parameters, so the copy is a plain packet splice.
+        const listPath = join(ctx.tmpDir, 'concat-list.txt');
+        const listText = clipPaths
+          .map((clipPath) => `file '${clipPath.replaceAll("'", "'\\''")}'`)
+          .join('\n');
+        await writeFile(listPath, `${listText}\n`, 'utf8');
+        await run('ffmpeg', buildCutReelConcatArgs({ listPath, hasAudio, outputPath: tempPath }), {
+          memoryMb: CUT_REEL_MEMORY_MB,
+          signal: ctx.signal,
+        });
         const outputProbe = await probeMedia(tempPath, { signal: ctx.signal });
         if (Number(outputProbe.durationFrames) !== expectedFrames) {
           throw cutReelFailure(

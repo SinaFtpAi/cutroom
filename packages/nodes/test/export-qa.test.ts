@@ -1,7 +1,10 @@
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+import { runBridgeNode } from '@cutroom/bridge';
 import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
 import { CutroomError } from '@cutroom/core';
@@ -15,7 +18,9 @@ import type { ExportQaBridgeRunner, ExportQaParams } from '../src/export-qa.js';
  * Python export_qa tool. The bridge runner is injected so the node's
  * mapping (report stamping, finding forwarding, QA-failure reporting)
  * is pinned without spawning Python; the real round trip is pinned by
- * the Python tool's own tests and the bridge contract test.
+ * the Python tool's own tests, the bridge contract test, and the
+ * real-bridge execution test at the end of this file (fix round,
+ * finding 10).
  */
 
 /** Scratch folders created by one test, removed after it. */
@@ -204,6 +209,81 @@ describe('export-qa node (P3.09)', () => {
       .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(CutroomError);
   });
+
+  it('runs the real bridge operation on a synthetic final (finding 10)', async () => {
+    // The one execution pin that spawns the real Python tool through
+    // the bridge (`uv run --frozen --project py/tools/export-qa
+    // python -m export_qa.cutroom_node check`) with real ffmpeg, so
+    // the TS node, the bridge envelope and the Python handler are
+    // exercised together instead of only against canned responses.
+    const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+    const dir = scratchDir();
+    const path = join(dir, 'final.mp4');
+    const generated = spawnSync(
+      'ffmpeg',
+      [
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc=size=320x240:rate=30:duration=2',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:sample_rate=48000:duration=2',
+        '-map',
+        '0:v',
+        '-map',
+        '1:a',
+        '-vf',
+        'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-color_primaries',
+        'bt709',
+        '-color_trc',
+        'bt709',
+        '-colorspace',
+        'bt709',
+        '-color_range',
+        'tv',
+        '-c:a',
+        'aac',
+        '-ac',
+        '2',
+        path,
+      ],
+      { encoding: 'utf8', timeout: 120_000 },
+    );
+    expect(generated.status, `fixture final failed: ${generated.stderr}`).toBe(0);
+    const video: Asset = {
+      key: 'video-key',
+      type: 'video',
+      path,
+      sha256: 'b'.repeat(64),
+      bytes: 10,
+      producedBy: { node: 'encode-final', kind: 'encode-final', kindVersion: '2', inputs: [] },
+    };
+    const params = ExportQaParamsSchema.parse({
+      width: 320,
+      height: 240,
+      fps: 30,
+      loudness: -14,
+      loudnessTolerance: 40,
+      truePeakMaxDb: 0,
+    });
+    const { ctx, findings } = makeContext(params, { video });
+    const runner: ExportQaBridgeRunner = (options) => runBridgeNode({ ...options, cwd: repoRoot });
+    const result = await createExportQaNode(runner).execute(ctx);
+    expect(findings).toEqual([]);
+    expect(JSON.parse(readFileSync(result.report.path, 'utf8'))).toMatchObject({ ok: true });
+  }, 300_000);
 
   it('refuses a run without its video input', async () => {
     const { ctx } = makeContext(baseParams(), {});

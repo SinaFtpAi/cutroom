@@ -64,11 +64,17 @@ export type { ExportQaBridgeRunner, ExportQaParams } from './export-qa.js';
 export {
   CUT_REEL_MEMORY_MB,
   CutReelParamsSchema,
-  buildCutReelArgs,
+  buildCutReelClipArgs,
+  buildCutReelConcatArgs,
   createCutReelNode,
   cutReelNode,
 } from './cut-reel.js';
-export type { BuildCutReelArgsOptions, CutReelClip, CutReelParams } from './cut-reel.js';
+export type {
+  BuildCutReelClipArgsOptions,
+  BuildCutReelConcatArgsOptions,
+  CutReelClip,
+  CutReelParams,
+} from './cut-reel.js';
 export {
   CUT_PLAN_MEMORY_MB,
   CutPlanParamsSchema,
@@ -199,3 +205,4 @@ export {
   voiceEnhanceNode,
 } from './voice-enhance.js';
 export type { VoiceEnhanceBridgeRunner, VoiceEnhanceParams } from './voice-enhance.js';
+export { hashFileSha256, secondsText } from './internal/media-helpers.js';

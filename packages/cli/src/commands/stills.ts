@@ -301,7 +301,31 @@ export async function stillsCommand(
   // final was built from those edges, so cut and anchor stills must
   // resolve there. A corrupt persisted timeline refuses loudly.
   const measuredTimelinePath = join(editDir, 'edit', 'timeline.json');
-  if (existsSync(measuredTimelinePath)) {
+  const hasMeasuredTimeline = existsSync(measuredTimelinePath);
+  // Cut and anchor stills resolve on measured edges (fix round,
+  // finding 15): the final was built from the cut-plan timeline, so
+  // declared spans can be off by the handle amounts and would
+  // silently capture the wrong frames. Refuse those two spellings
+  // until a full run persists the measured timeline beside the
+  // final; seconds and frame stills name the final directly and
+  // need no timeline.
+  const needsMeasuredTimeline = (args.at ?? []).some(
+    (value) => value === 'cut' || value === 'anchor',
+  );
+  if (needsMeasuredTimeline && !hasMeasuredTimeline) {
+    return {
+      command,
+      findings: [
+        finding(INVALID_MEDIA_CODE, {
+          message: `No measured timeline found at ${measuredTimelinePath}.`,
+          hint: `Run cutroom run ${editDir} first so the measured timeline sits beside the final, then capture cut and anchor stills again.`,
+          location: { file: measuredTimelinePath },
+          data: { path: measuredTimelinePath, reason: 'missing-measured-timeline' },
+        }),
+      ],
+    };
+  }
+  if (hasMeasuredTimeline) {
     try {
       const measuredTimeline = await readMeasuredTimeline(measuredTimelinePath);
       timelineRate = measuredTimeline.rate;
@@ -337,7 +361,24 @@ export async function stillsCommand(
   const probe = await probeMedia(finalPath, {
     ...(context.signal === undefined ? {} : { signal: context.signal }),
   });
-  const fileRate: Rate = probe.frameRate ?? rate;
+  // Probe findings surface instead of a silent fallback rate (fix
+  // round, finding 12): a corrupt final whose frame rate cannot be
+  // read would otherwise mistime every seconds and timeline still.
+  if (probe.frameRate === null) {
+    return {
+      command,
+      findings: [
+        ...probe.findings,
+        finding(INVALID_MEDIA_CODE, {
+          message: `The final video frame rate could not be read: ${finalPath}.`,
+          hint: 'Check the final is a complete media file, or re-render it with cutroom run, then run again.',
+          location: { file: finalPath },
+          data: { path: finalPath, reason: 'unknown-frame-rate' },
+        }),
+      ],
+    };
+  }
+  const fileRate: Rate = probe.frameRate;
   const markers = edit.markers ?? [];
   const resolvedFrames = new Set<number>();
   const findings: Finding[] = [];

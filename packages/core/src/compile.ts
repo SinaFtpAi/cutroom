@@ -1235,6 +1235,32 @@ interface NodeParamsContext {
   sourcePathsById: ReadonlyMap<string, string>;
   /** Caption fonts folder from run wiring, for a libass final encode. */
   fontsDir?: string;
+  /**
+   * Per-key-path preset layer origins from the resolved preset, so a
+   * value a creator or edit layer set can be told apart from the same
+   * value the base preset carries (fix round, findings 3 and 7).
+   */
+  presetOrigin: Readonly<Record<string, string>>;
+}
+
+/**
+ * Tests whether one preset key path was set by a layer beyond the base
+ * preset: the base layers are named `base` or `base/<kind>`, while a
+ * creator preset layer carries the preset name and edit overrides carry
+ * `edit`. A value the base preset itself carries is the v0 expectation a
+ * warning covers; a value set beyond the base is an explicit request the
+ * compiler must honour or refuse (fix round, findings 3 and 7).
+ *
+ * @param presetOrigin - Per-key-path layer origins of the resolved preset.
+ * @param keyPath - Key path to test, such as `camera.anchor`.
+ * @returns True when a non-base layer set the key path.
+ */
+function originBeyondBase(
+  presetOrigin: Readonly<Record<string, string>>,
+  keyPath: string,
+): boolean {
+  const origin = presetOrigin[keyPath];
+  return origin !== undefined && origin !== 'base' && !origin.startsWith('base/');
 }
 
 /**
@@ -1334,7 +1360,32 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       // (segments trimming to nothing refuse here at compile time).
       // Anchors stay centre: the edit schema carries no per-shot
       // anchor, and the preset `camera.anchor` head path needs a head
-      // track no node produces yet.
+      // track no node produces yet. A camera anchor or layout set
+      // beyond the base preset is an explicit request this compiler
+      // cannot honour yet, so it refuses here instead of silently
+      // centre-framing (fix round, finding 7); the base preset's own
+      // anchor compiles and `run` warns CR-W4309 under it.
+      const layoutsRequestedBeyondBase = Object.keys(context.presetOrigin).some(
+        (keyPath) =>
+          (keyPath === 'camera.layouts' || keyPath.startsWith('camera.layouts.')) &&
+          originBeyondBase(context.presetOrigin, keyPath),
+      );
+      if (camera.anchor !== 'centre' && originBeyondBase(context.presetOrigin, 'camera.anchor')) {
+        throw compileError(
+          `Camera anchor "${camera.anchor}" is set in the preset, but compiled punch anchors on the centre until the head-track work lands.`,
+          'Set camera.anchor to centre in the preset, or remove the anchor so the base default applies.',
+          'camera.anchor',
+          { anchor: camera.anchor, reason: 'camera-anchor-not-centre' },
+        );
+      }
+      if (Object.keys(camera.layouts).length > 0 && layoutsRequestedBeyondBase) {
+        throw compileError(
+          'Camera layouts are set in the preset, but compiled punch ignores layouts until the camera work lands.',
+          'Clear camera.layouts in the preset, or remove the layouts so the base defaults apply.',
+          'camera.layouts',
+          { layouts: Object.keys(camera.layouts), reason: 'camera-layouts-unsupported' },
+        );
+      }
       declaredAudioShots(compiledSegments, rate);
       return {
         rate: rateParam,
@@ -1438,6 +1489,45 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         captionPosition[positionKey] = positionValue;
       }
       const firstSourceId = edit.sources[0]?.id ?? '';
+      // The words port carries one asset, wired from the first source
+      // only (fix round, finding 6): a segment from any other source
+      // would lose its words at the captions node after transcription
+      // and alignment already ran, so refuse here, where lint sees it.
+      const mismatchedSegment = compiledSegments.find(
+        (segment) => segment.source !== firstSourceId,
+      );
+      if (mismatchedSegment !== undefined) {
+        throw compileError(
+          `Segment "${mismatchedSegment.id}" comes from source "${mismatchedSegment.source}", but the captions words are wired from source "${firstSourceId}".`,
+          'Caption one source per run until per-source words wiring lands: split the edit by source, or keep every segment on the first source.',
+          'segments',
+          {
+            segmentId: mismatchedSegment.id,
+            sourceId: mismatchedSegment.source,
+            wordsSourceId: firstSourceId,
+            reason: 'words-source-mismatch',
+          },
+        );
+      }
+      // Caption overrides naming a segment the edit does not declare
+      // would be silently dropped by the chunker (fix round, finding
+      // 9): refuse here naming them, instead of replacing hand-written
+      // captions with auto chunking under a typo'd id.
+      const declaredSegmentIds = new Set(compiledSegments.map((segment) => segment.id));
+      const unknownOverrideSegmentIds = Object.keys(edit.captions?.overrides ?? {}).filter(
+        (segmentId) => !declaredSegmentIds.has(segmentId),
+      );
+      if (unknownOverrideSegmentIds.length > 0) {
+        throw compileError(
+          `Caption overrides name unknown segment(s): ${unknownOverrideSegmentIds.join(', ')}.`,
+          'Fix the segment id in captions.overrides in edit.yaml, or remove the override.',
+          'captions.overrides',
+          {
+            unknownSegmentIds: unknownOverrideSegmentIds,
+            reason: 'caption-override-unknown-segment',
+          },
+        );
+      }
       return {
         rate: rateParam,
         engine: captions.engine,
@@ -2079,6 +2169,7 @@ export function compile(
     editDir: options.editDir,
     compiledSegments,
     sourcePathsById,
+    presetOrigin: resolvedPreset.origin,
     ...(options.fontsDir === undefined ? {} : { fontsDir: options.fontsDir }),
   });
 

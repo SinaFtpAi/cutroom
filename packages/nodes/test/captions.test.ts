@@ -225,6 +225,21 @@ describe('captions node (P3.09)', () => {
     expect(script).toContain('gamma delta');
   });
 
+  it('refuses caption overrides naming an unknown segment (finding 9)', async () => {
+    const params = libassParams({
+      overrides: {
+        L99: [[2, 'typo caption']],
+      },
+    });
+    const { ctx } = makeContext(params, { words: wordsAsset(), timeline: timelineAsset() });
+    await expect(createCaptionsNode().execute(ctx)).rejects.toMatchObject({
+      finding: {
+        code: 'CR-E3003',
+        data: { unknownSegmentIds: ['L99'], reason: 'caption-override-unknown-segment' },
+      },
+    });
+  });
+
   it('writes a JSON captions document for a non-libass engine', async () => {
     const params = libassParams({ engine: 'hyperframes' });
     const { ctx } = makeContext(params, { words: wordsAsset(), timeline: timelineAsset() });
