@@ -195,6 +195,8 @@ interface FakeKindOptions {
   emitFrameProgress?: { framesDone: number; framesTotal: number };
   /** Content written to every output; defaults to the kind and port. */
   content?: string;
+  /** Param-referenced files whose content hashes join the cache key. */
+  paramFilePaths?: ((params: unknown) => string[]) | undefined;
 }
 
 /**
@@ -230,6 +232,7 @@ function fakeNodeKind(
     outputs,
     resources,
     deterministic: true,
+    ...(options.paramFilePaths === undefined ? {} : { paramFilePaths: options.paramFilePaths }),
     execute: async (ctx: NodeContext<unknown>) => {
       if (options.executions !== undefined) {
         options.executions.count += 1;
@@ -641,6 +644,69 @@ describe('executor resource guards (P1.10)', () => {
     expect(uncachedOutcome.exitCode).toBe(0);
     expect(deterministicExecutions.count).toBe(3);
     expect(volatileExecutions.count).toBe(4);
+  });
+
+  it('invalidates the cache when a param-referenced file changes at the same path (finding 1)', async () => {
+    // Regression: cut-plan segments name their sources only by a
+    // `sourcePath` param, so replacing a second source file at the
+    // same path must miss the cache even though params and wired
+    // input hashes are unchanged.
+    const executions = { count: 0 };
+    const firstSource = join(editDirectory, 'first.wav');
+    const secondSource = join(editDirectory, 'second.wav');
+    await writeFile(firstSource, 'first take', 'utf8');
+    await writeFile(secondSource, 'second take one', 'utf8');
+    const kind = fakeNodeKind(
+      'measured-fake',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      {
+        executions,
+        paramFilePaths: (params) => {
+          const files = (params as { files?: unknown }).files;
+          return Array.isArray(files)
+            ? files.filter((entry): entry is string => typeof entry === 'string')
+            : [];
+        },
+      },
+    );
+    const registry = new NodeKindRegistry([kind]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'measure-node',
+          kind: 'measured-fake',
+          params: { nodeId: 'measure-node', files: [firstSource, secondSource] },
+          inputs: { source: 'source-a' },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const run = (): Promise<Awaited<ReturnType<typeof executePlan>>> =>
+      executePlan(plan, {
+        registry,
+        editDir: editDirectory,
+        workDir: workDirectory,
+        cacheRootDir: join(editDirectory, 'cache-root'),
+        jobs: 1,
+        memoryBudgetMb: 1024,
+        rate: { num: 30, den: 1 },
+        log: silentLogger,
+        now: () => FIXED_NOW,
+        inputAssets: externalInputAssets,
+      });
+
+    await run();
+    expect(executions.count).toBe(1);
+    // Unchanged files: the cached result is reused.
+    await run();
+    expect(executions.count).toBe(1);
+    // Replace the second source at the same path: cache must miss.
+    await writeFile(secondSource, 'second take two', 'utf8');
+    await run();
+    expect(executions.count).toBe(2);
   });
 
   it('fails the run with CR-E4304 and marks the node failed when a node throws', async () => {

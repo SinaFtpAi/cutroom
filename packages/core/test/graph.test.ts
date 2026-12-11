@@ -731,6 +731,76 @@ describe('explainPlan (P1.09)', () => {
     }
   });
 
+  it('names a changed param-file hash and keeps the key when unchanged (finding 1)', () => {
+    const measuredKind = {
+      ...fakeNodeKind('measured', { source: 'video' }, { video: 'video' }),
+      paramFilePaths: (params: unknown): string[] => {
+        const files = (params as { files?: unknown }).files;
+        return Array.isArray(files)
+          ? files.filter((entry): entry is string => typeof entry === 'string')
+          : [];
+      },
+    };
+    const registry = new NodeKindRegistry([measuredKind]);
+    const specs: NodeSpec<unknown>[] = [
+      {
+        id: 'm1',
+        kind: 'measured',
+        params: { files: ['/media/a.wav', '/media/b.wav'] },
+        inputs: { source: 'source-a' },
+      },
+    ];
+    const plan = samplePlan(specs, registry);
+    const paramFilesBefore = [
+      { path: '/media/a.wav', sha256: 'a'.repeat(64) },
+      { path: '/media/b.wav', sha256: 'b'.repeat(64) },
+    ];
+    const previous: Record<string, NodeCacheSnapshot> = {
+      m1: {
+        cacheKey: cacheKey({
+          kind: 'measured',
+          kindVersion: '1',
+          params: specs[0]?.params,
+          inputs: ['a'.repeat(64)],
+          tools: {},
+          paramFiles: paramFilesBefore,
+        }),
+        kindVersion: '1',
+        params: specs[0]?.params,
+        inputHashes: { source: 'a'.repeat(64) },
+        tools: {},
+        paramFileHashes: { '/media/a.wav': 'a'.repeat(64), '/media/b.wav': 'b'.repeat(64) },
+      },
+    };
+    const unchanged = explainPlan(plan, {
+      registry,
+      previous,
+      currentInputHashes: { m1: { source: 'a'.repeat(64) } },
+      currentParamFileHashes: {
+        m1: { '/media/a.wav': 'a'.repeat(64), '/media/b.wav': 'b'.repeat(64) },
+      },
+    });
+    expect(explanationFor(unchanged, 'm1').decision).toBe('cached');
+    expect(explanationFor(unchanged, 'm1').cacheKey).toBe(previous.m1?.cacheKey);
+
+    const changed = explainPlan(plan, {
+      registry,
+      previous,
+      currentInputHashes: { m1: { source: 'a'.repeat(64) } },
+      currentParamFileHashes: {
+        m1: { '/media/a.wav': 'a'.repeat(64), '/media/b.wav': 'c'.repeat(64) },
+      },
+    });
+    const explanation = explanationFor(changed, 'm1');
+    expect(explanation.decision).toBe('will-run');
+    expect(explanation.reasons).toContainEqual({
+      kind: 'param-files-changed',
+      paramPaths: ['/media/b.wav'],
+    });
+    expect(explanation.message).toContain('/media/b.wav');
+    expect(explanation.cacheKey).not.toBe(previous.m1?.cacheKey);
+  });
+
   it('reports will-run with no previous result for every node', () => {
     // No tools are passed either: with no snapshot to compare against,
     // the current key is computed with an empty tool set.

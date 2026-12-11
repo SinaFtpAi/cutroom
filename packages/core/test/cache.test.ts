@@ -204,6 +204,23 @@ describe('content store (P1.08)', () => {
       }
     });
 
+    it('keys param-referenced file contents (findings 1 and 9)', () => {
+      // A file named only by a param path (a cut-plan source, a
+      // fontsDir font) changes the key when its content hash changes,
+      // even though the path string in params is identical.
+      const withFile = (sha256: string): CacheKeyInput => ({
+        ...sampleCacheKeyInput,
+        paramFiles: [{ path: '/media/second.wav', sha256 }],
+      });
+      expect(cacheKey(withFile('a'.repeat(64)))).not.toBe(cacheKey(sampleCacheKeyInput));
+      expect(cacheKey(withFile('a'.repeat(64)))).toBe(cacheKey(withFile('a'.repeat(64))));
+      expect(cacheKey(withFile('a'.repeat(64)))).not.toBe(cacheKey(withFile('b'.repeat(64))));
+      // No param files (or an empty list) keeps the plain key.
+      expect(cacheKey({ ...sampleCacheKeyInput, paramFiles: [] })).toBe(
+        cacheKey(sampleCacheKeyInput),
+      );
+    });
+
     it('rejects params canonical JSON cannot represent', async () => {
       const error = await catchCutroomError(() =>
         cacheKey({ ...sampleCacheKeyInput, params: { gain: Number.NaN } }),

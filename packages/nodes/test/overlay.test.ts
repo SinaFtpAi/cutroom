@@ -28,6 +28,7 @@ import {
   OVERLAY_MEMORY_MB,
   OverlayParamsSchema,
   assertOverlayOutput,
+  buildCardPrepareArgs,
   buildOverlayArgs,
   createOverlayNode,
   overlayNode,
@@ -726,6 +727,49 @@ describe('overlay node kind (P3.07)', () => {
     expect(args[args.indexOf('-threads') + 1]).toBe('2');
   });
 
+  it('refuses a single-pass composite of a 4K card over a 4K base (finding 2)', () => {
+    // Regression (constitution C9, decoders4k: 1): one ffmpeg pass
+    // decoding both 4K inputs at once violates the decoder budget.
+    // The builder refuses before anything spawns; execute prepares
+    // the card in a separate capped step first (below).
+    const fourKBase = builderOptions({
+      videoWidth: 3840,
+      videoHeight: 2160,
+      cardWidth: 3840,
+      cardHeight: 2160,
+      inputWidth: 3840,
+      inputHeight: 2160,
+    });
+    expect(thrownFindingCode(() => buildOverlayArgs(fourKBase))).toBe('CR-E3003');
+  });
+
+  it('builds the separate card prepare step at the scaled size (finding 2)', () => {
+    const args = buildCardPrepareArgs({
+      cardPath: '/media/card-4k.png',
+      outputPath: '/media/prepared.png',
+      params: OverlayParamsSchema.parse({
+        startFrame: 0,
+        endFrame: VIDEO_FRAME_COUNT,
+        crop: { width: 1920, height: 1080, x: 100, y: 50 },
+        width: 800,
+        height: 450,
+        x: 20,
+        y: 30,
+      }),
+      cardWidth: 3840,
+      cardHeight: 2160,
+    });
+    const joined = args.join(' ');
+    // One capped decode of the card alone: crop then lanczos scale
+    // to the on-screen size, one frame out, threads capped for 4K.
+    expect(joined).toContain('crop=1920:1080:100:50');
+    expect(joined).toContain('scale=800:450:flags=lanczos');
+    expect(args[args.indexOf('-frames:v') + 1]).toBe('1');
+    expect(args[args.indexOf('-threads') + 1]).toBe('2');
+    expect(args.at(-1)).toBe('/media/prepared.png');
+    expect(joined).not.toContain('/media/background.mp4');
+  });
+
   it('builds -an and no audio map for a silent source', () => {
     const args = buildOverlayArgs(builderOptions({ hasAudio: false }));
     expect(args).toContain('-an');
@@ -1187,6 +1231,141 @@ describe('overlay node kind (P3.07)', () => {
       expect(thrown.finding.code).toBe('CR-E3002');
       expect(thrown.finding.data).toMatchObject({ reason: 'frame-rate-mismatch' });
     }
+    expect(existsSync(join(tmpDir, 'overlay.mp4'))).toBe(false);
+  }, 180_000);
+
+  it('prepares a 4K card separately under a 4K base and composites it (finding 2)', async () => {
+    // A 3840x2160 base (3 frames) and a 3840x2160 card scaled to
+    // 800x450: execute must decode/resize the card in its own capped
+    // step first, then loop the prepared image, so the composite
+    // pass never decodes two 4K streams at once (C9).
+    const fourKVideo = join(scratchDir, 'base-4k.mp4');
+    generateMedia(
+      [
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=blue:size=3840x2160:rate=30:duration=0.1',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-preset',
+        'ultrafast',
+        '-crf',
+        '28',
+        '-threads',
+        '2',
+        fourKVideo,
+      ],
+      '4k base',
+    );
+    const fourKCard = join(scratchDir, 'card-4k.png');
+    generateMedia(
+      [
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=red:size=3840x2160',
+        '-frames:v',
+        '1',
+        fourKCard,
+      ],
+      '4k card',
+    );
+    const params = OverlayParamsSchema.parse({
+      startFrame: 0,
+      endFrame: 3,
+      width: 800,
+      height: 450,
+      x: 100,
+      y: 100,
+    });
+    const { ctx } = makeContext(params, {
+      video: fileAsset(fourKVideo, 'video'),
+      card: fileAsset(fourKCard, 'image'),
+    });
+
+    const assets = await overlayNode.execute(ctx);
+
+    expect(countVideoFrames(assets.video.path)).toBe(3);
+  }, 180_000);
+
+  it('refuses two 4K inputs that stay 4K after scaling (finding 2)', async () => {
+    // No scale params: the prepared card would still be 4K, so the
+    // separate step cannot help and execute refuses before spawning.
+    const fourKVideo = join(scratchDir, 'base-4k.mp4');
+    const fourKCard = join(scratchDir, 'card-4k.png');
+    if (!existsSync(fourKVideo)) {
+      generateMedia(
+        [
+          '-nostdin',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=c=blue:size=3840x2160:rate=30:duration=0.1',
+          '-c:v',
+          'libx264',
+          '-pix_fmt',
+          'yuv420p',
+          '-preset',
+          'ultrafast',
+          '-crf',
+          '28',
+          '-threads',
+          '2',
+          fourKVideo,
+        ],
+        '4k base',
+      );
+    }
+    if (!existsSync(fourKCard)) {
+      generateMedia(
+        [
+          '-nostdin',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=c=red:size=3840x2160',
+          '-frames:v',
+          '1',
+          fourKCard,
+        ],
+        '4k card',
+      );
+    }
+    const params = OverlayParamsSchema.parse({
+      startFrame: 0,
+      endFrame: 3,
+      x: 0,
+      y: 0,
+    });
+    const { ctx, tmpDir } = makeContext(params, {
+      video: fileAsset(fourKVideo, 'video'),
+      card: fileAsset(fourKCard, 'image'),
+    });
+
+    await expect(overlayNode.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3003' },
+    });
     expect(existsSync(join(tmpDir, 'overlay.mp4'))).toBe(false);
   }, 180_000);
 });

@@ -410,6 +410,12 @@ describe('compile seconds to frames once', () => {
         },
       ],
     });
+    // Finding 3: handles and the silence minimum reach cut-plan in
+    // preset seconds unchanged, not pre-quantized frames (0.10 s at
+    // 25 fps would tie to even at 2 frames and move edges).
+    expect(cutPlan.params).toMatchObject({
+      cut: { handleInSeconds: 0.1, handleOutSeconds: 0.2, silenceMinSeconds: 0.12 },
+    });
   });
 });
 

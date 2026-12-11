@@ -123,7 +123,7 @@ export const STORY_FADE_OUT_SECONDS = 0.04;
  * Version of this node kind; bumped when its output can change, and
  * part of every cache key and of each produced asset's provenance.
  */
-const AUDIO_CHAIN_NODE_VERSION = '2' as const;
+const AUDIO_CHAIN_NODE_VERSION = '3' as const;
 
 /** A rational frame rate at a params boundary, as the compiler emits it. */
 const RateSchema = z.strictObject({
@@ -678,6 +678,11 @@ function audioGraph(
         ...(params.limiter.attack === undefined ? {} : { attack: params.limiter.attack }),
         ...(params.limiter.release === undefined ? {} : { release: params.limiter.release }),
         autoLevel: false,
+        // Lookahead latency compensation (finding 7): the picture is
+        // stream-copied, so an uncompensated limiter delay would
+        // shift the mastered audio samples against it. Both passes
+        // share this graph, so both carry `latency=1`.
+        latency: true,
       }),
     );
   }

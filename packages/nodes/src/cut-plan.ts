@@ -24,11 +24,14 @@ import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
  * The `cut-plan` node kind (task P3.01): phrase edges measured from
  * silence on the raw microphone audio. For every segment it finds the
  * first speech onset and last speech offset inside the segment window,
- * places `in` at onset minus `handleInFrames` floored to the frame
- * grid and `out` at offset plus `handleOutFrames` ceiled (capped at
- * the file end), and writes `timeline.json` plus `cut-report.json`
- * carrying the RMS of the first and last 0.10 s of every segment as
- * edge proof.
+ * intersects the speech spans with that window, then places `in` at
+ * onset minus `handleInSeconds` floored to the frame grid and `out` at
+ * offset plus `handleOutSeconds` ceiled (capped at the file end), and
+ * writes `timeline.json` plus `cut-report.json` carrying the RMS of
+ * the first and last 0.10 s of every segment as edge proof. Handles
+ * travel in seconds and are subtracted before the final floor/ceil
+ * (finding 3): pre-quantizing them to frames first would move edges
+ * by a frame whenever the handle is not a whole frame count.
  *
  * Skip semantics: `skipBeforeFrames` discards speech already sounding
  * at the skip point (a spoken count-in merged into the phrase at the
@@ -86,7 +89,7 @@ export const EDGE_PROOF_WINDOW_SECONDS = 0.1;
 export const EXPECTED_EDGE_CODE = 'CR-E3201' as const;
 
 /** Version of this node kind; bumped when its output can change. */
-const CUT_PLAN_NODE_VERSION = '1' as const;
+const CUT_PLAN_NODE_VERSION = '2' as const;
 
 /** A rational frame rate at a params boundary, as the compiler emits it. */
 const RateSchema = z.strictObject({
@@ -155,16 +158,18 @@ export const CutPlanSegmentParamsSchema = z.strictObject({
 export type CutPlanSegmentParams = z.infer<typeof CutPlanSegmentParamsSchema>;
 
 /**
- * Cut settings of the `cut-plan` node, in frames where they are times
- * (the compiler converts the preset seconds once, constitution C3).
- * The defaults spell the preset values 0.10 s / 0.20 s / 0.12 s at
- * 30 fps; the compiler always emits rate-converted frames, so the
- * defaults only serve direct callers. `gap`, `chapterGap`,
- * `joinFadeFrames` and `setupAtempo` are the compiler's full cut
- * object: accepted here so compiled params parse unchanged, and owned
- * by the `tighten` node, not by phrase-edge planning. `highpassHz` is
- * fixed at 100 Hz by the measurement chain (task P3.01), not a preset
- * key, while `silenceDb` and `silenceMinFrames` come from the preset.
+ * Cut settings of the `cut-plan` node. The handles and the minimum
+ * silence travel in seconds, unchanged from the preset (finding 3):
+ * handles are applied before the final frame floor/ceil and the
+ * minimum is the `silencedetect` threshold itself, so quantizing
+ * either to frames at compile time would change the measured edges.
+ * The defaults spell the preset values 0.10 s / 0.20 s / 0.12 s for
+ * direct callers. `gap`, `chapterGap`, `joinFadeFrames` and
+ * `setupAtempo` are the compiler's full cut object: accepted here so
+ * compiled params parse unchanged, and owned by the `tighten` node,
+ * not by phrase-edge planning. `highpassHz` is fixed at 100 Hz by the
+ * measurement chain (task P3.01), not a preset key, while `silenceDb`
+ * and `silenceMinSeconds` come from the preset.
  */
 export const CutPlanSettingsSchema = z.strictObject({
   gap: z
@@ -179,10 +184,10 @@ export const CutPlanSettingsSchema = z.strictObject({
       maxFrames: z.number().int().nonnegative(),
     })
     .optional(),
-  handleInFrames: z.number().int().nonnegative().default(3),
-  handleOutFrames: z.number().int().nonnegative().default(6),
+  handleInSeconds: z.number().nonnegative().default(0.1),
+  handleOutSeconds: z.number().nonnegative().default(0.2),
   silenceDb: z.number().default(-40),
-  silenceMinFrames: z.number().int().nonnegative().default(4),
+  silenceMinSeconds: z.number().nonnegative().default(0.12),
   joinFadeFrames: z.number().int().nonnegative().optional(),
   setupAtempo: z.number().positive().optional(),
   highpassHz: z.number().nonnegative().default(100),
@@ -203,10 +208,10 @@ export const CutPlanParamsSchema = z.strictObject({
   rate: RateSchema.optional(),
   segments: z.array(CutPlanSegmentParamsSchema).min(1),
   cut: CutPlanSettingsSchema.default({
-    handleInFrames: 3,
-    handleOutFrames: 6,
+    handleInSeconds: 0.1,
+    handleOutSeconds: 0.2,
     silenceDb: -40,
-    silenceMinFrames: 4,
+    silenceMinSeconds: 0.12,
     highpassHz: 100,
   }),
 });
@@ -255,13 +260,15 @@ export interface CutPlanSegmentInput {
 }
 
 /**
- * The onset/offset handles of one plan, in frames at the timeline rate.
+ * The onset/offset handles of one plan, in seconds: subtracted from
+ * the onset and added to the offset before the final frame
+ * floor/ceil, so a fractional-frame handle lands exactly (finding 3).
  */
 export interface PlanHandles {
-  /** Frames kept before the first onset. */
-  handleInFrames: number;
-  /** Frames kept after the last offset. */
-  handleOutFrames: number;
+  /** Seconds kept before the first onset. */
+  handleInSeconds: number;
+  /** Seconds kept after the last offset. */
+  handleOutSeconds: number;
 }
 
 /**
@@ -375,6 +382,26 @@ function assertFrameCount(value: number, label: string, segmentId: string): void
 }
 
 /**
+ * Asserts one planner handle is a finite, non-negative number of
+ * seconds (handles travel in seconds, finding 3).
+ *
+ * @param value - Handle in seconds to check.
+ * @param label - Argument name for the message.
+ * @param segmentId - Segment the value belongs to.
+ * @throws {CutroomError} CR-E3003 when the value is not usable.
+ */
+function assertHandleSeconds(value: number, label: string, segmentId: string): void {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw cutPlanFailure(
+      'CR-E3003',
+      `Segment "${segmentId}" has an invalid ${label}: ${String(value)} seconds.`,
+      `Pass ${label} as a finite number of seconds at or above zero.`,
+      { segment: segmentId, field: label, value },
+    );
+  }
+}
+
+/**
  * Validates one expected seconds range before it gates anything.
  *
  * @param range - `[min, max]` seconds, when the segment declares one.
@@ -452,7 +479,8 @@ function expectedEdgeFailure(
  * @param segment - Segment spec with window, skips and expectations.
  * @param measurement - Silence measurement of the segment's source.
  * @param rate - Timeline frame rate.
- * @param handles - Onset/offset handles in frames.
+ * @param handles - Onset/offset handles in seconds, applied before
+ *   the final frame floor/ceil.
  * @returns The planned segment with its final (measured or pinned) edges.
  * @throws {CutroomError} CR-E3201 when no speech sits in the window or
  *   a final edge falls outside its expected range or point frames;
@@ -470,8 +498,8 @@ export function planSegmentEdges(
   const skipAfterFrames = segment.skipAfterFrames ?? 0;
   assertFrameCount(skipBeforeFrames, 'skipBeforeFrames', segment.id);
   assertFrameCount(skipAfterFrames, 'skipAfterFrames', segment.id);
-  assertFrameCount(handles.handleInFrames, 'handleInFrames', segment.id);
-  assertFrameCount(handles.handleOutFrames, 'handleOutFrames', segment.id);
+  assertHandleSeconds(handles.handleInSeconds, 'handleInSeconds', segment.id);
+  assertHandleSeconds(handles.handleOutSeconds, 'handleOutSeconds', segment.id);
   assertExpectRange(segment.expect?.in, 'expect.in', segment.id);
   assertExpectRange(segment.expect?.out, 'expect.out', segment.id);
   // Direct planner callers can hand in any frame pair, so the point
@@ -546,7 +574,11 @@ export function planSegmentEdges(
   // pinned side selects no span at all: PAIX7174 at -40 dB has no onset
   // after its skip (a tail blip would otherwise pose as one), so
   // without the pin this stops as no-speech (the recorded ruling in
-  // PLAN.md) instead of inventing an edge.
+  // PLAN.md) instead of inventing an edge. The stricter skip checks
+  // above read the original spans; the edges and reported
+  // onset/offset then come from the spans intersected with the
+  // window (finding 4), so a span sounding through the whole window
+  // plans the window, never speech outside it.
   const hasPinnedIn = pinnedInFrame !== undefined;
   const hasPinnedOut = pinnedOutFrame !== undefined;
   const speechSpans = speechSpansFromSilences(measurement.silences, measurement.durationSeconds);
@@ -566,14 +598,18 @@ export function planSegmentEdges(
             span.startSeconds < windowEndSeconds &&
             (skipAfterFrames === 0 || span.endSeconds <= windowEndSeconds),
         );
+  const firstOnsetSeconds =
+    firstSpan === undefined ? null : Math.max(firstSpan.startSeconds, windowStartSeconds);
+  const lastOffsetSeconds =
+    lastSpan === undefined ? null : Math.min(lastSpan.endSeconds, windowEndSeconds);
   if (
     (!hasPinnedIn && firstSpan === undefined) ||
     (!hasPinnedOut && lastSpan === undefined) ||
     (!hasPinnedIn &&
       !hasPinnedOut &&
-      firstSpan !== undefined &&
-      lastSpan !== undefined &&
-      firstSpan.startSeconds >= lastSpan.endSeconds)
+      firstOnsetSeconds !== null &&
+      lastOffsetSeconds !== null &&
+      firstOnsetSeconds >= lastOffsetSeconds)
   ) {
     throw expectedEdgeFailure(
       segment,
@@ -584,25 +620,25 @@ export function planSegmentEdges(
     );
   }
 
-  // Edge arithmetic in frames: onset floors, offset ceils, handles are
-  // already frames at this rate, and the out edge caps at the file end.
-  // The window fallbacks are unreachable (the stop above guarantees a
-  // span for every unpinned side); they only satisfy the types.
+  // Edge arithmetic: the second handles move the clipped onset/offset
+  // first, then the final floor/ceil quantizes once (finding 3), and
+  // the out edge caps at the file end. The window fallbacks are
+  // unreachable (the stop above guarantees a span for every unpinned
+  // side); they only satisfy the types.
   const inFrame =
     pinnedInFrame ??
-    (firstSpan === undefined
+    (firstOnsetSeconds === null
       ? windowStartFrame
-      : Math.max(
-          0,
-          Number(secondsToFrame(firstSpan.startSeconds, rate, 'floor')) - handles.handleInFrames,
+      : Number(
+          secondsToFrame(Math.max(0, firstOnsetSeconds - handles.handleInSeconds), rate, 'floor'),
         ));
   const outFrame =
     pinnedOutFrame ??
-    (lastSpan === undefined
+    (lastOffsetSeconds === null
       ? windowEndFrame
       : Math.min(
           durationCapFrame,
-          Number(secondsToFrame(lastSpan.endSeconds, rate, 'ceil')) + handles.handleOutFrames,
+          Number(secondsToFrame(lastOffsetSeconds + handles.handleOutSeconds, rate, 'ceil')),
         ));
   if ((hasPinnedIn || hasPinnedOut) && inFrame >= outFrame) {
     throw cutPlanFailure(
@@ -680,8 +716,8 @@ export function planSegmentEdges(
     outPinned: hasPinnedOut,
     // A pinned side selected no span, so its onset/offset is null:
     // the pin time itself must never read as measured speech.
-    firstOnsetSeconds: firstSpan?.startSeconds ?? null,
-    lastOffsetSeconds: lastSpan?.endSeconds ?? null,
+    firstOnsetSeconds,
+    lastOffsetSeconds,
     windowStartFrame,
     windowEndFrame,
     skipBeforeFrames,
@@ -829,6 +865,40 @@ function roundSeconds(seconds: number): number {
 }
 
 /**
+ * Lists the distinct declared `sourcePath`s of cut-plan params, in
+ * first-use order: the param-referenced files the executor hashes
+ * into the cache key (finding 1), so replacing a measured source at
+ * the same path invalidates a stale plan. Pure and defensive (the
+ * executor passes unparsed plan params): non-string, empty and
+ * duplicate entries drop out. A segment resolved through the wired
+ * video input declares no `sourcePath` and is already covered by
+ * that input asset's hash.
+ *
+ * @param params - Unparsed node params, as the executor holds them.
+ * @returns The distinct source paths to hash, in first-use order.
+ */
+export function cutPlanParamFilePaths(params: unknown): string[] {
+  if (typeof params !== 'object' || params === null) {
+    return [];
+  }
+  const segments = (params as { segments?: unknown }).segments;
+  if (!Array.isArray(segments)) {
+    return [];
+  }
+  const paths: string[] = [];
+  for (const segment of segments) {
+    if (typeof segment !== 'object' || segment === null) {
+      continue;
+    }
+    const sourcePath = (segment as { sourcePath?: unknown }).sourcePath;
+    if (typeof sourcePath === 'string' && sourcePath !== '' && !paths.includes(sourcePath)) {
+      paths.push(sourcePath);
+    }
+  }
+  return paths;
+}
+
+/**
  * Resolves the measurable file of every segment: its declared
  * `sourcePath` wins, then the node's single video input (the ingest
  * params-over-input precedent), else a CR-E2001 wiring error.
@@ -923,7 +993,6 @@ async function measureSource(
       { path: sourcePath, reason: 'no-audio-stream' },
     );
   }
-  const rate = params.rate ?? ctx.rate;
   const durationSeconds = resolveSourceDurationSeconds(probe, sourcePath);
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
     throw cutPlanFailure(
@@ -933,7 +1002,10 @@ async function measureSource(
       { path: sourcePath, reason: 'no-duration' },
     );
   }
-  const silenceMinSeconds = frameToSeconds(toFrame(params.cut.silenceMinFrames), rate);
+  // The preset minimum reaches `silencedetect` unchanged (finding 3):
+  // quantizing 0.12 s to whole frames and back would thin or thicken
+  // the detected silences at rates where it is not a whole frame count.
+  const silenceMinSeconds = params.cut.silenceMinSeconds;
   const silenceReport = await measureSilences(sourcePath, {
     noiseDb: params.cut.silenceDb,
     minDurationSeconds: silenceMinSeconds,
@@ -1033,6 +1105,7 @@ export function createCutPlanNode(): NodeKind<
     // ranges (task P3.08 review, finding 4).
     resources: { heavy: true, memoryMb: CUT_PLAN_MEMORY_MB },
     deterministic: true,
+    paramFilePaths: cutPlanParamFilePaths,
     async execute(ctx: NodeContext<CutPlanParams>): Promise<Record<'timeline' | 'report', Asset>> {
       const rate: Rate = ctx.params.rate ?? ctx.rate;
       const videoInput = ctx.inputs.video;
@@ -1055,8 +1128,8 @@ export function createCutPlanNode(): NodeKind<
       // Planning throws CR-E3201 before anything is written, so a
       // proofing stop never leaves a half-planned run behind (C4).
       const planned = planCutEdges(segments, measurements, rate, {
-        handleInFrames: ctx.params.cut.handleInFrames,
-        handleOutFrames: ctx.params.cut.handleOutFrames,
+        handleInSeconds: ctx.params.cut.handleInSeconds,
+        handleOutSeconds: ctx.params.cut.handleOutSeconds,
       });
       const reportSegments: CutReportSegment[] = [];
       for (const segment of planned) {

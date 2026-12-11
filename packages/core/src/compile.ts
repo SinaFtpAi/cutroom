@@ -1230,10 +1230,15 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         cut: {
           gap: durationPairToFrames(cut.gap_s, rate),
           chapterGap: durationPairToFrames(cut.chapter_gap_s, rate),
-          handleInFrames: durationToFrames(cut.handle_in_s, rate),
-          handleOutFrames: durationToFrames(cut.handle_out_s, rate),
+          // Handles and the silence minimum travel in seconds,
+          // unchanged from the preset (Codex review finding 3): the
+          // planner subtracts handles before its final floor/ceil and
+          // the minimum is the `silencedetect` threshold itself, so
+          // quantizing either here would move measured edges.
+          handleInSeconds: cut.handle_in_s,
+          handleOutSeconds: cut.handle_out_s,
           silenceDb: cut.silence_db,
-          silenceMinFrames: durationToFrames(cut.silence_min_s, rate),
+          silenceMinSeconds: cut.silence_min_s,
           joinFadeFrames: durationToFrames(cut.join_fade_s, rate),
           setupAtempo: cut.setup_atempo,
         },

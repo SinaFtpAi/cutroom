@@ -86,7 +86,7 @@ const OVERLAY_VIDEO_CRF = 12;
  * Version of this node kind; bumped when its output can change, and
  * part of every cache key and of each produced asset's provenance.
  */
-const OVERLAY_NODE_VERSION = '1' as const;
+const OVERLAY_NODE_VERSION = '2' as const;
 
 /**
  * Params of the `overlay` node kind. Timing is required and in frames
@@ -317,6 +317,105 @@ function scrimRectangle(
 }
 
 /**
+ * Options for {@link buildCardPrepareArgs}.
+ */
+export interface BuildCardPrepareArgsOptions {
+  /** Card image file to decode and resize on its own. */
+  cardPath: string;
+  /** Prepared PNG path (the temp sibling when called from the node). */
+  outputPath: string;
+  /** Parsed overlay params carrying the crop and target size. */
+  params: OverlayParams;
+  /** Displayed card width in pixels, before any crop. */
+  cardWidth: number;
+  /** Displayed card height in pixels, before any crop. */
+  cardHeight: number;
+}
+
+/**
+ * Builds ffmpeg arguments for the separate card preparation step
+ * (finding 2): decode the card alone, crop (in source pixels) and
+ * lanczos-scale it to its on-screen size, and write one PNG frame.
+ * The composite then loops this prepared image, so a 4K card over a
+ * 4K base costs one 4K decoder at a time (constitution C9) instead
+ * of two in one pass. Pure: the same options give the same arguments.
+ *
+ * @param options - Card path, output, params and probed card size.
+ * @returns ffmpeg arguments in spawn order.
+ * @throws {CutroomError} CR-E3003 when a card size is not positive or
+ *   the crop leaves the card (the same geometry rules the composite
+ *   builder enforces).
+ */
+export function buildCardPrepareArgs(options: BuildCardPrepareArgsOptions): string[] {
+  requirePositiveInteger(
+    options.cardWidth,
+    'Card width',
+    'Probe the card image again for its size.',
+  );
+  requirePositiveInteger(
+    options.cardHeight,
+    'Card height',
+    'Probe the card image again for its size.',
+  );
+  const { params } = options;
+  let croppedWidth = options.cardWidth;
+  let croppedHeight = options.cardHeight;
+  const filters: string[] = [];
+  if (params.crop !== undefined) {
+    requirePositiveInteger(params.crop.width, 'Overlay crop width', 'Pass a crop width in pixels.');
+    requirePositiveInteger(
+      params.crop.height,
+      'Overlay crop height',
+      'Pass a crop height in pixels.',
+    );
+    requireNonNegativeInteger(params.crop.x, 'Overlay crop x', 'Pass a crop left edge in pixels.');
+    requireNonNegativeInteger(params.crop.y, 'Overlay crop y', 'Pass a crop top edge in pixels.');
+    if (
+      params.crop.x + params.crop.width > options.cardWidth ||
+      params.crop.y + params.crop.height > options.cardHeight
+    ) {
+      throw overlayFailure(
+        'CR-E3003',
+        `Overlay crop ${String(params.crop.width)}x${String(params.crop.height)} at ${String(params.crop.x)},${String(params.crop.y)} does not fit inside the ${String(options.cardWidth)}x${String(options.cardHeight)} card.`,
+        'Shrink the crop or move it inside the card image.',
+        {
+          cropWidth: params.crop.width,
+          cropHeight: params.crop.height,
+          cropX: params.crop.x,
+          cropY: params.crop.y,
+          cardWidth: options.cardWidth,
+          cardHeight: options.cardHeight,
+        },
+      );
+    }
+    croppedWidth = params.crop.width;
+    croppedHeight = params.crop.height;
+    filters.push(
+      cropFilter({
+        width: params.crop.width,
+        height: params.crop.height,
+        x: params.crop.x,
+        y: params.crop.y,
+      }),
+    );
+  }
+  if (params.width !== undefined || params.height !== undefined) {
+    const scaled = scaledCardSize(params, croppedWidth, croppedHeight);
+    filters.push(scale({ width: scaled.width, height: scaled.height, flags: 'lanczos' }));
+  }
+  const args: string[] = ['-hide_banner', '-loglevel', 'error', '-y'];
+  if (isFourKInput(options.cardWidth, options.cardHeight)) {
+    args.push('-threads', '2');
+  }
+  args.push('-i', options.cardPath);
+  if (filters.length > 0) {
+    args.push('-vf', filters.join(','));
+  }
+  args.push('-frames:v', '1', options.outputPath);
+  return args;
+}
+
+/**
  * Builds ffmpeg arguments for one overlay composite, without the
  * `ffmpeg` executable. Pure: the same options always give the same
  * arguments. The graph re-times both streams to the timeline rate,
@@ -514,6 +613,28 @@ export function buildOverlayArgs(options: BuildOverlayArgsOptions): string[] {
         finalHeight,
         videoWidth: options.videoWidth,
         videoHeight: options.videoHeight,
+      },
+    );
+  }
+
+  // Decoder budget (finding 2, constitution C9): this single pass
+  // would decode the base and the looped card in one process, so a
+  // 4K card over a 4K base needs two 4K decoders at once. Refuse
+  // here; `execute` prepares the card separately first and calls
+  // this builder with the prepared (non-4K) image instead.
+  if (
+    isFourKInput(options.inputWidth, options.inputHeight) &&
+    isFourKInput(options.cardWidth, options.cardHeight)
+  ) {
+    throw overlayFailure(
+      'CR-E3003',
+      `Overlay would decode a 4K card (${String(options.cardWidth)}x${String(options.cardHeight)}) and a 4K video (${String(options.inputWidth)}x${String(options.inputHeight)}) in one pass, over the one-4K-decoder budget.`,
+      'Resize the card in a separate step first (the overlay node does this automatically), or use a smaller card or video.',
+      {
+        cardWidth: options.cardWidth,
+        cardHeight: options.cardHeight,
+        inputWidth: options.inputWidth,
+        inputHeight: options.inputHeight,
       },
     );
   }
@@ -834,18 +955,65 @@ export function createOverlayNode(): NodeKind<OverlayParams, { video: 'video' }>
       // builder's temp sibling and only renamed into place once verified.
       const outputPath = join(ctx.tmpDir, 'overlay.mp4');
       const tempPath = tempSiblingPath(outputPath);
+      const preparedCardPath = join(ctx.tmpDir, 'card-prepared.png');
+      const preparedTempPath = tempSiblingPath(preparedCardPath);
 
       try {
         await mkdir(ctx.tmpDir, { recursive: true });
+        // Decoder budget (finding 2, C9): a 4K card over a 4K base is
+        // decoded and resized in a separate capped step first, then
+        // the composite loops the prepared image. When the scaled
+        // card would still be 4K the separate step cannot help, so
+        // refuse before spawning anything.
+        let effectiveCardPath = card.path;
+        let effectiveCardWidth = cardSize.width;
+        let effectiveCardHeight = cardSize.height;
+        let effectiveParams: OverlayParams = ctx.params;
+        if (
+          isFourKInput(videoProbe.width, videoProbe.height) &&
+          isFourKInput(cardProbe.width, cardProbe.height)
+        ) {
+          const croppedWidth = ctx.params.crop?.width ?? cardSize.width;
+          const croppedHeight = ctx.params.crop?.height ?? cardSize.height;
+          const scaled = scaledCardSize(ctx.params, croppedWidth, croppedHeight);
+          if (isFourKInput(scaled.width, scaled.height)) {
+            throw overlayFailure(
+              'CR-E3003',
+              `Overlay card scaled to ${String(scaled.width)}x${String(scaled.height)} is still 4K over a 4K video, over the one-4K-decoder budget.`,
+              'Scale the card below 4K in the overlay params, or use a smaller card or video.',
+              {
+                cardPath: card.path,
+                scaledWidth: scaled.width,
+                scaledHeight: scaled.height,
+              },
+            );
+          }
+          await run(
+            'ffmpeg',
+            buildCardPrepareArgs({
+              cardPath: card.path,
+              outputPath: preparedTempPath,
+              params: ctx.params,
+              cardWidth: cardSize.width,
+              cardHeight: cardSize.height,
+            }),
+            { memoryMb: OVERLAY_MEMORY_MB, signal: ctx.signal },
+          );
+          await rename(preparedTempPath, preparedCardPath);
+          effectiveCardPath = preparedCardPath;
+          effectiveCardWidth = scaled.width;
+          effectiveCardHeight = scaled.height;
+          effectiveParams = { ...ctx.params, crop: undefined, width: undefined, height: undefined };
+        }
         const argv = buildOverlayArgs({
           videoPath: video.path,
-          cardPath: card.path,
+          cardPath: effectiveCardPath,
           outputPath: tempPath,
-          params: ctx.params,
+          params: effectiveParams,
           videoWidth: videoSize.width,
           videoHeight: videoSize.height,
-          cardWidth: cardSize.width,
-          cardHeight: cardSize.height,
+          cardWidth: effectiveCardWidth,
+          cardHeight: effectiveCardHeight,
           frameCount: videoProbe.durationFrames,
           frameRate: ctx.rate,
           hasAudio: videoProbe.audio !== null,
@@ -866,9 +1034,12 @@ export function createOverlayNode(): NodeKind<OverlayParams, { video: 'video' }>
         // temp file is only renamed into place under `ctx.tmpDir` for the
         // executor to publish.
         await rename(tempPath, outputPath);
+        await rm(preparedCardPath, { force: true }).catch(() => undefined);
       } catch (error) {
         await rm(tempPath, { force: true }).catch(() => undefined);
         await rm(outputPath, { force: true }).catch(() => undefined);
+        await rm(preparedTempPath, { force: true }).catch(() => undefined);
+        await rm(preparedCardPath, { force: true }).catch(() => undefined);
         if (error instanceof CutroomError) {
           throw error;
         }

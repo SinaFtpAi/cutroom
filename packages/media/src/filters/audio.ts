@@ -560,7 +560,10 @@ function loudnormReportFailure(
  * ffmpeg prefixes every report line with its filter label (such as
  * `[Parsed_loudnorm_0 @ 0x...]`); the prefix is stripped per line the
  * way the silence lines are stripped in this package, and the JSON
- * object between the first `{` and the last `}` is read. The report
+ * object is anchored to that report header (or, when no header line
+ * survives, to the `"input_i"` field) so braces in earlier log lines
+ * such as an input path containing `{draft}` are never mistaken for
+ * the report. The report
  * carries strings that may be `-inf` for silent input, which `Number`
  * turns into `NaN` and which this parser refuses: mastering silence to
  * a loudness target is meaningless and must fail loudly instead.
@@ -573,8 +576,25 @@ function loudnormReportFailure(
 export function parseLoudnormMeasurement(lines: readonly string[]): LoudnormMeasurement {
   const stripped = lines.map((line) => line.replace(/^\[[^\]]*\]\s*/, ''));
   const joined = stripped.join('\n');
-  const openBrace = joined.indexOf('{');
-  const closeBrace = joined.lastIndexOf('}');
+  // Anchor extraction to the loudnorm report itself (finding 8): an
+  // input path printed earlier on stderr may contain braces such as
+  // `{draft}`, so the first `{` in the whole log is not the report.
+  // The report header line carries `[Parsed_loudnorm_...]`; when no
+  // such line survives, anchor on the `"input_i"` field instead and
+  // take the `{` that opens its object.
+  const headerLineIndex = lines.findIndex((line) => line.includes('[Parsed_loudnorm'));
+  let openBrace: number;
+  if (headerLineIndex >= 0) {
+    const headerOffset = stripped
+      .slice(0, headerLineIndex)
+      .reduce((offset, line) => offset + line.length + 1, 0);
+    const headerBrace = stripped.slice(headerLineIndex).join('\n').indexOf('{');
+    openBrace = headerBrace < 0 ? -1 : headerOffset + headerBrace;
+  } else {
+    const inputFieldIndex = joined.indexOf('"input_i"');
+    openBrace = inputFieldIndex < 0 ? -1 : joined.lastIndexOf('{', inputFieldIndex);
+  }
+  const closeBrace = openBrace < 0 ? -1 : joined.indexOf('}', openBrace);
   if (openBrace < 0 || closeBrace <= openBrace) {
     throw loudnormReportFailure(
       'The loudnorm measurement pass printed no JSON report.',
@@ -780,6 +800,13 @@ export interface AlimiterOptions {
    * emits `level=true`, and omitting it leaves ffmpeg's default on.
    */
   autoLevel?: boolean;
+  /**
+   * Lookahead latency compensation: `true` emits `latency=1`, so the
+   * limiter's lookahead delay is compensated in the timestamps and
+   * the mastered audio stays sample-aligned with its picture;
+   * `false` emits `latency=0`; omitting it leaves ffmpeg's default.
+   */
+  latency?: boolean;
 }
 
 /**
@@ -802,6 +829,9 @@ export function alimiter(options: AlimiterOptions): string {
   }
   if (options.autoLevel !== undefined) {
     parts.push(`level=${options.autoLevel ? 'true' : 'disabled'}`);
+  }
+  if (options.latency !== undefined) {
+    parts.push(`latency=${options.latency ? '1' : '0'}`);
   }
   return `alimiter=${parts.join(':')}`;
 }

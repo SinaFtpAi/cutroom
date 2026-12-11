@@ -13,6 +13,7 @@ import {
   run,
   scale,
   setsar,
+  setpts,
   setptsForRate,
   split as splitFilter,
   trim as trimFilter,
@@ -35,11 +36,17 @@ import {
  * ends at the final frame), and each shot is framed on its own: a crop
  * rectangle is cut from the full-resolution source around the shot
  * anchor at the shot zoom, then scaled to the output size with lanczos,
- * sharpened with the preset `unsharp`, and stamped with `format` then
- * `fps` last, in the order Studio's Siavash `build.py` runs its punch
+ * sharpened with the preset `unsharp`, and stamped with `format`, in
+ * the order Studio's Siavash `build.py` runs its punch
  * (`crop=iw/ZOOM:ih/ZOOM:(iw-ow)/2:(ih-oh)*0.42,scale=1080:1920:flags=lanczos,setsar=1,unsharp=5:5:0.45:5:5:0.0,format=yuv420p,fps=25` - the
  * `setsar=1` stamp is this node's addition so concat accepts every
- * branch, see the shot chain below).
+ * branch, see the shot chain below). Two deviations guard frame
+ * identity and aspect (findings 5 and 6): each branch stamps
+ * monotonic PTS from its joined frame index before its CFR `fps`
+ * stamp (and the joined stream stamps monotonically again after
+ * `concat`), and the crop is fitted to the
+ * output aspect (through the source SAR) around the anchor so the
+ * scale never stretches a mismatched source.
  * One ffmpeg pass decodes the source once (`split` feeds one trimmed
  * branch per shot into `concat`), so a 4K source costs one 4K decoder,
  * held via `decoders4k: 1` (constitution C9). The output is an
@@ -109,7 +116,7 @@ const PUNCH_VIDEO_CRF = 12;
  * Version of this node kind; bumped when its output can change, and
  * part of every cache key and of each produced asset's provenance.
  */
-const PUNCH_NODE_VERSION = '2' as const;
+const PUNCH_NODE_VERSION = '3' as const;
 
 /** A rational frame rate at a params boundary, as the compiler emits it. */
 const RateSchema = z.strictObject({
@@ -255,6 +262,16 @@ export interface PunchCropRectangleOptions {
   anchorXShare: number;
   /** Anchor point as a share of the source height, 0 to 1. */
   anchorYShare: number;
+  /**
+   * Output width in pixels; with `outputHeight`, the crop fits the
+   * output aspect around the anchor instead of stretching (finding
+   * 6). Both or neither.
+   */
+  outputWidth?: number | undefined;
+  /** Output height in pixels; see {@link PunchCropRectangleOptions.outputWidth}. */
+  outputHeight?: number | undefined;
+  /** Source sample aspect ratio; square pixels when omitted. */
+  sourceSar?: Rate | undefined;
 }
 
 /**
@@ -298,6 +315,11 @@ export interface BuildPunchArgsOptions {
   inputHeight: number | null;
   /** Parsed head track document, required by any `head` anchor. */
   headTrack?: PunchHeadTrack | undefined;
+  /**
+   * Probed source sample aspect ratio; the output-aspect crop reads
+   * displayed pixels through it (finding 6). Square when omitted.
+   */
+  sourceSar?: Rate | undefined;
 }
 
 /**
@@ -338,8 +360,10 @@ function requireShare(value: number, label: string, data: Record<string, unknown
 
 /**
  * Computes the crop rectangle of one shot: the source divided by the
- * zoom (rounded to whole pixels), centred on the anchor point and
- * clamped so the window stays inside the source. Pure: ffmpeg
+ * zoom (rounded to whole pixels), fitted to the output aspect when
+ * the caller names it (finding 6, accounting for source SAR),
+ * centred on the anchor point and clamped so the window stays inside
+ * the source. Pure: ffmpeg
  * evaluates crop sizes once at stream init, so the integer rectangle
  * is fixed in TypeScript per shot, never as a filter expression.
  *
@@ -401,8 +425,70 @@ export function punchCropRectangle(options: PunchCropRectangleOptions): PunchCro
       },
     );
   }
-  const width = Math.min(options.sourceWidth, roundedWidth);
-  const height = Math.min(options.sourceHeight, roundedHeight);
+  let width = Math.min(options.sourceWidth, roundedWidth);
+  let height = Math.min(options.sourceHeight, roundedHeight);
+  // Output-aspect fit (finding 6): when the caller names the output
+  // size, shrink the zoom window to the largest rectangle of the
+  // output's displayed aspect inside it, centred on the anchor
+  // below, so the lanczos scale to the output never stretches the
+  // picture. Source SAR converts coded pixels to displayed pixels:
+  // displayed width is `width * sarNum / sarDen`.
+  if (options.outputWidth !== undefined || options.outputHeight !== undefined) {
+    if (
+      options.outputWidth === undefined ||
+      options.outputHeight === undefined ||
+      !Number.isInteger(options.outputWidth) ||
+      options.outputWidth < 1 ||
+      !Number.isInteger(options.outputHeight) ||
+      options.outputHeight < 1
+    ) {
+      throw punchFailure(
+        'CR-E3003',
+        `Punch output size must give both width and height as positive whole pixels; got ${String(options.outputWidth)}x${String(options.outputHeight)}.`,
+        'Pass an output width and height together, such as 1080x1920, or omit both.',
+        { field: 'outputWidth/outputHeight', value: [options.outputWidth, options.outputHeight] },
+      );
+    }
+    const sourceSar = options.sourceSar ?? { num: 1, den: 1 };
+    if (
+      !Number.isInteger(sourceSar.num) ||
+      sourceSar.num < 1 ||
+      !Number.isInteger(sourceSar.den) ||
+      sourceSar.den < 1
+    ) {
+      throw punchFailure(
+        'CR-E3003',
+        `Punch source sample aspect ratio must be positive whole numbers; got ${String(sourceSar.num)}:${String(sourceSar.den)}.`,
+        'Pass the probed source SAR such as 4/3, or omit it for square pixels.',
+        { field: 'sourceSar', value: [sourceSar.num, sourceSar.den] },
+      );
+    }
+    const outputAspect = options.outputWidth / options.outputHeight;
+    const windowAspect = (width * sourceSar.num) / (sourceSar.den * height);
+    if (windowAspect > outputAspect) {
+      width = Math.min(width, Math.round((height * outputAspect * sourceSar.den) / sourceSar.num));
+    } else if (windowAspect < outputAspect) {
+      height = Math.min(
+        height,
+        Math.round((width * sourceSar.num) / (sourceSar.den * outputAspect)),
+      );
+    }
+    if (width < 2 || height < 2) {
+      throw punchFailure(
+        'CR-E3003',
+        `Punch output aspect ${String(options.outputWidth)}x${String(options.outputHeight)} on a ${String(options.sourceWidth)}x${String(options.sourceHeight)} source at zoom ${String(options.zoom)} would crop to ${String(width)}x${String(height)} px, below the 2 px minimum crop.`,
+        'Use an output size closer to the source aspect, or lower the shot zoom.',
+        {
+          field: 'outputWidth/outputHeight',
+          value: [options.outputWidth, options.outputHeight],
+          sourceWidth: options.sourceWidth,
+          sourceHeight: options.sourceHeight,
+          cropWidth: width,
+          cropHeight: height,
+        },
+      );
+    }
+  }
   // Centre the window on the anchor point, then clamp inside the
   // source: an anchor near an edge keeps the whole window on the
   // picture and lands off-centre in the output, never off-frame.
@@ -493,15 +579,18 @@ export function anchorShareForShot(
 }
 
 /**
- * The filter chain of one shot branch: trim to the shot span, retime
- * onto the timeline rate, crop from the full-resolution source around
- * the anchor, scale to the output with lanczos, stamp square pixels,
- * sharpen with the preset unsharp, then `format` and `fps` last.
+ * The filter chain of one shot branch: trim to the shot span, stamp
+ * monotonic PTS from the joined frame index, crop from the
+ * full-resolution source around the anchor, scale to the output with
+ * lanczos, stamp square pixels, sharpen with the preset unsharp,
+ * stamp `format`, enforce CFR with `fps`, then re-base to zero for
+ * `concat` (see the inline note). {@link buildPunchArgs} stamps the
+ * joined stream monotonically once more before its final `fps`.
  *
  * @param options - Shot, rectangle and shared filter texts.
  * @param options.shot - Shot params with span, zoom and anchor.
  * @param options.rectangle - Crop rectangle of this shot in source pixels.
- * @param options.rate - Effective timeline rate for `setpts` and `fps`.
+ * @param options.rate - Effective timeline rate for `setpts`.
  * @param options.outputWidth - Output width in pixels.
  * @param options.outputHeight - Output height in pixels.
  * @param options.unsharpText - Built `unsharp` filter text.
@@ -517,9 +606,20 @@ function shotChain(options: {
   unsharpText: string;
   formatText: string;
 }): string {
+  // Monotonic PTS from the joined frame index (finding 5): shots
+  // tile the input from frame 0, so this branch's first frame is
+  // joined frame `startFrame`. Stamping `(startFrame+N)/(FPS*TB)`
+  // before the per-branch `fps` CFR stamp keeps a 1-frame shot's
+  // identity through rounding; the closing reset re-bases the
+  // branch to zero because `concat` offsets segments itself and
+  // double-offsets absolute starts (verified against ffmpeg: an
+  // absolute 1-frame branch truncates the join). The joined stream
+  // stamps monotonic PTS once more before its final `fps`.
+  const fpsValue = fps(options.rate).slice('fps='.length);
+  const fpsExpression = options.rate.den === 1 ? fpsValue : `(${fpsValue})`;
   return [
     trimFilter({ startFrame: options.shot.startFrame, endFrame: options.shot.endFrame }),
-    setptsForRate(options.rate),
+    setpts(`(${String(options.shot.startFrame)}+N)/(${fpsExpression}*TB)`),
     cropFilter({
       width: options.rectangle.width,
       height: options.rectangle.height,
@@ -539,6 +639,7 @@ function shotChain(options: {
     options.unsharpText,
     options.formatText,
     fps(options.rate),
+    setpts('PTS-STARTPTS'),
   ].join(',');
 }
 
@@ -658,6 +759,9 @@ export function buildPunchArgs(options: BuildPunchArgsOptions): string[] {
       zoom: shot.zoom,
       anchorXShare: share.xShare,
       anchorYShare: share.yShare,
+      outputWidth: params.outputWidth,
+      outputHeight: params.outputHeight,
+      ...(options.sourceSar === undefined ? {} : { sourceSar: options.sourceSar }),
     });
     chains.push(
       shotChain({
@@ -681,14 +785,17 @@ export function buildPunchArgs(options: BuildPunchArgsOptions): string[] {
     );
   }
 
-  // The graph: one decode, one trimmed branch per shot, then concat in
-  // shot order. Labels are numbered by shot so the graph stays readable
-  // in failure output. Every branch carries setsar=1 (see shotChain),
+  // The graph: one decode, one trimmed branch per shot (each stamped
+  // with monotonic joined PTS before its CFR stamp, see shotChain),
+  // then concat in shot order and the joined monotonic stamp plus
+  // final CFR enforcement below (finding 5).
+  // Labels are numbered by shot so the graph stays readable in
+  // failure output. Every branch carries setsar=1 (see shotChain),
   // so concat never sees the mixed SARs different zooms would stamp.
   const graphParts: string[] = [];
   if (chains.length === 1) {
     const onlyChain = chains[0] ?? '';
-    graphParts.push(`[0:v]${onlyChain}[vout]`);
+    graphParts.push(`[0:v]${onlyChain}[p0]`);
   } else {
     const splitLabels = chains.map((unused, shotIndex) => `[s${String(shotIndex)}]`).join('');
     graphParts.push(`[0:v]${splitFilter(chains.length)}${splitLabels}`);
@@ -697,9 +804,15 @@ export function buildPunchArgs(options: BuildPunchArgsOptions): string[] {
     });
     const concatLabels = chains.map((unused, shotIndex) => `[p${String(shotIndex)}]`).join('');
     graphParts.push(
-      `${concatLabels}${concatFilter({ segments: chains.length, videoStreams: 1, audioStreams: 0 })}[vout]`,
+      `${concatLabels}${concatFilter({ segments: chains.length, videoStreams: 1, audioStreams: 0 })}[joined]`,
     );
   }
+  // Joined stamp (finding 5): monotonic PTS from the joined frame
+  // index `N`, then the single CFR `fps` enforcement on the joined
+  // stream, so no segment rounding can drop or duplicate a frame.
+  graphParts.push(
+    `[${chains.length === 1 ? 'p0' : 'joined'}]${setptsForRate(rate)},${fps(rate)}[vout]`,
+  );
   const graph = graphParts.join(';');
 
   const durationSeconds = frameToSeconds(options.frameCount, rate);
@@ -973,6 +1086,17 @@ export function createPunchNode(): NodeKind<PunchParams, { video: 'video' }> {
         );
       }
       const sourceSize = displayedSize(probe.width, probe.height, probe.rotation);
+      // Displayed SAR for the output-aspect crop (finding 6): a
+      // quarter-turn display swaps the coded sides, so it also swaps
+      // the SAR squares. Unknown SAR reads as square pixels.
+      const probedSar = probe.video.sampleAspectRatio ?? undefined;
+      const displayRotation = ((probe.rotation % 360) + 360) % 360;
+      const sourceSar =
+        probedSar === undefined
+          ? undefined
+          : displayRotation === 90 || displayRotation === 270
+            ? { num: probedSar.den, den: probedSar.num }
+            : probedSar;
       if (sourceSize === null) {
         throw punchFailure(
           'CR-E3002',
@@ -1008,6 +1132,7 @@ export function createPunchNode(): NodeKind<PunchParams, { video: 'video' }> {
           inputWidth: probe.width,
           inputHeight: probe.height,
           ...(headTrack === undefined ? {} : { headTrack }),
+          ...(sourceSar === undefined ? {} : { sourceSar }),
         });
         await run('ffmpeg', argv, { memoryMb: PUNCH_MEMORY_MB, signal: ctx.signal });
         const outputProbe = await probeMedia(tempPath, { signal: ctx.signal });

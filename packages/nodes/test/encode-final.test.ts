@@ -28,10 +28,13 @@ import {
 import {
   ENCODE_FINAL_MEMORY_MB,
   EncodeFinalParamsSchema,
+  assFontFamilies,
   assertEncodeFinalOutput,
   buildCaptionBurnArgs,
   createEncodeFinalNode,
   encodeFinalNode,
+  encodeFinalParamFilePaths,
+  fontFileFamilies,
 } from '../src/encode-final.js';
 import type {
   AssertEncodeFinalOutputOptions,
@@ -475,6 +478,56 @@ describe('buildCaptionBurnArgs', () => {
   });
 });
 
+describe('ASS font verification helpers (finding 9)', () => {
+  it('reads required families from ASS styles and \\fn overrides', () => {
+    expect(
+      assFontFamilies(
+        [
+          '[V4+ Styles]',
+          'Format: Fontname, Name, Fontsize',
+          'Style: Vazirmatn,Default,28',
+          'Style: DejaVu Sans,Alt,28',
+          '[Events]',
+          'Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,{\\fnVazirmatn Bold}hi',
+        ].join('\n'),
+      ),
+    ).toEqual(['Vazirmatn', 'DejaVu Sans', 'Vazirmatn Bold']);
+    expect(assFontFamilies('[Script Info]\nTitle: none\n')).toEqual([]);
+  });
+
+  it('reads TTF name-table families, falling back to the file name', () => {
+    const dejavuBytes = readFileSync(join(fontsDir, 'DejaVuSans.ttf'));
+    expect(fontFileFamilies(dejavuBytes, 'DejaVuSans.ttf')).toContain('DejaVu Sans');
+    // Unparseable bytes: the shipped file name is the only evidence.
+    expect(fontFileFamilies(new Uint8Array([0, 1, 2]), 'Vazirmatn-ExtraBold.ttf')).toEqual([
+      'Vazirmatn',
+    ]);
+    expect(fontFileFamilies(new Uint8Array([]), 'font.ttf')).toEqual(['font']);
+  });
+
+  it('lists libass fontsDir font files for the cache key, nothing otherwise', () => {
+    const dir = join(scratchDir, 'cache-fonts');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'Vazirmatn-Bold.ttf'), 'bold');
+    writeFileSync(join(dir, 'Vazirmatn-Regular.ttf'), 'regular');
+    writeFileSync(join(dir, 'OFL.txt'), 'license');
+    expect(encodeFinalParamFilePaths({ captionsEngine: 'libass', fontsDir: dir })).toEqual([
+      join(dir, 'Vazirmatn-Bold.ttf'),
+      join(dir, 'Vazirmatn-Regular.ttf'),
+    ]);
+    // Changing a font file's content changes the executor cache key
+    // through these paths (executor-level proof is in core tests).
+    expect(encodeFinalParamFilePaths({ captionsEngine: 'none', fontsDir: dir })).toEqual([]);
+    expect(encodeFinalParamFilePaths({ captionsEngine: 'libass' })).toEqual([]);
+    expect(encodeFinalParamFilePaths({ captionsEngine: 'libass', fontsDir: '' })).toEqual([]);
+    expect(encodeFinalParamFilePaths('not params')).toEqual([]);
+    expect(encodeFinalParamFilePaths(null)).toEqual([]);
+    expect(
+      encodeFinalParamFilePaths({ captionsEngine: 'libass', fontsDir: join(dir, 'missing') }),
+    ).toEqual([]);
+  });
+});
+
 describe('assertEncodeFinalOutput', () => {
   it('accepts an exact delivery encode and rejects each mismatch', () => {
     expect(() => {
@@ -607,6 +660,50 @@ describe('encodeFinalNode.execute', () => {
     await expect(encodeFinalNode.execute(ctx)).rejects.toMatchObject({
       finding: { code: 'CR-E3003' },
     });
+  }, 120_000);
+
+  it('refuses a libass burn when the ASS font family is not in fontsDir (finding 9)', async () => {
+    // Regression: any `.ttf` used to pass. An ASS script requiring
+    // Vazirmatn against the DejaVu system fonts must refuse
+    // CR-E3003 instead of burning with the wrong typeface (C3/C8).
+    const wrongAss = join(scratchDir, 'wrong-font.ass');
+    writeFileSync(
+      wrongAss,
+      [
+        '[Script Info]',
+        'Title: wrong font test',
+        'ScriptType: v4.00+',
+        '',
+        '[V4+ Styles]',
+        'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+        'Style: Default,Vazirmatn,28,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,2,0,2,10,10,20,1',
+        '',
+        '[Events]',
+        'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+        'Dialogue: 0,0:00:00.00,0:00:02.00,Default,,0,0,0,,TEST',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    const { ctx, tmpDir } = makeContext(
+      EncodeFinalParamsSchema.parse({
+        width: VIDEO_WIDTH,
+        height: VIDEO_HEIGHT,
+        captionsEngine: 'libass',
+        fontsDir,
+      }),
+      {
+        video: fileAsset(toneVideo, 'video'),
+        captionsAss: fileAsset(wrongAss, 'captions'),
+      },
+    );
+    const thrown = await encodeFinalNode.execute(ctx).catch((error: unknown) => error);
+    expect(thrown).toBeInstanceOf(CutroomError);
+    if (thrown instanceof CutroomError) {
+      expect(thrown.finding.code).toBe('CR-E3003');
+      expect(thrown.finding.data).toMatchObject({ reason: 'font-family-missing' });
+    }
+    expect(existsSync(join(tmpDir, 'encode-final.mp4'))).toBe(false);
   }, 120_000);
 
   it('refuses libass without a captionsAss input before encoding', async () => {
