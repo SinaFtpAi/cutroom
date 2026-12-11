@@ -188,10 +188,14 @@ function visibleAssText(assText: string): string {
   // The word joiner after a literal backslash is an invisible separator
   // in the script, never visible caption text, so it is not part of the
   // visible string either.
+  // The LRI/PDI direction isolates around Latin runs are likewise
+  // invisible script controls, never visible caption text.
   return assText
     .replaceAll(/\{[^}]*\}/g, '')
     .replaceAll(String.raw`\N`, '\n')
-    .replaceAll('\u2060', '');
+    .replaceAll('\u2060', '')
+    .replaceAll('\u2066', '')
+    .replaceAll('\u2069', '');
 }
 
 /**
@@ -286,11 +290,29 @@ describe('buildAssScript', () => {
     expect(script).toContain('Dialogue: 0,0:50:00.00,0:50:01.00,Default,');
   });
 
-  it('keeps an event visible when centisecond rounding would empty it', () => {
-    // At 240 fps one frame is about 0.42 centiseconds, so frames 0 and 1
-    // both round to 0.00 s; the end must still follow the start.
-    const script = buildAssScript([timedGroup('یک', 0, 1)], { num: 240, den: 1 });
-    expect(script).toContain('Dialogue: 0,0:00:00.00,0:00:00.01,Default,');
+  it('places a cut boundary after the previous frame and at or before the next frame', () => {
+    // At 30 fps frame 2 falls at 66.7 ms; rounding to nearest would put the
+    // boundary at 70 ms and keep the old caption on frame 2. The chosen
+    // boundary must land after frame 1 (33.3 ms) and at or before frame 2,
+    // so frame 1 shows the first caption and frame 2 shows the second.
+    const script = buildAssScript([timedGroup('یک', 0, 2), timedGroup('دو', 2, 4)], RATE_30);
+    expect(script).toContain('Dialogue: 0,0:00:00.00,0:00:00.06,Default,');
+    expect(script).toContain('Dialogue: 0,0:00:00.06,0:00:00.13,Default,');
+    const firstFrameScript = buildAssScript(
+      [timedGroup('یک', 0, 1), timedGroup('دو', 1, 2)],
+      RATE_30,
+    );
+    expect(firstFrameScript).toContain('Dialogue: 0,0:00:00.00,0:00:00.03,Default,');
+    expect(firstFrameScript).toContain('Dialogue: 0,0:00:00.03,0:00:00.06,Default,');
+  });
+
+  it('rejects a frame boundary no centisecond timestamp can represent', () => {
+    // At 240 fps one frame is about 0.42 centiseconds, so no centisecond
+    // timestamp sits after frame 0 (0 ms) and at or before frame 1 (4.2 ms).
+    const message = expectAssError(() =>
+      buildAssScript([timedGroup('یک', 0, 1)], { num: 240, den: 1 }),
+    );
+    expect(message).toContain('centisecond');
   });
 
   it('strips trailing neutral punctuation by default and keeps internal marks', () => {
@@ -308,7 +330,7 @@ describe('buildAssScript', () => {
       'این جمله است',
       'چه خوب',
       'آماده‌ای',
-      'من گفتم hello',
+      'من گفتم \u2066hello\u2069',
       'سیاوش، دستیار تخصصی تو',
     ]);
   });
@@ -327,7 +349,11 @@ describe('buildAssScript', () => {
       RATE_30,
     );
     const [eventText] = dialogueTexts(script);
-    expect(eventText).toBe('من skill {\\c&HFFC87E&}Superpowers{\\c&HFFFFFF&} را دوست دارم');
+    // The whole Latin run is direction-isolated (LRI/PDI) so libass keeps
+    // the highlight segment in the run's own order, like the DOM <bdi>.
+    expect(eventText).toBe(
+      'من \u2066skill {\\c&HFFC87E&}Superpowers\u2069{\\c&HFFFFFF&} را دوست دارم',
+    );
     expect(visibleAssText(eventText ?? '')).toBe(text);
   });
 
@@ -337,7 +363,9 @@ describe('buildAssScript', () => {
       [timedGroup(text, 0, 30, [{ text: 'Superpowers', tone: 'blue' }])],
       RATE_30,
     );
-    expect(dialogueTexts(script)).toEqual(['من skill {\\c&HFFC87E&}Superpowers{\\c&HFFFFFF&}']);
+    expect(dialogueTexts(script)).toEqual([
+      'من \u2066skill {\\c&HFFC87E&}Superpowers\u2069{\\c&HFFFFFF&}',
+    ]);
   });
 
   it('parses shorthand and alpha CSS colours into ASS form', () => {
@@ -351,7 +379,19 @@ describe('buildAssScript', () => {
   it('emits no colour tag for a highlight without a tone', () => {
     const text = 'من hard code را دارم';
     const script = buildAssScript([timedGroup(text, 0, 30, [{ text: 'hard code' }])], RATE_30);
-    expect(dialogueTexts(script)).toEqual([text]);
+    expect(dialogueTexts(script)).toEqual(['من \u2066hard code\u2069 را دارم']);
+    expect(visibleAssText(dialogueTexts(script)[0] ?? '')).toBe(text);
+  });
+
+  it('isolates each bidi Latin run so a ZWNJ suffix stays beside its word', () => {
+    // bidiRuns splits "agent" and "plan" into separate runs because the
+    // ZWNJ suffix belongs to plan; isolating each run keeps libass from
+    // merging them into one run and parking the suffix beside agent.
+    const text = 'یه agent plan\u200Cت رو';
+    const script = buildAssScript([timedGroup(text, 0, 30)], RATE_30);
+    const [eventText] = dialogueTexts(script);
+    expect(eventText).toBe('یه \u2066agent\u2069 \u2066plan\u2069\u200Cت رو');
+    expect(visibleAssText(eventText ?? '')).toBe(text);
   });
 
   it('keeps overlapping highlights deterministic without changing the text', () => {
@@ -384,7 +424,7 @@ describe('buildAssScript', () => {
       RATE_30,
     );
     expect(dialogueTexts(script)).toEqual([
-      'من {\\c&HFFC87E&}Docker{\\c&HFFFFFF&} و {\\c&HFFC87E&}Docker{\\c&HFFFFFF&} دارم',
+      'من {\\c&HFFC87E&}\u2066Docker\u2069{\\c&HFFFFFF&} و {\\c&HFFC87E&}\u2066Docker\u2069{\\c&HFFFFFF&} دارم',
     ]);
   });
 
@@ -406,7 +446,7 @@ describe('buildAssScript', () => {
 
   it('escapes newlines and braces so caption text cannot become overrides', () => {
     const script = buildAssScript([timedGroup('خط اول\n{tag} دوم', 0, 30)], RATE_30);
-    expect(dialogueTexts(script)).toEqual([String.raw`خط اول\N\{tag\} دوم`]);
+    expect(dialogueTexts(script)).toEqual([`خط اول\\N\\{\u2066tag\u2069\\} دوم`]);
   });
 
   it('keeps literal backslash sequences from becoming libass breaks and spaces', () => {
@@ -425,11 +465,14 @@ describe('buildAssScript', () => {
       ],
       RATE_30,
     );
+    // Tokens joined only by `:\` or `\` punctuation merge into one bidi
+    // run (C:\New, A\B), so the isolate wraps the whole merged run and
+    // the original backslash escaping inside it is unchanged.
     expect(dialogueTexts(script)).toEqual([
-      `مسیر C:\\${wordJoiner}New است`,
-      `کد \\${wordJoiner}n در متن`,
-      `فاصله \\${wordJoiner}h اینجا`,
-      String.raw`نام A\B است`,
+      `مسیر \u2066C:\\${wordJoiner}New\u2069 است`,
+      `کد \\${wordJoiner}\u2066n\u2069 در متن`,
+      `فاصله \\${wordJoiner}\u2066h\u2069 اینجا`,
+      `نام \u2066A\\B\u2069 است`,
     ]);
   });
 
@@ -443,7 +486,11 @@ describe('buildAssScript', () => {
       RATE_30,
     );
     const [eventText] = dialogueTexts(script);
-    expect(eventText).toBe(`من C:\\${wordJoiner}{\\c&HFFC87E&}Superpowers{\\c&HFFFFFF&}`);
+    // C:\Superpowers is one merged bidi run, so one isolate wraps it
+    // all; the word joiner still guards the backslash before the tag.
+    expect(eventText).toBe(
+      `من \u2066C:\\${wordJoiner}{\\c&HFFC87E&}Superpowers\u2069{\\c&HFFFFFF&}`,
+    );
     expect(visibleAssText(eventText ?? '')).toBe(text);
   });
 
@@ -468,11 +515,35 @@ describe('buildAssScript', () => {
     expect(script.endsWith('\n')).toBe(true);
   });
 
-  it('rejects a highlight phrase that is not in the stripped text', () => {
-    const message = expectAssError(() =>
-      buildAssScript([timedGroup('سلام دنیا.', 0, 30, [{ text: 'دنیا.', tone: 'blue' }])], RATE_30),
+  it('clips a highlight that ends in stripped trailing punctuation', () => {
+    // The phrase ends in the period that stripping removes; resolving it
+    // against the original text and clipping the span to the retained text
+    // colours دنیا without the period instead of rejecting the highlight.
+    const script = buildAssScript(
+      [timedGroup('سلام دنیا.', 0, 30, [{ text: 'دنیا.', tone: 'blue' }])],
+      RATE_30,
     );
-    expect(message).toContain('دنیا.');
+    const [eventText] = dialogueTexts(script);
+    expect(eventText).toBe('سلام {\\c&HFFC87E&}دنیا{\\c&HFFFFFF&}');
+    expect(visibleAssText(eventText ?? '')).toBe('سلام دنیا');
+  });
+
+  it('drops a highlight that lies wholly in stripped trailing punctuation', () => {
+    const script = buildAssScript(
+      [timedGroup('سلام دنیا.', 0, 30, [{ text: '.', tone: 'blue' }])],
+      RATE_30,
+    );
+    expect(dialogueTexts(script)).toEqual(['سلام دنیا']);
+  });
+
+  it('rejects a highlight phrase that is not in the caption text', () => {
+    const message = expectAssError(() =>
+      buildAssScript(
+        [timedGroup('سلام دنیا.', 0, 30, [{ text: 'خداحافظ', tone: 'blue' }])],
+        RATE_30,
+      ),
+    );
+    expect(message).toContain('خداحافظ');
   });
 
   it('rejects an empty highlight phrase', () => {
@@ -666,6 +737,108 @@ function psnrAverageDb(first: string, second: string): number {
 }
 
 /**
+ * Horizontal pixel bounds of one exact-ish colour in a rendered still,
+ * from its raw RGB24 bytes through ffmpeg. Anti-aliased edge pixels fall
+ * outside the tolerance; glyph interiors land on the style colour.
+ */
+interface ColourBounds {
+  /** Leftmost matching pixel column. */
+  minX: number;
+  /** Rightmost matching pixel column. */
+  maxX: number;
+  /** Number of matching pixels. */
+  count: number;
+}
+
+/**
+ * Finds the horizontal bounds of a colour in a PNG still.
+ *
+ * @param pngPath - Rendered still to inspect.
+ * @param width - Still width in pixels, for column arithmetic.
+ * @param colour - Target RGB colour.
+ * @returns The bounds and matching pixel count, or undefined when the
+ *   colour never appears.
+ * @throws When ffmpeg cannot decode the still.
+ */
+function colourPixelBounds(
+  pngPath: string,
+  width: number,
+  colour: readonly [number, number, number],
+): ColourBounds | undefined {
+  const result = spawnSync(
+    'ffmpeg',
+    [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-i',
+      pngPath,
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'rgb24',
+      '-',
+    ],
+    { maxBuffer: 32 * 1024 * 1024 },
+  );
+  if (result.status !== 0) {
+    throw new Error(`ffmpeg raw decode failed for ${pngPath}:\n${result.stderr.toString()}`);
+  }
+  const pixels: Buffer = result.stdout;
+  let minX = Number.POSITIVE_INFINITY;
+  let maxX = -1;
+  let count = 0;
+  for (let index = 0; index + 2 < pixels.length; index += 3) {
+    if (
+      Math.abs((pixels[index] ?? 0) - colour[0]) > 48 ||
+      Math.abs((pixels[index + 1] ?? 0) - colour[1]) > 48 ||
+      Math.abs((pixels[index + 2] ?? 0) - colour[2]) > 48
+    ) {
+      continue;
+    }
+    const column = Math.floor(index / 3) % width;
+    minX = Math.min(minX, column);
+    maxX = Math.max(maxX, column);
+    count += 1;
+  }
+  return count === 0 ? undefined : { minX, maxX, count };
+}
+
+/**
+ * Renders a short 30 fps clip through libass to numbered PNG frames
+ * (`frame-1.png` is video frame 0), for frame-boundary checks.
+ *
+ * @param assPath - Generated ASS script.
+ * @param framePattern - ffmpeg image2 output pattern.
+ * @param frameCount - Number of video frames to render.
+ * @throws When ffmpeg fails, with its stderr tail.
+ */
+function renderVideoFrames(assPath: string, framePattern: string, frameCount: number): void {
+  const result = spawnSync(
+    'ffmpeg',
+    [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=black:size=540x960:duration=0.2:rate=30',
+      '-vf',
+      `subtitles=${assPath}:fontsdir=${FONTS_DIR}`,
+      '-frames:v',
+      String(frameCount),
+      framePattern,
+    ],
+    { encoding: 'utf8', timeout: 120_000 },
+  );
+  if (result.status !== 0) {
+    throw new Error(`ffmpeg subtitles clip render failed for ${assPath}:\n${result.stderr}`);
+  }
+}
+
+/**
  * Whether this run should regenerate goldens instead of comparing them.
  *
  * @returns True when CUTROOM_UPDATE_GOLDEN=1 or --update-golden was passed.
@@ -757,4 +930,87 @@ describe('ASS golden stills', () => {
       expect(psnr, `golden ${corpusCase.id} PSNR`).toBeGreaterThanOrEqual(MIN_GOLDEN_PSNR_DB);
     }
   }, 300_000);
+
+  it('switches the caption on frame 2 of a rendered 30 fps clip', () => {
+    // Both sides of the cut, measured in pixels: the first group is blue
+    // and the second brand-yellow, so frame 1 (33 ms) must be blue and
+    // frame 2 (67 ms) must already be brand, never blue again.
+    const blue: readonly [number, number, number] = [0x7e, 0xc8, 0xff];
+    const brand: readonly [number, number, number] = [0xff, 0xd1, 0x66];
+    const scratch = mkdtempSync(join(tmpdir(), 'cutroom-ass-cut-'));
+    try {
+      const script = buildAssScript(
+        [
+          timedGroup('اول', 0, 2, [{ text: 'اول', tone: 'blue' }]),
+          timedGroup('دوم', 2, 4, [{ text: 'دوم', tone: 'brand' }]),
+        ],
+        RATE_30,
+        {
+          playResX: 540,
+          playResY: 960,
+          style: { fontSize: 54, outline: 10, marginL: 45, marginR: 45, marginV: 82 },
+        },
+      );
+      const assPath = join(scratch, 'cut.ass');
+      writeFileSync(assPath, script, 'utf8');
+      renderVideoFrames(assPath, join(scratch, 'frame-%d.png'), 5);
+      const frame1Blue = colourPixelBounds(join(scratch, 'frame-2.png'), 540, blue);
+      const frame1Brand = colourPixelBounds(join(scratch, 'frame-2.png'), 540, brand);
+      expect(frame1Blue?.count ?? 0).toBeGreaterThan(100);
+      expect(frame1Brand?.count ?? 0).toBe(0);
+      const frame2Blue = colourPixelBounds(join(scratch, 'frame-3.png'), 540, blue);
+      const frame2Brand = colourPixelBounds(join(scratch, 'frame-3.png'), 540, brand);
+      expect(frame2Brand?.count ?? 0).toBeGreaterThan(100);
+      expect(frame2Blue?.count ?? 0).toBe(0);
+      const frame4Any =
+        (colourPixelBounds(join(scratch, 'frame-5.png'), 540, blue)?.count ?? 0) +
+        (colourPixelBounds(join(scratch, 'frame-5.png'), 540, brand)?.count ?? 0);
+      expect(frame4Any).toBe(0);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }, 180_000);
+
+  it('places the ZWNJ suffix beside plan in the rendered still', () => {
+    // agent is safe-green, plan is blue and the suffix itself is brand, so
+    // pixel columns prove the suffix sits immediately left of plan (its
+    // attached word in the RTL line), not beside agent at the far end.
+    const safe: readonly [number, number, number] = [0x71, 0xe3, 0x9b];
+    const blue: readonly [number, number, number] = [0x7e, 0xc8, 0xff];
+    const brand: readonly [number, number, number] = [0xff, 0xd1, 0x66];
+    const scratch = mkdtempSync(join(tmpdir(), 'cutroom-ass-suffix-'));
+    try {
+      const text = 'یه agent plan\u200Cت رو';
+      const script = buildAssScript(
+        [
+          timedGroup(text, 0, 30, [
+            { text: 'agent', tone: 'safe' },
+            { text: 'plan', tone: 'blue' },
+            { text: '\u200Cت', tone: 'brand' },
+          ]),
+        ],
+        RATE_30,
+      );
+      const assPath = join(scratch, 'suffix.ass');
+      writeFileSync(assPath, script, 'utf8');
+      const stillPath = join(scratch, 'suffix.png');
+      renderStill(assPath, stillPath);
+      const agentBounds = colourPixelBounds(stillPath, 1080, safe);
+      const planBounds = colourPixelBounds(stillPath, 1080, blue);
+      const suffixBounds = colourPixelBounds(stillPath, 1080, brand);
+      expect(agentBounds?.count ?? 0).toBeGreaterThan(0);
+      expect(planBounds?.count ?? 0).toBeGreaterThan(0);
+      expect(suffixBounds?.count ?? 0).toBeGreaterThan(0);
+      if (agentBounds === undefined || planBounds === undefined || suffixBounds === undefined) {
+        throw new Error('A coloured word is missing from the suffix still.');
+      }
+      // Reading right to left: یه, agent, plan, suffix, رو. The suffix
+      // must touch plan's left edge, with plan between suffix and agent.
+      expect(suffixBounds.maxX).toBeLessThan(planBounds.minX);
+      expect(planBounds.maxX).toBeLessThan(agentBounds.minX);
+      expect(planBounds.minX - suffixBounds.maxX).toBeLessThan(60);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }, 180_000);
 });

@@ -47,9 +47,14 @@ body {
 
 /*
  * One caption stack anchored in the lower third, clear of the story safe zone
- * and of platform UI at the bottom of a 1080x1920 story.
+ * and of platform UI at the bottom of a 1080x1920 story. The class selector
+ * matters as much as the id: the shipped mount script replaces the host's
+ * contents with the `captionLinesToHtml` wrapper (`span.caption-lines`), so
+ * the wrapper itself must be the flex stack or the inserted lines lose the
+ * gap and their per-line centring inside the single flex item.
  */
-#caption-lines {
+#caption-lines,
+.caption-lines {
   position: absolute;
   right: 72px;
   bottom: 300px;

@@ -405,6 +405,15 @@ describe('chunkCaptions', () => {
     ).toEqual([3, 3]);
   });
 
+  it('falls back to automatic grouping for a segment named constructor', () => {
+    // An empty overrides record inherits `constructor` from Object.prototype;
+    // own-property lookup must not mistake it for a stored override.
+    const input = segment('constructor', ELEVEN.slice(0, 6));
+    const groups = chunkCaptions([input], { minWords: 3, maxWords: 5, overrides: {} });
+    expect(groups.map((group) => group.wordCount)).toEqual([3, 3]);
+    expect(groups.map((group) => group.segmentId)).toEqual(['constructor', 'constructor']);
+  });
+
   it('ignores overrides naming segments outside the cut variant', () => {
     const first = segment('L01', ELEVEN.slice(0, 6));
     const groups = chunkCaptions([first], {

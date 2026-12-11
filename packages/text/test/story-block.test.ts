@@ -66,4 +66,14 @@ describe('story caption block manifest', () => {
     expect(styleCss).toContain('Vazirmatn');
     expect(styleCss).toContain("[data-tone='blue']");
   });
+
+  it('styles the lines_html wrapper as a centred caption stack', () => {
+    // captionLinesToHtml wraps the lines in span.caption-lines; without a
+    // flex stack on the wrapper itself the host gap and per-line centring
+    // never reach the lines the shipped mount script inserts.
+    const styleCss = readBlockFile('style.css');
+    expect(styleCss).toMatch(/\.caption-lines\s*\{[^}]*display:\s*flex/);
+    expect(styleCss).toMatch(/\.caption-lines\s*\{[^}]*align-items:\s*center/);
+    expect(styleCss).toMatch(/\.caption-lines\s*\{[^}]*gap:\s*10px/);
+  });
 });

@@ -3,6 +3,7 @@ import { CutroomError, finding, frameToSeconds } from '@cutroom/core';
 import type { Frame, Rate } from '@cutroom/core';
 
 import type { HighlightSpan } from './bidi.js';
+import { bidiRuns } from './bidi.js';
 import type { TimedCaptionGroup } from './caption-times.js';
 import { resolveHighlightPhrases } from './highlight-phrase.js';
 
@@ -28,7 +29,12 @@ import { resolveHighlightPhrases } from './highlight-phrase.js';
  * (story 01 PLAN.md, version 3). Highlighted phrases become inline
  * `{\c}` colour tags inside the same event, never a separate event, so
  * the line keeps one bidi order: an isolated Latin run inside an RTL
- * line stays in logical order under libass shaping.
+ * line stays in logical order under libass shaping. Every Latin run
+ * from `bidiRuns` is wrapped in Unicode direction isolates (LRI/PDI),
+ * the ASS equivalent of the DOM engine's `<bdi>`: verified through
+ * ffmpeg/libass renders, isolation keeps a Persian suffix attached to
+ * its own Latin word (`agent plan‌ت` parks the suffix beside `plan`)
+ * instead of merging the split runs and parking it beside `agent`.
  *
  * This module only writes the script text. Building the ffmpeg filter
  * stays with the caller through `@cutroom/media` (`subtitles` or `ass`
@@ -466,10 +472,8 @@ function styleLine(style: ResolvedAssStyle): string {
 
 /**
  * Formats a centisecond count as an ASS timestamp `H:MM:SS.cc`. ASS
- * times have centisecond precision, so frame times round to the nearest
- * centisecond; at 30 fps that shifts a boundary by at most half a
- * centisecond-step of 5 ms, well under half a frame, which keeps the
- * displayed frame exact.
+ * times have only centisecond precision, so {@link frameCentiseconds}
+ * chooses each boundary; this formatter just renders the count.
  *
  * @param centiseconds - Time in whole centiseconds.
  * @returns The timestamp, for example `0:00:01.03`.
@@ -486,16 +490,48 @@ function formatAssTime(centiseconds: number): string {
 }
 
 /**
- * Converts a frame to whole centiseconds at the timeline rate.
+ * Converts a frame boundary to the ASS centisecond timestamp that
+ * switches at exactly that frame: the largest whole centisecond at or
+ * before the frame's own sample time. That timestamp is after the
+ * previous frame's sample whenever one exists in between, so a rendered
+ * frame before the boundary still shows the old caption and the
+ * boundary frame shows the new one. Rounding to nearest would break
+ * this at 30 fps, where frame 2 (66.7 ms) rounds to 70 ms and the old
+ * caption persists one frame late. Exact BigInt arithmetic keeps a
+ * boundary that lands exactly on a centisecond from flooring a hair
+ * below it through float error.
  *
- * @param frame - Frame to convert.
+ * @param frame - Boundary frame to convert.
  * @param rate - Reel frame rate.
- * @returns Centiseconds, rounded to nearest.
+ * @param segmentId - Segment owning the boundary, for the error message.
+ * @returns Centiseconds, at or before the frame's sample time.
  * @throws {CutroomError} CR-E1001 from `frameToSeconds` for an invalid
- *   frame or rate.
+ *   frame or rate, and when no centisecond timestamp lies after the
+ *   previous frame's sample and at or before this frame's sample (any
+ *   rate above 100 fps has such frames, for example frame 1 at 240 fps).
  */
-function frameCentiseconds(frame: Frame, rate: Rate): number {
-  return Math.round(frameToSeconds(frame, rate) * 100);
+function frameCentiseconds(frame: Frame, rate: Rate, segmentId: string): number {
+  // Validation only: the exact value below comes from integer arithmetic.
+  frameToSeconds(frame, rate);
+  const frameBigInt = BigInt(frame);
+  const rateNumerator = BigInt(rate.num);
+  const rateDenominator = BigInt(rate.den);
+  const candidate = (frameBigInt * rateDenominator * 100n) / rateNumerator;
+  const previousFrameCentiseconds = (frameBigInt - 1n) * rateDenominator * 100n;
+  if (candidate * rateNumerator <= previousFrameCentiseconds) {
+    throw assError(
+      `Caption group in segment "${segmentId}" has a boundary at frame ${String(frame)} that no ASS centisecond timestamp can represent at rate ${String(rate.num)}/${String(rate.den)}: no whole centisecond lies after frame ${String(frame - 1)} and at or before frame ${String(frame)}.`,
+      'Use a frame rate of 100 fps or below for ASS captions, or move the group boundary to a frame a centisecond timestamp can represent.',
+      {
+        segmentId,
+        frame,
+        rateNum: rate.num,
+        rateDen: rate.den,
+        field: 'timestamp',
+      },
+    );
+  }
+  return Number(candidate);
 }
 
 /**
@@ -532,6 +568,18 @@ export function stripTrailingCaptionPunctuation(text: string): string {
  * it renders at zero width in the pinned Vazirmatn font.
  */
 const BACKSLASH_SEPARATOR = '\u2060';
+
+/**
+ * Left-to-right isolate (U+2066) and pop direction isolate (U+2069)
+ * wrapped around every Latin run from `bidiRuns`, the direction
+ * controls libass honours for the DOM engine's `<bdi>` isolation.
+ * Verified by rendering through ffmpeg/libass: without them a split
+ * Latin sequence merges back into one run under FriBidi and a Persian
+ * suffix lands beside the sequence's first word instead of its own.
+ */
+const LTR_ISOLATE_START = '\u2066';
+/** Pop direction isolate (U+2069), closing {@link LTR_ISOLATE_START}. */
+const LTR_ISOLATE_END = '\u2069';
 
 /**
  * Escapes visible caption text for an ASS event.
@@ -587,28 +635,32 @@ function escapeAssText(text: string): string {
 }
 
 /**
- * Resolves one group's highlight phrases to spans in the stripped text
- * through the shared {@link resolveHighlightPhrases} helper, so this
- * engine and the DOM engine fail and consume repeated phrases the same
- * way. The tone check stays here, run by the helper between its empty
- * and absent checks, because only this module knows the style colours.
- * A toned highlight whose tone has no colour fails while the group id
- * is known.
+ * Resolves one group's highlight phrases to spans in the original group
+ * text through the shared {@link resolveHighlightPhrases} helper, so
+ * this engine and the DOM engine fail and consume repeated phrases the
+ * same way. Resolution runs against the original text, not the
+ * punctuation-stripped text the event finally shows: a highlight ending
+ * in the stripped period (`دنیا.` in `سلام دنیا.`) is authored against
+ * what the writer typed, and {@link eventText} clips its span to the
+ * retained text afterwards. The tone check stays here, run by the
+ * helper between its empty and absent checks, because only this module
+ * knows the style colours. A toned highlight whose tone has no colour
+ * fails while the group id is known.
  *
  * @param group - Timed group being rendered.
- * @param strippedText - Group text after trailing punctuation removal.
+ * @param sourceText - Group text as authored, before stripping.
  * @param style - Resolved style with its tone colours.
- * @returns Highlight spans in stripped-text offsets, in group order.
+ * @returns Highlight spans in authored-text offsets, in group order.
  * @throws {CutroomError} CR-E1001 when a phrase is empty or absent, or
  *   a tone has no colour.
  */
 function resolveHighlights(
   group: TimedCaptionGroup,
-  strippedText: string,
+  sourceText: string,
   style: ResolvedAssStyle,
 ): HighlightSpan[] {
-  return resolveHighlightPhrases(strippedText, group.highlights, {
-    place: `the punctuation-stripped caption text of segment "${group.segmentId}"`,
+  return resolveHighlightPhrases(sourceText, group.highlights, {
+    place: `the caption text of segment "${group.segmentId}"`,
     data: { segmentId: group.segmentId },
     validate: (highlight) => {
       if (highlight.tone !== undefined && style.highlightColours[highlight.tone] === undefined) {
@@ -674,9 +726,10 @@ function segmentColourTag(
 
 /**
  * Builds the ASS event text of one group: trailing punctuation stripped
- * when the style asks for it, highlights painted as inline colour tags
- * over segments cut at every highlight boundary, and the primary colour
- * restored after the last coloured segment.
+ * when the style asks for it, highlights resolved against the authored
+ * text and clipped to what stripping retained, every Latin bidi run
+ * direction-isolated, and the primary colour restored after the last
+ * coloured segment.
  *
  * @param group - Timed group being rendered.
  * @param style - Resolved style with its tone colours.
@@ -695,16 +748,37 @@ function eventText(group: TimedCaptionGroup, style: ResolvedAssStyle): string {
       { segmentId: group.segmentId, text: group.text },
     );
   }
-  const highlights = resolveHighlights(group, stripped, style);
-  if (highlights.length === 0) {
-    return escapeAssText(stripped);
+  // Clip authored spans to the retained text: a highlight ending in the
+  // stripped punctuation keeps its retained part, and one lying wholly
+  // in the stripped run has nothing left to colour and drops out.
+  const highlights: HighlightSpan[] = [];
+  for (const span of resolveHighlights(group, group.text, style)) {
+    const clippedEnd = Math.min(span.end, stripped.length);
+    if (clippedEnd > span.start) {
+      highlights.push({
+        start: span.start,
+        end: clippedEnd,
+        ...(span.tone === undefined ? {} : { tone: span.tone }),
+      });
+    }
   }
-  // Segments between every highlight boundary are wholly inside or
-  // outside each highlight, so one tag per segment paints them exactly.
+  // Segments between every highlight and Latin-run boundary are wholly
+  // inside or outside each highlight and each run, so one colour tag
+  // and one pair of direction isolates paint them exactly.
   const boundaries = new Set<number>([0, stripped.length]);
   for (const highlight of highlights) {
     boundaries.add(highlight.start);
     boundaries.add(highlight.end);
+  }
+  const ltrRunStarts = new Set<number>();
+  const ltrRunEnds = new Set<number>();
+  for (const run of bidiRuns(stripped, highlights)) {
+    if (run.dir === 'ltr') {
+      boundaries.add(run.start);
+      boundaries.add(run.end);
+      ltrRunStarts.add(run.start);
+      ltrRunEnds.add(run.end);
+    }
   }
   const offsets = [...boundaries].sort((left, right) => left - right);
   const resetTag = inlineColourTag(style.primaryColour);
@@ -721,7 +795,15 @@ function eventText(group: TimedCaptionGroup, style: ResolvedAssStyle): string {
       text += tag ?? resetTag;
       openTag = tag;
     }
+    // Direction isolates sit inside the colour tag (override blocks are
+    // not text to the bidi algorithm) and around the run's own text.
+    if (ltrRunStarts.has(start)) {
+      text += LTR_ISOLATE_START;
+    }
     text += escapeAssText(stripped.slice(start, end));
+    if (ltrRunEnds.has(end)) {
+      text += LTR_ISOLATE_END;
+    }
   }
   if (openTag !== null) {
     text += resetTag;
@@ -734,9 +816,11 @@ function eventText(group: TimedCaptionGroup, style: ResolvedAssStyle): string {
  *
  * Events keep input order (callers pass the segment-ordered output of
  * `timeCaptionGroups`); each event shows from its group range start to
- * its end at `rate`, rounded to centiseconds, with the end nudged one
- * centisecond past the start when rounding would empty the event at
- * very high rates. The script is deterministic for identical inputs.
+ * its end at `rate`, with both boundaries placed by
+ * {@link frameCentiseconds} so the switch lands on the exact frame. A
+ * boundary no centisecond timestamp can represent fails the build
+ * instead of silently showing a frame late. The script is
+ * deterministic for identical inputs.
  *
  * @param groups - Timed caption groups with frame ranges and highlights.
  * @param rate - Reel frame rate the group frames are expressed in.
@@ -787,11 +871,8 @@ export function buildAssScript(
         { segmentId: group.segmentId, startFrame: group.range.start, endFrame: group.range.end },
       );
     }
-    const startCs = frameCentiseconds(group.range.start, rate);
-    let endCs = frameCentiseconds(group.range.end, rate);
-    if (endCs <= startCs) {
-      endCs = startCs + 1;
-    }
+    const startCs = frameCentiseconds(group.range.start, rate, group.segmentId);
+    const endCs = frameCentiseconds(group.range.end, rate, group.segmentId);
     lines.push(
       `Dialogue: 0,${formatAssTime(startCs)},${formatAssTime(endCs)},${style.name},,0,0,0,,${eventText(group, style)}`,
     );

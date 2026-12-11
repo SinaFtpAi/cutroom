@@ -402,7 +402,14 @@ export function chunkCaptions(
   options: ChunkCaptionsOptions,
 ): CaptionGroup[] {
   return segments.flatMap((segment) => {
-    const overrides = options.overrides?.[segment.id];
+    // Own-property lookup only: a plain record inherits names such as
+    // `constructor` from Object.prototype, and a segment with such an id
+    // must fall back to automatic grouping, not read the inherited value.
+    const overrides =
+      options.overrides !== undefined &&
+      Object.prototype.hasOwnProperty.call(options.overrides, segment.id)
+        ? options.overrides[segment.id]
+        : undefined;
     return overrides === undefined
       ? chunkSegment(segment, options)
       : groupsFromOverrides(segment, overrides);

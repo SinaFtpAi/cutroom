@@ -73,8 +73,17 @@ describe('convertDigits', () => {
     expect(convertDigits('قیمت ۱\u066C۴۰۰ تومان است', 'latin')).toBe('قیمت 1400 تومان است');
   });
 
-  it('keeps a thousands separator inside a Latin term unchanged', () => {
-    const text = 'Docker 1,000 کاربر دارد';
+  it('converts a thousands quantity after a Latin word as a Persian quantity', () => {
+    // Docker is a Latin term, but 1,000 with its grouping comma is a
+    // quantity of users, not part of the term or a version number, so the
+    // digits convert and the separator drops in both styles.
+    expect(convertDigits('Docker 1,000 کاربر دارد', 'persian')).toBe('Docker ۱۰۰۰ کاربر دارد');
+    expect(convertDigits('Docker 1,000 کاربر دارد', 'latin')).toBe('Docker 1000 کاربر دارد');
+    expect(convertDigits('قیمت 1\u066C000 تومان است', 'persian')).toBe('قیمت ۱۰۰۰ تومان است');
+  });
+
+  it('protects a dotted version number after a Latin word', () => {
+    const text = 'نسخه Python 3.12 آماده است';
     expect(convertDigits(text, 'persian')).toBe(text);
     expect(convertDigits(text, 'latin')).toBe(text);
   });

@@ -62,12 +62,32 @@ export interface LoadYamlOptions {
 }
 
 /**
+ * One value position in a YAML document, both 1-based. Successful loads
+ * record these by key path so callers can lint individual authored
+ * values (for example caption override text) at their real file line.
+ */
+export interface YamlSourceLocation {
+  /** 1-based line in the file. */
+  line: number;
+  /** 1-based column in the file. */
+  column: number;
+}
+
+/**
  * Result of {@link loadYamlWithSchema}: either the validated, expanded
- * data, or every finding that stopped the load, sorted by line, then
- * column, then key path, then code.
+ * data with the value location of every key path, or every finding
+ * that stopped the load, sorted by line, then column, then key path,
+ * then code.
  */
 export type LoadYamlResult<T> =
-  { ok: true; data: T; findings: LoadFinding[] } | { ok: false; findings: LoadFinding[] };
+  | {
+      ok: true;
+      data: T;
+      findings: LoadFinding[];
+      /** Value position per key path, in `cues[3].at.word` style. */
+      locations: Readonly<Record<string, YamlSourceLocation>>;
+    }
+  | { ok: false; findings: LoadFinding[] };
 
 /**
  * Result of {@link loadYaml}: the parsed, expanded document value (or
@@ -1155,6 +1175,27 @@ function findingsForIssue(issue: z.core.$ZodIssue, context: IssueContext): LoadF
 }
 
 /**
+ * Converts the CST location index into the plain per-key-path record a
+ * successful load returns, preferring each value's own position and
+ * falling back to its key's position for valueless entries.
+ *
+ * @param locations - Indexed CST locations from parsing.
+ * @returns Value positions keyed by joined key path.
+ */
+function sourceLocations(
+  locations: ReadonlyMap<string, IndexedLocation>,
+): Record<string, YamlSourceLocation> {
+  const record: Record<string, YamlSourceLocation> = {};
+  for (const [keyPath, entry] of locations) {
+    const position = entry.value ?? entry.key;
+    if (position !== undefined) {
+      record[keyPath] = { line: position.line, column: position.column };
+    }
+  }
+  return record;
+}
+
+/**
  * Loads a YAML document, expands allowed environment references,
  * validates the result with the given schema and reports every problem
  * as a finding with its file, line, column and key path. User mistakes
@@ -1192,5 +1233,10 @@ export function loadYamlWithSchema<T>(
   if (!validation.success || findings.length > 0) {
     return { ok: false, findings };
   }
-  return { ok: true, data: validation.data, findings: [] };
+  return {
+    ok: true,
+    data: validation.data,
+    findings: [],
+    locations: sourceLocations(parsed.locations),
+  };
 }

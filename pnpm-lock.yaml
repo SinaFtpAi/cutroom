@@ -233,6 +233,9 @@ importers:
       '@cutroom/schema':
         specifier: workspace:*
         version: link:../schema
+      '@cutroom/text':
+        specifier: workspace:*
+        version: link:../text
       commander:
         specifier: ^15.1.0
         version: 15.1.0
