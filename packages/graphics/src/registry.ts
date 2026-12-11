@@ -34,6 +34,13 @@ import {
  * completes. HyperFrames itself is never spawned here; lint and add
  * take injected runners so the CLI owns processes (and tests stay
  * offline) while this package owns block semantics.
+ *
+ * This file stays together because every flow shares the
+ * `LoadedBlock` shape and the finding codes below; splitting discovery,
+ * lint, scaffold, and add into separate modules would thread the same
+ * types and constants through four files for one cohesive block
+ * lifecycle. The two long flows (`lintBlock`, `addRegistryBlock`)
+ * carry their size reasons in their own docstrings (quality section 1).
  */
 
 /** Finding codes reused from the registry ranges (see manifest.ts). */
@@ -400,6 +407,13 @@ function compositionPathInsideBlock(block: LoadedBlock): string | undefined {
  * composition reads variables dynamically), and `hyperframes lint`
  * when a runner is supplied. HyperFrames findings of any severity
  * fail the block, because the task gate is a clean lint.
+ *
+ * Size reason (quality section 1): this stays one function because its
+ * steps are one ordered short-circuit flow over a single block: each
+ * early return is a stage the later stages cannot run without (no
+ * manifest, no composition path, no file to read); extracting the
+ * variable and runner checks would pass the same block, manifest, and
+ * findings list through several helpers for no clearer reading.
  *
  * @param block - Discovered block to lint.
  * @param runner - Optional `hyperframes lint` runner for its composition.
@@ -828,6 +842,13 @@ export type AddRegistryBlockResult =
  * Refusals are precise and leave nothing behind: an existing folder,
  * a failed install, no installed composition, or a tag install that
  * dropped several compositions at once (add those by individual name).
+ *
+ * Size reason (quality section 1): this stays one function because the
+ * add is one atomic sequence with a single cleanup obligation: every
+ * refusal after the adder runs must remove the folder this call
+ * created and leave nothing behind, so the checks, the install, and
+ * the manifest write read in install order instead of being split
+ * across helpers that each need the created-folder state.
  *
  * @param workspaceBlocksDir - Absolute workspace blocks folder.
  * @param registryName - Single registry item slug, such as

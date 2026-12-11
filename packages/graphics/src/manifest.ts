@@ -87,23 +87,25 @@ export interface CompositionVariableExtraction {
 }
 
 /**
- * Converts loader findings from `@cutroom/schema` into core findings by
- * adding the generated docs page for each code, mirroring the CLI's
- * converter so graphics findings render identically.
+ * Converts loader findings from `@cutroom/schema` into core findings.
+ * The docs page and registry defaults come from core's `finding()`
+ * helper, so this stays a thin field mapper instead of a second copy
+ * of the docs-page rule; the CLI's own converter in `preset.ts` cannot
+ * be reused here because graphics must not depend on the CLI package.
  *
  * @param loadFindings - Findings from `loadYamlWithSchema`.
  * @returns The same findings as core `Finding` values.
  */
 function toCoreFindings(loadFindings: readonly LoadFinding[]): Finding[] {
-  return loadFindings.map((item) => ({
-    code: item.code,
-    severity: item.severity,
-    message: item.message,
-    hint: item.hint,
-    location: item.location,
-    docs: `docs/findings/${item.code}.md`,
-    ...(item.data !== undefined ? { data: item.data } : {}),
-  }));
+  return loadFindings.map((item) =>
+    finding(item.code, {
+      severity: item.severity,
+      message: item.message,
+      hint: item.hint,
+      location: item.location,
+      ...(item.data !== undefined ? { data: item.data } : {}),
+    }),
+  );
 }
 
 /**
@@ -178,6 +180,23 @@ function semanticFinding(
 }
 
 /**
+ * The indefinite article for one kind word (`a number`, `an array`,
+ * `an enum`), so findings never read "a array" or "a enum". `null` and
+ * `undefined` take no article: a value "is null", not "is a null".
+ *
+ * @param kindWord - Kind word such as `array`, `enum`, or `null`.
+ * @returns The article plus the word, or the bare word when no article fits.
+ */
+function articleAndKind(kindWord: string): string {
+  if (kindWord === 'null' || kindWord === 'undefined') {
+    return kindWord;
+  }
+  const firstLetter = kindWord.charAt(0).toLowerCase();
+  const article = 'aeiou'.includes(firstLetter) ? 'an' : 'a';
+  return `${article} ${kindWord}`;
+}
+
+/**
  * Names the JSON-ish kind of a manifest default value for messages:
  * `string`, `number`, `boolean`, `null`, `array`, or `object`. The
  * default is `unknown` at the schema boundary because its type follows
@@ -222,8 +241,8 @@ function defaultTypeFinding(
     return semanticFinding(
       manifestFile,
       `variables[${String(index)}].default`,
-      `Variable '${variable.id}' is a ${variable.type} but its default is a ${actualKind}.`,
-      `Set the default of '${variable.id}' in ${manifestFile} to a ${expectedKind}.`,
+      `Variable '${variable.id}' is ${articleAndKind(variable.type)} but its default is ${articleAndKind(actualKind)}.`,
+      `Set the default of '${variable.id}' in ${manifestFile} to ${articleAndKind(expectedKind)}.`,
     );
   }
   return undefined;
@@ -231,8 +250,10 @@ function defaultTypeFinding(
 
 /**
  * Checks the manifest rules the zod schema cannot express: the name
- * must match the folder the manifest sits in (cue authors find blocks
- * by folder-derived names), variable ids and layers must be unique,
+ * must be a usable block name and match the folder the manifest sits
+ * in (cue authors find blocks by folder-derived names; a manifest in
+ * the blocks root, with no folder name, is refused), variable ids and
+ * layers must be unique,
  * enum variables must list their values and keep their default inside
  * them, defaults must match their declared type, a numeric duration
  * default must respect the minimum duration, the description must say
@@ -262,7 +283,30 @@ export function lintManifestSemantics(
       ),
     );
   }
-  if (expectedName !== '' && manifest.name !== expectedName) {
+  // The name must be one `blocks new` would accept, even when it matches
+  // its folder: a three-segment or uppercase folder name is exactly as
+  // unusable as a mismatched one, so lint refuses the same names the
+  // scaffold refuses. A manifest directly in the blocks root has no
+  // folder name at all, which is refused for the same reason.
+  if (parseBlockName(manifest.name) === undefined) {
+    findings.push(
+      semanticFinding(
+        manifestFile,
+        'name',
+        `Block name '${manifest.name}' is not a usable block name.`,
+        'Use <name> or <group>/<name> with lowercase words joined by dashes, for example series/counter.',
+      ),
+    );
+  } else if (expectedName === '') {
+    findings.push(
+      semanticFinding(
+        manifestFile,
+        'name',
+        `Block '${manifest.name}' sits directly in the blocks folder.`,
+        `Move it into a folder named '${manifest.name}' so cues can find it by name.`,
+      ),
+    );
+  } else if (manifest.name !== expectedName) {
     findings.push(
       semanticFinding(
         manifestFile,
@@ -418,12 +462,21 @@ const CUTROOM_VARS_PATTERN =
   /__CUTROOM__\s*(?:\?\.)?\.?\s*vars\s*(?:\?\.)?\s*(?:\.\s*([A-Za-z_$][\w$]*)|\[\s*["']([^"']+)["']\s*\])/g;
 /** `data-composition-variables='[...]'` declarations on the root element. */
 const DECLARED_VARIABLES_PATTERN = /\bdata-composition-variables\s*=\s*(["'])([\s\S]*?)\1/g;
-/** `data-variable-values='{"id": ...}'` values set for a mounted scene. */
-const VARIABLE_VALUES_PATTERN = /\bdata-variable-values\s*=\s*(["'])([\s\S]*?)\1/g;
 /** `window.__hyperframes.getVariables()` reads every variable at once. */
 const GET_VARIABLES_PATTERN = /\bgetVariables\s*\(/;
-/** A bare `__CUTROOM__.vars` reference with no direct member read. */
-const BARE_CUTROOM_VARS_PATTERN = /__CUTROOM__\s*(?:\?\.)?\.?\s*vars\b/;
+/**
+ * A bare `__CUTROOM__.vars` reference: not followed by member access
+ * (`.`, `?.`, or `[`), so the object itself escapes into code that may
+ * read any variable through it. Detected independently of direct reads,
+ * because one direct read must not mask a bare reference elsewhere.
+ */
+const BARE_CUTROOM_VARS_PATTERN = /__CUTROOM__\s*(?:\?\.)?\.?\s*vars\b(?!\s*(?:\?\.\s*|\.\s*|\[))/;
+/**
+ * A dynamic bracket read, `__CUTROOM__.vars[key]`, where the id is not a
+ * string literal: like the bare object, it can reach any variable.
+ */
+const DYNAMIC_CUTROOM_VARS_PATTERN =
+  /__CUTROOM__\s*(?:\?\.)?\.?\s*vars\s*(?:\?\.\s*)?\[\s*(?!["'])/;
 
 /**
  * Converts a character offset in the composition text to its 1-based
@@ -444,51 +497,18 @@ function lineAtOffset(text: string, offset: number): number {
 }
 
 /**
- * Finds the variable ids one JSON attribute value names: the `id`
- * fields of a `data-composition-variables` array, or the keys of a
- * `data-variable-values` object. Broken JSON yields no ids; HyperFrames
- * lint reports the syntax problem itself.
- *
- * @param rawJson - Attribute value as written.
- * @param kind - Which attribute shape to read.
- * @returns The ids found, in document order.
- */
-function idsFromJsonAttribute(rawJson: string, kind: 'declared' | 'values'): string[] {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawJson) as unknown;
-  } catch {
-    return [];
-  }
-  if (kind === 'declared') {
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-    const ids: string[] = [];
-    for (const entry of parsed) {
-      if (typeof entry === 'object' && entry !== null && !Array.isArray(entry)) {
-        const idValue: unknown = (entry as { id?: unknown }).id;
-        if (typeof idValue === 'string' && idValue.trim() !== '') {
-          ids.push(idValue);
-        }
-      }
-    }
-    return ids;
-  }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    return [];
-  }
-  return Object.keys(parsed);
-}
-
-/**
  * Extracts every variable a composition reads directly: `data-var-*`
- * bindings, CSS `var(--id)` reads, `data-composition-variables`
- * declarations, `data-variable-values` keys, and
- * `window.__CUTROOM__.vars` member reads. A composition that instead
- * reads variables dynamically (`getVariables()` or a bare
- * `__CUTROOM__.vars` object) is marked dynamic, because then any
- * declared variable may be used and the unused check must stay silent.
+ * bindings, CSS `var(--id)` reads, and `window.__CUTROOM__.vars`
+ * member reads. `data-composition-variables` declarations are the
+ * composition's interface, not a read, and `data-variable-values`
+ * keys set values for an embedded child composition, so neither
+ * counts as a use by this block. A composition that instead reads
+ * variables dynamically (`getVariables()`, a bare `__CUTROOM__.vars`
+ * object, or a non-literal bracket read) is marked dynamic, because
+ * then any declared variable may be used and the unused check must
+ * stay silent. Dynamic detection is independent of direct reads, so
+ * a direct read beside a bare reference still marks the composition
+ * dynamic.
  *
  * @param compositionText - Composition source text.
  * @returns The direct uses with first-use lines, sorted by id, and the
@@ -521,25 +541,14 @@ export function extractCompositionVariables(
   for (const match of compositionText.matchAll(CSS_VAR_PATTERN)) {
     recordUse(match[1] ?? '', match.index);
   }
-  let sawDirectCutroomRead = false;
   for (const match of compositionText.matchAll(CUTROOM_VARS_PATTERN)) {
-    sawDirectCutroomRead = true;
     recordUse(match[1] ?? match[2] ?? '', match.index);
-  }
-  for (const match of compositionText.matchAll(DECLARED_VARIABLES_PATTERN)) {
-    for (const id of idsFromJsonAttribute(match[2] ?? '', 'declared')) {
-      recordUse(id, match.index);
-    }
-  }
-  for (const match of compositionText.matchAll(VARIABLE_VALUES_PATTERN)) {
-    for (const id of idsFromJsonAttribute(match[2] ?? '', 'values')) {
-      recordUse(id, match.index);
-    }
   }
 
   const usesDynamicVariables =
     GET_VARIABLES_PATTERN.test(compositionText) ||
-    (!sawDirectCutroomRead && BARE_CUTROOM_VARS_PATTERN.test(compositionText));
+    BARE_CUTROOM_VARS_PATTERN.test(compositionText) ||
+    DYNAMIC_CUTROOM_VARS_PATTERN.test(compositionText);
 
   const uses: CompositionVariableUse[] = [...firstOffsetById.entries()]
     .map(([id, offset]) => ({ id, line: lineAtOffset(compositionText, offset) }))

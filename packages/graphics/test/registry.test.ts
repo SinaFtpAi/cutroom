@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -20,20 +19,7 @@ import {
   summarizeBlocks,
 } from '../src/registry.js';
 
-/**
- * Runs one test body inside a fresh temporary directory and removes the
- * directory afterwards, so fixtures never leak between tests.
- *
- * @param body - Test body receiving the temporary directory.
- */
-async function withTempDir(body: (directory: string) => Promise<void> | void): Promise<void> {
-  const directory = mkdtempSync(join(tmpdir(), 'cutroom-graphics-'));
-  try {
-    await body(directory);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-}
+import { withTempDir } from './support.js';
 
 /**
  * Writes one block folder (manifest plus composition) below a blocks root.
@@ -316,6 +302,86 @@ describe('lintBlock', () => {
       // Dynamic reads may use any declared variable, so the unused check
       // stays silent; the composition still uses no undeclared name by
       // direct extraction.
+      expect(await lintBlock(block)).toEqual([]);
+    });
+  });
+
+  it('does not flag variables read through a bare vars object beside a direct read', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const manifest = {
+        ...scaffoldBlockManifest('series/counter'),
+        variables: [
+          { id: 'title', type: 'string', default: 'Hello' },
+          { id: 'other', type: 'string' },
+        ],
+      };
+      // `other` is read only through the bare vars object; the direct
+      // `title` read beside it must not mask that dynamic path.
+      const composition = [
+        '<script>',
+        'const title = window.__CUTROOM__.vars.title;',
+        'const allVars = window.__CUTROOM__.vars;',
+        'const other = allVars.other;',
+        '</script>',
+        '',
+      ].join('\n');
+      writeBlock(workspaceDir, 'series/counter', manifest, composition);
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      expect(await lintBlock(block)).toEqual([]);
+    });
+  });
+
+  it('reports a variable only declared in the composition but never read', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      // The declaration names `title`, but nothing binds or reads it, so
+      // the declaration alone must not count as a use.
+      const composition = [
+        `<div data-composition-variables='[{"id":"title","type":"string","default":"Hello"}]'>`,
+        '</div>',
+        '',
+      ].join('\n');
+      writeBlock(
+        workspaceDir,
+        'series/counter',
+        scaffoldBlockManifest('series/counter'),
+        composition,
+      );
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      const findings = await lintBlock(block);
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("'title'");
+      expect(findings[0]?.message).toContain('never uses it');
+    });
+  });
+
+  it('does not treat host data-variable-values keys as this block variables', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      // data-variable-values sets values for an embedded child, so its
+      // keys are not variables of this block and must not be reported
+      // as undeclared here.
+      const composition = TITLE_COMPOSITION.replace(
+        '</body>',
+        '<div data-variable-values=\'{"childOnly":1}\'></div>\n</body>',
+      );
+      writeBlock(
+        workspaceDir,
+        'series/counter',
+        scaffoldBlockManifest('series/counter'),
+        composition,
+      );
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
       expect(await lintBlock(block)).toEqual([]);
     });
   });
@@ -604,6 +670,11 @@ describe('discovery edge cases', () => {
       const discovered = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {});
       expect(discovered.blocks.map((block) => block.name)).toEqual(['counter']);
       expect(discovered.blocks[0]?.expectedName).toBe('');
+      // A root-level manifest still loads, but lint refuses the layout:
+      // the block has no folder named after it for cues to find.
+      expect(discovered.blocks[0]?.findings.map((item) => item.message).join('\n')).toContain(
+        'directly in the blocks folder',
+      );
     });
   });
 });

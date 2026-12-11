@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -16,20 +15,7 @@ import {
   scaffoldCompositionHtml,
 } from '../src/manifest.js';
 
-/**
- * Runs one test body inside a fresh temporary directory and removes the
- * directory afterwards, so fixtures never leak between tests.
- *
- * @param body - Test body receiving the temporary directory.
- */
-async function withTempDir(body: (directory: string) => Promise<void> | void): Promise<void> {
-  const directory = mkdtempSync(join(tmpdir(), 'cutroom-graphics-'));
-  try {
-    await body(directory);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-}
+import { withTempDir } from './support.js';
 
 /**
  * Builds a valid block manifest object, applying any field overrides the
@@ -200,6 +186,32 @@ describe('lintManifestSemantics', () => {
     expect(findings[0]?.hint).toContain('series/counter');
   });
 
+  it('flags a name parseBlockName rejects even when it matches its folder', () => {
+    // lint must refuse exactly the names `blocks new` refuses, including a
+    // three-segment folder name and uppercase names.
+    for (const [name, folder] of [
+      ['a/b/c', 'a/b/c'],
+      ['Series/Counter', 'Series/Counter'],
+    ] as const) {
+      const findings = lintManifestSemantics(validManifest({ name }), manifestFile, folder);
+      const unusable = findings.find((item) => item.message.includes('is not a usable block name'));
+      expect(unusable?.code, name).toBe('CR-E1104');
+      expect(unusable?.location?.keyPath, name).toBe('name');
+      expect(unusable?.message, name).toContain(name);
+    }
+  });
+
+  it('flags a manifest sitting directly in the blocks root', () => {
+    // A block with no folder of its own cannot be found by name, so the
+    // root-level layout is refused instead of silently unchecked.
+    const findings = lintManifestSemantics(validManifest(), manifestFile, '');
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.code).toBe('CR-E1104');
+    expect(findings[0]?.location?.keyPath).toBe('name');
+    expect(findings[0]?.message).toContain('directly in the blocks folder');
+    expect(findings[0]?.hint).toContain('series/counter');
+  });
+
   it('flags duplicate variable ids, layers, and enum values', () => {
     const findings = lintManifestSemantics(
       validManifest({
@@ -255,6 +267,7 @@ describe('lintManifestSemantics', () => {
     const messages = findings.map((item) => item.message).join('\n');
     expect(messages).toContain("Variable 'from' is a number but its default is a string");
     expect(messages).toContain("Variable 'enabled' is a boolean but its default is a string");
+    expect(messages).toContain("Variable 'tone' is an enum but its default is a number");
     // A numeric enum default is both a wrong type and not a listed value;
     // either way it must be reported.
     expect(findings.length).toBeGreaterThanOrEqual(3);
@@ -316,7 +329,11 @@ describe('extractCompositionVariables', () => {
     expect(extraction.usesDynamicVariables).toBe(false);
   });
 
-  it('finds variables declared in data-composition-variables and set in data-variable-values', () => {
+  it('does not count data-composition-variables declarations or data-variable-values keys as uses', () => {
+    // Declarations are the composition's interface, not a read: a variable
+    // declared there but never bound or read must still report as unused.
+    // data-variable-values keys are per-instance values for an embedded
+    // child composition, not reads by this block.
     const compositionText = [
       `<div data-composition-variables='[{"id":"headline","type":"string","default":"Hi"}]'>`,
       `  <div data-variable-values='{"count":3}'></div>`,
@@ -324,7 +341,8 @@ describe('extractCompositionVariables', () => {
       '',
     ].join('\n');
     const extraction = extractCompositionVariables(compositionText);
-    expect(extraction.uses.map((use) => use.id)).toEqual(['count', 'headline']);
+    expect(extraction.uses).toEqual([]);
+    expect(extraction.usesDynamicVariables).toBe(false);
   });
 
   it('deduplicates repeated uses at the first line', () => {
@@ -344,6 +362,38 @@ describe('extractCompositionVariables', () => {
     );
     expect(bareVars.usesDynamicVariables).toBe(true);
     expect(bareVars.uses).toEqual([]);
+  });
+
+  it('marks a mixed direct and bare __CUTROOM__.vars read as dynamic access', () => {
+    // A direct read must not mask a bare object reference elsewhere in the
+    // same composition: variables read only through the bare object would
+    // otherwise be falsely reported as declared but never used.
+    const mixed = extractCompositionVariables(
+      [
+        'const title = window.__CUTROOM__.vars.title;',
+        'const allVars = window.__CUTROOM__.vars;',
+        'const other = allVars.other;',
+        '',
+      ].join('\n'),
+    );
+    expect(mixed.usesDynamicVariables).toBe(true);
+    expect(mixed.uses).toEqual([{ id: 'title', line: 1 }]);
+    const mixedReversed = extractCompositionVariables(
+      [
+        'const allVars = window.__CUTROOM__.vars;',
+        'const title = window.__CUTROOM__?.vars?.title;',
+        '',
+      ].join('\n'),
+    );
+    expect(mixedReversed.usesDynamicVariables).toBe(true);
+  });
+
+  it('marks a dynamic bracket read of __CUTROOM__.vars as dynamic access', () => {
+    const extraction = extractCompositionVariables(
+      'const key = "title";\nconst value = window.__CUTROOM__.vars[key];\n',
+    );
+    expect(extraction.usesDynamicVariables).toBe(true);
+    expect(extraction.uses).toEqual([]);
   });
 });
 
@@ -406,8 +456,8 @@ describe('malformed composition data', () => {
       'series/counter',
     );
     const messages = findings.map((item) => item.message).join('\n');
-    expect(messages).toContain('its default is a null');
-    expect(messages).toContain('its default is a array');
+    expect(messages).toContain('its default is null');
+    expect(messages).toContain('its default is an array');
   });
 
   it('ignores broken JSON variable attributes instead of throwing', () => {
