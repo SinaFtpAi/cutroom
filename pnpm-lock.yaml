@@ -227,6 +227,9 @@ importers:
       '@cutroom/core':
         specifier: workspace:*
         version: link:../core
+      '@cutroom/graphics':
+        specifier: workspace:*
+        version: link:../graphics
       '@cutroom/media':
         specifier: workspace:*
         version: link:../media
@@ -253,7 +256,14 @@ importers:
         specifier: ^4.11.0
         version: 4.11.0
 
-  packages/graphics: {}
+  packages/graphics:
+    dependencies:
+      '@cutroom/core':
+        specifier: workspace:*
+        version: link:../core
+      '@cutroom/schema':
+        specifier: workspace:*
+        version: link:../schema
 
   packages/mcp: {}
 
