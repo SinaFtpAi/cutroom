@@ -25,3 +25,6 @@ Formats:
 - 2026-12-11T06:14+0330 REVIEW P4.01 verdict=approve findings=4 file=ember/logs/review-P4.01-r0.md
 - 2026-12-11T06:14+0330 FIX P4.01 round=1 sent=see logs/P4.01.log
 - 2026-12-11T06:16+0330 NOTE P4.01 merge conflict with lane/p4-d in this ledger resolved on t/P4.01 by merging lane and interleaving both sides chronologically; every line from both sides preserved verbatim
+- 2026-12-11T06:31+0330 REVIEW P4.01 verdict=approve findings=2 file=ember/logs/review-P4.01-r1.md
+- 2026-12-11T06:31+0330 FIX P4.01 round=2 sent=see logs/P4.01.log
+- 2026-12-11T06:33+0330 NOTE P4.01 merge conflict with lane/p4-d in this ledger resolved again on t/P4.01 by merging lane and interleaving both sides chronologically; every line from both sides preserved verbatim
