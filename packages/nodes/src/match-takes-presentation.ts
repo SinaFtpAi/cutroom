@@ -121,7 +121,10 @@ export function resolvePresentation(params: MatchTakesParams): ResolvedPresentat
 /**
  * Builds the takes document, writes `takes.yaml` atomically (temp
  * sibling, then rename, so no half-written output survives a failure
- * per constitution C4), and stamps the takes asset.
+ * per constitution C4), and stamps the takes asset. The file stages
+ * inside `ctx.tmpDir`, never `ctx.outDir`: the executor owns the
+ * output folder and only publishes assets returned from the node's
+ * temporary directory.
  *
  * @param ctx - The node context of the run.
  * @param presentation - The resolved presentation fields.
@@ -138,10 +141,10 @@ export async function writeTakesAsset(
   const document = buildTakesDocument(presentation, scoredLines);
   const yamlText = renderTakesYaml(document);
 
-  const takesPath = join(ctx.outDir, 'takes.yaml');
+  const takesPath = join(ctx.tmpDir, 'takes.yaml');
   const tempPath = tempSiblingPath(takesPath);
   try {
-    await mkdir(ctx.outDir, { recursive: true });
+    await mkdir(ctx.tmpDir, { recursive: true });
     await writeFile(tempPath, yamlText, 'utf8');
     await rename(tempPath, takesPath);
   } catch (error) {

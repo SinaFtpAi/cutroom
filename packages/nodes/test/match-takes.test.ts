@@ -5,7 +5,13 @@ import { join } from 'node:path';
 
 import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
+import {
+  CutroomError,
+  NodeKindRegistry,
+  buildPlan,
+  executePlan,
+  outputAssetKey,
+} from '@cutroom/core';
 import { parseTakesYaml } from '@cutroom/takes';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -322,7 +328,7 @@ describe('match-takes node kind (P4.01)', () => {
         return Promise.resolve([{ start: 14, end: 14.9 }]);
       },
     });
-    const { ctx, findings, outDir } = makeContext(happyParams(), { words, audio });
+    const { ctx, findings, tmpDir } = makeContext(happyParams(), { words, audio });
 
     const assets = await node.execute(ctx);
 
@@ -349,7 +355,7 @@ describe('match-takes node kind (P4.01)', () => {
     });
     expect(burstsSeen).toEqual([{ path: audio.path, silenceDb: -40, minSeconds: 0.35 }]);
 
-    const takesPath = join(outDir, 'takes.yaml');
+    const takesPath = join(tmpDir, 'takes.yaml');
     const document = parseTakesYaml(readFileSync(takesPath, 'utf8'));
     expect(document.title).toBe('Reel test');
     const line1 = document.lines[0];
@@ -374,7 +380,10 @@ describe('match-takes node kind (P4.01)', () => {
       inputs: ['words-key', 'audio-key'],
     });
     expect(assets.scores.type).toBe('json');
-    expect(assets.scores.path).toBe(join(outDir, 'scores.json'));
+    // Bridge scores stage inside tmpDir (not outDir): the executor
+    // owns outDir and only publishes assets staged in tmpDir.
+    expect(options.outDir).toBe(join(tmpDir, 'bridge-scores'));
+    expect(assets.scores.path).toBe(join(tmpDir, 'bridge-scores', 'scores.json'));
 
     // Line 2 has no candidate anywhere: one actionable warning, no failure.
     expect(findings).toMatchObject([
@@ -399,11 +408,11 @@ describe('match-takes node kind (P4.01)', () => {
       bridgeRunner: fakeBridge().runner,
       measureSpeechBursts: () => Promise.resolve([]),
     });
-    const { ctx, outDir } = makeContext(params, { words, audio });
+    const { ctx, tmpDir } = makeContext(params, { words, audio });
 
     await node.execute(ctx);
 
-    const document = parseTakesYaml(readFileSync(join(outDir, 'takes.yaml'), 'utf8'));
+    const document = parseTakesYaml(readFileSync(join(tmpDir, 'takes.yaml'), 'utf8'));
     expect(document.lines.map((line) => line.id)).toEqual(['1']);
     expect(document.lines[0]?.takes).toHaveLength(2);
   });
@@ -576,10 +585,10 @@ describe('match-takes node kind (P4.01)', () => {
       proxy: 'tmp/take-choice/proxy.mp4',
       transcript: 'transcripts/R-aligned.json',
     });
-    const { ctx, findings, outDir } = makeContext(params, { words, audio });
+    const { ctx, findings, tmpDir } = makeContext(params, { words, audio });
     await node.execute(ctx);
     expect(findings).toEqual([]);
-    const document = parseTakesYaml(readFileSync(join(outDir, 'takes.yaml'), 'utf8'));
+    const document = parseTakesYaml(readFileSync(join(tmpDir, 'takes.yaml'), 'utf8'));
     expect(document.lines[1]?.takes).toEqual([]);
     expect(document.lines[1]?.optional).toBe(true);
   });
@@ -604,7 +613,7 @@ describe('match-takes node kind (P4.01)', () => {
       bridgeRunner: fake.runner,
       measureSpeechBursts: () => Promise.resolve([]),
     });
-    const { ctx, outDir } = makeContext(params, { words, audio });
+    const { ctx, tmpDir } = makeContext(params, { words, audio });
     await expect(node.execute(ctx)).rejects.toMatchObject({
       finding: {
         code: 'CR-E3701',
@@ -614,7 +623,137 @@ describe('match-takes node kind (P4.01)', () => {
       },
     });
     expect(fake.captured).toBeNull();
-    expect(existsSync(join(outDir, 'takes.yaml'))).toBe(false);
+    expect(existsSync(join(tmpDir, 'takes.yaml'))).toBe(false);
+  });
+});
+
+describe('match-takes through executePlan (Codex blockers 1 and 5)', () => {
+  const silentLogger = {
+    debug: (): void => undefined,
+    info: (): void => undefined,
+    warn: (): void => undefined,
+    error: (): void => undefined,
+  };
+
+  it('publishes takes and scores through the executor instead of being rejected', async () => {
+    const { words, audio } = inputAssets();
+    const fake = fakeBridge();
+    const node = createMatchTakesNode({
+      bridgeRunner: fake.runner,
+      measureSpeechBursts: () => Promise.resolve([]),
+    });
+    const registry = new NodeKindRegistry([node]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'match-node',
+          kind: 'match-takes',
+          params: happyParams(),
+          inputs: { words: 'words-key', audio: 'audio-key' },
+        },
+      ],
+      registry,
+      {
+        externalAssets: [
+          { key: 'words-key', type: 'words', sha256: words.sha256 },
+          { key: 'audio-key', type: 'audio', sha256: audio.sha256 },
+        ],
+      },
+    );
+    const root = scratchDir();
+    const workDir = join(root, 'work');
+    const outcome = await executePlan(plan, {
+      registry,
+      editDir: join(root, 'edit'),
+      workDir,
+      jobs: 1,
+      memoryBudgetMb: 2048,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      inputAssets: { 'words-key': words, 'audio-key': audio },
+    });
+    expect(outcome.exitCode).toBe(0);
+    const takesAsset = outcome.assets[outputAssetKey('match-node', 'takes')];
+    const scoresAsset = outcome.assets[outputAssetKey('match-node', 'scores')];
+    expect(takesAsset?.path).toBe(join(workDir, 'match-node-takes.yaml'));
+    expect(scoresAsset?.path).toBe(join(workDir, 'match-node-scores.json'));
+    expect(existsSync(takesAsset?.path ?? '')).toBe(true);
+    const document = parseTakesYaml(readFileSync(takesAsset?.path ?? '', 'utf8'));
+    expect(document.lines[0]?.takes).toHaveLength(2);
+  });
+
+  it('invalidates the cache when the scriptPath file is edited in place', async () => {
+    const { words, audio } = inputAssets();
+    const root = scratchDir();
+    const scriptPath = join(root, 'script.yaml');
+    const writeScript = (text: string): void => {
+      writeFileSync(scriptPath, `- id: "1"\n  text: "${text}"\n`);
+    };
+    writeScript('سلام دنیا');
+    let bridgeCalls = 0;
+    const fake = fakeBridge();
+    const node = createMatchTakesNode({
+      bridgeRunner: (options) => {
+        bridgeCalls += 1;
+        return fake.runner(options);
+      },
+      measureSpeechBursts: () => Promise.resolve([]),
+    });
+    const registry = new NodeKindRegistry([node]);
+    const params = MatchTakesParamsSchema.parse({
+      scriptPath,
+      title: 'Reel test',
+      key: 'reel-test',
+      source: 'footage/R.MOV',
+      proxy: 'tmp/take-choice/proxy.mp4',
+      transcript: 'transcripts/R-aligned.json',
+    });
+    const plan = buildPlan(
+      [
+        {
+          id: 'match-node',
+          kind: 'match-takes',
+          params,
+          inputs: { words: 'words-key', audio: 'audio-key' },
+        },
+      ],
+      registry,
+      {
+        externalAssets: [
+          { key: 'words-key', type: 'words', sha256: words.sha256 },
+          { key: 'audio-key', type: 'audio', sha256: audio.sha256 },
+        ],
+      },
+    );
+    const workDir = join(root, 'work');
+    const cacheRootDir = join(root, 'cache');
+    const runOnce = (runId: string) =>
+      executePlan(plan, {
+        registry,
+        editDir: join(root, 'edit'),
+        workDir,
+        cacheRootDir,
+        runId,
+        jobs: 1,
+        memoryBudgetMb: 2048,
+        rate: { num: 30, den: 1 },
+        log: silentLogger,
+        inputAssets: { 'words-key': words, 'audio-key': audio },
+      });
+
+    await runOnce('script-run-1');
+    expect(bridgeCalls).toBe(1);
+    // Same params, same input hashes, edited script file: the cache
+    // must miss, or the stale takes for the old script are served.
+    writeScript('سلام دنیا دوباره');
+    await runOnce('script-run-2');
+    expect(bridgeCalls).toBe(2);
+    const document = parseTakesYaml(readFileSync(join(workDir, 'match-node-takes.yaml'), 'utf8'));
+    expect(document.lines[0]?.script).toBe('سلام دنیا دوباره');
+    // Restoring the first script hits its cache entry again.
+    writeScript('سلام دنیا');
+    await runOnce('script-run-3');
+    expect(bridgeCalls).toBe(2);
   });
 });
 

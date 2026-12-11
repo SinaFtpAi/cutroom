@@ -58,21 +58,42 @@ describe('ScriptFileSchema (P4.01)', () => {
     expect(normalizeScriptEntries(parsed)[0]).toEqual({ id: '7', text: 'هفتمین خط' });
   });
 
-  it('rejects a merged line id such as 3+4: merged lines are two entries', () => {
-    // The takepick loader accepts letters and digits only, so a merged
-    // pair the creator says in one breath is two script entries (3
-    // and 4) whose shared take the matcher splits at the boundary
-    // word; rejecting the id here fails at parse, before any matching.
-    expect(() => ScriptLineIdSchema.parse('3+4')).toThrow();
-    expect(() =>
-      ScriptFileSchema.parse([{ id: '3+4', text: 'یه تست گرفتم. نسخه‌ی جدید هزار و چهارصد تا.' }]),
-    ).toThrow();
+  it('accepts a merged line id such as 3+4 and expands it to a picker-compatible id', () => {
+    // A merged pair the creator says in one breath is written as one
+    // entry (3+4) in the script; expansion normalizes it to the
+    // letters-only picker id 3plus4 so the takepick loader, clip names
+    // and choices can address it, with both components preserved.
+    expect(ScriptLineIdSchema.parse('3+4')).toBe('3+4');
+    const parsed = ScriptFileSchema.parse([
+      { id: '3+4', text: 'یه تست گرفتم. نسخه‌ی جدید هزار و چهارصد تا.' },
+      { id: '5', text: 'خط پنجم' },
+    ]);
+    expect(expandScriptLines(normalizeScriptEntries(parsed))).toEqual([
+      { id: '3plus4', text: 'یه تست گرفتم. نسخه‌ی جدید هزار و چهارصد تا.' },
+      { id: '5', text: 'خط پنجم' },
+    ]);
+    expect(
+      expandScriptLines(
+        normalizeScriptEntries(ScriptFileSchema.parse([{ id: '3+4+5', text: 'سه خط در یک نفس' }])),
+      )[0]?.id,
+    ).toBe('3plus4plus5');
+    // Separate 3 and 4 entries stay valid too (the matcher splits
+    // their shared breath at the boundary word).
     expect(
       ScriptFileSchema.parse([
         { id: '3', text: 'یه تست گرفتم.' },
         { id: '4', text: 'نسخه‌ی جدید هزار و چهارصد تا.' },
       ]),
     ).toHaveLength(2);
+    // A merged id colliding with an explicit picker id after
+    // normalization is rejected by the uniqueness check.
+    expect(() =>
+      ScriptFileSchema.parse([
+        { id: '3+4', text: 'merged' },
+        { id: '3plus4', text: 'explicit' },
+      ]),
+    ).toThrow();
+    expect(() => ScriptLineIdSchema.parse('3++4')).toThrow();
   });
 
   it('expands split parts after the whole line, marked optional by default', () => {

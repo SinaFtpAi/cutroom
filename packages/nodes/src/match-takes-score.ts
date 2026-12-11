@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
 import type { Asset, NodeContext } from '@cutroom/core';
@@ -85,7 +86,11 @@ export async function scoreCandidates(
       })),
     },
     inputs: { words: wordsAsset.path },
-    outDir: ctx.outDir,
+    // The bridge writes scores.json into its outDir, so that folder
+    // must stage inside ctx.tmpDir (a distinct bridge-scores subfolder,
+    // separate from takes.yaml): the executor only publishes outputs
+    // returned from the temporary directory and rejects any other path.
+    outDir: join(ctx.tmpDir, 'bridge-scores'),
     tmpDir: ctx.tmpDir,
     memoryMb: MATCH_TAKES_MEMORY_MB,
     signal: ctx.signal,

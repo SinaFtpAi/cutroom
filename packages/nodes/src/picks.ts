@@ -28,7 +28,11 @@ import { matchInputFailure } from './match-takes-silence.js';
  * Params follow the compiler's picks wiring (`compile.ts`): the
  * absolute `choicesPath` it resolves from `edit.choices` (default
  * `edit/choices.json`). `takesPath` defaults to the takes asset's
- * file, and `durationSeconds` overrides the proxy probe.
+ * file, and `durationSeconds` overrides the proxy probe. The proxy
+ * the probe reads is named explicitly (`proxyPath`, or `reelRoot`
+ * joined with the document's proxy) because the executor publishes
+ * the takes asset into its work/cache layout, where walking up from
+ * the takes file finds neither the reel nor its proxy.
  */
 
 /**
@@ -50,6 +54,14 @@ export const PicksParamsSchema = z.strictObject({
   takesPath: z.string().trim().min(1).optional(),
   /** Proxy duration in seconds; probed from the document proxy when absent. */
   durationSeconds: z.number().positive().optional(),
+  /**
+   * Reel folder the document's relative proxy resolves against.
+   * Explicit because the takes asset may be a published cache file
+   * whose path says nothing about the reel layout.
+   */
+  reelRoot: z.string().trim().min(1).optional(),
+  /** Absolute proxy video path; wins over reelRoot when both are given. */
+  proxyPath: z.string().trim().min(1).optional(),
 });
 
 /**
@@ -150,15 +162,20 @@ export function createPicksNode(
         );
       }
       const document = parseTakesYaml(documentText);
-      // The reel folder is the parent of the folder holding takes.yaml
-      // (the takepick layout: edit/ inside the reel folder).
-      const reelDir = dirname(dirname(takesPath));
+      // The proxy is named explicitly: an explicit proxyPath wins,
+      // else reelRoot (passed by the compiler / plan wiring) joined
+      // with the document's reel-relative proxy. Only a direct node
+      // call with neither falls back to the takepick layout (the
+      // parent of the folder holding takes.yaml) — a published cache
+      // asset path must never be walked up to find the reel.
+      const proxyPath =
+        ctx.params.proxyPath ??
+        join(ctx.params.reelRoot ?? dirname(dirname(takesPath)), document.proxy);
       // Validation only: transcript excerpts are the page's concern, so
       // the gate node never reads the transcript (finding 4). An empty
       // word list builds the same times and answers the gate checks.
       const durationSeconds =
-        ctx.params.durationSeconds ??
-        (await probeDurationSeconds(join(reelDir, document.proxy), ctx.signal));
+        ctx.params.durationSeconds ?? (await probeDurationSeconds(proxyPath, ctx.signal));
       const manifest = buildPicksManifest(document, [], durationSeconds);
 
       let choicesText: string;

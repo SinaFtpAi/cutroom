@@ -107,6 +107,9 @@ export function createMatchTakesNode(
     outputs: { takes: 'report', scores: 'json' },
     resources: { memoryMb: MATCH_TAKES_MEMORY_MB },
     deterministic: true,
+    // The script file's content feeds every cache key: editing it in
+    // place (same scriptPath param) must not serve stale takes.
+    paramFilePaths: (params) => (params.scriptPath === undefined ? [] : [params.scriptPath]),
     /**
      * Runs past 50 lines on purpose: the node-kind interface is this
      * one `execute` method, which must validate both inputs, refuse

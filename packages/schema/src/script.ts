@@ -17,15 +17,19 @@ import { z } from 'zod';
  *
  * Two lines said in one breath are written as two ordinary entries (3
  * and 4 on reel 15); the matcher splits their shared take at the
- * boundary word. A merged id such as `3+4` is therefore not a script
- * id: write the two lines as their separate entries `3` and `4`,
- * which is also the only shape the takepick loader accepts.
+ * boundary word. A merged id such as `3+4` is also accepted at script
+ * input for one entry spoken as a single breath: expansion normalizes
+ * it to the picker-compatible id `3plus4` (see {@link pickerLineId}),
+ * keeping both components in order, so the takepick loader, clip
+ * names and choices can address the merged line as one pick.
  */
 
 /**
- * A script line id: letters and digits only, the same rule the
- * takepick file format enforces, so `3+4`, `+3` and `3+` are not ids.
- * An unquoted numeric id (`- id: 1` in YAML) arrives as a number; like
+ * A script line id: letters and digits only, or a merged id joining
+ * such components with `+` (`3+4`, said in one breath), so `+3`, `3+`
+ * and `3++4` are not ids. Merged ids are input-only: expansion maps
+ * them to picker-compatible ids (see {@link pickerLineId}). An
+ * unquoted numeric id (`- id: 1` in YAML) arrives as a number; like
  * the takepick loader it is kept as its text form instead of failing,
  * because quoting every numeric id is a trap nobody reads in errors.
  */
@@ -35,8 +39,8 @@ export const ScriptLineIdSchema = z
       .string()
       .trim()
       .regex(
-        /^[0-9A-Za-z]+$/,
-        'A script line id is letters and digits only; write merged lines as their separate part ids such as 3 and 4.',
+        /^[0-9A-Za-z]+(?:\+[0-9A-Za-z]+)*$/,
+        'A script line id is letters and digits, or merged components joined with +, such as 3+4.',
       ),
     z
       .number()
@@ -45,8 +49,23 @@ export const ScriptLineIdSchema = z
       .transform((value) => String(value)),
   ])
   .describe(
-    'Script line id: letters and digits only, such as 17a; an unquoted number keeps its text form.',
+    'Script line id: letters and digits such as 17a, or a merged id such as 3+4; an unquoted number keeps its text form.',
   );
+
+/**
+ * Maps a script line id to the id the picker (takes document, clip
+ * names, choices) addresses it by: a plain id is unchanged, a merged
+ * id joins its components with the word `plus` in order, so `3+4`
+ * becomes `3plus4` and `3+4+5` becomes `3plus4plus5`. The grouping
+ * survives normalization, and a collision with a literal `3plus4`
+ * line is caught by the script file's expanded-id uniqueness check.
+ *
+ * @param scriptLineId - A validated script line id, merged or plain.
+ * @returns The picker-compatible line id.
+ */
+export function pickerLineId(scriptLineId: string): string {
+  return scriptLineId.split('+').join('plus');
+}
 
 /**
  * Inferred script-line-id type.
@@ -148,17 +167,25 @@ export function normalizeScriptEntries(entries: readonly ScriptEntry[]): ScriptL
 export function expandScriptLines(lines: readonly ScriptLine[]): ScriptLine[] {
   const expanded: ScriptLine[] = [];
   for (const line of lines) {
+    // Every emitted id is picker-compatible: a merged `3+4` (whole
+    // line or part) becomes `3plus4` here, the one normalization
+    // point every matcher and picker path passes through.
+    const linePickerId = pickerLineId(line.id);
     if (line.parts === undefined) {
-      expanded.push(line);
+      expanded.push(linePickerId === line.id ? line : { ...line, id: linePickerId });
       continue;
     }
     expanded.push(
       line.optional === undefined
-        ? { id: line.id, text: line.text }
-        : { id: line.id, text: line.text, optional: line.optional },
+        ? { id: linePickerId, text: line.text }
+        : { id: linePickerId, text: line.text, optional: line.optional },
     );
     for (const part of line.parts) {
-      expanded.push({ id: part.id, text: part.text, optional: part.optional ?? true });
+      expanded.push({
+        id: pickerLineId(part.id),
+        text: part.text,
+        optional: part.optional ?? true,
+      });
     }
   }
   return expanded;

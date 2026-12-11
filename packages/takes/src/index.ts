@@ -29,13 +29,16 @@ export type {
   PicksManifestTake,
 } from './app/manifest.js';
 export {
+  PICKS_CLIP_MEMORY_MB,
+  assertSub4kProxy,
   createPicksCommandRunner,
   execPicksCommand,
   probeProxyDurationSeconds,
+  probeProxyMedia,
   prunePicksClips,
   renderPicksClips,
 } from './app/clips.js';
-export type { PicksCommandRunner } from './app/clips.js';
+export type { PicksCommandRunner, ProxyMediaInfo } from './app/clips.js';
 export { readPicksPageAssets, renderPicksPage } from './app/page.js';
 export { startPicksServer } from './app/server.js';
 export type { PicksServerHandle, PicksServerOptions } from './app/server.js';

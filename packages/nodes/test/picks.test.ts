@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -10,9 +11,11 @@ import {
   executePlan,
   outputAssetKey,
 } from '@cutroom/core';
+import { parseTakesYaml } from '@cutroom/takes';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { createMatchTakesNode } from '../src/match-takes.js';
 import type { PicksParams } from '../src/picks.js';
 import { PICKS_MEMORY_MB, PicksParamsSchema, createPicksNode, picksNode } from '../src/picks.js';
 
@@ -386,6 +389,345 @@ describe('picks node kind (P4.02)', () => {
     const rerunSummary = rerun.assets[outputAssetKey('after-node', 'summary')];
     if (rerunSummary !== undefined) {
       expect(readFileSync(rerunSummary.path, 'utf8')).toContain('changed after the first save');
+    }
+  });
+
+  it('resolves the proxy from reelRoot when the takes asset is a published cache file', async () => {
+    const reel = writeReel(JSON.stringify(validChoices()));
+    const reelDir = dirname(dirname(reel.takesPath));
+    // The executor publishes the takes asset into its work/cache
+    // layout, far from the reel: walking up from that path cannot
+    // find the proxy. reelRoot names the reel explicitly instead.
+    const cachedDir = join(scratchDir(), 'cache', 'blobs');
+    mkdirSync(cachedDir, { recursive: true });
+    const cachedTakesPath = join(cachedDir, 'match-node-takes.yaml');
+    writeFileSync(cachedTakesPath, TAKES_YAML);
+    const probed: string[] = [];
+    const node = createPicksNode({
+      probeDurationSeconds: (proxyPath) => {
+        probed.push(proxyPath);
+        return Promise.resolve(391.29);
+      },
+    });
+    const cachedAsset = { ...reel.takesAsset, path: cachedTakesPath };
+    const { ctx } = makeContext(
+      { choicesPath: reel.choicesPath, reelRoot: reelDir },
+      { takes: cachedAsset },
+    );
+    const outputs = await node.execute(ctx);
+    expect(outputs.choices.type).toBe('json');
+    expect(probed).toEqual([join(reelDir, 'tmp', 'take-choice', 'proxy.mp4')]);
+  });
+
+  it('probes the real proxy duration for a published cached takes asset', async () => {
+    const reelDir = scratchDir();
+    const editDir = join(reelDir, 'edit');
+    mkdirSync(join(reelDir, 'tmp', 'take-choice'), { recursive: true });
+    mkdirSync(editDir, { recursive: true });
+    execFileSync(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc=size=320x568:rate=10:duration=12',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:duration=12',
+        '-map',
+        '0:v',
+        '-map',
+        '1:a',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-shortest',
+        join(reelDir, 'tmp', 'take-choice', 'proxy.mp4'),
+      ],
+      { stdio: 'pipe' },
+    );
+    const takesYaml = [
+      'title: Real probe fixture',
+      'key: real-probe-fixture',
+      'port: 8768',
+      'source: footage/TEST.MOV',
+      'proxy: tmp/take-choice/proxy.mp4',
+      'transcript: transcripts/TEST.json',
+      'handles: 0.4',
+      'region_pad: 2',
+      'intro: Pick one.',
+      'lines:',
+      '  - id: 1',
+      '    script: "سلام SQLite"',
+      '    takes:',
+      '      - {start: 1, end: 2.5}',
+      '      - {start: 3, end: 4.5, pick: true}',
+      '',
+    ].join('\n');
+    const cachedDir = join(scratchDir(), 'cache');
+    mkdirSync(cachedDir, { recursive: true });
+    const cachedTakesPath = join(cachedDir, 'match-node-takes.yaml');
+    writeFileSync(cachedTakesPath, takesYaml);
+    const choicesPath = join(editDir, 'choices.json');
+    writeFileSync(
+      choicesPath,
+      JSON.stringify({
+        lines: { '1': { choice: 'take', take: 2, start: 3, end: 4.5, note: '' } },
+        answers: {},
+      }),
+    );
+    const asset: Asset = {
+      key: 'cached-takes',
+      type: 'report',
+      path: cachedTakesPath,
+      sha256: 'c'.repeat(64),
+      bytes: takesYaml.length,
+      producedBy: { node: 'match-node', kind: 'match-takes', kindVersion: '2', inputs: [] },
+    };
+    const { ctx } = makeContext({ choicesPath, reelRoot: reelDir }, { takes: asset });
+    const outputs = await createPicksNode().execute(ctx);
+    expect(outputs.choices.type).toBe('json');
+  });
+
+  it('runs match-takes -> picks -> downstream as one graph: waits, then resumes past the gate', async () => {
+    const reelDir = scratchDir();
+    const editDir = join(reelDir, 'edit');
+    const transcriptsDir = join(reelDir, 'transcripts');
+    mkdirSync(editDir, { recursive: true });
+    mkdirSync(transcriptsDir, { recursive: true });
+    mkdirSync(join(reelDir, 'tmp', 'take-choice'), { recursive: true });
+    execFileSync(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc=size=320x568:rate=10:duration=12',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:duration=12',
+        '-map',
+        '0:v',
+        '-map',
+        '1:a',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-shortest',
+        join(reelDir, 'tmp', 'take-choice', 'proxy.mp4'),
+      ],
+      { stdio: 'pipe' },
+    );
+    const scriptPath = join(editDir, 'script.yaml');
+    writeFileSync(
+      scriptPath,
+      '- id: "1"\n  text: "سلام دنیا"\n- id: "2"\n  text: "خط دوم"\n  optional: true\n',
+    );
+    const wordsPath = join(transcriptsDir, 'TEST.json');
+    writeFileSync(
+      wordsPath,
+      JSON.stringify({
+        words: [
+          { text: 'سلام', start: 1, end: 1.4 },
+          { text: 'دنیا', start: 1.5, end: 1.9 },
+          { text: 'سلام', start: 3, end: 3.4 },
+          { text: 'دنیا', start: 3.5, end: 3.9 },
+        ],
+      }),
+    );
+    const wordsAsset: Asset = {
+      key: 'graph-words',
+      type: 'words',
+      path: wordsPath,
+      sha256: 'd'.repeat(64),
+      bytes: 10,
+      producedBy: { node: 'align', kind: 'align', kindVersion: '1', inputs: [] },
+    };
+    const audioAsset: Asset = {
+      key: 'graph-audio',
+      type: 'audio',
+      path: join(reelDir, 'tmp', 'take-choice', 'proxy.mp4'),
+      sha256: 'e'.repeat(64),
+      bytes: 10,
+      producedBy: { node: 'ingest', kind: 'ingest', kindVersion: '1', inputs: [] },
+    };
+    const matchNode = createMatchTakesNode({
+      bridgeRunner: (options) => {
+        const scoresPath = join(options.outDir, 'scores.json');
+        mkdirSync(options.outDir, { recursive: true });
+        const params = options.params as {
+          lines: { id: string; takes: { start: number; end: number }[] }[];
+        };
+        const rows: unknown[] = [];
+        for (const line of params.lines) {
+          line.takes.forEach((take, index) => {
+            rows.push({
+              lineId: line.id,
+              takeNumber: index + 1,
+              start: take.start,
+              end: take.end,
+              score: 0.9,
+              coverage: 1,
+              silenceScore: 1,
+              repeatedPrefixWords: 0,
+              reasons: [],
+            });
+          });
+        }
+        writeFileSync(scoresPath, JSON.stringify({ scores: rows }));
+        return Promise.resolve({
+          protocol: 1,
+          ok: true,
+          outputs: { scores: scoresPath },
+          findings: [],
+          tool_version: 'test',
+        });
+      },
+      measureSpeechBursts: () => Promise.resolve([]),
+    });
+    const executions = { count: 0 };
+    const afterKind: NodeKind<Record<string, unknown>, { summary: 'json' }> = {
+      kind: 'after-picks-graph',
+      version: '1',
+      params: z.record(z.string(), z.unknown()),
+      inputs: { choices: 'json' },
+      outputs: { summary: 'json' },
+      resources: { memoryMb: 64 },
+      deterministic: true,
+      execute(ctx: NodeContext<Record<string, unknown>>): Promise<Record<'summary', Asset>> {
+        executions.count += 1;
+        const choicesAsset = ctx.inputs.choices;
+        if (choicesAsset === undefined) {
+          return Promise.reject(new Error('needs choices'));
+        }
+        const summaryPath = join(ctx.tmpDir, 'summary.json');
+        writeFileSync(summaryPath, readFileSync(choicesAsset.path, 'utf8'));
+        return Promise.resolve({
+          summary: {
+            key: outputAssetKey('after-node', 'summary'),
+            type: 'json',
+            path: summaryPath,
+            sha256: '0'.repeat(64),
+            bytes: 0,
+            producedBy: {
+              node: 'after-node',
+              kind: 'after-picks-graph',
+              kindVersion: '1',
+              inputs: [],
+            },
+          },
+        });
+      },
+    };
+    const registry = new NodeKindRegistry([matchNode, createPicksNode(), afterKind]);
+    const choicesPath = join(editDir, 'choices.json');
+    const plan = buildPlan(
+      [
+        {
+          id: 'match-node',
+          kind: 'match-takes',
+          params: {
+            scriptPath,
+            title: 'Graph fixture',
+            key: 'graph-fixture',
+            port: 18769,
+            source: 'footage/TEST.MOV',
+            proxy: 'tmp/take-choice/proxy.mp4',
+            transcript: 'transcripts/TEST.json',
+          },
+          inputs: { words: 'graph-words', audio: 'graph-audio' },
+        },
+        {
+          id: 'picks-node',
+          kind: 'picks',
+          params: { choicesPath, reelRoot: reelDir },
+          inputs: { takes: outputAssetKey('match-node', 'takes') },
+        },
+        {
+          id: 'after-node',
+          kind: 'after-picks-graph',
+          params: {},
+          inputs: { choices: outputAssetKey('picks-node', 'choices') },
+        },
+      ],
+      registry,
+      {
+        externalAssets: [
+          { key: 'graph-words', type: 'words', sha256: wordsAsset.sha256 },
+          { key: 'graph-audio', type: 'audio', sha256: audioAsset.sha256 },
+        ],
+      },
+    );
+    const root = scratchDir();
+    const workDir = join(root, 'work');
+    const silentLogger = {
+      debug: (): void => undefined,
+      info: (): void => undefined,
+      warn: (): void => undefined,
+      error: (): void => undefined,
+    };
+    const runPlan = () =>
+      executePlan(plan, {
+        registry,
+        editDir,
+        workDir,
+        runId: 'graph-run',
+        cacheRootDir: join(root, 'cache'),
+        jobs: 1,
+        memoryBudgetMb: 2048,
+        rate: { num: 30, den: 1 },
+        log: silentLogger,
+        inputAssets: { 'graph-words': wordsAsset, 'graph-audio': audioAsset },
+      });
+    const stopped = await runPlan();
+    expect(stopped.exitCode).toBe(3);
+    expect(stopped.waitingNodeId).toBe('picks-node');
+    expect(executions.count).toBe(0);
+    expect(existsSync(join(workDir, 'match-node-takes.yaml'))).toBe(true);
+    const generated = parseTakesYaml(readFileSync(join(workDir, 'match-node-takes.yaml'), 'utf8'));
+    const secondTake = generated.lines[0]?.takes[1];
+    if (secondTake === undefined) {
+      throw new Error('generated takes should have a second take for line 1');
+    }
+    writeFileSync(
+      choicesPath,
+      JSON.stringify({
+        lines: {
+          '1': {
+            choice: 'take',
+            take: 2,
+            start: secondTake.start,
+            end: secondTake.end,
+            note: '',
+          },
+          '2': { choice: 'skip', note: '' },
+        },
+        answers: {},
+      }),
+    );
+    const resumed = await runPlan();
+    expect(resumed.exitCode).toBe(0);
+    expect(executions.count).toBe(1);
+    const summary = resumed.assets[outputAssetKey('after-node', 'summary')];
+    expect(summary).toBeDefined();
+    if (summary !== undefined) {
+      expect(readFileSync(summary.path, 'utf8')).toMatch(/"take":\s*2/);
     }
   });
 });

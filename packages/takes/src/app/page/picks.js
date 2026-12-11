@@ -209,18 +209,45 @@ function changed() {
 
 function applySaved(saved) {
   const savedLines = saved.lines || {};
+  const stale = [];
+  const sameTime = (a, b) => Math.abs(a - b) <= 0.001;
   for (const line of data.lines) {
     const choice = savedLines[line.id];
     if (!choice) continue;
     const section = sectionFor(line);
-    if (choice.choice === 'take' && line.takes.some((take) => take.n === choice.take)) {
-      setRadio(section, line.id, `take-${choice.take}`);
+    if (choice.choice === 'take') {
+      // The take number alone proves nothing after a rematch: the
+      // saved range must still be that take's range, or the saved
+      // choice is stale for this document. Flag it for reselection
+      // and leave the current default untouched instead of silently
+      // pointing the choice at different footage.
+      const take = line.takes.find((candidate) => candidate.n === choice.take);
+      if (
+        take &&
+        Number.isFinite(choice.start) &&
+        Number.isFinite(choice.end) &&
+        sameTime(take.start, choice.start) &&
+        sameTime(take.end, choice.end)
+      ) {
+        setRadio(section, line.id, `take-${choice.take}`);
+      } else {
+        stale.push(line.id);
+        section.classList.add('stale-choice');
+      }
     } else if (choice.choice === 'skip') {
       setRadio(section, line.id, SKIP);
-    } else {
+    } else if (
+      choice.choice === 'other' &&
+      Number.isFinite(choice.start) &&
+      Number.isFinite(choice.end)
+    ) {
       setRadio(section, line.id, OTHER);
-      section.querySelector('input[type=text]').value =
-        `${time(choice.start)} - ${time(choice.end)}`;
+      // Exact saved values, never rounded for display: "1.234" must
+      // restore as 1.234, not the two-decimal clock format.
+      section.querySelector('input[type=text]').value = `${choice.start} - ${choice.end}`;
+    } else {
+      stale.push(line.id);
+      section.classList.add('stale-choice');
     }
     section.querySelector('textarea').value = choice.note || '';
   }
@@ -232,6 +259,7 @@ function applySaved(saved) {
     setChecked(fieldset, answer.options || []);
     fieldset.querySelector('textarea').value = answer.note || '';
   }
+  return stale;
 }
 
 function applyDraft(draft) {
@@ -339,10 +367,17 @@ async function restore() {
     const response = await fetch('/choices.json', { cache: 'no-store' });
     if (!response.ok) throw new Error('Could not load saved choices. Reload before saving.');
     const saved = await response.json();
-    applySaved(saved);
-    statusLine.textContent = Object.keys(saved).length
-      ? 'Saved choices loaded'
-      : 'Current picks loaded';
+    const stale = applySaved(saved);
+    if (stale.length) {
+      statusLine.textContent =
+        `Saved choices for line(s) ${stale.join(', ')} no longer match the current takes. ` +
+        'Please reselect them before saving.';
+      statusLine.classList.add('error');
+    } else {
+      statusLine.textContent = Object.keys(saved).length
+        ? 'Saved choices loaded'
+        : 'Current picks loaded';
+    }
     try {
       const draft = JSON.parse(localStorage.getItem(draftKey) || 'null');
       if (draft) {

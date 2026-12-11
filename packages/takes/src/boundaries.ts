@@ -22,17 +22,29 @@ import type { TimedWord } from './types.js';
 /**
  * One aligned word as it crosses the transcript-file boundary: finite,
  * nonnegative times with a positive duration, the same rules the
- * Python bridge request enforces.
+ * Python bridge request enforces — except the flagged zero-length
+ * unplaced words `py/tools/align` emits (`aligned: false`,
+ * `zero_length: true`, `end` not after `start`), which
+ * {@link parseAlignedWords} accepts and filters out instead of
+ * aborting take matching and picker startup. An unflagged collapsed
+ * or reversed word is still malformed and rejected.
  */
 const AlignedWordEntrySchema = z
   .looseObject({
     text: z.string(),
     start: z.number().nonnegative(),
-    end: z.number().positive(),
+    end: z.number().nonnegative(),
+    aligned: z.boolean().optional(),
+    zero_length: z.boolean().optional(),
   })
-  .refine((word) => word.end > word.start, {
-    error: 'An aligned word end must be after its start.',
-  });
+  .refine(
+    (word) =>
+      word.end > word.start ||
+      ((word.zero_length === true || word.aligned === false) && word.end <= word.start),
+    {
+      error: 'An aligned word end must be after its start.',
+    },
+  );
 
 /** Transcript document as the align and transcribe tools write it. */
 const TranscriptDocumentSchema = z.looseObject({
@@ -71,6 +83,12 @@ export function parseAlignedWords(value: unknown): TimedWord[] {
   for (const entry of entries) {
     const text = entry.text.trim();
     if (text.length === 0) {
+      continue;
+    }
+    // Flagged unplaced aligner words (zero length by the schema's
+    // refine above) carry no usable time: drop them here, at the
+    // boundary, so timed matching and bridge scoring never see them.
+    if (entry.end <= entry.start) {
       continue;
     }
     words.push({ text, start: entry.start, end: entry.end });
