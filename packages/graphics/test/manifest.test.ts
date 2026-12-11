@@ -1,0 +1,394 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import type { BlockManifest } from '@cutroom/schema';
+
+import {
+  compositionDeclaredVariables,
+  extractCompositionVariables,
+  lintManifestSemantics,
+  loadBlockManifest,
+  parseBlockName,
+  scaffoldBlockManifest,
+  scaffoldCompositionHtml,
+} from '../src/manifest.js';
+
+/**
+ * Runs one test body inside a fresh temporary directory and removes the
+ * directory afterwards, so fixtures never leak between tests.
+ *
+ * @param body - Test body receiving the temporary directory.
+ */
+async function withTempDir(body: (directory: string) => void): Promise<void> {
+  const directory = mkdtempSync(join(tmpdir(), 'cutroom-graphics-'));
+  try {
+    body(directory);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Builds a valid block manifest object, applying any field overrides the
+ * test needs to break exactly one rule at a time.
+ *
+ * @param overrides - Manifest fields to replace.
+ * @returns A valid-or-deliberately-broken manifest object.
+ */
+function validManifest(overrides: Partial<BlockManifest> = {}): BlockManifest {
+  return {
+    version: 1,
+    name: 'series/counter',
+    description: 'Counts from one number to another on a spoken word.',
+    layer: ['back', 'front'],
+    duration: { min_s: 0.6, default: 'until_segment_end' },
+    variables: [
+      { id: 'from', type: 'number', default: 0, description: 'Start value' },
+      { id: 'to', type: 'number', description: 'End value' },
+      { id: 'tone', type: 'enum', values: ['bad', 'safe', 'blue'], default: 'blue' },
+    ],
+    composition: 'index.html',
+    ...overrides,
+  };
+}
+
+/** YAML text of a valid `series/counter` manifest. */
+const VALID_MANIFEST_YAML = [
+  'version: 1',
+  'name: series/counter',
+  'description: Counts from one number to another on a spoken word.',
+  'layer:',
+  '  - back',
+  '  - front',
+  'duration:',
+  '  min_s: 0.6',
+  '  default: until_segment_end',
+  'variables:',
+  '  - id: from',
+  '    type: number',
+  '    default: 0',
+  '    description: Start value',
+  '  - id: to',
+  '    type: number',
+  '    description: End value',
+  '  - id: tone',
+  '    type: enum',
+  '    values: [bad, safe, blue]',
+  '    default: blue',
+  'composition: index.html',
+  '',
+].join('\n');
+
+describe('parseBlockName', () => {
+  it('accepts one- and two-segment slug names', () => {
+    expect(parseBlockName('counter')).toEqual({ name: 'counter', segments: ['counter'] });
+    expect(parseBlockName('series/counter')).toEqual({
+      name: 'series/counter',
+      segments: ['series', 'counter'],
+    });
+    expect(parseBlockName('captions/band-style')).toEqual({
+      name: 'captions/band-style',
+      segments: ['captions', 'band-style'],
+    });
+  });
+
+  it('rejects names that could escape the blocks folder or are not slugs', () => {
+    for (const badName of [
+      '',
+      '../escape',
+      'series/../counter',
+      '/absolute',
+      'series/',
+      'a/b/c',
+      'Series/Counter',
+      'has space',
+      'under_score',
+      '.hidden',
+      'trailing-',
+      '-leading',
+      'double--dash',
+    ]) {
+      expect(parseBlockName(badName), badName).toBeUndefined();
+    }
+  });
+});
+
+describe('loadBlockManifest', () => {
+  it('loads a valid manifest through the block schema', async () => {
+    await withTempDir((directory) => {
+      const manifestFile = join(directory, 'block.yaml');
+      writeFileSync(manifestFile, VALID_MANIFEST_YAML, 'utf8');
+      const loaded = loadBlockManifest(manifestFile, {});
+      expect(loaded.ok).toBe(true);
+      if (loaded.ok) {
+        expect(loaded.manifest.name).toBe('series/counter');
+        expect(loaded.manifest.variables.map((variable) => variable.id)).toEqual([
+          'from',
+          'to',
+          'tone',
+        ]);
+      }
+    });
+  });
+
+  it('reports a broken manifest with precise schema findings', async () => {
+    await withTempDir((directory) => {
+      const manifestFile = join(directory, 'block.yaml');
+      writeFileSync(
+        manifestFile,
+        [
+          'version: 1',
+          'name: series/counter',
+          'bogus_key: true',
+          'layer: [front]',
+          'duration: {min_s: 0.6, default: 2}',
+          'variables: []',
+          'composition: index.html',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+      const loaded = loadBlockManifest(manifestFile, {});
+      expect(loaded.ok).toBe(false);
+      if (!loaded.ok) {
+        const codes = loaded.findings.map((item) => item.code);
+        // Missing description (CR-E1103) and the unknown key (CR-E1101)
+        // must both come back in one load, with file and key path.
+        expect(codes).toContain('CR-E1101');
+        expect(codes).toContain('CR-E1103');
+        const unknownKey = loaded.findings.find((item) => item.code === 'CR-E1101');
+        expect(unknownKey?.location?.file).toBe(manifestFile);
+        expect(unknownKey?.location?.keyPath).toBe('bogus_key');
+        expect(unknownKey?.hint).toContain('bogus_key');
+      }
+    });
+  });
+
+  it('reports a manifest file that cannot be read', async () => {
+    await withTempDir((directory) => {
+      const missingFile = join(directory, 'no-such-block.yaml');
+      const loaded = loadBlockManifest(missingFile, {});
+      expect(loaded.ok).toBe(false);
+      if (!loaded.ok) {
+        expect(loaded.findings.map((item) => item.code)).toEqual(['CR-E8004']);
+        expect(loaded.findings[0]?.location?.file).toBe(missingFile);
+      }
+    });
+  });
+});
+
+describe('lintManifestSemantics', () => {
+  const manifestFile = '/ws/blocks/series/counter/block.yaml';
+
+  it('passes a valid manifest whose name matches its folder', () => {
+    expect(lintManifestSemantics(validManifest(), manifestFile, 'series/counter')).toEqual([]);
+  });
+
+  it('flags a manifest name that does not match its folder', () => {
+    const findings = lintManifestSemantics(
+      validManifest({ name: 'series/other' }),
+      manifestFile,
+      'series/counter',
+    );
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.code).toBe('CR-E1104');
+    expect(findings[0]?.location?.keyPath).toBe('name');
+    expect(findings[0]?.message).toContain('series/other');
+    expect(findings[0]?.hint).toContain('series/counter');
+  });
+
+  it('flags duplicate variable ids, layers, and enum values', () => {
+    const findings = lintManifestSemantics(
+      validManifest({
+        layer: ['front', 'front'],
+        variables: [
+          { id: 'tone', type: 'enum', values: ['bad', 'bad'], default: 'safe' },
+          { id: 'tone', type: 'string' },
+        ],
+      }),
+      manifestFile,
+      'series/counter',
+    );
+    const messages = findings.map((item) => item.message).join('\n');
+    expect(messages).toContain("Duplicate layer 'front'");
+    expect(messages).toContain("Duplicate variable id 'tone'");
+    expect(messages).toContain("Duplicate enum value 'bad'");
+    // The enum default 'safe' is not among the declared values.
+    expect(messages).toContain("'safe' is not one of the enum values");
+    for (const item of findings) {
+      expect(item.code).toBe('CR-E1104');
+      expect(item.location?.file).toBe(manifestFile);
+    }
+  });
+
+  it('flags an enum variable without values and values on a non-enum variable', () => {
+    const findings = lintManifestSemantics(
+      validManifest({
+        variables: [
+          { id: 'tone', type: 'enum', default: 'blue' },
+          { id: 'label', type: 'string', values: ['a'] },
+        ],
+      }),
+      manifestFile,
+      'series/counter',
+    );
+    const messages = findings.map((item) => item.message).join('\n');
+    expect(messages).toContain("Enum variable 'tone' declares no values");
+    expect(messages).toContain("Variable 'label' lists values but is not an enum");
+  });
+
+  it('flags defaults whose type does not match the declared variable type', () => {
+    const findings = lintManifestSemantics(
+      validManifest({
+        variables: [
+          { id: 'from', type: 'number', default: 'zero' },
+          { id: 'enabled', type: 'boolean', default: 'yes' },
+          { id: 'tone', type: 'enum', values: ['bad'], default: 3 },
+        ],
+      }),
+      manifestFile,
+      'series/counter',
+    );
+    const messages = findings.map((item) => item.message).join('\n');
+    expect(messages).toContain("Variable 'from' is a number but its default is a string");
+    expect(messages).toContain("Variable 'enabled' is a boolean but its default is a string");
+    // A numeric enum default is both a wrong type and not a listed value;
+    // either way it must be reported.
+    expect(findings.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('flags a numeric default duration below the minimum duration', () => {
+    const findings = lintManifestSemantics(
+      validManifest({ duration: { min_s: 2, default: 0.5 } }),
+      manifestFile,
+      'series/counter',
+    );
+    expect(findings.map((item) => item.message).join('\n')).toContain(
+      'Default duration 0.5s is below the minimum duration 2s',
+    );
+    expect(findings[0]?.location?.keyPath).toBe('duration.default');
+  });
+
+  it('flags an empty description and a composition path that escapes the block folder', () => {
+    const findings = lintManifestSemantics(
+      validManifest({ description: '  ', composition: '../outside.html' }),
+      manifestFile,
+      'series/counter',
+    );
+    const messages = findings.map((item) => item.message).join('\n');
+    expect(messages).toContain('Description is empty');
+    expect(messages).toContain('stays inside its block folder');
+  });
+
+  it('flags a composition that is not an HTML file', () => {
+    const findings = lintManifestSemantics(
+      validManifest({ composition: 'scene.txt' }),
+      manifestFile,
+      'series/counter',
+    );
+    expect(findings.map((item) => item.message).join('\n')).toContain('must be an .html file');
+  });
+});
+
+describe('extractCompositionVariables', () => {
+  it('finds data-var bindings, CSS variables, and __CUTROOM__ reads with line numbers', () => {
+    const compositionText = [
+      '<template>', // line 1
+      '  <style>#root{ color: var(--tone); }</style>', // line 2
+      '  <h1 data-var-text="title">Hello</h1>', // line 3
+      '  <script>', // line 4
+      '    const from = window.__CUTROOM__.vars.from;', // line 5
+      '    const to = window.__CUTROOM__?.vars?.["to"];', // line 6
+      '  </script>', // line 7
+      '</template>', // line 8
+      '',
+    ].join('\n');
+    const extraction = extractCompositionVariables(compositionText);
+    expect(extraction.uses).toEqual([
+      { id: 'from', line: 5 },
+      { id: 'title', line: 3 },
+      { id: 'to', line: 6 },
+      { id: 'tone', line: 2 },
+    ]);
+    expect(extraction.usesDynamicVariables).toBe(false);
+  });
+
+  it('finds variables declared in data-composition-variables and set in data-variable-values', () => {
+    const compositionText = [
+      `<div data-composition-variables='[{"id":"headline","type":"string","default":"Hi"}]'>`,
+      `  <div data-variable-values='{"count":3}'></div>`,
+      '</div>',
+      '',
+    ].join('\n');
+    const extraction = extractCompositionVariables(compositionText);
+    expect(extraction.uses.map((use) => use.id)).toEqual(['count', 'headline']);
+  });
+
+  it('deduplicates repeated uses at the first line', () => {
+    const extraction = extractCompositionVariables(
+      '<p data-var-text="title">a</p>\n<p data-var-text="title">b</p>\n',
+    );
+    expect(extraction.uses).toEqual([{ id: 'title', line: 1 }]);
+  });
+
+  it('marks getVariables() and bare __CUTROOM__.vars reads as dynamic access', () => {
+    expect(
+      extractCompositionVariables('const vars = window.__hyperframes.getVariables();\n')
+        .usesDynamicVariables,
+    ).toBe(true);
+    const bareVars = extractCompositionVariables(
+      'const vars = window.__CUTROOM__.vars;\nconst v = vars.title;\n',
+    );
+    expect(bareVars.usesDynamicVariables).toBe(true);
+    expect(bareVars.uses).toEqual([]);
+  });
+});
+
+describe('compositionDeclaredVariables', () => {
+  it('maps HyperFrames variable declarations onto manifest variables', () => {
+    const compositionText = `<html data-composition-variables='[
+        {"id":"title","type":"string","label":"Title","default":"Hello"},
+        {"id":"count","type":"number","default":3},
+        {"id":"tone","type":"enum","options":[{"value":"bad"},{"value":"safe"}],"default":"safe"},
+        {"id":"mystery","type":"weird","default":true}
+      ]'>`;
+    expect(compositionDeclaredVariables(compositionText)).toEqual([
+      { id: 'title', type: 'string', default: 'Hello', description: 'Title' },
+      { id: 'count', type: 'number', default: 3 },
+      { id: 'tone', type: 'enum', values: ['bad', 'safe'], default: 'safe' },
+      { id: 'mystery', type: 'string', default: true },
+    ]);
+  });
+
+  it('returns no declarations when the composition declares none or the JSON is broken', () => {
+    expect(compositionDeclaredVariables('<p>plain</p>')).toEqual([]);
+    expect(compositionDeclaredVariables(`<p data-composition-variables='not json'></p>`)).toEqual(
+      [],
+    );
+  });
+});
+
+describe('scaffold generation', () => {
+  it('builds a manifest that passes semantic lint for its folder', () => {
+    const manifest = scaffoldBlockManifest('series/counter');
+    expect(manifest.name).toBe('series/counter');
+    expect(manifest.composition).toBe('index.html');
+    expect(manifest.variables.map((variable) => variable.id)).toEqual(['title']);
+    expect(
+      lintManifestSemantics(manifest, '/ws/blocks/series/counter/block.yaml', 'series/counter'),
+    ).toEqual([]);
+  });
+
+  it('builds a standalone composition that uses exactly the scaffolded variables', () => {
+    const manifest = scaffoldBlockManifest('series/counter');
+    const html = scaffoldCompositionHtml('series/counter', manifest);
+    expect(html).toContain('data-composition-id="series-counter"');
+    expect(html).toContain('data-var-text="title"');
+    const extraction = extractCompositionVariables(html);
+    expect(extraction.uses.map((use) => use.id)).toEqual(['title']);
+    expect(compositionDeclaredVariables(html).map((variable) => variable.id)).toEqual(['title']);
+  });
+});
