@@ -29,6 +29,8 @@ export {
   LocationSchema,
   finding,
   notImplemented,
+  parsedFindingToFinding,
+  stripUndefinedValues,
 } from './findings.js';
 export type {
   Finding,

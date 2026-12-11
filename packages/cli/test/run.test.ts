@@ -87,10 +87,19 @@ function stubVideoPath(directory: string = workspaceDir): string {
  * slice.
  *
  * @param directory - Folder to write the workspace into.
- * @param options - Whether the edit declares a music bed.
+ * @param options - Whether the edit declares a music bed, plus extra YAML
+ *   lines appended to the creator preset or the edit for the
+ *   requested-processing branches (round 3, finding 2).
  * @returns The edit folder (the directory itself).
  */
-function writeStoryFixture(directory: string, options: { withMusicBed?: boolean } = {}): string {
+function writeStoryFixture(
+  directory: string,
+  options: {
+    withMusicBed?: boolean;
+    presetExtraLines?: readonly string[];
+    editExtraLines?: readonly string[];
+  } = {},
+): string {
   const soundLines =
     options.withMusicBed === true ? ['sound:', '  bed:', '    path: music/bed.mp3', ''] : [];
   writeWorkspaceFixture(directory, {
@@ -106,6 +115,7 @@ function writeStoryFixture(directory: string, options: { withMusicBed?: boolean 
         '  ui: fa',
         '  digits: persian',
         '  latin_terms: latin',
+        ...(options.presetExtraLines ?? []),
         '',
       ].join('\n'),
     },
@@ -130,6 +140,7 @@ function writeStoryFixture(directory: string, options: { withMusicBed?: boolean 
       'export:',
       '  - story',
       ...soundLines,
+      ...(options.editExtraLines ?? []),
       '',
     ].join('\n'),
   });
@@ -749,6 +760,209 @@ describe('cutroom run (P3.09)', () => {
       const refusal = outcome.findings.filter((item) => item.code === 'CR-E4401');
       expect(refusal).toHaveLength(1);
       expect(refusal[0]?.data).toMatchObject({ kind: 'music' });
+    } finally {
+      removeTempDir(storyDir);
+    }
+  }, 120_000);
+
+  // Round 3, finding 2: every requested-processing branch refuses
+  // CR-E4401 before executing. Only the music branch was pinned before;
+  // the rest silently warned and shipped unprocessed stories.
+  const requestedProcessingCases: readonly {
+    label: string;
+    options: Parameters<typeof writeStoryFixture>[1];
+    expectedKinds: readonly string[];
+  }[] = [
+    {
+      label: 'explicit cues in the edit refuse for the cues kind',
+      options: {
+        editExtraLines: [
+          'cues:',
+          '  - block: series/counter',
+          '    at: {segment: L01}',
+          '    layer: front',
+          '    vars: {from: 1, to: 2}',
+        ],
+      },
+      expectedKinds: ['cues'],
+    },
+    {
+      // Preset sections are complete when present (each nested key is
+      // required at load), so each case restates the base story section
+      // with the one requested key set beyond the base.
+      label: 'a creator voice-clean engine refuses for voice-clean',
+      options: {
+        presetExtraLines: [
+          'sound:',
+          '  voice:',
+          '    clean: deepfilternet',
+          '  bed:',
+          '    under_voice_lu: 13',
+          '    highpass_hz: 40',
+          '  master:',
+          '    lufs: -14',
+          '    true_peak: -1.5',
+          '    limiter: 0.89',
+        ],
+      },
+      expectedKinds: ['voice-clean'],
+    },
+    {
+      label: 'a creator grade LUT refuses for grade',
+      options: {
+        presetExtraLines: [
+          'grade:',
+          '  input: auto',
+          '  lut: looks/warm.cube',
+          '  look: null',
+          '  skin_check: true',
+        ],
+      },
+      expectedKinds: ['grade'],
+    },
+    {
+      // Edit overrides merge partially, so drift can be requested
+      // without restating layouts or the anchor in a creator preset
+      // section (restating the base `head` anchor beyond base would
+      // refuse at compile first, and restating layouts would trip
+      // the beyond-base layouts refusal).
+      label: 'creator camera drift refuses for camera',
+      options: {
+        editExtraLines: ['overrides:', '  camera:', '    drift:', '      rate: 0.01'],
+      },
+      expectedKinds: ['camera'],
+    },
+    {
+      label: 'a matte-enabled story preset refuses for matte',
+      options: {
+        presetExtraLines: [
+          'matte:',
+          '  enabled: true',
+          '  engine: mattehq',
+          '  device: auto',
+          '  erode_px: 2',
+          '  feather_px: 1.5',
+        ],
+      },
+      expectedKinds: ['matte', 'head-track'],
+    },
+    {
+      label: 'anchored sound effects in the edit refuse for sfx',
+      options: {
+        editExtraLines: [
+          'sound:',
+          '  sfx:',
+          '    - at: {segment: L01}',
+          '      sound: click-soft',
+          '      gain_db: -18',
+        ],
+      },
+      expectedKinds: ['sfx'],
+    },
+    {
+      label: 'a creator hyperframes caption engine refuses for the compose kinds',
+      options: {
+        presetExtraLines: [
+          'captions:',
+          '  engine: hyperframes',
+          '  style: band',
+          '  font: Vazirmatn',
+          '  weight: 800',
+          '  words: [3, 5]',
+          '  position:',
+          '    marginV: 165',
+          '  highlights:',
+          "    bad: '#ff7a7a'",
+          "    safe: '#71e39b'",
+          "    blue: '#7ec8ff'",
+          "    brand: '#ffd166'",
+        ],
+      },
+      expectedKinds: ['compose-layers', 'render-layer', 'composite'],
+    },
+  ];
+  for (const requestedCase of requestedProcessingCases) {
+    it(`refuses requested pass-through processing: ${requestedCase.label} (round 3, finding 2)`, async () => {
+      const storyDir = makeTempDir('cutroom-run-story-requested-');
+      try {
+        writeStoryFixture(storyDir, requestedCase.options);
+        let executed = false;
+        const context = runContext(() => {
+          executed = true;
+          throw new Error('executor must not run');
+        });
+        const outcome = await runCommand({ path: storyDir }, context);
+        expect(executed).toBe(false);
+        const refusedKinds = outcome.findings
+          .filter((item) => item.code === 'CR-E4401')
+          .map((item) => item.data?.kind);
+        expect(refusedKinds).toEqual(expect.arrayContaining([...requestedCase.expectedKinds]));
+      } finally {
+        removeTempDir(storyDir);
+      }
+    }, 120_000);
+  }
+
+  it('does not warn CR-W4309 for a centre camera anchor with the base empty layouts (round 3, finding 6)', async () => {
+    // Both base presets always ship empty F/S layouts, so warning on
+    // layouts alone fired on every ordinary run. Only a non-centre
+    // anchor warns now.
+    const storyDir = makeTempDir('cutroom-run-story-centre-');
+    try {
+      // A partial edit override sets only the anchor beyond base, so
+      // the base layouts keep their base origin and compile passes.
+      writeStoryFixture(storyDir, {
+        editExtraLines: ['overrides:', '  camera:', '    anchor: centre'],
+      });
+      const context = runContext(() => {
+        const outcome: RunOutcome = { exitCode: 0, state: { nodes: {} }, assets: {}, findings: [] };
+        return Promise.resolve(outcome);
+      });
+      const outcome = await runCommand({ path: storyDir }, context);
+      const codes = outcome.findings.map((item) => item.code);
+      expect(codes).not.toContain('CR-W4309');
+      expect(codes).toContain('CR-W4308');
+    } finally {
+      removeTempDir(storyDir);
+    }
+  }, 120_000);
+
+  it('removes the just-published final when the timeline publish fails (round 3, finding 4)', async () => {
+    // The final is renamed into place before the measured timeline
+    // publishes; a timeline failure must not leave a new final beside
+    // the old timeline, and the outcome must not report a finalPath.
+    const storyDir = makeTempDir('cutroom-run-story-timeline-fail-');
+    try {
+      writeStoryFixture(storyDir);
+      const video = stubVideoAsset(storyDir, 'encode-final', 'encode-final');
+      const timelinePath = join(storyDir, 'stub-timeline.json');
+      writeTextFile(timelinePath, 'measured timeline v1\n');
+      // A directory at the timeline destination makes the atomic
+      // rename onto it fail deterministically.
+      await mkdir(join(storyDir, 'edit/timeline.json'), { recursive: true });
+      const context = runContext(() => {
+        const outcome: RunOutcome = {
+          exitCode: 0,
+          state: { nodes: {} },
+          assets: {
+            [video.key]: video.asset,
+            'cut-plan:timeline': {
+              key: 'cut-plan:timeline',
+              type: 'timeline',
+              path: timelinePath,
+              sha256: 'd'.repeat(64),
+              bytes: 21,
+              producedBy: { node: 'cut-plan', kind: 'cut-plan', kindVersion: '1', inputs: [] },
+            },
+          },
+          findings: [],
+        };
+        return Promise.resolve(outcome);
+      });
+      const outcome = await runCommand({ path: storyDir }, context);
+      expect(outcome.findings.map((item) => item.code)).toContain('CR-E8004');
+      expect(pathExists(join(storyDir, 'renders/final.mp4'))).toBe(false);
+      expect(asRecord(outcome.result, 'run result').finalPath).toBeUndefined();
     } finally {
       removeTempDir(storyDir);
     }

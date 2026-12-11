@@ -12,6 +12,8 @@ import {
   LocationSchema,
   finding,
   notImplemented,
+  parsedFindingToFinding,
+  stripUndefinedValues,
 } from '../src/index.js';
 import type { Frame } from '../src/index.js';
 
@@ -437,5 +439,51 @@ describe('FindingSchema and LocationSchema', () => {
     for (const badLocation of badLocations) {
       expect(LocationSchema.safeParse(badLocation).success).toBe(false);
     }
+  });
+});
+
+describe('parsedFindingToFinding and stripUndefinedValues (round 3, finding 7)', () => {
+  it('strips undefined fields generically instead of copying each Location field', () => {
+    // The parsed location carries every absent optional as present-but-
+    // undefined; conversion must drop those keys without naming fields,
+    // so a future Location field survives untouched.
+    const parsed = FindingSchema.parse({
+      code: 'CR-E1101',
+      severity: 'error',
+      message: 'Something is off.',
+      hint: 'Fix it.',
+      location: { file: 'edit.yaml', frame: 90 },
+    });
+    const converted = parsedFindingToFinding(parsed);
+    expect(converted.location).toEqual({ file: 'edit.yaml', frame: 90 });
+    expect(converted.location).not.toHaveProperty('line');
+    expect(converted).not.toHaveProperty('docs');
+    expect(converted).not.toHaveProperty('data');
+  });
+
+  it('keeps every set location and data field', () => {
+    const parsed = FindingSchema.parse({
+      code: 'CR-E1101',
+      severity: 'error',
+      message: 'Something is off.',
+      hint: 'Fix it.',
+      location: { node: 'punch', seconds: 1.5 },
+      docs: 'docs/findings/CR-E1101.md',
+      data: { nested: { present: true } },
+    });
+    const converted = parsedFindingToFinding(parsed);
+    expect(converted.location).toEqual({ node: 'punch', seconds: 1.5 });
+    expect(converted.docs).toBe('docs/findings/CR-E1101.md');
+    expect(converted.data).toEqual({ nested: { present: true } });
+  });
+
+  it('strips undefined values recursively through objects and arrays', () => {
+    expect(
+      stripUndefinedValues({ keep: 1, drop: undefined, list: [{ drop: undefined, keep: 2 }, 3] }),
+    ).toEqual({ keep: 1, list: [{ keep: 2 }, 3] });
+    expect(stripUndefinedValues('text')).toBe('text');
+    expect(stripUndefinedValues(0)).toBe(0);
+    expect(stripUndefinedValues(undefined)).toBeUndefined();
+    expect(stripUndefinedValues(null)).toBeNull();
   });
 });

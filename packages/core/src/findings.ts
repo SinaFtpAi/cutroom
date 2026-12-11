@@ -192,35 +192,44 @@ export const FindingSchema = z.strictObject({
 });
 
 /**
+ * Strips `undefined` object values recursively, so a boundary-parsed
+ * shape whose absent optionals read as present-but-undefined (the way
+ * zod spells them) becomes a plain value carrying only the fields that
+ * were actually set. Arrays keep their order and length; primitives,
+ * `null` and `undefined` itself pass through unchanged. Generic on
+ * purpose: a future optional field is stripped without this helper
+ * having to name it (round 3, finding 7).
+ *
+ * @param value - Parsed value to clean.
+ * @returns The value with every undefined object entry removed.
+ */
+export function stripUndefinedValues(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedValues(item));
+  }
+  if (typeof value === 'object' && value !== null) {
+    const cleaned: Record<string, unknown> = {};
+    for (const [key, entryValue] of Object.entries(value)) {
+      if (entryValue !== undefined) {
+        cleaned[key] = stripUndefinedValues(entryValue);
+      }
+    }
+    return cleaned;
+  }
+  return value;
+}
+
+/**
  * Converts one finding parsed through {@link FindingSchema} back to a
  * {@link Finding} the rest of the engine carries. Zod's output spells
  * every absent optional field as present-but-undefined, which the
- * strict optional types on {@link Finding} reject, so this strips the
- * undefined fields (and copies `location` and `data`) instead of
- * spreading the parsed shape verbatim.
+ * strict optional types on {@link Finding} reject, so the parsed shape
+ * goes through {@link stripUndefinedValues}, which drops those fields
+ * generically instead of copying each one by name.
  *
  * @param parsedFinding - One finding as parsed from a file boundary.
  * @returns The finding, with no undefined optional fields.
  */
 export function parsedFindingToFinding(parsedFinding: z.infer<typeof FindingSchema>): Finding {
-  const { location, data, docs, ...requiredFields } = parsedFinding;
-  const cleanLocation: Location | undefined =
-    location === undefined
-      ? undefined
-      : {
-          ...(location.file === undefined ? {} : { file: location.file }),
-          ...(location.line === undefined ? {} : { line: location.line }),
-          ...(location.column === undefined ? {} : { column: location.column }),
-          ...(location.keyPath === undefined ? {} : { keyPath: location.keyPath }),
-          ...(location.frame === undefined ? {} : { frame: location.frame }),
-          ...(location.seconds === undefined ? {} : { seconds: location.seconds }),
-          ...(location.node === undefined ? {} : { node: location.node }),
-          ...(location.selector === undefined ? {} : { selector: location.selector }),
-        };
-  return {
-    ...requiredFields,
-    ...(cleanLocation === undefined ? {} : { location: cleanLocation }),
-    ...(docs === undefined ? {} : { docs }),
-    ...(data === undefined ? {} : { data: { ...data } }),
-  };
+  return stripUndefinedValues(parsedFinding) as Finding;
 }

@@ -286,8 +286,8 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   },
   'CR-W4309': {
     severity: 'warning',
-    title: 'Preset camera anchor or layouts are not honoured yet',
-    hint: 'The compiled punch anchors on the centre until the head-track work lands; set camera.anchor to centre and clear camera.layouts in the preset to silence this, or continue with centre framing.',
+    title: 'Preset camera anchor is not honoured yet',
+    hint: 'The compiled punch anchors on the centre until the head-track work lands; set camera.anchor to centre in the preset to silence this, or continue with centre framing.',
   },
   'CR-E4401': {
     severity: 'error',

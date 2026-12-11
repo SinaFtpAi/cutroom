@@ -108,7 +108,7 @@ prefixes:
 - [`CR-I9002`](CR-I9002.md): Doctor repair is not run yet (info)
 - [`CR-W2103`](CR-W2103.md): Transcribe fell back to the CPU after a CUDA request (warning)
 - [`CR-W4308`](CR-W4308.md): Story node kind is not implemented yet and was passed through unchanged (warning)
-- [`CR-W4309`](CR-W4309.md): Preset camera anchor or layouts are not honoured yet (warning)
+- [`CR-W4309`](CR-W4309.md): Preset camera anchor is not honoured yet (warning)
 - [`CR-W5101`](CR-W5101.md): Word starts late after a pause (warning)
 - [`CR-W5103`](CR-W5103.md): Align fell back to the CPU after a CUDA request (warning)
 - [`CR-W5203`](CR-W5203.md): Latin run is split by a highlight (warning)

@@ -301,17 +301,21 @@ function presetKeySetBeyondBase(
  * each kind's own task lands its implementation.
  *
  * @param kindName - Pass-through kind name.
- * @param editSound - The edit's sound payload, when declared.
+ * @param editPayload - The edit's sound and cue payloads, when declared.
  * @param presetValue - Effective preset values for the kind's keys.
  * @param origin - Per-key-path layer origins of the resolved preset.
  * @returns True when skipping the kind would drop requested work.
  */
 function passThroughProcessingRequested(
   kindName: string,
-  editSound: { bed?: unknown; sfx?: readonly unknown[] | undefined } | undefined,
+  editPayload: {
+    sound?: { bed?: unknown; sfx?: readonly unknown[] | undefined } | undefined;
+    cues?: readonly unknown[] | undefined;
+  },
   presetValue: Preset,
   origin: Readonly<Record<string, string>>,
 ): boolean {
+  const editSound = editPayload.sound;
   switch (kindName) {
     case 'voice-clean': {
       const cleanEngine = presetValue.sound?.voice.clean;
@@ -348,6 +352,36 @@ function passThroughProcessingRequested(
       return editSound?.bed !== undefined;
     case 'sfx':
       return (editSound?.sfx?.length ?? 0) > 0;
+    case 'cues':
+      // Declared cues would vanish with the pass-through (round 3,
+      // finding 2): any cue in the edit requests the cues kind.
+      return (editPayload.cues?.length ?? 0) > 0;
+    case 'compose-layers':
+    case 'render-layer':
+    case 'composite':
+      // The HyperFrames compose chain only runs when the caption
+      // engine asks for it beyond the base preset (round 3, finding
+      // 2); the base story engine alone warns instead of refusing.
+      return (
+        presetValue.captions?.engine === 'hyperframes' &&
+        presetKeySetBeyondBase(origin, 'captions.engine')
+      );
+    case 'voice-enhance':
+    case 'tighten':
+    case 'base':
+    case 'reframe':
+    case 'overlay':
+      // Decided (round 3, finding 2): no preset or edit schema key
+      // requests these kinds. There is no voice-enhance engine key
+      // (only `sound.voice.clean`), no tighten/base/reframe switch
+      // (`cut.*` is honoured by the real cut-plan, the format by
+      // punch/encode-final), and the compiler emits no overlay card
+      // or timing (the real overlay node needs a card input the
+      // planned ports do not carry). With no expressible request,
+      // they warn-and-pass-through like the base defaults; when a
+      // schema key or compiler wiring lands for one, it must join
+      // the requested check above in the same change.
+      return false;
     default:
       return false;
   }
@@ -627,7 +661,7 @@ export async function runCommand(
     if (
       passThroughProcessingRequested(
         node.kind,
-        edit.sound,
+        edit,
         resolution.resolved.value,
         resolution.resolved.origin,
       )
@@ -663,15 +697,14 @@ export async function runCommand(
   const presetCamera = resolution.resolved.value.camera;
   const cameraLayouts = presetCamera?.layouts ?? {};
   const planHasPunch = selectedPlan.nodes.some((node) => node.kind === 'punch');
-  if (
-    planHasPunch &&
-    presetCamera !== undefined &&
-    (presetCamera.anchor !== 'centre' || Object.keys(cameraLayouts).length > 0)
-  ) {
+  // Layouts alone never warn (round 3, finding 6): both base presets
+  // always ship the empty F/S layout ids, so warning on layouts would
+  // fire on every ordinary run. Beyond-base layouts refuse at compile.
+  if (planHasPunch && presetCamera !== undefined && presetCamera.anchor !== 'centre') {
     passThroughWarnings.push(
       finding(CAMERA_ANCHOR_WARNING_CODE, {
-        message: `Preset camera anchor "${presetCamera.anchor}" and layouts are not honoured yet; compiled shots anchor on the centre.`,
-        hint: 'Set camera.anchor to centre and clear camera.layouts in the preset to silence this, or continue with centre framing.',
+        message: `Preset camera anchor "${presetCamera.anchor}" is not honoured yet; compiled shots anchor on the centre.`,
+        hint: 'Set camera.anchor to centre in the preset to silence this, or continue with centre framing.',
         location: { keyPath: 'camera.anchor' },
         data: {
           anchor: presetCamera.anchor,
@@ -1157,6 +1190,15 @@ export async function runCommand(
       });
       if (timelineFinding !== undefined) {
         findings.push(timelineFinding);
+        // Roll the just-published final back (round 3, finding 4): a
+        // new final beside the old timeline is exactly the mismatch
+        // the together-only publish exists to prevent, and the outcome
+        // must not report a finalPath for a run that failed here.
+        if (finalPath !== undefined) {
+          await rm(finalPath, { force: true }).catch(() => undefined);
+        }
+        finalPath = undefined;
+        finalPublished = false;
       }
     }
   }

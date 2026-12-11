@@ -1242,6 +1242,55 @@ describe('compile declared shape choices', () => {
     expect(findingError.data).toMatchObject({ reason: 'camera-anchor-not-centre' });
   });
 
+  it('refuses beyond-base camera layouts while the anchor stays centre (round 3, finding 3)', () => {
+    // The layouts branch of the punch params builder had no test: a dead
+    // origin-prefix check would pass CI. The anchor stays `centre` so only
+    // the layouts refusal can fire, and the origin key is a leaf below
+    // `camera.layouts.` exactly as preset resolution records it.
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const cameraPreset = resolved.value.camera;
+    if (cameraPreset === undefined) {
+      throw new Error('story-min preset must carry a camera section');
+    }
+    const preset = {
+      ...resolved,
+      value: {
+        ...resolved.value,
+        camera: { ...cameraPreset, anchor: 'centre', layouts: { F: { zoom: 1.2 }, S: {} } },
+      },
+      origin: { ...resolved.origin, 'camera.layouts.F.zoom': 'siavash/story' },
+    };
+    const findingError = expectFindingCode(
+      () => compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('camera.layouts');
+    expect(findingError.data).toMatchObject({
+      layouts: ['F', 'S'],
+      reason: 'camera-layouts-unsupported',
+    });
+  });
+
+  it('compiles a beyond-base centre camera anchor (round 3, finding 3)', () => {
+    // `centre` is the anchor compiled punch honours, so setting it beyond
+    // the base (whose own anchor is `head`) must compile, with the base
+    // empty layouts still in place.
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const cameraPreset = resolved.value.camera;
+    if (cameraPreset === undefined) {
+      throw new Error('story-min preset must carry a camera section');
+    }
+    const preset = {
+      ...resolved,
+      value: { ...resolved.value, camera: { ...cameraPreset, anchor: 'centre' } },
+      origin: { ...resolved.origin, 'camera.anchor': 'siavash/story' },
+    };
+    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    expect(plan.nodes.map((node) => node.id)).toContain('punch');
+  });
+
   it('refuses caption overrides naming an unknown segment (finding 9)', () => {
     const data = storyEditData();
     data.captions = { overrides: { L99: [[2, 'typo caption']] } };

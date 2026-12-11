@@ -1,10 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
-import { runBridgeNode } from '@cutroom/bridge';
 import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
 import { CutroomError } from '@cutroom/core';
@@ -216,7 +214,11 @@ describe('export-qa node (P3.09)', () => {
     // python -m export_qa.cutroom_node check`) with real ffmpeg, so
     // the TS node, the bridge envelope and the Python handler are
     // exercised together instead of only against canned responses.
-    const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+    // Round 3, finding 8: this pins the production invocation with the
+    // default runner from a non-repo cwd (an edit-like scratch folder),
+    // so the bridge runner itself must resolve the tool project from
+    // the repo root instead of relying on the caller's cwd.
+    const originalCwd = process.cwd();
     const dir = scratchDir();
     const path = join(dir, 'final.mp4');
     const generated = spawnSync(
@@ -279,10 +281,14 @@ describe('export-qa node (P3.09)', () => {
       truePeakMaxDb: 0,
     });
     const { ctx, findings } = makeContext(params, { video });
-    const runner: ExportQaBridgeRunner = (options) => runBridgeNode({ ...options, cwd: repoRoot });
-    const result = await createExportQaNode(runner).execute(ctx);
-    expect(findings).toEqual([]);
-    expect(JSON.parse(readFileSync(result.report.path, 'utf8'))).toMatchObject({ ok: true });
+    try {
+      process.chdir(dir);
+      const result = await createExportQaNode().execute(ctx);
+      expect(findings).toEqual([]);
+      expect(JSON.parse(readFileSync(result.report.path, 'utf8'))).toMatchObject({ ok: true });
+    } finally {
+      process.chdir(originalCwd);
+    }
   }, 300_000);
 
   it('refuses a run without its video input', async () => {
