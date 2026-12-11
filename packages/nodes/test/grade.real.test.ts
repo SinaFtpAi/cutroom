@@ -1,16 +1,18 @@
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { runBridgeNode } from '@cutroom/bridge';
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
+import type { Asset, Finding } from '@cutroom/core';
+import { NodeKindRegistry, buildPlan, executePlan, outputAssetKey } from '@cutroom/core';
+import { run as runCappedMedia } from '@cutroom/media';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { GradeParamsSchema, createGradeNode } from '../src/grade.js';
 import type { GradeParams } from '../src/grade.js';
+import { hashFileSha256 } from '../src/internal/media-helpers.js';
 
 /**
  * Real-world grade checks (task P4.05, `@real`) against Sina's
@@ -104,18 +106,46 @@ const REEL15_COMPARE_FRAMES = [0, 15, 30, 45, 60, 75, 90, 105, 120, 135];
  * R-13(b); resampling floor is about 26.7 dB, see header).
  */
 const REEL15_INTERIM_MIN_PSNR_DB = 24;
+/**
+ * Memory cap for every real-footage media helper (constitution C9):
+ * fixture prep and diagnostics decode one stream at a time under the
+ * capped media runner, never through a bare spawn.
+ */
+const REAL_MEDIA_MEMORY_MB = 4096;
+/** Timeout for one real-footage media helper run, in milliseconds. */
+const REAL_MEDIA_TIMEOUT_MS = 600_000;
+/** Silent logger handed to the executor in real-grade runs. */
+const silentLogger = {
+  debug: (): void => undefined,
+  info: (): void => undefined,
+  warn: (): void => undefined,
+  error: (): void => undefined,
+};
 
 /**
- * Runs one ffmpeg/ffprobe command, expecting success.
+ * Runs one ffmpeg/ffprobe command through the capped media runner,
+ * expecting success. The runner memory-caps the child (constitution
+ * C9) and throws its finding on failure; the abort timer bounds the
+ * run the way the old spawn timeout did.
  *
  * @param program - Executable name, such as `ffmpeg`.
  * @param args - Argument list without the executable.
  * @returns The command stdout text.
  */
-function runMediaTool(program: string, args: string[]): string {
-  const run = spawnSync(program, args, { encoding: 'utf8', timeout: 600_000 });
-  expect(run.status, `${program} failed: ${run.stderr.slice(-1000)}`).toBe(0);
-  return run.stdout;
+async function runMediaTool(program: string, args: string[]): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new Error(`${program} timed out after ${String(REAL_MEDIA_TIMEOUT_MS)} ms`));
+  }, REAL_MEDIA_TIMEOUT_MS);
+  try {
+    const result = await runCappedMedia(program, args, {
+      memoryMb: REAL_MEDIA_MEMORY_MB,
+      signal: controller.signal,
+    });
+    return result.stdout;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -127,18 +157,22 @@ function runMediaTool(program: string, args: string[]): string {
  * @param width - Output width in pixels, or null for the source size.
  * @param outPath - Destination clip path.
  */
-function trimClip(
+async function trimClip(
   sourcePath: string,
   startSeconds: number,
   durationSeconds: number,
   width: number | null,
   outPath: string,
-): void {
+): Promise<void> {
   const scalePart = width === null ? '' : `scale=${String(width)}:-2,`;
-  runMediaTool('ffmpeg', [
+  await runMediaTool('ffmpeg', [
     '-nostdin',
     '-v',
     'error',
+    // Two decode threads bound a source-size 4K trim the way the
+    // Python measurement commands do (constitution C9).
+    '-threads',
+    '2',
     '-ss',
     String(startSeconds),
     '-i',
@@ -162,71 +196,62 @@ function trimClip(
 }
 
 /**
- * Builds one grade node context rooted in a fresh real-cache run folder.
- *
- * @param params - Already-parsed grade params.
- * @param sourcePath - File the video asset points at.
- * @returns The context plus its run folder and captured findings.
- */
-function makeContext(
-  params: GradeParams,
-  sourcePath: string,
-): { ctx: NodeContext<GradeParams>; runDir: string; findings: Finding[] } {
-  mkdirSync(realCacheDir, { recursive: true });
-  const runDir = mkdtempSync(join(realCacheDir, 'run-'));
-  const tmpDir = join(runDir, 'tmp');
-  const outDir = join(runDir, 'out');
-  mkdirSync(tmpDir, { recursive: true });
-  mkdirSync(outDir, { recursive: true });
-  const findings: Finding[] = [];
-  const silent = (): void => undefined;
-  const lock = (): Promise<{ path: string; release: () => Promise<void> }> =>
-    Promise.resolve({ path: 'lock', release: () => Promise.resolve() });
-  const asset: Asset = {
-    key: 'real-source-key',
-    type: 'video',
-    path: sourcePath,
-    sha256: 'a'.repeat(64),
-    bytes: 1,
-    producedBy: { node: 'external', kind: 'ingest', kindVersion: '0', inputs: [] },
-  };
-  const ctx: NodeContext<GradeParams> = {
-    params,
-    inputs: { video: asset },
-    tmpDir,
-    outDir,
-    rate: { num: 30, den: 1 },
-    log: { debug: silent, info: silent, warn: silent, error: silent },
-    signal: new AbortController().signal,
-    findings: {
-      add: (finding: Finding): void => {
-        findings.push(finding);
-      },
-    },
-    locks: { acquireHeavy: lock, acquireGpu: lock, acquireRunLock: lock },
-  };
-  return { ctx, runDir, findings };
-}
-
-/**
- * Grades one real clip through the bridge node with the repo root
- * pinned as the runner cwd (the grade unit test's real-bridge pattern).
+ * Grades one real clip through the executor with the real bridge
+ * runner (repo root pinned as its cwd, the grade unit test's
+ * real-bridge pattern) and the executor's default real file locks:
+ * the heavy lock, memory budget and 4K decoder guard all apply
+ * exactly as a production run (constitution C9), instead of a direct
+ * node call behind stub locks.
  *
  * @param params - Already-parsed grade params.
  * @param sourcePath - Clip to grade.
- * @returns The context findings and the graded asset path.
+ * @returns The collected findings and the published graded asset path.
  */
 async function gradeRealClip(
   params: GradeParams,
   sourcePath: string,
 ): Promise<{ findings: Finding[]; gradedPath: string; runDir: string }> {
-  const { ctx, runDir, findings } = makeContext(params, sourcePath);
+  mkdirSync(realCacheDir, { recursive: true });
+  const runDir = mkdtempSync(join(realCacheDir, 'run-'));
+  const editDir = join(runDir, 'edit');
+  const workDir = join(runDir, 'work');
+  mkdirSync(editDir, { recursive: true });
+  mkdirSync(workDir, { recursive: true });
+  const { sha256, bytes } = await hashFileSha256(sourcePath);
+  const inputAsset: Asset = {
+    key: 'real-source-key',
+    type: 'video',
+    path: sourcePath,
+    sha256,
+    bytes,
+    producedBy: { node: 'external', kind: 'ingest', kindVersion: '0', inputs: [] },
+  };
   const node = createGradeNode((options) => runBridgeNode({ ...options, cwd: repoRoot }));
-  const assets = await node.execute(ctx);
-  expect(existsSync(assets.graded.path)).toBe(true);
+  const registry = new NodeKindRegistry([node]);
+  const plan = buildPlan(
+    [{ id: 'grade-real', kind: 'grade', params, inputs: { video: inputAsset.key } }],
+    registry,
+    { externalAssets: [{ key: inputAsset.key, type: 'video', sha256 }] },
+  );
+  // No `locks` option: executePlan falls back to the real FileLocks,
+  // so the grade takes the machine heavy lock for its duration.
+  const outcome = await executePlan(plan, {
+    registry,
+    editDir,
+    workDir,
+    jobs: 1,
+    memoryBudgetMb: 4096,
+    rate: { num: 30, den: 1 },
+    log: silentLogger,
+    inputAssets: { [inputAsset.key]: inputAsset },
+  });
+  expect(outcome.exitCode).toBe(0);
+  const graded = outcome.assets[outputAssetKey('grade-real', 'graded')];
+  expect(graded, 'executor published no graded asset').toBeDefined();
+  expect(existsSync(graded?.path ?? '')).toBe(true);
   // The caller owns runDir cleanup: the graded file is measured
   // after this helper returns.
-  return { findings, gradedPath: assets.graded.path, runDir };
+  return { findings: outcome.findings, gradedPath: graded?.path ?? '', runDir };
 }
 
 /**
@@ -241,8 +266,11 @@ async function gradeRealClip(
  * @param timestampSeconds - Frame time inside the clip.
  * @returns The face box mean luma and broad-highlight level.
  */
-function measureFaceStats(path: string, timestampSeconds: number): { luma: number; yHigh: number } {
-  const stdout = runMediaTool('ffmpeg', [
+async function measureFaceStats(
+  path: string,
+  timestampSeconds: number,
+): Promise<{ luma: number; yHigh: number }> {
+  const stdout = await runMediaTool('ffmpeg', [
     '-nostdin',
     '-v',
     'error',
@@ -300,12 +328,12 @@ const TimelineFileSchema = z.looseObject({
  * @param row - Stored camera row (window origin and scale).
  * @param outPath - Destination PNG path.
  */
-function extractWindowFrame(
+async function extractWindowFrame(
   sourcePath: string,
   timestampSeconds: number,
   row: { x0: number; y0: number; scale: number },
   outPath: string,
-): void {
+): Promise<void> {
   const windowWidth = Math.round(1080 / row.scale);
   const windowHeight = Math.round(1920 / row.scale);
   const cropY = Math.max(0, Math.round(row.y0));
@@ -316,7 +344,7 @@ function extractWindowFrame(
     `pad=${String(windowWidth)}:${String(windowHeight)}:0:${String(padTop)}:black`,
     'scale=1080:1920:flags=lanczos',
   ].join(',');
-  runMediaTool('ffmpeg', [
+  await runMediaTool('ffmpeg', [
     '-nostdin',
     '-v',
     'error',
@@ -340,14 +368,15 @@ function extractWindowFrame(
  * @param secondPath - Second still.
  * @returns The average PSNR in decibels.
  */
-function framePsnrDb(firstPath: string, secondPath: string): number {
-  const run = spawnSync(
+async function framePsnrDb(firstPath: string, secondPath: string): Promise<number> {
+  const result = await runCappedMedia(
     'ffmpeg',
     ['-nostdin', '-i', firstPath, '-i', secondPath, '-filter_complex', 'psnr', '-f', 'null', '-'],
-    { encoding: 'utf8', timeout: 300_000 },
+    { memoryMb: REAL_MEDIA_MEMORY_MB },
   );
-  const match = /average:([0-9.]+)/.exec(run.stderr);
-  expect(match, `no PSNR in ffmpeg output: ${run.stderr.slice(-500)}`).not.toBeNull();
+  const stderrText = result.stderrTail.join('\n');
+  const match = /average:([0-9.]+)/.exec(stderrText);
+  expect(match, `no PSNR in ffmpeg output: ${stderrText.slice(-500)}`).not.toBeNull();
   return Number(match?.[1] ?? '0');
 }
 
@@ -369,10 +398,10 @@ describe('grade node on real footage (@real)', () => {
       const measured: string[] = [];
       for (const [index, startSeconds] of REEL11_KEY_TIMES.entries()) {
         const trimPath = join(realCacheDir, `reel11-key${String(index)}.mp4`);
-        trimClip(reel11Source, startSeconds, 1.2, 720, trimPath);
+        await trimClip(reel11Source, startSeconds, 1.2, 720, trimPath);
         const { findings, gradedPath, runDir } = await gradeRealClip(params, trimPath);
         try {
-          const faceStats = measureFaceStats(gradedPath, 0.5);
+          const faceStats = await measureFaceStats(gradedPath, 0.5);
           const luma = faceStats.luma;
           measured.push(
             `${String(startSeconds)}s:luma ${luma.toFixed(3)} yhigh ${faceStats.yHigh.toFixed(3)}`,
@@ -422,7 +451,7 @@ describe('grade node on real footage (@real)', () => {
         JSON.parse(readFileSync(reel15CameraPath, 'utf8')) as unknown,
       );
       const trimPath = join(realCacheDir, 'reel15-l01b.mp4');
-      trimClip(reel15Source, segment.src_in, 5, null, trimPath);
+      await trimClip(reel15Source, segment.src_in, 5, null, trimPath);
       const params = GradeParamsSchema.parse({
         input: 'auto',
         sCurveGain: 1.06,
@@ -440,8 +469,8 @@ describe('grade node on real footage (@real)', () => {
           const offsetSeconds = (frame - segment.f0) / 30;
           const windowPath = join(realCacheDir, `reel15-window${String(frame)}.png`);
           const storedPath = join(realCacheDir, `reel15-stored${String(frame)}.png`);
-          extractWindowFrame(gradedPath, offsetSeconds, row, windowPath);
-          runMediaTool('ffmpeg', [
+          await extractWindowFrame(gradedPath, offsetSeconds, row, windowPath);
+          await runMediaTool('ffmpeg', [
             '-nostdin',
             '-v',
             'error',
@@ -454,7 +483,7 @@ describe('grade node on real footage (@real)', () => {
             '-y',
             storedPath,
           ]);
-          const psnr = framePsnrDb(windowPath, storedPath);
+          const psnr = await framePsnrDb(windowPath, storedPath);
           measured.push(`${String(frame)}:${psnr.toFixed(1)}`);
           expect(
             psnr,
