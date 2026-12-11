@@ -64,6 +64,13 @@ export interface VideoStreamProbe {
   /** Display rotation in degrees from side data; 0 when none is stored. */
   rotation: number;
   /**
+   * Sample aspect ratio as a reduced rational (`sample_aspect_ratio`,
+   * such as `4:3` for anamorphic NTSC), or null when ffprobe reports
+   * none (`N/A`, `0:1`, or absent) so callers read square pixels.
+   * Optional so hand-built probe fixtures keep compiling.
+   */
+  sampleAspectRatio?: Rate | null;
+  /**
    * Stream frame rate as a reduced rational: `avg_frame_rate` first,
    * then `r_frame_rate` (the preference order Studio tools use), or null
    * when neither is a usable positive ratio.
@@ -195,6 +202,7 @@ const StreamSchema = z.object({
   color_space: z.string().optional(),
   color_transfer: z.string().optional(),
   color_primaries: z.string().optional(),
+  sample_aspect_ratio: z.string().optional(),
   avg_frame_rate: z.string().optional(),
   r_frame_rate: z.string().optional(),
   duration: NumericFieldSchema.optional(),
@@ -348,17 +356,19 @@ function gcd(first: number, second: number): number {
 }
 
 /**
- * Parses an ffprobe `num/den` frame rate into a reduced rational.
- * `0/0` (ffprobe's "no rate") and non-positive parts yield null.
+ * Parses an ffprobe rational into a reduced pair: frame rates arrive
+ * as `num/den`, sample aspect ratios as `num:den`. `0/0` (ffprobe's
+ * "no rate") and non-positive parts yield null.
  *
- * @param raw - Rate text such as `30000/1001`, or absent.
- * @returns The reduced rate, or null when unusable.
+ * @param raw - Rational text such as `30000/1001` or `4:3`, or absent.
+ * @param separator - Character between numerator and denominator.
+ * @returns The reduced rational, or null when unusable.
  */
-function parseRate(raw: string | undefined): Rate | null {
+function parseRate(raw: string | undefined, separator = '/'): Rate | null {
   if (raw === undefined) {
     return null;
   }
-  const slashIndex = raw.indexOf('/');
+  const slashIndex = raw.indexOf(separator);
   if (slashIndex < 0) {
     return null;
   }
@@ -541,6 +551,7 @@ export function parseProbeOutput(filePath: string, raw: unknown): MediaProbe {
       width: integerValue(videoStream.width),
       height: integerValue(videoStream.height),
       rotation: rotationOf(videoStream),
+      sampleAspectRatio: parseRate(videoStream.sample_aspect_ratio, ':'),
       frameRate,
       durationSeconds: streamDuration,
       durationFrames: durationFrames.frames,
