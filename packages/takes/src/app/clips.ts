@@ -19,7 +19,11 @@ import type { PicksManifest } from './manifest.js';
  * Encodes follow the Studio takepick rules: two threads so a render
  * never starves the machine, veryfast CRF 22 video, 160k AAC audio,
  * a `.part` file renamed into place, and existing non-empty files
- * skipped so a second build renders nothing new.
+ * skipped so a second build renders nothing new. This file runs past
+ * the 300-line guide on purpose: the runner's failure mapping, the
+ * clip and poster argument builders, and the prune share one render
+ * pipeline, and splitting them would scatter the `.part` rename
+ * contract across modules for no reader gain.
  */
 
 /** ffmpeg program name. */
@@ -76,15 +80,19 @@ function sanitizeStderrTail(stderr: string): string {
 }
 
 /**
- * Runs a runner, wrapping a plain rejection once as `CR-E2001`; a
- * rejection that is already a CutroomError (the real runner wraps at
- * the source) passes through unchanged so failures are wrapped once.
+ * Runs a runner, wrapping a plain rejection once: `CR-E4306` when the
+ * caller's signal interrupted the run, `CR-E2001` for every other
+ * plain failure. A rejection that is already a CutroomError (the real
+ * runner wraps at the source, including its timeout `CR-E2002`)
+ * passes through unchanged so failures are wrapped once.
  *
  * @param runner - Program runner.
  * @param command - Program and arguments, program first.
  * @param signal - Cancellation signal for the run, when wired.
  * @returns The standard output as text.
- * @throws {CutroomError} `CR-E2001` when the program fails.
+ * @throws {CutroomError} `CR-E4306` when interrupted; otherwise the
+ *   runner's own wrapped code (`CR-E2001` or `CR-E2002`) or, for a
+ *   plain rejection, `CR-E2001`.
  */
 async function runOnce(
   runner: PicksCommandRunner,
@@ -112,50 +120,73 @@ async function runOnce(
 }
 
 /**
- * The real command runner: spawns the program with `execFile` (no
- * shell), capturing stdout and stderr. A failure is wrapped once as
- * `CR-E2001` with a sanitized stderr tail and the ffmpeg install hint.
+ * Creates the real command runner with one timeout budget: it spawns
+ * the program with `execFile` (no shell), capturing stdout and
+ * stderr. The factory exists so tests can inject a short timeout and
+ * pin the timeout branch instead of waiting out the 600 s production
+ * budget.
+ *
+ * @param timeoutMs - Milliseconds one program run may take before it
+ *   is killed as timed out; defaults to {@link RUNNER_TIMEOUT_MS}
+ *   through {@link execPicksCommand}.
+ * @returns A runner with that timeout.
+ */
+export function createPicksCommandRunner(
+  timeoutMs: number = RUNNER_TIMEOUT_MS,
+): PicksCommandRunner {
+  return (command: readonly string[], signal?: AbortSignal): Promise<string> => {
+    const program = command[0] ?? '';
+    const args = command.slice(1);
+    return new Promise<string>((resolvePromise, rejectPromise) => {
+      execFile(
+        program,
+        args,
+        {
+          encoding: 'utf8',
+          timeout: timeoutMs,
+          maxBuffer: 10 * 1024 * 1024,
+          ...(signal === undefined ? {} : { signal }),
+        },
+        (error, stdout, stderr) => {
+          if (error !== null) {
+            // execFile kills the program on timeout and on abort alike;
+            // the caller's signal separates the two so a timeout is
+            // CR-E2002 and an interruption CR-E4306, not a crash.
+            const execError = error as Error & { killed?: boolean };
+            const kind =
+              signal?.aborted === true
+                ? 'interrupted'
+                : execError.killed === true
+                  ? 'timeout'
+                  : 'failed';
+            rejectPromise(runnerFailureError(program, sanitizeStderrTail(stderr), error, kind));
+            return;
+          }
+          resolvePromise(stdout);
+        },
+      );
+    });
+  };
+}
+
+/**
+ * The real command runner at the production timeout: spawns the
+ * program with `execFile` (no shell), capturing stdout and stderr. A
+ * failure is wrapped once with a sanitized stderr tail and the
+ * ffmpeg install hint, under the code that names the failure kind.
  *
  * @param command - Program and arguments, program first.
  * @param signal - Cancellation signal; an aborted run kills the program.
  * @returns The standard output as text.
- * @throws {CutroomError} `CR-E2001` when the program fails or is missing.
+ * @throws {CutroomError} `CR-E2001` when the program fails or is
+ *   missing; `CR-E2002` when it runs past the timeout; `CR-E4306`
+ *   when the caller's signal interrupts it.
  */
 export function execPicksCommand(
   command: readonly string[],
   signal?: AbortSignal,
 ): Promise<string> {
-  const program = command[0] ?? '';
-  const args = command.slice(1);
-  return new Promise<string>((resolvePromise, rejectPromise) => {
-    execFile(
-      program,
-      args,
-      {
-        encoding: 'utf8',
-        timeout: RUNNER_TIMEOUT_MS,
-        maxBuffer: 10 * 1024 * 1024,
-        ...(signal === undefined ? {} : { signal }),
-      },
-      (error, stdout, stderr) => {
-        if (error !== null) {
-          // execFile kills the program on timeout and on abort alike;
-          // the caller's signal separates the two so a timeout is
-          // CR-E2002 and an interruption CR-E4306, not a crash.
-          const execError = error as Error & { killed?: boolean };
-          const kind =
-            signal?.aborted === true
-              ? 'interrupted'
-              : execError.killed === true
-                ? 'timeout'
-                : 'failed';
-          rejectPromise(runnerFailureError(program, sanitizeStderrTail(stderr), error, kind));
-          return;
-        }
-        resolvePromise(stdout);
-      },
-    );
-  });
+  return createPicksCommandRunner()(command, signal);
 }
 
 /**
@@ -362,6 +393,8 @@ export async function renderPicksClips(
  * @param clipsDir - Folder holding the preview clips.
  * @param manifest - The manifest whose clips must be kept.
  * @returns The names of the deleted files, sorted.
+ * @throws {CutroomError} `CR-E4303` when the clips folder cannot be
+ *   listed or a stale clip cannot be removed.
  */
 export async function prunePicksClips(
   clipsDir: string,
@@ -370,8 +403,10 @@ export async function prunePicksClips(
   let entries: string[];
   try {
     entries = await readdir(clipsDir);
-  } catch {
-    return [];
+  } catch (error) {
+    // A folder that cannot be listed is a real problem, never "no
+    // clips to prune": reading it as empty would hide a broken render.
+    throw fileOperationError(`The clips folder ${clipsDir} could not be listed.`, clipsDir, error);
   }
   const keep = new Set(manifestClipFiles(manifest));
   const deleted: string[] = [];

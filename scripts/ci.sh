@@ -41,6 +41,9 @@ else
   pnpm test
 fi
 
+echo "==> picks e2e (Playwright)"
+pnpm --filter @cutroom/takes run test:e2e
+
 if [[ -f "py/pyproject.toml" ]]; then
   echo "==> python checks (py/)"
   (cd py && uv sync --all-packages && uv run ruff check && uv run mypy cutroom_py && uv run pytest)

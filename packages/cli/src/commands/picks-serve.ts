@@ -97,6 +97,10 @@ export function resolvePicksPaths(targetPath: string): PicksPaths | undefined {
  * @param deps - Command seams.
  * @param signal - Cancellation signal.
  * @param includeTranscript - True on the serve path, false when validating choices.
+ * @param onParsed - Called with the parsed document and its raw text
+ *   right after parsing, before the probe or transcript work; the
+ *   serve path records its starting state there so a concurrent
+ *   `--open` sees a starting server, never an absent one.
  * @returns The document, its raw text, and the manifest.
  * @throws {CutroomError} From the takes parser, the probe, or the transcript reader.
  */
@@ -105,6 +109,7 @@ export async function loadPicksFixture(
   deps: PicksCommandDeps,
   signal: AbortSignal | undefined,
   includeTranscript: boolean,
+  onParsed?: (document: TakesDocument, takesText: string) => Promise<void>,
 ): Promise<{ document: TakesDocument; takesText: string; manifest: PicksManifest }> {
   let text: string;
   try {
@@ -124,6 +129,9 @@ export async function loadPicksFixture(
     );
   }
   const document = parseTakesYaml(text);
+  if (onParsed !== undefined) {
+    await onParsed(document, text);
+  }
   // The one shared probe (takes over @cutroom/media): a missing proxy
   // is CR-E3001 and an unreadable one CR-E3002 at every call site.
   const probed =
@@ -212,8 +220,9 @@ function waitUntilAborted(signal: AbortSignal | undefined): Promise<void> {
 
 /**
  * The serve mode behind the non-CLI entry: records a starting state
- * before rendering any clip (so `--open` can wait on a live child
- * instead of a fixed timeout), builds the manifest, page and clips,
+ * as soon as the takes text is parsed, before the probe, transcript
+ * or any clip render (so a concurrent `--open` waits on a live child
+ * instead of spawning a duplicate), builds the manifest, page and clips,
  * starts the loopback server, records its ready state, and serves
  * until aborted. Any failure after the starting state closes the
  * listening handle when one exists and removes the state file before
@@ -230,20 +239,35 @@ async function serveMode(
   deps: PicksCommandDeps,
   signal: AbortSignal | undefined,
 ): Promise<CommandOutcome> {
-  const { document, manifest, takesText } = await loadPicksFixture(paths, deps, signal, true);
-  const takesHash = hashTakesDocumentText(takesText);
   const writeServerState = deps.writeServerState ?? writePicksServerState;
-  await writeServerState(paths.reelDir, {
-    pid: process.pid,
-    port: document.port,
-    url: `http://127.0.0.1:${String(document.port)}`,
-    takesPath: paths.takesPath,
-    choicesPath: paths.choicesPath,
-    takesHash,
-    starting: true,
-  });
+  // The callback below flips this holder; a plain boolean would be
+  // narrowed to its initial false at the catch site.
+  const startingState = { written: false };
   let handle: Awaited<ReturnType<typeof startPicksServer>> | undefined;
   try {
+    // The starting state lands right after the takes text is parsed,
+    // before the probe, transcript and clips: until it exists a
+    // second `--open` reads the server as absent and would spawn a
+    // duplicate rendering the same `.part` clips on the same port.
+    const { document, manifest, takesText } = await loadPicksFixture(
+      paths,
+      deps,
+      signal,
+      true,
+      async (parsedDocument, text) => {
+        await writeServerState(paths.reelDir, {
+          pid: process.pid,
+          port: parsedDocument.port,
+          url: `http://127.0.0.1:${String(parsedDocument.port)}`,
+          takesPath: paths.takesPath,
+          choicesPath: paths.choicesPath,
+          takesHash: hashTakesDocumentText(text),
+          starting: true,
+        });
+        startingState.written = true;
+      },
+    );
+    const takesHash = hashTakesDocumentText(takesText);
     const workDir = join(paths.reelDir, 'tmp', 'take-choice');
     const clipsDir = join(workDir, 'clips');
     try {
@@ -300,7 +324,9 @@ async function serveMode(
     if (handle !== undefined) {
       await handle.close().catch(() => undefined);
     }
-    await removePicksServerState(paths.reelDir, process.pid).catch(() => undefined);
+    if (startingState.written) {
+      await removePicksServerState(paths.reelDir, process.pid).catch(() => undefined);
+    }
     throw error;
   }
 }

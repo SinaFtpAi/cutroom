@@ -211,7 +211,23 @@ export async function writePicksServerState(
 export async function removePicksServerState(reelDir: string, pid: number): Promise<void> {
   const current = readPicksServerState(reelDir);
   if (current?.pid === pid) {
-    await rm(join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE), { force: true });
+    const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
+    try {
+      await rm(statePath, { force: true });
+    } catch (error) {
+      throw new CutroomError(
+        finding(FILE_PROBLEM_CODE, {
+          message: `The picks server state ${statePath} could not be removed.`,
+          hint: 'Check that the reel folder is writable, then run cutroom picks --open again.',
+          location: { file: statePath },
+          data: {
+            path: statePath,
+            detail: error instanceof Error ? error.message : 'unknown error',
+          },
+        }),
+        { cause: error },
+      );
+    }
   }
 }
 
@@ -276,29 +292,52 @@ export async function waitForManagedPicksServer(options: {
 }
 
 /**
+ * Injectable seams of {@link spawnManagedPicksServer}.
+ */
+export interface PicksServerSpawnDeps {
+  /** Serve entry to spawn; defaults to `bin/cutroom-picks-serve` beside this package. */
+  binPath?: string;
+}
+
+/**
  * The default managed-server starter: spawns the non-CLI serve entry
  * (`bin/cutroom-picks-serve`) detached, its output going to
  * `.cutroom/picks-server.log`, then waits while the child is alive
  * for its ready state.
  *
  * @param request - Takes document and reel folder to serve.
+ * @param deps - Spawn seams (tests point the bin at a missing path).
  * @returns The recorded server state.
- * @throws {CutroomError} When the child exits before recording state.
+ * @throws {CutroomError} `CR-E8004` when the log folder or file cannot
+ *   be opened; otherwise when the child exits before recording state.
  */
 export async function spawnManagedPicksServer(
   request: PicksServerRequest,
+  deps: PicksServerSpawnDeps = {},
 ): Promise<PicksServerState> {
-  const binPath = join(
-    dirname(fileURLToPath(import.meta.url)),
-    '..',
-    '..',
-    'bin',
-    'cutroom-picks-serve',
-  );
+  const binPath =
+    deps.binPath ??
+    join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'cutroom-picks-serve');
   const logDir = join(request.reelDir, '.cutroom');
   const logPath = join(logDir, 'picks-server.log');
-  mkdirSync(logDir, { recursive: true });
-  const logFd = openSync(logPath, 'a');
+  let logFd: number;
+  try {
+    mkdirSync(logDir, { recursive: true });
+    logFd = openSync(logPath, 'a');
+  } catch (error) {
+    throw new CutroomError(
+      finding(FILE_PROBLEM_CODE, {
+        message: `The picks server log ${logPath} could not be opened.`,
+        hint: 'Check that the reel folder is writable and has enough free space, then run cutroom picks --open again.',
+        location: { file: logPath },
+        data: {
+          path: logPath,
+          detail: error instanceof Error ? error.message : 'unknown error',
+        },
+      }),
+      { cause: error },
+    );
+  }
   const child = spawn(binPath, [request.takesPath], {
     detached: true,
     stdio: ['ignore', logFd, logFd],

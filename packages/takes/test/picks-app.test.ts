@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { PicksManifest, TakesDocument, TimedWord } from '../src/index.js';
 import {
   buildPicksManifest,
+  createPicksCommandRunner,
   execPicksCommand,
   manifestClipFiles,
   probeProxyDurationSeconds,
@@ -483,6 +484,16 @@ describe('clips (P4.02)', () => {
     }
   });
 
+  it('maps a program run past its timeout to CR-E2002, distinct from an abort', async () => {
+    const runner = createPicksCommandRunner(100);
+    const caught = await runner(['sleep', '10']).catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(CutroomError);
+    if (caught instanceof CutroomError) {
+      expect(caught.finding.code).toBe('CR-E2002');
+      expect(caught.finding.message).toContain('timed out');
+    }
+  });
+
   it('wraps a part-file rename failure as CR-E4303 and removes the part', async () => {
     const dir = scratchDir();
     const clipsDir = join(dir, 'clips');
@@ -593,6 +604,18 @@ describe('clips (P4.02)', () => {
     expect(existsSync(join(clipsDir, 'notes.txt'))).toBe(true);
     expect(existsSync(join(clipsDir, '1-09-000100-000200.part.mp4'))).toBe(true);
     expect(existsSync(join(clipsDir, '1-01-001190-001620.mp4'))).toBe(true);
+  });
+
+  it('wraps an unlistable clips folder as CR-E4303 instead of reading as empty', async () => {
+    const dir = scratchDir();
+    const caught = await prunePicksClips(join(dir, 'missing-clips'), testManifest()).catch(
+      (error: unknown) => error,
+    );
+    expect(caught).toBeInstanceOf(CutroomError);
+    if (caught instanceof CutroomError) {
+      expect(caught.finding.code).toBe('CR-E4303');
+      expect(caught.finding.message).toContain('missing-clips');
+    }
   });
 });
 
@@ -786,7 +809,10 @@ describe('picks server (P4.02)', () => {
       }).catch((error: unknown) => error);
       expect(secondBind).toBeInstanceOf(CutroomError);
       if (secondBind instanceof CutroomError) {
-        expect(secondBind.finding.code).toBe('CR-E4301');
+        // The dedicated picks-port code, never the edit-run code CR-E4301:
+        // one code, one meaning (quality section 3.5).
+        expect(secondBind.finding.code).toBe('CR-E4307');
+        expect(secondBind.finding.hint).toContain('--status');
       }
     } finally {
       await server.close();

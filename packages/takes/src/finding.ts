@@ -2,10 +2,14 @@ import { CutroomError, finding } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
 
 /**
- * Finding codes and construction for take matching (task P4.01). Both
- * codes are registered in `@cutroom/core` (`CR-E3701` and `CR-W3701`),
- * so every finding built here goes through the registry: message,
- * hint, severity and docs page all come from that one table.
+ * Finding codes and construction for take matching and the picks app
+ * (tasks P4.01 and P4.02). Every code raised here is registered in
+ * `@cutroom/core`: the matching codes `CR-E3701` and `CR-W3701`, the
+ * process codes `CR-E2001` (failed), `CR-E2002` (timed out) and
+ * `CR-E4306` (interrupted), the file-operation code `CR-E4303`, and
+ * the picks-port code `CR-E4307`, so every finding built here goes
+ * through the registry: message, hint, severity and docs page all
+ * come from that one table.
  */
 
 /**
@@ -38,6 +42,13 @@ export const PROCESS_TIMEOUT_CODE = 'CR-E2002' as const;
 
 /** Finding code for a run the caller's signal interrupted. */
 export const RUN_INTERRUPTED_CODE = 'CR-E4306' as const;
+
+/**
+ * Finding code for a picks server port that is already taken. This is
+ * its own code, never `CR-E4301` ("Edit is already running"): one
+ * code, one meaning, so a bind failure cannot read as a run lock.
+ */
+export const PICKS_PORT_IN_USE_CODE = 'CR-E4307' as const;
 
 /** Hint for a failed ffmpeg or ffprobe run (the doctor install line). */
 export const FFMPEG_INSTALL_HINT = 'Install ffmpeg with: sudo apt install ffmpeg';
@@ -150,6 +161,26 @@ export function runnerFailureError(
         ? `${FFMPEG_INSTALL_HINT}, then run cutroom picks --open again.`
         : 'Run cutroom picks --open again; finished clips are reused.',
     data: { program, kind, ...(detail.length > 0 ? { detail } : {}) },
+  });
+  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+}
+
+/**
+ * Builds the `CR-E4307` error for a picks server port that another
+ * process already holds, naming the address and port that could not
+ * be bound.
+ *
+ * @param address - Loopback address the server tried to bind.
+ * @param port - Port the server tried to bind.
+ * @param cause - Underlying listen error from Node.
+ * @returns A `CR-E4307` CutroomError carrying the finding.
+ */
+export function portInUseError(address: string, port: number, cause?: unknown): CutroomError {
+  const detail = cause instanceof Error ? cause.message : undefined;
+  const built = finding(PICKS_PORT_IN_USE_CODE, {
+    message: `Cannot listen on ${address}:${String(port)}${detail === undefined ? '' : `: ${detail}`}`,
+    hint: 'Stop the other picks server (cutroom picks --status shows it), then run cutroom picks --open again.',
+    data: { address, port, ...(detail === undefined ? {} : { detail }) },
   });
   return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
 }

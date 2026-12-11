@@ -5,6 +5,8 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
 import { CutroomError, finding as buildFinding } from '@cutroom/core';
+
+import { portInUseError } from '../finding.js';
 import {
   MAXIMUM_CHOICES_BODY_BYTES,
   readChoicesText,
@@ -22,7 +24,10 @@ import { readPicksPageAssets, renderPicksPage } from './page.js';
  * are a fixed set, and everything else answers 404 (the Studio
  * takepick server, behaviour for behaviour). A choices POST is
  * origin-checked, size-capped, validated against the manifest, and
- * stored atomically.
+ * stored atomically. This file runs past the 300-line guide on
+ * purpose: page, clip and choices routes are one fixed route set
+ * over one server, and splitting it would scatter that set across
+ * modules with no gain.
  */
 
 /** Address the server binds: loopback only, never a public interface. */
@@ -194,7 +199,7 @@ function readBody(request: IncomingMessage): Promise<Buffer> {
  *
  * @param options - Manifest, clip folder, choices path and port.
  * @returns The running server handle.
- * @throws {CutroomError} `CR-E4301` when the port is already taken (a
+ * @throws {CutroomError} `CR-E4307` when the port is already taken (a
  *   picks server is already running); `CR-E2001` for any other listen
  *   failure. A page-asset read failure is `CR-E4303`.
  */
@@ -222,16 +227,18 @@ export async function startPicksServer(options: PicksServerOptions): Promise<Pic
   await new Promise<void>((resolvePromise, rejectPromise) => {
     server.once('error', (error: NodeJS.ErrnoException) => {
       // Only an address-in-use bind means another server is already
-      // running; any other listen failure (permission, bad address)
-      // is a plain start failure, so the code names the real cause.
-      const inUse = error.code === 'EADDRINUSE';
+      // running, and it gets the dedicated picks-port code; any other
+      // listen failure (permission, bad address) is a plain start
+      // failure, so the code names the real cause.
+      if (error.code === 'EADDRINUSE') {
+        rejectPromise(portInUseError(BIND_ADDRESS, options.port, error));
+        return;
+      }
       rejectPromise(
         new CutroomError(
-          buildFinding(inUse ? 'CR-E4301' : 'CR-E2001', {
+          buildFinding('CR-E2001', {
             message: `Cannot listen on ${BIND_ADDRESS}:${String(options.port)}: ${error.message}`,
-            hint: inUse
-              ? 'Stop the other picks server (cutroom picks --status shows it), then run cutroom picks --open again.'
-              : 'Check the port in takes.yaml, then run cutroom picks --open again.',
+            hint: 'Check the port in takes.yaml, then run cutroom picks --open again.',
             data: { address: BIND_ADDRESS, port: options.port, code: error.code ?? 'unknown' },
           }),
           { cause: error },
@@ -338,8 +345,10 @@ async function handleRequest(
 /**
  * Handles the choices POST: declared-length and size checks, the
  * origin check against this server's own host, JSON parsing, manifest
- * validation, then the atomic store. Every rejection answers 400
- * with the reason and stores nothing.
+ * validation, then the atomic store. A validation refusal answers
+ * 400 with its reason and stores nothing; a filesystem failure
+ * answers 500 but still carries the finding's reason text, so the
+ * page can show what went wrong either way.
  *
  * @param request - The incoming request.
  * @param response - The response to write.

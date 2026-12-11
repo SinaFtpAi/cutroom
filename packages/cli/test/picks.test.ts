@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 
@@ -16,7 +16,11 @@ import {
   waitForManagedPicksServer,
   writePicksServerState,
 } from '../src/commands/picks.js';
-import { probePicksServerHealth } from '../src/commands/picks-server.js';
+import {
+  probePicksServerHealth,
+  removePicksServerState,
+  spawnManagedPicksServer,
+} from '../src/commands/picks-server.js';
 import { runCli } from '../src/index.js';
 import {
   captureCli,
@@ -639,6 +643,117 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
       expect(caught.finding.message).toContain('manifest.json');
     }
     expect(readPicksServerState(reelDir)).toBeUndefined();
+  });
+
+  it('records the starting state before the probe, so a concurrent --open waits', async () => {
+    const { reelDir } = writeReel(validChoices());
+    writeRealProxy(reelDir);
+    let releaseProbe = (): void => undefined;
+    const probeGate = new Promise<void>((resolvePromise) => {
+      releaseProbe = resolvePromise;
+    });
+    const controller = new AbortController();
+    const { deps } = fakeDeps({
+      probeDurationSeconds: async () => {
+        await probeGate;
+        return 391.29;
+      },
+    });
+    const serving = servePicksCommand(
+      { path: reelDir },
+      { ...contextFor(reelDir), signal: controller.signal },
+      deps,
+    );
+    let secondOutcome: Promise<Awaited<ReturnType<typeof picksCommand>>> | undefined;
+    try {
+      const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
+      // The probe is still blocked: the starting state must already be
+      // on disk, or a second --open would read "absent" and spawn a
+      // duplicate rendering the same clips on the same port.
+      await waitForFile(statePath);
+      expect(readPicksServerState(reelDir)).toMatchObject({
+        starting: true,
+        pid: process.pid,
+      });
+      const second = fakeDeps({ isProcessAlive: () => true });
+      let secondSettled = false;
+      secondOutcome = picksCommand(
+        { path: reelDir, open: true },
+        contextFor(reelDir),
+        second.deps,
+      ).then((outcome) => {
+        secondSettled = true;
+        return outcome;
+      });
+      await new Promise<void>((resolvePromise) => {
+        setTimeout(resolvePromise, 300);
+      });
+      expect(secondSettled).toBe(false);
+      expect(second.spawned).toEqual([]);
+      releaseProbe();
+      const outcome = await secondOutcome;
+      expect(outcome.findings).toEqual([]);
+      expect(outcome.result).toMatchObject({ reused: true });
+      expect(second.spawned).toEqual([]);
+    } finally {
+      releaseProbe();
+      controller.abort();
+      await serving.catch(() => undefined);
+    }
+  }, 30_000);
+
+  it('wraps a picks server log setup failure in CR-E8004', async () => {
+    const { reelDir } = writeReel();
+    writeFileSync(join(reelDir, '.cutroom'), 'a file, not a folder');
+    const caught = await spawnManagedPicksServer({
+      takesPath: join(reelDir, 'edit', 'takes.yaml'),
+      reelDir,
+    }).catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(CutroomError);
+    if (caught instanceof CutroomError) {
+      expect(caught.finding.code).toBe('CR-E8004');
+      expect(caught.finding.message).toContain('picks-server.log');
+    }
+  });
+
+  it('wraps a state-file removal failure in CR-E8004', async () => {
+    const { reelDir } = writeReel();
+    await writePicksServerState(reelDir, {
+      pid: process.pid,
+      port: 18768,
+      url: 'http://127.0.0.1:18768',
+      takesPath: join(reelDir, 'edit', 'takes.yaml'),
+      choicesPath: join(reelDir, 'edit', 'choices.json'),
+    });
+    const stateDir = join(reelDir, '.cutroom');
+    chmodSync(stateDir, 0o500);
+    try {
+      const caught = await removePicksServerState(reelDir, process.pid).catch(
+        (error: unknown) => error,
+      );
+      expect(caught).toBeInstanceOf(CutroomError);
+      if (caught instanceof CutroomError) {
+        expect(caught.finding.code).toBe('CR-E8004');
+        expect(caught.finding.message).toContain(PICKS_SERVER_STATE_FILE);
+      }
+    } finally {
+      chmodSync(stateDir, 0o700);
+    }
+  });
+
+  it('fails with the log hint when the serve bin cannot be spawned', async () => {
+    const { reelDir } = writeReel();
+    const caught = await spawnManagedPicksServer(
+      { takesPath: join(reelDir, 'edit', 'takes.yaml'), reelDir },
+      { binPath: join(reelDir, 'no-such-bin') },
+    ).catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(CutroomError);
+    if (caught instanceof CutroomError) {
+      expect(caught.finding.code).toBe('CR-E2001');
+      expect(caught.finding.hint).toContain('picks-server.log');
+    }
+    const logPath = join(reelDir, '.cutroom', 'picks-server.log');
+    expect(readFileSync(logPath, 'utf8')).toContain('could not spawn');
   });
 
   it('--open spawns the real managed server through the bin', async () => {

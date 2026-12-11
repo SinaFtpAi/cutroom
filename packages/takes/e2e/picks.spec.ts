@@ -266,6 +266,24 @@ test('other range, skip and a changed question save and validate', async ({ page
   expect(read.stdout).toContain('full');
 });
 
+test('a refused save shows the server reason with a single period', async ({ page }) => {
+  await page.goto(serverUrl, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#line-1')).toBeVisible();
+  // The server refuses the save with a reason that already ends in a
+  // period; the page must not add a second one after it.
+  await page.route('**/choices', async (route) => {
+    await route.fulfill({
+      status: 500,
+      contentType: 'text/plain',
+      body: 'The choices file could not be saved.',
+    });
+  });
+  await page.getByRole('button', { name: 'Save choices' }).click();
+  await expect(page.locator('#status')).toHaveText(
+    'Save failed (500): The choices file could not be saved. Your choices are still on this page. Try again.',
+  );
+});
+
 test('cutroom picks --read validates the saved choices past the gate', async () => {
   const read = await runProgram(BIN_PATH, ['picks', reelDir, '--read'], reelDir);
   expect(read.exitCode, read.stderr).toBe(0);

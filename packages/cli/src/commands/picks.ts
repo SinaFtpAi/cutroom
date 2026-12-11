@@ -36,6 +36,7 @@ export type {
   PicksDurationProbe,
   PicksServerHealthProbe,
   PicksServerRequest,
+  PicksServerSpawnDeps,
   PicksServerState,
 } from './picks-server.js';
 
@@ -54,7 +55,10 @@ export type {
  * `edit` folder itself, or the `takes.yaml` file. File layout mirrors
  * the Studio takepick tool: manifest and clips under
  * `tmp/take-choice/`, the page and choices under `edit/`. The serve
- * mode itself lives in `picks-serve.ts`.
+ * mode itself lives in `picks-serve.ts`. This file runs past the
+ * 300-line guide on purpose: the three modes share one server
+ * inspection verdict, and splitting that agreement across modules
+ * would hide the reuse rules `--open` depends on.
  */
 
 /**

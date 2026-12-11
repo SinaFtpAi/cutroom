@@ -65,6 +65,7 @@ prefixes:
 - [`CR-E4304`](CR-E4304.md): A node failed (error)
 - [`CR-E4305`](CR-E4305.md): Invalid run option (error)
 - [`CR-E4306`](CR-E4306.md): Run was interrupted (error)
+- [`CR-E4307`](CR-E4307.md): Picks server port is already in use (error)
 - [`CR-E4401`](CR-E4401.md): Node kind is not implemented (error)
 - [`CR-E4501`](CR-E4501.md): Value cannot be written as canonical JSON (error)
 - [`CR-E4502`](CR-E4502.md): Cache entry is corrupt (error)

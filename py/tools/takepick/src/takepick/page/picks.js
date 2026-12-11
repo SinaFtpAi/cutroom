@@ -310,7 +310,7 @@ saveButton.addEventListener('click', async () => {
     if (!response.ok) {
       // Show the server's own reason (a 400 names the wrong field) so
       // a refused save is fixable from the page, not a bare status.
-      const detail = (await response.text().catch(() => '')).trim();
+      const detail = (await response.text().catch(() => '')).trim().replace(/\.$/, '');
       throw new Error(
         detail
           ? `Save failed (${response.status}): ${detail}. Your choices are still on this page. Try again.`

@@ -98,7 +98,12 @@ function plannedKindError(kind: string): CutroomError {
  * port names and types, keyed by kind name. The compiler chains nodes by
  * these ports, so one table keeps the declared graphs and their wiring
  * in step; the real (P2 to P6) kinds may widen a port, but v0 keeps one
- * in and one out per kind so every plan is a valid chain. Memory and
+ * in and one out per kind so every plan is a valid chain. That is why
+ * the real `match-takes` (`words`+`audio` in, `takes`+`scores` out)
+ * and `picks` (`takes` in, `choices` out) ports are not wired here
+ * yet: wiring them needs the multi-port compiler and a production
+ * registry, which land with the run command, not in a node task.
+ * Memory and
  * machine-guard values here are provisional v0 declarations (section 9
  * of `architecture.md`); each kind's own task replaces them with
  * measured budgets when it implements the kind.

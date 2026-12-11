@@ -29,6 +29,7 @@ export type {
   PicksManifestTake,
 } from './app/manifest.js';
 export {
+  createPicksCommandRunner,
   execPicksCommand,
   probeProxyDurationSeconds,
   prunePicksClips,
@@ -45,7 +46,13 @@ export {
   renderTakesYaml,
 } from './document.js';
 export type { TakesDocument, TakesDocumentOptions } from './document.js';
-export { MATCH_INPUT_CODE, MATCH_NO_CANDIDATE_CODE, matchFinding } from './finding.js';
+export {
+  MATCH_INPUT_CODE,
+  MATCH_NO_CANDIDATE_CODE,
+  PICKS_PORT_IN_USE_CODE,
+  matchFinding,
+  portInUseError,
+} from './finding.js';
 export type { MatchFindingCode } from './finding.js';
 export { applyBridgeScores, matchScriptToWords } from './match.js';
 export { matchTargetTokens } from './tokens.js';
