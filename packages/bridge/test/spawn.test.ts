@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -236,6 +236,110 @@ describe('spawnCaptured', () => {
       executable: 'prlimit',
       args: [`--as=${String(256 * 1024 * 1024)}`, '/bin/tool', 'a'],
     });
+  });
+
+  it('kills a SIGTERM-ignoring descendant on timeout (process group)', async () => {
+    const pidPath = join(tempDirectory, 'descendant.pid');
+    const descendantPath = join(tempDirectory, 'descendant.mjs');
+    writeFileSync(
+      descendantPath,
+      [
+        `process.on('SIGTERM', () => {});`,
+        `setInterval(() => {}, 50);`,
+        // Self-cleanup bound so a pre-fix runaway descendant cannot
+        // outlive the test suite on the unfixed code path.
+        `setTimeout(() => process.exit(0), 8000);`,
+      ].join('\n'),
+    );
+    const command = writeFake(
+      'parent-of-stubborn',
+      [
+        `import { spawn } from 'node:child_process';`,
+        `import { writeFileSync } from 'node:fs';`,
+        `const descendant = spawn(process.execPath, [${JSON.stringify(descendantPath)}], { stdio: 'inherit' });`,
+        `writeFileSync(${JSON.stringify(pidPath)}, String(descendant.pid));`,
+        `setInterval(() => {}, 1000);`,
+      ].join('\n'),
+    );
+
+    const startedAt = Date.now();
+    const outcome = await spawnCaptured(command, baseOptions({ timeoutMs: 200, killGraceMs: 200 }));
+
+    expect(outcome.timedOut).toBe(true);
+    expect(Date.now() - startedAt).toBeLessThan(5_000);
+    const descendantPid = Number.parseInt(readFileSync(pidPath, 'utf8'), 10);
+    expect(Number.isInteger(descendantPid)).toBe(true);
+    // Poll briefly: the SIGKILL escalation lands at most one grace
+    // period after the timeout, and the descendant must be gone.
+    const deadline = Date.now() + 3_000;
+    let descendantAlive = true;
+    while (Date.now() < deadline) {
+      try {
+        process.kill(descendantPid, 0);
+      } catch {
+        descendantAlive = false;
+        break;
+      }
+      await new Promise((resolvePromise) => {
+        setTimeout(resolvePromise, 25);
+      });
+    }
+    expect(descendantAlive).toBe(false);
+  }, 15_000);
+
+  it('bounds stdout bytes and reports the exceeded limit', async () => {
+    const command = writeFake(
+      'loud-stdout',
+      [`process.stdout.write('x'.repeat(100_000));`, `setInterval(() => {}, 1000);`].join('\n'),
+    );
+
+    const outcome = await spawnCaptured(
+      command,
+      baseOptions({ stdoutMaxBytes: 1024, timeoutMs: 10_000 }),
+    );
+
+    expect(outcome.limitExceeded).toBe('stdout');
+    expect(Buffer.byteLength(outcome.stdout, 'utf8')).toBeLessThanOrEqual(1024);
+  });
+
+  it('bounds one stderr line and reports the exceeded limit', async () => {
+    const command = writeFake(
+      'loud-stderr-line',
+      [`process.stderr.write('y'.repeat(100_000));`, `setInterval(() => {}, 1000);`].join('\n'),
+    );
+
+    const outcome = await spawnCaptured(
+      command,
+      baseOptions({ stderrLineMaxBytes: 1024, timeoutMs: 10_000 }),
+    );
+
+    expect(outcome.limitExceeded).toBe('stderr-line');
+  });
+
+  it('bounds retained stderr tail bytes while streaming every line', async () => {
+    const lines: string[] = [];
+    const body = [
+      `for (let index = 0; index < 50; index += 1) {`,
+      `  process.stderr.write('line-' + index + '-' + 'z'.repeat(30) + '\\n');`,
+      `}`,
+    ].join('\n');
+    const command = writeFake('chatty-stderr', body);
+
+    const outcome = await spawnCaptured(
+      command,
+      baseOptions({
+        stderrTailMaxBytes: 120,
+        onStderrLine: (line) => {
+          lines.push(line);
+        },
+      }),
+    );
+
+    expect(outcome.exitCode).toBe(0);
+    expect(lines).toHaveLength(50);
+    const retainedBytes = Buffer.byteLength(outcome.stderrTail.join('\n'), 'utf8');
+    expect(retainedBytes).toBeLessThanOrEqual(120);
+    expect(outcome.stderrTail.length).toBeLessThan(50);
   });
 
   it('detects systemd-run first and falls back to prlimit', async () => {

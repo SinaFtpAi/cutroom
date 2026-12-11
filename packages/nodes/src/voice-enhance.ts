@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import { runBridgeNode } from '@cutroom/bridge';
 import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
 import { z } from 'zod';
@@ -83,7 +85,7 @@ export function createVoiceEnhanceNode(
         outputName: 'enhanced',
         params: { ...context.params },
         input,
-        outDir: context.outDir,
+        outDir: join(context.tmpDir, 'bridge-out'),
         tmpDir: context.tmpDir,
         signal: context.signal,
         log: context.log,

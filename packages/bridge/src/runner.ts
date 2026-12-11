@@ -1,4 +1,5 @@
 import { CutroomError, finding } from '@cutroom/core';
+import type { Finding } from '@cutroom/core';
 
 import type { BridgeLogLine, BridgeRequest, BridgeResponse } from './protocol.js';
 import { BRIDGE_PROTOCOL_VERSION, BridgeLogLineSchema, BridgeResponseSchema } from './protocol.js';
@@ -46,6 +47,12 @@ export interface RunBridgeOptions {
   memoryCap?: BridgeMemoryCapMode | undefined;
   /** Cancellation signal forwarded to the spawn helper. */
   signal?: AbortSignal | undefined;
+  /** Maximum stdout response bytes retained; see the spawn helper defaults. */
+  stdoutMaxBytes?: number | undefined;
+  /** Maximum bytes in one stderr line; see the spawn helper defaults. */
+  stderrLineMaxBytes?: number | undefined;
+  /** Maximum bytes retained in the stderr tail; see the spawn helper defaults. */
+  stderrTailMaxBytes?: number | undefined;
   /** Extra environment for the tool; secrets travel here, never in argv. */
   env?: Record<string, string> | undefined;
   /** Receives each JSON log line the tool writes to stderr, in order. */
@@ -82,18 +89,72 @@ const DETAIL_LIMIT = 1000;
 
 /**
  * Secret shapes a tool could echo onto stderr: `name=value` and
- * `name: value` pairs for credential-like keys, plus `sk-...` API
- * key tokens. Values are replaced before any detail reaches a
- * finding, so a secret a tool printed is never printed again.
+ * `name: value` pairs for credential-like keys (quoted or bare,
+ * including compound names such as `OPENAI_API_KEY`), bearer tokens,
+ * plus `sk-...` API key tokens. Values are replaced before any
+ * detail reaches a finding, so a secret a tool printed is never
+ * printed again.
  */
 const SECRET_VALUE_REPLACEMENTS: readonly (readonly [RegExp, string])[] = [
-  [/\b(bearer)(\s+)[^\s,;]+/gi, '$1$2[redacted]'],
+  [/\b(bearer)(\s+)[^\s,;}\]]+/gi, '$1$2[redacted]'],
   [
-    /\b(api[_-]?key|access[_-]?token|authorization|password|secret|token)(\s*[:=]\s*)[^\s,;]+/gi,
+    /\b([A-Za-z0-9_-]*(?:api[_-]?key|access[_-]?token|auth[_-]?token|authorization|password|passwd|secret|token|credential)[A-Za-z0-9_-]*)(\s*[:=]\s*)(?!bearer\s)("[^"]*"|'[^']*'|[^\s,;}\]]+)/gi,
     '$1$2[redacted]',
   ],
   [/\bsk-[A-Za-z0-9_-]{8,}/g, '[redacted]'],
 ];
+
+/**
+ * Object keys whose whole value is treated as a credential: the key
+ * ends with a credential word (so `token_count` stays a count, while
+ * `openai_api_key` is redacted) or is exactly `token`/`tokens`.
+ */
+const SECRET_KEY_PATTERN =
+  /(?:api[_-]?key|access[_-]?token|auth[_-]?token|authorization|password|passwd|secret|credentials?|private[_-]?key)$|^tokens?$/i;
+
+/**
+ * Redacts secret-shaped values inside one string, leaving every
+ * other character (including whitespace) untouched.
+ *
+ * @param text - Raw tool-provided text.
+ * @returns The text with credential values replaced by `[redacted]`.
+ */
+export function redactSecretValues(text: string): string {
+  let redacted = text;
+  for (const [pattern, replacement] of SECRET_VALUE_REPLACEMENTS) {
+    redacted = redacted.replace(pattern, replacement);
+  }
+  return redacted;
+}
+
+/**
+ * Redacts secrets in an arbitrary JSON-shaped value: strings get
+ * {@link redactSecretValues}, objects and arrays recurse, and a
+ * value under a credential-shaped key is replaced wholesale. This
+ * is the export-boundary scrub for structured logs, finding data
+ * (nested included), raw stderr tails and raw stdout snippets, so
+ * no secret a tool printed can reach run logs or JSON output
+ * through any of those paths (finding 9).
+ *
+ * @param value - JSON-shaped value from a tool or a finding being built.
+ * @returns A redacted copy of the value (primitives pass through).
+ */
+export function sanitizeValue(value: unknown): unknown {
+  if (typeof value === 'string') {
+    return redactSecretValues(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeValue(item));
+  }
+  if (typeof value === 'object' && value !== null) {
+    const sanitized: Record<string, unknown> = {};
+    for (const [key, entryValue] of Object.entries(value)) {
+      sanitized[key] = SECRET_KEY_PATTERN.test(key) ? '[redacted]' : sanitizeValue(entryValue);
+    }
+    return sanitized;
+  }
+  return value;
+}
 
 /**
  * Trims one tool-provided detail for a finding message: whitespace
@@ -104,10 +165,7 @@ const SECRET_VALUE_REPLACEMENTS: readonly (readonly [RegExp, string])[] = [
  * @returns The trimmed detail, or an empty string when nothing usable remains.
  */
 export function sanitizeToolDetail(text: string): string {
-  let sanitized = text.replace(/\s+/g, ' ').trim();
-  for (const [pattern, replacement] of SECRET_VALUE_REPLACEMENTS) {
-    sanitized = sanitized.replace(pattern, replacement);
-  }
+  let sanitized = redactSecretValues(text.replace(/\s+/g, ' ').trim());
   if (sanitized.length > DETAIL_LIMIT) {
     sanitized = `${sanitized.slice(0, DETAIL_LIMIT).trimEnd()}...`;
   }
@@ -191,7 +249,12 @@ function processFailure(
   const detail = stderrTail === undefined ? '' : summarizeStderrTail(stderrTail);
   const fullMessage = detail === '' || message.includes(detail) ? message : `${message} ${detail}`;
   const fullData = detail === '' ? data : { ...data, detail };
-  return new CutroomError(finding('CR-E2001', { message: fullMessage, data: fullData }));
+  // Every export boundary scrubs secrets: the message and the whole
+  // nested data record (raw stderr tails and stdout snippets included).
+  const safeData = sanitizeValue(fullData) as Record<string, unknown>;
+  return new CutroomError(
+    finding('CR-E2001', { message: redactSecretValues(fullMessage), data: safeData }),
+  );
 }
 
 /**
@@ -226,7 +289,9 @@ function forwardLogLine(line: string, onLog: RunBridgeOptions['onLog']): void {
   if (!validated.success) {
     return;
   }
-  onLog(validated.data);
+  // Structured logs are an export boundary too: scrub the message
+  // and every nested field before the line reaches the run log.
+  onLog(sanitizeValue(validated.data) as BridgeLogLine);
 }
 
 /**
@@ -332,11 +397,29 @@ export async function runBridgeNode(options: RunBridgeOptions): Promise<BridgeRe
     memoryMb: options.memoryMb,
     memoryCap: options.memoryCap,
     signal: options.signal,
+    stdoutMaxBytes: options.stdoutMaxBytes,
+    stderrLineMaxBytes: options.stderrLineMaxBytes,
+    stderrTailMaxBytes: options.stderrTailMaxBytes,
     onStderrLine: (line) => {
       forwardLogLine(line, options.onLog);
     },
   });
 
+  if (outcome.limitExceeded !== null) {
+    throw processFailure(
+      `Python tool "${options.tool}" operation "${options.operation}" exceeded its ${outcome.limitExceeded} output limit.`,
+      {
+        reason: 'output-too-large',
+        limitExceeded: outcome.limitExceeded,
+        tool: options.tool,
+        operation: options.operation,
+        exitCode: outcome.exitCode,
+        signal: outcome.signal,
+        stderrTail: outcome.stderrTail,
+      },
+      outcome.stderrTail,
+    );
+  }
   if (outcome.timedOut) {
     const detail = summarizeStderrTail(outcome.stderrTail);
     const baseMessage = `Python tool "${options.tool}" operation "${options.operation}" timed out after ${String(timeoutMs)} ms.`;
@@ -345,14 +428,14 @@ export async function runBridgeNode(options: RunBridgeOptions): Promise<BridgeRe
       severity: 'error',
       message: detail === '' ? baseMessage : `${baseMessage} ${detail}`,
       hint: 'Increase the timeout for this node, or fix the tool so it finishes sooner.',
-      data: {
+      data: sanitizeValue({
         tool: options.tool,
         operation: options.operation,
         timeoutMs,
         stderrTail: outcome.stderrTail,
         memoryCapKind: outcome.capKind,
         ...(detail === '' ? {} : { detail }),
-      },
+      }) as Record<string, unknown>,
     });
   }
   if (outcome.aborted) {
@@ -452,11 +535,18 @@ export async function runBridgeNode(options: RunBridgeOptions): Promise<BridgeRe
       outcome.stderrTail,
     );
   }
+  // Findings cross an export boundary here: scrub secret-shaped
+  // values from messages, hints and nested finding data before the
+  // response reaches nodes, logs or JSON output (finding 9). Output
+  // paths stay untouched: they are functional, not diagnostics.
+  const sanitizedFindings = response.findings.map((item) => sanitizeValue(item) as Finding);
+  const safeResponse: BridgeResponse = { ...response, findings: sanitizedFindings };
   // Attach the captured stderr tail to a failed response (never on
   // the wire) so the calling node can put the tool's last words in
-  // its error when the findings alone do not say why it failed.
-  const stripped = stripUndefinedValues(response) as BridgeResponse;
+  // its error when the findings alone do not say why it failed. The
+  // attached lines are scrubbed like every other diagnostic field.
+  const stripped = stripUndefinedValues(safeResponse) as BridgeResponse;
   return !response.ok && outcome.stderrTail.length > 0
-    ? { ...stripped, stderrTail: [...outcome.stderrTail] }
+    ? { ...stripped, stderrTail: outcome.stderrTail.map((line) => redactSecretValues(line)) }
     : stripped;
 }

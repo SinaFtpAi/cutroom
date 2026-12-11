@@ -97,6 +97,8 @@ export interface AudioStreamProbe {
   sampleRate: number | null;
   /** Channel layout such as `mono` or `stereo`, or null when omitted. */
   channelLayout: string | null;
+  /** Stream duration in seconds, or null when ffprobe omits it. */
+  durationSeconds: number | null;
 }
 
 /**
@@ -564,6 +566,7 @@ export function parseProbeOutput(filePath: string, raw: unknown): MediaProbe {
           channels: integerValue(audioStream.channels),
           sampleRate: integerValue(audioStream.sample_rate),
           channelLayout: stringValue(audioStream.channel_layout),
+          durationSeconds: durationValue(audioStream.duration),
         };
 
   const audioDuration = audioStream === null ? null : durationValue(audioStream.duration);

@@ -95,9 +95,16 @@ export interface RunOptions {
   input?: string | undefined;
   /**
    * Cap mechanism to use: `auto` (default) uses the detected kind,
-   * `none` runs uncapped even when `memoryMb` is set.
+   * `none` runs uncapped even when `memoryMb` is set. A capped run
+   * whose auto detection finds no mechanism is refused before
+   * spawning (R5b P2 finding 4) rather than silently running bare.
    */
   memoryCap?: MemoryCapMode | undefined;
+  /**
+   * Cap availability probes, forwarded to {@link detectMemoryCapKind}
+   * in auto mode. For tests and diagnosis, like forcing `memoryCap`.
+   */
+  memoryCapProbes?: MemoryCapProbes | undefined;
 }
 
 /**
@@ -477,6 +484,7 @@ function normaliseRunOptions(options: RunOptions): {
 async function capKindForRun(
   memoryMb: number | null,
   requested: MemoryCapMode | undefined,
+  probes?: MemoryCapProbes,
 ): Promise<MemoryCapKind> {
   if (memoryMb === null || requested === 'none') {
     return 'none';
@@ -484,7 +492,7 @@ async function capKindForRun(
   if (requested !== undefined && requested !== 'auto') {
     return requested;
   }
-  return detectMemoryCapKind();
+  return probes === undefined ? detectMemoryCapKind() : detectMemoryCapKind(probes);
 }
 
 /**
@@ -678,7 +686,9 @@ function signalAborted(signal: AbortSignal | undefined): boolean {
  * with `aborted: true` in the data. On abort during the run the child
  * gets SIGTERM, then SIGKILL after the grace period (10 s default),
  * so the rejection lands within 11 s of the abort by default.
- * The direct child only is signalled.
+ * The direct child only is signalled. A capped run (other than a
+ * forced `memoryCap: 'none'`) whose detection finds no mechanism is
+ * refused before anything is spawned.
  *
  * @param cmd - Executable name or path (never a shell string).
  * @param args - Arguments without the executable; secrets go in `env`.
@@ -709,7 +719,25 @@ export async function run(
     );
   }
 
-  const capKind = await capKindForRun(memoryMb, options.memoryCap);
+  const capKind = await capKindForRun(memoryMb, options.memoryCap, options.memoryCapProbes);
+  // A caller who asked for a cap must get one: when neither the
+  // systemd scope nor prlimit works, refuse before spawning instead
+  // of silently running the child uncapped (finding 4). A forced
+  // `none` is the caller's explicit opt-out and stays allowed.
+  if (memoryMb !== null && options.memoryCap !== 'none' && capKind === 'none') {
+    throw processFailedError(
+      `No memory cap mechanism is available for the requested ${String(memoryMb)} MB cap: ${cmd}.`,
+      {
+        argv: [cmd, ...args],
+        capKind,
+        memoryMb,
+        reason: 'memory-cap-unavailable',
+        exitCode: null,
+        signal: null,
+        stderrTail: [],
+      },
+    );
+  }
   const capped =
     memoryMb === null
       ? { executable: cmd, args: [...args] }

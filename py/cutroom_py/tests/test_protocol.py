@@ -255,6 +255,28 @@ def test_log_stderr_writes_one_json_line_with_extra_fields() -> None:
     }
 
 
+def test_log_stderr_redacts_secrets_in_message_and_fields() -> None:
+    """Scrub credential-shaped values from structured log records."""
+    stream = io.StringIO()
+
+    log_stderr(
+        "error",
+        "upstream failed api_key=supersecretvalue",
+        stream=stream,
+        detail={"headers": ["Authorization: Bearer supersecretvalue"]},
+        api_key="supersecretvalue",
+        operation="echo",
+    )
+
+    text = stream.getvalue()
+    assert "supersecretvalue" not in text
+    record = json.loads(text)
+    assert record["api_key"] == "[redacted]"
+    assert record["detail"] == {"headers": ["Authorization: Bearer [redacted]"]}
+    assert record["operation"] == "echo"
+    assert "[redacted]" in record["msg"]
+
+
 def test_write_response_defaults_to_stdout(capsys: pytest.CaptureFixture[str]) -> None:
     """Write one response to stdout when no stream is given.
 

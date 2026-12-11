@@ -1,3 +1,6 @@
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { runBridgeNode, type BridgeResponse, type RunBridgeOptions } from '@cutroom/bridge';
 import {
   CutroomError,
@@ -140,6 +143,9 @@ export function audioOperationFailure(message: string): CutroomError {
  *   `CR-E2001` when a successful response names no output file.
  */
 export async function runAudioBridgeOperation(options: AudioBridgeRunOptions): Promise<Asset> {
+  // The tool moves its finished output into its `out_dir`; callers stage
+  // that folder inside `tmpDir` so the executor can publish the result.
+  await mkdir(options.outDir, { recursive: true });
   const response = await options.runner({
     tool: options.tool,
     operation: options.operation,
@@ -221,7 +227,7 @@ export function createVoiceCleanNode(
         outputName: 'cleaned',
         params: { ...context.params },
         input,
-        outDir: context.outDir,
+        outDir: join(context.tmpDir, 'bridge-out'),
         tmpDir: context.tmpDir,
         signal: context.signal,
         log: context.log,

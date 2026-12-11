@@ -183,16 +183,16 @@ describe('voice-clean node kind', () => {
     expect(call?.operation).toBe('clean');
     expect(call?.params).toEqual({ loudnorm: true });
     expect(call?.inputs).toEqual({ audio: input.path });
-    expect(call?.outDir).toBe(join(tempDirectory, 'out'));
+    expect(call?.outDir).toBe(join(tempDirectory, 'tmp', 'bridge-out'));
     expect(call?.tmpDir).toBe(join(tempDirectory, 'tmp'));
     expect(call?.signal).toBe(context.signal);
     const expectedSha256 = createHash('sha256')
-      .update(readFileSync(join(tempDirectory, 'out', 'clean.wav')))
+      .update(readFileSync(join(tempDirectory, 'tmp', 'bridge-out', 'clean.wav')))
       .digest('hex');
     expect(assets.cleaned).toEqual({
       key: expectedSha256,
       type: 'audio',
-      path: join(tempDirectory, 'out', 'clean.wav'),
+      path: join(tempDirectory, 'tmp', 'bridge-out', 'clean.wav'),
       sha256: expectedSha256,
       bytes: 19,
       producedBy: {
@@ -266,6 +266,6 @@ describe('voice-clean node kind', () => {
     const error = await captureCutroomError(createVoiceCleanNode(runner).execute(context));
 
     expect(error.finding.code).toBe('CR-E2001');
-    expect(existsSync(join(tempDirectory, 'out', 'clean.wav'))).toBe(false);
+    expect(existsSync(join(tempDirectory, 'tmp', 'bridge-out', 'clean.wav'))).toBe(false);
   });
 });

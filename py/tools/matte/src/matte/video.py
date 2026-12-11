@@ -134,4 +134,3 @@ class FrameReader:
         if completed and code != 0:
             msg = f"ffmpeg failed to decode {self._source} (exit {code})"
             raise RuntimeError(msg)
-

@@ -29,6 +29,8 @@ from cutroom_py.protocol import (
     Severity,
     log_stderr,
     read_request,
+    redact_secret_values,
+    sanitize_value,
     write_response,
 )
 
@@ -175,12 +177,16 @@ def _failure_response(
     Returns:
         An ``ok: false`` bridge response carrying one error finding.
     """
+    # Every dispatcher-built finding crosses the wire export boundary:
+    # scrub the message, hint and nested data so exception text that
+    # quotes a credential cannot reach run logs or JSON output
+    # (R5b P2 finding 9).
     finding = Finding(
         code=_TOOL_FAILURE_CODE,
         severity=Severity.ERROR,
-        message=message,
-        hint=hint,
-        data=data,
+        message=redact_secret_values(message),
+        hint=redact_secret_values(hint),
+        data=sanitize_value(data),
     )
     return BridgeResponse(
         protocol=PROTOCOL_VERSION,
@@ -305,11 +311,24 @@ def run(
         write_response(response, stdout)
         return EXIT_TOOL_FAILURE
     ok = not any(finding.severity is Severity.ERROR for finding in result.findings)
+    # Handler findings cross the same export boundary as dispatcher
+    # ones: scrub messages, hints and nested finding data (outputs
+    # are functional paths, not diagnostics, and stay untouched).
+    safe_findings = [
+        item.model_copy(
+            update={
+                "message": redact_secret_values(item.message),
+                "hint": redact_secret_values(item.hint),
+                "data": sanitize_value(item.data) if item.data is not None else None,
+            }
+        )
+        for item in result.findings
+    ]
     response = BridgeResponse(
         protocol=PROTOCOL_VERSION,
         ok=ok,
         outputs=result.outputs,
-        findings=result.findings,
+        findings=safe_findings,
         tool_version=registered.tool_version,
     )
     write_response(response, stdout)

@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { sanitizeToolDetail, summarizeStderrTail, type BridgeLogLine } from '@cutroom/bridge';
+import {
+  redactSecretValues,
+  sanitizeToolDetail,
+  sanitizeValue,
+  summarizeStderrTail,
+  type BridgeLogLine,
+} from '@cutroom/bridge';
 import { CutroomError, finding } from '@cutroom/core';
 import type { Asset, Finding, Logger, PortType } from '@cutroom/core';
 
@@ -25,7 +31,14 @@ export function processFailure(
   data: Record<string, unknown>,
   cause?: unknown,
 ): CutroomError {
-  const built = finding('CR-E2001', { message, hint, data });
+  // Data crossing into a finding is an export boundary: scrub
+  // secret-shaped values from the detail fields (finding 9).
+  const safeData = sanitizeValue(data) as Record<string, unknown>;
+  const built = finding('CR-E2001', {
+    message: redactSecretValues(message),
+    hint: redactSecretValues(hint),
+    data: safeData,
+  });
   return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
 }
 
@@ -41,21 +54,25 @@ export function processFailure(
  */
 export function forwardBridgeLog(line: BridgeLogLine, log: Logger): void {
   const { level, msg, ...meta } = line;
+  // Defense in depth at the node boundary: the runner already scrubs
+  // structured logs, but a forwarded line must never carry a secret
+  // into the run log even from another bridge source (finding 9).
+  const safeMessage = redactSecretValues(msg);
   const metaRecord: Record<string, unknown> | undefined =
-    Object.keys(meta).length === 0 ? undefined : meta;
+    Object.keys(meta).length === 0 ? undefined : (sanitizeValue(meta) as Record<string, unknown>);
   switch (level) {
     case 'debug':
-      log.debug(msg, metaRecord);
+      log.debug(safeMessage, metaRecord);
       break;
     case 'warn':
     case 'warning':
-      log.warn(msg, metaRecord);
+      log.warn(safeMessage, metaRecord);
       break;
     case 'error':
-      log.error(msg, metaRecord);
+      log.error(safeMessage, metaRecord);
       break;
     default:
-      log.info(msg, metaRecord);
+      log.info(safeMessage, metaRecord);
       break;
   }
 }
@@ -118,8 +135,14 @@ export function throwToolFailure(
   toolName: string,
   stderrTail?: readonly string[],
 ): never {
-  const errorFinding = findings.find((item) => item.severity === 'error') ?? findings[0];
+  const foundFinding = findings.find((item) => item.severity === 'error') ?? findings[0];
+  // The thrown finding is an export boundary: scrub its message,
+  // hint and nested data even if the runner that produced it did not.
+  const errorFinding =
+    foundFinding === undefined ? undefined : (sanitizeValue(foundFinding) as Finding);
   const tailDetail = stderrTail === undefined ? '' : summarizeStderrTail(stderrTail);
+  const safeStderrTail =
+    stderrTail === undefined ? undefined : stderrTail.map((line) => redactSecretValues(line));
   if (errorFinding !== undefined) {
     const detail = detailFromFindingData(errorFinding.data) || tailDetail;
     if (detail === '') {
@@ -127,14 +150,16 @@ export function throwToolFailure(
     }
     throw new CutroomError({
       ...errorFinding,
-      message: errorFinding.message.includes(detail)
-        ? errorFinding.message
-        : `${errorFinding.message} ${detail}`,
+      message: redactSecretValues(
+        errorFinding.message.includes(detail)
+          ? errorFinding.message
+          : `${errorFinding.message} ${detail}`,
+      ),
       data: {
         ...(errorFinding.data ?? {}),
         detail,
-        ...(stderrTail !== undefined && stderrTail.length > 0
-          ? { stderrTail: [...stderrTail] }
+        ...(safeStderrTail !== undefined && safeStderrTail.length > 0
+          ? { stderrTail: safeStderrTail }
           : {}),
       },
     });
@@ -147,7 +172,9 @@ export function throwToolFailure(
     {
       reason: 'tool-failed-without-finding',
       ...(tailDetail === '' ? {} : { detail: tailDetail }),
-      ...(stderrTail !== undefined && stderrTail.length > 0 ? { stderrTail: [...stderrTail] } : {}),
+      ...(safeStderrTail !== undefined && safeStderrTail.length > 0
+        ? { stderrTail: safeStderrTail }
+        : {}),
     },
   );
 }

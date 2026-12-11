@@ -734,6 +734,16 @@ describe('FrameServer on synthetic clips', () => {
     await expect(rejectionCode(server.getFrame(toFrame(0)))).resolves.toBe('CR-E2001');
   }, 120_000);
 
+  it('refuses a segment decode when no cap mechanism works (finding 4)', async () => {
+    const server = new FrameServer(smallClip, {
+      memoryCapProbes: {
+        systemdRunScopeWorks: () => Promise.resolve(false),
+        prlimitWorks: () => Promise.resolve(false),
+      },
+    });
+    await expect(rejectionCode(server.getFrame(toFrame(0)))).resolves.toBe('CR-E2001');
+  }, 120_000);
+
   it('a segment decode under a tiny memory cap throws CR-E9101', async () => {
     const server = new FrameServer(smallClip, { memoryMb: 16 });
     await expect(rejectionCode(server.getFrame(toFrame(0)))).resolves.toBe('CR-E9101');

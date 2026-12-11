@@ -13,9 +13,12 @@ import { run } from './spawn.js';
  * C3/C4/C9): {@link encodeMedia} is the one way media code turns a
  * finished intermediate file into an encoded output. Every encode
  * passes both `-frames:v N` and a matching `-t` (the duration of N
- * frames at the caller's rate, to the microsecond), then the result is
- * probed and its frame count must equal N exactly or the encode fails
- * with `CR-E3101` and no file is left at the final path: ffmpeg writes
+ * frames at the caller's rate, to the microsecond) plus an explicit
+ * output `-r` at that rate, so a rate conversion cannot change the
+ * picture's duration (R5b P2 finding 6). The result is then probed:
+ * its frame count must equal N exactly and, for video outputs, its
+ * probed frame rate must equal the requested rate, or the encode
+ * fails with `CR-E3101` and no file is left at the final path: ffmpeg writes
  * to a `.tmp` sibling in the target directory and the temp file is
  * renamed over the output only after verification passes.
  *
@@ -56,6 +59,14 @@ export const FRAME_COUNT_MISMATCH_CODE = 'CR-E3101';
 /** Finding code for a filesystem failure writing the encoded output. */
 const OUTPUT_WRITE_FAILED_CODE = 'CR-E4303';
 
+/**
+ * Finding code for an invalid encode option (registered in
+ * `@cutroom/core`, shared with the spawn runner): {@link encodeMedia}
+ * requires a memory cap, so a missing one is a caller bug caught
+ * before anything is spawned (R5b P2 finding 4).
+ */
+const INVALID_ENCODE_OPTION_CODE = 'CR-E4305';
+
 /** Width at or above which an input counts as 4K (task P2.04, C9). */
 export const FOUR_K_WIDTH = 3840;
 
@@ -94,8 +105,12 @@ export interface EncodeOptions {
   frameRate: Rate;
   /** Cancels the probe and the ffmpeg run; an aborted encode creates no output. */
   signal?: AbortSignal | undefined;
-  /** Memory cap in megabytes forwarded to the capped process runner. */
-  memoryMb?: number | undefined;
+  /**
+   * Memory cap in megabytes forwarded to the capped process runner.
+   * Required: the public encode path never runs uncapped (finding 4),
+   * and the runner refuses a capped run when no cap mechanism works.
+   */
+  memoryMb: number;
 }
 
 /**
@@ -327,8 +342,9 @@ function presetAudioArgs(preset: EncodePreset, includeAudio: boolean): string[] 
  * `ffmpeg` executable. Pure: the same options always give the same
  * arguments, which is what the unit tests pin preset by preset.
  * Every list ends with `-frames:v N` and a matching `-t` (the
- * duration of N frames at the rate, in microseconds) before the output
- * path, and strips all source metadata.
+ * duration of N frames at the rate, in microseconds) plus, for video
+ * outputs, `-r` at the requested rate, before the output path, and
+ * strips all source metadata.
  *
  * @param options - Input, output, preset, frame expectation and probed streams.
  * @returns ffmpeg arguments in spawn order.
@@ -372,6 +388,13 @@ export function buildEncodeArgs(options: BuildEncodeArgsOptions): string[] {
   }
   args.push('-map_chapters', '-1');
   args.push('-frames:v', String(frameCount), '-t', durationSeconds.toFixed(DURATION_DECIMALS));
+  if (includeVideo) {
+    // Pin the output rate (finding 6): without `-r` ffmpeg keeps the
+    // source rate, so N frames at the requested rate would play back
+    // at the source duration instead (24 frames at 24 fps requested
+    // from a 30 fps source would span 0.8 s, not 1 s).
+    args.push('-r', `${String(frameRate.num)}/${String(frameRate.den)}`);
+  }
   // Encode side of the 4K rule (C9): cap the encoder threads too.
   if (threadsFor4k) {
     args.push('-threads', String(THREADS_FOR_4K));
@@ -436,6 +459,28 @@ async function verifiedFrameCount(verification: VerificationInput): Promise<numb
     expectedFrameCount: expected,
   };
   if (outputProbe.video !== null) {
+    // The probed rate must be the requested rate (finding 6): frame
+    // count alone cannot tell 24 frames at 24 fps (1 s) from 24
+    // frames at 30 fps (0.8 s), because the probe derives its count
+    // from duration times the stream's own rate.
+    const expectedRate = verification.frameRate;
+    const actualRate = outputProbe.frameRate;
+    const rateMatches =
+      actualRate !== null &&
+      actualRate.num * expectedRate.den === expectedRate.num * actualRate.den;
+    if (!rateMatches) {
+      const actualRateText =
+        actualRate === null ? 'none' : `${String(actualRate.num)}/${String(actualRate.den)}`;
+      throw frameCountMismatchError(
+        `Encoded frame rate mismatch for ${verification.outputPath}: expected ${String(expectedRate.num)}/${String(expectedRate.den)} fps, got ${actualRateText} fps.`,
+        {
+          ...data,
+          expectedRate,
+          actualRate,
+          actualFrameCount: Number(outputProbe.durationFrames),
+        },
+      );
+    }
     const actual = Number(outputProbe.durationFrames);
     if (actual !== expected) {
       throw frameCountMismatchError(
@@ -477,12 +522,26 @@ async function verifiedFrameCount(verification: VerificationInput): Promise<numb
  * @returns The verified encode outcome, including the exact argv that ran.
  * @throws {CutroomError} CR-E3001/CR-E3002 from probing the input;
  *   CR-E3101 when the preset cannot run on the input streams or the
- *   encoded frame count differs from `frameCount`; CR-E1001 for an
- *   invalid frame count or rate; CR-E2001/CR-E9101 from the process
- *   runner; CR-E4303 when the output cannot be written.
+ *   encoded frame count or probed frame rate differs from the
+ *   request; CR-E1001 for an invalid frame count or rate; CR-E2001
+ *   when no memory cap mechanism works; CR-E9101 from the process
+ *   runner; CR-E4303 when the output cannot be written; CR-E4305 when
+ *   no memory cap was given.
  */
 export async function encodeMedia(options: EncodeOptions): Promise<EncodeResult> {
   const { inputPath, outputPath, preset, frameCount, frameRate } = options;
+  // The cap is required at the type level; this guard covers JS
+  // callers that omit it (R5b P2 finding 4).
+  const requestedMemoryMb = options.memoryMb as unknown as number | undefined;
+  if (requestedMemoryMb === undefined) {
+    throw new CutroomError(
+      finding(INVALID_ENCODE_OPTION_CODE, {
+        message: 'Encode requires a memory cap in megabytes.',
+        hint: 'Pass memoryMb to encodeMedia, for example memoryMb: 4096.',
+        data: { preset, inputPath, outputPath },
+      }),
+    );
+  }
   const inputProbe = await probeMedia(
     inputPath,
     options.signal === undefined ? {} : { signal: options.signal },
@@ -504,7 +563,7 @@ export async function encodeMedia(options: EncodeOptions): Promise<EncodeResult>
   try {
     await mkdir(dirname(outputPath), { recursive: true });
     await run('ffmpeg', argv, {
-      ...(options.memoryMb !== undefined ? { memoryMb: options.memoryMb } : {}),
+      memoryMb: options.memoryMb,
       ...(options.signal !== undefined ? { signal: options.signal } : {}),
     });
     const actualFrameCount = await verifiedFrameCount({

@@ -816,6 +816,14 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
           }
           inputHashes.push(inputAsset.sha256);
         }
+        // Extra hashes cover files a kind reads from its params
+        // rather than its input ports (R5b P2 finding 5): they join
+        // the key after the port hashes, in the kind's order, before
+        // any cache lookup, so changed file content at the same path
+        // cannot reuse a previous run's output.
+        if (kindDefinition.cacheInputHashes !== undefined) {
+          inputHashes.push(...(await kindDefinition.cacheInputHashes(spec.params, inputs)));
+        }
         nodeCacheKey = cacheKey({
           kind: spec.kind,
           kindVersion: kindDefinition.version,

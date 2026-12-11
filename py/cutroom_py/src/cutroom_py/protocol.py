@@ -15,6 +15,7 @@ than plain strings, which strict mode would reject from a Python dict.
 """
 
 import json
+import re
 import sys
 from enum import StrEnum
 from typing import Annotated, Any, Final, Literal, TextIO
@@ -30,11 +31,83 @@ __all__ = [
     "Severity",
     "log_stderr",
     "read_request",
+    "redact_secret_values",
+    "sanitize_value",
     "write_response",
 ]
 
 PROTOCOL_VERSION: Final[Literal[1]] = 1
 """The only bridge protocol version this module speaks."""
+
+_SECRET_VALUE_REPLACEMENTS: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
+    (re.compile(r"\b(bearer)(\s+)[^\s,;}\]]+", re.IGNORECASE), r"\1\2[redacted]"),
+    (
+        re.compile(
+            r"\b([A-Za-z0-9_-]*(?:api[_-]?key|access[_-]?token|auth[_-]?token|"
+            r"authorization|password|passwd|secret|token|credential)[A-Za-z0-9_-]*)"
+            r"(\s*[:=]\s*)(?!(?i:bearer)\s)(\"[^\"]*\"|'[^']*'|[^\s,;}\]]+)",
+            re.IGNORECASE,
+        ),
+        r"\1\2[redacted]",
+    ),
+    (re.compile(r"\bsk-[A-Za-z0-9_-]{8,}"), "[redacted]"),
+)
+"""Secret shapes a tool could echo: credential ``name=value`` pairs, bearer
+tokens and ``sk-...`` API keys. Mirrors the TypeScript runner redaction."""
+
+_SECRET_KEY_PATTERN: Final = re.compile(
+    r"(?:api[_-]?key|access[_-]?token|auth[_-]?token|authorization|password|"
+    r"passwd|secret|credentials?|private[_-]?key)$|^tokens?$",
+    re.IGNORECASE,
+)
+"""Keys whose whole value is a credential: the key ends with a credential
+word (so ``token_count`` stays a count) or is exactly ``token``/``tokens``."""
+
+
+def redact_secret_values(text: str) -> str:
+    """Redact secret-shaped values inside one string.
+
+    Args:
+        text: Raw tool-provided text.
+
+    Returns:
+        The text with credential values replaced by ``[redacted]`` and
+        every other character (including whitespace) untouched.
+    """
+    redacted = text
+    for pattern, replacement in _SECRET_VALUE_REPLACEMENTS:
+        redacted = pattern.sub(replacement, redacted)
+    return redacted
+
+
+def sanitize_value(value: Any) -> Any:
+    """Redact secrets in an arbitrary JSON-shaped value.
+
+    Strings get :func:`redact_secret_values`; dicts and lists recurse;
+    a value under a credential-shaped key is replaced wholesale. This
+    scrubs structured log fields and nested finding data at every
+    export boundary, so a secret a tool printed never reaches run
+    logs or JSON output (R5b P2 finding 9, mirroring the TS runner).
+
+    Args:
+        value: JSON-shaped value from a tool or a finding being built.
+
+    Returns:
+        A redacted copy of the value; non-container scalars pass through.
+    """
+    if isinstance(value, str):
+        return redact_secret_values(value)
+    if isinstance(value, dict):
+        sanitized: dict[Any, Any] = {}
+        for key, entry_value in value.items():
+            if isinstance(key, str) and _SECRET_KEY_PATTERN.search(key):
+                sanitized[key] = "[redacted]"
+            else:
+                sanitized[key] = sanitize_value(entry_value)
+        return sanitized
+    if isinstance(value, (list, tuple)):
+        return [sanitize_value(item) for item in value]
+    return value
 
 
 class Severity(StrEnum):
@@ -185,6 +258,8 @@ def log_stderr(
     The record always carries ``level`` and ``msg``; any extra fields are
     merged in as additional JSON keys. Field values must be JSON
     serializable, and keys must not shadow ``level``, ``msg`` or ``stream``.
+    Secret-shaped values are redacted from the message and every field
+    (nested included) before writing.
 
     Args:
         level: Log level name, such as ``info`` or ``error``.
@@ -196,6 +271,10 @@ def log_stderr(
         TypeError: If a field value is not JSON serializable.
     """
     destination = sys.stderr if stream is None else stream
-    payload: dict[str, Any] = {"level": level, "msg": msg, **fields}
+    # Structured logs are an export boundary (R5b P2 finding 9): scrub
+    # the message and every field, nested included, before the line
+    # can reach a run log, so an upstream exception quoting a
+    # credential never travels further than this process.
+    payload: Any = sanitize_value({"level": level, "msg": msg, **fields})
     destination.write(json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n")
     destination.flush()
