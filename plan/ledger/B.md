@@ -100,3 +100,4 @@ Formats:
 - 2026-12-11T06:53+0330 FIX P3.08 round=3 sent=see logs/P3.08.log
 - 2026-12-11T07:20+0330 REVIEW P3.08 verdict=changes findings=8 file=ember/logs/review-P3.08-r3.md
 - 2026-12-11T07:20+0330 PARK P3.08 reason=3 fix rounds without approve+green ruling=root
+- 2026-12-11T11:07+0330 DONE P3.08 merge=cc7a13e tests="COVERAGE_ENFORCE=1 BRIDGE_COVERAGE_ENFORCE=1 bash scripts/ci.sh" -> pass (root-verified; R-15 ratified)
