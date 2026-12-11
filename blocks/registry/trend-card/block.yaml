@@ -1,0 +1,22 @@
+version: 1
+name: registry/trend-card
+description: 'Trend card with a hero value, a delta line, and a sparkline of recent points.'
+layer: [front]
+duration: { min_s: 0.6, default: 5 }
+variables:
+  - { id: title, type: string, default: 'بازدید امروز', description: 'Card title.' }
+  - {
+      id: value,
+      type: string,
+      default: '۱۲۴۰۰',
+      description: 'Hero value in Persian digits, without a thousands separator.',
+    }
+  - { id: delta, type: string, default: 'رشد ۸٪', description: 'Change line under the value.' }
+  - {
+      id: caption,
+      type: string,
+      default: 'نسبت به دیروز',
+      description: 'Small caption under the change line.',
+    }
+safe_zone: true
+composition: index.html

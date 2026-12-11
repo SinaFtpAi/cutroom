@@ -1,0 +1,35 @@
+version: 1
+name: registry/poll-card
+description: 'Two-option poll card with option labels, result bars, and percentages.'
+layer: [front]
+duration: { min_s: 0.6, default: 6 }
+variables:
+  - { id: question, type: string, default: 'کدام روش بهتر است؟', description: 'Poll question.' }
+  - { id: option1, type: string, default: 'تمرین روزانه', description: 'First option label.' }
+  - { id: option2, type: string, default: 'تمرین هفتگی', description: 'Second option label.' }
+  - {
+      id: percentText1,
+      type: string,
+      default: '۶۵٪',
+      description: 'First option percentage in Persian digits.',
+    }
+  - {
+      id: percentText2,
+      type: string,
+      default: '۳۵٪',
+      description: 'Second option percentage in Persian digits.',
+    }
+  - {
+      id: percent1,
+      type: number,
+      default: 65,
+      description: 'First option bar fill, from 0 to 100.',
+    }
+  - {
+      id: percent2,
+      type: number,
+      default: 35,
+      description: 'Second option bar fill, from 0 to 100.',
+    }
+safe_zone: true
+composition: index.html

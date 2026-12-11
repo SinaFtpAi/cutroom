@@ -98,7 +98,10 @@ describe('cutroom blocks list', () => {
       const outcome = blocksListCommand(blocksContext(fixtureDir));
       expect(outcome.findings).toEqual([]);
       const result = asRecord(outcome.result, 'blocks list result');
-      const blocks = asArray(result.blocks, 'blocks').map((entry) => asRecord(entry, 'block'));
+      const allBlocks = asArray(result.blocks, 'blocks').map((entry) => asRecord(entry, 'block'));
+      // Built-in starter blocks from the checkout list beside the workspace
+      // block, so filter to the workspace source this test pins.
+      const blocks = allBlocks.filter((block) => block.source === 'workspace');
       expect(blocks).toHaveLength(1);
       const [counter] = blocks;
       expect(counter?.name).toBe('series/counter');
@@ -174,8 +177,12 @@ describe('cutroom blocks list', () => {
       writeTextFile(join(fixtureDir, 'blocks/series/counter/index.html'), TITLE_COMPOSITION);
       const outcome = blocksListCommand(blocksContext(fixtureDir));
       expect(outcome.findings.map((item) => item.code)).toContain('CR-E1101');
-      const blocks = asArray(asRecord(outcome.result, 'result').blocks, 'blocks');
-      expect(blocks).toEqual([]);
+      // The broken workspace block stays unlisted; built-in starter blocks
+      // from the checkout still list beside it.
+      const blocks = asArray(asRecord(outcome.result, 'result').blocks, 'blocks').map((entry) =>
+        asRecord(entry, 'block'),
+      );
+      expect(blocks.filter((block) => block.source === 'workspace')).toEqual([]);
     } finally {
       removeTempDir(fixtureDir);
     }
@@ -248,7 +255,10 @@ describe('cutroom blocks lint', () => {
       expect(envelope.command).toBe('blocks lint');
       expect(envelope.findings).toEqual([]);
       const result = asRecord(envelope.result, 'blocks lint result');
-      expect(result.blocksChecked).toBe(1);
+      // Built-in starter blocks from the checkout lint beside the scaffold,
+      // so pin the scaffold by name instead of an exact checkout count.
+      expect(result.blocksChecked).toBeGreaterThan(1);
+      expect(asArray(result.blocks, 'blocks')).toContain('series/counter');
     } finally {
       removeTempDir(fixtureDir);
     }

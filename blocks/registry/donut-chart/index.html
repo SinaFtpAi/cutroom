@@ -1,0 +1,135 @@
+<!doctype html>
+<html
+  lang="fa"
+  data-composition-variables='[{"id": "title", "type": "string", "label": "Card title above the ring.", "default": "تکمیل دوره"}, {"id": "centerText", "type": "string", "label": "Percentage shown in the ring center, in Persian digits.", "default": "۷۰٪"}, {"id": "caption", "type": "string", "label": "Caption under the ring.", "default": "از کل درس‌های دوره"}, {"id": "percent", "type": "number", "label": "Ring fill, from 0 to 100.", "default": 70}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Regular.ttf') format('truetype');
+        font-weight: 400;
+      }
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Bold.ttf') format('truetype');
+        font-weight: 700;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      body {
+        font-family: 'Vazirmatn', sans-serif;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      .card {
+        position: absolute;
+        top: 520px;
+        right: 72px;
+        left: 72px;
+        background: #ffffff;
+        border-radius: 28px;
+        padding: 38px 40px 44px;
+        text-align: center;
+        box-shadow: 0 18px 48px rgba(15, 17, 21, 0.28);
+      }
+      .title {
+        display: block;
+        font-size: 40px;
+        font-weight: 700;
+        line-height: 1.5;
+        color: #111827;
+      }
+      .ring {
+        display: block;
+        width: 340px;
+        height: 340px;
+        margin: 26px auto 0;
+        padding: 50px;
+        border-radius: 50%;
+        background: conic-gradient(#ff5a36 70%, #eef0f3 0);
+      }
+      .ring-hole {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 240px;
+        height: 240px;
+        margin: 0 auto;
+        border-radius: 50%;
+        background: #ffffff;
+      }
+      .ring-center {
+        font-size: 84px;
+        font-weight: 700;
+        line-height: 1.2;
+        color: #111827;
+      }
+      .caption {
+        display: block;
+        margin-top: 20px;
+        font-size: 30px;
+        line-height: 1.5;
+        color: #5a6170;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="registry-donut-chart"
+      data-start="0"
+      data-duration="5"
+      data-width="1080"
+      data-height="1920"
+    >
+      <div
+        id="donut-chart-card"
+        class="clip card"
+        data-start="0"
+        data-duration="5"
+        data-track-index="1"
+      >
+        <span class="title" dir="rtl" lang="fa" data-var-text="title">تکمیل دوره</span>
+        <span id="donut-chart-ring" class="ring"
+          ><span class="ring-hole"
+            ><span class="ring-center" dir="rtl" lang="fa" data-var-text="centerText"
+              >۷۰٪</span
+            ></span
+          ></span
+        >
+        <span class="caption" dir="rtl" lang="fa" data-var-text="caption">از کل درس‌های دوره</span>
+      </div>
+    </div>
+    <script>
+      // Standalone blocks keep their authored fallback values. When the
+      // composition generator mounts a block under the Cutroom runtime,
+      // the cue variables in window.__CUTROOM__.vars replace the fallbacks,
+      // so the same file previews and renders identically.
+      const percentValue = window.__CUTROOM__?.vars?.percent;
+      if (typeof percentValue === 'number') {
+        const clamped = Math.max(0, Math.min(100, percentValue));
+        document.getElementById('donut-chart-ring').style.background =
+          'conic-gradient(#ff5a36 ' + clamped + '%, #eef0f3 0)';
+      }
+      window.__timelines = window.__timelines || {};
+      window.__timelines['registry-donut-chart'] = { duration: () => 5 };
+    </script>
+  </body>
+</html>

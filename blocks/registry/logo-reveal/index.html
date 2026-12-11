@@ -1,0 +1,105 @@
+<!doctype html>
+<html
+  lang="fa"
+  data-composition-variables='[{"id": "brand", "type": "string", "label": "Brand wordmark shown large.", "default": "استودیو نور"}, {"id": "tagline", "type": "string", "label": "Small line under the wordmark.", "default": "سازنده محتوای آموزشی"}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Regular.ttf') format('truetype');
+        font-weight: 400;
+      }
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Bold.ttf') format('truetype');
+        font-weight: 700;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      body {
+        font-family: 'Vazirmatn', sans-serif;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      .wrap {
+        position: absolute;
+        top: 780px;
+        right: 72px;
+        left: 72px;
+        text-align: center;
+      }
+      .brand {
+        display: block;
+        font-size: 104px;
+        font-weight: 700;
+        line-height: 1.35;
+        color: #ffffff;
+        text-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
+      }
+      .rule {
+        display: block;
+        width: 220px;
+        height: 10px;
+        margin: 26px auto;
+        border-radius: 5px;
+        background: #ff5a36;
+      }
+      .tagline {
+        display: block;
+        font-size: 38px;
+        line-height: 1.6;
+        color: #ffffff;
+        text-shadow: 0 3px 16px rgba(0, 0, 0, 0.45);
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="registry-logo-reveal"
+      data-start="0"
+      data-duration="3"
+      data-width="1080"
+      data-height="1920"
+    >
+      <div
+        id="logo-reveal-wrap"
+        class="clip wrap"
+        data-start="0"
+        data-duration="3"
+        data-track-index="1"
+      >
+        <span class="brand" dir="rtl" lang="fa" data-var-text="brand">استودیو نور</span>
+        <span class="rule"></span>
+        <span class="tagline" dir="rtl" lang="fa" data-var-text="tagline"
+          >سازنده محتوای آموزشی</span
+        >
+      </div>
+    </div>
+    <script>
+      // Standalone blocks keep their authored fallback values. When the
+      // composition generator mounts a block under the Cutroom runtime,
+      // the cue variables in window.__CUTROOM__.vars replace the fallbacks,
+      // so the same file previews and renders identically.
+      window.__timelines = window.__timelines || {};
+      window.__timelines['registry-logo-reveal'] = { duration: () => 3 };
+    </script>
+  </body>
+</html>

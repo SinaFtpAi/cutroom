@@ -1,0 +1,102 @@
+<!doctype html>
+<html
+  lang="fa"
+  data-composition-variables='[{"id": "name", "type": "string", "label": "Speaker name shown in the lower third.", "default": "سارا رضایی"}, {"id": "role", "type": "string", "label": "Speaker role shown under the name.", "default": "مدیر محصول"}, {"id": "accent", "type": "color", "label": "Accent rule color.", "default": "#ff5a36"}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Regular.ttf') format('truetype');
+        font-weight: 400;
+      }
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Bold.ttf') format('truetype');
+        font-weight: 700;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      body {
+        font-family: 'Vazirmatn', sans-serif;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      .wrap {
+        position: absolute;
+        right: 72px;
+        bottom: 300px;
+      }
+      .name {
+        display: block;
+        font-size: 60px;
+        font-weight: 700;
+        line-height: 1.35;
+        color: #ffffff;
+        text-shadow: 0 3px 18px rgba(0, 0, 0, 0.55);
+      }
+      .rule {
+        display: block;
+        width: 260px;
+        height: 10px;
+        margin: 14px 0;
+        border-radius: 5px;
+        background: #ff5a36;
+        background: var(--accent, #ff5a36);
+      }
+      .role {
+        display: block;
+        font-size: 32px;
+        line-height: 1.5;
+        color: #ffffff;
+        text-shadow: 0 3px 14px rgba(0, 0, 0, 0.55);
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="registry-lt-accent-rule"
+      data-start="0"
+      data-duration="4"
+      data-width="1080"
+      data-height="1920"
+    >
+      <div
+        id="lt-accent-rule-wrap"
+        class="clip wrap"
+        data-start="0"
+        data-duration="4"
+        data-track-index="1"
+      >
+        <span class="name" dir="rtl" lang="fa" data-var-text="name">سارا رضایی</span>
+        <span class="rule"></span>
+        <span class="role" dir="rtl" lang="fa" data-var-text="role">مدیر محصول</span>
+      </div>
+    </div>
+    <script>
+      // Standalone blocks keep their authored fallback values. When the
+      // composition generator mounts a block under the Cutroom runtime,
+      // the cue variables in window.__CUTROOM__.vars replace the fallbacks,
+      // so the same file previews and renders identically.
+      window.__timelines = window.__timelines || {};
+      window.__timelines['registry-lt-accent-rule'] = { duration: () => 4 };
+    </script>
+  </body>
+</html>

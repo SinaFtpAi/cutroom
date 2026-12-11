@@ -1,0 +1,158 @@
+<!doctype html>
+<html
+  lang="fa"
+  data-composition-variables='[{"id": "title", "type": "string", "label": "Chart title.", "default": "رشد فروش ماهانه"}, {"id": "label1", "type": "string", "label": "First bar label.", "default": "فروردین"}, {"id": "label2", "type": "string", "label": "Second bar label.", "default": "اردیبهشت"}, {"id": "label3", "type": "string", "label": "Third bar label.", "default": "خرداد"}, {"id": "valueText1", "type": "string", "label": "First bar value in Persian digits.", "default": "۴۰"}, {"id": "valueText2", "type": "string", "label": "Second bar value in Persian digits.", "default": "۷۵"}, {"id": "valueText3", "type": "string", "label": "Third bar value in Persian digits.", "default": "۱۰۰"}, {"id": "value1", "type": "number", "label": "First bar width on a 0 to 100 scale.", "default": 40}, {"id": "value2", "type": "number", "label": "Second bar width on a 0 to 100 scale.", "default": 75}, {"id": "value3", "type": "number", "label": "Third bar width on a 0 to 100 scale.", "default": 100}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Regular.ttf') format('truetype');
+        font-weight: 400;
+      }
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Bold.ttf') format('truetype');
+        font-weight: 700;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      body {
+        font-family: 'Vazirmatn', sans-serif;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      .card {
+        position: absolute;
+        top: 560px;
+        right: 72px;
+        left: 72px;
+        background: #ffffff;
+        border-radius: 28px;
+        padding: 36px 40px 42px;
+        box-shadow: 0 18px 48px rgba(15, 17, 21, 0.28);
+      }
+      .title {
+        display: block;
+        font-size: 40px;
+        font-weight: 700;
+        line-height: 1.5;
+        color: #111827;
+      }
+      .bar-row {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        margin-top: 26px;
+      }
+      .bar-label {
+        width: 170px;
+        flex-shrink: 0;
+        font-size: 30px;
+        line-height: 1.4;
+        color: #374151;
+      }
+      .track {
+        display: block;
+        flex: 1;
+        height: 44px;
+        border-radius: 10px;
+        background: #eef0f3;
+        overflow: hidden;
+      }
+      .fill {
+        display: block;
+        height: 100%;
+        border-radius: 10px;
+        background: #2563eb;
+      }
+      .fill-accent {
+        background: #ff5a36;
+      }
+      .bar-value {
+        width: 90px;
+        flex-shrink: 0;
+        font-size: 34px;
+        font-weight: 700;
+        color: #111827;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="registry-bar-chart"
+      data-start="0"
+      data-duration="6"
+      data-width="1080"
+      data-height="1920"
+    >
+      <div
+        id="bar-chart-card"
+        class="clip card"
+        data-start="0"
+        data-duration="6"
+        data-track-index="1"
+      >
+        <span class="title" dir="rtl" lang="fa" data-var-text="title">رشد فروش ماهانه</span>
+        <span class="bar-row"
+          ><span class="bar-label" dir="rtl" lang="fa" data-var-text="label1">فروردین</span
+          ><span class="track"
+            ><span id="bar-chart-fill-1" class="fill" style="width: 40%"></span></span
+          ><span class="bar-value" dir="rtl" lang="fa" data-var-text="valueText1">۴۰</span></span
+        >
+        <span class="bar-row"
+          ><span class="bar-label" dir="rtl" lang="fa" data-var-text="label2">اردیبهشت</span
+          ><span class="track"
+            ><span id="bar-chart-fill-2" class="fill" style="width: 75%"></span></span
+          ><span class="bar-value" dir="rtl" lang="fa" data-var-text="valueText2">۷۵</span></span
+        >
+        <span class="bar-row"
+          ><span class="bar-label" dir="rtl" lang="fa" data-var-text="label3">خرداد</span
+          ><span class="track"
+            ><span id="bar-chart-fill-3" class="fill fill-accent" style="width: 100%"></span></span
+          ><span class="bar-value" dir="rtl" lang="fa" data-var-text="valueText3">۱۰۰</span></span
+        >
+      </div>
+    </div>
+    <script>
+      // Standalone blocks keep their authored fallback values. When the
+      // composition generator mounts a block under the Cutroom runtime,
+      // the cue variables in window.__CUTROOM__.vars replace the fallbacks,
+      // so the same file previews and renders identically.
+      const value1Value = window.__CUTROOM__?.vars?.value1;
+      if (typeof value1Value === 'number') {
+        const clamped = Math.max(0, Math.min(100, value1Value));
+        document.getElementById('bar-chart-fill-1').style.width = clamped + '%';
+      }
+      const value2Value = window.__CUTROOM__?.vars?.value2;
+      if (typeof value2Value === 'number') {
+        const clamped = Math.max(0, Math.min(100, value2Value));
+        document.getElementById('bar-chart-fill-2').style.width = clamped + '%';
+      }
+      const value3Value = window.__CUTROOM__?.vars?.value3;
+      if (typeof value3Value === 'number') {
+        const clamped = Math.max(0, Math.min(100, value3Value));
+        document.getElementById('bar-chart-fill-3').style.width = clamped + '%';
+      }
+      window.__timelines = window.__timelines || {};
+      window.__timelines['registry-bar-chart'] = { duration: () => 6 };
+    </script>
+  </body>
+</html>

@@ -1,0 +1,124 @@
+<!doctype html>
+<html
+  lang="fa"
+  data-composition-variables='[{"id": "title", "type": "string", "label": "Card title.", "default": "سه گام ساده"}, {"id": "step1", "type": "string", "label": "First step text.", "default": "هدف را مشخص کن"}, {"id": "step2", "type": "string", "label": "Second step text.", "default": "برنامه بچین"}, {"id": "step3", "type": "string", "label": "Third step text.", "default": "هر روز تمرین کن"}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Regular.ttf') format('truetype');
+        font-weight: 400;
+      }
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Bold.ttf') format('truetype');
+        font-weight: 700;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      body {
+        font-family: 'Vazirmatn', sans-serif;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      .card {
+        position: absolute;
+        top: 600px;
+        right: 72px;
+        left: 72px;
+        background: #ffffff;
+        border-radius: 28px;
+        padding: 38px 42px 44px;
+        box-shadow: 0 18px 48px rgba(15, 17, 21, 0.28);
+      }
+      .title {
+        display: block;
+        font-size: 42px;
+        font-weight: 700;
+        line-height: 1.5;
+        color: #111827;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        margin-top: 26px;
+      }
+      .badge {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 62px;
+        height: 62px;
+        flex-shrink: 0;
+        border-radius: 50%;
+        background: #2563eb;
+        color: #ffffff;
+        font-size: 34px;
+        font-weight: 700;
+      }
+      .step {
+        font-size: 36px;
+        line-height: 1.55;
+        color: #111827;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="registry-steps-row"
+      data-start="0"
+      data-duration="6"
+      data-width="1080"
+      data-height="1920"
+    >
+      <div
+        id="steps-row-card"
+        class="clip card"
+        data-start="0"
+        data-duration="6"
+        data-track-index="1"
+      >
+        <span class="title" dir="rtl" lang="fa" data-var-text="title">سه گام ساده</span>
+        <span class="row"
+          ><span class="badge" dir="rtl" lang="fa">۱</span
+          ><span class="step" dir="rtl" lang="fa" data-var-text="step1">هدف را مشخص کن</span></span
+        >
+        <span class="row"
+          ><span class="badge" dir="rtl" lang="fa">۲</span
+          ><span class="step" dir="rtl" lang="fa" data-var-text="step2">برنامه بچین</span></span
+        >
+        <span class="row"
+          ><span class="badge" dir="rtl" lang="fa">۳</span
+          ><span class="step" dir="rtl" lang="fa" data-var-text="step3">هر روز تمرین کن</span></span
+        >
+      </div>
+    </div>
+    <script>
+      // Standalone blocks keep their authored fallback values. When the
+      // composition generator mounts a block under the Cutroom runtime,
+      // the cue variables in window.__CUTROOM__.vars replace the fallbacks,
+      // so the same file previews and renders identically.
+      window.__timelines = window.__timelines || {};
+      window.__timelines['registry-steps-row'] = { duration: () => 6 };
+    </script>
+  </body>
+</html>

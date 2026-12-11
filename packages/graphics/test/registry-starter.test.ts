@@ -54,10 +54,7 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
  * @returns The discovered registry starter blocks, sorted by name.
  */
 function discoverStarterBlocks() {
-  const discovered = discoverBlocks(
-    { builtinBlocksDir: join(REPO_ROOT, 'blocks') },
-    {},
-  );
+  const discovered = discoverBlocks({ builtinBlocksDir: join(REPO_ROOT, 'blocks') }, {});
   expect(discovered.findings).toEqual([]);
   const starterBlocks = discovered.blocks.filter((block) => block.name.startsWith('registry/'));
   // Guarding on the count keeps every caller test from passing vacuously

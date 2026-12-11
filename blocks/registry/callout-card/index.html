@@ -1,0 +1,102 @@
+<!doctype html>
+<html
+  lang="fa"
+  data-composition-variables='[{"id": "label", "type": "string", "label": "Small label chip above the statement.", "default": "نکته کلیدی"}, {"id": "text", "type": "string", "label": "The statement shown large.", "default": "هر ایده خوب، یک بار تمرین واقعی می‌خواهد"}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Regular.ttf') format('truetype');
+        font-weight: 400;
+      }
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Bold.ttf') format('truetype');
+        font-weight: 700;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      body {
+        font-family: 'Vazirmatn', sans-serif;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      .card {
+        position: absolute;
+        top: 640px;
+        right: 72px;
+        left: 72px;
+        background: #111827;
+        border-radius: 28px;
+        border-right: 14px solid #ff5a36;
+        padding: 38px 42px 46px;
+        box-shadow: 0 18px 48px rgba(15, 17, 21, 0.35);
+      }
+      .label {
+        display: inline-block;
+        background: #ff5a36;
+        color: #ffffff;
+        font-size: 27px;
+        font-weight: 700;
+        border-radius: 999px;
+        padding: 7px 24px 9px;
+      }
+      .text {
+        display: block;
+        margin-top: 20px;
+        font-size: 52px;
+        font-weight: 700;
+        line-height: 1.55;
+        color: #ffffff;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="registry-callout-card"
+      data-start="0"
+      data-duration="5"
+      data-width="1080"
+      data-height="1920"
+    >
+      <div
+        id="callout-card-card"
+        class="clip card"
+        data-start="0"
+        data-duration="5"
+        data-track-index="1"
+      >
+        <span class="label" dir="rtl" lang="fa" data-var-text="label">نکته کلیدی</span>
+        <span class="text" dir="rtl" lang="fa" data-var-text="text"
+          >هر ایده خوب، یک بار تمرین واقعی می‌خواهد</span
+        >
+      </div>
+    </div>
+    <script>
+      // Standalone blocks keep their authored fallback values. When the
+      // composition generator mounts a block under the Cutroom runtime,
+      // the cue variables in window.__CUTROOM__.vars replace the fallbacks,
+      // so the same file previews and renders identically.
+      window.__timelines = window.__timelines || {};
+      window.__timelines['registry-callout-card'] = { duration: () => 5 };
+    </script>
+  </body>
+</html>

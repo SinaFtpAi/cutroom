@@ -1,0 +1,22 @@
+version: 1
+name: registry/subscribe-cta
+description: 'Subscribe call to action: channel avatar initial, channel name, member count, and a button.'
+layer: [front]
+duration: { min_s: 0.6, default: 4 }
+variables:
+  - { id: channel, type: string, default: 'سینا کریمی', description: 'Channel name.' }
+  - {
+      id: initial,
+      type: string,
+      default: 'س',
+      description: 'Single letter shown in the avatar circle.',
+    }
+  - {
+      id: subs,
+      type: string,
+      default: '۱۲۰هزار عضو',
+      description: 'Member count line in Persian digits.',
+    }
+  - { id: buttonText, type: string, default: 'عضویت', description: 'Button label.' }
+safe_zone: true
+composition: index.html

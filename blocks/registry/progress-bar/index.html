@@ -1,0 +1,122 @@
+<!doctype html>
+<html
+  lang="fa"
+  data-composition-variables='[{"id": "label", "type": "string", "label": "Label at the start of the bar.", "default": "پیشرفت دوره"}, {"id": "percentText", "type": "string", "label": "Percentage shown at the end of the bar, in Persian digits.", "default": "۷۰٪"}, {"id": "percent", "type": "number", "label": "Bar fill, from 0 to 100.", "default": 70}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Regular.ttf') format('truetype');
+        font-weight: 400;
+      }
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Bold.ttf') format('truetype');
+        font-weight: 700;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      body {
+        font-family: 'Vazirmatn', sans-serif;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      .wrap {
+        position: absolute;
+        top: 150px;
+        right: 72px;
+        left: 72px;
+        background: rgba(17, 24, 39, 0.88);
+        border-radius: 24px;
+        padding: 26px 34px 30px;
+      }
+      .row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+      }
+      .label {
+        font-size: 34px;
+        font-weight: 700;
+        color: #ffffff;
+      }
+      .percent-text {
+        font-size: 34px;
+        font-weight: 700;
+        color: #ffb199;
+      }
+      .track {
+        display: block;
+        height: 16px;
+        margin-top: 18px;
+        border-radius: 8px;
+        background: #374151;
+        overflow: hidden;
+      }
+      .fill {
+        display: block;
+        height: 100%;
+        border-radius: 8px;
+        background: #ff5a36;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="registry-progress-bar"
+      data-start="0"
+      data-duration="5"
+      data-width="1080"
+      data-height="1920"
+    >
+      <div
+        id="progress-bar-wrap"
+        class="clip wrap"
+        data-start="0"
+        data-duration="5"
+        data-track-index="1"
+      >
+        <span class="row"
+          ><span class="label" dir="rtl" lang="fa" data-var-text="label">پیشرفت دوره</span
+          ><span class="percent-text" dir="rtl" lang="fa" data-var-text="percentText"
+            >۷۰٪</span
+          ></span
+        >
+        <span class="track"
+          ><span id="progress-bar-fill" class="fill" style="width: 70%"></span
+        ></span>
+      </div>
+    </div>
+    <script>
+      // Standalone blocks keep their authored fallback values. When the
+      // composition generator mounts a block under the Cutroom runtime,
+      // the cue variables in window.__CUTROOM__.vars replace the fallbacks,
+      // so the same file previews and renders identically.
+      const percentValue = window.__CUTROOM__?.vars?.percent;
+      if (typeof percentValue === 'number') {
+        const clamped = Math.max(0, Math.min(100, percentValue));
+        document.getElementById('progress-bar-fill').style.width = clamped + '%';
+      }
+      window.__timelines = window.__timelines || {};
+      window.__timelines['registry-progress-bar'] = { duration: () => 5 };
+    </script>
+  </body>
+</html>

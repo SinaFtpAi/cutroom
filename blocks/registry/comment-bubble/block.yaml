@@ -1,0 +1,28 @@
+version: 1
+name: registry/comment-bubble
+description: 'Social comment bubble with an initial avatar, author, time, text, and a like count.'
+layer: [front]
+duration: { min_s: 0.6, default: 5 }
+variables:
+  - { id: author, type: string, default: 'علی رضایی', description: 'Comment author name.' }
+  - {
+      id: initial,
+      type: string,
+      default: 'ع',
+      description: 'Single letter shown in the avatar circle.',
+    }
+  - {
+      id: time,
+      type: string,
+      default: '۲ ساعت پیش',
+      description: 'Relative time line under the author.',
+    }
+  - {
+      id: text,
+      type: string,
+      default: 'این دقیقاً همان چیزی بود که دنبالش بودم',
+      description: 'Comment text.',
+    }
+  - { id: likes, type: string, default: '۲۴۰', description: 'Like count in Persian digits.' }
+safe_zone: true
+composition: index.html

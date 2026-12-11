@@ -1,0 +1,107 @@
+<!doctype html>
+<html
+  lang="fa"
+  data-composition-variables='[{"id": "text", "type": "string", "label": "The quotation text.", "default": "موفقیت از جایی شروع می‌شود که بهانه‌ها تمام می‌شوند"}, {"id": "speaker", "type": "string", "label": "Speaker name under the quotation.", "default": "سینا کریمی"}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Regular.ttf') format('truetype');
+        font-weight: 400;
+      }
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Bold.ttf') format('truetype');
+        font-weight: 700;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      body {
+        font-family: 'Vazirmatn', sans-serif;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      .card {
+        position: absolute;
+        top: 600px;
+        right: 72px;
+        left: 72px;
+        background: #fff7ed;
+        border-radius: 28px;
+        padding: 40px 44px 46px;
+        box-shadow: 0 18px 48px rgba(15, 17, 21, 0.22);
+      }
+      .mark {
+        display: block;
+        font-size: 110px;
+        font-weight: 700;
+        line-height: 0.9;
+        color: #ff5a36;
+      }
+      .text {
+        display: block;
+        margin-top: 6px;
+        font-size: 48px;
+        font-weight: 700;
+        line-height: 1.6;
+        color: #111827;
+      }
+      .speaker {
+        display: block;
+        margin-top: 22px;
+        font-size: 30px;
+        line-height: 1.5;
+        color: #9a3412;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="registry-quote-card"
+      data-start="0"
+      data-duration="5"
+      data-width="1080"
+      data-height="1920"
+    >
+      <div
+        id="quote-card-card"
+        class="clip card"
+        data-start="0"
+        data-duration="5"
+        data-track-index="1"
+      >
+        <span class="mark" aria-hidden="true">“</span>
+        <span class="text" dir="rtl" lang="fa" data-var-text="text"
+          >موفقیت از جایی شروع می‌شود که بهانه‌ها تمام می‌شوند</span
+        >
+        <span class="speaker" dir="rtl" lang="fa" data-var-text="speaker">سینا کریمی</span>
+      </div>
+    </div>
+    <script>
+      // Standalone blocks keep their authored fallback values. When the
+      // composition generator mounts a block under the Cutroom runtime,
+      // the cue variables in window.__CUTROOM__.vars replace the fallbacks,
+      // so the same file previews and renders identically.
+      window.__timelines = window.__timelines || {};
+      window.__timelines['registry-quote-card'] = { duration: () => 5 };
+    </script>
+  </body>
+</html>

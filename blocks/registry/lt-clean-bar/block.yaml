@@ -1,0 +1,21 @@
+version: 1
+name: registry/lt-clean-bar
+description: 'Minimal white lower third with an accent tab: speaker name and role over a talking head.'
+layer: [front]
+duration: { min_s: 0.6, default: 4 }
+variables:
+  - {
+      id: name,
+      type: string,
+      default: 'سینا کریمی',
+      description: 'Speaker name shown in the lower third.',
+    }
+  - {
+      id: role,
+      type: string,
+      default: 'مجری و سازنده محتوا',
+      description: 'Speaker role shown under the name.',
+    }
+  - { id: accent, type: color, default: '#ff5a36', description: 'Accent tab color.' }
+safe_zone: true
+composition: index.html

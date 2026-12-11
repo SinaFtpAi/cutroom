@@ -1,0 +1,20 @@
+version: 1
+name: registry/lt-dark-card
+description: 'Dark lower-third card with an accent underline: speaker name and role on bright footage.'
+layer: [front]
+duration: { min_s: 0.6, default: 4 }
+variables:
+  - {
+      id: name,
+      type: string,
+      default: 'مریم احمدی',
+      description: 'Speaker name shown in the lower third.',
+    }
+  - {
+      id: role,
+      type: string,
+      default: 'پژوهشگر حافظه و یادگیری',
+      description: 'Speaker role shown under the name.',
+    }
+safe_zone: true
+composition: index.html

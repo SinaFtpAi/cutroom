@@ -1,0 +1,138 @@
+<!doctype html>
+<html
+  lang="fa"
+  data-composition-variables='[{"id": "author", "type": "string", "label": "Comment author name.", "default": "علی رضایی"}, {"id": "initial", "type": "string", "label": "Single letter shown in the avatar circle.", "default": "ع"}, {"id": "time", "type": "string", "label": "Relative time line under the author.", "default": "۲ ساعت پیش"}, {"id": "text", "type": "string", "label": "Comment text.", "default": "این دقیقاً همان چیزی بود که دنبالش بودم"}, {"id": "likes", "type": "string", "label": "Like count in Persian digits.", "default": "۲۴۰"}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Regular.ttf') format('truetype');
+        font-weight: 400;
+      }
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Bold.ttf') format('truetype');
+        font-weight: 700;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      body {
+        font-family: 'Vazirmatn', sans-serif;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      .card {
+        position: absolute;
+        right: 72px;
+        bottom: 320px;
+        left: 72px;
+        background: #ffffff;
+        border-radius: 30px;
+        padding: 32px 36px 36px;
+        box-shadow: 0 18px 48px rgba(15, 17, 21, 0.28);
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+      }
+      .avatar {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 84px;
+        height: 84px;
+        flex-shrink: 0;
+        border-radius: 50%;
+        background: #2563eb;
+        color: #ffffff;
+        font-size: 42px;
+        font-weight: 700;
+      }
+      .author {
+        display: block;
+        font-size: 34px;
+        font-weight: 700;
+        line-height: 1.4;
+        color: #111827;
+      }
+      .time {
+        display: block;
+        font-size: 26px;
+        line-height: 1.4;
+        color: #6b7280;
+      }
+      .text {
+        display: block;
+        margin-top: 18px;
+        font-size: 38px;
+        line-height: 1.6;
+        color: #111827;
+      }
+      .likes {
+        display: block;
+        margin-top: 14px;
+        font-size: 28px;
+        line-height: 1.5;
+        color: #dc2626;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="registry-comment-bubble"
+      data-start="0"
+      data-duration="5"
+      data-width="1080"
+      data-height="1920"
+    >
+      <div
+        id="comment-bubble-card"
+        class="clip card"
+        data-start="0"
+        data-duration="5"
+        data-track-index="1"
+      >
+        <span class="head"
+          ><span class="avatar"><span dir="rtl" lang="fa" data-var-text="initial">ع</span></span
+          ><span
+            ><span class="author" dir="rtl" lang="fa" data-var-text="author">علی رضایی</span
+            ><span class="time" dir="rtl" lang="fa" data-var-text="time">۲ ساعت پیش</span></span
+          ></span
+        >
+        <span class="text" dir="rtl" lang="fa" data-var-text="text"
+          >این دقیقاً همان چیزی بود که دنبالش بودم</span
+        >
+        <span class="likes" dir="rtl" lang="fa"
+          ><span aria-hidden="true">♥ </span><span data-var-text="likes">۲۴۰</span></span
+        >
+      </div>
+    </div>
+    <script>
+      // Standalone blocks keep their authored fallback values. When the
+      // composition generator mounts a block under the Cutroom runtime,
+      // the cue variables in window.__CUTROOM__.vars replace the fallbacks,
+      // so the same file previews and renders identically.
+      window.__timelines = window.__timelines || {};
+      window.__timelines['registry-comment-bubble'] = { duration: () => 5 };
+    </script>
+  </body>
+</html>
