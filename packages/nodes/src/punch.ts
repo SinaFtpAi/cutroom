@@ -676,6 +676,11 @@ export function buildPunchArgs(options: BuildPunchArgsOptions): string[] {
   // The graph: one decode, one trimmed branch per shot, then concat in
   // shot order. Labels are numbered by shot so the graph stays readable
   // in failure output.
+  // TODO(#P3.09|lane-b): branches at different zooms can carry
+  // different SARs into concat, which refuses them; normalize branch
+  // SAR (e.g. setsar=1) in the shot chain before concat. Found by the
+  // P3.08 story pipeline test, which punches at a uniform zoom until
+  // this lands (task P3.08 review, finding 6).
   const graphParts: string[] = [];
   if (chains.length === 1) {
     const onlyChain = chains[0] ?? '';

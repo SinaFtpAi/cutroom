@@ -598,8 +598,14 @@ export function parseLoudnormMeasurement(lines: readonly string[]): LoudnormMeas
   const report = parsedJson as Record<string, unknown>;
   const readValue = (field: string): number => {
     const raw = report[field];
+    // A blank string is missing data, not zero: Number('') === 0 would
+    // silently master to a bogus measurement (task P3.08 review fix).
     const value =
-      typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : Number.NaN;
+      typeof raw === 'number'
+        ? raw
+        : typeof raw === 'string' && raw.trim() !== ''
+          ? Number(raw)
+          : Number.NaN;
     if (!Number.isFinite(value)) {
       throw loudnormReportFailure(
         `Loudnorm measurement field "${field}" is missing or not finite (got ${String(raw)}).`,

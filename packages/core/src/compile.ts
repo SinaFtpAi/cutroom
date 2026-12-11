@@ -30,6 +30,66 @@ export type { CompileShapeEntry } from './compile/story.js';
 export const COMPILE_ERROR_CODE = 'CR-E4601' as const;
 
 /**
+ * Story voice highpass cutoff in hertz (task P3.08): the Siavash story
+ * audio chain runs `highpass=f=80` on every shot (Studio build.py). This
+ * is the voice-chain cutoff, not the preset music-bed highpass. Named
+ * here because core cannot import `@cutroom/nodes`, where the node
+ * carries the same value as its default: both spellings cite the same
+ * build.py source so they cannot drift silently (task P3.08 review,
+ * finding 9).
+ */
+const STORY_VOICE_HIGHPASS_HZ = 80;
+
+/**
+ * Per-shot fade-in duration in seconds (task P3.08): the build.py
+ * `afade=t=in:d=0.02` ending every story shot's start. See
+ * {@link STORY_VOICE_HIGHPASS_HZ} for why the value is named in core.
+ */
+const STORY_SHOT_FADE_IN_SECONDS = 0.02;
+
+/**
+ * Per-shot fade-out duration in seconds (task P3.08): the build.py
+ * `afade=t=out:d=0.04` ending every story shot. See
+ * {@link STORY_VOICE_HIGHPASS_HZ} for why the value is named in core.
+ */
+const STORY_SHOT_FADE_OUT_SECONDS = 0.04;
+
+/**
+ * Loudness range of the story master in LU (task P3.08): the Studio
+ * master form (`loudnorm I=-14:TP=-1.5:LRA=11`, system/studio mix rule)
+ * the base story preset's `sound.master` loudness values pair with.
+ * The preset carries no LRA key, so the compiler supplies this named
+ * constant instead of a bare literal that could drift from the node
+ * default (task P3.08 review, finding 9).
+ */
+const STORY_MASTER_LOUDNESS_RANGE_LU = 11;
+
+/**
+ * Integrated-loudness bounds of the `audio-chain` node schema in LUFS:
+ * the preset master fields are unbounded numbers, so compile refuses
+ * values outside the range the node accepts instead of emitting
+ * params that fail CR-E3003 after the upstream work (task P3.08
+ * review, finding 5). Bounds mirror `LoudnessParamsSchema` in
+ * `@cutroom/nodes` (core cannot import nodes).
+ */
+const AUDIO_CHAIN_MIN_LUFS = -70;
+const AUDIO_CHAIN_MAX_LUFS = -5;
+
+/**
+ * True-peak bounds of the `audio-chain` node schema in dBTP; see
+ * {@link AUDIO_CHAIN_MIN_LUFS} for why compile mirrors them.
+ */
+const AUDIO_CHAIN_MIN_TRUE_PEAK_DB = -9;
+const AUDIO_CHAIN_MAX_TRUE_PEAK_DB = 0;
+
+/**
+ * Limiter ceiling bounds of the `audio-chain` node schema as a linear
+ * gain; see {@link AUDIO_CHAIN_MIN_LUFS} for why compile mirrors them.
+ */
+const AUDIO_CHAIN_MIN_LIMITER = 0.0625;
+const AUDIO_CHAIN_MAX_LIMITER = 1;
+
+/**
  * Options for {@link compile}.
  */
 export interface CompileOptions {
@@ -310,7 +370,13 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
   // TODO(#P3.09|lane-b): rewire these planned ports to the real video
   // ports and wire `captionsAss` from the captions node output; fix
   // when P3.09 run wiring lands multi-input compiler chains (the
-  // same deferred rewire the cut-plan TODO above records).
+  // same deferred rewire the cut-plan TODO above records). That
+  // rewire must also recompute the audio-chain `shots` params from
+  // the measured cut-plan timeline the node receives at run time:
+  // the compiler tiles the declared spans here, and measured edges
+  // supersede them, so a compiled story refuses in `resolveShots`
+  // until run wiring substitutes measured spans (task P3.08 review,
+  // finding 3; root acceptance of this deferral is still open).
   'audio-chain': {
     input: { name: 'audio', type: 'audio' },
     output: { name: 'audio', type: 'audio' },
@@ -946,12 +1012,18 @@ function durationToFrames(seconds: number, rate: Rate): number {
  *   Their shots are strictly increasing by construction:
  *   `compileSegment` refuses unsorted or same-frame shots (task P3.08
  *   review, finding 4), so the boundaries below always tile.
+ * @param rate - Timeline rate, for the fade-fit check below.
  * @returns Shot spans tiling the declared timeline from frame 0.
  * @throws {CutroomError} `CR-E4601` at `segments[i]` when a segment's
- *   skips trim it to nothing.
+ *   skips trim it to nothing, and at the boundary that starts a span
+ *   (`segments[i]` or `segments[i].shots[j].at`) when the span cannot
+ *   hold both per-shot fades, mirroring the node's `resolveShots`
+ *   refusal at compile time instead of after the upstream work
+ *   (task P3.08 review, finding 5).
  */
 function declaredAudioShots(
   compiledSegments: readonly CompiledSegment[],
+  rate: Rate,
 ): { startFrame: number; endFrame: number }[] {
   const shots: { startFrame: number; endFrame: number }[] = [];
   let timelineFrame = 0;
@@ -966,18 +1038,53 @@ function declaredAudioShots(
         { segment: segment.id },
       );
     }
-    const boundaries = [effectiveStartFrame];
-    for (const shot of segment.shots) {
+    // Each boundary carries the key path of the edit value that starts
+    // the following span, so a fade-fit refusal names the shot to fix.
+    const boundaries: { frame: number; keyPath: string }[] = [
+      { frame: effectiveStartFrame, keyPath: `segments[${String(segmentIndex)}]` },
+    ];
+    segment.shots.forEach((shot, shotIndex) => {
       if (shot.startFrame > effectiveStartFrame && shot.startFrame < effectiveEndFrame) {
-        boundaries.push(shot.startFrame);
+        boundaries.push({
+          frame: shot.startFrame,
+          keyPath: `segments[${String(segmentIndex)}].shots[${String(shotIndex)}].at`,
+        });
       }
-    }
-    boundaries.push(effectiveEndFrame);
+    });
+    boundaries.push({
+      frame: effectiveEndFrame,
+      keyPath: `segments[${String(segmentIndex)}].out`,
+    });
     for (let boundaryIndex = 0; boundaryIndex + 1 < boundaries.length; boundaryIndex += 1) {
-      const spanStartFrame =
-        (boundaries[boundaryIndex] ?? effectiveStartFrame) - effectiveStartFrame;
-      const spanEndFrame =
-        (boundaries[boundaryIndex + 1] ?? effectiveEndFrame) - effectiveStartFrame;
+      const startBoundary = boundaries[boundaryIndex] ?? {
+        frame: effectiveStartFrame,
+        keyPath: `segments[${String(segmentIndex)}]`,
+      };
+      const endBoundary = boundaries[boundaryIndex + 1] ?? {
+        frame: effectiveEndFrame,
+        keyPath: `segments[${String(segmentIndex)}].out`,
+      };
+      const spanStartFrame = startBoundary.frame - effectiveStartFrame;
+      const spanEndFrame = endBoundary.frame - effectiveStartFrame;
+      // The node refuses a shot shorter than its two fades combined
+      // (the fades would overlap on the same audio); refuse here at
+      // the span's starting key path for the same reason.
+      const spanSeconds = ((spanEndFrame - spanStartFrame) * rate.den) / rate.num;
+      if (STORY_SHOT_FADE_IN_SECONDS + STORY_SHOT_FADE_OUT_SECONDS > spanSeconds) {
+        throw compileError(
+          `Shot span of ${String(spanEndFrame - spanStartFrame)} frames (${String(spanSeconds)} s) in segment "${segment.id}" cannot hold the ${String(STORY_SHOT_FADE_IN_SECONDS)} s fade in and ${String(STORY_SHOT_FADE_OUT_SECONDS)} s fade out.`,
+          'Lengthen the shot, or remove the shot boundary that starts this span.',
+          startBoundary.keyPath,
+          {
+            segment: segment.id,
+            startFrame: startBoundary.frame,
+            endFrame: endBoundary.frame,
+            shotSeconds: spanSeconds,
+            fadeInSeconds: STORY_SHOT_FADE_IN_SECONDS,
+            fadeOutSeconds: STORY_SHOT_FADE_OUT_SECONDS,
+          },
+        );
+      }
       shots.push({
         startFrame: timelineFrame + spanStartFrame,
         endFrame: timelineFrame + spanEndFrame,
@@ -1205,7 +1312,7 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
           gainDb: effect.gain_db,
         })),
       };
-    case 'audio-chain':
+    case 'audio-chain': {
       // The story voice chain values of task P3.08 (highpass 80 Hz,
       // per-shot fades 0.02 s in and 0.04 s out) are node defaults, not
       // preset keys: the preset `sound.bed.highpass_hz` is the music
@@ -1214,19 +1321,64 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       // segment-and-shot tiling (see declaredAudioShots): measured
       // cut edges supersede them at run wiring, and the node refuses
       // spans that do not tile its input.
+      //
+      // The preset master fields are unbounded numbers, but the node
+      // schema bounds them: refuse out-of-range values here at their
+      // `sound.master.*` key paths instead of failing after the
+      // upstream work (task P3.08 review, finding 5).
+      const masterBounds: readonly {
+        value: number;
+        min: number;
+        max: number;
+        keyPath: string;
+        unit: string;
+      }[] = [
+        {
+          value: master.lufs,
+          min: AUDIO_CHAIN_MIN_LUFS,
+          max: AUDIO_CHAIN_MAX_LUFS,
+          keyPath: 'sound.master.lufs',
+          unit: 'LUFS',
+        },
+        {
+          value: master.true_peak,
+          min: AUDIO_CHAIN_MIN_TRUE_PEAK_DB,
+          max: AUDIO_CHAIN_MAX_TRUE_PEAK_DB,
+          keyPath: 'sound.master.true_peak',
+          unit: 'dBTP',
+        },
+        {
+          value: master.limiter,
+          min: AUDIO_CHAIN_MIN_LIMITER,
+          max: AUDIO_CHAIN_MAX_LIMITER,
+          keyPath: 'sound.master.limiter',
+          unit: 'linear gain',
+        },
+      ];
+      for (const bound of masterBounds) {
+        if (bound.value < bound.min || bound.value > bound.max) {
+          throw compileError(
+            `Preset master value ${String(bound.value)} (${bound.unit}) at ${bound.keyPath} is outside the audio-chain range ${String(bound.min)}..${String(bound.max)}.`,
+            `Set ${bound.keyPath} in the preset to a value between ${String(bound.min)} and ${String(bound.max)}.`,
+            bound.keyPath,
+            { value: bound.value, min: bound.min, max: bound.max },
+          );
+        }
+      }
       return {
         rate: rateParam,
-        highpassHz: 80,
-        fadeInSeconds: 0.02,
-        fadeOutSeconds: 0.04,
+        highpassHz: STORY_VOICE_HIGHPASS_HZ,
+        fadeInSeconds: STORY_SHOT_FADE_IN_SECONDS,
+        fadeOutSeconds: STORY_SHOT_FADE_OUT_SECONDS,
         loudness: {
           integratedLufs: master.lufs,
           truePeakDb: master.true_peak,
-          loudnessRange: 11,
+          loudnessRange: STORY_MASTER_LOUDNESS_RANGE_LU,
         },
         limiter: { limit: master.limiter },
-        shots: declaredAudioShots(compiledSegments),
+        shots: declaredAudioShots(compiledSegments, rate),
       };
+    }
     case 'mix':
       return { rate: rateParam };
     case 'loudness':
@@ -1266,7 +1418,7 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       ) {
         throw compileError(
           'The libass caption engine needs a fonts directory to burn captions at the final encode.',
-          'Pass fontsDir (the install assets/fonts folder) to compile(), or set captions.engine to hyperframes in the preset.',
+          'Run the edit through cutroom lint, plan or run, which pass the install assets/fonts folder automatically, or set captions.engine to hyperframes in the preset.',
           'captions.engine',
           { captionsEngine: captions.engine },
         );

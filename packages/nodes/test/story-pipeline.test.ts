@@ -22,6 +22,11 @@ import { IngestParamsSchema, ingestNode } from '../src/ingest.js';
 import { OverlayParamsSchema, overlayNode } from '../src/overlay.js';
 import { PunchParamsSchema, punchNode } from '../src/punch.js';
 import { TranscribeParamsSchema, createTranscribeNode } from '../src/transcribe.js';
+// Test-only relative import (the house precedent in
+// `packages/render/test/story-captions.test.ts`): `@cutroom/nodes` has
+// no `@cutroom/text` dependency, and only this test needs the real ASS
+// generator (task P3.08 review, finding 6).
+import { buildAssScript } from '../../text/src/ass.js';
 
 /**
  * End-to-end synthetic story pipeline test (task P3.08): generated
@@ -412,11 +417,14 @@ describe('story pipeline (P3.08)', () => {
     const cutVideo = join(scratchDir, 'cut.mp4');
     materializeCut(ingested.video.path, cutVideo, report);
     const midFrame = Math.floor(firstDuration / 2);
-    // One zoom for every shot: punch crop branches with different
-    // zooms carry different SARs into its concat (upstream punch
-    // behaviour, recorded in the P3.08 report), so the pipeline test
-    // punches uniformly and leaves per-shot zoom geometry to the
-    // punch unit tests.
+    // One zoom for every shot, deliberately: punch branches with
+    // different zooms carry different SARs into its concat and refuse.
+    // TODO(#P3.09|lane-b): fix the punch per-shot zoom SAR concat bug
+    // (normalize branch SAR, e.g. setsar=1, before concat in
+    // `packages/nodes/src/punch.ts`) when P3.09 run wiring executes
+    // per-shot punch geometry end to end; until then this test punches
+    // uniformly and per-shot zoom stays covered only by punch unit
+    // tests (task P3.08 review, finding 6).
     const shots = [
       { startFrame: 0, endFrame: midFrame, zoom: 1.1 },
       { startFrame: midFrame, endFrame: cutFrame, zoom: 1.1 },
@@ -473,29 +481,40 @@ describe('story pipeline (P3.08)', () => {
       ),
     );
 
-    // Libass captions for the whole timeline, burned by encode-final.
-    const totalSeconds = totalFrames / VIDEO_FPS;
+    // Libass captions for the whole timeline, generated through the
+    // real `@cutroom/text` ASS builder (task P3.08 review, finding 6)
+    // and burned by encode-final. The hyperframes caption path has no
+    // executing node yet, so this test pins only the libass burn.
     const assPath = join(scratchDir, 'captions.ass');
-    writeFileSync(
-      assPath,
+    const assScript = buildAssScript(
       [
-        '[Script Info]',
-        'Title: story pipeline captions',
-        'ScriptType: v4.00+',
-        'PlayResX: 320',
-        'PlayResY: 240',
-        '',
-        '[V4+ Styles]',
-        'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-        'Style: Default,DejaVu Sans,28,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,20,1',
-        '',
-        '[Events]',
-        'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
-        `Dialogue: 0,0:00:00.00,0:00:${totalSeconds.toFixed(2).padStart(5, '0')},Default,,0,0,0,,TEST`,
-        '',
-      ].join('\n'),
-      'utf8',
+        {
+          segmentId: 'L01',
+          startWordIndex: 0,
+          wordCount: 1,
+          text: 'TEST',
+          highlights: [],
+          range: { start: toFrame(0), end: toFrame(totalFrames) },
+        },
+      ],
+      { num: VIDEO_FPS, den: 1 },
+      {
+        title: 'story pipeline captions',
+        playResX: VIDEO_WIDTH,
+        playResY: VIDEO_HEIGHT,
+        style: {
+          fontName: 'DejaVu Sans',
+          fontSize: 28,
+          borderStyle: 1,
+          outline: 2,
+          marginL: 10,
+          marginR: 10,
+          marginV: 20,
+        },
+      },
     );
+    expect(assScript).toContain('TEST');
+    writeFileSync(assPath, assScript, 'utf8');
     const encoded = await encodeFinalNode.execute(
       makeContext(
         EncodeFinalParamsSchema.parse({
@@ -544,9 +563,9 @@ describe('story pipeline (P3.08)', () => {
     expect(loudness.measuredTruePeakDb).toBeLessThanOrEqual(-1);
 
     // Stills at 0.5 s and around the cut (last frame before, first after).
-    expect(toFrame(15)).toBe(15);
+    const halfSecondFrame = toFrame(Math.round(0.5 * VIDEO_FPS));
     for (const [name, frame] of [
-      ['half-second', 15],
+      ['half-second', halfSecondFrame],
       ['before-cut', cutFrame - 1],
       ['after-cut', cutFrame],
     ] as const) {

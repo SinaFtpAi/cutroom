@@ -359,6 +359,10 @@ function lintEditFile(editFile: string, context: CommandContext, state: LintStat
   try {
     compile(edit, resolution.resolved, {
       editDir,
+      // The install fonts folder (task P3.08 review, finding 4): a
+      // libass preset needs it to compile at all, and lint runs from
+      // the install checkout, so the folder is repoRoot/assets/fonts.
+      fontsDir: join(context.repoRoot, 'assets', 'fonts'),
       ...(workspaceLoad.ok ? { workspace: { paths: workspaceLoad.workspace.data.paths } } : {}),
     });
   } catch (error) {

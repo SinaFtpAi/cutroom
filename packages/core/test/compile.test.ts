@@ -1035,9 +1035,7 @@ describe('compile declared shape choices', () => {
         },
       },
     };
-    expect(() =>
-      compile(edit, atBounds, { editDir: '/tmp/cutroom-compile-test' }),
-    ).not.toThrow();
+    expect(() => compile(edit, atBounds, { editDir: '/tmp/cutroom-compile-test' })).not.toThrow();
   });
 
   it('refuses a declared shot span too short for the audio fades', () => {
