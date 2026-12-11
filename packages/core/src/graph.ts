@@ -107,6 +107,17 @@ export interface NodeKind<P, O extends Record<string, PortType>> {
   /** True means the run stops here until the gate's file exists. */
   humanGate?: boolean;
   execute(ctx: NodeContext<P>): Promise<Record<keyof O, Asset>>;
+  /**
+   * Extra content hashes, in order, appended to the input-port hashes
+   * in this kind's cache key. A kind whose `execute` reads files that
+   * are named in its params rather than wired in as input assets (the
+   * ingest node's multipart `parts`, for example) must hash every such
+   * file here, so replacing a file at the same path changes the cache
+   * key instead of silently reusing the previous run's output
+   * (R5b P2 finding 5). Absent means the port hashes are the whole
+   * content input to the key.
+   */
+  cacheInputHashes?(params: P, inputs: Record<string, Asset>): Promise<readonly string[]>;
 }
 
 /**
@@ -995,6 +1006,8 @@ export interface NodeCacheSnapshot {
   params: unknown;
   /** Input content hash per input port the previous run used. */
   inputHashes: Record<string, string>;
+  /** Extra content hashes the kind supplied for its cache key, when recorded. */
+  extraInputHashes?: readonly string[] | undefined;
   /** Tool versions the previous run used. */
   tools: Record<string, string>;
 }
@@ -1012,6 +1025,7 @@ export type PlanExplanationReason =
   | { kind: 'kind-version-changed'; previousVersion: string; currentVersion: string }
   | { kind: 'params-changed'; changedParamKeys: string[] }
   | { kind: 'inputs-changed'; changedInputPorts: string[] }
+  | { kind: 'extra-inputs-changed' }
   | { kind: 'tools-changed'; changedToolNames: string[] }
   | { kind: 'ancestor-will-run'; ancestorNodeIds: string[] }
   | { kind: 'unchanged'; cacheKey: string };
@@ -1063,6 +1077,14 @@ export interface ExplainPlanOptions {
    * omitted, tool comparison is skipped.
    */
   tools?: Readonly<Record<string, string>>;
+  /**
+   * Extra cache-input hashes per node id, as a kind's
+   * `cacheInputHashes` hook computes them (this function is pure and
+   * hashes no files itself). When supplied for a node they join the
+   * computed cache key after the port hashes and are compared with
+   * the snapshot's recorded extras; kinds without the hook need none.
+   */
+  extraCacheInputHashes?: Readonly<Record<string, readonly string[]>>;
   /** Nodes forced by `--force`, as a selection reports them. */
   forcedNodeIds?: readonly string[];
 }
@@ -1137,6 +1159,9 @@ function reasonClause(reason: PlanExplanationReason): string {
     }
     case 'inputs-changed': {
       return `input hashes changed (${reason.changedInputPorts.join(', ')})`;
+    }
+    case 'extra-inputs-changed': {
+      return 'extra input hashes changed';
     }
     case 'tools-changed': {
       return `tool versions changed (${reason.changedToolNames.join(', ')})`;
@@ -1232,6 +1257,18 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
           changedInputPorts: [...changedPorts].sort(compareStrings),
         });
       }
+      // Extra hashes cover files named in params (finding 5): only a
+      // change against recorded extras counts, so a snapshot recorded
+      // before extras existed never reports a spurious change.
+      const currentExtraHashes = options.extraCacheInputHashes?.[nodeId];
+      if (
+        currentExtraHashes !== undefined &&
+        previousSnapshot.extraInputHashes !== undefined &&
+        canonicalJson([...currentExtraHashes]) !==
+          canonicalJson([...previousSnapshot.extraInputHashes])
+      ) {
+        reasons.push({ kind: 'extra-inputs-changed' });
+      }
       if (options.tools !== undefined) {
         const changedTools = new Set<string>();
         for (const toolName of new Set([
@@ -1272,12 +1309,14 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
         currentInputHashList.push(portHash);
       }
     }
+    // Extra hashes join after the port hashes, matching the executor.
+    const extraInputHashList = options.extraCacheInputHashes?.[nodeId] ?? [];
     const computedCacheKey = allInputHashesKnown
       ? cacheKey({
           kind: spec.kind,
           kindVersion: kindDefinition.version,
           params: spec.params,
-          inputs: currentInputHashList,
+          inputs: [...currentInputHashList, ...extraInputHashList],
           tools: options.tools ?? previousSnapshot?.tools ?? {},
         })
       : undefined;

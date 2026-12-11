@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, unlink, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
@@ -641,6 +642,77 @@ describe('executor resource guards (P1.10)', () => {
     expect(uncachedOutcome.exitCode).toBe(0);
     expect(deterministicExecutions.count).toBe(3);
     expect(volatileExecutions.count).toBe(4);
+  });
+
+  it('reruns a node when a params-named file changes, via cacheInputHashes (finding 5)', async () => {
+    const executions = { count: 0 };
+    const partPath = join(editDirectory, 'part.bin');
+    writeFileSync(partPath, 'part-version-1');
+    const partsKind: NodeKind<unknown, Record<string, PortType>> = {
+      ...fakeNodeKind(
+        'parts-fake',
+        { source: 'video' },
+        { video: 'video' },
+        { memoryMb: 64 },
+        {
+          executions,
+        },
+      ),
+      deterministic: true,
+      cacheInputHashes: (params: unknown): Promise<readonly string[]> => {
+        const namedPath = (params as { partPath?: string }).partPath ?? '';
+        return Promise.resolve([
+          createHash('sha256').update(readFileSync(namedPath)).digest('hex'),
+        ]);
+      },
+    };
+    const registry = new NodeKindRegistry([partsKind]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'parts-node',
+          kind: 'parts-fake',
+          params: { nodeId: 'parts-node', partPath },
+          inputs: { source: 'source-a' },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const runOptions = {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      cacheRootDir: join(editDirectory, 'cache-root'),
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+    };
+
+    const firstOutcome = await executePlan(plan, runOptions);
+    expect(firstOutcome.exitCode).toBe(0);
+    expect(executions.count).toBe(1);
+
+    // Same params and input hashes: the cache serves the node again.
+    const secondOutcome = await executePlan(plan, runOptions);
+    expect(secondOutcome.exitCode).toBe(0);
+    expect(executions.count).toBe(1);
+    expect(secondOutcome.state.nodes['parts-node']?.cacheKey).toBe(
+      firstOutcome.state.nodes['parts-node']?.cacheKey,
+    );
+
+    // Replacing the params-named file at the same path changes the
+    // extra hash, hence the cache key: the node must run again.
+    writeFileSync(partPath, 'part-version-2');
+    const thirdOutcome = await executePlan(plan, runOptions);
+    expect(thirdOutcome.exitCode).toBe(0);
+    expect(executions.count).toBe(2);
+    expect(thirdOutcome.state.nodes['parts-node']?.cacheKey).not.toBe(
+      firstOutcome.state.nodes['parts-node']?.cacheKey,
+    );
   });
 
   it('fails the run with CR-E4304 and marks the node failed when a node throws', async () => {
@@ -2062,8 +2134,7 @@ describe('file lock edge cases (P1.10)', () => {
       secondAcquire.then((handle) => ({ which: 'second' as const, handle })),
     ]);
     const loserPromise = winner.which === 'first' ? secondAcquire : firstAcquire;
-    // The losing acquirer is still waiting: it never saw an empty file,
-    // so it could not unlink the winner's lock.
+    // The losing acquirer is still waiting on the winner's flock.
     let loserSettled = false;
     void loserPromise.then(() => {
       loserSettled = true;
@@ -2075,13 +2146,17 @@ describe('file lock edge cases (P1.10)', () => {
     await winner.handle.release();
     const loserHandle = await loserPromise;
     await loserHandle.release();
-    expect(existsSync(lockPath)).toBe(false);
+    // The flock protocol never unlinks: the persistent inode stays
+    // for the next contender, on either side of the language boundary.
+    expect(existsSync(lockPath)).toBe(true);
   });
 
-  it('does not release a lock file another holder owns', async () => {
+  it('releases by unlocking, never by unlinking the persistent lock file', async () => {
     const lockPath = join(testDirectory, 'owned-heavy.lock');
     const locks = new FileLocks({ heavyLockPath: lockPath });
     const handle = await locks.acquireHeavy(new AbortController().signal);
+    // An outsider overwriting the diagnostic record cannot forge or
+    // steal the flock: release simply drops it.
     await writeFile(
       lockPath,
       `${JSON.stringify({ pid: process.pid, host: hostname(), token: 'other-token' })}\n`,
@@ -2089,6 +2164,8 @@ describe('file lock edge cases (P1.10)', () => {
     );
     await handle.release();
     expect(existsSync(lockPath)).toBe(true);
+    const reacquired = await locks.acquireHeavy(new AbortController().signal);
+    await reacquired.release();
     await rm(lockPath, { force: true });
   });
 });

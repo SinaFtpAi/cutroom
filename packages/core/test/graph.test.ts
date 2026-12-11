@@ -731,6 +731,53 @@ describe('explainPlan (P1.09)', () => {
     }
   });
 
+  it('tracks extra cache-input hashes: unchanged stays cached with the same key, changed reruns (finding 5)', () => {
+    const specs = sampleSpecs();
+    const previous = previousSnapshots(specs, sampleInputHashes);
+    const ingestSpec = specs.find((spec) => spec.id === 'ingest-a');
+    const ingestSnapshot = previous['ingest-a'];
+    expect(ingestSpec).toBeDefined();
+    expect(ingestSnapshot).toBeDefined();
+    if (ingestSpec === undefined || ingestSnapshot === undefined) {
+      return;
+    }
+    const recordedExtras = ['e'.repeat(64)];
+    ingestSnapshot.extraInputHashes = recordedExtras;
+    // Record the key a run with those extras would have stored:
+    // port hashes in alphabetical port order, then the extras.
+    ingestSnapshot.cacheKey = cacheKey({
+      kind: 'ingest',
+      kindVersion: '1',
+      params: ingestSpec.params,
+      inputs: [sampleInputHashes['ingest-a']?.source ?? '', ...recordedExtras],
+      tools: { ffmpeg: '7.0' },
+    });
+
+    const unchanged = explainPlan(samplePlan(specs), {
+      registry: fakeRegistry(),
+      previous,
+      currentInputHashes: copySampleInputHashes(),
+      tools: { ffmpeg: '7.0' },
+      extraCacheInputHashes: { 'ingest-a': recordedExtras },
+    });
+    const cachedIngest = explanationFor(unchanged, 'ingest-a');
+    expect(cachedIngest.decision).toBe('cached');
+    expect(cachedIngest.cacheKey).toBe(ingestSnapshot.cacheKey);
+
+    const changed = explainPlan(samplePlan(specs), {
+      registry: fakeRegistry(),
+      previous,
+      currentInputHashes: copySampleInputHashes(),
+      tools: { ffmpeg: '7.0' },
+      extraCacheInputHashes: { 'ingest-a': ['f'.repeat(64)] },
+    });
+    const rerunIngest = explanationFor(changed, 'ingest-a');
+    expect(rerunIngest.decision).toBe('will-run');
+    expect(rerunIngest.reasons).toContainEqual({ kind: 'extra-inputs-changed' });
+    expect(rerunIngest.message).toContain('extra input hashes changed');
+    expect(rerunIngest.cacheKey).not.toBe(ingestSnapshot.cacheKey);
+  });
+
   it('reports will-run with no previous result for every node', () => {
     // No tools are passed either: with no snapshot to compare against,
     // the current key is computed with an empty tool set.

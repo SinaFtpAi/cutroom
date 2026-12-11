@@ -3,7 +3,15 @@ import { extname, join } from 'node:path';
 
 import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
 import type { Asset, Frame, NodeContext, NodeKind, PortType, Rate } from '@cutroom/core';
-import { asetpts, concat, isFourKInput, probeMedia, run, setptsForRate } from '@cutroom/media';
+import {
+  asetpts,
+  atrim,
+  concat,
+  isFourKInput,
+  probeMedia,
+  run,
+  setptsForRate,
+} from '@cutroom/media';
 import type { MediaProbe } from '@cutroom/media';
 import { z } from 'zod';
 
@@ -30,6 +38,11 @@ import { DURATION_DECIMALS, hashFileSha256, tempSiblingPath } from './internal/m
  *   matte lesson). Re-timing at the timeline rate keeps the joined
  *   frame count exactly the sum of the parts, which this node verifies
  *   by probing its output before anything is renamed into place.
+ * - Each part's audio is trimmed or padded to that part's
+ *   frame-derived video duration before the concat (R5b P2 finding
+ *   7), so a longer audio tail cannot move the next concat boundary;
+ *   the joined audio duration is verified against the joined picture
+ *   duration the same way.
  *
  * The joined encode is libx264 CRF 12 (the `master` preset quality of
  * `@cutroom/media`) at the `veryfast` preset: measured on this machine,
@@ -54,7 +67,7 @@ export const INGEST_MEMORY_MB = 4096;
  * Version of this node kind; bumped when its output can change, and
  * part of every cache key and of each produced asset's provenance.
  */
-const INGEST_NODE_VERSION = '1' as const;
+const INGEST_NODE_VERSION = '2' as const;
 
 /**
  * A rational frame rate at a params/file boundary, as the compiler's
@@ -182,6 +195,12 @@ export interface BuildIngestConcatArgsOptions {
   rate: Rate;
   /** True when every part carries an audio stream to join. */
   hasAudio: boolean;
+  /**
+   * Frame count per part, in join order. When given (and audio is
+   * joined) each part's audio is trimmed or padded to its
+   * frame-derived duration at `rate` before the concat (finding 7).
+   */
+  partFrameCounts?: readonly number[] | undefined;
   /** Encoder/decoder thread cap for 4K inputs (2), or null when uncapped. */
   threads: number | null;
 }
@@ -249,6 +268,42 @@ export function assertJoinedFrameCount(
 }
 
 /**
+ * Asserts a joined output's audio duration matches its picture
+ * duration within tolerance, throwing CR-E3101 when it does not or
+ * cannot be measured. Exported as the test seam for the guard
+ * `execute` runs on the probed output (finding 7): a correctly
+ * trimmed/padded join lands within a frame of the picture, while an
+ * unconstrained audio tail shifts every later concat boundary.
+ *
+ * @param outputPath - Output path named in the failure.
+ * @param expectedSeconds - Joined picture duration in seconds.
+ * @param actualSeconds - Joined audio duration in seconds, or null.
+ * @param toleranceSeconds - Largest allowed absolute difference.
+ * @throws {CutroomError} CR-E3101 when the durations disagree.
+ */
+export function assertJoinedAudioDuration(
+  outputPath: string,
+  expectedSeconds: number,
+  actualSeconds: number | null,
+  toleranceSeconds: number,
+): void {
+  if (actualSeconds !== null && Math.abs(actualSeconds - expectedSeconds) <= toleranceSeconds) {
+    return;
+  }
+  throw ingestFailure(
+    'CR-E3101',
+    `Joined audio duration mismatch for ${outputPath}: expected ${expectedSeconds.toFixed(DURATION_DECIMALS)} seconds (the joined picture duration), got ${actualSeconds === null ? 'none measurable' : `${actualSeconds.toFixed(DURATION_DECIMALS)} seconds`}.`,
+    'Re-run ingest so each part audio is trimmed or padded to its part picture duration before the join.',
+    {
+      outputPath,
+      expectedDurationSeconds: expectedSeconds,
+      actualDurationSeconds: actualSeconds,
+      toleranceSeconds,
+    },
+  );
+}
+
+/**
  * Builds ffmpeg arguments for the single-part ingest remux: stream
  * copy of the first video (and audio) stream with every metadata tag
  * and chapter stripped, so camera GPS location and take identifiers
@@ -277,7 +332,8 @@ export function buildIngestCopyArgs(options: BuildIngestCopyArgsOptions): string
  * Builds ffmpeg arguments for joining the parts of one source through
  * a re-timed `concat` filtergraph: each part's video is re-timed with
  * `setpts=N/(FPS*TB)` at the timeline rate and its audio rebased with
- * `asetpts=PTS-STARTPTS`, so the join lands frame-exactly whatever
+ * `asetpts=PTS-STARTPTS` and, when `partFrameCounts` is given, trimmed
+ * or padded to the part's frame-derived duration, so the join lands frame-exactly whatever
  * timestamps the camera files carried. The encode passes both
  * `-frames:v N` and the matching `-t` for the summed part count, and
  * strips all source metadata. A `threads` cap of 2 (the 4K machine
@@ -307,12 +363,44 @@ export function buildIngestConcatArgs(options: BuildIngestConcatArgsOptions): st
     );
   }
   const durationSeconds = frameToSeconds(options.frameCount, options.rate);
+  if (
+    options.partFrameCounts !== undefined &&
+    options.partFrameCounts.length !== options.partPaths.length
+  ) {
+    throw ingestFailure(
+      'CR-E3003',
+      `Ingest concat needs one frame count per part; got ${String(options.partFrameCounts.length)} counts for ${String(options.partPaths.length)} parts.`,
+      'Pass the probed frame count of every part, in join order.',
+      { reason: 'part-frame-counts-length' },
+    );
+  }
   const videoRetiming = setptsForRate(options.rate);
   const chains: string[] = [];
   options.partPaths.forEach((_partPath, index) => {
     chains.push(`[${String(index)}:v]${videoRetiming}[v${String(index)}]`);
     if (options.hasAudio) {
-      chains.push(`[${String(index)}:a]${asetpts('PTS-STARTPTS')}[a${String(index)}]`);
+      const partFrameCount = options.partFrameCounts?.[index];
+      if (partFrameCount === undefined) {
+        chains.push(`[${String(index)}:a]${asetpts('PTS-STARTPTS')}[a${String(index)}]`);
+      } else {
+        // Bound each part's audio to its picture duration (finding 7):
+        // `atrim` cuts a longer tail, `apad=whole_dur` silences a
+        // shorter one, so every concat segment starts where the
+        // picture says it does.
+        if (!Number.isInteger(partFrameCount) || partFrameCount < 1) {
+          throw ingestFailure(
+            'CR-E3003',
+            `Ingest concat part ${String(index)} needs a frame count of at least 1, got ${String(partFrameCount)}.`,
+            'Pass the probed frame count of every part, in join order.',
+            { reason: 'part-frame-counts-value', partIndex: index },
+          );
+        }
+        const partDurationSeconds = frameToSeconds(toFrame(partFrameCount), options.rate);
+        const partDurationText = partDurationSeconds.toFixed(DURATION_DECIMALS);
+        chains.push(
+          `[${String(index)}:a]${asetpts('PTS-STARTPTS')},${atrim({ endSeconds: partDurationSeconds })},apad=whole_dur=${partDurationText}[a${String(index)}]`,
+        );
+      }
     }
   });
   const concatInputs = options.partPaths
@@ -640,6 +728,32 @@ export function createIngestNode(): NodeKind<IngestParams, { video: 'video'; sou
     resources: { heavy: true, memoryMb: INGEST_MEMORY_MB, decoders4k: 1 },
     deterministic: true,
     /**
+     * Hashes every file the params name, in join order, for the cache
+     * key (R5b P2 finding 5): `parts` wins, then `path`, mirroring
+     * {@link resolvePartPaths}; the input-asset case needs no extra
+     * hash because the executor already hashes that port. Without
+     * this, replacing a later part at the same path would reuse the
+     * previous join.
+     *
+     * @param params - Raw spec params, parsed at this boundary. Input
+     *   assets are not consulted: params-named files are the extras.
+     * @returns One content hash per params-named part file, in order.
+     */
+    async cacheInputHashes(params: IngestParams): Promise<readonly string[]> {
+      const parsed = IngestParamsSchema.parse(params);
+      const namedPaths =
+        parsed.parts !== undefined && parsed.parts.length > 0
+          ? parsed.parts
+          : parsed.path !== undefined
+            ? [parsed.path]
+            : [];
+      const hashes: string[] = [];
+      for (const namedPath of namedPaths) {
+        hashes.push((await hashFileSha256(namedPath)).sha256);
+      }
+      return hashes;
+    },
+    /**
      * Runs past 50 lines on purpose: the node-kind interface is this one
      * `execute` method, which must resolve the source, probe and join
      * its parts, verify the joined count, write both outputs atomically
@@ -716,6 +830,7 @@ export function createIngestNode(): NodeKind<IngestParams, { video: 'video'; sou
               frameCount: toFrame(totalFrames),
               rate: outputRate,
               hasAudio,
+              partFrameCounts: probes.map((probe) => Number(probe.durationFrames)),
               threads: isFourKInput(firstProbe.width, firstProbe.height) ? 2 : null,
             })
           : buildIngestCopyArgs({
@@ -727,6 +842,18 @@ export function createIngestNode(): NodeKind<IngestParams, { video: 'video'; sou
         const joinedProbe = await probeMedia(tempVideoPath, { signal: ctx.signal });
         const actualFrames = Number(joinedProbe.durationFrames);
         assertJoinedFrameCount(videoPath, totalFrames, actualFrames);
+        if (isMultiPart && hasAudio) {
+          // The frame count alone cannot see a shifted audio tail
+          // (finding 7): the joined audio must span the joined
+          // picture, within one frame of rounding.
+          const framesPerSecond = outputRate.num / outputRate.den;
+          assertJoinedAudioDuration(
+            videoPath,
+            frameToSeconds(toFrame(totalFrames), outputRate),
+            joinedProbe.audio?.durationSeconds ?? null,
+            1 / framesPerSecond + 0.005,
+          );
+        }
         await writeFile(tempSourcesPath, `${JSON.stringify(sourcesDocument, null, 2)}\n`, 'utf8');
         // No half-written output survives a failure (C4): both files are
         // complete at temp paths first, and only then renamed into place

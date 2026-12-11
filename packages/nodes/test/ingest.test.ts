@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -13,12 +14,14 @@ import { join } from 'node:path';
 
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
 import { CutroomError, toFrame } from '@cutroom/core';
+import { probeMedia } from '@cutroom/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   INGEST_MEMORY_MB,
   IngestParamsSchema,
   SourcesFileSchema,
+  assertJoinedAudioDuration,
   assertJoinedFrameCount,
   buildIngestConcatArgs,
   buildIngestCopyArgs,
@@ -60,6 +63,10 @@ let hlgClip = '';
 let pqClip = '';
 /** Untagged clip (no colour transfer), 30 frames, for the unknown Apple Log verdict. */
 let untaggedClip = '';
+/** 30-frame video with a 2 s audio tail (finding 7), 440 Hz tone. */
+let longTailClip = '';
+/** 30-frame video with only 0.4 s of audio (finding 7), 880 Hz tone. */
+let shortTailClip = '';
 
 /**
  * Runs one synthetic-media generation command, failing setup loudly.
@@ -97,6 +104,62 @@ function countVideoFrames(path: string): number {
   );
   expect(run.status, `ffprobe failed: ${run.stderr.slice(-1000)}`).toBe(0);
   return Number.parseInt(run.stdout.trim(), 10);
+}
+
+/**
+ * Decodes a file's audio to mono 48 kHz signed-16 samples, for the
+ * audio-marker checks (finding 7): which tone sounds in a window
+ * and whether a window is silent padding.
+ *
+ * @param path - Media file to decode.
+ * @returns The raw little-endian sample bytes.
+ */
+function decodeAudioSamples(path: string): Buffer {
+  const run = spawnSync(
+    'ffmpeg',
+    ['-v', 'error', '-i', path, '-vn', '-ac', '1', '-ar', '48000', '-f', 's16le', '-'],
+    { maxBuffer: 64 * 1024 * 1024, timeout: 120_000 },
+  );
+  expect(run.status, `audio decode failed: ${String(run.stderr)}`).toBe(0);
+  return run.stdout;
+}
+
+/**
+ * Measures one window of decoded samples: RMS amplitude and the
+ * dominant frequency estimated from sign changes (a sine tone
+ * crosses zero twice per cycle).
+ *
+ * @param samples - Raw little-endian s16 sample bytes.
+ * @param startSeconds - Window start in seconds.
+ * @param durationSeconds - Window length in seconds.
+ * @returns The window's RMS amplitude and estimated frequency in Hz.
+ */
+function audioWindowStats(
+  samples: Buffer,
+  startSeconds: number,
+  durationSeconds: number,
+): { rms: number; frequencyHz: number } {
+  const sampleRateHz = 48_000;
+  const startSample = Math.floor(startSeconds * sampleRateHz);
+  const sampleCount = Math.floor(durationSeconds * sampleRateHz);
+  let sumSquares = 0;
+  let crossings = 0;
+  let previousSign = 0;
+  for (let index = 0; index < sampleCount; index += 1) {
+    const value = samples.readInt16LE((startSample + index) * 2);
+    sumSquares += value * value;
+    const sign = value > 0 ? 1 : value < 0 ? -1 : 0;
+    if (sign !== 0 && previousSign !== 0 && sign !== previousSign) {
+      crossings += 1;
+    }
+    if (sign !== 0) {
+      previousSign = sign;
+    }
+  }
+  return {
+    rms: Math.sqrt(sumSquares / sampleCount),
+    frequencyHz: (crossings / 2) * (sampleRateHz / sampleCount),
+  };
 }
 
 /**
@@ -490,6 +553,80 @@ beforeAll(() => {
     ],
     'untagged',
   );
+  // Skewed-audio parts for finding 7: the picture is 1 s in both, the
+  // first part's audio runs 1 s long and the second's stops after 0.4 s.
+  longTailClip = join(scratchDir, 'long-tail.mp4');
+  generateClip(
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc2=size=320x240:rate=30:duration=1',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=440:duration=2:sample_rate=48000',
+      '-map',
+      '0:v',
+      '-map',
+      '1:a',
+      '-vf',
+      bt709,
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '28',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      longTailClip,
+    ],
+    'long-tail',
+  );
+  shortTailClip = join(scratchDir, 'short-tail.mp4');
+  generateClip(
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc2=size=320x240:rate=30:duration=1',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=880:duration=0.4:sample_rate=48000',
+      '-map',
+      '0:v',
+      '-map',
+      '1:a',
+      '-vf',
+      bt709,
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '28',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      shortTailClip,
+    ],
+    'short-tail',
+  );
 }, 180_000);
 
 afterAll(() => {
@@ -615,6 +752,78 @@ describe('ingest node kind (P2.12)', () => {
         }),
       ),
     ).toBe('CR-E3101');
+  });
+
+  it('concat args trim and pad each part audio to its frame-derived duration (finding 7)', () => {
+    const args = buildIngestConcatArgs({
+      partPaths: ['/media/one.mp4', '/media/two.mp4'],
+      outputPath: '/media/joined.mov',
+      frameCount: toFrame(75),
+      rate: { num: 30, den: 1 },
+      hasAudio: true,
+      partFrameCounts: [45, 30],
+      threads: null,
+    });
+    const graph = args[args.indexOf('-filter_complex') + 1];
+    expect(graph).toContain('[0:a]asetpts=PTS-STARTPTS,atrim=end=1.5,apad=whole_dur=1.500000[a0]');
+    expect(graph).toContain('[1:a]asetpts=PTS-STARTPTS,atrim=end=1,apad=whole_dur=1.000000[a1]');
+
+    const uncounted = buildIngestConcatArgs({
+      partPaths: ['/media/one.mp4', '/media/two.mp4'],
+      outputPath: '/media/joined.mov',
+      frameCount: toFrame(75),
+      rate: { num: 30, den: 1 },
+      hasAudio: true,
+      threads: null,
+    });
+    const uncountedGraph = uncounted[uncounted.indexOf('-filter_complex') + 1];
+    expect(uncountedGraph).not.toContain('apad');
+
+    expect(
+      thrownFindingCode(() =>
+        buildIngestConcatArgs({
+          partPaths: ['/media/one.mp4', '/media/two.mp4'],
+          outputPath: '/media/joined.mov',
+          frameCount: toFrame(75),
+          rate: { num: 30, den: 1 },
+          hasAudio: true,
+          partFrameCounts: [45],
+          threads: null,
+        }),
+      ),
+    ).toBe('CR-E3003');
+    expect(
+      thrownFindingCode(() =>
+        buildIngestConcatArgs({
+          partPaths: ['/media/one.mp4', '/media/two.mp4'],
+          outputPath: '/media/joined.mov',
+          frameCount: toFrame(75),
+          rate: { num: 30, den: 1 },
+          hasAudio: true,
+          partFrameCounts: [45, 0],
+          threads: null,
+        }),
+      ),
+    ).toBe('CR-E3003');
+  });
+
+  it('cacheInputHashes hashes every params-named file in join order (finding 5)', async () => {
+    const sha256Of = (path: string): string =>
+      createHash('sha256').update(readFileSync(path)).digest('hex');
+
+    const partsParams = IngestParamsSchema.parse({ sourceId: 'A', parts: [partA, partB] });
+    await expect(ingestNode.cacheInputHashes?.(partsParams, {})).resolves.toEqual([
+      sha256Of(partA),
+      sha256Of(partB),
+    ]);
+
+    const pathParams = IngestParamsSchema.parse({ sourceId: 'A', path: partA });
+    await expect(ingestNode.cacheInputHashes?.(pathParams, {})).resolves.toEqual([sha256Of(partA)]);
+
+    const assetOnlyParams = IngestParamsSchema.parse({ sourceId: 'A' });
+    await expect(
+      ingestNode.cacheInputHashes?.(assetOnlyParams, { source: fileAsset(partA) }),
+    ).resolves.toEqual([]);
   });
 
   it('ingests a single source by metadata-stripping copy and writes sources.json', async () => {
@@ -812,6 +1021,58 @@ describe('ingest node kind (P2.12)', () => {
       actualFrameCount: 74,
     });
   });
+
+  it('asserts the joined audio duration, throwing CR-E3101 on a shifted tail (finding 7)', () => {
+    expect(() => {
+      assertJoinedAudioDuration('/media/video.mov', 2.5, 2.51, 0.04);
+    }).not.toThrow();
+
+    for (const actual of [3.5, null]) {
+      let error: unknown;
+      try {
+        assertJoinedAudioDuration('/media/video.mov', 2.5, actual, 0.04);
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(CutroomError);
+      expect((error as CutroomError).finding.code).toBe('CR-E3101');
+      expect((error as CutroomError).finding.data).toMatchObject({
+        outputPath: '/media/video.mov',
+        expectedDurationSeconds: 2.5,
+        actualDurationSeconds: actual,
+      });
+    }
+  });
+
+  it('joins skewed-audio parts on their picture boundaries: trimmed tail, padded short part (finding 7)', async () => {
+    const params = IngestParamsSchema.parse({
+      sourceId: 'A',
+      parts: [longTailClip, shortTailClip],
+      rate: { num: 30, den: 1 },
+    });
+    const { ctx, tmpDir } = makeContext(params, { source: fileAsset(longTailClip) });
+
+    const assets = await ingestNode.execute(ctx);
+
+    expect(countVideoFrames(assets.video.path)).toBe(60);
+    expect(readSources(tmpDir).sources[0]?.parts.map((part) => part.frames)).toEqual([30, 30]);
+
+    const joined = await probeMedia(assets.video.path);
+    expect(joined.durationSeconds).toBeCloseTo(2, 1);
+    expect(joined.audio?.durationSeconds).toBeCloseTo(2, 1);
+
+    // Audio markers: at 1.05 s the second part's 880 Hz tone must
+    // already be sounding (the first part's 440 Hz tail was trimmed
+    // at its 1 s picture boundary), and at 1.7 s the second part's
+    // short audio (ended at 1.4 s) must be silence padding.
+    const samples = decodeAudioSamples(assets.video.path);
+    const secondPart = audioWindowStats(samples, 1.05, 0.3);
+    expect(secondPart.frequencyHz).toBeGreaterThan(800);
+    expect(secondPart.frequencyHz).toBeLessThan(960);
+    expect(secondPart.rms).toBeGreaterThan(1000);
+    const paddedTail = audioWindowStats(samples, 1.7, 0.25);
+    expect(paddedTail.rms).toBeLessThan(500);
+  }, 180_000);
 
   it('throws CR-E3001 for a missing source and leaves no output behind', async () => {
     const missing = join(scratchDir, 'does-not-exist.mp4');
