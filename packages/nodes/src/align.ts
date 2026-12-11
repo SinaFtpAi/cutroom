@@ -1,3 +1,6 @@
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
 import { runBridgeNode } from '@cutroom/bridge';
 import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
@@ -118,6 +121,11 @@ export function createAlignNode(
           { reason: 'missing-input', input: 'transcript' },
         );
       }
+      // The tool moves its finished output into its `out_dir`, and the
+      // executor only publishes outputs inside `tmpDir`, so the staging
+      // folder lives under `tmpDir` (never the shared work directory).
+      const stagingDir = join(ctx.tmpDir, 'bridge-out');
+      await mkdir(stagingDir, { recursive: true });
       const response = await runner({
         tool: 'align',
         operation: 'align',
@@ -126,7 +134,7 @@ export function createAlignNode(
           allowCpuFallback: ctx.params.allowCpuFallback,
         },
         inputs: { audio: audio.path, transcript: transcript.path },
-        outDir: ctx.outDir,
+        outDir: stagingDir,
         tmpDir: ctx.tmpDir,
         memoryMb: ALIGN_MEMORY_MB,
         signal: ctx.signal,
