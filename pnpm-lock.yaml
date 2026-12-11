@@ -277,6 +277,12 @@ importers:
       '@cutroom/media':
         specifier: workspace:*
         version: link:../media
+      '@cutroom/schema':
+        specifier: workspace:*
+        version: link:../schema
+      '@cutroom/takes':
+        specifier: workspace:*
+        version: link:../takes
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -300,7 +306,20 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
-  packages/takes: {}
+  packages/takes:
+    dependencies:
+      '@cutroom/core':
+        specifier: workspace:*
+        version: link:../core
+      '@cutroom/schema':
+        specifier: workspace:*
+        version: link:../schema
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/text: {}
 

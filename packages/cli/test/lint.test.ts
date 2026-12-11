@@ -217,6 +217,44 @@ describe('cutroom lint: every finding at once', () => {
   });
 });
 
+describe('cutroom lint: script files validate against the script schema', () => {
+  it('passes an object script with ids, split parts and a numeric id', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        scriptYaml: [
+          '- id: 1',
+          '  text: "سلام دنیا"',
+          '  parts:',
+          '    - {id: 1a, text: "سلام"}',
+          '    - {id: 1b, text: "دنیا"}',
+          '- plain second line',
+          '',
+        ].join('\n'),
+      });
+      const { exitCode, envelope } = await lintJson([join(fixtureDir, 'script.yaml')], fixtureDir);
+      expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
+      expect(envelope.findings).toEqual([]);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('rejects a blank script line at lint time', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        scriptYaml: '- "valid line"\n- "   "\n',
+      });
+      const { exitCode, envelope } = await lintJson([join(fixtureDir, 'script.yaml')], fixtureDir);
+      expect(exitCode).toBe(1);
+      expect(envelope.findings.map((item) => item.code)).toContain('CR-E1104');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+});
+
 /**
  * Builds a two-minute-plus reel workspace in a directory: thirty segments
  * of five seconds each (150 seconds of timeline), the budget fixture the

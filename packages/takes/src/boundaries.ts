@@ -1,0 +1,113 @@
+import {
+  ScriptFileSchema,
+  expandScriptLines,
+  loadYamlWithSchema,
+  normalizeScriptEntries,
+} from '@cutroom/schema';
+import type { ScriptLine } from '@cutroom/schema';
+import { z } from 'zod';
+
+import { inputError } from './finding.js';
+import type { TimedWord } from './types.js';
+
+/**
+ * File boundaries of take matching (task P4.01): the aligned-words
+ * transcript document and the `script.yaml` file, parsed with zod at
+ * the boundary so impossible times never reach discovery or the
+ * bridge score operation.
+ */
+
+/**
+ * One aligned word as it crosses the transcript-file boundary: finite,
+ * nonnegative times with a positive duration, the same rules the
+ * Python bridge request enforces.
+ */
+const AlignedWordEntrySchema = z
+  .looseObject({
+    text: z.string(),
+    start: z.number().nonnegative(),
+    end: z.number().positive(),
+  })
+  .refine((word) => word.end > word.start, {
+    error: 'An aligned word end must be after its start.',
+  });
+
+/** Transcript document as the align and transcribe tools write it. */
+const TranscriptDocumentSchema = z.looseObject({
+  segments: z
+    .array(z.looseObject({ words: z.array(AlignedWordEntrySchema).optional() }))
+    .optional(),
+  words: z.array(AlignedWordEntrySchema).optional(),
+});
+
+/**
+ * Reads aligned words from a parsed transcript document (the align or
+ * transcribe JSON shape). Segment words win over the flat list when any
+ * segment carries words, exactly like the takepick transcript reader:
+ * the flat list can be regenerated downstream and drift from the
+ * segments the bridge scores against.
+ *
+ * @param value - The parsed JSON document, untrusted at this boundary.
+ * @returns The timed words in spoken order, blank texts dropped.
+ * @throws {CutroomError} `CR-E3701` when the document shape or a word time is wrong.
+ */
+export function parseAlignedWords(value: unknown): TimedWord[] {
+  const parsed = TranscriptDocumentSchema.safeParse(value);
+  if (!parsed.success) {
+    throw inputError('The words file is not a transcript document.', {
+      issues: parsed.error.issues.slice(0, 5).map((issue) => ({
+        path: issue.path.join('.'),
+        message: issue.message,
+      })),
+    });
+  }
+  const segments = parsed.data.segments ?? [];
+  const entries = segments.some((segment) => segment.words !== undefined)
+    ? segments.flatMap((segment) => segment.words ?? [])
+    : (parsed.data.words ?? []);
+  const words: TimedWord[] = [];
+  for (const entry of entries) {
+    const text = entry.text.trim();
+    if (text.length === 0) {
+      continue;
+    }
+    words.push({ text, start: entry.start, end: entry.end });
+  }
+  words.sort((first, second) => first.start - second.start || first.end - second.end);
+  return words;
+}
+
+/**
+ * Reads and expands a `script.yaml` file text through the shared
+ * schema loader (`loadYamlWithSchema`, the same one `cutroom lint`
+ * uses), so a script fails here with the loader's file, line, column
+ * and key-path locations and unknown-key suggestions instead of a
+ * bare schema verdict; string entries are then given positional ids
+ * and split parts expanded to flat picker lines. Environment
+ * expansion is allowed nowhere in a script, matching lint.
+ *
+ * @param text - The script file content.
+ * @param fileName - File name recorded in loader finding locations.
+ * @returns The flat script lines matching works on.
+ * @throws {CutroomError} `CR-E3701` for invalid YAML or schema violations,
+ *   with the loader findings (code, line, column, key path, hint) in its data.
+ */
+export function parseScriptYaml(text: string, fileName?: string): ScriptLine[] {
+  const loaded = loadYamlWithSchema(text, ScriptFileSchema, {
+    ...(fileName !== undefined ? { file: fileName } : {}),
+    envAllowedKeyPaths: [],
+  });
+  if (!loaded.ok) {
+    throw inputError('The script file does not follow the script schema.', {
+      issues: loaded.findings.slice(0, 5).map((item) => ({
+        code: item.code,
+        line: item.location.line,
+        column: item.location.column,
+        ...(item.location.keyPath !== undefined ? { keyPath: item.location.keyPath } : {}),
+        message: item.message,
+        hint: item.hint,
+      })),
+    });
+  }
+  return expandScriptLines(normalizeScriptEntries(loaded.data));
+}
