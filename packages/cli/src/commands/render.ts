@@ -101,6 +101,24 @@ export async function renderCommand(
     return { command, findings: located.findings };
   }
   const { editDir } = located;
+  if (
+    args.layer !== undefined &&
+    args.layer !== 'back' &&
+    args.layer !== 'front' &&
+    args.layer !== 'wall' &&
+    args.layer !== 'full'
+  ) {
+    return {
+      command,
+      findings: [
+        finding(USAGE_FINDING_CODE, {
+          message: `Unknown layer '${args.layer}'.`,
+          hint: 'Pass --layer with one of back, front, wall or full.',
+          data: { layer: args.layer },
+        }),
+      ],
+    };
+  }
   if (args.layer !== undefined && args.layer !== 'full') {
     return {
       command,

@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutroomError, finding, saveRunState } from '@cutroom/core';
 import type { RunOutcome } from '@cutroom/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -210,6 +210,40 @@ describe('cutroom run (P3.09)', () => {
     const outcome = await runCommand({ path: editDir }, context);
     expect(executed).toBe(false);
     expect(outcome.findings[0]?.code).toBe('CR-E8002');
+  });
+
+  it('resumes from a node with the previous run state satisfying ancestors', async () => {
+    await saveRunState(editDir, 'run-current', {
+      nodes: {
+        'ingest:source-A': { status: 'done' },
+        'cut-plan': { status: 'done' },
+      },
+    });
+    let selectedNodeIds: string[] = [];
+    const context = runContext((plan) => {
+      selectedNodeIds = plan.nodes.map((node) => node.id);
+      const outcome: RunOutcome = {
+        exitCode: 0,
+        state: { nodes: {} },
+        assets: {},
+        findings: [],
+      };
+      return Promise.resolve(outcome);
+    });
+    const outcome = await runCommand(
+      { path: editDir, from: 'transcribe:source-A', until: 'transcribe:source-A' },
+      context,
+    );
+    expect(outcome.findings).toEqual([]);
+    expect(selectedNodeIds).toEqual(['transcribe:source-A']);
+  });
+
+  it('refuses a --from whose ancestors no previous run finished', async () => {
+    const context = runContext(() => {
+      throw new Error('executor must not run');
+    });
+    const outcome = await runCommand({ path: editDir, from: 'transcribe:source-A' }, context);
+    expect(outcome.findings[0]?.code).toBe('CR-E4204');
   });
 
   it('refuses an unknown --until node and a zero job count', async () => {

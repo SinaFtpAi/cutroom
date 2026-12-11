@@ -164,6 +164,18 @@ describe('cutroom render (P3.09)', () => {
     }
   });
 
+  it('refuses an unknown layer name as a usage error', async () => {
+    const { exitCode, stdout } = await runRender([
+      'render',
+      '--json',
+      editDir,
+      '--layer',
+      'middle',
+    ]);
+    expect(exitCode).toBe(2);
+    expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E8001');
+  });
+
   it('refuses a malformed frame range as a usage error', async () => {
     const { exitCode, stdout } = await runRender([
       'render',

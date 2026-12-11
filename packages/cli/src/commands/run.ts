@@ -22,6 +22,7 @@ import {
   executePlan,
   explainPlan,
   finding,
+  loadRunState,
   plannedRegistry,
   rateFromFps,
   selectTargets,
@@ -247,13 +248,36 @@ export async function runCommand(
     throw error;
   }
 
+  // A `--from` slice needs its ancestors done or cached: the stable
+  // run id's persisted state says which nodes a previous run finished,
+  // so resuming after a gate or a partial run works without redoing
+  // them. A corrupt state file stops here with its own finding.
+  let satisfiedNodeIds: string[] = [];
+  if (args.from !== undefined) {
+    try {
+      const previousState = await loadRunState(editDir, RUN_ID);
+      const plannedNodeIds = new Set(compiledPlan.nodes.map((node) => node.id));
+      satisfiedNodeIds =
+        previousState === null
+          ? []
+          : Object.entries(previousState.nodes)
+              .filter(([nodeId, record]) => record.status === 'done' && plannedNodeIds.has(nodeId))
+              .map(([nodeId]) => nodeId);
+    } catch (error) {
+      if (error instanceof CutroomError) {
+        return { command, findings: [error.finding] };
+      }
+      throw error;
+    }
+  }
+
   let selection;
   try {
     selection = selectTargets(compiledPlan, {
       ...(args.until === undefined ? {} : { until: args.until }),
       ...(args.from === undefined ? {} : { from: args.from }),
       ...(args.force === undefined ? {} : { force: args.force }),
-      satisfiedNodeIds: [],
+      satisfiedNodeIds,
     });
   } catch (error) {
     if (error instanceof CutroomError) {
