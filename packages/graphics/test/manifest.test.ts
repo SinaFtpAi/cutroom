@@ -8,6 +8,7 @@ import type { BlockManifest } from '@cutroom/schema';
 import {
   compositionDeclaredVariables,
   extractCompositionVariables,
+  findNondeterministicCompositionUses,
   lintManifestSemantics,
   loadBlockManifest,
   parseBlockName,
@@ -614,5 +615,61 @@ describe('malformed composition data', () => {
     expect(compositionDeclaredVariables(`<html data-composition-variables='{"id":"x"}'>`)).toEqual(
       [],
     );
+  });
+});
+
+describe('findNondeterministicCompositionUses', () => {
+  it('flags Math.random with its line', () => {
+    const uses = findNondeterministicCompositionUses(
+      ['<script>', 'const jitter = Math.random() * 4;', '</script>', ''].join('\n'),
+    );
+    expect(uses).toEqual([{ api: 'Math.random', line: 2 }]);
+  });
+
+  it('flags every wall-clock API with its line', () => {
+    const uses = findNondeterministicCompositionUses(
+      [
+        '<script>', // line 1
+        'const startedAt = Date.now();', // line 2
+        'const birthday = new Date(2024, 0, 1);', // line 3
+        'const elapsed = performance.now();', // line 4
+        '</script>',
+        '',
+      ].join('\n'),
+    );
+    expect(uses).toEqual([
+      { api: 'Date.now', line: 2 },
+      { api: 'new Date', line: 3 },
+      { api: 'performance.now', line: 4 },
+    ]);
+  });
+
+  it('returns nothing for frame-derived compositions', () => {
+    const uses = findNondeterministicCompositionUses(
+      [
+        '<script>',
+        'const frame = window.__CUTROOM__.frame;',
+        'const seeded = seededRandom(frame)();',
+        'const myRandomHelper = () => 0.5;',
+        '</script>',
+        '',
+      ].join('\n'),
+    );
+    expect(uses).toEqual([]);
+  });
+
+  it('does not flag longer identifiers that merely contain the names', () => {
+    const uses = findNondeterministicCompositionUses(
+      ['const value = myMath.random();', 'const other = update.now();', ''].join('\n'),
+    );
+    expect(uses).toEqual([]);
+  });
+
+  it('orders multiple uses on one line by position', () => {
+    const uses = findNondeterministicCompositionUses('Math.random(); Date.now();\n');
+    expect(uses).toEqual([
+      { api: 'Math.random', line: 1 },
+      { api: 'Date.now', line: 1 },
+    ]);
   });
 });
