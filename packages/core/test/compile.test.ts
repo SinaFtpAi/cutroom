@@ -989,6 +989,81 @@ describe('compile declared shape choices', () => {
     }
   });
 
+  it('refuses story master values the audio-chain node schema would reject', () => {
+    // The preset master fields are unbounded numbers, but the node
+    // schema bounds LUFS to -70..-5, true peak to -9..0 and the limiter
+    // to 0.0625..1: compile must refuse here (task P3.08 review,
+    // finding 5) instead of emitting params that fail after the
+    // upstream work.
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const sound = resolved.value.sound;
+    const master = sound?.master;
+    if (sound === undefined || master === undefined) {
+      throw new Error('story-min preset must carry a sound.master section');
+    }
+    const cases: readonly { patch: Partial<typeof master>; keyPath: string }[] = [
+      { patch: { lufs: -3 }, keyPath: 'sound.master.lufs' },
+      { patch: { lufs: -71 }, keyPath: 'sound.master.lufs' },
+      { patch: { true_peak: 0.5 }, keyPath: 'sound.master.true_peak' },
+      { patch: { true_peak: -10 }, keyPath: 'sound.master.true_peak' },
+      { patch: { limiter: 1.5 }, keyPath: 'sound.master.limiter' },
+      { patch: { limiter: 0.01 }, keyPath: 'sound.master.limiter' },
+    ];
+    for (const { patch, keyPath } of cases) {
+      const preset = {
+        ...resolved,
+        value: {
+          ...resolved.value,
+          sound: { ...sound, master: { ...master, ...patch } },
+        },
+      };
+      const findingError = expectFindingCode(
+        () => compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' }),
+        'CR-E4601',
+      );
+      expect(findingError.location?.keyPath).toBe(keyPath);
+    }
+    // The inclusive bounds themselves compile.
+    const atBounds = {
+      ...resolved,
+      value: {
+        ...resolved.value,
+        sound: {
+          ...sound,
+          master: { lufs: -70, true_peak: -9, limiter: 0.0625 },
+        },
+      },
+    };
+    expect(() =>
+      compile(edit, atBounds, { editDir: '/tmp/cutroom-compile-test' }),
+    ).not.toThrow();
+  });
+
+  it('refuses a declared shot span too short for the audio fades', () => {
+    // A one-frame span (0.033 s at 30 fps) cannot hold the 0.02 s fade
+    // in plus the 0.04 s fade out: the node would refuse it in
+    // resolveShots after the upstream work, so compile refuses it at
+    // the shot that starts the span (task P3.08 review, finding 5).
+    const data = storyEditData();
+    data.segments = [
+      {
+        id: 'L01',
+        source: 'A',
+        in: 0,
+        out: 3.6,
+        shots: [{ at: 0 }, { at: 1.0 }, { at: 1.03 }],
+      },
+    ];
+    const edit = EditSchema.parse(data);
+    const resolved = resolveExamplePreset('examples/story-min');
+    const findingError = expectFindingCode(
+      () => compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('segments[0].shots[1].at');
+  });
+
   it('refuses camera shots that are not in source-time order', () => {
     const data = storyEditData();
     data.segments = [

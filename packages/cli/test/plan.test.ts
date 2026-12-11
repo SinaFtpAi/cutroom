@@ -81,6 +81,59 @@ describe('cutroom plan', () => {
     expect(nodeIds).toContain('cut-plan');
   });
 
+  it('plans a libass story with the install fonts directory', async () => {
+    // The libass final encode needs the install assets/fonts folder:
+    // plan passes it from the CLI repo root, so a libass preset plans
+    // instead of failing CR-E4601 with an internal-API hint no user
+    // can act on (task P3.08 review, finding 4).
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        presetYaml: [
+          'version: 1',
+          'extends: base/story',
+          'creator:',
+          '  id: sina',
+          'captions:',
+          '  engine: libass',
+          '  style: band',
+          '  font: Vazirmatn',
+          '  weight: 800',
+          '  words: [3, 5]',
+          '  position:',
+          '    marginV: 165',
+          '',
+        ].join('\n'),
+        editYaml: [
+          'version: 1',
+          'kind: story',
+          'preset: sina/reel',
+          'title: Libass story plan',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: script.yaml',
+          'takes:',
+          '  from: auto',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 3.6',
+          'export:',
+          '  - story',
+          '',
+        ].join('\n'),
+      });
+      const { exitCode, envelope, result } = await planJson([fixtureDir], fixtureDir);
+      expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
+      expect(envelope.findings).toEqual([]);
+      expect(planNodes(result).map((node) => node.id)).toContain('encode-final');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
   it('explains every node with --explain', async () => {
     const { exitCode, result } = await planJson(['examples/reel-min', '--explain'], repoRoot);
     expect(exitCode).toBe(0);

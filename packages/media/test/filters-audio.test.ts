@@ -159,6 +159,21 @@ describe('audio filter builders', () => {
         '}',
       ]),
     );
+    // A blank field is missing data, not zero: Number('') === 0 would
+    // silently master to a bogus measurement (task P3.08 review fix).
+    for (const blank of ['', ' ']) {
+      expectFilterArgumentError(() =>
+        parseLoudnormMeasurement([
+          '{',
+          `"input_i" : "${blank}",`,
+          '"input_tp" : "-3.2",',
+          '"input_lra" : "5.1",',
+          '"input_thresh" : "-30.4",',
+          '"target_offset" : "6.5"',
+          '}',
+        ]),
+      );
+    }
   });
 
   it('rejects loudnorm targets outside the ffmpeg ranges', () => {

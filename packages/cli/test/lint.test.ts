@@ -56,6 +56,57 @@ describe('cutroom lint: valid workspaces', () => {
     expect(envelope.findings).toEqual([]);
   });
 
+  it('lints a libass story with the install fonts directory', async () => {
+    // Same contract as plan (task P3.08 review, finding 4): lint
+    // passes the install assets/fonts folder from the CLI repo root,
+    // so a libass preset lints clean instead of surfacing CR-E4601.
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        presetYaml: [
+          'version: 1',
+          'extends: base/story',
+          'creator:',
+          '  id: sina',
+          'captions:',
+          '  engine: libass',
+          '  style: band',
+          '  font: Vazirmatn',
+          '  weight: 800',
+          '  words: [3, 5]',
+          '  position:',
+          '    marginV: 165',
+          '',
+        ].join('\n'),
+        editYaml: [
+          'version: 1',
+          'kind: story',
+          'preset: sina/reel',
+          'title: Libass story lint',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: script.yaml',
+          'takes:',
+          '  from: auto',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 3.6',
+          'export:',
+          '  - story',
+          '',
+        ].join('\n'),
+      });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
+      expect(envelope.findings).toEqual([]);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
   it('lints the current directory when no path is given', async () => {
     const { exitCode, envelope } = await lintJson([], join(repoRoot, 'examples/reel-min'));
     expect(exitCode).toBe(0);
