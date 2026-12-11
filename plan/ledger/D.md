@@ -27,3 +27,4 @@ Formats:
 - 2026-12-11T06:49+0330 REVIEW P4.01 verdict=approve findings=4 file=ember/logs/review-P4.01-r2.md
 - 2026-12-11T06:49+0330 FIX P4.01 round=3 sent=see logs/P4.01.log
 - 2026-12-11T07:04+0330 REVIEW P4.01 verdict=approve findings=4 file=ember/logs/review-P4.01-r3.md
+- 2026-12-11T07:04+0330 PARK P4.01 reason=3 fix rounds without approve+green ruling=root
