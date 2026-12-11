@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,11 +20,35 @@ import { expect, test } from '@playwright/test';
 /** Path of the committed cutroom binary, two levels up from this spec. */
 const BIN_PATH = join(fileURLToPath(new URL('.', import.meta.url)), '../../cli/bin/cutroom');
 
-/** The takes document of the fixture reel. */
-const TAKES_YAML = [
+/**
+ * Allocates a currently-free loopback port for the fixture server, so
+ * the spec never depends on one hard-coded port being free.
+ *
+ * @returns A free port number.
+ */
+async function freePort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((resolvePromise) => {
+    probe.listen(0, '127.0.0.1', resolvePromise);
+  });
+  const address = probe.address();
+  if (address === null || typeof address === 'string') {
+    throw new Error('could not allocate a free port');
+  }
+  const port = address.port;
+  await new Promise<void>((resolvePromise) => {
+    probe.close(() => {
+      resolvePromise();
+    });
+  });
+  return port;
+}
+
+/** The takes document of the fixture reel (port filled in by beforeAll). */
+const TAKES_YAML_TEMPLATE = [
   'title: Picks e2e reel',
   'key: picks-e2e-reel',
-  'port: 18769',
+  'port: __PICKS_PORT__',
   'source: footage/TEST.MOV',
   'proxy: tmp/take-choice/proxy.mp4',
   'transcript: transcripts/TEST.json',
@@ -115,7 +140,8 @@ test.beforeAll(async () => {
   mkdirSync(join(reelDir, 'transcripts'), { recursive: true });
   const proxyDir = join(reelDir, 'tmp', 'take-choice');
   mkdirSync(proxyDir, { recursive: true });
-  writeFileSync(join(editDir, 'takes.yaml'), TAKES_YAML);
+  const takesYaml = TAKES_YAML_TEMPLATE.replace('__PICKS_PORT__', String(await freePort()));
+  writeFileSync(join(editDir, 'takes.yaml'), takesYaml);
   writeFileSync(
     join(reelDir, 'transcripts', 'TEST.json'),
     JSON.stringify({
@@ -195,9 +221,11 @@ test('picks two takes on the page and saves the choices', async ({ page }) => {
   await expect(page.locator('input[name="2"][value="take-1"]')).toBeChecked();
   await expect(page.locator('input[name="question-layout"][value="split"]')).toBeChecked();
 
-  await page.locator('input[name="1"][value="take-2"]').check();
-  await page.locator('input[name="2"][value="take-1"]').check();
-  await page.locator('#note-1').fill('second take reads cleaner');
+  // Pick the non-suggested take on both lines, so the save below
+  // fails if clicking another take does not take effect.
+  await page.locator('input[name="1"][value="take-1"]').check();
+  await page.locator('input[name="2"][value="take-2"]').check();
+  await page.locator('#note-1').fill('first take reads cleaner');
   await page.getByRole('button', { name: 'Save choices' }).click();
   await expect(page.locator('#status')).toHaveText('All 2 lines saved');
 
@@ -206,10 +234,10 @@ test('picks two takes on the page and saves the choices', async ({ page }) => {
   };
   expect(saved.lines['1']).toMatchObject({
     choice: 'take',
-    take: 2,
-    note: 'second take reads cleaner',
+    take: 1,
+    note: 'first take reads cleaner',
   });
-  expect(saved.lines['2']).toMatchObject({ choice: 'take', take: 1 });
+  expect(saved.lines['2']).toMatchObject({ choice: 'take', take: 2 });
 });
 
 test('other range, skip and a changed question save and validate', async ({ page }) => {

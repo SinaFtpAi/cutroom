@@ -314,6 +314,9 @@ importers:
       '@cutroom/core':
         specifier: workspace:*
         version: link:../core
+      '@cutroom/media':
+        specifier: workspace:*
+        version: link:../media
       '@cutroom/schema':
         specifier: workspace:*
         version: link:../schema

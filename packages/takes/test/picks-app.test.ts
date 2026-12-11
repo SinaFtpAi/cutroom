@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -370,6 +371,30 @@ describe('choices store (P4.02)', () => {
     // No temp file survives the rename.
     expect(readFileSync(path, 'utf8').endsWith('\n')).toBe(true);
   });
+
+  it('wraps a write filesystem failure as CR-E4303 instead of a bare Error', async () => {
+    const dir = scratchDir();
+    const blocker = join(dir, 'blocker');
+    writeFileSync(blocker, 'a file, not a folder');
+    const caught = await writeChoices(
+      join(blocker, 'choices.json'),
+      validateChoices(validChoices(), testManifest()),
+    ).catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(CutroomError);
+    if (caught instanceof CutroomError) {
+      expect(caught.finding.code).toBe('CR-E4303');
+      expect(caught.finding.message).toContain('could not be saved');
+    }
+  });
+
+  it('wraps a read filesystem failure as CR-E4303 instead of a bare Error', async () => {
+    const dir = scratchDir();
+    const caught = await readChoicesText(dir).catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(CutroomError);
+    if (caught instanceof CutroomError) {
+      expect(caught.finding.code).toBe('CR-E4303');
+    }
+  });
 });
 
 describe('renderChoicesTable (P4.02)', () => {
@@ -392,46 +417,97 @@ describe('renderChoicesTable (P4.02)', () => {
 });
 
 describe('clips (P4.02)', () => {
-  it('probes the proxy duration through the runner', async () => {
+  it('probes the proxy duration through the shared media probe', async () => {
     const dir = scratchDir();
     const proxyPath = join(dir, 'proxy.mp4');
-    writeFileSync(proxyPath, 'proxy');
-    const runner = new FakeRunner();
-    expect(await probeProxyDurationSeconds(proxyPath, runner.run)).toBe(PROXY_DURATION_SECONDS);
-    const finding = thrownAsyncCode(
-      await probeProxyDurationSeconds(join(dir, 'missing.mp4'), runner.run).catch(
-        (error: unknown) => error,
-      ),
+    execFileSync(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc=size=320x568:rate=10:duration=1',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:duration=1',
+        '-map',
+        '0:v',
+        '-map',
+        '1:a',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-shortest',
+        proxyPath,
+      ],
+      { stdio: 'pipe' },
     );
-    // The one media code every probe site shares (finding 3).
-    expect(finding).toBe('CR-E3002');
+    const duration = await probeProxyDurationSeconds(proxyPath);
+    expect(duration).toBeGreaterThan(0.5);
+    expect(duration).toBeLessThan(2);
   });
 
-  it('reports a non-numeric ffprobe answer as CR-E3002', async () => {
+  it('reports a missing proxy as CR-E3001 and a corrupt one as CR-E3002', async () => {
     const dir = scratchDir();
-    const proxyPath = join(dir, 'proxy.mp4');
-    writeFileSync(proxyPath, 'proxy');
-    const runner = (): Promise<string> => Promise.resolve('not-a-number\n');
-    const code = thrownAsyncCode(
-      await probeProxyDurationSeconds(proxyPath, runner).catch((error: unknown) => error),
+    const missing = thrownAsyncCode(
+      await probeProxyDurationSeconds(join(dir, 'missing.mp4')).catch((error: unknown) => error),
     );
-    expect(code).toBe('CR-E3002');
+    // The media package's missing-file code, shared by every probe site.
+    expect(missing).toBe('CR-E3001');
+    const proxyPath = join(dir, 'proxy.mp4');
+    writeFileSync(proxyPath, 'not a video');
+    const corrupt = thrownAsyncCode(
+      await probeProxyDurationSeconds(proxyPath).catch((error: unknown) => error),
+    );
+    expect(corrupt).toBe('CR-E3002');
   });
 
-  it('wraps a plain runner rejection once as CR-E2001 with the install hint', async () => {
+  it('maps an aborted program run to CR-E4306, not a crash', async () => {
+    const controller = new AbortController();
+    const caught = execPicksCommand(['sleep', '10'], controller.signal).catch(
+      (error: unknown) => error,
+    );
+    controller.abort();
+    const thrown = await caught;
+    expect(thrown).toBeInstanceOf(CutroomError);
+    if (thrown instanceof CutroomError) {
+      expect(thrown.finding.code).toBe('CR-E4306');
+    }
+  });
+
+  it('wraps a part-file rename failure as CR-E4303 and removes the part', async () => {
     const dir = scratchDir();
+    const clipsDir = join(dir, 'clips');
+    mkdirSync(clipsDir, { recursive: true });
     const proxyPath = join(dir, 'proxy.mp4');
     writeFileSync(proxyPath, 'proxy');
-    const runner = (): Promise<string> => Promise.reject(new Error('spawn ffprobe ENOENT'));
-    const caught = await probeProxyDurationSeconds(proxyPath, runner).catch(
+    const manifest = testManifest();
+    const firstClip = manifest.lines[0]?.takes[0]?.clip_name ?? '';
+    // An empty target makes the clip "not ready" while still blocking
+    // the rename of a directory part file over it.
+    writeFileSync(join(clipsDir, firstClip), '');
+    const dirRunner = (command: readonly string[]): Promise<string> => {
+      const targetPath = command[command.length - 1] ?? '';
+      mkdirSync(targetPath, { recursive: true });
+      return Promise.resolve('');
+    };
+    const caught = await renderPicksClips(manifest, proxyPath, clipsDir, dirRunner).catch(
       (error: unknown) => error,
     );
     expect(caught).toBeInstanceOf(CutroomError);
     if (caught instanceof CutroomError) {
-      expect(caught.finding.code).toBe('CR-E2001');
-      expect(caught.finding.hint).toContain('sudo apt install ffmpeg');
-      expect(caught.finding.data?.program).toBe('ffprobe');
+      expect(caught.finding.code).toBe('CR-E4303');
     }
+    const partPath = join(clipsDir, firstClip.replace(/\.mp4$/, '.part.mp4'));
+    expect(existsSync(partPath)).toBe(false);
   });
 
   it('wraps a missing real program as CR-E2001 instead of a plain Error', async () => {
@@ -529,6 +605,18 @@ describe('clips (P4.02)', () => {
 function thrownAsyncCode(error: unknown): string {
   return error instanceof CutroomError ? error.finding.code : 'not-a-cutroom-error';
 }
+
+describe('page script copies (P4.02)', () => {
+  it('keeps the TS and Python picks.js byte-identical', () => {
+    // The Python takepick page is the original this page was ported
+    // from; the two copies must not drift apart by hand edits.
+    const tsCopy = readFileSync(new URL('../src/app/page/picks.js', import.meta.url));
+    const pyCopy = readFileSync(
+      new URL('../../../py/tools/takepick/src/takepick/page/picks.js', import.meta.url),
+    );
+    expect(tsCopy.equals(pyCopy)).toBe(true);
+  });
+});
 
 describe('renderPicksPage (P4.02)', () => {
   it('escapes reel text and keeps script breakouts out of the data', () => {
@@ -700,6 +788,31 @@ describe('picks server (P4.02)', () => {
       if (secondBind instanceof CutroomError) {
         expect(secondBind.finding.code).toBe('CR-E4301');
       }
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('answers a choices write failure with 500 and the finding reason', async () => {
+    const dir = scratchDir();
+    const clipsDir = join(dir, 'clips');
+    mkdirSync(clipsDir, { recursive: true });
+    const blocker = join(dir, 'blocker');
+    writeFileSync(blocker, 'a file, not a folder');
+    const server = await startPicksServer({
+      manifest: testManifest(),
+      clipsDir,
+      choicesPath: join(blocker, 'choices.json'),
+      port: 0,
+    });
+    try {
+      const refused = await fetch(`${server.url}/choices`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: server.url },
+        body: JSON.stringify(validChoices()),
+      });
+      expect(refused.status).toBe(500);
+      expect(await refused.text()).toContain('could not be saved');
     } finally {
       await server.close();
     }

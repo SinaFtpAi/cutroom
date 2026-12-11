@@ -307,10 +307,16 @@ saveButton.addEventListener('click', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(choices),
     });
-    if (!response.ok)
+    if (!response.ok) {
+      // Show the server's own reason (a 400 names the wrong field) so
+      // a refused save is fixable from the page, not a bare status.
+      const detail = (await response.text().catch(() => '')).trim();
       throw new Error(
-        `Save failed (${response.status}). Your choices are still on this page. Try again.`,
+        detail
+          ? `Save failed (${response.status}): ${detail}. Your choices are still on this page. Try again.`
+          : `Save failed (${response.status}). Your choices are still on this page. Try again.`,
       );
+    }
     dirty = false;
     try {
       localStorage.removeItem(draftKey);

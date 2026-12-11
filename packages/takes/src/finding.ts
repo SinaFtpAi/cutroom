@@ -27,10 +27,17 @@ export const MATCH_NO_CANDIDATE_CODE = 'CR-W3701' as const;
 export const PICKS_PROCESS_CODE = 'CR-E2001' as const;
 
 /**
- * Finding code for a proxy whose duration cannot be read: the registered
- * media code every probe site (takes, nodes, cli) shares.
+ * Finding code for a failed filesystem operation in the picks app (the
+ * registered run file-operation code): every write, rename and read here
+ * is wrapped in it instead of escaping as a bare `Error`.
  */
-export const PROXY_UNREADABLE_CODE = 'CR-E3002' as const;
+export const FILE_OPERATION_CODE = 'CR-E4303' as const;
+
+/** Finding code for an external program that ran past its timeout. */
+export const PROCESS_TIMEOUT_CODE = 'CR-E2002' as const;
+
+/** Finding code for a run the caller's signal interrupted. */
+export const RUN_INTERRUPTED_CODE = 'CR-E4306' as const;
 
 /** Hint for a failed ffmpeg or ffprobe run (the doctor install line). */
 export const FFMPEG_INSTALL_HINT = 'Install ffmpeg with: sudo apt install ffmpeg';
@@ -77,45 +84,72 @@ export function inputError(
 }
 
 /**
- * Builds the thrown error for a proxy with no readable duration
- * (`CR-E3002`, the code the cli and nodes probe sites already use).
+ * Wraps one filesystem failure in the registered file-operation code
+ * (`CR-E4303`) with the path it failed on, so a disk or permission
+ * problem in the picks app always surfaces as a finding (quality
+ * section 3.5), never a bare `Error`.
  *
- * @param message - One sentence naming what is wrong.
- * @param data - Machine-readable details attached to the finding.
- * @param cause - Underlying error, when this failure wraps another one.
- * @returns A `CR-E3002` CutroomError carrying the finding.
+ * @param message - One sentence naming the operation and path.
+ * @param filePath - Path the operation failed on.
+ * @param cause - Underlying filesystem error.
+ * @returns A `CR-E4303` CutroomError carrying the finding.
  */
-export function mediaUnreadableError(
+export function fileOperationError(
   message: string,
-  data?: Record<string, unknown>,
+  filePath: string,
   cause?: unknown,
 ): CutroomError {
-  const built = finding(PROXY_UNREADABLE_CODE, {
+  const detail = cause instanceof Error ? cause.message : undefined;
+  const built = finding(FILE_OPERATION_CODE, {
     message,
-    hint: 'Rebuild the proxy video, then run cutroom picks --open again.',
-    ...(data !== undefined ? { data } : {}),
+    hint: 'Check that the folder exists and is writable and has enough free space, then run cutroom picks --open again.',
+    location: { file: filePath },
+    data: { path: filePath, ...(detail === undefined ? {} : { detail }) },
   });
   return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
 }
 
 /**
- * Wraps one external-program failure once (`CR-E2001`) with a sanitized
- * stderr tail in the finding data and the ffmpeg install hint, so a
- * missing or failing ffmpeg never surfaces as a bare Error.
+ * Wraps one external-program failure once, with a sanitized stderr tail
+ * in the finding data, so a missing or failing ffmpeg never surfaces as
+ * a bare Error. The code names the failure kind: `CR-E2001` for a crash
+ * or spawn failure, `CR-E2002` when the program ran past its timeout,
+ * and `CR-E4306` when the caller's signal interrupted the run.
  *
  * @param program - Program that failed (ffmpeg or ffprobe).
  * @param detail - Sanitized stderr tail, when the runner kept any.
  * @param cause - Underlying error from the runner.
- * @returns A `CR-E2001` CutroomError carrying the finding.
+ * @param kind - Failure kind selecting the code, message and hint.
+ * @returns A CutroomError carrying the finding for this failure kind.
  */
-export function runnerFailureError(program: string, detail: string, cause?: unknown): CutroomError {
-  const built = finding(PICKS_PROCESS_CODE, {
+export function runnerFailureError(
+  program: string,
+  detail: string,
+  cause?: unknown,
+  kind: 'failed' | 'timeout' | 'interrupted' = 'failed',
+): CutroomError {
+  const code =
+    kind === 'timeout'
+      ? PROCESS_TIMEOUT_CODE
+      : kind === 'interrupted'
+        ? RUN_INTERRUPTED_CODE
+        : PICKS_PROCESS_CODE;
+  const action =
+    kind === 'timeout'
+      ? 'timed out while rendering picks clips'
+      : kind === 'interrupted'
+        ? 'was interrupted while rendering picks clips'
+        : 'failed while rendering picks clips';
+  const built = finding(code, {
     message:
       detail.length > 0
-        ? `The ${program} program failed while rendering picks clips. ${detail}`
-        : `The ${program} program failed while rendering picks clips.`,
-    hint: `${FFMPEG_INSTALL_HINT}, then run cutroom picks --open again.`,
-    data: { program, ...(detail.length > 0 ? { detail } : {}) },
+        ? `The ${program} program ${action}. ${detail}`
+        : `The ${program} program ${action}.`,
+    hint:
+      kind === 'failed'
+        ? `${FFMPEG_INSTALL_HINT}, then run cutroom picks --open again.`
+        : 'Run cutroom picks --open again; finished clips are reused.',
+    data: { program, kind, ...(detail.length > 0 ? { detail } : {}) },
   });
   return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
 }

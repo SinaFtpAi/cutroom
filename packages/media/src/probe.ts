@@ -759,3 +759,29 @@ export async function probeMedia(
   }
   return parseProbeOutput(filePath, rawJson);
 }
+
+/**
+ * Reads only the duration in seconds of one media file: the shared
+ * probe every caller that needs just a duration (the picks proxy
+ * probes in `@cutroom/takes`, `@cutroom/nodes` and `@cutroom/cli`)
+ * goes through, so the missing-file and unreadable-media codes and
+ * messages stay identical at every site instead of being
+ * re-implemented per caller.
+ *
+ * @param filePath - Media file to probe.
+ * @param options - Optional cancellation signal.
+ * @returns The duration in seconds.
+ * @throws {CutroomError} `CR-E3001` when the file does not exist;
+ *   `CR-E3002` when it exists but has no readable duration (or the
+ *   probe itself fails or is aborted).
+ */
+export async function probeMediaDurationSeconds(
+  filePath: string,
+  options: ProbeOptions = {},
+): Promise<number> {
+  const probe = await probeMedia(filePath, options);
+  if (probe.durationSeconds === null) {
+    throw unreadableMediaError(filePath, 'No readable duration in');
+  }
+  return probe.durationSeconds;
+}

@@ -110,7 +110,7 @@ export type {
   GetFrameOptions,
 } from './frames.js';
 
-export { parseProbeOutput, probeMedia } from './probe.js';
+export { parseProbeOutput, probeMedia, probeMediaDurationSeconds } from './probe.js';
 export type {
   AppleLogDetection,
   AudioStreamProbe,

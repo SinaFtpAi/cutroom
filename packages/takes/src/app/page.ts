@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { fileOperationError } from '../finding.js';
 import type { PicksManifest } from './manifest.js';
 
 /**
@@ -73,11 +74,16 @@ export function renderPicksPage(manifest: PicksManifest): string {
  * `/choices`; the styles are the dark takepick sheet.
  *
  * @returns The script and style texts.
+ * @throws {CutroomError} `CR-E4303` when a page asset cannot be read.
  */
 export async function readPicksPageAssets(): Promise<{ js: string; css: string }> {
-  const [js, css] = await Promise.all([
-    readFile(join(PAGE_DIR, 'picks.js'), 'utf8'),
-    readFile(join(PAGE_DIR, 'picks.css'), 'utf8'),
-  ]);
-  return { js, css };
+  try {
+    const [js, css] = await Promise.all([
+      readFile(join(PAGE_DIR, 'picks.js'), 'utf8'),
+      readFile(join(PAGE_DIR, 'picks.css'), 'utf8'),
+    ]);
+    return { js, css };
+  } catch (error) {
+    throw fileOperationError('The picks page assets could not be read.', PAGE_DIR, error);
+  }
 }

@@ -2,10 +2,13 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { probeMedia } from '@cutroom/media';
-import { CutroomError, finding } from '@cutroom/core';
 import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
-import { buildPicksManifest, parseTakesYaml, validateChoices } from '@cutroom/takes';
+import {
+  buildPicksManifest,
+  parseTakesYaml,
+  probeProxyDurationSeconds,
+  validateChoices,
+} from '@cutroom/takes';
 import { z } from 'zod';
 
 import { errorDetail, processFailure, stampJsonAsset } from './internal/bridge-helpers.js';
@@ -72,27 +75,18 @@ export interface PicksNodeDeps {
 }
 
 /**
- * The default duration probe: ffprobe through the media package.
+ * The default duration probe: the one shared probe in `@cutroom/takes`
+ * over `@cutroom/media` (a missing proxy is `CR-E3001`, an unreadable
+ * one `CR-E3002`), so this node, the CLI and the takes app probe
+ * identically. Defined as a named function so the seam default below
+ * stays a plain reference.
  *
  * @param proxyPath - Absolute proxy video path.
  * @param signal - Cancellation signal for the probe.
  * @returns The probed duration in seconds.
- * @throws {CutroomError} `CR-E3002` when the proxy has no duration.
  */
-async function probeDurationWithMedia(proxyPath: string, signal: AbortSignal): Promise<number> {
-  const probe = await probeMedia(proxyPath, { signal });
-  if (probe.durationSeconds === null) {
-    // CR-E3002, the media code every probe site shares (finding 3).
-    throw new CutroomError(
-      finding('CR-E3002', {
-        message: `The proxy ${proxyPath} has no readable duration.`,
-        hint: 'Rebuild the proxy video, then run cutroom picks --read to validate the choices again.',
-        location: { file: proxyPath },
-        data: { path: proxyPath },
-      }),
-    );
-  }
-  return probe.durationSeconds;
+function probeDurationWithMedia(proxyPath: string, signal: AbortSignal): Promise<number> {
+  return probeProxyDurationSeconds(proxyPath, signal);
 }
 
 /**

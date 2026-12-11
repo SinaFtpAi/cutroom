@@ -3,8 +3,9 @@ import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { CutroomError } from '@cutroom/core';
+import { probeMediaDurationSeconds } from '@cutroom/media';
 
-import { mediaUnreadableError, runnerFailureError } from '../finding.js';
+import { fileOperationError, runnerFailureError } from '../finding.js';
 import { CLIP_NAME_PATTERN, manifestClipFiles } from './manifest.js';
 import type { PicksManifest } from './manifest.js';
 
@@ -23,8 +24,6 @@ import type { PicksManifest } from './manifest.js';
 
 /** ffmpeg program name. */
 const FFMPEG_PROGRAM = 'ffmpeg';
-/** ffprobe program name. */
-const FFPROBE_PROGRAM = 'ffprobe';
 /** Threads for clip encodes: enough to be quick, few enough to share the machine. */
 const ENCODE_THREADS = '2';
 /** Decimals in the `-ss` clip start argument. */
@@ -98,8 +97,17 @@ async function runOnce(
     if (error instanceof CutroomError) {
       throw error;
     }
+    // An aborted run is an interruption, not a program crash: the
+    // signal state (or the runner's AbortError) names it directly.
+    const interrupted =
+      signal?.aborted === true || (error instanceof Error && error.name === 'AbortError');
     const detail = error instanceof Error ? sanitizeStderrTail(error.message) : '';
-    throw runnerFailureError(command[0] ?? 'ffmpeg', detail, error);
+    throw runnerFailureError(
+      command[0] ?? 'ffmpeg',
+      detail,
+      error,
+      interrupted ? 'interrupted' : 'failed',
+    );
   }
 }
 
@@ -131,7 +139,17 @@ export function execPicksCommand(
       },
       (error, stdout, stderr) => {
         if (error !== null) {
-          rejectPromise(runnerFailureError(program, sanitizeStderrTail(stderr), error));
+          // execFile kills the program on timeout and on abort alike;
+          // the caller's signal separates the two so a timeout is
+          // CR-E2002 and an interruption CR-E4306, not a crash.
+          const execError = error as Error & { killed?: boolean };
+          const kind =
+            signal?.aborted === true
+              ? 'interrupted'
+              : execError.killed === true
+                ? 'timeout'
+                : 'failed';
+          rejectPromise(runnerFailureError(program, sanitizeStderrTail(stderr), error, kind));
           return;
         }
         resolvePromise(stdout);
@@ -141,45 +159,44 @@ export function execPicksCommand(
 }
 
 /**
- * Reads the proxy duration in seconds with ffprobe.
+ * Reads the proxy duration in seconds through the one shared media
+ * probe (`@cutroom/media`), so the CLI, the picks node and this
+ * package all report a missing proxy as `CR-E3001` and an unreadable
+ * one as `CR-E3002` from the same code path (with its output cap)
+ * instead of re-implementing ffprobe here.
  *
  * @param proxyPath - The proxy video file.
- * @param runner - Program runner; defaults to the real one.
+ * @param signal - Cancellation signal for the probe, when wired.
  * @returns The duration in seconds.
- * @throws {CutroomError} `CR-E3002` when the proxy is missing or ffprobe prints no number; `CR-E2001` when ffprobe fails.
+ * @throws {CutroomError} `CR-E3001` when the proxy does not exist;
+ *   `CR-E3002` when it has no readable duration.
  */
 export async function probeProxyDurationSeconds(
   proxyPath: string,
-  runner: PicksCommandRunner = execPicksCommand,
   signal?: AbortSignal,
 ): Promise<number> {
-  const present = await stat(proxyPath)
-    .then(() => true)
-    .catch(() => false);
-  if (!present) {
-    throw mediaUnreadableError(`Proxy video not found: ${proxyPath}.`, { path: proxyPath });
+  return probeMediaDurationSeconds(proxyPath, signal === undefined ? {} : { signal });
+}
+
+/**
+ * Renames one rendered part file into place, wrapping a filesystem
+ * failure in `CR-E4303` with the target path and removing the part
+ * file so no half-rendered leftover reads as a finished clip.
+ *
+ * @param partPath - The rendered part file (`.part` name).
+ * @param targetPath - The final clip or poster path.
+ */
+async function renameClipPart(partPath: string, targetPath: string): Promise<void> {
+  try {
+    await rename(partPath, targetPath);
+  } catch (error) {
+    await rm(partPath, { force: true, recursive: true }).catch(() => undefined);
+    throw fileOperationError(
+      `The rendered clip ${targetPath} could not be moved into place.`,
+      targetPath,
+      error,
+    );
   }
-  const output = await runOnce(
-    runner,
-    [
-      FFPROBE_PROGRAM,
-      '-v',
-      'error',
-      '-show_entries',
-      'format=duration',
-      '-of',
-      'csv=p=0',
-      proxyPath,
-    ],
-    signal,
-  );
-  const duration = Number(output.trim());
-  if (!Number.isFinite(duration) || duration <= 0) {
-    throw mediaUnreadableError(`ffprobe printed no duration for ${proxyPath}.`, {
-      path: proxyPath,
-    });
-  }
-  return duration;
 }
 
 /**
@@ -259,7 +276,7 @@ async function renderClip(
       ],
       signal,
     );
-    await rename(partPath, targetPath);
+    await renameClipPart(partPath, targetPath);
   }
   const posterPath = targetPath.replace(/\.mp4$/, '.jpg');
   if (!(await isReady(posterPath))) {
@@ -291,7 +308,7 @@ async function renderClip(
       ],
       signal,
     );
-    await rename(posterPartPath, posterPath);
+    await renameClipPart(posterPartPath, posterPath);
   }
 }
 
@@ -312,7 +329,11 @@ export async function renderPicksClips(
   runner: PicksCommandRunner = execPicksCommand,
   signal?: AbortSignal,
 ): Promise<string[]> {
-  await mkdir(clipsDir, { recursive: true });
+  try {
+    await mkdir(clipsDir, { recursive: true });
+  } catch (error) {
+    throw fileOperationError(`The clips folder ${clipsDir} could not be created.`, clipsDir, error);
+  }
   const rendered: string[] = [];
   for (const line of manifest.lines) {
     for (const take of line.takes) {
@@ -356,7 +377,16 @@ export async function prunePicksClips(
   const deleted: string[] = [];
   for (const name of [...entries].sort()) {
     if (CLIP_NAME_PATTERN.test(name) && !keep.has(name)) {
-      await rm(join(clipsDir, name), { force: true });
+      const stalePath = join(clipsDir, name);
+      try {
+        await rm(stalePath, { force: true });
+      } catch (error) {
+        throw fileOperationError(
+          `The unused clip ${stalePath} could not be removed.`,
+          stalePath,
+          error,
+        );
+      }
       deleted.push(name);
     }
   }

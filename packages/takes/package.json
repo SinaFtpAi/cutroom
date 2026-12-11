@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@cutroom/core": "workspace:*",
+    "@cutroom/media": "workspace:*",
     "@cutroom/schema": "workspace:*",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"

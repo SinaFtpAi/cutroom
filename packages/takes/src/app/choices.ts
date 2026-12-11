@@ -2,8 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { inputError } from '../finding.js';
+import { fileOperationError, inputError } from '../finding.js';
 import type { PicksManifest } from './manifest.js';
+import { numberValue } from './read-table.js';
+
+export { renderChoicesTable } from './read-table.js';
 
 /**
  * The saved picks choices (task P4.02): validation against the
@@ -20,10 +23,6 @@ export const MAXIMUM_CHOICES_BODY_BYTES = 1_000_000;
 
 /** Text served as the choices of a reel with nothing saved yet. */
 const EMPTY_CHOICES_TEXT = '{}\n';
-/** Cell shown for a missing value in the read table. */
-const EMPTY_CELL = '-';
-/** Decimals in the read table times (seconds, as the page writes them). */
-const TIME_DECIMALS = 2;
 /** Mode of the saved choices file (the takepick store mode). */
 const CHOICES_FILE_MODE = 0o644;
 
@@ -88,55 +87,6 @@ export interface ChoicesData {
   lines: Record<string, LineChoice>;
   /** Answer per question id. */
   answers: Record<string, AnswerChoice>;
-}
-
-/**
- * Reads a JSON number as a number, or undefined for anything else. A
- * boolean is not a number, matching the Python validator.
- *
- * @param value - The decoded value.
- * @returns The number, or undefined.
- */
-function numberValue(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}
-
-/**
- * Reads a plain object from decoded JSON, or an empty record when the
- * value is missing or not an object (the table reader behaviour).
- *
- * @param value - The decoded value.
- * @param key - The key to read.
- * @returns The nested object, or an empty record.
- */
-function mappingValue(value: unknown, key: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return {};
-  }
-  const nested = (value as Record<string, unknown>)[key];
-  return typeof nested === 'object' && nested !== null && !Array.isArray(nested)
-    ? (nested as Record<string, unknown>)
-    : {};
-}
-
-/**
- * Formats one raw saved value as one table cell: strings with white
- * space runs collapsed, integers as digits, everything else a dash.
- *
- * @param value - The decoded value.
- * @returns The cell text.
- */
-function cellText(value: unknown): string {
-  if (typeof value === 'string') {
-    return value
-      .split(/\s+/)
-      .filter((part) => part.length > 0)
-      .join(' ');
-  }
-  if (typeof value === 'number' && Number.isInteger(value)) {
-    return String(value);
-  }
-  return EMPTY_CELL;
 }
 
 /**
@@ -348,6 +298,7 @@ export function validateChoices(value: unknown, manifest: PicksManifest): Choice
  *
  * @param choicesPath - The `choices.json` file.
  * @returns The file text.
+ * @throws {CutroomError} `CR-E4303` when the file exists but cannot be read.
  */
 export async function readChoicesText(choicesPath: string): Promise<string> {
   try {
@@ -356,7 +307,13 @@ export async function readChoicesText(choicesPath: string): Promise<string> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return EMPTY_CHOICES_TEXT;
     }
-    throw error;
+    // A read failure other than "nothing saved" is a filesystem
+    // problem worth naming, not a bare Error (quality section 3.5).
+    throw fileOperationError(
+      `The saved choices ${choicesPath} could not be read.`,
+      choicesPath,
+      error,
+    );
   }
 }
 
@@ -367,13 +324,14 @@ export async function readChoicesText(choicesPath: string): Promise<string> {
  *
  * @param choicesPath - The `choices.json` file.
  * @param choices - The validated choices to store.
+ * @throws {CutroomError} `CR-E4303` when the choices cannot be written.
  */
 export async function writeChoices(choicesPath: string, choices: ChoicesData): Promise<void> {
   const text = `${JSON.stringify(choices, null, 2)}\n`;
   const directory = dirname(choicesPath);
   const tempPath = join(directory, `.choices-${randomUUID()}.tmp`);
-  await mkdir(directory, { recursive: true });
   try {
+    await mkdir(directory, { recursive: true });
     // Fsync the file before the rename and the folder after it, so a
     // crash cannot leave an empty or half-written choices file behind.
     const handle = await open(tempPath, 'w');
@@ -393,93 +351,8 @@ export async function writeChoices(choicesPath: string, choices: ChoicesData): P
     }
   } catch (error) {
     await rm(tempPath, { force: true }).catch(() => undefined);
-    throw error;
+    // The temp file is gone either way; the failure itself surfaces
+    // as a named finding instead of a bare Error (or a silent 500).
+    throw fileOperationError(`The choices ${choicesPath} could not be saved.`, choicesPath, error);
   }
-}
-
-/**
- * Formats one raw time value for the read table: two decimals, or a
- * dash when it is missing or not a number.
- *
- * @param value - The decoded value.
- * @returns The cell text.
- */
-function timeText(value: unknown): string {
-  const seconds = numberValue(value);
-  return seconds === undefined ? EMPTY_CELL : seconds.toFixed(TIME_DECIMALS);
-}
-
-/**
- * Lays out a table with columns padded to the widest cell.
- *
- * @param header - Column names.
- * @param rows - Row cells in header order.
- * @returns The table text.
- */
-function formatTable(header: readonly string[], rows: readonly (readonly string[])[]): string {
-  const allRows = [header, ...rows];
-  const widths = header.map((_, column) =>
-    Math.max(...allRows.map((row) => (row[column] ?? '').length)),
-  );
-  return allRows
-    .map((row) =>
-      row
-        .map((cell, column) => cell.padEnd(widths[column] ?? 0))
-        .join(' | ')
-        .trimEnd(),
-    )
-    .join('\n');
-}
-
-/**
- * Formats the saved choices as the plain tables `cutroom picks
- * --read` prints: one row per manifest line, then one per question
- * when the document has questions. Missing parts show a dash, so a
- * partly saved file still reads.
- *
- * @param manifest - The manifest setting row order.
- * @param saved - The decoded saved choices (any JSON value).
- * @returns The tables as text, blocks separated by a blank line.
- */
-export function renderChoicesTable(manifest: PicksManifest, saved: unknown): string {
-  const lines = mappingValue(saved, 'lines');
-  const answers = mappingValue(saved, 'answers');
-  const lineRows = manifest.lines.map((line) => {
-    const entry = lines[line.id];
-    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
-      return [line.id, EMPTY_CELL, EMPTY_CELL, EMPTY_CELL, EMPTY_CELL, EMPTY_CELL, EMPTY_CELL];
-    }
-    const record = entry as Record<string, unknown>;
-    const start = numberValue(record.start);
-    const end = numberValue(record.end);
-    const length =
-      start !== undefined && end !== undefined ? (end - start).toFixed(TIME_DECIMALS) : EMPTY_CELL;
-    return [
-      line.id,
-      cellText(record.choice),
-      cellText(record.take),
-      timeText(record.start),
-      timeText(record.end),
-      length,
-      cellText(record.note),
-    ];
-  });
-  const blocks = [
-    formatTable(['id', 'choice', 'take', 'start', 'end', 'length', 'note'], lineRows),
-  ];
-  if (manifest.questions.length > 0) {
-    const questionRows = manifest.questions.map((question) => {
-      const entry = answers[question.id];
-      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
-        return [question.id, EMPTY_CELL, EMPTY_CELL];
-      }
-      const record = entry as Record<string, unknown>;
-      const chosen = Array.isArray(record.options)
-        ? record.options.map((option) => cellText(option)).join(', ')
-        : EMPTY_CELL;
-      return [question.id, chosen, cellText(record.note)];
-    });
-    blocks.push(formatTable(['question', 'chosen option ids', 'note'], questionRows));
-  }
-  return blocks.join('\n\n');
 }

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +23,8 @@ export const PICKS_SERVER_STATE_FILE = 'picks-server.json';
 
 /** Finding code for a file that cannot be read or written. */
 const FILE_PROBLEM_CODE = 'CR-E8004';
+/** Finding code when the managed server process fails to start. */
+const SERVER_START_CODE = 'CR-E2001';
 /** Poll interval while waiting for the managed child's state file. */
 const SERVER_POLL_INTERVAL_MS = 50;
 /** How long a health probe waits for the recorded server, in milliseconds. */
@@ -131,8 +133,11 @@ export function readPicksServerState(reelDir: string): PicksServerState | undefi
   if (!validated.success) {
     return undefined;
   }
+  // The recorded URL must name the recorded port explicitly: a URL
+  // with no port (or a different one) cannot be the server this state
+  // describes, so the state reads as absent rather than half-trusted.
   const urlPort = new URL(validated.data.url).port;
-  if (urlPort !== '' && Number(urlPort) !== validated.data.port) {
+  if (Number(urlPort) !== validated.data.port) {
     return undefined;
   }
   const { pid, port, url, takesPath, choicesPath, takesHash, starting } = validated.data;
@@ -161,20 +166,38 @@ export async function writePicksServerState(
   const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
   const directory = dirname(statePath);
   const tempPath = join(directory, `.picks-server-${randomUUID()}.tmp`);
-  await mkdir(directory, { recursive: true });
-  const handle = await open(tempPath, 'w');
   try {
-    await handle.writeFile(`${JSON.stringify(state, null, 2)}\n`, 'utf8');
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  await rename(tempPath, statePath);
-  const directoryHandle = await open(directory, 'r');
-  try {
-    await directoryHandle.sync();
-  } finally {
-    await directoryHandle.close();
+    await mkdir(directory, { recursive: true });
+    const handle = await open(tempPath, 'w');
+    try {
+      await handle.writeFile(`${JSON.stringify(state, null, 2)}\n`, 'utf8');
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await rename(tempPath, statePath);
+    const directoryHandle = await open(directory, 'r');
+    try {
+      await directoryHandle.sync();
+    } finally {
+      await directoryHandle.close();
+    }
+  } catch (error) {
+    // No temp file survives a failed write, and the failure surfaces
+    // as the registered file code with the state path named.
+    await rm(tempPath, { force: true }).catch(() => undefined);
+    throw new CutroomError(
+      finding(FILE_PROBLEM_CODE, {
+        message: `The picks server state ${statePath} could not be written.`,
+        hint: 'Check that the reel folder is writable and has enough free space, then run cutroom picks --open again.',
+        location: { file: statePath },
+        data: {
+          path: statePath,
+          detail: error instanceof Error ? error.message : 'unknown error',
+        },
+      }),
+      { cause: error },
+    );
   }
 }
 
@@ -239,7 +262,7 @@ export async function waitForManagedPicksServer(options: {
     }
     if (!options.isChildAlive()) {
       throw new CutroomError(
-        finding(FILE_PROBLEM_CODE, {
+        finding(SERVER_START_CODE, {
           message: 'The picks server could not start.',
           hint: `Read ${options.logPath} for the server error, fix it, then run cutroom picks --open again.`,
           data: { logPath: options.logPath, pid: options.childPid },
@@ -281,13 +304,25 @@ export async function spawnManagedPicksServer(
     stdio: ['ignore', logFd, logFd],
   });
   closeSync(logFd);
+  // A spawn failure (the bin missing or not executable) fires
+  // 'error' instead of 'exit': record it so the wait loop below ends
+  // with the could-not-start finding instead of polling forever.
+  let spawnFailed = false;
+  child.on('error', (error) => {
+    spawnFailed = true;
+    try {
+      appendFileSync(logPath, `could not spawn the picks server: ${error.message}\n`);
+    } catch {
+      // The log hint in the thrown finding already names the path.
+    }
+  });
   child.unref();
   const childPid = child.pid ?? -1;
   return waitForManagedPicksServer({
     reelDir: request.reelDir,
     childPid,
     logPath,
-    isChildAlive: () => child.exitCode === null && child.signalCode === null,
+    isChildAlive: () => !spawnFailed && child.exitCode === null && child.signalCode === null,
   });
 }
 
@@ -309,6 +344,11 @@ export async function probePicksServerHealth(state: PicksServerState): Promise<s
       return undefined;
     }
     const payload = (await response.json()) as Record<string, unknown>;
+    // The payload must claim this port and health: any program that
+    // merely answers JSON on the recorded port is not our server.
+    if (payload.ok !== true || payload.port !== state.port) {
+      return undefined;
+    }
     return typeof payload.takesHash === 'string' ? payload.takesHash : undefined;
   } catch {
     return undefined;

@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
@@ -15,6 +16,7 @@ import {
   waitForManagedPicksServer,
   writePicksServerState,
 } from '../src/commands/picks.js';
+import { probePicksServerHealth } from '../src/commands/picks-server.js';
 import { runCli } from '../src/index.js';
 import {
   captureCli,
@@ -404,6 +406,73 @@ describe('cutroom picks --status and --open (P4.02)', () => {
     expect(outcome.findings).toEqual([]);
   });
 
+  it('waits on a still-starting server instead of spawning a duplicate', async () => {
+    const { reelDir } = writeReel(validChoices());
+    const readyState = {
+      pid: process.pid,
+      port: 18768,
+      url: 'http://127.0.0.1:18768',
+      takesPath: join(reelDir, 'edit', 'takes.yaml'),
+      choicesPath: join(reelDir, 'edit', 'choices.json'),
+      takesHash: hashTakesDocumentText(TAKES_YAML),
+    };
+    writeTextFile(
+      join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE),
+      JSON.stringify({ ...readyState, starting: true }),
+    );
+    // The child finishes rendering shortly after the second --open
+    // arrives and records its ready state; it is not listening yet,
+    // so its health probe would fail if it were asked.
+    void (async () => {
+      await new Promise<void>((resolvePromise) => {
+        setTimeout(resolvePromise, 150);
+      });
+      await writePicksServerState(reelDir, readyState);
+    })();
+    const { deps, spawned } = fakeDeps({
+      isProcessAlive: () => true,
+      probeServerHealth: () =>
+        Promise.resolve(
+          readPicksServerState(reelDir)?.starting === true
+            ? undefined
+            : hashTakesDocumentText(TAKES_YAML),
+        ),
+    });
+    const outcome = await picksCommand({ path: reelDir, open: true }, contextFor(reelDir), deps);
+    expect(spawned).toEqual([]);
+    expect(outcome.findings).toEqual([]);
+    expect(outcome.result).toMatchObject({ reused: true, url: 'http://127.0.0.1:18768' });
+    expect(outcome.humanLines?.join('\n')).toContain('already running');
+  });
+
+  it('reports a still-starting server as starting, not as not running', async () => {
+    const { reelDir } = writeReel();
+    writeTextFile(
+      join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE),
+      JSON.stringify({
+        pid: process.pid,
+        port: 18768,
+        url: 'http://127.0.0.1:18768',
+        takesPath: join(reelDir, 'edit', 'takes.yaml'),
+        choicesPath: join(reelDir, 'edit', 'choices.json'),
+        takesHash: hashTakesDocumentText(TAKES_YAML),
+        starting: true,
+      }),
+    );
+    const { deps } = fakeDeps({
+      isProcessAlive: () => true,
+      probeServerHealth: () => Promise.resolve(undefined),
+    });
+    const outcome = await picksCommand({ path: reelDir, status: true }, contextFor(reelDir), deps);
+    expect(outcome.result).toMatchObject({
+      running: false,
+      starting: true,
+      pid: process.pid,
+      url: 'http://127.0.0.1:18768',
+    });
+    expect(outcome.humanLines?.join('\n')).toContain('starting');
+  });
+
   it('surfaces a probe failure as its finding', async () => {
     const { reelDir } = writeReel(validChoices());
     const { deps } = fakeDeps({
@@ -492,7 +561,7 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
     }).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(CutroomError);
     if (failure instanceof CutroomError) {
-      expect(failure.finding.code).toBe('CR-E8004');
+      expect(failure.finding.code).toBe('CR-E2001');
       expect(failure.finding.hint).toContain(logPath);
     }
   });
@@ -526,6 +595,50 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
     expect(outcome.findings).toEqual([]);
     // The state file is removed when the server stops.
     expect(existsSync(statePath)).toBe(false);
+  });
+
+  it('closes the listening server and removes state when the ready write fails', async () => {
+    const { reelDir } = writeReel(validChoices());
+    writeRealProxy(reelDir);
+    let writes = 0;
+    const { deps } = fakeDeps({
+      writeServerState: async (stateReelDir, state) => {
+        writes += 1;
+        if (writes > 1) {
+          throw new Error('disk full');
+        }
+        await writePicksServerState(stateReelDir, state);
+      },
+    });
+    const caught = await servePicksCommand({ path: reelDir }, contextFor(reelDir), deps).catch(
+      (error: unknown) => error,
+    );
+    expect(caught).toBeInstanceOf(Error);
+    if (caught instanceof Error) {
+      expect(caught.message).toContain('disk full');
+    }
+    // No starting state survives, and nothing keeps listening on the
+    // port (the process must be able to exit).
+    expect(readPicksServerState(reelDir)).toBeUndefined();
+    await expect(
+      fetch('http://127.0.0.1:18768/health', { signal: AbortSignal.timeout(1_000) }),
+    ).rejects.toThrow();
+  });
+
+  it('wraps an artifact write failure in a finding and removes the starting state', async () => {
+    const { reelDir } = writeReel(validChoices());
+    // The manifest path is a directory, so the atomic rename fails.
+    mkdirSync(join(reelDir, 'tmp', 'take-choice', 'manifest.json'), { recursive: true });
+    const { deps } = fakeDeps();
+    const caught = await servePicksCommand({ path: reelDir }, contextFor(reelDir), deps).catch(
+      (error: unknown) => error,
+    );
+    expect(caught).toBeInstanceOf(CutroomError);
+    if (caught instanceof CutroomError) {
+      expect(caught.finding.code).toBe('CR-E8004');
+      expect(caught.finding.message).toContain('manifest.json');
+    }
+    expect(readPicksServerState(reelDir)).toBeUndefined();
   });
 
   it('--open spawns the real managed server through the bin', async () => {
@@ -594,6 +707,11 @@ describe('cutroom picks through runCli (P4.02)', () => {
         ...(JSON.parse(readFileSync(statePath, 'utf8')) as object),
         url: 'https://127.0.0.1:18768',
       },
+      {
+        // A URL with no explicit port cannot prove it names this state.
+        ...(JSON.parse(readFileSync(statePath, 'utf8')) as object),
+        url: 'http://127.0.0.1',
+      },
       { ...(JSON.parse(readFileSync(statePath, 'utf8')) as object), pid: -3 },
     ]) {
       writeTextFile(statePath, JSON.stringify(invalid));
@@ -602,5 +720,41 @@ describe('cutroom picks through runCli (P4.02)', () => {
     expect(pathExists(join(reelDir, '.cutroom', 'picks-server.json'))).toBe(true);
     expect(existsSync(join(reelDir, 'edit', 'choices.json'))).toBe(false);
     expect(readFileSync(statePath, 'utf8')).toContain('18768');
+  });
+
+  it('verifies the health payload ok flag and port before trusting it', async () => {
+    let payload: Record<string, unknown> = { ok: true, port: 1, takesHash: 'a'.repeat(64) };
+    const fake = createServer((_request, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify(payload));
+    });
+    await new Promise<void>((resolvePromise) => {
+      fake.listen(0, '127.0.0.1', resolvePromise);
+    });
+    try {
+      const address = fake.address();
+      if (address === null || typeof address === 'string') {
+        throw new Error('fake health server has no port');
+      }
+      const state = {
+        pid: 1,
+        port: address.port,
+        url: `http://127.0.0.1:${String(address.port)}`,
+        takesPath: '/reel/edit/takes.yaml',
+        choicesPath: '/reel/edit/choices.json',
+      };
+      // Wrong port in the payload: not the server this state names.
+      expect(await probePicksServerHealth(state)).toBeUndefined();
+      payload = { ok: false, port: address.port, takesHash: 'a'.repeat(64) };
+      expect(await probePicksServerHealth(state)).toBeUndefined();
+      payload = { ok: true, port: address.port, takesHash: 'a'.repeat(64) };
+      expect(await probePicksServerHealth(state)).toBe('a'.repeat(64));
+    } finally {
+      await new Promise<void>((resolvePromise) => {
+        fake.close(() => {
+          resolvePromise();
+        });
+      });
+    }
   });
 });
