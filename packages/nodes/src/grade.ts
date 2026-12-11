@@ -1,5 +1,11 @@
+import { createReadStream, createWriteStream } from 'node:fs';
+import { mkdir, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+
 import { runBridgeNode } from '@cutroom/bridge';
 import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
+import { CutroomError, finding } from '@cutroom/core';
 import { z } from 'zod';
 
 import type { BridgeRunner } from './internal/bridge-helpers.js';
@@ -165,6 +171,58 @@ export type GradeParams = z.infer<typeof GradeParamsSchema>;
 export type GradeBridgeRunner = BridgeRunner;
 
 /**
+ * File name of the preset LUT snapshot inside the node tmpDir: the
+ * bridge grades from these copied bytes, never from the preset path
+ * itself, so a LUT replaced mid-run cannot change a grade whose
+ * cache key already hashed the earlier bytes.
+ */
+const LUT_SNAPSHOT_NAME = 'preset-lut.cube';
+
+/**
+ * Copies the preset LUT into the node tmpDir and returns the copy.
+ *
+ * @param sourcePath - Preset LUT path from the grade params.
+ * @param tmpDir - Node temporary folder holding the snapshot.
+ * @returns The snapshot path handed to the bridge as its `lut` param.
+ * @throws {CutroomError} `CR-E3402` when the preset LUT does not exist
+ *   or cannot be read, before the bridge is ever called.
+ */
+async function snapshotLutFile(sourcePath: string, tmpDir: string): Promise<string> {
+  const missingLut = (): CutroomError =>
+    new CutroomError(
+      finding('CR-E3402', {
+        message: `Preset LUT file does not exist: ${sourcePath}.`,
+        hint: 'Point the grade lut param at an existing .cube file, or set it to null.',
+        data: { lut: sourcePath },
+      }),
+    );
+  let sourceStat;
+  try {
+    sourceStat = await stat(sourcePath);
+  } catch {
+    throw missingLut();
+  }
+  if (!sourceStat.isFile()) {
+    throw missingLut();
+  }
+  const snapshotPath = join(tmpDir, LUT_SNAPSHOT_NAME);
+  try {
+    await mkdir(dirname(snapshotPath), { recursive: true });
+    await pipeline(createReadStream(sourcePath), createWriteStream(snapshotPath));
+  } catch (error) {
+    throw new CutroomError(
+      finding('CR-E3402', {
+        message: `Preset LUT file could not be read: ${sourcePath}.`,
+        hint: 'Point the grade lut param at a readable .cube file, or set it to null.',
+        data: { lut: sourcePath },
+      }),
+      { cause: error },
+    );
+  }
+  return snapshotPath;
+}
+
+/**
  * Creates the `grade` node kind around one bridge runner.
  *
  * Execution runs the Python `grade` operation over the `video`
@@ -197,6 +255,16 @@ export function createGradeNode(
     // whole grade (constitution C9).
     resources: { heavy: true, memoryMb: GRADE_MEMORY_MB, decoders4k: 1 },
     deterministic: true,
+    // The preset LUT is named only by the `lut` param path, so its
+    // content hash joins the cache key through this declaration:
+    // replacing the file at the same path must miss the cache.
+    paramFilePaths: (params: unknown): string[] => {
+      if (typeof params !== 'object' || params === null) {
+        return [];
+      }
+      const lut: unknown = (params as { lut?: unknown }).lut;
+      return typeof lut === 'string' && lut !== '' ? [lut] : [];
+    },
     async execute(ctx: NodeContext<GradeParams>): Promise<{ graded: Asset }> {
       const video = ctx.inputs.video;
       if (video === undefined) {
@@ -207,6 +275,20 @@ export function createGradeNode(
         );
       }
       const matte: Asset | undefined = ctx.inputs.matte;
+      // The bridge output folder is a staging folder inside tmpDir,
+      // never ctx.outDir: the executor hands nodes the work folder
+      // as outDir but only publishes files returned from inside
+      // tmpDir, so grading straight into ctx.outDir failed every
+      // executor run as an output outside the temporary directory.
+      const stagingOutDir = join(ctx.tmpDir, 'out');
+      await mkdir(stagingOutDir, { recursive: true });
+      // Grade from the snapshot bytes copied here, so the LUT the
+      // tool reads is the file this execution hashed for its cache
+      // key, not whatever the preset path holds when Python opens it.
+      const bridgeParams: Record<string, unknown> =
+        ctx.params.lut === null
+          ? { ...ctx.params }
+          : { ...ctx.params, lut: await snapshotLutFile(ctx.params.lut, ctx.tmpDir) };
       // The shared single-output helper forwards findings and log
       // lines, throws the tool's first error on failure, and hashes
       // and stamps the graded file here (streamed, constitution C9).
@@ -219,10 +301,10 @@ export function createGradeNode(
         outputName: 'graded',
         inputName: 'video',
         outputType: 'video',
-        params: { ...ctx.params },
+        params: bridgeParams,
         input: video,
         ...(matte === undefined ? {} : { additionalInputs: { matte } }),
-        outDir: ctx.outDir,
+        outDir: stagingOutDir,
         tmpDir: ctx.tmpDir,
         signal: ctx.signal,
         log: ctx.log,
