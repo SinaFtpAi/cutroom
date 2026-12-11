@@ -99,3 +99,4 @@ Formats:
 - 2026-12-11T06:53+0330 REVIEW P3.08 verdict=changes findings=12 file=ember/logs/review-P3.08-r2.md
 - 2026-12-11T06:53+0330 FIX P3.08 round=3 sent=see logs/P3.08.log
 - 2026-12-11T07:20+0330 REVIEW P3.08 verdict=changes findings=8 file=ember/logs/review-P3.08-r3.md
+- 2026-12-11T07:20+0330 PARK P3.08 reason=3 fix rounds without approve+green ruling=root
