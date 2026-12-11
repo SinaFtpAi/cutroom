@@ -16,3 +16,4 @@ Formats:
 - 2026-12-11T13:39+0330 FIX P5.01 round=1 sent=see logs/P5.01.log
 - 2026-12-11T19:09+0330 REVIEW P5.01 verdict=changes findings=8 file=ember/logs/review-P5.01-r0.md
 - 2026-12-11T19:09+0330 FIX P5.01 round=1 sent=see logs/P5.01.log
+- 2026-12-11T19:10+0330 PARK P5.01 reason=3 fix rounds without approve+green ruling=root
