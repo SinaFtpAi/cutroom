@@ -1,6 +1,15 @@
 import { envelope } from '@cutroom/core';
-import type { Envelope, Finding } from '@cutroom/core';
+import type { Envelope, ExecutePlanOptions, Finding, Plan, RunOutcome } from '@cutroom/core';
 import type { DoctorFixRunner, DoctorProbes } from '@cutroom/media';
+
+/**
+ * Removes a just-published final video as the rollback for a failed
+ * timeline publish (run command): resolves with the failure finding
+ * when the file remains, or undefined when it is gone. Injectable so
+ * tests can force the removal-failure branch of the caller instead of
+ * only pinning the default remover in isolation.
+ */
+export type PublishedFinalRemover = (finalPath: string) => Promise<Finding | undefined>;
 
 /**
  * Everything the CLI needs from its host process, injected so tests can
@@ -27,6 +36,10 @@ export interface CliIO {
   repoRoot?: string;
   /** Aborted when the user interrupts the run. */
   signal?: AbortSignal;
+  /** Plan executor override for tests; the real executor by default. */
+  runExecutor?: (plan: Plan, options: ExecutePlanOptions) => Promise<RunOutcome>;
+  /** Published-final remover override for tests; the real remover by default. */
+  removePublishedFinal?: PublishedFinalRemover;
 }
 
 /**
@@ -49,6 +62,14 @@ export interface CommandContext {
   doctorProbes?: Partial<DoctorProbes>;
   /** Doctor project-fix runner for tests; real spawns by default. */
   doctorFixRunner?: DoctorFixRunner;
+  /** Plan executor override for tests; the real executor by default. */
+  runExecutor?: (plan: Plan, options: ExecutePlanOptions) => Promise<RunOutcome>;
+  /** Published-final remover override for tests; the real remover by default. */
+  removePublishedFinal?: PublishedFinalRemover;
+  /** Stderr writer for streamed progress lines; unset outside the binary. */
+  writeErr?: (text: string) => void;
+  /** Whether `--json` was passed, so progress can stream as JSON lines. */
+  json?: boolean;
 }
 
 /**
@@ -66,6 +87,13 @@ export interface CommandOutcome {
   findings: readonly Finding[];
   /** Human-readable result lines, shown instead of the raw result. */
   humanLines?: readonly string[];
+  /**
+   * Process exit code overriding the findings-derived one, for the
+   * frozen human-gate code 3 (architecture section 7): a run stopped
+   * at a gate carries no error finding, so findings alone would
+   * wrongly report success.
+   */
+  exitCode?: number;
 }
 
 /**

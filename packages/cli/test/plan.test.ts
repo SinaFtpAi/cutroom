@@ -67,7 +67,10 @@ describe('cutroom plan', () => {
     expect(nodes.length).toBeGreaterThan(10);
     expect(nodes[0]).toMatchObject({ id: 'ingest:source-A', kind: 'ingest' });
     const edges = asArray(result.edges, 'plan edges');
-    expect(edges.length).toBe(nodes.length - 1);
+    // A pure chain plus the two multi-input edges the fix round
+    // added: picks to cut-plan's gate input, and cut-plan's timeline
+    // to punch.
+    expect(edges.length).toBe(nodes.length + 1);
     const targets = asArray(result.targets, 'plan targets');
     expect(targets).toHaveLength(1);
     expect(result.explanation).toBeUndefined();

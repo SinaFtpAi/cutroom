@@ -17,7 +17,8 @@ import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
 
 import { canonicalJson } from './canonical.js';
-import { CutroomError, finding } from './findings.js';
+import { CutroomError, FindingSchema, finding, parsedFindingToFinding } from './findings.js';
+import type { Finding } from './findings.js';
 import type { CacheKeyInput } from './graph.js';
 
 /**
@@ -66,6 +67,14 @@ export interface ActionEntry {
   key: string;
   /** Output name to blob SHA-256, for every output of the execution. */
   outputs: Record<string, string>;
+  /**
+   * Findings the execution raised, when the caller recorded them. Stored
+   * beside the outputs so a cache hit replays them instead of silently
+   * succeeding: a node that finished with error findings (export QA
+   * failing its checks while still shipping its report) must fail every
+   * run it satisfies, cache hit included (fix round, finding 1).
+   */
+  findings?: Finding[];
 }
 
 /**
@@ -118,6 +127,7 @@ export interface PruneReport {
 const StoredActionEntrySchema = z.strictObject({
   key: z.string().regex(SHA256_PATTERN),
   outputs: z.record(z.string().min(1), z.string().regex(SHA256_PATTERN)),
+  findings: z.array(FindingSchema).optional(),
 });
 
 /**
@@ -275,7 +285,13 @@ function parseStoredAction(rawText: string, expectedKey: string): ActionEntry | 
   if (!parsedEntry.success || parsedEntry.data.key !== expectedKey) {
     return null;
   }
-  return { key: parsedEntry.data.key, outputs: { ...parsedEntry.data.outputs } };
+  return {
+    key: parsedEntry.data.key,
+    outputs: { ...parsedEntry.data.outputs },
+    ...(parsedEntry.data.findings === undefined
+      ? {}
+      : { findings: parsedEntry.data.findings.map((item) => parsedFindingToFinding(item)) }),
+  };
 }
 
 /**
@@ -502,12 +518,19 @@ export class ContentStore {
    *
    * @param key - Cache key of the execution, from {@link cacheKey}.
    * @param outputs - Output name to blob SHA-256 for every output.
+   * @param options - Optional findings the execution raised, stored so a
+   *   later cache hit replays them (fix round, finding 1). Entries stored
+   *   without findings replay none, exactly as before this option existed.
    * @returns The stored entry.
    * @throws {CutroomError} CR-E4504 when the key or an output hash is
    *   malformed, an output name is empty, or a referenced blob is
    *   missing; CR-E4503 when writing the index fails.
    */
-  async putAction(key: string, outputs: Record<string, string>): Promise<ActionEntry> {
+  async putAction(
+    key: string,
+    outputs: Record<string, string>,
+    options?: { findings?: readonly Finding[] },
+  ): Promise<ActionEntry> {
     assertValidSha256(key, 'Cache key');
     for (const [outputName, outputSha256] of Object.entries(outputs)) {
       if (outputName === '') {
@@ -523,7 +546,13 @@ export class ContentStore {
         );
       }
     }
-    const entry: ActionEntry = { key, outputs: { ...outputs } };
+    const entry: ActionEntry = {
+      key,
+      outputs: { ...outputs },
+      ...(options?.findings === undefined || options.findings.length === 0
+        ? {}
+        : { findings: options.findings.map((item) => ({ ...item })) }),
+    };
     const indexText = `${canonicalJson(entry)}\n`;
     await this.writeTextAtomically(this.actionPath(key), indexText);
     return entry;

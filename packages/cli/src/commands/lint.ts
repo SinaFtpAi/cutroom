@@ -58,6 +58,70 @@ export function installFontsFinding(fontsDir: string): Finding | undefined {
   });
 }
 
+/**
+ * Locates the `edit.yaml` a command target names: the file itself, or
+ * the `edit.yaml` at the root of an edit folder. Shared by run, plan,
+ * render and stills (fix round, finding 14) so the target rule and its
+ * wording live in one place, parameterized only by the verb phrase.
+ *
+ * @param targetPath - Absolute target path.
+ * @param verbPhrase - Verb phrase for the refusal message, such as
+ *   `run`, `plan`, `render` or `capture stills from`.
+ * @returns The absolute edit file and folder, or the findings.
+ */
+export function locateEditTarget(
+  targetPath: string,
+  verbPhrase: string,
+): { ok: true; editFile: string; editDir: string } | { ok: false; findings: Finding[] } {
+  let targetStat: ReturnType<typeof statSync>;
+  try {
+    targetStat = statSync(targetPath);
+  } catch {
+    return {
+      ok: false,
+      findings: [
+        finding(PATH_NOT_FOUND_CODE, {
+          message: `No edit.yaml found in ${targetPath}.`,
+          hint: 'Pass an edit folder containing edit.yaml, or the edit.yaml file itself.',
+          location: { file: targetPath },
+          data: { path: targetPath },
+        }),
+      ],
+    };
+  }
+  if (targetStat.isFile()) {
+    if (basename(targetPath) === 'edit.yaml') {
+      return { ok: true, editFile: targetPath, editDir: dirname(targetPath) };
+    }
+    return {
+      ok: false,
+      findings: [
+        finding(INVALID_VALUE_CODE, {
+          message: `Cannot ${verbPhrase} ${basename(targetPath)}: it is not an edit.yaml.`,
+          hint: 'Pass an edit folder containing edit.yaml, or the edit.yaml file itself.',
+          location: { file: targetPath },
+          data: { path: targetPath },
+        }),
+      ],
+    };
+  }
+  const editFile = join(targetPath, 'edit.yaml');
+  if (!existsSync(editFile)) {
+    return {
+      ok: false,
+      findings: [
+        finding(PATH_NOT_FOUND_CODE, {
+          message: `No edit.yaml found in ${targetPath}.`,
+          hint: 'Pass an edit folder containing edit.yaml, or the edit.yaml file itself.',
+          location: { file: targetPath },
+          data: { path: targetPath },
+        }),
+      ],
+    };
+  }
+  return { ok: true, editFile, editDir: targetPath };
+}
+
 /** Script files hold one spoken line per entry. */
 const ScriptLinesSchema = z.array(z.string());
 

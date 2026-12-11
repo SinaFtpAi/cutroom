@@ -275,6 +275,9 @@ function cloneNodeRunRecord(record: NodeRunRecord): NodeRunRecord {
     ...(record.outputHashes === undefined ? {} : { outputHashes: { ...record.outputHashes } }),
     ...(record.outputPaths === undefined ? {} : { outputPaths: { ...record.outputPaths } }),
     ...(record.outputBytes === undefined ? {} : { outputBytes: { ...record.outputBytes } }),
+    ...(record.findings === undefined
+      ? {}
+      : { findings: record.findings.map((item) => ({ ...item })) }),
   };
 }
 
@@ -428,7 +431,14 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
     runLockHandle = await locks.acquireRunLock(options.editDir, controller.signal);
 
     const loadedState = options.previousState ?? (await loadRunState(options.editDir, runId));
-    if (loadedState !== null) {
+    // An explicitly passed previous state naming a node outside the
+    // plan is corrupt (the caller handed us the wrong run's state).
+    // Records loaded from disk for nodes outside this (possibly
+    // selected) plan are instead dropped: `--until`/`--from`
+    // selections legitimately run a slice of a plan a previous run
+    // recorded whole, and the cache-key comparison below is what
+    // protects reuse correctness there.
+    if (options.previousState !== undefined && loadedState !== null) {
       for (const loadedNodeId of Object.keys(loadedState.nodes)) {
         if (!specById.has(loadedNodeId)) {
           throw new CutroomError(
@@ -449,20 +459,71 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
     }
     const completedNodeIds = new Set<string>();
 
-    // Nodes recorded done by the earlier run are reused up
-    // front, in plan order, unless forced or non-deterministic: a
-    // non-deterministic kind's output hash is recorded but never reused
-    // across runs, so its done record must not skip the re-run.
+    // Nodes recorded done by the earlier run are reused up front, in
+    // topological order, only when the cache key recomputed from the
+    // current params, tool versions and input hashes equals the key
+    // the previous run recorded: an edit, preset or footage change
+    // must never silently reuse yesterday's outputs (task P3.09 fix
+    // round, finding 3). Reuse therefore cascades only through a
+    // prefix whose every input hash is already known (supplied assets
+    // and reused predecessors); the first node that must rerun leaves
+    // its descendants' hashes unknown here, and their own cache keys
+    // are recomputed when their inputs exist. `noCache` and forced
+    // nodes never reuse, and a missing output file never reuses.
     for (const nodeId of orderedNodeIds) {
       const spec = requiredMapValue(specById, nodeId);
       const kindDefinition = requiredMapValue(kindById, nodeId);
       const previousRecord = loadedState?.nodes[nodeId];
+      const sortedPortNames = Object.keys(kindDefinition.inputs).sort();
+      const inputHashes: string[] = [];
+      let allInputHashesKnown = true;
+      for (const portName of sortedPortNames) {
+        const assetKey = spec.inputs[portName];
+        const inputAsset = assetKey === undefined ? undefined : assetsByKey.get(assetKey);
+        if (inputAsset === undefined || inputAsset.sha256 === '') {
+          allInputHashesKnown = false;
+          break;
+        }
+        inputHashes.push(inputAsset.sha256);
+      }
+      const currentCacheKey = allInputHashesKnown
+        ? cacheKey({
+            kind: spec.kind,
+            kindVersion: kindDefinition.version,
+            params: spec.params,
+            inputs: inputHashes,
+            tools: options.tools ?? {},
+          })
+        : undefined;
+      let outputsExist = previousRecord?.status === 'done';
+      if (outputsExist && previousRecord !== undefined) {
+        for (const portName of Object.keys(kindDefinition.outputs)) {
+          const outputPath =
+            previousRecord.outputPaths?.[portName] ??
+            join(options.workDir, `${nodeId}-${portName}.bin`);
+          if (!(await pathExists(outputPath))) {
+            outputsExist = false;
+            break;
+          }
+        }
+      }
       if (
         previousRecord?.status === 'done' &&
         kindDefinition.deterministic &&
-        !forcedNodeIds.has(nodeId)
+        !forcedNodeIds.has(nodeId) &&
+        options.noCache !== true &&
+        currentCacheKey !== undefined &&
+        previousRecord.cacheKey === currentCacheKey &&
+        outputsExist
       ) {
         state.nodes[nodeId] = cloneNodeRunRecord(previousRecord);
+        // Replay the findings the node raised when it first ran, so a
+        // reused node fails the rerun exactly as it failed the first run
+        // (fix round, finding 1): without this, a cached QA failure
+        // turned into a silent success on the second run.
+        for (const replayedFinding of previousRecord.findings ?? []) {
+          collectedFindings.push({ ...replayedFinding });
+        }
         for (const [portName, portType] of Object.entries(kindDefinition.outputs)) {
           const assetKey = outputAssetKey(nodeId, portName);
           assetsByKey.set(assetKey, {
@@ -512,6 +573,7 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
         outputHashes?: Record<string, string>;
         outputPaths?: Record<string, string>;
         outputBytes?: Record<string, number>;
+        findings?: readonly Finding[];
       } = {},
     ): Promise<void> => {
       const record: NodeRunRecord = { status, updatedAt: now() };
@@ -526,6 +588,9 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
       }
       if (fields.outputBytes !== undefined) {
         record.outputBytes = { ...fields.outputBytes };
+      }
+      if (fields.findings !== undefined && fields.findings.length > 0) {
+        record.findings = fields.findings.map((item) => ({ ...item }));
       }
       state.nodes[nodeId] = record;
       await persistState();
@@ -615,13 +680,14 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
      * stored action, materializing each blob onto the node's published
      * path so consumers read the same file an executed run would leave.
      *
-     * @returns The node's assets by output port, or null on a miss.
+     * @returns The node's assets by output port plus the findings the
+     *   cached execution raised, or null on a miss.
      */
     const lookupCache = async (
       spec: NodeSpec<unknown>,
       kindDefinition: AnyNodeKind,
       nodeCacheKey: string,
-    ): Promise<Record<string, Asset> | null> => {
+    ): Promise<{ assets: Record<string, Asset>; findings: Finding[] } | null> => {
       if (
         contentStore === undefined ||
         options.noCache === true ||
@@ -684,7 +750,10 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
           },
         };
       }
-      return cachedAssets;
+      return {
+        assets: cachedAssets,
+        findings: (entry.findings ?? []).map((item) => ({ ...item })),
+      };
     };
 
     /**
@@ -701,6 +770,7 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
       result: Record<string, Asset>,
       temporaryDir: string,
       nodeCacheKey: string,
+      nodeFindings: readonly Finding[],
     ): Promise<Record<string, Asset>> => {
       const resolvedTemporaryDir = resolve(temporaryDir);
       const publishedOutputs: PublishedOutput[] = [];
@@ -749,7 +819,9 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
         });
       }
       if (contentStore !== undefined) {
-        await contentStore.putAction(nodeCacheKey, outputHashes);
+        // The findings ride along in the cache entry so a later cache
+        // hit replays them instead of reporting a silent success.
+        await contentStore.putAction(nodeCacheKey, outputHashes, { findings: nodeFindings });
       }
       await mkdir(options.workDir, { recursive: true });
       for (const publishedOutput of publishedOutputs) {
@@ -824,10 +896,18 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
           tools: options.tools ?? {},
         });
 
-        const cachedAssets = await lookupCache(spec, kindDefinition, nodeCacheKey);
-        if (cachedAssets !== null) {
+        const cachedResult = await lookupCache(spec, kindDefinition, nodeCacheKey);
+        if (cachedResult !== null) {
+          const cachedAssets = cachedResult.assets;
+          // Replay the cached execution's findings into this run and
+          // persist them on the record, so a cache hit fails exactly
+          // like the execution it replaces (fix round, finding 1).
+          for (const cachedFinding of cachedResult.findings) {
+            collectedFindings.push(cachedFinding);
+          }
           await transition(nodeId, 'done', {
             cacheKey: nodeCacheKey,
+            findings: cachedResult.findings,
             ...outputFieldsFromAssets(cachedAssets),
           });
           for (const asset of Object.values(cachedAssets)) {
@@ -886,6 +966,11 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
         temporaryDir = join(options.workDir, '.tmp', nodeId);
         await rm(temporaryDir, { recursive: true, force: true });
         await mkdir(temporaryDir, { recursive: true });
+        // Findings raised by this execution collect in their own list
+        // (and in the run-wide list), so they persist on this node's
+        // record and cache entry even when sibling nodes run in
+        // parallel (fix round, finding 1).
+        const nodeFindings: Finding[] = [];
         const result = await kindDefinition.execute({
           params: spec.params,
           inputs,
@@ -896,6 +981,7 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
           signal: controller.signal,
           findings: {
             add: (nodeFinding: Finding): void => {
+              nodeFindings.push(nodeFinding);
               collectedFindings.push(nodeFinding);
             },
           },
@@ -907,10 +993,12 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
           result,
           temporaryDir,
           nodeCacheKey,
+          nodeFindings,
         );
         await rm(temporaryDir, { recursive: true, force: true });
         await transition(nodeId, 'done', {
           cacheKey: nodeCacheKey,
+          findings: nodeFindings,
           ...outputFieldsFromAssets(publishedAssets),
         });
         for (const asset of Object.values(publishedAssets)) {

@@ -1,0 +1,69 @@
+[project]
+name = "cutroom-export-qa"
+version = "0.1.0"
+description = "Export QA bridge tool: checks a rendered final against the delivery profile."
+requires-python = ">=3.12"
+dependencies = [
+    "cutroom-py",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/export_qa"]
+
+[tool.uv.sources]
+cutroom-py = { workspace = true }
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+  "D203",   # conflicts with D211
+  "D213",   # conflicts with D212
+  "CPY001", # no per-file copyright headers in a personal project
+  "COM812", # conflicts with the formatter
+  "ISC001", # conflicts with the formatter
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = [
+  "S101", "PLR2004", "D", "ANN401", "ARG002", "SLF001", "INP001",
+  "RUF001", # Persian test strings contain letters that look like Latin ones
+  "S603", "S607", # tests call FFmpeg to make a fixture
+  "PLC0415", # fixtures import lazily on purpose
+  "TC001", "TC003", # typing-only import moves add noise to test modules
+  "ARG001", "ARG005", "PLW0108", # fakes accept and ignore the real signature's arguments
+]
+
+[tool.ruff.lint.flake8-type-checking]
+runtime-evaluated-base-classes = ["pydantic.BaseModel"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.format]
+docstring-code-format = true
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+strict = true
+# The bridge models come from the workspace's cutroom_py package, which
+# ships no py.typed marker; pointing mypy at its source (relative to this
+# file) lets the strict run analyze those imports instead of skipping them.
+mypy_path = ["src", "../../cutroom_py/src"]
+plugins = ["pydantic.mypy"]
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"

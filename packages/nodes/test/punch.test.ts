@@ -36,9 +36,12 @@ import {
   assertPunchOutput,
   buildPunchArgs,
   createPunchNode,
+  derivePunchShotsFromTimeline,
   punchCropRectangle,
   punchNode,
 } from '../src/punch.js';
+import { buildCutTimeline } from '../src/cut-plan.js';
+import type { PlannedSegment } from '../src/cut-plan.js';
 import type {
   BuildPunchArgsOptions,
   PunchAnchor,
@@ -544,7 +547,7 @@ afterAll(() => {
 describe('punch node kind (P3.02)', () => {
   it('declares the kind shape with one 4K decoder', () => {
     expect(punchNode.kind).toBe('punch');
-    expect(punchNode.inputs).toEqual({ video: 'video', headTrack: 'json' });
+    expect(punchNode.inputs).toEqual({ video: 'video', headTrack: 'json', timeline: 'timeline' });
     expect(punchNode.outputs).toEqual({ video: 'video' });
     expect(punchNode.deterministic).toBe(true);
     expect(punchNode.resources).toEqual({
@@ -558,9 +561,10 @@ describe('punch node kind (P3.02)', () => {
   it('requires the headTrack port wired at plan level even for a centre punch', () => {
     // Always-wire contract (finding 1 in the P3.02 review): core graph
     // semantics require every declared input port wired, so a centre or
-    // manual punch cannot be planned unwired. The P3.08 compiler must
+    // manual punch cannot be planned unwired. The compiler must
     // always wire `headTrack`: the real track when a shot anchors on
     // the head, otherwise a dummy json asset that `execute` never reads
+    // - and, since the fix round, the measured `timeline` too,
     // (pinned by the dummy-track execute test below). This test pins
     // the planner half of that contract so changing it stays a
     // deliberate core-plus-node decision, not a silent drift.
@@ -574,6 +578,7 @@ describe('punch node kind (P3.02)', () => {
     const externalAssets: ExternalAsset[] = [
       { key: 'source-video', type: 'video', sha256: 'a'.repeat(64) },
       { key: 'empty-head-track', type: 'json', sha256: 'b'.repeat(64) },
+      { key: 'source-timeline', type: 'timeline', sha256: 'c'.repeat(64) },
     ];
     const unwiredSpec: NodeSpec<unknown> = {
       id: 'punch-a',
@@ -589,13 +594,18 @@ describe('punch node kind (P3.02)', () => {
       id: 'punch-a',
       kind: 'punch',
       params,
-      inputs: { video: 'source-video', headTrack: 'empty-head-track' },
+      inputs: {
+        video: 'source-video',
+        headTrack: 'empty-head-track',
+        timeline: 'source-timeline',
+      },
     };
     const plan = buildPlan([wiredSpec], registry, { externalAssets });
     expect(plan.nodes).toHaveLength(1);
     expect(plan.nodes[0]?.inputs).toEqual({
       video: 'source-video',
       headTrack: 'empty-head-track',
+      timeline: 'source-timeline',
     });
     expect(plan.targets).toEqual(['punch-a']);
   });
@@ -1508,6 +1518,50 @@ describe('punch node kind (P3.02)', () => {
   }, 180_000);
 });
 
+describe('punch shots derived from the measured timeline (fix round, finding 6)', () => {
+  it('maps blueprint zooms onto measured edges when measured differs from declared', () => {
+    // Declared spans tile 0-54, 54-108, 108-219, but the measured
+    // timeline clips are L01 source 12-102 and L02 source 141-234:
+    // handles move both edges, so the declared tiling would refuse
+    // CR-E3003 against the cut input's 183 frames.
+    const planned = (id: string, inFrame: number, outFrame: number): PlannedSegment => ({
+      id,
+      source: 'A',
+      sourcePath: 'source.mp4',
+      inFrame,
+      outFrame,
+      inSeconds: inFrame / 30,
+      outSeconds: outFrame / 30,
+      inPinned: false,
+      outPinned: false,
+      firstOnsetSeconds: inFrame / 30,
+      lastOffsetSeconds: outFrame / 30,
+      windowStartFrame: inFrame,
+      windowEndFrame: outFrame,
+      skipBeforeFrames: 0,
+      skipAfterFrames: 0,
+    });
+    const timeline = buildCutTimeline([planned('L01', 12, 102), planned('L02', 141, 234)], {
+      num: 30,
+      den: 1,
+    });
+    const shots = derivePunchShotsFromTimeline(
+      timeline,
+      [
+        { segmentId: 'L01', startFrame: 0, zoom: 1 },
+        { segmentId: 'L01', startFrame: 54, zoom: 1.08 },
+        { segmentId: 'L02', startFrame: 132, zoom: 1 },
+      ],
+      { num: 30, den: 1 },
+    );
+    expect(shots).toEqual([
+      { startFrame: 0, endFrame: 42, zoom: 1, anchor: 'centre' },
+      { startFrame: 42, endFrame: 90, zoom: 1.08, anchor: 'centre' },
+      { startFrame: 90, endFrame: 183, zoom: 1, anchor: 'centre' },
+    ]);
+  });
+});
+
 /**
  * Builds builder options whose single shot carries the given zoom, for
  * the zoom-below-1 refusal case.
@@ -1517,7 +1571,7 @@ describe('punch node kind (P3.02)', () => {
  * @returns Builder options with the forced zoom.
  */
 function withParamsZoom(params: PunchParams, zoom: number): BuildPunchArgsOptions {
-  const firstShot = params.shots[0];
+  const firstShot = (params.shots ?? [])[0];
   if (firstShot === undefined) {
     throw new Error('test bug: expected one shot');
   }

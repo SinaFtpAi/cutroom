@@ -1,0 +1,4 @@
+version: 1
+extends: base/{{kind}}
+creator:
+  id: '{{creator}}'

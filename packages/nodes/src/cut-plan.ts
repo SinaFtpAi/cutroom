@@ -201,6 +201,11 @@ export type CutPlanSettings = z.infer<typeof CutPlanSettingsSchema>;
  */
 export const CutPlanParamsSchema = z.strictObject({
   rate: RateSchema.optional(),
+  // Per-source content hashes run wiring stamps from the hashed
+  // source files (fix round, finding 7): the node measures every
+  // segment's file, so its cache key must see every source's bytes,
+  // not only the first source's wired video input.
+  sourceHashes: z.record(z.string().min(1), z.string().regex(/^[0-9a-f]{64}$/)).optional(),
   segments: z.array(CutPlanSegmentParamsSchema).min(1),
   cut: CutPlanSettingsSchema.default({
     handleInFrames: 3,
@@ -1018,19 +1023,16 @@ export function createCutPlanNode(): NodeKind<
     kind: 'cut-plan',
     version: CUT_PLAN_NODE_VERSION,
     params: CutPlanParamsSchema,
-    inputs: { video: 'video' },
+    // `gate` is the takes-gate ordering edge (fix round, finding 4):
+    // the compiler wires the picks (or alignment) words asset here so
+    // no cut work starts before the human gate passes. Direct callers
+    // that wire no gate keep working: execute reads only `video`.
+    inputs: { video: 'video', gate: 'words' },
     outputs: { timeline: 'timeline', report: 'report' },
-    // TODO(#P3.09|lane-b): the compiler table declares cut-plan as
-    // words in, timeline out (512 MB heavy now matches this node)
-    // while this node declares video in, timeline+report out; fix
-    // when P3.09 run wiring rewires the compiler to multi-input
-    // ports and emits pinFrames from the edit spec (the pin encoding
-    // is accepted by R-13 in plan/decisions.md and its emission
-    // deferred here by R-14; the edit schema has no pin field yet,
-    // so that emission needs a schema ruling),
-    // so the settled edges reproduce from edit.yaml end to end. The
-    // compiler already emits per-segment sourcePath and expect
-    // ranges (task P3.08 review, finding 4).
+    // Contract (fix round): the compiler declares cut-plan video plus
+    // gate in, timeline+report out at 512 MB heavy and emits
+    // per-segment sourcePath and expect ranges.
+    // TODO(#P3.09|lane-b): emit pinFrames from the edit spec; fix when the schema gains a pin field.
     resources: { heavy: true, memoryMb: CUT_PLAN_MEMORY_MB },
     deterministic: true,
     async execute(ctx: NodeContext<CutPlanParams>): Promise<Record<'timeline' | 'report', Asset>> {
@@ -1106,14 +1108,18 @@ export function createCutPlanNode(): NodeKind<
         );
       }
 
-      // Provenance inputs name the wired video asset when segments
-      // resolved through it; params-resolved files are already inside
-      // the cache key, so an empty list stays truthful there.
+      // Provenance inputs name the wired video and gate assets when
+      // present; params-resolved files (now hashed into `sourceHashes`
+      // by run wiring) are already inside the cache key.
+      const gateInput = ctx.inputs.gate;
       const producedBy: Asset['producedBy'] = {
         node: 'cut-plan',
         kind: 'cut-plan',
         kindVersion: CUT_PLAN_NODE_VERSION,
-        inputs: videoInput === undefined ? [] : [videoInput.key],
+        inputs: [
+          ...(videoInput === undefined ? [] : [videoInput.key]),
+          ...(gateInput === undefined ? [] : [gateInput.key]),
+        ],
       };
       let timelineAsset: Asset;
       let reportAsset: Asset;

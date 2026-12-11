@@ -1,5 +1,5 @@
-import { existsSync, statSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 import {
   CutroomError,
@@ -13,13 +13,10 @@ import type { Finding, Plan } from '@cutroom/core';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { findWorkspace, resolveNamedPreset } from './preset.js';
-import { installFontsFinding, loadEditWithSegments } from './lint.js';
+import { installFontsFinding, loadEditWithSegments, locateEditTarget } from './lint.js';
 
 /** Finding code for a plan target that does not exist. */
 const PATH_NOT_FOUND_CODE = 'CR-E8002';
-/** Finding code for a plan target that is not an edit. */
-const INVALID_VALUE_CODE = 'CR-E1104';
-
 /**
  * Builds the finding for a missing plan target path.
  *
@@ -33,49 +30,6 @@ function missingPlanPathFinding(targetPath: string): Finding {
     location: { file: targetPath },
     data: { path: targetPath },
   });
-}
-
-/**
- * Locates the `edit.yaml` a plan target names: the file itself, or the
- * `edit.yaml` at the root of an edit folder.
- *
- * @param targetPath - Absolute target path.
- * @returns The absolute edit file, or the findings that stopped the lookup.
- */
-function locateEditFile(
-  targetPath: string,
-): { ok: true; editFile: string } | { ok: false; findings: Finding[] } {
-  if (statSync(targetPath).isFile()) {
-    if (basename(targetPath) === 'edit.yaml') {
-      return { ok: true, editFile: targetPath };
-    }
-    return {
-      ok: false,
-      findings: [
-        finding(INVALID_VALUE_CODE, {
-          message: `Cannot plan ${basename(targetPath)}: it is not an edit.yaml.`,
-          hint: 'Pass an edit folder containing edit.yaml, or the edit.yaml file itself.',
-          location: { file: targetPath },
-          data: { path: targetPath },
-        }),
-      ],
-    };
-  }
-  const editFile = join(targetPath, 'edit.yaml');
-  if (!existsSync(editFile)) {
-    return {
-      ok: false,
-      findings: [
-        finding(PATH_NOT_FOUND_CODE, {
-          message: `No edit.yaml found in ${targetPath}.`,
-          hint: 'Pass an edit folder containing edit.yaml, or the edit.yaml file itself.',
-          location: { file: targetPath },
-          data: { path: targetPath },
-        }),
-      ],
-    };
-  }
-  return { ok: true, editFile };
 }
 
 /**
@@ -99,7 +53,7 @@ export function planCommand(
   if (!existsSync(targetPath)) {
     return { command, findings: [missingPlanPathFinding(targetPath)] };
   }
-  const located = locateEditFile(targetPath);
+  const located = locateEditTarget(targetPath, 'plan');
   if (!located.ok) {
     return { command, findings: located.findings };
   }

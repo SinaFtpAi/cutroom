@@ -36,6 +36,8 @@ interface FakeToolSpec {
   stderrTailText?: string;
   /** File the fake writes a marker into, to prove whether it ran. */
   markerPath?: string;
+  /** File the fake writes its working directory into, to pin the spawn cwd. */
+  cwdMarkerPath?: string;
   /** Hang forever instead of responding (for timeout and abort tests). */
   hang?: boolean;
   /** Ignore SIGTERM, so only the SIGKILL escalation can stop the fake. */
@@ -62,9 +64,14 @@ afterEach(() => {
 function writeFakeTool(name: string, spec: FakeToolSpec): BridgeCommand {
   const scriptPath = join(tempDirectory, `${name}.mjs`);
   const lines: string[] = [];
-  if (spec.markerPath !== undefined) {
+  if (spec.markerPath !== undefined || spec.cwdMarkerPath !== undefined) {
     lines.push(`import { writeFileSync } from 'node:fs';`);
-    lines.push(`writeFileSync(${JSON.stringify(spec.markerPath)}, 'ran');`);
+    if (spec.markerPath !== undefined) {
+      lines.push(`writeFileSync(${JSON.stringify(spec.markerPath)}, 'ran');`);
+    }
+    if (spec.cwdMarkerPath !== undefined) {
+      lines.push(`writeFileSync(${JSON.stringify(spec.cwdMarkerPath)}, process.cwd());`);
+    }
   }
   if (spec.ignoreSigterm === true) {
     lines.push(`process.on('SIGTERM', () => {});`);
@@ -485,6 +492,29 @@ describe('runBridgeNode with fake tools', () => {
     expect(error.finding.code).toBe('CR-E2001');
     expect(error.finding.data?.reason).toBe('unserializable-request');
     expect(existsSync(markerPath)).toBe(false);
+  });
+
+  it('spawns the tool in the repository root when cwd is omitted (round 4, finding 5)', async () => {
+    // Every Python kind shares the runner default, so pin it here at
+    // the bridge level instead of only through one node's real-bridge
+    // test: the frozen uv command names its project repo-relative, so
+    // a wrong default cwd breaks every tool run from an edit folder.
+    const cwdMarkerPath = join(tempDirectory, 'cwd.txt');
+    const command = writeFakeTool('records-cwd', {
+      cwdMarkerPath,
+      response: {
+        protocol: 1,
+        ok: true,
+        outputs: {},
+        findings: [],
+        tool_version: '9.9.9',
+      },
+    });
+
+    const response = await runBridgeNode(fakeOptions(command));
+
+    expect(response.ok).toBe(true);
+    expect(readFileSync(cwdMarkerPath, 'utf8')).toBe(repoRoot);
   });
 
   it('passes a memory cap through to the spawn helper', async () => {

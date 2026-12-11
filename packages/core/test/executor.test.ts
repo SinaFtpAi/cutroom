@@ -12,6 +12,7 @@ import { z } from 'zod';
 import type {
   Asset,
   ExternalAsset,
+  Finding,
   NodeContext,
   NodeKind,
   NodeSpec,
@@ -30,6 +31,7 @@ import {
   LOCK_IO_CODE,
   FileLocks,
   NodeKindRegistry,
+  finding,
   RUNSTATE_CORRUPT_CODE,
   buildPlan,
   cacheKey,
@@ -195,6 +197,8 @@ interface FakeKindOptions {
   emitFrameProgress?: { framesDone: number; framesTotal: number };
   /** Content written to every output; defaults to the kind and port. */
   content?: string;
+  /** Finding added to the sink on every execution, like a QA failure. */
+  findingToAdd?: Finding;
 }
 
 /**
@@ -272,6 +276,9 @@ function fakeNodeKind(
         }
         if (options.emitFrameProgress !== undefined) {
           ctx.log.info('frame progress', options.emitFrameProgress);
+        }
+        if (options.findingToAdd !== undefined) {
+          ctx.findings.add({ ...options.findingToAdd });
         }
         const result: Record<string, Asset> = {};
         for (const [portName, portType] of Object.entries(outputs)) {
@@ -641,6 +648,185 @@ describe('executor resource guards (P1.10)', () => {
     expect(uncachedOutcome.exitCode).toBe(0);
     expect(deterministicExecutions.count).toBe(3);
     expect(volatileExecutions.count).toBe(4);
+  });
+
+  it('reuses a done node only when its cache key still matches, and never under noCache', async () => {
+    // Fix round, finding 3: state reuse with no cache-key comparison
+    // silently reused stale outputs after params changed, and
+    // `--no-cache` did not rerun done nodes. No content-store cache
+    // is configured here, so only the persisted state can satisfy a
+    // rerun — exactly the path that was unsafe.
+    const executions = { count: 0 };
+    const kind = fakeNodeKind(
+      'det-fake',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions },
+    );
+    const registry = new NodeKindRegistry([kind]);
+    const planForFlavour = (flavour: string) =>
+      buildPlan(
+        [
+          {
+            id: 'det-node',
+            kind: 'det-fake',
+            params: { nodeId: 'det-node', flavour },
+            inputs: { source: 'source-a' },
+          },
+        ],
+        registry,
+        { externalAssets: [externalSource] },
+      );
+    const runOptions = {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      runId: 'reuse-run',
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+    };
+
+    const firstOutcome = await executePlan(planForFlavour('one'), runOptions);
+    expect(firstOutcome.exitCode).toBe(0);
+    expect(executions.count).toBe(1);
+
+    // Same plan, same run id: the done node resumes without rerunning.
+    const resumedOutcome = await executePlan(planForFlavour('one'), runOptions);
+    expect(resumedOutcome.exitCode).toBe(0);
+    expect(executions.count).toBe(1);
+
+    // Changed params change the cache key, so the done record must
+    // not be reused.
+    const changedOutcome = await executePlan(planForFlavour('two'), runOptions);
+    expect(changedOutcome.exitCode).toBe(0);
+    expect(executions.count).toBe(2);
+
+    // `--no-cache` reruns done nodes even with a matching key.
+    const uncachedOutcome = await executePlan(planForFlavour('two'), {
+      ...runOptions,
+      noCache: true,
+    });
+    expect(uncachedOutcome.exitCode).toBe(0);
+    expect(executions.count).toBe(3);
+  });
+
+  it('replays a cached node findings on reuse and on a cache hit (P3.09 fix round, finding 1)', async () => {
+    // A node that finishes while adding an error finding (export QA
+    // failing its checks while still shipping its report) must fail
+    // every later run it satisfies: neither run-state reuse nor a
+    // content-store cache hit may turn the failure into silence.
+    const executions = { count: 0 };
+    const qaFinding = finding('CR-E3003', {
+      message: 'Export QA check failed.',
+      data: { check: 'loudness' },
+    });
+    const kind: NodeKind<unknown, Record<string, PortType>> = {
+      ...fakeNodeKind(
+        'qa-fake',
+        { source: 'video' },
+        { report: 'report' },
+        { memoryMb: 64 },
+        { executions, findingToAdd: qaFinding },
+      ),
+      deterministic: true,
+    };
+    const registry = new NodeKindRegistry([kind]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'qa-node',
+          kind: 'qa-fake',
+          params: { nodeId: 'qa-node' },
+          inputs: { source: 'source-a' },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const runOptions = {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      cacheRootDir: join(editDirectory, 'cache-root'),
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+    };
+
+    const firstOutcome = await executePlan(plan, runOptions);
+    expect(executions.count).toBe(1);
+    expect(firstOutcome.findings.map((item) => item.code)).toEqual(['CR-E3003']);
+    expect(firstOutcome.state.nodes['qa-node']?.findings?.map((item) => item.code)).toEqual([
+      'CR-E3003',
+    ]);
+
+    // Second run: the done record is reused from run state, the node
+    // does not execute again, and its finding still fails the run.
+    const reusedOutcome = await executePlan(plan, runOptions);
+    expect(executions.count).toBe(1);
+    expect(reusedOutcome.findings.map((item) => item.code)).toEqual(['CR-E3003']);
+
+    // Third run under a fresh run id and work dir: no state to reuse,
+    // so the content-store cache hit must replay the stored finding.
+    const freshWorkDir = join(testDirectory, 'work-fresh');
+    await mkdir(freshWorkDir, { recursive: true });
+    const cachedOutcome = await executePlan(plan, {
+      ...runOptions,
+      runId: 'cache-hit-run',
+      workDir: freshWorkDir,
+    });
+    expect(executions.count).toBe(1);
+    expect(cachedOutcome.findings.map((item) => item.code)).toEqual(['CR-E3003']);
+    expect(cachedOutcome.state.nodes['qa-node']?.findings?.map((item) => item.code)).toEqual([
+      'CR-E3003',
+    ]);
+  });
+
+  it('ignores run-state records for nodes outside a selected slice', async () => {
+    const executions = { count: 0 };
+    const kind = fakeNodeKind(
+      'slice-fake',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions },
+    );
+    const registry = new NodeKindRegistry([kind]);
+    const fullPlan = buildPlan(parallelSpecs(['slice-a', 'slice-b'], 'slice-fake'), registry, {
+      externalAssets: [externalSource],
+    });
+    const runOptions = {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      runId: 'slice-run',
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+    };
+    const fullOutcome = await executePlan(fullPlan, runOptions);
+    expect(fullOutcome.exitCode).toBe(0);
+    expect(executions.count).toBe(2);
+
+    const slicePlan = buildPlan(parallelSpecs(['slice-a'], 'slice-fake'), registry, {
+      externalAssets: [externalSource],
+    });
+    const sliceOutcome = await executePlan(slicePlan, runOptions);
+    expect(sliceOutcome.exitCode).toBe(0);
+    // The slice reuses slice-a's done record instead of refusing the
+    // run over slice-b's record, which the slice does not contain.
+    expect(executions.count).toBe(2);
   });
 
   it('fails the run with CR-E4304 and marks the node failed when a node throws', async () => {
@@ -1848,7 +2034,19 @@ describe('node contract failures (P1.10)', () => {
       inputAssets: externalInputAssets,
       previousState: {
         nodes: {
-          'only-node': { status: 'done', outputHashes: { video: 'b'.repeat(64) } },
+          // The recorded key must match the recomputed one (fix
+          // round, finding 3): reuse without a key comparison is gone.
+          'only-node': {
+            status: 'done',
+            cacheKey: cacheKey({
+              kind: 'fallback-fake',
+              kindVersion: '1',
+              params: { nodeId: 'only-node' },
+              inputs: ['a'.repeat(64)],
+              tools: {},
+            }),
+            outputHashes: { video: 'b'.repeat(64) },
+          },
         },
       },
     });

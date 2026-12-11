@@ -1,0 +1,15 @@
+version: 1
+kind: '{{kind}}'
+preset: '{{preset}}'
+title: '{{title}}'
+sources:
+  - id: A
+    path: '{{sourcePath}}'
+script: script.yaml
+segments:
+  - id: L01
+    source: A
+    in: 0.0
+    out: 3.0
+export:
+  - '{{kind}}'

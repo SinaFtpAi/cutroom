@@ -271,6 +271,24 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Stale lock taken over',
     hint: 'Nothing to fix; the lock belonged to a process that is no longer running.',
   },
+  // Human-gate info (I43xx, registered by P3.09 for `cutroom run` exit 3).
+  'CR-I4307': {
+    severity: 'info',
+    title: 'Run is waiting for a human',
+    hint: 'Complete the gate named in the finding, then run the command again.',
+  },
+  // Story pass-through and camera warnings (W43xx, registered by the
+  // P3.09 fix round for `cutroom run` on stories).
+  'CR-W4308': {
+    severity: 'warning',
+    title: 'Story node kind is not implemented yet and was passed through unchanged',
+    hint: 'The named kind has no implementation yet, so the run copied its input to its output without the requested processing; implement the kind in its own task to get the real result.',
+  },
+  'CR-W4309': {
+    severity: 'warning',
+    title: 'Preset camera anchor is not honoured yet',
+    hint: 'The compiled punch anchors on the centre until the head-track work lands; set camera.anchor to centre in the preset to silence this, or continue with centre framing.',
+  },
   'CR-E4401': {
     severity: 'error',
     title: 'Node kind is not implemented',
@@ -482,5 +500,37 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     severity: 'error',
     title: 'Caption override word count does not match segment word count',
     hint: 'Make the sum of word_count entries in the segment override equal the number of words in that segment.',
+  },
+  // Export QA codes (E7xxx, registered by the P3.09 fix round for the
+  // Python export-qa tool, which emits them over the bridge).
+  'CR-E7000': {
+    severity: 'error',
+    title: 'Export QA request is missing its video input',
+    hint: 'Connect the finished video asset to the video input of the export-qa node.',
+  },
+  'CR-E7001': {
+    severity: 'error',
+    title: 'Export QA container or stream check failed',
+    hint: 'Re-export the final so the container and streams match the delivery profile.',
+  },
+  'CR-E7002': {
+    severity: 'error',
+    title: 'Export QA video check failed',
+    hint: 'Re-encode the final at the delivery size, frame rate and colour tags.',
+  },
+  'CR-E7003': {
+    severity: 'error',
+    title: 'Export QA head or tail check failed',
+    hint: 'Fix the head or tail of the edit so no black or frozen frames remain.',
+  },
+  'CR-E7004': {
+    severity: 'error',
+    title: 'Export QA audio check failed',
+    hint: 'Re-encode the final audio at the delivery codec, sample rate and channels.',
+  },
+  'CR-E7005': {
+    severity: 'error',
+    title: 'Export QA loudness check failed',
+    hint: 'Re-master the audio to the preset loudness and true-peak ceiling, then re-encode.',
   },
 };

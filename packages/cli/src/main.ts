@@ -8,9 +8,13 @@ import { CutroomError, ENVELOPE_VERSION, finding } from '@cutroom/core';
 import { doctorCommand } from './commands/doctor.js';
 import { initCommand } from './commands/init.js';
 import { lintCommand } from './commands/lint.js';
+import { newCommand } from './commands/new.js';
 import { planCommand } from './commands/plan.js';
 import { presetExplainCommand } from './commands/preset.js';
+import { renderCommand } from './commands/render.js';
+import { runCommand } from './commands/run.js';
 import { schemaCommand } from './commands/schema.js';
+import { stillsCommand } from './commands/stills.js';
 import { EXIT_CODES } from './commands.js';
 import { exitCodeForFindings } from './exit.js';
 import { renderOutcome } from './render.js';
@@ -151,6 +155,12 @@ function buildContext(io: CliIO, globals: MergedGlobals): CommandContext {
     ...(io.doctorProbes !== undefined ? { doctorProbes: io.doctorProbes } : {}),
     ...(io.doctorFixRunner !== undefined ? { doctorFixRunner: io.doctorFixRunner } : {}),
     ...(io.signal !== undefined ? { signal: io.signal } : {}),
+    ...(io.runExecutor !== undefined ? { runExecutor: io.runExecutor } : {}),
+    ...(io.removePublishedFinal !== undefined
+      ? { removePublishedFinal: io.removePublishedFinal }
+      : {}),
+    writeErr: io.writeErr,
+    json: globals.json,
   };
 }
 
@@ -222,7 +232,8 @@ function finishOutcome(
   io: CliIO,
   startedAtMs: number,
 ): number {
-  const exitCode = exitCodeForFindings(outcome.findings, io.signal?.aborted === true);
+  const exitCode =
+    outcome.exitCode ?? exitCodeForFindings(outcome.findings, io.signal?.aborted === true);
   renderOutcome(
     outcome,
     {
@@ -350,7 +361,7 @@ function configureCommand(command: Command, io: CliIO, jsonMode: boolean): void 
 
 /**
  * Builds the commander program for one run: the frozen global flags, the
- * six implemented commands (one file each, per architecture section 1),
+ * implemented commands (one file each, per architecture section 1),
  * and a root action that turns a bare invocation into a usage finding.
  * Actions only record their outcome in `state`; rendering and exit codes
  * stay in {@link runCli} so help and version behave uniformly. This
@@ -486,7 +497,128 @@ function buildProgram(io: CliIO, state: RunState): Command {
   });
   program.addCommand(doctorCmd);
 
+  const newCmd = new Command('new')
+    .description('Start a new reel or story edit')
+    .argument('<kind>', 'Edit kind: reel or story')
+    .argument('<creator>', 'Creator id, such as sina')
+    .argument('<slug>', 'Folder slug, such as first-story');
+  addGlobalOptions(newCmd);
+  newCmd.action(
+    (
+      kindArg: unknown,
+      creatorArg: unknown,
+      slugArg: unknown,
+      _options: unknown,
+      command: Command,
+    ) => {
+      const globals = mergedOptions(command);
+      recordOutcome(
+        command,
+        newCommand(
+          {
+            kind: typeof kindArg === 'string' ? kindArg : '',
+            creator: typeof creatorArg === 'string' ? creatorArg : '',
+            slug: typeof slugArg === 'string' ? slugArg : '',
+          },
+          buildContext(io, globals),
+        ),
+      );
+    },
+  );
+  program.addCommand(newCmd);
+
+  const runCmd = new Command('run')
+    .description('Execute the plan for an edit')
+    .argument('[path]', 'Edit folder or edit.yaml to run')
+    .option('--until <node>', 'Run until this node')
+    .option('--from <node>', 'Run from this node, ancestors done or cached')
+    .option('--force <node>', 'Ignore the cache for this node')
+    .option('--jobs <N>', 'How many nodes may run at once')
+    .option('--no-cache', 'Ignore cached node results');
+  addGlobalOptions(runCmd);
+  runCmd.action(async (pathArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const jobsValue = globals.values.jobs;
+    recordOutcome(
+      command,
+      await runCommand(
+        {
+          ...(typeof pathArg === 'string' ? { path: pathArg } : {}),
+          ...(typeof globals.values.until === 'string' ? { until: globals.values.until } : {}),
+          ...(typeof globals.values.from === 'string' ? { from: globals.values.from } : {}),
+          ...(typeof globals.values.force === 'string' ? { force: globals.values.force } : {}),
+          ...(typeof jobsValue === 'string' ? { jobs: Number(jobsValue) } : {}),
+          noCache: globals.values.cache === false,
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(runCmd);
+
+  const renderCmd = new Command('render')
+    .description('Render one layer or frame range of the final')
+    .argument('[path]', 'Edit folder or edit.yaml to render from')
+    .option('--layer <layer>', 'Layer to render: back, front, wall or full')
+    .option('--frames <a-b>', 'Frame range to render, as a-b');
+  addGlobalOptions(renderCmd);
+  renderCmd.action(async (pathArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await renderCommand(
+        {
+          ...(typeof pathArg === 'string' ? { path: pathArg } : {}),
+          ...(typeof globals.values.layer === 'string' ? { layer: globals.values.layer } : {}),
+          ...(typeof globals.values.frames === 'string' ? { frames: globals.values.frames } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(renderCmd);
+
+  const stillsCmd = new Command('stills')
+    .description('Capture stills at the given times')
+    .argument('[path]', 'Edit folder or edit.yaml to capture from')
+    .option(
+      '--at <value>',
+      'Time, frame, cut or anchor to capture (repeatable)',
+      collectAtValues,
+      [],
+    );
+  addGlobalOptions(stillsCmd);
+  stillsCmd.action(async (pathArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const atValue = globals.values.at;
+    recordOutcome(
+      command,
+      await stillsCommand(
+        {
+          ...(typeof pathArg === 'string' ? { path: pathArg } : {}),
+          at: Array.isArray(atValue)
+            ? atValue.filter((item): item is string => typeof item === 'string')
+            : [],
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(stillsCmd);
+
   return program;
+}
+
+/**
+ * Commander option collector for repeatable `--at` values: each use
+ * appends one value to the list gathered so far.
+ *
+ * @param value - One `--at` value as given.
+ * @param previous - Values collected from earlier `--at` uses.
+ * @returns The extended list.
+ */
+function collectAtValues(value: string, previous: string[]): string[] {
+  return [...previous, value];
 }
 
 /**

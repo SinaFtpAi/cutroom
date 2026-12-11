@@ -9,8 +9,9 @@ import type { ZodType } from 'zod';
 
 import { EditSchema, PresetSchema, WorkspaceSchema, loadYamlWithSchema } from '@cutroom/schema';
 
-import type { Finding, Plan } from '../src/index.js';
+import type { ExternalAsset, Finding, Plan } from '../src/index.js';
 import {
+  HEAD_TRACK_ASSET_KEY,
   CutroomError,
   NodeKindRegistry,
   buildPlan,
@@ -20,6 +21,7 @@ import {
   plannedNodeKinds,
   plannedRegistry,
   resolvePreset,
+  sourceAudioAssetKey,
 } from '../src/index.js';
 
 /**
@@ -144,21 +146,34 @@ function planNode(plan: Plan, nodeId: string): Plan['nodes'][number] {
 }
 
 /**
- * The `source` external assets one plan needs, keyed and hashed the way
- * the compiler declares them, so tests can prove a compiled plan passes
- * {@link buildPlan} port validation without touching the filesystem.
+ * The external assets one compiled plan needs: every wired input asset
+ * no plan node produces (source footage, per-source audio, the punch
+ * head-track dummy), typed by the planned port that consumes it, so
+ * tests can prove a compiled plan passes {@link buildPlan} port
+ * validation without touching the filesystem.
  *
  * @param plan - Compiled plan to wire.
- * @returns External assets for its source inputs.
+ * @returns External assets for its unwired inputs.
  */
-function sourceAssetsOf(plan: Plan): { key: string; type: 'video'; sha256: string }[] {
-  return plan.nodes
-    .filter((node) => node.kind === 'ingest')
-    .map((node) => ({
-      key: node.inputs.source ?? '',
-      type: 'video' as const,
-      sha256: SHA256_A,
-    }));
+function sourceAssetsOf(plan: Plan): ExternalAsset[] {
+  const producedKeys = new Set<string>();
+  for (const node of plan.nodes) {
+    const kind = plannedRegistry.get(node.kind);
+    for (const outputPort of Object.keys(kind?.outputs ?? {})) {
+      producedKeys.add(`${node.id}:${outputPort}`);
+    }
+  }
+  const externalsByKey = new Map<string, ExternalAsset>();
+  for (const node of plan.nodes) {
+    const kind = plannedRegistry.get(node.kind);
+    for (const [portName, portType] of Object.entries(kind?.inputs ?? {})) {
+      const assetKey = node.inputs[portName] ?? '';
+      if (assetKey !== '' && !producedKeys.has(assetKey) && !externalsByKey.has(assetKey)) {
+        externalsByKey.set(assetKey, { key: assetKey, type: portType, sha256: SHA256_A });
+      }
+    }
+  }
+  return [...externalsByKey.values()];
 }
 
 /**
@@ -224,11 +239,16 @@ function compileExample(exampleDir: string): Plan {
 describe('compile examples', () => {
   it('compiles examples/story-min to the declared story node list', () => {
     const plan = compileExample('examples/story-min');
+    // Topological order (fix round, finding 4): the cut plan waits
+    // for alignment through its gate input, so transcription and
+    // alignment run before any cut work; captions waits for both
+    // branches.
     expect(plan.nodes.map((node) => node.id)).toEqual([
       'ingest:source-A',
       'transcribe:source-A',
       'align:source-A',
       'cut-plan',
+      'captions',
       'cut-reel',
       'punch',
       'voice-clean',
@@ -238,7 +258,6 @@ describe('compile examples', () => {
       'base',
       'camera',
       'reframe',
-      'captions',
       'overlay',
       'cues',
       'compose-layers',
@@ -262,11 +281,15 @@ describe('compile examples', () => {
     expect(plan.nodes.map((node) => node.kind)).not.toContain('picks');
     expect(plan.nodes.map((node) => node.kind)).not.toContain('matte');
     expect(plan.nodes.map((node) => node.kind)).not.toContain('head-track');
-    // Per-source ingest is wired before transcription, and the single
-    // cut chain carries the whole edit afterwards.
-    expect(plan.edges).toContainEqual(['ingest:source-A', 'transcribe:source-A']);
+    // Per-source ingest feeds the cut plan directly (task P3.09 multi-
+    // input wiring): transcription and alignment run on the declared
+    // per-source audio external, and their words reach the captions
+    // node, not the cut plan.
     expect(plan.edges).toContainEqual(['transcribe:source-A', 'align:source-A']);
+    expect(plan.edges).toContainEqual(['ingest:source-A', 'cut-plan']);
     expect(plan.edges).toContainEqual(['align:source-A', 'cut-plan']);
+    expect(plan.edges).toContainEqual(['align:source-A', 'captions']);
+    expect(plan.edges).toContainEqual(['cut-plan', 'captions']);
     expect(plan.edges).toContainEqual(['cut-plan', 'cut-reel']);
     expect(plan.edges).toContainEqual(['export-qa', 'cue-qa']);
     expect(plan.edges).toContainEqual(['cover', 'review-pack']);
@@ -282,6 +305,7 @@ describe('compile examples', () => {
       'match-takes',
       'picks',
       'cut-plan',
+      'captions',
       'cut-reel',
       'punch',
       'voice-clean',
@@ -293,7 +317,6 @@ describe('compile examples', () => {
       'head-track',
       'camera',
       'reframe',
-      'captions',
       'overlay',
       'cues',
       'compose-layers',
@@ -317,7 +340,15 @@ describe('compile examples', () => {
     // and the cut, and between the base and the camera.
     expect(plan.edges).toContainEqual(['align:source-A', 'match-takes']);
     expect(plan.edges).toContainEqual(['match-takes', 'picks']);
+    // The human gate stops the run before cut work (fix round,
+    // finding 4): picks feeds cut-plan's gate input and captions'
+    // words, never a dead sink ordered after the cut.
     expect(plan.edges).toContainEqual(['picks', 'cut-plan']);
+    expect(plan.edges).toContainEqual(['picks', 'captions']);
+    const reelNodeIds = plan.nodes.map((node) => node.id);
+    expect(reelNodeIds.indexOf('picks')).toBeLessThan(reelNodeIds.indexOf('cut-plan'));
+    expect(planNode(plan, 'captions').inputs.words).toBe('picks:words');
+    expect(plan.edges).toContainEqual(['ingest:source-A', 'cut-plan']);
     expect(plan.edges).toContainEqual(['base', 'matte']);
     expect(plan.edges).toContainEqual(['matte', 'head-track']);
     expect(plan.edges).toContainEqual(['head-track', 'camera']);
@@ -844,8 +875,9 @@ describe('compile declared shape choices', () => {
       editDir: '/tmp/cutroom-compile-test',
     });
     const nodeIds = plan.nodes.map((node) => node.id);
-    expect(nodeIds.indexOf('match-takes')).toBe(nodeIds.indexOf('align:source-A') + 1);
-    expect(nodeIds.indexOf('picks')).toBe(nodeIds.indexOf('match-takes') + 1);
+    expect(nodeIds).toContain('match-takes');
+    expect(plan.edges).toContainEqual(['align:source-A', 'match-takes']);
+    expect(plan.edges).toContainEqual(['match-takes', 'picks']);
     expect(planNode(plan, 'picks').params).toMatchObject({
       choicesPath: join('/tmp/cutroom-compile-test', 'custom/my-choices.json'),
     });
@@ -1158,6 +1190,125 @@ describe('compile declared shape choices', () => {
     expect(findingError.location?.keyPath).toBe('segments[0].shots[1].at');
   });
 
+  it('refuses segments from a second source at compile time (finding 6)', () => {
+    // The captions words port is wired from the first source only, so
+    // a segment from source B would lose its words after transcription
+    // already ran. Compile refuses where lint sees it.
+    const data = storyEditData();
+    data.sources = [
+      { id: 'A', path: 'footage/a.mov' },
+      { id: 'B', path: 'footage/b.mov' },
+    ];
+    data.segments = [
+      { id: 'L01', source: 'A', in: 0, out: 1 },
+      { id: 'L02', source: 'B', in: 0, out: 1 },
+    ];
+    const edit = EditSchema.parse(data);
+    const findingError = expectFindingCode(
+      () =>
+        compile(edit, resolveExamplePreset('examples/story-min'), {
+          editDir: '/tmp/cutroom-compile-test',
+        }),
+      'CR-E4601',
+    );
+    expect(findingError.data).toMatchObject({
+      segmentId: 'L02',
+      sourceId: 'B',
+      wordsSourceId: 'A',
+      reason: 'words-source-mismatch',
+    });
+  });
+
+  it('refuses a beyond-base camera anchor while the base preset anchor still compiles (finding 7)', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    // The base preset's own anchor compiles (and `run` warns CR-W4309
+    // under it); the camera work lands with the head-track node.
+    expect(() => compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' })).not.toThrow();
+    const cameraPreset = resolved.value.camera;
+    if (cameraPreset === undefined) {
+      throw new Error('story-min preset must carry a camera section');
+    }
+    const preset = {
+      ...resolved,
+      value: { ...resolved.value, camera: { ...cameraPreset, anchor: 'head' } },
+      origin: { ...resolved.origin, 'camera.anchor': 'sina/story' },
+    };
+    const findingError = expectFindingCode(
+      () => compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('camera.anchor');
+    expect(findingError.data).toMatchObject({ reason: 'camera-anchor-not-centre' });
+  });
+
+  it('refuses beyond-base camera layouts while the anchor stays centre (round 3, finding 3)', () => {
+    // The layouts branch of the punch params builder had no test: a dead
+    // origin-prefix check would pass CI. The anchor stays `centre` so only
+    // the layouts refusal can fire, and the origin key is a leaf below
+    // `camera.layouts.` exactly as preset resolution records it.
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const cameraPreset = resolved.value.camera;
+    if (cameraPreset === undefined) {
+      throw new Error('story-min preset must carry a camera section');
+    }
+    const preset = {
+      ...resolved,
+      value: {
+        ...resolved.value,
+        camera: { ...cameraPreset, anchor: 'centre', layouts: { F: { zoom: 1.2 }, S: {} } },
+      },
+      origin: { ...resolved.origin, 'camera.layouts.F.zoom': 'siavash/story' },
+    };
+    const findingError = expectFindingCode(
+      () => compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('camera.layouts');
+    expect(findingError.data).toMatchObject({
+      layouts: ['F', 'S'],
+      reason: 'camera-layouts-unsupported',
+    });
+  });
+
+  it('compiles a beyond-base centre camera anchor (round 3, finding 3)', () => {
+    // `centre` is the anchor compiled punch honours, so setting it beyond
+    // the base (whose own anchor is `head`) must compile, with the base
+    // empty layouts still in place.
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const cameraPreset = resolved.value.camera;
+    if (cameraPreset === undefined) {
+      throw new Error('story-min preset must carry a camera section');
+    }
+    const preset = {
+      ...resolved,
+      value: { ...resolved.value, camera: { ...cameraPreset, anchor: 'centre' } },
+      origin: { ...resolved.origin, 'camera.anchor': 'siavash/story' },
+    };
+    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    expect(plan.nodes.map((node) => node.id)).toContain('punch');
+  });
+
+  it('refuses caption overrides naming an unknown segment (finding 9)', () => {
+    const data = storyEditData();
+    data.captions = { overrides: { L99: [[2, 'typo caption']] } };
+    const edit = EditSchema.parse(data);
+    const findingError = expectFindingCode(
+      () =>
+        compile(edit, resolveExamplePreset('examples/story-min'), {
+          editDir: '/tmp/cutroom-compile-test',
+        }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('captions.overrides');
+    expect(findingError.data).toMatchObject({
+      unknownSegmentIds: ['L99'],
+      reason: 'caption-override-unknown-segment',
+    });
+  });
+
   it('refuses an export profile the final encode does not implement', () => {
     const edit = EditSchema.parse(storyEditData());
     const resolved = resolveExamplePreset('examples/story-min');
@@ -1193,8 +1344,10 @@ describe('compile declared shape choices', () => {
     const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
     const nodeIds = plan.nodes.map((node) => node.id);
     expect(nodeIds).not.toContain('align:source-A');
-    expect(nodeIds.indexOf('cut-plan')).toBe(nodeIds.indexOf('transcribe:source-A') + 1);
-    expect(plan.edges).toContainEqual(['transcribe:source-A', 'cut-plan']);
+    expect(nodeIds).toContain('cut-plan');
+    // With alignment off, transcription feeds the captions words port
+    // directly (task P3.09 wiring).
+    expect(planNode(plan, 'captions').inputs.words).toBe('transcribe:source-A:transcript');
   });
 
   it('keeps the align node in a reel whose preset turns alignment off', () => {
@@ -1220,7 +1373,7 @@ describe('compile declared shape choices', () => {
     // optional"); the reel shape keeps its align node until a reel
     // task rules otherwise (P3.08 review, finding 8).
     expect(nodeIds).toContain('align:source-A');
-    expect(nodeIds.indexOf('match-takes')).toBe(nodeIds.indexOf('align:source-A') + 1);
+    expect(plan.edges).toContainEqual(['align:source-A', 'match-takes']);
   });
 
   it('keeps the reel encode exports passthrough from the edit export list', () => {
@@ -1240,9 +1393,13 @@ describe('compile declared shape choices', () => {
       { id: 'A', path: 'footage/a.mov' },
       { id: 'B', path: 'footage/b.mov' },
     ];
+    // Segments stay on the first source here: a segment from source B
+    // now refuses at compile time (words-source mismatch, finding 6,
+    // pinned below), while per-source expansion is about the declared
+    // sources becoming ingest/transcribe/align nodes.
     data.segments = [
       { id: 'L01', source: 'A', in: 0, out: 1 },
-      { id: 'L02', source: 'B', in: 0, out: 1 },
+      { id: 'L02', source: 'A', in: 0, out: 1 },
     ];
     const edit = EditSchema.parse(data);
     const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
@@ -1253,8 +1410,8 @@ describe('compile declared shape choices', () => {
       'ingest:source-A',
       'ingest:source-B',
     ]);
-    expect(plan.edges).toContainEqual(['ingest:source-B', 'transcribe:source-B']);
-    expect(plan.edges).toContainEqual(['align:source-B', 'cut-plan']);
+    expect(plan.edges).toContainEqual(['transcribe:source-B', 'align:source-B']);
+    expect(plan.edges).toContainEqual(['ingest:source-A', 'cut-plan']);
   });
 });
 
@@ -1513,5 +1670,116 @@ describe('compile boundary errors', () => {
       'CR-E4601',
     );
     expect(findingError.location?.keyPath).toBe('sound.sfx[0].at.segment');
+  });
+});
+
+describe('compile multi-input wiring (P3.09)', () => {
+  it('wires the story finish kinds to the real node ports', () => {
+    const plan = compileExample('examples/story-min');
+    expect(planNode(plan, 'transcribe:source-A').inputs).toEqual({
+      audio: sourceAudioAssetKey('A'),
+    });
+    expect(planNode(plan, 'align:source-A').inputs).toEqual({
+      audio: sourceAudioAssetKey('A'),
+      transcript: 'transcribe:source-A:transcript',
+    });
+    expect(planNode(plan, 'cut-plan').inputs).toEqual({
+      video: 'ingest:source-A:video',
+      gate: 'align:source-A:words',
+    });
+    expect(planNode(plan, 'punch').inputs).toEqual({
+      video: 'cut-reel:video',
+      headTrack: HEAD_TRACK_ASSET_KEY,
+      timeline: 'cut-plan:timeline',
+    });
+    expect(planNode(plan, 'captions').inputs).toEqual({
+      words: 'align:source-A:words',
+      timeline: 'cut-plan:timeline',
+    });
+    expect(planNode(plan, 'audio-chain').inputs).toEqual({
+      video: 'sfx:video',
+      timeline: 'cut-plan:timeline',
+    });
+    expect(planNode(plan, 'encode-final').inputs).toEqual({
+      video: 'audio-chain:video',
+      captionsAss: 'captions:captionsAss',
+    });
+  });
+
+  it('emits the declared punch blueprint the measured timeline derives shots from', () => {
+    const plan = compileExample('examples/story-min');
+    expect(planNode(plan, 'punch').params).toMatchObject({
+      outputWidth: 1080,
+      outputHeight: 1920,
+      pixelFormat: 'yuv420p',
+      declaredShots: [
+        { segmentId: 'L01', startFrame: 0, zoom: 1 },
+        { segmentId: 'L01', startFrame: 54, zoom: 1.08 },
+        { segmentId: 'L02', startFrame: 132, zoom: 1 },
+      ],
+    });
+    expect(planNode(plan, 'punch').params).not.toHaveProperty('shots');
+  });
+
+  it('refuses a non-band libass caption style and unknown position keys at compile', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const captionsPreset = resolved.value.captions;
+    if (captionsPreset === undefined) {
+      throw new Error('story-min preset must carry a captions section');
+    }
+    const stylePreset = {
+      ...resolved,
+      value: libassPresetValue(resolved, { ...captionsPreset, style: 'outline' }),
+    };
+    const styleFinding = expectFindingCode(
+      () =>
+        compile(edit, stylePreset, {
+          editDir: '/tmp/cutroom-compile-test',
+          fontsDir: '/opt/cutroom/assets/fonts',
+        }),
+      'CR-E4601',
+    );
+    expect(styleFinding.location?.keyPath).toBe('captions.style');
+
+    const positionPreset = {
+      ...resolved,
+      value: libassPresetValue(resolved, {
+        ...captionsPreset,
+        position: { marginV: 165, bogusKey: 3 },
+      }),
+    };
+    const positionFinding = expectFindingCode(
+      () =>
+        compile(edit, positionPreset, {
+          editDir: '/tmp/cutroom-compile-test',
+          fontsDir: '/opt/cutroom/assets/fonts',
+        }),
+      'CR-E4601',
+    );
+    expect(positionFinding.location?.keyPath).toBe('captions.position.bogusKey');
+  });
+
+  it('emits captions and export-qa params in the real node shapes', () => {
+    const plan = compileExample('examples/story-min');
+    expect(planNode(plan, 'captions').params).toMatchObject({
+      engine: 'hyperframes',
+      wordsSourceId: 'A',
+      width: 1080,
+      height: 1920,
+      marginV: 165,
+      segments: [
+        { id: 'L01', sourceId: 'A', sourceStartFrame: 0, sourceEndFrame: 108 },
+        { id: 'L02', sourceId: 'A', sourceStartFrame: 132, sourceEndFrame: 243 },
+      ],
+    });
+    expect(planNode(plan, 'export-qa').params).toEqual({
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      loudness: -14,
+      loudnessTolerance: 1,
+      truePeakMaxDb: -1,
+    });
   });
 });

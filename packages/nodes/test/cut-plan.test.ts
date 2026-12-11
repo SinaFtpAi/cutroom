@@ -916,7 +916,7 @@ describe('cutPlanFinding (registered CR-E3201)', () => {
 describe('cut-plan node (real ffmpeg)', () => {
   it('declares the cut-plan kind, ports and bounds', () => {
     expect(cutPlanNode.kind).toBe('cut-plan');
-    expect(cutPlanNode.inputs).toEqual({ video: 'video' });
+    expect(cutPlanNode.inputs).toEqual({ video: 'video', gate: 'words' });
     expect(cutPlanNode.outputs).toEqual({ timeline: 'timeline', report: 'report' });
     expect(cutPlanNode.deterministic).toBe(true);
     expect(cutPlanNode.resources.memoryMb).toBe(CUT_PLAN_MEMORY_MB);

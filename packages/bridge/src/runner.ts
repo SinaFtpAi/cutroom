@@ -1,4 +1,7 @@
-import { CutroomError, finding } from '@cutroom/core';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { CutroomError, finding, stripUndefinedValues } from '@cutroom/core';
 
 import type { BridgeLogLine, BridgeRequest, BridgeResponse } from './protocol.js';
 import { BRIDGE_PROTOCOL_VERSION, BridgeLogLineSchema, BridgeResponseSchema } from './protocol.js';
@@ -28,7 +31,12 @@ export interface RunBridgeOptions {
   outDir: string;
   /** Scratch folder the tool writes outputs to while running. */
   tmpDir: string;
-  /** Repository root holding `py/tools`; the process cwd when unset. */
+  /**
+   * Repository root holding `py/tools`; the repo root derived from this
+   * file's own location when unset, so a caller in any edit folder (the
+   * normal `cutroom run` case) still resolves the tool project (round
+   * 3, finding 8).
+   */
   cwd?: string | undefined;
   /** Command override; defaults to {@link bridgeToolCommand}. */
   command?: BridgeCommand | undefined;
@@ -58,6 +66,14 @@ export interface RunBridgeOptions {
  * resources; a missing timeout must never hang a run forever.
  */
 const DEFAULT_TIMEOUT_MS = 600_000;
+
+/**
+ * Default working directory for bridge spawns: the repository root,
+ * derived from this file's location (`packages/bridge/src/` up three
+ * levels) instead of the caller's cwd, because the tool command names
+ * its project by the repo-relative path `py/tools/<tool>`.
+ */
+const DEFAULT_CWD = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 /**
  * SIGTERM-to-SIGKILL grace from architecture section 6: cancel with
@@ -230,34 +246,6 @@ function forwardLogLine(line: string, onLog: RunBridgeOptions['onLog']): void {
 }
 
 /**
- * Rebuilds a parsed JSON value without `undefined` object values.
- *
- * The zod boundary schema already validated the shape. Its inferred
- * output types mark optional keys as `| undefined`, which the frozen
- * interfaces (under `exactOptionalPropertyTypes`) reject, even though
- * parsed objects never carry undefined-valued keys at runtime. This
- * normalises the validated value onto the frozen interface shape.
- *
- * @param value - Validated parsed JSON value.
- * @returns The same value with undefined-valued keys removed.
- */
-function stripUndefinedValues(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map((item) => stripUndefinedValues(item));
-  }
-  if (typeof value === 'object' && value !== null) {
-    const stripped: Record<string, unknown> = {};
-    for (const [key, entryValue] of Object.entries(value)) {
-      if (entryValue !== undefined) {
-        stripped[key] = stripUndefinedValues(entryValue);
-      }
-    }
-    return stripped;
-  }
-  return value;
-}
-
-/**
  * Checks the exit code against the response the tool reported, per
  * architecture section 6: exit 0 pairs with `ok: true`, and exit 1
  * pairs with `ok: false` plus at least one error finding.
@@ -325,7 +313,7 @@ export async function runBridgeNode(options: RunBridgeOptions): Promise<BridgeRe
 
   const outcome = await spawnCaptured(command, {
     input,
-    cwd: options.cwd,
+    cwd: options.cwd ?? DEFAULT_CWD,
     env: { ...process.env, ...(options.env ?? {}) },
     timeoutMs,
     killGraceMs: options.killGraceMs ?? DEFAULT_KILL_GRACE_MS,
