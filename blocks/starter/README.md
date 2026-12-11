@@ -25,14 +25,22 @@ variable (the single source of truth). A cue sets only the number; the
 Persian label, including its percent sign where the design carries one,
 always describes the current fill.
 
+Each standalone block carries its own copy of the timeline, easing, and
+Persian-digit helpers, because no shared runtime exists in this base yet:
+
+TODO(#P5.02/P5.04|lead): dedupe the per-block timeline/easing/Persian-digit script boilerplate; fix when the P5.02 runtime / P5.04 generator can inject shared helpers into generated layer pages.
+
 ## Goldens
 
 `golden.png` stills are captured at each block's midpoint final state. The
 frame comparator required by `plan/testing.md` section 3 does not exist in
 this repo yet, so the starter test hash-pins each still (SHA-256) as an
-interim pin. Replacing the hash pin with comparator checks is a lead-owned
-follow-up shared with the later golden suites (P5.05, P5.07); updating a
-hash needs a fresh snapshot and a commit saying why the still changed.
+interim pin. The hash pin covers the committed still bytes only, so a
+rendering change in `index.html` fails CI only once snapshots are
+recaptured. Updating a hash needs a fresh snapshot and a commit saying
+why the still changed.
+
+TODO(#P5.05/P5.07|lead): replace the SHA-256 golden pins with frame comparator checks (PSNR >= 45 dB); fix when the `plan/testing.md` section 3 comparator lands in this repo.
 
 ## Fonts
 
