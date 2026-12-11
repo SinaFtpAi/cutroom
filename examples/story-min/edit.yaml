@@ -14,9 +14,14 @@ segments:
     source: A
     in: 0.0
     out: 3.6
+    shots:
+      - { at: 0.0, layout: F, zoom: 1.0 }
+      - { at: 1.8, zoom: 1.08 }
   - id: L02
     source: A
     in: 4.4
     out: 8.1
+    shots:
+      - { at: 4.4, layout: S, zoom: 1.0 }
 export:
   - story

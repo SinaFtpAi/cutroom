@@ -1,3 +1,5 @@
+import { CutroomError, finding } from '@cutroom/core';
+
 import { escapeFilterValue } from './escape.js';
 import { invalidFilterArgumentError } from './errors.js';
 import {
@@ -532,6 +534,98 @@ export function loudnormApply(
   }
   parts.push(`linear=${(target.linear ?? true) ? 'true' : 'false'}`);
   return `loudnorm=${parts.join(':')}`;
+}
+
+/**
+ * Builds a registered error for one loudnorm report parse failure. The
+ * parser lives beside {@link loudnormMeasure} and {@link loudnormApply}
+ * (task P3.08 review, finding 11) so every loudnorm consumer shares one
+ * report reader instead of importing a parser from an unrelated node.
+ *
+ * @param message - One sentence naming what went wrong.
+ * @param hint - One sentence saying what to do instead.
+ * @param data - Machine-readable details attached to the finding.
+ * @returns The error to throw.
+ */
+function loudnormReportFailure(
+  message: string,
+  hint: string,
+  data: Record<string, unknown>,
+): CutroomError {
+  return new CutroomError(finding('CR-E3003', { message, hint, data }));
+}
+
+/**
+ * Parses one loudnorm measurement report from ffmpeg stderr lines.
+ * ffmpeg prefixes every report line with its filter label (such as
+ * `[Parsed_loudnorm_0 @ 0x...]`); the prefix is stripped per line the
+ * way the silence lines are stripped in this package, and the JSON
+ * object between the first `{` and the last `}` is read. The report
+ * carries strings that may be `-inf` for silent input, which `Number`
+ * turns into `NaN` and which this parser refuses: mastering silence to
+ * a loudness target is meaningless and must fail loudly instead.
+ *
+ * @param lines - Stderr lines collected during the measurement pass.
+ * @returns The measurement in {@link LoudnormMeasurement} shape.
+ * @throws {CutroomError} CR-E3003 when no report is present or a value
+ *   is missing or not finite.
+ */
+export function parseLoudnormMeasurement(lines: readonly string[]): LoudnormMeasurement {
+  const stripped = lines.map((line) => line.replace(/^\[[^\]]*\]\s*/, ''));
+  const joined = stripped.join('\n');
+  const openBrace = joined.indexOf('{');
+  const closeBrace = joined.lastIndexOf('}');
+  if (openBrace < 0 || closeBrace <= openBrace) {
+    throw loudnormReportFailure(
+      'The loudnorm measurement pass printed no JSON report.',
+      'Run the measurement again so ffmpeg prints its loudnorm report, or check that the input audio is audible.',
+      { reason: 'loudnorm-report-missing' },
+    );
+  }
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(joined.slice(openBrace, closeBrace + 1)) as unknown;
+  } catch (error) {
+    throw new CutroomError(
+      finding('CR-E3003', {
+        message: 'The loudnorm measurement report is not valid JSON.',
+        hint: 'Run the measurement again so ffmpeg prints a clean loudnorm report.',
+        data: { reason: 'loudnorm-report-invalid' },
+      }),
+      { cause: error },
+    );
+  }
+  const report = parsedJson as Record<string, unknown>;
+  const readValue = (field: string): number => {
+    const raw = report[field];
+    // A blank string is missing data, not zero: Number('') === 0 would
+    // silently master to a bogus measurement (task P3.08 review fix).
+    const value =
+      typeof raw === 'number'
+        ? raw
+        : typeof raw === 'string' && raw.trim() !== ''
+          ? Number(raw)
+          : Number.NaN;
+    if (!Number.isFinite(value)) {
+      throw loudnormReportFailure(
+        `Loudnorm measurement field "${field}" is missing or not finite (got ${String(raw)}).`,
+        'Give the audio chain audible audio to master; silent input measures -inf and cannot be loudness-matched.',
+        {
+          reason: 'loudnorm-value-invalid',
+          field,
+          value: typeof raw === 'string' || typeof raw === 'number' ? raw : null,
+        },
+      );
+    }
+    return value;
+  };
+  return {
+    measuredIntegratedLufs: readValue('input_i'),
+    measuredTruePeakDb: readValue('input_tp'),
+    measuredLoudnessRange: readValue('input_lra'),
+    measuredThresholdLufs: readValue('input_thresh'),
+    targetOffsetDb: readValue('target_offset'),
+  };
 }
 
 /**

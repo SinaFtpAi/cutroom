@@ -90,6 +90,12 @@ export type {
 } from './graph.js';
 export { NodeKindRegistry } from './registry.js';
 export {
+  AUDIO_CHAIN_MAX_LUFS,
+  AUDIO_CHAIN_MAX_LIMITER,
+  AUDIO_CHAIN_MAX_TRUE_PEAK_DB,
+  AUDIO_CHAIN_MIN_LUFS,
+  AUDIO_CHAIN_MIN_LIMITER,
+  AUDIO_CHAIN_MIN_TRUE_PEAK_DB,
   COMPILE_ERROR_CODE,
   compile,
   compileReelShape,

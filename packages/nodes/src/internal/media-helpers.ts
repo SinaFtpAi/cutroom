@@ -5,8 +5,9 @@ import { basename, dirname, extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 /**
- * Shared media-encoding helpers for the `ingest`, `proxy` and
- * `overlay` node kinds (tasks P2.12, P3.07), kept here so the nodes
+ * Shared media-encoding helpers for the `ingest`, `proxy`, `overlay`,
+ * `punch`, `cut-plan`, `voice-clean`, `audio-chain` and `encode-final`
+ * node kinds (tasks P2.12, P3.07, P3.08), kept here so the nodes
  * cannot drift apart on the small conventions they share: ffmpeg `-t`
  * values are written to microsecond precision, every encode first
  * writes a pid-stamped temp sibling of its output (same directory, so

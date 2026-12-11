@@ -71,16 +71,27 @@ matte:
   erode_px: 2
   feather_px: 1.5
 
-# Caption engine, style and grouping from architecture section 3.2. Caption
-# geometry (position) and the highlight swatches are per-style data landing
-# with the caption styles, so they stay unset here.
+# Caption engine, style and grouping from architecture section 3.2. The
+# default is the HyperFrames story block, composited upstream: its
+# executing path (compose-layers, render-layer, composite) is assigned
+# to P5.04/P5.09/P6.01 by R-15, so the default stays hyperframes while
+# the libass burn in the final encode (task P3.08) remains the proven
+# opt-in until those nodes land. Highlight swatches are the story
+# block tones (blocks/captions/story/style.css), shared by both
+# engines so a phrase colours alike either way.
 captions:
   engine: hyperframes
   style: band
   font: Vazirmatn
   weight: 800
   words: [3, 5]
-  position: {}
+  position:
+    marginV: 165
+  highlights:
+    bad: '#ff7a7a'
+    safe: '#71e39b'
+    blue: '#7ec8ff'
+    brand: '#ffd166'
 
 # Graphics defaults of architecture section 3.2: the series block glob, an
 # empty palette creators fill, and the story safe zone (feature F-53).
@@ -97,7 +108,9 @@ graphics:
 # loudnorm I=-14 TP=-1.5 and EDITING_PLAYBOOK section 3); the export QA gate
 # itself allows -14 LUFS within 1 LU and true peak at most -1 dBTP
 # (export_qa.py DEFAULT_LOUDNESS, DEFAULT_TRUE_PEAK_MAX). The limiter
-# ceiling is architecture section 3.2.
+# ceiling is architecture section 3.2. The story audio chain (task
+# P3.08) masters to these values after its 80 Hz voice highpass and
+# per-shot fades; the bed highpass above stays the music bed EQ.
 sound:
   voice:
     clean: deepfilternet

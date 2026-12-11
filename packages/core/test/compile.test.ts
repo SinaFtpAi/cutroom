@@ -185,6 +185,21 @@ function storyEditData(): Record<string, unknown> {
 }
 
 /**
+ * Returns a resolved preset value with the libass caption engine, so
+ * libass compile tests mutate one key of the story-min preset.
+ *
+ * @param resolved - The resolved story-min preset.
+ * @param captionsPreset - Its captions section.
+ * @returns The preset value with `captions.engine: libass`.
+ */
+function libassPresetValue(
+  resolved: ReturnType<typeof resolveExamplePreset>,
+  captionsPreset: NonNullable<ReturnType<typeof resolveExamplePreset>['value']['captions']>,
+): ReturnType<typeof resolveExamplePreset>['value'] {
+  return { ...resolved.value, captions: { ...captionsPreset, engine: 'libass' } };
+}
+
+/**
  * Compiles one example edit with its resolved preset and workspace,
  * exactly as a caller hands a loaded edit to the compiler.
  *
@@ -231,9 +246,8 @@ describe('compile examples', () => {
       'composite',
       'music',
       'sfx',
-      'mix',
-      'loudness',
-      'encode',
+      'audio-chain',
+      'encode-final',
       'export-qa',
       'cue-qa',
       'stills',
@@ -297,6 +311,8 @@ describe('compile examples', () => {
       'cover',
       'review-pack',
     ]);
+    // The reel keeps its own mix/loudness/encode tail (task P3.08 review,
+    // finding 8): the story finish kinds do not leak into reels.
     // The reel-only takes gate and the matte chain sit between alignment
     // and the cut, and between the base and the camera.
     expect(plan.edges).toContainEqual(['align:source-A', 'match-takes']);
@@ -628,6 +644,8 @@ describe('planned node kinds', () => {
       'mix',
       'loudness',
       'encode',
+      'audio-chain',
+      'encode-final',
       'export-qa',
       'cue-qa',
       'stills',
@@ -785,8 +803,15 @@ describe('compile graph shapes', () => {
       erodePx: 2,
       featherPx: 1.5,
     });
+    // The reel tail carries the preset master into loudness and the
+    // preset format plus edit exports into encode (finding 8); the
+    // story finish values are pinned on the story compile below.
     expect(planNode(plan, 'loudness').params).toMatchObject({
       master: { lufs: -14, truePeakDb: -1.5, limiter: 0.89 },
+    });
+    expect(planNode(plan, 'encode').params).toMatchObject({
+      format: 'reel',
+      exports: ['reel'],
     });
   });
 });
@@ -845,6 +870,368 @@ describe('compile declared shape choices', () => {
     expect(nodeKinds).not.toContain('matte');
     expect(nodeKinds).not.toContain('head-track');
     expect(plan.edges).toContainEqual(['base', 'camera']);
+  });
+
+  it('wires the story audio chain and final encode with preset values', () => {
+    const plan = compileExample('examples/story-min');
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(nodeIds.indexOf('audio-chain')).toBe(nodeIds.indexOf('sfx') + 1);
+    expect(nodeIds.indexOf('encode-final')).toBe(nodeIds.indexOf('audio-chain') + 1);
+    expect(plan.edges).toContainEqual(['audio-chain', 'encode-final']);
+    expect(plan.edges).toContainEqual(['encode-final', 'export-qa']);
+    // The base story preset defaults to the hyperframes caption block
+    // (task P3.08 review, finding 2): the compiler emits libass params
+    // only when run wiring passes a fonts directory, so a compiled
+    // story never reaches encode-final without its burn-in inputs.
+    expect(planNode(plan, 'captions').params).toMatchObject({ engine: 'hyperframes' });
+    expect(planNode(plan, 'encode-final').params).toMatchObject({
+      profile: 'story',
+      width: 1080,
+      height: 1920,
+      captionsEngine: 'hyperframes',
+      rate: { num: 30, den: 1 },
+    });
+    // The compiler emits the declared camera shots as a blueprint
+    // (task P3.08 fix round, finding 3): L01 declares shots at source
+    // frames 0 and 54 (1.8 s), L02 at 132. The audio-chain node
+    // recomputes timeline spans from the measured cut-plan timeline
+    // when run wiring wires it; tiling the declared spans here would
+    // refuse at runtime whenever measured edges move.
+    expect(planNode(plan, 'audio-chain').params).toMatchObject({
+      rate: { num: 30, den: 1 },
+      fadeInSeconds: 0.02,
+      fadeOutSeconds: 0.04,
+      declaredShots: [
+        { segmentId: 'L01', startFrame: 0 },
+        { segmentId: 'L01', startFrame: 54 },
+        { segmentId: 'L02', startFrame: 132 },
+      ],
+    });
+    expect(planNode(plan, 'audio-chain').params).not.toHaveProperty('shots');
+  });
+
+  it('emits resolved source paths on the compiled cut-plan segments', () => {
+    const plan = compileExample('examples/story-min');
+    expect(planNode(plan, 'cut-plan').params).toMatchObject({
+      segments: [
+        {
+          id: 'L01',
+          sourcePath: join(exampleEditDir('examples/story-min'), 'footage/story-min.mov'),
+        },
+        {
+          id: 'L02',
+          sourcePath: join(exampleEditDir('examples/story-min'), 'footage/story-min.mov'),
+        },
+      ],
+    });
+  });
+
+  it('refuses a libass story compile without a fonts directory', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const captionsPreset = resolved.value.captions;
+    if (captionsPreset === undefined) {
+      throw new Error('story-min preset must carry a captions section');
+    }
+    const preset = {
+      ...resolved,
+      value: libassPresetValue(resolved, captionsPreset),
+    };
+    const findingError = expectFindingCode(
+      () => compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('captions.engine');
+  });
+
+  it('carries the fonts directory into libass encode-final params', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const captionsPreset = resolved.value.captions;
+    if (captionsPreset === undefined) {
+      throw new Error('story-min preset must carry a captions section');
+    }
+    const preset = {
+      ...resolved,
+      value: libassPresetValue(resolved, captionsPreset),
+    };
+    const plan = compile(edit, preset, {
+      editDir: '/tmp/cutroom-compile-test',
+      fontsDir: '/opt/cutroom/assets/fonts',
+    });
+    expect(planNode(plan, 'encode-final').params).toMatchObject({
+      captionsEngine: 'libass',
+      fontsDir: '/opt/cutroom/assets/fonts',
+    });
+  });
+
+  it('plans a libass story without the HyperFrames compose chain', () => {
+    // The libass burn is the only caption path that exists today
+    // (encode-final burns the ASS script), so a libass story must not
+    // plan the planned compose kinds that would stop the run with
+    // CR-E4401 before the audio chain (task P3.08 review round 2,
+    // finding 5). The hyperframes story keeps the chain (pinned by
+    // the story-min node list above).
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const captionsPreset = resolved.value.captions;
+    if (captionsPreset === undefined) {
+      throw new Error('story-min preset must carry a captions section');
+    }
+    const preset = {
+      ...resolved,
+      value: libassPresetValue(resolved, captionsPreset),
+    };
+    const plan = compile(edit, preset, {
+      editDir: '/tmp/cutroom-compile-test',
+      fontsDir: '/opt/cutroom/assets/fonts',
+    });
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(nodeIds).not.toContain('compose-layers');
+    expect(nodeIds).not.toContain('render-layer');
+    expect(nodeIds).not.toContain('composite');
+    expect(nodeIds).toContain('captions');
+    expect(nodeIds).toContain('cues');
+    expect(nodeIds).toContain('audio-chain');
+    expect(nodeIds).toContain('encode-final');
+    expect(plan.edges).toContainEqual(['cues', 'music']);
+    expect(plan.edges).toContainEqual(['sfx', 'audio-chain']);
+  });
+
+  it('refuses a libass story compile with a blank fonts directory', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const captionsPreset = resolved.value.captions;
+    if (captionsPreset === undefined) {
+      throw new Error('story-min preset must carry a captions section');
+    }
+    const preset = {
+      ...resolved,
+      value: libassPresetValue(resolved, captionsPreset),
+    };
+    // An empty or blank fontsDir is missing, not a folder: the node
+    // schema refuses min(1) strings, so the compiler must refuse here
+    // instead of emitting params the node would reject (finding 5).
+    for (const fontsDir of ['', '   ']) {
+      const findingError = expectFindingCode(
+        () =>
+          compile(edit, preset, {
+            editDir: '/tmp/cutroom-compile-test',
+            fontsDir,
+          }),
+        'CR-E4601',
+      );
+      expect(findingError.location?.keyPath).toBe('captions.engine');
+    }
+  });
+
+  it('refuses story master values the audio-chain node schema would reject', () => {
+    // The preset master fields are unbounded numbers, but the node
+    // schema bounds LUFS to -70..-5, true peak to -9..0 and the limiter
+    // to 0.0625..1: compile must refuse here (task P3.08 review,
+    // finding 5) instead of emitting params that fail after the
+    // upstream work.
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const sound = resolved.value.sound;
+    const master = sound?.master;
+    if (sound === undefined || master === undefined) {
+      throw new Error('story-min preset must carry a sound.master section');
+    }
+    const cases: readonly { patch: Partial<typeof master>; keyPath: string }[] = [
+      { patch: { lufs: -3 }, keyPath: 'sound.master.lufs' },
+      { patch: { lufs: -71 }, keyPath: 'sound.master.lufs' },
+      { patch: { true_peak: 0.5 }, keyPath: 'sound.master.true_peak' },
+      { patch: { true_peak: -10 }, keyPath: 'sound.master.true_peak' },
+      { patch: { limiter: 1.5 }, keyPath: 'sound.master.limiter' },
+      { patch: { limiter: 0.01 }, keyPath: 'sound.master.limiter' },
+    ];
+    for (const { patch, keyPath } of cases) {
+      const preset = {
+        ...resolved,
+        value: {
+          ...resolved.value,
+          sound: { ...sound, master: { ...master, ...patch } },
+        },
+      };
+      const findingError = expectFindingCode(
+        () => compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' }),
+        'CR-E4601',
+      );
+      expect(findingError.location?.keyPath).toBe(keyPath);
+    }
+    // The inclusive bounds themselves compile.
+    const atBounds = {
+      ...resolved,
+      value: {
+        ...resolved.value,
+        sound: {
+          ...sound,
+          master: { lufs: -70, true_peak: -9, limiter: 0.0625 },
+        },
+      },
+    };
+    expect(() => compile(edit, atBounds, { editDir: '/tmp/cutroom-compile-test' })).not.toThrow();
+    // The high inclusive bounds compile too (task P3.08 fix round,
+    // finding 8): the node schema accepts -5 LUFS, 0 dBTP and a
+    // limiter of 1, so compile must not refuse them either.
+    const atHighBounds = {
+      ...resolved,
+      value: {
+        ...resolved.value,
+        sound: {
+          ...sound,
+          master: { lufs: -5, true_peak: 0, limiter: 1 },
+        },
+      },
+    };
+    expect(() =>
+      compile(edit, atHighBounds, { editDir: '/tmp/cutroom-compile-test' }),
+    ).not.toThrow();
+  });
+
+  it('refuses a declared shot span too short for the audio fades', () => {
+    // A one-frame span (0.033 s at 30 fps) cannot hold the 0.02 s fade
+    // in plus the 0.04 s fade out: the node would refuse it in
+    // resolveShots after the upstream work, so compile refuses it at
+    // the shot that starts the span (task P3.08 review, finding 5).
+    const data = storyEditData();
+    data.segments = [
+      {
+        id: 'L01',
+        source: 'A',
+        in: 0,
+        out: 3.6,
+        shots: [{ at: 0 }, { at: 1.0 }, { at: 1.03 }],
+      },
+    ];
+    const edit = EditSchema.parse(data);
+    const resolved = resolveExamplePreset('examples/story-min');
+    const findingError = expectFindingCode(
+      () => compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('segments[0].shots[1].at');
+  });
+
+  it('refuses camera shots that are not in source-time order', () => {
+    const data = storyEditData();
+    data.segments = [
+      {
+        id: 'L01',
+        source: 'A',
+        in: 0,
+        out: 3.6,
+        shots: [{ at: 2.0 }, { at: 1.0 }],
+      },
+    ];
+    const edit = EditSchema.parse(data);
+    const resolved = resolveExamplePreset('examples/story-min');
+    const findingError = expectFindingCode(
+      () => compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('segments[0].shots[1].at');
+  });
+
+  it('refuses camera shots that compile to the same frame', () => {
+    const data = storyEditData();
+    data.segments = [
+      {
+        id: 'L01',
+        source: 'A',
+        in: 0,
+        out: 3.6,
+        // At 30 fps both 1.01 s and 1.02 s ceil to frame 31, so the
+        // second shot would start a zero-length audio span: the
+        // compiler refuses instead of emitting a duplicate boundary
+        // the audio chain only rejects at run time (finding 4).
+        shots: [{ at: 1.01 }, { at: 1.02 }],
+      },
+    ];
+    const edit = EditSchema.parse(data);
+    const resolved = resolveExamplePreset('examples/story-min');
+    const findingError = expectFindingCode(
+      () => compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('segments[0].shots[1].at');
+  });
+
+  it('refuses an export profile the final encode does not implement', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const presetFormat = resolved.value.format;
+    if (presetFormat === undefined) {
+      throw new Error('story-min preset must carry a format section');
+    }
+    const preset = {
+      ...resolved,
+      value: { ...resolved.value, format: { ...presetFormat, export: 'feed45' } },
+    };
+    const findingError = expectFindingCode(
+      () => compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('format.export');
+  });
+
+  it('drops the align node from a story whose preset turns alignment off', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const transcribePreset = resolved.value.transcribe;
+    if (transcribePreset === undefined) {
+      throw new Error('story-min preset must carry a transcribe section');
+    }
+    const preset = {
+      ...resolved,
+      value: {
+        ...resolved.value,
+        transcribe: { ...transcribePreset, align: false },
+      },
+    };
+    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(nodeIds).not.toContain('align:source-A');
+    expect(nodeIds.indexOf('cut-plan')).toBe(nodeIds.indexOf('transcribe:source-A') + 1);
+    expect(plan.edges).toContainEqual(['transcribe:source-A', 'cut-plan']);
+  });
+
+  it('keeps the align node in a reel whose preset turns alignment off', () => {
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      'examples/reel-min/edit.yaml',
+      EditSchema,
+    );
+    const resolved = resolveExamplePreset('examples/reel-min');
+    const transcribePreset = resolved.value.transcribe;
+    if (transcribePreset === undefined) {
+      throw new Error('reel-min preset must carry a transcribe section');
+    }
+    const preset = {
+      ...resolved,
+      value: {
+        ...resolved.value,
+        transcribe: { ...transcribePreset, align: false },
+      },
+    };
+    const plan = compile(edit, preset, { editDir: exampleEditDir('examples/reel-min') });
+    const nodeIds = plan.nodes.map((node) => node.id);
+    // Alignment dropping is a story option (task P3.08 "align
+    // optional"); the reel shape keeps its align node until a reel
+    // task rules otherwise (P3.08 review, finding 8).
+    expect(nodeIds).toContain('align:source-A');
+    expect(nodeIds.indexOf('match-takes')).toBe(nodeIds.indexOf('align:source-A') + 1);
+  });
+
+  it('keeps the reel encode exports passthrough from the edit export list', () => {
+    const plan = compileExample('examples/reel-min');
+    expect(planNode(plan, 'encode').params).toMatchObject({
+      format: 'reel',
+      exports: ['reel'],
+    });
+    expect(planNode(plan, 'loudness').params).toMatchObject({
+      master: { lufs: -14, truePeakDb: -1.5, limiter: 0.89 },
+    });
   });
 
   it('expands per-source nodes for a multi-source edit', () => {

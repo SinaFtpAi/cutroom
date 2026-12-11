@@ -755,6 +755,34 @@ export function setparams(options: SetparamsOptions): string {
 }
 
 /**
+ * Builds a `setsar` filter stamping the sample aspect ratio on the
+ * output frames without resampling pixels. The punch node sets square
+ * pixels (`setsar=1`, the default) on every shot branch after its
+ * scale: a crop whose aspect differs from the output size scales to a
+ * non-square SAR (for example 8000:8001 for a 1000x1778 crop scaled to
+ * 1080x1920), and ffmpeg's `concat` refuses branches whose SARs
+ * differ, so per-shot zooms must be normalized before the join.
+ *
+ * @param ratio - Square pixels (`1`, the default), another positive
+ *   number, or a `numerator/denominator` ratio of positive integers.
+ * @returns Filter text such as `setsar=1`.
+ * @throws {CutroomError} `CR-E3003` when the ratio is not positive or
+ *   not a ratio ffmpeg parses.
+ */
+export function setsar(ratio: number | string = 1): string {
+  if (typeof ratio === 'number') {
+    return `setsar=${formatPositiveNumber(ratio, 'setsar ratio')}`;
+  }
+  if (!/^[1-9]\d*(\/[1-9]\d*)?$/.test(ratio)) {
+    throw invalidFilterArgumentError(
+      `setsar ratio "${ratio}" is not a positive number or numerator/denominator ratio.`,
+      'Pass a positive ratio such as 1 or 4/3 to setsar.',
+    );
+  }
+  return `setsar=${ratio}`;
+}
+
+/**
  * Options for {@link fade} (video). A duration is required, given either
  * in seconds (`durationSeconds` with `startTimeSeconds`) or in frames
  * (`nbFrames` with `startFrame`), because ffmpeg's zero duration would

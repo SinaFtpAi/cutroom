@@ -17,6 +17,7 @@ import {
   loudnormApply,
   loudnormMeasure,
   lowpass,
+  parseLoudnormMeasurement,
 } from '../src/filters/index.js';
 import { expectFilterArgumentError } from './filter-test-helpers.js';
 
@@ -124,6 +125,55 @@ describe('audio filter builders', () => {
       'loudnorm=I=-14:TP=-1.5:LRA=11:measured_I=-20.1:measured_TP=-2.3:' +
         'measured_LRA=9.4:measured_thresh=-30.2:offset=-0.7:linear=true',
     );
+  });
+
+  it('parses the loudnorm JSON report ffmpeg prints on stderr', () => {
+    // The parser lives beside the loudnorm builders it serves (task
+    // P3.08 review, finding 11), so every loudnorm consumer shares it.
+    expect(
+      parseLoudnormMeasurement([
+        '[Parsed_loudnorm_0 @ 0x1234] {',
+        '[Parsed_loudnorm_0 @ 0x1234]\t"input_i" : "-20.5",',
+        '[Parsed_loudnorm_0 @ 0x1234]\t"input_tp" : "-3.2",',
+        '[Parsed_loudnorm_0 @ 0x1234]\t"input_lra" : "5.1",',
+        '[Parsed_loudnorm_0 @ 0x1234]\t"input_thresh" : "-30.4",',
+        '[Parsed_loudnorm_0 @ 0x1234]\t"target_offset" : "6.5"',
+        '[Parsed_loudnorm_0 @ 0x1234] }',
+      ]),
+    ).toEqual({
+      measuredIntegratedLufs: -20.5,
+      measuredTruePeakDb: -3.2,
+      measuredLoudnessRange: 5.1,
+      measuredThresholdLufs: -30.4,
+      targetOffsetDb: 6.5,
+    });
+    expectFilterArgumentError(() => parseLoudnormMeasurement(['[info] nothing here']));
+    expectFilterArgumentError(() =>
+      parseLoudnormMeasurement([
+        '{',
+        '"input_i" : "-inf",',
+        '"input_tp" : "-inf",',
+        '"input_lra" : "0.0",',
+        '"input_thresh" : "-inf",',
+        '"target_offset" : "0.0"',
+        '}',
+      ]),
+    );
+    // A blank field is missing data, not zero: Number('') === 0 would
+    // silently master to a bogus measurement (task P3.08 review fix).
+    for (const blank of ['', ' ']) {
+      expectFilterArgumentError(() =>
+        parseLoudnormMeasurement([
+          '{',
+          `"input_i" : "${blank}",`,
+          '"input_tp" : "-3.2",',
+          '"input_lra" : "5.1",',
+          '"input_thresh" : "-30.4",',
+          '"target_offset" : "6.5"',
+          '}',
+        ]),
+      );
+    }
   });
 
   it('rejects loudnorm targets outside the ffmpeg ranges', () => {

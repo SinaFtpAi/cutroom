@@ -30,6 +30,7 @@ export {
   scale,
   select,
   sendcmd,
+  setsar,
   setparams,
   setpts,
   setptsForRate,
@@ -69,6 +70,7 @@ export {
   loudnormApply,
   loudnormMeasure,
   lowpass,
+  parseLoudnormMeasurement,
 } from './audio.js';
 export type {
   AfadeOptions,

@@ -207,9 +207,12 @@ Canonical JSON (frozen): keys sorted, no whitespace, numbers in shortest round-t
 `ingest`, `proxy`, `transcribe`, `align`, `match-takes`, `picks` (human gate), `cut-plan`, `cut-reel`, `punch`,
 `voice-clean`, `voice-enhance`, `tighten`, `grade`, `base`, `matte`, `head-track`, `camera`, `reframe`, `captions`,
 `overlay`, `cues`, `compose-layers` (generate compositions), `render-layer`, `composite`, `music`, `sfx`, `mix`,
-`loudness`, `encode`, `export-qa`, `cue-qa`, `stills`, `contact-sheet`, `cover`, `review-pack`. The compiler (`packages/core/src/compile.ts`) maps an edit spec
+`loudness`, `encode`, `audio-chain`, `encode-final`, `export-qa`, `cue-qa`, `stills`, `contact-sheet`, `cover`,
+`review-pack`. The compiler (`packages/core/src/compile.ts`) maps an edit spec
 plus its resolved preset to a plan of these nodes; stories skip `match-takes`, `picks`, `matte`, `head-track` unless
-the preset turns them on.
+the preset turns them on. Stories finish with `audio-chain` then `encode-final` (task P3.08); reels keep the
+`mix`, `loudness`, `encode` tail until the reel encode work (P6) splits the finishes deliberately (task P3.08
+review, finding 10; acceptance of this list change by root ruling R-15 in `plan/decisions.md` is still open).
 
 ## 6. Python bridge protocol (frozen)
 
