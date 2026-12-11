@@ -49,16 +49,16 @@ export type BridgeRunner = (options: RunBridgeOptions) => Promise<BridgeResponse
 
 /**
  * Builds the bridge process-failure error for one single-output
- * operation: shared by the single-output helper here and the audio
- * nodes (`voice-clean`, `voice-enhance`), which all fail node wiring
- * the same way, so the `CR-E2001` code, hint and shape live here
- * once. The message names the missing wiring or output so the user
- * can fix the plan.
+ * operation: shared by the single-output helper here, the audio
+ * nodes (`voice-clean`, `voice-enhance`) and the `grade` video
+ * node, which all fail node wiring the same way, so the
+ * `CR-E2001` code, hint and shape live here once. The message
+ * names the missing wiring or output so the user can fix the plan.
  *
  * @param message - One sentence naming what went wrong.
  * @returns A CutroomError carrying the finding.
  */
-export function audioOperationFailure(message: string): CutroomError {
+export function bridgeOperationFailure(message: string): CutroomError {
   return new CutroomError(
     finding('CR-E2001', {
       message,
@@ -66,6 +66,15 @@ export function audioOperationFailure(message: string): CutroomError {
     }),
   );
 }
+
+/**
+ * The former name of {@link bridgeOperationFailure}, kept as a
+ * deprecated alias for the public export: the helper backs the
+ * `grade` video node as well as the audio nodes, so the old
+ * audio-only name misstated its scope. New code calls
+ * {@link bridgeOperationFailure} directly.
+ */
+export const audioOperationFailure: typeof bridgeOperationFailure = bridgeOperationFailure;
 
 /**
  * Options for {@link runSingleOutputBridgeOperation}, the shared
@@ -172,7 +181,7 @@ export async function runSingleOutputBridgeOperation(
   }
   const outputPath: string | undefined = response.outputs[options.outputName];
   if (outputPath === undefined) {
-    throw audioOperationFailure(
+    throw bridgeOperationFailure(
       `Python tool "${options.tool}" operation "${options.operation}" returned no "${options.outputName}" output.`,
     );
   }

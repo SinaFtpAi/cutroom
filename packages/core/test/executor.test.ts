@@ -1355,7 +1355,7 @@ describe('executor optional inputs', () => {
     );
     const kind: NodeKind<unknown, Record<string, PortType>> = {
       ...baseKind,
-      optionalInputs: { matte: 'video' },
+      optionalInputs: { matte: 'matte' },
       execute: async (ctx: NodeContext<unknown>) => {
         seenInputPorts.push(Object.keys(ctx.inputs).sort());
         return baseKind.execute(ctx);
@@ -1364,12 +1364,12 @@ describe('executor optional inputs', () => {
     const registry = new NodeKindRegistry([kind]);
     const matteExternal: ExternalAsset = {
       key: 'matte-a',
-      type: 'video',
+      type: 'matte',
       sha256: 'b'.repeat(64),
     };
     const matteAsset: Asset = {
       key: matteExternal.key,
-      type: 'video',
+      type: 'matte',
       path: 'matte-a',
       sha256: matteExternal.sha256,
       bytes: 0,
@@ -1421,6 +1421,112 @@ describe('executor optional inputs', () => {
     });
     expect(wiredOutcome.exitCode).toBe(0);
     expect(seenInputPorts).toEqual([['source'], ['matte', 'source']]);
+  });
+
+  it('hashes a wired optional input into the cache key, proven by execution counts', async () => {
+    // Same node id and same params in both plans, so only the matte
+    // wiring can tell their cache keys apart: with the cache on, a
+    // wired run must not reuse the unwired run's entry, and each
+    // wiring must hit its own entry on repeat. Reverting the
+    // optional-port hash in the executor keeps the noCache test
+    // above green but fails the count assertions here.
+    const executions = { count: 0 };
+    const baseKind = fakeNodeKind(
+      'optional-cache-fake',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions },
+    );
+    const kind: NodeKind<unknown, Record<string, PortType>> = {
+      ...baseKind,
+      optionalInputs: { matte: 'matte' },
+    };
+    const registry = new NodeKindRegistry([kind]);
+    const matteExternal: ExternalAsset = {
+      key: 'matte-a',
+      type: 'matte',
+      sha256: 'b'.repeat(64),
+    };
+    const matteAsset: Asset = {
+      key: matteExternal.key,
+      type: 'matte',
+      path: 'matte-a',
+      sha256: matteExternal.sha256,
+      bytes: 0,
+      producedBy: { node: 'external', kind: 'external', kindVersion: '0', inputs: [] },
+    };
+    const sharedParams = { nodeId: 'shared-node' };
+    const unwiredPlan = buildPlan(
+      [
+        {
+          id: 'shared-node',
+          kind: 'optional-cache-fake',
+          params: sharedParams,
+          inputs: { source: 'source-a' },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const wiredPlan = buildPlan(
+      [
+        {
+          id: 'shared-node',
+          kind: 'optional-cache-fake',
+          params: sharedParams,
+          inputs: { source: 'source-a', matte: 'matte-a' },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource, matteExternal] },
+    );
+    const cacheOptions = {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      cacheRootDir: join(editDirectory, 'cache-root'),
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+    } as const;
+
+    const unwiredOutcome = await executePlan(unwiredPlan, {
+      ...cacheOptions,
+      inputAssets: externalInputAssets,
+    });
+    expect(unwiredOutcome.exitCode).toBe(0);
+    expect(executions.count).toBe(1);
+
+    const wiredOutcome = await executePlan(wiredPlan, {
+      ...cacheOptions,
+      inputAssets: { ...externalInputAssets, 'matte-a': matteAsset },
+    });
+    expect(wiredOutcome.exitCode).toBe(0);
+    // The wired matte hashed into the key: this ran, not reused.
+    expect(executions.count).toBe(2);
+
+    const wiredRepeat = await executePlan(wiredPlan, {
+      ...cacheOptions,
+      inputAssets: { ...externalInputAssets, 'matte-a': matteAsset },
+    });
+    expect(wiredRepeat.exitCode).toBe(0);
+    expect(executions.count).toBe(2);
+    expect(wiredRepeat.assets['shared-node:video']?.sha256).toBe(
+      wiredOutcome.assets['shared-node:video']?.sha256,
+    );
+
+    const unwiredRepeat = await executePlan(unwiredPlan, {
+      ...cacheOptions,
+      inputAssets: externalInputAssets,
+    });
+    expect(unwiredRepeat.exitCode).toBe(0);
+    expect(executions.count).toBe(2);
+    expect(unwiredRepeat.assets['shared-node:video']?.sha256).toBe(
+      unwiredOutcome.assets['shared-node:video']?.sha256,
+    );
   });
 });
 

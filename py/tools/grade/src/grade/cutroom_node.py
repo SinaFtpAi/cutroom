@@ -8,7 +8,10 @@ picture to ``tmp_dir``, measures the skin region there (before the
 move into ``out_dir``) and flags out-of-range luma as CR-W3401.
 ``check`` lives in ``grade.check_operation``: it compares preview
 and final regional luma at caller timestamps and writes the JSON
-report grade_check wrote.
+report grade_check wrote. Request/response models live in
+``grade.grade_models`` and skin measurement in ``grade.skin``
+(split out in review P4.05 finding 10); both are re-exported here
+so existing imports keep working.
 
 Finding codes CR-E3401 (undetectable input colour), CR-E3402
 (missing preset LUT), CR-E3403 (unknown named look), CR-W3401 (skin
@@ -21,12 +24,9 @@ under ``docs/findings/``.
 import shutil
 import sys
 from pathlib import Path
-from typing import Final, Literal
-
-from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from cutroom_py.node import node, run  # type: ignore[import-untyped]
-from cutroom_py.protocol import BridgeRequest, Finding, Location, Severity, log_stderr  # type: ignore[import-untyped]
+from cutroom_py.protocol import BridgeRequest, Finding, Severity, log_stderr  # type: ignore[import-untyped]
 from grade.check_operation import CheckRegion, CheckRequest, CheckResponse, check_handler
 from grade.findings import (
     LUT_MISSING_CODE,
@@ -36,18 +36,11 @@ from grade.findings import (
     UNKNOWN_INPUT_CODE,
     UNKNOWN_LOOK_CODE,
 )
+from grade.grade_models import GradeRequest, GradeResponse, SkinRegionRequest
 from grade.lut import GradeKind
 from grade.pipeline import run_grade_encode
-from grade.probe import (
-    ColorMetadata,
-    InputColourError,
-    crop_pixels,
-    detect_input_colour,
-    measure_region,
-    media_duration_seconds,
-    probe_color,
-    skin_region_from_matte,
-)
+from grade.probe import ColorMetadata, InputColourError, detect_input_colour, probe_color
+from grade.skin import skin_findings
 
 __all__ = [
     "REGION_DELTA_CODE",
@@ -63,131 +56,6 @@ __all__ = [
     "grade_handler",
     "main",
 ]
-
-CENTRE_SKIN_REGION: Final = (0.35, 0.15, 0.30, 0.30)
-"""Fallback skin region when no param or matte names one: the
-centred upper-middle crop the color-grade skill uses for skin."""
-
-_SKIN_SAMPLE_FRACTIONS: Final = (0.1, 0.5, 0.9)
-"""Skin sample points as duration fractions, spread over the grade."""
-
-
-class SkinRegionRequest(BaseModel):
-    """Normalized skin rectangle inside the frame.
-
-    Attributes:
-        x: Left edge as a frame fraction, 0..1.
-        y: Top edge as a frame fraction, 0..1.
-        width: Rectangle width as a frame fraction, 0..1.
-        height: Rectangle height as a frame fraction, 0..1.
-    """
-
-    model_config = ConfigDict(strict=True, extra="forbid")
-
-    x: float = Field(ge=0, le=1)
-    y: float = Field(ge=0, le=1)
-    width: float = Field(gt=0, le=1)
-    height: float = Field(gt=0, le=1)
-
-    @model_validator(mode="after")
-    def _inside_frame(self) -> "SkinRegionRequest":
-        """Keep the rectangle inside the normalized frame."""
-        if self.x + self.width > 1 or self.y + self.height > 1:
-            msg = "skin region must lie within the frame (x + width and y + height at most 1)"
-            raise ValueError(msg)
-        return self
-
-    def as_tuple(self) -> tuple[float, float, float, float]:
-        """Return the rectangle as an (x, y, width, height) tuple.
-
-        Returns:
-            The normalized rectangle.
-        """
-        return (self.x, self.y, self.width, self.height)
-
-
-class GradeRequest(BaseModel):
-    """Params for the grade operation.
-
-    Attributes:
-        input: Input colour selection: ``auto`` to detect it, or one
-            explicit kind. Serialized on the wire as ``input``.
-        lut: Optional preset ``.cube`` path applied after the base.
-        look: Optional named look; no built-in looks exist yet, so a
-            name reports CR-E3403 (use the numeric look params).
-        skin_check: Measure skin luma on the graded output.
-            Serialized as ``skinCheck``.
-        saturation: Look saturation multiplier; 1 is neutral.
-        s_curve_gain: Look S-curve gain; 1 is neutral. Serialized as
-            ``sCurveGain``.
-        warm_skin: Warm midtone amount 0..1. Serialized as
-            ``warmSkin``.
-        exposure_stops: Linear-light exposure before the tone map
-            for this one invocation; applies to HLG and Apple Log
-            only and is ignored for Rec.709 input, which is already
-            display-referred. Serialized as ``exposureStops``. One
-            invocation grades one file (one shot): a reel whose
-            shots need different exposures grades each shot with its
-            own call, because this scalar is whole-file.
-        denoise: Light 16-bit denoise before grading: ``auto`` for
-            the per-kind default (on for Apple Log, off otherwise),
-            ``on`` or ``off`` to force it.
-        skin_luma_min: Lowest acceptable skin luma (0..1 display).
-            Serialized as ``skinLumaMin``.
-        skin_luma_max: Highest acceptable skin luma. Serialized as
-            ``skinLumaMax``.
-        skin_region: Explicit normalized skin rectangle, or None to
-            use the matte input or the centre box. Serialized as
-            ``skinRegion``.
-    """
-
-    model_config = ConfigDict(strict=True, extra="forbid", populate_by_name=True)
-
-    input: Literal["auto", "rec709", "hlg", "apple-log"] = Field(default="auto")
-    lut: str | None = Field(default=None, min_length=1)
-    look: str | None = Field(default=None, min_length=1)
-    skin_check: bool = Field(default=True, alias="skinCheck")
-    saturation: float = Field(default=1.0, ge=0, le=3)
-    s_curve_gain: float = Field(default=1.0, ge=0, le=3, alias="sCurveGain")
-    warm_skin: float = Field(default=0.0, ge=0, le=1, alias="warmSkin")
-    exposure_stops: float = Field(
-        default=0.0,
-        ge=-6,
-        le=6,
-        alias="exposureStops",
-        description=(
-            "Linear-light exposure before the tone map; applies to HLG and Apple Log "
-            "only, ignored for Rec.709 input."
-        ),
-    )
-    denoise: Literal["auto", "on", "off"] = Field(default="auto")
-    skin_luma_min: float = Field(default=0.35, ge=0, le=1, alias="skinLumaMin")
-    skin_luma_max: float = Field(default=0.75, ge=0, le=1, alias="skinLumaMax")
-    skin_region: SkinRegionRequest | None = Field(default=None, alias="skinRegion")
-
-    @model_validator(mode="after")
-    def _skin_range_ordered(self) -> "GradeRequest":
-        """Keep the skin luma range ordered so flags stay meaningful."""
-        if self.skin_luma_min > self.skin_luma_max:
-            msg = "skinLumaMin must not be above skinLumaMax"
-            raise ValueError(msg)
-        return self
-
-
-class GradeResponse(BaseModel):
-    """Result of the grade operation.
-
-    Attributes:
-        outputs: File path under the key ``graded``; empty when an
-            error finding already explains the failure.
-        findings: Findings from the grade, including CR-W3401 skin
-            warnings on success.
-    """
-
-    model_config = ConfigDict(strict=True, extra="forbid")
-
-    outputs: dict[str, str]
-    findings: list[Finding] = Field(default_factory=list)
 
 
 def _error_finding(code: str, message: str, hint: str, data: dict[str, object]) -> Finding:
@@ -210,104 +78,6 @@ def _error_finding(code: str, message: str, hint: str, data: dict[str, object]) 
         docs=f"docs/findings/{code}.md",
         data=data,
     )
-
-
-def _skin_findings(
-    params: GradeRequest,
-    graded_path: Path,
-    source_metadata: ColorMetadata,
-    matte_path: Path | None,
-) -> list[Finding]:
-    """Measure graded skin luma and flag samples outside the preset range.
-
-    The region resolves explicit param first, then the matte head
-    box, then the centre box; timestamps spread over the graded
-    file (playbook 2026-11-18: measure the face on the real frames,
-    not a single guessed still). The matte region is derived per
-    sampled timestamp, because the head moves between the 10%, 50%
-    and 90% samples and a region frozen at the first sample would
-    measure background by the last one.
-
-    Args:
-        params: Validated grade params carrying the skin settings.
-        graded_path: The graded output file to measure.
-        source_metadata: Probed source metadata (frame size).
-        matte_path: Optional matte input for the region geometry.
-
-    Returns:
-        One CR-W3401 warning per out-of-range sample, each stamped
-        with ``regionSource`` (and ``matteFallback`` when an empty
-        matte degraded the region to the centre box).
-    """
-    if not params.skin_check:
-        return []
-    output_metadata = probe_color(graded_path)
-    duration = media_duration_seconds(graded_path)
-    fractions = _SKIN_SAMPLE_FRACTIONS if duration > 0 else (0.0,)
-    timestamps = [duration * fraction for fraction in fractions]
-    findings: list[Finding] = []
-    matte_fallback_warned = False
-    for timestamp in timestamps:
-        # region_source names what chose the region so the finding
-        # data alone explains the measurement; matte_fallback marks
-        # the degraded centre-box case that used to be log-only.
-        region_source = "centreBox"
-        matte_fallback = False
-        if params.skin_region is not None:
-            region = params.skin_region.as_tuple()
-            region_source = "skinRegion"
-        elif matte_path is not None:
-            try:
-                region = skin_region_from_matte(
-                    matte_path, timestamp, source_metadata.width, source_metadata.height
-                )
-                region_source = "matte"
-            except ValueError:
-                # An empty or unreadable matte frame must not fail a
-                # finished grade; measure the centre box instead, and
-                # say so once rather than once per sample.
-                if not matte_fallback_warned:
-                    log_stderr(
-                        "warning",
-                        "Matte skin region unavailable; falling back to the centre box.",
-                        operation="grade",
-                    )
-                    matte_fallback_warned = True
-                region = CENTRE_SKIN_REGION
-                matte_fallback = True
-        else:
-            region = CENTRE_SKIN_REGION
-        region_data = {"x": region[0], "y": region[1], "width": region[2], "height": region[3]}
-        crop = crop_pixels(region, output_metadata.width, output_metadata.height)
-        stats = measure_region(graded_path, timestamp, crop, output_metadata.bit_depth)
-        skin_luma = round(stats.yavg / 255.0, 4)
-        if skin_luma < params.skin_luma_min or skin_luma > params.skin_luma_max:
-            findings.append(
-                Finding(
-                    code=SKIN_LUMA_CODE,
-                    severity=Severity.WARNING,
-                    message=(
-                        f"Skin luma {skin_luma:.2f} at {timestamp:.2f} s is outside the preset "
-                        f"range {params.skin_luma_min:.2f} to {params.skin_luma_max:.2f}."
-                    ),
-                    hint=(
-                        "Adjust the grade exposure, or set skinRegion to the face so the "
-                        "measured area is skin."
-                    ),
-                    location=Location(file=str(graded_path), seconds=round(timestamp, 6)),
-                    docs=f"docs/findings/{SKIN_LUMA_CODE}.md",
-                    data={
-                        "skinLuma": skin_luma,
-                        "skinLumaMin": params.skin_luma_min,
-                        "skinLumaMax": params.skin_luma_max,
-                        "timestampSeconds": round(timestamp, 6),
-                        "region": region_data,
-                        "regionSource": region_source,
-                        **({"matteFallback": True} if matte_fallback else {}),
-                    },
-                )
-            )
-    return findings
 
 
 def _resolve_kind(params: GradeRequest, metadata: ColorMetadata) -> GradeKind | Finding:
@@ -427,7 +197,7 @@ def grade_handler(params: GradeRequest, request: BridgeRequest) -> GradeResponse
     # Measure skin on the tmp path before the move (architecture
     # section 6 move-at-the-end): a probe failure here must never
     # leave a finished file sitting under its final name.
-    findings = _skin_findings(params, tmp_path, metadata, matte_path)
+    findings = skin_findings(params, tmp_path, metadata, matte_path)
     shutil.move(str(tmp_path), str(out_path))
     return GradeResponse(outputs={"graded": str(out_path)}, findings=findings)
 

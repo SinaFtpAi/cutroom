@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import type { BridgeRunner } from './internal/bridge-helpers.js';
 import {
-  audioOperationFailure,
+  bridgeOperationFailure,
   runSingleOutputBridgeOperation,
 } from './internal/bridge-helpers.js';
 
@@ -154,7 +154,7 @@ export function createVoiceCleanNode(
     async execute(context: NodeContext<VoiceCleanParams>): Promise<{ cleaned: Asset }> {
       const input: Asset | undefined = context.inputs.audio;
       if (input === undefined) {
-        throw audioOperationFailure(
+        throw bridgeOperationFailure(
           'The voice-clean node needs an audio input asset, but none was wired to its audio port.',
         );
       }

@@ -6,6 +6,7 @@ import type {
   ExternalAsset,
   NodeCacheSnapshot,
   NodeKind,
+  NodeKindLookup,
   NodeSpec,
   Plan,
   PlanExplanationReason,
@@ -409,7 +410,7 @@ describe('buildPlan (P1.09)', () => {
         { video: 'video' },
         { graded: 'video' },
         {
-          optionalInputs: { matte: 'video' },
+          optionalInputs: { matte: 'matte' },
         },
       ),
     ]);
@@ -424,13 +425,15 @@ describe('buildPlan (P1.09)', () => {
   });
 
   it('type-checks a wired optional input and rejects a wrong type', () => {
+    // The matte port is typed 'matte': an ordinary video asset wired
+    // there is a mismatch, not a skin region.
     const registry = new NodeKindRegistry([
       fakeNodeKind(
         'grade',
         { video: 'video' },
         { graded: 'video' },
         {
-          optionalInputs: { matte: 'video' },
+          optionalInputs: { matte: 'matte' },
         },
       ),
     ]);
@@ -447,7 +450,7 @@ describe('buildPlan (P1.09)', () => {
       {
         externalAssets: [
           { key: 'source-a', type: 'video', sha256: 'a'.repeat(64) },
-          { key: 'matte-a', type: 'video', sha256: 'b'.repeat(64) },
+          { key: 'matte-a', type: 'matte', sha256: 'b'.repeat(64) },
         ],
       },
     );
@@ -466,13 +469,43 @@ describe('buildPlan (P1.09)', () => {
         {
           externalAssets: [
             { key: 'source-a', type: 'video', sha256: 'a'.repeat(64) },
-            { key: 'matte-a', type: 'audio', sha256: 'b'.repeat(64) },
+            { key: 'matte-a', type: 'video', sha256: 'b'.repeat(64) },
           ],
         },
       ),
     );
     expect(error.finding.code).toBe('CR-E4201');
     expect(error.finding.data).toMatchObject({ node: 'grade-a', port: 'matte' });
+  });
+
+  it('refuses a kind that declares one port as both required and optional', () => {
+    // Such a kind would hash the port twice in explainPlan but once
+    // in the executor, so the two cache keys would desync. The
+    // registry refuses it at registration (CR-E4203)...
+    const overlappingKind = fakeNodeKind(
+      'grade',
+      { video: 'video', matte: 'matte' },
+      { graded: 'video' },
+      { optionalInputs: { matte: 'matte' } },
+    );
+    const registrationError = catchCutroomError(() => new NodeKindRegistry([overlappingKind]));
+    expect(registrationError.finding.code).toBe('CR-E4203');
+    expect(registrationError.finding.message).toContain('"matte"');
+    // ...and buildPlan repeats the guard for a custom lookup that
+    // never went through the registry.
+    const customLookup: NodeKindLookup = {
+      get: (kindName: string) => (kindName === 'grade' ? overlappingKind : undefined),
+      list: () => [overlappingKind],
+    };
+    const planError = catchCutroomError(() =>
+      buildPlan(
+        [{ id: 'grade-a', kind: 'grade', params: {}, inputs: { video: 'source-a' } }],
+        customLookup,
+        { externalAssets: [{ key: 'source-a', type: 'video', sha256: 'a'.repeat(64) }] },
+      ),
+    );
+    expect(planError.finding.code).toBe('CR-E4203');
+    expect(planError.finding.message).toContain('"matte"');
   });
 
   it('rejects the same external asset key twice as CR-E4203', () => {
@@ -963,6 +996,100 @@ describe('explainPlan (P1.09)', () => {
     });
     expect(explanationFor(explanations, 'transcribe-b').decision).toBe('cached');
     expect(explanationFor(explanations, 'captions-d').decision).toBe('cached');
+  });
+
+  it('hashes a wired optional input into the cache key, and stays stable across repeats', () => {
+    // The grade node's matte port: wiring it must change the cache
+    // key (the executor agrees, hashing its resolved inputs), and
+    // the same wiring must reproduce the same key every time. This
+    // pins the optional-port hash in explainPlan: reverting it
+    // keeps every other test green but fails here.
+    const registry = new NodeKindRegistry([
+      fakeNodeKind(
+        'grade',
+        { video: 'video' },
+        { graded: 'video' },
+        { optionalInputs: { matte: 'matte' } },
+      ),
+    ]);
+    const externalVideo: ExternalAsset = {
+      key: 'source-a',
+      type: 'video',
+      sha256: 'a'.repeat(64),
+    };
+    const externalMatte: ExternalAsset = {
+      key: 'matte-a',
+      type: 'matte',
+      sha256: 'b'.repeat(64),
+    };
+    const unwiredSpec: NodeSpec<unknown> = {
+      id: 'grade-a',
+      kind: 'grade',
+      params: {},
+      inputs: { video: 'source-a' },
+    };
+    const wiredSpec: NodeSpec<unknown> = {
+      id: 'grade-a',
+      kind: 'grade',
+      params: {},
+      inputs: { video: 'source-a', matte: 'matte-a' },
+    };
+    const unwiredPlan = buildPlan([unwiredSpec], registry, { externalAssets: [externalVideo] });
+    const wiredPlan = buildPlan([wiredSpec], registry, {
+      externalAssets: [externalVideo, externalMatte],
+    });
+    const unwiredHashes = { 'grade-a': { video: 'a'.repeat(64) } };
+    const wiredHashes = { 'grade-a': { video: 'a'.repeat(64), matte: 'b'.repeat(64) } };
+    const unwiredPrevious = previousSnapshots([unwiredSpec], unwiredHashes);
+    const unwiredKey = unwiredPrevious['grade-a']?.cacheKey;
+    expect(unwiredKey).toBeDefined();
+
+    // Unwired repeat: cached, and the key is the previous one.
+    const unwiredAgain = explanationFor(
+      explainPlan(unwiredPlan, {
+        registry,
+        previous: unwiredPrevious,
+        currentInputHashes: unwiredHashes,
+        tools: { ffmpeg: '7.0' },
+      }),
+      'grade-a',
+    );
+    expect(unwiredAgain.decision).toBe('cached');
+    expect(unwiredAgain.cacheKey).toBe(unwiredKey);
+
+    // Wired: will-run with the matte named, under a different key.
+    const wiredFirst = explanationFor(
+      explainPlan(wiredPlan, {
+        registry,
+        previous: unwiredPrevious,
+        currentInputHashes: wiredHashes,
+        tools: { ffmpeg: '7.0' },
+      }),
+      'grade-a',
+    );
+    expect(wiredFirst.decision).toBe('will-run');
+    expect(wiredFirst.reasons).toContainEqual({
+      kind: 'inputs-changed',
+      changedInputPorts: ['matte'],
+    });
+    expect(wiredFirst.cacheKey).not.toBe(unwiredKey);
+    expect(wiredFirst.cacheKey).toMatch(/^[0-9a-f]{64}$/);
+
+    // Wired again against a wired previous run: cached, and the key
+    // repeats exactly, matching the executor's computation.
+    const wiredPrevious = previousSnapshots([wiredSpec], wiredHashes);
+    const wiredAgain = explanationFor(
+      explainPlan(wiredPlan, {
+        registry,
+        previous: wiredPrevious,
+        currentInputHashes: wiredHashes,
+        tools: { ffmpeg: '7.0' },
+      }),
+      'grade-a',
+    );
+    expect(wiredAgain.decision).toBe('cached');
+    expect(wiredAgain.cacheKey).toBe(wiredFirst.cacheKey);
+    expect(wiredAgain.cacheKey).toBe(wiredPrevious['grade-a']?.cacheKey);
   });
 
   it('names a param key that was removed since the previous run', () => {

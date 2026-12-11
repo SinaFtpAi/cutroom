@@ -669,8 +669,8 @@ describe('planned node kinds', () => {
 
   it('rejects a lone skin bound that inverts against the grade node default', () => {
     // A preset layer may set only one skin bound; the other inherits
-    // the grade node's default (0.35 to 0.75). A lone bound past the
-    // opposite default (min 0.9, or max 0.2) passes the preset refine
+    // the grade node's default (0.15 to 0.75). A lone bound past the
+    // opposite default (min 0.9, or max 0.1) passes the preset refine
     // but must fail at compile time, not late at the node params.
     const exampleDir = 'examples/reel-min';
     const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
@@ -701,7 +701,7 @@ describe('planned node kinds', () => {
     // The symmetric lone bound (only a max below the default min)
     // fails the same way, naming its own key.
     gradePreset.skin_luma_min = undefined;
-    gradePreset.skin_luma_max = 0.2;
+    gradePreset.skin_luma_max = 0.1;
     let maxCaught: unknown = null;
     try {
       compile(edit, resolved, { editDir: exampleEditDir(exampleDir) });

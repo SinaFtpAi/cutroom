@@ -34,7 +34,7 @@ Behaviour notes:
   `denoise`, `skin_luma_min`, `skin_luma_max`, `skin_region`) and
   the compiler passes through whichever keys a preset sets; keys a
   preset omits fall back to the node defaults (neutral look, skin
-  range 0.35 to 0.75, centre-box skin region).
+  range 0.15 to 0.75, centre-box skin region).
 - The grade node declares an optional `matte` input port and this
   tool accepts the matching optional `matte` bridge input. When a
   matte is given, the region is re-derived from the matte at every

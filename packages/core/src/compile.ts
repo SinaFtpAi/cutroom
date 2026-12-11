@@ -990,13 +990,13 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       // reject, and a set key reaches the node unchanged.
       //
       // A preset may set only one skin bound; the other side inherits
-      // the grade node's default range (0.35 to 0.75, mirrored in
+      // the grade node's default range (0.15 to 0.75, mirrored in
       // packages/nodes/src/grade.ts). A lone bound past the opposite
       // default passes the preset refine (which only compares two
       // bounds the preset itself set) and would fail late against
       // the node schema, so the effective range is checked here,
       // where compile errors belong.
-      const effectiveSkinLumaMin = grade.skin_luma_min ?? 0.35;
+      const effectiveSkinLumaMin = grade.skin_luma_min ?? 0.15;
       const effectiveSkinLumaMax = grade.skin_luma_max ?? 0.75;
       if (effectiveSkinLumaMin > effectiveSkinLumaMax) {
         const loneBoundIsMin =
@@ -1005,7 +1005,7 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
           `Preset grade skin range ${String(effectiveSkinLumaMin)} to ${String(effectiveSkinLumaMax)} is inverted against the grade node defaults.`,
           loneBoundIsMin
             ? 'Set grade.skin_luma_min at or below 0.75, or set grade.skin_luma_max above it, in the preset.'
-            : 'Set grade.skin_luma_max at or above 0.35, or set grade.skin_luma_min below it, in the preset.',
+            : 'Set grade.skin_luma_max at or above 0.15, or set grade.skin_luma_min below it, in the preset.',
           loneBoundIsMin ? 'grade.skin_luma_min' : 'grade.skin_luma_max',
           { skinLumaMin: effectiveSkinLumaMin, skinLumaMax: effectiveSkinLumaMax },
         );

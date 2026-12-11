@@ -232,7 +232,7 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
         warmSkin: z.number().min(0).max(1).default(0),
         exposureStops: z.number().min(-6).max(6).default(0),
         denoise: z.enum(['auto', 'on', 'off']).default('auto'),
-        skinLumaMin: z.number().min(0).max(1).default(0.35),
+        skinLumaMin: z.number().min(0).max(1).default(0.15),
         skinLumaMax: z.number().min(0).max(1).default(0.75),
         skinRegion: z
           .strictObject({

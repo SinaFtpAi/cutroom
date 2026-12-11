@@ -142,7 +142,7 @@ describe('GradeParamsSchema', () => {
       warmSkin: 0,
       exposureStops: 0,
       denoise: 'auto',
-      skinLumaMin: 0.35,
+      skinLumaMin: 0.15,
       skinLumaMax: 0.75,
       skinRegion: null,
     });
@@ -194,7 +194,10 @@ describe('grade node kind', () => {
     expect(gradeNode.inputs).toEqual({ video: 'video' });
     // The matte port is optional: plans without a matte still run,
     // and a wired matte reaches the bridge as its own input.
-    expect(gradeNode.optionalInputs).toEqual({ matte: 'video' });
+    // The matte port is typed 'matte' (architecture section 4), so a
+    // plan wiring an ordinary video asset there is rejected instead
+    // of silently measuring skin on the wrong stream.
+    expect(gradeNode.optionalInputs).toEqual({ matte: 'matte' });
     expect(gradeNode.outputs).toEqual({ graded: 'video' });
     expect(gradeNode.resources.heavy).toBe(true);
     // CPU-only tool: declaring gpu would take the machine GPU lock
@@ -218,7 +221,7 @@ describe('grade node kind', () => {
     const skinWarning: Finding = {
       code: 'CR-W3401',
       severity: 'warning',
-      message: 'Skin luma 0.12 is below the preset minimum 0.35.',
+      message: 'Skin luma 0.12 is below the preset minimum 0.15.',
       hint: 'Raise the exposure or check the face region.',
       data: { skinLuma: 0.12 },
     };
@@ -262,7 +265,7 @@ describe('grade node kind', () => {
     writeFileSync(mattePath, 'matte-bytes');
     const matteAsset: Asset = {
       key: 'matte-asset-key',
-      type: 'video',
+      type: 'matte',
       path: mattePath,
       sha256: 'c'.repeat(64),
       bytes: 11,

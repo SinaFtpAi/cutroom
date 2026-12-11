@@ -3,7 +3,7 @@ import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
 import { z } from 'zod';
 
 import type { BridgeRunner } from './internal/bridge-helpers.js';
-import { audioOperationFailure } from './internal/bridge-helpers.js';
+import { bridgeOperationFailure } from './internal/bridge-helpers.js';
 import { runAudioBridgeOperation } from './voice-clean.js';
 
 /**
@@ -74,7 +74,7 @@ export function createVoiceEnhanceNode(
     async execute(context: NodeContext<VoiceEnhanceParams>): Promise<{ enhanced: Asset }> {
       const input: Asset | undefined = context.inputs.audio;
       if (input === undefined) {
-        throw audioOperationFailure(
+        throw bridgeOperationFailure(
           'The voice-enhance node needs an audio input asset, but none was wired to its audio port.',
         );
       }

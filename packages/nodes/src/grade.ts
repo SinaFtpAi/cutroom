@@ -67,6 +67,13 @@ const GRADE_NODE_VERSION = '1' as const;
  * Normalized skin rectangle inside the frame, as frame fractions.
  * The corners must stay inside the frame; the tool measures skin
  * luma there instead of its centre-box fallback.
+ *
+ * Keep in step with `GradeSkinRegionPresetSchema` in
+ * `packages/schema/src/preset.ts`, which spells the same geometry,
+ * bounds and inside-frame refine for the preset `grade.skin_region`
+ * key. The two copies stay separate because `@cutroom/nodes` does
+ * not depend on `@cutroom/schema` (review P4.05 finding 8); change
+ * the bounds or the refine in both places or neither.
  */
 export const SkinRegionSchema = z
   .strictObject({
@@ -125,7 +132,15 @@ export const GradeParamsSchema = z
     // union with null as a type array while pydantic renders anyOf,
     // and the bridge contract test compares the two JSON Schemas.
     denoise: z.enum(['auto', 'on', 'off']).default('auto'),
-    skinLumaMin: z.number().min(0).max(1).default(0.35),
+    // Default skin range floor 0.15: the 0.35 this replaced was set
+    // before any real footage was measured, and reel 11's shipped
+    // shaded-terrace face grades to 0.21 to 0.27 luma, so the old
+    // floor flagged every key frame of a finished reel (ruling R-13
+    // in plan/decisions.md). 0.15 leaves headroom under that measured
+    // face while still flagging near-black skin; presets may tighten
+    // it per creator. The compiler mirrors this default for its
+    // lone-bound check (packages/core/src/compile.ts).
+    skinLumaMin: z.number().min(0).max(1).default(0.15),
     skinLumaMax: z.number().min(0).max(1).default(0.75),
     skinRegion: SkinRegionSchema.nullable().default(null),
   })
@@ -169,7 +184,7 @@ export function createGradeNode(
     // its head box; when it omits one, the skinRegion param or the
     // centre box applies. Declaring it optional (not required)
     // keeps every existing plan valid.
-    optionalInputs: { matte: 'video' },
+    optionalInputs: { matte: 'matte' },
     outputs: { graded: 'video' },
     // No gpu declaration: the tool is CPU-only ffmpeg plus numpy, so
     // taking the machine GPU lock would block real GPU work for the

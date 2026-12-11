@@ -173,6 +173,13 @@ export type CameraPreset = z.infer<typeof CameraPresetSchema>;
  * preset `grade.skin_region` key: the face box the skin check measures
  * instead of its centre-box fallback. The corners must stay inside the
  * frame, exactly as the grade node's `skinRegion` param requires.
+ *
+ * Keep in step with `SkinRegionSchema` in
+ * `packages/nodes/src/grade.ts`, which spells the same geometry, bounds
+ * and inside-frame refine for the node param. The two copies stay
+ * separate because `@cutroom/nodes` does not depend on
+ * `@cutroom/schema` (review P4.05 finding 8); change the bounds or the
+ * refine in both places or neither.
  */
 export const GradeSkinRegionPresetSchema = z
   .strictObject({
@@ -215,7 +222,7 @@ export type GradeSkinRegionPreset = z.infer<typeof GradeSkinRegionPresetSchema>;
  * `exposure_stops`, `denoise`, `skin_luma_min`, `skin_luma_max`,
  * `skin_region`) are optional so existing preset layers that set only
  * the section 3.2 keys stay valid: a layer that omits one inherits the
- * grade node's default for it (neutral look, skin range 0.35 to 0.75,
+ * grade node's default for it (neutral look, skin range 0.15 to 0.75,
  * centre-box skin region), and the compiler passes through only the
  * keys the resolved preset actually sets. `exposure_stops` applies
  * only to the HLG and Apple Log technical bases; Rec.709 input is

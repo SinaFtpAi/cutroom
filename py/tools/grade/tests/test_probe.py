@@ -26,6 +26,7 @@ from grade.probe import (
     probe_color,
     skin_region_from_matte,
 )
+from grade.rotation import display_rotation
 
 needs_ffmpeg = pytest.mark.skipif(
     shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
@@ -310,6 +311,55 @@ def test_probe_rotated_source_reports_display_dimensions(tmp_path: Path) -> None
     meta = probe_color(rotated)
     assert (meta.width, meta.height) == (64, 128)
     assert meta.rotation == 270
+
+
+def test_display_rotation_reads_tag_case_insensitively_and_float_strings() -> None:
+    """The legacy rotate tag fallback accepts any key case and "90.0".
+
+    Containers disagree about tag case (Matroska stores ``ROTATE``,
+    MP4 ``rotate``) and some muxers write the angle as a float
+    string; both spellings must still swap the display dimensions.
+    """
+    assert display_rotation({}, {"rotate": "90"}) == 90
+    assert display_rotation({}, {"ROTATE": "90"}) == 90
+    assert display_rotation({}, {"Rotate": "90.0"}) == 90
+    assert display_rotation({}, {"rotate": "-90"}) == 270
+    assert display_rotation({}, {"rotate": "not-a-number"}) == 0
+    assert display_rotation({}, {}) == 0
+    # Side-data still wins over the tag when both are present.
+    stream = {"side_data_list": [{"rotation": -90}]}
+    assert display_rotation(stream, {"rotate": "90"}) == 270
+
+
+@needs_ffmpeg
+def test_probe_tag_only_rotation_swaps_display_dimensions(tmp_path: Path) -> None:
+    """A Matroska ROTATE tag with no display matrix still swaps dims.
+
+    This pins the legacy tag fallback end to end: the coded frame is
+    128x64, the file carries only a ``rotate=90`` stream tag (stored
+    uppercase by the Matroska muxer), and the probe must report the
+    64x128 display size ffmpeg autorotates to.
+
+    Args:
+        tmp_path: Pytest temp directory for the tagged fixture.
+    """
+    tagged = tmp_path / "tag-rotated.mkv"
+    subprocess.run(
+        [
+            "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi",
+            "-i", "color=c=#808080:s=128x64:r=25:d=0.4",
+            "-vf",
+            "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-metadata:s:v:0", "rotate=90",
+            "-y", str(tagged),
+        ],
+        capture_output=True, check=True,
+    )
+    meta = probe_color(tagged)
+    assert meta.rotation == 90
+    assert (meta.width, meta.height) == (64, 128)
+    assert meta.tags["rotate"] == "90"
 
 
 def test_four_k_thread_rule_judges_display_dimensions() -> None:

@@ -46,7 +46,7 @@ export {
   transcribeNode,
 } from './transcribe.js';
 export type { TranscribeBridgeRunner, TranscribeParams } from './transcribe.js';
-export { audioOperationFailure } from './internal/bridge-helpers.js';
+export { audioOperationFailure, bridgeOperationFailure } from './internal/bridge-helpers.js';
 export type { BridgeRunner } from './internal/bridge-helpers.js';
 export {
   VoiceCleanParamsSchema,

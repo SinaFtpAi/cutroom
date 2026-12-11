@@ -655,6 +655,22 @@ export function buildPlan(
     if (kindDefinition === undefined) {
       throw unknownNodeKindError(spec.kind, knownKindNames, spec.id);
     }
+    // A port declared both required and optional hashes twice here
+    // but once in the executor's cache key, desyncing explainPlan
+    // from execution. The registry refuses the overlap at
+    // registration; this repeats it for custom lookups, which are
+    // part of the NodeKindLookup contract.
+    const overlappingPort = Object.keys(kindDefinition.optionalInputs ?? {}).find(
+      (portName) => portName in kindDefinition.inputs,
+    );
+    if (overlappingPort !== undefined) {
+      throw graphPlanInvalidError(
+        `Kind "${spec.kind}" declares input port "${overlappingPort}" as both required and optional.`,
+        `Declare "${overlappingPort}" in inputs or in optionalInputs of kind "${spec.kind}", not both.`,
+        { node: spec.id, kind: spec.kind, port: overlappingPort },
+        spec.id,
+      );
+    }
     nodeById.set(spec.id, { spec, kind: kindDefinition });
   }
 
@@ -1217,6 +1233,19 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
     const kindDefinition = options.registry.get(spec.kind);
     if (kindDefinition === undefined) {
       throw unknownNodeKindError(spec.kind, knownKindNames, nodeId);
+    }
+    // Same overlap guard as buildPlan: a hand-built plan over a
+    // custom lookup must not let explainPlan hash a port twice.
+    const overlappingPort = Object.keys(kindDefinition.optionalInputs ?? {}).find(
+      (portName) => portName in kindDefinition.inputs,
+    );
+    if (overlappingPort !== undefined) {
+      throw graphPlanInvalidError(
+        `Kind "${spec.kind}" declares input port "${overlappingPort}" as both required and optional.`,
+        `Declare "${overlappingPort}" in inputs or in optionalInputs of kind "${spec.kind}", not both.`,
+        { node: nodeId, kind: spec.kind, port: overlappingPort },
+        nodeId,
+      );
     }
     const reasons: PlanExplanationReason[] = [];
     if (forcedNodeIds.has(nodeId)) {
