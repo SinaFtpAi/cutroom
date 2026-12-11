@@ -187,6 +187,14 @@ test('picks two takes on the page and saves the choices', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Choose the takes' })).toBeVisible();
   await expect(page.locator('#line-1')).toBeVisible();
 
+  // The agent's suggested picks are badged and pre-selected, and the
+  // transcript excerpt of take 1 is on the page.
+  await expect(page.getByText("Agent's pick").first()).toBeVisible();
+  await expect(page.locator('#line-1 .transcript').first()).toContainText('First fixture');
+  await expect(page.locator('input[name="1"][value="take-2"]')).toBeChecked();
+  await expect(page.locator('input[name="2"][value="take-1"]')).toBeChecked();
+  await expect(page.locator('input[name="question-layout"][value="split"]')).toBeChecked();
+
   await page.locator('input[name="1"][value="take-2"]').check();
   await page.locator('input[name="2"][value="take-1"]').check();
   await page.locator('#note-1').fill('second take reads cleaner');
@@ -204,10 +212,36 @@ test('picks two takes on the page and saves the choices', async ({ page }) => {
   expect(saved.lines['2']).toMatchObject({ choice: 'take', take: 1 });
 });
 
+test('other range, skip and a changed question save and validate', async ({ page }) => {
+  await page.goto(serverUrl, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#line-1')).toBeVisible();
+
+  await page.locator('input[name="1"][value="other"]').check();
+  await page.locator('#other-1').fill('1.20 - 2.10');
+  await page.locator('input[name="2"][value="skip"]').check();
+  await page.locator('input[name="question-layout"][value="full"]').check();
+  await page.locator('#question-note-layout').fill('full frame this time');
+  await page.getByRole('button', { name: 'Save choices' }).click();
+  await expect(page.locator('#status')).toHaveText('All 2 lines saved');
+
+  const saved = JSON.parse(readFileSync(join(reelDir, 'edit', 'choices.json'), 'utf8')) as {
+    lines: Record<string, { choice: string; start?: number; end?: number }>;
+    answers: Record<string, { options: string[]; note: string }>;
+  };
+  expect(saved.lines['1']).toMatchObject({ choice: 'other', start: 1.2, end: 2.1 });
+  expect(saved.lines['2']).toMatchObject({ choice: 'skip' });
+  expect(saved.answers.layout).toEqual({ options: ['full'], note: 'full frame this time' });
+
+  const read = await runProgram(BIN_PATH, ['picks', reelDir, '--read'], reelDir);
+  expect(read.exitCode, read.stderr).toBe(0);
+  expect(read.stdout).toContain('other');
+  expect(read.stdout).toContain('full');
+});
+
 test('cutroom picks --read validates the saved choices past the gate', async () => {
   const read = await runProgram(BIN_PATH, ['picks', reelDir, '--read'], reelDir);
   expect(read.exitCode, read.stderr).toBe(0);
-  // Line 1 take 2 spans 3.00 to 4.50 seconds: length 1.50 in the table.
-  expect(read.stdout).toContain('1.50');
-  expect(read.stdout).toContain('second take reads cleaner');
+  // Line 1 is now the typed other range 1.20 to 2.10: length 0.90.
+  expect(read.stdout).toContain('0.90');
+  expect(read.stdout).toContain('full frame this time');
 });

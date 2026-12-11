@@ -4,9 +4,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
-
-import { inputError } from '../finding.js';
+import { CutroomError, finding as buildFinding } from '@cutroom/core';
 import {
   MAXIMUM_CHOICES_BODY_BYTES,
   readChoicesText,
@@ -54,6 +52,8 @@ export interface PicksServerOptions {
   choicesPath: string;
   /** Loopback port to bind; 0 picks a free port (tests). */
   port: number;
+  /** Hash of the takes document served; reported by the health route so a caller can tell a stale server from a fresh one. */
+  takesHash?: string;
 }
 
 /**
@@ -194,27 +194,35 @@ function readBody(request: IncomingMessage): Promise<Buffer> {
  *
  * @param options - Manifest, clip folder, choices path and port.
  * @returns The running server handle.
- * @throws {CutroomError} `CR-E3701` when the port cannot be bound.
+ * @throws {CutroomError} `CR-E4301` when the port cannot be bound.
  */
 export async function startPicksServer(options: PicksServerOptions): Promise<PicksServerHandle> {
   const pageHtml = renderPicksPage(options.manifest);
   const assets = await readPicksPageAssets();
+  // The bound port is known only after listening (port 0 in tests); the
+  // POST origin check reads it per request through this holder.
+  const boundPortHolder = { port: options.port };
   const server: Server = createServer((request, response) => {
-    void handleRequest(request, response, options, pageHtml, assets).catch(() => {
-      if (!response.headersSent) {
-        sendText(response, 500, 'Internal error');
-      } else {
-        response.destroy();
-      }
-    });
+    void handleRequest(request, response, options, pageHtml, assets, boundPortHolder.port).catch(
+      () => {
+        if (!response.headersSent) {
+          sendText(response, 500, 'Internal error');
+        } else {
+          response.destroy();
+        }
+      },
+    );
   });
   await new Promise<void>((resolvePromise, rejectPromise) => {
     server.once('error', (error: NodeJS.ErrnoException) => {
       rejectPromise(
-        inputError(
-          `Cannot listen on ${BIND_ADDRESS}:${String(options.port)}: ${error.message}`,
-          { address: BIND_ADDRESS, port: options.port, code: error.code ?? 'unknown' },
-          error,
+        new CutroomError(
+          buildFinding('CR-E4301', {
+            message: `Cannot listen on ${BIND_ADDRESS}:${String(options.port)}: ${error.message}`,
+            hint: 'Stop the other picks server (cutroom picks --status shows it), then run cutroom picks --open again.',
+            data: { address: BIND_ADDRESS, port: options.port, code: error.code ?? 'unknown' },
+          }),
+          { cause: error },
         ),
       );
     });
@@ -224,6 +232,7 @@ export async function startPicksServer(options: PicksServerOptions): Promise<Pic
   });
   const address = server.address();
   const boundPort = typeof address === 'object' && address !== null ? address.port : options.port;
+  boundPortHolder.port = boundPort;
   return {
     port: boundPort,
     url: `http://${BIND_ADDRESS}:${String(boundPort)}`,
@@ -257,9 +266,19 @@ async function handleRequest(
   options: PicksServerOptions,
   pageHtml: string,
   assets: { js: string; css: string },
+  boundPort: number,
 ): Promise<void> {
   const route = new URL(request.url ?? '/', `http://${BIND_ADDRESS}`).pathname;
   if (request.method === 'GET') {
+    if (route === '/health') {
+      const body = `${JSON.stringify({
+        ok: true,
+        port: boundPort,
+        ...(options.takesHash === undefined ? {} : { takesHash: options.takesHash }),
+      })}\n`;
+      sendText(response, 200, body, JSON_CONTENT_TYPE);
+      return;
+    }
     if (route === '/choices.json') {
       const body = await readChoicesText(options.choicesPath);
       response.writeHead(200, {
@@ -298,7 +317,7 @@ async function handleRequest(
     return;
   }
   if (request.method === 'POST' && route === '/choices') {
-    await handleChoicesPost(request, response, options);
+    await handleChoicesPost(request, response, options, boundPort);
     return;
   }
   sendText(response, 404, 'Not found');
@@ -318,6 +337,7 @@ async function handleChoicesPost(
   request: IncomingMessage,
   response: ServerResponse,
   options: PicksServerOptions,
+  boundPort: number,
 ): Promise<void> {
   const declared = request.headers['content-length'];
   const length = declared !== undefined && /^[0-9]+$/.test(declared) ? Number(declared) : undefined;
@@ -329,10 +349,23 @@ async function handleChoicesPost(
     );
     return;
   }
+  // Origin and Host must both equal the address this server bound. The
+  // request's own Host is never trusted: a DNS-rebinding page is
+  // same-origin under its own host and would pass a self-check.
+  const expectedOrigin = `http://${BIND_ADDRESS}:${String(boundPort)}`;
   const origin = request.headers.origin;
   const host = request.headers.host;
-  if (origin !== undefined && host !== undefined && origin !== `http://${host}`) {
+  if (
+    origin === undefined ||
+    origin !== expectedOrigin ||
+    host !== `${BIND_ADDRESS}:${String(boundPort)}`
+  ) {
     sendText(response, 400, 'origin does not match this local page');
+    return;
+  }
+  const contentType = request.headers['content-type'] ?? '';
+  if (!/^application\/json(;.*)?$/i.test(contentType.trim())) {
+    sendText(response, 400, 'content type must be application/json');
     return;
   }
   const body = await readBody(request);

@@ -1,36 +1,67 @@
-import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { existsSync, statSync } from 'node:fs';
+import { mkdir, open, readFile, rename } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 
 import { probeMedia } from '@cutroom/media';
 import { CutroomError, finding } from '@cutroom/core';
 import {
   buildPicksManifest,
-  parseAlignedWords,
+  execPicksCommand,
   parseTakesYaml,
   prunePicksClips,
+  readTranscriptWordsFile,
   renderChoicesTable,
   renderPicksClips,
   renderPicksPage,
   startPicksServer,
   validateChoices,
 } from '@cutroom/takes';
-import type { PicksManifest, TakesDocument, TimedWord } from '@cutroom/takes';
+import type { PicksManifest, TakesDocument } from '@cutroom/takes';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
+import {
+  defaultIsProcessAlive,
+  hashTakesDocumentFile,
+  hashTakesDocumentText,
+  probePicksServerHealth,
+  readPicksServerState,
+  removePicksServerState,
+  spawnManagedPicksServer,
+  writePicksServerState,
+} from './picks-server.js';
+import type {
+  PicksDurationProbe,
+  PicksServerHealthProbe,
+  PicksServerRequest,
+  PicksServerState,
+} from './picks-server.js';
+
+export {
+  PICKS_SERVER_STATE_FILE,
+  hashTakesDocumentText,
+  readPicksServerState,
+  removePicksServerState,
+  waitForManagedPicksServer,
+  writePicksServerState,
+} from './picks-server.js';
+export type {
+  PicksDurationProbe,
+  PicksServerHealthProbe,
+  PicksServerRequest,
+  PicksServerState,
+} from './picks-server.js';
 
 /**
  * `cutroom picks` (task P4.02): the human gate command.
  *
  * `--open` starts the managed picks server (a detached child serving
- * the page on loopback), records it in `.cutroom/picks-server.json`,
- * and prints its URL; `--status` reads that state back; `--read`
- * validates the saved `edit/choices.json` against `takes.yaml` and
- * prints the choices table. The hidden `--serve` mode is the child
- * process `--open` spawns: it is internal wiring, not a frozen flag.
+ * the page on loopback, spawned through the non-CLI
+ * `bin/cutroom-picks-serve` entry, never a hidden CLI flag), records
+ * it in `.cutroom/picks-server.json`, and prints its URL; `--status`
+ * reads that state back; `--read` validates the saved
+ * `edit/choices.json` against `takes.yaml` and prints the choices
+ * table. Exactly one mode is required.
  *
  * The target path may name the reel folder (holding `edit/`), the
  * `edit` folder itself, or the `takes.yaml` file. File layout mirrors
@@ -38,57 +69,20 @@ import type { CommandContext, CommandOutcome } from '../render.js';
  * `tmp/take-choice/`, the page and choices under `edit/`.
  */
 
-/** State file of the managed picks server, under the reel's `.cutroom/` folder. */
-export const PICKS_SERVER_STATE_FILE = 'picks-server.json';
-
-/**
- * Recorded state of one managed picks server.
- */
-export interface PicksServerState {
-  /** Process id of the server child. */
-  pid: number;
-  /** Port the server listens on. */
-  port: number;
-  /** Base URL of the picks page. */
-  url: string;
-  /** Absolute path of the takes document being served. */
-  takesPath: string;
-  /** Absolute path of the choices file being saved. */
-  choicesPath: string;
-}
-
-/**
- * Reads the proxy duration in seconds for one proxy file.
- *
- * @param proxyPath - Absolute proxy video path.
- * @param signal - Cancellation signal for the probe.
- * @returns The duration in seconds.
- */
-export type PicksDurationProbe = (
-  proxyPath: string,
-  signal: AbortSignal | undefined,
-) => Promise<number>;
-
-/**
- * Request handed to the managed-server starter.
- */
-export interface PicksServerRequest {
-  /** Absolute path of the takes document to serve. */
-  takesPath: string;
-  /** Reel folder (the parent of the folder holding takes.yaml). */
-  reelDir: string;
-}
-
 /**
  * Injectable seams of the picks command, faked in tests.
  */
 export interface PicksCommandDeps {
   /** Proxy duration probe; defaults to ffprobe through `@cutroom/media`. */
   probeDurationSeconds?: PicksDurationProbe;
-  /** Starts the detached managed server; defaults to spawning this CLI with `--serve`. */
+  /** Starts the detached managed server; defaults to spawning the serve entry. */
   startManagedServer?: (request: PicksServerRequest) => Promise<PicksServerState>;
   /** Whether a pid is still running; defaults to signal 0. */
   isProcessAlive?: (pid: number) => boolean;
+  /** Asks a recorded server which takes document it serves; defaults to its health route. */
+  probeServerHealth?: PicksServerHealthProbe;
+  /** Stops a stale recorded server (only ever called for a server that answered as ours). */
+  stopProcess?: (pid: number) => void;
 }
 
 /**
@@ -103,8 +97,6 @@ export interface PicksCommandArgs {
   read?: boolean;
   /** Show the managed server and gate status. */
   status?: boolean;
-  /** Internal: serve the page (the detached child `--open` spawns). */
-  serve?: boolean;
 }
 
 /** Finding code when no takes document exists at the target. */
@@ -118,10 +110,10 @@ const PROXY_UNREADABLE_CODE = 'CR-E3002';
 /** Finding code for a file that cannot be read or written. */
 const FILE_PROBLEM_CODE = 'CR-E8004';
 
-/** How long `--open` waits for the managed child to record its state. */
-const SERVER_START_TIMEOUT_MS = 10_000;
-/** Poll interval while waiting for the managed child's state file. */
-const SERVER_POLL_INTERVAL_MS = 50;
+/** Poll interval while a stale server is asked to exit. */
+const STALE_EXIT_POLL_MS = 50;
+/** How long a stale server is given to exit before the new child tries the port. */
+const STALE_EXIT_TIMEOUT_MS = 2_000;
 
 /**
  * Resolved file locations of one picks target.
@@ -135,88 +127,6 @@ interface PicksPaths {
   reelDir: string;
   /** Absolute path of the saved choices file. */
   choicesPath: string;
-  /** Absolute path of the managed server state file. */
-  statePath: string;
-}
-
-/**
- * Checks whether a process id is still running (signal 0).
- *
- * @param pid - Process id to check.
- * @returns True when the process exists.
- */
-function defaultIsProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
-
-/**
- * Reads and validates the managed server state file of one reel.
- *
- * @param reelDir - Reel folder.
- * @returns The state, or undefined when missing or malformed.
- */
-export function readPicksServerState(reelDir: string): PicksServerState | undefined {
-  const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(readFileSync(statePath, 'utf8')) as unknown;
-  } catch {
-    return undefined;
-  }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    return undefined;
-  }
-  const record = parsed as Record<string, unknown>;
-  const { pid, port, url, takesPath, choicesPath } = record;
-  if (
-    typeof pid !== 'number' ||
-    !Number.isInteger(pid) ||
-    typeof port !== 'number' ||
-    !Number.isInteger(port) ||
-    typeof url !== 'string' ||
-    typeof takesPath !== 'string' ||
-    typeof choicesPath !== 'string'
-  ) {
-    return undefined;
-  }
-  return { pid, port, url, takesPath, choicesPath };
-}
-
-/**
- * Writes the managed server state file atomically (temp sibling,
- * then rename), creating the `.cutroom` folder when needed.
- *
- * @param reelDir - Reel folder.
- * @param state - The state to record.
- */
-export async function writePicksServerState(
-  reelDir: string,
-  state: PicksServerState,
-): Promise<void> {
-  const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
-  const tempPath = join(dirname(statePath), `.picks-server-${randomUUID()}.tmp`);
-  await mkdir(dirname(statePath), { recursive: true });
-  await writeFile(tempPath, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
-  await rename(tempPath, statePath);
-}
-
-/**
- * Removes the managed server state file when it still names the
- * given pid (a newer server may have replaced it).
- *
- * @param reelDir - Reel folder.
- * @param pid - Process id that owned the state.
- */
-export async function removePicksServerState(reelDir: string, pid: number): Promise<void> {
-  const current = readPicksServerState(reelDir);
-  if (current?.pid === pid) {
-    await rm(join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE), { force: true });
-  }
 }
 
 /**
@@ -245,13 +155,11 @@ function resolvePicksPaths(targetPath: string): PicksPaths | undefined {
     return undefined;
   }
   const editDir = dirname(takesPath);
-  const reelDir = dirname(editDir);
   return {
     takesPath,
     editDir,
-    reelDir,
+    reelDir: dirname(editDir),
     choicesPath: join(editDir, 'choices.json'),
-    statePath: join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE),
   };
 }
 
@@ -282,39 +190,25 @@ async function probeDurationWithMedia(
 }
 
 /**
- * Reads the transcript words a takes document names. A missing or
- * unreadable transcript yields no words: excerpt text is the only
- * consumer, and it must not block validation of saved choices.
- *
- * @param transcriptPath - Absolute transcript path.
- * @returns The timed words.
- */
-async function readTranscriptWords(transcriptPath: string): Promise<TimedWord[]> {
-  if (!existsSync(transcriptPath)) {
-    return [];
-  }
-  try {
-    return parseAlignedWords(JSON.parse(await readFile(transcriptPath, 'utf8')) as unknown);
-  } catch {
-    return [];
-  }
-}
-
-/**
  * Loads one picks fixture: the parsed takes document and its
- * manifest (transcript excerpts, proxy duration).
+ * manifest. The serve path reads the transcript strictly (a broken
+ * transcript fails with a finding); validation-only paths skip the
+ * transcript entirely, because excerpts are the page's concern and a
+ * missing transcript must never block a saved choice (finding 4).
  *
  * @param paths - Resolved target paths.
  * @param deps - Command seams.
  * @param signal - Cancellation signal.
- * @returns The document and manifest.
- * @throws {CutroomError} From the takes parser, the probe, or the manifest builder.
+ * @param includeTranscript - True on the serve path, false when validating choices.
+ * @returns The document, its raw text, and the manifest.
+ * @throws {CutroomError} From the takes parser, the probe, or the transcript reader.
  */
 async function loadPicksFixture(
   paths: PicksPaths,
   deps: PicksCommandDeps,
   signal: AbortSignal | undefined,
-): Promise<{ document: TakesDocument; manifest: PicksManifest }> {
+  includeTranscript: boolean,
+): Promise<{ document: TakesDocument; takesText: string; manifest: PicksManifest }> {
   let text: string;
   try {
     text = await readFile(paths.takesPath, 'utf8');
@@ -338,46 +232,136 @@ async function loadPicksFixture(
     ((proxyPath: string, abort: AbortSignal | undefined) =>
       probeDurationWithMedia(proxyPath, abort));
   const durationSeconds = await probed(join(paths.reelDir, document.proxy), signal);
-  const words = await readTranscriptWords(join(paths.reelDir, document.transcript));
-  return { document, manifest: buildPicksManifest(document, words, durationSeconds) };
+  const words = includeTranscript
+    ? await readTranscriptWordsFile(join(paths.reelDir, document.transcript))
+    : [];
+  return {
+    document,
+    takesText: text,
+    manifest: buildPicksManifest(document, words, durationSeconds),
+  };
 }
 
 /**
- * Builds the `--status` outcome: whether the managed server runs,
- * where, and whether choices are saved yet.
+ * Writes one text file atomically: a synced temp sibling renamed over
+ * the final path, so an interrupted serve never leaves a half-written
+ * manifest or page behind (constitution C4).
+ *
+ * @param filePath - The final file path.
+ * @param text - The file text.
+ */
+async function writeTextFileAtomic(filePath: string, text: string): Promise<void> {
+  const directory = dirname(filePath);
+  const tempPath = join(directory, `.${basename(filePath)}-${randomUUID()}.tmp`);
+  await mkdir(directory, { recursive: true });
+  const handle = await open(tempPath, 'w');
+  try {
+    await handle.writeFile(text, 'utf8');
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  await rename(tempPath, filePath);
+}
+
+/** How a recorded server state relates to the takes document asked for. */
+type PicksServerInspection =
+  | { verdict: 'absent' }
+  | { verdict: 'dead' | 'unreachable'; state: PicksServerState }
+  | { verdict: 'stale' | 'reusable'; state: PicksServerState };
+
+/**
+ * Inspects a recorded server before trusting it: pid liveness, the
+ * paths it was started for, and its health answer (which takes
+ * document it actually serves). A pid alone never proves reuse, so a
+ * recycled pid or an edited takes.yaml cannot read as running.
  *
  * @param paths - Resolved target paths.
- * @param isProcessAlive - Pid liveness check.
+ * @param expectedHash - Hash of the takes document on disk now.
+ * @param deps - Command seams.
+ * @returns The verdict and, when recorded, the state.
+ */
+async function inspectPicksServer(
+  paths: PicksPaths,
+  expectedHash: string,
+  deps: PicksCommandDeps,
+): Promise<PicksServerInspection> {
+  const state = readPicksServerState(paths.reelDir);
+  if (state === undefined) {
+    return { verdict: 'absent' };
+  }
+  const isAlive = deps.isProcessAlive ?? defaultIsProcessAlive;
+  if (!isAlive(state.pid)) {
+    return { verdict: 'dead', state };
+  }
+  const probe = deps.probeServerHealth ?? probePicksServerHealth;
+  const healthHash = await probe(state).catch(() => undefined);
+  if (healthHash === undefined) {
+    return { verdict: 'unreachable', state };
+  }
+  // The health route answered as a picks server, so it is ours and a
+  // mismatch is safe to act on: reusable only when paths and the
+  // served document both match what is on disk now.
+  const reusable =
+    state.takesPath === paths.takesPath &&
+    state.choicesPath === paths.choicesPath &&
+    state.takesHash === expectedHash &&
+    healthHash === expectedHash;
+  return { verdict: reusable ? 'reusable' : 'stale', state };
+}
+
+/**
+ * Hashes the takes document on disk for a reuse check, or an empty
+ * string when it cannot be read (no recorded server can match it).
+ *
+ * @param takesPath - Absolute takes.yaml path.
+ * @returns The hex digest, or an empty string.
+ */
+async function currentTakesHash(takesPath: string): Promise<string> {
+  try {
+    return await hashTakesDocumentFile(takesPath);
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Builds the `--status` outcome: whether the managed server verifiably
+ * runs for this takes document, and whether choices are saved yet.
+ * The choices line is always reported (finding 13).
+ *
+ * @param paths - Resolved target paths.
+ * @param deps - Command seams.
  * @returns The outcome.
  */
-function statusOutcome(
-  paths: PicksPaths,
-  isProcessAlive: (pid: number) => boolean,
-): CommandOutcome {
-  const state = readPicksServerState(paths.reelDir);
-  const running = state !== undefined && isProcessAlive(state.pid);
+async function statusOutcome(paths: PicksPaths, deps: PicksCommandDeps): Promise<CommandOutcome> {
+  const inspection = await inspectPicksServer(paths, await currentTakesHash(paths.takesPath), deps);
+  const running = inspection.verdict === 'reusable';
   const choicesSaved = existsSync(paths.choicesPath);
-  const humanLines =
-    state !== undefined && running
-      ? [
-          `Picks server is running at ${state.url} (pid ${String(state.pid)}).`,
-          ...(choicesSaved
-            ? ['Choices are saved; run cutroom picks --read to validate them.']
-            : ['No choices saved yet.']),
-        ]
-      : ['Picks server is not running.'];
+  const choicesLine = choicesSaved
+    ? 'Choices are saved; run cutroom picks --read to validate them.'
+    : 'No choices saved yet.';
+  let firstLine = 'Picks server is not running.';
+  if (running) {
+    firstLine = `Picks server is running at ${inspection.state.url} (pid ${String(inspection.state.pid)}).`;
+  } else if (inspection.verdict === 'stale') {
+    firstLine =
+      'Picks server is not running (the recorded server serves a different takes document).';
+  } else if (inspection.verdict === 'unreachable') {
+    firstLine = 'Picks server is not running (the recorded server does not answer).';
+  }
   return {
     command: 'picks',
     result: {
       running,
-      ...(state !== undefined && running
-        ? { pid: state.pid, port: state.port, url: state.url }
+      ...(running
+        ? { pid: inspection.state.pid, port: inspection.state.port, url: inspection.state.url }
         : {}),
       choicesPath: paths.choicesPath,
       choicesSaved,
     },
     findings: [],
-    humanLines,
+    humanLines: [firstLine, choicesLine],
   };
 }
 
@@ -411,34 +395,50 @@ function waitUntilAborted(signal: AbortSignal | undefined): Promise<void> {
 }
 
 /**
- * The internal `--serve` mode: builds the manifest, page and clips,
- * starts the loopback server, records its state, and serves until
- * aborted. Stdout goes to the server log file the parent opened.
+ * The serve mode behind the non-CLI entry: records a starting state
+ * before rendering any clip (so `--open` can wait on a live child
+ * instead of a fixed timeout), builds the manifest, page and clips,
+ * starts the loopback server, records its ready state, and serves
+ * until aborted.
  *
  * @param paths - Resolved target paths.
  * @param deps - Command seams.
  * @param signal - Cancellation signal.
- * @returns The outcome (rendered into the log file by the parent CLI).
+ * @returns The outcome (the entry point reports it to the log file).
  */
 async function serveMode(
   paths: PicksPaths,
   deps: PicksCommandDeps,
   signal: AbortSignal | undefined,
 ): Promise<CommandOutcome> {
-  const { document, manifest } = await loadPicksFixture(paths, deps, signal);
+  const { document, manifest, takesText } = await loadPicksFixture(paths, deps, signal, true);
+  const takesHash = hashTakesDocumentText(takesText);
+  await writePicksServerState(paths.reelDir, {
+    pid: process.pid,
+    port: document.port,
+    url: `http://127.0.0.1:${String(document.port)}`,
+    takesPath: paths.takesPath,
+    choicesPath: paths.choicesPath,
+    takesHash,
+    starting: true,
+  });
   const workDir = join(paths.reelDir, 'tmp', 'take-choice');
   const clipsDir = join(workDir, 'clips');
   await mkdir(workDir, { recursive: true });
-  await writeFile(join(workDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
-  await writeFile(join(paths.editDir, 'picks.html'), renderPicksPage(manifest), 'utf8');
+  await writeTextFileAtomic(
+    join(workDir, 'manifest.json'),
+    `${JSON.stringify(manifest, null, 2)}\n`,
+  );
+  await writeTextFileAtomic(join(paths.editDir, 'picks.html'), renderPicksPage(manifest));
   const proxyPath = join(paths.reelDir, document.proxy);
-  await renderPicksClips(manifest, proxyPath, clipsDir);
+  await renderPicksClips(manifest, proxyPath, clipsDir, execPicksCommand, signal);
   await prunePicksClips(clipsDir, manifest);
   const handle = await startPicksServer({
     manifest,
     clipsDir,
     choicesPath: paths.choicesPath,
     port: document.port,
+    takesHash,
   });
   await writePicksServerState(paths.reelDir, {
     pid: process.pid,
@@ -446,6 +446,7 @@ async function serveMode(
     url: handle.url,
     takesPath: paths.takesPath,
     choicesPath: paths.choicesPath,
+    takesHash,
   });
   await waitUntilAborted(signal);
   await handle.close();
@@ -458,73 +459,91 @@ async function serveMode(
 }
 
 /**
- * The default managed-server starter: spawns this CLI detached with
- * the internal `--serve` mode, its output going to
- * `.cutroom/picks-server.log`, then waits for the child to record
- * its state file.
+ * Runs the serve mode for one takes target: the whole of what the
+ * detached `bin/cutroom-picks-serve` child does, exported so tests
+ * drive it without a spawn and the bin stays a thin entry.
  *
- * @param request - Takes document and reel folder to serve.
- * @returns The recorded server state.
- * @throws {CutroomError} When the child exits before recording state.
+ * @param args - Target path.
+ * @param context - Run context.
+ * @param deps - Duration probe seam (tests fake it).
+ * @returns The outcome, or the path finding when no takes document exists.
  */
-async function spawnManagedPicksServer(request: PicksServerRequest): Promise<PicksServerState> {
-  const binPath = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'cutroom');
-  const logDir = join(request.reelDir, '.cutroom');
-  const logPath = join(logDir, 'picks-server.log');
-  mkdirSync(logDir, { recursive: true });
-  const logFd = openSync(logPath, 'a');
-  const child = spawn(binPath, ['picks', request.takesPath, '--serve'], {
-    detached: true,
-    stdio: ['ignore', logFd, logFd],
-  });
-  closeSync(logFd);
-  child.unref();
-  const deadlineMs = Date.now() + SERVER_START_TIMEOUT_MS;
-  while (Date.now() < deadlineMs) {
-    const state = readPicksServerState(request.reelDir);
-    if (state !== undefined && child.pid !== undefined && state.pid === child.pid) {
-      return state;
-    }
-    if (child.exitCode !== null || child.signalCode !== null) {
-      break;
-    }
-    await new Promise<void>((resolvePromise) => {
-      setTimeout(resolvePromise, SERVER_POLL_INTERVAL_MS);
-    });
+export async function servePicksCommand(
+  args: { path?: string },
+  context: CommandContext,
+  deps: PicksCommandDeps = {},
+): Promise<CommandOutcome> {
+  const paths = resolvePicksPaths(resolve(context.cwd, args.path ?? '.'));
+  if (paths === undefined) {
+    return {
+      command: 'picks',
+      findings: [
+        finding(PATH_NOT_FOUND_CODE, {
+          message: `No takes.yaml found in ${resolve(context.cwd, args.path ?? '.')}.`,
+          hint: 'Run the match-takes node first, or pass the edit folder, its edit subfolder, or the takes.yaml file.',
+        }),
+      ],
+    };
   }
-  throw new CutroomError(
-    finding(FILE_PROBLEM_CODE, {
-      message: 'The picks server could not start.',
-      hint: `Read ${logPath} for the server error, fix it, then run cutroom picks --open again.`,
-      data: { logPath, takesPath: request.takesPath },
-    }),
-  );
+  return serveMode(paths, deps, context.signal);
 }
 
 /**
- * Builds the `--open` outcome: reuse a running managed server, or
- * start one through the starter seam and report its URL.
+ * Waits briefly for a stopped stale server to exit, so the new child
+ * can bind the port it held.
+ *
+ * @param pid - Process id asked to exit.
+ * @param isProcessAlive - Pid liveness check.
+ */
+async function waitForProcessExit(
+  pid: number,
+  isProcessAlive: (pid: number) => boolean,
+): Promise<void> {
+  const deadlineMs = Date.now() + STALE_EXIT_TIMEOUT_MS;
+  while (Date.now() < deadlineMs && isProcessAlive(pid)) {
+    await new Promise<void>((resolvePromise) => {
+      setTimeout(resolvePromise, STALE_EXIT_POLL_MS);
+    });
+  }
+}
+
+/**
+ * Builds the `--open` outcome: reuse a verifiably matching managed
+ * server, stop a stale one of ours, or start one through the starter
+ * seam and report its URL.
  *
  * @param paths - Resolved target paths.
  * @param deps - Command seams.
  * @returns The outcome.
  */
 async function openOutcome(paths: PicksPaths, deps: PicksCommandDeps): Promise<CommandOutcome> {
-  const isAlive = deps.isProcessAlive ?? defaultIsProcessAlive;
-  const existing = readPicksServerState(paths.reelDir);
-  if (existing !== undefined && isAlive(existing.pid)) {
+  const inspection = await inspectPicksServer(paths, await currentTakesHash(paths.takesPath), deps);
+  if (inspection.verdict === 'reusable') {
     return {
       command: 'picks',
       result: {
         running: true,
-        pid: existing.pid,
-        port: existing.port,
-        url: existing.url,
+        pid: inspection.state.pid,
+        port: inspection.state.port,
+        url: inspection.state.url,
         reused: true,
       },
       findings: [],
-      humanLines: [`Picks server already running at ${existing.url}.`],
+      humanLines: [`Picks server already running at ${inspection.state.url}.`],
     };
+  }
+  if (inspection.verdict === 'stale') {
+    const stopProcess =
+      deps.stopProcess ??
+      ((pid: number): void => {
+        try {
+          process.kill(pid, 'SIGTERM');
+        } catch {
+          // Already gone: the spawn below is the recovery.
+        }
+      });
+    stopProcess(inspection.state.pid);
+    await waitForProcessExit(inspection.state.pid, deps.isProcessAlive ?? defaultIsProcessAlive);
   }
   const start = deps.startManagedServer ?? spawnManagedPicksServer;
   const started = await start({ takesPath: paths.takesPath, reelDir: paths.reelDir });
@@ -569,7 +588,8 @@ async function readOutcome(
       ],
     };
   }
-  const { manifest } = await loadPicksFixture(paths, deps, signal);
+  // Validation only: the transcript is not read here (finding 4).
+  const { manifest } = await loadPicksFixture(paths, deps, signal, false);
   let parsed: unknown;
   try {
     parsed = JSON.parse(await readFile(paths.choicesPath, 'utf8')) as unknown;
@@ -602,8 +622,7 @@ async function readOutcome(
  * starts (or reuses) the managed picks server and prints its URL,
  * `--status` reports the server and the gate, and `--read` validates
  * the saved choices against `takes.yaml` and prints them. Exactly
- * one mode is required; the internal `--serve` mode runs the
- * detached server child `--open` spawns.
+ * one mode is required.
  *
  * @param args - Target path and mode switch.
  * @param context - Run context.
@@ -631,9 +650,6 @@ export async function picksCommand(
         ],
       };
     }
-    if (args.serve === true) {
-      return await serveMode(paths, deps, context.signal);
-    }
     const selected = [args.open, args.read, args.status].filter((flag) => flag === true).length;
     if (selected !== 1) {
       return {
@@ -647,7 +663,7 @@ export async function picksCommand(
       };
     }
     if (args.status === true) {
-      return statusOutcome(paths, deps.isProcessAlive ?? defaultIsProcessAlive);
+      return await statusOutcome(paths, deps);
     }
     if (args.read === true) {
       return await readOutcome(paths, deps, context.signal);

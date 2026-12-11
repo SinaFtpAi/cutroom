@@ -3,14 +3,9 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { probeMedia } from '@cutroom/media';
+import { CutroomError, finding } from '@cutroom/core';
 import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
-import {
-  buildPicksManifest,
-  parseAlignedWords,
-  parseTakesYaml,
-  validateChoices,
-} from '@cutroom/takes';
-import type { TimedWord } from '@cutroom/takes';
+import { buildPicksManifest, parseTakesYaml, validateChoices } from '@cutroom/takes';
 import { z } from 'zod';
 
 import { errorDetail, processFailure, stampJsonAsset } from './internal/bridge-helpers.js';
@@ -87,34 +82,17 @@ export interface PicksNodeDeps {
 async function probeDurationWithMedia(proxyPath: string, signal: AbortSignal): Promise<number> {
   const probe = await probeMedia(proxyPath, { signal });
   if (probe.durationSeconds === null) {
-    throw processFailure(
-      `The proxy ${proxyPath} has no readable duration.`,
-      'Rebuild the proxy video, then run cutroom picks --read to validate the choices again.',
-      { reason: 'proxy-duration-missing', path: proxyPath },
+    // CR-E3002, the media code every probe site shares (finding 3).
+    throw new CutroomError(
+      finding('CR-E3002', {
+        message: `The proxy ${proxyPath} has no readable duration.`,
+        hint: 'Rebuild the proxy video, then run cutroom picks --read to validate the choices again.',
+        location: { file: proxyPath },
+        data: { path: proxyPath },
+      }),
     );
   }
   return probe.durationSeconds;
-}
-
-/**
- * Reads the transcript words a takes document names, relative to the
- * reel folder. A missing transcript yields no words: the gate checks
- * times and answers, and the page excerpts are the only consumer of
- * the words, so an absent transcript must not block a saved choice.
- *
- * @param transcriptPath - Absolute transcript path.
- * @returns The timed words, empty when the file is missing or unreadable as JSON.
- */
-async function readTranscriptWords(transcriptPath: string): Promise<TimedWord[]> {
-  if (!existsSync(transcriptPath)) {
-    return [];
-  }
-  try {
-    const text = await readFile(transcriptPath, 'utf8');
-    return parseAlignedWords(JSON.parse(text) as unknown);
-  } catch {
-    return [];
-  }
 }
 
 /**
@@ -136,6 +114,9 @@ export function createPicksNode(
     resources: { memoryMb: PICKS_MEMORY_MB },
     deterministic: true,
     humanGate: true,
+    // The executor stops here until the saved choices file exists;
+    // that file is the gate, so its content must feed the resume.
+    humanGateFile: (params) => params.choicesPath,
     /**
      * Validates the saved choices and stamps the asset. Runs past
      * the usual helper split on purpose: the node-kind interface is
@@ -178,11 +159,13 @@ export function createPicksNode(
       // The reel folder is the parent of the folder holding takes.yaml
       // (the takepick layout: edit/ inside the reel folder).
       const reelDir = dirname(dirname(takesPath));
-      const words = await readTranscriptWords(join(reelDir, document.transcript));
+      // Validation only: transcript excerpts are the page's concern, so
+      // the gate node never reads the transcript (finding 4). An empty
+      // word list builds the same times and answers the gate checks.
       const durationSeconds =
         ctx.params.durationSeconds ??
         (await probeDurationSeconds(join(reelDir, document.proxy), ctx.signal));
-      const manifest = buildPicksManifest(document, words, durationSeconds);
+      const manifest = buildPicksManifest(document, [], durationSeconds);
 
       let choicesText: string;
       try {
@@ -209,10 +192,12 @@ export function createPicksNode(
       // Throws CR-E3701 naming the first field that disagrees with takes.yaml.
       const choices = validateChoices(parsedChoices, manifest);
 
-      const outputPath = join(ctx.outDir, 'choices.json');
+      // Outputs are written under ctx.tmpDir for the executor to
+      // publish (the node contract every other kind follows).
+      const outputPath = join(ctx.tmpDir, 'choices.json');
       const tempPath = tempSiblingPath(outputPath);
       try {
-        await mkdir(ctx.outDir, { recursive: true });
+        await mkdir(ctx.tmpDir, { recursive: true });
         await writeFile(tempPath, `${JSON.stringify(choices, null, 2)}\n`, 'utf8');
         await rename(tempPath, outputPath);
       } catch (error) {

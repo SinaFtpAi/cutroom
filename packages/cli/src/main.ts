@@ -1,7 +1,7 @@
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { Command, CommanderError, Option } from 'commander';
+import { Command, CommanderError } from 'commander';
 
 import { CutroomError, ENVELOPE_VERSION, finding } from '@cutroom/core';
 
@@ -479,9 +479,10 @@ function buildProgram(io: CliIO, state: RunState): Command {
     .argument('[path]', 'Edit folder, its edit subfolder, or takes.yaml to use')
     .option('--open', 'Start the managed picks server and print its URL')
     .option('--read', 'Validate the saved choices against takes.yaml and print them')
-    .option('--status', 'Show the picks server and gate status')
-    // Internal mode the detached child `--open` spawns; not a frozen flag.
-    .addOption(new Option('--serve', 'Serve the picks page (internal)').hideHelp());
+    .option('--status', 'Show the picks server and gate status');
+  // No --serve flag: the detached child --open spawns runs through the
+  // non-CLI bin/cutroom-picks-serve entry, so the frozen picks
+  // interface above stays exactly as registered.
   addGlobalOptions(picksCmd);
   picksCmd.action(async (pathArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
@@ -493,7 +494,6 @@ function buildProgram(io: CliIO, state: RunState): Command {
           open: globals.values.open === true,
           read: globals.values.read === true,
           status: globals.values.status === true,
-          serve: globals.values.serve === true,
         },
         buildContext(io, globals),
       ),

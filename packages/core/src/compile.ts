@@ -397,7 +397,13 @@ function plannedKind(
     outputs: { [ports.output.name]: ports.output.type },
     resources,
     deterministic: true,
-    ...(ports.humanGate === true ? { humanGate: true } : {}),
+    ...(ports.humanGate === true
+      ? {
+          humanGate: true,
+          humanGateFile: (params: Record<string, unknown>): string =>
+            typeof params.choicesPath === 'string' ? params.choicesPath : '',
+        }
+      : {}),
     execute: () => Promise.reject(plannedKindError(kind)),
   };
 }

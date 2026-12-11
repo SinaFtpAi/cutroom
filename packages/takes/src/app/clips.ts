@@ -2,7 +2,9 @@ import { execFile } from 'node:child_process';
 import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { inputError } from '../finding.js';
+import { CutroomError } from '@cutroom/core';
+
+import { mediaUnreadableError, runnerFailureError } from '../finding.js';
 import { CLIP_NAME_PATTERN, manifestClipFiles } from './manifest.js';
 import type { PicksManifest } from './manifest.js';
 
@@ -38,34 +40,103 @@ const POSTER_SECONDS = '0.6';
 /** JPEG quality of poster stills (the takepick value). */
 const POSTER_QUALITY = '3';
 
+/** Default timeout of one external program run, in milliseconds. */
+const RUNNER_TIMEOUT_MS = 600_000;
+/** Lines of stderr kept in a runner failure detail. */
+const STDERR_TAIL_LINES = 4;
+/** Characters of stderr tail kept in a runner failure detail. */
+const STDERR_TAIL_CHARS = 500;
+
 /**
  * Runs one external program and resolves with its standard output.
  *
  * @param command - Program and arguments, program first.
+ * @param signal - Cancellation signal for the run, when wired.
  * @returns The standard output as text.
  */
-export type PicksCommandRunner = (command: readonly string[]) => Promise<string>;
+export type PicksCommandRunner = (
+  command: readonly string[],
+  signal?: AbortSignal,
+) => Promise<string>;
+
+/**
+ * Sanitizes one program's stderr into a short tail for a finding: the
+ * last lines only, capped, so a failure stays readable without dumping
+ * ffmpeg's whole log (or anything secret-shaped) into user output.
+ *
+ * @param stderr - Captured standard error text.
+ * @returns The sanitized tail, empty when nothing usable arrived.
+ */
+function sanitizeStderrTail(stderr: string): string {
+  const lines = stderr
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .slice(-STDERR_TAIL_LINES);
+  return lines.join(' ').slice(-STDERR_TAIL_CHARS);
+}
+
+/**
+ * Runs a runner, wrapping a plain rejection once as `CR-E2001`; a
+ * rejection that is already a CutroomError (the real runner wraps at
+ * the source) passes through unchanged so failures are wrapped once.
+ *
+ * @param runner - Program runner.
+ * @param command - Program and arguments, program first.
+ * @param signal - Cancellation signal for the run, when wired.
+ * @returns The standard output as text.
+ * @throws {CutroomError} `CR-E2001` when the program fails.
+ */
+async function runOnce(
+  runner: PicksCommandRunner,
+  command: readonly string[],
+  signal?: AbortSignal,
+): Promise<string> {
+  try {
+    return await runner(command, signal);
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      throw error;
+    }
+    const detail = error instanceof Error ? sanitizeStderrTail(error.message) : '';
+    throw runnerFailureError(command[0] ?? 'ffmpeg', detail, error);
+  }
+}
 
 /**
  * The real command runner: spawns the program with `execFile` (no
- * shell), capturing stdout and letting stderr pass to the caller's
- * terminal so ffmpeg failures stay readable.
+ * shell), capturing stdout and stderr. A failure is wrapped once as
+ * `CR-E2001` with a sanitized stderr tail and the ffmpeg install hint.
  *
  * @param command - Program and arguments, program first.
+ * @param signal - Cancellation signal; an aborted run kills the program.
  * @returns The standard output as text.
- * @throws {Error} When the program fails or is not installed.
+ * @throws {CutroomError} `CR-E2001` when the program fails or is missing.
  */
-export function execPicksCommand(command: readonly string[]): Promise<string> {
+export function execPicksCommand(
+  command: readonly string[],
+  signal?: AbortSignal,
+): Promise<string> {
   const program = command[0] ?? '';
   const args = command.slice(1);
   return new Promise<string>((resolvePromise, rejectPromise) => {
-    execFile(program, args, { encoding: 'utf8' }, (error, stdout) => {
-      if (error !== null) {
-        rejectPromise(new Error(`${program} failed: ${error.message}`));
-        return;
-      }
-      resolvePromise(stdout);
-    });
+    execFile(
+      program,
+      args,
+      {
+        encoding: 'utf8',
+        timeout: RUNNER_TIMEOUT_MS,
+        maxBuffer: 10 * 1024 * 1024,
+        ...(signal === undefined ? {} : { signal }),
+      },
+      (error, stdout, stderr) => {
+        if (error !== null) {
+          rejectPromise(runnerFailureError(program, sanitizeStderrTail(stderr), error));
+          return;
+        }
+        resolvePromise(stdout);
+      },
+    );
   });
 }
 
@@ -75,31 +146,38 @@ export function execPicksCommand(command: readonly string[]): Promise<string> {
  * @param proxyPath - The proxy video file.
  * @param runner - Program runner; defaults to the real one.
  * @returns The duration in seconds.
- * @throws {CutroomError} `CR-E3701` when the proxy is missing or ffprobe prints no number.
+ * @throws {CutroomError} `CR-E3002` when the proxy is missing or ffprobe prints no number; `CR-E2001` when ffprobe fails.
  */
 export async function probeProxyDurationSeconds(
   proxyPath: string,
   runner: PicksCommandRunner = execPicksCommand,
+  signal?: AbortSignal,
 ): Promise<number> {
   const present = await stat(proxyPath)
     .then(() => true)
     .catch(() => false);
   if (!present) {
-    throw inputError(`Proxy video not found: ${proxyPath}.`, { path: proxyPath });
+    throw mediaUnreadableError(`Proxy video not found: ${proxyPath}.`, { path: proxyPath });
   }
-  const output = await runner([
-    FFPROBE_PROGRAM,
-    '-v',
-    'error',
-    '-show_entries',
-    'format=duration',
-    '-of',
-    'csv=p=0',
-    proxyPath,
-  ]);
+  const output = await runOnce(
+    runner,
+    [
+      FFPROBE_PROGRAM,
+      '-v',
+      'error',
+      '-show_entries',
+      'format=duration',
+      '-of',
+      'csv=p=0',
+      proxyPath,
+    ],
+    signal,
+  );
   const duration = Number(output.trim());
-  if (!Number.isFinite(duration)) {
-    throw inputError(`ffprobe printed no duration for ${proxyPath}.`, { path: proxyPath });
+  if (!Number.isFinite(duration) || duration <= 0) {
+    throw mediaUnreadableError(`ffprobe printed no duration for ${proxyPath}.`, {
+      path: proxyPath,
+    });
   }
   return duration;
 }
@@ -135,71 +213,85 @@ async function renderClip(
   startSeconds: number,
   endSeconds: number,
   targetPath: string,
+  signal?: AbortSignal,
 ): Promise<void> {
   if (!(await isReady(targetPath))) {
     const partPath = targetPath.replace(/\.mp4$/, '.part.mp4');
-    await runner([
-      FFMPEG_PROGRAM,
-      '-hide_banner',
-      '-loglevel',
-      'error',
-      '-y',
-      '-threads',
-      ENCODE_THREADS,
-      '-ss',
-      startSeconds.toFixed(CLIP_START_DECIMALS),
-      '-i',
-      proxyPath,
-      '-t',
-      (endSeconds - startSeconds).toFixed(CLIP_LENGTH_DECIMALS),
-      '-map',
-      '0:v:0',
-      '-map',
-      '0:a:0',
-      '-c:v',
-      'libx264',
-      '-threads',
-      ENCODE_THREADS,
-      '-preset',
-      'veryfast',
-      '-crf',
-      CLIP_CRF,
-      '-pix_fmt',
-      'yuv420p',
-      '-c:a',
-      'aac',
-      '-b:a',
-      CLIP_AUDIO_BITRATE,
-      '-map_metadata',
-      '-1',
-      '-movflags',
-      '+faststart',
-      partPath,
-    ]);
+    await runOnce(
+      runner,
+      [
+        FFMPEG_PROGRAM,
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-threads',
+        ENCODE_THREADS,
+        '-ss',
+        startSeconds.toFixed(CLIP_START_DECIMALS),
+        '-i',
+        proxyPath,
+        '-t',
+        (endSeconds - startSeconds).toFixed(CLIP_LENGTH_DECIMALS),
+        '-map',
+        '0:v:0',
+        '-map',
+        '0:a:0',
+        '-c:v',
+        'libx264',
+        '-threads',
+        ENCODE_THREADS,
+        '-preset',
+        'veryfast',
+        '-crf',
+        CLIP_CRF,
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-b:a',
+        CLIP_AUDIO_BITRATE,
+        '-map_metadata',
+        '-1',
+        '-movflags',
+        '+faststart',
+        partPath,
+      ],
+      signal,
+    );
     await rename(partPath, targetPath);
   }
   const posterPath = targetPath.replace(/\.mp4$/, '.jpg');
   if (!(await isReady(posterPath))) {
-    await runner([
-      FFMPEG_PROGRAM,
-      '-hide_banner',
-      '-loglevel',
-      'error',
-      '-y',
-      '-threads',
-      ENCODE_THREADS,
-      '-ss',
-      POSTER_SECONDS,
-      '-i',
-      targetPath,
-      '-frames:v',
-      '1',
-      '-q:v',
-      POSTER_QUALITY,
-      '-update',
-      '1',
-      posterPath,
-    ]);
+    // The poster goes through a part name too: an interrupted render
+    // must never leave a corrupt still under its final name, where the
+    // ready check above would skip it forever.
+    const posterPartPath = targetPath.replace(/\.mp4$/, '.part.jpg');
+    await runOnce(
+      runner,
+      [
+        FFMPEG_PROGRAM,
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-threads',
+        ENCODE_THREADS,
+        '-ss',
+        POSTER_SECONDS,
+        '-i',
+        targetPath,
+        '-frames:v',
+        '1',
+        '-q:v',
+        POSTER_QUALITY,
+        '-update',
+        '1',
+        posterPartPath,
+      ],
+      signal,
+    );
+    await rename(posterPartPath, posterPath);
   }
 }
 
@@ -218,6 +310,7 @@ export async function renderPicksClips(
   proxyPath: string,
   clipsDir: string,
   runner: PicksCommandRunner = execPicksCommand,
+  signal?: AbortSignal,
 ): Promise<string[]> {
   await mkdir(clipsDir, { recursive: true });
   const rendered: string[] = [];
@@ -227,14 +320,14 @@ export async function renderPicksClips(
       if (!(await isReady(targetPath))) {
         rendered.push(take.clip_name);
       }
-      await renderClip(runner, proxyPath, take.clip_start, take.clip_end, targetPath);
+      await renderClip(runner, proxyPath, take.clip_start, take.clip_end, targetPath, signal);
     }
     if (line.region !== null) {
       const targetPath = join(clipsDir, line.region.clip_name);
       if (!(await isReady(targetPath))) {
         rendered.push(line.region.clip_name);
       }
-      await renderClip(runner, proxyPath, line.region.start, line.region.end, targetPath);
+      await renderClip(runner, proxyPath, line.region.start, line.region.end, targetPath, signal);
     }
   }
   return rendered;

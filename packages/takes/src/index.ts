@@ -5,7 +5,7 @@
  */
 export const packageName = '@cutroom/takes' as const;
 
-export { parseAlignedWords, parseScriptYaml } from './boundaries.js';
+export { parseAlignedWords, parseScriptYaml, readTranscriptWordsFile } from './boundaries.js';
 export {
   MAXIMUM_CHOICES_BODY_BYTES,
   readChoicesText,

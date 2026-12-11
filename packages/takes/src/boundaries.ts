@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import {
   ScriptFileSchema,
   expandScriptLines,
@@ -75,6 +77,52 @@ export function parseAlignedWords(value: unknown): TimedWord[] {
   }
   words.sort((first, second) => first.start - second.start || first.end - second.end);
   return words;
+}
+
+/**
+ * Reads the transcript words file a takes document names, failing with
+ * a finding when the file is missing, unreadable, not JSON, or the
+ * wrong shape. This is the one transcript reader: serve and page paths
+ * call it so a broken transcript is reported, while validation-only
+ * paths skip the transcript entirely instead of reading and swallowing.
+ *
+ * @param transcriptPath - Absolute transcript path.
+ * @returns The timed words.
+ * @throws {CutroomError} `CR-E3701` naming the transcript file.
+ */
+export async function readTranscriptWordsFile(transcriptPath: string): Promise<TimedWord[]> {
+  let text: string;
+  try {
+    text = await readFile(transcriptPath, 'utf8');
+  } catch (error) {
+    throw inputError(
+      `The transcript ${transcriptPath} could not be read.`,
+      { path: transcriptPath, detail: error instanceof Error ? error.message : 'unknown error' },
+      error,
+      'Regenerate the transcript named in takes.yaml, then run cutroom picks --open again.',
+    );
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch (error) {
+    throw inputError(
+      `The transcript ${transcriptPath} is not valid JSON.`,
+      { path: transcriptPath },
+      error,
+      'Regenerate the transcript named in takes.yaml, then run cutroom picks --open again.',
+    );
+  }
+  try {
+    return parseAlignedWords(parsed);
+  } catch (error) {
+    throw inputError(
+      `The transcript ${transcriptPath} does not hold aligned words.`,
+      { path: transcriptPath },
+      error,
+      'Regenerate the transcript named in takes.yaml, then run cutroom picks --open again.',
+    );
+  }
 }
 
 /**

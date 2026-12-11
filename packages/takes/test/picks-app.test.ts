@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { PicksManifest, TakesDocument, TimedWord } from '../src/index.js';
 import {
   buildPicksManifest,
+  execPicksCommand,
   manifestClipFiles,
   probeProxyDurationSeconds,
   prunePicksClips,
@@ -127,7 +129,7 @@ function validChoices(): Record<string, unknown> {
  * @param run - The throwing closure.
  * @returns The thrown finding.
  */
-function thrownFinding(run: () => unknown): { code: string; message: string } {
+function thrownFinding(run: () => unknown): { code: string; message: string; hint: string } {
   try {
     run();
   } catch (error) {
@@ -333,6 +335,15 @@ describe('validateChoices (P4.02)', () => {
     });
   }
 
+  it('overrides the registry hint with the choices fix', () => {
+    const body = validChoices();
+    body.answers = {};
+    const found = thrownFinding(() => validateChoices(body, testManifest()));
+    expect(found.hint).toContain('picks --open');
+    expect(found.hint).toContain('choices.json');
+    expect(found.hint).not.toContain('burst input');
+  });
+
   it('rejects a non-object body and extra top-level keys', () => {
     expect(thrownFinding(() => validateChoices('nope', testManifest())).code).toBe('CR-E3701');
     const body = validChoices();
@@ -392,7 +403,78 @@ describe('clips (P4.02)', () => {
         (error: unknown) => error,
       ),
     );
-    expect(finding).toBe('CR-E3701');
+    // The one media code every probe site shares (finding 3).
+    expect(finding).toBe('CR-E3002');
+  });
+
+  it('reports a non-numeric ffprobe answer as CR-E3002', async () => {
+    const dir = scratchDir();
+    const proxyPath = join(dir, 'proxy.mp4');
+    writeFileSync(proxyPath, 'proxy');
+    const runner = (): Promise<string> => Promise.resolve('not-a-number\n');
+    const code = thrownAsyncCode(
+      await probeProxyDurationSeconds(proxyPath, runner).catch((error: unknown) => error),
+    );
+    expect(code).toBe('CR-E3002');
+  });
+
+  it('wraps a plain runner rejection once as CR-E2001 with the install hint', async () => {
+    const dir = scratchDir();
+    const proxyPath = join(dir, 'proxy.mp4');
+    writeFileSync(proxyPath, 'proxy');
+    const runner = (): Promise<string> => Promise.reject(new Error('spawn ffprobe ENOENT'));
+    const caught = await probeProxyDurationSeconds(proxyPath, runner).catch(
+      (error: unknown) => error,
+    );
+    expect(caught).toBeInstanceOf(CutroomError);
+    if (caught instanceof CutroomError) {
+      expect(caught.finding.code).toBe('CR-E2001');
+      expect(caught.finding.hint).toContain('sudo apt install ffmpeg');
+      expect(caught.finding.data?.program).toBe('ffprobe');
+    }
+  });
+
+  it('wraps a missing real program as CR-E2001 instead of a plain Error', async () => {
+    const caught = await execPicksCommand(['cutroom-no-such-program-p4-02']).catch(
+      (error: unknown) => error,
+    );
+    expect(caught).toBeInstanceOf(CutroomError);
+    if (caught instanceof CutroomError) {
+      expect(caught.finding.code).toBe('CR-E2001');
+      expect(caught.finding.hint).toContain('sudo apt install ffmpeg');
+    }
+  });
+
+  it('retries a poster after an interrupted render instead of skipping a corrupt one', async () => {
+    const dir = scratchDir();
+    const clipsDir = join(dir, 'clips');
+    mkdirSync(clipsDir, { recursive: true });
+    const proxyPath = join(dir, 'proxy.mp4');
+    writeFileSync(proxyPath, 'proxy');
+    const manifest = testManifest();
+    let posterAttempts = 0;
+    const flakyRunner = (command: readonly string[]): Promise<string> => {
+      const targetPath = command[command.length - 1] ?? '';
+      if (command.includes('-frames:v')) {
+        posterAttempts += 1;
+        if (posterAttempts === 1) {
+          // The interrupted render leaves only its part file behind.
+          writeFileSync(targetPath, 'partial');
+          return Promise.reject(new Error('killed mid poster'));
+        }
+      }
+      writeFileSync(targetPath, 'fake');
+      return Promise.resolve('');
+    };
+    await expect(renderPicksClips(manifest, proxyPath, clipsDir, flakyRunner)).rejects.toThrow(
+      CutroomError,
+    );
+    const firstClip = manifest.lines[0]?.takes[0]?.clip_name ?? '';
+    const posterPath = join(clipsDir, firstClip.replace(/\.mp4$/, '.jpg'));
+    expect(existsSync(posterPath)).toBe(false);
+    await renderPicksClips(manifest, proxyPath, clipsDir, flakyRunner);
+    expect(existsSync(posterPath)).toBe(true);
+    expect(posterAttempts).toBeGreaterThan(1);
   });
 
   it('renders clips and posters once and skips existing files', async () => {
@@ -478,6 +560,7 @@ describe('picks server (P4.02)', () => {
       clipsDir,
       choicesPath,
       port: 0,
+      takesHash: 'a'.repeat(64),
     });
     try {
       const pageResponse = await fetch(`${server.url}/`);
@@ -489,9 +572,17 @@ describe('picks server (P4.02)', () => {
       expect(emptyChoices.headers.get('cache-control')).toBe('no-store');
       expect(await emptyChoices.json()).toEqual({});
 
+      const health = await fetch(`${server.url}/health`);
+      expect(health.status).toBe(200);
+      expect(await health.json()).toMatchObject({
+        ok: true,
+        port: server.port,
+        takesHash: 'a'.repeat(64),
+      });
+
       const saved = await fetch(`${server.url}/choices`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Origin: server.url },
         body: JSON.stringify(validChoices()),
       });
       expect(saved.status).toBe(204);
@@ -505,7 +596,7 @@ describe('picks server (P4.02)', () => {
       };
       const refused = await fetch(`${server.url}/choices`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Origin: server.url },
         body: JSON.stringify(broken),
       });
       expect(refused.status).toBe(400);
@@ -534,10 +625,81 @@ describe('picks server (P4.02)', () => {
 
       const notJson = await fetch(`${server.url}/choices`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Origin: server.url },
         body: 'not json',
       });
       expect(notJson.status).toBe(400);
+
+      const unsat = await fetch(`${server.url}/clips/${clipName}`, {
+        headers: { Range: 'bytes=999-1000' },
+      });
+      expect(unsat.status).toBe(416);
+      expect(unsat.headers.get('content-range')).toBe('bytes */256');
+
+      const openEnded = await fetch(`${server.url}/clips/${clipName}`, {
+        headers: { Range: 'bytes=250-' },
+      });
+      expect(openEnded.status).toBe(206);
+      expect(openEnded.headers.get('content-range')).toBe('bytes 250-255/256');
+      expect([...new Uint8Array(await openEnded.arrayBuffer())]).toEqual([
+        250, 251, 252, 253, 254, 255,
+      ]);
+
+      // Raw requests: fetch would supply its own Origin, so missing and
+      // rebinding headers are set (or omitted) by hand here.
+      const postRaw = (headers: Record<string, string>, body: string): Promise<number> =>
+        new Promise((resolvePromise, rejectPromise) => {
+          const request = httpRequest(
+            { host: '127.0.0.1', port: server.port, path: '/choices', method: 'POST', headers },
+            (response) => {
+              response.resume();
+              response.on('end', () => {
+                resolvePromise(response.statusCode ?? 0);
+              });
+            },
+          );
+          request.on('error', rejectPromise);
+          request.end(body);
+        });
+      const validBody = JSON.stringify(validChoices());
+      const missingOrigin = await postRaw(
+        {
+          'Content-Type': 'application/json',
+          'Content-Length': String(Buffer.byteLength(validBody)),
+        },
+        validBody,
+      );
+      expect(missingOrigin).toBe(400);
+      const rebinding = await postRaw(
+        {
+          'Content-Type': 'application/json',
+          'Content-Length': String(Buffer.byteLength(validBody)),
+          Host: 'evil.example',
+          Origin: 'http://evil.example',
+        },
+        validBody,
+      );
+      expect(rebinding).toBe(400);
+      const wrongType = await postRaw(
+        {
+          'Content-Type': 'text/plain',
+          'Content-Length': String(Buffer.byteLength(validBody)),
+          Origin: server.url,
+        },
+        validBody,
+      );
+      expect(wrongType).toBe(400);
+
+      const secondBind = await startPicksServer({
+        manifest,
+        clipsDir,
+        choicesPath,
+        port: server.port,
+      }).catch((error: unknown) => error);
+      expect(secondBind).toBeInstanceOf(CutroomError);
+      if (secondBind instanceof CutroomError) {
+        expect(secondBind.finding.code).toBe('CR-E4301');
+      }
     } finally {
       await server.close();
     }

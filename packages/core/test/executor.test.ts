@@ -735,6 +735,68 @@ describe('executor resource guards (P1.10)', () => {
     expect(outcome.state.nodes['after-node']?.status).toBe('pending');
   });
 
+  it('resumes past a human gate once its gate file exists', async () => {
+    const gateFilePath = join(editDirectory, 'gate.txt');
+    const executions = { count: 0 };
+    const gateKind: NodeKind<unknown, Record<string, PortType>> = {
+      ...fakeNodeKind(
+        'gate-fake',
+        { source: 'video' },
+        { video: 'video' },
+        { memoryMb: 64 },
+        { executions },
+      ),
+      humanGate: true,
+      humanGateFile: (params: unknown): string =>
+        typeof params === 'object' && params !== null && 'gatePath' in params
+          ? String(params.gatePath)
+          : '',
+    };
+    const registry = new NodeKindRegistry([gateKind]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'picks-node',
+          kind: 'gate-fake',
+          params: { nodeId: 'picks-node', gatePath: gateFilePath },
+          inputs: { source: 'source-a' },
+        },
+        {
+          id: 'after-node',
+          kind: 'gate-fake',
+          params: { nodeId: 'after-node', gatePath: gateFilePath },
+          inputs: { source: outputAssetKey('picks-node', 'video') },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const execute = () =>
+      executePlan(plan, {
+        registry,
+        editDir: editDirectory,
+        workDir: workDirectory,
+        jobs: 2,
+        memoryBudgetMb: 1024,
+        rate: { num: 30, den: 1 },
+        log: silentLogger,
+        now: () => FIXED_NOW,
+        inputAssets: externalInputAssets,
+      });
+
+    const stopped = await execute();
+    expect(stopped.exitCode).toBe(3);
+    expect(executions.count).toBe(0);
+
+    writeFileSync(gateFilePath, 'choices saved', 'utf8');
+    const resumed = await execute();
+    expect(resumed.exitCode).toBe(0);
+    // The gate node and its dependent both ran on the resumed run.
+    expect(executions.count).toBe(2);
+    expect(resumed.state.nodes['picks-node']?.status).toBe('done');
+    expect(resumed.state.nodes['after-node']?.status).toBe('done');
+  });
+
   it('emits node-start, node-progress and node-end progress events', async () => {
     const progressKind = fakeNodeKind(
       'progress-fake',

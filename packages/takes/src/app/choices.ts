@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { inputError } from '../finding.js';
@@ -147,7 +147,14 @@ function cellText(value: unknown): string {
  * @returns Never; this function always throws.
  */
 function choicesFailure(message: string): never {
-  throw inputError(message, { reason: 'invalid-choices' });
+  // The registry hint for CR-E3701 names script/transcript inputs, so a
+  // choices error overrides it with the choices fix (finding 3).
+  throw inputError(
+    message,
+    { reason: 'invalid-choices' },
+    undefined,
+    'Save the choices again on the picks page (cutroom picks --open), or fix edit/choices.json, then run cutroom picks --read.',
+  );
 }
 
 /**
@@ -367,9 +374,23 @@ export async function writeChoices(choicesPath: string, choices: ChoicesData): P
   const tempPath = join(directory, `.choices-${randomUUID()}.tmp`);
   await mkdir(directory, { recursive: true });
   try {
-    await writeFile(tempPath, text, 'utf8');
+    // Fsync the file before the rename and the folder after it, so a
+    // crash cannot leave an empty or half-written choices file behind.
+    const handle = await open(tempPath, 'w');
+    try {
+      await handle.writeFile(text, 'utf8');
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
     await chmod(tempPath, CHOICES_FILE_MODE);
     await rename(tempPath, choicesPath);
+    const directoryHandle = await open(directory, 'r');
+    try {
+      await directoryHandle.sync();
+    } finally {
+      await directoryHandle.close();
+    }
   } catch (error) {
     await rm(tempPath, { force: true }).catch(() => undefined);
     throw error;

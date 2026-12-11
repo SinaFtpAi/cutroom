@@ -19,6 +19,22 @@ export const MATCH_INPUT_CODE = 'CR-E3701' as const;
  */
 export const MATCH_NO_CANDIDATE_CODE = 'CR-W3701' as const;
 
+/**
+ * Finding code for a failed external program (ffmpeg or ffprobe): the
+ * registered process code, reused so a runner failure surfaces once, in
+ * one shape, instead of a plain Error the CLI renders as generic input.
+ */
+export const PICKS_PROCESS_CODE = 'CR-E2001' as const;
+
+/**
+ * Finding code for a proxy whose duration cannot be read: the registered
+ * media code every probe site (takes, nodes, cli) shares.
+ */
+export const PROXY_UNREADABLE_CODE = 'CR-E3002' as const;
+
+/** Hint for a failed ffmpeg or ffprobe run (the doctor install line). */
+export const FFMPEG_INSTALL_HINT = 'Install ffmpeg with: sudo apt install ffmpeg';
+
 /** A finding code this package raises. */
 export type MatchFindingCode = typeof MATCH_INPUT_CODE | typeof MATCH_NO_CANDIDATE_CODE;
 
@@ -50,10 +66,56 @@ export function inputError(
   message: string,
   data?: Record<string, unknown>,
   cause?: unknown,
+  hint?: string,
 ): CutroomError {
   const built = matchFinding(MATCH_INPUT_CODE, {
     message,
     ...(data !== undefined ? { data } : {}),
+    ...(hint !== undefined ? { hint } : {}),
+  });
+  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+}
+
+/**
+ * Builds the thrown error for a proxy with no readable duration
+ * (`CR-E3002`, the code the cli and nodes probe sites already use).
+ *
+ * @param message - One sentence naming what is wrong.
+ * @param data - Machine-readable details attached to the finding.
+ * @param cause - Underlying error, when this failure wraps another one.
+ * @returns A `CR-E3002` CutroomError carrying the finding.
+ */
+export function mediaUnreadableError(
+  message: string,
+  data?: Record<string, unknown>,
+  cause?: unknown,
+): CutroomError {
+  const built = finding(PROXY_UNREADABLE_CODE, {
+    message,
+    hint: 'Rebuild the proxy video, then run cutroom picks --open again.',
+    ...(data !== undefined ? { data } : {}),
+  });
+  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+}
+
+/**
+ * Wraps one external-program failure once (`CR-E2001`) with a sanitized
+ * stderr tail in the finding data and the ffmpeg install hint, so a
+ * missing or failing ffmpeg never surfaces as a bare Error.
+ *
+ * @param program - Program that failed (ffmpeg or ffprobe).
+ * @param detail - Sanitized stderr tail, when the runner kept any.
+ * @param cause - Underlying error from the runner.
+ * @returns A `CR-E2001` CutroomError carrying the finding.
+ */
+export function runnerFailureError(program: string, detail: string, cause?: unknown): CutroomError {
+  const built = finding(PICKS_PROCESS_CODE, {
+    message:
+      detail.length > 0
+        ? `The ${program} program failed while rendering picks clips. ${detail}`
+        : `The ${program} program failed while rendering picks clips.`,
+    hint: `${FFMPEG_INSTALL_HINT}, then run cutroom picks --open again.`,
+    data: { program, ...(detail.length > 0 ? { detail } : {}) },
   });
   return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
 }
