@@ -1,0 +1,144 @@
+<!doctype html>
+<html
+  lang="fa"
+  data-composition-variables='[{"id": "question", "type": "string", "label": "The question shown large.", "default": "تو از کجا شروع می‌کنی؟"}, {"id": "hint", "type": "string", "label": "Small hint line under the question.", "default": "در بخش دیدگاه‌ها بنویس"}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      /* TODO(owner): dedupe per-block Vazirmatn copies; fix when the P5.04 generator injects fonts from assets/fonts. Per-block copies keep standalone lint and snapshots working without a setup fetch. */
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Regular.ttf') format('truetype');
+        font-weight: 400;
+      }
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Bold.ttf') format('truetype');
+        font-weight: 700;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      body {
+        font-family: 'Vazirmatn', sans-serif;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      .card {
+        position: absolute;
+        top: 620px;
+        right: 72px;
+        left: 72px;
+        background: rgba(17, 24, 39, 0.92);
+        border-radius: 28px;
+        padding: 42px 44px 48px;
+        box-shadow: 0 18px 48px rgba(15, 17, 21, 0.35);
+      }
+      .question {
+        display: block;
+        font-size: 56px;
+        font-weight: 700;
+        line-height: 1.55;
+        color: #ffffff;
+      }
+      .hint {
+        display: block;
+        margin-top: 22px;
+        font-size: 30px;
+        line-height: 1.5;
+        color: #ffb199;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="starter-question-card"
+      data-start="0"
+      data-duration="5"
+      data-width="1080"
+      data-height="1920"
+    >
+      <div
+        id="question-card-card"
+        class="clip card"
+        data-start="0"
+        data-duration="5"
+        data-track-index="1"
+      >
+        <span class="question" dir="rtl" lang="fa" data-var-text="question"
+          >تو از کجا شروع می‌کنی؟</span
+        >
+        <span class="hint" dir="rtl" lang="fa" data-var-text="hint">در بخش دیدگاه‌ها بنویس</span>
+      </div>
+    </div>
+    <script>
+      // Authored starter block (task P5.11): a Cutroom original covering a
+      // talking-head category, not a HyperFrames registry install. Its
+      // timeline is a pure function of seek time in seconds (no clock, no
+      // randomness, no network), so rendered frames stay deterministic.
+      // The timeline registers before any DOM write, so a missing element
+      // or a non-finite cue number can never skip registration.
+      const DURATION_SECONDS = 5;
+      window.__timelines = window.__timelines || {};
+      let currentTimeSeconds = 0;
+      const timeline = {
+        duration: () => DURATION_SECONDS,
+        seek: (timeSeconds) => {
+          currentTimeSeconds = timeSeconds;
+          applySeek(timeSeconds);
+        },
+        totalTime: (timeSeconds) => {
+          if (typeof timeSeconds === 'number') {
+            currentTimeSeconds = timeSeconds;
+            applySeek(timeSeconds);
+            return timeSeconds;
+          }
+          return currentTimeSeconds;
+        },
+        paused: () => true,
+        pause: () => undefined,
+        play: () => undefined,
+        timeScale: () => 1,
+      };
+      window.__timelines['starter-question-card'] = timeline;
+      function clamp01(value) {
+        return Math.max(0, Math.min(1, value));
+      }
+      function easeOutCubic(value) {
+        const inverted = 1 - value;
+        return 1 - inverted * inverted * inverted;
+      }
+      function progressAt(timeSeconds, startSeconds, spanSeconds) {
+        return easeOutCubic(clamp01((timeSeconds - startSeconds) / spanSeconds));
+      }
+      function applyCardEntrance(timeSeconds) {
+        const enterProgress = progressAt(timeSeconds, 0.15, 0.5);
+        const cardElement = document.getElementById('question-card-card');
+        if (cardElement) {
+          cardElement.style.opacity = String(enterProgress);
+          cardElement.style.transform = 'translateY(' + String((1 - enterProgress) * 28) + 'px)';
+        }
+      }
+      function applySeek(timeSeconds) {
+        applyCardEntrance(timeSeconds);
+      }
+      applySeek(0);
+    </script>
+  </body>
+</html>

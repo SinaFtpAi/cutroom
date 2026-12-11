@@ -1,0 +1,148 @@
+<!doctype html>
+<html
+  lang="fa"
+  data-composition-variables='[{"id": "name", "type": "string", "label": "Speaker name shown in the lower third.", "default": "سارا رضایی"}, {"id": "role", "type": "string", "label": "Speaker role shown under the name.", "default": "مدیر محصول"}, {"id": "accent", "type": "color", "label": "Accent rule color.", "default": "#ff5a36"}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      /* TODO(owner): dedupe per-block Vazirmatn copies; fix when the P5.04 generator injects fonts from assets/fonts. Per-block copies keep standalone lint and snapshots working without a setup fetch. */
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Regular.ttf') format('truetype');
+        font-weight: 400;
+      }
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Bold.ttf') format('truetype');
+        font-weight: 700;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      body {
+        font-family: 'Vazirmatn', sans-serif;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      .wrap {
+        position: absolute;
+        right: 72px;
+        bottom: 300px;
+      }
+      .name {
+        display: block;
+        font-size: 60px;
+        font-weight: 700;
+        line-height: 1.35;
+        color: #ffffff;
+        text-shadow: 0 3px 18px rgba(0, 0, 0, 0.55);
+      }
+      .rule {
+        display: block;
+        width: 260px;
+        height: 10px;
+        margin: 14px 0;
+        border-radius: 5px;
+        background: #ff5a36;
+        background: var(--accent, #ff5a36);
+      }
+      .role {
+        display: block;
+        font-size: 32px;
+        line-height: 1.5;
+        color: #ffffff;
+        text-shadow: 0 3px 14px rgba(0, 0, 0, 0.55);
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="starter-lt-accent-rule"
+      data-start="0"
+      data-duration="4"
+      data-width="1080"
+      data-height="1920"
+    >
+      <div
+        id="lt-accent-rule-wrap"
+        class="clip wrap"
+        data-start="0"
+        data-duration="4"
+        data-track-index="1"
+      >
+        <span class="name" dir="rtl" lang="fa" data-var-text="name">سارا رضایی</span>
+        <span class="rule"></span>
+        <span class="role" dir="rtl" lang="fa" data-var-text="role">مدیر محصول</span>
+      </div>
+    </div>
+    <script>
+      // Authored starter block (task P5.11): a Cutroom original covering a
+      // talking-head category, not a HyperFrames registry install. Its
+      // timeline is a pure function of seek time in seconds (no clock, no
+      // randomness, no network), so rendered frames stay deterministic.
+      // The timeline registers before any DOM write, so a missing element
+      // or a non-finite cue number can never skip registration.
+      const DURATION_SECONDS = 4;
+      window.__timelines = window.__timelines || {};
+      let currentTimeSeconds = 0;
+      const timeline = {
+        duration: () => DURATION_SECONDS,
+        seek: (timeSeconds) => {
+          currentTimeSeconds = timeSeconds;
+          applySeek(timeSeconds);
+        },
+        totalTime: (timeSeconds) => {
+          if (typeof timeSeconds === 'number') {
+            currentTimeSeconds = timeSeconds;
+            applySeek(timeSeconds);
+            return timeSeconds;
+          }
+          return currentTimeSeconds;
+        },
+        paused: () => true,
+        pause: () => undefined,
+        play: () => undefined,
+        timeScale: () => 1,
+      };
+      window.__timelines['starter-lt-accent-rule'] = timeline;
+      function clamp01(value) {
+        return Math.max(0, Math.min(1, value));
+      }
+      function easeOutCubic(value) {
+        const inverted = 1 - value;
+        return 1 - inverted * inverted * inverted;
+      }
+      function progressAt(timeSeconds, startSeconds, spanSeconds) {
+        return easeOutCubic(clamp01((timeSeconds - startSeconds) / spanSeconds));
+      }
+      function applyCardEntrance(timeSeconds) {
+        const enterProgress = progressAt(timeSeconds, 0.15, 0.5);
+        const cardElement = document.getElementById('lt-accent-rule-wrap');
+        if (cardElement) {
+          cardElement.style.opacity = String(enterProgress);
+          cardElement.style.transform = 'translateY(' + String((1 - enterProgress) * 28) + 'px)';
+        }
+      }
+      function applySeek(timeSeconds) {
+        applyCardEntrance(timeSeconds);
+      }
+      applySeek(0);
+    </script>
+  </body>
+</html>

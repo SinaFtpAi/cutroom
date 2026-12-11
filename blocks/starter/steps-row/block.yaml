@@ -1,0 +1,12 @@
+version: 1
+name: starter/steps-row
+description: 'Three numbered steps card with a title, for how-to moments in a reel.'
+layer: [front]
+duration: { min_s: 0.6, default: 6 }
+variables:
+  - { id: title, type: string, default: 'سه گام ساده', description: 'Card title.' }
+  - { id: step1, type: string, default: 'هدف را مشخص کن', description: 'First step text.' }
+  - { id: step2, type: string, default: 'برنامه بچین', description: 'Second step text.' }
+  - { id: step3, type: string, default: 'هر روز تمرین کن', description: 'Third step text.' }
+safe_zone: true
+composition: index.html

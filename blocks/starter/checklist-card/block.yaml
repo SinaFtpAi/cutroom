@@ -1,0 +1,22 @@
+version: 1
+name: starter/checklist-card
+description: 'Checklist card with a title and three ticked rows for publishing steps.'
+layer: [front]
+duration: { min_s: 0.6, default: 6 }
+variables:
+  - { id: title, type: string, default: 'چک‌لیست انتشار', description: 'Checklist title.' }
+  - {
+      id: item1,
+      type: string,
+      default: 'عنوان ویدیو را نهایی کن',
+      description: 'First checklist row.',
+    }
+  - {
+      id: item2,
+      type: string,
+      default: 'تصویر کوچک را بازبینی کن',
+      description: 'Second checklist row.',
+    }
+  - { id: item3, type: string, default: 'زیرنویس را بررسی کن', description: 'Third checklist row.' }
+safe_zone: true
+composition: index.html

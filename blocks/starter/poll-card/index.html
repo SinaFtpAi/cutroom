@@ -1,0 +1,214 @@
+<!doctype html>
+<html
+  lang="fa"
+  data-composition-variables='[{"id": "question", "type": "string", "label": "Poll question.", "default": "کدام روش بهتر است؟"}, {"id": "option1", "type": "string", "label": "First option label.", "default": "تمرین روزانه"}, {"id": "option2", "type": "string", "label": "Second option label.", "default": "تمرین هفتگی"}, {"id": "percent1", "type": "number", "label": "First option bar fill, from 0 to 100; its percentage label is derived from this number.", "default": 65}, {"id": "percent2", "type": "number", "label": "Second option bar fill, from 0 to 100; its percentage label is derived from this number.", "default": 35}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      /* TODO(owner): dedupe per-block Vazirmatn copies; fix when the P5.04 generator injects fonts from assets/fonts. Per-block copies keep standalone lint and snapshots working without a setup fetch. */
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Regular.ttf') format('truetype');
+        font-weight: 400;
+      }
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-Bold.ttf') format('truetype');
+        font-weight: 700;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      body {
+        font-family: 'Vazirmatn', sans-serif;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      .card {
+        position: absolute;
+        top: 600px;
+        right: 72px;
+        left: 72px;
+        background: #ffffff;
+        border-radius: 28px;
+        padding: 38px 42px 44px;
+        box-shadow: 0 18px 48px rgba(15, 17, 21, 0.28);
+      }
+      .question {
+        display: block;
+        font-size: 44px;
+        font-weight: 700;
+        line-height: 1.5;
+        color: #111827;
+      }
+      .opt-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        margin-top: 30px;
+      }
+      .opt-label {
+        font-size: 34px;
+        font-weight: 700;
+        color: #111827;
+      }
+      .opt-percent {
+        font-size: 32px;
+        font-weight: 700;
+        color: #2563eb;
+      }
+      .track {
+        display: block;
+        height: 22px;
+        margin-top: 12px;
+        border-radius: 11px;
+        background: #eef0f3;
+        overflow: hidden;
+      }
+      .fill {
+        display: block;
+        height: 100%;
+        border-radius: 11px;
+        background: #2563eb;
+      }
+      .fill-accent {
+        background: #ff5a36;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="starter-poll-card"
+      data-start="0"
+      data-duration="6"
+      data-width="1080"
+      data-height="1920"
+    >
+      <div
+        id="poll-card-card"
+        class="clip card"
+        data-start="0"
+        data-duration="6"
+        data-track-index="1"
+      >
+        <span class="question" dir="rtl" lang="fa" data-var-text="question"
+          >کدام روش بهتر است؟</span
+        >
+        <span class="opt-row"
+          ><span class="opt-label" dir="rtl" lang="fa" data-var-text="option1">تمرین روزانه</span
+          ><span class="opt-percent" dir="rtl" lang="fa" id="poll-card-percent-1">۶۵٪</span></span
+        >
+        <span class="track"
+          ><span id="poll-card-fill-1" class="fill" style="width: 65%"></span
+        ></span>
+        <span class="opt-row"
+          ><span class="opt-label" dir="rtl" lang="fa" data-var-text="option2">تمرین هفتگی</span
+          ><span class="opt-percent" dir="rtl" lang="fa" id="poll-card-percent-2">۳۵٪</span></span
+        >
+        <span class="track"
+          ><span id="poll-card-fill-2" class="fill fill-accent" style="width: 35%"></span
+        ></span>
+      </div>
+    </div>
+    <script>
+      // Authored starter block (task P5.11): a Cutroom original covering a
+      // talking-head category, not a HyperFrames registry install. Its
+      // timeline is a pure function of seek time in seconds (no clock, no
+      // randomness, no network), so rendered frames stay deterministic.
+      // The timeline registers before any DOM write, so a missing element
+      // or a non-finite cue number can never skip registration.
+      const DURATION_SECONDS = 6;
+      window.__timelines = window.__timelines || {};
+      let currentTimeSeconds = 0;
+      const timeline = {
+        duration: () => DURATION_SECONDS,
+        seek: (timeSeconds) => {
+          currentTimeSeconds = timeSeconds;
+          applySeek(timeSeconds);
+        },
+        totalTime: (timeSeconds) => {
+          if (typeof timeSeconds === 'number') {
+            currentTimeSeconds = timeSeconds;
+            applySeek(timeSeconds);
+            return timeSeconds;
+          }
+          return currentTimeSeconds;
+        },
+        paused: () => true,
+        pause: () => undefined,
+        play: () => undefined,
+        timeScale: () => 1,
+      };
+      window.__timelines['starter-poll-card'] = timeline;
+      function clamp01(value) {
+        return Math.max(0, Math.min(1, value));
+      }
+      function easeOutCubic(value) {
+        const inverted = 1 - value;
+        return 1 - inverted * inverted * inverted;
+      }
+      function progressAt(timeSeconds, startSeconds, spanSeconds) {
+        return easeOutCubic(clamp01((timeSeconds - startSeconds) / spanSeconds));
+      }
+      function applyCardEntrance(timeSeconds) {
+        const enterProgress = progressAt(timeSeconds, 0.15, 0.5);
+        const cardElement = document.getElementById('poll-card-card');
+        if (cardElement) {
+          cardElement.style.opacity = String(enterProgress);
+          cardElement.style.transform = 'translateY(' + String((1 - enterProgress) * 28) + 'px)';
+        }
+      }
+      const PERSIAN_DIGIT_CHARS = '۰۱۲۳۴۵۶۷۸۹';
+      // Derived labels come from the number variable alone, so a cue can
+      // never set a fill and its Persian label independently (finding 5).
+      function toPersianDigits(numberValue) {
+        return String(Math.round(numberValue)).replace(/[0-9]/g, (digit) => {
+          return PERSIAN_DIGIT_CHARS[Number(digit)] ?? digit;
+        });
+      }
+      function finitePercent(rawValue) {
+        return Number.isFinite(rawValue) ? Math.max(0, Math.min(100, rawValue)) : undefined;
+      }
+      const percent1RawValue = window.__CUTROOM__?.vars?.percent1;
+      const percent1Target = finitePercent(percent1RawValue) ?? 65;
+      const percent2RawValue = window.__CUTROOM__?.vars?.percent2;
+      const percent2Target = finitePercent(percent2RawValue) ?? 35;
+      function applySeek(timeSeconds) {
+        applyCardEntrance(timeSeconds);
+        const animatedPercents = [
+          percent1Target * progressAt(timeSeconds, 0.4, 1.2),
+          percent2Target * progressAt(timeSeconds, 0.65, 1.2),
+        ];
+        const fillIds = ['poll-card-fill-1', 'poll-card-fill-2'];
+        const percentIds = ['poll-card-percent-1', 'poll-card-percent-2'];
+        fillIds.forEach((fillId, index) => {
+          const fillElement = document.getElementById(fillId);
+          if (fillElement) {
+            fillElement.style.width = String(animatedPercents[index]) + '%';
+          }
+          const percentElement = document.getElementById(percentIds[index]);
+          if (percentElement) {
+            percentElement.textContent = toPersianDigits(animatedPercents[index]) + '٪';
+          }
+        });
+      }
+      applySeek(0);
+    </script>
+  </body>
+</html>

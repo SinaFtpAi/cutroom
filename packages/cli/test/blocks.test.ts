@@ -255,10 +255,34 @@ describe('cutroom blocks lint', () => {
       expect(envelope.command).toBe('blocks lint');
       expect(envelope.findings).toEqual([]);
       const result = asRecord(envelope.result, 'blocks lint result');
-      // Built-in starter blocks from the checkout lint beside the scaffold,
-      // so pin the scaffold by name instead of an exact checkout count.
-      expect(result.blocksChecked).toBeGreaterThan(1);
-      expect(asArray(result.blocks, 'blocks')).toContain('series/counter');
+      // Exact pin (P5.11 review finding 8): this test is the one place the
+      // real hyperframes lint runner covers the shipped starter set, so it
+      // pins the exact checked set rather than a lower bound. The same
+      // twenty names are pinned in the graphics starter-blocks test.
+      const starterNames = [
+        'starter/bar-chart',
+        'starter/callout-card',
+        'starter/chapter-title',
+        'starter/checklist-card',
+        'starter/comment-bubble',
+        'starter/compare-card',
+        'starter/donut-chart',
+        'starter/logo-reveal',
+        'starter/lt-accent-rule',
+        'starter/lt-clean-bar',
+        'starter/lt-dark-card',
+        'starter/lt-kicker-name',
+        'starter/poll-card',
+        'starter/progress-bar',
+        'starter/question-card',
+        'starter/quote-card',
+        'starter/stat-counter',
+        'starter/steps-row',
+        'starter/subscribe-cta',
+        'starter/trend-card',
+      ];
+      expect(result.blocksChecked).toBe(starterNames.length + 1);
+      expect(asArray(result.blocks, 'blocks')).toEqual([...starterNames, 'series/counter'].sort());
     } finally {
       removeTempDir(fixtureDir);
     }

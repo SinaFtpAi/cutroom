@@ -1,0 +1,20 @@
+version: 1
+name: starter/progress-bar
+description: 'Top progress bar with a label and a percentage, for courses and series episodes.'
+layer: [front]
+duration: { min_s: 0.6, default: 5 }
+variables:
+  - {
+      id: label,
+      type: string,
+      default: 'پیشرفت دوره',
+      description: 'Label at the start of the bar.',
+    }
+  - {
+      id: percent,
+      type: number,
+      default: 70,
+      description: 'Bar fill, from 0 to 100; the percentage label is derived from this number.',
+    }
+safe_zone: true
+composition: index.html

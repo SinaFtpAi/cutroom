@@ -1,0 +1,15 @@
+version: 1
+name: starter/logo-reveal
+description: 'Full-frame brand reveal: a centered wordmark and tagline on the full layer.'
+layer: [full]
+duration: { min_s: 0.6, default: 3 }
+variables:
+  - { id: brand, type: string, default: 'استودیو نور', description: 'Brand wordmark shown large.' }
+  - {
+      id: tagline,
+      type: string,
+      default: 'سازنده محتوای آموزشی',
+      description: 'Small line under the wordmark.',
+    }
+safe_zone: true
+composition: index.html
