@@ -69,10 +69,9 @@ const STORY_MASTER_LOUDNESS_RANGE_LU = 11;
  * the preset master fields are unbounded numbers, so compile refuses
  * values outside the range the node accepts instead of emitting
  * params that fail CR-E3003 after the upstream work (task P3.08
- * review, finding 5). Bounds mirror `LoudnessParamsSchema` in
- * `@cutroom/nodes` (core cannot import nodes) and are exported so
- * the nodes-side schema tests pin both spellings to one value
- * (task P3.08 fix round, finding 8).
+ * review, finding 5). These exported constants are the single
+ * source: the node schema in `@cutroom/nodes` imports them instead
+ * of respelling the literals (task P3.08 review round 2, finding 9).
  */
 export const AUDIO_CHAIN_MIN_LUFS = -70;
 export const AUDIO_CHAIN_MAX_LUFS = -5;
@@ -314,13 +313,19 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     output: { name: 'captions', type: 'captions' },
     memoryMb: 512,
   },
+  // The v0 chain hands picture frames through the cue step: `cues`
+  // emits a frames asset so a libass story (which skips the
+  // HyperFrames compose chain in `declaredShape`) still wires
+  // `music` after it, and a hyperframes story wires the same frames
+  // into `compose-layers` (task P3.08 review round 2, finding 5).
+  // The real kinds widen these ports when they land (P5/P6).
   cues: {
     input: { name: 'captions', type: 'captions' },
-    output: { name: 'cues', type: 'cues' },
+    output: { name: 'cues', type: 'frames' },
     memoryMb: 512,
   },
   'compose-layers': {
-    input: { name: 'cues', type: 'cues' },
+    input: { name: 'cues', type: 'frames' },
     output: { name: 'composition', type: 'composition' },
     memoryMb: 512,
   },
@@ -1636,7 +1641,14 @@ function wireChain(
  * Alignment is optional for stories (task P3.08): `transcribe.align:
  * false` drops the story align entries, and the takes gate inserted
  * after alignment then follows transcription directly. Reels keep
- * their align node (finding 8).
+ * their align node (finding 8). The HyperFrames compose chain
+ * (`compose-layers`, `render-layer`, `composite`) is planned only
+ * for the `hyperframes` caption engine: a libass (or any
+ * non-hyperframes) story burns captions at `encode-final`, so
+ * planning the compose kinds would stop the run at CR-E4401 before
+ * the audio chain for a finish that exists (task P3.08 review
+ * round 2, finding 5). The ASS-producing `captions` node that feeds
+ * `encode-final` is assigned to P3.09 (R-15 in `decisions.md`).
  *
  * @param edit - Edit spec being compiled.
  * @param preset - Complete resolved preset.
@@ -1655,8 +1667,19 @@ function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] 
   }
   const wantsTakesGate =
     edit.choices !== undefined || (edit.takes !== undefined && edit.takes.from !== 'auto');
+  // Only the hyperframes engine plans the compose chain (see the
+  // doc comment above): libass burns at encode-final instead.
+  const composeChainPlanned = preset.captions.engine === 'hyperframes';
   const entries: CompileShapeEntry[] = [];
   for (const entry of compileStoryShape) {
+    if (
+      !composeChainPlanned &&
+      (entry.kind === 'compose-layers' ||
+        entry.kind === 'render-layer' ||
+        entry.kind === 'composite')
+    ) {
+      continue;
+    }
     entries.push({ id: entry.id, kind: entry.kind });
     if (entry.kind === 'align' && wantsTakesGate) {
       entries.push({ id: 'match-takes', kind: 'match-takes' });

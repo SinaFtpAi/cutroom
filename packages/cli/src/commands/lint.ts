@@ -23,6 +23,40 @@ import type { LoadedWorkspace } from './preset.js';
 const PATH_NOT_FOUND_CODE = 'CR-E8002';
 /** Finding code for a file lint cannot classify. */
 const INVALID_VALUE_CODE = 'CR-E1104';
+/** Compile finding code for an install fonts folder without fonts. */
+const INSTALL_FONTS_MISSING_CODE = 'CR-E4601';
+
+/** Font file extensions libass can resolve from the install fonts folder. */
+const FONT_FILE_PATTERN = /\.(ttf|otf|ttc|woff2?)$/i;
+
+/**
+ * Checks the install fonts folder for a libass burn: a missing setup
+ * (fonts arrive via `setup.sh`, git only carries `.gitkeep`) must
+ * refuse here instead of letting libass silently substitute a system
+ * font for the pinned Vazirmatn (task P3.08 review round 2, finding
+ * 7; constitution C3/C8). Shared by `lint` and `plan`, which both
+ * pass `assets/fonts` into the compiler.
+ *
+ * @param fontsDir - Absolute install fonts folder to inspect.
+ * @returns The refusal finding, or undefined when a font file exists.
+ */
+export function installFontsFinding(fontsDir: string): Finding | undefined {
+  let entries: string[] = [];
+  try {
+    entries = readdirSync(fontsDir);
+  } catch {
+    entries = [];
+  }
+  if (entries.some((entry) => FONT_FILE_PATTERN.test(entry))) {
+    return undefined;
+  }
+  return finding(INSTALL_FONTS_MISSING_CODE, {
+    message: `The install fonts folder holds no font files: ${fontsDir}.`,
+    hint: 'Run bash setup.sh in the Cutroom checkout to fetch the pinned caption fonts into assets/fonts, then lint or plan again.',
+    location: { file: fontsDir },
+    data: { fontsDir, reason: 'fonts-dir-empty' },
+  });
+}
 
 /** Script files hold one spoken line per entry. */
 const ScriptLinesSchema = z.array(z.string());
@@ -356,13 +390,24 @@ function lintEditFile(editFile: string, context: CommandContext, state: LintStat
     return;
   }
   const workspaceLoad = findWorkspace(editDir, explicitDir, context.env);
+  // A libass preset burns with the install fonts; an unfetched
+  // assets/fonts must refuse here instead of passing blindly into a
+  // silent system-font fallback (finding 7, round 2).
+  const fontsDir = join(context.repoRoot, 'assets', 'fonts');
+  if (resolution.resolved.value.captions?.engine === 'libass') {
+    const fontsFinding = installFontsFinding(fontsDir);
+    if (fontsFinding !== undefined) {
+      state.findings.push(fontsFinding);
+      return;
+    }
+  }
   try {
     compile(edit, resolution.resolved, {
       editDir,
       // The install fonts folder (task P3.08 review, finding 4): a
       // libass preset needs it to compile at all, and lint runs from
       // the install checkout, so the folder is repoRoot/assets/fonts.
-      fontsDir: join(context.repoRoot, 'assets', 'fonts'),
+      fontsDir,
       ...(workspaceLoad.ok ? { workspace: { paths: workspaceLoad.workspace.data.paths } } : {}),
     });
   } catch (error) {

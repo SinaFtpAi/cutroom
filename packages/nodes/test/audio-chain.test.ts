@@ -426,11 +426,10 @@ describe('audio-chain params and node contract', () => {
   });
 
   it('pins the master bounds shared with the compiler mirror', () => {
-    // The compiler in `@cutroom/core` mirrors these schema bounds to
-    // refuse out-of-range preset masters at compile time (task P3.08
-    // fix round, finding 8): parsing at the core-exported bounds must
-    // succeed and just outside them must fail, so the two spellings
-    // cannot drift silently.
+    // The schema bounds are the exported `@cutroom/core` constants
+    // the compiler validates preset masters against (task P3.08
+    // review round 2, finding 9): parsing at the bounds must succeed
+    // and just outside them must fail, pinning the single source.
     expect(
       AudioChainParamsSchema.safeParse({
         loudness: {
@@ -747,13 +746,14 @@ describe('deriveAudioShotsFromTimeline', () => {
         createClip('L03', frameRange(toFrame(200), toFrame(260))),
       ]),
     ]);
-    expect(
-      deriveAudioShotsFromTimeline(timeline, [{ segmentId: 'L02', startFrame: 130 }]),
-    ).toEqual([
-      { startFrame: 0, endFrame: 90 },
-      { startFrame: 90, endFrame: 120 },
-      { startFrame: 120, endFrame: 180 },
-    ]);
+    expect(deriveAudioShotsFromTimeline(timeline, [{ segmentId: 'L02', startFrame: 130 }])).toEqual(
+      [
+        { startFrame: 0, endFrame: 60 },
+        { startFrame: 60, endFrame: 90 },
+        { startFrame: 90, endFrame: 120 },
+        { startFrame: 120, endFrame: 180 },
+      ],
+    );
   });
 
   it('lets an adjustment clip occupy its range between media clips', () => {
@@ -767,14 +767,14 @@ describe('deriveAudioShotsFromTimeline', () => {
         createClip('L02', frameRange(toFrame(100), toFrame(160))),
       ]),
     ]);
-    expect(
-      deriveAudioShotsFromTimeline(timeline, [{ segmentId: 'L02', startFrame: 130 }]),
-    ).toEqual([
-      { startFrame: 0, endFrame: 60 },
-      { startFrame: 60, endFrame: 90 },
-      { startFrame: 90, endFrame: 120 },
-      { startFrame: 120, endFrame: 150 },
-    ]);
+    expect(deriveAudioShotsFromTimeline(timeline, [{ segmentId: 'L02', startFrame: 130 }])).toEqual(
+      [
+        { startFrame: 0, endFrame: 60 },
+        { startFrame: 60, endFrame: 90 },
+        { startFrame: 90, endFrame: 120 },
+        { startFrame: 120, endFrame: 150 },
+      ],
+    );
   });
 
   it('places clips either side of a transition contiguously', () => {
@@ -788,12 +788,13 @@ describe('deriveAudioShotsFromTimeline', () => {
         createClip('L02', frameRange(toFrame(100), toFrame(160))),
       ]),
     ]);
-    expect(
-      deriveAudioShotsFromTimeline(timeline, [{ segmentId: 'L02', startFrame: 130 }]),
-    ).toEqual([
-      { startFrame: 0, endFrame: 90 },
-      { startFrame: 90, endFrame: 120 },
-    ]);
+    expect(deriveAudioShotsFromTimeline(timeline, [{ segmentId: 'L02', startFrame: 130 }])).toEqual(
+      [
+        { startFrame: 0, endFrame: 60 },
+        { startFrame: 60, endFrame: 90 },
+        { startFrame: 90, endFrame: 120 },
+      ],
+    );
   });
 
   it('reads media clips nested in a stack inside the video track', () => {
@@ -803,15 +804,18 @@ describe('deriveAudioShotsFromTimeline', () => {
     const timeline = createTimeline('cut-plan', { num: VIDEO_FPS, den: 1 }, [
       createTrack('Video', [
         createClip('L01', frameRange(toFrame(0), toFrame(60))),
-        createStack('nested', [createTrack('Video', [createClip('L02', frameRange(toFrame(100), toFrame(160)))])]),
+        createStack('nested', [
+          createTrack('Video', [createClip('L02', frameRange(toFrame(100), toFrame(160)))]),
+        ]),
       ]),
     ]);
-    expect(
-      deriveAudioShotsFromTimeline(timeline, [{ segmentId: 'L02', startFrame: 130 }]),
-    ).toEqual([
-      { startFrame: 0, endFrame: 90 },
-      { startFrame: 90, endFrame: 120 },
-    ]);
+    expect(deriveAudioShotsFromTimeline(timeline, [{ segmentId: 'L02', startFrame: 130 }])).toEqual(
+      [
+        { startFrame: 0, endFrame: 60 },
+        { startFrame: 60, endFrame: 90 },
+        { startFrame: 90, endFrame: 120 },
+      ],
+    );
   });
 });
 

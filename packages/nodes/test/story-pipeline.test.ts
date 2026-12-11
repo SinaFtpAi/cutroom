@@ -39,9 +39,11 @@ import { buildAssScript } from '../../text/src/ass.js';
  * fades plus two-pass loudnorm), the libass-burning final encode, and
  * export-QA checks plus stills at 0.5 s and around the cut. The QA
  * checks here assert the dimensions, frame count, loudness and true
- * peak the Studio export_qa gate owns; the Python tool itself reaches
- * the pipeline through the bridge at P6.06 (plan R0 review), so this
- * test pins the same gates locally instead of pretending to run it.
+ * peak the Studio export_qa gate owns; the interim Python export_qa
+ * bridge tool reaches the pipeline from P3.09 (draft R-15(a) in
+ * `plan/decisions.md`, root acceptance pending) until P6.06 replaces
+ * it with the TypeScript port, so this test pins the same gates
+ * locally instead of pretending to run it.
  */
 
 /** Synthetic source: 320x240 at 30 fps, tone bursts inside both segments. */

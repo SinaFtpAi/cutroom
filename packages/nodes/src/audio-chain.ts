@@ -1,7 +1,21 @@
 import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, finding, frameToSeconds, toFrame, validateTimeline } from '@cutroom/core';
+import {
+  AUDIO_CHAIN_MAX_LUFS,
+  AUDIO_CHAIN_MAX_LIMITER,
+  AUDIO_CHAIN_MAX_TRUE_PEAK_DB,
+  AUDIO_CHAIN_MIN_LUFS,
+  AUDIO_CHAIN_MIN_LIMITER,
+  AUDIO_CHAIN_MIN_TRUE_PEAK_DB,
+  CutroomError,
+  finding,
+  flatten,
+  frameToSeconds,
+  rangeOf,
+  toFrame,
+  validateTimeline,
+} from '@cutroom/core';
 import type {
   Asset,
   Frame,
@@ -64,7 +78,10 @@ export { parseLoudnormMeasurement };
  * measured cut-plan timeline by {@link deriveAudioShotsFromTimeline}
  * - measured segment edges supersede the declared edit spans, so a
  * declared tiling that no longer matches the measured input never
- * reaches the tiling refusal. The `timeline` port follows the punch
+ * reaches the tiling refusal. Derivation places children with the
+ * core timeline placement and refuses a measured timeline whose
+ * rate disagrees with the run rate (task P3.08 review round 2,
+ * finding 6). The `timeline` port follows the punch
  * head-track precedent: core requires every declared input wired, so
  * direct callers that wire no timeline keep the params `shots`
  * fallback instead of an optional port the graph cannot spell.
@@ -150,11 +167,19 @@ export type AudioChainDeclaredShotParams = z.infer<typeof AudioChainDeclaredShot
  * peak ceiling (dBTP) and loudness range (LU) two-pass loudnorm lands
  * on. The defaults spell the Studio master (-14 LUFS, -1.5 dBTP, LRA
  * 11) that the preset `sound.master` also carries; the compiler always
- * emits the preset values.
+ * emits the preset values. The LUFS and true-peak bounds are the
+ * exported `@cutroom/core` constants the compiler validates preset
+ * masters against, imported here so node schema and compiler share
+ * one spelling instead of two literals that can drift (task P3.08
+ * review round 2, finding 9).
  */
 const LoudnessParamsSchema = z.strictObject({
-  integratedLufs: z.number().min(-70).max(-5).default(-14),
-  truePeakDb: z.number().min(-9).max(0).default(-1.5),
+  integratedLufs: z.number().min(AUDIO_CHAIN_MIN_LUFS).max(AUDIO_CHAIN_MAX_LUFS).default(-14),
+  truePeakDb: z
+    .number()
+    .min(AUDIO_CHAIN_MIN_TRUE_PEAK_DB)
+    .max(AUDIO_CHAIN_MAX_TRUE_PEAK_DB)
+    .default(-1.5),
   loudnessRange: z.number().min(1).max(50).default(11),
 });
 
@@ -165,7 +190,9 @@ const LoudnessParamsSchema = z.strictObject({
  * only ceilings peaks and never pumps the level before loudnorm.
  */
 const LimiterParamsSchema = z.strictObject({
-  limit: z.number().min(0.0625).max(1).default(0.89),
+  // Bounds imported from `@cutroom/core` for the same single-source
+  // reason as the loudness bounds above (finding 9).
+  limit: z.number().min(AUDIO_CHAIN_MIN_LIMITER).max(AUDIO_CHAIN_MAX_LIMITER).default(0.89),
   attack: z.number().min(0.1).max(80).optional(),
   release: z.number().min(1).max(8000).optional(),
 });
@@ -271,11 +298,18 @@ interface TimelineSpan {
 
 /**
  * Flattens the first enabled Video track of a timeline into spans in
- * play order. Tracks may nest inside stacks (a nested sequence), so
- * the search walks stacks depth-first; adjustment clips and nested
- * stacks inside the track carry no measured segment span and are
- * skipped, matching what the cut-plan node writes (one flat Video
- * track of media clips named by segment).
+ * play order, placing every child with the core timeline placement
+ * (`flatten` + `rangeOf` in `@cutroom/core`) instead of re-deriving
+ * positions here (task P3.08 review round 2, finding 6): one
+ * placement semantics means a disabled clip still occupies its range,
+ * a transition straddles the cut without advancing the cursor, an
+ * adjustment clip occupies frames between media clips, and a stack
+ * nested inside the track plays its tracks in sequence. Media clips
+ * carry their segment name and source range; every other child
+ * (gap, adjustment clip) still occupies its span so the shots tile
+ * the measured timeline exactly. The cut-plan node writes one flat
+ * Video track, so the general path costs nothing there and stays
+ * correct for hand-built timelines.
  *
  * @param timeline - Measured timeline document.
  * @returns Spans in timeline order, empty when no Video track exists.
@@ -299,25 +333,30 @@ function timelineVideoSpans(timeline: Timeline): TimelineSpan[] {
   if (videoTrack === undefined) {
     return [];
   }
+  // Core placement is the single source of track positions: flatten
+  // turns nested stacks sequential, and `rangeOf` places each child
+  // (transitions excluded below because they straddle a cut instead
+  // of occupying sequential time).
+  const flattened = flatten(videoTrack);
   const spans: TimelineSpan[] = [];
-  let timelineFrame = 0;
-  for (const child of videoTrack.children) {
-    if (child.type === 'Clip' && child.kind === 'media' && child.enabled) {
-      const durationFrames = Number(child.sourceRange.end) - Number(child.sourceRange.start);
+  for (const child of flattened.children) {
+    if (child.type === 'Transition') {
+      continue;
+    }
+    const placed = rangeOf(flattened, child);
+    if (child.type === 'Clip' && child.kind === 'media') {
       spans.push({
         name: child.name,
-        timelineStartFrame: timelineFrame,
-        timelineEndFrame: timelineFrame + durationFrames,
+        timelineStartFrame: Number(placed.start),
+        timelineEndFrame: Number(placed.end),
         sourceStartFrame: Number(child.sourceRange.start),
         sourceEndFrame: Number(child.sourceRange.end),
       });
-      timelineFrame += durationFrames;
-    } else if (child.type === 'Gap') {
+    } else {
       spans.push({
-        timelineStartFrame: timelineFrame,
-        timelineEndFrame: timelineFrame + child.durationFrames,
+        timelineStartFrame: Number(placed.start),
+        timelineEndFrame: Number(placed.end),
       });
-      timelineFrame += child.durationFrames;
     }
   }
   return spans;
@@ -336,14 +375,36 @@ function timelineVideoSpans(timeline: Timeline): TimelineSpan[] {
  *
  * @param timeline - Measured cut-plan timeline document.
  * @param declaredShots - Declared camera shots in source frames.
+ * @param expectedRate - Run rate the spans must be read at; a timeline
+ *   written at another rate refuses instead of deriving spans that
+ *   would put every fade at the wrong audio time (finding 6).
  * @returns Shot spans tiling the measured timeline.
  * @throws {CutroomError} CR-E3003 when the timeline has no video
- *   clips, or a declared shot names a segment the timeline lacks.
+ *   clips, a declared shot names a segment the timeline lacks, or the
+ *   timeline rate disagrees with `expectedRate`.
  */
 export function deriveAudioShotsFromTimeline(
   timeline: Timeline,
   declaredShots: readonly AudioChainDeclaredShotParams[],
+  expectedRate?: Rate,
 ): AudioChainShotParams[] {
+  // Cross-multiplication compares speeds, so an unreduced spelling
+  // such as 60/2 still matches a 30/1 run rate.
+  if (
+    expectedRate !== undefined &&
+    timeline.rate.num * expectedRate.den !== expectedRate.num * timeline.rate.den
+  ) {
+    throw audioChainFailure(
+      'CR-E3003',
+      `Measured timeline rate ${String(timeline.rate.num)}/${String(timeline.rate.den)} fps does not match the run rate ${String(expectedRate.num)}/${String(expectedRate.den)} fps.`,
+      'Wire the timeline the cut-plan node measured at the run frame rate, or set the run rate to the timeline rate.',
+      {
+        reason: 'timeline-rate-mismatch',
+        timelineRate: timeline.rate,
+        expectedRate,
+      },
+    );
+  }
   const spans = timelineVideoSpans(timeline);
   const clipNames = new Set(spans.flatMap((span) => (span.name === undefined ? [] : [span.name])));
   if (clipNames.size === 0) {
@@ -427,12 +488,17 @@ async function readMeasuredTimeline(path: string): Promise<Timeline> {
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(text) as unknown;
-  } catch {
-    throw audioChainFailure(
-      'CR-E3003',
-      `Measured timeline file is not valid JSON: ${path}.`,
-      'Wire the timeline.json asset the cut-plan node wrote, then run again.',
-      { path, reason: 'timeline-invalid-json' },
+  } catch (error) {
+    // Keep the parse failure as the cause, like the read-error path
+    // above, so a `--debug` run shows why the document did not parse
+    // (task P3.08 review round 2, finding 12).
+    throw new CutroomError(
+      finding('CR-E3003', {
+        message: `Measured timeline file is not valid JSON: ${path}.`,
+        hint: 'Wire the timeline.json asset the cut-plan node wrote, then run again.',
+        data: { path, reason: 'timeline-invalid-json' },
+      }),
+      { cause: error },
     );
   }
   // The core validator is the boundary check for this document: it
@@ -879,6 +945,7 @@ export function createAudioChainNode(): NodeKind<AudioChainParams, { video: 'vid
               shots: deriveAudioShotsFromTimeline(
                 await readMeasuredTimeline(timelineInput.path),
                 ctx.params.declaredShots ?? [],
+                rate,
               ),
             };
 

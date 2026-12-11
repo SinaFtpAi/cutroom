@@ -37,7 +37,9 @@ import {
  * anchor at the shot zoom, then scaled to the output size with lanczos,
  * sharpened with the preset `unsharp`, and stamped with `format` then
  * `fps` last, in the order Studio's Siavash `build.py` runs its punch
- * (`crop=iw/ZOOM:ih/ZOOM:(iw-ow)/2:(ih-oh)*0.42,scale=1080:1920:flags=lanczos,unsharp=5:5:0.45:5:5:0.0,format=yuv420p,fps=25`).
+ * (`crop=iw/ZOOM:ih/ZOOM:(iw-ow)/2:(ih-oh)*0.42,scale=1080:1920:flags=lanczos,setsar=1,unsharp=5:5:0.45:5:5:0.0,format=yuv420p,fps=25` - the
+ * `setsar=1` stamp is this node's addition so concat accepts every
+ * branch, see the shot chain below).
  * One ffmpeg pass decodes the source once (`split` feeds one trimmed
  * branch per shot into `concat`), so a 4K source costs one 4K decoder,
  * held via `decoders4k: 1` (constitution C9). The output is an
@@ -56,8 +58,8 @@ import {
  * concept. Anyone planning or executing this kind must therefore
  * always wire `headTrack`: the real track when any shot anchors on the
  * head, otherwise a dummy json asset, which `execute` never reads on
- * the centre/manual path. The P3.08 compiler owns emitting that dummy
- * (see the TODO(P3.08) on `createPunchNode`). The crop window is
+ * the centre/manual path. The P3.09 run wiring owns emitting that dummy
+ * (see the TODO(#P3.09|lane-b) on `createPunchNode`). The crop window is
  * centred on the anchor point and clamped inside the source, so the
  * anchor lands on the output centre unless the clamp moves it. The
  * rectangle is snapped down to even pixels because ffmpeg's `crop`

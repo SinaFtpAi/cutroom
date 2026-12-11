@@ -1,4 +1,4 @@
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { CutroomError, finding, frameToSeconds } from '@cutroom/core';
@@ -315,6 +315,30 @@ export function assertEncodeFinalOutput(options: AssertEncodeFinalOutputOptions)
   }
 }
 
+/** Font file extensions libass can resolve from the fonts directory. */
+const FONT_FILE_PATTERN = /\.(ttf|otf|ttc|woff2?)$/i;
+
+/**
+ * Whether a fonts directory holds at least one font file libass can
+ * resolve. A missing or empty folder would make the burn silently
+ * fall back to a system font, breaking the pinned Vazirmatn look and
+ * Persian glyph coverage (constitution C3/C8), so execute refuses
+ * instead of burning with the wrong typeface (task P3.08 review
+ * round 2, finding 7).
+ *
+ * @param fontsDir - Folder the burn resolves caption fonts from.
+ * @returns True when the folder holds a font file.
+ */
+async function fontsDirHasFontFiles(fontsDir: string): Promise<boolean> {
+  let entries: string[];
+  try {
+    entries = await readdir(fontsDir);
+  } catch {
+    return false;
+  }
+  return entries.some((entry) => FONT_FILE_PATTERN.test(entry));
+}
+
 /**
  * Creates the `encode-final` node kind.
  *
@@ -444,6 +468,22 @@ export function createEncodeFinalNode(): NodeKind<EncodeFinalParams, { video: 'v
             'Caption burn-in needs the fonts directory, but none was given.',
             'Pass fontsDir naming the folder holding the caption fonts (assets/fonts).',
             { field: 'fontsDir', captionsEngine: ctx.params.captionsEngine },
+          );
+        }
+        // An empty fonts folder burns with a substituted system font
+        // instead of the pinned Vazirmatn (C3 determinism, C8 Persian
+        // glyphs): refuse before any burn runs (finding 7).
+        if (!(await fontsDirHasFontFiles(ctx.params.fontsDir))) {
+          throw encodeFinalFailure(
+            'CR-E3003',
+            `Caption burn-in fonts directory holds no font files: ${ctx.params.fontsDir}.`,
+            'Run bash setup.sh in the Cutroom checkout to fetch the pinned caption fonts into assets/fonts, or pass a fontsDir holding font files.',
+            {
+              field: 'fontsDir',
+              fontsDir: ctx.params.fontsDir,
+              captionsEngine: ctx.params.captionsEngine,
+              reason: 'fonts-dir-empty',
+            },
           );
         }
       }

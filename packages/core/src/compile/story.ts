@@ -31,6 +31,13 @@ export interface CompileShapeEntry {
  * step. The reel shape derives from this list but keeps its own
  * `mix`/`loudness`/`encode` tail (task P3.08 review, finding 8) until
  * the reel encode work (P6) splits the finishes deliberately.
+ *
+ * The `compose-layers`/`render-layer`/`composite` entries are the
+ * HyperFrames caption path only: `declaredShape` in `../compile.ts`
+ * drops them for any non-hyperframes engine, because a libass story
+ * burns its ASS script at `encode-final` and must not stop at the
+ * planned compose kinds first (task P3.08 review round 2, finding
+ * 5). This list stays the declared base graph either way.
  */
 export const compileStoryShape: readonly CompileShapeEntry[] = [
   { id: 'ingest:source-A', kind: 'ingest' },
