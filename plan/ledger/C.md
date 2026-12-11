@@ -28,3 +28,4 @@ Formats:
 - 2026-12-11T23:40+0330 REVIEW P5.02 verdict=approve findings=4 file=ember/logs/review-P5.02-r1.md
 - 2026-12-11T23:43+0330 DONE P5.02 merge=48464e8 tests="COVERAGE_ENFORCE=1 BRIDGE_COVERAGE_ENFORCE=1 bash scripts/ci.sh" -> pass (root-verified, Ember tree)
 - 2026-12-11T23:43+0330 REVIEW P5.11 verdict=changes findings=7 file=ember/logs/review-P5.11-r1.md
+- 2026-12-11T23:43+0330 FIX P5.11 round=2 sent=see logs/P5.11.log
