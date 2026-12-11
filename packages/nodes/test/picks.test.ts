@@ -136,9 +136,8 @@ function makeContext(
   mkdirSync(tmpDir, { recursive: true });
   mkdirSync(outDir, { recursive: true });
   const findings: Finding[] = [];
-  const record = (meta?: Record<string, unknown>): void => {
-    void meta;
-  };
+  // Log lines are not asserted here; the sink only keeps the context valid.
+  const record = (): void => undefined;
   const lock = (): Promise<{ path: string; release: () => Promise<void> }> =>
     Promise.resolve({ path: 'lock', release: () => Promise.resolve() });
   const ctx: NodeContext<PicksParams> = {

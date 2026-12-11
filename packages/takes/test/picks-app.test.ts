@@ -154,16 +154,16 @@ class FakeRunner {
    * @param command - Program and arguments.
    * @returns The fake standard output.
    */
-  run = async (command: readonly string[]): Promise<string> => {
+  run = (command: readonly string[]): Promise<string> => {
     this.commands.push([...command]);
     if (command[0] === 'ffprobe') {
-      return `${String(PROXY_DURATION_SECONDS)}\n`;
+      return Promise.resolve(`${String(PROXY_DURATION_SECONDS)}\n`);
     }
     const targetPath = command[command.length - 1];
     if (targetPath !== undefined) {
       writeFileSync(targetPath, 'fake');
     }
-    return '';
+    return Promise.resolve('');
   };
 
   /** Commands that encode a video clip (they carry the codec flag). */
@@ -487,7 +487,7 @@ describe('picks server (P4.02)', () => {
       const emptyChoices = await fetch(`${server.url}/choices.json`);
       expect(emptyChoices.status).toBe(200);
       expect(emptyChoices.headers.get('cache-control')).toBe('no-store');
-      expect((await emptyChoices.json()) as unknown).toEqual({});
+      expect(await emptyChoices.json()).toEqual({});
 
       const saved = await fetch(`${server.url}/choices`, {
         method: 'POST',

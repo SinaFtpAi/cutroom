@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
@@ -17,7 +18,6 @@ import {
   parseEnvelopeJson,
   pathExists,
   removeTempDir,
-  resultRecord,
   writeTextFile,
 } from './support.js';
 
@@ -129,9 +129,15 @@ function fakeDeps(overrides: Partial<PicksCommandDeps> = {}): {
   const spawned: string[] = [];
   const deps: PicksCommandDeps = {
     probeDurationSeconds: () => Promise.resolve(391.29),
-    startManagedServer: () => {
+    startManagedServer: (request) => {
       spawned.push('spawned');
-      return Promise.resolve({ pid: process.pid, port: 18768, url: 'http://127.0.0.1:18768/' });
+      return Promise.resolve({
+        pid: process.pid,
+        port: 18768,
+        url: 'http://127.0.0.1:18768/',
+        takesPath: request.takesPath,
+        choicesPath: join(request.reelDir, 'edit', 'choices.json'),
+      });
     },
     ...overrides,
   };
@@ -146,6 +152,63 @@ function fakeDeps(overrides: Partial<PicksCommandDeps> = {}): {
  */
 function contextFor(cwd: string) {
   return { cwd, env: {}, repoRoot: cwd };
+}
+
+/**
+ * Replaces the fixture proxy stand-in with a real tiny video (testsrc
+ * plus a sine tone), so the real ffprobe probe and clip rendering run.
+ *
+ * @param reelDir - Fixture reel root.
+ */
+function writeRealProxy(reelDir: string): void {
+  execFileSync(
+    'ffmpeg',
+    [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc=size=320x568:rate=10:duration=30',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=440:duration=30',
+      '-map',
+      '0:v',
+      '-map',
+      '1:a',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      '-shortest',
+      join(reelDir, 'tmp', 'take-choice', 'proxy.mp4'),
+    ],
+    { stdio: 'pipe' },
+  );
+}
+
+/**
+ * Polls until a file exists or the deadline passes.
+ *
+ * @param path - File to wait for.
+ */
+async function waitForFile(path: string): Promise<void> {
+  const deadlineMs = Date.now() + 20_000;
+  while (Date.now() < deadlineMs) {
+    if (existsSync(path)) {
+      return;
+    }
+    await new Promise<void>((resolvePromise) => {
+      setTimeout(resolvePromise, 50);
+    });
+  }
+  throw new Error(`timed out waiting for ${path}`);
 }
 
 describe('cutroom picks --read (P4.02)', () => {
@@ -179,7 +242,7 @@ describe('cutroom picks --read (P4.02)', () => {
     const { deps } = fakeDeps();
     const outcome = await picksCommand({ path: reelDir, read: true }, contextFor(reelDir), deps);
     expect(outcome.findings[0]?.code).toBe('CR-E3701');
-    expect(outcome.findings[0]?.message).toContain('lines.1.take');
+    expect(outcome.findings[0]?.message).toContain('lines.1');
   });
 
   it('resolves the edit folder and the takes file itself as paths', async () => {
@@ -193,6 +256,23 @@ describe('cutroom picks --read (P4.02)', () => {
       deps,
     );
     expect(byFile.findings).toEqual([]);
+  });
+
+  it('rejects saved choices that are not valid JSON', async () => {
+    const { reelDir, editDir } = writeReel();
+    writeFileSync(join(editDir, 'choices.json'), 'not json');
+    const { deps } = fakeDeps();
+    const outcome = await picksCommand({ path: reelDir, read: true }, contextFor(reelDir), deps);
+    expect(outcome.findings[0]?.code).toBe('CR-E3701');
+    expect(outcome.findings[0]?.message).toContain('not valid JSON');
+  });
+
+  it('validates choices even when the transcript file is gone', async () => {
+    const { reelDir } = writeReel(validChoices());
+    rmSync(join(reelDir, 'transcripts', 'TEST.json'));
+    const { deps } = fakeDeps();
+    const outcome = await picksCommand({ path: reelDir, read: true }, contextFor(reelDir), deps);
+    expect(outcome.findings).toEqual([]);
   });
 
   it('reports a missing takes.yaml with the path finding', async () => {
@@ -263,6 +343,78 @@ describe('cutroom picks --status and --open (P4.02)', () => {
   });
 });
 
+describe('cutroom picks managed server, real spawn (P4.02)', () => {
+  it('reports a stale state file as not running', async () => {
+    const { reelDir } = writeReel();
+    writeTextFile(
+      join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE),
+      JSON.stringify({
+        pid: 999_999,
+        port: 18768,
+        url: 'http://127.0.0.1:18768/',
+        takesPath: join(reelDir, 'edit', 'takes.yaml'),
+        choicesPath: join(reelDir, 'edit', 'choices.json'),
+      }),
+    );
+    const { deps } = fakeDeps({ isProcessAlive: () => false });
+    const outcome = await picksCommand({ path: reelDir, status: true }, contextFor(reelDir), deps);
+    expect(outcome.result).toMatchObject({ running: false });
+    expect(outcome.humanLines?.join('\n')).toContain('not running');
+  });
+
+  it('--serve builds the page and clips, then stops on abort', async () => {
+    const { reelDir, editDir } = writeReel(validChoices());
+    writeRealProxy(reelDir);
+    const controller = new AbortController();
+    const serving = picksCommand(
+      { path: reelDir, serve: true },
+      { ...contextFor(reelDir), signal: controller.signal },
+    );
+    const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
+    await waitForFile(statePath);
+    const state = readPicksServerState(reelDir);
+    expect(state?.url).toBe('http://127.0.0.1:18768');
+    expect(existsSync(join(reelDir, 'tmp', 'take-choice', 'manifest.json'))).toBe(true);
+    expect(existsSync(join(editDir, 'picks.html'))).toBe(true);
+    expect(existsSync(join(reelDir, 'tmp', 'take-choice', 'clips'))).toBe(true);
+    controller.abort();
+    const outcome = await serving;
+    expect(outcome.findings).toEqual([]);
+    // The state file is removed when the server stops.
+    expect(existsSync(statePath)).toBe(false);
+  });
+
+  it('--open spawns the real managed server through the bin', async () => {
+    const { reelDir } = writeReel(validChoices());
+    writeRealProxy(reelDir);
+    const outcome = await picksCommand({ path: reelDir, open: true }, contextFor(reelDir));
+    expect(outcome.findings).toEqual([]);
+    expect(outcome.humanLines?.join('\n')).toContain('http://127.0.0.1:18768');
+    const state = readPicksServerState(reelDir);
+    expect(state).toBeDefined();
+    try {
+      const pageResponse = await fetch(state?.url ?? '');
+      expect(pageResponse.status).toBe(200);
+      expect(await pageResponse.text()).toContain('Choose the takes');
+    } finally {
+      if (state !== undefined) {
+        process.kill(state.pid, 'SIGTERM');
+      }
+    }
+    await waitForFile(join(reelDir, '.cutroom', 'picks-server.log')).catch(() => undefined);
+    const deadlineMs = Date.now() + 10_000;
+    while (
+      Date.now() < deadlineMs &&
+      existsSync(join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE))
+    ) {
+      await new Promise<void>((resolvePromise) => {
+        setTimeout(resolvePromise, 50);
+      });
+    }
+    expect(existsSync(join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE))).toBe(false);
+  });
+});
+
 describe('cutroom picks through runCli (P4.02)', () => {
   it('prints a JSON envelope for --status on a reel without takes', async () => {
     const dir = tempDir();
@@ -275,7 +427,7 @@ describe('cutroom picks through runCli (P4.02)', () => {
     expect(envelope.findings[0]?.code).toBe('CR-E8002');
   });
 
-  it('writes and reads back the server state file', async () => {
+  it('writes and reads back the server state file', () => {
     const { reelDir } = writeReel();
     const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
     expect(readPicksServerState(reelDir)).toBeUndefined();

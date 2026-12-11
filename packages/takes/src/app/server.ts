@@ -1,0 +1,358 @@
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import { join } from 'node:path';
+
+import { CutroomError } from '@cutroom/core';
+
+import { inputError } from '../finding.js';
+import {
+  MAXIMUM_CHOICES_BODY_BYTES,
+  readChoicesText,
+  validateChoices,
+  writeChoices,
+} from './choices.js';
+import { CLIP_NAME_PATTERN } from './manifest.js';
+import type { PicksManifest } from './manifest.js';
+import { readPicksPageAssets, renderPicksPage } from './page.js';
+
+/**
+ * The loopback picks server (task P4.02): the page, its script and
+ * styles, the preview clips with HTTP Range support so the browser
+ * can seek, and the saved choices. Only 127.0.0.1 is bound, routes
+ * are a fixed set, and everything else answers 404 (the Studio
+ * takepick server, behaviour for behaviour). A choices POST is
+ * origin-checked, size-capped, validated against the manifest, and
+ * stored atomically.
+ */
+
+/** Address the server binds: loopback only, never a public interface. */
+const BIND_ADDRESS = '127.0.0.1';
+/** Routes serving the generated page. */
+const PAGE_ROUTES: ReadonlySet<string> = new Set(['/', '/picks.html']);
+/** Content type of the generated page. */
+const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
+/** Content type of the saved choices JSON. */
+const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
+/** Content type of the page script asset. */
+const SCRIPT_CONTENT_TYPE = 'application/javascript; charset=utf-8';
+/** Content type of the page style asset. */
+const STYLES_CONTENT_TYPE = 'text/css; charset=utf-8';
+/** A single `bytes=start-end` or `bytes=start-` range; anything else gets the whole file. */
+const RANGE_PATTERN = /^bytes=([0-9]+)-([0-9]*)$/;
+
+/**
+ * Options for {@link startPicksServer}.
+ */
+export interface PicksServerOptions {
+  /** Manifest the page was built from, for the choices checks. */
+  manifest: PicksManifest;
+  /** Folder holding every preview clip and poster. */
+  clipsDir: string;
+  /** Path of the saved `choices.json` file. */
+  choicesPath: string;
+  /** Loopback port to bind; 0 picks a free port (tests). */
+  port: number;
+}
+
+/**
+ * A running picks server.
+ */
+export interface PicksServerHandle {
+  /** Port the server actually listens on. */
+  port: number;
+  /** Base URL of the page, without a trailing slash. */
+  url: string;
+  /** Stops listening and resolves when the socket is closed. */
+  close: () => Promise<void>;
+}
+
+/**
+ * Sends a plain body with a status, always advertising byte ranges
+ * (the takepick server advertises ranges on every response).
+ *
+ * @param response - The response to write.
+ * @param status - HTTP status code.
+ * @param body - Body text (empty for no body).
+ * @param contentType - Content type header, when a body is sent.
+ */
+function sendText(
+  response: ServerResponse,
+  status: number,
+  body: string,
+  contentType?: string,
+): void {
+  response.writeHead(status, {
+    'Accept-Ranges': 'bytes',
+    ...(contentType === undefined ? {} : { 'Content-Type': contentType }),
+    'Content-Length': String(Buffer.byteLength(body)),
+  });
+  response.end(body);
+}
+
+/**
+ * Sends one file whole (200) or as the requested byte range (206),
+ * mirroring the takepick range rules: a start past the end answers
+ * 416, a reversed range falls back to the whole file.
+ *
+ * @param response - The response to write.
+ * @param filePath - The file to send.
+ * @param contentType - Content type header.
+ * @param rangeHeader - The request Range header, when any.
+ */
+async function sendFile(
+  response: ServerResponse,
+  filePath: string,
+  contentType: string,
+  rangeHeader: string | undefined,
+): Promise<void> {
+  let size: number;
+  try {
+    size = (await stat(filePath)).size;
+  } catch {
+    sendText(response, 404, 'Not found');
+    return;
+  }
+  const rangeMatch = rangeHeader === undefined ? null : RANGE_PATTERN.exec(rangeHeader.trim());
+  if (rangeMatch === null) {
+    response.writeHead(200, {
+      'Accept-Ranges': 'bytes',
+      'Content-Type': contentType,
+      'Content-Length': String(size),
+    });
+    pipeFile(response, createReadStream(filePath));
+    return;
+  }
+  const start = Number(rangeMatch[1]);
+  if (start >= size) {
+    response.writeHead(416, {
+      'Accept-Ranges': 'bytes',
+      'Content-Range': `bytes */${String(size)}`,
+      'Content-Length': '0',
+    });
+    response.end();
+    return;
+  }
+  const lastText = rangeMatch[2] ?? '';
+  const end = lastText.length > 0 ? Math.min(Number(lastText), size - 1) : size - 1;
+  if (end < start) {
+    response.writeHead(200, {
+      'Accept-Ranges': 'bytes',
+      'Content-Type': contentType,
+      'Content-Length': String(size),
+    });
+    pipeFile(response, createReadStream(filePath));
+    return;
+  }
+  response.writeHead(206, {
+    'Accept-Ranges': 'bytes',
+    'Content-Type': contentType,
+    'Content-Range': `bytes ${String(start)}-${String(end)}/${String(size)}`,
+    'Content-Length': String(end - start + 1),
+  });
+  pipeFile(response, createReadStream(filePath, { start, end }));
+}
+
+/**
+ * Pipes a file stream into the response, swallowing the broken-pipe
+ * errors a browser causes when it cancels a range on pause or seek.
+ *
+ * @param response - The response to write.
+ * @param stream - The file stream to copy.
+ */
+function pipeFile(response: ServerResponse, stream: ReturnType<typeof createReadStream>): void {
+  stream.on('error', () => {
+    response.destroy();
+  });
+  stream.pipe(response);
+}
+
+/**
+ * Reads the whole request body (bounded by the caller beforehand).
+ *
+ * @param request - The incoming request.
+ * @returns The body bytes.
+ */
+function readBody(request: IncomingMessage): Promise<Buffer> {
+  return new Promise<Buffer>((resolvePromise, rejectPromise) => {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
+    request.on('end', () => {
+      resolvePromise(Buffer.concat(chunks));
+    });
+    request.on('error', rejectPromise);
+  });
+}
+
+/**
+ * Starts the picks server on loopback and resolves with its handle.
+ * The page HTML and browser assets are read once at startup; the
+ * saved choices are read fresh on every request, never cached.
+ *
+ * @param options - Manifest, clip folder, choices path and port.
+ * @returns The running server handle.
+ * @throws {CutroomError} `CR-E3701` when the port cannot be bound.
+ */
+export async function startPicksServer(options: PicksServerOptions): Promise<PicksServerHandle> {
+  const pageHtml = renderPicksPage(options.manifest);
+  const assets = await readPicksPageAssets();
+  const server: Server = createServer((request, response) => {
+    void handleRequest(request, response, options, pageHtml, assets).catch(() => {
+      if (!response.headersSent) {
+        sendText(response, 500, 'Internal error');
+      } else {
+        response.destroy();
+      }
+    });
+  });
+  await new Promise<void>((resolvePromise, rejectPromise) => {
+    server.once('error', (error: NodeJS.ErrnoException) => {
+      rejectPromise(
+        inputError(
+          `Cannot listen on ${BIND_ADDRESS}:${String(options.port)}: ${error.message}`,
+          { address: BIND_ADDRESS, port: options.port, code: error.code ?? 'unknown' },
+          error,
+        ),
+      );
+    });
+    server.listen(options.port, BIND_ADDRESS, () => {
+      resolvePromise();
+    });
+  });
+  const address = server.address();
+  const boundPort = typeof address === 'object' && address !== null ? address.port : options.port;
+  return {
+    port: boundPort,
+    url: `http://${BIND_ADDRESS}:${String(boundPort)}`,
+    close: () =>
+      new Promise<void>((resolvePromise, rejectPromise) => {
+        server.close((error) => {
+          if (error !== undefined) {
+            rejectPromise(error);
+            return;
+          }
+          resolvePromise();
+        });
+        // Drop idle keep-alive sockets (fetch pools them) so close settles.
+        server.closeIdleConnections();
+      }),
+  };
+}
+
+/**
+ * Handles one HTTP request against the fixed route set.
+ *
+ * @param request - The incoming request.
+ * @param response - The response to write.
+ * @param options - Server options.
+ * @param pageHtml - The generated page.
+ * @param assets - The browser assets.
+ */
+async function handleRequest(
+  request: IncomingMessage,
+  response: ServerResponse,
+  options: PicksServerOptions,
+  pageHtml: string,
+  assets: { js: string; css: string },
+): Promise<void> {
+  const route = new URL(request.url ?? '/', `http://${BIND_ADDRESS}`).pathname;
+  if (request.method === 'GET') {
+    if (route === '/choices.json') {
+      const body = await readChoicesText(options.choicesPath);
+      response.writeHead(200, {
+        'Accept-Ranges': 'bytes',
+        'Content-Type': JSON_CONTENT_TYPE,
+        'Content-Length': String(Buffer.byteLength(body)),
+        'Cache-Control': 'no-store',
+      });
+      response.end(body);
+      return;
+    }
+    if (PAGE_ROUTES.has(route)) {
+      sendText(response, 200, pageHtml, HTML_CONTENT_TYPE);
+      return;
+    }
+    if (route === '/picks.js') {
+      sendText(response, 200, assets.js, SCRIPT_CONTENT_TYPE);
+      return;
+    }
+    if (route === '/picks.css') {
+      sendText(response, 200, assets.css, STYLES_CONTENT_TYPE);
+      return;
+    }
+    if (route.startsWith('/clips/')) {
+      const name = route.slice('/clips/'.length);
+      if (!CLIP_NAME_PATTERN.test(name)) {
+        sendText(response, 404, 'Not found');
+        return;
+      }
+      const contentType = name.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg';
+      const rangeHeader = name.endsWith('.mp4') ? request.headers.range : undefined;
+      await sendFile(response, join(options.clipsDir, name), contentType, rangeHeader);
+      return;
+    }
+    sendText(response, 404, 'Not found');
+    return;
+  }
+  if (request.method === 'POST' && route === '/choices') {
+    await handleChoicesPost(request, response, options);
+    return;
+  }
+  sendText(response, 404, 'Not found');
+}
+
+/**
+ * Handles the choices POST: declared-length and size checks, the
+ * origin check against this server's own host, JSON parsing, manifest
+ * validation, then the atomic store. Every rejection answers 400
+ * with the reason and stores nothing.
+ *
+ * @param request - The incoming request.
+ * @param response - The response to write.
+ * @param options - Server options.
+ */
+async function handleChoicesPost(
+  request: IncomingMessage,
+  response: ServerResponse,
+  options: PicksServerOptions,
+): Promise<void> {
+  const declared = request.headers['content-length'];
+  const length = declared !== undefined && /^[0-9]+$/.test(declared) ? Number(declared) : undefined;
+  if (length === undefined || length > MAXIMUM_CHOICES_BODY_BYTES) {
+    sendText(
+      response,
+      400,
+      `body must declare a length of at most ${String(MAXIMUM_CHOICES_BODY_BYTES)} bytes`,
+    );
+    return;
+  }
+  const origin = request.headers.origin;
+  const host = request.headers.host;
+  if (origin !== undefined && host !== undefined && origin !== `http://${host}`) {
+    sendText(response, 400, 'origin does not match this local page');
+    return;
+  }
+  const body = await readBody(request);
+  let data: unknown;
+  try {
+    data = JSON.parse(body.toString('utf8')) as unknown;
+  } catch {
+    sendText(response, 400, 'body is not valid JSON');
+    return;
+  }
+  try {
+    const choices = validateChoices(data, options.manifest);
+    await writeChoices(options.choicesPath, choices);
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      sendText(response, 400, error.finding.message);
+      return;
+    }
+    throw error;
+  }
+  response.writeHead(204, { 'Accept-Ranges': 'bytes' });
+  response.end();
+}

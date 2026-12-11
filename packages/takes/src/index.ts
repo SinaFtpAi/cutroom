@@ -7,6 +7,38 @@ export const packageName = '@cutroom/takes' as const;
 
 export { parseAlignedWords, parseScriptYaml } from './boundaries.js';
 export {
+  MAXIMUM_CHOICES_BODY_BYTES,
+  readChoicesText,
+  renderChoicesTable,
+  validateChoices,
+  writeChoices,
+} from './app/choices.js';
+export type { AnswerChoice, ChoicesData, LineChoice } from './app/choices.js';
+export {
+  CLIP_NAME_PATTERN,
+  CLIPS_URL_PREFIX,
+  buildPicksManifest,
+  manifestClipFiles,
+} from './app/manifest.js';
+export type {
+  PicksManifest,
+  PicksManifestLine,
+  PicksManifestOption,
+  PicksManifestQuestion,
+  PicksManifestRegion,
+  PicksManifestTake,
+} from './app/manifest.js';
+export {
+  execPicksCommand,
+  probeProxyDurationSeconds,
+  prunePicksClips,
+  renderPicksClips,
+} from './app/clips.js';
+export type { PicksCommandRunner } from './app/clips.js';
+export { readPicksPageAssets, renderPicksPage } from './app/page.js';
+export { startPicksServer } from './app/server.js';
+export type { PicksServerHandle, PicksServerOptions } from './app/server.js';
+export {
   TakesDocumentSchema,
   buildTakesDocument,
   parseTakesYaml,

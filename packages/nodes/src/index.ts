@@ -64,6 +64,14 @@ export type {
   SilenceSpan,
 } from './match-takes.js';
 export {
+  PICKS_MEMORY_MB,
+  PICKS_NODE_VERSION,
+  PicksParamsSchema,
+  createPicksNode,
+  picksNode,
+} from './picks.js';
+export type { PicksDurationProbe, PicksNodeDeps, PicksParams } from './picks.js';
+export {
   VoiceCleanParamsSchema,
   audioOperationFailure,
   createVoiceCleanNode,

@@ -1,13 +1,14 @@
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { Command, CommanderError } from 'commander';
+import { Command, CommanderError, Option } from 'commander';
 
 import { CutroomError, ENVELOPE_VERSION, finding } from '@cutroom/core';
 
 import { doctorCommand } from './commands/doctor.js';
 import { initCommand } from './commands/init.js';
 import { lintCommand } from './commands/lint.js';
+import { picksCommand } from './commands/picks.js';
 import { planCommand } from './commands/plan.js';
 import { presetExplainCommand } from './commands/preset.js';
 import { schemaCommand } from './commands/schema.js';
@@ -472,6 +473,33 @@ function buildProgram(io: CliIO, state: RunState): Command {
     );
   });
   program.addCommand(planCmd);
+
+  const picksCmd = new Command('picks')
+    .description('Open or inspect the picks gate')
+    .argument('[path]', 'Edit folder, its edit subfolder, or takes.yaml to use')
+    .option('--open', 'Start the managed picks server and print its URL')
+    .option('--read', 'Validate the saved choices against takes.yaml and print them')
+    .option('--status', 'Show the picks server and gate status')
+    // Internal mode the detached child `--open` spawns; not a frozen flag.
+    .addOption(new Option('--serve', 'Serve the picks page (internal)').hideHelp());
+  addGlobalOptions(picksCmd);
+  picksCmd.action(async (pathArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await picksCommand(
+        {
+          ...(typeof pathArg === 'string' ? { path: pathArg } : {}),
+          open: globals.values.open === true,
+          read: globals.values.read === true,
+          status: globals.values.status === true,
+          serve: globals.values.serve === true,
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(picksCmd);
 
   const doctorCmd = new Command('doctor')
     .description('Check the local setup, repairing it with --fix')
