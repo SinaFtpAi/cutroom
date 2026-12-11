@@ -1,5 +1,6 @@
+import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { link, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, open, readFile, unlink, writeFile } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
@@ -88,6 +89,30 @@ type LockFileSnapshot =
 
 /** Delay between lock-file polls while a live holder keeps the lock. */
 const LOCK_POLL_INTERVAL_MS = 10;
+
+/** Milliseconds one `flock` attempt may take to report ready before it counts as failed. */
+const FLOCK_ATTEMPT_TIMEOUT_MS = 5_000;
+
+/** Milliseconds between SIGTERM and SIGKILL when a flock helper is released. */
+const FLOCK_KILL_GRACE_MS = 2_000;
+
+/**
+ * Sleeper program `flock(1)` execs once it holds the lock: it writes
+ * the ownership record (pid, host, token) into the lock file, reports
+ * readiness on stdout, then idles. It exits when its stdin reaches
+ * EOF, which happens when the owning process dies for any reason, so
+ * a killed run can never orphan a held flock. Arguments after `--`
+ * are the lock path, owner pid, host and token.
+ */
+const FLOCK_HELPER_SOURCE = [
+  "const fs = require('node:fs');",
+  'const [lockPath, pid, host, token] = process.argv.slice(1);',
+  "fs.writeFileSync(lockPath, JSON.stringify({ pid: Number(pid), host, token }) + '\\n');",
+  "process.stdout.write('ready\\n');",
+  'process.stdin.resume();',
+  "process.stdin.on('end', () => process.exit(0));",
+  'setInterval(() => {}, 1000);',
+].join('\n');
 
 /**
  * Reads the `code` property of a Node filesystem error, when present.
@@ -227,19 +252,24 @@ async function sleep(milliseconds: number): Promise<void> {
 
 /**
  * File-backed machine locks of architecture section 9: one heavy node and
- * one GPU user across the machine, and one run per edit folder. Each lock
- * is an exclusively created file naming its holder's pid, host and a
- * random ownership token, so a waiter can tell a live holder from the
- * stale file a killed process left behind: live heavy and GPU holders are
- * waited out (the run signal still stops the wait), a live run-lock holder
- * refuses the new run with CR-E4301, and a dead holder's file is taken
- * over with a CR-I4301 info finding through `onStaleLock`.
+ * one GPU user across the machine, and one run per edit folder.
  *
- * Release only unlinks the file while its token still matches the token
- * this acquisition wrote, so a slow releaser can never delete a lock a
- * later run took over. A release that finds its file gone or unreadable
- * leaves the stale file for the next takeover instead of throwing over
- * an otherwise finished run.
+ * The heavy and GPU locks share one protocol with the Python tools
+ * (`cutroom_py.gpu`): a persistent lock file guarded by an OS `flock`
+ * (R5b P2 finding 2). The file is created once and never unlinked, so
+ * every contender always locks the same inode; the flock itself, not
+ * the ownership record inside the file, decides who holds the lock,
+ * and a holder that dies releases it in the kernel. Waiters poll with
+ * non-blocking flock attempts until the run signal stops them. The
+ * ownership record (pid, host, token) is diagnostic only.
+ *
+ * The per-edit run lock is TypeScript-only and refuses instead of
+ * waiting, so it keeps its exclusively created JSON record: a live
+ * holder refuses the new run with CR-E4301, a dead holder's file is
+ * taken over with a CR-I4301 info finding through `onStaleLock`, and
+ * release only unlinks while the token still matches this acquisition.
+ * No Python flock holder ever uses that path, so its unlink takeover
+ * can never orphan a flock.
  */
 export class FileLocks implements Locks {
   /** Absolute heavy lock file path. */
@@ -267,29 +297,29 @@ export class FileLocks implements Locks {
   }
 
   /**
-   * Takes the machine-wide heavy lock, waiting while a live process holds
-   * it and taking over the file a dead process left behind.
+   * Takes the machine-wide heavy lock under the shared flock protocol,
+   * waiting while any process (TypeScript or Python) holds it.
    *
    * @param signal - Aborts the wait when the run is interrupted.
    * @returns The held heavy lock.
    * @throws {CutroomError} CR-E4303 when the wait is aborted or the lock
-   *   file cannot be created.
+   *   file cannot be used.
    */
   acquireHeavy(signal: AbortSignal): Promise<LockHandle> {
-    return this.#acquire(this.#heavyLockPath, signal, true, undefined);
+    return this.#acquireFlock(this.#heavyLockPath, signal);
   }
 
   /**
-   * Takes the shared GPU lock, waiting while a live process holds it and
-   * taking over the file a dead process left behind.
+   * Takes the shared GPU lock under the unified flock protocol shared
+   * with `cutroom_py.gpu_lock`, waiting while any process holds it.
    *
    * @param signal - Aborts the wait when the run is interrupted.
    * @returns The held GPU lock.
    * @throws {CutroomError} CR-E4303 when the wait is aborted or the lock
-   *   file cannot be created.
+   *   file cannot be used.
    */
   acquireGpu(signal: AbortSignal): Promise<LockHandle> {
-    return this.#acquire(this.#gpuLockPath, signal, true, undefined);
+    return this.#acquireFlock(this.#gpuLockPath, signal);
   }
 
   /**
@@ -368,6 +398,174 @@ export class FileLocks implements Locks {
       }
       await sleep(LOCK_POLL_INTERVAL_MS);
     }
+  }
+
+  /**
+   * Takes one machine lock under the persistent-inode flock protocol:
+   * polling non-blocking flock attempts until one wins or the run
+   * signal stops the wait. The lock file is created if missing and
+   * never unlinked, so every contender locks the same inode a Python
+   * `flock` holder uses.
+   *
+   * @param lockPath - Absolute lock file path to take.
+   * @param signal - Aborts the wait when the run is interrupted.
+   * @returns The held lock handle.
+   * @throws {CutroomError} CR-E4303 when the wait is aborted or the lock
+   *   file cannot be used.
+   */
+  async #acquireFlock(lockPath: string, signal: AbortSignal): Promise<LockHandle> {
+    const ownershipToken = randomUUID();
+    try {
+      await mkdir(dirname(lockPath), { recursive: true });
+    } catch (error) {
+      throw lockIoError(`Creating the lock directory for ${lockPath} failed.`, error);
+    }
+    for (;;) {
+      throwIfSignalAborted(signal, `Waiting for the lock at ${lockPath} was aborted.`);
+      const holder = await this.#tryFlockOnce(lockPath, ownershipToken, signal);
+      if (holder !== null) {
+        return this.#flockHandleFor(lockPath, holder);
+      }
+      await sleep(LOCK_POLL_INTERVAL_MS);
+    }
+  }
+
+  /**
+   * Makes one non-blocking flock attempt on `lockPath` through the
+   * `flock(1)` utility: it exits at once when another process holds
+   * the lock (a contended attempt, reported as null), or execs the
+   * sleeper helper that writes the ownership record and reports
+   * ready on stdout. The succeeded child is the lock holder: it
+   * keeps the flock until it exits.
+   *
+   * @param lockPath - Absolute lock file path to contend for.
+   * @param ownershipToken - Token written into the ownership record.
+   * @param signal - Aborts a single attempt; the caller re-checks it.
+   * @returns The holding child process, or null when contended.
+   * @throws {CutroomError} CR-E4303 when the lock path is not a usable
+   *   file, `flock` cannot start, or an attempt never reports ready.
+   */
+  async #tryFlockOnce(
+    lockPath: string,
+    ownershipToken: string,
+    signal: AbortSignal,
+  ): Promise<ChildProcess | null> {
+    // Creating the file here (and opening it as a plain file) both
+    // guarantees the persistent inode every contender shares and
+    // turns a directory or blocked path into an immediate CR-E4303
+    // instead of an endless contended poll. Opening and closing a
+    // separate descriptor never disturbs the holder's flock.
+    try {
+      const probeHandle = await open(lockPath, 'a');
+      await probeHandle.close();
+    } catch (error) {
+      throw lockIoError(`Opening the lock file ${lockPath} failed.`, error);
+    }
+    return new Promise<ChildProcess | null>((resolveAttempt, rejectAttempt) => {
+      let settled = false;
+      const child = spawn(
+        'flock',
+        [
+          '-n',
+          lockPath,
+          process.execPath,
+          '-e',
+          FLOCK_HELPER_SOURCE,
+          '--',
+          lockPath,
+          String(process.pid),
+          hostname(),
+          ownershipToken,
+        ],
+        { stdio: ['pipe', 'pipe', 'pipe'] },
+      );
+      const attemptTimer = setTimeout(() => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        signal.removeEventListener('abort', onAttemptAbort);
+        child.kill('SIGKILL');
+        rejectAttempt(lockIoError(`Taking the lock at ${lockPath} timed out.`, undefined));
+      }, FLOCK_ATTEMPT_TIMEOUT_MS);
+      /**
+       * Settles the attempt once, cleaning up the timer and listener.
+       *
+       * @param holder - Holding child, or null when contended or aborted.
+       */
+      const settle = (holder: ChildProcess | null): void => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(attemptTimer);
+        signal.removeEventListener('abort', onAttemptAbort);
+        resolveAttempt(holder);
+      };
+      /**
+       * Aborts one attempt: the child never became the holder, so it
+       * is killed and the attempt reports contended; the caller's
+       * loop then throws the aborted-wait error.
+       */
+      const onAttemptAbort = (): void => {
+        child.kill('SIGKILL');
+        settle(null);
+      };
+      signal.addEventListener('abort', onAttemptAbort, { once: true });
+      child.stdout.on('data', () => {
+        settle(child);
+      });
+      child.on('error', (error) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(attemptTimer);
+        signal.removeEventListener('abort', onAttemptAbort);
+        rejectAttempt(lockIoError(`Starting the lock helper for ${lockPath} failed.`, error));
+      });
+      child.on('close', () => {
+        // Exiting before the ready line means the flock was held by
+        // someone else (`flock -n` exits 1 without execing the helper).
+        settle(null);
+      });
+    });
+  }
+
+  /**
+   * Builds the handle for one flock holder: releasing ends the
+   * helper's stdin and terminates it, which drops the flock in the
+   * kernel. The lock file itself is never unlinked.
+   *
+   * @param lockPath - Absolute lock file path held.
+   * @param holder - Helper child process holding the flock.
+   * @returns The held lock handle.
+   */
+  #flockHandleFor(lockPath: string, holder: ChildProcess): LockHandle {
+    let released = false;
+    return {
+      path: lockPath,
+      release: async (): Promise<void> => {
+        if (released) {
+          return;
+        }
+        released = true;
+        if (holder.exitCode !== null || holder.signalCode !== null) {
+          return;
+        }
+        await new Promise<void>((resolveRelease) => {
+          const killTimer = setTimeout(() => {
+            holder.kill('SIGKILL');
+          }, FLOCK_KILL_GRACE_MS);
+          holder.once('close', () => {
+            clearTimeout(killTimer);
+            resolveRelease();
+          });
+          holder.stdin?.end();
+          holder.kill('SIGTERM');
+        });
+      },
+    };
   }
 
   /**
