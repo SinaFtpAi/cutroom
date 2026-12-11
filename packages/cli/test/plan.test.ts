@@ -1,3 +1,4 @@
+import { mkdirSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -137,6 +138,70 @@ describe('cutroom plan', () => {
       expect(encodeFinalParams.fontsDir).toBe(join(repoRoot, 'assets', 'fonts'));
     } finally {
       removeTempDir(fixtureDir);
+    }
+  });
+
+  it('refuses a libass plan when the install fonts folder holds no fonts', async () => {
+    // Plan passes repoRoot/assets/fonts blindly today; a checkout
+    // whose setup never fetched Vazirmatn must refuse here with the
+    // setup hint instead of planning a burn that silently falls back
+    // to a system font (task P3.08 review round 2, finding 7). The
+    // fake install root symlinks the real base presets and carries
+    // an empty assets/fonts folder.
+    const fixtureDir = makeTempDir();
+    const fakeRoot = makeTempDir();
+    try {
+      symlinkSync(join(repoRoot, 'presets'), join(fakeRoot, 'presets'));
+      mkdirSync(join(fakeRoot, 'assets', 'fonts'), { recursive: true });
+      writeWorkspaceFixture(fixtureDir, {
+        presetYaml: [
+          'version: 1',
+          'extends: base/story',
+          'creator:',
+          '  id: sina',
+          'captions:',
+          '  engine: libass',
+          '  style: band',
+          '  font: Vazirmatn',
+          '  weight: 800',
+          '  words: [3, 5]',
+          '  position:',
+          '    marginV: 165',
+          '',
+        ].join('\n'),
+        editYaml: [
+          'version: 1',
+          'kind: story',
+          'preset: sina/reel',
+          'title: Libass story without fonts',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: script.yaml',
+          'takes:',
+          '  from: auto',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 3.6',
+          'export:',
+          '  - story',
+          '',
+        ].join('\n'),
+      });
+      const captured = captureCli({ cwd: fixtureDir, repoRoot: fakeRoot });
+      const exitCode = await runCli(['plan', fixtureDir, '--json'], captured.io);
+      const envelope = parseEnvelopeJson(captured.stdoutText());
+      expect(exitCode).not.toBe(0);
+      expect(envelope.ok).toBe(false);
+      const codes = envelope.findings.map((item) => item.code);
+      expect(codes).toContain('CR-E4601');
+      const fontsFinding = envelope.findings.find((item) => item.code === 'CR-E4601');
+      expect(fontsFinding?.hint ?? '').toMatch(/setup\.sh/);
+    } finally {
+      removeTempDir(fixtureDir);
+      removeTempDir(fakeRoot);
     }
   });
 

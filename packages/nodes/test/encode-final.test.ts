@@ -584,6 +584,31 @@ describe('encodeFinalNode.execute', () => {
     });
   });
 
+  it('refuses a libass burn whose fonts directory holds no font files', async () => {
+    // A fontsDir that names an empty (or missing) folder would make
+    // libass silently substitute a system font, breaking the pinned
+    // Vazirmatn look and Persian glyph coverage (constitution C3/C8):
+    // execute must refuse CR-E3003 with the setup hint instead
+    // (task P3.08 review round 2, finding 7).
+    const emptyFontsDir = join(scratchDir, 'empty-fonts');
+    mkdirSync(emptyFontsDir, { recursive: true });
+    const { ctx } = makeContext(
+      EncodeFinalParamsSchema.parse({
+        width: VIDEO_WIDTH,
+        height: VIDEO_HEIGHT,
+        captionsEngine: 'libass',
+        fontsDir: emptyFontsDir,
+      }),
+      {
+        video: fileAsset(toneVideo, 'video'),
+        captionsAss: fileAsset(captionAss, 'captions'),
+      },
+    );
+    await expect(encodeFinalNode.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3003' },
+    });
+  }, 120_000);
+
   it('refuses libass without a captionsAss input before encoding', async () => {
     const params = {
       profile: 'story' as const,

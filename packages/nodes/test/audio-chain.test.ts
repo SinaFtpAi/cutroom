@@ -13,8 +13,10 @@ import {
   AUDIO_CHAIN_MIN_TRUE_PEAK_DB,
   CutroomError,
   createClip,
+  createStack,
   createTimeline,
   createTrack,
+  createTransition,
   frameRange,
   toFrame,
 } from '@cutroom/core';
@@ -717,6 +719,100 @@ describe('deriveAudioShotsFromTimeline', () => {
     );
     expect(error.finding.code).toBe('CR-E3003');
   });
+
+  it('refuses a measured timeline at a different rate than expected', () => {
+    // Frame spans are rate-relative (task P3.08 review round 2,
+    // finding 6): silently deriving 30 fps spans for a 25 fps run
+    // would put every fade at the wrong audio time, so the mismatch
+    // refuses CR-E3003 instead of mis-tiling later.
+    const error = thrownError(() =>
+      deriveAudioShotsFromTimeline(measuredTimeline, [], { num: 25, den: 1 }),
+    );
+    expect(error.finding.code).toBe('CR-E3003');
+    // An unreduced spelling of the same speed still matches.
+    expect(deriveAudioShotsFromTimeline(measuredTimeline, [], { num: 60, den: 2 })).toEqual([
+      { startFrame: 0, endFrame: 99 },
+      { startFrame: 99, endFrame: 201 },
+    ]);
+  });
+
+  it('counts a disabled clip in the placement instead of skipping it', () => {
+    // Core placement counts disabled nodes (timeline ops `duration`):
+    // skipping the disabled L02 would pull L03 (and its shots) 60
+    // frames early and mis-place every later fade.
+    const timeline = createTimeline('cut-plan', { num: VIDEO_FPS, den: 1 }, [
+      createTrack('Video', [
+        createClip('L01', frameRange(toFrame(0), toFrame(60))),
+        createClip('L02', frameRange(toFrame(100), toFrame(160)), { enabled: false }),
+        createClip('L03', frameRange(toFrame(200), toFrame(260))),
+      ]),
+    ]);
+    expect(
+      deriveAudioShotsFromTimeline(timeline, [{ segmentId: 'L02', startFrame: 130 }]),
+    ).toEqual([
+      { startFrame: 0, endFrame: 90 },
+      { startFrame: 90, endFrame: 120 },
+      { startFrame: 120, endFrame: 180 },
+    ]);
+  });
+
+  it('lets an adjustment clip occupy its range between media clips', () => {
+    // An adjustment clip carries no measured segment span but still
+    // occupies timeline frames; L02 therefore starts at frame 90,
+    // not at frame 60 where a skipping reader would place it.
+    const timeline = createTimeline('cut-plan', { num: VIDEO_FPS, den: 1 }, [
+      createTrack('Video', [
+        createClip('L01', frameRange(toFrame(0), toFrame(60))),
+        createClip('grade-pass', frameRange(toFrame(0), toFrame(30)), { kind: 'adjustment' }),
+        createClip('L02', frameRange(toFrame(100), toFrame(160))),
+      ]),
+    ]);
+    expect(
+      deriveAudioShotsFromTimeline(timeline, [{ segmentId: 'L02', startFrame: 130 }]),
+    ).toEqual([
+      { startFrame: 0, endFrame: 60 },
+      { startFrame: 60, endFrame: 90 },
+      { startFrame: 90, endFrame: 120 },
+      { startFrame: 120, endFrame: 150 },
+    ]);
+  });
+
+  it('places clips either side of a transition contiguously', () => {
+    // A transition straddles the cut and adds no time (core
+    // placement): L02 still starts where L01 ends, so its declared
+    // shot lands at the same frame as without the transition.
+    const timeline = createTimeline('cut-plan', { num: VIDEO_FPS, den: 1 }, [
+      createTrack('Video', [
+        createClip('L01', frameRange(toFrame(0), toFrame(60))),
+        createTransition('crossfade', 'crossfade', 10, 10),
+        createClip('L02', frameRange(toFrame(100), toFrame(160))),
+      ]),
+    ]);
+    expect(
+      deriveAudioShotsFromTimeline(timeline, [{ segmentId: 'L02', startFrame: 130 }]),
+    ).toEqual([
+      { startFrame: 0, endFrame: 90 },
+      { startFrame: 90, endFrame: 120 },
+    ]);
+  });
+
+  it('reads media clips nested in a stack inside the video track', () => {
+    // A nested stack plays its tracks in sequence for placement
+    // (core `flatten`): the L02 clip inside the stack follows L01
+    // contiguously instead of vanishing from the derivation.
+    const timeline = createTimeline('cut-plan', { num: VIDEO_FPS, den: 1 }, [
+      createTrack('Video', [
+        createClip('L01', frameRange(toFrame(0), toFrame(60))),
+        createStack('nested', [createTrack('Video', [createClip('L02', frameRange(toFrame(100), toFrame(160)))])]),
+      ]),
+    ]);
+    expect(
+      deriveAudioShotsFromTimeline(timeline, [{ segmentId: 'L02', startFrame: 130 }]),
+    ).toEqual([
+      { startFrame: 0, endFrame: 90 },
+      { startFrame: 90, endFrame: 120 },
+    ]);
+  });
 });
 
 describe('audioChainNode.execute', () => {
@@ -788,6 +884,25 @@ describe('audioChainNode.execute', () => {
       }),
       { video: fileAsset(toneVideo, 'video'), timeline: fileAsset(timelinePath, 'timeline') },
     );
+    await expect(audioChainNode.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3003' },
+    });
+  }, 120_000);
+
+  it('refuses a wired timeline whose rate disagrees with the run rate', async () => {
+    // The measured timeline is written at 25 fps while the run (and
+    // the probed video) is 30 fps: deriving spans across rates would
+    // mis-place every fade, so execute refuses CR-E3003 before any
+    // ffmpeg pass (task P3.08 review round 2, finding 6).
+    const timelinePath = join(scratchDir, 'measured-timeline-rate.json');
+    const measured = createTimeline('cut-plan', { num: 25, den: 1 }, [
+      createTrack('Video', [createClip('L01', frameRange(toFrame(0), toFrame(60)))]),
+    ]);
+    writeFileSync(timelinePath, `${JSON.stringify(measured)}\n`, 'utf8');
+    const { ctx } = makeContext(AudioChainParamsSchema.parse({ declaredShots: [] }), {
+      video: fileAsset(toneVideo, 'video'),
+      timeline: fileAsset(timelinePath, 'timeline'),
+    });
     await expect(audioChainNode.execute(ctx)).rejects.toMatchObject({
       finding: { code: 'CR-E3003' },
     });

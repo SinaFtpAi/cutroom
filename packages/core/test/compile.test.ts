@@ -965,6 +965,39 @@ describe('compile declared shape choices', () => {
     });
   });
 
+  it('plans a libass story without the HyperFrames compose chain', () => {
+    // The libass burn is the only caption path that exists today
+    // (encode-final burns the ASS script), so a libass story must not
+    // plan the planned compose kinds that would stop the run with
+    // CR-E4401 before the audio chain (task P3.08 review round 2,
+    // finding 5). The hyperframes story keeps the chain (pinned by
+    // the story-min node list above).
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const captionsPreset = resolved.value.captions;
+    if (captionsPreset === undefined) {
+      throw new Error('story-min preset must carry a captions section');
+    }
+    const preset = {
+      ...resolved,
+      value: libassPresetValue(resolved, captionsPreset),
+    };
+    const plan = compile(edit, preset, {
+      editDir: '/tmp/cutroom-compile-test',
+      fontsDir: '/opt/cutroom/assets/fonts',
+    });
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(nodeIds).not.toContain('compose-layers');
+    expect(nodeIds).not.toContain('render-layer');
+    expect(nodeIds).not.toContain('composite');
+    expect(nodeIds).toContain('captions');
+    expect(nodeIds).toContain('cues');
+    expect(nodeIds).toContain('audio-chain');
+    expect(nodeIds).toContain('encode-final');
+    expect(plan.edges).toContainEqual(['cues', 'music']);
+    expect(plan.edges).toContainEqual(['sfx', 'audio-chain']);
+  });
+
   it('refuses a libass story compile with a blank fonts directory', () => {
     const edit = EditSchema.parse(storyEditData());
     const resolved = resolveExamplePreset('examples/story-min');
