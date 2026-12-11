@@ -266,6 +266,11 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Run was interrupted',
     hint: 'Run the command again; finished nodes are reused from the saved state.',
   },
+  'CR-E4307': {
+    severity: 'error',
+    title: 'Picks server port is already in use',
+    hint: 'Stop the other picks server (cutroom picks --status shows it), then run cutroom picks --open again.',
+  },
   'CR-I4301': {
     severity: 'info',
     title: 'Stale lock taken over',

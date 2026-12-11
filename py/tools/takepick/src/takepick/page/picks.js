@@ -54,7 +54,7 @@ function defaultChoice(line) {
 
 function takeMarkup(line, take, selected) {
   const value = `take-${take.n}`;
-  const badge = take.pick ? '<span class="badge">Claude\'s pick</span>' : '';
+  const badge = take.pick ? '<span class="badge">Agent\'s pick</span>' : '';
   const note = take.note ? `<p class="take-note">${escapeHtml(take.note)}</p>` : '';
   return `<div class="candidate">
     ${video(take.src, take.clip_start, `${line.id} take ${take.n}`)}
@@ -102,7 +102,7 @@ function questionMarkup(question) {
   const checked = picked.length ? picked : [question.options[0].id];
   const options = question.options
     .map((option) => {
-      const badge = option.pick ? '<span class="badge">Claude\'s pick</span>' : '';
+      const badge = option.pick ? '<span class="badge">Agent\'s pick</span>' : '';
       const note = option.note ? `<p class="help option-note">${escapeHtml(option.note)}</p>` : '';
       return `<label class="option"><input type="${type}" name="question-${question.id}" value="${escapeHtml(option.id)}"${checked.includes(option.id) ? ' checked' : ''}>${escapeHtml(option.label)}${badge}</label>${note}`;
     })
@@ -307,10 +307,16 @@ saveButton.addEventListener('click', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(choices),
     });
-    if (!response.ok)
+    if (!response.ok) {
+      // Show the server's own reason (a 400 names the wrong field) so
+      // a refused save is fixable from the page, not a bare status.
+      const detail = (await response.text().catch(() => '')).trim().replace(/\.$/, '');
       throw new Error(
-        `Save failed (${response.status}). Your choices are still on this page. Try again.`,
+        detail
+          ? `Save failed (${response.status}): ${detail}. Your choices are still on this page. Try again.`
+          : `Save failed (${response.status}). Your choices are still on this page. Try again.`,
       );
+    }
     dirty = false;
     try {
       localStorage.removeItem(draftKey);

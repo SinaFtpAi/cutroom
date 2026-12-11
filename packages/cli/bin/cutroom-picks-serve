@@ -1,0 +1,55 @@
+#!/usr/bin/env -S node --experimental-transform-types --no-warnings
+// Internal serve entry for the managed picks server (task P4.02): the
+// detached child `cutroom picks --open` spawns. This is deliberately
+// not a CLI flag: the frozen `cutroom picks [path] [--open|--read|
+// --status]` interface gains nothing, and the child is reached only
+// through this bin. The loader below mirrors bin/cutroom so workspace
+// TypeScript sources resolve without a build step.
+import { register } from 'node:module';
+
+const LOADER_SOURCE = `
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+export async function resolve(specifier, context, nextResolve) {
+  if ((specifier.startsWith('./') || specifier.startsWith('../')) && specifier.endsWith('.js')) {
+    const parentPath = context.parentURL ? fileURLToPath(context.parentURL) : process.cwd();
+    const tsPath = join(dirname(parentPath), specifier.slice(0, -3) + '.ts');
+    if (existsSync(tsPath)) {
+      return { url: pathToFileURL(tsPath).href, shortCircuit: true };
+    }
+  }
+  return nextResolve(specifier, context);
+}
+`;
+
+register(`data:text/javascript,${encodeURIComponent(LOADER_SOURCE)}`, import.meta.url);
+
+const { servePicksCommand } = await import('../src/commands/picks.ts');
+const targetPath = process.argv[2] ?? '.';
+try {
+  const outcome = await servePicksCommand(
+    { path: targetPath },
+    { cwd: process.cwd(), env: process.env, repoRoot: process.cwd() },
+  );
+  if (outcome.findings.length > 0) {
+    for (const item of outcome.findings) {
+      process.stderr.write(`${item.code}: ${item.message} ${item.hint}\n`);
+    }
+    process.exitCode = 1;
+  }
+} catch (error) {
+  const found =
+    typeof error === 'object' && error !== null && 'finding' in error
+      ? error.finding
+      : undefined;
+  if (found !== undefined && typeof found === 'object' && found !== null) {
+    process.stderr.write(
+      `${String(found.code)}: ${String(found.message)} ${String(found.hint ?? '')}\n`,
+    );
+  } else {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+  }
+  process.exitCode = 1;
+}

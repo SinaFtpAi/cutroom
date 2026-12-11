@@ -449,6 +449,22 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
     }
     const completedNodeIds = new Set<string>();
 
+    // Nodes downstream of a human gate are also revalidated on resume:
+    // the gate re-executes (above), and its new output may differ from
+    // the output the earlier downstream records were produced from.
+    // Topological order means every predecessor is classified first.
+    const gateAffectedNodeIds = new Set<string>();
+    for (const nodeId of orderedNodeIds) {
+      const kindDefinition = requiredMapValue(kindById, nodeId);
+      const predecessorIds = requiredMapValue(predecessorsById, nodeId);
+      if (
+        kindDefinition.humanGate === true ||
+        predecessorIds.some((predecessorId) => gateAffectedNodeIds.has(predecessorId))
+      ) {
+        gateAffectedNodeIds.add(nodeId);
+      }
+    }
+
     // Nodes recorded done by the earlier run are reused up
     // front, in plan order, unless forced or non-deterministic: a
     // non-deterministic kind's output hash is recorded but never reused
@@ -460,6 +476,10 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
       if (
         previousRecord?.status === 'done' &&
         kindDefinition.deterministic &&
+        // A human gate (and anything downstream of it) revalidates on
+        // every resume: its gate file may have changed since the
+        // earlier run without any input changing.
+        !gateAffectedNodeIds.has(nodeId) &&
         !forcedNodeIds.has(nodeId)
       ) {
         state.nodes[nodeId] = cloneNodeRunRecord(previousRecord);
@@ -626,6 +646,9 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
         contentStore === undefined ||
         options.noCache === true ||
         !kindDefinition.deterministic ||
+        // A human gate node's output depends on its gate file content,
+        // which no input hash covers, so it never serves from cache.
+        kindDefinition.humanGate === true ||
         forcedNodeIds.has(spec.id)
       ) {
         return null;
@@ -1000,10 +1023,17 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
           }
           const kindDefinition = requiredMapValue(kindById, nodeId);
           if (kindDefinition.humanGate === true) {
-            await transition(nodeId, 'waiting-human');
-            waitingNodeId = nodeId;
-            stopStarting = true;
-            break;
+            // The gate lifts when its file exists (the picks choices
+            // file): a resumed run then executes the gate node, while
+            // a run without the file stops here as waiting-human.
+            const gateSpec = requiredMapValue(specById, nodeId);
+            const gateFilePath = kindDefinition.humanGateFile?.(gateSpec.params);
+            if (gateFilePath === undefined || !(await pathExists(gateFilePath))) {
+              await transition(nodeId, 'waiting-human');
+              waitingNodeId = nodeId;
+              stopStarting = true;
+              break;
+            }
           }
           if (runningNodeTasks.size >= options.jobs) {
             break;

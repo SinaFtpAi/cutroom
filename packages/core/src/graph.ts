@@ -106,6 +106,15 @@ export interface NodeKind<P, O extends Record<string, PortType>> {
   deterministic: boolean;
   /** True means the run stops here until the gate's file exists. */
   humanGate?: boolean;
+  /**
+   * Resolves the file whose existence lifts a human gate, from the
+   * node params; the executor stops at the gate while it is missing
+   * and runs the node once it exists (task P4.02). Gate nodes are
+   * also excluded from the result cache and from previous-run reuse,
+   * because the gate file content can change without any input hash
+   * changing.
+   */
+  humanGateFile?(params: P): string;
   execute(ctx: NodeContext<P>): Promise<Record<keyof O, Asset>>;
 }
 

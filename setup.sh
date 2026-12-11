@@ -591,6 +591,9 @@ main() {
   log 'Installing Node dependencies: pnpm install --frozen-lockfile'
   (cd "$SCRIPT_DIR" && pnpm install --frozen-lockfile)
 
+  log 'Installing the Playwright Chromium browser for the picks e2e tests'
+  (cd "$SCRIPT_DIR" && pnpm --filter @cutroom/takes exec playwright install chromium)
+
   if [[ -f "$SCRIPT_DIR/py/pyproject.toml" ]]; then
     log 'Syncing the Python workspace: (cd py && uv sync --all-packages)'
     (cd "$SCRIPT_DIR/py" && uv sync --all-packages)
