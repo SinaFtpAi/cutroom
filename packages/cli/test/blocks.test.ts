@@ -85,10 +85,7 @@ function writeCounterBlock(workspaceDir: string): void {
   );
   writeTextFile(
     join(workspaceDir, 'blocks/series/counter/index.html'),
-    TITLE_COMPOSITION.replace('data-var-text="title"', 'data-var-text="title"').replace(
-      '</div>\n</body>',
-      '<p data-var-text="from">0</p>\n</div>\n</body>',
-    ),
+    TITLE_COMPOSITION.replace('</div>\n</body>', '<p data-var-text="from">0</p>\n</div>\n</body>'),
   );
 }
 

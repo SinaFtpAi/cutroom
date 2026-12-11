@@ -46,6 +46,12 @@ const CHILD_KILL_GRACE_MS = 5_000;
 const MAX_STDOUT_BYTES = 16 * 1024 * 1024;
 /** Stderr lines kept for failure details, matching the media spawn helper. */
 const STDERR_TAIL_LINES = 200;
+/**
+ * Characters of one unfinished stderr line kept in memory. A child that
+ * writes a huge line with no newline must not grow this process while
+ * the tail above is drained line by line.
+ */
+const MAX_STDERR_BUFFER_CHARS = 64 * 1024;
 
 /**
  * The resolved block roots for one command: the checkout built-in
@@ -58,6 +64,18 @@ interface BlockRoots {
   workspaceBlocksDir?: string;
   /** Loaded workspace, when one was found. */
   workspace?: LoadedWorkspace;
+}
+
+/**
+ * Block roots with a workspace guaranteed present, for the commands
+ * that write (`new`, `add`): carrying the guarantee in the type means
+ * those commands never need an unreachable runtime guard.
+ */
+interface BlockRootsWithWorkspace extends BlockRoots {
+  /** Absolute workspace blocks folder. */
+  workspaceBlocksDir: string;
+  /** Loaded workspace. */
+  workspace: LoadedWorkspace;
 }
 
 /**
@@ -88,6 +106,16 @@ function childEnv(context: CommandContext): Record<string, string> {
  * @param requireWorkspace - Whether a workspace must exist.
  * @returns The roots, or the findings that stopped resolution.
  */
+function resolveBlockRoots(
+  context: CommandContext,
+  requireWorkspace: true,
+):
+  | { ok: true; roots: BlockRootsWithWorkspace }
+  | { ok: false; findings: CommandOutcome['findings'] };
+function resolveBlockRoots(
+  context: CommandContext,
+  requireWorkspace: false,
+): { ok: true; roots: BlockRoots } | { ok: false; findings: CommandOutcome['findings'] };
 function resolveBlockRoots(
   context: CommandContext,
   requireWorkspace: boolean,
@@ -222,11 +250,6 @@ export function blocksNewCommand(args: { name: string }, context: CommandContext
     return { command, findings: resolvedRoots.findings };
   }
   const workspaceBlocksDir = resolvedRoots.roots.workspaceBlocksDir;
-  if (workspaceBlocksDir === undefined) {
-    // resolveBlockRoots with requireWorkspace guarantees a workspace;
-    // this guard only satisfies the type checker.
-    throw new Error('blocks new resolved without a workspace blocks folder');
-  }
   const scaffolded = scaffoldBlock(workspaceBlocksDir, args.name);
   if (!scaffolded.ok) {
     return { command, findings: scaffolded.findings };
@@ -268,9 +291,6 @@ export async function blocksAddCommand(
     return { command, findings: resolvedRoots.findings };
   }
   const workspaceBlocksDir = resolvedRoots.roots.workspaceBlocksDir;
-  if (workspaceBlocksDir === undefined) {
-    throw new Error('blocks add resolved without a workspace blocks folder');
-  }
   const added = await addRegistryBlock(workspaceBlocksDir, args.name, adder);
   if (!added.ok) {
     return { command, findings: added.findings };
@@ -314,7 +334,21 @@ interface CapturedChild {
  * Runs one command to completion capturing stdout, with a wall-clock
  * timeout and the run signal: on either, the child gets SIGTERM, then
  * SIGKILL after the grace period, so a hung HyperFrames child can
- * never hang `blocks lint` or `blocks add`.
+ * never hang `blocks lint` or `blocks add`. Every spawn through
+ * `pnpm exec hyperframes` is capped the same way: the child leads its
+ * own process group so timeouts signal the whole tree (pnpm and the
+ * HyperFrames grandchild included), stdout is capped at
+ * {@link MAX_STDOUT_BYTES} with the rest drained, and stderr keeps
+ * only its last {@link STDERR_TAIL_LINES} lines through a bounded
+ * partial-line buffer. Direct `spawn` stays justified because
+ * `hyperframes lint --json` reports findings on stdout while exiting
+ * non-zero, which the media runner drops (see {@link CapturedChild}).
+ *
+ * Size reason (quality section 1): this stays one function because
+ * spawn, timeout, abort, capture caps, and settlement are one
+ * lifecycle that must settle exactly once; splitting stream handling
+ * from the timers would thread the same settled/failure state through
+ * several closures for no clearer reading.
  *
  * @param executable - Executable name or path.
  * @param args - Arguments without the executable.
@@ -340,19 +374,41 @@ function runChildCapture(
     const stderrTail: string[] = [];
     let killTimer: ReturnType<typeof setTimeout> | undefined;
 
+    // The child leads its own process group so a timeout signals the
+    // whole tree: `pnpm exec` is only a wrapper around the real
+    // HyperFrames grandchild, and killing pnpm alone would orphan it.
     const child = spawn(executable, [...args], {
       cwd: options.cwd,
       env: options.env,
       stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true,
     });
+
+    /**
+     * Signals the child's whole process group, falling back to the
+     * child alone when the group is already gone.
+     *
+     * @param signal - Signal to send, such as `SIGTERM`.
+     */
+    const signalChildGroup = (signal: NodeJS.Signals): void => {
+      if (child.pid !== undefined) {
+        try {
+          process.kill(-child.pid, signal);
+          return;
+        } catch {
+          // The group already exited; the direct kill below is a no-op then.
+        }
+      }
+      child.kill(signal);
+    };
 
     /**
      * Stops the child: SIGTERM now, SIGKILL after the grace period.
      */
     const terminateChild = (): void => {
-      child.kill('SIGTERM');
+      signalChildGroup('SIGTERM');
       killTimer = setTimeout(() => {
-        child.kill('SIGKILL');
+        signalChildGroup('SIGKILL');
       }, CHILD_KILL_GRACE_MS);
     };
 
@@ -434,6 +490,11 @@ function runChildCapture(
         }
         stderrBuffer = stderrBuffer.slice(newlineIndex + 1);
         newlineIndex = stderrBuffer.indexOf('\n');
+      }
+      // One huge line with no newline is drained the same way stdout
+      // is: keep only the newest bounded tail, never buffer it whole.
+      if (stderrBuffer.length > MAX_STDERR_BUFFER_CHARS) {
+        stderrBuffer = stderrBuffer.slice(-MAX_STDERR_BUFFER_CHARS);
       }
     });
 
