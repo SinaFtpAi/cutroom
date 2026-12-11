@@ -46,6 +46,8 @@ export {
   transcribeNode,
 } from './transcribe.js';
 export type { TranscribeBridgeRunner, TranscribeParams } from './transcribe.js';
+// The deprecated alias stays re-exported for callers of the old name; `@deprecated` sits on its definition in bridge-helpers.ts, so this intentional re-export is the one allowed reference.
+/* eslint-disable-next-line @typescript-eslint/no-deprecated -- intentional deprecated-alias re-export */
 export { audioOperationFailure, bridgeOperationFailure } from './internal/bridge-helpers.js';
 export type { BridgeRunner } from './internal/bridge-helpers.js';
 export {

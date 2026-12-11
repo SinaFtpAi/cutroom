@@ -83,7 +83,7 @@ class GradeRequest(BaseModel):
         skin_luma_min: Lowest acceptable skin luma (0..1 display).
             Serialized as ``skinLumaMin``. The 0.15 default floor is
             calibrated on reel 11's shipped shaded-terrace face
-            (measured 0.21 to 0.27; ruling R-13), not invented: the
+            (measured 0.21 to 0.27; pending proposal R-13), not invented: the
             0.35 it replaced flagged every key frame of that reel.
         skin_luma_max: Highest acceptable skin luma. Serialized as
             ``skinLumaMax``.

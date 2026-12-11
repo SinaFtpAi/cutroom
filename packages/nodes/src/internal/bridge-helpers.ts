@@ -73,6 +73,8 @@ export function bridgeOperationFailure(message: string): CutroomError {
  * `grade` video node as well as the audio nodes, so the old
  * audio-only name misstated its scope. New code calls
  * {@link bridgeOperationFailure} directly.
+ *
+ * @deprecated Use {@link bridgeOperationFailure} instead.
  */
 export const audioOperationFailure: typeof bridgeOperationFailure = bridgeOperationFailure;
 

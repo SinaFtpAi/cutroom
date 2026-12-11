@@ -135,9 +135,10 @@ export const GradeParamsSchema = z
     // Default skin range floor 0.15: the 0.35 this replaced was set
     // before any real footage was measured, and reel 11's shipped
     // shaded-terrace face grades to 0.21 to 0.27 luma, so the old
-    // floor flagged every key frame of a finished reel (ruling R-13
-    // in plan/decisions.md). 0.15 leaves headroom under that measured
-    // face while still flagging near-black skin; presets may tighten
+    // floor flagged every key frame of a finished reel (pending
+    // proposal R-13 in plan/decisions.md, awaiting root confirmation).
+    // 0.15 leaves headroom under that measured face while still
+    // flagging near-black skin; presets may tighten
     // it per creator. The compiler mirrors this default for its
     // lone-bound check (packages/core/src/compile.ts).
     skinLumaMin: z.number().min(0).max(1).default(0.15),

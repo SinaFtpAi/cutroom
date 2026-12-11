@@ -7,7 +7,7 @@ the dimensions every other probe consumer judges (skin crops and
 the 4K thread rule) by.
 """
 
-__all__ = ["_display_rotation", "display_rotation"]
+__all__ = ["display_rotation"]
 
 
 def display_rotation(stream: dict[str, object], tags: dict[str, object]) -> int:
@@ -56,16 +56,3 @@ def display_rotation(stream: dict[str, object], tags: dict[str, object]) -> int:
             except ValueError:
                 return 0
     return 0
-
-
-def _display_rotation(stream: dict[str, object], tags: dict[str, object]) -> int:
-    """Backwards-compatible private spelling of ``display_rotation``.
-
-    Args:
-        stream: First video stream dict from ffprobe JSON.
-        tags: Merged stream and format tags, any key case.
-
-    Returns:
-        Normalised rotation in degrees, 0 when none is stored.
-    """
-    return display_rotation(stream, tags)

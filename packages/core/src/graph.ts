@@ -399,6 +399,25 @@ export function unknownNodeKindError(
 }
 
 /**
+ * Finds the first input port a kind declares as both required and
+ * optional, when there is one. Such a port would be hashed twice in
+ * a cache key but once by the executor, desyncing `explainPlan`
+ * from execution, so registration, `buildPlan` and `explainPlan`
+ * all refuse it; this one check keeps the three guards from
+ * drifting apart, while each caller builds its own error wording.
+ *
+ * @param kindDefinition - Kind whose declared ports are checked.
+ * @returns The overlapping port name, or undefined when none overlap.
+ */
+export function overlappingOptionalInputPort(
+  kindDefinition: Pick<AnyNodeKind, 'inputs' | 'optionalInputs'>,
+): string | undefined {
+  return Object.keys(kindDefinition.optionalInputs ?? {}).find(
+    (portName) => portName in kindDefinition.inputs,
+  );
+}
+
+/**
  * Builds the CR-E4204 error for a node id that is not in the plan,
  * naming the flag or option that carried it.
  *
@@ -660,9 +679,7 @@ export function buildPlan(
     // from execution. The registry refuses the overlap at
     // registration; this repeats it for custom lookups, which are
     // part of the NodeKindLookup contract.
-    const overlappingPort = Object.keys(kindDefinition.optionalInputs ?? {}).find(
-      (portName) => portName in kindDefinition.inputs,
-    );
+    const overlappingPort = overlappingOptionalInputPort(kindDefinition);
     if (overlappingPort !== undefined) {
       throw graphPlanInvalidError(
         `Kind "${spec.kind}" declares input port "${overlappingPort}" as both required and optional.`,
@@ -1236,9 +1253,7 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
     }
     // Same overlap guard as buildPlan: a hand-built plan over a
     // custom lookup must not let explainPlan hash a port twice.
-    const overlappingPort = Object.keys(kindDefinition.optionalInputs ?? {}).find(
-      (portName) => portName in kindDefinition.inputs,
-    );
+    const overlappingPort = overlappingOptionalInputPort(kindDefinition);
     if (overlappingPort !== undefined) {
       throw graphPlanInvalidError(
         `Kind "${spec.kind}" declares input port "${overlappingPort}" as both required and optional.`,

@@ -14,9 +14,9 @@ import type { GradeParams } from '../src/grade.js';
 
 /**
  * Real-world grade checks (task P4.05, `@real`) against Sina's
- * stored footage, written under ruling R-13 in
- * `plan/decisions.md` (which amends the P4.05 Done-when in
- * `plan/tasks/P4.md`).
+ * stored footage, written under pending proposal R-13 in
+ * `plan/decisions.md` (awaiting root confirmation; it would amend
+ * the P4.05 Done-when in `plan/tasks/P4.md`).
  *
  * Reel 11 (RW-3): the manifest source `YEID8520.MOV` is the reel's
  * only footage and it is bt709-tagged SDR terrace footage (sha256
@@ -40,7 +40,8 @@ import type { GradeParams } from '../src/grade.js';
  * `cut.yaml` (`person_contrast` on the person, background
  * saturation/exposure) belongs to P4.07's base render.
  *
- * Reel 15 interim diagnostic (not P4.05 acceptance, per R-13(b)):
+ * Reel 15 interim diagnostic (not P4.05 acceptance, per pending
+ * proposal R-13(b)):
  * the stored base is matte-split and warped through the kit
  * camera windows, which is P4.07's base render, not this node's
  * whole-frame grade. Measured here with a direct lanczos window
@@ -49,8 +50,8 @@ import type { GradeParams } from '../src/grade.js';
  * evaluated against the warped base at this layer. This check
  * pins the grade itself with an interim 24 dB floor per frame (a
  * wrong detection or look collapses it); the 38 dB acceptance
- * clause moved to P4.07's Done-when by R-13, where the kit warp
- * is replicated.
+ * clause is proposed for P4.07's Done-when by R-13, where the kit
+ * warp is replicated.
  * Outputs land under `~/.cache/cutroom/real/grade/` and are removed
  * after each check; fixtures are never copied into the repo.
  */
@@ -89,7 +90,7 @@ const REEL11_KEY_TIMES = [31.6, 37.84, 67.48, 109.82, 143.46];
 const REEL11_FACE_REGION = { x: 0.4, y: 0.38, width: 0.18, height: 0.12 } as const;
 /**
  * Preset skin range for reel 11 on the auto path (see header and
- * ruling R-13): the node's default range, 0.15 to 0.75. Every key
+ * pending proposal R-13): the node's default range, 0.15 to 0.75. Every key
  * clip's independently measured face luma must land inside it, and
  * the node must agree by emitting no CR-W3401.
  */
@@ -99,8 +100,8 @@ const REEL11_FACE_LUMA_MAX = 0.75;
 const REEL15_COMPARE_FRAMES = [0, 15, 30, 45, 60, 75, 90, 105, 120, 135];
 /**
  * Interim diagnostic PSNR floor per frame, NOT the P4.05 Done-when
- * acceptance bar (38 dB moved to P4.07 by ruling R-13(b);
- * resampling floor is about 26.7 dB, see header).
+ * acceptance bar (38 dB proposed for P4.07 by pending proposal
+ * R-13(b); resampling floor is about 26.7 dB, see header).
  */
 const REEL15_INTERIM_MIN_PSNR_DB = 24;
 
@@ -378,7 +379,7 @@ describe('grade node on real footage (@real)', () => {
           );
           // The Done-when clause outright: the independently
           // measured face luma sits inside the preset range
-          // (0.15 to 0.75, ruling R-13(a)).
+          // (0.15 to 0.75, pending proposal R-13(a)).
           expect(
             luma,
             `reel 11 graded face luma at ${String(startSeconds)} s: ${measured.join(', ')}`,

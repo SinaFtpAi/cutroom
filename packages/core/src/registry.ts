@@ -1,5 +1,9 @@
 import { CutroomError, finding } from './findings.js';
-import { GRAPH_PLAN_INVALID_CODE, unknownNodeKindError } from './graph.js';
+import {
+  GRAPH_PLAN_INVALID_CODE,
+  overlappingOptionalInputPort,
+  unknownNodeKindError,
+} from './graph.js';
 import type { AnyNodeKind, NodeKind, NodeKindLookup, PortType } from './graph.js';
 
 /**
@@ -97,8 +101,7 @@ export class NodeKindRegistry implements NodeKindLookup {
     // explainPlan's cache key but once in the executor's, so the two
     // would disagree about what is cached. Refusing the overlap at
     // registration keeps every lookup (registry or custom) honest.
-    const optionalPorts = Object.keys(kind.optionalInputs ?? {});
-    const overlappingPort = optionalPorts.find((portName) => portName in kind.inputs);
+    const overlappingPort = overlappingOptionalInputPort(kind);
     if (overlappingPort !== undefined) {
       throw kindRegistrationError(
         `Node kind "${kind.kind}" declares input port "${overlappingPort}" as both required and optional.`,

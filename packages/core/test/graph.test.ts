@@ -1206,4 +1206,30 @@ describe('explainPlan (P1.09)', () => {
     expect(error.finding.code).toBe('CR-E4401');
     expect(error.finding.message).toContain('no-such-kind');
   });
+
+  it('rejects a hand-built plan whose kind declares one port as both required and optional', () => {
+    // A hand-built plan never went through buildPlan or the registry,
+    // so explainPlan must repeat the overlap guard itself: without
+    // it, explainPlan would hash the port twice while the executor
+    // hashes it once, and the two cache keys would desync silently.
+    const overlappingKind = fakeNodeKind(
+      'grade',
+      { video: 'video', matte: 'matte' },
+      { graded: 'video' },
+      { optionalInputs: { matte: 'matte' } },
+    );
+    const customLookup: NodeKindLookup = {
+      get: (kindName: string) => (kindName === 'grade' ? overlappingKind : undefined),
+      list: () => [overlappingKind],
+    };
+    const plan: Plan = {
+      nodes: [{ id: 'grade-a', kind: 'grade', params: {}, inputs: { video: 'source-a' } }],
+      edges: [],
+      targets: ['grade-a'],
+    };
+    const error = catchCutroomError(() => explainPlan(plan, { registry: customLookup }));
+    expect(error.finding.code).toBe('CR-E4203');
+    expect(error.finding.message).toContain('"matte"');
+    expect(error.finding.data).toMatchObject({ node: 'grade-a', kind: 'grade', port: 'matte' });
+  });
 });
