@@ -91,3 +91,4 @@ Formats:
 - 2026-12-11T02:36+0330 REVIEW P3.08 verdict=changes findings=11 file=ember/logs/review-P3.08-r0.md
 - 2026-12-11T02:36+0330 FIX P3.08 round=1 sent=see logs/P3.08.log
 - 2026-12-11T05:09+0330 REVIEW P3.08 verdict=changes findings=7 file=ember/logs/review-P3.08-r1.md
+- 2026-12-11T05:09+0330 FIX P3.08 round=2 sent=see logs/P3.08.log
