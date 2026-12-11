@@ -1,0 +1,143 @@
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+
+import { probeMedia } from '@cutroom/media';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { runCli } from '../src/index.js';
+import {
+  makeTempDir,
+  parseEnvelopeJson,
+  pathExists,
+  removeTempDir,
+  resultRecord,
+  writeTextFile,
+  writeWorkspaceFixture,
+} from './support.js';
+
+/**
+ * The `render` command (task P3.09): renders a frame range of the
+ * final video, or the full final. Layer renders land with the
+ * HyperFrames pipeline (P5/P6), so a named layer still refuses with
+ * the planned-kind finding instead of pretending to render.
+ */
+
+/** Scratch workspace folder for the suite. */
+let workspaceDir = '';
+/** Absolute edit folder inside the scratch workspace. */
+let editDir = '';
+
+beforeAll(() => {
+  workspaceDir = makeTempDir('cutroom-render-');
+  writeWorkspaceFixture(workspaceDir);
+  editDir = workspaceDir;
+  writeTextFile(join(editDir, 'footage/fixture.mov'), 'fake');
+  const finalPath = join(editDir, 'renders/final.mp4');
+  const run = spawnSync(
+    'ffmpeg',
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=blue:size=320x240:rate=30:duration=2',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=440:sample_rate=48000:duration=2',
+      '-map',
+      '0:v',
+      '-map',
+      '1:a',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      finalPath,
+    ],
+    { encoding: 'utf8', timeout: 120_000 },
+  );
+  expect(run.status, `fixture final failed: ${run.stderr}`).toBe(0);
+}, 180_000);
+
+afterAll(() => {
+  removeTempDir(workspaceDir);
+});
+
+/**
+ * Runs the CLI in the fixture workspace, capturing stdout.
+ *
+ * @param args - Arguments after `cutroom`.
+ * @returns The exit code and everything written to stdout.
+ */
+async function runRender(args: readonly string[]): Promise<{ exitCode: number; stdout: string }> {
+  let stdout = '';
+  const exitCode = await runCli(args, {
+    writeOut: (text: string): void => {
+      stdout += text;
+    },
+    writeErr: (): void => undefined,
+    cwd: workspaceDir,
+    env: {},
+    isTTY: false,
+  });
+  return { exitCode, stdout };
+}
+
+describe('cutroom render (P3.09)', () => {
+  it('renders an exact frame range of the final', async () => {
+    const { exitCode, stdout } = await runRender([
+      'render',
+      '--json',
+      editDir,
+      '--frames',
+      '10-40',
+    ]);
+    expect(exitCode).toBe(0);
+    const result = resultRecord(parseEnvelopeJson(stdout));
+    const output = join(editDir, 'renders/render-10-40.mp4');
+    expect(result.output).toBe(output);
+    expect(pathExists(output)).toBe(true);
+    const probe = await probeMedia(output);
+    expect(Number(probe.durationFrames)).toBe(30);
+  }, 180_000);
+
+  it('renders the full final without switches', async () => {
+    const { exitCode, stdout } = await runRender(['render', '--json', editDir]);
+    expect(exitCode).toBe(0);
+    const result = resultRecord(parseEnvelopeJson(stdout));
+    expect(result.output).toBe(join(editDir, 'renders/render-full.mp4'));
+    const probe = await probeMedia(result.output as string);
+    expect(Number(probe.durationFrames)).toBe(60);
+  }, 180_000);
+
+  it('refuses a named layer render as not implemented yet', async () => {
+    const { exitCode, stdout } = await runRender([
+      'render',
+      '--json',
+      editDir,
+      '--layer',
+      'back',
+    ]);
+    expect(exitCode).toBe(1);
+    expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E4401');
+  });
+
+  it('refuses a malformed frame range as a usage error', async () => {
+    const { exitCode, stdout } = await runRender([
+      'render',
+      '--json',
+      editDir,
+      '--frames',
+      'soon-later',
+    ]);
+    expect(exitCode).toBe(2);
+    expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E8001');
+  });
+});

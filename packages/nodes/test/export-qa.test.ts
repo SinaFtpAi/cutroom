@@ -1,0 +1,214 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
+import type { Asset, Finding, NodeContext } from '@cutroom/core';
+import { CutroomError } from '@cutroom/core';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { ExportQaParamsSchema, createExportQaNode } from '../src/export-qa.js';
+import type { ExportQaBridgeRunner, ExportQaParams } from '../src/export-qa.js';
+
+/**
+ * The `export-qa` node kind (task P3.09): a thin bridge caller over the
+ * Python export_qa tool. The bridge runner is injected so the node's
+ * mapping (report stamping, finding forwarding, QA-failure reporting)
+ * is pinned without spawning Python; the real round trip is pinned by
+ * the Python tool's own tests and the bridge contract test.
+ */
+
+/** Scratch folders created by one test, removed after it. */
+const scratchDirs: string[] = [];
+
+/** Creates one empty scratch folder for assets and outputs. */
+function scratchDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'cutroom-export-qa-node-'));
+  scratchDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of scratchDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/**
+ * Builds the final video asset the node consumes.
+ *
+ * @returns A fixed video asset pointing at a real scratch file.
+ */
+function videoAsset(): Asset {
+  const dir = scratchDir();
+  const path = join(dir, 'final.mp4');
+  writeFileSync(path, 'fake video');
+  return {
+    key: 'video-key',
+    type: 'video',
+    path,
+    sha256: 'b'.repeat(64),
+    bytes: 10,
+    producedBy: { node: 'encode-final', kind: 'encode-final', kindVersion: '2', inputs: [] },
+  };
+}
+
+/**
+ * Writes one report JSON file the fake tool returns.
+ *
+ * @param dir - Folder to write the report into.
+ * @param passed - Whether the report records a pass.
+ * @returns The report file path.
+ */
+function reportFile(dir: string, passed: boolean): string {
+  const path = join(dir, 'export-qa-report.json');
+  writeFileSync(path, `${JSON.stringify({ ok: passed, checks: [] })}\n`, 'utf8');
+  return path;
+}
+
+/**
+ * Builds a fake bridge runner answering with one canned response.
+ *
+ * @param build - Builds the response from the request options.
+ * @returns The fake runner.
+ */
+function fakeRunner(
+  build: (options: RunBridgeOptions) => BridgeResponse,
+): ExportQaBridgeRunner {
+  return (options: RunBridgeOptions): Promise<BridgeResponse> => Promise.resolve(build(options));
+}
+
+/**
+ * Builds a node context with silent logs and fresh folders.
+ *
+ * @param params - Already-parsed node params.
+ * @param inputs - Input assets by port name.
+ * @returns The context plus every finding the node added.
+ */
+function makeContext(
+  params: ExportQaParams,
+  inputs: Record<string, Asset>,
+): { ctx: NodeContext<ExportQaParams>; findings: Finding[] } {
+  const dir = scratchDir();
+  const tmpDir = join(dir, 'tmp');
+  const outDir = join(dir, 'out');
+  mkdirSync(tmpDir, { recursive: true });
+  mkdirSync(outDir, { recursive: true });
+  const findings: Finding[] = [];
+  const silent = (): void => undefined;
+  const lock = (): Promise<{ path: string; release: () => Promise<void> }> =>
+    Promise.resolve({ path: 'lock', release: () => Promise.resolve() });
+  return {
+    findings,
+    ctx: {
+      params,
+      inputs,
+      tmpDir,
+      outDir,
+      rate: { num: 30, den: 1 },
+      log: { debug: silent, info: silent, warn: silent, error: silent },
+      signal: new AbortController().signal,
+      findings: {
+        add: (finding: Finding): void => {
+          findings.push(finding);
+        },
+      },
+      locks: { acquireHeavy: lock, acquireGpu: lock, acquireRunLock: lock },
+    },
+  };
+}
+
+/** Base params of the story delivery profile the compiler emits. */
+function baseParams(): ExportQaParams {
+  return ExportQaParamsSchema.parse({
+    width: 1080,
+    height: 1920,
+    fps: 30,
+    loudness: -14,
+    loudnessTolerance: 1,
+    truePeakMaxDb: -1,
+  });
+}
+
+describe('export-qa node (P3.09)', () => {
+  it('stamps the report asset the tool wrote', async () => {
+    const runner = fakeRunner((options) => ({
+      protocol: 1,
+      ok: true,
+      outputs: { report: reportFile(options.outDir, true) },
+      findings: [],
+      tool_version: '0.1.0',
+    }));
+    const { ctx, findings } = makeContext(baseParams(), { video: videoAsset() });
+    const result = await createExportQaNode(runner).execute(ctx);
+    expect(result.report.type).toBe('report');
+    expect(JSON.parse(readFileSync(result.report.path, 'utf8'))).toMatchObject({ ok: true });
+    expect(findings).toEqual([]);
+  });
+
+  it('returns the report and forwards every finding when QA fails', async () => {
+    const failure: Finding = {
+      code: 'CR-E6002',
+      severity: 'error',
+      message: 'Resolution is 640x480 (expected 1080x1920).',
+      hint: 'Re-encode the final at the delivery size.',
+      data: { check: 'resolution' },
+    };
+    const runner = fakeRunner((options) => ({
+      protocol: 1,
+      ok: false,
+      outputs: { report: reportFile(options.outDir, false) },
+      findings: [failure],
+      tool_version: '0.1.0',
+    }));
+    const { ctx, findings } = makeContext(baseParams(), { video: videoAsset() });
+    const result = await createExportQaNode(runner).execute(ctx);
+    expect(findings).toEqual([failure]);
+    expect(JSON.parse(readFileSync(result.report.path, 'utf8'))).toMatchObject({ ok: false });
+  });
+
+  it('throws when the tool reports success without a report', async () => {
+    const runner = fakeRunner(() => ({
+      protocol: 1,
+      ok: true,
+      outputs: {},
+      findings: [],
+      tool_version: '0.1.0',
+    }));
+    const { ctx } = makeContext(baseParams(), { video: videoAsset() });
+    await expect(createExportQaNode(runner).execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E2001' },
+    });
+  });
+
+  it('throws when the tool fails without a report', async () => {
+    const runner = fakeRunner(() => ({
+      protocol: 1,
+      ok: false,
+      outputs: {},
+      findings: [
+        {
+          code: 'CR-E2001',
+          severity: 'error',
+          message: 'ffprobe failed.',
+          hint: 'Check the video file.',
+        },
+      ],
+      tool_version: '0.1.0',
+    }));
+    const { ctx } = makeContext(baseParams(), { video: videoAsset() });
+    const failure = await createExportQaNode(runner)
+      .execute(ctx)
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(CutroomError);
+  });
+
+  it('refuses a run without its video input', async () => {
+    const { ctx } = makeContext(baseParams(), {});
+    await expect(
+      createExportQaNode(fakeRunner(() => {
+        throw new Error('runner must not be called');
+      })).execute(ctx),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E2001' } });
+  });
+});

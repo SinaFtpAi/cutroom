@@ -1,0 +1,185 @@
+"""Tests for the export_qa bridge tool (task P3.09).
+
+The checks run against canned ffprobe/ffmpeg output through the same
+command-runner seam the Studio tool uses, so no media program starts:
+a passing delivery profile, a wrong-size refusal, a loudness refusal
+and the missing-input refusals. One dispatch round trip pins the
+frozen bridge shape (architecture section 6).
+"""
+
+import io
+import json
+import subprocess
+from pathlib import Path
+
+from export_qa.checks import CommandRunner, ExportTarget, run_export_checks
+from export_qa.cutroom_node import ExportQaRequest, export_qa_handler
+
+from cutroom_py.node import run
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
+
+PROBE_OK = """{
+  "streams": [
+    {
+      "codec_type": "video",
+      "codec_name": "h264",
+      "width": 320,
+      "height": 240,
+      "avg_frame_rate": "30/1",
+      "pix_fmt": "yuv420p",
+      "color_primaries": "bt709",
+      "color_transfer": "bt709",
+      "color_space": "bt709",
+      "color_range": "tv"
+    },
+    {
+      "codec_type": "audio",
+      "codec_name": "aac",
+      "sample_rate": "48000",
+      "channels": 2
+    }
+  ],
+  "format": {"duration": "2.000", "format_name": "mov,mp4"}
+}"""
+
+EBUR128_OK = (
+    "[Parsed_ebur128_0 @ 0x0] Integrated loudness:\n"
+    "    I:         -14.2 LUFS\n"
+    "  True peak:\n"
+    "    Peak:       -1.8 dBFS\n"
+)
+
+EBUR128_QUIET = (
+    "[Parsed_ebur128_0 @ 0x0] Integrated loudness:\n"
+    "    I:         -20.0 LUFS\n"
+    "  True peak:\n"
+    "    Peak:       -1.8 dBFS\n"
+)
+
+
+def _fake_runner(
+    probe_json: str = PROBE_OK, loudness_stderr: str = EBUR128_OK
+) -> CommandRunner:
+    """Build a runner answering ffprobe and ffmpeg from canned text.
+
+    Args:
+        probe_json: JSON the fake ffprobe prints.
+        loudness_stderr: Stderr the fake ffmpeg loudness scan prints.
+
+    Returns:
+        A callable with the command-runner shape the checks expect.
+    """
+
+    def runner(command: list[str]) -> subprocess.CompletedProcess[str]:
+        if command[0] == "ffprobe":
+            return subprocess.CompletedProcess(command, 0, stdout=probe_json, stderr="")
+        if "ebur128" in " ".join(command):
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr=loudness_stderr)
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    return runner
+
+
+def _target() -> ExportTarget:
+    """Build the small delivery profile the canned probe matches."""
+    return ExportTarget(width=320, height=240, fps=30.0, loudness=-14.0)
+
+
+def _request(tmp_path: Path, video: Path | None) -> BridgeRequest:
+    """Build one bridge request rooted in a pytest temp directory.
+
+    Args:
+        tmp_path: Pytest temp directory for the out and tmp folders.
+        video: Video file to check, or None for a missing input.
+
+    Returns:
+        The bridge request naming the ``check`` operation.
+    """
+    inputs = {} if video is None else {"video": str(video)}
+    return BridgeRequest(
+        protocol=PROTOCOL_VERSION,
+        operation="check",
+        params={"width": 320, "height": 240, "fps": 30.0, "loudness": -14.0},
+        inputs=inputs,
+        out_dir=str(tmp_path / "out"),
+        tmp_dir=str(tmp_path / "tmp"),
+    )
+
+
+def test_checks_pass_for_the_matched_profile(tmp_path: Path) -> None:
+    """Every check passes when the probe matches the target profile.
+
+    Args:
+        tmp_path: Pytest temp directory holding the fake final.
+    """
+    video = tmp_path / "final.mp4"
+    video.write_bytes(b"fake")
+    checks = run_export_checks(video, _target(), _fake_runner())
+    assert checks
+    assert all(check.ok for check in checks)
+
+
+def test_checks_flag_a_wrong_resolution(tmp_path: Path) -> None:
+    """A 640x480 probe against a 320x240 target fails the size check.
+
+    Args:
+        tmp_path: Pytest temp directory holding the fake final.
+    """
+    video = tmp_path / "final.mp4"
+    video.write_bytes(b"fake")
+    checks = run_export_checks(
+        video, _target(), _fake_runner(probe_json=PROBE_OK.replace("320", "640"))
+    )
+    resolution = next(check for check in checks if check.name == "resolution")
+    assert resolution.ok is False
+
+
+def test_handler_reports_qa_findings_and_writes_the_report(tmp_path: Path) -> None:
+    """A loudness miss becomes a CR-E6005 finding plus a report file.
+
+    Args:
+        tmp_path: Pytest temp directory for the request folders.
+    """
+    video = tmp_path / "final.mp4"
+    video.write_bytes(b"fake")
+    params = ExportQaRequest(width=320, height=240, fps=30.0, loudness=-14.0)
+    result = export_qa_handler(
+        params, _request(tmp_path, video), runner=_fake_runner(loudness_stderr=EBUR128_QUIET)
+    )
+    assert [finding.code for finding in result.findings] == ["CR-E6005"]
+    report = json.loads(Path(result.outputs["report"]).read_text(encoding="utf-8"))
+    assert report["ok"] is False
+    assert report["errors"] == ["loudness"]
+
+
+def test_handler_refuses_a_missing_video_input(tmp_path: Path) -> None:
+    """No video input is a CR-E6000 refusal, not a crash.
+
+    Args:
+        tmp_path: Pytest temp directory for the request folders.
+    """
+    params = ExportQaRequest(width=320, height=240)
+    result = export_qa_handler(params, _request(tmp_path, None), runner=_fake_runner())
+    assert result.outputs == {}
+    assert [finding.code for finding in result.findings] == ["CR-E6000"]
+
+
+def test_run_check_round_trips_one_request_to_one_response(tmp_path: Path) -> None:
+    """Dispatch one stdin request to one stdout response with exit 0.
+
+    Args:
+        tmp_path: Pytest temp directory for the request folders.
+    """
+    video = tmp_path / "final.mp4"
+    video.write_bytes(b"fake")
+    request = _request(tmp_path, video)
+    stdin = io.StringIO(request.model_dump_json(by_alias=True))
+    stdout = io.StringIO()
+
+    code = run("check", stdin=stdin, stdout=stdout)
+
+    assert code == 0
+    response = BridgeResponse.model_validate_json(stdout.getvalue())
+    assert response.ok is True
+    assert response.outputs == {"report": str(tmp_path / "out" / "export-qa-report.json")}
+    assert (tmp_path / "out" / "export-qa-report.json").is_file()

@@ -1,0 +1,165 @@
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+
+import { probeMedia } from '@cutroom/media';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { runCli } from '../src/index.js';
+import {
+  makeTempDir,
+  parseEnvelopeJson,
+  pathExists,
+  removeTempDir,
+  resultRecord,
+  writeTextFile,
+  writeWorkspaceFixture,
+} from './support.js';
+
+/**
+ * The `stills` command (task P3.09): captures PNG stills from the
+ * rendered final at seconds, frames, cuts and anchors. The fixture is
+ * a two-second synthetic final with two declared segments, so cuts and
+ * anchors resolve on the declared timeline.
+ */
+
+/** Scratch workspace folder for the suite. */
+let workspaceDir = '';
+/** Absolute edit folder inside the scratch workspace. */
+let editDir = '';
+
+beforeAll(() => {
+  workspaceDir = makeTempDir('cutroom-stills-');
+  writeWorkspaceFixture(workspaceDir, {
+    editYaml: [
+      'version: 1',
+      'kind: story',
+      'preset: sina/reel',
+      'title: Stills fixture story',
+      'sources:',
+      '  - id: A',
+      '    path: footage/fixture.mov',
+      'script: script.yaml',
+      'segments:',
+      '  - id: L01',
+      '    source: A',
+      '    in: 0.0',
+      '    out: 1.0',
+      '  - id: L02',
+      '    source: A',
+      '    in: 1.2',
+      '    out: 2.0',
+      'markers:',
+      '  - { name: middle, at: 1.5 }',
+      'export:',
+      '  - story',
+      '',
+    ].join('\n'),
+  });
+  editDir = workspaceDir;
+  const finalPath = join(editDir, 'renders/final.mp4');
+  writeTextFile(join(editDir, 'footage/fixture.mov'), 'fake');
+  const run = spawnSync(
+    'ffmpeg',
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=blue:size=320x240:rate=30:duration=2',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=440:sample_rate=48000:duration=2',
+      '-map',
+      '0:v',
+      '-map',
+      '1:a',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      finalPath,
+    ],
+    { encoding: 'utf8', timeout: 120_000 },
+  );
+  expect(run.status, `fixture final failed: ${run.stderr}`).toBe(0);
+}, 180_000);
+
+afterAll(() => {
+  removeTempDir(workspaceDir);
+});
+
+/**
+ * Runs the CLI in the fixture workspace, capturing stdout.
+ *
+ * @param args - Arguments after `cutroom`.
+ * @returns The exit code and everything written to stdout.
+ */
+async function runStills(args: readonly string[]): Promise<{ exitCode: number; stdout: string }> {
+  let stdout = '';
+  const exitCode = await runCli(args, {
+    writeOut: (text: string): void => {
+      stdout += text;
+    },
+    writeErr: (): void => undefined,
+    cwd: workspaceDir,
+    env: {},
+    isTTY: false,
+  });
+  return { exitCode, stdout };
+}
+
+describe('cutroom stills (P3.09)', () => {
+  it('captures stills at seconds, frames, cuts and anchors', async () => {
+    const { exitCode, stdout } = await runStills([
+      'stills',
+      '--json',
+      editDir,
+      '--at',
+      '0.5',
+      '--at',
+      'f45',
+      '--at',
+      'cut',
+      '--at',
+      'anchor',
+    ]);
+    expect(exitCode).toBe(0);
+    const result = resultRecord(parseEnvelopeJson(stdout));
+    const stills = result.stills as { frame: number; path: string }[];
+    // 0.5 s = frame 15, f45 = frame 45, the cut after L01 (1.0 s of
+    // declared timeline) = frame 30, the marker at source 1.5 s sits
+    // 0.3 s into L02, whose timeline start is frame 30, so frame 39.
+    expect(stills.map((still) => still.frame)).toEqual([15, 30, 39, 45]);
+    for (const still of stills) {
+      expect(pathExists(still.path)).toBe(true);
+      const probe = await probeMedia(still.path);
+      expect(probe.width).toBe(320);
+      expect(probe.height).toBe(240);
+    }
+  }, 180_000);
+
+  it('refuses stills without --at as a usage error', async () => {
+    const { exitCode, stdout } = await runStills(['stills', '--json', editDir]);
+    expect(exitCode).toBe(2);
+    expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E8001');
+  });
+
+  it('refuses an unknown --at value', async () => {
+    const { exitCode, stdout } = await runStills(['stills', '--json', editDir, '--at', 'soon']);
+    expect(exitCode).toBe(1);
+    expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E1104');
+  });
+
+  it('refuses a frame past the end of the final', async () => {
+    const { exitCode, stdout } = await runStills(['stills', '--json', editDir, '--at', 'f600']);
+    expect(exitCode).toBe(1);
+    expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E3003');
+  });
+});

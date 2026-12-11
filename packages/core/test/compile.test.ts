@@ -9,8 +9,9 @@ import type { ZodType } from 'zod';
 
 import { EditSchema, PresetSchema, WorkspaceSchema, loadYamlWithSchema } from '@cutroom/schema';
 
-import type { Finding, Plan } from '../src/index.js';
+import type { ExternalAsset, Finding, Plan } from '../src/index.js';
 import {
+  HEAD_TRACK_ASSET_KEY,
   CutroomError,
   NodeKindRegistry,
   buildPlan,
@@ -20,6 +21,7 @@ import {
   plannedNodeKinds,
   plannedRegistry,
   resolvePreset,
+  sourceAudioAssetKey,
 } from '../src/index.js';
 
 /**
@@ -144,21 +146,34 @@ function planNode(plan: Plan, nodeId: string): Plan['nodes'][number] {
 }
 
 /**
- * The `source` external assets one plan needs, keyed and hashed the way
- * the compiler declares them, so tests can prove a compiled plan passes
- * {@link buildPlan} port validation without touching the filesystem.
+ * The external assets one compiled plan needs: every wired input asset
+ * no plan node produces (source footage, per-source audio, the punch
+ * head-track dummy), typed by the planned port that consumes it, so
+ * tests can prove a compiled plan passes {@link buildPlan} port
+ * validation without touching the filesystem.
  *
  * @param plan - Compiled plan to wire.
- * @returns External assets for its source inputs.
+ * @returns External assets for its unwired inputs.
  */
-function sourceAssetsOf(plan: Plan): { key: string; type: 'video'; sha256: string }[] {
-  return plan.nodes
-    .filter((node) => node.kind === 'ingest')
-    .map((node) => ({
-      key: node.inputs.source ?? '',
-      type: 'video' as const,
-      sha256: SHA256_A,
-    }));
+function sourceAssetsOf(plan: Plan): ExternalAsset[] {
+  const producedKeys = new Set<string>();
+  for (const node of plan.nodes) {
+    const kind = plannedRegistry.get(node.kind);
+    for (const outputPort of Object.keys(kind?.outputs ?? {})) {
+      producedKeys.add(`${node.id}:${outputPort}`);
+    }
+  }
+  const externalsByKey = new Map<string, ExternalAsset>();
+  for (const node of plan.nodes) {
+    const kind = plannedRegistry.get(node.kind);
+    for (const [portName, portType] of Object.entries(kind?.inputs ?? {})) {
+      const assetKey = node.inputs[portName] ?? '';
+      if (assetKey !== '' && !producedKeys.has(assetKey) && !externalsByKey.has(assetKey)) {
+        externalsByKey.set(assetKey, { key: assetKey, type: portType, sha256: SHA256_A });
+      }
+    }
+  }
+  return [...externalsByKey.values()];
 }
 
 /**
@@ -262,11 +277,14 @@ describe('compile examples', () => {
     expect(plan.nodes.map((node) => node.kind)).not.toContain('picks');
     expect(plan.nodes.map((node) => node.kind)).not.toContain('matte');
     expect(plan.nodes.map((node) => node.kind)).not.toContain('head-track');
-    // Per-source ingest is wired before transcription, and the single
-    // cut chain carries the whole edit afterwards.
-    expect(plan.edges).toContainEqual(['ingest:source-A', 'transcribe:source-A']);
+    // Per-source ingest feeds the cut plan directly (task P3.09 multi-
+    // input wiring): transcription and alignment run on the declared
+    // per-source audio external, and their words reach the captions
+    // node, not the cut plan.
     expect(plan.edges).toContainEqual(['transcribe:source-A', 'align:source-A']);
-    expect(plan.edges).toContainEqual(['align:source-A', 'cut-plan']);
+    expect(plan.edges).toContainEqual(['ingest:source-A', 'cut-plan']);
+    expect(plan.edges).toContainEqual(['align:source-A', 'captions']);
+    expect(plan.edges).toContainEqual(['cut-plan', 'captions']);
     expect(plan.edges).toContainEqual(['cut-plan', 'cut-reel']);
     expect(plan.edges).toContainEqual(['export-qa', 'cue-qa']);
     expect(plan.edges).toContainEqual(['cover', 'review-pack']);
@@ -317,7 +335,7 @@ describe('compile examples', () => {
     // and the cut, and between the base and the camera.
     expect(plan.edges).toContainEqual(['align:source-A', 'match-takes']);
     expect(plan.edges).toContainEqual(['match-takes', 'picks']);
-    expect(plan.edges).toContainEqual(['picks', 'cut-plan']);
+    expect(plan.edges).toContainEqual(['ingest:source-A', 'cut-plan']);
     expect(plan.edges).toContainEqual(['base', 'matte']);
     expect(plan.edges).toContainEqual(['matte', 'head-track']);
     expect(plan.edges).toContainEqual(['head-track', 'camera']);
@@ -1194,7 +1212,9 @@ describe('compile declared shape choices', () => {
     const nodeIds = plan.nodes.map((node) => node.id);
     expect(nodeIds).not.toContain('align:source-A');
     expect(nodeIds.indexOf('cut-plan')).toBe(nodeIds.indexOf('transcribe:source-A') + 1);
-    expect(plan.edges).toContainEqual(['transcribe:source-A', 'cut-plan']);
+    // With alignment off, transcription feeds the captions words port
+    // directly (task P3.09 wiring).
+    expect(planNode(plan, 'captions').inputs.words).toBe('transcribe:source-A:transcript');
   });
 
   it('keeps the align node in a reel whose preset turns alignment off', () => {
@@ -1253,8 +1273,8 @@ describe('compile declared shape choices', () => {
       'ingest:source-A',
       'ingest:source-B',
     ]);
-    expect(plan.edges).toContainEqual(['ingest:source-B', 'transcribe:source-B']);
-    expect(plan.edges).toContainEqual(['align:source-B', 'cut-plan']);
+    expect(plan.edges).toContainEqual(['transcribe:source-B', 'align:source-B']);
+    expect(plan.edges).toContainEqual(['ingest:source-A', 'cut-plan']);
   });
 });
 
@@ -1513,5 +1533,72 @@ describe('compile boundary errors', () => {
       'CR-E4601',
     );
     expect(findingError.location?.keyPath).toBe('sound.sfx[0].at.segment');
+  });
+});
+
+describe('compile multi-input wiring (P3.09)', () => {
+  it('wires the story finish kinds to the real node ports', () => {
+    const plan = compileExample('examples/story-min');
+    expect(planNode(plan, 'transcribe:source-A').inputs).toEqual({
+      audio: sourceAudioAssetKey('A'),
+    });
+    expect(planNode(plan, 'align:source-A').inputs).toEqual({
+      audio: sourceAudioAssetKey('A'),
+      transcript: 'transcribe:source-A:transcript',
+    });
+    expect(planNode(plan, 'cut-plan').inputs).toEqual({ video: 'ingest:source-A:video' });
+    expect(planNode(plan, 'punch').inputs).toEqual({
+      video: 'cut-reel:video',
+      headTrack: HEAD_TRACK_ASSET_KEY,
+    });
+    expect(planNode(plan, 'captions').inputs).toEqual({
+      words: 'align:source-A:words',
+      timeline: 'cut-plan:timeline',
+    });
+    expect(planNode(plan, 'audio-chain').inputs).toEqual({
+      video: 'sfx:video',
+      timeline: 'cut-plan:timeline',
+    });
+    expect(planNode(plan, 'encode-final').inputs).toEqual({
+      video: 'audio-chain:video',
+      captionsAss: 'captions:captionsAss',
+    });
+  });
+
+  it('emits real punch shots tiling the declared timeline with zooms', () => {
+    const plan = compileExample('examples/story-min');
+    expect(planNode(plan, 'punch').params).toMatchObject({
+      outputWidth: 1080,
+      outputHeight: 1920,
+      pixelFormat: 'yuv420p',
+      shots: [
+        { startFrame: 0, endFrame: 54, zoom: 1 },
+        { startFrame: 54, endFrame: 108, zoom: 1.08 },
+        { startFrame: 108, endFrame: 219, zoom: 1 },
+      ],
+    });
+  });
+
+  it('emits captions and export-qa params in the real node shapes', () => {
+    const plan = compileExample('examples/story-min');
+    expect(planNode(plan, 'captions').params).toMatchObject({
+      engine: 'hyperframes',
+      wordsSourceId: 'A',
+      width: 1080,
+      height: 1920,
+      marginV: 165,
+      segments: [
+        { id: 'L01', sourceId: 'A', sourceStartFrame: 0, sourceEndFrame: 108 },
+        { id: 'L02', sourceId: 'A', sourceStartFrame: 132, sourceEndFrame: 243 },
+      ],
+    });
+    expect(planNode(plan, 'export-qa').params).toEqual({
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      loudness: -14,
+      loudnessTolerance: 1,
+      truePeakMaxDb: -1,
+    });
   });
 });
