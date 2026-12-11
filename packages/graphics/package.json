@@ -7,6 +7,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
+    "build:runtime": "tsc runtime/src/index.ts --target ES2023 --module ESNext --lib ES2023 --strict --skipLibCheck --outDir runtime/dist",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
     "format:check": "prettier --check .",

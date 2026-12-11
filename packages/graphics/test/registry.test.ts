@@ -628,6 +628,103 @@ describe('lintBlock', () => {
       expect(findings[0]?.hint).toContain('doctor');
     });
   });
+
+  it('rejects a block that uses Math.random', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const composition = TITLE_COMPOSITION.replace(
+        '</body>',
+        '<script>const jitter = Math.random();</script>\n</body>',
+      );
+      writeBlock(
+        workspaceDir,
+        'series/counter',
+        scaffoldBlockManifest('series/counter'),
+        composition,
+      );
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      const findings = await lintBlock(block);
+      expect(findings).toHaveLength(1);
+      // CR-E6102 is the registered nondeterminism code (P5.02 review
+      // finding 5); CR-E6101 stays reserved for P5.03 cue variables.
+      expect(findings[0]?.code).toBe('CR-E6102');
+      expect(findings[0]?.message).toContain('uses Math.random');
+      expect(findings[0]?.message).toContain('nondeterministic');
+      expect(findings[0]?.hint).toContain('seeded');
+      expect(findings[0]?.hint).toContain('window.__CUTROOM_RUNTIME__.random(seed)()');
+      expect(findings[0]?.location?.file?.endsWith('index.html')).toBe(true);
+      expect(findings[0]?.location?.line).toBe(7);
+      expect(findings[0]?.data).toMatchObject({ block: 'series/counter', api: 'Math.random' });
+    });
+  });
+
+  it('rejects every wall-clock API in one composition at once', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const composition = TITLE_COMPOSITION.replace(
+        '</body>',
+        [
+          '<script>',
+          'const a = Date.now();',
+          'const b = new Date();',
+          'const d = Date();',
+          'const c = performance.now();',
+          '</script>',
+          '</body>',
+        ].join('\n'),
+      );
+      writeBlock(
+        workspaceDir,
+        'series/counter',
+        scaffoldBlockManifest('series/counter'),
+        composition,
+      );
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      const findings = await lintBlock(block);
+      const apis = findings.map((item) => item.data?.api);
+      expect(apis).toEqual(['Date.now', 'new Date', 'Date()', 'performance.now']);
+      expect(findings.map((item) => item.code)).toEqual([
+        'CR-E6102',
+        'CR-E6102',
+        'CR-E6102',
+        'CR-E6102',
+      ]);
+      expect(findings.map((item) => item.location?.line)).toEqual([8, 9, 10, 11]);
+    });
+  });
+
+  it('passes a block that derives values from the frame and a seeded random', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const composition = TITLE_COMPOSITION.replace(
+        '</body>',
+        [
+          '<script>',
+          'const frame = window.__CUTROOM__.frame;',
+          'const seeded = window.__CUTROOM_RUNTIME__.random(frame)();',
+          '</script>',
+          '</body>',
+        ].join('\n'),
+      );
+      writeBlock(
+        workspaceDir,
+        'series/counter',
+        scaffoldBlockManifest('series/counter'),
+        composition,
+      );
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      expect(await lintBlock(block)).toEqual([]);
+    });
+  });
 });
 
 describe('scaffoldBlock', () => {

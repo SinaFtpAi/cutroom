@@ -17,6 +17,7 @@ import type { BlockManifest, BlockVariable } from '@cutroom/schema';
 import {
   compositionDeclaredVariables,
   extractCompositionVariables,
+  findNondeterministicCompositionUses,
   invalidBlockNameFinding,
   lintManifestSemantics,
   loadBlockManifest,
@@ -46,6 +47,12 @@ import {
 /** Finding codes reused from the registry ranges (see manifest.ts). */
 const INVALID_BLOCK_NAME_CODE = 'CR-E8001';
 const INVALID_VALUE_CODE = 'CR-E1104';
+/**
+ * Finding code for a nondeterministic API in a composition
+ * (`CR-E6102`, registered by P5.02; the preceding E61xx code stays
+ * reserved for P5.03 cue-variable validation).
+ */
+const NONDETERMINISTIC_API_CODE = 'CR-E6102';
 const PATH_NOT_FOUND_CODE = 'CR-E8002';
 const FILE_IO_CODE = 'CR-E8004';
 const PROCESS_FAILED_CODE = 'CR-E2001';
@@ -426,9 +433,11 @@ function compositionPathInsideBlock(block: LoadedBlock): string | undefined {
  * variables the manifest declares (both directions, unless the
  * composition reads variables dynamically), the composition's own
  * `data-composition-variables` declarations against the manifest ids
- * when it carries declarations, and `hyperframes lint` when a runner
- * is supplied. HyperFrames findings of any severity fail the block,
- * because the task gate is a clean lint.
+ * when it carries declarations, any nondeterministic API use (task
+ * P5.02: no unseeded randomness, no wall clock), and
+ * `hyperframes lint` when a runner is supplied. HyperFrames findings
+ * of any severity fail the block, because the task gate is a clean
+ * lint.
  *
  * Size reason (quality section 1): this stays one function because its
  * steps are one ordered short-circuit flow over a single block: each
@@ -556,6 +565,20 @@ export async function lintBlock(
         );
       }
     });
+  }
+
+  // Nondeterministic APIs (Math.random, Date.now, and friends) make
+  // seeded, frame-exact rendering impossible, so each use is its own
+  // finding at its exact line; the hint names the runtime replaces.
+  for (const nondeterministicUse of findNondeterministicCompositionUses(compositionText)) {
+    findings.push(
+      finding(NONDETERMINISTIC_API_CODE, {
+        message: `Composition for block '${block.name}' uses ${nondeterministicUse.api}, which makes rendering nondeterministic.`,
+        hint: `Replace ${nondeterministicUse.api} in ${compositionFile} with a value derived from window.__CUTROOM__.frame, or with the seeded runtime stream window.__CUTROOM_RUNTIME__.random(seed)() where a pseudo-random value is needed (random(seed) returns a stream function; call it once to create the stream, or random(frame)() for one frame-pure value).`,
+        location: { file: compositionFile, line: nondeterministicUse.line },
+        data: { block: block.name, api: nondeterministicUse.api },
+      }),
+    );
   }
 
   if (runner !== undefined) {

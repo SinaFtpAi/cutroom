@@ -488,4 +488,21 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Caption override word count does not match segment word count',
     hint: 'Make the sum of word_count entries in the segment override equal the number of words in that segment.',
   },
+  // Block runtime and determinism codes (E61xx, registered by P5.02).
+  // The preceding E61xx code stays reserved for P5.03 cue variables.
+  'CR-E6102': {
+    severity: 'error',
+    title: 'Nondeterministic composition',
+    hint: 'Replace Math.random, Date.now, new Date, Date(), or performance.now in the composition with a value derived from the installed Cutroom frame, or with the seeded runtime random stream (random(seed) returns a stream function).',
+  },
+  'CR-E6103': {
+    severity: 'error',
+    title: 'Invalid runtime argument',
+    hint: 'Fix the argument named in the message to a finite, in-range value, then call the helper again.',
+  },
+  'CR-E6104': {
+    severity: 'error',
+    title: 'Runtime lookup failed',
+    hint: 'Check the data installed with installCutroomRuntime (words, markers, camera) and fix the segment id, marker name, or frame named in the message.',
+  },
 };
