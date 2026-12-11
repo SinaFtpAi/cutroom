@@ -11,3 +11,4 @@ Formats:
 - `<time> Ruling L<lane>-<n>: <what> — <why> — <cost if wrong>`
 - `<time> Proposal: <change> — <why> — affects <tasks>`
 - `<time> NOTE <anything the next session must know>`
+- 2026-12-11T12:59+0330 START P5.01 worker=ember-headless worktree=/home/sina/projects/.worktrees/cutroom/t-P5.01
