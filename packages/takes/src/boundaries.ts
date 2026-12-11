@@ -1,6 +1,10 @@
-import { ScriptFileSchema, expandScriptLines, normalizeScriptEntries } from '@cutroom/schema';
+import {
+  ScriptFileSchema,
+  expandScriptLines,
+  loadYamlWithSchema,
+  normalizeScriptEntries,
+} from '@cutroom/schema';
 import type { ScriptLine } from '@cutroom/schema';
-import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 
 import { inputError } from './finding.js';
@@ -74,35 +78,36 @@ export function parseAlignedWords(value: unknown): TimedWord[] {
 }
 
 /**
- * Reads and expands a `script.yaml` file text: YAML is parsed, the
- * entries validated against the script schema, string entries given
- * positional ids, and split parts expanded to flat picker lines.
+ * Reads and expands a `script.yaml` file text through the shared
+ * schema loader (`loadYamlWithSchema`, the same one `cutroom lint`
+ * uses), so a script fails here with the loader's file, line, column
+ * and key-path locations and unknown-key suggestions instead of a
+ * bare schema verdict; string entries are then given positional ids
+ * and split parts expanded to flat picker lines. Environment
+ * expansion is allowed nowhere in a script, matching lint.
  *
  * @param text - The script file content.
+ * @param fileName - File name recorded in loader finding locations.
  * @returns The flat script lines matching works on.
- * @throws {CutroomError} `CR-E3701` for invalid YAML or schema violations.
+ * @throws {CutroomError} `CR-E3701` for invalid YAML or schema violations,
+ *   with the loader findings (code, line, column, key path, hint) in its data.
  */
-export function parseScriptYaml(text: string): ScriptLine[] {
-  let raw: unknown;
-  try {
-    raw = parseYaml(text) as unknown;
-  } catch (error) {
-    throw inputError(
-      'The script file is not valid YAML.',
-      {
-        detail: error instanceof Error ? error.message : 'unknown error',
-      },
-      error,
-    );
-  }
-  const parsed = ScriptFileSchema.safeParse(raw);
-  if (!parsed.success) {
+export function parseScriptYaml(text: string, fileName?: string): ScriptLine[] {
+  const loaded = loadYamlWithSchema(text, ScriptFileSchema, {
+    ...(fileName !== undefined ? { file: fileName } : {}),
+    envAllowedKeyPaths: [],
+  });
+  if (!loaded.ok) {
     throw inputError('The script file does not follow the script schema.', {
-      issues: parsed.error.issues.slice(0, 5).map((issue) => ({
-        path: issue.path.join('.'),
-        message: issue.message,
+      issues: loaded.findings.slice(0, 5).map((item) => ({
+        code: item.code,
+        line: item.location.line,
+        column: item.location.column,
+        ...(item.location.keyPath !== undefined ? { keyPath: item.location.keyPath } : {}),
+        message: item.message,
+        hint: item.hint,
       })),
     });
   }
-  return expandScriptLines(normalizeScriptEntries(parsed.data));
+  return expandScriptLines(normalizeScriptEntries(loaded.data));
 }

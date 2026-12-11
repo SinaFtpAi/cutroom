@@ -25,15 +25,28 @@ import { z } from 'zod';
 /**
  * A script line id: letters and digits only, the same rule the
  * takepick file format enforces, so `3+4`, `+3` and `3+` are not ids.
+ * An unquoted numeric id (`- id: 1` in YAML) arrives as a number; like
+ * the takepick loader it is kept as its text form instead of failing,
+ * because quoting every numeric id is a trap nobody reads in errors.
  */
 export const ScriptLineIdSchema = z
-  .string()
-  .trim()
-  .regex(
-    /^[0-9A-Za-z]+$/,
-    'A script line id is letters and digits only; write merged lines as their separate part ids such as 3 and 4.',
-  )
-  .describe('Script line id: letters and digits only, such as 17a.');
+  .union([
+    z
+      .string()
+      .trim()
+      .regex(
+        /^[0-9A-Za-z]+$/,
+        'A script line id is letters and digits only; write merged lines as their separate part ids such as 3 and 4.',
+      ),
+    z
+      .number()
+      .int()
+      .nonnegative()
+      .transform((value) => String(value)),
+  ])
+  .describe(
+    'Script line id: letters and digits only, such as 17a; an unquoted number keeps its text form.',
+  );
 
 /**
  * Inferred script-line-id type.

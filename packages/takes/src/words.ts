@@ -114,33 +114,55 @@ export function effectiveTargetTokens(targetParts: readonly string[]): string[] 
 
 /**
  * Word coverage of a window: the share of the effective target tokens
- * present in the window's expanded tokens, counted as a multiset so a
- * repeated script word needs the take to say it twice.
+ * the window says in script order, measured as the longest common
+ * subsequence (LCS) between the target tokens and the window's
+ * expanded tokens flattened in spoken order. A repeated script word
+ * needs the take to say it twice, and a word said out of order cannot
+ * match backwards; spelling alternatives (the split «می» of «میلی»)
+ * are just extra tokens the subsequence may skip, so they cannot
+ * consume a later script word the way a greedy scan would.
+ *
+ * Order matters for discovery: a window straddling two takes can say
+ * the same words as a clean take with fewer unmatched words inside it
+ * (reel 15 line 2B: the window from «سرور» of one take to «سایتم» of the
+ * next), and unordered multiset coverage scores that spanning window
+ * above both clean takes, whose suppression then loses them. Counting
+ * only in-order matches drops the wrapping word, so the clean takes
+ * win. The Python bridge score keeps its unordered Ghost coverage as
+ * the authority for ordering picks; this measure only ranks discovery
+ * windows.
  *
  * @param targetParts - Script target tokens from `matchTargetTokens`.
- * @param expandedWindow - Expanded matching tokens of the window.
- * @returns The coverage share and how many target tokens matched.
+ * @param expandedWords - Per-word matching tokens of the window, in spoken order.
+ * @returns The coverage share and how many target tokens matched in order.
  */
 export function tokenCoverage(
   targetParts: readonly string[],
-  expandedWindow: readonly string[],
+  expandedWords: readonly (readonly string[])[],
 ): { coverage: number; matched: number } {
   const effectiveTarget = effectiveTargetTokens(targetParts);
   if (effectiveTarget.length === 0) {
     return { coverage: 0, matched: 0 };
   }
-  const remaining = new Map<string, number>();
-  for (const token of expandedWindow) {
-    remaining.set(token, (remaining.get(token) ?? 0) + 1);
-  }
-  let matched = 0;
-  for (const part of effectiveTarget) {
-    const left = remaining.get(part) ?? 0;
-    if (left > 0) {
-      remaining.set(part, left - 1);
-      matched += 1;
+  // LCS length with one rolling row, filled left to right: each cell
+  // reads the previous row's value above it (`diag` keeps that row's
+  // left neighbour before the cell is overwritten) and this row's left
+  // neighbour just written.
+  const row = new Uint16Array(effectiveTarget.length + 1);
+  for (const wordTokens of expandedWords) {
+    for (const token of wordTokens) {
+      let diagonal = 0;
+      for (let targetIndex = 1; targetIndex <= effectiveTarget.length; targetIndex += 1) {
+        const above = row[targetIndex] ?? 0;
+        row[targetIndex] =
+          token === effectiveTarget[targetIndex - 1]
+            ? diagonal + 1
+            : Math.max(above, row[targetIndex - 1] ?? 0);
+        diagonal = above;
+      }
     }
   }
+  const matched = row[effectiveTarget.length] ?? 0;
   return { coverage: matched / effectiveTarget.length, matched };
 }
 

@@ -1,4 +1,4 @@
-import { rescueClusterVariants } from './extension.js';
+import { rescueClusterVariants } from './cluster-rescue.js';
 import {
   acceptWindows,
   dropBurstFragments,
@@ -11,10 +11,10 @@ import type { PreparedWord } from './words.js';
 
 /**
  * Candidate discovery orchestration (task P4.01): enumerate windows
- * (`windows.ts`), accept and prune them, rescue cluster variants and
- * extend cores to utterance edges (`extension.ts`), and return the
- * survivors earliest first. Re-exports the pieces `match.ts` and
- * `untimed.ts` consume.
+ * (`windows.ts`), accept and prune them, rescue cluster variants
+ * (`cluster-rescue.ts`) and extend cores to utterance edges
+ * (`extension.ts`), and return the survivors earliest first.
+ * Re-exports the pieces `match.ts` and the untimed assignment consume.
  */
 
 export { STRONG_COVERAGE, extendCandidateSpan } from './extension.js';

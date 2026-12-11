@@ -19,6 +19,21 @@ const TAKEPICK_LINE_ID_PATTERN = /^[0-9A-Za-z]+$/;
 const MAX_TAKES_PER_LINE = 99;
 
 /**
+ * A required text field as the takepick loader reads it: the value is
+ * kept exactly as written, but blank after trimming is rejected (the
+ * loader's `Section.text` with no default). A `trim().min(1)` schema
+ * would also silently rewrite accepted values instead.
+ *
+ * @param fieldName - Field name used in the error message.
+ * @returns The string schema rejecting blank-after-trim values.
+ */
+function requiredTextField(fieldName: string) {
+  return z.string().refine((value) => value.trim().length > 0, {
+    error: `A ${fieldName} must not be blank.`,
+  });
+}
+
+/**
  * Options naming the generated takes file: the presentation fields the
  * takepick loader requires, taken from the edit and its source files.
  */
@@ -73,7 +88,7 @@ const TakesLineIdSchema = z.union([
 const TakesDocumentLineSchema = z
   .strictObject({
     id: TakesLineIdSchema,
-    script: z.string().min(1),
+    script: requiredTextField('script line'),
     optional: z.boolean().optional(),
     takes: z.array(TakesDocumentTakeSchema).max(MAX_TAKES_PER_LINE),
   })
@@ -81,29 +96,77 @@ const TakesDocumentLineSchema = z
     error: 'Only one take per line can have pick: true.',
   });
 
+/** One answer a takepick question offers, in the takepick file format. */
+const TakesDocumentOptionSchema = z.strictObject({
+  id: z.string().regex(/^[a-z0-9-]+$/),
+  label: requiredTextField('option label'),
+  note: z.string().optional(),
+  pick: z.boolean().optional(),
+});
+
+/**
+ * One question the owner answers after the lines, mirroring the
+ * loader's `_questions`: a slug id, required text, at least two
+ * options with unique ids, and at most one suggested pick unless the
+ * question allows several answers (`multi`).
+ */
+const TakesDocumentQuestionSchema = z
+  .strictObject({
+    id: z.string().regex(/^[a-z0-9-]+$/),
+    text: requiredTextField('question text'),
+    multi: z.boolean().optional(),
+    options: z.array(TakesDocumentOptionSchema).min(2),
+  })
+  .refine(
+    (question) =>
+      new Set(question.options.map((option) => option.id)).size === question.options.length,
+    {
+      error: 'Question option ids must be unique.',
+    },
+  )
+  .refine(
+    (question) =>
+      question.multi === true ||
+      question.options.filter((option) => option.pick === true).length <= 1,
+    { error: 'Only one option can have pick: true unless multi is true.' },
+  );
+
 /**
  * A validated `edit/takes.yaml` document in the takepick format. The
  * shape mirrors the Python takepick config loader field for field
- * (unique line ids, at most 99 takes per line, one pick per line), so
- * a generated file loads in the picker unchanged.
+ * (unique line ids, at most 99 takes per line, one pick per line,
+ * optional questions, `handles`/`region_pad` defaulted when absent,
+ * required text never blank), so a generated file loads in the picker
+ * unchanged, and a hand file the loader accepts parses here too.
  */
-export const TakesDocumentSchema = z.strictObject({
-  title: z.string().min(1),
-  key: z.string().regex(/^[a-z0-9-]+$/),
-  port: z.number().int().min(1024).max(65535),
-  source: z.string().min(1),
-  proxy: z.string().min(1),
-  transcript: z.string().min(1),
-  handles: z.number().nonnegative(),
-  region_pad: z.number().nonnegative(),
-  intro: z.string().min(1),
-  lines: z
-    .array(TakesDocumentLineSchema)
-    .min(1)
-    .refine((lines) => new Set(lines.map((line) => line.id)).size === lines.length, {
-      error: 'Takes line ids must be unique.',
-    }),
-});
+export const TakesDocumentSchema = z
+  .strictObject({
+    title: requiredTextField('title'),
+    key: z.string().regex(/^[a-z0-9-]+$/),
+    port: z.number().int().min(1024).max(65535),
+    source: requiredTextField('source'),
+    proxy: requiredTextField('proxy'),
+    transcript: requiredTextField('transcript'),
+    // The loader defaults these when absent (DEFAULT_HANDLES 0.4,
+    // DEFAULT_REGION_PAD 2.0 in config.py), so parsing applies the
+    // same defaults instead of rejecting a file that omits them.
+    handles: z.number().nonnegative().default(0.4),
+    region_pad: z.number().nonnegative().default(2),
+    intro: requiredTextField('intro'),
+    questions: z.array(TakesDocumentQuestionSchema).optional(),
+    lines: z
+      .array(TakesDocumentLineSchema)
+      .min(1)
+      .refine((lines) => new Set(lines.map((line) => line.id)).size === lines.length, {
+        error: 'Takes line ids must be unique.',
+      }),
+  })
+  .refine(
+    (document) =>
+      new Set((document.questions ?? []).map((question) => question.id)).size ===
+      (document.questions ?? []).length,
+    { error: 'Question ids must be unique.' },
+  );
 
 /**
  * Inferred takes-document type.

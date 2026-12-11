@@ -220,6 +220,125 @@ describe('matchScriptToWords discovery', () => {
     expect(takes.map((take) => take.start)).not.toContain(200);
   });
 
+  it('prefers the clean takes over a spanning window that wraps into the next take', () => {
+    // A window starting at «سه» in the first take and ending at «یک» of the
+    // second says the same number of script words with fewer unmatched
+    // words, so unordered coverage scores it above both clean takes and
+    // suppression drops them. Ordered coverage counts only words said in
+    // script order, so the wrapping window loses and both clean takes are
+    // candidates exactly at their spoken ranges.
+    const result = matchScriptToWords(
+      [{ id: '1', text: 'یک دو سه چهار پنج' }],
+      wordsOf(
+        ['یک', 10, 10.2],
+        ['ضایغ', 10.3, 10.5],
+        ['سه', 10.6, 10.8],
+        ['چهار', 10.9, 11.1],
+        ['پنج', 11.2, 11.4],
+        ['یک', 11.5, 11.7],
+        ['ضایغ', 11.8, 12],
+        ['سه', 12.1, 12.3],
+        ['چهار', 12.4, 12.6],
+        ['پنج', 12.7, 12.9],
+      ),
+      [],
+    );
+    expect(result.lines[0]?.takes.map((take) => [take.start, take.end])).toEqual([
+      [10, 11.4],
+      [11.5, 12.9],
+    ]);
+  });
+
+  it('does not extend an incomplete take over words claimed by another line', () => {
+    // Line 2's take says only its first two words, in the same breath as
+    // line 1's take. Extension must stop at line 1's claimed words instead
+    // of swallowing line 1's take backwards.
+    const result = matchScriptToWords(
+      [
+        { id: '1', text: 'سلام دنیا' },
+        { id: '2', text: 'خوبی چطوری هستی' },
+      ],
+      wordsOf(
+        ['سلام', 10, 10.2],
+        ['دنیا', 10.3, 10.5],
+        ['خوبی', 10.6, 10.8],
+        ['چطوری', 10.9, 11.1],
+      ),
+      [],
+    );
+    expect(result.lines[1]?.takes.map((take) => [take.start, take.end])).toEqual([[10.6, 11.1]]);
+    expect(result.lines[0]?.takes.map((take) => [take.start, take.end])).toEqual([[10, 10.5]]);
+  });
+
+  it('does not extend a take across a pause into the next take of the same line', () => {
+    // Reel 15 line 11 shape: the first take never says the opening
+    // word in full, the variant take after a 1.6 s pause opens with
+    // its prefix («alp» for «alpha», as «دیتا» stands for «دیتابیسش»
+    // there), and that prefix relation alone must not carry the
+    // first take's extension across the pause into the variant,
+    // even though the variant paraphrases the line and its core
+    // scores below the first take's. Each take stays its own
+    // candidate, exactly as spoken.
+    const result = matchScriptToWords(
+      [{ id: '1', text: 'alpha beta gamma delta epsilon zeta eta theta' }],
+      wordsOf(
+        ['beta', 10, 10.2],
+        ['gamma', 10.3, 10.5],
+        ['delta', 10.6, 10.8],
+        ['epsilon', 10.9, 11.1],
+        ['extra', 11.2, 11.4],
+        ['alp', 13, 13.2],
+        ['beta', 13.3, 13.5],
+        ['gamma', 13.6, 13.8],
+        ['delta', 13.9, 14.1],
+        ['other', 14.2, 14.4],
+      ),
+      [],
+    );
+    expect(result.lines[0]?.takes.map((take) => [take.start, take.end])).toEqual([
+      [10, 11.4],
+      [13, 14.4],
+    ]);
+  });
+
+  it('bounds Latin-driven extension to one adjacent word on each side', () => {
+    // The script opens with Next.js and closes with Django, both
+    // transliterated by the Persian ASR. Extension may reach one word to
+    // each side for the transliterations, but speech beyond them (the
+    // neighbouring words on both sides) stays outside the take even
+    // though the Latin tokens never match.
+    const result = matchScriptToWords(
+      [{ id: '1', text: 'Next.js صفحه را ساخت Django' }],
+      wordsOf(
+        ['قبل', 1.6, 1.8],
+        ['نکست', 1.9, 2.1],
+        ['صفحه', 2.2, 2.4],
+        ['را', 2.5, 2.6],
+        ['ساخت', 2.7, 2.9],
+        ['جنگو', 3, 3.2],
+        ['بعد', 3.3, 3.5],
+        ['بیشتر', 3.6, 3.8],
+      ),
+      [],
+    );
+    expect(result.lines[0]?.takes.map((take) => [take.start, take.end])).toEqual([[1.9, 3.2]]);
+  });
+
+  it('recomputes coverage over the extended span when extension adds the first word', () => {
+    // The fragment after the long pause outscores the full window (the
+    // gap penalty), so the core starts at «دو». Extension crosses the
+    // pause to «یک», and the emitted take must report the full line's
+    // coverage, not the core fragment's three quarters.
+    const result = matchScriptToWords(
+      [{ id: '1', text: 'یک دو سه چهار' }],
+      wordsOf(['یک', 10, 10.2], ['دو', 12.4, 12.6], ['سه', 12.7, 12.9], ['چهار', 13, 13.2]),
+      [],
+    );
+    const takes = result.lines[0]?.takes ?? [];
+    expect(takes.map((take) => [take.start, take.end])).toEqual([[10, 13.2]]);
+    expect(takes[0]?.coverage).toBe(1);
+  });
+
   it('caps candidates per line at the requested maximum', () => {
     const entries: [string, number, number][] = [];
     for (let index = 0; index < 12; index += 1) {
@@ -337,6 +456,21 @@ describe('words not timed (audio-level bursts)', () => {
       (lineB?.takes ?? []).filter((take) => take.wordsNotTimed).map((take) => take.start),
     ).toEqual([50]);
     expect(result.unassignedBursts).toEqual([]);
+  });
+
+  it('throws CR-E3701 for malformed speech bursts instead of dropping them silently', () => {
+    // Bursts cross the node boundary from the audio measure; a burst with
+    // impossible times is a broken input, not silence to skip (the same
+    // rule aligned words already follow in `prepareWords`).
+    for (const bursts of [
+      [{ start: 5, end: 5 }],
+      [{ start: 6, end: 5 }],
+      [{ start: -1, end: 2 }],
+      [{ start: Number.NaN, end: 2 }],
+      [{ start: 1, end: Number.POSITIVE_INFINITY }],
+    ]) {
+      expect(thrownCode(() => matchScriptToWords(script, stream, bursts))).toBe(MATCH_INPUT_CODE);
+    }
   });
 
   it('keeps the candidate cap including untimed takes, nearest first', () => {
@@ -577,6 +711,14 @@ describe('parseScriptYaml', () => {
       thrownCode(() => parseScriptYaml('- id: "1"\n  text: "x"\n- id: "1"\n  text: "y"\n')),
     ).toBe(MATCH_INPUT_CODE);
   });
+
+  it('accepts an unquoted numeric line id and rejects a blank line', () => {
+    // YAML reads `- id: 1` as a number; like the takepick loader, the
+    // script schema keeps it as the text id "1" instead of failing.
+    const lines = parseScriptYaml('- id: 1\n  text: "سلام دنیا"\n');
+    expect(lines.map((line) => line.id)).toEqual(['1']);
+    expect(thrownCode(() => parseScriptYaml('- "سلام"\n- "   "\n'))).toBe(MATCH_INPUT_CODE);
+  });
 });
 
 describe('takes document', () => {
@@ -738,6 +880,48 @@ describe('takes document', () => {
       'title: T\nkey: t-1\nport: 8779\nsource: f.mov\nproxy: p.mp4\ntranscript: t.json\nhandles: 0.4\nregion_pad: 2\nintro: Hi\nlines:\n  - id: 7\n    script: سلام\n    takes:\n      - {start: 1, end: 2}\n',
     );
     expect(document.lines[0]?.id).toBe('7');
+  });
+
+  it('mirrors the takepick loader on questions, omitted handles and blank text', () => {
+    // The Python loader accepts an optional `questions` list and defaults
+    // handles/region_pad when absent, but rejects required text that is
+    // blank after trimming; the document schema must agree both ways.
+    const withQuestions = [
+      'title: T',
+      'key: t-1',
+      'port: 8779',
+      'source: footage/f.mov',
+      'proxy: p.mp4',
+      'transcript: t.json',
+      'intro: Hi',
+      'questions:',
+      '  - id: mood',
+      '    text: کدام برداشت؟',
+      '    options:',
+      '      - {id: calm, label: آرام}',
+      '      - {id: loud, label: پر انرژی, pick: true}',
+      'lines:',
+      '  - id: "1"',
+      '    script: سلام',
+      '    takes:',
+      '      - {start: 1, end: 2}',
+      '',
+    ].join('\n');
+    const document = parseTakesYaml(withQuestions);
+    expect(document.handles).toBe(0.4);
+    expect(document.region_pad).toBe(2);
+    expect(document.questions?.[0]?.options).toHaveLength(2);
+    expect(document.questions?.[0]?.options[1]?.pick).toBe(true);
+
+    expect(
+      thrownCode(() => parseTakesYaml(withQuestions.replace('script: سلام', 'script: "   "'))),
+    ).toBe(MATCH_INPUT_CODE);
+    expect(thrownCode(() => parseTakesYaml(withQuestions.replace('title: T', 'title: "  "')))).toBe(
+      MATCH_INPUT_CODE,
+    );
+    expect(thrownCode(() => parseTakesYaml(withQuestions.replace('intro: Hi', 'intro: " "')))).toBe(
+      MATCH_INPUT_CODE,
+    );
   });
 
   it('rejects takes documents the takepick loader would refuse', () => {

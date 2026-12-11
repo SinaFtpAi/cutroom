@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -286,6 +286,9 @@ describe('match-takes node kind (P4.01)', () => {
     expect(matchTakesNode.inputs).toEqual({ words: 'words', audio: 'audio' });
     expect(matchTakesNode.outputs).toEqual({ takes: 'report', scores: 'json' });
     expect(matchTakesNode.deterministic).toBe(true);
+    // Version 2: compiler-shaped runs now fail instead of writing invented
+    // presentation defaults, so version-1 cached outputs must not be served.
+    expect(matchTakesNode.version).toBe('2');
     expect(matchTakesNode.resources).toEqual({ memoryMb: MATCH_TAKES_MEMORY_MB });
     expect(createMatchTakesNode().kind).toBe('match-takes');
   });
@@ -384,7 +387,14 @@ describe('match-takes node kind (P4.01)', () => {
     const dir = scratchDir();
     const scriptPath = join(dir, 'script.yaml');
     writeFileSync(scriptPath, '- id: "1"\n  text: "سلام دنیا"\n');
-    const params = MatchTakesParamsSchema.parse({ scriptPath });
+    const params = MatchTakesParamsSchema.parse({
+      scriptPath,
+      title: 'Reel test',
+      key: 'reel-test',
+      source: 'footage/R.MOV',
+      proxy: 'tmp/take-choice/proxy.mp4',
+      transcript: 'transcripts/R-aligned.json',
+    });
     const node = createMatchTakesNode({
       bridgeRunner: fakeBridge().runner,
       measureSpeechBursts: () => Promise.resolve([]),
@@ -521,6 +531,11 @@ describe('match-takes node kind (P4.01)', () => {
     });
     const params = MatchTakesParamsSchema.parse({
       scriptPath: join(scratchDir(), 'no-such-script.yaml'),
+      title: 'Reel test',
+      key: 'reel-test',
+      source: 'footage/R.MOV',
+      proxy: 'tmp/take-choice/proxy.mp4',
+      transcript: 'transcripts/R-aligned.json',
     });
     const { ctx } = makeContext(params, { words, audio });
     await expect(node.execute(ctx)).rejects.toMatchObject({
@@ -555,6 +570,11 @@ describe('match-takes node kind (P4.01)', () => {
         { id: '1', text: 'سلام دنیا' },
         { id: '2', text: 'خط بدون برداشت', optional: true },
       ],
+      title: 'Reel test',
+      key: 'reel-test',
+      source: 'footage/R.MOV',
+      proxy: 'tmp/take-choice/proxy.mp4',
+      transcript: 'transcripts/R-aligned.json',
     });
     const { ctx, findings, outDir } = makeContext(params, { words, audio });
     await node.execute(ctx);
@@ -564,12 +584,13 @@ describe('match-takes node kind (P4.01)', () => {
     expect(document.lines[1]?.optional).toBe(true);
   });
 
-  it('writes the documented presentation defaults for compiler-shaped params', async () => {
+  it('fails CR-E3701 naming the missing presentation fields for compiler-shaped params', async () => {
     // The compiler passes only scriptPath and takes.from today
-    // (compile.ts match-takes wiring), so the node falls back to its
-    // recorded defaults. Pinning them here makes the interim
-    // contract explicit until Lane A wires the presentation fields
-    // through (see the TODO in match-takes.ts).
+    // (compile.ts match-takes wiring). The node must refuse instead of
+    // inventing a title, key, source and transcript that collide across
+    // reels and point the picker at the wrong files; the refusal happens
+    // before the bridge runs and writes nothing, so no wrong takes.yaml
+    // can be cached and served later.
     const { words, audio } = inputAssets();
     const dir = scratchDir();
     const scriptPath = join(dir, 'script.yaml');
@@ -578,21 +599,22 @@ describe('match-takes node kind (P4.01)', () => {
       scriptPath,
       takes: { from: 'auto' },
     });
+    const fake = fakeBridge();
     const node = createMatchTakesNode({
-      bridgeRunner: fakeBridge().runner,
+      bridgeRunner: fake.runner,
       measureSpeechBursts: () => Promise.resolve([]),
     });
     const { ctx, outDir } = makeContext(params, { words, audio });
-    await node.execute(ctx);
-    const document = parseTakesYaml(readFileSync(join(outDir, 'takes.yaml'), 'utf8'));
-    expect(document).toMatchObject({
-      title: 'Takes',
-      key: 'takes',
-      port: 8768,
-      source: 'R15.wav',
-      proxy: 'tmp/take-choice/proxy.mp4',
-      transcript: 'words.json',
+    await expect(node.execute(ctx)).rejects.toMatchObject({
+      finding: {
+        code: 'CR-E3701',
+        data: {
+          missing: ['title', 'key', 'source', 'proxy', 'transcript'],
+        },
+      },
     });
+    expect(fake.captured).toBeNull();
+    expect(existsSync(join(outDir, 'takes.yaml'))).toBe(false);
   });
 });
 

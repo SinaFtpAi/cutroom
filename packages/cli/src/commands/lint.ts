@@ -3,7 +3,13 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 
 import { CutroomError, compile, finding } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
-import { EditSchema, PresetSchema, SegmentSchema, loadYamlWithSchema } from '@cutroom/schema';
+import {
+  EditSchema,
+  PresetSchema,
+  ScriptFileSchema,
+  SegmentSchema,
+  loadYamlWithSchema,
+} from '@cutroom/schema';
 import type { Edit } from '@cutroom/schema';
 import { z } from 'zod';
 
@@ -23,9 +29,6 @@ import type { LoadedWorkspace } from './preset.js';
 const PATH_NOT_FOUND_CODE = 'CR-E8002';
 /** Finding code for a file lint cannot classify. */
 const INVALID_VALUE_CODE = 'CR-E1104';
-
-/** Script files hold one spoken line per entry. */
-const ScriptLinesSchema = z.array(z.string());
 
 /** External segment files hold a list of segments (architecture 3.3). */
 const SegmentsFileSchema = z.array(SegmentSchema);
@@ -170,7 +173,11 @@ function walkFiles(dir: string, excludedDirs: ReadonlySet<string>): string[] {
 }
 
 /**
- * Validates one `script.yaml` (a list of spoken lines) into the lint state.
+ * Validates one `script.yaml` against the canonical script schema —
+ * the same `ScriptFileSchema` the match-takes node parses with, so a
+ * script lint accepts (object lines with ids and split parts) is the
+ * script matching accepts, and a blank line fails here, not midway
+ * through a run.
  *
  * @param scriptFile - Absolute script path.
  * @param context - Run context (environment for the loader).
@@ -183,7 +190,7 @@ function lintScriptFile(scriptFile: string, context: CommandContext, state: Lint
     state.findings.push(...readResult.findings);
     return;
   }
-  const loaded = loadYamlWithSchema(readResult.text, ScriptLinesSchema, {
+  const loaded = loadYamlWithSchema(readResult.text, ScriptFileSchema, {
     file: scriptFile,
     env: context.env,
     envAllowedKeyPaths: [],

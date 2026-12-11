@@ -4,7 +4,8 @@ import { discoverLineCandidates, extendCandidateSpan } from './discovery.js';
 import type { WindowCandidate } from './discovery.js';
 import { inputError } from './finding.js';
 import { matchTargetTokens } from './tokens.js';
-import { assignUntimedRanges, untimedRangesFromBursts } from './untimed.js';
+import { assignUntimedRanges } from './untimed-assign.js';
+import { untimedRangesFromBursts } from './untimed.js';
 import { prepareWords } from './words.js';
 import { roundSeconds } from './types.js';
 import type {
@@ -35,10 +36,10 @@ import type {
  * The work lives in focused modules behind this package's public
  * exports: `tokens.ts` (word forms), `words.ts` (prepared words and
  * measures), `discovery.ts` (window search), `untimed.ts` (audio-level
- * ranges and assignment), `document.ts` (the takes file) and
- * `boundaries.ts` (script and transcript files). This module
- * orchestrates discovery and untimed assignment and applies bridge
- * scores.
+ * ranges), `untimed-assign.ts` (range assignment), `document.ts` (the
+ * takes file) and `boundaries.ts` (script and transcript files). This
+ * module orchestrates discovery and untimed assignment and applies
+ * bridge scores.
  */
 
 /** Default candidates kept per line. Reel 15's hand file has at most
@@ -92,14 +93,42 @@ export function matchScriptToWords(
   const coresPerLine: WindowCandidate[][] = lines.map((line) =>
     discoverLineCandidates(matchTargetTokens(line.text), preparedWords, maxCandidates, minCoverage),
   );
+  // Every core word is claimed before any extension runs, so extending
+  // one take stops at the first word of another take (or of a
+  // neighbouring line said in the same breath) instead of swallowing it.
+  // The claim carries the claiming core itself: discovery also accepts
+  // weak spurious windows from neighbouring lines' speech (a line-3
+  // window over line 2's words on reel 15), and a word claimed only by
+  // such a window must not block a stronger take's extension; see
+  // `extension.ts` for how the claiming core's edges are used.
+  const claimedWordCores = new Map<number, WindowCandidate>();
+  for (const cores of coresPerLine) {
+    for (const core of cores) {
+      for (let index = core.startWord; index <= core.endWord; index += 1) {
+        const claimed = claimedWordCores.get(index);
+        if (claimed === undefined || core.coverage > claimed.coverage) {
+          claimedWordCores.set(index, core);
+        }
+      }
+    }
+  }
   // Phase two: extend each core to its utterance edges over unclaimed
-  // words, then drop duplicates two cores converge to.
+  // words, then drop duplicates two cores converge to. Each core also
+  // carries its own line's cores, so a weaker variant attempt of the
+  // same line (a paraphrase scores low for its own script) still
+  // stops a neighbouring take's extension at its edge and its burst.
   const matchedLines: MatchedLine[] = lines.map((line, lineIndex) => {
     const targetParts = matchTargetTokens(line.text);
     const takes: MatchedTake[] = [];
     const seenSpans = new Set<string>();
     for (const core of coresPerLine[lineIndex] ?? []) {
-      const extended = extendCandidateSpan(core, targetParts, preparedWords);
+      const extended = extendCandidateSpan(
+        core,
+        targetParts,
+        preparedWords,
+        claimedWordCores,
+        coresPerLine[lineIndex] ?? [],
+      );
       const spanKey = `${String(extended.startWord)}-${String(extended.endWord)}`;
       if (seenSpans.has(spanKey)) {
         continue;

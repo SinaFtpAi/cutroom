@@ -140,6 +140,56 @@ export function matchTargetTokens(text: string): string[] {
 }
 
 /**
+ * Persian words for whole numbers the ASR may write as digits instead
+ * (reel 15 line 14b says «14» where the script writes «چهارده»): the
+ * closed small-number vocabulary, 0 to 20 and the round tens. Composite
+ * numbers (21, 1400) are several spoken words and stay unmatched here;
+ * they are related to their script words only through the tokens
+ * themselves when the script also writes digits.
+ */
+const PERSIAN_NUMBER_WORDS: Readonly<Record<string, string>> = {
+  '0': 'صفر',
+  '1': 'یک',
+  '2': 'دو',
+  '3': 'سه',
+  '4': 'چهار',
+  '5': 'پنج',
+  '6': 'شش',
+  '7': 'هفت',
+  '8': 'هشت',
+  '9': 'نه',
+  '10': 'ده',
+  '11': 'یازده',
+  '12': 'دوازده',
+  '13': 'سیزده',
+  '14': 'چهارده',
+  '15': 'پانزده',
+  '16': 'شانزده',
+  '17': 'هفده',
+  '18': 'هجده',
+  '19': 'نوزده',
+  '20': 'بیست',
+  '30': 'سی',
+  '40': 'چهل',
+  '50': 'پنجاه',
+  '60': 'شصت',
+  '70': 'هفتاد',
+  '80': 'هشتاد',
+  '90': 'نود',
+};
+
+/**
+ * The Persian word for a digit token, when the token is a whole number
+ * in the small-number vocabulary above.
+ *
+ * @param token - One matching token (digits already folded to ASCII).
+ * @returns The Persian number word, or undefined for other tokens.
+ */
+export function persianNumberWord(token: string): string | undefined {
+  return PERSIAN_NUMBER_WORDS[token];
+}
+
+/**
  * Whether a token is mostly Latin letters. Persian ASR (Taraneh)
  * transcribes Latin proper nouns (Next.js, Django, Postgres) in Persian
  * script, so script Latin tokens can never match a transcript token;

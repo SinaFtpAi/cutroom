@@ -46,6 +46,18 @@ describe('ScriptFileSchema (P4.01)', () => {
     expect(Object.hasOwn(lines[2] ?? {}, 'parts')).toBe(false);
   });
 
+  it('accepts a numeric line id like the takepick loader does', () => {
+    // YAML reads an unquoted `- id: 1` as a number; the schema keeps it as
+    // the text id "1" (whole, nonnegative numbers only) instead of
+    // failing with a generic type error.
+    expect(ScriptLineIdSchema.parse(1)).toBe('1');
+    expect(ScriptLineIdSchema.parse(0)).toBe('0');
+    expect(() => ScriptLineIdSchema.parse(-1)).toThrow();
+    expect(() => ScriptLineIdSchema.parse(1.5)).toThrow();
+    const parsed = ScriptFileSchema.parse([{ id: 7, text: 'هفتمین خط' }]);
+    expect(normalizeScriptEntries(parsed)[0]).toEqual({ id: '7', text: 'هفتمین خط' });
+  });
+
   it('rejects a merged line id such as 3+4: merged lines are two entries', () => {
     // The takepick loader accepts letters and digits only, so a merged
     // pair the creator says in one breath is two script entries (3

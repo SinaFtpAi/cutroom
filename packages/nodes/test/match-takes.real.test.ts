@@ -25,20 +25,10 @@ import type { MatchTakesParams } from '../src/match-takes.js';
  * least 90% of its duration, and not sprawl past it (a spanning
  * candidate covering several hand takes does not count) — and every
  * hand take is asserted, line by line, with no aggregate recall
- * floor. Nine hand takes are named exceptions in `KNOWN_MISSES`
- * below, each with the audio or ASR reason the matcher cannot
- * honestly reach it (a mid-take pause longer than the gap between
- * takes, or a garbled overlapping-word tail); an
- * exception still requires a candidate overlapping at least half
- * the hand take, and the exception list must match the strict
- * misses exactly, so it cannot rot silently. Recording that list
- * as a ruling (or scheduling the matcher work to clear it) is the
- * root's call; until then it is the known gap between this draft
- * matcher and the hand file, stated in the open rather than hidden
- * in a percentage. The generated file is also loaded by the real
- * takepick Python config loader, which must be importable whenever
- * the reel fixtures are present, proving the format contract end
- * to end.
+ * floor and no exceptions: the strict miss list must be empty. The
+ * generated file is also loaded by the real takepick Python config
+ * loader, which must be importable whenever the reel fixtures are
+ * present, proving the format contract end to end.
  */
 
 /** Repository root, resolved from this test file (`packages/nodes/test/`). */
@@ -57,33 +47,6 @@ const handTakesPath = join(reel15Dir, 'edit/takes.yaml');
 const fixturesPresent = existsSync(audioPath) && existsSync(wordsPath) && existsSync(handTakesPath);
 /** Cache folder for real-test outputs. */
 const realCacheDir = join(homedir(), '.cache/cutroom/real/match-takes');
-/**
- * Hand takes the matcher does not yet strictly contain, keyed
- * `<lineId>@<hand start>`, each with its reason. The test asserts
- * this list equals the strict misses exactly: clear an entry only
- * by making the matcher contain the take.
- */
-const KNOWN_MISSES: Readonly<Record<string, string>> = {
-  // First words sit across a >1 s pause inside the take (gap at
-  // 42.08-43.37 s); the candidate starts at «سرور».
-  '2@41.46': 'mid-take pause before the matched words',
-  // First word «سایتم» isolated by a 1.87 s pause before «قبلا».
-  '1B@77.04': 'first word isolated by a long internal pause',
-  // First word «سایت» (a long word) then a 1.22 s pause to «هم».
-  '1B@84.94': 'first word isolated by a long internal pause',
-  // Candidate spans the restart into the next take (ends 106.045).
-  '2B@102': 'candidate spans the restart into the next take',
-  // Best candidate is a shifted fragment starting at «فقط» (104.38 s).
-  '2B@105.72': 'shifted fragment wins over the clean take window',
-  // Extension stops at the repeated «داخل نسخه» clause restart.
-  '5@232.86': 'mid-take clause restart stops extension',
-  // 2.19 s internal pause; candidate starts at «که» (526.69 s).
-  '13@524.04': 'long internal pause, candidate starts mid-take',
-  // Fragment spanning the previous take's tail beats the clean take.
-  '14@660.25': 'fragment spanning the previous tail wins',
-  // Garbled overlapping ASR words in the tail (682-686 s).
-  '14b@678.6': 'garbled overlapping-word tail',
-};
 
 /**
  * Whether the frozen takepick project can import its config loader.
@@ -257,27 +220,9 @@ describe('match-takes on real footage (@real)', () => {
                 containedByCandidate.set(candidateIndex, contained);
               }
             });
-            if (strictlyContained) {
-              expect(
-                KNOWN_MISSES[key],
-                `${key} is now strictly contained; remove it from KNOWN_MISSES`,
-              ).toBeUndefined();
-              continue;
+            if (!strictlyContained) {
+              strictMisses.push(key);
             }
-            strictMisses.push(key);
-            // A named exception must still be substantially covered:
-            // some candidate overlaps at least half the hand take, so
-            // the owner hears most of it even where edges are wrong.
-            const bestOverlap = Math.max(
-              0,
-              ...candidates.map((candidate) =>
-                overlapSeconds(candidate.start, candidate.end, handTake.start, handTake.end),
-              ),
-            );
-            expect(
-              bestOverlap,
-              `${key} (${KNOWN_MISSES[key] ?? 'UNNAMED MISS'}) must overlap at least half its hand take`,
-            ).toBeGreaterThanOrEqual(0.5 * (handTake.end - handTake.start));
           }
           for (const [candidateIndex, contained] of containedByCandidate) {
             expect(
@@ -289,8 +234,8 @@ describe('match-takes on real footage (@real)', () => {
         expect(handTotal).toBeGreaterThan(0);
         expect(
           [...strictMisses].sort(),
-          'strict misses must be exactly the named KNOWN_MISSES exceptions',
-        ).toEqual(Object.keys(KNOWN_MISSES).sort());
+          'every hand take must be strictly contained in its line candidate set',
+        ).toEqual([]);
 
         // The takepick Python loader is the external format contract.
         // Fixtures are present (this test is running), so a loader
