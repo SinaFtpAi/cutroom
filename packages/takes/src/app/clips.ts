@@ -151,7 +151,7 @@ export function createPicksCommandRunner(
     // (CR-E4306) stay distinguishable after the runner maps both to
     // a plain process failure.
     const controller = new AbortController();
-    let timedOut = false;
+    const timeoutState = { timedOut: false };
     const onCallerAbort = (): void => {
       controller.abort(signal?.reason);
     };
@@ -161,7 +161,7 @@ export function createPicksCommandRunner(
       signal?.addEventListener('abort', onCallerAbort, { once: true });
     }
     const timer = setTimeout(() => {
-      timedOut = true;
+      timeoutState.timedOut = true;
       controller.abort(new Error('picker command timed out'));
     }, timeoutMs);
     try {
@@ -174,7 +174,7 @@ export function createPicksCommandRunner(
       if (signal?.aborted === true) {
         throw runnerFailureError(program, '', error, 'interrupted');
       }
-      if (timedOut) {
+      if (timeoutState.timedOut) {
         throw runnerFailureError(program, mediaStderrDetail(error), error, 'timeout');
       }
       // A memory-cap death (CR-E9101) keeps the media runner's own

@@ -256,8 +256,8 @@ async function serveMode(
   // the instance id ties the state record and /health to this owner.
   const lockHolder: { value: PicksServerLock | undefined } = { value: undefined };
   const envInstanceId = process.env[PICKS_SERVER_INSTANCE_ENV];
-  let instanceId = envInstanceId;
-  if (instanceId === undefined) {
+  let instanceId = envInstanceId ?? '';
+  if (instanceId === '') {
     const acquireLock =
       deps.acquireServerLock ??
       ((reelDir: string, lockSignal: AbortSignal | undefined) =>
@@ -287,7 +287,7 @@ async function serveMode(
           choicesPath: paths.choicesPath,
           takesHash: hashTakesDocumentText(text),
           starting: true,
-          ...(instanceId === undefined ? {} : { instanceId }),
+          instanceId,
         });
         startingState.written = true;
       },
@@ -344,7 +344,7 @@ async function serveMode(
       choicesPath: paths.choicesPath,
       port: document.port,
       takesHash,
-      ...(instanceId === undefined ? {} : { instanceId }),
+      instanceId,
     });
     await writeServerState(paths.reelDir, {
       pid: process.pid,
@@ -353,7 +353,7 @@ async function serveMode(
       takesPath: paths.takesPath,
       choicesPath: paths.choicesPath,
       takesHash,
-      ...(instanceId === undefined ? {} : { instanceId }),
+      instanceId,
     });
     // Startup is complete and recorded: hand ownership back so a
     // concurrent --open can inspect and reuse this ready server
