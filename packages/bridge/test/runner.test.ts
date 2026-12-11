@@ -497,12 +497,15 @@ describe('runBridgeNode with fake tools', () => {
   it('maps a timeout to CR-E2002', async () => {
     const command = writeFakeTool('hang', { hang: true, stderrLines: ['still running'] });
 
+    // 1000 ms, not 120: under full-suite parallel load the fake's
+    // Node startup alone can exceed a 120 ms timeout before its
+    // first stderr line lands, which would lose the tail assertion.
     const error = await captureCutroomError(
-      runBridgeNode(fakeOptions(command, { timeoutMs: 120, killGraceMs: 60 })),
+      runBridgeNode(fakeOptions(command, { timeoutMs: 1000, killGraceMs: 60 })),
     );
 
     expect(error.finding.code).toBe('CR-E2002');
-    expect(error.finding.data?.timeoutMs).toBe(120);
+    expect(error.finding.data?.timeoutMs).toBe(1000);
     expect(error.finding.data?.stderrTail).toEqual(['still running']);
   });
 

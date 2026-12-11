@@ -131,7 +131,9 @@ describe('spawnCaptured', () => {
       [`process.on('SIGTERM', () => {});`, `setInterval(() => {}, 1000);`].join('\n'),
     );
 
-    const outcome = await spawnCaptured(command, baseOptions({ timeoutMs: 100 }));
+    // 1000 ms so the fake's SIGTERM handler is installed before the
+    // timeout under full-suite parallel load.
+    const outcome = await spawnCaptured(command, baseOptions({ timeoutMs: 1000 }));
 
     expect(outcome.timedOut).toBe(true);
     expect(outcome.signal).toBe('SIGKILL');
