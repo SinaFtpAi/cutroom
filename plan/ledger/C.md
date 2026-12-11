@@ -20,3 +20,4 @@ Formats:
 - 2026-12-11T20:54+0330 REVIEW P5.01 verdict=approve findings=12 file=ember/logs/review-P5.01-r0.md
 - 2026-12-11T21:00+0330 DONE P5.01 merge=7b88f49 tests="COVERAGE_ENFORCE=1 BRIDGE_COVERAGE_ENFORCE=1 bash scripts/ci.sh" -> pass (root-verified, Ember tree)
 - 2026-12-11T21:03+0330 START P5.02 worker=ember-headless worktree=/home/sina/projects/.worktrees/cutroom/t-P5.02
+- 2026-12-11T21:03+0330 START P5.11 worker=ember-headless worktree=/home/sina/projects/.worktrees/cutroom/t-P5.11
