@@ -3,10 +3,8 @@ import type { Asset, FindingSink, Logger, NodeContext, NodeKind } from '@cutroom
 import { z } from 'zod';
 
 import type { BridgeRunner } from './internal/bridge-helpers.js';
-import {
-  bridgeOperationFailure,
-  runSingleOutputBridgeOperation,
-} from './internal/bridge-helpers.js';
+import { bridgeOperationFailure } from './internal/bridge-helpers.js';
+import { runSingleOutputBridgeOperation } from './internal/single-output.js';
 
 /**
  * Params of the `voice-clean` node kind, validated at the boundary

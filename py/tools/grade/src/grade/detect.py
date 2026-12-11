@@ -48,6 +48,11 @@ def expected_transform(
         The transform description grade_check printed for the file.
     """
     tag_blob = " ".join(f"{key}={value}" for key, value in tags.items()).lower()
+    # Separator-stripped copy, as in detect_input_colour: a hyphenated
+    # "S-Log3" or "V-Log" tag must still read as a bare log hint here,
+    # or the check report would call a bt709 log file plain Rec.709
+    # while detection rejects it (review P4.05 finding 6).
+    compact_blob = "".join(character for character in tag_blob if character.isalnum())
     if transfer == "arib-std-b67":
         return (
             "HLG (BT.2100 arib-std-b67): linearize HLG OETF and tone-map "
@@ -56,7 +61,7 @@ def expected_transform(
     if transfer == "smpte2084":
         return "PQ (BT.2100 smpte2084): linearize PQ EOTF and tone-map to BT.709 tv"
     log_hint = (
-        "apple log" in tag_blob or "slog" in tag_blob or "vlog" in tag_blob
+        "apple log" in tag_blob or "slog" in compact_blob or "vlog" in compact_blob
         or "log" in transfer.lower()
     )
     if log_hint:

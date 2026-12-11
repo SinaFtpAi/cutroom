@@ -1090,6 +1090,30 @@ describe('explainPlan (P1.09)', () => {
     expect(wiredAgain.decision).toBe('cached');
     expect(wiredAgain.cacheKey).toBe(wiredFirst.cacheKey);
     expect(wiredAgain.cacheKey).toBe(wiredPrevious['grade-a']?.cacheKey);
+
+    // Removal: a previous run that wired the matte, against a plan
+    // that now omits it, must will-run with the matte named (review
+    // P4.05 finding 3). The unwired plan's port set has no matte, so
+    // the previous matte hash is a known removal, not an unknown
+    // hash; reporting cached here would desync from the executor,
+    // which hashes only the unwired inputs and therefore misses.
+    // The key is the unwired run's key, matching what the executor
+    // computes for the plan that actually runs.
+    const unwiredAfterWired = explanationFor(
+      explainPlan(unwiredPlan, {
+        registry,
+        previous: wiredPrevious,
+        currentInputHashes: unwiredHashes,
+        tools: { ffmpeg: '7.0' },
+      }),
+      'grade-a',
+    );
+    expect(unwiredAfterWired.decision).toBe('will-run');
+    expect(unwiredAfterWired.reasons).toContainEqual({
+      kind: 'inputs-changed',
+      changedInputPorts: ['matte'],
+    });
+    expect(unwiredAfterWired.cacheKey).toBe(unwiredKey);
   });
 
   it('names a param key that was removed since the previous run', () => {

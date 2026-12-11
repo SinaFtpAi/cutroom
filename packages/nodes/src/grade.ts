@@ -3,7 +3,8 @@ import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
 import { z } from 'zod';
 
 import type { BridgeRunner } from './internal/bridge-helpers.js';
-import { processFailure, runSingleOutputBridgeOperation } from './internal/bridge-helpers.js';
+import { processFailure } from './internal/bridge-helpers.js';
+import { runSingleOutputBridgeOperation } from './internal/single-output.js';
 
 /**
  * The `grade` node kind (task P4.05): a thin bridge caller that runs
@@ -20,12 +21,14 @@ import { processFailure, runSingleOutputBridgeOperation } from './internal/bridg
  * is a pure point operation plus one encode, so the kind promises
  * byte-identical outputs across runs.
  *
- * The matte skin region rides the optional `matte` input port: a
- * plan that wires a matte asset gets its head box as the skin
- * region (the Python tool re-derives it per sampled timestamp and
- * stamps `regionSource` into each `CR-W3401` finding); a plan that
- * omits it measures the explicit `skinRegion` param or the centre
- * box. The compiler's declared graph still runs matte after grade,
+ * Skin-region precedence is the same in this node and the Python
+ * tool: an explicit `skinRegion` param wins when set; otherwise a
+ * wired matte asset supplies its head box (re-derived per sampled
+ * timestamp, stamped as `regionSource` in each `CR-W3401`
+ * finding); otherwise the centre box. The explicit param wins
+ * because it is the caller's direct instruction for this grade,
+ * while a matte is an inferred region. The compiler's declared
+ * graph still runs matte after grade,
  * so no compiled plan wires the port yet; wiring it into the
  * pipeline order is P4.07/P4.08 work, not a node change.
  *
@@ -181,10 +184,12 @@ export function createGradeNode(
     version: GRADE_NODE_VERSION,
     params: GradeParamsSchema,
     inputs: { video: 'video' },
-    // Optional matte: when a plan wires one, the skin check reads
-    // its head box; when it omits one, the skinRegion param or the
-    // centre box applies. Declaring it optional (not required)
-    // keeps every existing plan valid.
+    // Optional matte: the skin check reads its head box only when
+    // no explicit skinRegion param is set (param first, then
+    // matte, then centre box, matching the Python tool); when the
+    // plan omits one, the param or the centre box applies.
+    // Declaring it optional (not required) keeps every existing
+    // plan valid.
     optionalInputs: { matte: 'matte' },
     outputs: { graded: 'video' },
     // No gpu declaration: the tool is CPU-only ffmpeg plus numpy, so

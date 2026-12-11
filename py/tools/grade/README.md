@@ -36,14 +36,21 @@ Behaviour notes:
   preset omits fall back to the node defaults (neutral look, skin
   range 0.15 to 0.75, centre-box skin region).
 - The grade node declares an optional `matte` input port and this
-  tool accepts the matching optional `matte` bridge input. When a
-  matte is given, the region is re-derived from the matte at every
-  sampled timestamp (10/50/90 percent), so camera drift cannot
-  stale it; each `CR-W3401` finding stamps `regionSource`
-  (`skinRegion`, `matte` or `centreBox`, plus `matteFallback` when
-  an empty matte degraded to the centre box). The compiler's
-  declared graph does not wire the port yet (matte runs after grade
-  there); pipeline timing is P4.07/P4.08 work.
+  tool accepts the matching optional `matte` bridge input. Skin
+  region precedence, identical in the TS node and this tool: an
+  explicit `skinRegion` param wins when set; otherwise a wired
+  matte supplies its head box; otherwise the centre box. When the
+  matte supplies the region, it is re-derived at every sampled
+  timestamp (10/50/90 percent), so camera drift cannot stale it;
+  each `CR-W3401` finding stamps `regionSource` (`skinRegion`,
+  `matte` or `centreBox`, plus `matteFallback` when an empty matte
+  degraded to the centre box). The compiler's declared graph does
+  not wire the port yet (matte runs after grade there); pipeline
+  timing is P4.07/P4.08 work.
+- Audio is preserved when the source carries it: an AAC stream is
+  copied into the graded MP4, any other codec (for example the PCM
+  a MOV camera records) is re-encoded to AAC, because copying
+  MOV-native audio into MP4 can fail in ffmpeg's muxer.
 - A preset `lut` path is read exactly as given by this tool; the
   compiler resolves a relative preset path against the edit folder
   before the node ever sees it, so the bridge never depends on its

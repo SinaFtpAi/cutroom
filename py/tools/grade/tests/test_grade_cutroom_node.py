@@ -16,7 +16,8 @@ from typing import Any
 
 import pytest
 from grade.cutroom_node import GradeRequest, grade_handler, main
-from grade.probe import measure_region, probe_color
+from grade.grade_models import SkinRegionRequest
+from grade.probe import has_audio_stream, measure_region, probe_color
 from pydantic import ValidationError
 
 from cutroom_py.node import run  # type: ignore[import-untyped]
@@ -684,6 +685,99 @@ def test_grade_skin_region_from_matte(tmp_path: Path, clips: dict[str, Path]) ->
     assert result.findings[0].data is not None
     assert result.findings[0].data["skinLuma"] > 0.5
     assert result.findings[0].data["regionSource"] == "matte"
+
+
+def _audio_codec_name(path: Path) -> str | None:
+    """Read the first audio stream's codec name with ffprobe.
+
+    Args:
+        path: Media file to probe.
+
+    Returns:
+        The codec name, or None when the file has no audio stream.
+    """
+    result = subprocess.run(
+        [
+            "ffprobe", "-v", "error", "-select_streams", "a:0",
+            "-show_entries", "stream=codec_name", "-of", "csv=p=0", str(path),
+        ],
+        capture_output=True, text=True, check=True,
+    )
+    return result.stdout.strip() or None
+
+
+@needs_ffmpeg
+def test_grade_explicit_skin_region_wins_over_wired_matte(
+    tmp_path: Path, clips: dict[str, Path]
+) -> None:
+    """Both skinRegion and a matte present: the explicit param wins.
+
+    Precedence is explicit param, then matte head box, then centre
+    box (review P4.05 finding 4). The matte here marks a bright
+    square upper right, while the param names a different rectangle;
+    every finding must stamp ``regionSource: skinRegion`` and echo
+    the param rectangle, never the matte's. The solid mid-grey clip
+    measures about 0.5 luma in either region, so a 0.4 ceiling flags
+    both candidate regions and only the stamp tells them apart.
+
+    Args:
+        tmp_path: Pytest temp directory.
+        clips: The generated fixture clips.
+    """
+    matte = tmp_path / "matte.mkv"
+    _run_ffmpeg([
+        "-f", "lavfi", "-i", "color=c=black:s=64x64:r=25:d=0.4",
+        "-vf", "drawbox=x=42:y=4:w=18:h=24:color=white:t=fill",
+        "-c:v", "ffv1", "-pix_fmt", "gray", "-y", str(matte),
+    ])
+    region = SkinRegionRequest(x=0.1, y=0.1, width=0.2, height=0.2)
+    request = _request(
+        tmp_path, "video", clips["grey709"],
+        {
+            "skinLumaMax": 0.4,
+            "skinRegion": {"x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2},
+        },
+        extra_inputs={"matte": str(matte)},
+    )
+    result = grade_handler(GradeRequest(skin_luma_max=0.4, skin_region=region), request)
+    assert [finding.code for finding in result.findings] == ["CR-W3401"] * 3
+    for finding in result.findings:
+        assert finding.data is not None
+        assert finding.data["regionSource"] == "skinRegion"
+        assert finding.data["region"] == {"x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2}
+
+
+@needs_ffmpeg
+def test_grade_pcm_audio_source_keeps_audio_in_graded_mp4(
+    tmp_path: Path, clips: dict[str, Path]
+) -> None:
+    """A PCM-audio MOV grades into an MP4 that still carries audio.
+
+    Copying MOV-native PCM (``pcm_s16le``) into an MP4 can fail in
+    ffmpeg's muxer (review P4.05 finding 5), so the encode re-encodes
+    non-AAC audio to AAC instead of copying blindly. The graded file
+    must keep an audio stream, encoded as AAC.
+
+    Args:
+        tmp_path: Pytest temp directory.
+        clips: The generated fixture clips.
+    """
+    tagged = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
+    source = tmp_path / "tone.mov"
+    _run_ffmpeg([
+        "-f", "lavfi", "-i", "color=c=#808080:s=64x64:r=25:d=0.4",
+        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:d=0.4",
+        "-vf", tagged,
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "-c:a", "pcm_s16le", "-shortest", "-y", str(source),
+    ])
+    assert _audio_codec_name(source) == "pcm_s16le"
+    request = _request(tmp_path, "video", source, {})
+    result = grade_handler(GradeRequest(), request)
+    graded = Path(result.outputs["graded"])
+    assert graded.is_file()
+    assert has_audio_stream(graded)
+    assert _audio_codec_name(graded) == "aac"
 
 
 @needs_ffmpeg

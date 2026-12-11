@@ -103,6 +103,12 @@ def test_expected_transform_strings() -> None:
     assert expected_transform("arib-std-b67", "bt2020", "tv", {}) .startswith("HLG")
     assert expected_transform("smpte2084", "bt2020", "tv", {}).startswith("PQ")
     assert "Camera Log" in expected_transform("unknown", "bt2020", "tv", {"x": "Apple Log"})
+    # A hyphenated bare-log tag on a bt709 file is still a log hint, so
+    # the check report must not call it plain Rec.709 SDR (review
+    # P4.05 finding 6): detect_input_colour already rejects it, and
+    # expected_transform must agree.
+    assert "Camera Log" in expected_transform("bt709", "bt709", "tv", {"camera": "S-Log3"})
+    assert "Camera Log" in expected_transform("bt709", "bt709", "tv", {"camera": "V-Log"})
     assert expected_transform("bt709", "bt709", "tv", {}).startswith("Rec.709 SDR")
     assert expected_transform("unknown", "unknown", "unknown", {}).startswith("Untagged")
 

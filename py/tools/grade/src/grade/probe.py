@@ -43,6 +43,7 @@ __all__ = [
     "detect_input_colour",
     "display_rotation",
     "expected_transform",
+    "first_audio_codec",
     "has_audio_stream",
     "measure_region",
     "media_duration_seconds",
@@ -232,6 +233,38 @@ def media_duration_seconds(path: Path) -> float:
     return 0.0
 
 
+def first_audio_codec(path: Path) -> str | None:
+    """Read the codec name of the first audio stream, if one exists.
+
+    The grade encode branches on this: an MP4-native AAC stream can
+    be copied losslessly, while MOV-native codecs such as PCM can
+    fail in ffmpeg's MP4 muxer when copied and must be re-encoded
+    instead (review P4.05 finding 5).
+
+    Args:
+        path: Media file to probe.
+
+    Returns:
+        The first audio stream's codec name, or None when the file
+        carries no audio stream.
+    """
+    output = run_media(
+        [
+            "ffprobe", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
+            "-select_streams", "a:0", "-show_entries", "stream=codec_name",
+            "-of", "json", str(path),
+        ],
+        path,
+    )
+    payload = json.loads(output)
+    streams = payload.get("streams") if isinstance(payload, dict) else None
+    if isinstance(streams, list) and streams and isinstance(streams[0], dict):
+        codec_name = streams[0].get("codec_name")
+        if isinstance(codec_name, str) and codec_name:
+            return codec_name
+    return None
+
+
 def has_audio_stream(path: Path) -> bool:
     """Report whether the file carries at least one audio stream.
 
@@ -241,14 +274,4 @@ def has_audio_stream(path: Path) -> bool:
     Returns:
         True when an audio stream exists.
     """
-    output = run_media(
-        [
-            "ffprobe", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
-            "-select_streams", "a:0", "-show_entries", "stream=codec_type",
-            "-of", "json", str(path),
-        ],
-        path,
-    )
-    payload = json.loads(output)
-    streams = payload.get("streams") if isinstance(payload, dict) else None
-    return isinstance(streams, list) and bool(streams)
+    return first_audio_codec(path) is not None

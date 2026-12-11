@@ -100,8 +100,9 @@ export interface NodeKind<P, O extends Record<string, PortType>> {
    * type-checked and hashed into the cache key like a required one;
    * an omitted one is simply absent from the node's context inputs.
    * The grade node's matte port is the first user (task P4.05): the
-   * skin region comes from the matte when a caller wires one, and
-   * from the centre box when none does.
+   * skin region comes from the explicit `skinRegion` param when one
+   * is set, else from the matte when a caller wires one, else from
+   * the centre box.
    */
   optionalInputs?: Record<string, PortType>;
   outputs: O;
@@ -1114,8 +1115,11 @@ export interface ExplainPlanOptions {
   previous?: Readonly<Record<string, NodeCacheSnapshot>>;
   /**
    * Current input content hash per node id and input port. A port
-   * absent here is unknown until its producer runs and is never
-   * reported as changed on its own.
+   * in the current plan absent here is unknown until its producer
+   * runs and is never reported as changed on its own; a previous
+   * port absent from the current plan's port set (an optional port
+   * such as `matte` that was wired before and unwired now) is a
+   * known removal and is reported as changed.
    */
   currentInputHashes?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /**
@@ -1271,6 +1275,15 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
     }
     const previousSnapshot = options.previous?.[nodeId];
     const currentHashes = options.currentInputHashes?.[nodeId] ?? {};
+    // The current port set is the declared inputs plus the
+    // optional ports this plan wires: exactly the ports hashed
+    // into the cache key below.
+    const currentPortNames = new Set<string>([
+      ...Object.keys(kindDefinition.inputs),
+      ...Object.keys(kindDefinition.optionalInputs ?? {}).filter(
+        (portName) => portName in spec.inputs,
+      ),
+    ]);
     if (previousSnapshot === undefined) {
       reasons.push({ kind: 'no-previous-result' });
     } else {
@@ -1285,10 +1298,19 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
       if (changedKeys.length > 0) {
         reasons.push({ kind: 'params-changed', changedParamKeys: changedKeys });
       }
+      // A previous port outside the current port set was unwired
+      // (an optional matte wired last run, omitted now), which is
+      // a known removal, unlike a declared port whose hash is
+      // merely unknown until its producer runs. Flagging only hash
+      // differences would report such a node cached under a newly
+      // computed key while the executor, hashing only the unwired
+      // inputs, misses (review P4.05 finding 3).
       const changedPorts = new Set<string>();
       for (const [portName, previousHash] of Object.entries(previousSnapshot.inputHashes)) {
         const currentHash = currentHashes[portName];
-        if (currentHash !== undefined && currentHash !== previousHash) {
+        if (!currentPortNames.has(portName)) {
+          changedPorts.add(portName);
+        } else if (currentHash !== undefined && currentHash !== previousHash) {
           changedPorts.add(portName);
         }
       }
@@ -1334,12 +1356,7 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
     // produce it, and the honest key is then the previous one.
     // Wired optional ports hash too: adding a matte input must
     // change the grade node's key, omitting it must not.
-    const sortedPortNames = [
-      ...Object.keys(kindDefinition.inputs),
-      ...Object.keys(kindDefinition.optionalInputs ?? {}).filter(
-        (portName) => portName in spec.inputs,
-      ),
-    ].sort(compareStrings);
+    const sortedPortNames = [...currentPortNames].sort(compareStrings);
     const currentInputHashList: string[] = [];
     let allInputHashesKnown = true;
     for (const portName of sortedPortNames) {

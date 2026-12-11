@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Final
 
 from grade.lut import GradeKind, bake_lut
-from grade.probe import LOCAL_PROTOCOLS, ColorMetadata, has_audio_stream
+from grade.probe import LOCAL_PROTOCOLS, ColorMetadata, first_audio_codec
 
 __all__ = [
     "DENOISE_FILTER",
@@ -35,6 +35,11 @@ _DEFAULT_INPUT_SPACE: Final = {"rec709": "bt709", "hlg": "bt2020nc", "apple-log"
 _GRADE_CRF: Final = "10"
 """x264 CRF of the graded intermediate: near-transparent, since the
 base render downstream re-encodes from this picture."""
+
+_AUDIO_REENCODE_BITRATE: Final = "192k"
+"""AAC bitrate when a non-AAC source stream (for example the PCM a
+MOV records) is re-encoded for the graded MP4: high enough for
+voice and music bed work, since the base render re-encodes again."""
 
 
 def _is_four_k(metadata: ColorMetadata) -> bool:
@@ -167,10 +172,17 @@ def run_grade_encode(
     if _is_four_k(metadata):
         command += ["-threads", "2"]
     command += ["-i", str(source), "-map", "0:v:0"]
-    if has_audio_stream(source):
+    # Audio branch by codec (review P4.05 finding 5): AAC is native
+    # to the MP4 output and copies losslessly; any other codec a
+    # MOV camera records (PCM above all) can fail in ffmpeg's MP4
+    # muxer when copied, so it is re-encoded to AAC instead.
+    audio_codec = first_audio_codec(source)
+    if audio_codec is None:
+        command += ["-an"]
+    elif audio_codec == "aac":
         command += ["-map", "0:a:0", "-c:a", "copy"]
     else:
-        command += ["-an"]
+        command += ["-map", "0:a:0", "-c:a", "aac", "-b:a", _AUDIO_REENCODE_BITRATE]
     command += ["-vf", chain, "-c:v", "libx264", "-preset", "medium", "-crf", _GRADE_CRF]
     if _is_four_k(metadata):
         command += ["-threads", "2"]
