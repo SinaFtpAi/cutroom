@@ -516,5 +516,24 @@ describe('parsedFindingToFinding and stripUndefinedValues (round 3, finding 7)',
     const cleaned = stripUndefinedValues(cyclic) as Record<string, unknown>;
     expect(cleaned.keep).toBe(1);
     expect(cleaned).not.toHaveProperty('drop');
+    // The cyclic branch passes through with identity intact: an
+    // implementation that truncated the cycle to an empty object (or
+    // dropped it) would still satisfy the two assertions above.
+    expect(cleaned.self).toBe(cyclic);
+  });
+
+  it('keeps a parsed __proto__ entry as an own property without touching the prototype', () => {
+    // Parsed JSON can carry an own `__proto__` key. Key assignment
+    // would invoke the Object.prototype setter instead of creating
+    // that own property, dropping the entry and replacing the rebuilt
+    // object's prototype, so the rebuild must create data properties.
+    const parsed: unknown = JSON.parse('{"__proto__":{"polluted":true},"keep":1,"nil":null}');
+    const cleaned = stripUndefinedValues(parsed) as Record<string, unknown>;
+    expect(Object.hasOwn(cleaned, '__proto__')).toBe(true);
+    expect(cleaned.__proto__).toEqual({ polluted: true });
+    expect(cleaned.keep).toBe(1);
+    expect(cleaned.nil).toBeNull();
+    expect(Object.getPrototypeOf(cleaned)).toBe(Object.prototype);
+    expect(Object.prototype).not.toHaveProperty('polluted');
   });
 });

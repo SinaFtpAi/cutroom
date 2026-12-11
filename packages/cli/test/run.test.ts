@@ -283,8 +283,10 @@ describe('cutroom run (P3.09)', () => {
     // instead of silently centre-framing.
     expect(outcome.findings.map((item) => item.code)).toEqual(['CR-W4309']);
     // Round 4, finding 3: the warning is anchor-only, so its data
-    // names the anchor and never implies layouts also warn.
-    expect(outcome.findings[0]?.data?.anchor).not.toBe('centre');
+    // names the anchor and never implies layouts also warn. Round 5,
+    // finding 3 pins the exact base-preset value (`head` in both base
+    // presets), so a missing anchor fails here too.
+    expect(outcome.findings[0]?.data?.anchor).toBe('head');
     expect(outcome.findings[0]?.data).not.toHaveProperty('layouts');
     const finalPath = join(editDir, 'renders/final.mp4');
     expect(pathExists(finalPath)).toBe(true);
@@ -967,6 +969,78 @@ describe('cutroom run (P3.09)', () => {
       expect(outcome.findings.map((item) => item.code)).toContain('CR-E8004');
       expect(pathExists(join(storyDir, 'renders/final.mp4'))).toBe(false);
       expect(asRecord(outcome.result, 'run result').finalPath).toBeUndefined();
+    } finally {
+      removeTempDir(storyDir);
+    }
+  }, 120_000);
+
+  it('keeps the finalPath reported when the rollback removal fails (round 5, finding 2)', async () => {
+    // Same timeline-failure setup as the successful-removal test above,
+    // but the injected remover refuses without deleting: the caller must
+    // push the rollback finding AND keep finalPath reported, because
+    // the remaining final still sits beside the still-current timeline.
+    // Reverting the caller to an unconditional `finalPath = undefined`
+    // would hide that mismatch and fail this test even though the
+    // helper-level pin below would stay green.
+    const storyDir = makeTempDir('cutroom-run-story-timeline-rollback-fail-');
+    try {
+      writeStoryFixture(storyDir);
+      const video = stubVideoAsset(storyDir, 'encode-final', 'encode-final');
+      const timelinePath = join(storyDir, 'stub-timeline.json');
+      writeTextFile(timelinePath, 'measured timeline v1\n');
+      await mkdir(join(storyDir, 'edit/timeline.json'), { recursive: true });
+      const finalPath = join(storyDir, 'renders/final.mp4');
+      const removerCalls: string[] = [];
+      const context = runContext(() => {
+        const outcome: RunOutcome = {
+          exitCode: 0,
+          state: { nodes: {} },
+          assets: {
+            [video.key]: video.asset,
+            'cut-plan:timeline': {
+              key: 'cut-plan:timeline',
+              type: 'timeline',
+              path: timelinePath,
+              sha256: 'd'.repeat(64),
+              bytes: 21,
+              producedBy: { node: 'cut-plan', kind: 'cut-plan', kindVersion: '1', inputs: [] },
+            },
+          },
+          findings: [],
+        };
+        return Promise.resolve(outcome);
+      });
+      context.removePublishedFinal = (path: string) => {
+        removerCalls.push(path);
+        return Promise.resolve(
+          finding('CR-E8004', {
+            message: `The just-published final video at ${path} could not be removed after its timeline publish failed: stub refusal`,
+            hint: `Remove ${path} manually, then run again; until then the final beside the still-current timeline may not match it.`,
+            location: { file: path },
+            data: { path, reason: 'final-rollback-failed' },
+          }),
+        );
+      };
+      const outcome = await runCommand({ path: storyDir }, context);
+      expect(removerCalls).toEqual([finalPath]);
+      // Both failures are reported: the timeline publish (data.path is
+      // the timeline destination) and the rollback (reason marker).
+      const fileIoFindings = outcome.findings.filter((item) => item.code === 'CR-E8004');
+      expect(fileIoFindings).toHaveLength(2);
+      expect(
+        fileIoFindings.some((item) => item.data?.path === join(storyDir, 'edit/timeline.json')),
+      ).toBe(true);
+      const rollbackFinding = fileIoFindings.find(
+        (item) => item.data?.reason === 'final-rollback-failed',
+      );
+      expect(rollbackFinding?.data?.path).toBe(finalPath);
+      expect(rollbackFinding?.message).toContain(finalPath);
+      // The whole point of the branch: the surviving final stays
+      // reported, in the result and in the human lines, and remains
+      // on disk for the user to remove manually.
+      expect(pathExists(finalPath)).toBe(true);
+      expect(asRecord(outcome.result, 'run result').finalPath).toBe(finalPath);
+      expect(outcome.humanLines).toContain(`Final video: ${finalPath}`);
     } finally {
       removeTempDir(storyDir);
     }

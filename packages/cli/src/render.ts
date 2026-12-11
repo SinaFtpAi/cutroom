@@ -3,6 +3,15 @@ import type { Envelope, ExecutePlanOptions, Finding, Plan, RunOutcome } from '@c
 import type { DoctorFixRunner, DoctorProbes } from '@cutroom/media';
 
 /**
+ * Removes a just-published final video as the rollback for a failed
+ * timeline publish (run command): resolves with the failure finding
+ * when the file remains, or undefined when it is gone. Injectable so
+ * tests can force the removal-failure branch of the caller instead of
+ * only pinning the default remover in isolation.
+ */
+export type PublishedFinalRemover = (finalPath: string) => Promise<Finding | undefined>;
+
+/**
  * Everything the CLI needs from its host process, injected so tests can
  * capture output and run in a fake folder without touching the terminal.
  * `main` builds the real one from `process`; nothing else in the package
@@ -29,6 +38,8 @@ export interface CliIO {
   signal?: AbortSignal;
   /** Plan executor override for tests; the real executor by default. */
   runExecutor?: (plan: Plan, options: ExecutePlanOptions) => Promise<RunOutcome>;
+  /** Published-final remover override for tests; the real remover by default. */
+  removePublishedFinal?: PublishedFinalRemover;
 }
 
 /**
@@ -53,6 +64,8 @@ export interface CommandContext {
   doctorFixRunner?: DoctorFixRunner;
   /** Plan executor override for tests; the real executor by default. */
   runExecutor?: (plan: Plan, options: ExecutePlanOptions) => Promise<RunOutcome>;
+  /** Published-final remover override for tests; the real remover by default. */
+  removePublishedFinal?: PublishedFinalRemover;
   /** Stderr writer for streamed progress lines; unset outside the binary. */
   writeErr?: (text: string) => void;
   /** Whether `--json` was passed, so progress can stream as JSON lines. */

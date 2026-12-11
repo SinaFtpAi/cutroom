@@ -1223,7 +1223,9 @@ export async function runCommand(
         // CR-E8004 (round 4, finding 2) and keeps the remaining
         // finalPath reported, so the mismatch stays visible.
         if (finalPath !== undefined) {
-          const rollbackFinding = await removePublishedFinal(finalPath);
+          const rollbackFinding = await (context.removePublishedFinal ?? removePublishedFinal)(
+            finalPath,
+          );
           if (rollbackFinding !== undefined) {
             findings.push(rollbackFinding);
           } else {

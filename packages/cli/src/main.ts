@@ -156,6 +156,9 @@ function buildContext(io: CliIO, globals: MergedGlobals): CommandContext {
     ...(io.doctorFixRunner !== undefined ? { doctorFixRunner: io.doctorFixRunner } : {}),
     ...(io.signal !== undefined ? { signal: io.signal } : {}),
     ...(io.runExecutor !== undefined ? { runExecutor: io.runExecutor } : {}),
+    ...(io.removePublishedFinal !== undefined
+      ? { removePublishedFinal: io.removePublishedFinal }
+      : {}),
     writeErr: io.writeErr,
     json: globals.json,
   };

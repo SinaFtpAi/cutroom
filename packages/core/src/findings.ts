@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { FINDING_CODE_RANGES, FINDINGS } from './findings/registry.js';
+import { isPlainRecord } from './plain-record.js';
 import type { Frame } from './time.js';
 
 export { FINDING_CODE_RANGES, FINDINGS };
@@ -192,23 +193,6 @@ export const FindingSchema = z.strictObject({
 });
 
 /**
- * Whether a value is a plain object: a parsed-JSON shape with the
- * default (or no) prototype, as opposed to a `Date`, a class instance
- * or any other value carrying behaviour key-by-key rebuilding would
- * destroy (round 4, finding 4).
- *
- * @param value - Value to check.
- * @returns True when rebuilding it key by key keeps it faithful.
- */
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null) {
-    return false;
-  }
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
-/**
  * Recursive worker for {@link stripUndefinedValues}: walks plain
  * objects and arrays, passing every other value (and any branch that
  * cycles back to an ancestor) through unchanged instead of looping.
@@ -227,19 +211,26 @@ function stripUndefinedValuesInner(value: unknown, ancestors: Set<object>): unkn
     ancestors.delete(value);
     return cleaned;
   }
-  if (isPlainObject(value)) {
+  if (isPlainRecord(value)) {
     if (ancestors.has(value)) {
       return value;
     }
     ancestors.add(value);
-    const cleaned: Record<string, unknown> = {};
+    // Build with Object.fromEntries, never key assignment: parsed JSON
+    // can carry an own `__proto__` entry, and `cleaned[key] = ...`
+    // would invoke the Object.prototype setter instead of creating
+    // that own property, silently dropping the entry and replacing
+    // the rebuilt object's prototype. fromEntries uses each key as a
+    // plain data property, so `__proto__` stays an own entry on an
+    // object whose prototype is still Object.prototype.
+    const entries: [string, unknown][] = [];
     for (const [key, entryValue] of Object.entries(value)) {
       if (entryValue !== undefined) {
-        cleaned[key] = stripUndefinedValuesInner(entryValue, ancestors);
+        entries.push([key, stripUndefinedValuesInner(entryValue, ancestors)]);
       }
     }
     ancestors.delete(value);
-    return cleaned;
+    return Object.fromEntries(entries);
   }
   return value;
 }
