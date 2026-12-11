@@ -86,6 +86,7 @@ export type {
   PlanNodeExplanation,
   PlanSelection,
   PlanSelectionOptions,
+  PortInputHash,
   PortType,
 } from './graph.js';
 export { NodeKindRegistry } from './registry.js';

@@ -220,7 +220,7 @@ function previousSnapshots(
           .sort()
           .flatMap((portName) => {
             const portHash = nodeInputHashes[portName];
-            return portHash === undefined ? [] : [portHash];
+            return portHash === undefined ? [] : [{ portName, sha256: portHash }];
           }),
         tools,
       }),
@@ -1114,6 +1114,170 @@ describe('explainPlan (P1.09)', () => {
       changedInputPorts: ['matte'],
     });
     expect(unwiredAfterWired.cacheKey).toBe(unwiredKey);
+  });
+
+  it('names a newly wired optional port even when its hash is unknown', () => {
+    // The wired matte's producer has not run yet, so its hash is absent
+    // from currentInputHashes: the port set itself still proves the
+    // wiring is new, and the node must will-run naming matte instead
+    // of reporting cached under the unwired previous key.
+    const registry = new NodeKindRegistry([
+      fakeNodeKind(
+        'grade',
+        { video: 'video' },
+        { graded: 'video' },
+        { optionalInputs: { matte: 'matte' } },
+      ),
+    ]);
+    const externalVideo: ExternalAsset = {
+      key: 'source-a',
+      type: 'video',
+      sha256: 'a'.repeat(64),
+    };
+    const externalMatte: ExternalAsset = {
+      key: 'matte-a',
+      type: 'matte',
+      sha256: 'b'.repeat(64),
+    };
+    const unwiredSpec: NodeSpec<unknown> = {
+      id: 'grade-a',
+      kind: 'grade',
+      params: {},
+      inputs: { video: 'source-a' },
+    };
+    const wiredSpec: NodeSpec<unknown> = {
+      id: 'grade-a',
+      kind: 'grade',
+      params: {},
+      inputs: { video: 'source-a', matte: 'matte-a' },
+    };
+    const wiredPlan = buildPlan([wiredSpec], registry, {
+      externalAssets: [externalVideo, externalMatte],
+    });
+    const previous = previousSnapshots([unwiredSpec], {
+      'grade-a': { video: 'a'.repeat(64) },
+    });
+    const explanation = explanationFor(
+      explainPlan(wiredPlan, {
+        registry,
+        previous,
+        // The new matte hash is deliberately unknown here.
+        currentInputHashes: { 'grade-a': { video: 'a'.repeat(64) } },
+        tools: { ffmpeg: '7.0' },
+      }),
+      'grade-a',
+    );
+    expect(explanation.decision).toBe('will-run');
+    expect(explanation.reasons).toContainEqual({
+      kind: 'inputs-changed',
+      changedInputPorts: ['matte'],
+    });
+  });
+
+  it('keys the port name with the hash, so swapping optional ports misses', () => {
+    // Matte and poster carry the same content hash: bare ordered hash
+    // lists coincide ([hash, source]) even though different sockets
+    // are wired, so only (port, hash) pairs tell the runs apart.
+    const registry = new NodeKindRegistry([
+      fakeNodeKind(
+        'grade',
+        { source: 'video' },
+        { graded: 'video' },
+        { optionalInputs: { matte: 'matte', poster: 'image' } },
+      ),
+    ]);
+    const matteSpec: NodeSpec<unknown> = {
+      id: 'grade-a',
+      kind: 'grade',
+      params: {},
+      inputs: { source: 'source-a', matte: 'matte-a' },
+    };
+    const posterSpec: NodeSpec<unknown> = {
+      id: 'grade-a',
+      kind: 'grade',
+      params: {},
+      inputs: { source: 'source-a', poster: 'poster-a' },
+    };
+    const posterPlan = buildPlan([posterSpec], registry, {
+      externalAssets: [
+        externalSource,
+        { key: 'matte-a', type: 'matte', sha256: 'b'.repeat(64) },
+        { key: 'poster-a', type: 'image', sha256: 'b'.repeat(64) },
+      ],
+    });
+    const previous = previousSnapshots([matteSpec], {
+      'grade-a': { source: 'a'.repeat(64), matte: 'b'.repeat(64) },
+    });
+    const explanation = explanationFor(
+      explainPlan(posterPlan, {
+        registry,
+        previous,
+        currentInputHashes: { 'grade-a': { source: 'a'.repeat(64), poster: 'b'.repeat(64) } },
+        tools: { ffmpeg: '7.0' },
+      }),
+      'grade-a',
+    );
+    expect(explanation.decision).toBe('will-run');
+    expect(explanation.cacheKey).not.toBe(previous['grade-a']?.cacheKey);
+  });
+
+  it('names a changed param-referenced file hash', () => {
+    // A kind may name files only inside its params (the grade node's
+    // preset LUT): replacing the file at the same path changes its
+    // content hash, and explainPlan must name the path and miss.
+    const lutKind: NodeKind<unknown, Record<string, PortType>> = {
+      ...fakeNodeKind('grade', { video: 'video' }, { graded: 'video' }),
+      paramFilePaths: (params: unknown): string[] => {
+        const lut = (params as { lut?: unknown }).lut;
+        return typeof lut === 'string' && lut !== '' ? [lut] : [];
+      },
+    };
+    const registry = new NodeKindRegistry([lutKind]);
+    const lutPath = '/media/looks/base.cube';
+    const specs: NodeSpec<unknown>[] = [
+      { id: 'grade-a', kind: 'grade', params: { lut: lutPath }, inputs: { video: 'source-a' } },
+    ];
+    const plan = buildPlan(specs, registry, { externalAssets: [externalSource] });
+    const inputPairs = [{ portName: 'video', sha256: 'a'.repeat(64) }];
+    const previous: Record<string, NodeCacheSnapshot> = {
+      'grade-a': {
+        cacheKey: cacheKey({
+          kind: 'grade',
+          kindVersion: '1',
+          params: { lut: lutPath },
+          inputs: inputPairs,
+          tools: {},
+          paramFiles: [{ path: lutPath, sha256: 'b'.repeat(64) }],
+        }),
+        kindVersion: '1',
+        params: { lut: lutPath },
+        inputHashes: { video: 'a'.repeat(64) },
+        tools: {},
+        paramFileHashes: { [lutPath]: 'b'.repeat(64) },
+      },
+    };
+    const unchanged = explainPlan(plan, {
+      registry,
+      previous,
+      currentInputHashes: { 'grade-a': { video: 'a'.repeat(64) } },
+      currentParamFileHashes: { 'grade-a': { [lutPath]: 'b'.repeat(64) } },
+    });
+    expect(explanationFor(unchanged, 'grade-a').decision).toBe('cached');
+    expect(explanationFor(unchanged, 'grade-a').cacheKey).toBe(previous['grade-a']?.cacheKey);
+
+    const changed = explainPlan(plan, {
+      registry,
+      previous,
+      currentInputHashes: { 'grade-a': { video: 'a'.repeat(64) } },
+      currentParamFileHashes: { 'grade-a': { [lutPath]: 'c'.repeat(64) } },
+    });
+    const explanation = explanationFor(changed, 'grade-a');
+    expect(explanation.decision).toBe('will-run');
+    expect(explanation.reasons).toContainEqual({
+      kind: 'param-files-changed',
+      paramPaths: [lutPath],
+    });
+    expect(explanation.cacheKey).not.toBe(previous['grade-a']?.cacheKey);
   });
 
   it('names a param key that was removed since the previous run', () => {
