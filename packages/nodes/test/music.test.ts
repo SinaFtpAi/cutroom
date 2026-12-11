@@ -288,9 +288,7 @@ describe('music node kind', () => {
         findings: [],
         tool_version: '0.1.0',
       });
-    const bedError = await captureCutroomError(
-      createMusicNode(runnerWithoutBed).execute(context),
-    );
+    const bedError = await captureCutroomError(createMusicNode(runnerWithoutBed).execute(context));
     expect(bedError.finding.code).toBe('CR-E2001');
     expect(bedError.finding.message).toContain('bed');
     expect(existsSync(join(tempDirectory, 'tmp', 'bridge-out', 'bed.wav'))).toBe(false);

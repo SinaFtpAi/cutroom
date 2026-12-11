@@ -1,0 +1,125 @@
+"""Whole-bar bed rendering with ffmpeg (task P6.02).
+
+The filtergraph mirrors kit ``music.py`` exactly: trim the snapped
+section (plus one crossfade of tail), resample to 48 kHz stereo, tempo-
+stretch with ``atempo``, split, chain the loops with triangular
+``acrossfade`` seams on the beat, trim to the target length and fade the
+last 4 ms out so the bed never ends on a click.
+"""
+
+import subprocess
+from pathlib import Path
+from typing import Final
+
+from music.grid import LoopPlan
+
+__all__ = ["build_filtergraph", "render_bed"]
+
+FADE_OUT_SECONDS: Final = 0.004
+"""Final fade length in seconds (kit music.py value)."""
+
+OUTPUT_SAMPLE_RATE: Final = 48000
+"""Bed sample rate in Hz: the kit beds are 48 kHz stereo float."""
+
+_MODE: Final = "tri"
+"""Crossfade curve name for acrossfade (kit music.py uses triangular)."""
+
+
+def _chain_head(plan: LoopPlan, *, loops: int) -> str:
+    """Build the shared trim/stretch/split head of the filtergraph.
+
+    Args:
+        plan: Loop plan carrying the snapped section and speed.
+        loops: How many section copies the split must produce.
+
+    Returns:
+        The head chain ending at the first section label.
+    """
+    chain = (
+        f"[0:a]atrim={plan.section_start_seconds:.5f}:"
+        f"{plan.section_end_seconds + plan.crossfade_seconds:.5f},"
+        "asetpts=PTS-STARTPTS,"
+        f"aresample={OUTPUT_SAMPLE_RATE},"
+        "aformat=channel_layouts=stereo,"
+        f"atempo={plan.speed:.6f}"
+    )
+    if loops > 1:
+        chain += f",asplit={loops}" + "".join(f"[s{index}]" for index in range(loops))
+    else:
+        chain += "[s0]"
+    return chain
+
+
+def build_filtergraph(plan: LoopPlan, *, duration_seconds: float | None) -> str:
+    """Build the ffmpeg filter_complex graph for one loop plan.
+
+    Args:
+        plan: Loop plan with snapped section, speed and loop count.
+        duration_seconds: Target bed length; defaults to one stretched
+            pass over the snapped section.
+
+    Returns:
+        The full graph string, ending at the ``[out]`` label.
+    """
+    total = (
+        duration_seconds
+        if duration_seconds is not None
+        else (plan.section_end_seconds - plan.section_start_seconds) / plan.speed
+    )
+    parts = [_chain_head(plan, loops=plan.loops)]
+    previous = "s0"
+    for index in range(1, plan.loops):
+        parts.append(
+            f"[{previous}][s{index}]acrossfade=d={plan.crossfade_seconds:.6f}"
+            f":c1={_MODE}:c2={_MODE}[c{index}]"
+        )
+        previous = f"c{index}"
+    fade_start = max(0.0, total - FADE_OUT_SECONDS)
+    parts.append(
+        f"[{previous}]atrim=0:{total:.5f},"
+        f"afade=t=out:st={fade_start:.5f}:d={FADE_OUT_SECONDS:.5f}[out]"
+    )
+    return ";".join(parts)
+
+
+def render_bed(
+    source: Path,
+    output: Path,
+    plan: LoopPlan,
+    *,
+    duration_seconds: float | None,
+) -> None:
+    """Render the looped bed wav with ffmpeg to ``output``.
+
+    Args:
+        source: Source music file (any ffmpeg-readable audio).
+        output: Destination wav path inside the request tmp folder.
+        plan: Loop plan for the snapped section.
+        duration_seconds: Target bed length, or None for one pass.
+
+    Raises:
+        RuntimeError: When ffmpeg exits non-zero; the message carries
+            the tail of its stderr so the handler can report it.
+    """
+    output.parent.mkdir(parents=True, exist_ok=True)
+    graph = build_filtergraph(plan, duration_seconds=duration_seconds)
+    command = [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-y",
+        "-i",
+        str(source),
+        "-filter_complex",
+        graph,
+        "-map",
+        "[out]",
+        "-c:a",
+        "pcm_f32le",
+        str(output),
+    ]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        tail = "\n".join(result.stderr.splitlines()[-5:])
+        msg = f"ffmpeg could not render the music bed: {tail}"
+        raise RuntimeError(msg)

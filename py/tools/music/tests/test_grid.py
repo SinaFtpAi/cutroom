@@ -35,6 +35,17 @@ def test_fit_rejects_outlier_peaks_instead_of_following_them() -> None:
     assert grid.period_seconds == pytest.approx(period, abs=0.001)
 
 
+def test_fit_doubles_a_subdivision_guess_back_to_the_beat() -> None:
+    """Hat peaks on every half beat must not halve the fitted period."""
+    period = 0.39474
+    phase = 0.815
+    times = [phase + step * period / 2 for step in range(48)]
+
+    grid = fit_beat_grid(times, beats_per_bar=8)
+
+    assert grid.period_seconds == pytest.approx(period, abs=0.001)
+
+
 def test_fit_needs_at_least_four_peaks() -> None:
     """Too few onsets to fit a line is a clear error, not a guessed grid."""
     with pytest.raises(ValueError, match="at least 4"):
@@ -53,6 +64,14 @@ def test_choose_bar_offset_puts_kick_on_one_and_snare_on_the_backbeat() -> None:
     snare = [0.0, 0.0, 0.1, 1.0, 0.0, 1.0, 0.1, 1.0, 0.0, 1.0, 0.1, 1.0]
 
     assert choose_bar_offset(kick, snare, beats_per_bar=4) == 2
+
+
+def test_choose_bar_offset_reads_half_time_snares_in_eight_beat_bars() -> None:
+    """Reel 06 pattern: kicks at 0, 3, 5 and snares at 2, 6 means bar one is 0."""
+    kick = [0.98, 0.27, 0.07, 0.95, 0.27, 0.93, 0.27, 0.39] * 3
+    snare = [0.21, 0.11, 0.98, 0.11, 0.16, 0.13, 0.91, 0.44] * 3
+
+    assert choose_bar_offset(kick, snare, beats_per_bar=8) == 0
 
 
 def test_choose_bar_offset_falls_back_to_kick_alone_without_snare() -> None:
@@ -100,9 +119,10 @@ def test_plan_loop_stretches_whole_bars_to_the_target_duration() -> None:
     grid = fit_beat_grid(
         [0.815 + beat * period for beat in range(80)], beats_per_bar=8
     )
+    # Reel 06 downbeats sit on beats 30 + 8n, so bar one is offset 6 of 8.
     plan = plan_loop(
         grid,
-        bar_offset=0,
+        bar_offset=6,
         section_start=0.815 + 30 * period,
         section_end=0.815 + 94 * period,
         duration_seconds=93.8,
@@ -146,7 +166,7 @@ def test_filtergraph_loops_on_the_bar_boundary_with_a_crossfade() -> None:
     )
     plan = plan_loop(
         grid,
-        bar_offset=0,
+        bar_offset=6,
         section_start=0.815 + 30 * period,
         section_end=0.815 + 94 * period,
         duration_seconds=93.8,

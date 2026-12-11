@@ -28,6 +28,8 @@ export type {
   IngestSourceRecord,
   SourcesFile,
 } from './ingest.js';
+export { MUSIC_MEMORY_MB, MusicParamsSchema, createMusicNode, musicNode } from './music.js';
+export type { MusicBridgeRunner, MusicParams } from './music.js';
 export {
   PROXY_CRF,
   PROXY_MEMORY_MB,

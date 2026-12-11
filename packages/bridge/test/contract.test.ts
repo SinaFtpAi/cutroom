@@ -206,6 +206,23 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
       }),
     },
   },
+  music: {
+    build: {
+      request: z.strictObject({
+        sectionStartSeconds: z.number().min(0).default(0),
+        sectionEndSeconds: z.number().positive().nullable().optional(),
+        durationSeconds: z.number().positive().nullable().optional(),
+        beatsPerBar: z.number().int().min(2).max(16).default(4),
+        crossfadeSeconds: z.number().positive().default(0.01),
+        kickThreshold: z.number().min(0).max(1).default(0.3),
+        fps: z.number().positive().default(30),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
   depth: {
     depth: {
       request: z.strictObject({
