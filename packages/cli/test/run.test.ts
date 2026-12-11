@@ -8,7 +8,7 @@ import { CutroomError, cacheKey, finding, saveRunState } from '@cutroom/core';
 import type { RunOutcome } from '@cutroom/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { buildRunRegistry, runCommand } from '../src/commands/run.js';
+import { buildRunRegistry, removePublishedFinal, runCommand } from '../src/commands/run.js';
 import { runCli } from '../src/index.js';
 import type { CommandContext } from '../src/index.js';
 import {
@@ -282,6 +282,10 @@ describe('cutroom run (P3.09)', () => {
     // camera anchor is not centre: the run warns CR-W4309 (finding 7)
     // instead of silently centre-framing.
     expect(outcome.findings.map((item) => item.code)).toEqual(['CR-W4309']);
+    // Round 4, finding 3: the warning is anchor-only, so its data
+    // names the anchor and never implies layouts also warn.
+    expect(outcome.findings[0]?.data?.anchor).not.toBe('centre');
+    expect(outcome.findings[0]?.data).not.toHaveProperty('layouts');
     const finalPath = join(editDir, 'renders/final.mp4');
     expect(pathExists(finalPath)).toBe(true);
     expect(asRecord(outcome.result, 'run result').finalPath).toBe(finalPath);
@@ -967,6 +971,39 @@ describe('cutroom run (P3.09)', () => {
       removeTempDir(storyDir);
     }
   }, 120_000);
+
+  it('removePublishedFinal removes a published final and reports no finding', async () => {
+    const rollbackDir = makeTempDir('cutroom-run-rollback-ok-');
+    try {
+      const finalPath = join(rollbackDir, 'final.mp4');
+      writeTextFile(finalPath, 'video bytes');
+      const result = await removePublishedFinal(finalPath);
+      expect(result).toBeUndefined();
+      expect(pathExists(finalPath)).toBe(false);
+    } finally {
+      removeTempDir(rollbackDir);
+    }
+  });
+
+  it('removePublishedFinal surfaces CR-E8004 and leaves the final when removal fails (round 4, finding 2)', async () => {
+    // A non-empty directory at the final path makes the real fs rm
+    // fail, which is exactly the silent-rollback case: the caller must
+    // learn the file remains (so it stays reported beside the old
+    // timeline) instead of clearing the path and hiding the mismatch.
+    const rollbackDir = makeTempDir('cutroom-run-rollback-fail-');
+    try {
+      const finalPath = join(rollbackDir, 'final.mp4');
+      await mkdir(join(finalPath, 'nested'), { recursive: true });
+      writeTextFile(join(finalPath, 'nested', 'keep.txt'), 'kept');
+      const result = await removePublishedFinal(finalPath);
+      expect(result?.code).toBe('CR-E8004');
+      expect(result?.data?.path).toBe(finalPath);
+      expect(result?.message).toContain(finalPath);
+      expect(pathExists(join(finalPath, 'nested', 'keep.txt'))).toBe(true);
+    } finally {
+      removeTempDir(rollbackDir);
+    }
+  });
 
   it('treats a corrupt plan sidecar as no previous run instead of throwing (finding 11)', async () => {
     writeTextFile(

@@ -192,31 +192,76 @@ export const FindingSchema = z.strictObject({
 });
 
 /**
+ * Whether a value is a plain object: a parsed-JSON shape with the
+ * default (or no) prototype, as opposed to a `Date`, a class instance
+ * or any other value carrying behaviour key-by-key rebuilding would
+ * destroy (round 4, finding 4).
+ *
+ * @param value - Value to check.
+ * @returns True when rebuilding it key by key keeps it faithful.
+ */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * Recursive worker for {@link stripUndefinedValues}: walks plain
+ * objects and arrays, passing every other value (and any branch that
+ * cycles back to an ancestor) through unchanged instead of looping.
+ *
+ * @param value - Parsed value to clean.
+ * @param ancestors - Objects and arrays on the current walk path.
+ * @returns The value with every undefined object entry removed.
+ */
+function stripUndefinedValuesInner(value: unknown, ancestors: Set<object>): unknown {
+  if (Array.isArray(value)) {
+    if (ancestors.has(value)) {
+      return value;
+    }
+    ancestors.add(value);
+    const cleaned = value.map((item) => stripUndefinedValuesInner(item, ancestors));
+    ancestors.delete(value);
+    return cleaned;
+  }
+  if (isPlainObject(value)) {
+    if (ancestors.has(value)) {
+      return value;
+    }
+    ancestors.add(value);
+    const cleaned: Record<string, unknown> = {};
+    for (const [key, entryValue] of Object.entries(value)) {
+      if (entryValue !== undefined) {
+        cleaned[key] = stripUndefinedValuesInner(entryValue, ancestors);
+      }
+    }
+    ancestors.delete(value);
+    return cleaned;
+  }
+  return value;
+}
+
+/**
  * Strips `undefined` object values recursively, so a boundary-parsed
  * shape whose absent optionals read as present-but-undefined (the way
  * zod spells them) becomes a plain value carrying only the fields that
  * were actually set. Arrays keep their order and length; primitives,
- * `null` and `undefined` itself pass through unchanged. Generic on
- * purpose: a future optional field is stripped without this helper
- * having to name it (round 3, finding 7).
+ * `null`, `undefined` itself and every non-plain object (a `Date`, a
+ * class instance) pass through unchanged with their identity intact,
+ * because rebuilding those key by key would mangle them, and a branch
+ * cycling back to an ancestor stops the walk instead of looping
+ * (round 4, finding 4). Generic on purpose: a future optional field
+ * is stripped without this helper having to name it (round 3,
+ * finding 7).
  *
  * @param value - Parsed value to clean.
  * @returns The value with every undefined object entry removed.
  */
 export function stripUndefinedValues(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map((item) => stripUndefinedValues(item));
-  }
-  if (typeof value === 'object' && value !== null) {
-    const cleaned: Record<string, unknown> = {};
-    for (const [key, entryValue] of Object.entries(value)) {
-      if (entryValue !== undefined) {
-        cleaned[key] = stripUndefinedValues(entryValue);
-      }
-    }
-    return cleaned;
-  }
-  return value;
+  return stripUndefinedValuesInner(value, new Set<object>());
 }
 
 /**
@@ -225,7 +270,9 @@ export function stripUndefinedValues(value: unknown): unknown {
  * every absent optional field as present-but-undefined, which the
  * strict optional types on {@link Finding} reject, so the parsed shape
  * goes through {@link stripUndefinedValues}, which drops those fields
- * generically instead of copying each one by name.
+ * generically instead of copying each one by name. The cast is sound
+ * for this caller only: the input is a zod-parsed JSON shape, so every
+ * object the helper rebuilds is the plain object it recurses into.
  *
  * @param parsedFinding - One finding as parsed from a file boundary.
  * @returns The finding, with no undefined optional fields.

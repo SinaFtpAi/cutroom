@@ -486,4 +486,35 @@ describe('parsedFindingToFinding and stripUndefinedValues (round 3, finding 7)',
     expect(stripUndefinedValues(undefined)).toBeUndefined();
     expect(stripUndefinedValues(null)).toBeNull();
   });
+
+  it('passes non-plain objects through unchanged instead of rebuilding them (round 4, finding 4)', () => {
+    // A Date or class instance rebuilt key by key loses its prototype
+    // and methods; only plain objects and arrays are walked, every
+    // other value keeps its identity so parsed data stays as parsed.
+    class Marker {
+      constructor(readonly at: Date) {}
+    }
+    const when = new Date('2026-12-11T00:00:00.000Z');
+    const marker = new Marker(when);
+    const cleaned = stripUndefinedValues({
+      marker,
+      drop: undefined,
+      list: [marker, when],
+    }) as { marker: Marker; list: [Marker, Date] };
+    expect(cleaned.marker).toBe(marker);
+    expect(cleaned.list[0]).toBe(marker);
+    expect(cleaned.list[1]).toBe(when);
+    expect(cleaned).not.toHaveProperty('drop');
+  });
+
+  it('does not loop on a cyclic plain object (round 4, finding 4)', () => {
+    // Parsed JSON can never cycle, but the exported helper must not
+    // hang if a future caller hands it one: the cyclic branch passes
+    // through and every other field is still cleaned.
+    const cyclic: Record<string, unknown> = { keep: 1, drop: undefined };
+    cyclic.self = cyclic;
+    const cleaned = stripUndefinedValues(cyclic) as Record<string, unknown>;
+    expect(cleaned.keep).toBe(1);
+    expect(cleaned).not.toHaveProperty('drop');
+  });
 });

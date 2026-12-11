@@ -72,9 +72,11 @@ const HUMAN_GATE_INFO_CODE = 'CR-I4307';
  */
 const PASS_THROUGH_WARNING_CODE = 'CR-W4308';
 /**
- * Warning code for a preset camera anchor or layout the compiled punch
- * cannot honour yet (fix round, finding 7): the base story preset sets
+ * Warning code for a preset camera anchor the compiled punch cannot
+ * honour yet (fix round, finding 7): the base story preset sets
  * `camera.anchor: head`, and compiled shots anchor on the centre.
+ * Anchor only: layouts never warn, because both base presets always
+ * ship their empty layout ids (round 4, finding 3).
  */
 const CAMERA_ANCHOR_WARNING_CODE = 'CR-W4309';
 /** Finding code for a pass-through kind the preset or edit requests. */
@@ -492,6 +494,33 @@ async function publishFileAtomic(
 }
 
 /**
+ * Removes a just-published final video as the rollback for a failed
+ * timeline publish (round 3, finding 4): a new final beside the old
+ * timeline is exactly the mismatch the together-only publish exists
+ * to prevent. A removal failure is never swallowed (round 4,
+ * finding 2): it returns a `CR-E8004` finding and the file stays in
+ * place, so the caller keeps reporting the remaining final path
+ * instead of clearing it and hiding the mismatch.
+ *
+ * @param finalPath - The published final video to remove.
+ * @returns The removal failure finding, or undefined when the final is gone.
+ */
+export async function removePublishedFinal(finalPath: string): Promise<Finding | undefined> {
+  try {
+    await rm(finalPath, { force: true });
+    return undefined;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return finding(FILE_IO_CODE, {
+      message: `The just-published final video at ${finalPath} could not be removed after its timeline publish failed: ${detail}`,
+      hint: `Remove ${finalPath} manually, then run again; until then the final beside the still-current timeline may not match it.`,
+      location: { file: finalPath },
+      data: { path: finalPath, reason: 'final-rollback-failed' },
+    });
+  }
+}
+
+/**
  * Runs `cutroom run [path] [--until <node>] [--from <node>] [--force
  * <node>] [--jobs N] [--no-cache]`: loads and compiles the edit,
  * prints the plan summary (nodes to run, cached, estimated disk from
@@ -690,26 +719,23 @@ export async function runCommand(
   }
   // The compiled punch anchors on the centre until the head-track work
   // lands (fix round, finding 7): warn whenever the effective preset
-  // camera asks for anything else and a punch node is in the selected
-  // plan (a partial `--until ingest` slice frames nothing, so it
-  // stays silent). A beyond-base request already refused at compile
-  // time; this covers the base preset's own values.
+  // anchor is not the centre and a punch node is in the selected plan
+  // (a partial `--until ingest` slice frames nothing, so it stays
+  // silent). A beyond-base anchor request already refused at compile
+  // time; this covers the base preset's own value. Layouts alone
+  // never warn (round 3, finding 6): both base presets always ship
+  // the empty F/S layout ids, so warning on layouts would fire on
+  // every ordinary run; the warning data therefore names only the
+  // anchor (round 4, finding 3).
   const presetCamera = resolution.resolved.value.camera;
-  const cameraLayouts = presetCamera?.layouts ?? {};
   const planHasPunch = selectedPlan.nodes.some((node) => node.kind === 'punch');
-  // Layouts alone never warn (round 3, finding 6): both base presets
-  // always ship the empty F/S layout ids, so warning on layouts would
-  // fire on every ordinary run. Beyond-base layouts refuse at compile.
   if (planHasPunch && presetCamera !== undefined && presetCamera.anchor !== 'centre') {
     passThroughWarnings.push(
       finding(CAMERA_ANCHOR_WARNING_CODE, {
         message: `Preset camera anchor "${presetCamera.anchor}" is not honoured yet; compiled shots anchor on the centre.`,
         hint: 'Set camera.anchor to centre in the preset to silence this, or continue with centre framing.',
         location: { keyPath: 'camera.anchor' },
-        data: {
-          anchor: presetCamera.anchor,
-          layouts: Object.keys(cameraLayouts),
-        },
+        data: { anchor: presetCamera.anchor },
       }),
     );
   }
@@ -1192,13 +1218,19 @@ export async function runCommand(
         findings.push(timelineFinding);
         // Roll the just-published final back (round 3, finding 4): a
         // new final beside the old timeline is exactly the mismatch
-        // the together-only publish exists to prevent, and the outcome
-        // must not report a finalPath for a run that failed here.
+        // the together-only publish exists to prevent, and a removed
+        // final must not be reported. A failed removal surfaces as
+        // CR-E8004 (round 4, finding 2) and keeps the remaining
+        // finalPath reported, so the mismatch stays visible.
         if (finalPath !== undefined) {
-          await rm(finalPath, { force: true }).catch(() => undefined);
+          const rollbackFinding = await removePublishedFinal(finalPath);
+          if (rollbackFinding !== undefined) {
+            findings.push(rollbackFinding);
+          } else {
+            finalPath = undefined;
+            finalPublished = false;
+          }
         }
-        finalPath = undefined;
-        finalPublished = false;
       }
     }
   }
