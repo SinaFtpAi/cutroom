@@ -79,6 +79,8 @@ let silentFaceVideo = '';
 let mismatchedRateVideo = '';
 /** Head track JSON naming the face centre at frame 0. */
 let headTrackPath = '';
+/** Landscape 640x360 video with one bright circle, for aspect proof. */
+let landscapeCircleVideo = '';
 
 /**
  * Runs one synthetic-media generation command, failing setup loudly.
@@ -229,6 +231,45 @@ function brightCentroid(
   }
   expect(brightCount).toBeGreaterThan(100);
   return { x: weightedX / weightSum, y: weightedY / weightSum };
+}
+
+/**
+ * Bounding box of the bright pixels of one raw rgb24 frame (same
+ * threshold as {@link brightCentroid}), for aspect-ratio proof: a
+ * circle stretched by the punch would show a tall box.
+ *
+ * @param frameBytes - Raw rgb24 frame bytes.
+ * @param width - Frame width in pixels.
+ * @param height - Frame height in pixels.
+ * @returns The bright bounding box in pixels.
+ */
+function brightBounds(
+  frameBytes: Buffer,
+  width: number,
+  height: number,
+): { width: number; height: number } {
+  let minX = width;
+  let maxX = -1;
+  let minY = height;
+  let maxY = -1;
+  for (let pixelY = 0; pixelY < height; pixelY += 1) {
+    for (let pixelX = 0; pixelX < width; pixelX += 1) {
+      const offset = (pixelY * width + pixelX) * 3;
+      const average =
+        ((frameBytes[offset] ?? 0) +
+          (frameBytes[offset + 1] ?? 0) +
+          (frameBytes[offset + 2] ?? 0)) /
+        3;
+      if (average > 140) {
+        minX = Math.min(minX, pixelX);
+        maxX = Math.max(maxX, pixelX);
+        minY = Math.min(minY, pixelY);
+        maxY = Math.max(maxY, pixelY);
+      }
+    }
+  }
+  expect(maxX).toBeGreaterThan(minX);
+  return { width: maxX - minX + 1, height: maxY - minY + 1 };
 }
 
 /**
@@ -464,6 +505,57 @@ beforeAll(() => {
       faceVideo,
     ],
     'face video',
+  );
+  // Landscape circle still (finding 6): radii equal in source pixels,
+  // so any stretch into the portrait output shows in its bounds.
+  const circlePng = join(scratchDir, 'circle.png');
+  const insideCircle = 'lt(pow((X-(320))/80\\,2)+pow((Y-(180))/80\\,2)\\,1)';
+  generateMedia(
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=0x202020:size=640x360',
+      '-vf',
+      `geq=lum='if(${insideCircle}\\,210\\,40)':cb='if(${insideCircle}\\,90\\,128)':cr='if(${insideCircle}\\,160\\,128)'`,
+      '-frames:v',
+      '1',
+      circlePng,
+    ],
+    'circle still',
+  );
+  landscapeCircleVideo = join(scratchDir, 'circle.mp4');
+  generateMedia(
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-loop',
+      '1',
+      '-framerate',
+      String(VIDEO_FPS),
+      '-i',
+      circlePng,
+      '-t',
+      '2',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '10',
+      '-pix_fmt',
+      'yuv420p',
+      landscapeCircleVideo,
+    ],
+    'landscape circle video',
   );
   silentFaceVideo = join(scratchDir, 'face-silent.mp4');
   generateMedia(
@@ -835,6 +927,70 @@ describe('punch node kind (P3.02)', () => {
     ).toBe('CR-E3003');
   });
 
+  it('crops to the output aspect around the anchor (finding 6)', () => {
+    // Landscape 640x360 source into a portrait 360x640 output at zoom
+    // 1: the crop is the largest output-aspect window in the source
+    // (202x360 after the even snap), not the whole frame stretched.
+    expect(
+      punchCropRectangle({
+        sourceWidth: 640,
+        sourceHeight: 360,
+        zoom: 1,
+        anchorXShare: 0.5,
+        anchorYShare: 0.5,
+        outputWidth: 360,
+        outputHeight: 640,
+      }),
+    ).toEqual({ width: 202, height: 360, x: 218, y: 0 });
+    // Portrait source into a landscape output shrinks the height.
+    expect(
+      punchCropRectangle({
+        sourceWidth: 360,
+        sourceHeight: 640,
+        zoom: 1,
+        anchorXShare: 0.5,
+        anchorYShare: 0.5,
+        outputWidth: 640,
+        outputHeight: 360,
+      }),
+    ).toEqual({ width: 360, height: 202, x: 0, y: 218 });
+    // Source SAR counts: a 720x360 coded picture at SAR 2:1 displays
+    // 1440x360, so the portrait crop is half the coded width.
+    expect(
+      punchCropRectangle({
+        sourceWidth: 720,
+        sourceHeight: 360,
+        zoom: 1,
+        anchorXShare: 0.5,
+        anchorYShare: 0.5,
+        outputWidth: 360,
+        outputHeight: 640,
+        sourceSar: { num: 2, den: 1 },
+      }),
+    ).toEqual({ width: 100, height: 360, x: 310, y: 0 });
+    // Output size needs both sides, and SAR must be positive.
+    const base = {
+      sourceWidth: 640,
+      sourceHeight: 360,
+      zoom: 1,
+      anchorXShare: 0.5,
+      anchorYShare: 0.5,
+    };
+    expect(thrownFindingCode(() => punchCropRectangle({ ...base, outputWidth: 360 }))).toBe(
+      'CR-E3003',
+    );
+    expect(
+      thrownFindingCode(() =>
+        punchCropRectangle({
+          ...base,
+          outputWidth: 360,
+          outputHeight: 640,
+          sourceSar: { num: 0, den: 1 },
+        }),
+      ),
+    ).toBe('CR-E3003');
+  });
+
   it('rejects invalid crop geometry with CR-E3003', () => {
     const base = {
       sourceWidth: SOURCE_WIDTH,
@@ -890,8 +1046,9 @@ describe('punch node kind (P3.02)', () => {
     const args = buildPunchArgs(builderOptions());
     const graphText = args[args.indexOf('-filter_complex') + 1] ?? '';
     expect(graphText).toBe(
-      '[0:v]trim=start_frame=0:end_frame=60,setpts=N/(30*TB),crop=180:320:90:160,' +
-        'scale=360:640:flags=lanczos,setsar=1,unsharp=5:5:0.45:5:5:0,format=yuv420p,fps=30[vout]',
+      '[0:v]trim=start_frame=0:end_frame=60,setpts=(0+N)/(30*TB),crop=180:320:90:160,' +
+        'scale=360:640:flags=lanczos,setsar=1,unsharp=5:5:0.45:5:5:0,format=yuv420p,fps=30,' +
+        'setpts=PTS-STARTPTS[p0];[p0]setpts=N/(30*TB),fps=30[vout]',
     );
     // Crop from the full-resolution source comes before the lanczos
     // scale, the preset unsharp follows, and format then fps are last.
@@ -928,11 +1085,13 @@ describe('punch node kind (P3.02)', () => {
     const graphText = args[args.indexOf('-filter_complex') + 1] ?? '';
     expect(graphText).toBe(
       '[0:v]split=2[s0][s1];' +
-        '[s0]trim=start_frame=0:end_frame=30,setpts=N/(30*TB),crop=360:640:0:0,' +
-        'scale=360:640:flags=lanczos,setsar=1,unsharp=5:5:0.45:5:5:0,format=yuv420p,fps=30[p0];' +
-        '[s1]trim=start_frame=30:end_frame=60,setpts=N/(30*TB),crop=180:320:110:140,' +
-        'scale=360:640:flags=lanczos,setsar=1,unsharp=5:5:0.45:5:5:0,format=yuv420p,fps=30[p1];' +
-        '[p0][p1]concat=n=2:v=1:a=0[vout]',
+        '[s0]trim=start_frame=0:end_frame=30,setpts=(0+N)/(30*TB),crop=360:640:0:0,' +
+        'scale=360:640:flags=lanczos,setsar=1,unsharp=5:5:0.45:5:5:0,format=yuv420p,fps=30,' +
+        'setpts=PTS-STARTPTS[p0];' +
+        '[s1]trim=start_frame=30:end_frame=60,setpts=(30+N)/(30*TB),crop=180:320:110:140,' +
+        'scale=360:640:flags=lanczos,setsar=1,unsharp=5:5:0.45:5:5:0,format=yuv420p,fps=30,' +
+        'setpts=PTS-STARTPTS[p1];' +
+        '[p0][p1]concat=n=2:v=1:a=0[joined];[joined]setpts=N/(30*TB),fps=30[vout]',
     );
   });
 
@@ -950,7 +1109,9 @@ describe('punch node kind (P3.02)', () => {
     );
     const graphText = args[args.indexOf('-filter_complex') + 1] ?? '';
     expect(graphText).toContain('unsharp=5:5:0.9:5:5:0');
-    expect(graphText).toContain('format=yuv420p10le,fps=30');
+    expect(graphText).toContain(
+      'format=yuv420p10le,fps=30,setpts=PTS-STARTPTS[p0];[p0]setpts=N/(30*TB),fps=30[vout]',
+    );
     expect(args[args.indexOf('-pix_fmt') + 1]).toBe('yuv420p10le');
   });
 
@@ -1382,6 +1543,68 @@ describe('punch node kind (P3.02)', () => {
     );
     expect(Math.abs(secondShot.x - SOURCE_WIDTH / 2)).toBeLessThanOrEqual(2);
     expect(Math.abs(secondShot.y - SOURCE_HEIGHT / 2)).toBeLessThanOrEqual(2);
+  }, 180_000);
+
+  it('keeps 1-frame shots at their joined positions with their own framing (finding 5)', async () => {
+    // Regression: two consecutive shots are exactly one frame each
+    // (29 and 30) at zoom 2 between zoom-1 neighbours. The old
+    // per-branch reset + fps graph dropped frames here (58 of 60 in
+    // the ffmpeg experiment behind this test); monotonic PTS from
+    // the joined index before CFR enforcement must keep both frames
+    // at their joined positions showing the zoomed framing
+    // (centroid 220,280), never dropped or duplicated into their
+    // neighbours (centroid at their source position 200,300).
+    const params = PunchParamsSchema.parse({
+      outputWidth: SOURCE_WIDTH,
+      outputHeight: SOURCE_HEIGHT,
+      shots: [
+        { startFrame: 0, endFrame: 29, zoom: 1, anchor: 'centre' },
+        { startFrame: 29, endFrame: 30, zoom: 2, anchor: 'centre' },
+        { startFrame: 30, endFrame: 31, zoom: 2, anchor: 'centre' },
+        { startFrame: 31, endFrame: VIDEO_FRAME_COUNT, zoom: 1, anchor: 'centre' },
+      ],
+    });
+    const { ctx } = makeContext(params, { video: fileAsset(faceVideo, 'video') });
+
+    const assets = await punchNode.execute(ctx);
+
+    expect(countVideoFrames(assets.video.path)).toBe(VIDEO_FRAME_COUNT);
+    const centroidAt = (frameNumber: number): { x: number; y: number } =>
+      brightCentroid(
+        frameRgbBytes(assets.video.path, frameNumber, SOURCE_WIDTH, SOURCE_HEIGHT),
+        SOURCE_WIDTH,
+        SOURCE_HEIGHT,
+      );
+    const before = centroidAt(28);
+    expect(Math.abs(before.x - FACE_CENTRE_X)).toBeLessThanOrEqual(2);
+    expect(Math.abs(before.y - FACE_CENTRE_Y)).toBeLessThanOrEqual(2);
+    for (const singleFrame of [29, 30]) {
+      const single = centroidAt(singleFrame);
+      expect(Math.abs(single.x - 220)).toBeLessThanOrEqual(2);
+      expect(Math.abs(single.y - 280)).toBeLessThanOrEqual(2);
+    }
+    const after = centroidAt(31);
+    expect(Math.abs(after.x - FACE_CENTRE_X)).toBeLessThanOrEqual(2);
+    expect(Math.abs(after.y - FACE_CENTRE_Y)).toBeLessThanOrEqual(2);
+  }, 180_000);
+
+  it('does not stretch a landscape source into a portrait output (finding 6)', async () => {
+    // Regression: the landscape circle (160x160 px) punched into a
+    // portrait 360x640 output must stay a circle (output-aspect crop
+    // around the anchor), not a tall ellipse from a forced scale.
+    const params = PunchParamsSchema.parse({
+      outputWidth: 360,
+      outputHeight: 640,
+      shots: [{ startFrame: 0, endFrame: VIDEO_FRAME_COUNT, zoom: 1, anchor: 'centre' }],
+    });
+    const { ctx } = makeContext(params, { video: fileAsset(landscapeCircleVideo, 'video') });
+
+    const assets = await punchNode.execute(ctx);
+
+    const bounds = brightBounds(frameRgbBytes(assets.video.path, 0, 360, 640), 360, 640);
+    // Scaled by the same factor on both axes: width and height agree
+    // within a few percent (a stretch would triple the height ratio).
+    expect(Math.abs(bounds.height / bounds.width - 1)).toBeLessThanOrEqual(0.06);
   }, 180_000);
 
   it('concatenates shots whose scaled crops carry different SARs at story size', async () => {

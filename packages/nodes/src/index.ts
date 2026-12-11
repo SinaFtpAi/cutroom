@@ -33,10 +33,13 @@ export type {
 export {
   ENCODE_FINAL_MEMORY_MB,
   EncodeFinalParamsSchema,
+  assFontFamilies,
   assertEncodeFinalOutput,
   buildCaptionBurnArgs,
   createEncodeFinalNode,
   encodeFinalNode,
+  encodeFinalParamFilePaths,
+  fontFileFamilies,
 } from './encode-final.js';
 export type {
   AssertEncodeFinalOutputOptions,
@@ -53,6 +56,7 @@ export {
   buildCutTimeline,
   createCutPlanNode,
   cutPlanFinding,
+  cutPlanParamFilePaths,
   cutPlanNode,
   planCutEdges,
   planSegmentEdges,
@@ -95,6 +99,7 @@ export {
   OVERLAY_MEMORY_MB,
   OverlayParamsSchema,
   assertOverlayOutput,
+  buildCardPrepareArgs,
   buildOverlayArgs,
   createOverlayNode,
   overlayNode,
@@ -102,6 +107,7 @@ export {
 } from './overlay.js';
 export type {
   AssertOverlayOutputOptions,
+  BuildCardPrepareArgsOptions,
   BuildOverlayArgsOptions,
   OverlayParams,
 } from './overlay.js';

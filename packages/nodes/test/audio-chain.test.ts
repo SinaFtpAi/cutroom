@@ -80,6 +80,8 @@ let toneVideo = '';
 let silentVideo = '';
 /** Blue video carrying digital silence instead of a tone. */
 let quietVideo = '';
+/** Blue video with one loud 440 Hz burst at 0.9-1.1 s, for alignment. */
+let burstVideo = '';
 
 /**
  * Runs one synthetic-media generation command, failing setup loudly.
@@ -304,11 +306,69 @@ function measureLoudness(path: string): ReturnType<typeof parseLoudnormMeasureme
   return parseLoudnormMeasurement(run.stderr.split('\n'));
 }
 
+/**
+ * Decodes a file's audio as mono float samples at 48 kHz, for the
+ * sample-alignment proof (finding 7).
+ *
+ * @param path - Media file to decode.
+ * @returns The decoded samples.
+ */
+function decodedMonoSamples(path: string): Float32Array {
+  const run = spawnSync(
+    'ffmpeg',
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-i',
+      path,
+      '-map',
+      '0:a:0',
+      '-ac',
+      '1',
+      '-ar',
+      '48000',
+      '-f',
+      'f32le',
+      '-',
+    ],
+    { timeout: 120_000, maxBuffer: 16 * 1024 * 1024 },
+  );
+  expect(run.status, `sample decode failed: ${String(run.stderr).slice(-1000)}`).toBe(0);
+  return new Float32Array(run.stdout.buffer, run.stdout.byteOffset, run.stdout.byteLength / 4);
+}
+
+/**
+ * Onset sample of the generated burst: the first sample after 0.8 s
+ * reaching 20% of the burst peak. A relative threshold keeps the
+ * measure independent of the chain's loudnorm gain.
+ *
+ * @param samples - Decoded mono samples at 48 kHz.
+ * @returns The onset sample index, or -1 when no burst is present.
+ */
+function burstOnsetSample(samples: Float32Array): number {
+  const searchStart = Math.floor(0.8 * 48000);
+  const searchEnd = Math.floor(1.2 * 48000);
+  let peak = 0;
+  for (let sampleIndex = searchStart; sampleIndex < searchEnd; sampleIndex += 1) {
+    peak = Math.max(peak, Math.abs(samples[sampleIndex] ?? 0));
+  }
+  expect(peak).toBeGreaterThan(0);
+  for (let sampleIndex = searchStart; sampleIndex < searchEnd; sampleIndex += 1) {
+    if (Math.abs(samples[sampleIndex] ?? 0) >= peak * 0.2) {
+      return sampleIndex;
+    }
+  }
+  return -1;
+}
+
 beforeAll(() => {
   scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-audio-chain-'));
   toneVideo = join(scratchDir, 'tone.mp4');
   silentVideo = join(scratchDir, 'silent.mp4');
   quietVideo = join(scratchDir, 'quiet.mp4');
+  burstVideo = join(scratchDir, 'burst.mp4');
   generateMedia(
     [
       '-nostdin',
@@ -367,6 +427,40 @@ beforeAll(() => {
       silentVideo,
     ],
     'silent video',
+  );
+  generateMedia(
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      `color=c=blue:size=${String(VIDEO_WIDTH)}x${String(VIDEO_HEIGHT)}:rate=${String(VIDEO_FPS)}:duration=2`,
+      '-f',
+      'lavfi',
+      '-i',
+      "aevalsrc='0.95*sin(2*PI*440*t)*if(between(t\\,0.9\\,1.1)\\,1\\,0)':sample_rate=48000:duration=2:channel_layout=mono",
+      '-map',
+      '0:v',
+      '-map',
+      '1:a',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '28',
+      '-c:a',
+      'pcm_s16le',
+      '-shortest',
+      burstVideo,
+    ],
+    'burst video',
   );
   generateMedia(
     [
@@ -515,6 +609,9 @@ describe('buildAudioChainArgs', () => {
     expect(graph).toContain('afade=t=out:st=0.96:d=0.04');
     expect(graph).toContain('concat=n=2:v=0:a=1');
     expect(graph).toContain('alimiter=limit=0.89');
+    // Finding 7: lookahead latency compensation in the apply pass,
+    // so the limiter delay never shifts audio against the picture.
+    expect(graph).toContain('latency=1');
     expect(graph).toContain('loudnorm=I=-14:TP=-1.5:LRA=11:measured_I=-20');
     expect(graph).toContain('linear=true');
     expect(args).toContain('-c:v');
@@ -590,6 +687,9 @@ describe('buildAudioChainMeasureArgs', () => {
     const args = buildAudioChainMeasureArgs(measureOptions());
     const graph = args.join(' ');
     expect(graph).toContain('loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json');
+    // Finding 7: the measure pass carries the same compensated
+    // limiter, so measurement and apply hear the same timing.
+    expect(graph).toContain('latency=1');
     expect(graph).toContain('highpass=f=80');
     expect(args).toContain('-f');
     expect(args.at(-1)).toBe('-');
@@ -841,6 +941,28 @@ describe('audioChainNode.execute', () => {
     // because this PCM output is measured before any AAC encode.
     expect(Math.abs(measurement.measuredIntegratedLufs - -14)).toBeLessThanOrEqual(1);
     expect(measurement.measuredTruePeakDb).toBeLessThanOrEqual(-1);
+  }, 120_000);
+
+  it('keeps the burst sample-aligned across a cut under the limiter (finding 7)', async () => {
+    // Regression: an uncompensated lookahead limiter delays the
+    // mastered audio against the copied picture. The burst starts
+    // 0.1 s before the 1.0 s shot cut and must land within a few
+    // samples of its input onset, not a lookahead later.
+    const { ctx } = makeContext(
+      AudioChainParamsSchema.parse({
+        shots: [
+          { startFrame: 0, endFrame: 30 },
+          { startFrame: 30, endFrame: 60 },
+        ],
+        limiter: { limit: 0.5, attack: 2, release: 60 },
+      }),
+      { video: fileAsset(burstVideo, 'video') },
+    );
+    const assets = await audioChainNode.execute(ctx);
+    const inputOnset = burstOnsetSample(decodedMonoSamples(burstVideo));
+    const outputOnset = burstOnsetSample(decodedMonoSamples(assets.video.path));
+    expect(inputOnset).toBeGreaterThan(0);
+    expect(Math.abs(outputOnset - inputOnset)).toBeLessThanOrEqual(48);
   }, 120_000);
 
   it('refuses a missing video input', async () => {
