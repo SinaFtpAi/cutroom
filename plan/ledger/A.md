@@ -84,3 +84,4 @@ Formats:
 - 2026-12-11T18:39+0330 FIX P3.09 round=1 sent=see logs/P3.09.log
 - 2026-12-11T20:32+0330 REVIEW P3.09 verdict=changes findings=8 file=ember/logs/review-P3.09-r0.md
 - 2026-12-11T20:32+0330 FIX P3.09 round=1 sent=see logs/P3.09.log
+- 2026-12-11T22:37+0330 REVIEW P3.09 verdict=changes findings=5 file=ember/logs/review-P3.09-r1.md
