@@ -12,6 +12,7 @@ import {
   probeMedia,
   run,
   scale,
+  setsar,
   setptsForRate,
   split as splitFilter,
   trim as trimFilter,
@@ -106,7 +107,7 @@ const PUNCH_VIDEO_CRF = 12;
  * Version of this node kind; bumped when its output can change, and
  * part of every cache key and of each produced asset's provenance.
  */
-const PUNCH_NODE_VERSION = '1' as const;
+const PUNCH_NODE_VERSION = '2' as const;
 
 /** A rational frame rate at a params boundary, as the compiler emits it. */
 const RateSchema = z.strictObject({
@@ -492,8 +493,8 @@ export function anchorShareForShot(
 /**
  * The filter chain of one shot branch: trim to the shot span, retime
  * onto the timeline rate, crop from the full-resolution source around
- * the anchor, scale to the output with lanczos, sharpen with the
- * preset unsharp, then `format` and `fps` last.
+ * the anchor, scale to the output with lanczos, stamp square pixels,
+ * sharpen with the preset unsharp, then `format` and `fps` last.
  *
  * @param options - Shot, rectangle and shared filter texts.
  * @param options.shot - Shot params with span, zoom and anchor.
@@ -528,6 +529,11 @@ function shotChain(options: {
       height: options.outputHeight,
       flags: 'lanczos',
     }),
+    // Square pixels on every branch (task P3.08 fix round, finding
+    // 4): scaling a crop whose aspect differs from the output stamps
+    // a non-square SAR on that branch (8000:8001 for the story-min
+    // zoom-1.08 crop), and concat refuses mixed-SAR branches.
+    setsar(1),
     options.unsharpText,
     options.formatText,
     fps(options.rate),
@@ -675,12 +681,8 @@ export function buildPunchArgs(options: BuildPunchArgsOptions): string[] {
 
   // The graph: one decode, one trimmed branch per shot, then concat in
   // shot order. Labels are numbered by shot so the graph stays readable
-  // in failure output.
-  // TODO(#P3.09|lane-b): branches at different zooms can carry
-  // different SARs into concat, which refuses them; normalize branch
-  // SAR (e.g. setsar=1) in the shot chain before concat. Found by the
-  // P3.08 story pipeline test, which punches at a uniform zoom until
-  // this lands (task P3.08 review, finding 6).
+  // in failure output. Every branch carries setsar=1 (see shotChain),
+  // so concat never sees the mixed SARs different zooms would stamp.
   const graphParts: string[] = [];
   if (chains.length === 1) {
     const onlyChain = chains[0] ?? '';
@@ -885,13 +887,15 @@ export function createPunchNode(): NodeKind<PunchParams, { video: 'video' }> {
     params: PunchParamsSchema,
     inputs: { video: 'video', headTrack: 'json' },
     outputs: { video: 'video' },
-    // TODO(P3.08): the compiler table declares punch as timeline in,
-    // timeline out at 1024 MB while this node declares video plus a
-    // json headTrack in, video out at 2048 MB with one 4K decoder;
-    // fix when P3.08 rewires the compiler ports/resources and emits
-    // the per-shot zoom/anchor params and the head track asset from
-    // the edit spec, so the story pipeline runs this node as the shot
-    // framing step. Contract: headTrack is always wired - the real
+    // TODO(#P3.09|lane-b): the compiler table declares punch as
+    // timeline in, timeline out at 1024 MB while this node declares
+    // video plus a json headTrack in, video out at 2048 MB with one
+    // 4K decoder; fix when P3.09 run wiring (Files expanded to
+    // `packages/core/src/compile.ts` and this file by the P3.08 fix
+    // round, root acceptance pending as R-15) rewires the compiler
+    // ports/resources and emits the per-shot zoom/anchor params and
+    // the head track asset from the edit spec, so the story pipeline
+    // runs this node as the shot framing step. Contract: headTrack is always wired - the real
     // track when a shot anchors on the head, otherwise a dummy json
     // asset that execute never reads - because core buildPlan and the
     // executor require every declared input (an unwired centre punch

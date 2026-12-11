@@ -891,7 +891,7 @@ describe('punch node kind (P3.02)', () => {
     const graphText = args[args.indexOf('-filter_complex') + 1] ?? '';
     expect(graphText).toBe(
       '[0:v]trim=start_frame=0:end_frame=60,setpts=N/(30*TB),crop=180:320:90:160,' +
-        'scale=360:640:flags=lanczos,unsharp=5:5:0.45:5:5:0,format=yuv420p,fps=30[vout]',
+        'scale=360:640:flags=lanczos,setsar=1,unsharp=5:5:0.45:5:5:0,format=yuv420p,fps=30[vout]',
     );
     // Crop from the full-resolution source comes before the lanczos
     // scale, the preset unsharp follows, and format then fps are last.
@@ -929,9 +929,9 @@ describe('punch node kind (P3.02)', () => {
     expect(graphText).toBe(
       '[0:v]split=2[s0][s1];' +
         '[s0]trim=start_frame=0:end_frame=30,setpts=N/(30*TB),crop=360:640:0:0,' +
-        'scale=360:640:flags=lanczos,unsharp=5:5:0.45:5:5:0,format=yuv420p,fps=30[p0];' +
+        'scale=360:640:flags=lanczos,setsar=1,unsharp=5:5:0.45:5:5:0,format=yuv420p,fps=30[p0];' +
         '[s1]trim=start_frame=30:end_frame=60,setpts=N/(30*TB),crop=180:320:110:140,' +
-        'scale=360:640:flags=lanczos,unsharp=5:5:0.45:5:5:0,format=yuv420p,fps=30[p1];' +
+        'scale=360:640:flags=lanczos,setsar=1,unsharp=5:5:0.45:5:5:0,format=yuv420p,fps=30[p1];' +
         '[p0][p1]concat=n=2:v=1:a=0[vout]',
     );
   });
@@ -1382,6 +1382,51 @@ describe('punch node kind (P3.02)', () => {
     );
     expect(Math.abs(secondShot.x - SOURCE_WIDTH / 2)).toBeLessThanOrEqual(2);
     expect(Math.abs(secondShot.y - SOURCE_HEIGHT / 2)).toBeLessThanOrEqual(2);
+  }, 180_000);
+
+  it('concatenates shots whose scaled crops carry different SARs at story size', async () => {
+    // Regression (task P3.08 fix round, finding 4): at 1080x1920 a
+    // zoom-1.08 crop is 1000x1778, whose aspect differs from the
+    // output, so ffmpeg's scale stamps SAR 8000:8001 on that branch
+    // against 1:1 on the zoom-1 branch and concat refuses the pair.
+    // The shipped story-min example declares exactly this zoom change.
+    const storyVideo = join(scratchDir, 'story-size.mp4');
+    generateMedia(
+      [
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=blue:size=1080x1920:rate=30:duration=1',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '28',
+        storyVideo,
+      ],
+      'story-size source',
+    );
+    const params = PunchParamsSchema.parse({
+      outputWidth: 1080,
+      outputHeight: 1920,
+      shots: [
+        { startFrame: 0, endFrame: 15, zoom: 1, anchor: 'centre' },
+        { startFrame: 15, endFrame: 30, zoom: 1.08, anchor: 'centre' },
+      ],
+    });
+    const { ctx } = makeContext(params, { video: fileAsset(storyVideo, 'video') });
+
+    const assets = await punchNode.execute(ctx);
+
+    expect(countVideoFrames(assets.video.path)).toBe(30);
   }, 180_000);
 
   it('punches a silent video and writes no audio stream', async () => {

@@ -12,6 +12,7 @@ import {
   scale,
   select,
   sendcmd,
+  setsar,
   setparams,
   setpts,
   setptsForRate,
@@ -50,6 +51,24 @@ describe('video filter builders', () => {
     expectFilterArgumentError(() => setpts(''));
     expectFilterArgumentError(() => setptsForRate({ num: 0, den: 1 }));
     expectFilterArgumentError(() => setptsForRate({ num: 29.97, den: 1 }));
+  });
+
+  it('builds setsar square pixels by default and ratios on request', () => {
+    // Square pixels are the punch concat contract (task P3.08 fix
+    // round): branches scaled from crops of different aspect must
+    // still share one SAR or ffmpeg's concat refuses them.
+    expect(setsar()).toBe('setsar=1');
+    expect(setsar(1)).toBe('setsar=1');
+    expect(setsar('4/3')).toBe('setsar=4/3');
+    expect(setsar(1.5)).toBe('setsar=1.5');
+  });
+
+  it('rejects setsar ratios ffmpeg would not parse', () => {
+    expectFilterArgumentError(() => setsar(0));
+    expectFilterArgumentError(() => setsar(-1));
+    expectFilterArgumentError(() => setsar(''));
+    expectFilterArgumentError(() => setsar('a/b'));
+    expectFilterArgumentError(() => setsar('0/1'));
   });
 
   it('builds scale with lanczos by default', () => {

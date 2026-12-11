@@ -1,10 +1,23 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError, toFrame } from '@cutroom/core';
+import {
+  AUDIO_CHAIN_MAX_LUFS,
+  AUDIO_CHAIN_MAX_LIMITER,
+  AUDIO_CHAIN_MAX_TRUE_PEAK_DB,
+  AUDIO_CHAIN_MIN_LUFS,
+  AUDIO_CHAIN_MIN_LIMITER,
+  AUDIO_CHAIN_MIN_TRUE_PEAK_DB,
+  CutroomError,
+  createClip,
+  createTimeline,
+  createTrack,
+  frameRange,
+  toFrame,
+} from '@cutroom/core';
 import type { MediaProbe } from '@cutroom/media';
 import * as mediaPackage from '@cutroom/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -33,6 +46,7 @@ import {
   buildAudioChainArgs,
   buildAudioChainMeasureArgs,
   createAudioChainNode,
+  deriveAudioShotsFromTimeline,
   parseLoudnormMeasurement,
 } from '../src/audio-chain.js';
 import type {
@@ -409,9 +423,64 @@ describe('audio-chain params and node contract', () => {
     expect(params.limiter).toBeUndefined();
   });
 
+  it('pins the master bounds shared with the compiler mirror', () => {
+    // The compiler in `@cutroom/core` mirrors these schema bounds to
+    // refuse out-of-range preset masters at compile time (task P3.08
+    // fix round, finding 8): parsing at the core-exported bounds must
+    // succeed and just outside them must fail, so the two spellings
+    // cannot drift silently.
+    expect(
+      AudioChainParamsSchema.safeParse({
+        loudness: {
+          integratedLufs: AUDIO_CHAIN_MIN_LUFS,
+          truePeakDb: AUDIO_CHAIN_MIN_TRUE_PEAK_DB,
+        },
+        limiter: { limit: AUDIO_CHAIN_MIN_LIMITER },
+      }).success,
+    ).toBe(true);
+    expect(
+      AudioChainParamsSchema.safeParse({
+        loudness: {
+          integratedLufs: AUDIO_CHAIN_MAX_LUFS,
+          truePeakDb: AUDIO_CHAIN_MAX_TRUE_PEAK_DB,
+        },
+        limiter: { limit: AUDIO_CHAIN_MAX_LIMITER },
+      }).success,
+    ).toBe(true);
+    expect(
+      AudioChainParamsSchema.safeParse({ loudness: { integratedLufs: AUDIO_CHAIN_MIN_LUFS - 1 } })
+        .success,
+    ).toBe(false);
+    expect(
+      AudioChainParamsSchema.safeParse({ loudness: { integratedLufs: AUDIO_CHAIN_MAX_LUFS + 1 } })
+        .success,
+    ).toBe(false);
+    expect(
+      AudioChainParamsSchema.safeParse({
+        loudness: { truePeakDb: AUDIO_CHAIN_MIN_TRUE_PEAK_DB - 0.5 },
+      }).success,
+    ).toBe(false);
+    expect(
+      AudioChainParamsSchema.safeParse({
+        loudness: { truePeakDb: AUDIO_CHAIN_MAX_TRUE_PEAK_DB + 0.5 },
+      }).success,
+    ).toBe(false);
+    expect(
+      AudioChainParamsSchema.safeParse({ limiter: { limit: AUDIO_CHAIN_MIN_LIMITER / 2 } }).success,
+    ).toBe(false);
+    expect(
+      AudioChainParamsSchema.safeParse({ limiter: { limit: AUDIO_CHAIN_MAX_LIMITER + 0.1 } })
+        .success,
+    ).toBe(false);
+  });
+
   it('declares the video-in, video-out contract at its memory cap', () => {
     expect(audioChainNode.kind).toBe('audio-chain');
-    expect(audioChainNode.inputs).toEqual({ video: 'video' });
+    // The measured cut-plan timeline rides in as its own port so the
+    // node can recompute shot spans from measured edges (task P3.08
+    // fix round, finding 3); direct callers that wire no timeline
+    // keep the declared-shots fallback.
+    expect(audioChainNode.inputs).toEqual({ video: 'video', timeline: 'timeline' });
     expect(audioChainNode.outputs).toEqual({ video: 'video' });
     expect(audioChainNode.deterministic).toBe(true);
     expect(audioChainNode.resources.memoryMb).toBe(AUDIO_CHAIN_MEMORY_MB);
@@ -605,6 +674,51 @@ describe('assertAudioChainOutput', () => {
   });
 });
 
+describe('deriveAudioShotsFromTimeline', () => {
+  // Measured clips: L01 keeps source frames 12..111 (its tone onset
+  // measured after the declared window head) and L02 keeps 138..240.
+  // The declared L01 camera shot at source frame 54 therefore lands
+  // at timeline frame 54 - 12 = 42, not at the declared-span tiling
+  // position 54 (task P3.08 fix round, finding 3).
+  const measuredTimeline = createTimeline('cut-plan', { num: VIDEO_FPS, den: 1 }, [
+    createTrack('Video', [
+      createClip('L01', frameRange(toFrame(12), toFrame(111))),
+      createClip('L02', frameRange(toFrame(138), toFrame(240))),
+    ]),
+  ]);
+
+  it('places declared shots inside measured clips and tiles the timeline', () => {
+    expect(
+      deriveAudioShotsFromTimeline(measuredTimeline, [
+        { segmentId: 'L01', startFrame: 12 },
+        { segmentId: 'L01', startFrame: 54 },
+      ]),
+    ).toEqual([
+      { startFrame: 0, endFrame: 42 },
+      { startFrame: 42, endFrame: 99 },
+      { startFrame: 99, endFrame: 201 },
+    ]);
+  });
+
+  it('collapses declared shots the measured clip no longer contains', () => {
+    // A shot at the declared segment head (source frame 132) sits
+    // before the measured L02 in-frame 138, so it starts no span.
+    expect(
+      deriveAudioShotsFromTimeline(measuredTimeline, [{ segmentId: 'L02', startFrame: 132 }]),
+    ).toEqual([
+      { startFrame: 0, endFrame: 99 },
+      { startFrame: 99, endFrame: 201 },
+    ]);
+  });
+
+  it('refuses a declared shot naming an unknown segment', () => {
+    const error = thrownError(() =>
+      deriveAudioShotsFromTimeline(measuredTimeline, [{ segmentId: 'L99', startFrame: 0 }]),
+    );
+    expect(error.finding.code).toBe('CR-E3003');
+  });
+});
+
 describe('audioChainNode.execute', () => {
   it('chains two shots and masters the tone to about -14 LUFS', async () => {
     const { ctx } = makeContext(
@@ -653,5 +767,29 @@ describe('audioChainNode.execute', () => {
       finding: { code: 'CR-E3003' },
     });
     expect(existsSync(join(tmpDir, 'audio-chain.mov'))).toBe(false);
+  }, 120_000);
+
+  it('recomputes shots from the measured timeline input, not declared spans', async () => {
+    // The wired timeline measures one 60-frame clip starting at source
+    // frame 10; the declared shot at source frame 69 would leave a
+    // one-frame tail span that cannot hold both fades, so the chain
+    // refuses CR-E3003. Without timeline derivation the valid declared
+    // tiling below would execute, so this refusal pins the recompute
+    // (task P3.08 fix round, finding 3).
+    const timelinePath = join(scratchDir, 'measured-timeline.json');
+    const measured = createTimeline('cut-plan', { num: VIDEO_FPS, den: 1 }, [
+      createTrack('Video', [createClip('L01', frameRange(toFrame(10), toFrame(70)))]),
+    ]);
+    writeFileSync(timelinePath, `${JSON.stringify(measured)}\n`, 'utf8');
+    const { ctx } = makeContext(
+      AudioChainParamsSchema.parse({
+        shots: [{ startFrame: 0, endFrame: VIDEO_FRAME_COUNT }],
+        declaredShots: [{ segmentId: 'L01', startFrame: 69 }],
+      }),
+      { video: fileAsset(toneVideo, 'video'), timeline: fileAsset(timelinePath, 'timeline') },
+    );
+    await expect(audioChainNode.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3003' },
+    });
   }, 120_000);
 });

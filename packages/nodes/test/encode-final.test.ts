@@ -650,10 +650,13 @@ describe('compiled story-min params parse with the node schemas', () => {
     }
     expect(() => EncodeFinalParamsSchema.parse(encodeFinal.params)).not.toThrow();
     expect(() => AudioChainParamsSchema.parse(audioChain.params)).not.toThrow();
-    expect(AudioChainParamsSchema.parse(audioChain.params).shots).toEqual([
-      { startFrame: 0, endFrame: 54 },
-      { startFrame: 54, endFrame: 108 },
-      { startFrame: 108, endFrame: 219 },
+    // The compiler emits the declared-shot blueprint, not a tiling:
+    // the node recomputes spans from the measured timeline at run
+    // time (task P3.08 fix round, finding 3).
+    expect(AudioChainParamsSchema.parse(audioChain.params).declaredShots).toEqual([
+      { segmentId: 'L01', startFrame: 0 },
+      { segmentId: 'L01', startFrame: 54 },
+      { segmentId: 'L02', startFrame: 132 },
     ]);
   });
 

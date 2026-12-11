@@ -129,6 +129,12 @@ describe('cutroom plan', () => {
       expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
       expect(envelope.findings).toEqual([]);
       expect(planNodes(result).map((node) => node.id)).toContain('encode-final');
+      // The exact folder matters, not just any non-blank directory
+      // (task P3.08 fix round, finding 7): the burn resolves fonts
+      // from the install assets/fonts folder under the CLI repo root.
+      const encodeFinal = planNodes(result).find((node) => node.id === 'encode-final');
+      const encodeFinalParams = asRecord(encodeFinal?.params, 'encode-final params');
+      expect(encodeFinalParams.fontsDir).toBe(join(repoRoot, 'assets', 'fonts'));
     } finally {
       removeTempDir(fixtureDir);
     }

@@ -176,7 +176,10 @@ export function planCommand(
     result: {
       edit: located.editFile,
       preset: edit.preset,
-      nodes: shownPlan.nodes.map((node) => ({ id: node.id, kind: node.kind })),
+      // Params ride along so `plan --json` can prove what the
+      // compiler emitted (for example the libass fonts directory)
+      // without a second code path (task P3.08 fix round, finding 7).
+      nodes: shownPlan.nodes.map((node) => ({ id: node.id, kind: node.kind, params: node.params })),
       edges: shownPlan.edges,
       targets: shownPlan.targets,
       ...(selectedNodes !== undefined ? { selectedNodes } : {}),

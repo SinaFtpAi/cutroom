@@ -891,20 +891,23 @@ describe('compile declared shape choices', () => {
       captionsEngine: 'hyperframes',
       rate: { num: 30, den: 1 },
     });
-    // Per-shot spans tile the declared timeline (task P3.08 review,
-    // finding 3): L01 spans frames 0..108 with a shot at 1.8 s (frame
-    // 54), and L02 follows at 108..219, so every shot boundary of the
-    // declared edit carries the 0.02 s / 0.04 s fades.
+    // The compiler emits the declared camera shots as a blueprint
+    // (task P3.08 fix round, finding 3): L01 declares shots at source
+    // frames 0 and 54 (1.8 s), L02 at 132. The audio-chain node
+    // recomputes timeline spans from the measured cut-plan timeline
+    // when run wiring wires it; tiling the declared spans here would
+    // refuse at runtime whenever measured edges move.
     expect(planNode(plan, 'audio-chain').params).toMatchObject({
       rate: { num: 30, den: 1 },
       fadeInSeconds: 0.02,
       fadeOutSeconds: 0.04,
-      shots: [
-        { startFrame: 0, endFrame: 54 },
-        { startFrame: 54, endFrame: 108 },
-        { startFrame: 108, endFrame: 219 },
+      declaredShots: [
+        { segmentId: 'L01', startFrame: 0 },
+        { segmentId: 'L01', startFrame: 54 },
+        { segmentId: 'L02', startFrame: 132 },
       ],
     });
+    expect(planNode(plan, 'audio-chain').params).not.toHaveProperty('shots');
   });
 
   it('emits resolved source paths on the compiled cut-plan segments', () => {
@@ -1036,6 +1039,22 @@ describe('compile declared shape choices', () => {
       },
     };
     expect(() => compile(edit, atBounds, { editDir: '/tmp/cutroom-compile-test' })).not.toThrow();
+    // The high inclusive bounds compile too (task P3.08 fix round,
+    // finding 8): the node schema accepts -5 LUFS, 0 dBTP and a
+    // limiter of 1, so compile must not refuse them either.
+    const atHighBounds = {
+      ...resolved,
+      value: {
+        ...resolved.value,
+        sound: {
+          ...sound,
+          master: { lufs: -5, true_peak: 0, limiter: 1 },
+        },
+      },
+    };
+    expect(() =>
+      compile(edit, atHighBounds, { editDir: '/tmp/cutroom-compile-test' }),
+    ).not.toThrow();
   });
 
   it('refuses a declared shot span too short for the audio fades', () => {

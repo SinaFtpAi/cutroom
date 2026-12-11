@@ -1,8 +1,17 @@
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
-import type { Asset, Frame, NodeContext, NodeKind, Rate } from '@cutroom/core';
+import { CutroomError, finding, frameToSeconds, toFrame, validateTimeline } from '@cutroom/core';
+import type {
+  Asset,
+  Frame,
+  NodeContext,
+  NodeKind,
+  Rate,
+  Stack,
+  Timeline,
+  Track,
+} from '@cutroom/core';
 import {
   afade,
   alimiter,
@@ -50,6 +59,16 @@ export { parseLoudnormMeasurement };
  * silently. When no shots are declared, the whole input is one shot, so
  * the chain fades only the head and tail.
  *
+ * Measured spans (task P3.08 fix round, finding 3): when the
+ * `timeline` input is wired, shot spans are recomputed from the
+ * measured cut-plan timeline by {@link deriveAudioShotsFromTimeline}
+ * - measured segment edges supersede the declared edit spans, so a
+ * declared tiling that no longer matches the measured input never
+ * reaches the tiling refusal. The `timeline` port follows the punch
+ * head-track precedent: core requires every declared input wired, so
+ * direct callers that wire no timeline keep the params `shots`
+ * fallback instead of an optional port the graph cannot spell.
+ *
  * Runs past 50 lines in `execute` on purpose: the node-kind interface
  * is that one method, which must probe, measure, apply, verify and
  * stamp its asset in one dispatch (the same shape as the other node
@@ -87,7 +106,7 @@ export const STORY_FADE_OUT_SECONDS = 0.04;
  * Version of this node kind; bumped when its output can change, and
  * part of every cache key and of each produced asset's provenance.
  */
-const AUDIO_CHAIN_NODE_VERSION = '1' as const;
+const AUDIO_CHAIN_NODE_VERSION = '2' as const;
 
 /** A rational frame rate at a params boundary, as the compiler emits it. */
 const RateSchema = z.strictObject({
@@ -108,6 +127,23 @@ export const AudioChainShotParamsSchema = z.strictObject({
  * Parsed params of one audio-chain shot.
  */
 export type AudioChainShotParams = z.infer<typeof AudioChainShotParamsSchema>;
+
+/**
+ * One declared camera shot of the blueprint the compiler emits: the
+ * segment it belongs to and its start frame in SOURCE time. The node
+ * maps it onto the measured timeline (see
+ * {@link deriveAudioShotsFromTimeline}); it is never a timeline span
+ * itself, because measured segment edges move every span boundary.
+ */
+export const AudioChainDeclaredShotSchema = z.strictObject({
+  segmentId: z.string().min(1),
+  startFrame: z.number().int().nonnegative(),
+});
+
+/**
+ * Parsed params of one declared audio-chain shot.
+ */
+export type AudioChainDeclaredShotParams = z.infer<typeof AudioChainDeclaredShotSchema>;
 
 /**
  * Loudness master of the chain: the integrated loudness (LUFS), true
@@ -152,6 +188,10 @@ export const AudioChainParamsSchema = z.strictObject({
   }),
   limiter: LimiterParamsSchema.optional(),
   shots: z.array(AudioChainShotParamsSchema).min(1).optional(),
+  // The declared camera-shot blueprint (source frames per segment):
+  // with the measured timeline wired, spans derive from it and
+  // measured edges win over any declared `shots` tiling.
+  declaredShots: z.array(AudioChainDeclaredShotSchema).optional(),
 });
 
 /**
@@ -209,6 +249,206 @@ function audioChainFailure(
   data: Record<string, unknown>,
 ): CutroomError {
   return new CutroomError(finding(code, { message, hint, data }));
+}
+
+/**
+ * One span of the measured timeline's video track, in timeline
+ * frames: a named media clip carries its source range, while a gap
+ * carries only its timeline span (it still needs fades to tile).
+ */
+interface TimelineSpan {
+  /** Clip name (the segment id), absent for a gap. */
+  name?: string;
+  /** First timeline frame of the span. */
+  timelineStartFrame: number;
+  /** End timeline frame of the span (exclusive). */
+  timelineEndFrame: number;
+  /** Source start frame of a media clip. */
+  sourceStartFrame?: number;
+  /** Source end frame of a media clip (exclusive). */
+  sourceEndFrame?: number;
+}
+
+/**
+ * Flattens the first enabled Video track of a timeline into spans in
+ * play order. Tracks may nest inside stacks (a nested sequence), so
+ * the search walks stacks depth-first; adjustment clips and nested
+ * stacks inside the track carry no measured segment span and are
+ * skipped, matching what the cut-plan node writes (one flat Video
+ * track of media clips named by segment).
+ *
+ * @param timeline - Measured timeline document.
+ * @returns Spans in timeline order, empty when no Video track exists.
+ */
+function timelineVideoSpans(timeline: Timeline): TimelineSpan[] {
+  const findVideoTrack = (node: Stack): Track | undefined => {
+    for (const child of node.children) {
+      if (child.type === 'Track' && child.kind === 'Video' && child.enabled) {
+        return child;
+      }
+      if (child.type === 'Stack') {
+        const nested = findVideoTrack(child);
+        if (nested !== undefined) {
+          return nested;
+        }
+      }
+    }
+    return undefined;
+  };
+  const videoTrack = findVideoTrack(timeline.tracks);
+  if (videoTrack === undefined) {
+    return [];
+  }
+  const spans: TimelineSpan[] = [];
+  let timelineFrame = 0;
+  for (const child of videoTrack.children) {
+    if (child.type === 'Clip' && child.kind === 'media' && child.enabled) {
+      const durationFrames = Number(child.sourceRange.end) - Number(child.sourceRange.start);
+      spans.push({
+        name: child.name,
+        timelineStartFrame: timelineFrame,
+        timelineEndFrame: timelineFrame + durationFrames,
+        sourceStartFrame: Number(child.sourceRange.start),
+        sourceEndFrame: Number(child.sourceRange.end),
+      });
+      timelineFrame += durationFrames;
+    } else if (child.type === 'Gap') {
+      spans.push({
+        timelineStartFrame: timelineFrame,
+        timelineEndFrame: timelineFrame + child.durationFrames,
+      });
+      timelineFrame += child.durationFrames;
+    }
+  }
+  return spans;
+}
+
+/**
+ * Recomputes audio shot spans from a measured timeline (task P3.08
+ * fix round, finding 3): each measured clip starts a span, and every
+ * declared camera shot strictly inside its clip's measured source
+ * range starts another at the measured offset. Declared shots at or
+ * outside the measured edges collapse into the clip span - measured
+ * edges supersede declared ones, exactly as the compiler's declared
+ * tiling collapsed shots outside trimmed segments. The result tiles
+ * the measured timeline from frame 0; the builders' tiling check
+ * then proves it against the probed input frame count.
+ *
+ * @param timeline - Measured cut-plan timeline document.
+ * @param declaredShots - Declared camera shots in source frames.
+ * @returns Shot spans tiling the measured timeline.
+ * @throws {CutroomError} CR-E3003 when the timeline has no video
+ *   clips, or a declared shot names a segment the timeline lacks.
+ */
+export function deriveAudioShotsFromTimeline(
+  timeline: Timeline,
+  declaredShots: readonly AudioChainDeclaredShotParams[],
+): AudioChainShotParams[] {
+  const spans = timelineVideoSpans(timeline);
+  const clipNames = new Set(spans.flatMap((span) => (span.name === undefined ? [] : [span.name])));
+  if (clipNames.size === 0) {
+    throw audioChainFailure(
+      'CR-E3003',
+      'The measured timeline carries no video clips to derive audio shots from.',
+      'Wire the cut-plan timeline asset, which carries one clip per measured segment.',
+      { reason: 'timeline-no-clips' },
+    );
+  }
+  for (const declaredShot of declaredShots) {
+    if (!clipNames.has(declaredShot.segmentId)) {
+      throw audioChainFailure(
+        'CR-E3003',
+        `Declared audio shot names segment "${declaredShot.segmentId}", which the measured timeline has no clip for.`,
+        'Declare shots only for segments in the edit, so the measured timeline carries their clips.',
+        { segmentId: declaredShot.segmentId, reason: 'timeline-unknown-segment' },
+      );
+    }
+  }
+  const shots: AudioChainShotParams[] = [];
+  for (const span of spans) {
+    const boundaries = [span.timelineStartFrame];
+    const { name: spanName, sourceStartFrame, sourceEndFrame } = span;
+    if (spanName !== undefined && sourceStartFrame !== undefined && sourceEndFrame !== undefined) {
+      const innerBoundaries = declaredShots
+        .filter(
+          (declaredShot) =>
+            declaredShot.segmentId === spanName &&
+            declaredShot.startFrame > sourceStartFrame &&
+            declaredShot.startFrame < sourceEndFrame,
+        )
+        .map(
+          (declaredShot) => span.timelineStartFrame + (declaredShot.startFrame - sourceStartFrame),
+        )
+        .sort((first, second) => first - second);
+      for (const boundary of innerBoundaries) {
+        if (boundary > (boundaries.at(-1) ?? span.timelineStartFrame)) {
+          boundaries.push(boundary);
+        }
+      }
+    }
+    boundaries.push(span.timelineEndFrame);
+    for (let boundaryIndex = 0; boundaryIndex + 1 < boundaries.length; boundaryIndex += 1) {
+      const startFrame = boundaries[boundaryIndex] ?? span.timelineStartFrame;
+      const endFrame = boundaries[boundaryIndex + 1] ?? span.timelineEndFrame;
+      if (endFrame > startFrame) {
+        shots.push({ startFrame, endFrame });
+      }
+    }
+  }
+  return shots;
+}
+
+/**
+ * Reads and validates the measured timeline asset wired to the
+ * `timeline` input: the file boundary is parsed as JSON and checked
+ * with the core timeline validator, so a foreign or corrupt document
+ * refuses here instead of deriving spans from a guessed shape.
+ *
+ * @param path - Timeline asset path.
+ * @returns The validated timeline document.
+ * @throws {CutroomError} CR-E4303 when the file cannot be read;
+ *   CR-E3003 when it is not valid JSON or fails timeline validation.
+ */
+async function readMeasuredTimeline(path: string): Promise<Timeline> {
+  let text: string;
+  try {
+    text = await readFile(path, 'utf8');
+  } catch (error) {
+    throw new CutroomError(
+      finding('CR-E4303', {
+        message: `Could not read the measured timeline file: ${path}.`,
+        hint: 'Check that the timeline asset exists and is readable, then run again.',
+        location: { file: path },
+        data: { path, reason: 'timeline-unreadable' },
+      }),
+      { cause: error },
+    );
+  }
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(text) as unknown;
+  } catch {
+    throw audioChainFailure(
+      'CR-E3003',
+      `Measured timeline file is not valid JSON: ${path}.`,
+      'Wire the timeline.json asset the cut-plan node wrote, then run again.',
+      { path, reason: 'timeline-invalid-json' },
+    );
+  }
+  // The core validator is the boundary check for this document: it
+  // reports shape and rate problems as findings instead of guessing.
+  const timeline = parsedJson as Timeline;
+  const validationErrors = validateTimeline(timeline).filter((item) => item.severity === 'error');
+  const firstError = validationErrors[0];
+  if (firstError !== undefined) {
+    throw audioChainFailure(
+      'CR-E3003',
+      `Measured timeline file is not a valid timeline (${firstError.code}: ${firstError.message}): ${path}.`,
+      'Wire the timeline.json asset the cut-plan node wrote, then run again.',
+      { path, reason: 'timeline-invalid', code: firstError.code },
+    );
+  }
+  return timeline;
 }
 
 /**
@@ -565,7 +805,7 @@ export function createAudioChainNode(): NodeKind<AudioChainParams, { video: 'vid
     kind: 'audio-chain',
     version: AUDIO_CHAIN_NODE_VERSION,
     params: AudioChainParamsSchema,
-    inputs: { video: 'video' },
+    inputs: { video: 'video', timeline: 'timeline' },
     outputs: { video: 'video' },
     // Heavy (constitution C9): two loudnorm decode passes run over the
     // copied stream, so the executor must take the heavy lock for this
@@ -627,6 +867,21 @@ export function createAudioChainNode(): NodeKind<AudioChainParams, { video: 'vid
         );
       }
 
+      // Measured spans win over declared tiling (finding 3): a wired
+      // timeline recomputes the shots from measured edges; without
+      // one, direct callers keep the params `shots` fallback.
+      const timelineInput = ctx.inputs.timeline;
+      const effectiveParams: AudioChainParams =
+        timelineInput === undefined
+          ? ctx.params
+          : {
+              ...ctx.params,
+              shots: deriveAudioShotsFromTimeline(
+                await readMeasuredTimeline(timelineInput.path),
+                ctx.params.declaredShots ?? [],
+              ),
+            };
+
       const outputPath = join(ctx.tmpDir, 'audio-chain.mov');
       const tempPath = tempSiblingPath(outputPath);
       try {
@@ -639,7 +894,7 @@ export function createAudioChainNode(): NodeKind<AudioChainParams, { video: 'vid
           'ffmpeg',
           buildAudioChainMeasureArgs({
             inputPath: video.path,
-            params: ctx.params,
+            params: effectiveParams,
             frameCount: probe.durationFrames,
             frameRate: rate,
           }),
@@ -657,7 +912,7 @@ export function createAudioChainNode(): NodeKind<AudioChainParams, { video: 'vid
           buildAudioChainArgs({
             inputPath: video.path,
             outputPath: tempPath,
-            params: ctx.params,
+            params: effectiveParams,
             frameCount: probe.durationFrames,
             frameRate: rate,
             hasVideo: probe.video !== null,
@@ -722,7 +977,7 @@ export function createAudioChainNode(): NodeKind<AudioChainParams, { video: 'vid
             node: 'audio-chain',
             kind: 'audio-chain',
             kindVersion: AUDIO_CHAIN_NODE_VERSION,
-            inputs: [video.key],
+            inputs: timelineInput === undefined ? [video.key] : [video.key, timelineInput.key],
           },
         },
       };

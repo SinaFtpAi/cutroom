@@ -72,14 +72,13 @@ matte:
   feather_px: 1.5
 
 # Caption engine, style and grouping from architecture section 3.2. The
-# default is the HyperFrames story block, composited upstream: the
-# libass burn in the final encode (task P3.08) is opt-in until run
-# wiring passes the fonts directory and wires the ASS script asset
-# through the graph (P3.09), so a compiled story never defaults to a
-# caption path its compiled params cannot yet satisfy (task P3.08
-# review, finding 2). Highlight swatches are the story block tones
-# (blocks/captions/story/style.css), shared by both engines so a
-# phrase colours alike either way.
+# default is the HyperFrames story block, composited upstream: its
+# executing path (compose-layers, render-layer, composite) is assigned
+# to P5.04/P5.09/P6.01 by R-15, so the default stays hyperframes while
+# the libass burn in the final encode (task P3.08) remains the proven
+# opt-in until those nodes land. Highlight swatches are the story
+# block tones (blocks/captions/story/style.css), shared by both
+# engines so a phrase colours alike either way.
 captions:
   engine: hyperframes
   style: band

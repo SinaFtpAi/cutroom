@@ -30,6 +30,7 @@ export {
   scale,
   select,
   sendcmd,
+  setsar,
   setparams,
   setpts,
   setptsForRate,

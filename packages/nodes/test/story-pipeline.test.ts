@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
+import type { Asset, Finding, NodeContext, Timeline } from '@cutroom/core';
 import { toFrame } from '@cutroom/core';
 import { probeMedia } from '@cutroom/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -13,6 +13,7 @@ import { AlignParamsSchema, createAlignNode } from '../src/align.js';
 import {
   AudioChainParamsSchema,
   audioChainNode,
+  deriveAudioShotsFromTimeline,
   parseLoudnormMeasurement,
 } from '../src/audio-chain.js';
 import { CutPlanParamsSchema, cutPlanNode } from '../src/cut-plan.js';
@@ -416,20 +417,31 @@ describe('story pipeline (P3.08)', () => {
     // Cut timeline, then punch with a mid-segment zoom change.
     const cutVideo = join(scratchDir, 'cut.mp4');
     materializeCut(ingested.video.path, cutVideo, report);
-    const midFrame = Math.floor(firstDuration / 2);
-    // One zoom for every shot, deliberately: punch branches with
-    // different zooms carry different SARs into its concat and refuse.
-    // TODO(#P3.09|lane-b): fix the punch per-shot zoom SAR concat bug
-    // (normalize branch SAR, e.g. setsar=1, before concat in
-    // `packages/nodes/src/punch.ts`) when P3.09 run wiring executes
-    // per-shot punch geometry end to end; until then this test punches
-    // uniformly and per-shot zoom stays covered only by punch unit
-    // tests (task P3.08 review, finding 6).
-    const shots = [
-      { startFrame: 0, endFrame: midFrame, zoom: 1.1 },
-      { startFrame: midFrame, endFrame: cutFrame, zoom: 1.1 },
-      { startFrame: cutFrame, endFrame: totalFrames, zoom: 1.1 },
+    // Shot spans are recomputed from the measured cut-plan timeline
+    // (task P3.08 fix round, finding 3): the declared L01 camera shot
+    // at source frame 54 (1.8 s in the example) lands inside the
+    // measured L01 clip, while the L02 shot at its declared head
+    // collapses because the measured in-frame moved past it. Zooms
+    // differ per shot (1.0, 1.1, 1.0): at 320x240 the 1.1 crop is
+    // 290x218, whose scaled SAR differs from the zoom-1 branches, so
+    // this also pins the punch SAR normalization end to end
+    // (finding 4; the story-size regression lives in punch.test.ts).
+    const measuredTimeline = JSON.parse(readFileSync(planned.timeline.path, 'utf8')) as Timeline;
+    const declaredShots = [
+      { segmentId: 'L01', startFrame: 0 },
+      { segmentId: 'L01', startFrame: 54 },
+      { segmentId: 'L02', startFrame: 132 },
     ];
+    const derivedShots = deriveAudioShotsFromTimeline(measuredTimeline, declaredShots);
+    expect(derivedShots).toHaveLength(3);
+    expect(derivedShots[0]?.endFrame).toBe(derivedShots[1]?.startFrame);
+    expect(derivedShots[1]?.endFrame).toBe(derivedShots[2]?.startFrame);
+    expect(derivedShots.at(-1)?.endFrame).toBe(totalFrames);
+    const shotZooms = [1.0, 1.1, 1.0];
+    const shots = derivedShots.map((shot, shotIndex) => ({
+      ...shot,
+      zoom: shotZooms[shotIndex] ?? 1.0,
+    }));
     const dummyHeadTrack = join(scratchDir, 'head-track.json');
     writeFileSync(
       dummyHeadTrack,
@@ -470,21 +482,25 @@ describe('story pipeline (P3.08)', () => {
     const outsideFrame = frameRgbBytes(overlaid.video.path, 5);
     expect(outsideFrame[cardOffset] ?? 0).toBeLessThan(insideFrame[cardOffset] ?? 0);
 
-    // Audio chain over the punch shot spans (the timeline shots).
+    // Audio chain over the measured timeline: the node recomputes
+    // its shot spans from the wired cut-plan timeline asset and the
+    // declared camera shots, so measured edges supersede the declared
+    // spans the compiler tiles (finding 3).
     const chained = await audioChainNode.execute(
       makeContext(
         AudioChainParamsSchema.parse({
-          shots: shots.map((shot) => ({ startFrame: shot.startFrame, endFrame: shot.endFrame })),
+          declaredShots,
           limiter: { limit: 0.89 },
         }),
-        { video: overlaid.video },
+        { video: overlaid.video, timeline: planned.timeline },
       ),
     );
 
     // Libass captions for the whole timeline, generated through the
     // real `@cutroom/text` ASS builder (task P3.08 review, finding 6)
     // and burned by encode-final. The hyperframes caption path has no
-    // executing node yet, so this test pins only the libass burn.
+    // executing node yet (assigned to P5.04/P5.09/P6.01 by R-15), so
+    // this test pins only the libass burn.
     const assPath = join(scratchDir, 'captions.ass');
     const assScript = buildAssScript(
       [

@@ -11,7 +11,7 @@ import type { AnyNodeKind, ExternalAsset, NodeKind, NodeSpec, Plan, PortType } f
 import { CompletePresetSchema } from './preset.js';
 import type { Resolved } from './preset.js';
 import { NodeKindRegistry } from './registry.js';
-import { secondsToFrame, toFrame } from './time.js';
+import { frameToSeconds, secondsToFrame, toFrame } from './time.js';
 import type { Frame, Rate } from './time.js';
 import { compileReelShape } from './compile/reel.js';
 import { compileStoryShape } from './compile/story.js';
@@ -70,24 +70,26 @@ const STORY_MASTER_LOUDNESS_RANGE_LU = 11;
  * values outside the range the node accepts instead of emitting
  * params that fail CR-E3003 after the upstream work (task P3.08
  * review, finding 5). Bounds mirror `LoudnessParamsSchema` in
- * `@cutroom/nodes` (core cannot import nodes).
+ * `@cutroom/nodes` (core cannot import nodes) and are exported so
+ * the nodes-side schema tests pin both spellings to one value
+ * (task P3.08 fix round, finding 8).
  */
-const AUDIO_CHAIN_MIN_LUFS = -70;
-const AUDIO_CHAIN_MAX_LUFS = -5;
+export const AUDIO_CHAIN_MIN_LUFS = -70;
+export const AUDIO_CHAIN_MAX_LUFS = -5;
 
 /**
  * True-peak bounds of the `audio-chain` node schema in dBTP; see
  * {@link AUDIO_CHAIN_MIN_LUFS} for why compile mirrors them.
  */
-const AUDIO_CHAIN_MIN_TRUE_PEAK_DB = -9;
-const AUDIO_CHAIN_MAX_TRUE_PEAK_DB = 0;
+export const AUDIO_CHAIN_MIN_TRUE_PEAK_DB = -9;
+export const AUDIO_CHAIN_MAX_TRUE_PEAK_DB = 0;
 
 /**
  * Limiter ceiling bounds of the `audio-chain` node schema as a linear
  * gain; see {@link AUDIO_CHAIN_MIN_LUFS} for why compile mirrors them.
  */
-const AUDIO_CHAIN_MIN_LIMITER = 0.0625;
-const AUDIO_CHAIN_MAX_LIMITER = 1;
+export const AUDIO_CHAIN_MIN_LIMITER = 0.0625;
+export const AUDIO_CHAIN_MAX_LIMITER = 1;
 
 /**
  * Options for {@link compile}.
@@ -368,15 +370,17 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
   // takes the `captionsAss` script asset): audio-chain copies the
   // picture and chains its audio, encode-final encodes both streams.
   // TODO(#P3.09|lane-b): rewire these planned ports to the real video
-  // ports and wire `captionsAss` from the captions node output; fix
-  // when P3.09 run wiring lands multi-input compiler chains (the
-  // same deferred rewire the cut-plan TODO above records). That
-  // rewire must also recompute the audio-chain `shots` params from
-  // the measured cut-plan timeline the node receives at run time:
-  // the compiler tiles the declared spans here, and measured edges
-  // supersede them, so a compiled story refuses in `resolveShots`
-  // until run wiring substitutes measured spans (task P3.08 review,
-  // finding 3; root acceptance of this deferral is still open).
+  // ports (`audio-chain` video in, `encode-final` video plus
+  // `captionsAss` in) and wire `captionsAss` from the captions node
+  // output; fix when P3.09 run wiring lands multi-input compiler
+  // chains (the same deferred rewire the cut-plan TODO above
+  // records), with Files expanded to this file and the two node
+  // files by the P3.08 fix round (root acceptance pending as R-15).
+  // The audio shots half of that rewire is already landed in the
+  // nodes: the compiler emits the `declaredShots` blueprint and the
+  // audio-chain node recomputes spans from the measured timeline
+  // when its `timeline` input is wired (task P3.08 fix round,
+  // finding 3), so the rewire only has to wire the ports.
   'audio-chain': {
     input: { name: 'audio', type: 'audio' },
     output: { name: 'audio', type: 'audio' },
@@ -997,16 +1001,19 @@ function durationToFrames(seconds: number, rate: Rate): number {
 }
 
 /**
- * Computes the declared per-shot spans the story audio chain fades
- * (task P3.08 review, finding 3): the timeline is the concatenation
- * of the declared segment spans (skips trimmed), and each declared
- * camera shot inside a segment starts a new span, so every shot of
- * the edit carries the per-shot fade in and fade out. This is a
- * declared-span approximation: measured cut-plan edges can shift a
- * boundary at run time, and the audio-chain node refuses spans that
- * do not tile its input, so a mismatch fails loudly instead of
- * fading the wrong audio. Shots at or outside a trimmed segment
- * edge collapse into that segment's span for the same reason.
+ * Validates the declared per-shot spans of a story (task P3.08
+ * review, finding 3): the timeline is the concatenation of the
+ * declared segment spans (skips trimmed), and each declared camera
+ * shot inside a segment starts a new span, so every shot of the
+ * edit must be able to hold the per-shot fade in and fade out. The
+ * spans themselves are NOT emitted any more (task P3.08 fix round):
+ * measured cut-plan edges supersede declared boundaries at run
+ * time, and the audio-chain node recomputes spans from the measured
+ * timeline (its `declaredShots` blueprint below). This declared
+ * tiling survives only as the compile-time fade-fit proof, mirroring
+ * the node's refusal before any upstream work runs. Shots at or
+ * outside a trimmed segment edge collapse into that segment's span
+ * for the same reason.
  *
  * @param compiledSegments - Segments already converted to frames.
  *   Their shots are strictly increasing by construction:
@@ -1069,7 +1076,7 @@ function declaredAudioShots(
       // The node refuses a shot shorter than its two fades combined
       // (the fades would overlap on the same audio); refuse here at
       // the span's starting key path for the same reason.
-      const spanSeconds = ((spanEndFrame - spanStartFrame) * rate.den) / rate.num;
+      const spanSeconds = frameToSeconds(toFrame(spanEndFrame - spanStartFrame), rate);
       if (STORY_SHOT_FADE_IN_SECONDS + STORY_SHOT_FADE_OUT_SECONDS > spanSeconds) {
         throw compileError(
           `Shot span of ${String(spanEndFrame - spanStartFrame)} frames (${String(spanSeconds)} s) in segment "${segment.id}" cannot hold the ${String(STORY_SHOT_FADE_IN_SECONDS)} s fade in and ${String(STORY_SHOT_FADE_OUT_SECONDS)} s fade out.`,
@@ -1093,6 +1100,28 @@ function declaredAudioShots(
     timelineFrame += effectiveEndFrame - effectiveStartFrame;
   });
   return shots;
+}
+
+/**
+ * Builds the declared camera-shot blueprint the story audio chain
+ * carries into the node (task P3.08 fix round, finding 3): every
+ * declared shot as its segment id plus its SOURCE start frame, in
+ * edit order. The node maps each blueprint entry onto the measured
+ * cut-plan timeline, so measured edges - not this declared list -
+ * decide the timeline spans it fades.
+ *
+ * @param compiledSegments - Segments already converted to frames.
+ * @returns Blueprint entries in declared order.
+ */
+function declaredShotBlueprint(
+  compiledSegments: readonly CompiledSegment[],
+): { segmentId: string; startFrame: number }[] {
+  return compiledSegments.flatMap((segment) =>
+    segment.shots.map((shot) => ({
+      segmentId: segment.id,
+      startFrame: shot.startFrame,
+    })),
+  );
 }
 
 /**
@@ -1317,10 +1346,13 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       // per-shot fades 0.02 s in and 0.04 s out) are node defaults, not
       // preset keys: the preset `sound.bed.highpass_hz` is the music
       // bed EQ, a different filter. The loudness master and limiter
-      // ceiling come from the preset. Shot spans are the declared
-      // segment-and-shot tiling (see declaredAudioShots): measured
-      // cut edges supersede them at run wiring, and the node refuses
-      // spans that do not tile its input.
+      // ceiling come from the preset. Shot spans are NOT tiled here:
+      // the compiler emits the declared camera-shot blueprint and
+      // the node recomputes spans from the measured cut-plan
+      // timeline when run wiring wires its `timeline` input (task
+      // P3.08 fix round, finding 3). The declared tiling still runs
+      // as the fade-fit proof below, refusing spans too short for
+      // the fades at compile time.
       //
       // The preset master fields are unbounded numbers, but the node
       // schema bounds them: refuse out-of-range values here at their
@@ -1365,6 +1397,11 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
           );
         }
       }
+      // Fade-fit proof on the declared tiling (see the case comment):
+      // throws CR-E4601 for a trim-to-nothing segment or a span too
+      // short for both fades; the spans themselves are superseded by
+      // the measured timeline at run time.
+      declaredAudioShots(compiledSegments, rate);
       return {
         rate: rateParam,
         highpassHz: STORY_VOICE_HIGHPASS_HZ,
@@ -1376,7 +1413,7 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
           loudnessRange: STORY_MASTER_LOUDNESS_RANGE_LU,
         },
         limiter: { limit: master.limiter },
-        shots: declaredAudioShots(compiledSegments, rate),
+        declaredShots: declaredShotBlueprint(compiledSegments),
       };
     }
     case 'mix':
@@ -1418,7 +1455,7 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       ) {
         throw compileError(
           'The libass caption engine needs a fonts directory to burn captions at the final encode.',
-          'Run the edit through cutroom lint, plan or run, which pass the install assets/fonts folder automatically, or set captions.engine to hyperframes in the preset.',
+          'Run the edit through cutroom lint or plan, which pass the install assets/fonts folder automatically, or set captions.engine to hyperframes in the preset.',
           'captions.engine',
           { captionsEngine: captions.engine },
         );
