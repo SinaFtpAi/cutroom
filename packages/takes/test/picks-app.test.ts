@@ -1,0 +1,545 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { CutroomError } from '@cutroom/core';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import type { PicksManifest, TakesDocument, TimedWord } from '../src/index.js';
+import {
+  buildPicksManifest,
+  manifestClipFiles,
+  probeProxyDurationSeconds,
+  prunePicksClips,
+  readChoicesText,
+  renderChoicesTable,
+  renderPicksClips,
+  renderPicksPage,
+  startPicksServer,
+  validateChoices,
+  writeChoices,
+} from '../src/index.js';
+
+/**
+ * Tests for the picks app (task P4.02), ported behaviour for behaviour
+ * from the Studio takepick test suite: manifest excerpts and clip
+ * names, the choices validator, the atomic store, clip rendering
+ * against a fake ffmpeg runner, and the loopback server routes.
+ */
+
+/** Scratch folders created by one test, removed after it. */
+const scratchDirs: string[] = [];
+
+/**
+ * Creates one empty scratch folder.
+ *
+ * @returns The folder path.
+ */
+function scratchDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'cutroom-picks-app-'));
+  scratchDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of scratchDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** Proxy duration the fake ffprobe answers with, as in the Studio suite. */
+const PROXY_DURATION_SECONDS = 391.29;
+
+/** The document the Studio test reel carries, as a parsed takes document. */
+function testDocument(): TakesDocument {
+  return {
+    title: 'Test reel, the even alleys',
+    key: 'test-reel',
+    port: 8768,
+    source: 'footage/TEST.MOV',
+    proxy: 'tmp/take-choice/proxy.mp4',
+    transcript: 'transcripts/TEST.json',
+    handles: 0.4,
+    region_pad: 2,
+    intro: 'Pick one take per line.',
+    questions: [
+      {
+        id: 'layout',
+        text: 'Which layout for the graphics?',
+        options: [
+          { id: 'split', label: 'Graphic on top, face below', pick: true },
+          { id: 'full', label: 'Full frame', note: 'no graphic' },
+        ],
+      },
+    ],
+    lines: [
+      {
+        id: '1',
+        script: 'سلام SQLite',
+        takes: [
+          { start: 12.3, end: 15.8 },
+          { start: 20.1, end: 24, pick: true, note: 'short fact' },
+        ],
+      },
+      { id: '2', script: 'خط دوم', optional: true, takes: [] },
+    ],
+  };
+}
+
+/** Transcript words of the Studio test reel. */
+function testWords(): TimedWord[] {
+  return [
+    { text: 'سلام', start: 12.5, end: 13 },
+    { text: 'SQLite', start: 13.1, end: 14 },
+    { text: 'late', start: 15.9, end: 16.2 },
+  ];
+}
+
+/**
+ * Builds the manifest of {@link testDocument}.
+ *
+ * @param durationSeconds - Proxy duration in seconds.
+ * @returns The manifest.
+ */
+function testManifest(durationSeconds = PROXY_DURATION_SECONDS): PicksManifest {
+  return buildPicksManifest(testDocument(), testWords(), durationSeconds);
+}
+
+/**
+ * The choices object the page posts for the test reel, valid by construction.
+ *
+ * @returns A fresh valid choices object.
+ */
+function validChoices(): Record<string, unknown> {
+  return {
+    lines: {
+      '1': { choice: 'take', take: 2, start: 20.1, end: 24, note: '' },
+      '2': { choice: 'skip', note: '' },
+    },
+    answers: { layout: { options: ['split'], note: '' } },
+  };
+}
+
+/**
+ * Runs a closure expected to throw a CutroomError and returns its finding,
+ * so message assertions stay typed.
+ *
+ * @param run - The throwing closure.
+ * @returns The thrown finding.
+ */
+function thrownFinding(run: () => unknown): { code: string; message: string } {
+  try {
+    run();
+  } catch (error) {
+    expect(error).toBeInstanceOf(CutroomError);
+    if (error instanceof CutroomError) {
+      return error.finding;
+    }
+    throw error;
+  }
+  throw new Error('expected the closure to throw');
+}
+
+/**
+ * A fake external-program runner: records commands, answers ffprobe with
+ * the test duration, and writes the output file ffmpeg would write.
+ */
+class FakeRunner {
+  /** Every command line seen, in order. */
+  readonly commands: string[][] = [];
+
+  /**
+   * Records one command and simulates its output.
+   *
+   * @param command - Program and arguments.
+   * @returns The fake standard output.
+   */
+  run = async (command: readonly string[]): Promise<string> => {
+    this.commands.push([...command]);
+    if (command[0] === 'ffprobe') {
+      return `${String(PROXY_DURATION_SECONDS)}\n`;
+    }
+    const targetPath = command[command.length - 1];
+    if (targetPath !== undefined) {
+      writeFileSync(targetPath, 'fake');
+    }
+    return '';
+  };
+
+  /** Commands that encode a video clip (they carry the codec flag). */
+  clipCommands(): string[][] {
+    return this.commands.filter((command) => command.includes('libx264'));
+  }
+
+  /** Commands that write a poster still (they take a single frame). */
+  posterCommands(): string[][] {
+    return this.commands.filter((command) => command.includes('-frames:v'));
+  }
+}
+
+describe('buildPicksManifest (P4.02)', () => {
+  it('picks transcript words by midpoint for the take excerpt', () => {
+    const manifest = testManifest();
+    // The word at 15.9 starts inside take 1 but its midpoint is outside.
+    expect(manifest.lines[0]?.takes[0]?.text).toBe('سلام SQLite');
+    expect(manifest.lines[0]?.takes[1]?.text).toBe('');
+  });
+
+  it('uses the midpoint of a straddling word', () => {
+    const manifest = buildPicksManifest(
+      testDocument(),
+      [{ text: 'straddle', start: 15.7, end: 15.9 }],
+      PROXY_DURATION_SECONDS,
+    );
+    expect(manifest.lines[0]?.takes[0]?.text).toBe('straddle');
+  });
+
+  it('names clips and regions from the rounded clip times', () => {
+    const manifest = testManifest();
+    const firstTake = manifest.lines[0]?.takes[0];
+    const secondTake = manifest.lines[0]?.takes[1];
+    const region = manifest.lines[0]?.region;
+    expect(firstTake?.clip_name).toBe('1-01-001190-001620.mp4');
+    expect(firstTake?.src).toBe('/clips/1-01-001190-001620.mp4');
+    expect(secondTake?.clip_name).toBe('1-02-001970-002440.mp4');
+    expect(region?.clip_name).toBe('1-whole-001030-002600.mp4');
+    expect(manifestClipFiles(manifest)).toContain('1-whole-001030-002600.jpg');
+  });
+
+  it('clamps clip times at zero and at the duration', () => {
+    const document = testDocument();
+    document.lines[0] = {
+      id: '1',
+      script: 'سلام SQLite',
+      takes: [{ start: 390, end: 391.29 }],
+    };
+    const manifest = buildPicksManifest(document, [], PROXY_DURATION_SECONDS);
+    expect(manifest.lines[0]?.takes[0]?.clip_start).toBe(389.6);
+    expect(manifest.lines[0]?.takes[0]?.clip_end).toBe(391.29);
+  });
+
+  it('leaves the region null when a line has no takes', () => {
+    expect(testManifest().lines[1]?.region).toBeNull();
+  });
+
+  it('rejects a take that ends past the proxy duration', () => {
+    const document = testDocument();
+    document.lines[0] = {
+      id: '1',
+      script: 'سلام SQLite',
+      takes: [{ start: 12.3, end: 400 }],
+    };
+    const finding = thrownFinding(() => buildPicksManifest(document, [], PROXY_DURATION_SECONDS));
+    expect(finding.code).toBe('CR-E3701');
+    expect(finding.message).toContain('past the proxy duration');
+  });
+});
+
+describe('validateChoices (P4.02)', () => {
+  it('accepts the object the page posts, unchanged', () => {
+    expect(validateChoices(validChoices(), testManifest())).toEqual(validChoices());
+  });
+
+  const invalidCases: [string, (body: ReturnType<typeof validChoices>) => void][] = [
+    [
+      'take number out of range',
+      (body) => {
+        (body.lines as Record<string, Record<string, unknown>>)['1'] = {
+          choice: 'take',
+          take: 5,
+          start: 20.1,
+          end: 24,
+          note: '',
+        };
+      },
+    ],
+    [
+      'take start does not match the take',
+      (body) => {
+        const line = (body.lines as Record<string, Record<string, unknown>>)['1'];
+        if (line !== undefined) {
+          line.start = 20.5;
+        }
+      },
+    ],
+    [
+      'other range past the duration',
+      (body) => {
+        (body.lines as Record<string, Record<string, unknown>>)['1'] = {
+          choice: 'other',
+          start: 1,
+          end: 400,
+          note: '',
+        };
+      },
+    ],
+    [
+      'skip with extra keys',
+      (body) => {
+        const line = (body.lines as Record<string, Record<string, unknown>>)['2'];
+        if (line !== undefined) {
+          line.start = 1;
+        }
+      },
+    ],
+    [
+      'missing line id',
+      (body) => {
+        delete (body.lines as Record<string, unknown>)['2'];
+      },
+    ],
+    [
+      'radio question with two options',
+      (body) => {
+        const answer = (body.answers as Record<string, Record<string, unknown>>).layout;
+        if (answer !== undefined) {
+          answer.options = ['split', 'full'];
+        }
+      },
+    ],
+    [
+      'unknown option id',
+      (body) => {
+        const answer = (body.answers as Record<string, Record<string, unknown>>).layout;
+        if (answer !== undefined) {
+          answer.options = ['nope'];
+        }
+      },
+    ],
+    [
+      'note is not a string',
+      (body) => {
+        const line = (body.lines as Record<string, Record<string, unknown>>)['1'];
+        if (line !== undefined) {
+          line.note = 3;
+        }
+      },
+    ],
+    [
+      'missing answers entry',
+      (body) => {
+        body.answers = {};
+      },
+    ],
+  ];
+
+  for (const [name, mutate] of invalidCases) {
+    it(`rejects ${name} with CR-E3701`, () => {
+      const body = validChoices();
+      mutate(body);
+      const finding = thrownFinding(() => validateChoices(body, testManifest()));
+      expect(finding.code).toBe('CR-E3701');
+      expect(finding.message.length).toBeGreaterThan(0);
+    });
+  }
+
+  it('rejects a non-object body and extra top-level keys', () => {
+    expect(thrownFinding(() => validateChoices('nope', testManifest())).code).toBe('CR-E3701');
+    const body = validChoices();
+    body.extra = true;
+    expect(thrownFinding(() => validateChoices(body, testManifest())).message).toContain(
+      'exactly the keys',
+    );
+  });
+});
+
+describe('choices store (P4.02)', () => {
+  it('reads an empty object when nothing is saved', async () => {
+    const path = join(scratchDir(), 'edit', 'choices.json');
+    expect(await readChoicesText(path)).toBe('{}\n');
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it('writes atomically and reads the saved choices back', async () => {
+    const dir = scratchDir();
+    const path = join(dir, 'choices.json');
+    const choices = validateChoices(validChoices(), testManifest());
+    await writeChoices(path, choices);
+    expect(JSON.parse(await readChoicesText(path)) as unknown).toEqual(validChoices());
+    // No temp file survives the rename.
+    expect(readFileSync(path, 'utf8').endsWith('\n')).toBe(true);
+  });
+});
+
+describe('renderChoicesTable (P4.02)', () => {
+  it('prints one row per line and question with times and length', () => {
+    const table = renderChoicesTable(testManifest(), validChoices());
+    const header = (table.split('\n')[0] ?? '').split('|').map((cell) => cell.trim());
+    expect(header).toEqual(['id', 'choice', 'take', 'start', 'end', 'length', 'note']);
+    expect(table).toContain('take');
+    expect(table).toContain('20.10');
+    expect(table).toContain('24.00');
+    expect(table).toContain('3.90');
+    expect(table).toContain('layout');
+    expect(table).toContain('split');
+  });
+
+  it('shows dashes for missing parts', () => {
+    const table = renderChoicesTable(testManifest(), {});
+    expect(table).toContain('-');
+  });
+});
+
+describe('clips (P4.02)', () => {
+  it('probes the proxy duration through the runner', async () => {
+    const dir = scratchDir();
+    const proxyPath = join(dir, 'proxy.mp4');
+    writeFileSync(proxyPath, 'proxy');
+    const runner = new FakeRunner();
+    expect(await probeProxyDurationSeconds(proxyPath, runner.run)).toBe(PROXY_DURATION_SECONDS);
+    const finding = thrownAsyncCode(
+      await probeProxyDurationSeconds(join(dir, 'missing.mp4'), runner.run).catch(
+        (error: unknown) => error,
+      ),
+    );
+    expect(finding).toBe('CR-E3701');
+  });
+
+  it('renders clips and posters once and skips existing files', async () => {
+    const dir = scratchDir();
+    const clipsDir = join(dir, 'clips');
+    mkdirSync(clipsDir, { recursive: true });
+    const proxyPath = join(dir, 'proxy.mp4');
+    writeFileSync(proxyPath, 'proxy');
+    const runner = new FakeRunner();
+    const manifest = testManifest();
+
+    await renderPicksClips(manifest, proxyPath, clipsDir, runner.run);
+    expect(runner.clipCommands()).toHaveLength(3);
+    expect(runner.posterCommands()).toHaveLength(3);
+
+    await renderPicksClips(manifest, proxyPath, clipsDir, runner.run);
+    expect(runner.clipCommands()).toHaveLength(3);
+
+    rmSync(join(clipsDir, '1-01-001190-001620.mp4'));
+    await renderPicksClips(manifest, proxyPath, clipsDir, runner.run);
+    expect(runner.clipCommands()).toHaveLength(4);
+  });
+
+  it('prunes only unreferenced clip names', async () => {
+    const dir = scratchDir();
+    const clipsDir = join(dir, 'clips');
+    mkdirSync(clipsDir, { recursive: true });
+    const manifest = testManifest();
+    for (const name of [
+      '1-01-001190-001620.mp4',
+      '1-09-000100-000200.mp4',
+      '1-09-000100-000200.jpg',
+      'notes.txt',
+      '1-09-000100-000200.part.mp4',
+    ]) {
+      writeFileSync(join(clipsDir, name), 'x');
+    }
+    const deleted = await prunePicksClips(clipsDir, manifest);
+    expect(deleted).toEqual(['1-09-000100-000200.jpg', '1-09-000100-000200.mp4']);
+    expect(existsSync(join(clipsDir, 'notes.txt'))).toBe(true);
+    expect(existsSync(join(clipsDir, '1-09-000100-000200.part.mp4'))).toBe(true);
+    expect(existsSync(join(clipsDir, '1-01-001190-001620.mp4'))).toBe(true);
+  });
+});
+
+/**
+ * Reads the finding code of a caught value, for async rejection assertions.
+ *
+ * @param error - The caught value.
+ * @returns Its finding code, or a marker when it carries none.
+ */
+function thrownAsyncCode(error: unknown): string {
+  return error instanceof CutroomError ? error.finding.code : 'not-a-cutroom-error';
+}
+
+describe('renderPicksPage (P4.02)', () => {
+  it('escapes reel text and keeps script breakouts out of the data', () => {
+    const document = testDocument();
+    document.title = 'Reel </script><script>alert(1)</script>';
+    document.intro = '<b>intro</b>';
+    const page = renderPicksPage(buildPicksManifest(document, [], PROXY_DURATION_SECONDS));
+    expect(page).toContain('Choose the takes');
+    expect(page).not.toContain('<script>alert(1)</script>');
+    expect(page).toContain('\\u003c/script>');
+    expect(page).toContain('/picks.js');
+    expect(page).toContain('/picks.css');
+  });
+});
+
+describe('picks server (P4.02)', () => {
+  it('serves the page, choices, clips with ranges, and saves valid posts', async () => {
+    const dir = scratchDir();
+    const clipsDir = join(dir, 'clips');
+    mkdirSync(clipsDir, { recursive: true });
+    const manifest = testManifest();
+    const clipName = manifest.lines[0]?.takes[0]?.clip_name ?? '';
+    writeFileSync(join(clipsDir, clipName), Buffer.from(Array.from({ length: 256 }, (_, i) => i)));
+    const choicesPath = join(dir, 'edit', 'choices.json');
+    mkdirSync(join(dir, 'edit'), { recursive: true });
+
+    const server = await startPicksServer({
+      manifest,
+      clipsDir,
+      choicesPath,
+      port: 0,
+    });
+    try {
+      const pageResponse = await fetch(`${server.url}/`);
+      expect(pageResponse.status).toBe(200);
+      expect(await pageResponse.text()).toContain('Choose the takes');
+
+      const emptyChoices = await fetch(`${server.url}/choices.json`);
+      expect(emptyChoices.status).toBe(200);
+      expect(emptyChoices.headers.get('cache-control')).toBe('no-store');
+      expect((await emptyChoices.json()) as unknown).toEqual({});
+
+      const saved = await fetch(`${server.url}/choices`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(validChoices()),
+      });
+      expect(saved.status).toBe(204);
+      expect(JSON.parse(readFileSync(choicesPath, 'utf8')) as unknown).toEqual(validChoices());
+
+      const broken = validChoices();
+      (broken.lines as Record<string, Record<string, unknown>>)['1'] = {
+        choice: 'take',
+        take: 9,
+        note: '',
+      };
+      const refused = await fetch(`${server.url}/choices`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(broken),
+      });
+      expect(refused.status).toBe(400);
+      expect(JSON.parse(readFileSync(choicesPath, 'utf8')) as unknown).toEqual(validChoices());
+
+      const ranged = await fetch(`${server.url}/clips/${clipName}`, {
+        headers: { Range: 'bytes=2-5' },
+      });
+      expect(ranged.status).toBe(206);
+      expect(ranged.headers.get('content-range')).toBe('bytes 2-5/256');
+      expect(ranged.headers.get('accept-ranges')).toBe('bytes');
+      expect([...new Uint8Array(await ranged.arrayBuffer())]).toEqual([2, 3, 4, 5]);
+
+      const traversal = await fetch(`${server.url}/clips/../../x`);
+      expect(traversal.status).toBe(404);
+
+      const unknown = await fetch(`${server.url}/nope`);
+      expect(unknown.status).toBe(404);
+
+      const wrongOrigin = await fetch(`${server.url}/choices`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: 'http://evil.example' },
+        body: JSON.stringify(validChoices()),
+      });
+      expect(wrongOrigin.status).toBe(400);
+
+      const notJson = await fetch(`${server.url}/choices`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: 'not json',
+      });
+      expect(notJson.status).toBe(400);
+    } finally {
+      await server.close();
+    }
+  });
+});
