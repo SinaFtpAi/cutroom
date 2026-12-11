@@ -22,10 +22,10 @@ import {
  *
  * @param body - Test body receiving the temporary directory.
  */
-async function withTempDir(body: (directory: string) => void): Promise<void> {
+async function withTempDir(body: (directory: string) => Promise<void> | void): Promise<void> {
   const directory = mkdtempSync(join(tmpdir(), 'cutroom-graphics-'));
   try {
-    body(directory);
+    await body(directory);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -280,7 +280,7 @@ describe('lintManifestSemantics', () => {
     );
     const messages = findings.map((item) => item.message).join('\n');
     expect(messages).toContain('Description is empty');
-    expect(messages).toContain('stays inside its block folder');
+    expect(messages).toContain('stay inside its block folder');
   });
 
   it('flags a composition that is not an HTML file', () => {
@@ -390,5 +390,48 @@ describe('scaffold generation', () => {
     const extraction = extractCompositionVariables(html);
     expect(extraction.uses.map((use) => use.id)).toEqual(['title']);
     expect(compositionDeclaredVariables(html).map((variable) => variable.id)).toEqual(['title']);
+  });
+});
+
+describe('malformed composition data', () => {
+  it('names null and array defaults in type findings', () => {
+    const findings = lintManifestSemantics(
+      validManifest({
+        variables: [
+          { id: 'from', type: 'number', default: null },
+          { id: 'label', type: 'string', default: ['a'] },
+        ],
+      }),
+      '/ws/blocks/series/counter/block.yaml',
+      'series/counter',
+    );
+    const messages = findings.map((item) => item.message).join('\n');
+    expect(messages).toContain('its default is a null');
+    expect(messages).toContain('its default is a array');
+  });
+
+  it('ignores broken JSON variable attributes instead of throwing', () => {
+    const extraction = extractCompositionVariables(
+      [
+        `<p data-var-text="   ">blank</p>`,
+        `<div data-composition-variables='not json'></div>`,
+        `<div data-composition-variables='{"id":"x"}'></div>`,
+        `<div data-variable-values='[1, 2]'></div>`,
+        `<div data-variable-values='{broken'></div>`,
+        '',
+      ].join('\n'),
+    );
+    expect(extraction.uses).toEqual([]);
+    expect(extraction.usesDynamicVariables).toBe(false);
+  });
+
+  it('skips non-object and id-less variable declarations', () => {
+    const declarations = compositionDeclaredVariables(
+      `<html data-composition-variables='["text", {"type":"string"}, {"id":"ok","type":"number"}]'>`,
+    );
+    expect(declarations).toEqual([{ id: 'ok', type: 'number' }]);
+    expect(compositionDeclaredVariables(`<html data-composition-variables='{"id":"x"}'>`)).toEqual(
+      [],
+    );
   });
 });

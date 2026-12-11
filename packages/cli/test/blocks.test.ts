@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -93,7 +93,7 @@ function writeCounterBlock(workspaceDir: string): void {
 }
 
 describe('cutroom blocks list', () => {
-  it('lists workspace blocks with name, description, layers, and variables', async () => {
+  it('lists workspace blocks with name, description, layers, and variables', () => {
     const fixtureDir = makeTempDir();
     try {
       writeWorkspaceFixture(fixtureDir);
@@ -115,7 +115,7 @@ describe('cutroom blocks list', () => {
     }
   });
 
-  it('includes built-in blocks from the checkout root', async () => {
+  it('includes built-in blocks from the checkout root', () => {
     const fixtureDir = makeTempDir();
     const builtinRoot = makeTempDir('cutroom-builtin-');
     try {
@@ -166,7 +166,7 @@ describe('cutroom blocks list', () => {
     }
   });
 
-  it('reports a broken manifest instead of hiding it', async () => {
+  it('reports a broken manifest instead of hiding it', () => {
     const fixtureDir = makeTempDir();
     try {
       writeWorkspaceFixture(fixtureDir);
@@ -186,7 +186,7 @@ describe('cutroom blocks list', () => {
 });
 
 describe('cutroom blocks new', () => {
-  it('scaffolds a block inside the workspace blocks folder', async () => {
+  it('scaffolds a block inside the workspace blocks folder', () => {
     const fixtureDir = makeTempDir();
     try {
       writeWorkspaceFixture(fixtureDir);
@@ -202,7 +202,7 @@ describe('cutroom blocks new', () => {
     }
   });
 
-  it('rejects an invalid block name with a usage finding', async () => {
+  it('rejects an invalid block name with a usage finding', () => {
     const fixtureDir = makeTempDir();
     try {
       writeWorkspaceFixture(fixtureDir);
@@ -214,7 +214,7 @@ describe('cutroom blocks new', () => {
     }
   });
 
-  it('refuses a second scaffold over an existing block', async () => {
+  it('refuses a second scaffold over an existing block', () => {
     const fixtureDir = makeTempDir();
     try {
       writeWorkspaceFixture(fixtureDir);
@@ -226,7 +226,7 @@ describe('cutroom blocks new', () => {
     }
   });
 
-  it('requires a workspace', async () => {
+  it('requires a workspace', () => {
     const fixtureDir = makeTempDir();
     try {
       const outcome = blocksNewCommand({ name: 'counter' }, blocksContext(fixtureDir));
@@ -276,11 +276,13 @@ describe('cutroom blocks lint', () => {
         ].join('\n'),
       );
       writeTextFile(join(fixtureDir, 'blocks/series/counter/index.html'), TITLE_COMPOSITION);
-      const outcome = await blocksLintCommand(blocksContext(fixtureDir), async () => ({
-        status: 'ran',
-        ok: true,
-        findings: [],
-      }));
+      const outcome = await blocksLintCommand(blocksContext(fixtureDir), () =>
+        Promise.resolve({
+          status: 'ran',
+          ok: true,
+          findings: [],
+        }),
+      );
       const codes = outcome.findings.map((item) => item.code);
       expect(codes).toContain('CR-E1101');
       // The composition binds `title` but the manifest declares nothing;
@@ -288,7 +290,7 @@ describe('cutroom blocks lint', () => {
       // finding carries the exact key path instead.
       const unknownKey = outcome.findings.find((item) => item.code === 'CR-E1101');
       expect(unknownKey?.location?.keyPath).toBe('unknown_key');
-      expect(unknownKey?.location?.file.endsWith('block.yaml')).toBe(true);
+      expect(unknownKey?.location?.file?.endsWith('block.yaml')).toBe(true);
     } finally {
       removeTempDir(fixtureDir);
     }
@@ -307,14 +309,16 @@ describe('cutroom blocks lint', () => {
         readTextFile(manifestPath).replace('  - id: from\n    type: number\n    default: 0\n', ''),
         'utf8',
       );
-      const outcome = await blocksLintCommand(blocksContext(fixtureDir), async () => ({
-        status: 'ran',
-        ok: true,
-        findings: [],
-      }));
+      const outcome = await blocksLintCommand(blocksContext(fixtureDir), () =>
+        Promise.resolve({
+          status: 'ran',
+          ok: true,
+          findings: [],
+        }),
+      );
       const mismatch = outcome.findings.find((item) => item.message.includes("variable 'from'"));
       expect(mismatch?.code).toBe('CR-E1104');
-      expect(mismatch?.location?.file.endsWith('index.html')).toBe(true);
+      expect(mismatch?.location?.file?.endsWith('index.html')).toBe(true);
     } finally {
       removeTempDir(fixtureDir);
     }
@@ -325,10 +329,12 @@ describe('cutroom blocks lint', () => {
     try {
       writeWorkspaceFixture(fixtureDir);
       writeCounterBlock(fixtureDir);
-      const outcome = await blocksLintCommand(blocksContext(fixtureDir), async () => ({
-        status: 'failed',
-        detail: 'pnpm is not available',
-      }));
+      const outcome = await blocksLintCommand(blocksContext(fixtureDir), () =>
+        Promise.resolve({
+          status: 'failed',
+          detail: 'pnpm is not available',
+        }),
+      );
       expect(outcome.findings.map((item) => item.code)).toContain('CR-E2001');
     } finally {
       removeTempDir(fixtureDir);
@@ -352,7 +358,7 @@ describe('cutroom blocks add', () => {
     const fixtureDir = makeTempDir();
     try {
       writeWorkspaceFixture(fixtureDir);
-      const adder: RegistryAdder = async (name, targetDir) => {
+      const adder: RegistryAdder = (name, targetDir) => {
         const compositionsDir = join(targetDir, 'compositions');
         mkdirSync(compositionsDir, { recursive: true });
         writeFileSync(
@@ -360,7 +366,7 @@ describe('cutroom blocks add', () => {
           TITLE_COMPOSITION.replace('data-composition-id="main"', 'data-composition-id="lt"'),
           'utf8',
         );
-        return { status: 'added' };
+        return Promise.resolve({ status: 'added' });
       };
       const outcome = await blocksAddCommand(
         { name: 'lt-clean-bar' },
@@ -388,10 +394,11 @@ describe('cutroom blocks add', () => {
       const outcome = await blocksAddCommand(
         { name: 'lt-clean-bar' },
         blocksContext(fixtureDir),
-        async () => ({
-          status: 'failed',
-          detail: 'network is down',
-        }),
+        () =>
+          Promise.resolve({
+            status: 'failed',
+            detail: 'network is down',
+          }),
       );
       expect(outcome.findings.map((item) => item.code)).toEqual(['CR-E2001']);
       expect(existsSync(join(fixtureDir, 'blocks/registry/lt-clean-bar'))).toBe(false);
@@ -407,7 +414,7 @@ describe('cutroom blocks add', () => {
       const outcome = await blocksAddCommand(
         { name: 'group/name' },
         blocksContext(fixtureDir),
-        async () => ({ status: 'added' }),
+        () => Promise.resolve({ status: 'added' }),
       );
       expect(outcome.findings.map((item) => item.code)).toEqual(['CR-E8001']);
     } finally {
@@ -426,4 +433,96 @@ describe('cutroom blocks add', () => {
       removeTempDir(fixtureDir);
     }
   }, 60_000);
+});
+
+describe('hyperframes process wrappers', () => {
+  /**
+   * Writes a fake `pnpm` executable whose behaviour the test controls,
+   * then returns a context whose PATH finds it first, so the real
+   * runner parsing runs against canned HyperFrames output offline.
+   *
+   * @param fixtureDir - Fixture workspace folder.
+   * @param scriptBody - Shell body of the fake `pnpm`.
+   * @returns A command context pointing PATH at the fake.
+   */
+  function contextWithFakePnpm(fixtureDir: string, scriptBody: string): CommandContext {
+    const binDir = join(fixtureDir, 'fake-bin');
+    mkdirSync(binDir, { recursive: true });
+    const pnpmPath = join(binDir, 'pnpm');
+    writeFileSync(pnpmPath, `#!/bin/sh\n${scriptBody}\n`, 'utf8');
+    chmodSync(pnpmPath, 0o755);
+    return {
+      cwd: fixtureDir,
+      env: { PATH: `${binDir}:${process.env.PATH ?? ''}` },
+      repoRoot,
+    };
+  }
+
+  it('maps hyperframes JSON findings from the real runner onto block findings', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      writeCounterBlock(fixtureDir);
+      const context = contextWithFakePnpm(
+        fixtureDir,
+        `printf '%s' '{"ok":false,"findings":[{"severity":"error","code":"some_rule","message":"Bad thing.","fixHint":"Fix it now.","line":2,"column":3}]}'\nexit 1`,
+      );
+      const outcome = await blocksLintCommand(context);
+      const mapped = outcome.findings.find((item) => item.message.includes('[some_rule]'));
+      expect(mapped?.code).toBe('CR-E1104');
+      expect(mapped?.hint).toBe('Fix it now.');
+      expect(mapped?.location?.line).toBe(2);
+      expect(mapped?.location?.column).toBe(3);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports non-JSON hyperframes output as a runner failure', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      writeCounterBlock(fixtureDir);
+      const context = contextWithFakePnpm(fixtureDir, `printf 'not json at all\\n' >&2\nexit 1`);
+      const outcome = await blocksLintCommand(context);
+      expect(outcome.findings.map((item) => item.code)).toContain('CR-E2001');
+      expect(outcome.findings.map((item) => item.message).join('\n')).toContain('no JSON output');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports a failing real registry adder with its stderr tail', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      // The fake pnpm refuses to run unless the adder created the
+      // project folder first, pinning the real CLI's --dir contract.
+      const context = contextWithFakePnpm(
+        fixtureDir,
+        `[ -d "$8" ] || { printf 'missing target dir\\n' >&2; exit 9; }\nprintf 'registry unreachable\\n' >&2\nexit 3`,
+      );
+      const outcome = await blocksAddCommand({ name: 'lt-clean-bar' }, context);
+      expect(outcome.findings.map((item) => item.code)).toEqual(['CR-E2001']);
+      expect(outcome.findings[0]?.message).toContain('registry unreachable');
+      expect(existsSync(join(fixtureDir, 'blocks/registry/lt-clean-bar'))).toBe(false);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('surfaces the JSON error message hyperframes prints on stdout', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      const context = contextWithFakePnpm(
+        fixtureDir,
+        `printf '%s' '{"ok":false,"error":{"code":"runtime_error","message":"Project folder not found: somewhere"}}'\nexit 1`,
+      );
+      const outcome = await blocksAddCommand({ name: 'lt-clean-bar' }, context);
+      expect(outcome.findings[0]?.message).toContain('Project folder not found');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
 });

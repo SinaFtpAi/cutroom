@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { CutroomError, finding } from '@cutroom/core';
 import { stringifyYamlValue } from '@cutroom/schema';
 
 import { scaffoldBlockManifest } from '../src/manifest.js';
@@ -12,6 +13,7 @@ import {
   addRegistryBlock,
   buildRegistryManifest,
   discoverBlocks,
+  findInstalledComposition,
   lintBlock,
   lintBlocks,
   scaffoldBlock,
@@ -52,10 +54,7 @@ function writeBlock(
 ): void {
   const directory = join(blocksRoot, relativeDir);
   mkdirSync(directory, { recursive: true });
-  const manifestText =
-    typeof manifest === 'string'
-      ? manifest
-      : stringifyYamlValue(manifest as Record<string, unknown>);
+  const manifestText = typeof manifest === 'string' ? manifest : stringifyYamlValue(manifest);
   writeFileSync(join(directory, 'block.yaml'), manifestText, 'utf8');
   if (compositionText !== '') {
     writeFileSync(join(directory, 'index.html'), compositionText, 'utf8');
@@ -223,11 +222,13 @@ describe('lintBlock', () => {
       if (block === undefined) {
         return;
       }
-      const findings = await lintBlock(block, async () => ({
-        status: 'ran',
-        ok: true,
-        findings: [],
-      }));
+      const findings = await lintBlock(block, () =>
+        Promise.resolve({
+          status: 'ran',
+          ok: true,
+          findings: [],
+        }),
+      );
       expect(findings).toEqual([]);
     });
   });
@@ -271,7 +272,7 @@ describe('lintBlock', () => {
       expect(messages).toContain("uses variable 'missing'");
       expect(messages).toContain("uses variable 'accent'");
       const accent = findings.find((item) => item.message.includes("'accent'"));
-      expect(accent?.location?.file.endsWith('index.html')).toBe(true);
+      expect(accent?.location?.file?.endsWith('index.html')).toBe(true);
       expect(accent?.location?.line).toBeGreaterThan(1);
     });
   });
@@ -293,9 +294,8 @@ describe('lintBlock', () => {
       }
       const findings = await lintBlock(block);
       expect(findings).toHaveLength(1);
-      expect(findings[0]?.message).toContain(
-        "Variable 'unused' is declared but the composition never uses it",
-      );
+      expect(findings[0]?.message).toContain('never uses it');
+      expect(findings[0]?.message).toContain("'unused'");
       expect(findings[0]?.location?.keyPath).toBe('variables[1].id');
     });
   });
@@ -333,20 +333,22 @@ describe('lintBlock', () => {
       if (block === undefined) {
         throw new Error('expected one discovered block');
       }
-      const findings = await lintBlocks([block], async () => ({
-        status: 'ran',
-        ok: false,
-        findings: [
-          {
-            severity: 'error',
-            code: 'video_missing_muted',
-            message: 'A timed video needs muted or data-has-audio.',
-            fixHint: 'Add muted to the video element.',
-            line: 4,
-            column: 2,
-          },
-        ],
-      }));
+      const findings = await lintBlocks([block], () =>
+        Promise.resolve({
+          status: 'ran',
+          ok: false,
+          findings: [
+            {
+              severity: 'error',
+              code: 'video_missing_muted',
+              message: 'A timed video needs muted or data-has-audio.',
+              fixHint: 'Add muted to the video element.',
+              line: 4,
+              column: 2,
+            },
+          ],
+        }),
+      );
       expect(findings).toHaveLength(1);
       expect(findings[0]?.code).toBe('CR-E1104');
       expect(findings[0]?.message).toContain('[video_missing_muted]');
@@ -368,10 +370,12 @@ describe('lintBlock', () => {
       if (block === undefined) {
         throw new Error('expected one discovered block');
       }
-      const findings = await lintBlock(block, async () => ({
-        status: 'failed',
-        detail: 'pnpm is not available',
-      }));
+      const findings = await lintBlock(block, () =>
+        Promise.resolve({
+          status: 'failed',
+          detail: 'pnpm is not available',
+        }),
+      );
       expect(findings.map((item) => item.code)).toEqual(['CR-E2001']);
       expect(findings[0]?.hint).toContain('doctor');
     });
@@ -462,11 +466,11 @@ describe('addRegistryBlock', () => {
   it('runs the adder, keeps installed files, and writes block.yaml', async () => {
     await withTempDir(async (directory) => {
       const workspaceDir = join(directory, 'ws-blocks');
-      const adder: RegistryAdder = async (name, targetDir) => {
+      const adder: RegistryAdder = (name, targetDir) => {
         const compositionsDir = join(targetDir, 'compositions');
         mkdirSync(compositionsDir, { recursive: true });
         writeFileSync(join(compositionsDir, `${name}.html`), registryComposition, 'utf8');
-        return { status: 'added' };
+        return Promise.resolve({ status: 'added' });
       };
       const result = await addRegistryBlock(workspaceDir, 'lt-clean-bar', adder);
       expect(result.ok).toBe(true);
@@ -491,10 +495,10 @@ describe('addRegistryBlock', () => {
   it('removes the partial folder when the adder fails', async () => {
     await withTempDir(async (directory) => {
       const workspaceDir = join(directory, 'ws-blocks');
-      const adder: RegistryAdder = async (_name, targetDir) => {
+      const adder: RegistryAdder = (_name, targetDir) => {
         mkdirSync(targetDir, { recursive: true });
         writeFileSync(join(targetDir, 'partial.html'), '<p>x</p>', 'utf8');
-        return { status: 'failed', detail: 'network is down' };
+        return Promise.resolve({ status: 'failed', detail: 'network is down' });
       };
       const result = await addRegistryBlock(workspaceDir, 'lt-clean-bar', adder);
       expect(result.ok).toBe(false);
@@ -511,9 +515,9 @@ describe('addRegistryBlock', () => {
       const workspaceDir = join(directory, 'ws-blocks');
       mkdirSync(join(workspaceDir, 'registry', 'lt-clean-bar'), { recursive: true });
       let adderCalls = 0;
-      const adder: RegistryAdder = async () => {
+      const adder: RegistryAdder = () => {
         adderCalls += 1;
-        return { status: 'added' };
+        return Promise.resolve({ status: 'added' });
       };
       const result = await addRegistryBlock(workspaceDir, 'lt-clean-bar', adder);
       expect(result.ok).toBe(false);
@@ -527,7 +531,7 @@ describe('addRegistryBlock', () => {
   it('rejects names that are not a single registry slug', async () => {
     await withTempDir(async (directory) => {
       const workspaceDir = join(directory, 'ws-blocks');
-      const adder: RegistryAdder = async () => ({ status: 'added' });
+      const adder: RegistryAdder = () => Promise.resolve({ status: 'added' });
       for (const badName of ['group/name', '../escape', 'Has Spaces']) {
         const result = await addRegistryBlock(workspaceDir, badName, adder);
         expect(result.ok, badName).toBe(false);
@@ -541,9 +545,9 @@ describe('addRegistryBlock', () => {
   it('reports when the adder installs no composition file and cleans up', async () => {
     await withTempDir(async (directory) => {
       const workspaceDir = join(directory, 'ws-blocks');
-      const adder: RegistryAdder = async (_name, targetDir) => {
+      const adder: RegistryAdder = (_name, targetDir) => {
         mkdirSync(targetDir, { recursive: true });
-        return { status: 'added' };
+        return Promise.resolve({ status: 'added' });
       };
       const result = await addRegistryBlock(workspaceDir, 'lt-clean-bar', adder);
       expect(result.ok).toBe(false);
@@ -557,12 +561,12 @@ describe('addRegistryBlock', () => {
   it('refuses a tag install that drops several compositions at once', async () => {
     await withTempDir(async (directory) => {
       const workspaceDir = join(directory, 'ws-blocks');
-      const adder: RegistryAdder = async (_name, targetDir) => {
+      const adder: RegistryAdder = (_name, targetDir) => {
         const compositionsDir = join(targetDir, 'compositions');
         mkdirSync(compositionsDir, { recursive: true });
         writeFileSync(join(compositionsDir, 'one.html'), registryComposition, 'utf8');
         writeFileSync(join(compositionsDir, 'two.html'), registryComposition, 'utf8');
-        return { status: 'added' };
+        return Promise.resolve({ status: 'added' });
       };
       const result = await addRegistryBlock(workspaceDir, 'captions', adder);
       expect(result.ok).toBe(false);
@@ -571,6 +575,218 @@ describe('addRegistryBlock', () => {
         expect(result.findings[0]?.hint).toContain('individual');
       }
       expect(existsSync(join(workspaceDir, 'registry', 'captions'))).toBe(false);
+    });
+  });
+});
+
+describe('discovery edge cases', () => {
+  it('skips hidden and dependency folders and loads a root-level manifest', async () => {
+    await withTempDir((directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      writeBlock(
+        workspaceDir,
+        '.hidden/secret',
+        scaffoldBlockManifest('counter'),
+        TITLE_COMPOSITION,
+      );
+      writeBlock(
+        workspaceDir,
+        'node_modules/pkg',
+        scaffoldBlockManifest('counter'),
+        TITLE_COMPOSITION,
+      );
+      writeFileSync(
+        join(workspaceDir, 'block.yaml'),
+        stringifyYamlValue(scaffoldBlockManifest('counter')),
+        'utf8',
+      );
+      writeFileSync(join(workspaceDir, 'index.html'), TITLE_COMPOSITION, 'utf8');
+      const discovered = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {});
+      expect(discovered.blocks.map((block) => block.name)).toEqual(['counter']);
+      expect(discovered.blocks[0]?.expectedName).toBe('');
+    });
+  });
+});
+
+describe('lintBlock edge cases', () => {
+  it('stops at an escaping composition path after the semantic finding', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      writeBlock(
+        workspaceDir,
+        'series/counter',
+        { ...scaffoldBlockManifest('series/counter'), composition: '../outside.html' },
+        TITLE_COMPOSITION,
+      );
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      const findings = await lintBlock(block);
+      expect(findings.map((item) => item.message).join('\n')).toContain('stay inside');
+      expect(findings.map((item) => item.code)).not.toContain('CR-E8002');
+    });
+  });
+
+  it('returns only the load findings for a block with a broken manifest', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      writeBlock(workspaceDir, 'series/broken', 'version: 1\nbogus: true\n', TITLE_COMPOSITION);
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      const findings = await lintBlock(block, () =>
+        Promise.resolve({ status: 'ran', ok: true, findings: [] }),
+      );
+      expect(findings.map((item) => item.code)).toContain('CR-E1101');
+    });
+  });
+
+  it('propagates a CutroomError thrown by the hyperframes runner', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      writeBlock(
+        workspaceDir,
+        'series/counter',
+        scaffoldBlockManifest('series/counter'),
+        TITLE_COMPOSITION,
+      );
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      const runnerError = new CutroomError(
+        finding('CR-E2001', { message: 'pnpm config is broken.' }),
+      );
+      const findings = await lintBlock(block, () => Promise.reject(runnerError));
+      expect(findings.map((item) => item.message)).toContain('pnpm config is broken.');
+    });
+  });
+
+  it('turns a generic runner throw into a process finding', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      writeBlock(
+        workspaceDir,
+        'series/counter',
+        scaffoldBlockManifest('series/counter'),
+        TITLE_COMPOSITION,
+      );
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      const findings = await lintBlock(block, () => Promise.reject(new Error('spawn blew up')));
+      expect(findings.map((item) => item.code)).toContain('CR-E2001');
+      expect(findings.map((item) => item.message).join('\n')).toContain('spawn blew up');
+    });
+  });
+
+  it('synthesises a finding when hyperframes fails without reporting one', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      writeBlock(
+        workspaceDir,
+        'series/counter',
+        scaffoldBlockManifest('series/counter'),
+        TITLE_COMPOSITION,
+      );
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      const findings = await lintBlock(block, () =>
+        Promise.resolve({ status: 'ran', ok: false, findings: [] }),
+      );
+      expect(findings.map((item) => item.message).join('\n')).toContain('failed for block');
+    });
+  });
+});
+
+describe('scaffold and add failure paths', () => {
+  it('reports a scaffold failure when the blocks path is a file', async () => {
+    await withTempDir((directory) => {
+      const filePath = join(directory, 'not-a-folder');
+      writeFileSync(filePath, 'x', 'utf8');
+      const result = scaffoldBlock(filePath, 'series/counter');
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.findings.map((item) => item.code)).toContain('CR-E8004');
+      }
+    });
+  });
+
+  it('builds registry variables from direct uses when nothing is declared', () => {
+    const manifest = buildRegistryManifest(
+      'bare-block',
+      'compositions/bare-block.html',
+      '<p data-var-text="headline">x</p>\n<p style="color: var(--tone)">y</p>\n',
+    );
+    expect(manifest.variables).toEqual([
+      { id: 'headline', type: 'string', description: "Value for 'headline' set by the cue." },
+      { id: 'tone', type: 'string', description: "Value for 'tone' set by the cue." },
+    ]);
+  });
+
+  it('finds the shallowest installed composition and reports a missing folder as none', async () => {
+    await withTempDir((directory) => {
+      mkdirSync(join(directory, 'deep', 'deeper'), { recursive: true });
+      writeFileSync(join(directory, 'deep', 'deeper', 'late.html'), 'x', 'utf8');
+      writeFileSync(join(directory, 'early.html'), 'x', 'utf8');
+      expect(findInstalledComposition(directory, 'whatever')?.relativePath).toBe('early.html');
+      expect(findInstalledComposition(join(directory, 'absent'), 'whatever')).toBeUndefined();
+    });
+  });
+
+  it('propagates a CutroomError thrown by the adder and cleans up', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const adder: RegistryAdder = () =>
+        Promise.reject(new CutroomError(finding('CR-E2001', { message: 'registry unreachable.' })));
+      const result = await addRegistryBlock(workspaceDir, 'lt-clean-bar', adder);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.findings[0]?.message).toContain('registry unreachable.');
+      }
+      expect(existsSync(join(workspaceDir, 'registry', 'lt-clean-bar'))).toBe(false);
+    });
+  });
+
+  it('turns a generic adder throw into a process finding and cleans up', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const adder: RegistryAdder = (_name, targetDir) => {
+        mkdirSync(targetDir, { recursive: true });
+        return Promise.reject(new Error('add exploded'));
+      };
+      const result = await addRegistryBlock(workspaceDir, 'lt-clean-bar', adder);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.findings.map((item) => item.code)).toEqual(['CR-E2001']);
+        expect(result.findings[0]?.message).toContain('add exploded');
+      }
+      expect(existsSync(join(workspaceDir, 'registry', 'lt-clean-bar'))).toBe(false);
+    });
+  });
+
+  it('keeps an installed block.yaml instead of overwriting it', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const adder: RegistryAdder = (name, targetDir) => {
+        const compositionsDir = join(targetDir, 'compositions');
+        mkdirSync(compositionsDir, { recursive: true });
+        writeFileSync(join(compositionsDir, `${name}.html`), TITLE_COMPOSITION, 'utf8');
+        writeFileSync(join(targetDir, 'block.yaml'), 'version: 1\n', 'utf8');
+        return Promise.resolve({ status: 'added' });
+      };
+      const result = await addRegistryBlock(workspaceDir, 'lt-clean-bar', adder);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.findings[0]?.message).toContain('already installed a block.yaml');
+      }
+      // The installed folder stays for the agent to inspect and complete.
+      expect(existsSync(join(workspaceDir, 'registry', 'lt-clean-bar', 'block.yaml'))).toBe(true);
     });
   });
 });

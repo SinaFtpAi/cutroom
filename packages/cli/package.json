@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@cutroom/core": "workspace:*",
+    "@cutroom/graphics": "workspace:*",
     "@cutroom/media": "workspace:*",
     "@cutroom/schema": "workspace:*",
     "commander": "^15.1.0",
