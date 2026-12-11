@@ -220,6 +220,58 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
       }),
     },
   },
+  grade: {
+    grade: {
+      request: z.strictObject({
+        input: z.enum(['auto', 'rec709', 'hlg', 'apple-log']).default('auto'),
+        lut: z.string().min(1).nullable().default(null),
+        look: z.string().min(1).nullable().default(null),
+        skinCheck: z.boolean().default(true),
+        saturation: z.number().min(0).max(3).default(1),
+        sCurveGain: z.number().min(0).max(3).default(1),
+        warmSkin: z.number().min(0).max(1).default(0),
+        exposureStops: z.number().min(-6).max(6).default(0),
+        denoise: z.enum(['auto', 'on', 'off']).default('auto'),
+        skinLumaMin: z.number().min(0).max(1).default(0.15),
+        skinLumaMax: z.number().min(0).max(1).default(0.75),
+        skinRegion: z
+          .strictObject({
+            x: z.number().min(0).max(1),
+            y: z.number().min(0).max(1),
+            width: z.number().gt(0).max(1),
+            height: z.number().gt(0).max(1),
+          })
+          .nullable()
+          .default(null),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+    check: {
+      request: z.strictObject({
+        timestampsSeconds: z.array(z.number().min(0)).min(1),
+        regions: z
+          .array(
+            z.strictObject({
+              name: z.string().min(1),
+              x: z.number().min(0).max(1),
+              y: z.number().min(0).max(1),
+              width: z.number().gt(0).max(1),
+              height: z.number().gt(0).max(1),
+            }),
+          )
+          .default([]),
+        maxYDelta: z.number().min(0).default(12),
+        scopeStills: z.boolean().default(false),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
 };
 
 /**

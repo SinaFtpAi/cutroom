@@ -1,5 +1,9 @@
 import { CutroomError, finding } from './findings.js';
-import { GRAPH_PLAN_INVALID_CODE, unknownNodeKindError } from './graph.js';
+import {
+  GRAPH_PLAN_INVALID_CODE,
+  overlappingOptionalInputPort,
+  unknownNodeKindError,
+} from './graph.js';
 import type { AnyNodeKind, NodeKind, NodeKindLookup, PortType } from './graph.js';
 
 /**
@@ -75,7 +79,8 @@ export class NodeKindRegistry implements NodeKindLookup {
    * @param kind - The kind contract to register.
    * @returns This registry, for chaining.
    * @throws {CutroomError} CR-E4203 when the kind name or version is
-   *   empty, or the name is already registered.
+   *   empty, the name is already registered, or one port is declared
+   *   in both `inputs` and `optionalInputs`.
    */
   register<P, O extends Record<string, PortType>>(kind: NodeKind<P, O>): this {
     if (kind.kind.trim() === '') {
@@ -89,6 +94,18 @@ export class NodeKindRegistry implements NodeKindLookup {
       throw kindRegistrationError(
         `Node kind "${kind.kind}" has an empty version.`,
         'Give every node kind a non-empty version.',
+        kind.kind,
+      );
+    }
+    // A port declared both required and optional would hash twice in
+    // explainPlan's cache key but once in the executor's, so the two
+    // would disagree about what is cached. Refusing the overlap at
+    // registration keeps every lookup (registry or custom) honest.
+    const overlappingPort = overlappingOptionalInputPort(kind);
+    if (overlappingPort !== undefined) {
+      throw kindRegistrationError(
+        `Node kind "${kind.kind}" declares input port "${overlappingPort}" as both required and optional.`,
+        `Declare "${overlappingPort}" in inputs or in optionalInputs of kind "${kind.kind}", not both.`,
         kind.kind,
       );
     }

@@ -1,13 +1,22 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { sanitizeToolDetail, summarizeStderrTail, type BridgeLogLine } from '@cutroom/bridge';
+import {
+  sanitizeToolDetail,
+  summarizeStderrTail,
+  type BridgeLogLine,
+  type BridgeResponse,
+  type RunBridgeOptions,
+} from '@cutroom/bridge';
 import { CutroomError, finding } from '@cutroom/core';
 import type { Asset, Finding, Logger, PortType } from '@cutroom/core';
 
 /**
  * Shared bridge-node helpers for Python-backed nodes (`transcribe`, `align`,
  * `voice-clean`), keeping log forwarding, `CR-E2001` error wrapping, tool
- * failure handling, and JSON asset stamping in one place.
+ * failure handling, and JSON asset stamping in one place. The
+ * single-output runner lives in `internal/single-output.ts` (split
+ * out in review P4.05 finding 7, to stay under the ~300-line
+ * guideline in `plan/quality.md` section 1).
  */
 
 /**
@@ -28,6 +37,48 @@ export function processFailure(
   const built = finding('CR-E2001', { message, hint, data });
   return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
 }
+
+/**
+ * Runs one bridge operation and resolves with its validated response.
+ *
+ * This is the seam the node factories accept so unit tests can fake
+ * the Python tool while the default node runs the real bridge;
+ * {@link runBridgeNode} satisfies it unchanged. The name is neutral
+ * because audio and video nodes share the seam.
+ */
+export type BridgeRunner = (options: RunBridgeOptions) => Promise<BridgeResponse>;
+
+/**
+ * Builds the bridge process-failure error for one single-output
+ * operation: shared by the single-output helper in
+ * `internal/single-output.ts`, the audio nodes (`voice-clean`,
+ * `voice-enhance`) and the `grade` video
+ * node, which all fail node wiring the same way, so the
+ * `CR-E2001` code, hint and shape live here once. The message
+ * names the missing wiring or output so the user can fix the plan.
+ *
+ * @param message - One sentence naming what went wrong.
+ * @returns A CutroomError carrying the finding.
+ */
+export function bridgeOperationFailure(message: string): CutroomError {
+  return new CutroomError(
+    finding('CR-E2001', {
+      message,
+      hint: 'Fix the node wiring or the tool inputs, then run the node again.',
+    }),
+  );
+}
+
+/**
+ * The former name of {@link bridgeOperationFailure}, kept as a
+ * deprecated alias for the public export: the helper backs the
+ * `grade` video node as well as the audio nodes, so the old
+ * audio-only name misstated its scope. New code calls
+ * {@link bridgeOperationFailure} directly.
+ *
+ * @deprecated Use {@link bridgeOperationFailure} instead.
+ */
+export const audioOperationFailure: typeof bridgeOperationFailure = bridgeOperationFailure;
 
 /**
  * Forwards one bridge stderr log line to a Cutroom logger.

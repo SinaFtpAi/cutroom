@@ -457,6 +457,32 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Align fell back to the CPU after a CUDA request',
     hint: 'This run will be slower; use device cpu to make the choice explicit.',
   },
+  // Grade codes (E34xx, registered by the P4.05 fix round).
+  'CR-E3401': {
+    severity: 'error',
+    title: 'Grade input colour could not be determined',
+    hint: 'Set the grade input explicitly to rec709, hlg or apple-log for this footage.',
+  },
+  'CR-E3402': {
+    severity: 'error',
+    title: 'Preset LUT file does not exist',
+    hint: 'Point the grade lut param at an existing .cube file, or set it to null.',
+  },
+  'CR-E3403': {
+    severity: 'error',
+    title: 'Unknown named look',
+    hint: 'Use the numeric look params (saturation, sCurveGain, warmSkin) or a preset LUT, and set look to null.',
+  },
+  'CR-W3401': {
+    severity: 'warning',
+    title: 'Skin luma outside the preset range',
+    hint: 'Adjust the grade exposure, or set skinRegion to the face so the measured area is skin.',
+  },
+  'CR-W3402': {
+    severity: 'warning',
+    title: 'Region luma changed by more than the check maximum',
+    hint: 'Check the grade on the flagged region, or raise maxYDelta if the move is intended.',
+  },
   // P3 cut-plan, Persian text and caption chunking codes (registered by root for P3 lanes).
   'CR-E3201': {
     severity: 'error',

@@ -567,7 +567,14 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
       kindDefinition: AnyNodeKind,
     ): Record<string, Asset> => {
       const inputs: Record<string, Asset> = {};
-      for (const portName of Object.keys(kindDefinition.inputs)) {
+      // Required ports first; optional ports (the grade node's
+      // matte) resolve only when the plan wires them, so an unwired
+      // optional input is absent from the context, not an error.
+      const requiredPorts = Object.keys(kindDefinition.inputs);
+      const wiredOptionalPorts = Object.keys(kindDefinition.optionalInputs ?? {}).filter(
+        (portName) => portName in spec.inputs,
+      );
+      for (const portName of [...requiredPorts, ...wiredOptionalPorts]) {
         const assetKey = spec.inputs[portName];
         if (assetKey === undefined) {
           throw executorArgumentError(`Node "${spec.id}" does not wire its input "${portName}".`, {
@@ -806,8 +813,9 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
         // Input hashes hash in alphabetical port order (the default
         // string sort is UTF-16 code-unit order), matching explainPlan,
         // so a node an explanation called cached computes the same key
-        // here.
-        const sortedPortNames = Object.keys(kindDefinition.inputs).sort();
+        // here. Wired optional ports are in the resolved inputs, so
+        // they hash too; unwired ones are absent from both sides.
+        const sortedPortNames = Object.keys(inputs).sort();
         const inputHashes: string[] = [];
         for (const portName of sortedPortNames) {
           const inputAsset = inputs[portName];

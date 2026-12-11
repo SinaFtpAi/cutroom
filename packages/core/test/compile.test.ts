@@ -597,6 +597,160 @@ describe('compile errors are findings with keyPaths', () => {
 });
 
 describe('planned node kinds', () => {
+  it('mirrors the real grade node resources in the planned grade entry', () => {
+    // The planned entry budgets a not-yet-registered kind; it must
+    // match the measured grade node declaration (2048 MB, heavy,
+    // one 4K decoder, no GPU) or the executor under-budgets the run.
+    const grade = plannedNodeKinds.find((kind) => kind.kind === 'grade');
+    expect(grade).toBeDefined();
+    if (grade === undefined) {
+      throw new Error('planned kinds are missing grade');
+    }
+    expect(grade.resources).toEqual({ heavy: true, memoryMb: 2048, decoders4k: 1 });
+  });
+
+  it('passes the preset numeric grade look through to the grade node params', () => {
+    const exampleDir = 'examples/reel-min';
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      `${exampleDir}/edit.yaml`,
+      EditSchema,
+    );
+    const workspace = loadRepoYaml<ReturnType<typeof WorkspaceSchema.parse>>(
+      `${exampleDir}/cutroom.workspace.yaml`,
+      WorkspaceSchema,
+    );
+    const resolved = resolveExamplePreset(exampleDir);
+    // Without numeric keys the compiled params carry only the
+    // section 3.2 keys, so the grade node's own defaults apply.
+    const plainPlan = compile(edit, resolved, {
+      editDir: exampleEditDir(exampleDir),
+      workspace: { paths: workspace.paths },
+    });
+    expect(planNode(plainPlan, 'grade').params).toEqual({
+      input: 'auto',
+      lut: null,
+      look: null,
+      skinCheck: true,
+    });
+    // With numeric keys set on the preset, every one of them reaches
+    // the grade node under its camelCase param name.
+    const gradePreset = resolved.value.grade;
+    expect(gradePreset).toBeDefined();
+    if (gradePreset === undefined) {
+      throw new Error('resolved preset has no grade block');
+    }
+    gradePreset.saturation = 0.85;
+    gradePreset.s_curve_gain = 1.11;
+    gradePreset.warm_skin = 0.4;
+    gradePreset.exposure_stops = 2.5;
+    gradePreset.denoise = 'on';
+    gradePreset.skin_luma_min = 0.3;
+    gradePreset.skin_luma_max = 0.7;
+    gradePreset.skin_region = { x: 0.4, y: 0.38, width: 0.18, height: 0.12 };
+    const plan = compile(edit, resolved, {
+      editDir: exampleEditDir(exampleDir),
+      workspace: { paths: workspace.paths },
+    });
+    expect(planNode(plan, 'grade').params).toEqual({
+      input: 'auto',
+      lut: null,
+      look: null,
+      skinCheck: true,
+      saturation: 0.85,
+      sCurveGain: 1.11,
+      warmSkin: 0.4,
+      exposureStops: 2.5,
+      denoise: 'on',
+      skinLumaMin: 0.3,
+      skinLumaMax: 0.7,
+      skinRegion: { x: 0.4, y: 0.38, width: 0.18, height: 0.12 },
+    });
+  });
+
+  it('rejects a lone skin bound that inverts against the grade node default', () => {
+    // A preset layer may set only one skin bound; the other inherits
+    // the grade node's default (0.15 to 0.75). A lone bound past the
+    // opposite default (min 0.9, or max 0.1) passes the preset refine
+    // but must fail at compile time, not late at the node params.
+    const exampleDir = 'examples/reel-min';
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      `${exampleDir}/edit.yaml`,
+      EditSchema,
+    );
+    const resolved = resolveExamplePreset(exampleDir);
+    const gradePreset = resolved.value.grade;
+    expect(gradePreset).toBeDefined();
+    if (gradePreset === undefined) {
+      throw new Error('resolved preset has no grade block');
+    }
+    gradePreset.skin_luma_min = 0.9;
+    expect(() => compile(edit, resolved, { editDir: exampleEditDir(exampleDir) })).toThrow(
+      CutroomError,
+    );
+    let caught: unknown = null;
+    try {
+      compile(edit, resolved, { editDir: exampleEditDir(exampleDir) });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(CutroomError);
+    if (caught instanceof CutroomError) {
+      expect(caught.finding.code).toBe('CR-E4601');
+      expect(caught.finding.location?.keyPath).toBe('grade.skin_luma_min');
+    }
+    // The symmetric lone bound (only a max below the default min)
+    // fails the same way, naming its own key.
+    gradePreset.skin_luma_min = undefined;
+    gradePreset.skin_luma_max = 0.1;
+    let maxCaught: unknown = null;
+    try {
+      compile(edit, resolved, { editDir: exampleEditDir(exampleDir) });
+    } catch (error) {
+      maxCaught = error;
+    }
+    expect(maxCaught).toBeInstanceOf(CutroomError);
+    if (maxCaught instanceof CutroomError) {
+      expect(maxCaught.finding.code).toBe('CR-E4601');
+      expect(maxCaught.finding.location?.keyPath).toBe('grade.skin_luma_max');
+    }
+    // A lone bound inside the default range still compiles and passes
+    // through as the only skin param, leaving the node default for
+    // the other side.
+    gradePreset.skin_luma_min = 0.2;
+    gradePreset.skin_luma_max = undefined;
+    const plan = compile(edit, resolved, { editDir: exampleEditDir(exampleDir) });
+    expect(planNode(plan, 'grade').params).toMatchObject({ skinLumaMin: 0.2 });
+    expect(planNode(plan, 'grade').params).not.toHaveProperty('skinLumaMax');
+  });
+
+  it('resolves a relative preset grade LUT against the edit folder', () => {
+    // The preset lut path has no preset-dir base in CompileOptions, so
+    // it resolves like every other edit path: relative to the edit
+    // folder, absolute values unchanged. The node params must never
+    // carry a path the bridge would read against its own cwd.
+    const exampleDir = 'examples/reel-min';
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      `${exampleDir}/edit.yaml`,
+      EditSchema,
+    );
+    const resolved = resolveExamplePreset(exampleDir);
+    const gradePreset = resolved.value.grade;
+    expect(gradePreset).toBeDefined();
+    if (gradePreset === undefined) {
+      throw new Error('resolved preset has no grade block');
+    }
+    gradePreset.lut = 'looks/base.cube';
+    const plan = compile(edit, resolved, { editDir: exampleEditDir(exampleDir) });
+    expect(planNode(plan, 'grade').params).toMatchObject({
+      lut: join(exampleEditDir(exampleDir), 'looks/base.cube'),
+    });
+    gradePreset.lut = '/absolute/looks/base.cube';
+    const absolutePlan = compile(edit, resolved, { editDir: exampleEditDir(exampleDir) });
+    expect(planNode(absolutePlan, 'grade').params).toMatchObject({
+      lut: '/absolute/looks/base.cube',
+    });
+  });
+
   it('registers every architecture section 5 kind as planned and stops run with CR-E4401', async () => {
     const expectedKinds = [
       'ingest',

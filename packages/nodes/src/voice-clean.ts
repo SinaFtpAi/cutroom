@@ -1,17 +1,10 @@
-import { runBridgeNode, type BridgeResponse, type RunBridgeOptions } from '@cutroom/bridge';
-import {
-  CutroomError,
-  finding,
-  type Asset,
-  type FindingSink,
-  type Logger,
-  type NodeContext,
-  type NodeKind,
-} from '@cutroom/core';
+import { runBridgeNode } from '@cutroom/bridge';
+import type { Asset, FindingSink, Logger, NodeContext, NodeKind } from '@cutroom/core';
 import { z } from 'zod';
 
-import { forwardBridgeLog, throwToolFailure } from './internal/bridge-helpers.js';
-import { hashFileSha256 } from './internal/media-helpers.js';
+import type { BridgeRunner } from './internal/bridge-helpers.js';
+import { bridgeOperationFailure } from './internal/bridge-helpers.js';
+import { runSingleOutputBridgeOperation } from './internal/single-output.js';
 
 /**
  * Params of the `voice-clean` node kind, validated at the boundary
@@ -28,13 +21,11 @@ export const VoiceCleanParamsSchema = z.strictObject({
 export type VoiceCleanParams = z.infer<typeof VoiceCleanParamsSchema>;
 
 /**
- * Runs one bridge operation and resolves with its validated response.
- *
- * This is the seam the node factories accept so unit tests can fake
- * the Python tool while the default node runs the real bridge;
- * {@link runBridgeNode} satisfies it unchanged.
+ * The bridge runner seam under its audio spelling, kept for the
+ * existing node factories and exports; the neutral definition is
+ * {@link BridgeRunner} in `internal/bridge-helpers.ts`.
  */
-export type AudioBridgeRunner = (options: RunBridgeOptions) => Promise<BridgeResponse>;
+export type AudioBridgeRunner = BridgeRunner;
 
 /**
  * Runner seam for the `voice-clean` factory.
@@ -103,36 +94,12 @@ export interface AudioBridgeRunOptions {
 }
 
 /**
-/**
- * Builds the bridge process-failure error for one audio operation.
- *
- * Shared by `voice-clean` here and `voice-enhance` in its own file:
- * both fail node wiring the same way, so the `CR-E2001` code, hint
- * and shape live here once. The code is the registered bridge
- * failure `CR-E2001`; the message names the missing wiring or
- * output so the user can fix the plan.
- *
- * @param message - One sentence naming what went wrong.
- * @returns A CutroomError carrying the finding.
- */
-export function audioOperationFailure(message: string): CutroomError {
-  return new CutroomError(
-    finding('CR-E2001', {
-      message,
-      hint: 'Fix the node wiring or the tool inputs, then run the node again.',
-    }),
-  );
-}
-
-/**
  * Runs one single-output audio bridge operation and hashes its file.
  *
- * Shared by `voice-clean` here and `voice-enhance` in its own file:
- * both call one Python operation on one audio asset, forward its
- * findings and log lines, and return one hashed audio asset, so
- * the behaviour lives in one place. A tool failure (`ok: false`)
- * forwards every finding to the sink and then throws the first
- * error finding, so the run stops with the tool's own words.
+ * The audio spelling of {@link runSingleOutputBridgeOperation}:
+ * shared by `voice-clean` here and `voice-enhance` in its own file,
+ * both of which wire the `audio` input port to one named audio
+ * output.
  *
  * @param options - Tool, operation, params, folders and sinks.
  * @returns The single produced audio asset, keyed by its SHA-256.
@@ -140,51 +107,25 @@ export function audioOperationFailure(message: string): CutroomError {
  *   `CR-E2001` when a successful response names no output file.
  */
 export async function runAudioBridgeOperation(options: AudioBridgeRunOptions): Promise<Asset> {
-  const response = await options.runner({
+  return runSingleOutputBridgeOperation({
     tool: options.tool,
     operation: options.operation,
+    outputName: options.outputName,
+    inputName: 'audio',
+    outputType: 'audio',
     params: options.params,
-    inputs: { audio: options.input.path },
+    input: options.input,
     outDir: options.outDir,
     tmpDir: options.tmpDir,
     signal: options.signal,
+    log: options.log,
+    findings: options.findings,
+    runner: options.runner,
     memoryMb: options.memoryMb,
     timeoutMs: options.timeoutMs,
-    onLog: (line) => {
-      forwardBridgeLog(line, options.log);
-    },
+    kind: options.kind,
+    kindVersion: options.kindVersion,
   });
-  for (const toolFinding of response.findings) {
-    options.findings.add(toolFinding);
-  }
-  if (!response.ok) {
-    // Shared with the other bridge nodes: the thrown error carries
-    // the tool's own detail, or its last stderr lines, in message.
-    throwToolFailure(response.findings, options.tool, response.stderrTail);
-  }
-  const outputPath: string | undefined = response.outputs[options.outputName];
-  if (outputPath === undefined) {
-    throw audioOperationFailure(
-      `Python tool "${options.tool}" operation "${options.operation}" returned no "${options.outputName}" output.`,
-    );
-  }
-  // Stream the hash instead of reading the whole file: a cleaned
-  // reel take is about 193 MB (constitution C9, tests must not hold
-  // it in memory).
-  const { sha256, bytes: byteCount } = await hashFileSha256(outputPath);
-  return {
-    key: sha256,
-    type: 'audio',
-    path: outputPath,
-    sha256,
-    bytes: byteCount,
-    producedBy: {
-      node: options.kind,
-      kind: options.kind,
-      kindVersion: options.kindVersion,
-      inputs: [options.input.key],
-    },
-  };
 }
 
 /**
@@ -211,7 +152,7 @@ export function createVoiceCleanNode(
     async execute(context: NodeContext<VoiceCleanParams>): Promise<{ cleaned: Asset }> {
       const input: Asset | undefined = context.inputs.audio;
       if (input === undefined) {
-        throw audioOperationFailure(
+        throw bridgeOperationFailure(
           'The voice-clean node needs an audio input asset, but none was wired to its audio port.',
         );
       }
