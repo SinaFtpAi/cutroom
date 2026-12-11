@@ -816,12 +816,29 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
           }
           inputHashes.push(inputAsset.sha256);
         }
+        // Param-referenced files (findings 1 and 9): a kind may name
+        // files only inside its params (cut-plan `sourcePath`s, a
+        // libass `fontsDir`). Hash each distinct path by content so
+        // replacing the file at the same path misses the cache; a
+        // missing file fails the node here instead of silently
+        // reusing a stale result measured from the old bytes.
+        const paramFilePaths = [
+          ...new Set(
+            (kindDefinition.paramFilePaths?.(spec.params) ?? []).filter((entry) => entry !== ''),
+          ),
+        ];
+        const paramFiles: { path: string; sha256: string }[] = [];
+        for (const paramFilePath of paramFilePaths) {
+          const hashed = await hashFile(paramFilePath, controller.signal);
+          paramFiles.push({ path: paramFilePath, sha256: hashed.sha256 });
+        }
         nodeCacheKey = cacheKey({
           kind: spec.kind,
           kindVersion: kindDefinition.version,
           params: spec.params,
           inputs: inputHashes,
           tools: options.tools ?? {},
+          ...(paramFiles.length === 0 ? {} : { paramFiles }),
         });
 
         const cachedAssets = await lookupCache(spec, kindDefinition, nodeCacheKey);

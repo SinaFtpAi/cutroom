@@ -169,6 +169,7 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
       params: unknown;
       inputs: string[];
       tools: Record<string, string>;
+      paramFiles?: { path: string; sha256: string }[] | undefined;
     }>();
   });
 
