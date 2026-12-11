@@ -244,7 +244,19 @@ describe('JSON Schema export', () => {
     // during the deep merge in task P1.06, so the defaults above are
     // annotations for editors, not parse-time values.
     expect(PresetSchema.parse({ version: 1 })).toEqual({ version: 1 });
-    expect(() => PresetSchema.parse({ version: 1, cut: { gap_s: [0.1, 0.2] } })).toThrow(ZodError);
+    // A layer may override a single nested field; inheritance fills the
+    // rest and the merged preset is validated whole at resolution.
+    expect(PresetSchema.parse({ version: 1, cut: { gap_s: [0.1, 0.2] } })).toEqual({
+      version: 1,
+      cut: { gap_s: [0.1, 0.2] },
+    });
+    expect(PresetSchema.parse({ version: 1, sound: { master: { lufs: -16 } } })).toEqual({
+      version: 1,
+      sound: { master: { lufs: -16 } },
+    });
+    expect(() => PresetSchema.parse({ version: 1, sound: { master: { lufs: 'loud' } } })).toThrow(
+      ZodError,
+    );
   });
 
   it('has committed schema files that are up to date', () => {

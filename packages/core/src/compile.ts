@@ -6,12 +6,17 @@ import { z } from 'zod';
 import type { CueAt, Edit, Preset, Segment } from '@cutroom/schema';
 
 import { CutroomError, finding } from './findings.js';
-import { GRAPH_KIND_NOT_IMPLEMENTED_CODE, buildPlan, outputAssetKey } from './graph.js';
+import {
+  GRAPH_KIND_NOT_IMPLEMENTED_CODE,
+  buildPlan,
+  outputAssetKey,
+  topologicalOrder,
+} from './graph.js';
 import type { AnyNodeKind, ExternalAsset, NodeKind, NodeSpec, Plan, PortType } from './graph.js';
 import { CompletePresetSchema } from './preset.js';
 import type { Resolved } from './preset.js';
 import { NodeKindRegistry } from './registry.js';
-import { secondsToFrame, toFrame } from './time.js';
+import { RATE_23_976, RATE_29_97, RATE_59_94, secondsToFrame, toFrame } from './time.js';
 import type { Frame, Rate } from './time.js';
 import { compileReelShape } from './compile/reel.js';
 import { compileStoryShape } from './compile/story.js';
@@ -397,7 +402,16 @@ function plannedKind(
     outputs: { [ports.output.name]: ports.output.type },
     resources,
     deterministic: true,
-    ...(ports.humanGate === true ? { humanGate: true } : {}),
+    ...(ports.humanGate === true
+      ? {
+          humanGate: true,
+          // The picks gate's file is the choices file its params name:
+          // the executor stops only while it is missing and hashes it
+          // into the gate's cache key once it appears.
+          humanGateFile: (params: Record<string, unknown>): string | undefined =>
+            typeof params.choicesPath === 'string' ? params.choicesPath : undefined,
+        }
+      : {}),
     execute: () => Promise.reject(plannedKindError(kind)),
   };
 }
@@ -489,18 +503,34 @@ function requireCompletePreset(value: unknown): CompletePreset {
 /**
  * Derives the rational timeline rate from the preset `format.fps`.
  *
- * Integer fps keeps `fps/1`; an NTSC-style decimal such as 29.97 is read
- * as `2997/100` so source seconds convert exactly once instead of
- * through binary float. A finer decimal (for example 23.976) is read in
- * thousandths. Anything else is a compile error at `format.fps`; the
- * completeness check has already proved `fps` is a positive number, so
- * only rates no rational below can name exactly are rejected here.
+ * The NTSC aliases map to their exact constants first (29.97 to
+ * 30000/1001, 23.976 to 24000/1001, 59.94 to 60000/1001), because the
+ * general decimal reading would name a different rate over long
+ * spans (at 2997/100, frame 30000 falls a frame early). Integer fps
+ * keeps `fps/1`; any other hundredth or thousandth decimal reads
+ * exactly in that unit. Anything else is a compile error at
+ * `format.fps`; the completeness check has already proved `fps` is a
+ * positive number, so only rates no rational below can name exactly
+ * are rejected here.
  *
  * @param fps - Frame rate from the complete preset, in frames per second.
  * @returns The rational frame rate.
  * @throws {CutroomError} `CR-E4601` at `format.fps` when fps is unusable.
  */
 function rateFromFps(fps: number): Rate {
+  const ntscAliases: readonly { thousandths: number; rate: Rate }[] = [
+    { thousandths: 29_970, rate: RATE_29_97 },
+    { thousandths: 23_976, rate: RATE_23_976 },
+    { thousandths: 59_940, rate: RATE_59_94 },
+  ];
+  const roundedThousandths = Math.round(fps * 1000);
+  if (Math.abs(fps * 1000 - roundedThousandths) <= 1e-6) {
+    for (const alias of ntscAliases) {
+      if (roundedThousandths === alias.thousandths) {
+        return { num: alias.rate.num, den: alias.rate.den };
+      }
+    }
+  }
   const hundredths = Math.round(fps * 100);
   if (hundredths > 0 && Math.abs(fps * 100 - hundredths) <= 1e-6) {
     return hundredths % 100 === 0
@@ -1177,18 +1207,26 @@ interface ChainPredecessor {
  * @param sourcesById - Sources by id.
  * @param sourceIds - Source ids in edit order.
  * @param context - Params context shared by every node.
- * @returns Node specs in declared order.
+ * @returns The node specs in declared order, plus fan-in edges from
+ *   every per-source terminal node to the first shared node, so no
+ *   used source drops out of the shared chain's ancestry (R5b P1
+ *   major 1). The v0 kinds declare one input port, so the shared node
+ *   still wires its input from the last source; the extra edges make
+ *   the executor wait for every source and keep every source
+ *   reachable from the targets.
  */
 function wireChain(
   entries: readonly CompileShapeEntry[],
   sourcesById: ReadonlyMap<string, { id: string; path: string }>,
   sourceIds: readonly string[],
   context: Omit<NodeParamsContext, 'sourceId' | 'resolvedSourcePath'>,
-): NodeSpec<unknown>[] {
+): { nodes: NodeSpec<unknown>[]; fanInEdges: [from: string, to: string][] } {
   const nodes: NodeSpec<unknown>[] = [];
+  const fanInEdges: [from: string, to: string][] = [];
   const previousBySource = new Map<string, ChainPredecessor>();
   let previousSingle: ChainPredecessor | undefined;
   let lastTemplated: ChainPredecessor | undefined;
+  let sawSingleNode = false;
 
   /** Wires one concrete node after its chain predecessor. */
   const pushNode = (concrete: ConcreteNode): void => {
@@ -1229,6 +1267,18 @@ function wireChain(
       inputs: { [ports.input.name]: inputAssetKey },
     });
     const current: ChainPredecessor = { nodeId: concrete.id, kind: concrete.kind };
+    if (concrete.sourceId === undefined && !sawSingleNode) {
+      // First shared node: fan in every per-source terminal recorded
+      // so far, in edit order, so earlier sources stay ancestors of
+      // the downstream chain instead of only the last one feeding it.
+      for (const fanInSourceId of sourceIds) {
+        const terminal = previousBySource.get(fanInSourceId);
+        if (terminal !== undefined) {
+          fanInEdges.push([terminal.nodeId, concrete.id]);
+        }
+      }
+      sawSingleNode = true;
+    }
     if (concrete.sourceId === undefined) {
       previousSingle = current;
     } else {
@@ -1240,7 +1290,7 @@ function wireChain(
   for (const concrete of expandEntries(entries, sourceIds)) {
     pushNode(concrete);
   }
-  return nodes;
+  return { nodes, fanInEdges };
 }
 
 /**
@@ -1360,7 +1410,7 @@ export function compile(
   validateAnchors(edit, seenSegmentIds);
 
   const entries = declaredShape(edit, preset);
-  const nodes = wireChain(entries, sourcesById, sourceIds, {
+  const { nodes, fanInEdges } = wireChain(entries, sourcesById, sourceIds, {
     edit,
     preset,
     rate,
@@ -1388,8 +1438,43 @@ export function compile(
       externalAssetByKey.set(key, { key, type: 'video', sha256: key });
     }
   }
-  return buildPlan(nodes, plannedRegistry, {
+  const builtPlan = buildPlan(nodes, plannedRegistry, {
     externalAssets: [...externalAssetByKey.values()],
     targets: [lastNode.id],
   });
+  if (fanInEdges.length === 0) {
+    return builtPlan;
+  }
+  // The one-input-per-kind wiring can only name one fanned-in source
+  // in the shared node's input, so the remaining fan-in lives in the
+  // edge list: the executor then waits for every per-source terminal
+  // before the shared chain starts, and reachability from every used
+  // source to the targets holds. Duplicate edges (the wired last
+  // source) collapse, and the merged edge list is revalidated as a
+  // DAG in the same sorted order buildPlan returns.
+  const edgeKeys = new Set(
+    builtPlan.edges.map(([fromNodeId, toNodeId]) => `${fromNodeId}\u0000${toNodeId}`),
+  );
+  for (const [fromNodeId, toNodeId] of fanInEdges) {
+    edgeKeys.add(`${fromNodeId}\u0000${toNodeId}`);
+  }
+  const edges: [from: string, to: string][] = [...edgeKeys]
+    .map((edgeKey): [string, string] => {
+      const separatorIndex = edgeKey.indexOf('\u0000');
+      return [edgeKey.slice(0, separatorIndex), edgeKey.slice(separatorIndex + 1)];
+    })
+    .sort((firstEdge, secondEdge) =>
+      firstEdge[0] < secondEdge[0]
+        ? -1
+        : firstEdge[0] > secondEdge[0]
+          ? 1
+          : firstEdge[1] < secondEdge[1]
+            ? -1
+            : firstEdge[1] > secondEdge[1]
+              ? 1
+              : 0,
+    );
+  const planWithFanIn: Plan = { ...builtPlan, edges };
+  topologicalOrder(planWithFanIn);
+  return planWithFanIn;
 }

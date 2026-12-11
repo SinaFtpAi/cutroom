@@ -3,7 +3,13 @@ import { dirname, join, resolve, sep } from 'node:path';
 
 import { CutroomError, explainPreset, finding, resolvePreset } from '@cutroom/core';
 import type { Finding, PresetExplanation, Resolved } from '@cutroom/core';
-import { PresetSchema, WorkspaceSchema, loadYamlWithSchema, suggest } from '@cutroom/schema';
+import {
+  PresetSchema,
+  WorkspaceSchema,
+  loadYaml,
+  loadYamlWithSchema,
+  suggest,
+} from '@cutroom/schema';
 import type { LoadFinding, Preset, Workspace } from '@cutroom/schema';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
@@ -30,8 +36,15 @@ export interface LoadedWorkspace {
   dir: string;
   /** Absolute path of the workspace file. */
   file: string;
-  /** Validated workspace contents. */
+  /** Validated workspace contents (paths env-expanded for I/O). */
   data: Workspace;
+  /**
+   * The workspace file's `paths.presets` exactly as written, before
+   * `${VAR}` expansion. Diagnostics quote this raw path and its
+   * variable names; the expanded value is used only to read files
+   * (R5b P1 major 9).
+   */
+  rawPathsPresets?: string;
 }
 
 /**
@@ -86,6 +99,80 @@ export function toCoreFindings(loadFindings: readonly LoadFinding[]): Finding[] 
     location: item.location,
     docs: `docs/findings/${item.code}.md`,
     ...(item.data !== undefined ? { data: item.data } : {}),
+  }));
+}
+
+/**
+ * Extracts the raw (unexpanded) `paths.presets` string from one
+ * workspace file text, for diagnostics. Expansion is disabled for
+ * this read, so `${VAR}` references stay as written; any finding the
+ * raw read raises is irrelevant here and discarded.
+ *
+ * @param text - Workspace file text.
+ * @returns The raw presets path, or undefined when the shape is absent.
+ */
+function rawPresetsPathFromWorkspaceText(text: string): string | undefined {
+  const parsed = loadYaml(text, { env: {}, envAllowedKeyPaths: [] });
+  const data: unknown = parsed.data;
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    return undefined;
+  }
+  const paths: unknown = (data as { paths?: unknown }).paths;
+  if (typeof paths !== 'object' || paths === null || Array.isArray(paths)) {
+    return undefined;
+  }
+  const presets: unknown = (paths as { presets?: unknown }).presets;
+  return typeof presets === 'string' ? presets : undefined;
+}
+
+/**
+ * Rewrites findings so an env-expanded filesystem path never reaches
+ * diagnostics (R5b P1 major 9): every occurrence of the expanded path
+ * in messages, hints, locations and data becomes the raw display path
+ * (which keeps its `${VAR}` names). The expanded path itself stays
+ * available to the caller for filesystem I/O only.
+ *
+ * @param findings - Findings that may quote the expanded path.
+ * @param expandedPath - Expanded absolute path to replace.
+ * @param displayPath - Raw path shown instead.
+ * @returns The rewritten findings (the input list when nothing differs).
+ */
+function withDisplayPath(
+  findings: readonly Finding[],
+  expandedPath: string,
+  displayPath: string,
+): Finding[] {
+  if (expandedPath === displayPath) {
+    return [...findings];
+  }
+  const scrubText = (text: string): string => text.replaceAll(expandedPath, displayPath);
+  const scrubValue = (value: unknown): unknown => {
+    if (typeof value === 'string') {
+      return scrubText(value);
+    }
+    if (Array.isArray(value)) {
+      return value.map((item) => scrubValue(item));
+    }
+    if (typeof value === 'object' && value !== null) {
+      return Object.fromEntries(
+        Object.entries(value).map(([entryKey, entryValue]) => [entryKey, scrubValue(entryValue)]),
+      );
+    }
+    return value;
+  };
+  return findings.map((item) => ({
+    ...item,
+    message: scrubText(item.message),
+    hint: scrubText(item.hint),
+    ...(item.location === undefined
+      ? {}
+      : {
+          location: {
+            ...item.location,
+            ...(item.location.file === undefined ? {} : { file: scrubText(item.location.file) }),
+          },
+        }),
+    ...(item.data === undefined ? {} : { data: scrubValue(item.data) as Record<string, unknown> }),
   }));
 }
 
@@ -151,7 +238,16 @@ export function loadWorkspaceAt(
   if (!loaded.ok) {
     return { ok: false, findings: toCoreFindings(loaded.findings) };
   }
-  return { ok: true, workspace: { dir, file, data: loaded.data } };
+  const rawPathsPresets = rawPresetsPathFromWorkspaceText(readResult.text);
+  return {
+    ok: true,
+    workspace: {
+      dir,
+      file,
+      data: loaded.data,
+      ...(rawPathsPresets === undefined ? {} : { rawPathsPresets }),
+    },
+  };
 }
 
 /**
@@ -316,6 +412,19 @@ function collectPresetLayers(
         ],
       };
     }
+    // Diagnostics quote the raw path (with its `${VAR}` names) made
+    // absolute against the workspace folder, so it still identifies
+    // the same file a direct lint check names; the expanded filePath
+    // above is for I/O only and its values never reach a finding.
+    const displayFilePath =
+      parsedName.creator === 'base' || workspace === undefined
+        ? filePath
+        : resolve(
+            workspace.dir,
+            workspace.rawPathsPresets ?? workspace.data.paths.presets,
+            parsedName.creator,
+            `${parsedName.kind}.yaml`,
+          );
     if (!existsSync(filePath)) {
       const suggestions = suggest(currentName, availablePresetNames(workspace));
       const [firstSuggestion] = suggestions;
@@ -323,28 +432,34 @@ function collectPresetLayers(
         ok: false,
         findings: [
           finding(PRESET_NOT_FOUND_CODE, {
-            message: `Preset '${currentName}' was not found (looked for ${filePath}).`,
+            message: `Preset '${currentName}' was not found (looked for ${displayFilePath}).`,
             hint:
               firstSuggestion !== undefined
                 ? `Did you mean '${firstSuggestion}'?`
-                : `Create presets/${currentName}.yaml in the workspace, or fix the preset name.`,
-            location: { file: filePath },
-            data: { preset: currentName, suggestions },
+                : `Create ${displayFilePath} in the workspace, or fix the preset name.`,
+            location: { file: displayFilePath },
+            data: { preset: currentName, path: displayFilePath, suggestions },
           }),
         ],
       };
     }
     const readResult = readTextFileOrFinding(filePath);
     if (!readResult.ok) {
-      return readResult;
+      return {
+        ok: false,
+        findings: withDisplayPath(readResult.findings, filePath, displayFilePath),
+      };
     }
     const loaded = loadYamlWithSchema(readResult.text, PresetSchema, {
-      file: filePath,
+      file: displayFilePath,
       env,
       envAllowedKeyPaths: [],
     });
     if (!loaded.ok) {
-      return { ok: false, findings: toCoreFindings(loaded.findings) };
+      return {
+        ok: false,
+        findings: withDisplayPath(toCoreFindings(loaded.findings), filePath, displayFilePath),
+      };
     }
     layersByName.set(currentName, loaded.data);
     const parentName = loaded.data.extends;

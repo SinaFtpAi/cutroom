@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { dirname, resolve } from 'node:path';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
@@ -181,6 +183,144 @@ describe('scanText secret shapes', () => {
       { filePath: 'config/.env.local', lineNumber: 1, ruleName: 'tracked-env-file' },
     ]);
     expect(scanner.scanText('EXAMPLE=value\n', '.env.example')).toEqual([]);
+  });
+});
+
+/** Absolute path of the scanner script under test. */
+const scannerScriptPath = resolve(repoRoot, 'scripts/scan-secrets.mjs');
+
+/**
+ * Runs one git command in a scratch repository, expecting success.
+ *
+ * @param repositoryDirectory - Scratch repository folder.
+ * @param args - Git arguments.
+ * @returns The command stdout.
+ */
+function runGit(repositoryDirectory: string, args: readonly string[]): string {
+  const run = spawnSync('git', [...args], { cwd: repositoryDirectory, encoding: 'utf8' });
+  expect(run.status, `git ${args.join(' ')} failed: ${run.stderr}`).toBe(0);
+  return run.stdout;
+}
+
+/**
+ * Creates a scratch git repository holding one staged clean file.
+ *
+ * @returns The repository directory.
+ */
+function makeScratchRepository(): string {
+  const repositoryDirectory = mkdtempSync(join(tmpdir(), 'cutroom-secret-scan-'));
+  runGit(repositoryDirectory, ['init', '-q']);
+  runGit(repositoryDirectory, ['config', 'user.email', 'scan-test@example.invalid']);
+  runGit(repositoryDirectory, ['config', 'user.name', 'Scan Test']);
+  writeFileSync(join(repositoryDirectory, 'example.txt'), 'clean content\n', 'utf8');
+  runGit(repositoryDirectory, ['add', 'example.txt']);
+  return repositoryDirectory;
+}
+
+/**
+ * Runs the scanner CLI in one scratch repository.
+ *
+ * @param repositoryDirectory - Scratch repository folder.
+ * @param args - Scanner arguments.
+ * @param env - Extra environment for the scanner process.
+ * @returns The scanner exit code and combined output.
+ */
+function runScanner(
+  repositoryDirectory: string,
+  args: readonly string[],
+  env: Record<string, string> = {},
+): { status: number; output: string } {
+  const run = spawnSync('node', [scannerScriptPath, ...args], {
+    cwd: repositoryDirectory,
+    encoding: 'utf8',
+    env: { ...process.env, ...env },
+  });
+  return { status: run.status ?? -1, output: `${run.stdout}\n${run.stderr}` };
+}
+
+describe('scan-secrets.mjs staged and commit modes (R5b P1 major 12)', () => {
+  it('scans the git index blob, not the working copy, in --staged mode', () => {
+    const repositoryDirectory = makeScratchRepository();
+    try {
+      writeFileSync(
+        join(repositoryDirectory, 'example.txt'),
+        `token = "${fakeSecrets.openAi}"\n`,
+        'utf8',
+      );
+      const unstaged = runScanner(repositoryDirectory, ['--staged']);
+      expect(unstaged.status, unstaged.output).toBe(0);
+
+      runGit(repositoryDirectory, ['add', 'example.txt']);
+      const staged = runScanner(repositoryDirectory, ['--staged']);
+      expect(staged.status, staged.output).toBe(1);
+      expect(staged.output).toContain('example.txt:1 openai-api-key');
+      expect(staged.output).not.toContain(fakeSecrets.openAi);
+    } finally {
+      rmSync(repositoryDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('scans target-commit blobs in --commit mode even when the working copy is clean', () => {
+    const repositoryDirectory = makeScratchRepository();
+    try {
+      writeFileSync(
+        join(repositoryDirectory, 'example.txt'),
+        `token = "${fakeSecrets.openAi}"\n`,
+        'utf8',
+      );
+      runGit(repositoryDirectory, ['add', 'example.txt']);
+      runGit(repositoryDirectory, ['commit', '-qm', 'plant fake secret']);
+      writeFileSync(join(repositoryDirectory, 'example.txt'), 'clean again\n', 'utf8');
+      const committed = runScanner(repositoryDirectory, ['--commit', 'HEAD']);
+      expect(committed.status, committed.output).toBe(1);
+      expect(committed.output).toContain('example.txt:1 openai-api-key');
+      expect(committed.output).not.toContain(fakeSecrets.openAi);
+    } finally {
+      rmSync(repositoryDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('defaults to the index locally and to the target commit under CI', () => {
+    const repositoryDirectory = makeScratchRepository();
+    try {
+      runGit(repositoryDirectory, ['commit', '-qm', 'clean baseline']);
+      writeFileSync(
+        join(repositoryDirectory, 'example.txt'),
+        `token = "${fakeSecrets.openAi}"\n`,
+        'utf8',
+      );
+      runGit(repositoryDirectory, ['add', 'example.txt']);
+      const localDefault = runScanner(repositoryDirectory, [], { CI: '' });
+      expect(localDefault.status, localDefault.output).toBe(1);
+      const ciDefault = runScanner(repositoryDirectory, [], { CI: 'true' });
+      expect(ciDefault.status, ciDefault.output).toBe(0);
+    } finally {
+      rmSync(repositoryDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('fails when a staged blob cannot be read', () => {
+    const repositoryDirectory = makeScratchRepository();
+    try {
+      const listing = runGit(repositoryDirectory, ['ls-files', '-s']);
+      const blobSha = listing.trim().split(/\s+/)[1] ?? '';
+      expect(blobSha).toMatch(/^[0-9a-f]{40}$/);
+      const objectPath = join(
+        repositoryDirectory,
+        '.git',
+        'objects',
+        blobSha.slice(0, 2),
+        blobSha.slice(2),
+      );
+      expect(existsSync(objectPath)).toBe(true);
+      rmSync(objectPath);
+      const run = runScanner(repositoryDirectory, ['--staged']);
+      expect(run.status, run.output).toBe(1);
+      expect(run.output).toContain('example.txt');
+      expect(run.output).toContain('cannot-read-blob');
+    } finally {
+      rmSync(repositoryDirectory, { recursive: true, force: true });
+    }
   });
 });
 

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, unlink, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -1063,29 +1063,30 @@ describe('edit run lock (P1.10)', () => {
       registry,
       { externalAssets: [externalSource] },
     );
-    const cutroomDirectory = join(editDirectory, '.cutroom');
-    await mkdir(cutroomDirectory, { recursive: true });
-    await writeFile(
-      join(cutroomDirectory, 'lock'),
-      `${JSON.stringify({ pid: process.pid, host: hostname() })}\n`,
-      'utf8',
-    );
-
-    const error = await catchCutroomError(() =>
-      executePlan(plan, {
-        registry,
-        editDir: editDirectory,
-        workDir: workDirectory,
-        jobs: 1,
-        memoryBudgetMb: 1024,
-        rate: { num: 30, den: 1 },
-        log: silentLogger,
-        now: () => FIXED_NOW,
-        inputAssets: externalInputAssets,
-      }),
-    );
-    expect(error.finding.code).toBe(EDIT_RUNNING_CODE);
-    expect(error.finding.data?.pid).toBe(process.pid);
+    // A live holder is a real flock on the persistent run-lock file,
+    // not only a record naming a live pid: the record alone never
+    // proves a holder (R5b P1 blocker 2).
+    const heldLocks = new FileLocks();
+    const heldHandle = await heldLocks.acquireRunLock(editDirectory, new AbortController().signal);
+    try {
+      const error = await catchCutroomError(() =>
+        executePlan(plan, {
+          registry,
+          editDir: editDirectory,
+          workDir: workDirectory,
+          jobs: 1,
+          memoryBudgetMb: 1024,
+          rate: { num: 30, den: 1 },
+          log: silentLogger,
+          now: () => FIXED_NOW,
+          inputAssets: externalInputAssets,
+        }),
+      );
+      expect(error.finding.code).toBe(EDIT_RUNNING_CODE);
+      expect(error.finding.data?.pid).toBe(process.pid);
+    } finally {
+      await heldHandle.release();
+    }
   });
 
   it('takes over a stale edit lock with an info finding', async () => {
@@ -1288,6 +1289,7 @@ describe('run state persistence (P1.10)', () => {
       params: { nodeId: 'store-node' },
       inputs: ['a'.repeat(64)],
       tools: {},
+      rate: { num: 30, den: 1 },
     });
     expect(record?.cacheKey).toBe(expectedKey);
   });
@@ -1907,7 +1909,17 @@ describe('node contract failures (P1.10)', () => {
       registry,
       { externalAssets: [externalSource] },
     );
-    writeFileSync(join(workDirectory, 'only-node-video.bin'), 'old-video', 'utf8');
+    const fallbackContent = 'fallback-fake-video';
+    writeFileSync(join(workDirectory, 'only-node-video.bin'), fallbackContent, 'utf8');
+    const fallbackHash = createHash('sha256').update(fallbackContent, 'utf8').digest('hex');
+    const fallbackCacheKey = cacheKey({
+      kind: 'fallback-fake',
+      kindVersion: '1',
+      params: { nodeId: 'only-node' },
+      inputs: ['a'.repeat(64)],
+      tools: {},
+      rate: { num: 30, den: 1 },
+    });
     const outcome = await executePlan(plan, {
       registry,
       editDir: editDirectory,
@@ -1920,7 +1932,11 @@ describe('node contract failures (P1.10)', () => {
       inputAssets: externalInputAssets,
       previousState: {
         nodes: {
-          'only-node': { status: 'done', outputHashes: { video: 'b'.repeat(64) } },
+          'only-node': {
+            status: 'done',
+            cacheKey: fallbackCacheKey,
+            outputHashes: { video: fallbackHash },
+          },
         },
       },
     });
@@ -1929,7 +1945,7 @@ describe('node contract failures (P1.10)', () => {
     expect(outcome.assets['only-node:video']?.path).toBe(
       join(workDirectory, 'only-node-video.bin'),
     );
-    expect(outcome.assets['only-node:video']?.sha256).toBe('b'.repeat(64));
+    expect(outcome.assets['only-node:video']?.sha256).toBe(fallbackHash);
   });
 });
 
@@ -2167,5 +2183,479 @@ describe('file lock edge cases (P1.10)', () => {
     const reacquired = await locks.acquireHeavy(new AbortController().signal);
     await reacquired.release();
     await rm(lockPath, { force: true });
+  });
+});
+
+describe('R5b P1 executor regressions', () => {
+  let testDirectory = '';
+  let editDirectory = '';
+  let workDirectory = '';
+
+  beforeEach(async () => {
+    testDirectory = await mkdtemp(join(tmpdir(), 'cutroom-r5b-executor-'));
+    editDirectory = join(testDirectory, 'edit');
+    workDirectory = join(testDirectory, 'work');
+    await mkdir(editDirectory, { recursive: true });
+    await mkdir(workDirectory, { recursive: true });
+  });
+
+  afterEach(async () => {
+    await rm(testDirectory, { recursive: true, force: true });
+  });
+
+  /**
+   * Builds the upstream/downstream registry and plan used by the
+   * resume tests: `up-node` (source to video) then `down-node`.
+   *
+   * @param upExecutions - Counter for upstream executions.
+   * @param downExecutions - Counter for downstream executions.
+   * @returns The registry and plan.
+   */
+  function resumeChain(upExecutions: { count: number }, downExecutions: { count: number }) {
+    const upKind = fakeNodeKind(
+      'r5b-up',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions: upExecutions },
+    );
+    const downKind = fakeNodeKind(
+      'r5b-down',
+      { video: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions: downExecutions },
+    );
+    const registry = new NodeKindRegistry([upKind, downKind]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'up-node',
+          kind: 'r5b-up',
+          params: { nodeId: 'up-node' },
+          inputs: { source: externalSource.key },
+        },
+        {
+          id: 'down-node',
+          kind: 'r5b-down',
+          params: { nodeId: 'down-node' },
+          inputs: { video: outputAssetKey('up-node', 'video') },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    return { registry, plan };
+  }
+
+  it('reruns a resumed node whose published output was tampered with', async () => {
+    const upExecutions = { count: 0 };
+    const downExecutions = { count: 0 };
+    const { registry, plan } = resumeChain(upExecutions, downExecutions);
+    const first = await executePlan(plan, {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+      runId: 'r5b-resume',
+    });
+    expect(first.exitCode).toBe(0);
+    const upPath = first.assets['up-node:video']?.path ?? '';
+    await writeFile(upPath, 'tampered-bytes', 'utf8');
+
+    const second = await executePlan(plan, {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+      runId: 'r5b-resume',
+      previousState: first.state,
+    });
+    expect(second.exitCode).toBe(0);
+    expect(upExecutions.count).toBe(2);
+    expect(await readFile(upPath, 'utf8')).toBe('r5b-up-video');
+    // The rerun reproduced the same bytes, so the downstream key is
+    // unchanged and its verified record is reused.
+    expect(downExecutions.count).toBe(1);
+  });
+
+  it('reruns a resumed node when its input hash changed and when its output vanished', async () => {
+    const upExecutions = { count: 0 };
+    const downExecutions = { count: 0 };
+    const { registry, plan } = resumeChain(upExecutions, downExecutions);
+    const first = await executePlan(plan, {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+      runId: 'r5b-resume-2',
+    });
+    const changedInputs = {
+      [externalSource.key]: { ...externalSourceAsset, sha256: 'b'.repeat(64) },
+    };
+    const second = await executePlan(plan, {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: changedInputs,
+      runId: 'r5b-resume-2',
+      previousState: first.state,
+    });
+    expect(second.exitCode).toBe(0);
+    expect(upExecutions.count).toBe(2);
+
+    const downPath = second.assets['down-node:video']?.path ?? '';
+    await unlink(downPath);
+    const third = await executePlan(plan, {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: changedInputs,
+      runId: 'r5b-resume-2',
+      previousState: second.state,
+    });
+    expect(third.exitCode).toBe(0);
+    expect(upExecutions.count).toBe(2);
+    expect(downExecutions.count).toBe(2);
+    expect(await readFile(downPath, 'utf8')).toBe('r5b-down-video');
+  });
+
+  it('includes the normalized execution rate in the cache key', async () => {
+    const executions = { count: 0 };
+    const cacheKind = fakeNodeKind(
+      'r5b-rate',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions },
+    );
+    const registry = new NodeKindRegistry([cacheKind]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'rate-node',
+          kind: 'r5b-rate',
+          params: { nodeId: 'rate-node' },
+          inputs: { source: externalSource.key },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const cacheRootDirectory = join(editDirectory, 'cache-root');
+    const baseOptions = {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      cacheRootDir: cacheRootDirectory,
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+    };
+    await executePlan(plan, { ...baseOptions, rate: { num: 30, den: 1 } });
+    await executePlan(plan, { ...baseOptions, rate: { num: 30000, den: 1001 } });
+    expect(executions.count).toBe(2);
+    // 60/2 normalizes to 30/1, so it hits the first entry again.
+    await executePlan(plan, { ...baseOptions, rate: { num: 60, den: 2 } });
+    expect(executions.count).toBe(2);
+  });
+
+  it('validates node params before any lock and executes with parsed values', async () => {
+    const capturedParams: unknown[] = [];
+    const strictKind: NodeKind<{ gain: number }, Record<string, PortType>> = {
+      kind: 'r5b-strict',
+      version: '1',
+      params: z.strictObject({ gain: z.number().default(3) }),
+      inputs: { source: 'video' },
+      outputs: { video: 'video' },
+      resources: { memoryMb: 64 },
+      deterministic: true,
+      execute: (ctx) => {
+        capturedParams.push(ctx.params);
+        writeFileSync(join(ctx.tmpDir, 'video.bin'), 'strict-video', 'utf8');
+        return Promise.resolve({
+          video: {
+            key: outputAssetKey('strict-node', 'video'),
+            type: 'video',
+            path: join(ctx.tmpDir, 'video.bin'),
+            sha256: '',
+            bytes: 13,
+            producedBy: { node: 'strict-node', kind: 'r5b-strict', kindVersion: '1', inputs: [] },
+          },
+        });
+      },
+    };
+    let runLockCalls = 0;
+    const countingLocks = {
+      acquireHeavy: () => Promise.resolve({ path: 'heavy.lock', release: () => Promise.resolve() }),
+      acquireGpu: () => Promise.resolve({ path: 'gpu.lock', release: () => Promise.resolve() }),
+      acquireRunLock: () => {
+        runLockCalls += 1;
+        return Promise.resolve({ path: 'run.lock', release: () => Promise.resolve() });
+      },
+    };
+    const registry = new NodeKindRegistry([strictKind]);
+    const badPlan = buildPlan(
+      [
+        {
+          id: 'strict-node',
+          kind: 'r5b-strict',
+          params: { gain: 'loud' },
+          inputs: { source: externalSource.key },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const error = await catchCutroomError(() =>
+      executePlan(badPlan, {
+        registry,
+        editDir: editDirectory,
+        workDir: workDirectory,
+        locks: countingLocks,
+        jobs: 1,
+        memoryBudgetMb: 1024,
+        rate: { num: 30, den: 1 },
+        log: silentLogger,
+        now: () => FIXED_NOW,
+        inputAssets: externalInputAssets,
+      }),
+    );
+    expect(error.finding.code).toBe('CR-E4307');
+    expect(error.finding.data?.node).toBe('strict-node');
+    expect(runLockCalls).toBe(0);
+    expect(capturedParams).toEqual([]);
+
+    const goodPlan = buildPlan(
+      [
+        {
+          id: 'strict-node',
+          kind: 'r5b-strict',
+          params: {},
+          inputs: { source: externalSource.key },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const outcome = await executePlan(goodPlan, {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      locks: countingLocks,
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+    });
+    expect(outcome.exitCode).toBe(0);
+    expect(capturedParams).toEqual([{ gain: 3 }]);
+  });
+
+  it('keeps cleanup and published outputs inside the work dir for a traversal node id', async () => {
+    const escapeDirectory = join(testDirectory, 'escape-target');
+    await mkdir(escapeDirectory, { recursive: true });
+    await writeFile(join(escapeDirectory, 'keep.txt'), 'keep-me', 'utf8');
+    const executions = { count: 0 };
+    const traversalKind = fakeNodeKind(
+      'r5b-traversal',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions },
+    );
+    const registry = new NodeKindRegistry([traversalKind]);
+    const nodeId = '../../escape-target';
+    const plan = buildPlan(
+      [
+        {
+          id: nodeId,
+          kind: 'r5b-traversal',
+          params: { nodeId },
+          inputs: { source: externalSource.key },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const outcome = await executePlan(plan, {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+    });
+    expect(outcome.exitCode).toBe(0);
+    expect(await readFile(join(escapeDirectory, 'keep.txt'), 'utf8')).toBe('keep-me');
+    const publishedPath = outcome.assets[`${nodeId}:video`]?.path ?? '';
+    expect(resolve(publishedPath).startsWith(`${resolve(workDirectory)}${sep}`)).toBe(true);
+    expect(await readFile(publishedPath, 'utf8')).toBe('r5b-traversal-video');
+  });
+
+  it('leaves no partial final outputs when a multi-port publish fails midway', async () => {
+    const audioFinalPath = join(workDirectory, 'atomic-node-audio.bin');
+    await mkdir(audioFinalPath, { recursive: true });
+    await writeFile(join(audioFinalPath, 'keep.txt'), 'directory-keep', 'utf8');
+    await writeFile(join(workDirectory, 'atomic-node-video.bin'), 'previous-video', 'utf8');
+    const multiKind = fakeNodeKind(
+      'r5b-atomic',
+      { source: 'video' },
+      { video: 'video', audio: 'audio' },
+      { memoryMb: 64 },
+    );
+    const registry = new NodeKindRegistry([multiKind]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'atomic-node',
+          kind: 'r5b-atomic',
+          params: { nodeId: 'atomic-node' },
+          inputs: { source: externalSource.key },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    await catchCutroomError(() =>
+      executePlan(plan, {
+        registry,
+        editDir: editDirectory,
+        workDir: workDirectory,
+        jobs: 1,
+        memoryBudgetMb: 1024,
+        rate: { num: 30, den: 1 },
+        log: silentLogger,
+        now: () => FIXED_NOW,
+        inputAssets: externalInputAssets,
+      }),
+    );
+    expect(await readFile(join(workDirectory, 'atomic-node-video.bin'), 'utf8')).toBe(
+      'previous-video',
+    );
+    expect(await readFile(join(audioFinalPath, 'keep.txt'), 'utf8')).toBe('directory-keep');
+  });
+
+  it('advances a human gate once its file appears and reruns it when the file changes', async () => {
+    const gatePath = join(testDirectory, 'choices.json');
+    const gateExecutions = { count: 0 };
+    const afterExecutions = { count: 0 };
+    const gateKind: NodeKind<unknown, Record<string, PortType>> = {
+      ...fakeNodeKind(
+        'r5b-gate',
+        { source: 'video' },
+        { video: 'video' },
+        { memoryMb: 64 },
+        { executions: gateExecutions },
+      ),
+      humanGate: true,
+      humanGateFile: (params) => {
+        if (typeof params !== 'object' || params === null || !('gatePath' in params)) {
+          return undefined;
+        }
+        const gatePathValue: unknown = (params as { gatePath?: unknown }).gatePath;
+        return typeof gatePathValue === 'string' ? gatePathValue : undefined;
+      },
+    };
+    const afterKind = fakeNodeKind(
+      'r5b-after-gate',
+      { video: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions: afterExecutions },
+    );
+    const registry = new NodeKindRegistry([gateKind, afterKind]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'gate-node',
+          kind: 'r5b-gate',
+          params: { nodeId: 'gate-node', gatePath },
+          inputs: { source: externalSource.key },
+        },
+        {
+          id: 'after-node',
+          kind: 'r5b-after-gate',
+          params: { nodeId: 'after-node' },
+          inputs: { video: outputAssetKey('gate-node', 'video') },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const baseOptions = {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+      runId: 'r5b-gate-run',
+    };
+    const waiting = await executePlan(plan, baseOptions);
+    expect(waiting.exitCode).toBe(3);
+    expect(gateExecutions.count).toBe(0);
+
+    await writeFile(gatePath, 'choices-v1', 'utf8');
+    const advanced = await executePlan(plan, { ...baseOptions, previousState: waiting.state });
+    expect(advanced.exitCode).toBe(0);
+    expect(gateExecutions.count).toBe(1);
+    expect(afterExecutions.count).toBe(1);
+
+    await writeFile(gatePath, 'choices-v2-changed', 'utf8');
+    const rerun = await executePlan(plan, { ...baseOptions, previousState: advanced.state });
+    expect(rerun.exitCode).toBe(0);
+    expect(gateExecutions.count).toBe(2);
+    expect(afterExecutions.count).toBe(1);
+  });
+
+  it('admits exactly one concurrent run-lock holder and never unlinks the lock file', async () => {
+    const locks = new FileLocks();
+    const heldHandle = await locks.acquireRunLock(editDirectory, new AbortController().signal);
+    const error = await catchCutroomError(() =>
+      locks.acquireRunLock(editDirectory, new AbortController().signal),
+    );
+    expect(error.finding.code).toBe(EDIT_RUNNING_CODE);
+    await heldHandle.release();
+    const lockPath = join(editDirectory, '.cutroom', 'lock');
+    expect(existsSync(lockPath)).toBe(true);
+    const reacquired = await locks.acquireRunLock(editDirectory, new AbortController().signal);
+    await reacquired.release();
+    expect(existsSync(lockPath)).toBe(true);
   });
 });

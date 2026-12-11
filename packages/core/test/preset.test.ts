@@ -140,9 +140,9 @@ describe('resolvePreset deep merge', () => {
     ]);
 
     // Deep merge: untouched leaves keep the base values.
-    expect(resolved.value.sound?.master.lufs).toBe(-16);
-    expect(resolved.value.sound?.master.true_peak).toBe(-2);
-    expect(resolved.value.sound?.master.limiter).toBe(0.89);
+    expect(resolved.value.sound?.master?.lufs).toBe(-16);
+    expect(resolved.value.sound?.master?.true_peak).toBe(-2);
+    expect(resolved.value.sound?.master?.limiter).toBe(0.89);
     expect(resolved.value.cut?.gap_s).toEqual([0.2, 0.3]);
 
     // Origin of every leaf is the last layer that set it.
@@ -212,7 +212,7 @@ describe('resolvePreset deep merge', () => {
       baseLayer(),
       { name: 'sina/reel', data: { sound: { master: { lufs: undefined } } } },
     ]);
-    expect(resolved.value.sound?.master.lufs).toBe(-14);
+    expect(resolved.value.sound?.master?.lufs).toBe(-14);
     expect(resolved.origin['sound.master.lufs']).toBe('base/reel');
   });
 
@@ -239,7 +239,7 @@ describe('resolvePreset extends chains', () => {
       },
       baseLayer(),
     ]);
-    expect(resolved.value.sound?.master.lufs).toBe(-16);
+    expect(resolved.value.sound?.master?.lufs).toBe(-16);
     expect(resolved.origin['sound.master.lufs']).toBe('sina/reel');
     expect(resolved.origin['sound.master.limiter']).toBe('base/reel');
   });
@@ -459,8 +459,8 @@ describe('built-in base presets', () => {
       expect(resolved.value.cut?.gap_s).toEqual([0.12, 0.18]);
       expect(resolved.value.cut?.chapter_gap_s).toEqual([0.3, 0.4]);
       expect(resolved.value.cut?.join_fade_s).toBe(0.008);
-      expect(resolved.value.sound?.master.lufs).toBe(-14);
-      expect(resolved.value.sound?.master.true_peak).toBe(-1.5);
+      expect(resolved.value.sound?.master?.lufs).toBe(-14);
+      expect(resolved.value.sound?.master?.true_peak).toBe(-1.5);
       expect(resolved.value.graphics?.safe_zone).toBe(kind);
       expect(resolved.origin['cut.gap_s']).toBe(layerName);
     });

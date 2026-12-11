@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { link, mkdir, open, readFile, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
@@ -140,17 +140,6 @@ function isMissingFile(error: unknown): boolean {
 }
 
 /**
- * Tests whether a failure is the exclusive-create collision that means
- * the lock file already exists under a holder.
- *
- * @param error - The caught error.
- * @returns True when the error reports `EEXIST`.
- */
-function isExistingFile(error: unknown): boolean {
-  return filesystemErrorCode(error) === 'EEXIST';
-}
-
-/**
  * Builds the CR-E4303 error for a failed lock operation, keeping the
  * underlying failure as the cause.
  *
@@ -263,13 +252,14 @@ async function sleep(milliseconds: number): Promise<void> {
  * non-blocking flock attempts until the run signal stops them. The
  * ownership record (pid, host, token) is diagnostic only.
  *
- * The per-edit run lock is TypeScript-only and refuses instead of
- * waiting, so it keeps its exclusively created JSON record: a live
- * holder refuses the new run with CR-E4301, a dead holder's file is
- * taken over with a CR-I4301 info finding through `onStaleLock`, and
- * release only unlinks while the token still matches this acquisition.
- * No Python flock holder ever uses that path, so its unlink takeover
- * can never orphan a flock.
+ * The per-edit run lock refuses instead of waiting (a second run of
+ * the same edit is a usage error, not a queue), but it now uses the
+ * same persistent-inode flock: one non-blocking attempt decides the
+ * winner in the kernel, so no stale-record recovery can ever unlink
+ * a newly acquired live lock (R5b P1 blocker 2). The JSON record in
+ * the file is diagnostic only (pid and host for the CR-E4301 refusal
+ * and the CR-I4301 takeover note); release drops the flock and never
+ * unlinks the file.
  */
 export class FileLocks implements Locks {
   /** Absolute heavy lock file path. */
@@ -333,71 +323,61 @@ export class FileLocks implements Locks {
    *   when one holds the lock; CR-E4303 when the wait is aborted or the
    *   lock file cannot be created.
    */
-  acquireRunLock(editDir: string, signal: AbortSignal): Promise<LockHandle> {
-    return this.#acquire(join(resolve(editDir), '.cutroom', 'lock'), signal, false, editDir);
-  }
-
-  /**
-   * Takes one lock file: exclusively creating it under a fresh ownership
-   * token, waiting out a live holder when `waitForLiveHolder` holds (the
-   * heavy and GPU locks), refusing at once when it does not (the run
-   * lock), and taking over a dead holder's file with a CR-I4301 finding.
-   *
-   * @param lockPath - Absolute lock file path to take.
-   * @param signal - Aborts the wait when the run is interrupted.
-   * @param waitForLiveHolder - True to poll until a live holder releases.
-   * @param editDirectory - Edit folder for the CR-E4301 message, run lock only.
-   * @returns The held lock.
-   */
-  async #acquire(
-    lockPath: string,
-    signal: AbortSignal,
-    waitForLiveHolder: boolean,
-    editDirectory: string | undefined,
-  ): Promise<LockHandle> {
-    const ownershipToken = randomUUID();
+  async acquireRunLock(editDir: string, signal: AbortSignal): Promise<LockHandle> {
+    const lockPath = join(resolve(editDir), '.cutroom', 'lock');
     try {
       await mkdir(dirname(lockPath), { recursive: true });
     } catch (error) {
       throw lockIoError(`Creating the lock directory for ${lockPath} failed.`, error);
     }
-    for (;;) {
-      throwIfSignalAborted(signal, `Waiting for the lock at ${lockPath} was aborted.`);
-      if (await this.#tryCreateLockFile(lockPath, ownershipToken)) {
-        return this.#handleFor(lockPath, ownershipToken);
-      }
-      const snapshot = await this.#readLockFile(lockPath);
-      if (snapshot.kind === 'missing') {
-        // The holder released between our failed create and this read;
-        // retrying the create is the whole answer, no takeover finding.
-        continue;
-      }
-      if (snapshot.kind === 'unreadable' || this.#isStaleHolder(snapshot.holder)) {
-        const tookOver = await this.#takeOverStaleLock(
+    throwIfSignalAborted(signal, `Waiting for the lock at ${lockPath} was aborted.`);
+    // The record found before the attempt describes whoever held the
+    // file last; the flock attempt alone decides ownership now. Two
+    // waiters that both judged that record stale can never both win,
+    // and neither can unlink the winner's live lock, because the
+    // persistent file is never unlinked at all.
+    const priorSnapshot = await this.#readLockFile(lockPath);
+    const ownershipToken = randomUUID();
+    const holder = await this.#tryFlockOnce(lockPath, ownershipToken, signal);
+    if (holder !== null) {
+      if (priorSnapshot.kind === 'unreadable') {
+        this.#reportStaleTakeover(lockPath, null);
+      } else if (priorSnapshot.kind === 'held') {
+        this.#reportStaleTakeover(
           lockPath,
-          snapshot.kind === 'held' ? snapshot.holder : null,
-        );
-        if (!tookOver) {
-          await sleep(LOCK_POLL_INTERVAL_MS);
-        }
-        continue;
-      }
-      const holder = snapshot.holder;
-      if (!waitForLiveHolder) {
-        // Only the run lock refuses instead of waiting, and it is the one
-        // caller that passes its edit folder for the message.
-        throw new CutroomError(
-          finding(EDIT_RUNNING_CODE, {
-            message:
-              `The edit at ${editDirectory ?? lockPath} is already running ` +
-              `in process ${String(holder.pid)} on ${holder.host}.`,
-            data: { pid: holder.pid, host: holder.host, lockPath, editDir: editDirectory },
-            location: { file: lockPath },
-          }),
+          priorSnapshot.holder,
+          !this.#isStaleHolder(priorSnapshot.holder),
         );
       }
-      await sleep(LOCK_POLL_INTERVAL_MS);
+      return this.#flockHandleFor(lockPath, holder);
     }
+    throwIfSignalAborted(signal, `Waiting for the lock at ${lockPath} was aborted.`);
+    // Contended: a live process holds the flock. Its diagnostic record
+    // is written right after it acquires the flock, so re-read briefly
+    // until the record names the holder instead of its predecessor.
+    let contendedSnapshot = await this.#readLockFile(lockPath);
+    for (let attempt = 0; attempt < 20 && contendedSnapshot.kind !== 'held'; attempt += 1) {
+      throwIfSignalAborted(signal, `Waiting for the lock at ${lockPath} was aborted.`);
+      await sleep(LOCK_POLL_INTERVAL_MS);
+      contendedSnapshot = await this.#readLockFile(lockPath);
+    }
+    const liveHolder: LockHolder | null =
+      contendedSnapshot.kind === 'held' ? contendedSnapshot.holder : null;
+    throw new CutroomError(
+      finding(EDIT_RUNNING_CODE, {
+        message:
+          liveHolder === null
+            ? `The edit at ${editDir} is already running.`
+            : `The edit at ${editDir} is already running ` +
+              `in process ${String(liveHolder.pid)} on ${liveHolder.host}.`,
+        data: {
+          ...(liveHolder === null ? {} : { pid: liveHolder.pid, host: liveHolder.host }),
+          lockPath,
+          editDir,
+        },
+        location: { file: lockPath },
+      }),
+    );
   }
 
   /**
@@ -569,51 +549,10 @@ export class FileLocks implements Locks {
   }
 
   /**
-   * Tries to create one lock file exclusively, fully written. The holder
-   * record is first written to a uniquely named staging file beside the
-   * lock, then hard-linked onto the lock path: `link` fails atomically
-   * when the lock already exists, so exactly one waiter wins, and every
-   * reader only ever sees a complete record (never the empty file a
-   * direct exclusive create briefly exposes). The staging file is
-   * removed either way; a crash between link and removal leaves only a
-   * staging file, never a corrupt lock.
-   *
-   * @param lockPath - Absolute lock file path to create.
-   * @param ownershipToken - Token naming this acquisition as the holder.
-   * @returns True when this call created and filled the file.
-   * @throws {CutroomError} CR-E4303 when staging or linking fails for a
-   *   reason other than the file already existing.
-   */
-  async #tryCreateLockFile(lockPath: string, ownershipToken: string): Promise<boolean> {
-    const stagingPath = `${lockPath}.tmp-${String(process.pid)}-${ownershipToken}`;
-    const holderRecord = `${JSON.stringify({
-      pid: process.pid,
-      host: hostname(),
-      token: ownershipToken,
-    })}\n`;
-    try {
-      await writeFile(stagingPath, holderRecord, { flag: 'wx', encoding: 'utf8' });
-    } catch (error) {
-      throw lockIoError(`Writing the lock staging file ${stagingPath} failed.`, error);
-    }
-    try {
-      await link(stagingPath, lockPath);
-      return true;
-    } catch (error) {
-      if (isExistingFile(error)) {
-        return false;
-      }
-      throw lockIoError(`Creating the lock file ${lockPath} failed.`, error);
-    } finally {
-      await unlink(stagingPath).catch(() => undefined);
-    }
-  }
-
-  /**
-   * Reads one lock file into a snapshot that keeps the three outcomes the
-   * acquisition loop must tell apart: no file at all (the holder just
-   * released, so retry the create), an unreadable body (corrupt or a
-   * racing writer, so verify before any takeover), and a parsed holder.
+   * Reads one lock file into a snapshot that keeps the three outcomes
+   * the run-lock path must tell apart: no file at all, an unreadable
+   * body (a corrupt or foreign record), and a parsed holder. The flock
+   * decides ownership; this record is diagnostic only.
    *
    * @param lockPath - Absolute lock file path to inspect.
    * @returns The snapshot of what the read found.
@@ -645,65 +584,31 @@ export class FileLocks implements Locks {
   }
 
   /**
-   * Takes over one stale lock file: re-reading it first and unlinking
-   * only while it still shows the stale body just judged, so a racing
-   * release-plus-reacquire (a new live holder whose record replaced the
-   * stale one) is never deleted by mistake. When the re-read shows a
-   * different body, the takeover backs off without a finding and the
-   * caller loops to judge the new holder. A file another waiter already
-   * removed is the normal race here and counts as taken over.
-   *
-   * @param lockPath - Absolute lock file path to take over.
-   * @param holder - Stale holder judged stale, or null for an unreadable body.
-   * @returns True when the stale file was removed (or already gone).
-   */
-  async #takeOverStaleLock(lockPath: string, holder: LockHolder | null): Promise<boolean> {
-    const currentSnapshot = await this.#readLockFile(lockPath);
-    if (currentSnapshot.kind === 'missing') {
-      this.#reportStaleTakeover(lockPath, holder);
-      return true;
-    }
-    if (currentSnapshot.kind === 'held' && holder !== null) {
-      const currentHolder = currentSnapshot.holder;
-      const unchanged =
-        currentHolder.pid === holder.pid &&
-        currentHolder.host === holder.host &&
-        currentHolder.token === holder.token;
-      if (!unchanged) {
-        return false;
-      }
-    } else if (currentSnapshot.kind === 'held' && holder === null) {
-      // The body became readable since the first read: a writer finished
-      // landing its record, so this file is no longer unreadable. Back
-      // off; the caller's next loop judges the parsed holder.
-      return false;
-    }
-    try {
-      await unlink(lockPath);
-    } catch (error) {
-      if (!isMissingFile(error)) {
-        throw lockIoError(`Removing the stale lock file ${lockPath} failed.`, error);
-      }
-    }
-    this.#reportStaleTakeover(lockPath, holder);
-    return true;
-  }
-
-  /**
    * Notifies the stale-takeover sink with a CR-I4301 finding naming the
    * dead holder, so the user sees why a stale lock did not block the run.
    *
    * @param lockPath - Absolute lock file path taken over.
-   * @param holder - Stale holder removed, or null for an unreadable body.
+   * @param holder - Prior holder read from the file, or null for an
+   *   unreadable body.
+   * @param priorRecordNamedLiveProcess - True when the prior record
+   *   named a live process here, so the flock (not the record) proved
+   *   that process was not holding the lock.
    */
-  #reportStaleTakeover(lockPath: string, holder: LockHolder | null): void {
+  #reportStaleTakeover(
+    lockPath: string,
+    holder: LockHolder | null,
+    priorRecordNamedLiveProcess = false,
+  ): void {
     this.#onStaleLock?.(
       finding(STALE_LOCK_TAKEOVER_CODE, {
         message:
           holder === null
             ? `Took over the stale lock at ${lockPath} from a process that is no longer running.`
-            : `Took over the stale lock at ${lockPath} from process ${String(holder.pid)} ` +
-              `on ${holder.host}, which is no longer running.`,
+            : priorRecordNamedLiveProcess
+              ? `Took over the lock at ${lockPath} from process ${String(holder.pid)} ` +
+                `on ${holder.host}, whose flock was free, so it did not hold the lock.`
+              : `Took over the stale lock at ${lockPath} from process ${String(holder.pid)} ` +
+                `on ${holder.host}, which is no longer running.`,
         data: {
           lockPath,
           pid: holder?.pid ?? null,
@@ -712,44 +617,6 @@ export class FileLocks implements Locks {
         location: { file: lockPath },
       }),
     );
-  }
-
-  /**
-   * Builds the handle handed to one lock holder, whose release only
-   * unlinks the file while it still carries this acquisition's token.
-   *
-   * @param lockPath - Absolute lock file path held.
-   * @param ownershipToken - Token this acquisition wrote into the file.
-   * @returns The held lock handle.
-   */
-  #handleFor(lockPath: string, ownershipToken: string): LockHandle {
-    return {
-      path: lockPath,
-      release: async (): Promise<void> => {
-        await this.#release(lockPath, ownershipToken);
-      },
-    };
-  }
-
-  /**
-   * Frees one lock file when it still carries this acquisition's token.
-   * A file already gone, unreadable, or since taken over by a new holder
-   * is left alone: the stale file that remains is taken over by the next
-   * run, which is safer than deleting another holder's lock.
-   *
-   * @param lockPath - Absolute lock file path to free.
-   * @param ownershipToken - Token this acquisition wrote into the file.
-   */
-  async #release(lockPath: string, ownershipToken: string): Promise<void> {
-    try {
-      const holder = parseLockHolder(await readFile(lockPath, 'utf8'));
-      if (holder?.token === ownershipToken) {
-        await unlink(lockPath);
-      }
-    } catch {
-      // The lock is already gone or unreadable; the next run takes over
-      // any stale file that remains, so releasing never throws.
-    }
   }
 }
 

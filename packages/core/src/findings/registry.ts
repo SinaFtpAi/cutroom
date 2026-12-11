@@ -266,6 +266,11 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Run was interrupted',
     hint: 'Run the command again; finished nodes are reused from the saved state.',
   },
+  'CR-E4307': {
+    severity: 'error',
+    title: 'Node parameters are invalid',
+    hint: 'Fix the node parameters at the reported node so they match the kind schema, then run again.',
+  },
   'CR-I4301': {
     severity: 'info',
     title: 'Stale lock taken over',

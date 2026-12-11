@@ -46,6 +46,12 @@ interface RunState {
   globals?: MergedGlobals;
   /** Outcome produced by the matched command's action. */
   outcome?: CommandOutcome;
+  /**
+   * Commander output captured during parsing in JSON mode (help and
+   * version text), so those responses can ride the envelope instead
+   * of breaking it with plain text (R5b P1 major 10).
+   */
+  commanderText?: string;
 }
 
 /**
@@ -261,6 +267,25 @@ function handleRunError(
   const fallbackGlobals = state.globals ?? globalsFromArgs(args);
   if (error instanceof CommanderError) {
     if (error.code === 'commander.helpDisplayed' || error.code === 'commander.version') {
+      if (fallbackGlobals.json) {
+        // Commander already rendered the text into the capture (its
+        // stdout writer is diverted in JSON mode): route it through
+        // the envelope like every other response, at the same code.
+        const capturedText = (state.commanderText ?? '').trim();
+        const isVersion = error.code === 'commander.version';
+        return finishOutcome(
+          {
+            command: commandNameFromArgs(args),
+            result: isVersion
+              ? { version: capturedText === '' ? ENVELOPE_VERSION : capturedText }
+              : { help: capturedText },
+            findings: [],
+          },
+          fallbackGlobals,
+          io,
+          startedAtMs,
+        );
+      }
       return error.exitCode;
     }
     if (fallbackGlobals.json) {
@@ -330,11 +355,18 @@ function handleRunError(
  * @param command - Command to configure.
  * @param io - Host IO to write through.
  * @param jsonMode - Whether `--json` appears anywhere in the arguments.
+ * @param state - Hand-off slot capturing commander text in JSON mode.
  */
-function configureCommand(command: Command, io: CliIO, jsonMode: boolean): void {
+function configureCommand(command: Command, io: CliIO, jsonMode: boolean, state: RunState): void {
   command.configureOutput({
     writeOut: (text: string): void => {
-      io.writeOut(text);
+      if (jsonMode) {
+        // Help/version text is captured, not printed: handleRunError
+        // routes it through the JSON envelope (R5b P1 major 10).
+        state.commanderText = `${state.commanderText ?? ''}${text}`;
+      } else {
+        io.writeOut(text);
+      }
     },
     writeErr: (text: string): void => {
       if (!jsonMode) {
@@ -344,7 +376,7 @@ function configureCommand(command: Command, io: CliIO, jsonMode: boolean): void 
   });
   command.exitOverride();
   for (const subcommand of command.commands) {
-    configureCommand(subcommand, io, jsonMode);
+    configureCommand(subcommand, io, jsonMode, state);
   }
 }
 
@@ -503,7 +535,7 @@ export async function runCli(args: readonly string[], io: CliIO): Promise<number
   const startedAtMs = performance.now();
   const state: RunState = {};
   const program = buildProgram(io, state);
-  configureCommand(program, io, args.includes('--json'));
+  configureCommand(program, io, args.includes('--json'), state);
   try {
     await program.parseAsync([...args], { from: 'user' });
   } catch (error) {

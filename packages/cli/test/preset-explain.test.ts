@@ -240,6 +240,103 @@ describe('cutroom preset explain', () => {
     expect(capturedEnvelope.findings.map((item) => item.code)).toEqual(['CR-E8001']);
   });
 
+  it('inherits a preset that overrides a single nested field', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        presetYaml: [
+          'version: 1',
+          'extends: base/reel',
+          'creator:',
+          '  id: sina',
+          'sound:',
+          '  master:',
+          '    lufs: -16',
+          '',
+        ].join('\n'),
+      });
+      const captured = captureCli({ cwd: fixtureDir });
+      const exitCode = await runCli(
+        [
+          'preset',
+          'explain',
+          'sina/reel',
+          '--key',
+          'sound.master',
+          '--json',
+          '--workspace',
+          fixtureDir,
+        ],
+        captured.io,
+      );
+      expect(exitCode).toBe(0);
+      const entries = explanationEntries(resultRecord(parseEnvelopeJson(captured.stdoutText())));
+      expect(entries.find((entry) => entry.keyPath === 'sound.master.lufs')).toMatchObject({
+        value: -16,
+        origin: 'sina/reel',
+      });
+      expect(entries.find((entry) => entry.keyPath === 'sound.master.true_peak')).toMatchObject({
+        value: -1.5,
+        origin: 'base/reel',
+      });
+      expect(entries.find((entry) => entry.keyPath === 'sound.master.limiter')).toMatchObject({
+        value: 0.89,
+        origin: 'base/reel',
+      });
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('keeps expanded environment values out of preset findings', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      const expandedSecret = 'expanded-secret-12345';
+      writeWorkspaceFixture(fixtureDir, {
+        workspaceYaml: [
+          'version: 1',
+          'name: cli-fixture',
+          'creators:',
+          '  - sina',
+          'paths:',
+          "  presets: '${CUTROOM_SECRET_PRESETS}'",
+          '  blocks: blocks',
+          '',
+        ].join('\n'),
+      });
+      writeTextFile(
+        join(fixtureDir, expandedSecret, 'presets', 'sina', 'reel.yaml'),
+        'version: 1\nextends: base/reel\ncreator:\n  id: sina\n',
+      );
+      const captured = captureCli({
+        cwd: fixtureDir,
+        env: { CUTROOM_SECRET_PRESETS: `${expandedSecret}/presets` },
+      });
+      const exitCode = await runCli(
+        ['preset', 'explain', 'sina/reel', '--json', '--workspace', fixtureDir],
+        captured.io,
+      );
+      // The expanded path is used for filesystem I/O, so resolution works.
+      expect(exitCode).toBe(0);
+
+      const missing = captureCli({
+        cwd: fixtureDir,
+        env: { CUTROOM_SECRET_PRESETS: `${expandedSecret}/presets` },
+      });
+      const missingExit = await runCli(
+        ['preset', 'explain', 'nope/reel', '--json', '--workspace', fixtureDir],
+        missing.io,
+      );
+      expect(missingExit).toBe(1);
+      const missingText = missing.stdoutText();
+      expect(missingText).not.toContain(expandedSecret);
+      expect(missingText).toContain('${CUTROOM_SECRET_PRESETS}');
+      expect(missingText).toContain('CUTROOM_SECRET_PRESETS');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
   it('prints one line per key with its origin in human mode', async () => {
     const captured = captureCli({ cwd: repoRoot });
     const exitCode = await runCli(

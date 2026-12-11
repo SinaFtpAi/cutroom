@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import {
@@ -19,6 +20,9 @@ import { z } from 'zod';
 import { canonicalJson } from './canonical.js';
 import { CutroomError, finding } from './findings.js';
 import type { CacheKeyInput } from './graph.js';
+import { FileLocks } from './locks.js';
+import type { LockHandle } from './locks.js';
+import type { Rate } from './time.js';
 
 /**
  * Finding code for a cache index entry or blob whose contents do not
@@ -128,25 +132,92 @@ const StoredActionEntrySchema = z.strictObject({
  *
  * Input order is significant: `inputs` is a list hashed in order, so
  * callers pass input hashes in port order. Params and tools key order
- * and `undefined` param fields never change the key.
- *
- * TODO(#P1.09|lane-a): `graph.ts` still defines the P1.01 stub `cacheKey`
- * that throws CR-E0001; fix when P1.09 lands by deleting that stub.
+ * and `undefined` param fields never change the key. A supplied
+ * `rate` joins the key in normalized form, so 60/2 and 30/1 hash
+ * alike while 30000/1001 hashes differently (R5b P1 major 2).
  *
  * @param input - Kind, kind version, params, input hashes and tools.
  * @returns The lowercase hex SHA-256 cache key for `input`.
  * @throws {CutroomError} CR-E4501 when `params` is not plain JSON data
- *   with finite numbers.
+ *   with finite numbers; CR-E4504 when `rate` is not a positive
+ *   integer ratio.
  */
 export function cacheKey(input: CacheKeyInput): string {
+  const normalizedRate = input.rate === undefined ? undefined : normalizeRate(input.rate);
   const canonical = canonicalJson({
     kind: input.kind,
     kindVersion: input.kindVersion,
     params: input.params,
     inputs: input.inputs,
     tools: input.tools,
+    ...(normalizedRate === undefined ? {} : { rate: normalizedRate }),
   });
   return createHash('sha256').update(canonical, 'utf8').digest('hex');
+}
+
+/**
+ * Reduces a frame rate ratio by its greatest common divisor, so equal
+ * ratios hash and compare alike wherever they are written (60/2 and
+ * 30/1 are the same rate).
+ *
+ * @param rate - Candidate rate to validate and reduce.
+ * @returns The reduced rate.
+ * @throws {CutroomError} CR-E4504 when either part is not a positive
+ *   whole number.
+ */
+export function normalizeRate(rate: Rate): Rate {
+  if (
+    !Number.isInteger(rate.num) ||
+    !Number.isInteger(rate.den) ||
+    rate.num <= 0 ||
+    rate.den <= 0
+  ) {
+    throw cacheArgumentError(
+      `Frame rate must be a positive whole-number ratio; got ${String(rate.num)}/${String(rate.den)}.`,
+      { rate: { num: rate.num, den: rate.den } },
+    );
+  }
+  let numerator = rate.num;
+  let denominator = rate.den;
+  while (denominator !== 0) {
+    const remainder = numerator % denominator;
+    numerator = denominator;
+    denominator = remainder;
+  }
+  const divisor = numerator;
+  return { num: rate.num / divisor, den: rate.den / divisor };
+}
+
+/**
+ * Writes one whole chunk to an open file handle, looping over the
+ * short writes `FileHandle.write` is allowed to report until every
+ * byte has landed (R5b P1 blocker 4): a caller that hashes the whole
+ * chunk after a partial write would otherwise publish truncated
+ * content under the full-content name.
+ *
+ * @param handle - Open file handle to write to.
+ * @param chunk - Bytes to write completely.
+ * @throws {CutroomError} CR-E4503 when a write fails or makes no
+ *   progress.
+ */
+export async function writeAllToFileHandle(handle: FileHandle, chunk: Uint8Array): Promise<void> {
+  const buffer: Buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+  let offset = 0;
+  while (offset < buffer.length) {
+    let bytesWritten: number;
+    try {
+      bytesWritten = (await handle.write(buffer, offset, buffer.length - offset)).bytesWritten;
+    } catch (error) {
+      throw cacheIoError('Writing cache data failed.', error);
+    }
+    if (bytesWritten <= 0) {
+      throw cacheIoError(
+        'Writing cache data made no progress.',
+        new Error(`write returned ${String(bytesWritten)} bytes written`),
+      );
+    }
+    offset += bytesWritten;
+  }
 }
 
 /**
@@ -302,9 +373,16 @@ interface ListedAction {
  * Directories are created lazily on first write; reads and reports on
  * an untouched store behave as an empty store.
  *
- * Pruning is an administrative operation: run it while no run is
- * writing, because a blob whose action entry is not stored yet looks
- * unreferenced to the pruner.
+ * Pruning, publishing and executor reads/publishes coordinate through
+ * one workspace cache lock on a persistent inode (`cache.lock`,
+ * flocked like the machine locks): `prune` and `verify` hold it for
+ * their whole run, an action commit holds it from its blob check to
+ * its index rename, and the executor holds it across a whole publish
+ * (blobs then action) or a whole cache lookup (action then blob
+ * copy) through {@link ContentStore.withExclusiveLock}. A pruner therefore waits
+ * out an in-flight publish instead of deleting a blob whose action
+ * has not committed yet, and a reader holding the lease instead of
+ * losing its blob between lookup and copy (R5b P1 major 3).
  */
 export class ContentStore {
   /** Directory that owns `.cutroom/cache`, usually a workspace or edit. */
@@ -312,6 +390,13 @@ export class ContentStore {
 
   /** Absolute path of the cache directory holding blobs and the index. */
   readonly cacheDirectory: string;
+
+  /**
+   * Marks async work already running under this store's cache lock, so
+   * nested store calls inside one lease run directly instead of
+   * deadlocking on a second flock for the same lease.
+   */
+  readonly #cacheLockContext = new AsyncLocalStorage<true>();
 
   /**
    * Opens the store owned by one root directory. Nothing is created on
@@ -323,6 +408,63 @@ export class ContentStore {
   constructor(rootDirectory: string) {
     this.rootDirectory = resolve(rootDirectory);
     this.cacheDirectory = join(this.rootDirectory, '.cutroom', 'cache');
+  }
+
+  /** Persistent lock file every cache lease flocks; never unlinked. */
+  private get cacheLockPath(): string {
+    return join(this.cacheDirectory, 'cache.lock');
+  }
+
+  /**
+   * Runs one operation under the workspace cache lock (R5b P1 major
+   * 3): prune, verify, action commits and blob publishes wait for the
+   * lease, and store calls made inside it run directly under the
+   * already-held flock. The executor leases a whole publish (every
+   * blob, then the action) and a whole lookup (action, then blob
+   * copy); a nested lease on the same store is a no-op.
+   *
+   * @param operation - Work to run while holding the lock.
+   * @param options - Optional abort signal for the lock wait.
+   * @returns Whatever the operation returns.
+   * @throws {CutroomError} CR-E4503 when the wait is aborted or the
+   *   lock cannot be taken; the operation's own errors pass through.
+   */
+  async withExclusiveLock<T>(
+    operation: () => Promise<T>,
+    options?: CacheOperationOptions,
+  ): Promise<T> {
+    return this.#withCacheLock(operation, options);
+  }
+
+  /**
+   * Runs one operation under the cache flock unless this async context
+   * already holds it. The flock lives on the persistent `cache.lock`
+   * inode through the shared {@link FileLocks} protocol, so leases
+   * coordinate across processes as well as within one.
+   *
+   * @param operation - Work to run while holding the lock.
+   * @param options - Optional abort signal for the lock wait.
+   * @returns Whatever the operation returns.
+   */
+  async #withCacheLock<T>(
+    operation: () => Promise<T>,
+    options?: CacheOperationOptions,
+  ): Promise<T> {
+    if (this.#cacheLockContext.getStore() === true) {
+      return operation();
+    }
+    const cacheLocks = new FileLocks({ heavyLockPath: this.cacheLockPath });
+    let lockHandle: LockHandle;
+    try {
+      lockHandle = await cacheLocks.acquireHeavy(options?.signal ?? new AbortController().signal);
+    } catch (error) {
+      throw cacheIoError('Taking the workspace cache lock failed.', error);
+    }
+    try {
+      return await this.#cacheLockContext.run(true, operation);
+    } finally {
+      await lockHandle.release().catch(() => undefined);
+    }
   }
 
   /** Directory holding the `index/<key>.json` action entries. */
@@ -401,7 +543,7 @@ export class ContentStore {
       temporaryHandle = await open(temporaryPath, 'w');
       for await (const chunk of chunks) {
         throwIfAborted(options?.signal);
-        await temporaryHandle.write(chunk);
+        await writeAllToFileHandle(temporaryHandle, chunk);
         hash.update(chunk);
         bytesWritten += chunk.length;
       }
@@ -515,6 +657,21 @@ export class ContentStore {
       }
       assertValidSha256(outputSha256, `Output "${outputName}" blob hash`);
     }
+    // The blob check and the index rename commit atomically under the
+    // cache lock, so a pruner cannot remove a referenced blob between
+    // the check and the commit (R5b P1 major 3).
+    return this.#withCacheLock(async () => this.#putActionLocked(key, outputs));
+  }
+
+  /**
+   * The locked body of {@link ContentStore.putAction}: blob existence
+   * checks plus the atomic index write, run only under the cache lock.
+   *
+   * @param key - Cache key of the execution.
+   * @param outputs - Output name to blob SHA-256 for every output.
+   * @returns The stored entry.
+   */
+  async #putActionLocked(key: string, outputs: Record<string, string>): Promise<ActionEntry> {
     for (const outputSha256 of new Set(Object.values(outputs))) {
       if (!(await this.hasBlob(outputSha256))) {
         throw cacheArgumentError(
@@ -574,6 +731,17 @@ export class ContentStore {
    *   reason other than corruption, or the operation is aborted.
    */
   async verify(options?: CacheOperationOptions): Promise<VerifyReport> {
+    throwIfAborted(options?.signal);
+    return this.#withCacheLock(async () => this.#verifyLocked(options), options);
+  }
+
+  /**
+   * The locked body of {@link ContentStore.verify}.
+   *
+   * @param options - Optional abort signal checked between entries.
+   * @returns The verification report with sorted failure lists.
+   */
+  async #verifyLocked(options?: CacheOperationOptions): Promise<VerifyReport> {
     throwIfAborted(options?.signal);
     const corruptActions: string[] = [];
     const missingBlobSet = new Set<string>();
@@ -636,6 +804,20 @@ export class ContentStore {
         { maxBytes: String(maxBytes) },
       );
     }
+    throwIfAborted(options?.signal);
+    // The whole prune runs under the cache lock, so no publish or
+    // reader lease can be mid-commit while entries are judged.
+    return this.#withCacheLock(async () => this.#pruneLocked(maxBytes, options), options);
+  }
+
+  /**
+   * The locked body of {@link ContentStore.prune}.
+   *
+   * @param maxBytes - Blob byte budget to prune down to.
+   * @param options - Optional abort signal checked between entries.
+   * @returns Which actions and blobs were removed and the byte totals.
+   */
+  async #pruneLocked(maxBytes: number, options?: CacheOperationOptions): Promise<PruneReport> {
     throwIfAborted(options?.signal);
 
     const removedActions: string[] = [];
@@ -810,6 +992,12 @@ export class ContentStore {
     sha256: string,
     bytesWritten: number,
   ): Promise<BlobRef> {
+    // The rename itself is atomic. Pooling this publish with its
+    // action commit is the caller's lease: the executor holds one
+    // cache lease across every blob publish and the action commit,
+    // while a standalone caller that skips the lease gets a safe
+    // refusal from putAction (never a dangling entry) if a pruner
+    // collected the still-unreferenced blob in between.
     const blobPath = join(this.cacheDirectory, sha256.slice(0, 2), sha256);
     await this.ensureDirectory(
       dirname(blobPath),
@@ -844,7 +1032,7 @@ export class ContentStore {
     let temporaryHandle: FileHandle | undefined;
     try {
       temporaryHandle = await open(temporaryPath, 'w');
-      await temporaryHandle.write(text, 0, 'utf8');
+      await writeAllToFileHandle(temporaryHandle, Buffer.from(text, 'utf8'));
       await temporaryHandle.sync();
       await temporaryHandle.close();
       temporaryHandle = undefined;

@@ -169,6 +169,7 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
       params: unknown;
       inputs: string[];
       tools: Record<string, string>;
+      rate?: Rate;
     }>();
   });
 
@@ -191,6 +192,9 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
     >().toEqualTypeOf<boolean>();
     expectTypeOf<NodeKind<{ gainDb: number }, { out: 'audio' }>['humanGate']>().toEqualTypeOf<
       boolean | undefined
+    >();
+    expectTypeOf<NodeKind<{ gainDb: number }, { out: 'audio' }>['humanGateFile']>().toEqualTypeOf<
+      ((params: { gainDb: number }) => string | undefined) | undefined
     >();
     expectTypeOf<NodeKind<{ gainDb: number }, { out: 'audio' }>['resources']>().toEqualTypeOf<{
       heavy?: boolean;

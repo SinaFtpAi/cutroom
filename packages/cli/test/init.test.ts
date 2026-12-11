@@ -57,6 +57,35 @@ describe('cutroom init', () => {
     }
   });
 
+  it('keeps a numeric folder name a string in the scaffolded workspace', async () => {
+    const parentDir = makeTempDir();
+    try {
+      const targetDir = join(parentDir, '123');
+      const captured = captureCli({ cwd: parentDir });
+      const exitCode = await runCli(['init', targetDir, '--json'], captured.io);
+      expect(exitCode).toBe(0);
+      const result = resultRecord(parseEnvelopeJson(captured.stdoutText()));
+      expect(result.name).toBe('123');
+      const workspacePath = result.workspace;
+      if (typeof workspacePath !== 'string') {
+        throw new Error('init result must carry the workspace file path');
+      }
+      const workspaceText = readTextFile(workspacePath);
+      expect(workspaceText).not.toMatch(/^name: 123$/m);
+      const loaded = loadYamlWithSchema(workspaceText, WorkspaceSchema, {
+        file: workspacePath,
+        env: {},
+      });
+      expect(loaded.ok, JSON.stringify(loaded.findings)).toBe(true);
+      if (loaded.ok) {
+        expect(typeof loaded.data.name).toBe('string');
+        expect(loaded.data.name).toBe('123');
+      }
+    } finally {
+      removeTempDir(parentDir);
+    }
+  });
+
   it('creates the workspace in the current directory when no dir is given', async () => {
     const parentDir = makeTempDir();
     try {

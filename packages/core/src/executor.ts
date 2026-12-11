@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { copyFile, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 
-import { ContentStore, cacheKey } from './cache.js';
+import { ContentStore, cacheKey, normalizeRate } from './cache.js';
 import { CutroomError, finding } from './findings.js';
 import type { Finding } from './findings.js';
 import type {
@@ -48,6 +48,13 @@ export const EXECUTOR_ARGUMENT_CODE = 'CR-E4305' as const;
  * saved state, so the next run resumes instead of restarting.
  */
 export const EXECUTOR_INTERRUPTED_CODE = 'CR-E4306' as const;
+
+/**
+ * Finding code for a selected node's params that its kind's registered
+ * params schema rejects. Raised before any lock is taken or work
+ * starts, so a bad plan fails at once (R5b P1 major 5).
+ */
+export const EXECUTOR_PARAMS_INVALID_CODE = 'CR-E4307' as const;
 
 /** Run id shape: one safe directory name under `.cutroom/runs/`. */
 const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -137,6 +144,8 @@ interface PublishedOutput {
   portName: string;
   portType: PortType;
   temporaryPath: string;
+  /** Single encoded filename component inside the work folder. */
+  finalName: string;
   finalPath: string;
   sha256: string;
   bytes: number;
@@ -261,6 +270,128 @@ async function pathExists(filePath: string): Promise<boolean> {
 }
 
 /**
+ * Tests whether a path exists as a regular file, for gate files and
+ * published outputs a directory must never satisfy.
+ *
+ * @param filePath - Path to test.
+ * @returns True when stat finds a regular file there.
+ */
+async function pathIsFile(filePath: string): Promise<boolean> {
+  try {
+    return (await stat(filePath)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** A name a node id or port may keep verbatim as a filename component. */
+const SAFE_FILENAME_COMPONENT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** Longest encoded filename component kept readable before hashing. */
+const MAX_READABLE_ENCODED_COMPONENT_LENGTH = 180;
+
+/**
+ * Encodes one node id or port name as a single collision-free filename
+ * component (R5b P1 blocker 3): safe names pass through unchanged, so
+ * ordinary published names stay readable; anything else (path
+ * separators, traversal segments, leading dots) becomes `~` plus the
+ * hex of its UTF-8 bytes, or a `~` plus its SHA-256 when very long.
+ * Encoded names start with `~`, which no safe name can, so the two
+ * namespaces can never collide and no encoded component can escape
+ * the directory it is joined into.
+ *
+ * @param value - Node id or port name to encode.
+ * @returns One safe filename component.
+ */
+function encodeFilenameComponent(value: string): string {
+  if (SAFE_FILENAME_COMPONENT_PATTERN.test(value) && !value.includes('..')) {
+    return value;
+  }
+  const hexEncoded = `~${Buffer.from(value, 'utf8').toString('hex')}`;
+  if (hexEncoded.length <= MAX_READABLE_ENCODED_COMPONENT_LENGTH) {
+    return hexEncoded;
+  }
+  return `~${createHash('sha256').update(value, 'utf8').digest('hex')}`;
+}
+
+/**
+ * Builds the published filename of one output port: encoded node id
+ * and port components joined by a dash, plus a sanitized extension
+ * taken from the node's own temporary file name.
+ *
+ * @param nodeId - Producing node id.
+ * @param portName - Output port name.
+ * @param extension - Extension such as `.bin`, or empty.
+ * @returns The single-component published filename.
+ */
+function publishedFileName(nodeId: string, portName: string, extension: string): string {
+  const safeExtension = /^\.[A-Za-z0-9_-]+$/.test(extension) ? extension : '';
+  return `${encodeFilenameComponent(nodeId)}-${encodeFilenameComponent(portName)}${safeExtension}`;
+}
+
+/**
+ * Tests whether a resolved path lies strictly inside a resolved
+ * directory, for the temp-tree and published-name guards.
+ *
+ * @param candidatePath - Resolved path to test.
+ * @param directoryPath - Resolved directory it must stay inside.
+ * @returns True when the path is below the directory.
+ */
+function isPathInsideDirectory(candidatePath: string, directoryPath: string): boolean {
+  const resolvedCandidate = resolve(candidatePath);
+  const resolvedDirectory = resolve(directoryPath);
+  return (
+    resolvedCandidate !== resolvedDirectory &&
+    resolvedCandidate.startsWith(`${resolvedDirectory}${sep}`)
+  );
+}
+
+/**
+ * Builds the CR-E4307 error for one node's rejected params, naming
+ * each offending key path and issue code without echoing values.
+ *
+ * @param nodeId - Node whose params failed validation.
+ * @param issueSummaries - `path (code)` summaries from the schema.
+ * @returns The error to throw.
+ */
+function paramsInvalidError(nodeId: string, issueSummaries: string[]): CutroomError {
+  return new CutroomError(
+    finding(EXECUTOR_PARAMS_INVALID_CODE, {
+      message: `Node "${nodeId}" parameters are invalid: ${issueSummaries.join('; ')}.`,
+      data: { node: nodeId, issues: issueSummaries },
+      location: { node: nodeId },
+    }),
+  );
+}
+
+/**
+ * Resolves the file that satisfies one human-gate kind: the kind's
+ * `humanGateFile` hook when it declares one, otherwise a string
+ * `choicesPath` param (the picks gate's convention). Undefined means
+ * no outside file can satisfy the gate.
+ *
+ * @param kindDefinition - Gate kind to read.
+ * @param parsedParams - The node's already-parsed params.
+ * @returns The gate file path, or undefined.
+ */
+function gateFilePathFor(kindDefinition: AnyNodeKind, parsedParams: unknown): string | undefined {
+  const hookedPath =
+    kindDefinition.humanGateFile === undefined
+      ? undefined
+      : kindDefinition.humanGateFile(parsedParams);
+  if (typeof hookedPath === 'string' && hookedPath !== '') {
+    return hookedPath;
+  }
+  if (typeof parsedParams === 'object' && parsedParams !== null && 'choicesPath' in parsedParams) {
+    const choicesPath: unknown = (parsedParams as { choicesPath?: unknown }).choicesPath;
+    if (typeof choicesPath === 'string' && choicesPath !== '') {
+      return choicesPath;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Copies one node record field by field, maps included, so the run's
  * working state never aliases a caller's previous-state object.
  *
@@ -359,14 +490,31 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
   if (!RUN_ID_PATTERN.test(runId)) {
     throw executorArgumentError(`Run id "${runId}" is not a safe directory name.`, { runId });
   }
+  // The rate joins every cache key in normalized form; a malformed
+  // one fails here, before any lock, instead of mid-run.
+  const normalizedRate = normalizeRate(options.rate);
   const knownKindNames = options.registry.list().map((kind) => kind.kind);
   const specById = new Map<string, NodeSpec<unknown>>();
   const kindById = new Map<string, AnyNodeKind>();
+  const parsedParamsById = new Map<string, unknown>();
   for (const spec of plan.nodes) {
     const kindDefinition = options.registry.get(spec.kind);
     if (kindDefinition === undefined) {
       throw unknownNodeKindError(spec.kind, knownKindNames, spec.id);
     }
+    // Parse every selected node's params against its kind's registered
+    // schema before any lock or work (R5b P1 major 5): the parsed
+    // values (defaults applied) are what hashing and execution share.
+    const parsedParams = kindDefinition.params.safeParse(spec.params);
+    if (!parsedParams.success) {
+      throw paramsInvalidError(
+        spec.id,
+        parsedParams.error.issues.map(
+          (issue) => `${issue.path.join('.') === '' ? '$' : issue.path.join('.')} (${issue.code})`,
+        ),
+      );
+    }
+    parsedParamsById.set(spec.id, parsedParams.data);
     if (kindDefinition.resources.memoryMb > options.memoryBudgetMb) {
       throw executorArgumentError(
         `Node "${spec.id}" declares ${String(kindDefinition.resources.memoryMb)} MB ` +
@@ -449,42 +597,12 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
     }
     const completedNodeIds = new Set<string>();
 
-    // Nodes recorded done by the earlier run are reused up
-    // front, in plan order, unless forced or non-deterministic: a
-    // non-deterministic kind's output hash is recorded but never reused
-    // across runs, so its done record must not skip the re-run.
+    // Every node starts pending here. Nodes recorded done by an
+    // earlier run are validated against current inputs below, in
+    // dependency order, and only then marked complete (R5b P1
+    // blocker 1): a done record alone never reuses stale bytes.
     for (const nodeId of orderedNodeIds) {
-      const spec = requiredMapValue(specById, nodeId);
-      const kindDefinition = requiredMapValue(kindById, nodeId);
-      const previousRecord = loadedState?.nodes[nodeId];
-      if (
-        previousRecord?.status === 'done' &&
-        kindDefinition.deterministic &&
-        !forcedNodeIds.has(nodeId)
-      ) {
-        state.nodes[nodeId] = cloneNodeRunRecord(previousRecord);
-        for (const [portName, portType] of Object.entries(kindDefinition.outputs)) {
-          const assetKey = outputAssetKey(nodeId, portName);
-          assetsByKey.set(assetKey, {
-            key: assetKey,
-            type: portType,
-            path:
-              previousRecord.outputPaths?.[portName] ??
-              join(options.workDir, `${nodeId}-${portName}.bin`),
-            sha256: previousRecord.outputHashes?.[portName] ?? '',
-            bytes: previousRecord.outputBytes?.[portName] ?? 0,
-            producedBy: {
-              node: nodeId,
-              kind: spec.kind,
-              kindVersion: kindDefinition.version,
-              inputs: [...Object.values(spec.inputs)],
-            },
-          });
-        }
-        completedNodeIds.add(nodeId);
-      } else {
-        state.nodes[nodeId] = { status: 'pending' };
-      }
+      state.nodes[nodeId] = { status: 'pending' };
     }
 
     // State saves are serialized through one chain: parallel node
@@ -530,7 +648,6 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
       state.nodes[nodeId] = record;
       await persistState();
     };
-    await persistState();
 
     // Resource semaphores. Acquisition order is fixed (memory, then the
     // 4K decoder slot, then heavy, then GPU) for every node, so waiters
@@ -594,21 +711,165 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
      * `.bin` fallback when the work folder holds no such file yet.
      */
     const publishedCachePath = async (nodeId: string, portName: string): Promise<string> => {
-      const fallbackPath = join(options.workDir, `${nodeId}-${portName}.bin`);
+      const fallbackPath = join(options.workDir, publishedFileName(nodeId, portName, '.bin'));
       let workEntryNames: string[];
       try {
         workEntryNames = await readdir(options.workDir);
       } catch {
         return fallbackPath;
       }
+      const encodedBase = `${encodeFilenameComponent(nodeId)}-${encodeFilenameComponent(portName)}`;
       const publishedName = workEntryNames
-        .filter(
-          (entryName) =>
-            entryName === `${nodeId}-${portName}` || entryName.startsWith(`${nodeId}-${portName}.`),
-        )
+        .filter((entryName) => entryName === encodedBase || entryName.startsWith(`${encodedBase}.`))
         .sort()[0];
       return publishedName === undefined ? fallbackPath : join(options.workDir, publishedName);
     };
+
+    /**
+     * Computes one node's current cache key from its parsed params,
+     * resolved input hashes in alphabetical port order, any extra
+     * hashes its kind supplies, its human-gate file hash when it is a
+     * gate, and the normalized execution rate. Execution and resume
+     * validation share this one calculation, so a node can never be
+     * resumed under a key it would not execute under.
+     *
+     * @param spec - Node spec being keyed.
+     * @param kindDefinition - The node's registered kind.
+     * @param inputs - Input assets resolved by port name.
+     * @returns The current cache key.
+     */
+    const computeNodeCacheKey = async (
+      spec: NodeSpec<unknown>,
+      kindDefinition: AnyNodeKind,
+      inputs: Record<string, Asset>,
+    ): Promise<string> => {
+      const parsedParams = requiredMapValue(parsedParamsById, spec.id);
+      const sortedPortNames = Object.keys(kindDefinition.inputs).sort();
+      const inputHashes: string[] = [];
+      for (const portName of sortedPortNames) {
+        const inputAsset = inputs[portName];
+        if (inputAsset === undefined) {
+          throw new Error(`internal error: no resolved input "${portName}" for node "${spec.id}"`);
+        }
+        inputHashes.push(inputAsset.sha256);
+      }
+      if (kindDefinition.cacheInputHashes !== undefined) {
+        inputHashes.push(...(await kindDefinition.cacheInputHashes(parsedParams, inputs)));
+      }
+      if (kindDefinition.humanGate === true) {
+        const gateFilePath = gateFilePathFor(kindDefinition, parsedParams);
+        if (gateFilePath !== undefined) {
+          inputHashes.push((await hashFile(gateFilePath, controller.signal)).sha256);
+        }
+      }
+      return cacheKey({
+        kind: spec.kind,
+        kindVersion: kindDefinition.version,
+        params: parsedParams,
+        inputs: inputHashes,
+        tools: options.tools ?? {},
+        rate: normalizedRate,
+      });
+    };
+
+    /**
+     * Validates nodes an earlier run recorded done, in dependency
+     * order: a record is reused only when its cache key still equals
+     * the key computed from current inputs (parsed params, input and
+     * extra hashes, gate file, rate, tools, kind version) and every
+     * recorded output file still hashes to its recorded content. Any
+     * mismatch, missing file, or unresolvable input leaves the node
+     * pending for a rerun, and its dependents then revalidate against
+     * whatever the rerun produces (R5b P1 blocker 1).
+     */
+    const tryReuseResumedNode = async (nodeId: string): Promise<boolean> => {
+      const spec = requiredMapValue(specById, nodeId);
+      const kindDefinition = requiredMapValue(kindById, nodeId);
+      const previousRecord = loadedState?.nodes[nodeId];
+      if (
+        previousRecord?.status !== 'done' ||
+        !kindDefinition.deterministic ||
+        forcedNodeIds.has(nodeId)
+      ) {
+        return false;
+      }
+      let inputs: Record<string, Asset>;
+      try {
+        inputs = resolveInputs(spec, kindDefinition);
+      } catch {
+        return false;
+      }
+      let verifiedAssets: Record<string, Asset> | null = null;
+      try {
+        const currentCacheKey = await computeNodeCacheKey(spec, kindDefinition, inputs);
+        if (previousRecord.cacheKey === currentCacheKey) {
+          const candidateAssets: Record<string, Asset> = {};
+          let allOutputsVerified = true;
+          for (const [portName, portType] of Object.entries(kindDefinition.outputs)) {
+            const recordedHash = previousRecord.outputHashes?.[portName];
+            const candidatePath =
+              previousRecord.outputPaths?.[portName] ??
+              (await publishedCachePath(nodeId, portName));
+            if (recordedHash === undefined || !(await pathIsFile(candidatePath))) {
+              allOutputsVerified = false;
+              break;
+            }
+            const hashedFile = await hashFile(candidatePath, controller.signal);
+            const recordedBytes = previousRecord.outputBytes?.[portName];
+            if (
+              hashedFile.sha256 !== recordedHash ||
+              (recordedBytes !== undefined && hashedFile.bytes !== recordedBytes)
+            ) {
+              allOutputsVerified = false;
+              break;
+            }
+            candidateAssets[portName] = {
+              key: outputAssetKey(nodeId, portName),
+              type: portType,
+              path: candidatePath,
+              sha256: hashedFile.sha256,
+              bytes: hashedFile.bytes,
+              producedBy: {
+                node: nodeId,
+                kind: spec.kind,
+                kindVersion: kindDefinition.version,
+                inputs: [...Object.values(spec.inputs)],
+              },
+            };
+          }
+          if (allOutputsVerified) {
+            verifiedAssets = candidateAssets;
+          }
+        }
+      } catch {
+        verifiedAssets = null;
+      }
+      if (verifiedAssets !== null) {
+        state.nodes[nodeId] = cloneNodeRunRecord(previousRecord);
+        for (const asset of Object.values(verifiedAssets)) {
+          assetsByKey.set(asset.key, asset);
+        }
+        completedNodeIds.add(nodeId);
+        return true;
+      }
+      return false;
+    };
+
+    /**
+     * Validates every resumable node up front in dependency order.
+     * A node whose predecessor is itself awaiting a rerun cannot be
+     * judged yet, so the scheduler retries it through
+     * {@link tryReuseResumedNode} once its predecessors complete: a
+     * rerun that reproduces the same bytes leaves the downstream
+     * record valid, a changed output invalidates it for real.
+     */
+    const validateResumedNodes = async (): Promise<void> => {
+      for (const nodeId of orderedNodeIds) {
+        await tryReuseResumedNode(nodeId);
+      }
+    };
+    await validateResumedNodes();
+    await persistState();
 
     /**
      * Serves one node from the content store when its cache key has a
@@ -630,70 +891,84 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
       ) {
         return null;
       }
-      const entry = await contentStore.getAction(nodeCacheKey);
-      if (entry === null) {
-        return null;
-      }
-      const cachedAssets: Record<string, Asset> = {};
-      for (const [portName, portType] of Object.entries(kindDefinition.outputs)) {
-        const blobHash = entry.outputs[portName];
-        if (blobHash === undefined) {
-          return null;
-        }
-        const blob = await contentStore.getBlob(blobHash);
-        if (blob === null) {
-          return null;
-        }
-        const finalPath = await publishedCachePath(spec.id, portName);
-        // A published name may hold bytes from an older run that reused
-        // this work folder with a different cache entry, or a half-written
-        // file a previous crash left behind. Trust it only when its hash
-        // equals the blob the cache entry names; otherwise materialize the
-        // blob through a hidden sibling temp file and rename it over the
-        // final name, so a reader never sees stale or partial bytes.
-        let publishedContentMatches = false;
-        if (await pathExists(finalPath)) {
-          const publishedHash = await hashFile(finalPath, controller.signal);
-          publishedContentMatches = publishedHash.sha256 === blobHash;
-        }
-        if (!publishedContentMatches) {
-          await mkdir(options.workDir, { recursive: true });
-          // The temp name starts with a dot and never matches the
-          // published-name lookup above, so a crash between copy and
-          // rename leaves nothing a later run could mistake for output.
-          const temporaryPath = join(dirname(finalPath), `.tmp-${randomUUID()}`);
-          try {
-            await copyFile(blob.path, temporaryPath);
-            await rename(temporaryPath, finalPath);
-          } catch (error) {
-            await rm(temporaryPath, { force: true }).catch(() => undefined);
-            throw error;
+      // One reader lease spans the action lookup and every blob copy,
+      // so a concurrent prune waits instead of removing a blob
+      // between lookup and copy (R5b P1 major 3).
+      return contentStore.withExclusiveLock(
+        async () => {
+          const entry = await contentStore.getAction(nodeCacheKey);
+          if (entry === null) {
+            return null;
           }
-        }
-        cachedAssets[portName] = {
-          key: outputAssetKey(spec.id, portName),
-          type: portType,
-          path: finalPath,
-          sha256: blobHash,
-          bytes: blob.bytes,
-          producedBy: {
-            node: spec.id,
-            kind: spec.kind,
-            kindVersion: kindDefinition.version,
-            inputs: [...Object.values(spec.inputs)],
-          },
-        };
-      }
-      return cachedAssets;
+          const cachedAssets: Record<string, Asset> = {};
+          for (const [portName, portType] of Object.entries(kindDefinition.outputs)) {
+            const blobHash = entry.outputs[portName];
+            if (blobHash === undefined) {
+              return null;
+            }
+            const blob = await contentStore.getBlob(blobHash);
+            if (blob === null) {
+              return null;
+            }
+            const finalPath = await publishedCachePath(spec.id, portName);
+            // A published name may hold bytes from an older run that reused
+            // this work folder with a different cache entry, or a half-written
+            // file a previous crash left behind. Trust it only when its hash
+            // equals the blob the cache entry names; otherwise materialize the
+            // blob through a hidden sibling temp file and rename it over the
+            // final name, so a reader never sees stale or partial bytes.
+            let publishedContentMatches = false;
+            if (await pathExists(finalPath)) {
+              const publishedHash = await hashFile(finalPath, controller.signal);
+              publishedContentMatches = publishedHash.sha256 === blobHash;
+            }
+            if (!publishedContentMatches) {
+              await mkdir(options.workDir, { recursive: true });
+              // The temp name starts with a dot and never matches the
+              // published-name lookup above, so a crash between copy and
+              // rename leaves nothing a later run could mistake for output.
+              const temporaryPath = join(dirname(finalPath), `.tmp-${randomUUID()}`);
+              try {
+                await copyFile(blob.path, temporaryPath);
+                await rename(temporaryPath, finalPath);
+              } catch (error) {
+                await rm(temporaryPath, { force: true }).catch(() => undefined);
+                throw error;
+              }
+            }
+            cachedAssets[portName] = {
+              key: outputAssetKey(spec.id, portName),
+              type: portType,
+              path: finalPath,
+              sha256: blobHash,
+              bytes: blob.bytes,
+              producedBy: {
+                node: spec.id,
+                kind: spec.kind,
+                kindVersion: kindDefinition.version,
+                inputs: [...Object.values(spec.inputs)],
+              },
+            };
+          }
+          return cachedAssets;
+        },
+        { signal: controller.signal },
+      );
     };
 
     /**
-     * Publishes one executed node's outputs: hashing each file (into the
-     * content store when configured, recording the action under the
-     * node's cache key), then renaming every temporary file onto its
-     * published work-folder name. Renames happen only after every hash
-     * and store write succeeded, inside the node's own temporary folder
-     * tree, so a failure upstream leaves no final name behind.
+     * Publishes one executed node's outputs atomically as a set
+     * (R5b P1 major 4): every port is hashed (into the content store
+     * when configured, the action committed under the node's cache
+     * key inside one cache lease), then all ports are staged into one
+     * generated generation directory in the work folder, existing
+     * final files move aside to a generated backup directory, and
+     * only then does the generation land on the final names. Any
+     * failure after staging removes the finals already placed and
+     * restores the backups, so a failed node never leaves a partial
+     * set of final outputs and never loses the previous set. Final
+     * names are encoded single components, so they cannot escape the
+     * work folder however hostile the node id or port name is.
      */
     const publishOutputs = async (
       spec: NodeSpec<unknown>,
@@ -703,9 +978,17 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
       nodeCacheKey: string,
     ): Promise<Record<string, Asset>> => {
       const resolvedTemporaryDir = resolve(temporaryDir);
+      const resolvedWorkDir = resolve(options.workDir);
       const publishedOutputs: PublishedOutput[] = [];
       const outputHashes: Record<string, string> = {};
-      for (const [portName, portType] of Object.entries(kindDefinition.outputs)) {
+
+      /**
+       * Validates, hashes and stages one returned output.
+       *
+       * @param portName - Output port being staged.
+       * @param portType - Declared type of that port.
+       */
+      const stageOneOutput = async (portName: string, portType: PortType): Promise<void> => {
         const returnedAsset = result[portName];
         if (returnedAsset === undefined) {
           throw nodeFailedError(
@@ -722,6 +1005,16 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
             spec.id,
             new Error(
               `node "${spec.id}" returned output "${portName}" outside its temporary directory`,
+            ),
+          );
+        }
+        const finalName = publishedFileName(spec.id, portName, extname(temporaryPath));
+        const finalPath = join(resolvedWorkDir, finalName);
+        if (!isPathInsideDirectory(finalPath, resolvedWorkDir)) {
+          throw nodeFailedError(
+            spec.id,
+            new Error(
+              `node "${spec.id}" output "${portName}" would publish outside the work folder`,
             ),
           );
         }
@@ -743,18 +1036,74 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
           portName,
           portType,
           temporaryPath,
-          finalPath: join(options.workDir, `${spec.id}-${portName}${extname(temporaryPath)}`),
+          finalName,
+          finalPath,
           sha256,
           bytes,
         });
+      };
+
+      if (contentStore === undefined) {
+        for (const [portName, portType] of Object.entries(kindDefinition.outputs)) {
+          await stageOneOutput(portName, portType);
+        }
+      } else {
+        // One lease spans every blob store and the action commit, so
+        // a pruner cannot delete a just-published blob before its
+        // action lands (R5b P1 major 3).
+        await contentStore.withExclusiveLock(
+          async () => {
+            for (const [portName, portType] of Object.entries(kindDefinition.outputs)) {
+              await stageOneOutput(portName, portType);
+            }
+            await contentStore.putAction(nodeCacheKey, outputHashes);
+          },
+          { signal: controller.signal },
+        );
       }
-      if (contentStore !== undefined) {
-        await contentStore.putAction(nodeCacheKey, outputHashes);
+
+      await mkdir(resolvedWorkDir, { recursive: true });
+      const generationDir = await mkdtemp(join(resolvedWorkDir, '.tmp-gen-'));
+      const backupDir = await mkdtemp(join(resolvedWorkDir, '.tmp-backup-'));
+      const placedFinalPaths: string[] = [];
+      const backedUpOutputs: { finalPath: string; backupPath: string }[] = [];
+      try {
+        for (const publishedOutput of publishedOutputs) {
+          await rename(
+            publishedOutput.temporaryPath,
+            join(generationDir, publishedOutput.finalName),
+          );
+        }
+        for (const publishedOutput of publishedOutputs) {
+          let existingInfo;
+          try {
+            existingInfo = await stat(publishedOutput.finalPath);
+          } catch {
+            continue;
+          }
+          if (existingInfo.isFile()) {
+            const backupPath = join(backupDir, publishedOutput.finalName);
+            await rename(publishedOutput.finalPath, backupPath);
+            backedUpOutputs.push({ finalPath: publishedOutput.finalPath, backupPath });
+          }
+        }
+        for (const publishedOutput of publishedOutputs) {
+          await rename(join(generationDir, publishedOutput.finalName), publishedOutput.finalPath);
+          placedFinalPaths.push(publishedOutput.finalPath);
+        }
+      } catch (error) {
+        for (const placedFinalPath of placedFinalPaths) {
+          await rm(placedFinalPath, { force: true }).catch(() => undefined);
+        }
+        for (const backedUpOutput of backedUpOutputs) {
+          await rename(backedUpOutput.backupPath, backedUpOutput.finalPath).catch(() => undefined);
+        }
+        await rm(generationDir, { recursive: true, force: true }).catch(() => undefined);
+        await rm(backupDir, { recursive: true, force: true }).catch(() => undefined);
+        throw error instanceof CutroomError ? error : nodeFailedError(spec.id, error);
       }
-      await mkdir(options.workDir, { recursive: true });
-      for (const publishedOutput of publishedOutputs) {
-        await rename(publishedOutput.temporaryPath, publishedOutput.finalPath);
-      }
+      await rm(generationDir, { recursive: true, force: true }).catch(() => undefined);
+      await rm(backupDir, { recursive: true, force: true }).catch(() => undefined);
       const publishedAssets: Record<string, Asset> = {};
       for (const publishedOutput of publishedOutputs) {
         const assetKey = outputAssetKey(spec.id, publishedOutput.portName);
@@ -803,34 +1152,11 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
       let gpuHandle: LockHandle | undefined;
       try {
         const inputs = resolveInputs(spec, kindDefinition);
-        // Input hashes hash in alphabetical port order (the default
-        // string sort is UTF-16 code-unit order), matching explainPlan,
-        // so a node an explanation called cached computes the same key
-        // here.
-        const sortedPortNames = Object.keys(kindDefinition.inputs).sort();
-        const inputHashes: string[] = [];
-        for (const portName of sortedPortNames) {
-          const inputAsset = inputs[portName];
-          if (inputAsset === undefined) {
-            throw new Error(`internal error: no resolved input "${portName}" for node "${nodeId}"`);
-          }
-          inputHashes.push(inputAsset.sha256);
-        }
-        // Extra hashes cover files a kind reads from its params
-        // rather than its input ports (R5b P2 finding 5): they join
-        // the key after the port hashes, in the kind's order, before
-        // any cache lookup, so changed file content at the same path
-        // cannot reuse a previous run's output.
-        if (kindDefinition.cacheInputHashes !== undefined) {
-          inputHashes.push(...(await kindDefinition.cacheInputHashes(spec.params, inputs)));
-        }
-        nodeCacheKey = cacheKey({
-          kind: spec.kind,
-          kindVersion: kindDefinition.version,
-          params: spec.params,
-          inputs: inputHashes,
-          tools: options.tools ?? {},
-        });
+        // The shared key calculation hashes the parsed params, input
+        // and extra hashes, any gate file, and the normalized rate,
+        // matching resume validation and explainPlan, so a node an
+        // explanation called cached computes the same key here.
+        nodeCacheKey = await computeNodeCacheKey(spec, kindDefinition, inputs);
 
         const cachedAssets = await lookupCache(spec, kindDefinition, nodeCacheKey);
         if (cachedAssets !== null) {
@@ -891,11 +1217,20 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
           },
         };
 
-        temporaryDir = join(options.workDir, '.tmp', nodeId);
-        await rm(temporaryDir, { recursive: true, force: true });
-        await mkdir(temporaryDir, { recursive: true });
+        // A generated temporary directory, never one named from the
+        // node id: recursive cleanup of this folder can then never
+        // escape the work folder, whatever the node id contains
+        // (R5b P1 blocker 3).
+        await mkdir(join(options.workDir, '.tmp'), { recursive: true });
+        temporaryDir = await mkdtemp(join(options.workDir, '.tmp', 'node-'));
+        if (!isPathInsideDirectory(temporaryDir, options.workDir)) {
+          throw nodeFailedError(
+            nodeId,
+            new Error(`temporary directory for node "${nodeId}" escaped the work folder`),
+          );
+        }
         const result = await kindDefinition.execute({
-          params: spec.params,
+          params: requiredMapValue(parsedParamsById, nodeId),
           inputs,
           tmpDir: temporaryDir,
           outDir: options.workDir,
@@ -1007,11 +1342,29 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
             continue;
           }
           const kindDefinition = requiredMapValue(kindById, nodeId);
+          // A node left pending only because a predecessor had to
+          // rerun gets its resumed record rejudged now that the
+          // predecessor's outputs exist: unchanged bytes reuse the
+          // record, changed bytes fall through to execution.
+          if (await tryReuseResumedNode(nodeId)) {
+            continue;
+          }
           if (kindDefinition.humanGate === true) {
-            await transition(nodeId, 'waiting-human');
-            waitingNodeId = nodeId;
-            stopStarting = true;
-            break;
+            // The gate stops the run only while its file is missing;
+            // once the file appears (this run or a resumed one) the
+            // gate node executes normally and its dependents follow
+            // (R5b P1 major 6).
+            const gateFilePath = gateFilePathFor(
+              kindDefinition,
+              requiredMapValue(parsedParamsById, nodeId),
+            );
+            const gateSatisfied = gateFilePath !== undefined && (await pathIsFile(gateFilePath));
+            if (!gateSatisfied) {
+              await transition(nodeId, 'waiting-human');
+              waitingNodeId = nodeId;
+              stopStarting = true;
+              break;
+            }
           }
           if (runningNodeTasks.size >= options.jobs) {
             break;

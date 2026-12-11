@@ -1,20 +1,25 @@
 /**
  * Secret scan for task P0.07 (constitution C7).
  *
- * Run as a CLI it reads every `git ls-files` tracked file (skipping binary
- * files and lines containing `secret-scan: allow`) and reports token-shaped
- * strings for OpenRouter, OpenAI, AWS, GitHub, GitLab, Hugging Face, Google
- * and Slack keys, private-key headers, and tracked `.env` files other than
- * `.env.example`. On any hit it prints `file:line rule-name` per finding and
- * exits 1. The matched secret value is never printed, logged or included in
- * a finding.
+ * The CLI scans blobs, never the working copy (R5b P1 major 12): in
+ * `--staged` mode (the local default) every entry of the git index is
+ * read with `git cat-file blob`, so a working-copy correction made
+ * after staging cannot hide a staged credential; in `--commit <ref>`
+ * mode (the CI default, with the target commit from `$GITHUB_SHA` or
+ * HEAD) every blob of that commit's tree is read instead. A blob that
+ * cannot be read fails the scan rather than being skipped. Binary
+ * blobs (containing a NUL byte) contribute only the tracked-env-file
+ * naming rule, and lines containing `secret-scan: allow` are skipped
+ * for content rules. On any hit it prints `file:line rule-name` per
+ * finding and exits 1; the matched secret value is never printed.
  *
- * The exported `scanText` is pure: it scans one text under one file path, so
- * unit tests can verify fake tokens without touching the repository.
+ * The exported `scanText` is pure: it scans one text under one file
+ * path, so unit tests can verify fake tokens without touching the
+ * repository. `selectScanMode`, `parseStagedListing` and
+ * `parseCommitListing` are exported for the same reason.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
@@ -42,6 +47,9 @@ const SECRET_RULES = [
 /** Marker that exempts one line from content rules (never the .env rule). */
 const ALLOW_MARKER = 'secret-scan: allow';
 
+/** Largest git output buffer any scan command may return, in bytes. */
+const GIT_MAX_BUFFER_BYTES = 256 * 1024 * 1024;
+
 /**
  * Decide whether a path names a tracked env file that must never be
  * committed: a basename of `.env` or `.env.<something>`, except the committed
@@ -51,7 +59,7 @@ const ALLOW_MARKER = 'secret-scan: allow';
  * @returns {boolean} True when the path is a forbidden tracked env file.
  */
 function isTrackedEnvFile(filePath) {
-  const baseName = basename(filePath.replace(/\\/g, '/'));
+  const baseName = filePath.replace(/\\/g, '/').split('/').pop() ?? '';
   return /^\.env($|\.)/.test(baseName) && baseName !== '.env.example';
 }
 
@@ -90,64 +98,214 @@ export function scanText(text, filePath) {
 }
 
 /**
- * CLI entry point: scan every tracked file in the repository. Binary files
- * (containing a NUL byte) contribute only the tracked-env-file naming rule.
- * Prints `file:line rule-name` per finding and sets a non-zero exit code on
- * any finding or tool failure.
+ * Picks which blobs the CLI scans: an explicit `--commit <ref>` wins,
+ * then `--staged`, then CI environment (commit mode at `$GITHUB_SHA`,
+ * else `$CUTROOM_SCAN_COMMIT`, else HEAD), otherwise the git index.
+ *
+ * @param {readonly string[]} args - CLI arguments after the script name.
+ * @param {Readonly<Record<string, string | undefined>>} env - Environment to read CI markers from.
+ * @returns {{kind: 'staged'} | {kind: 'commit', ref: string} | {kind: 'error', message: string}} The chosen mode.
+ */
+export function selectScanMode(args, env) {
+  const safeArgs = Array.isArray(args) ? args : [];
+  const commitIndex = safeArgs.indexOf('--commit');
+  if (commitIndex >= 0) {
+    const ref = safeArgs[commitIndex + 1];
+    if (ref === undefined || ref.startsWith('-')) {
+      return { kind: 'error', message: '--commit needs a commit ref argument.' };
+    }
+    return { kind: 'commit', ref };
+  }
+  if (safeArgs.includes('--staged')) {
+    return { kind: 'staged' };
+  }
+  const ciValue = env?.CI;
+  if (ciValue !== undefined && ciValue !== '' && ciValue !== 'false' && ciValue !== '0') {
+    const ref = env.GITHUB_SHA || env.CUTROOM_SCAN_COMMIT || 'HEAD';
+    return { kind: 'commit', ref };
+  }
+  return { kind: 'staged' };
+}
+
+/**
+ * Parses `git ls-files -s -z` output into index entries: each NUL
+ * terminated record is `<mode> <blob sha> <stage>\t<path>`.
+ *
+ * @param {string} listing - Raw listing text.
+ * @returns {{blobSha: string, filePath: string}[]} Entries in listing order.
+ */
+export function parseStagedListing(listing) {
+  const entries = [];
+  for (const record of String(listing).split('\0')) {
+    if (record === '') {
+      continue;
+    }
+    const tabIndex = record.indexOf('\t');
+    if (tabIndex < 0) {
+      continue;
+    }
+    const metadata = record.slice(0, tabIndex).split(' ');
+    const blobSha = metadata[1] ?? '';
+    if (blobSha === '') {
+      continue;
+    }
+    entries.push({ blobSha, filePath: record.slice(tabIndex + 1) });
+  }
+  return entries;
+}
+
+/**
+ * Parses `git ls-tree -r -z <ref>` output into blob entries: each NUL
+ * terminated record is `<mode> <type> <blob sha>\t<path>`. Non-blob
+ * entries (submodule commits) carry no scannable content and are skipped.
+ *
+ * @param {string} listing - Raw listing text.
+ * @returns {{blobSha: string, filePath: string}[]} Blob entries in listing order.
+ */
+export function parseCommitListing(listing) {
+  const entries = [];
+  for (const record of String(listing).split('\0')) {
+    if (record === '') {
+      continue;
+    }
+    const tabIndex = record.indexOf('\t');
+    if (tabIndex < 0) {
+      continue;
+    }
+    const metadata = record.slice(0, tabIndex).split(' ');
+    if (metadata[1] !== 'blob') {
+      continue;
+    }
+    const blobSha = metadata[2] ?? '';
+    if (blobSha === '') {
+      continue;
+    }
+    entries.push({ blobSha, filePath: record.slice(tabIndex + 1) });
+  }
+  return entries;
+}
+
+/**
+ * Resolves the repository the caller is standing in (`git rev-parse
+ * --show-toplevel` from the working directory), falling back to the
+ * folder holding this script's parent when git cannot answer.
+ *
+ * @param {string} workingDirectory - Directory to resolve from.
+ * @returns {string} The repository root.
+ */
+function repositoryRootFor(workingDirectory) {
+  try {
+    const topLevel = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+      cwd: workingDirectory,
+      encoding: 'utf8',
+      maxBuffer: GIT_MAX_BUFFER_BYTES,
+    }).trim();
+    if (topLevel !== '') {
+      return topLevel;
+    }
+  } catch {
+    // Fall through to the script's own checkout below.
+  }
+  return dirname(dirname(fileURLToPath(import.meta.url)));
+}
+
+/**
+ * Runs one git listing command and returns its stdout as text.
+ *
+ * @param {string} repoRoot - Repository to run git in.
+ * @param {string[]} args - Git arguments.
+ * @returns {string} The listing text.
+ */
+function gitListing(repoRoot, args) {
+  return execFileSync('git', args, {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    maxBuffer: GIT_MAX_BUFFER_BYTES,
+  });
+}
+
+/**
+ * Reads one blob by SHA from the object store.
+ *
+ * @param {string} repoRoot - Repository to run git in.
+ * @param {string} blobSha - Blob object id from the index or tree listing.
+ * @returns {Buffer} The blob bytes.
+ */
+function readBlob(repoRoot, blobSha) {
+  return execFileSync('git', ['cat-file', 'blob', blobSha], {
+    cwd: repoRoot,
+    maxBuffer: GIT_MAX_BUFFER_BYTES,
+  });
+}
+
+/**
+ * CLI entry point: scan every blob of the chosen mode (git index by
+ * default, the target commit under CI or with `--commit <ref>`).
+ * Binary blobs contribute only the tracked-env-file naming rule. A
+ * blob that cannot be read is a failure, never a silent skip. Prints
+ * `file:line rule-name` per finding and sets a non-zero exit code on
+ * any finding, unreadable blob or tool failure.
  *
  * @returns {void}
  */
 function main() {
-  const scriptsDirectory = dirname(fileURLToPath(import.meta.url));
-  const repoRoot = dirname(scriptsDirectory);
+  const repoRoot = repositoryRootFor(process.cwd());
+  const mode = selectScanMode(process.argv.slice(2), process.env);
+  if (mode.kind === 'error') {
+    console.error(`secret scan failed: ${mode.message}`);
+    process.exitCode = 1;
+    return;
+  }
 
-  let trackedFiles;
+  let entries;
   try {
-    const listing = execFileSync('git', ['ls-files', '-z'], {
-      cwd: repoRoot,
-      encoding: 'utf8',
-      maxBuffer: 64 * 1024 * 1024,
-    });
-    trackedFiles = listing.split('\0').filter((entry) => entry !== '');
+    entries =
+      mode.kind === 'commit'
+        ? parseCommitListing(gitListing(repoRoot, ['ls-tree', '-r', '-z', mode.ref]))
+        : parseStagedListing(gitListing(repoRoot, ['ls-files', '-s', '-z']));
   } catch (error) {
-    console.error(`secret scan failed: cannot list tracked files (${String(error)})`);
+    const sourceDescription =
+      mode.kind === 'commit'
+        ? `cannot list blobs of commit ${mode.ref}`
+        : 'cannot list the git index';
+    console.error(`secret scan failed: ${sourceDescription} (${String(error)})`);
     process.exitCode = 1;
     return;
   }
 
   const findings = [];
-  for (const relativePath of trackedFiles) {
-    const absolutePath = join(repoRoot, relativePath);
-    if (!existsSync(absolutePath)) {
+  const unreadable = [];
+  for (const entry of entries) {
+    let buffer;
+    try {
+      buffer = readBlob(repoRoot, entry.blobSha);
+    } catch {
+      // An unreadable blob must fail the scan: skipping it would let
+      // a credential hide behind a damaged or missing object.
+      unreadable.push(entry);
       continue;
     }
-    let contents = '';
-    try {
-      const buffer = readFileSync(absolutePath);
-      if (!buffer.includes(0)) {
-        contents = buffer.toString('utf8');
-      }
-    } catch {
-      // An unreadable tracked file still gets the naming rule below via an
-      // empty text; content rules cannot run without the bytes.
-      contents = '';
-    }
-    findings.push(...scanText(contents, relativePath));
+    const contents = buffer.includes(0) ? '' : buffer.toString('utf8');
+    findings.push(...scanText(contents, entry.filePath));
   }
 
-  if (findings.length > 0) {
-    for (const finding of findings) {
-      console.error(`${finding.filePath}:${finding.lineNumber} ${finding.ruleName}`);
-    }
+  for (const finding of findings) {
+    console.error(`${finding.filePath}:${finding.lineNumber} ${finding.ruleName}`);
+  }
+  for (const entry of unreadable) {
+    console.error(`${entry.filePath}:1 cannot-read-blob`);
+  }
+  if (findings.length > 0 || unreadable.length > 0) {
     console.error(
-      `secret scan failed with ${findings.length} finding(s); secret values are never printed. ` +
+      `secret scan failed with ${findings.length} finding(s) and ${unreadable.length} unreadable blob(s); ` +
+        'secret values are never printed. ' +
         'Remove the secret from the tracked file and rotate it if it was ever real.',
     );
     process.exitCode = 1;
     return;
   }
 
-  console.log(`secret scan passed (${trackedFiles.length} tracked files)`);
+  console.log(`secret scan passed (${entries.length} tracked files)`);
 }
 
 const invokedScriptPath = process.argv[1];

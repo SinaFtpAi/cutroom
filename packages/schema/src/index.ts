@@ -98,7 +98,7 @@ export {
   renderJsonSchema,
 } from './jsonschema.js';
 export type { JsonSchemaKind } from './jsonschema.js';
-export { loadYaml, loadYamlWithSchema } from './load.js';
+export { loadYaml, loadYamlWithSchema, stringifyYamlValue } from './load.js';
 export type {
   LoadFinding,
   LoadFindingLocation,
