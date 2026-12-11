@@ -28,8 +28,9 @@ export interface CompileShapeEntry {
  * loudnorm) replaces the planned `mix` and `loudness` steps, and
  * `encode-final` (the story delivery profile, burning libass captions
  * when the preset engine asks for them) replaces the planned `encode`
- * step. The reel shape derives from this list, so reels inherit the
- * same finish until the reel encode work (P6) splits them.
+ * step. The reel shape derives from this list but keeps its own
+ * `mix`/`loudness`/`encode` tail (task P3.08 review, finding 8) until
+ * the reel encode work (P6) splits the finishes deliberately.
  */
 export const compileStoryShape: readonly CompileShapeEntry[] = [
   { id: 'ingest:source-A', kind: 'ingest' },

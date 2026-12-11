@@ -387,7 +387,7 @@ describe('encode-final params and node contract', () => {
     expect(params.profile).toBe('story');
     expect(params.captionsEngine).toBe('none');
     expect(params.width).toBeUndefined();
-    expect(params.assPath).toBeUndefined();
+    expect(params.fontsDir).toBeUndefined();
   });
 
   it('declares the video contract at its memory cap', () => {
@@ -428,7 +428,12 @@ describe('encode-final params and node contract', () => {
     ).not.toThrow();
   });
 
-  it('changes the cache key when the ASS script content changes', () => {
+  // This pins only the pure cacheKey function: differing input
+  // hashes (the ASS script hash in the executor's alphabetical port
+  // order) yield differing keys. That the executor includes the
+  // captionsAss hash for this node is pinned by the inputs contract
+  // above (task P3.08 review, finding 6).
+  it('pins the pure cacheKey: differing ASS content hashes give differing keys', () => {
     const baseParams = EncodeFinalParamsSchema.parse({
       width: VIDEO_WIDTH,
       height: VIDEO_HEIGHT,

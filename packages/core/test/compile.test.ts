@@ -803,17 +803,15 @@ describe('compile graph shapes', () => {
       erodePx: 2,
       featherPx: 1.5,
     });
-    expect(planNode(plan, 'audio-chain').params).toMatchObject({
-      highpassHz: 80,
-      fadeInSeconds: 0.02,
-      fadeOutSeconds: 0.04,
-      loudness: { integratedLufs: -14, truePeakDb: -1.5, loudnessRange: 11 },
-      limiter: { limit: 0.89 },
+    // The reel tail carries the preset master into loudness and the
+    // preset format plus edit exports into encode (finding 8); the
+    // story finish values are pinned on the story compile below.
+    expect(planNode(plan, 'loudness').params).toMatchObject({
+      master: { lufs: -14, truePeakDb: -1.5, limiter: 0.89 },
     });
-    expect(planNode(plan, 'encode-final').params).toMatchObject({
-      width: 1080,
-      height: 1920,
-      captionsEngine: 'hyperframes',
+    expect(planNode(plan, 'encode').params).toMatchObject({
+      format: 'reel',
+      exports: ['reel'],
     });
   });
 });
@@ -962,6 +960,77 @@ describe('compile declared shape choices', () => {
       captionsEngine: 'libass',
       fontsDir: '/opt/cutroom/assets/fonts',
     });
+  });
+
+  it('refuses a libass story compile with a blank fonts directory', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const captionsPreset = resolved.value.captions;
+    if (captionsPreset === undefined) {
+      throw new Error('story-min preset must carry a captions section');
+    }
+    const preset = {
+      ...resolved,
+      value: libassPresetValue(resolved, captionsPreset),
+    };
+    // An empty or blank fontsDir is missing, not a folder: the node
+    // schema refuses min(1) strings, so the compiler must refuse here
+    // instead of emitting params the node would reject (finding 5).
+    for (const fontsDir of ['', '   ']) {
+      const findingError = expectFindingCode(
+        () =>
+          compile(edit, preset, {
+            editDir: '/tmp/cutroom-compile-test',
+            fontsDir,
+          }),
+        'CR-E4601',
+      );
+      expect(findingError.location?.keyPath).toBe('captions.engine');
+    }
+  });
+
+  it('refuses camera shots that are not in source-time order', () => {
+    const data = storyEditData();
+    data.segments = [
+      {
+        id: 'L01',
+        source: 'A',
+        in: 0,
+        out: 3.6,
+        shots: [{ at: 2.0 }, { at: 1.0 }],
+      },
+    ];
+    const edit = EditSchema.parse(data);
+    const resolved = resolveExamplePreset('examples/story-min');
+    const findingError = expectFindingCode(
+      () => compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('segments[0].shots[1].at');
+  });
+
+  it('refuses camera shots that compile to the same frame', () => {
+    const data = storyEditData();
+    data.segments = [
+      {
+        id: 'L01',
+        source: 'A',
+        in: 0,
+        out: 3.6,
+        // At 30 fps both 1.01 s and 1.02 s ceil to frame 31, so the
+        // second shot would start a zero-length audio span: the
+        // compiler refuses instead of emitting a duplicate boundary
+        // the audio chain only rejects at run time (finding 4).
+        shots: [{ at: 1.01 }, { at: 1.02 }],
+      },
+    ];
+    const edit = EditSchema.parse(data);
+    const resolved = resolveExamplePreset('examples/story-min');
+    const findingError = expectFindingCode(
+      () => compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' }),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe('segments[0].shots[1].at');
   });
 
   it('refuses an export profile the final encode does not implement', () => {

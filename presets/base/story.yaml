@@ -72,13 +72,16 @@ matte:
   feather_px: 1.5
 
 # Caption engine, style and grouping from architecture section 3.2. The
-# story pipeline burns libass captions in the final encode (task P3.08);
-# a creator preset may switch the engine back to the HyperFrames story
-# block, whose geometry the position below mirrors. Highlight swatches
-# are the story block tones (blocks/captions/story/style.css), shared by
-# both engines so a phrase colours alike either way.
+# default is the HyperFrames story block, composited upstream: the
+# libass burn in the final encode (task P3.08) is opt-in until run
+# wiring passes the fonts directory and wires the ASS script asset
+# through the graph (P3.09), so a compiled story never defaults to a
+# caption path its compiled params cannot yet satisfy (task P3.08
+# review, finding 2). Highlight swatches are the story block tones
+# (blocks/captions/story/style.css), shared by both engines so a
+# phrase colours alike either way.
 captions:
-  engine: libass
+  engine: hyperframes
   style: band
   font: Vazirmatn
   weight: 800

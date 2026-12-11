@@ -175,6 +175,7 @@ export {
   loudnormApply,
   loudnormMeasure,
   lowpass,
+  parseLoudnormMeasurement,
   lut3d,
   overlay,
   pad,

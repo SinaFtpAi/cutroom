@@ -69,6 +69,7 @@ export {
   loudnormApply,
   loudnormMeasure,
   lowpass,
+  parseLoudnormMeasurement,
 } from './audio.js';
 export type {
   AfadeOptions,

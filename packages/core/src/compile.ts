@@ -45,6 +45,16 @@ export interface CompileOptions {
    * resolve presets and blocks against it before compiling.
    */
   workspace?: { paths: { presets: string; blocks: string } };
+  /**
+   * Absolute folder holding the caption fonts (`assets/fonts` of the
+   * install), supplied by run wiring. Required to compile a preset
+   * whose caption engine is `libass`: the compiler emits it into the
+   * `encode-final` params, and refuses the compile instead of
+   * emitting params the node would reject after upstream work
+   * (task P3.08 review, finding 2). An empty or blank value counts
+   * as missing (finding 5).
+   */
+  fontsDir?: string;
 }
 
 /**
@@ -154,10 +164,18 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     memoryMb: 256,
     humanGate: true,
   },
+  // TODO(#P3.09|lane-b): the real cut-plan node takes video in and
+  // produces timeline+report at 512 MB heavy, while this planned
+  // table wires words in from the single chain above; fix when
+  // P3.09 run wiring rewires the compiler to multi-input ports, so
+  // compiled plans execute the real node (see the same TODO on
+  // `createCutPlanNode` in `@cutroom/nodes`, task P3.08 review
+  // finding 4). Memory and heavy already match the real node.
   'cut-plan': {
     input: { name: 'words', type: 'words' },
     output: { name: 'timeline', type: 'timeline' },
-    memoryMb: 256,
+    memoryMb: 512,
+    heavy: true,
   },
   'cut-reel': {
     input: { name: 'timeline', type: 'timeline' },
@@ -286,14 +304,18 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
   // The P3.08 story finish kinds keep the v0 chain carrying audio from
   // `sfx` into `encode-final` (which turns it back into the delivered
   // video), so compiled plans stay valid chains. The real nodes in
-  // `@cutroom/nodes` take the video file instead: audio-chain copies
-  // the picture and chains its audio, encode-final encodes both
-  // streams. Rewiring these planned ports to the real video ports is
-  // the same deferred compiler rewire the punch TODO records.
+  // `@cutroom/nodes` take the video file instead (encode-final also
+  // takes the `captionsAss` script asset): audio-chain copies the
+  // picture and chains its audio, encode-final encodes both streams.
+  // TODO(#P3.09|lane-b): rewire these planned ports to the real video
+  // ports and wire `captionsAss` from the captions node output; fix
+  // when P3.09 run wiring lands multi-input compiler chains (the
+  // same deferred rewire the cut-plan TODO above records).
   'audio-chain': {
     input: { name: 'audio', type: 'audio' },
     output: { name: 'audio', type: 'audio' },
     memoryMb: 1024,
+    heavy: true,
   },
   'encode-final': {
     input: { name: 'audio', type: 'audio' },
@@ -728,6 +750,31 @@ function compileSegment(segment: Segment, rate: Rate, index: number): CompiledSe
       ...(shot.zoom === undefined ? {} : { zoom: shot.zoom }),
     } satisfies CompiledShot;
   });
+  // Declared shots must strictly increase in frame space (task P3.08
+  // review, finding 4): an unsorted list, or two shot times that ceil
+  // to the same frame, would make the story audio chain tile a
+  // zero-length or negative span and only fail mid-run. Refuse here,
+  // at the offending shot, so declaredAudioShots can trust the order.
+  for (let shotIndex = 1; shotIndex < shots.length; shotIndex += 1) {
+    const previousShot = shots[shotIndex - 1];
+    const shot = shots[shotIndex];
+    if (previousShot === undefined || shot === undefined) {
+      continue;
+    }
+    if (shot.startFrame <= previousShot.startFrame) {
+      throw compileError(
+        `Shot ${String(shotIndex)} of segment "${segment.id}" does not start after the previous shot: shots must be listed in source-time order and compile to distinct frames.`,
+        'List the segment shots in increasing time order, and space them at least one frame apart at the preset frame rate.',
+        `${keyPath}.shots[${String(shotIndex)}].at`,
+        {
+          segment: segment.id,
+          shotIndex,
+          startFrame: shot.startFrame,
+          previousStartFrame: previousShot.startFrame,
+        },
+      );
+    }
+  }
   return {
     id: segment.id,
     source: segment.source,
@@ -884,6 +931,64 @@ function durationToFrames(seconds: number, rate: Rate): number {
 }
 
 /**
+ * Computes the declared per-shot spans the story audio chain fades
+ * (task P3.08 review, finding 3): the timeline is the concatenation
+ * of the declared segment spans (skips trimmed), and each declared
+ * camera shot inside a segment starts a new span, so every shot of
+ * the edit carries the per-shot fade in and fade out. This is a
+ * declared-span approximation: measured cut-plan edges can shift a
+ * boundary at run time, and the audio-chain node refuses spans that
+ * do not tile its input, so a mismatch fails loudly instead of
+ * fading the wrong audio. Shots at or outside a trimmed segment
+ * edge collapse into that segment's span for the same reason.
+ *
+ * @param compiledSegments - Segments already converted to frames.
+ *   Their shots are strictly increasing by construction:
+ *   `compileSegment` refuses unsorted or same-frame shots (task P3.08
+ *   review, finding 4), so the boundaries below always tile.
+ * @returns Shot spans tiling the declared timeline from frame 0.
+ * @throws {CutroomError} `CR-E4601` at `segments[i]` when a segment's
+ *   skips trim it to nothing.
+ */
+function declaredAudioShots(
+  compiledSegments: readonly CompiledSegment[],
+): { startFrame: number; endFrame: number }[] {
+  const shots: { startFrame: number; endFrame: number }[] = [];
+  let timelineFrame = 0;
+  compiledSegments.forEach((segment, segmentIndex) => {
+    const effectiveStartFrame = segment.startFrame + segment.skipBeforeFrames;
+    const effectiveEndFrame = segment.endFrame - segment.skipAfterFrames;
+    if (effectiveEndFrame <= effectiveStartFrame) {
+      throw compileError(
+        `Segment "${segment.id}" trims to no frames once its skips are applied.`,
+        'Reduce the segment skip_before_s or skip_after_s so the segment keeps at least one frame.',
+        `segments[${String(segmentIndex)}]`,
+        { segment: segment.id },
+      );
+    }
+    const boundaries = [effectiveStartFrame];
+    for (const shot of segment.shots) {
+      if (shot.startFrame > effectiveStartFrame && shot.startFrame < effectiveEndFrame) {
+        boundaries.push(shot.startFrame);
+      }
+    }
+    boundaries.push(effectiveEndFrame);
+    for (let boundaryIndex = 0; boundaryIndex + 1 < boundaries.length; boundaryIndex += 1) {
+      const spanStartFrame =
+        (boundaries[boundaryIndex] ?? effectiveStartFrame) - effectiveStartFrame;
+      const spanEndFrame =
+        (boundaries[boundaryIndex + 1] ?? effectiveEndFrame) - effectiveStartFrame;
+      shots.push({
+        startFrame: timelineFrame + spanStartFrame,
+        endFrame: timelineFrame + spanEndFrame,
+      });
+    }
+    timelineFrame += effectiveEndFrame - effectiveStartFrame;
+  });
+  return shots;
+}
+
+/**
  * Everything a node params builder reads.
  */
 interface NodeParamsContext {
@@ -901,6 +1006,10 @@ interface NodeParamsContext {
   sourceId?: string;
   /** Resolved absolute source path, for a per-source node. */
   resolvedSourcePath?: string;
+  /** Resolved absolute source path per source id, for segment params. */
+  sourcePathsById: ReadonlyMap<string, string>;
+  /** Caption fonts folder from run wiring, for a libass final encode. */
+  fontsDir?: string;
 }
 
 /**
@@ -916,7 +1025,7 @@ interface NodeParamsContext {
  * @returns The node's params.
  */
 function nodeParams(kind: string, context: NodeParamsContext): Record<string, unknown> {
-  const { edit, preset, rate, editDir, compiledSegments } = context;
+  const { edit, preset, rate, editDir, compiledSegments, sourcePathsById } = context;
   const { cut, transcribe, sound, matte, captions, graphics, review, grade, camera, format } =
     preset;
   const master = sound.master;
@@ -925,6 +1034,10 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
   const segmentParams = compiledSegments.map((segment) => ({
     id: segment.id,
     source: segment.source,
+    // Resolved per-segment source file (task P3.08 review, finding
+    // 4): cut-plan measures each segment's own file instead of
+    // falling back to one video input for every source.
+    sourcePath: sourcePathsById.get(segment.source) ?? '',
     startFrame: segment.startFrame,
     endFrame: segment.endFrame,
     skipBeforeFrames: segment.skipBeforeFrames,
@@ -1097,10 +1210,10 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       // per-shot fades 0.02 s in and 0.04 s out) are node defaults, not
       // preset keys: the preset `sound.bed.highpass_hz` is the music
       // bed EQ, a different filter. The loudness master and limiter
-      // ceiling come from the preset. Per-shot spans are not emitted
-      // here: they must tile the measured cut timeline, which only
-      // the cut-plan report knows, so the run wiring supplies them
-      // from that report instead of a compiler estimate.
+      // ceiling come from the preset. Shot spans are the declared
+      // segment-and-shot tiling (see declaredAudioShots): measured
+      // cut edges supersede them at run wiring, and the node refuses
+      // spans that do not tile its input.
       return {
         rate: rateParam,
         highpassHz: 80,
@@ -1112,15 +1225,61 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
           loudnessRange: 11,
         },
         limiter: { limit: master.limiter },
+        shots: declaredAudioShots(compiledSegments),
       };
-    case 'encode-final':
+    case 'mix':
+      return { rate: rateParam };
+    case 'loudness':
+      return {
+        master: {
+          lufs: master.lufs,
+          truePeakDb: master.true_peak,
+          limiter: master.limiter,
+        },
+      };
+    case 'encode':
+      return {
+        format: format.export,
+        exports: (edit.export ?? []).map((entry) =>
+          typeof entry === 'string' ? entry : entry.preset,
+        ),
+      };
+    case 'encode-final': {
+      // Fail early (constitution C4): an export profile the node does
+      // not implement, or a libass engine without the fonts directory
+      // run wiring must pass, refuses the compile here instead of
+      // failing CR-E3003 after all upstream work (finding 2 and 6).
+      if (format.export !== 'story' && format.export !== 'reel') {
+        throw compileError(
+          `Export profile "${format.export}" is not implemented by the final encode.`,
+          'Set format.export to story or reel in the preset.',
+          'format.export',
+          { exportProfile: format.export },
+        );
+      }
+      // A blank fontsDir is missing, not a folder (finding 5): the
+      // node schema refuses empty strings, so emitting one here would
+      // only defer the failure to after the upstream work.
+      if (
+        captions.engine === 'libass' &&
+        (context.fontsDir === undefined || context.fontsDir.trim() === '')
+      ) {
+        throw compileError(
+          'The libass caption engine needs a fonts directory to burn captions at the final encode.',
+          'Pass fontsDir (the install assets/fonts folder) to compile(), or set captions.engine to hyperframes in the preset.',
+          'captions.engine',
+          { captionsEngine: captions.engine },
+        );
+      }
       return {
         profile: format.export,
         width: format.width,
         height: format.height,
         rate: rateParam,
         captionsEngine: captions.engine,
+        ...(captions.engine === 'libass' ? { fontsDir: context.fontsDir } : {}),
       };
+    }
     case 'export-qa':
       return {
         format: { width: format.width, height: format.height },
@@ -1285,9 +1444,10 @@ function wireChain(
  * the takes gate in v0, so a story turns it on only through an explicit
  * takes list or a choices file; `takes: {from: auto}` and a script
  * alone (both present in `examples/story-min`) keep the gate out.
- * Alignment is optional (task P3.08): `transcribe.align: false` drops
- * the align entries for either kind, and the takes gate inserted after
- * alignment then follows transcription directly.
+ * Alignment is optional for stories (task P3.08): `transcribe.align:
+ * false` drops the story align entries, and the takes gate inserted
+ * after alignment then follows transcription directly. Reels keep
+ * their align node (finding 8).
  *
  * @param edit - Edit spec being compiled.
  * @param preset - Complete resolved preset.
@@ -1297,12 +1457,11 @@ function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] 
   const matteEnabled = preset.matte.enabled;
   const alignEnabled = preset.transcribe.align ?? true;
   if (edit.kind === 'reel') {
+    // A reel keeps its pre-P3.08 shape here: alignment dropping is a
+    // story option only (task P3.08 review, finding 8), so no align
+    // filter applies to reels.
     return compileReelShape
-      .filter(
-        (entry) =>
-          (matteEnabled || (entry.kind !== 'matte' && entry.kind !== 'head-track')) &&
-          (alignEnabled || entry.kind !== 'align'),
-      )
+      .filter((entry) => matteEnabled || (entry.kind !== 'matte' && entry.kind !== 'head-track'))
       .map((entry) => ({ id: entry.id, kind: entry.kind }));
   }
   const wantsTakesGate =
@@ -1401,12 +1560,21 @@ export function compile(
   validateAnchors(edit, seenSegmentIds);
 
   const entries = declaredShape(edit, preset);
+  const sourcePathsById = new Map<string, string>();
+  for (const sourceId of sourceIds) {
+    const source = sourcesById.get(sourceId);
+    if (source !== undefined) {
+      sourcePathsById.set(sourceId, resolveEditPath(options.editDir, source.path));
+    }
+  }
   const nodes = wireChain(entries, sourcesById, sourceIds, {
     edit,
     preset,
     rate,
     editDir: options.editDir,
     compiledSegments,
+    sourcePathsById,
+    ...(options.fontsDir === undefined ? {} : { fontsDir: options.fontsDir }),
   });
 
   const lastNode = nodes[nodes.length - 1];

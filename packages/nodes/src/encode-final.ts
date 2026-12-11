@@ -29,10 +29,17 @@ import {
  * text survives at delivery quality while the audio is encoded once.
  * With `hyperframes`, the caption block was already composited by the
  * render steps upstream and this node only encodes. With `none`, it
- * encodes the plain picture. The ASS path and fonts directory travel
- * in params (like the ingest source path) because the captions output
- * is a file the compiler resolves before the run, not a graph asset
- * this node consumes directly.
+ * encodes the plain picture. The ASS script is a graph input asset
+ * (`captionsAss`), not a path param (task P3.08 review, finding 7):
+ * the executor hashes every declared input into the cache key, so
+ * editing the script at the same path invalidates a stale captioned
+ * encode instead of reusing it. Core requires every declared input
+ * wired, so non-libass runs wire a dummy captions asset this node
+ * never reads, the same contract punch declares for its head track.
+ * The fonts directory stays a param: fonts ship with the Cutroom
+ * install under `assets/fonts`, pinned by `setup.sh`, so their
+ * contents change only with the install version the cache key
+ * already versions.
  *
  * Runs past 50 lines in `execute` on purpose: the node-kind interface
  * is that one method, which must probe, optionally burn captions,
@@ -51,7 +58,7 @@ export const ENCODE_FINAL_MEMORY_MB = 2048;
  * Version of this node kind; bumped when its output can change, and
  * part of every cache key and of each produced asset's provenance.
  */
-const ENCODE_FINAL_NODE_VERSION = '1' as const;
+const ENCODE_FINAL_NODE_VERSION = '2' as const;
 
 /**
  * x264 CRF of the caption burn-in intermediate: the delivery encode
@@ -67,33 +74,37 @@ const RateSchema = z.strictObject({
 });
 
 /**
- * Params of the `encode-final` node kind. `width` and `height` are the
- * story profile size the compiler emits from the preset format; when
- * both are given the input picture must already match them (framing
- * belongs to punch, not to the final encode). `captionsEngine` names
- * the preset caption engine; `libass` additionally requires `assPath`
- * and `fontsDir`.
+ * Params of the `encode-final` node kind. `profile` names one of the
+ * delivery profiles this node implements (task P3.08 review, finding
+ * 6): both base profiles currently share the media `delivery` encode,
+ * so any other value is refused at parse time instead of silently
+ * encoding the delivery preset anyway. `width` and `height` are the
+ * story profile size the compiler emits from the preset format; they
+ * travel as a pair, and when both are given the input picture must
+ * already match them (framing belongs to punch, not to the final
+ * encode). `captionsEngine` names the preset caption engine; `libass`
+ * additionally requires `fontsDir` here and the ASS script as the
+ * `captionsAss` graph input (finding 7).
  */
 export const EncodeFinalParamsSchema = z
   .strictObject({
-    profile: z.string().min(1).default('story'),
+    profile: z.enum(['story', 'reel']).default('story'),
     width: z.number().int().positive().optional(),
     height: z.number().int().positive().optional(),
     rate: RateSchema.optional(),
     captionsEngine: z.enum(['libass', 'hyperframes', 'none']).default('none'),
-    assPath: z.string().min(1).optional(),
     fontsDir: z.string().min(1).optional(),
   })
-  .refine(
-    (params) =>
-      params.captionsEngine !== 'libass' ||
-      (params.assPath !== undefined && params.fontsDir !== undefined),
-    {
-      error:
-        'libass caption burn-in needs both assPath and fontsDir; pass the ASS script path and the fonts directory.',
-      path: ['assPath'],
-    },
-  );
+  .refine((params) => (params.width === undefined) === (params.height === undefined), {
+    error:
+      'Final encode profile size needs both width and height, or neither; pass both together or omit both.',
+    path: ['width'],
+  })
+  .refine((params) => params.captionsEngine !== 'libass' || params.fontsDir !== undefined, {
+    error:
+      'libass caption burn-in needs fontsDir; pass the fonts directory holding the caption fonts (assets/fonts).',
+    path: ['fontsDir'],
+  });
 
 /**
  * Parsed params of the `encode-final` node kind.
@@ -108,7 +119,9 @@ export interface BuildCaptionBurnArgsOptions {
   inputPath: string;
   /** Output file path (the temp path when called from the node). */
   outputPath: string;
-  /** Parsed encode-final params carrying the ASS path and fonts dir. */
+  /** ASS script path: the `captionsAss` input asset path in `execute`. */
+  assPath: string;
+  /** Parsed encode-final params carrying the fonts dir. */
   params: EncodeFinalParams;
   /** Exact number of frames the output must contain (the input count). */
   frameCount: Frame;
@@ -155,11 +168,11 @@ export function buildCaptionBurnArgs(options: BuildCaptionBurnArgsOptions): stri
   // The cross-field rule is re-checked here because the builder is
   // also called directly by tests and future compiler code, bypassing
   // the zod boundary that `execute` normally parses through.
-  if (params.assPath === undefined || params.assPath === '') {
+  if (options.assPath === '') {
     throw encodeFinalFailure(
       'CR-E3003',
       'Caption burn-in needs the ASS script path, but none was given.',
-      'Pass assPath naming the libass script the captions step produced.',
+      'Wire the libass script the captions step produced to the captionsAss input.',
       { field: 'assPath', captionsEngine: params.captionsEngine },
     );
   }
@@ -179,7 +192,7 @@ export function buildCaptionBurnArgs(options: BuildCaptionBurnArgsOptions): stri
       { expectedFrameCount: Number(options.frameCount) },
     );
   }
-  const burnFilter = subtitlesFilter({ filename: params.assPath, fontsDir: params.fontsDir });
+  const burnFilter = subtitlesFilter({ filename: options.assPath, fontsDir: params.fontsDir });
   const durationSeconds = frameToSeconds(options.frameCount, options.frameRate);
   const args: string[] = [
     '-hide_banner',
@@ -312,7 +325,10 @@ export function createEncodeFinalNode(): NodeKind<EncodeFinalParams, { video: 'v
     kind: 'encode-final',
     version: ENCODE_FINAL_NODE_VERSION,
     params: EncodeFinalParamsSchema,
-    inputs: { video: 'video' },
+    // `captionsAss` is always wired (a dummy asset when the engine
+    // does not burn) because core requires every declared input; see
+    // the module doc. Its hash enters the cache key either way.
+    inputs: { video: 'video', captionsAss: 'captions' },
     outputs: { video: 'video' },
     resources: { heavy: true, memoryMb: ENCODE_FINAL_MEMORY_MB, decoders4k: 1 },
     deterministic: true,
@@ -324,6 +340,17 @@ export function createEncodeFinalNode(): NodeKind<EncodeFinalParams, { video: 'v
           'The encode-final node has no video input.',
           'Connect a video asset to the video input of the encode-final node.',
           { reason: 'missing-input', input: 'video' },
+        );
+      }
+      // A libass burn without its script asset can never caption;
+      // refuse before probing so the wiring error names the port.
+      const captionsAss = ctx.inputs.captionsAss;
+      if (ctx.params.captionsEngine === 'libass' && captionsAss === undefined) {
+        throw encodeFinalFailure(
+          'CR-E2001',
+          'The encode-final node has a libass caption engine but no captionsAss input.',
+          'Connect the ASS script asset to the captionsAss input of the encode-final node, or switch the caption engine away from libass.',
+          { reason: 'missing-input', input: 'captionsAss' },
         );
       }
       const probe = await probeMedia(video.path, { signal: ctx.signal });
@@ -407,16 +434,10 @@ export function createEncodeFinalNode(): NodeKind<EncodeFinalParams, { video: 'v
         );
       }
       if (ctx.params.captionsEngine === 'libass') {
-        // The builder re-checks the pair so a hand-built params object
-        // that bypassed the schema still fails before any encode runs.
-        if (ctx.params.assPath === undefined || ctx.params.assPath === '') {
-          throw encodeFinalFailure(
-            'CR-E3003',
-            'Caption burn-in needs the ASS script path, but none was given.',
-            'Pass assPath naming the libass script the captions step produced.',
-            { field: 'assPath', captionsEngine: ctx.params.captionsEngine },
-          );
-        }
+        // The builder re-checks the fonts dir so a hand-built params
+        // object that bypassed the schema still fails before any
+        // encode runs. The ASS path itself comes from the captionsAss
+        // input checked above, never from params.
         if (ctx.params.fontsDir === undefined || ctx.params.fontsDir === '') {
           throw encodeFinalFailure(
             'CR-E3003',
@@ -440,6 +461,7 @@ export function createEncodeFinalNode(): NodeKind<EncodeFinalParams, { video: 'v
             buildCaptionBurnArgs({
               inputPath: video.path,
               outputPath: burnTempPath,
+              assPath: captionsAss?.path ?? '',
               params: ctx.params,
               frameCount: probe.durationFrames,
               frameRate: rate,
@@ -450,7 +472,9 @@ export function createEncodeFinalNode(): NodeKind<EncodeFinalParams, { video: 'v
           await rename(burnTempPath, captionedPath);
           encodeInputPath = captionedPath;
         }
-        // The delivery preset is the story profile; `encodeMedia`
+        // Both implemented profiles (`story`, `reel`) share the media
+        // delivery encode today; the schema enum above refuses any
+        // other profile before this point. `encodeMedia`
         // writes a temp sibling, verifies the exact frame count and
         // renames, and this node verifies codec, size and audio on
         // top before publishing under `ctx.tmpDir`.
@@ -526,7 +550,12 @@ export function createEncodeFinalNode(): NodeKind<EncodeFinalParams, { video: 'v
             node: 'encode-final',
             kind: 'encode-final',
             kindVersion: ENCODE_FINAL_NODE_VERSION,
-            inputs: [video.key],
+            // The ASS asset joins provenance only when it influenced
+            // the encode (a libass burn); a dummy wire never does.
+            inputs:
+              ctx.params.captionsEngine === 'libass' && captionsAss !== undefined
+                ? [video.key, captionsAss.key]
+                : [video.key],
           },
         },
       };
