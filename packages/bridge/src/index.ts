@@ -14,8 +14,10 @@ export {
 export type { BridgeLogLine, BridgeRequest, BridgeResponse } from './protocol.js';
 export {
   bridgeToolCommand,
+  redactSecretValues,
   runBridgeNode,
   sanitizeToolDetail,
+  sanitizeValue,
   summarizeStderrTail,
 } from './runner.js';
 export type { BridgeCommand, RunBridgeOptions } from './runner.js';

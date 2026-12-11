@@ -313,6 +313,86 @@ describe('runBridgeNode with fake tools', () => {
     );
   });
 
+  it('redacts secrets in structured log lines before forwarding them', async () => {
+    const logs: BridgeLogLine[] = [];
+    const secret = 'supersecretvalue';
+    const command = writeFakeTool('log-secret', {
+      stderrLines: [
+        JSON.stringify({
+          level: 'info',
+          msg: `calling upstream with api_key=${secret}`,
+          detail: { nested: [`token=${secret}`, { authorization: `Bearer ${secret}` }] },
+          other: 'keep-me',
+        }),
+      ],
+      response: {
+        protocol: 1,
+        ok: true,
+        outputs: {},
+        findings: [],
+        tool_version: '9.9.9',
+      },
+    });
+
+    await runBridgeNode(
+      fakeOptions(command, {
+        onLog: (line) => {
+          logs.push(line);
+        },
+      }),
+    );
+
+    expect(JSON.stringify(logs)).not.toContain(secret);
+    expect(logs[0]?.other).toBe('keep-me');
+    expect(JSON.stringify(logs)).toContain('[redacted]');
+  });
+
+  it('redacts secrets in finding messages, nested data and the attached stderr tail', async () => {
+    const secret = 'supersecretvalue';
+    const command = writeFakeTool('finding-secret', {
+      exitCode: 1,
+      stderrLines: [`upstream replied token=${secret}`],
+      response: {
+        protocol: 1,
+        ok: false,
+        outputs: {},
+        findings: [
+          {
+            code: 'CR-E2001',
+            severity: 'error',
+            message: `Upstream refused api_key=${secret}.`,
+            hint: 'Fix the upstream key.',
+            data: { nested: { headers: [`Authorization: Bearer ${secret}`] } },
+          },
+        ],
+        tool_version: '9.9.9',
+      },
+    });
+
+    const response = await runBridgeNode(fakeOptions(command));
+
+    expect(JSON.stringify(response)).not.toContain(secret);
+    expect(response.stderrTail?.join('\n')).not.toContain(secret);
+    expect(JSON.stringify(response.findings)).toContain('[redacted]');
+  });
+
+  it('redacts secrets in crash stderr data and raw stdout snippets', async () => {
+    const secret = 'supersecretvalue';
+    const crash = writeFakeTool('crash-secret', {
+      exitCode: 3,
+      stderrLines: [`failed password=${secret}`],
+    });
+    const crashError = await captureCutroomError(runBridgeNode(fakeOptions(crash)));
+    expect(JSON.stringify(crashError.finding)).not.toContain(secret);
+
+    const badJson = writeFakeTool('bad-json-secret', {
+      stdoutText: `not json password=${secret}\n`,
+    });
+    const jsonError = await captureCutroomError(runBridgeNode(fakeOptions(badJson)));
+    expect(JSON.stringify(jsonError.finding)).not.toContain(secret);
+    expect(jsonError.finding.data?.reason).toBe('invalid-json');
+  });
+
   it('maps a missing executable to CR-E2001', async () => {
     const missing = join(tempDirectory, 'missing-tool-binary');
 
@@ -485,6 +565,20 @@ describe('runBridgeNode with fake tools', () => {
     expect(error.finding.code).toBe('CR-E2001');
     expect(error.finding.data?.reason).toBe('unserializable-request');
     expect(existsSync(markerPath)).toBe(false);
+  });
+
+  it('maps an oversized stdout response to a typed output-too-large error', async () => {
+    const command = writeFakeTool('oversized', {
+      stdoutText: 'x'.repeat(100_000),
+    });
+
+    const error = await captureCutroomError(
+      runBridgeNode(fakeOptions(command, { stdoutMaxBytes: 1024, timeoutMs: 10_000 })),
+    );
+
+    expect(error.finding.code).toBe('CR-E2001');
+    expect(error.finding.data?.reason).toBe('output-too-large');
+    expect(error.finding.data?.limitExceeded).toBe('stdout');
   });
 
   it('passes a memory cap through to the spawn helper', async () => {

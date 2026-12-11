@@ -25,6 +25,23 @@ export interface SpawnCapturedOptions {
   /** Milliseconds before the child is terminated as timed out. */
   timeoutMs: number;
   /**
+   * Maximum stdout bytes retained in memory; a child exceeding it is
+   * terminated and reported through `limitExceeded`. Defaults to
+   * {@link DEFAULT_STDOUT_MAX_BYTES}.
+   */
+  stdoutMaxBytes?: number | undefined;
+  /**
+   * Maximum bytes of one stderr line (complete or still buffering);
+   * exceeding it terminates the child. Defaults to
+   * {@link DEFAULT_STDERR_LINE_MAX_BYTES}.
+   */
+  stderrLineMaxBytes?: number | undefined;
+  /**
+   * Maximum bytes retained in the stderr tail; older lines are
+   * evicted first. Defaults to {@link DEFAULT_STDERR_TAIL_MAX_BYTES}.
+   */
+  stderrTailMaxBytes?: number | undefined;
+  /**
    * Milliseconds between SIGTERM and SIGKILL once termination starts;
    * architecture section 6 fixes this grace at 10 s for bridge tools.
    */
@@ -70,7 +87,35 @@ export interface SpawnOutcome {
   spawnError: string | null;
   /** Cap mechanism actually used, or null when the run was uncapped. */
   capKind: BridgeMemoryCapKind | null;
+  /**
+   * Output bound that ended the run: `stdout` for response bytes over
+   * the cap, `stderr-line` for one oversized stderr line, or null.
+   */
+  limitExceeded: BridgeOutputLimit | null;
 }
+
+/** Which bounded output stream a bridge child exceeded. */
+export type BridgeOutputLimit = 'stdout' | 'stderr-line';
+
+/**
+ * Default maximum stdout response bytes kept in the Node parent. A
+ * bridge response is one JSON object; 8 MiB is generous headroom for
+ * findings-heavy tools while keeping a noisy tool from exhausting
+ * the parent heap (R5b P2 finding 8).
+ */
+export const DEFAULT_STDOUT_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Default maximum bytes in one stderr line before the line is treated
+ * as runaway output: structured log lines are far smaller than this.
+ */
+export const DEFAULT_STDERR_LINE_MAX_BYTES = 64 * 1024;
+
+/**
+ * Default maximum bytes retained in the bounded stderr tail, on top
+ * of the {@link STDERR_TAIL_LINES} line cap.
+ */
+export const DEFAULT_STDERR_TAIL_MAX_BYTES = 256 * 1024;
 
 /**
  * Stderr lines kept for finding data. Matches the tail size P2.02's
@@ -264,13 +309,16 @@ function signalAborted(signal: AbortSignal | undefined): boolean {
  * Runs one process to completion, capturing stdout, streaming stderr
  * lines to the callback and keeping a bounded stderr tail.
  *
- * Termination follows architecture section 6: on timeout or abort the
- * child gets SIGTERM, then SIGKILL after `killGraceMs`. An already
- * aborted signal spawns nothing. A missing executable resolves with
- * `spawnError` set rather than rejecting, because the runner maps every
- * outcome to a finding in one place. A memory cap wraps the command
- * in the detected scope (systemd-run preferred, prlimit fallback);
- * `memoryCap` forces one mechanism for tests and diagnosis.
+ * Termination follows architecture section 6: on timeout, abort or an
+ * exceeded output bound the child's whole process group gets SIGTERM,
+ * then SIGKILL after `killGraceMs`, so descendants behind `uv` cannot
+ * survive (finding 3). Stdout, one stderr line and the retained
+ * stderr tail are each byte-bounded in this parent (finding 8). An
+ * already aborted signal spawns nothing. A missing executable resolves
+ * with `spawnError` set rather than rejecting, because the runner maps
+ * every outcome to a finding in one place. A memory cap wraps the
+ * command in the detected scope (systemd-run preferred, prlimit
+ * fallback); `memoryCap` forces one mechanism for tests and diagnosis.
  *
  * @param command - Executable and arguments to run.
  * @param options - Input, limits, cancellation and the stderr callback.
@@ -290,6 +338,7 @@ export async function spawnCaptured(
       aborted: true,
       spawnError: null,
       capKind: null,
+      limitExceeded: null,
     };
   }
   // The cap wraps the real command: a resident-memory systemd scope
@@ -312,46 +361,105 @@ export async function spawnCaptured(
         aborted: true,
         spawnError: null,
         capKind,
+        limitExceeded: null,
       };
     }
     bounded = buildBridgeCappedCommand(command, options.memoryMb, capKind);
   }
+  // `detached` makes the child a process-group leader, so timeout,
+  // abort and output-limit termination signal the whole group: a
+  // Python or FFmpeg descendant behind `uv` (or under `prlimit`,
+  // which execs in place) shares the group and cannot survive by
+  // holding the stdio pipes open past the deadline (finding 3).
   const child = spawn(bounded.executable, [...bounded.args], {
     stdio: ['pipe', 'pipe', 'pipe'],
+    detached: true,
     ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
     ...(options.env !== undefined ? { env: options.env } : {}),
   });
 
   return new Promise<SpawnOutcome>((resolve) => {
-    let stdout = '';
+    const stdoutMaxBytes = options.stdoutMaxBytes ?? DEFAULT_STDOUT_MAX_BYTES;
+    const stderrLineMaxBytes = options.stderrLineMaxBytes ?? DEFAULT_STDERR_LINE_MAX_BYTES;
+    const stderrTailMaxBytes = options.stderrTailMaxBytes ?? DEFAULT_STDERR_TAIL_MAX_BYTES;
+    const stdoutChunks: Buffer[] = [];
+    let stdoutBytes = 0;
     let stderrBuffer = '';
     const stderrTail: string[] = [];
+    let stderrTailBytes = 0;
     let timedOut = false;
     let aborted = false;
     let spawnError: string | null = null;
+    let limitExceeded: BridgeOutputLimit | null = null;
+    let terminating = false;
     let killTimer: ReturnType<typeof setTimeout> | undefined;
 
     /**
+     * Signals the child's whole process group, falling back to the
+     * direct child when the group is already gone.
+     *
+     * @param signalName - Signal to deliver to the group.
+     */
+    const signalGroup = (signalName: NodeJS.Signals): void => {
+      if (child.pid !== undefined) {
+        try {
+          process.kill(-child.pid, signalName);
+          return;
+        } catch {
+          // The group is gone (the leader already exited); the direct
+          // kill below is a harmless no-op in that case.
+        }
+      }
+      child.kill(signalName);
+    };
+
+    /**
      * Records one stderr line in the bounded tail and forwards it.
+     * Both the line count and the retained byte total are capped by
+     * evicting the oldest lines, so a chatty tool cannot grow the
+     * parent's memory without bound (finding 8).
      *
      * @param line - One complete stderr line without its newline.
      */
     const recordStderrLine = (line: string): void => {
       stderrTail.push(line);
-      if (stderrTail.length > STDERR_TAIL_LINES) {
-        stderrTail.shift();
+      stderrTailBytes += Buffer.byteLength(line, 'utf8') + 1;
+      while (
+        stderrTail.length > STDERR_TAIL_LINES ||
+        (stderrTailBytes > stderrTailMaxBytes && stderrTail.length > 1)
+      ) {
+        const evicted = stderrTail.shift();
+        if (evicted === undefined) {
+          break;
+        }
+        stderrTailBytes -= Buffer.byteLength(evicted, 'utf8') + 1;
       }
       options.onStderrLine(line);
     };
 
     /**
      * Starts the SIGTERM grace window, then escalates to SIGKILL.
+     * Runs once: timeout, abort and limit termination all funnel here.
      */
     const terminate = (): void => {
-      child.kill('SIGTERM');
+      if (terminating) {
+        return;
+      }
+      terminating = true;
+      signalGroup('SIGTERM');
       killTimer = setTimeout(() => {
-        child.kill('SIGKILL');
+        signalGroup('SIGKILL');
       }, options.killGraceMs);
+    };
+
+    /**
+     * Notes the first exceeded output bound and terminates the run.
+     *
+     * @param limit - Bound that was exceeded.
+     */
+    const exceedLimit = (limit: BridgeOutputLimit): void => {
+      limitExceeded ??= limit;
+      terminate();
     };
 
     const timeoutTimer = setTimeout(() => {
@@ -366,15 +474,38 @@ export async function spawnCaptured(
     options.signal?.addEventListener('abort', onAbort, { once: true });
 
     child.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString('utf8');
+      if (limitExceeded !== null) {
+        return;
+      }
+      if (stdoutBytes + chunk.length > stdoutMaxBytes) {
+        const room = Math.max(0, stdoutMaxBytes - stdoutBytes);
+        if (room > 0) {
+          stdoutChunks.push(chunk.subarray(0, room));
+          stdoutBytes += room;
+        }
+        exceedLimit('stdout');
+        return;
+      }
+      stdoutChunks.push(chunk);
+      stdoutBytes += chunk.length;
     });
     child.stderr.on('data', (chunk: Buffer) => {
       stderrBuffer += chunk.toString('utf8');
       let newlineIndex = stderrBuffer.indexOf('\n');
       while (newlineIndex !== -1) {
-        recordStderrLine(stderrBuffer.slice(0, newlineIndex));
+        const line = stderrBuffer.slice(0, newlineIndex);
+        if (Buffer.byteLength(line, 'utf8') > stderrLineMaxBytes) {
+          exceedLimit('stderr-line');
+        }
+        recordStderrLine(line);
         stderrBuffer = stderrBuffer.slice(newlineIndex + 1);
         newlineIndex = stderrBuffer.indexOf('\n');
+      }
+      // A still-buffering line is bounded too: without this check a
+      // tool that never writes a newline grows the parent without cap.
+      if (Buffer.byteLength(stderrBuffer, 'utf8') > stderrLineMaxBytes) {
+        exceedLimit('stderr-line');
+        stderrBuffer = '';
       }
     });
     // A tool can exit before reading stdin; that EPIPE must not crash
@@ -391,18 +522,22 @@ export async function spawnCaptured(
         clearTimeout(killTimer);
       }
       options.signal?.removeEventListener('abort', onAbort);
+      // Detached children that somehow outlive the leader in the
+      // group must not hold the runner waiting: a close with a limit
+      // or timeout already escalated, and any survivors got SIGKILL.
       if (stderrBuffer.length > 0) {
         recordStderrLine(stderrBuffer);
       }
       resolve({
         exitCode,
         signal,
-        stdout,
+        stdout: Buffer.concat(stdoutChunks).toString('utf8'),
         stderrTail: [...stderrTail],
         timedOut,
         aborted,
         spawnError,
         capKind,
+        limitExceeded,
       });
     });
   });
