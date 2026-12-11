@@ -77,6 +77,41 @@ def _raising_handler(params: _EchoParams, request: BridgeRequest) -> _EchoResult
     raise RuntimeError("handler exploded")
 
 
+@node("test-secret-finding", _EchoParams, _EchoResult, tool_version="3.2.1")
+def _secret_finding_handler(params: _EchoParams, request: BridgeRequest) -> _EchoResult:
+    """Return a finding carrying a credential in message and nested data.
+
+    Args:
+        params: Validated params for the test operation.
+        request: The full bridge request the handler ran under.
+
+    Returns:
+        A result whose single finding echoes a secret-shaped value.
+    """
+    finding = Finding(
+        code="CR-E2001",
+        severity=Severity.ERROR,
+        message="Upstream refused api_key=supersecretvalue.",
+        hint="Fix the upstream key.",
+        data={"nested": {"headers": ["Authorization: Bearer supersecretvalue"]}},
+    )
+    return _EchoResult(outputs={}, findings=[finding])
+
+
+@node("test-secret-raises", _EchoParams, _EchoResult, tool_version="3.2.1")
+def _secret_raising_handler(params: _EchoParams, request: BridgeRequest) -> _EchoResult:
+    """Raise with a credential inside the exception text.
+
+    Args:
+        params: Validated params for the test operation.
+        request: The full bridge request the handler ran under.
+
+    Raises:
+        RuntimeError: Always, carrying a secret-shaped value.
+    """
+    raise RuntimeError("upstream failed password=supersecretvalue")
+
+
 def _request_payload(operation: str, params: dict[str, Any]) -> dict[str, Any]:
     """Build one bridge request payload for the dispatcher tests.
 
@@ -173,6 +208,37 @@ def test_run_handler_exception_becomes_an_error_response_and_a_log_line() -> Non
     assert log_record["level"] == "error"
     assert log_record["operation"] == "test-raises"
     assert "handler exploded" in log_record["msg"]
+
+
+def test_run_finding_secrets_are_redacted_at_the_boundary() -> None:
+    """Scrub finding messages and nested data before they hit the wire."""
+    code, response, stderr_text = _dispatch(
+        "test-secret-finding", _request_payload("test-secret-finding", {"text": "hello"})
+    )
+
+    assert code == 1
+    assert response is not None
+    assert "supersecretvalue" not in response.model_dump_json()
+    assert "supersecretvalue" not in stderr_text
+    assert "[redacted]" in response.findings[0].message
+    assert response.findings[0].data == {
+        "nested": {"headers": ["Authorization: Bearer [redacted]"]}
+    }
+
+
+def test_run_exception_secrets_are_redacted_in_response_and_log() -> None:
+    """Scrub exception text in the finding, its data and the log line."""
+    code, response, stderr_text = _dispatch(
+        "test-secret-raises", _request_payload("test-secret-raises", {"text": "hello"})
+    )
+
+    assert code == 1
+    assert response is not None
+    assert "supersecretvalue" not in response.model_dump_json()
+    assert "supersecretvalue" not in stderr_text
+    assert "[redacted]" in response.findings[0].message
+    assert response.findings[0].data == {"error": "upstream failed password=[redacted]"}
+    assert "[redacted]" in json.loads(stderr_text)["msg"]
 
 
 def test_run_invalid_params_exit_one_with_validation_details() -> None:
