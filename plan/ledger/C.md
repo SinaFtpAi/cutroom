@@ -18,3 +18,4 @@ Formats:
 - 2026-12-11T19:09+0330 FIX P5.01 round=1 sent=see logs/P5.01.log
 - 2026-12-11T19:10+0330 PARK P5.01 reason=3 fix rounds without approve+green ruling=root
 - 2026-12-11T20:54+0330 REVIEW P5.01 verdict=approve findings=12 file=ember/logs/review-P5.01-r0.md
+- 2026-12-11T21:00+0330 DONE P5.01 merge=7b88f49 tests="COVERAGE_ENFORCE=1 BRIDGE_COVERAGE_ENFORCE=1 bash scripts/ci.sh" -> pass (root-verified, Ember tree)
