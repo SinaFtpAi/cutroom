@@ -31,3 +31,5 @@ Formats:
 - 2026-12-11T23:43+0330 FIX P5.11 round=2 sent=see logs/P5.11.log
 - 2026-12-12T00:14+0330 REVIEW P5.11 verdict=changes findings=6 file=ember/logs/review-P5.11-r2.md
 - 2026-12-12T00:14+0330 FIX P5.11 round=3 sent=see logs/P5.11.log
+- 2026-12-12T20:59+0330 Ruling LC-1: P5.11 delivers 20 authored vertical starter blocks under blocks/starter/** (scope waiver for NOTICE, packages/graphics/test/starter-*.ts, packages/cli/test/blocks.test.ts, blocks/starter/**); formal R-19 ratification in integration/plan/decisions.md at gate.
+- 2026-12-12T20:59+0330 DONE P5.11 merge=3eee052 tests="COVERAGE_ENFORCE=1 BRIDGE_COVERAGE_ENFORCE=1 bash scripts/ci.sh" -> pass (root-verified, Ember tree)
