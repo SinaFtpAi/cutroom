@@ -31,7 +31,7 @@ read whole diffs: leads and workers do the work; you check results by running co
    `phase-<N>`, push the tag. Fail: write the failures as new tasks or fix rounds for the owning lanes and continue.
    If Codex has quota (`usage.py`), also run a read-only Codex review of the phase diff with `prompts/lane-reviewer.md`.
 5. **Plan changes:** apply accepted proposals to `plan/tasks/P<N>.md` and log a ruling in `decisions.md`.
-6. **End:** after P9's gate, run `testing.md` §8 yourself and write the morning report
+6. **End:** after P14's gate, run `testing.md` §8 yourself and write the morning report
    (`templates/morning-report.md`) to `plan/reports/morning-<date>.md`; push; update STATUS.md; close every pane you
    opened; remove merged worktrees with `python3 -I scripts/worktree.py done cutroom <branch>`.
 

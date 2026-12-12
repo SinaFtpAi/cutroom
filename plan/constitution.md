@@ -13,8 +13,8 @@ then it lands in the Cutroom repo with tests, never in a reel folder.
 
 ## C2. One pipeline
 
-Sina's reels and the company's creators use the same engine, the same commands and the same quality gates.
-Differences between creators live only in presets.
+Every creator on every instance uses the same engine, the same commands and the same quality gates. Differences
+between creators live only in presets, playbooks and block packs.
 *Why: two pipelines drift; every fix must reach every creator.*
 
 ## C3. Deterministic and frame-exact
@@ -37,7 +37,7 @@ behind: outputs are written to a temp path and renamed on success.
 
 Every task follows test-first: write the failing test, watch it fail for the right reason, write the code, watch it
 pass. Nothing is "done" on a worker's word: the lead runs the checks itself, and the phase gate runs real-world
-tests on Sina's real footage. A failing check is fixed, never skipped, loosened, marked expected-fail or deleted.
+tests on the maintainer's real footage. A failing check is fixed, never skipped, loosened, marked expected-fail or deleted.
 *Why: the main documented failure of agent teams is trusting a claim instead of a test.*
 
 ## C6. Licences
@@ -58,20 +58,29 @@ renders, audio masters, model weights and caches are never committed; fixtures a
 their SHA-256. A file over 5 MB never enters git.
 *Why: the repo is pushed after every task.*
 
-## C8. Persian is first-class
+## C8. Persian and right-to-left text are first-class
 
-User-visible text follows Persian typography: correct ZWNJ (نیم‌فاصله), Persian digits where the creator preset says
-so, no thousands separator inside Persian numbers (it renders reversed), mixed Latin runs isolated as one LTR run, and
-**never an em dash or en dash** in any user-visible text. Every caption and text path has golden tests with Persian
-and mixed text. Developer text (code, comments, logs, errors, docs) is English.
+Cutroom works in any language its transcription engines support, and Persian with right-to-left layout is a
+first-class case, never an afterthought. Persian user-visible text follows Persian typography: correct ZWNJ
+(نیم‌فاصله), Persian digits where the creator preset says so, no thousands separator inside Persian numbers (it
+renders reversed), mixed Latin runs isolated as one LTR run, and no em dash or en dash in caption and card text when
+the preset's text rules ban them (built as a global rule in P5; P14.08 turns it into a preset key that is on by
+default for Persian). Every caption and text path has golden tests with Persian, mixed and English text. The app is
+translated into English and Persian with RTL layout (P10). Developer text (code, comments, logs, errors, docs) is
+English.
 *Why: Persian bidi bugs were the most repeated caption lesson in Studio.*
 
-## C9. Small, kind to the machine
+## C9. Small, kind to the machine, CPU first
 
 The run computer is shared: no command may decode more than one 4K stream at a time unless the node declares it;
-heavy work takes the heavy lock; every test and render runs under a memory cap; GPU use takes the GPU lock and has a
-CPU fallback. Caches have a size limit and a prune command.
-*Why: an uncapped job took the machine down on 2026-12-06; a 30-input still sheet used 16.9 GB on 2026-11-03.*
+heavy work takes the heavy lock; every test and render runs under a memory cap; GPU use takes the GPU lock. Every
+node has a CPU path that meets its time budget on the factory server (`factory.md` §8); a GPU only makes it faster,
+never makes it possible. Analysis runs on proxies, and matte, depth and segment run only on the frame ranges a cue
+needs. On a shared machine every Cutroom process stays inside its resource slice, and the scheduler stops claiming heavy
+and background work while the host is under pressure (`factory.md` §4a). Caches have a size limit and
+a prune command.
+*Why: an uncapped job took the machine down on 2026-12-06; a 30-input still sheet used 16.9 GB on 2026-11-03;
+Studio lost its GPU on 2026-12-10, and many teams have no GPU (D-21).*
 
 ## C10. Kit rules apply
 
@@ -95,3 +104,61 @@ The run never waits on a human except for:
    posting anything);
 4. a plan so broken that every way forward is a guess.
 Everything else is decided by a ruling (`orchestration.md` → Rulings) and the run continues.
+
+## C13. A person approves every station
+
+In the factory (`factory.md` §3), no station's result moves to the next station, and nothing is published, until a
+person with the approver role approves it in the app. Agents draft, revise and check; they never approve. Approving
+must stay cheap: one click, or notes on time ranges in plain words; a person never has to edit a file or name a
+technical setting. Auto-approve exists only as a per-station, per-format switch that an instance's owner turns on;
+it is off everywhere until then.
+*Why: Sina wants the factory to run on its own and still approve every step (2026-12-12).*
+
+## C14. The factory learns only through tested proposals
+
+Format knowledge (presets, playbooks, golden sets, station skills, the judge rubric) changes only through a
+proposal that carries its evidence (feedback event ids) and its replay-test numbers (`factory.md` §6), and only on
+the instance owner's yes. Engine code changes only through the normal Cutroom development flow with review and a regression test
+(`factory.md` §7). No agent on a production server edits Cutroom code, a preset, a playbook or a skill directly.
+*Why: a loop that changes itself without a test drifts; every change must be measurable and reversible.*
+
+## C15. Improvement data stays on the server
+
+Feedback events, issues, proposals, evaluations, judge scores, usage and metrics live in the instance's own database
+and, in standalone mode, in the workspace's `.cutroom/` files. Cutroom never sends them to a third-party telemetry,
+error-tracking or analytics service. Content goes to a model provider only as an agent's or the judge's working
+input, through the accounts the instance's owner configured. Every bundled tool's telemetry, feedback, usage and
+publish features (HyperFrames included) are switched off in every call Cutroom makes, and `cutroom doctor` checks it.
+*Why: an instance's footage, notes and taste are its main asset (2026-12-12).*
+
+## C16. The server is a live system
+
+A production `cutroom serve` and its database are live systems, and the database may sit on shared
+infrastructure. Deploying a new Cutroom version, running a database migration, changing its units, or restoring a
+backup happens only when the instance's owner asks (for Studio: Sina, kit `rules/global/safety.md`). Database
+migrations are forward-only and tested on a copy first. The build run never touches a production server.
+*Why: the factory holds every reel in progress and runs day and night.*
+
+## C17. Generic first
+
+Cutroom is a generic product that anyone could self-host and that may be published. Nothing in its code, built-in
+blocks, base presets, examples, skills, docs, app or defaults names a person, a company, a creator, a host, a
+database instance, a storage provider or a private path, or assumes one language: people, taste, servers, storage,
+branding and language defaults are configuration, data or extensions. Company-specific work goes to an instance repo
+(Studio, `studio.md`), built only after Cutroom's P14 gate. The app ships English and Persian with right-to-left
+support built in, and any instance picks its default. A CI check (P14.08) fails on banned names and private paths
+outside `plan/`, `tests/fixtures/` manifests and the maintainer's real-footage suite.
+*Why: Sina may publish Cutroom, and it must be easy for others to use (2026-12-12).*
+
+## C18. Structure is guarded (Sina's most important rule)
+
+Cutroom's and Studio's structure must stay organised and scalable for years: every package, folder, table, public
+interface and extension has one clear home and one owner, and growth adds new homes instead of stretching old ones.
+Structure is checked by machines on every commit, not kept by good intentions (`architecture.md` §20, P7.11): the
+structure map, package boundaries and direction, no cycles, no deep imports, no dumping-ground folders, size budgets,
+no dead code, and versioned public surfaces. A structural change (new package, top-level folder, dependency edge,
+extension point, table or public interface) lands only with an ADR and the structure map updated in the same commit.
+A fix that would bend the structure is done properly or parked with a ruling; never a shortcut "for now". When speed
+or convenience conflicts with structure, structure wins.
+*Why: Sina, 2026-12-13: "the structure must be extremely organised and scalable and in the long run must not be
+ruined".*
