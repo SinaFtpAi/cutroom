@@ -185,7 +185,27 @@
           cardElement.style.transform = 'translateY(' + String((1 - enterProgress) * 28) + 'px)';
         }
       }
+      // Bidi isolation for embedded Latin runs (Codex R2 finding 6):
+      // isolating the whole bound element is not enough when mixed
+      // Persian text carries a Latin run, so each run is wrapped in
+      // Unicode FSI/PDI marks (U+2068/U+2069) at seek time. Existing
+      // marks are stripped first, so repeated seeks never
+      // double-wrap. A <bdi> or <span> wrapper cannot be used here
+      // because HyperFrames lint treats it as a timeline element
+      // that needs a sub-composition.
+      function isolateLatinRuns(text) {
+        return String(text)
+          .replace(/[\u2068\u2069]/g, '')
+          .replace(/[A-Za-z][A-Za-z0-9._%+\/-]*/g, '\u2068$&\u2069');
+      }
+      function isolateBoundTextRuns() {
+        const boundElements = document.querySelectorAll('[data-var-text]');
+        boundElements.forEach((element) => {
+          element.textContent = isolateLatinRuns(element.textContent ?? '');
+        });
+      }
       function applySeek(timeSeconds) {
+        isolateBoundTextRuns();
         applyCardEntrance(timeSeconds);
         document.querySelectorAll('.spark-bar').forEach((element, index) => {
           const sparkProgress = progressAt(timeSeconds, 0.4 + index * 0.12, 0.7);

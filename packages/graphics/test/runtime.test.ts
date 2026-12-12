@@ -308,6 +308,31 @@ describe('spring', () => {
     expect(caught.finding.hint).toContain('damping');
   });
 
+  it('accepts exact durations just below, at, and just above critical damping', () => {
+    // Regression (Codex R2 finding 4): stiffness 0.25 with mass 1 is
+    // critically damped at damping 1; the old settle envelope divided
+    // by the damped frequency, so samples either side of critical
+    // (and the exact-critical branch) reported settle times beyond
+    // the 30s cap even though position and velocity had settled.
+    for (const damping of [0.999999999, 1, 1.000000001]) {
+      expect(
+        spring({ frame: 24, fps: 30, stiffness: 0.25, damping, mass: 1, durationInFrames: 24 }),
+        `damping ${String(damping)} at endpoint`,
+      ).toBe(1);
+      const midValue = spring({
+        frame: 12,
+        fps: 30,
+        stiffness: 0.25,
+        damping,
+        mass: 1,
+        durationInFrames: 24,
+      });
+      expect(Number.isFinite(midValue), `damping ${String(damping)} mid`).toBe(true);
+      expect(midValue, `damping ${String(damping)} mid`).toBeGreaterThan(0);
+      expect(midValue, `damping ${String(damping)} mid`).toBeLessThan(1);
+    }
+  });
+
   it('stays stable at a low frame rate and returns the exact endpoint', () => {
     // Regression (P5.01/P5.02 review finding 5): the integrator stepped
     // once per output frame, so at 12 fps `smooth` and `snappy`

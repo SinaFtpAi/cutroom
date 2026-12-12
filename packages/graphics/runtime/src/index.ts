@@ -1114,52 +1114,98 @@ function springNormalizedAtSeconds(physics: SpringPreset, seconds: number): numb
  * A conservative settle time in seconds for one spring: the first
  * instant by which an analytic envelope bounds both the position
  * error and the velocity inside the settle tolerances (and therefore
- * stays there, since every envelope decays monotonically). Each
- * damping regime contributes its own envelope coefficients and decay
- * rate; undamped physics (zero damping) never settles and yields
- * Infinity, so exact-duration scaling can refuse it. The bound is
- * frame-rate independent, unlike a stepped simulation.
+ * stays there, since every envelope decays monotonically past its
+ * peak). One envelope pair covers every damping regime with
+ * coefficients that stay finite at critical damping; undamped
+ * physics (zero damping) never settles and yields Infinity, so
+ * exact-duration scaling can refuse it. The bound is frame-rate
+ * independent, unlike a stepped simulation.
  *
  * @param physics - Spring physics triple.
  * @returns Seconds until settled by the envelope, or Infinity.
  */
+function envelopeSettleSeconds(
+  envelope: (seconds: number) => number,
+  peakSeconds: number,
+  tolerance: number,
+  decayRate: number,
+): number {
+  if (envelope(peakSeconds) <= tolerance) {
+    return 0;
+  }
+  let lower = peakSeconds;
+  let upper = peakSeconds + 1 / decayRate;
+  let expansions = 0;
+  while (envelope(upper) > tolerance && expansions < 200 && upper < 1e9) {
+    lower = upper;
+    upper = upper * 2 + 1 / decayRate;
+    expansions += 1;
+  }
+  if (envelope(upper) > tolerance) {
+    return upper;
+  }
+  for (let iteration = 0; iteration < 80; iteration += 1) {
+    const midpoint = (lower + upper) / 2;
+    if (envelope(midpoint) <= tolerance) {
+      upper = midpoint;
+    } else {
+      lower = midpoint;
+    }
+  }
+  return upper;
+}
+
 function springSettleSeconds(physics: SpringPreset): number {
   const omega0 = Math.sqrt(physics.stiffness / physics.mass);
   const zeta = physics.damping / (2 * Math.sqrt(physics.stiffness * physics.mass));
-  let positionCoefficient: number;
-  let velocityCoefficient: number;
+  // One envelope pair for every damping regime (Codex R2 finding 4):
+  // position error stays under `(1 + C*t) * exp(-lambda*t)` and
+  // velocity under `omega0^2 * t * exp(-lambda*t)`, where lambda is
+  // the slowest decay rate and C the polynomial coefficient. The
+  // underdamped bounds follow from |sin(beta*t)| <= beta*t, the
+  // overdamped ones from the same inequality applied to the gap
+  // between the slow and fast roots, and critical damping is the
+  // common limit. Unlike coefficients that divide by the damped
+  // frequency or by the root gap, C and lambda stay finite as zeta
+  // approaches 1 from either side, so near-critical springs keep a
+  // finite, tight settle bound.
   let decayRate: number;
+  let polynomialCoefficient: number;
   if (zeta < 1) {
     const alpha = zeta * omega0;
     if (alpha <= 0) {
       return Number.POSITIVE_INFINITY;
     }
-    const beta = omega0 * Math.sqrt(1 - zeta * zeta);
-    positionCoefficient = Math.sqrt(1 + (alpha / beta) * (alpha / beta));
-    velocityCoefficient = (omega0 * omega0) / beta;
     decayRate = alpha;
+    polynomialCoefficient = alpha;
   } else if (zeta > 1) {
     const alpha = zeta * omega0;
     const discriminant = omega0 * Math.sqrt(zeta * zeta - 1);
-    const slowRoot = -alpha + discriminant;
-    const fastRoot = -alpha - discriminant;
-    const slowCoefficient = fastRoot / (slowRoot - fastRoot);
-    const fastCoefficient = -slowRoot / (slowRoot - fastRoot);
-    positionCoefficient = Math.abs(slowCoefficient) + Math.abs(fastCoefficient);
-    velocityCoefficient =
-      Math.abs(slowCoefficient * slowRoot) + Math.abs(fastCoefficient * fastRoot);
-    decayRate = -slowRoot;
+    decayRate = alpha - discriminant;
+    polynomialCoefficient = alpha + discriminant;
   } else {
-    // Critically damped: (1 + w*t) and w^2*t envelopes both fit under
-    // twice their zero-time scale decaying at half the natural rate.
-    positionCoefficient = 2;
-    velocityCoefficient = 2 * omega0;
-    decayRate = omega0 / 2;
+    decayRate = omega0;
+    polynomialCoefficient = omega0;
   }
-  const positionSeconds =
-    Math.log(positionCoefficient / SPRING_SETTLE_POSITION_TOLERANCE) / decayRate;
-  const velocitySeconds =
-    Math.log(velocityCoefficient / SPRING_SETTLE_VELOCITY_TOLERANCE) / decayRate;
+  if (!(decayRate > 0) || !Number.isFinite(decayRate)) {
+    return Number.POSITIVE_INFINITY;
+  }
+  const positionPeak =
+    polynomialCoefficient > decayRate
+      ? (polynomialCoefficient - decayRate) / (decayRate * polynomialCoefficient)
+      : 0;
+  const positionSeconds = envelopeSettleSeconds(
+    (seconds) => (1 + polynomialCoefficient * seconds) * Math.exp(-decayRate * seconds),
+    positionPeak,
+    SPRING_SETTLE_POSITION_TOLERANCE,
+    decayRate,
+  );
+  const velocitySeconds = envelopeSettleSeconds(
+    (seconds) => omega0 * omega0 * seconds * Math.exp(-decayRate * seconds),
+    1 / decayRate,
+    SPRING_SETTLE_VELOCITY_TOLERANCE,
+    decayRate,
+  );
   return Math.max(0, positionSeconds, velocitySeconds);
 }
 

@@ -572,6 +572,42 @@ describe('lintBlock', () => {
     });
   });
 
+  it('resolves a script beside a compositions/ composition before the block root', async () => {
+    // Regression (Codex R2 finding 3): registry compositions live
+    // under compositions/, and HyperFrames resolves a relative
+    // script src beside the composition HTML first. Checking the
+    // block root first (and silently skipping a miss there) missed
+    // the sibling script entirely; a clean decoy at the root must
+    // not shadow the offending sibling.
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const blockDir = join(workspaceDir, 'registry/lt-clean-bar');
+      const compositionsDir = join(blockDir, 'compositions');
+      mkdirSync(compositionsDir, { recursive: true });
+      const manifest = {
+        ...scaffoldBlockManifest('registry/lt-clean-bar'),
+        composition: 'compositions/lt-clean-bar.html',
+      };
+      writeFileSync(join(blockDir, 'block.yaml'), stringifyYamlValue(manifest), 'utf8');
+      const composition = TITLE_COMPOSITION.replace(
+        '</body>',
+        '<script src="motion.js"></script>\n</body>',
+      );
+      writeFileSync(join(compositionsDir, 'lt-clean-bar.html'), composition, 'utf8');
+      writeFileSync(join(compositionsDir, 'motion.js'), 'const jitter = Math.random();\n', 'utf8');
+      writeFileSync(join(blockDir, 'motion.js'), 'const frame = 1;\n', 'utf8');
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      const findings = await lintBlock(block);
+      const randomFinding = findings.find(
+        (item) => item.code === 'CR-E6102' && item.message.includes('Math.random'),
+      );
+      expect(randomFinding?.location?.file?.endsWith(join('compositions', 'motion.js'))).toBe(true);
+    });
+  });
+
   it('reports a manifest variable missing from declarations when access is dynamic', async () => {
     await withTempDir(async (directory) => {
       const workspaceDir = join(directory, 'ws-blocks');
@@ -1366,7 +1402,13 @@ describe('scaffold and add failure paths', () => {
     });
   });
 
-  it('keeps an installed block.yaml instead of overwriting it', async () => {
+  it('removes staging when the adder installs its own block.yaml, so a retry can succeed', async () => {
+    // Regression (Codex R2 finding 1): a late manifest failure used
+    // to publish the staging folder and then return an error, so the
+    // next add refused the destination even though no usable
+    // manifest had been generated. The staging folder is removed on
+    // every failure and nothing is published before the generated
+    // manifest is ready.
     await withTempDir(async (directory) => {
       const workspaceDir = join(directory, 'ws-blocks');
       const adder: RegistryAdder = (name, targetDir) => {
@@ -1381,8 +1423,76 @@ describe('scaffold and add failure paths', () => {
       if (!result.ok) {
         expect(result.findings[0]?.message).toContain('already installed a block.yaml');
       }
-      // The installed folder stays for the agent to inspect and complete.
-      expect(existsSync(join(workspaceDir, 'registry', 'lt-clean-bar', 'block.yaml'))).toBe(true);
+      const blockDir = join(workspaceDir, 'registry', 'lt-clean-bar');
+      expect(existsSync(blockDir)).toBe(false);
+      expect(readdirSync(join(workspaceDir, 'registry'))).toEqual([]);
+      // A retry with a well-behaved adder installs cleanly.
+      const retryAdder: RegistryAdder = (name, targetDir) => {
+        const compositionsDir = join(targetDir, 'compositions');
+        mkdirSync(compositionsDir, { recursive: true });
+        writeFileSync(join(compositionsDir, `${name}.html`), TITLE_COMPOSITION, 'utf8');
+        return Promise.resolve({ status: 'added' });
+      };
+      const retry = await addRegistryBlock(workspaceDir, 'lt-clean-bar', retryAdder);
+      expect(retry.ok).toBe(true);
+      expect(existsSync(join(blockDir, 'block.yaml'))).toBe(true);
+    });
+  });
+
+  it('removes staging after a late composition-read failure, so a retry can succeed', async () => {
+    // Regression (Codex R2 finding 1): the composition-read failure
+    // after a successful install published the staging folder before
+    // returning its error, blocking every retry.
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const unreadableAdder: RegistryAdder = (name, targetDir) => {
+        // A directory where the composition file should be makes the
+        // post-install read fail (EISDIR).
+        mkdirSync(join(targetDir, 'compositions', `${name}.html`), { recursive: true });
+        return Promise.resolve({ status: 'added' });
+      };
+      const result = await addRegistryBlock(workspaceDir, 'lt-clean-bar', unreadableAdder);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.findings[0]?.message).toContain('Cannot read installed composition');
+      }
+      expect(existsSync(join(workspaceDir, 'registry', 'lt-clean-bar'))).toBe(false);
+      expect(readdirSync(join(workspaceDir, 'registry'))).toEqual([]);
+      const retryAdder: RegistryAdder = (name, targetDir) => {
+        const compositionsDir = join(targetDir, 'compositions');
+        mkdirSync(compositionsDir, { recursive: true });
+        writeFileSync(join(compositionsDir, `${name}.html`), TITLE_COMPOSITION, 'utf8');
+        return Promise.resolve({ status: 'added' });
+      };
+      const retry = await addRegistryBlock(workspaceDir, 'lt-clean-bar', retryAdder);
+      expect(retry.ok).toBe(true);
+    });
+  });
+
+  it('preserves a destination folder created after the existence check', async () => {
+    // Regression (Codex R2 finding 1): renaming the staging folder
+    // onto an existing empty destination replaces that folder on
+    // POSIX, so a destination created after this call's existence
+    // check (even an empty one) must survive untouched.
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const destinationDir = join(workspaceDir, 'registry', 'lt-clean-bar');
+      const adder: RegistryAdder = (name, targetDir) => {
+        const compositionsDir = join(targetDir, 'compositions');
+        mkdirSync(compositionsDir, { recursive: true });
+        writeFileSync(join(compositionsDir, `${name}.html`), TITLE_COMPOSITION, 'utf8');
+        // A concurrent creator claims the destination (empty) after
+        // this call's existence check but before publish.
+        mkdirSync(destinationDir, { recursive: true });
+        return Promise.resolve({ status: 'added' });
+      };
+      const result = await addRegistryBlock(workspaceDir, 'lt-clean-bar', adder);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.findings[0]?.message).toContain('already exists');
+      }
+      expect(readdirSync(destinationDir)).toEqual([]);
+      expect(readdirSync(join(workspaceDir, 'registry'))).toEqual(['lt-clean-bar']);
     });
   });
 });

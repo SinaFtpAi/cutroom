@@ -32,6 +32,8 @@ import type {
   CutroomRuntimeHelpers,
 } from '../runtime/src/index.js';
 
+import { withHeavyProcessGuards } from './support.js';
+
 /** Repository root, resolved from this test file (`packages/graphics/test/`). */
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -428,7 +430,7 @@ describe('installCutroomRuntime', () => {
 });
 
 describe('HyperFrames hf-seek bridge (integration)', () => {
-  it('drives the Cutroom frame through real HyperFrames seeks, forward, backward, and repeated', () => {
+  it('drives the Cutroom frame through real HyperFrames seeks, forward, backward, and repeated', async () => {
     // Integration regression for the same finding: a layer-page
     // composition that only registers a dummy timeline (HyperFrames
     // owns seeking) and draws from the runtime frame must follow
@@ -484,23 +486,30 @@ describe('HyperFrames hf-seek bridge (integration)', () => {
         'utf8',
       );
       const outDir = join(workDir, 'snapshots');
-      execFileSync(
-        'pnpm',
-        [
-          '--filter',
-          '@cutroom/render',
-          'exec',
-          'hyperframes',
-          'snapshot',
-          compositionDir,
-          '--at',
-          '1,2,1,2',
-          '--no-end',
-          '--out',
-          outDir,
-        ],
-        { cwd: repoRoot, stdio: 'pipe', timeout: 180_000 },
-      );
+      // Codex R2 finding 7: a real browser launch goes through the
+      // heavy lock and the memory-capped runner (`--no-browser-gpu`
+      // pins the CPU/SwiftShader browser configuration) instead of a
+      // direct spawn that bypasses Cutroom's machine guards.
+      await withHeavyProcessGuards(async (runGuarded) => {
+        await runGuarded(
+          'pnpm',
+          [
+            '--filter',
+            '@cutroom/render',
+            'exec',
+            'hyperframes',
+            'snapshot',
+            compositionDir,
+            '--at',
+            '1,2,1,2',
+            '--no-end',
+            '--out',
+            outDir,
+            '--no-browser-gpu',
+          ],
+          { cwd: repoRoot, timeoutMs: 180_000 },
+        );
+      });
       const digestOf = (fileName: string): string =>
         createHash('sha256')
           .update(readFileSync(join(outDir, fileName)))

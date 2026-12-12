@@ -7,6 +7,7 @@ import {
   readdirSync,
   realpathSync,
   renameSync,
+  rmdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -714,8 +715,19 @@ export async function lintBlock(
       );
       continue;
     }
-    const scriptPath = resolve(block.directory, externalScript.src);
-    if (!isPathInsideCanonicalRoot(canonicalPathOf(block.directory), canonicalPathOf(scriptPath))) {
+    // HyperFrames resolves a relative script src beside the
+    // composition HTML first, then the block root (Codex R2 finding
+    // 3): registry compositions live under compositions/, so the
+    // sibling script wins over any same-named file at the root. The
+    // actual target is canonicalised before the containment check
+    // and before reading, so a symlink escape is judged on the file
+    // that would really run.
+    const besideCompositionPath = resolve(dirname(compositionFile), externalScript.src);
+    const rootPath = resolve(block.directory, externalScript.src);
+    const scriptPath = canonicalPathOf(
+      existsSync(besideCompositionPath) ? besideCompositionPath : rootPath,
+    );
+    if (!isPathInsideCanonicalRoot(canonicalPathOf(block.directory), scriptPath)) {
       findings.push(
         finding(INVALID_VALUE_CODE, {
           message: `Composition for block '${block.name}' references script '${externalScript.src}' outside its block folder.`,
@@ -876,6 +888,40 @@ function writeFileAtomic(filePath: string, text: string): void {
 }
 
 /**
+ * Publishes one staging directory at its destination with a
+ * no-replace claim (Codex R2 finding 1): `mkdir` on the destination
+ * is the atomic claim, so a destination created after the caller's
+ * existence check, even an empty folder, is preserved untouched
+ * (a plain rename onto an empty folder would silently replace it).
+ * Only when this call wins the claim is the staging folder renamed
+ * onto the empty placeholder this call just created; a failed
+ * rename drops that placeholder again. On failure the staging
+ * folder is left in place for the caller to remove.
+ *
+ * @param stagingDirectory - Completed staging folder to publish.
+ * @param directory - Destination folder that must not exist yet.
+ * @returns True when the staging folder now sits at the destination.
+ */
+function publishStagingDirectory(stagingDirectory: string, directory: string): boolean {
+  try {
+    mkdirSync(directory);
+  } catch {
+    return false;
+  }
+  try {
+    renameSync(stagingDirectory, directory);
+    return true;
+  } catch {
+    try {
+      rmdirSync(directory);
+    } catch {
+      // The placeholder may already be gone; the caller reports the failure.
+    }
+    return false;
+  }
+}
+
+/**
  * Result of {@link scaffoldBlock}.
  */
 export type ScaffoldBlockResult =
@@ -946,10 +992,10 @@ export function scaffoldBlock(workspaceBlocksDir: string, blockName: string): Sc
   const manifestFile = join(directory, 'block.yaml');
   const compositionFile = join(directory, 'index.html');
   // Stage in a unique sibling directory, then publish the complete
-  // block with one rename (finding 1): concurrent scaffolds never
-  // share a destination or temp files, the rename refuses to clobber
-  // a block another call just published, and cleanup only ever
-  // removes this call's staging directory.
+  // block through the no-replace claim (finding 1): concurrent
+  // scaffolds never share a destination or temp files, a folder
+  // another call just created is preserved even when empty, and
+  // cleanup only ever removes this call's staging directory.
   let stagingDirectory: string | undefined;
   try {
     mkdirSync(parentDirectory, { recursive: true });
@@ -959,15 +1005,13 @@ export function scaffoldBlock(workspaceBlocksDir: string, blockName: string): Sc
       join(stagingDirectory, 'index.html'),
       scaffoldCompositionHtml(parsed.name, manifest),
     );
-    try {
-      renameSync(stagingDirectory, directory);
-    } catch (publishError) {
-      removeCreatedBlockDir(stagingDirectory);
-      stagingDirectory = undefined;
+    if (!publishStagingDirectory(stagingDirectory, directory)) {
       if (pathExistsLexically(directory)) {
+        removeCreatedBlockDir(stagingDirectory);
+        stagingDirectory = undefined;
         return { ok: false, findings: [alreadyExistsFinding()] };
       }
-      throw publishError;
+      throw new Error(`Cannot publish the staged block to ${directory}.`);
     }
     stagingDirectory = undefined;
   } catch (error) {
@@ -1229,8 +1273,9 @@ export async function addRegistryBlock(
   // Stage the install in a unique sibling directory (finding 1):
   // concurrent adds never share a destination, every refusal cleans
   // up only this call's staging directory, and the finished block is
-  // published with one rename that cannot clobber a concurrent
-  // winner (renaming onto a non-empty folder fails).
+  // published through a no-replace claim that preserves a folder a
+  // concurrent call created after the existence check, even an
+  // empty one (a plain rename onto an empty folder would replace it).
   let stagingDirectory: string;
   try {
     mkdirSync(registryDirectory, { recursive: true });
@@ -1250,13 +1295,11 @@ export async function addRegistryBlock(
     };
   }
   const publishStaging = (): boolean => {
-    try {
-      renameSync(stagingDirectory, directory);
-      return true;
-    } catch {
+    const published = publishStagingDirectory(stagingDirectory, directory);
+    if (!published) {
       removeCreatedBlockDir(stagingDirectory);
-      return false;
     }
+    return published;
   };
 
   let outcome: RegistryAddOutcome;
@@ -1373,17 +1416,16 @@ export async function addRegistryBlock(
     compositionText = readFileSync(installed.absolutePath, 'utf8');
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    // Keep the staged install at its final path for hand completion,
-    // unless a concurrent call already published that destination.
-    if (!publishStaging()) {
-      return { ok: false, findings: [alreadyExistsFinding()] };
-    }
+    // Nothing is published before the manifest is ready (Codex R2
+    // finding 1): remove this call's staging folder so a retry is
+    // not refused by a half-installed destination.
+    removeCreatedBlockDir(stagingDirectory);
     return {
       ok: false,
       findings: [
         finding(FILE_IO_CODE, {
           message: `Cannot read installed composition ${join(directory, installed.relativePath)}: ${detail}`,
-          hint: 'Check the installed composition file and its permissions, then complete its block.yaml by hand.',
+          hint: 'Check the installed composition file and its permissions, then run cutroom blocks add again.',
           location: { file: join(directory, installed.relativePath) },
           data: {
             block: `registry/${registryName}`,
@@ -1398,17 +1440,16 @@ export async function addRegistryBlock(
   const manifestFile = join(directory, 'block.yaml');
   const stagedManifestFile = join(stagingDirectory, 'block.yaml');
   if (existsSync(stagedManifestFile)) {
-    // Keep the installed folder at its final path for hand
-    // completion, unless a concurrent call already published it.
-    if (!publishStaging()) {
-      return { ok: false, findings: [alreadyExistsFinding()] };
-    }
+    // Nothing is published on failure (Codex R2 finding 1): remove
+    // this call's staging folder so a retry is not refused by the
+    // half-installed destination this call just staged.
+    removeCreatedBlockDir(stagingDirectory);
     return {
       ok: false,
       findings: [
         finding(INVALID_VALUE_CODE, {
           message: `Registry block '${registryName}' already installed a block.yaml in ${directory}.`,
-          hint: `Complete the existing ${manifestFile} by hand instead of generating one.`,
+          hint: 'Install into an empty folder, or complete the installed block.yaml by hand there, then run cutroom blocks add again for a generated manifest.',
           location: { file: manifestFile },
           data: { block: `registry/${registryName}`, path: manifestFile },
         }),
@@ -1419,15 +1460,15 @@ export async function addRegistryBlock(
     writeFileAtomic(stagedManifestFile, stringifyYamlValue(manifest));
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    if (!publishStaging()) {
-      return { ok: false, findings: [alreadyExistsFinding()] };
-    }
+    // Nothing is published on failure (Codex R2 finding 1): remove
+    // this call's staging folder so a retry can reinstall cleanly.
+    removeCreatedBlockDir(stagingDirectory);
     return {
       ok: false,
       findings: [
         finding(FILE_IO_CODE, {
           message: `Cannot write the generated manifest ${manifestFile}: ${detail}`,
-          hint: 'Check the block folder permissions, then create block.yaml by hand from the installed composition.',
+          hint: 'Check the block folder permissions, then run cutroom blocks add again.',
           location: { file: manifestFile },
           data: { block: `registry/${registryName}`, path: manifestFile },
         }),

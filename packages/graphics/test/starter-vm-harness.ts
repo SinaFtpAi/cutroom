@@ -27,6 +27,8 @@ interface MarkupElement {
   classes: readonly string[];
   /** Text directly inside the tag, trimmed; empty for wrapper elements. */
   textContent: string;
+  /** `data-var-text` variable id carried by the tag, when bound. */
+  dataVarText: string;
   /** Authored inline `width` percent, when the style carries one. */
   width: string;
   /** Authored inline `height` in px, when the style carries one. */
@@ -56,6 +58,7 @@ function markupElementsOf(compositionText: string): MarkupElement[] {
       id: /id="([^"]+)"/.exec(attributes)?.[1],
       classes: classAttribute.split(/\s+/).filter((token) => token !== ''),
       textContent: (textMatch?.[0] ?? '').trim(),
+      dataVarText: /data-var-text="([^"]+)"/.exec(attributes)?.[1] ?? '',
       width: widthMatch === undefined ? '' : `${widthMatch}%`,
       height: heightMatch === undefined ? '' : `${heightMatch}px`,
     });
@@ -76,15 +79,24 @@ export interface FakeElement {
   };
   /** Text content the script reads or assigns. */
   textContent: string;
+  /** `data-var-text` variable id, or empty when the element is unbound. */
+  dataVarText: string;
 }
 
 /**
  * Creates one fake element seeded from a markup element.
  *
  * @param markupElement - Inventory entry the element is seeded from.
+ * @param boundTextOverrides - Cue-bound text by variable id, seeded
+ *   in place of the authored fallback for bound elements.
  * @returns The fake element.
  */
-function makeFakeElement(markupElement: MarkupElement): FakeElement {
+function makeFakeElement(
+  markupElement: MarkupElement,
+  boundTextOverrides: Readonly<Record<string, string>>,
+): FakeElement {
+  const boundOverride =
+    markupElement.dataVarText === '' ? undefined : boundTextOverrides[markupElement.dataVarText];
   return {
     style: {
       opacity: '',
@@ -94,7 +106,8 @@ function makeFakeElement(markupElement: MarkupElement): FakeElement {
       height: markupElement.height,
       background: '',
     },
-    textContent: markupElement.textContent,
+    textContent: boundOverride ?? markupElement.textContent,
+    dataVarText: markupElement.dataVarText,
   };
 }
 
@@ -128,6 +141,10 @@ export interface LoadedTimeline {
   elementsById: Map<string, FakeElement>;
   /** Fake elements by class selector, in markup (document) order. */
   elementsBySelector: Map<string, FakeElement[]>;
+  /** Fake bound elements by `data-var-text` id, once created. */
+  elementsByDataVarText: Map<string, FakeElement>;
+  /** Every fake element created from the markup, in creation order. */
+  allElements: FakeElement[];
 }
 
 /**
@@ -150,6 +167,9 @@ export interface LoadedTimeline {
  *   host without per-mount overrides would resolve. Passing scoped
  *   values distinct from `vars` exposes any block that wrongly
  *   reads the Cutroom cue vars instead of the scoped ones.
+ * @param boundTextOverrides - Cue-bound text by `data-var-text` id,
+ *   seeded instead of the authored fallback, as the host binding
+ *   would leave the element before the first seek.
  * @returns The registered timeline and the fake elements it wrote to.
  */
 export function loadTimelineFromCompositionText(
@@ -158,6 +178,7 @@ export function loadTimelineFromCompositionText(
   vars: Readonly<Record<string, unknown>>,
   missingIds: ReadonlySet<string> = new Set<string>(),
   scopedVars: Readonly<Record<string, unknown>> = {},
+  boundTextOverrides: Readonly<Record<string, string>> = {},
 ): LoadedTimeline {
   const scripts = [...compositionText.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
     (match) => match[1] ?? '',
@@ -182,7 +203,7 @@ export function loadTimelineFromCompositionText(
     if (existing !== undefined) {
       return existing;
     }
-    const element = makeFakeElement(markupElement);
+    const element = makeFakeElement(markupElement, boundTextOverrides);
     fakeByMarkupElement.set(markupElement, element);
     if (markupElement.id !== undefined && !missingIds.has(markupElement.id)) {
       elementsById.set(markupElement.id, element);
@@ -203,16 +224,20 @@ export function loadTimelineFromCompositionText(
       if (existing !== undefined) {
         return existing;
       }
-      // Only single-class selectors are used by the starter scripts;
-      // anything else matches nothing, as an unsupported selector would
-      // in a real page that never carries it.
-      const className = selector.startsWith('.') ? selector.slice(1) : '';
+      // Single-class selectors and the `[data-var-text]` bound-text
+      // selector are used by the starter scripts; anything else
+      // matches nothing, as an unsupported selector would in a real
+      // page that never carries it.
       const created =
-        className === ''
-          ? []
-          : markupElements
-              .filter((element) => element.classes.includes(className))
-              .map((element) => fakeElementFor(element));
+        selector === '[data-var-text]'
+          ? markupElements
+              .filter((element) => element.dataVarText !== '')
+              .map((element) => fakeElementFor(element))
+          : !selector.startsWith('.')
+            ? []
+            : markupElements
+                .filter((element) => element.classes.includes(selector.slice(1)))
+                .map((element) => fakeElementFor(element));
       elementsBySelector.set(selector, created);
       return created;
     },
@@ -235,7 +260,14 @@ export function loadTimelineFromCompositionText(
   if (timeline === undefined) {
     throw new Error(`expected a timeline registered as ${compositionId} for ${blockLabel}`);
   }
-  return { timeline, elementsById, elementsBySelector };
+  const allElements = [...fakeByMarkupElement.values()];
+  const elementsByDataVarText = new Map<string, FakeElement>();
+  for (const element of allElements) {
+    if (element.dataVarText !== '' && !elementsByDataVarText.has(element.dataVarText)) {
+      elementsByDataVarText.set(element.dataVarText, element);
+    }
+  }
+  return { timeline, elementsById, elementsBySelector, elementsByDataVarText, allElements };
 }
 
 /**
@@ -245,6 +277,7 @@ export function loadTimelineFromCompositionText(
  * @param vars - Cue variables exposed as `window.__CUTROOM__.vars`.
  * @param missingIds - Ids whose lookup must return null.
  * @param scopedVars - HyperFrames-scoped variables from `getVariables()`.
+ * @param boundTextOverrides - Cue-bound text by `data-var-text` id.
  * @returns The registered timeline and the fake elements it wrote to.
  */
 export function loadBlockTimeline(
@@ -252,6 +285,7 @@ export function loadBlockTimeline(
   vars: Readonly<Record<string, unknown>>,
   missingIds: ReadonlySet<string> = new Set<string>(),
   scopedVars: Readonly<Record<string, unknown>> = {},
+  boundTextOverrides: Readonly<Record<string, string>> = {},
 ): LoadedTimeline {
   return loadTimelineFromCompositionText(
     compositionTextOf(block),
@@ -259,5 +293,6 @@ export function loadBlockTimeline(
     vars,
     missingIds,
     scopedVars,
+    boundTextOverrides,
   );
 }

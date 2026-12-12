@@ -469,11 +469,15 @@ const DATA_VAR_PATTERN = /\bdata-var-[A-Za-z0-9_-]+\s*=\s*["']([^"']+)["']/g;
 const CSS_VAR_PATTERN = /\bvar\(\s*--([A-Za-z0-9_-]+)/g;
 /**
  * CSS custom property definitions, `--id:` in a style rule or an
- * inline style. A property the composition defines itself and then
- * consumes locally is styling, not a cue binding (HyperFrames only
- * supplies values for declared variables), so reads of a locally
- * defined property never count as variable uses. A use site always
- * has `)` or `,` after the id, never this definition colon.
+ * inline style. A property the composition defines itself inside a
+ * `<style>` block or `style` attribute and then consumes locally is
+ * styling, not a cue binding, so reads of a locally defined
+ * property normally never count as variable uses; a property the
+ * composition declares as a cue variable in
+ * `data-composition-variables` stays a cue read even when the
+ * stylesheet also carries a default definition for it (Codex R2
+ * finding 5). A use site always has `)` or `,` after the id, never
+ * this definition colon.
  */
 const CSS_VAR_DEFINITION_PATTERN = /--([A-Za-z0-9_-]+)\s*:/g;
 /**
@@ -995,6 +999,71 @@ function aliasOccurrenceIsDynamic(
 }
 
 /**
+ * Blanks every HTML comment (`<!-- ... -->`, plus an unterminated
+ * comment running to end of text) with spaces, preserving offsets
+ * and newlines, so structural scans over the masked copy never see
+ * commented-out markup while line numbers stay aligned with the
+ * original text.
+ *
+ * @param text - Composition source text.
+ * @returns The masked text, the same length as the input.
+ */
+function maskHtmlComments(text: string): string {
+  const masked: string[] = [];
+  for (let index = 0; index < text.length; index += 1) {
+    masked.push(text.charAt(index));
+  }
+  const blankRange = (start: number, end: number): void => {
+    for (let index = start; index < end && index < masked.length; index += 1) {
+      if (masked[index] !== '\n') {
+        masked[index] = ' ';
+      }
+    }
+  };
+  let searchFrom = 0;
+  for (;;) {
+    const commentStart = text.indexOf('<!--', searchFrom);
+    if (commentStart === -1) {
+      break;
+    }
+    const commentEnd = text.indexOf('-->', commentStart + 4);
+    if (commentEnd === -1) {
+      blankRange(commentStart, text.length);
+      break;
+    }
+    blankRange(commentStart, commentEnd + 3);
+    searchFrom = commentEnd + 3;
+  }
+  return masked.join('');
+}
+
+/**
+ * Collects the CSS custom properties a composition defines itself:
+ * actual declarations inside `<style>` blocks or `style` attributes
+ * only (Codex R2 finding 5). A `--id:` sequence in script text,
+ * prose, or a comment is not a CSS declaration and must never
+ * suppress a `var(--id)` cue read.
+ *
+ * @param text - Comment-masked composition text.
+ * @returns The locally defined custom property ids (without `--`).
+ */
+function locallyDefinedCssProperties(text: string): Set<string> {
+  const properties = new Set<string>();
+  const collectFrom = (cssText: string): void => {
+    for (const match of cssText.matchAll(CSS_VAR_DEFINITION_PATTERN)) {
+      properties.add(match[1] ?? '');
+    }
+  };
+  for (const match of text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) {
+    collectFrom(match[1] ?? '');
+  }
+  for (const match of text.matchAll(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+    collectFrom(match[1] ?? match[2] ?? '');
+  }
+  return properties;
+}
+
+/**
  * Extracts every variable a composition reads directly: `data-var-*`
  * bindings, CSS `var(--id)` reads, `window.__CUTROOM__.vars` member
  * and literal bracket reads (optional chaining tolerated at every
@@ -1049,13 +1118,14 @@ export function extractCompositionVariables(
   for (const match of compositionText.matchAll(DATA_VAR_PATTERN)) {
     recordUse(match[1] ?? '', match.index);
   }
-  const locallyDefinedCssProperties = new Set<string>();
-  for (const match of compositionText.matchAll(CSS_VAR_DEFINITION_PATTERN)) {
-    locallyDefinedCssProperties.add(match[1] ?? '');
-  }
+  const commentMaskedText = maskHtmlComments(compositionText);
+  const locallyDefined = locallyDefinedCssProperties(commentMaskedText);
+  const declaredCueIds = new Set(
+    compositionDeclaredVariables(commentMaskedText).map((variable) => variable.id),
+  );
   for (const match of compositionText.matchAll(CSS_VAR_PATTERN)) {
     const id = match[1] ?? '';
-    if (!locallyDefinedCssProperties.has(id)) {
+    if (declaredCueIds.has(id) || !locallyDefined.has(id)) {
       recordUse(id, match.index);
     }
   }
@@ -1445,7 +1515,11 @@ interface CompositionScriptTag {
 function compositionScriptTags(compositionText: string): CompositionScriptTag[] {
   const tags: CompositionScriptTag[] = [];
   const pattern = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
-  for (const match of compositionText.matchAll(pattern)) {
+  // HTML comments are masked first (Codex R2 finding 3): a
+  // commented-out script tag is inert and must not be scanned. The
+  // mask preserves offsets, so match ranges index the original text.
+  const commentMaskedText = maskHtmlComments(compositionText);
+  for (const match of commentMaskedText.matchAll(pattern)) {
     const openingTag = match[0].slice(0, match[0].indexOf('>') + 1);
     tags.push({
       contentStart: match.index + openingTag.length,
@@ -1470,10 +1544,9 @@ export interface CompositionExternalScript {
 /**
  * Extracts the external script references of one composition, in
  * document order, so the lint can analyse referenced files and
- * refuse remote ones. References inside HTML comments still count:
- * the mask that skips inert text runs on script code, not on the
- * document structure, and a commented-out reference is cheap to
- * remove.
+ * refuse remote ones. References inside HTML comments do not count:
+ * a commented-out tag is inert markup (Codex R2 finding 3), so the
+ * scan runs on the comment-masked text.
  *
  * @param compositionText - Composition source text.
  * @returns The `src` references with their tag lines.

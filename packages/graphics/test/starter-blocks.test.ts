@@ -1,8 +1,8 @@
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
@@ -14,7 +14,10 @@ import {
   declaredVariablesOf,
   discoverStarterBlocks,
   fallbackTextOf,
+  manifestDefaultVars,
 } from './starter-harness.js';
+import { loadBlockTimeline } from './starter-vm-harness.js';
+import { withHeavyProcessGuards } from './support.js';
 
 /**
  * Pins the starter set statically (task P5.11, as corrected by the P5.11
@@ -74,6 +77,20 @@ const GOLDEN_SHA256_BY_BLOCK = new Map<string, string>([
   ['starter/subscribe-cta', 'db51b18ea7d02c820a87ed8cc1c57ef84d2333cca88fbfbdcea15f34b363c265'],
   ['starter/trend-card', '6fdeb1eebbeb87241fdb670765601627d894a3ee92bdcb1a6e5c30a913f97196'],
 ]);
+
+/**
+ * Expected SHA-256 digests of the midpoint frames the render test
+ * below produces for the default, Persian-override, and
+ * mixed-script-override question-card renders (CPU browser, one
+ * worker). Filled from the fixed renders; a stray glyph or bidi
+ * change in the current markup changes a digest and fails the pin
+ * instead of passing silently until the next golden recapture.
+ */
+const EXPECTED_FRAME_DIGESTS: Readonly<Record<string, string>> = {
+  default: '8b70cdf973b055e755968821f8770a9977ef4f5476803581e48a214da52e8d6e',
+  persian: 'f67308759a64ef3e0e3ab09d3298a0fa4bdaaf91befc2b29bb24ead58d8fc748',
+  mixed: '77334aba500e65a01d94b8bc430fe0c7ea18c3228a5562efcb19b132bc30c9c9',
+};
 
 /** Arabic-script letters, so a default is Persian text and not Latin placeholder copy. */
 const ARABIC_SCRIPT_PATTERN = /[\u0600-\u06FF]/;
@@ -238,11 +255,13 @@ describe('starter set (P5.11)', () => {
         throw new Error(`expected starter block ${slug} to be discovered`);
       }
       const compositionText = compositionTextOf(block);
-      // `<var>RawValue = scopedVars.<id> ?? window.__CUTROOM__?.vars?.<id>`
-      // next to `<var>Target = finitePercent(<var>RawValue) ?? <fallback>`:
-      // scoped HyperFrames variables win, cue vars are the fallback.
+      // `<var>RawValue = cueAwareValue(scopedVars.<id>,
+      // window.__CUTROOM__?.vars?.<id>, <declared default>)` next to
+      // `<var>Target = finitePercent(<var>RawValue) ?? <fallback>`:
+      // a non-default scoped override wins, then the cue value, then
+      // the declared default (Codex R2 finding 2).
       const fallbackPattern =
-        /const (\w+)RawValue = scopedVars\.(\w+) \?\? window\.__CUTROOM__\?\.vars\?\.\2;\s*const \1Target = finitePercent\(\1RawValue\) \?\? ([\d.]+);/g;
+        /const (\w+)RawValue = cueAwareValue\(\s*scopedVars\.(\w+),\s*window\.__CUTROOM__\?\.vars\?\.\2,\s*([\d.]+),?\s*\);\s*const \1Target = finitePercent\(\1RawValue\) \?\? ([\d.]+);/g;
       const matches = [...compositionText.matchAll(fallbackPattern)];
       // The cue-variable mapping and count are pinned in script order,
       // so a renamed or extra fallback line fails here instead of
@@ -258,7 +277,12 @@ describe('starter set (P5.11)', () => {
       for (const match of matches) {
         const variableId = match[2] ?? '';
         const manifestVariable = manifestVariableOf(block, variableId);
+        // Both the cueAwareValue declared default and the
+        // finitePercent fallback pin the manifest default.
         expect(Number(match[3]), `${block.name}:${variableId}`).toBe(
+          Number(manifestVariable.default),
+        );
+        expect(Number(match[4]), `${block.name}:${variableId}`).toBe(
           Number(manifestVariable.default),
         );
       }
@@ -298,18 +322,83 @@ describe('starter set (P5.11)', () => {
       ]) {
         expect(compositionText, `${block.name}:${selector}`).toContain(selector);
       }
+      // Codex R2 finding 6: whole-element isolation alone leaves an
+      // embedded Latin run inside mixed Persian text without its own
+      // boundary, so every script also wraps Latin runs in Unicode
+      // FSI/PDI marks (U+2068/U+2069) when it seeks.
+      expect(compositionText, block.name).toContain('isolateLatinRuns');
+      expect(compositionText, block.name).toContain('\\u2068$&\\u2069');
     }
   });
 
-  it('renders current starter HTML with Persian and mixed-script overrides', () => {
-    // Regression (finding 8): the golden hash pin hashes committed
-    // PNGs, so a rendering change in index.html passes until someone
-    // recaptures. This test renders the current question-card HTML
-    // through the pinned HyperFrames (on a byte-identical copy, so
-    // renderer state never lands in the checkout) with a Persian
-    // override and a mixed Persian/Latin/number override, extracts
-    // the midpoint frame from each render, and requires every frame
-    // to be a real, distinct 1080x1920 image.
+  it('carries no stray > text nodes in any starter markup', () => {
+    // Regression (Codex R2 finding 6): the <bdi>-to-<span> conversion
+    // left stray `>` characters after closing tags in eleven
+    // starters, rendering as visible text. Strictly scan every
+    // markup text node (style and script bodies excluded) for a
+    // lone or leading `>`.
+    for (const block of discoverStarterBlocks()) {
+      const markupText = compositionTextOf(block)
+        .split('<script>')[0]
+        ?.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, '');
+      expect(markupText, block.name).toBeDefined();
+      if (markupText === undefined) {
+        continue;
+      }
+      expect(markupText, block.name).not.toContain('>>');
+      for (const match of markupText.matchAll(/>([^<]*)</g)) {
+        const textNode = (match[1] ?? '').trim();
+        expect(textNode.startsWith('>'), `${block.name} stray > text node`).toBe(false);
+      }
+    }
+  });
+
+  it('wraps embedded Latin runs in FSI/PDI marks on seek, idempotently', () => {
+    // Regression (Codex R2 finding 6): a mixed Persian/Latin cue
+    // value bound into a starter element gains its own isolation
+    // boundary around the Latin run, and seeking again must not
+    // wrap it twice.
+    const blocks = discoverStarterBlocks();
+    const questionBlock = blocks.find((candidate) => candidate.name === 'starter/question-card');
+    if (questionBlock === undefined) {
+      throw new Error('expected the question-card starter block');
+    }
+    const harness = loadBlockTimeline(
+      questionBlock,
+      manifestDefaultVars(questionBlock),
+      new Set(),
+      {},
+      {
+        question: 'نتیجه Q4 را کجا دیدی؟',
+        hint: 'عدد Q4 و ۱۴۰۰',
+      },
+    );
+    harness.timeline.seek(harness.timeline.duration());
+    harness.timeline.seek(0);
+    harness.timeline.seek(harness.timeline.duration());
+    const questionText = harness.elementsByDataVarText.get('question')?.textContent ?? '';
+    expect(questionText).toContain('\u2068Q4\u2069');
+    expect(questionText.split('\u2068')).toHaveLength(2);
+    const hintText = harness.elementsByDataVarText.get('hint')?.textContent ?? '';
+    expect(hintText).toContain('\u2068Q4\u2069');
+    for (const element of harness.allElements) {
+      expect(element.textContent.trim(), questionBlock.name).not.toBe('>');
+    }
+  });
+
+  it('renders current starter HTML with Persian and mixed-script overrides', async () => {
+    // Regression (finding 8, Codex R2 findings 6 and 7): the golden
+    // hash pin hashes committed PNGs, so a rendering change in
+    // index.html passes until someone recaptures. This test renders
+    // the current question-card HTML through the pinned HyperFrames
+    // (on a byte-identical copy, so renderer state never lands in
+    // the checkout) with a Persian override and a mixed
+    // Persian/Latin/number override, extracts the midpoint frame
+    // from each render, and pins each frame to its expected digest
+    // so a stray glyph or a bidi-order change fails here instead of
+    // shipping in a still. Every browser/media launch runs under
+    // the heavy lock through the memory-capped runner with the CPU
+    // browser configuration (`--no-browser-gpu`, one worker).
     const sourceDir = join(REPO_ROOT, 'blocks/starter/question-card');
     const workDir = mkdtempSync(join(tmpdir(), 'cutroom-starter-render-'));
     try {
@@ -318,59 +407,111 @@ describe('starter set (P5.11)', () => {
         recursive: true,
         filter: (src) => !src.includes('.hyperframes'),
       });
-      const renderFrameAtMidpoint = (label: string, variables?: Record<string, string>): Buffer => {
-        const videoFile = join(workDir, `${label}.mp4`);
-        const stillFile = join(workDir, `${label}.png`);
-        execFileSync(
-          'pnpm',
-          [
-            '--filter',
-            '@cutroom/render',
-            'exec',
-            'hyperframes',
-            'render',
-            blockDir,
-            ...(variables === undefined ? [] : ['--variables', JSON.stringify(variables)]),
-            '--output',
-            videoFile,
-            '--quality',
-            'draft',
-          ],
-          { cwd: REPO_ROOT, stdio: 'pipe', timeout: 180_000 },
+      await withHeavyProcessGuards(async (runGuarded) => {
+        const renderFrameAtMidpoint = async (
+          label: string,
+          variables?: Record<string, string>,
+        ): Promise<Buffer> => {
+          const videoFile = join(workDir, `${label}.mp4`);
+          const stillFile = join(workDir, `${label}.png`);
+          await runGuarded(
+            'pnpm',
+            [
+              '--filter',
+              '@cutroom/render',
+              'exec',
+              'hyperframes',
+              'render',
+              blockDir,
+              ...(variables === undefined ? [] : ['--variables', JSON.stringify(variables)]),
+              '--output',
+              videoFile,
+              '--quality',
+              'draft',
+              '--no-browser-gpu',
+              '--workers=1',
+            ],
+            { cwd: REPO_ROOT, timeoutMs: 180_000 },
+          );
+          await runGuarded(
+            'ffmpeg',
+            ['-y', '-ss', '2.5', '-i', videoFile, '-frames:v', '1', stillFile],
+            { timeoutMs: 60_000, memoryMb: 1024 },
+          );
+          return readFileSync(stillFile);
+        };
+        const frames = {
+          default: await renderFrameAtMidpoint('default'),
+          persian: await renderFrameAtMidpoint('persian', {
+            question: 'تو از کجا شروع می‌کنی که نتیجه بگیری؟',
+            hint: 'در بخش دیدگاه‌ها بنویس',
+          }),
+          mixed: await renderFrameAtMidpoint('mixed', {
+            question: 'نتیجه Q4 را کجا دیدی؟',
+            hint: 'عدد ۱۴۰۰ و Q4',
+          }),
+        };
+        const digests = new Map<string, string>();
+        for (const [label, frameBytes] of Object.entries(frames)) {
+          expect(frameBytes.subarray(0, PNG_SIGNATURE.length), label).toEqual(PNG_SIGNATURE);
+          expect(frameBytes.readUInt32BE(16), `${label} width`).toBe(1080);
+          expect(frameBytes.readUInt32BE(20), `${label} height`).toBe(1920);
+          expect(frameBytes.length, label).toBeGreaterThan(4096);
+          expect(new Set(frameBytes).size, label).toBeGreaterThan(100);
+          digests.set(label, createHash('sha256').update(frameBytes).digest('hex'));
+        }
+        expect(digests.get('persian'), 'Persian override changes the render').not.toBe(
+          digests.get('default'),
         );
-        execFileSync('ffmpeg', ['-y', '-ss', '2.5', '-i', videoFile, '-frames:v', '1', stillFile], {
-          stdio: 'pipe',
-          timeout: 60_000,
-        });
-        return readFileSync(stillFile);
-      };
-      const frames = {
-        default: renderFrameAtMidpoint('default'),
-        persian: renderFrameAtMidpoint('persian', {
-          question: 'تو از کجا شروع می‌کنی که نتیجه بگیری؟',
-          hint: 'در بخش دیدگاه‌ها بنویس',
-        }),
-        mixed: renderFrameAtMidpoint('mixed', {
-          question: 'نتیجه Q4 را کجا دیدی؟',
-          hint: 'عدد ۱۴۰۰ و Q4',
-        }),
-      };
-      const digests = new Map<string, string>();
-      for (const [label, frameBytes] of Object.entries(frames)) {
-        expect(frameBytes.subarray(0, PNG_SIGNATURE.length), label).toEqual(PNG_SIGNATURE);
-        expect(frameBytes.readUInt32BE(16), `${label} width`).toBe(1080);
-        expect(frameBytes.readUInt32BE(20), `${label} height`).toBe(1920);
-        expect(frameBytes.length, label).toBeGreaterThan(4096);
-        expect(new Set(frameBytes).size, label).toBeGreaterThan(100);
-        digests.set(label, createHash('sha256').update(frameBytes).digest('hex'));
-      }
-      expect(digests.get('persian'), 'Persian override changes the render').not.toBe(
-        digests.get('default'),
-      );
-      expect(digests.get('mixed'), 'mixed-script override changes the render').not.toBe(
-        digests.get('default'),
-      );
-      expect(digests.get('mixed')).not.toBe(digests.get('persian'));
+        expect(digests.get('mixed'), 'mixed-script override changes the render').not.toBe(
+          digests.get('default'),
+        );
+        expect(digests.get('mixed')).not.toBe(digests.get('persian'));
+        for (const [label, expectedDigest] of Object.entries(EXPECTED_FRAME_DIGESTS)) {
+          expect(digests.get(label), `${label} frame matches its expected frame`).toBe(
+            expectedDigest,
+          );
+        }
+        // Rendered-DOM check (finding 6): load the current markup in
+        // the real HyperFrames browser with a Latin run in the bound
+        // text, dump the DOM, and require zero stray `>` text nodes
+        // plus the FSI/PDI isolation marks around the Latin run.
+        const browserPathResult = await runGuarded(
+          'pnpm',
+          ['--filter', '@cutroom/render', 'exec', 'hyperframes', 'browser', 'path'],
+          { cwd: REPO_ROOT, timeoutMs: 60_000, memoryMb: 1024 },
+        );
+        const browserPath = browserPathResult.stdout.trim().split('\n').at(-1) ?? '';
+        expect(browserPath, 'HyperFrames browser path').not.toBe('');
+        const domIndexFile = join(blockDir, 'index.html');
+        const domMarkup = readFileSync(domIndexFile, 'utf8').replaceAll(
+          'تو از کجا شروع می‌کنی؟',
+          'نتیجه Q4 را کجا دیدی؟',
+        );
+        writeFileSync(domIndexFile, domMarkup, 'utf8');
+        const dumpResult = await runGuarded(
+          browserPath,
+          [
+            '--headless=new',
+            '--no-sandbox',
+            '--disable-gpu',
+            '--virtual-time-budget=5000',
+            '--dump-dom',
+            pathToFileURL(domIndexFile).href,
+          ],
+          { timeoutMs: 60_000, memoryMb: 1024 },
+        );
+        const renderedMarkup = dumpResult.stdout
+          .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
+          .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, '');
+        expect(renderedMarkup).not.toContain('>>');
+        for (const match of renderedMarkup.matchAll(/>([^<]*)</g)) {
+          expect((match[1] ?? '').trim().startsWith('>'), 'stray > text node in rendered DOM').toBe(
+            false,
+          );
+        }
+        expect(renderedMarkup).toContain('\u2068Q4\u2069');
+      });
     } finally {
       rmSync(workDir, { recursive: true, force: true });
     }
