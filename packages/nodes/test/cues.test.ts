@@ -88,7 +88,11 @@ function makeContext(
   const root = scratchDir();
   const tmpDir = tmpDirOverride ?? join(root, 'tmp');
   const outDir = join(root, 'out');
-  mkdirSync(tmpDir, { recursive: true });
+  // An override folder stays uncreated so a test can point the node
+  // at a folder it cannot create (for example under a regular file).
+  if (tmpDirOverride === undefined) {
+    mkdirSync(tmpDir, { recursive: true });
+  }
   mkdirSync(outDir, { recursive: true });
   const logs: RecordedLog[] = [];
   const findings: Finding[] = [];
@@ -206,13 +210,13 @@ describe('cues node kind (P5.03)', () => {
     const result = await createCuesNode().execute(ctx);
     expect(findings).toEqual([]);
     const asset = result.cues;
-    expect(asset?.type).toBe('cues');
-    expect(asset?.path).toBe(join(tmpDir, 'cues.json'));
-    expect(existsSync(asset?.path ?? '')).toBe(true);
-    const content = readFileSync(asset?.path ?? '', 'utf8');
-    expect(asset?.sha256).toBe(createHash('sha256').update(content).digest('hex'));
-    expect(asset?.bytes).toBe(Buffer.byteLength(content));
-    expect(asset?.producedBy).toMatchObject({ kind: 'cues', kindVersion: '1' });
+    expect(asset.type).toBe('cues');
+    expect(asset.path).toBe(join(tmpDir, 'cues.json'));
+    expect(existsSync(asset.path)).toBe(true);
+    const content = readFileSync(asset.path, 'utf8');
+    expect(asset.sha256).toBe(createHash('sha256').update(content).digest('hex'));
+    expect(asset.bytes).toBe(Buffer.byteLength(content));
+    expect(asset.producedBy).toMatchObject({ kind: 'cues', kindVersion: '1' });
     const document = JSON.parse(content) as {
       rate: { num: number; den: number };
       cues: {
@@ -243,10 +247,10 @@ describe('cues node kind (P5.03)', () => {
     const second = makeContext(validParams(), { captions: captionsAsset() });
     const firstResult = await createCuesNode().execute(first.ctx);
     const secondResult = await createCuesNode().execute(second.ctx);
-    expect(readFileSync(firstResult.cues?.path ?? '', 'utf8')).toBe(
-      readFileSync(secondResult.cues?.path ?? '', 'utf8'),
+    expect(readFileSync(firstResult.cues.path, 'utf8')).toBe(
+      readFileSync(secondResult.cues.path, 'utf8'),
     );
-    expect(firstResult.cues?.sha256).toBe(secondResult.cues?.sha256);
+    expect(firstResult.cues.sha256).toBe(secondResult.cues.sha256);
   });
 
   it('throws a process failure when the captions input is missing', async () => {
@@ -292,7 +296,11 @@ describe('cues node kind (P5.03)', () => {
   it('throws a process failure when the output folder cannot be created', async () => {
     const filePath = join(scratchDir(), 'not-a-folder');
     writeFileSync(filePath, 'a file, not a folder');
-    const { ctx } = makeContext(validParams(), { captions: captionsAsset() }, join(filePath, 'tmp'));
+    const { ctx } = makeContext(
+      validParams(),
+      { captions: captionsAsset() },
+      join(filePath, 'tmp'),
+    );
     await expect(createCuesNode().execute(ctx)).rejects.toMatchObject({
       finding: { code: 'CR-E2001' },
     });

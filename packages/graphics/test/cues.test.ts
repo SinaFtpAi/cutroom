@@ -126,10 +126,7 @@ describe('resolveCueAnchor (P5.03)', () => {
   });
 
   it('lands a word anchor on the requested occurrence', () => {
-    const anchor = resolveCueAnchor(
-      { word: '۱۴۰۰', segment: 'L04', occurrence: 1 },
-      testContext(),
-    );
+    const anchor = resolveCueAnchor({ word: '۱۴۰۰', segment: 'L04', occurrence: 1 }, testContext());
     expect(anchor.frame).toBe(245);
     expect(anchor.occurrence).toBe(1);
   });
@@ -166,7 +163,8 @@ describe('resolveCueAnchor (P5.03)', () => {
     const thrown = thrownFinding(() => resolveCueAnchor({ segment: 'L09' }, testContext(), 1));
     expect(thrown.code).toBe(CUE_ANCHOR_CODE);
     expect(thrown.location?.keyPath).toBe('cues[1].at.segment');
-    expect(thrown.hint).toContain('L09');
+    expect(thrown.message).toContain('L09');
+    expect(thrown.hint).toContain('L03');
   });
 
   it('lands an absolute frame anchor as written', () => {
@@ -212,7 +210,7 @@ describe('validateCueVariables (P5.03)', () => {
       block: 'series/counter',
       at: { word: '۱۴۰۰', segment: 'L04' },
       layer: 'back',
-      vars: { from: 70, to: 1400, tone: 'bad' },
+      vars: { from: 70, to: 1400, tone: 'bad', label: 'pages' },
     };
     expect(validateCueVariables(cue, counterManifest(), 0)).toEqual([]);
   });
@@ -229,7 +227,7 @@ describe('validateCueVariables (P5.03)', () => {
     expect(findings[0]?.code).toBe(CUE_VARIABLE_CODE);
     expect(findings[0]?.message).toContain("'too'");
     expect(findings[0]?.hint).toContain("Did you mean 'to'?");
-    expect(findings[0]?.data?.['suggestion']).toBe('to');
+    expect(findings[0]?.data?.suggestion).toBe('to');
     expect(findings[0]?.location?.keyPath).toBe('cues[4].vars.too');
   });
 
@@ -243,7 +241,7 @@ describe('validateCueVariables (P5.03)', () => {
     const findings = validateCueVariables(cue, counterManifest(), 0);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.code).toBe(CUE_VARIABLE_CODE);
-    expect(findings[0]?.data?.['suggestion']).toBeUndefined();
+    expect(findings[0]?.data?.suggestion).toBeUndefined();
   });
 
   it('reports a string where the manifest declares a number', () => {

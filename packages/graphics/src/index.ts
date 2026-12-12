@@ -25,6 +25,26 @@ export type {
   ParsedBlockName,
 } from './manifest.js';
 export {
+  CUE_ANCHOR_CODE,
+  CUE_DURATION_CODE,
+  CUE_LAYER_CODE,
+  CUE_UNKNOWN_BLOCK_CODE,
+  CUE_VARIABLE_CODE,
+  resolveCueAnchor,
+  resolveCues,
+  validateCueVariables,
+} from './cues.js';
+export type {
+  CueResolutionContext,
+  CueTimelineMarker,
+  CueTimelineSegment,
+  CueTimelineWord,
+  ResolvedCue,
+  ResolvedCueAnchor,
+  ResolvedCueAnchorKind,
+  ResolveCuesResult,
+} from './cues.js';
+export {
   addRegistryBlock,
   buildRegistryManifest,
   discoverBlocks,

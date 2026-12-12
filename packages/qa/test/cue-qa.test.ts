@@ -78,16 +78,16 @@ describe('runCueQa word timing (P5.03)', () => {
     expect(findings).toHaveLength(1);
     expect(findings[0]?.code).toBe(CUE_WORD_TIMING_CODE);
     expect(findings[0]?.location?.frame).toBe(212);
-    expect(findings[0]?.data?.['expectedFrame']).toBe(210);
-    expect(findings[0]?.data?.['actualFrame']).toBe(212);
-    expect(findings[0]?.data?.['deltaFrames']).toBe(2);
+    expect(findings[0]?.data?.expectedFrame).toBe(210);
+    expect(findings[0]?.data?.actualFrame).toBe(212);
+    expect(findings[0]?.data?.deltaFrames).toBe(2);
   });
 
   it('checks the requested occurrence of a repeated word', () => {
     expect(runCueQa([wordCue(245, 1)], { words: TEST_WORDS })).toEqual([]);
     const findings = runCueQa([wordCue(210, 1)], { words: TEST_WORDS });
     expect(findings.map((item) => item.code)).toEqual([CUE_WORD_TIMING_CODE]);
-    expect(findings[0]?.data?.['expectedFrame']).toBe(245);
+    expect(findings[0]?.data?.expectedFrame).toBe(245);
   });
 
   it('catches a word anchor the words do not hold', () => {
@@ -101,9 +101,9 @@ describe('runCueQa word timing (P5.03)', () => {
   });
 
   it('skips timing for non-word anchors even when words are supplied', () => {
-    expect(runCueQa([frameCue({ startFrame: 999, endFrame: 1020 })], { words: TEST_WORDS })).toEqual(
-      [],
-    );
+    expect(
+      runCueQa([frameCue({ startFrame: 999, endFrame: 1020 })], { words: TEST_WORDS }),
+    ).toEqual([]);
   });
 });
 
@@ -116,9 +116,9 @@ describe('runCueQa overlap (P5.03)', () => {
     expect(findings).toHaveLength(1);
     expect(findings[0]?.code).toBe(CUE_OVERLAP_CODE);
     expect(findings[0]?.location?.frame).toBe(140);
-    expect(findings[0]?.data?.['layer']).toBe('back');
-    expect(findings[0]?.data?.['overlapStartFrame']).toBe(140);
-    expect(findings[0]?.data?.['overlapEndFrame']).toBe(160);
+    expect(findings[0]?.data?.layer).toBe('back');
+    expect(findings[0]?.data?.overlapStartFrame).toBe(140);
+    expect(findings[0]?.data?.overlapEndFrame).toBe(160);
   });
 
   it('passes cues that only touch at a boundary frame', () => {
@@ -173,10 +173,9 @@ describe('runCueQa safe area (P5.03)', () => {
   });
 
   it('passes a crop inside the safe area', () => {
-    const findings = runCueQa(
-      [frameCue({ crop: { x: 100, y: 300, width: 200, height: 200 } })],
-      { safeArea: REEL_SAFE_AREA },
-    );
+    const findings = runCueQa([frameCue({ crop: { x: 100, y: 300, width: 200, height: 200 } })], {
+      safeArea: REEL_SAFE_AREA,
+    });
     expect(findings).toEqual([]);
   });
 
@@ -188,19 +187,17 @@ describe('runCueQa safe area (P5.03)', () => {
   });
 
   it('catches a crop crossing the right safe edge', () => {
-    const findings = runCueQa(
-      [frameCue({ crop: { x: 900, y: 300, width: 200, height: 200 } })],
-      { safeArea: REEL_SAFE_AREA },
-    );
+    const findings = runCueQa([frameCue({ crop: { x: 900, y: 300, width: 200, height: 200 } })], {
+      safeArea: REEL_SAFE_AREA,
+    });
     expect(findings.map((item) => item.code)).toEqual([CUE_SAFE_AREA_CODE]);
     expect(findings[0]?.location?.frame).toBe(210);
   });
 
   it('catches a crop above the safe top', () => {
-    const findings = runCueQa(
-      [frameCue({ crop: { x: 100, y: 100, width: 200, height: 200 } })],
-      { safeArea: REEL_SAFE_AREA },
-    );
+    const findings = runCueQa([frameCue({ crop: { x: 100, y: 100, width: 200, height: 200 } })], {
+      safeArea: REEL_SAFE_AREA,
+    });
     expect(findings.map((item) => item.code)).toEqual([CUE_SAFE_AREA_CODE]);
   });
 
