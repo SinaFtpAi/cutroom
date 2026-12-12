@@ -233,6 +233,21 @@ describe('valid loading', () => {
     expect(data.paths.presets).toBe('presets');
   });
 
+  it('records value locations by key path on a successful load', () => {
+    const result = loadYamlWithSchema(yamlDocument(validWorkspaceLines), WorkspaceSchema, {
+      file: 'cutroom.workspace.yaml',
+      env: {},
+    });
+    expectData(result);
+    if (!result.ok) {
+      throw new Error('expected a successful load');
+    }
+    expect(result.locations.name?.line).toBe(2);
+    expect(result.locations.name?.column).toBe(7);
+    expect(result.locations['creators[0]']?.line).toBe(4);
+    expect(result.locations['paths.presets']?.line).toBe(6);
+  });
+
   it('loads with the default options when none are given', () => {
     const result = loadYamlWithSchema(yamlDocument(validWorkspaceLines), WorkspaceSchema);
     expect(expectData(result).name).toBe('studio');

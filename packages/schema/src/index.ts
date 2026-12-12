@@ -106,5 +106,6 @@ export type {
   LoadYamlOptions,
   LoadYamlParseResult,
   LoadYamlResult,
+  YamlSourceLocation,
 } from './load.js';
 export { damerauLevenshtein, suggest } from './suggest.js';
