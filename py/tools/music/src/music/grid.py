@@ -21,6 +21,7 @@ bar-one scoring, snapping and loop planning are one pipeline sharing
 and forth between modules for no reuse elsewhere.
 """
 
+import math
 from dataclasses import dataclass
 from typing import Final
 
@@ -570,7 +571,8 @@ def plan_loop(
 
     Raises:
         SectionError: When the snapped section is under one bar, or the
-            crossfade is not shorter than the stretched section.
+            crossfade is not shorter than the stretched section, or the
+            duration or derived speed is not a finite positive number.
     """
     snapped_start, snapped_end = snap_section_to_bars(
         grid,
@@ -580,12 +582,28 @@ def plan_loop(
     )
     section_seconds = snapped_end - snapped_start
     source_bar_seconds = grid.beats_per_bar * grid.period_seconds
+    # A non-finite duration would overflow the whole-bar rounding or
+    # derive a NaN/infinite speed for ffmpeg, surfacing far from the
+    # bad input; refuse it here with the other section errors. The
+    # crossfade gets the same guard because NaN comparisons are all
+    # false, so the length check below would wave it through.
+    if duration_seconds is not None and (
+        not math.isfinite(duration_seconds) or duration_seconds <= 0
+    ):
+        msg = "duration must be a finite positive number of seconds"
+        raise SectionError(msg)
+    if not math.isfinite(crossfade_seconds) or crossfade_seconds <= 0:
+        msg = "crossfade must be a finite positive number of seconds"
+        raise SectionError(msg)
     if duration_seconds is None:
         bars = max(1, round(section_seconds / source_bar_seconds))
         speed = 1.0
     else:
         bars = max(1, round(duration_seconds / source_bar_seconds))
         speed = (bars * source_bar_seconds) / duration_seconds
+    if not math.isfinite(speed) or speed <= 0:
+        msg = "loop speed must be a finite positive number"
+        raise SectionError(msg)
     # The crossfade length is measured in the finished bed, so the
     # section it must fit inside is the stretched one: the render
     # trims crossfade * speed source seconds of tail, which the

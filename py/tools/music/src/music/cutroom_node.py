@@ -37,7 +37,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from cutroom_py.node import node, run
 from cutroom_py.protocol import BridgeRequest, Finding, Severity, log_stderr
-from music.analysis import ANALYSIS_SAMPLE_RATE, decode_mono, onset_peak_times
+from music.analysis import (
+    ANALYSIS_SAMPLE_RATE,
+    decode_mono,
+    onset_peak_times,
+    probe_duration_seconds,
+)
 from music.grid import (
     BeatFitError,
     BeatGrid,
@@ -84,6 +89,17 @@ _SECTION_LENGTH_TOLERANCE_SECONDS: Final = 0.1
 ffmpeg trims on packet boundaries (an mp3 frame is about 26 ms), so a
 section that ends exactly at EOF can decode a few tens of milliseconds
 short; anything beyond this slack is a section past the file's end.
+"""
+
+_DECODED_END_SLACK_SECONDS: Final = 0.005
+"""Slack when capping the picked section end at the decoded end.
+
+The decoded span can land a few milliseconds short of a picked bar
+boundary (sample quantization at the analysis rate, codec priming), so
+a boundary within this slack past the decoded end still snaps to its
+bar; a boundary further past the decoded audio (a picked end beyond
+EOF inside the tolerance above) snaps back to the last bar the decoded
+audio really holds instead of rendering a truncated one.
 """
 
 DEFAULT_CROSSFADE_SECONDS: Final = 0.01
@@ -268,7 +284,7 @@ def _resolve_beat_parity(
     return grid, kick_strengths, snare_strengths
 
 
-def _analyse_section(source: Path, params: BuildRequest) -> tuple[BeatGrid, int, LoopPlan]:
+def _analyse_section(source: Path, params: BuildRequest) -> LoopPlan:
     """Fit the source grid, choose bar one and plan the loop.
 
     Args:
@@ -276,16 +292,19 @@ def _analyse_section(source: Path, params: BuildRequest) -> tuple[BeatGrid, int,
         params: Validated build params.
 
     Returns:
-        The source-timeline grid, bar offset and loop plan. The
-        decoded section length is consumed inside (it bounds the
-        open-ended section and the parity grids), so it is not
-        handed back to a caller with nothing to do with it.
+        The loop plan for the snapped section. The source-timeline
+        grid, bar offset and decoded section length are consumed
+        inside (the plan already carries the snapped bounds, stretched
+        periods and speed the render and hits need), so they are not
+        handed back to a caller with nothing to do with them.
 
     Raises:
-        RuntimeError: When ffmpeg cannot decode the section.
+        RuntimeError: When ffmpeg cannot decode the section or probe
+            the file end a multi-loop plan needs.
         BeatFitError: When no grid fits the section.
         SectionError: When the picked section runs past the end of the
-            file or holds no whole bar to loop.
+            file, holds no whole bar to loop, or a loop seam tail
+            would run past the end of the file.
     """
     samples = decode_mono(
         source,
@@ -320,10 +339,18 @@ def _analyse_section(source: Path, params: BuildRequest) -> tuple[BeatGrid, int,
         phase_seconds=relative_grid.phase_seconds + params.section_start_seconds,
         beats_per_bar=params.beats_per_bar,
     )
+    decoded_end = params.section_start_seconds + section_length
+    # Cap the section the planner snaps at the decoded end (plus the
+    # slack above): a picked end beyond EOF that passed the tolerance
+    # check must not let the snapped end claim a bar boundary the
+    # decoded audio does not hold.
     section_end = (
-        params.section_end_seconds
-        if params.section_end_seconds is not None
-        else params.section_start_seconds + section_length
+        decoded_end
+        if params.section_end_seconds is None
+        else min(
+            params.section_end_seconds,
+            decoded_end + _DECODED_END_SLACK_SECONDS,
+        )
     )
     plan = plan_loop(
         grid,
@@ -333,7 +360,20 @@ def _analyse_section(source: Path, params: BuildRequest) -> tuple[BeatGrid, int,
         duration_seconds=params.duration_seconds,
         crossfade_seconds=params.crossfade_seconds,
     )
-    return grid, bar_offset, plan
+    if plan.loops > 1:
+        # Every seam consumes crossfade * speed source seconds of tail
+        # past the snapped end (loop.py trims that much). When the
+        # section ends at EOF the tail does not exist and atrim would
+        # silently shorten each copy, so every seam after the first
+        # starts early by the missing length and the bed (and its hit
+        # times) drift per loop. Measure the real file end and refuse
+        # the plan instead; a mid-file section still uses the audio
+        # that follows it, which the probe sees.
+        tail_end = plan.section_end_seconds + plan.crossfade_seconds * plan.speed
+        if tail_end > probe_duration_seconds(source):
+            msg = "loop seam tail runs past the end of the audio file"
+            raise SectionError(msg)
+    return plan
 
 
 def _hits_document(
@@ -482,7 +522,7 @@ def build_handler(params: BuildRequest, request: BridgeRequest) -> BuildResponse
         beatsPerBar=params.beats_per_bar,
     )
     try:
-        _grid, _bar_offset, plan = _analyse_section(source, params)
+        plan = _analyse_section(source, params)
     except SectionError:
         return BuildResponse(
             outputs={},

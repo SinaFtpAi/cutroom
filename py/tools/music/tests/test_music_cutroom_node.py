@@ -17,6 +17,7 @@ from music.analysis import (
     _spectral_flux,
     decode_mono,
     onset_peak_times,
+    probe_duration_seconds,
 )
 from music.cutroom_node import (
     DECODE_CODE,
@@ -25,10 +26,12 @@ from music.cutroom_node import (
     SECTION_CODE,
     BuildRequest,
     _hits_document,
+    _resolve_beat_parity,
     build_handler,
     main,
 )
-from music.grid import LoopPlan, fit_beat_grid
+from music.grid import BeatGrid, LoopPlan, fit_beat_grid
+from numpy.typing import NDArray
 from pydantic import ValidationError
 
 from cutroom_py.node import run  # type: ignore[import-untyped]
@@ -42,16 +45,19 @@ PERIOD = 0.48004
 PHASE = 0.37
 
 
-def _synthetic_wav(path: Path) -> Path:
+def _synthetic_wav(path: Path, *, tail_seconds: float = 0.4) -> Path:
     """Write a click/kick/snare wav at the recorded 0.48004 s beat family.
 
     Args:
         path: Wav path to write (16-bit PCM mono).
+        tail_seconds: Audio after the sixteenth beat boundary; 0 ends
+            the file exactly on that bar boundary, which the at-EOF seam
+            test needs.
 
     Returns:
         The same path, for chaining.
     """
-    duration = PHASE + 16 * PERIOD + 0.4
+    duration = PHASE + 16 * PERIOD + tail_seconds
     samples = np.zeros(int(duration * SAMPLE_RATE), dtype=np.float64)
     rng = np.random.default_rng(7)
     for beat in range(16):
@@ -434,6 +440,123 @@ def test_build_handler_stretched_bed_holds_target_duration_and_last_downbeat(
     assert any(
         abs(frame - expected_last_downbeat) <= 1 for frame in kick_frames
     ), kick_frames
+
+
+def test_build_handler_reports_a_loop_tail_running_past_the_file_end(
+    tmp_path: Path,
+) -> None:
+    """Multi-loop seams need tail audio past the snapped end, even at EOF.
+
+    The picked section ends exactly where the file ends (sixteen beats,
+    four bars, no audio after the last boundary) and the target holds
+    five bars, so the plan loops the section and every seam must consume
+    the 200 ms crossfade tail past the snapped end. That tail does not
+    exist: rendering would silently truncate it and every seam after the
+    first would start early by the missing length, drifting the bed and
+    its hit times per loop. The build must refuse with the section
+    finding instead.
+    """
+    source = _synthetic_wav(tmp_path / "track.wav", tail_seconds=0.0)
+    params = BuildRequest(
+        section_start_seconds=PHASE,
+        section_end_seconds=PHASE + 16 * PERIOD,
+        duration_seconds=5 * 4 * PERIOD,
+        beats_per_bar=4,
+        crossfade_seconds=0.2,
+    )
+    request = _request(tmp_path, source, {})
+
+    result = build_handler(params, request)
+
+    assert result.outputs == {}
+    assert [finding.code for finding in result.findings] == [SECTION_CODE]
+
+
+def test_build_handler_stretches_fourfold_with_chained_atempo(tmp_path: Path) -> None:
+    """A target a quarter of one bar picks speed 4 and still renders.
+
+    The picked section holds four bars (enough beats to fit), but the
+    target is a quarter of one source bar, so the whole-bar rounding
+    still plans one bar and the speed comes out at 4, outside the
+    portable single-atempo range (see the chained filtergraph test in
+    test_grid.py). The bed probes at the target length with its single
+    bar on the quartered grid.
+    """
+    source = _synthetic_wav(tmp_path / "track.wav")
+    bar_seconds = 4 * PERIOD
+    params = BuildRequest(
+        section_start_seconds=PHASE,
+        section_end_seconds=PHASE + 16 * PERIOD,
+        duration_seconds=bar_seconds / 4,
+        beats_per_bar=4,
+    )
+    request = _request(tmp_path, source, {})
+
+    result = build_handler(params, request)
+
+    assert result.findings == []
+    bed_path = Path(result.outputs["bed"])
+    hits = json.loads(Path(result.outputs["hits"]).read_text(encoding="utf-8"))
+    assert hits["speed"] == pytest.approx(4.0, abs=0.05)
+    assert hits["bars"] == 1
+    assert hits["beat_s"] == pytest.approx(PERIOD / 4, abs=0.001)
+    assert _probe_duration_seconds(bed_path) == pytest.approx(
+        bar_seconds / 4, abs=0.05
+    )
+
+
+def test_half_beat_shift_compares_means_over_the_common_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The shifted grid wins on mean strength even when its sum loses.
+
+    Ten current beats at strength 1.0 sum to 10.0; the half-beat-shifted
+    grid holds only nine beats inside the section, at 1.1 each, summing
+    to 9.9. Comparing raw sums would keep the hat phase for no reason
+    beyond the missing beat, so the resolver must compare means over the
+    nine beats both grids share and shift. This test fails if that
+    comparison is restored to sums.
+    """
+    period = 0.48
+    phase = 0.1
+
+    def fake_beat_strengths(
+        _samples: NDArray[np.float32],
+        _sample_rate: int,
+        beat_times: list[float],
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Strength 1.1 on the shifted phase (0.34 s), 1.0 on the fitted one."""
+        strength = 1.1 if beat_times and beat_times[0] > phase + 0.12 else 1.0
+        return (
+            np.full(len(beat_times), strength, dtype=np.float64),
+            np.zeros(len(beat_times), dtype=np.float64),
+        )
+
+    monkeypatch.setattr("music.cutroom_node.beat_strengths", fake_beat_strengths)
+    grid = BeatGrid(period_seconds=period, phase_seconds=phase, beats_per_bar=4)
+    samples = np.zeros(22050, dtype=np.float32)
+
+    resolved, kick_strengths, _snare_strengths = _resolve_beat_parity(
+        samples,
+        grid,
+        section_length=phase + 9.4 * period,
+        beats_per_bar=4,
+    )
+
+    assert resolved.period_seconds == pytest.approx(period)
+    assert resolved.phase_seconds == pytest.approx(phase + period / 2)
+    assert len(kick_strengths) == 9
+    assert float(np.mean(kick_strengths)) == pytest.approx(1.1)
+
+
+@pytest.mark.skipif(shutil.which("ffprobe") is None, reason="ffprobe is not on PATH")
+def test_probe_duration_reads_the_container_length(tmp_path: Path) -> None:
+    """The EOF seam check measures the file the way ffprobe reports it."""
+    source = _synthetic_wav(tmp_path / "track.wav")
+
+    assert probe_duration_seconds(source) == pytest.approx(
+        PHASE + 16 * PERIOD + 0.4, abs=0.01
+    )
 
 
 def test_build_handler_reports_a_section_end_beyond_the_file(tmp_path: Path) -> None:

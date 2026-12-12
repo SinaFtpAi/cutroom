@@ -16,7 +16,12 @@ from typing import Final
 import numpy as np
 from numpy.typing import NDArray
 
-__all__ = ["ANALYSIS_SAMPLE_RATE", "decode_mono", "onset_peak_times"]
+__all__ = [
+    "ANALYSIS_SAMPLE_RATE",
+    "decode_mono",
+    "onset_peak_times",
+    "probe_duration_seconds",
+]
 
 ANALYSIS_SAMPLE_RATE: Final = 22050
 """Analysis rate in Hz: beats need timing, not full-band fidelity."""
@@ -93,6 +98,51 @@ def decode_mono(
         msg = f"ffmpeg could not decode the music section: {' '.join(tail)}"
         raise RuntimeError(msg)
     return np.frombuffer(result.stdout, dtype=np.float32).copy()
+
+
+def probe_duration_seconds(source: Path) -> float:
+    """Read the container duration of a media file in seconds via ffprobe.
+
+    Loop planning needs the true file end, which a section decode cannot
+    report when the picked section ends mid-file: the seam tail past the
+    snapped section is only really there when the file continues that
+    far. ffprobe reads the container header, so the answer is cheap
+    however long the tail of the file after the section is.
+
+    Args:
+        source: Source media file (any ffprobe-readable audio).
+
+    Returns:
+        The container duration in seconds.
+
+    Raises:
+        RuntimeError: When ffprobe is not installed, fails, or reports
+            no duration for the file.
+    """
+    command = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "csv=p=0",
+        str(source),
+    ]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
+    except FileNotFoundError:
+        msg = "ffprobe could not read the music file: ffprobe is not installed"
+        raise RuntimeError(msg) from None
+    if result.returncode != 0:
+        tail = "\n".join(result.stderr.splitlines()[-5:])
+        msg = f"ffprobe could not read the music file: {tail}"
+        raise RuntimeError(msg)
+    try:
+        return float(result.stdout.strip())
+    except ValueError:
+        msg = f"ffprobe printed no duration for {source}"
+        raise RuntimeError(msg) from None
 
 
 def _spectral_flux(samples: NDArray[np.float32]) -> NDArray[np.float64]:

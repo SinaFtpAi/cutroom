@@ -14,8 +14,16 @@ crossfade is a finished-bed length and the trimmed tail is
 ``crossfade * speed`` source seconds, so after the stretch the tail
 and the seam are the same length and each loop advances the bed by
 exactly one stretched section.
+
+Tempo factors outside the portable 0.5 to 2 ``atempo`` range are
+chained by powers of two, mirroring the media package's ``atempo()``
+helper (``packages/media/src/filters/audio.ts``): 4 becomes
+``atempo=2,atempo=2`` and 0.25 becomes ``atempo=0.5,atempo=0.5``. A
+single out-of-range factor fails rendering on ffmpeg builds with the
+narrow range, and that failure would read as a decode error.
 """
 
+import math
 import subprocess
 from pathlib import Path
 from typing import Final
@@ -32,6 +40,39 @@ OUTPUT_SAMPLE_RATE: Final = 48000
 
 _MODE: Final = "tri"
 """Crossfade curve name for acrossfade (kit music.py uses triangular)."""
+
+
+def _atempo_chain(speed: float) -> str:
+    """Build ``atempo`` filter text for one tempo factor.
+
+    Factors outside the portable 0.5 to 2 range every ffmpeg build
+    accepts are chained by powers of two, exactly as the media
+    package's ``atempo()`` helper (``packages/media/src/filters/audio.ts``)
+    does: halving and doubling are exact in binary floating point, so
+    chained factors format cleanly at six decimals.
+
+    Args:
+        speed: Tempo factor from the loop plan (above 1 speeds up).
+
+    Returns:
+        One ``atempo`` filter or a comma chain of them.
+
+    Raises:
+        ValueError: When the speed is not a finite positive number.
+    """
+    if not math.isfinite(speed) or speed <= 0:
+        msg = f"atempo speed must be a finite positive number, got {speed!r}"
+        raise ValueError(msg)
+    factors: list[float] = []
+    remaining = speed
+    while remaining > 2:
+        factors.append(2.0)
+        remaining /= 2
+    while remaining < 0.5:
+        factors.append(0.5)
+        remaining /= 0.5
+    factors.append(remaining)
+    return ",".join(f"atempo={factor:.6f}" for factor in factors)
 
 
 def _chain_head(plan: LoopPlan, *, loops: int) -> str:
@@ -53,7 +94,7 @@ def _chain_head(plan: LoopPlan, *, loops: int) -> str:
         "asetpts=PTS-STARTPTS,"
         f"aresample={OUTPUT_SAMPLE_RATE},"
         "aformat=channel_layouts=stereo,"
-        f"atempo={plan.speed:.6f}"
+        f"{_atempo_chain(plan.speed)}"
     )
     if loops > 1:
         chain += f",asplit={loops}" + "".join(f"[s{index}]" for index in range(loops))
@@ -75,13 +116,18 @@ def build_filtergraph(plan: LoopPlan) -> str:
 
     Returns:
         The full graph string, ending at the ``[out]`` label.
+
+    Raises:
+        ValueError: When the plan speed is not finite and positive.
     """
+    # The head validates the speed (finite and positive) before the
+    # total below divides by it.
+    parts = [_chain_head(plan, loops=plan.loops)]
     total = (
         plan.duration_seconds
         if plan.duration_seconds is not None
         else (plan.section_end_seconds - plan.section_start_seconds) / plan.speed
     )
-    parts = [_chain_head(plan, loops=plan.loops)]
     previous = "s0"
     for index in range(1, plan.loops):
         parts.append(

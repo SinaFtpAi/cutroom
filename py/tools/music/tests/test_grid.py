@@ -1,7 +1,10 @@
 """Tests for the robust beat-grid fit, bar-one choice and loop plan (P6.02)."""
 
+import math
+
 import pytest
 from music.grid import (
+    LoopPlan,
     choose_bar_offset,
     fit_beat_grid,
     plan_loop,
@@ -305,3 +308,97 @@ def test_filtergraph_loops_on_the_bar_boundary_with_a_crossfade() -> None:
     assert f"atrim={plan.section_start_seconds:.5f}:{expected_trim_end:.5f}" in graph
     # The plan carries the target length the trim uses.
     assert f"atrim=0:{93.8:.5f}" in graph
+
+
+def test_plan_loop_rejects_a_non_finite_or_non_positive_duration() -> None:
+    """An infinite, NaN or non-positive target cannot yield a real speed.
+
+    The speed is derived from the whole-bar total over the duration, so a
+    non-finite duration would otherwise surface as an overflow or a NaN
+    speed handed to ffmpeg, instead of the section error every other
+    unplannable section raises.
+    """
+    period = 0.48004
+    grid = fit_beat_grid(
+        [0.37 + beat * period for beat in range(24)], beats_per_bar=4
+    )
+
+    for duration in (math.inf, math.nan, 0.0, -1.0):
+        with pytest.raises(ValueError, match="duration"):
+            plan_loop(
+                grid,
+                bar_offset=0,
+                section_start=0.37,
+                section_end=0.37 + 4 * period,
+                duration_seconds=duration,
+                crossfade_seconds=0.010,
+            )
+
+
+def test_filtergraph_chains_atempo_stages_outside_the_portable_range() -> None:
+    """Speeds 4 and 0.25 render as chained atempo stages, exactly.
+
+    The portable atempo range every ffmpeg build accepts is 0.5 to 2 (the
+    media package's ``atempo()`` helper in
+    ``packages/media/src/filters/audio.ts`` documents and chains the same
+    way), so a single ``atempo=4`` or ``atempo=0.25`` fails rendering on
+    builds with the narrow range and the failure reads as a decode error.
+    Both graphs are pinned byte for byte, crossfade tail included.
+    """
+    period = 0.48004
+    section_start = 0.37
+    section_end = section_start + 4 * period
+    fast = LoopPlan(
+        section_start_seconds=section_start,
+        section_end_seconds=section_end,
+        bars=1,
+        speed=4.0,
+        loops=2,
+        crossfade_seconds=0.01,
+        duration_seconds=4 * period / 4,
+        beat_period_seconds=period / 4,
+        bar_period_seconds=4 * period / 4,
+    )
+    slow = LoopPlan(
+        section_start_seconds=section_start,
+        section_end_seconds=section_end,
+        bars=1,
+        speed=0.25,
+        loops=1,
+        crossfade_seconds=0.01,
+        duration_seconds=None,
+        beat_period_seconds=period / 0.25,
+        bar_period_seconds=4 * period / 0.25,
+    )
+
+    assert build_filtergraph(fast) == (
+        "[0:a]atrim=0.37000:2.33016,asetpts=PTS-STARTPTS,aresample=48000,"
+        "aformat=channel_layouts=stereo,atempo=2.000000,atempo=2.000000,"
+        "asplit=2[s0][s1];"
+        "[s0][s1]acrossfade=d=0.010000:c1=tri:c2=tri[c1];"
+        "[c1]atrim=0:0.48004,afade=t=out:st=0.47604:d=0.00400[out]"
+    )
+    assert build_filtergraph(slow) == (
+        "[0:a]atrim=0.37000:2.29266,asetpts=PTS-STARTPTS,aresample=48000,"
+        "aformat=channel_layouts=stereo,atempo=0.500000,atempo=0.500000[s0];"
+        "[s0]atrim=0:7.68064,afade=t=out:st=7.67664:d=0.00400[out]"
+    )
+
+
+def test_filtergraph_rejects_a_non_finite_speed() -> None:
+    """A NaN or infinite speed is refused, never formatted into the graph."""
+    for speed in (math.inf, math.nan, 0.0, -2.0):
+        plan = LoopPlan(
+            section_start_seconds=0.37,
+            section_end_seconds=0.37 + 4 * 0.48004,
+            bars=1,
+            speed=speed,
+            loops=1,
+            crossfade_seconds=0.01,
+            duration_seconds=None,
+            beat_period_seconds=0.48004,
+            bar_period_seconds=4 * 0.48004,
+        )
+
+        with pytest.raises(ValueError, match="speed"):
+            build_filtergraph(plan)

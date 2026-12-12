@@ -200,14 +200,24 @@ describe('finding code registry (P1.03)', () => {
     }
   });
 
-  it('registers every code literal in the Python music tool sources', () => {
-    // Parity guard (review P6.02): the scan above covers TypeScript
-    // package sources only, so a mistyped music code in the Python
-    // tool (CR-E212x) would stay green until runtime. The Python
-    // sources must satisfy the same registry, docs page and index
-    // rules as every TS literal.
-    const musicSourceDirectory = join(repoRoot, 'py', 'tools', 'music', 'src');
-    const pythonFiles = collectFilesWithExtension(musicSourceDirectory, '.py');
+  it('registers every code literal in the Python tool sources', () => {
+    // Parity guard (reviews P6.02): the scan above covers TypeScript
+    // package sources only, so a mistyped code in any Python tool
+    // would stay green until runtime. Every tool's Python sources
+    // must satisfy the same registry, docs page and index rules as
+    // every TS literal.
+    const toolsDirectory = join(repoRoot, 'py', 'tools');
+    const pythonFiles: string[] = [];
+    for (const entry of readdirSync(toolsDirectory, { withFileTypes: true })) {
+      if (!entry.isDirectory()) {
+        continue;
+      }
+      const sourceDirectory = join(toolsDirectory, entry.name, 'src');
+      if (existsSync(sourceDirectory)) {
+        pythonFiles.push(...collectFilesWithExtension(sourceDirectory, '.py'));
+      }
+    }
+    pythonFiles.sort();
     expect(pythonFiles.length).toBeGreaterThan(0);
 
     const codePattern = /CR-[EWI]\d{4}/g;
