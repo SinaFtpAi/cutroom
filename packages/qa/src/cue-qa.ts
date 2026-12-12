@@ -13,8 +13,11 @@ import type { Finding } from '@cutroom/core';
  *
  * Finding codes are the registered cue QA range: `CR-E6107` for
  * same-layer overlap, `CR-E6108` for crops outside the safe area,
- * and `CR-E6109` for word timing. Anchor, duration, and variable
- * codes live in `@cutroom/graphics`.
+ * and `CR-E6109` for word timing. Frame spans that are not whole,
+ * ordered frame ranges report the shared core time code `CR-E1001`
+ * at the `runCueQa` boundary (see {@link CUE_INVALID_FRAME_CODE})
+ * instead of throwing or passing silently. Anchor, duration, and
+ * variable codes live in `@cutroom/graphics`.
  *
  * File-size reason (quality section 1): the three checks stay
  * together because they share the finding builder, the cue shape,
@@ -38,6 +41,17 @@ export const CUE_SAFE_AREA_CODE = 'CR-E6108' as const;
  * from its spoken word, or naming a word the timeline never speaks.
  */
 export const CUE_WORD_TIMING_CODE = 'CR-E6109' as const;
+
+/**
+ * Finding code for a cue or aligned-word frame span that is not a
+ * whole, ordered frame range (negative, fractional, non-finite, a
+ * cue `endFrame` at or before its `startFrame`, or a word
+ * `endFrame` before its `startFrame`; a word may round to a
+ * zero-length span). This reuses the registered core time code
+ * `CR-E1001` rather than inventing a QA-only code: an invalid frame
+ * is a time-value failure wherever it appears.
+ */
+export const CUE_INVALID_FRAME_CODE = 'CR-E1001' as const;
 
 /**
  * An axis-aligned rectangle in composition pixels: `x` and `y` are
@@ -146,13 +160,62 @@ export interface CueQaOptions {
 }
 
 /**
- * Builds one cue QA finding at one frame from its registered code,
- * so every QA failure carries the registry docs page.
+ * Tests whether one value is a usable frame: a whole, finite frame
+ * at or after 0. Cue and word frames arrive as plain `number`, so
+ * migrated or boundary data can carry negative, fractional, or NaN
+ * values that {@link toFrame} would throw on.
  *
- * @param code - One of the `CR-E6107` to `CR-E6109` codes above.
+ * @param value - Frame value to test.
+ * @returns True when the value is a whole frame at or after 0.
+ */
+function isValidFrameValue(value: number): boolean {
+  return Number.isInteger(value) && value >= 0;
+}
+
+/**
+ * Describes why one frame span is unusable, naming each offending
+ * value: either end is not a whole frame at or after 0, or the end
+ * is before the start (inverted). Unless `allowEmpty` is set, an
+ * end at the start is also a problem: an empty cue span can never
+ * overlap-flag or time correctly, so it is reported, not skipped.
+ * Aligned words pass `allowEmpty` because a word shorter than one
+ * frame legitimately rounds to a zero-length frame span in the
+ * migrated reels, while an inverted word span is still invalid.
+ *
+ * @param startFrame - First frame of the span, inclusive.
+ * @param endFrame - First frame after the span, exclusive.
+ * @param allowEmpty - Whether endFrame equal to startFrame is usable.
+ * @returns One problem phrase per defect, possibly none.
+ */
+function frameSpanProblems(startFrame: number, endFrame: number, allowEmpty = false): string[] {
+  const problems: string[] = [];
+  if (!isValidFrameValue(startFrame)) {
+    problems.push(`startFrame ${String(startFrame)} is not a whole frame at or after 0`);
+  }
+  if (!isValidFrameValue(endFrame)) {
+    problems.push(`endFrame ${String(endFrame)} is not a whole frame at or after 0`);
+  }
+  if (
+    isValidFrameValue(startFrame) &&
+    isValidFrameValue(endFrame) &&
+    (allowEmpty ? endFrame < startFrame : endFrame <= startFrame)
+  ) {
+    problems.push(`endFrame ${String(endFrame)} is not after startFrame ${String(startFrame)}`);
+  }
+  return problems;
+}
+
+/**
+ * Builds one cue QA finding at one frame from its registered code,
+ * so every QA failure carries the registry docs page. A frame that
+ * is not itself a valid frame (the boundary-validation findings)
+ * carries no frame location instead of throwing in `toFrame`: the
+ * offending values stay in the message and machine-readable data.
+ *
+ * @param code - One of the `CR-E6107` to `CR-E6109` codes above, or `CR-E1001`.
  * @param message - One sentence, what is wrong, naming the frames.
  * @param hint - One sentence, the exact fix.
- * @param frame - Frame the failure sits on.
+ * @param frame - Frame the failure sits on, when that frame is valid.
  * @param data - Machine-readable detail for tooling.
  * @returns The finding.
  */
@@ -166,7 +229,7 @@ function qaFinding(
   return finding(code, {
     message,
     hint,
-    location: { frame: toFrame(frame) },
+    ...(isValidFrameValue(frame) ? { location: { frame: toFrame(frame) } } : {}),
     data,
   });
 }
@@ -186,6 +249,115 @@ function cueLabel(cue: CueQaCue, fallbackIndex: number): number {
 }
 
 /**
+ * Validates cue and word frame spans plus word-anchor facts at the
+ * `runCueQa` boundary, where plain-`number` frames from migrated or
+ * boundary data first arrive. An invalid span reports `CR-E1001`
+ * (never a `toFrame` throw aborting the whole result, and never a
+ * silent NaN pass), a word anchor missing its word, segment, or a
+ * usable occurrence reports `CR-E6109`; a cue with an invalid span
+ * is then excluded from the remaining checks so one bad span cannot
+ * mask or duplicate findings on its neighbours. Valid cues get
+ * their position pinned as `cueIndex`, so filtering an invalid cue
+ * out never relabels the cues behind it.
+ *
+ * @param cues - Resolved cues in caller order.
+ * @param words - Aligned words on the timeline, when supplied.
+ * @returns The boundary findings, plus the cues and words the
+ *   remaining checks may trust.
+ */
+function boundaryValidation(
+  cues: readonly CueQaCue[],
+  words: readonly CueQaWord[] | undefined,
+): { findings: Finding[]; validCues: CueQaCue[]; validWords: CueQaWord[] | undefined } {
+  const findings: Finding[] = [];
+  let validWords: CueQaWord[] | undefined;
+  if (words !== undefined) {
+    validWords = [];
+    for (const word of words) {
+      const problems = frameSpanProblems(word.startFrame, word.endFrame, true);
+      if (problems.length === 0) {
+        validWords.push(word);
+        continue;
+      }
+      findings.push(
+        qaFinding(
+          CUE_INVALID_FRAME_CODE,
+          `Word '${word.text}' in segment '${word.segmentId}' has an invalid frame span: ${problems.join('; ')}.`,
+          'Fix the aligned word frames to a whole, ordered frame span.',
+          word.startFrame,
+          {
+            segmentId: word.segmentId,
+            word: word.text,
+            startFrame: word.startFrame,
+            endFrame: word.endFrame,
+          },
+        ),
+      );
+    }
+  }
+  const validCues: CueQaCue[] = [];
+  cues.forEach((cue, cueIndex) => {
+    const label = cueLabel(cue, cueIndex);
+    const spanProblems = frameSpanProblems(cue.startFrame, cue.endFrame);
+    if (spanProblems.length > 0) {
+      findings.push(
+        qaFinding(
+          CUE_INVALID_FRAME_CODE,
+          `Cue ${String(label)} of block '${cue.block}' has an invalid frame span: ${spanProblems.join('; ')}.`,
+          'Fix the cue frames to a whole, ordered frame span with endFrame after startFrame.',
+          cue.startFrame,
+          {
+            block: cue.block,
+            cueIndex: label,
+            startFrame: cue.startFrame,
+            endFrame: cue.endFrame,
+          },
+        ),
+      );
+    }
+    if (cue.anchor.kind === 'word') {
+      const anchorProblems: string[] = [];
+      if (cue.anchor.word === undefined || cue.anchor.word === '') {
+        anchorProblems.push('the word anchor names no word');
+      }
+      if (cue.anchor.segmentId === undefined || cue.anchor.segmentId === '') {
+        anchorProblems.push('the word anchor names no segment');
+      }
+      if (
+        cue.anchor.occurrence !== undefined &&
+        (!Number.isInteger(cue.anchor.occurrence) || cue.anchor.occurrence < 0)
+      ) {
+        anchorProblems.push(
+          `occurrence ${String(cue.anchor.occurrence)} is not a whole number at or after 0`,
+        );
+      }
+      if (anchorProblems.length > 0) {
+        findings.push(
+          qaFinding(
+            CUE_WORD_TIMING_CODE,
+            `Cue ${String(label)} of block '${cue.block}' has an incomplete word anchor: ${anchorProblems.join('; ')}.`,
+            'Give the word anchor the spoken word and the segment that speaks it.',
+            cue.startFrame,
+            {
+              block: cue.block,
+              cueIndex: label,
+              segmentId: cue.anchor.segmentId,
+              word: cue.anchor.word,
+              occurrence: cue.anchor.occurrence,
+              actualFrame: cue.startFrame,
+            },
+          ),
+        );
+      }
+    }
+    if (spanProblems.length === 0) {
+      validCues.push({ ...cue, cueIndex: label });
+    }
+  });
+  return { findings, validCues, validWords };
+}
+
+/**
  * Checks every word-anchored cue against its spoken word: the cue
  * must start within one frame of the word start for the requested
  * occurrence, because anything wider reads as the graphic arriving
@@ -198,10 +370,15 @@ function cueLabel(cue: CueQaCue, fallbackIndex: number): number {
 function wordTimingFindings(cues: readonly CueQaCue[], words: readonly CueQaWord[]): Finding[] {
   const findings: Finding[] = [];
   cues.forEach((cue, cueIndex) => {
+    // Incomplete word anchors (missing word, segment, or a usable
+    // occurrence) were already reported by boundaryValidation, so
+    // timing skips them instead of reporting the same cue twice.
     if (
       cue.anchor.kind !== 'word' ||
       cue.anchor.word === undefined ||
-      cue.anchor.segmentId === undefined
+      cue.anchor.segmentId === undefined ||
+      (cue.anchor.occurrence !== undefined &&
+        (!Number.isInteger(cue.anchor.occurrence) || cue.anchor.occurrence < 0))
     ) {
       return;
     }
@@ -391,22 +568,28 @@ function safeAreaFindings(cues: readonly CueQaCue[], safeArea: CueQaRect): Findi
 
 /**
  * Runs every cue QA check and returns all findings grouped by check
- * (word timing, then overlap, then safe area), each group in its own
- * deterministic order. An empty result is a pass: migrated reel cue
- * sets must come back with no findings.
+ * (boundary frame and anchor validation, then word timing, then
+ * overlap, then safe area), each group in its own deterministic
+ * order. An empty result is a pass: migrated reel cue sets must
+ * come back with no findings. Frame spans are validated at this
+ * boundary and reported as `CR-E1001` findings, so invalid frames
+ * never throw out of QA or pass silently; cues with an invalid span
+ * are excluded from the later checks, which still run on the rest.
  *
  * @param cues - Resolved cues to check, with anchor facts and crops.
  * @param options - Words, safe area, and overlap-allowed layers.
  * @returns Every QA finding, possibly none.
  */
 export function runCueQa(cues: readonly CueQaCue[], options: CueQaOptions = {}): Finding[] {
-  const findings: Finding[] = [];
+  const boundary = boundaryValidation(cues, options.words);
+  const findings: Finding[] = [...boundary.findings];
+  const validCues = boundary.validCues;
   if (options.words !== undefined) {
-    findings.push(...wordTimingFindings(cues, options.words));
+    findings.push(...wordTimingFindings(validCues, boundary.validWords ?? []));
   }
-  findings.push(...overlapFindings(cues, options.allowOverlappingLayers ?? []));
+  findings.push(...overlapFindings(validCues, options.allowOverlappingLayers ?? []));
   // The safe-area check always runs (Studio's run_qa defaults it the
   // same way): omitting the option must not turn QA into a vacuous pass.
-  findings.push(...safeAreaFindings(cues, options.safeArea ?? REEL_SAFE_AREA));
+  findings.push(...safeAreaFindings(validCues, options.safeArea ?? REEL_SAFE_AREA));
   return findings;
 }

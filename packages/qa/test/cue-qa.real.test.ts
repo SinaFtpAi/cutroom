@@ -61,6 +61,23 @@ const REEL_FOLDERS = [
   '15-twenty-times-faster',
 ] as const;
 
+/**
+ * Word-anchored cues the migration must produce per reel, counted from
+ * the verified fixtures: reels 10, 14, and 15 anchor scene props with
+ * `T()` in `scenes.js`; reels 11 to 13 are segment-driven only. Pinning
+ * the exact count keeps a broken anchor regex or `T()` replication
+ * (which would migrate zero scene anchors) from passing vacuously.
+ * Update a count only when the fixture scenes change on purpose.
+ */
+const EXPECTED_WORD_ANCHORED_COUNTS: Readonly<Record<(typeof REEL_FOLDERS)[number], number>> = {
+  '10-tl-database': 57,
+  '11-1110-engineer': 0,
+  '12-dont-say-yes': 0,
+  '13-52-minutes': 0,
+  '14-ram-307-to-8': 79,
+  '15-twenty-times-faster': 75,
+};
+
 /** One `T(sourceSeconds)` anchor line in a `scenes.js` anchors block. */
 const SCENE_ANCHOR_PATTERN = /(\w+):\s*T\(([0-9.]+)\)/g;
 
@@ -345,7 +362,16 @@ describe('cue QA on migrated reels 10 to 15 (@real)', () => {
       () => {
         const reel = loadReel(reelFolder);
         const { cues, words, wordAnchoredCount } = migrateReel(reel);
-        expect(cues.length).toBeGreaterThan(reel.segments.length - 1);
+        const expectedWordAnchoredCount = EXPECTED_WORD_ANCHORED_COUNTS[reelFolder];
+        expect(wordAnchoredCount, `reel ${reelFolder} must migrate its pinned word anchors`).toBe(
+          expectedWordAnchoredCount,
+        );
+        if (expectedWordAnchoredCount > 0) {
+          expect(wordAnchoredCount).toBeGreaterThan(0);
+          expect(cues.length).toBeGreaterThan(reel.segments.length);
+        } else {
+          expect(cues.length).toBe(reel.segments.length);
+        }
         expect(words.length).toBeGreaterThan(0);
         const findings = runCueQa(cues, { words, allowOverlappingLayers: ['front'] });
         expect(

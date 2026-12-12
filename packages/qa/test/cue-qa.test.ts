@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  CUE_INVALID_FRAME_CODE,
   CUE_OVERLAP_CODE,
   CUE_SAFE_AREA_CODE,
   CUE_WORD_TIMING_CODE,
@@ -254,6 +255,89 @@ describe('runCueQa cueIndex labels (P5.03 review)', () => {
     expect(findings).toHaveLength(1);
     expect(findings[0]?.message).toContain('Cue 11');
     expect(findings[0]?.data?.cueIndex).toBe(11);
+  });
+});
+
+describe('runCueQa invalid frames (P5.03 review)', () => {
+  it('reports a negative cue start as a finding instead of throwing', () => {
+    const findings = runCueQa([frameCue({ startFrame: -5, endFrame: 20 })], { words: TEST_WORDS });
+    expect(findings.map((item) => item.code)).toEqual([CUE_INVALID_FRAME_CODE]);
+    expect(findings[0]?.location?.frame).toBeUndefined();
+    expect(findings[0]?.message).toContain('series/counter');
+  });
+
+  it('reports a fractional cue start as a finding instead of throwing', () => {
+    const findings = runCueQa([frameCue({ startFrame: 210.5, endFrame: 240 })]);
+    expect(findings.map((item) => item.code)).toEqual([CUE_INVALID_FRAME_CODE]);
+    expect(findings[0]?.message).toContain('210.5');
+  });
+
+  it('reports a fractional cue end as a finding', () => {
+    const findings = runCueQa([frameCue({ startFrame: 210, endFrame: 240.5 })]);
+    expect(findings.map((item) => item.code)).toEqual([CUE_INVALID_FRAME_CODE]);
+    expect(findings[0]?.message).toContain('240.5');
+  });
+
+  it('reports a NaN cue span instead of silently passing word timing', () => {
+    const findings = runCueQa([wordCue(Number.NaN)], { words: TEST_WORDS });
+    expect(findings.map((item) => item.code)).toEqual([CUE_INVALID_FRAME_CODE]);
+  });
+
+  it('reports a cue whose end is not after its start', () => {
+    const empty = runCueQa([frameCue({ startFrame: 100, endFrame: 100 })]);
+    expect(empty.map((item) => item.code)).toEqual([CUE_INVALID_FRAME_CODE]);
+    expect(empty[0]?.location?.frame).toBe(100);
+    const inverted = runCueQa([frameCue({ startFrame: 100, endFrame: 90 })]);
+    expect(inverted.map((item) => item.code)).toEqual([CUE_INVALID_FRAME_CODE]);
+  });
+
+  it('accepts a zero-length word span but reports an inverted one', () => {
+    // A word shorter than one frame rounds to startFrame === endFrame
+    // in migrated reels; that is usable, an inverted span is not.
+    const emptyWords: readonly CueQaWord[] = [
+      ...TEST_WORDS,
+      { segmentId: 'L04', text: 'و', startFrame: 500, endFrame: 500 },
+    ];
+    expect(runCueQa([frameCue()], { words: emptyWords })).toEqual([]);
+    const invertedWords: readonly CueQaWord[] = [
+      ...TEST_WORDS,
+      { segmentId: 'L04', text: 'و', startFrame: 500, endFrame: 490 },
+    ];
+    const findings = runCueQa([frameCue()], { words: invertedWords });
+    expect(findings.map((item) => item.code)).toEqual([CUE_INVALID_FRAME_CODE]);
+  });
+
+  it('reports an invalid word frame instead of silently passing timing', () => {
+    const badWords: readonly CueQaWord[] = [
+      ...TEST_WORDS,
+      { segmentId: 'L04', text: 'بد', startFrame: Number.NaN, endFrame: 300 },
+    ];
+    const findings = runCueQa([frameCue()], { words: badWords });
+    expect(findings.map((item) => item.code)).toEqual([CUE_INVALID_FRAME_CODE]);
+    expect(findings[0]?.message).toContain('بد');
+  });
+
+  it('reports a word anchor missing its word', () => {
+    const cue = { ...wordCue(210), anchor: { kind: 'word', segmentId: 'L04' } };
+    const findings = runCueQa([cue], { words: TEST_WORDS });
+    expect(findings.map((item) => item.code)).toEqual([CUE_WORD_TIMING_CODE]);
+    expect(findings[0]?.message).toContain('word');
+  });
+
+  it('reports a word anchor missing its segment', () => {
+    const cue = { ...wordCue(210), anchor: { kind: 'word', word: '۱۴۰۰' } };
+    const findings = runCueQa([cue], { words: TEST_WORDS });
+    expect(findings.map((item) => item.code)).toEqual([CUE_WORD_TIMING_CODE]);
+    expect(findings[0]?.message).toContain('segment');
+  });
+
+  it('keeps checking other cues after an invalid-span cue', () => {
+    const findings = runCueQa([
+      frameCue({ startFrame: -10, endFrame: 20 }),
+      frameCue({ startFrame: 100, endFrame: 160 }),
+      frameCue({ startFrame: 140, endFrame: 200 }),
+    ]);
+    expect(findings.map((item) => item.code)).toEqual([CUE_INVALID_FRAME_CODE, CUE_OVERLAP_CODE]);
   });
 });
 
