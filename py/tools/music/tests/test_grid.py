@@ -185,6 +185,20 @@ def test_choose_bar_offset_never_treats_the_downbeat_as_backbeat_in_three() -> N
     assert choose_bar_offset(kick, snare, beats_per_bar=3) == 2
 
 
+def test_choose_bar_offset_never_treats_the_downbeat_as_backbeat_in_two() -> None:
+    """2/4 backbeat is beat 2 only: snares on beats 0, 2, 4 put bar one at 1.
+
+    Kicks are uniform so only the snare term can decide. The old
+    fallback ``{0, 1}`` credited every position (including the
+    downbeat) as a backbeat, tying all offsets and picking 0; the
+    intended 2/4 backbeat ``{1}`` picks 1.
+    """
+    kick = [1.0] * 12
+    snare = [1.0, 0.0] * 6
+
+    assert choose_bar_offset(kick, snare, beats_per_bar=2) == 1
+
+
 def test_choose_bar_offset_reads_backbeats_two_and_four_in_six() -> None:
     """6/4 backbeat is beats 2 and 4 (positions 1 and 3), as in 4/4.
 

@@ -455,10 +455,11 @@ def choose_bar_offset(
     or more beats that is a multiple of 4, the kit's half-time trap
     feel puts the snare on beat 2 of each 4-beat group instead (reel
     06: snare at bar positions 2 and 6 of its 8-beat bars, measured).
-    Every other meter (2, 3, and 5 to 7, 9 to 15 beats per bar) keeps
-    the 4/4 beats 2 and 4 where the bar holds them: position 1 only in
-    2/4 and 3/4 (the waltz backbeat, never the downbeat itself), and
-    positions 1 and 3 from 5/4 up. With no snare energy the kick term
+    Every other meter (2, 3, 5 to 7, 9 to 11, 13 to 15, and larger
+    bars that are not multiples of four) keeps the 4/4 beats 2 and 4
+    where the bar holds them: position 1 only in 2/4 and 3/4 (the
+    waltz backbeat, never the downbeat itself), and positions 1 and 3
+    from 5/4 up. With no snare energy the kick term
     alone marks bar one, which is how a kick-only section still loops
     on its downbeat.
 

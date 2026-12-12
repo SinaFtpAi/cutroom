@@ -65,11 +65,11 @@ def test_beat_strengths_mark_downbeat_kicks_and_backbeat_snares() -> None:
     samples, kick_times = _synthetic_track(sample_rate)
     beat_times = [phase + beat * period for beat in range(12)]
 
-    kick_strengths, snare_strengths = beat_strengths(samples, sample_rate, beat_times)
+    kick_values, snare_strengths = beat_strengths(samples, sample_rate, beat_times)
 
-    top_kick = float(np.max(kick_strengths))
+    top_kick = float(np.max(kick_values))
     for downbeat in (0, 4, 8):
-        assert kick_strengths[downbeat] >= top_kick * 0.8
+        assert kick_values[downbeat] >= top_kick * 0.8
     expected_kick_count = len(kick_times)
     assert expected_kick_count == 3
     for backbeat in (1, 3, 5, 7, 9, 11):
@@ -103,9 +103,9 @@ def test_beat_entirely_before_the_signal_has_zero_strength() -> None:
     sample_rate = 22050
     samples, _kick_times = _synthetic_track(sample_rate)
 
-    kick_strengths, snare_strengths = beat_strengths(samples, sample_rate, [-1.0])
+    kick_values, snare_strengths = beat_strengths(samples, sample_rate, [-1.0])
 
-    assert float(kick_strengths[0]) == 0.0
+    assert float(kick_values[0]) == 0.0
     assert float(snare_strengths[0]) == 0.0
 
 
