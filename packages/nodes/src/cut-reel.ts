@@ -45,7 +45,10 @@ export const CUT_REEL_MEMORY_MB = 1024;
 const CUT_REEL_VIDEO_CRF = 12;
 
 /** Version of this node kind; bumped when its output can change. */
-const CUT_REEL_NODE_VERSION = '1' as const;
+const CUT_REEL_NODE_VERSION = '2' as const;
+
+/** Audio sample rate every clip intermediate and the final share. */
+const CUT_REEL_AUDIO_SAMPLE_RATE = 48_000;
 
 /** A rational frame rate at a params boundary, as the compiler emits it. */
 const RateSchema = z.strictObject({
@@ -160,8 +163,12 @@ function frameSecondsText(frame: number, rate: Rate): string {
 export function buildCutReelClipArgs(options: BuildCutReelClipArgsOptions): string[] {
   const { clip } = options;
   const rateText = `${String(options.rate.num)}/${String(options.rate.den)}`;
+  // Frame-grid timestamps: after the fps stamp, re-basing every
+  // frame on its frame index (`N` frames at the timeline rate, in
+  // stream timebase units) makes a non-whole-second clip length join
+  // on the exact grid instead of inheriting source offsets.
   const branches = [
-    `[0:v]trim=start_frame=${String(clip.startFrame)}:end_frame=${String(clip.endFrame)},setpts=PTS-STARTPTS,scale=${String(options.canvasWidth)}:${String(options.canvasHeight)}:flags=lanczos,setsar=1,fps=${rateText}[vout]`,
+    `[0:v]trim=start_frame=${String(clip.startFrame)}:end_frame=${String(clip.endFrame)},setpts=PTS-STARTPTS,scale=${String(options.canvasWidth)}:${String(options.canvasHeight)}:flags=lanczos,setsar=1,fps=${rateText},setpts=N*${String(options.rate.den)}/(${String(options.rate.num)}*TB)[vout]`,
   ];
   if (options.hasAudio) {
     branches.push(
@@ -176,6 +183,8 @@ export function buildCutReelClipArgs(options: BuildCutReelClipArgsOptions): stri
     '-y',
     '-protocol_whitelist',
     'file,pipe',
+    '-threads',
+    '2',
     '-i',
     clip.sourcePath,
     '-filter_complex',
@@ -235,6 +244,107 @@ export function buildCutReelConcatArgs(options: BuildCutReelConcatArgsOptions): 
 }
 
 /**
+ * Options for {@link buildCutReelAudioArgs}.
+ */
+export interface BuildCutReelAudioArgsOptions {
+  /** The one clip whose audio span to cut (sample-aligned). */
+  clip: CutReelClip;
+  /** Timeline rate the clip frames are counted at. */
+  rate: Rate;
+  /** Output file path (the per-clip WAV intermediate path). */
+  outputPath: string;
+}
+
+/**
+ * Builds the ffmpeg arguments cutting one clip's audio as a WAV
+ * intermediate: resampled to the shared 48 kHz first, then trimmed on
+ * exact sample boundaries derived from the frame span, with
+ * sample-grid timestamps. WAV carries no encoder priming, so the
+ * joins below splice samples, not AAC packets.
+ *
+ * @param options - Clip, rate and output path.
+ * @returns The ffmpeg argument list.
+ */
+export function buildCutReelAudioArgs(options: BuildCutReelAudioArgsOptions): string[] {
+  const { clip } = options;
+  const startSample = Math.round(
+    (clip.startFrame * CUT_REEL_AUDIO_SAMPLE_RATE * options.rate.den) / options.rate.num,
+  );
+  const endSample = Math.round(
+    (clip.endFrame * CUT_REEL_AUDIO_SAMPLE_RATE * options.rate.den) / options.rate.num,
+  );
+  return [
+    '-nostdin',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-y',
+    '-protocol_whitelist',
+    'file,pipe',
+    '-threads',
+    '2',
+    '-i',
+    clip.sourcePath,
+    '-vn',
+    '-af',
+    `aresample=${String(CUT_REEL_AUDIO_SAMPLE_RATE)},atrim=start_sample=${String(startSample)}:end_sample=${String(endSample)},asetpts=N/SR/TB`,
+    '-c:a',
+    'pcm_s16le',
+    '-ar',
+    String(CUT_REEL_AUDIO_SAMPLE_RATE),
+    '-ac',
+    '2',
+    options.outputPath,
+  ];
+}
+
+/**
+ * Options for {@link buildCutReelFinalMuxArgs}.
+ */
+export interface BuildCutReelFinalMuxArgsOptions {
+  /** Joined silent video intermediate path. */
+  videoPath: string;
+  /** Joined WAV audio intermediate path, when the reel has audio. */
+  audioPath?: string;
+  /** Output file path (the temp path when called from the node). */
+  outputPath: string;
+}
+
+/**
+ * Builds the ffmpeg arguments muxing the joined video and audio
+ * together: video streams across untouched, and AAC encodes exactly
+ * once over the sample-spliced WAV, so no per-clip priming can shift
+ * an onset across a join.
+ *
+ * @param options - Joined intermediates and output path.
+ * @returns The ffmpeg argument list.
+ */
+export function buildCutReelFinalMuxArgs(options: BuildCutReelFinalMuxArgsOptions): string[] {
+  const args: string[] = [
+    '-nostdin',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-y',
+    '-threads',
+    '2',
+    '-i',
+    options.videoPath,
+  ];
+  if (options.audioPath !== undefined) {
+    args.push('-i', options.audioPath, '-map', '0:v:0', '-map', '1:a:0');
+  } else {
+    args.push('-map', '0:v:0', '-an');
+  }
+  args.push('-c:v', 'copy');
+  if (options.audioPath !== undefined) {
+    args.push('-c:a', 'aac', '-ar', String(CUT_REEL_AUDIO_SAMPLE_RATE), '-ac', '2');
+  }
+  args.push(options.outputPath);
+  return args;
+}
+
+/**
  * Creates the `cut-reel` node kind.
  *
  * @returns The cut-reel node kind.
@@ -246,7 +356,7 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
     params: CutReelParamsSchema,
     inputs: { timeline: 'timeline' },
     outputs: { video: 'video' },
-    resources: { memoryMb: CUT_REEL_MEMORY_MB, decoders4k: 1 },
+    resources: { heavy: true, memoryMb: CUT_REEL_MEMORY_MB, decoders4k: 1 },
     deterministic: true,
     async execute(ctx: NodeContext<CutReelParams>): Promise<Record<'video', Asset>> {
       const timelineInput = ctx.inputs.timeline;
@@ -428,8 +538,12 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
         // declared single 4K decoder however many sources the timeline
         // cuts from (fix round, finding 8).
         const clipPaths: string[] = [];
+        const audioClipPaths: string[] = [];
         for (const [clipIndex, clip] of clips.entries()) {
           const clipPath = join(ctx.tmpDir, `clip-${String(clipIndex).padStart(4, '0')}.mp4`);
+          // Video-only intermediates on the frame grid: audio rides
+          // separate WAV intermediates (below), so no AAC priming can
+          // shift a clip's onset at the join.
           await run(
             'ffmpeg',
             buildCutReelClipArgs({
@@ -437,25 +551,74 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
               canvasWidth: canvas.width,
               canvasHeight: canvas.height,
               rate,
-              hasAudio,
+              hasAudio: false,
               outputPath: clipPath,
             }),
             { memoryMb: CUT_REEL_MEMORY_MB, signal: ctx.signal },
           );
           clipPaths.push(clipPath);
+          if (hasAudio) {
+            const audioClipPath = join(
+              ctx.tmpDir,
+              `clip-${String(clipIndex).padStart(4, '0')}.wav`,
+            );
+            await run('ffmpeg', buildCutReelAudioArgs({ clip, rate, outputPath: audioClipPath }), {
+              memoryMb: CUT_REEL_MEMORY_MB,
+              signal: ctx.signal,
+            });
+            audioClipPaths.push(audioClipPath);
+          }
         }
-        // Join by stream copy through the concat demuxer: the join
-        // decodes nothing, and every intermediate shares encoder
-        // parameters, so the copy is a plain packet splice.
-        const listPath = join(ctx.tmpDir, 'concat-list.txt');
-        const listText = clipPaths
-          .map((clipPath) => `file '${clipPath.replaceAll("'", "'\\''")}'`)
-          .join('\n');
-        await writeFile(listPath, `${listText}\n`, 'utf8');
-        await run('ffmpeg', buildCutReelConcatArgs({ listPath, hasAudio, outputPath: tempPath }), {
-          memoryMb: CUT_REEL_MEMORY_MB,
-          signal: ctx.signal,
-        });
+        // Join by stream copy through the concat demuxer: the joins
+        // decode nothing, and every intermediate shares encoder
+        // parameters, so each copy is a plain packet splice on the
+        // frame grid (video) and the sample grid (audio).
+        const writeConcatList = async (
+          listName: string,
+          paths: readonly string[],
+        ): Promise<string> => {
+          const listPath = join(ctx.tmpDir, listName);
+          const listText = paths
+            .map((clipPath) => `file '${clipPath.replaceAll("'", "'\\''")}'`)
+            .join('\n');
+          await writeFile(listPath, `${listText}\n`, 'utf8');
+          return listPath;
+        };
+        const joinedVideoPath = join(ctx.tmpDir, 'joined-video.mp4');
+        const videoListPath = await writeConcatList('concat-list.txt', clipPaths);
+        await run(
+          'ffmpeg',
+          buildCutReelConcatArgs({
+            listPath: videoListPath,
+            hasAudio: false,
+            outputPath: joinedVideoPath,
+          }),
+          { memoryMb: CUT_REEL_MEMORY_MB, signal: ctx.signal },
+        );
+        let joinedAudioPath: string | undefined;
+        if (hasAudio) {
+          joinedAudioPath = join(ctx.tmpDir, 'joined-audio.wav');
+          const audioListPath = await writeConcatList('concat-audio-list.txt', audioClipPaths);
+          await run(
+            'ffmpeg',
+            buildCutReelConcatArgs({
+              listPath: audioListPath,
+              hasAudio: true,
+              outputPath: joinedAudioPath,
+            }),
+            { memoryMb: CUT_REEL_MEMORY_MB, signal: ctx.signal },
+          );
+        }
+        // One AAC encode over the spliced WAV at the final mux.
+        await run(
+          'ffmpeg',
+          buildCutReelFinalMuxArgs({
+            videoPath: joinedVideoPath,
+            ...(joinedAudioPath === undefined ? {} : { audioPath: joinedAudioPath }),
+            outputPath: tempPath,
+          }),
+          { memoryMb: CUT_REEL_MEMORY_MB, signal: ctx.signal },
+        );
         const outputProbe = await probeMedia(tempPath, { signal: ctx.signal });
         if (Number(outputProbe.durationFrames) !== expectedFrames) {
           throw cutReelFailure(

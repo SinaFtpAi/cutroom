@@ -230,7 +230,7 @@ describe('transcribe node kind (P2.07)', () => {
   it('runs the bridge operation and stamps the transcript asset', async () => {
     const audio = audioAsset();
     const params = TranscribeParamsSchema.parse({ engine: 'gemini', model: 'recorded/model' });
-    const { ctx, logs, outDir } = makeContext(params, { audio });
+    const { ctx, logs } = makeContext(params, { audio });
     const fake = fakeRunner({ ok: true, findings: [] });
     const node = createTranscribeNode(fake.runner);
 
@@ -249,13 +249,13 @@ describe('transcribe node kind (P2.07)', () => {
       allowCpuFallback: true,
     });
     expect(options.inputs).toEqual({ audio: audio.path });
-    expect(options.outDir).toBe(outDir);
+    expect(options.outDir).toBe(join(ctx.tmpDir, 'bridge-out'));
     expect(options.memoryMb).toBe(TRANSCRIBE_MEMORY_MB);
     expect(options.signal).toBe(ctx.signal);
 
-    const content = readFileSync(join(outDir, 'transcript.json'));
+    const content = readFileSync(join(ctx.tmpDir, 'bridge-out', 'transcript.json'));
     expect(assets.transcript.type).toBe('words');
-    expect(assets.transcript.path).toBe(join(outDir, 'transcript.json'));
+    expect(assets.transcript.path).toBe(join(ctx.tmpDir, 'bridge-out', 'transcript.json'));
     expect(assets.transcript.bytes).toBe(content.byteLength);
     expect(assets.transcript.sha256).toBe(createHash('sha256').update(content).digest('hex'));
     expect(assets.transcript.key).toBe(assets.transcript.sha256);

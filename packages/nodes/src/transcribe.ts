@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import {
   forwardBridgeLog,
+  privateBridgeOutDir,
   processFailure,
   stampJsonAsset,
   throwToolFailure,
@@ -117,7 +118,7 @@ export function createTranscribeNode(
         operation: 'transcribe',
         params,
         inputs: { audio: audio.path },
-        outDir: ctx.outDir,
+        outDir: await privateBridgeOutDir(ctx.tmpDir),
         tmpDir: ctx.tmpDir,
         memoryMb: TRANSCRIBE_MEMORY_MB,
         signal: ctx.signal,

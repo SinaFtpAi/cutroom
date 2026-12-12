@@ -6,6 +6,7 @@ import {
   compile,
   explainPlan,
   finding,
+  fontManifestForDir,
   plannedRegistry,
   selectTargets,
 } from '@cutroom/core';
@@ -30,6 +31,40 @@ function missingPlanPathFinding(targetPath: string): Finding {
     location: { file: targetPath },
     data: { path: targetPath },
   });
+}
+
+/**
+ * Resolves one `--target`/`--until`/`--from`/`--force` token to the
+ * node that produces it (fix round, finding 13): a plain node id
+ * passes through, and an asset key such as `cut-plan:timeline`
+ * resolves to its producing node (the longest node-id prefix whose
+ * kind declares the named output port). Anything else passes
+ * through unchanged so target selection reports it as unknown.
+ *
+ * @param plan - Compiled plan the token selects from.
+ * @param target - Token as given by the user.
+ * @returns The producing node id, or the token unchanged.
+ */
+export function resolveAssetTarget(plan: Plan, target: string): string {
+  if (plan.nodes.some((node) => node.id === target)) {
+    return target;
+  }
+  let producerNodeId: string | undefined;
+  for (const node of plan.nodes) {
+    if (!target.startsWith(`${node.id}:`)) {
+      continue;
+    }
+    const outputPort = target.slice(node.id.length + 1);
+    const kindOutputs = plannedRegistry.get(node.kind)?.outputs;
+    if (
+      kindOutputs?.[outputPort] === undefined ||
+      (producerNodeId !== undefined && producerNodeId.length >= node.id.length)
+    ) {
+      continue;
+    }
+    producerNodeId = node.id;
+  }
+  return producerNodeId ?? target;
 }
 
 /**
@@ -100,6 +135,7 @@ export function planCommand(
       // libass preset needs it to compile at all, and plan runs from
       // the install checkout, so the folder is repoRoot/assets/fonts.
       fontsDir,
+      fontsManifest: fontManifestForDir(fontsDir),
       ...(workspaceLoad.ok ? { workspace: { paths: workspaceLoad.workspace.data.paths } } : {}),
     });
   } catch (error) {
@@ -113,7 +149,9 @@ export function planCommand(
   let selectedNodes: string[] | undefined;
   if (args.target !== undefined) {
     try {
-      const selection = selectTargets(compiledPlan, { until: args.target });
+      const selection = selectTargets(compiledPlan, {
+        until: resolveAssetTarget(compiledPlan, args.target),
+      });
       shownPlan = selection.plan;
       selectedNodes = selection.plan.nodes.map((node) => node.id);
     } catch (error) {

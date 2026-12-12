@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import {
   forwardBridgeLog,
+  privateBridgeOutDir,
   processFailure,
   stampJsonAsset,
   throwToolFailure,
@@ -95,7 +96,7 @@ export function createExportQaNode(
     outputs: { report: 'report' },
     // The Python tool decodes the video head/tail windows, so a 4K
     // final takes the executor's single 4K decoder slot (C9).
-    resources: { memoryMb: EXPORT_QA_MEMORY_MB, decoders4k: 1 },
+    resources: { heavy: true, memoryMb: EXPORT_QA_MEMORY_MB, decoders4k: 1 },
     deterministic: true,
     async execute(ctx: NodeContext<ExportQaParams>): Promise<Record<'report', Asset>> {
       const video = ctx.inputs.video;
@@ -111,7 +112,7 @@ export function createExportQaNode(
         operation: 'check',
         params: { ...ctx.params },
         inputs: { video: video.path },
-        outDir: ctx.outDir,
+        outDir: await privateBridgeOutDir(ctx.tmpDir),
         tmpDir: ctx.tmpDir,
         memoryMb: EXPORT_QA_MEMORY_MB,
         signal: ctx.signal,

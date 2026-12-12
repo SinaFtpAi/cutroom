@@ -8,6 +8,7 @@ import { probeMedia, run } from '@cutroom/media';
 import { secondsText } from '@cutroom/nodes';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
+import { decodeThreadsArgs, resolveFinalGeneration } from '../render.js';
 import { locateEditTarget } from './lint.js';
 
 /** Finding code for a path that does not exist. */
@@ -120,14 +121,17 @@ export async function renderCommand(
       ],
     };
   }
-  const finalPath = join(editDir, 'renders', 'final.mp4');
+  // Resolve the published generation once: every read below (probe,
+  // copy, frame-range decode) names this one final, never a video a
+  // concurrent run swaps mid-command.
+  const finalPath = (await resolveFinalGeneration(editDir)).finalPath;
   if (!existsSync(finalPath)) {
     return {
       command,
       findings: [
         finding(PATH_NOT_FOUND_CODE, {
           message: `No rendered final found at ${finalPath}.`,
-          hint: `Run cutroom run ${editDir} first so renders/final.mp4 exists.`,
+          hint: `Run cutroom run ${editDir} first so a rendered final exists.`,
           location: { file: finalPath },
           data: { path: finalPath },
         }),
@@ -246,6 +250,7 @@ export async function renderCommand(
     '-loglevel',
     'error',
     '-y',
+    ...decodeThreadsArgs(probe.width, probe.height),
     '-i',
     finalPath,
   ];

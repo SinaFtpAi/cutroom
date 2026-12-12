@@ -232,7 +232,7 @@ describe('align node kind (P2.08)', () => {
   it('runs the bridge operation and stamps the words asset', async () => {
     const { audio, transcript } = inputAssets();
     const params = AlignParamsSchema.parse({ device: 'cuda' });
-    const { ctx, logs, outDir } = makeContext(params, { audio, transcript });
+    const { ctx, logs } = makeContext(params, { audio, transcript });
     const fake = fakeRunner({ ok: true, findings: [] });
     const node = createAlignNode(fake.runner);
 
@@ -246,13 +246,13 @@ describe('align node kind (P2.08)', () => {
     expect(options.operation).toBe('align');
     expect(options.params).toEqual({ device: 'cuda', allowCpuFallback: true });
     expect(options.inputs).toEqual({ audio: audio.path, transcript: transcript.path });
-    expect(options.outDir).toBe(outDir);
+    expect(options.outDir).toBe(join(ctx.tmpDir, 'bridge-out'));
     expect(options.memoryMb).toBe(ALIGN_MEMORY_MB);
     expect(options.signal).toBe(ctx.signal);
 
-    const content = readFileSync(join(outDir, 'words.json'));
+    const content = readFileSync(join(ctx.tmpDir, 'bridge-out', 'words.json'));
     expect(assets.words.type).toBe('words');
-    expect(assets.words.path).toBe(join(outDir, 'words.json'));
+    expect(assets.words.path).toBe(join(ctx.tmpDir, 'bridge-out', 'words.json'));
     expect(assets.words.bytes).toBe(content.byteLength);
     expect(assets.words.sha256).toBe(createHash('sha256').update(content).digest('hex'));
     expect(assets.words.key).toBe(assets.words.sha256);

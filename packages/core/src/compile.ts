@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 
 import { z } from 'zod';
@@ -6,7 +7,12 @@ import { z } from 'zod';
 import type { CueAt, Edit, Preset, Segment } from '@cutroom/schema';
 
 import { CutroomError, finding } from './findings.js';
-import { GRAPH_KIND_NOT_IMPLEMENTED_CODE, buildPlan, outputAssetKey } from './graph.js';
+import {
+  GRAPH_KIND_NOT_IMPLEMENTED_CODE,
+  buildPlan,
+  outputAssetKey,
+  safeFilesystemName,
+} from './graph.js';
 import type { AnyNodeKind, ExternalAsset, NodeKind, NodeSpec, Plan, PortType } from './graph.js';
 import { CompletePresetSchema } from './preset.js';
 import type { Resolved } from './preset.js';
@@ -131,6 +137,40 @@ export interface CompileOptions {
    * as missing (finding 5).
    */
   fontsDir?: string;
+  /**
+   * Sorted font-content manifest of `fontsDir` (file name to SHA-256),
+   * computed by {@link fontManifestForDir} at the CLI boundary: the
+   * libass burn keys on these hashes, so swapping a font file's bytes
+   * misses the cache exactly like a params change.
+   */
+  fontsManifest?: Readonly<Record<string, string>>;
+}
+
+/**
+ * Computes the sorted font-content manifest of one fonts folder: every
+ * regular file name mapped to the SHA-256 of its bytes. A missing
+ * folder manifests as empty; callers check existence separately.
+ *
+ * @param fontsDir - Folder holding the caption fonts.
+ * @returns File name to content hash, in sorted file order.
+ */
+export function fontManifestForDir(fontsDir: string): Record<string, string> {
+  let entryNames: string[];
+  try {
+    entryNames = readdirSync(fontsDir);
+  } catch {
+    return {};
+  }
+  const manifest: Record<string, string> = {};
+  for (const entryName of entryNames.sort()) {
+    try {
+      const entryBytes = readFileSync(join(fontsDir, entryName));
+      manifest[entryName] = createHash('sha256').update(entryBytes).digest('hex');
+    } catch {
+      // A subdirectory or unreadable entry is not a font file; skip it.
+    }
+  }
+  return manifest;
 }
 
 /**
@@ -268,6 +308,7 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     inputs: { timeline: 'timeline' },
     outputs: { video: 'video' },
     memoryMb: 1024,
+    heavy: true,
     decodes4k: true,
   },
   punch: {
@@ -415,6 +456,8 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     inputs: { video: 'video' },
     outputs: { report: 'report' },
     memoryMb: 512,
+    heavy: true,
+    decodes4k: true,
   },
   'cue-qa': {
     inputs: { report: 'report' },
@@ -1235,6 +1278,8 @@ interface NodeParamsContext {
   sourcePathsById: ReadonlyMap<string, string>;
   /** Caption fonts folder from run wiring, for a libass final encode. */
   fontsDir?: string;
+  /** Sorted font-content manifest of `fontsDir`, for the encode cache key. */
+  fontsManifest?: Readonly<Record<string, string>>;
   /**
    * Per-key-path preset layer origins from the resolved preset, so a
    * value a creator or edit layer set can be told apart from the same
@@ -1726,6 +1771,9 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         rate: rateParam,
         captionsEngine: captions.engine,
         ...(captions.engine === 'libass' ? { fontsDir: context.fontsDir } : {}),
+        ...(captions.engine === 'libass' && context.fontsManifest !== undefined
+          ? { fontsManifest: context.fontsManifest }
+          : {}),
       };
     }
     case 'export-qa':
@@ -1788,7 +1836,10 @@ function expandEntries(
     } else {
       for (const sourceId of sourceIds) {
         concrete.push({
-          id: entry.id.replaceAll('source-A', `source-${sourceId}`),
+          // The node id is a filesystem segment for the executor, so
+          // the source id rides encoded (injective, separator-free);
+          // the raw id still reaches params through `sourceId`.
+          id: entry.id.replaceAll('source-A', `source-${safeFilesystemName(sourceId)}`),
           kind: entry.kind,
           sourceId,
         });
@@ -2171,6 +2222,7 @@ export function compile(
     sourcePathsById,
     presetOrigin: resolvedPreset.origin,
     ...(options.fontsDir === undefined ? {} : { fontsDir: options.fontsDir }),
+    ...(options.fontsManifest === undefined ? {} : { fontsManifest: options.fontsManifest }),
   });
 
   const lastNode = nodes[nodes.length - 1];

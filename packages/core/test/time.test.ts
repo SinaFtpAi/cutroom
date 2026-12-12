@@ -9,6 +9,7 @@ import {
   frameRange,
   frameToSeconds,
   intersectRanges,
+  normalizedRateKey,
   rangeContains,
   rangeLength,
   rangesOverlap,
@@ -639,6 +640,16 @@ describe('invalid time input throws CR-E1001', () => {
   it('rejects a shift whose end would overflow to a non-finite frame', () => {
     const hugeRange = frameRange(toFrame(0), frameInput(Number.MAX_VALUE));
     expectInvalidTime(() => shiftRange(hugeRange, Number.MAX_VALUE));
+  });
+});
+
+describe('normalizedRateKey', () => {
+  it('reduces equivalent rates to one key and keeps distinct rates apart', () => {
+    expect(normalizedRateKey({ num: 60, den: 2 })).toBe('30/1');
+    expect(normalizedRateKey({ num: 30, den: 1 })).toBe('30/1');
+    expect(normalizedRateKey({ num: 30000, den: 1001 })).toBe('30000/1001');
+    expect(normalizedRateKey({ num: 0, den: 5 })).toBe('0/1');
+    expect(normalizedRateKey({ num: 30, den: 0 })).toBe('30/0');
   });
 });
 

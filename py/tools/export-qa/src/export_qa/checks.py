@@ -15,9 +15,13 @@ Both FFprobe and FFmpeg run as separate programs (constitution C6)
 and only local files are read (``-protocol_whitelist file,pipe``).
 """
 
+import contextlib
 import json
+import os
 import re
+import signal
 import subprocess
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -67,17 +71,15 @@ TRUE_PEAK_RE: Final[re.Pattern[str]] = re.compile(
 )
 """Ebur128 summary line carrying the true peak (Studio gate)."""
 
-BLACK_INTERVAL_RE: Final[re.Pattern[str]] = re.compile(
-    r"black_start:\s*([0-9]+(?:\.[0-9]+)?).*?black_end:\s*([0-9]+(?:\.[0-9]+)?)",
-    re.DOTALL,
+BLACK_EVENT_RE: Final[re.Pattern[str]] = re.compile(
+    r"(black_start|black_end):\s*([0-9]+(?:\.[0-9]+)?)"
 )
-"""Blackdetect interval lines from the head/tail scan."""
+"""Blackdetect start/end events from the head/tail scan, in print order."""
 
-FREEZE_INTERVAL_RE: Final[re.Pattern[str]] = re.compile(
-    r"freeze_start:\s*([0-9]+(?:\.[0-9]+)?).*?freeze_end:\s*([0-9]+(?:\.[0-9]+)?)",
-    re.DOTALL,
+FREEZE_EVENT_RE: Final[re.Pattern[str]] = re.compile(
+    r"(freeze_start|freeze_end):\s*([0-9]+(?:\.[0-9]+)?)"
 )
-"""Freezedetect interval lines from the head/tail scan."""
+"""Freezedetect start/end events from the head/tail scan, in print order."""
 
 
 class QaToolError(Exception):
@@ -134,8 +136,40 @@ class Check:
     hard: bool = True
 
 
+def _signal_process_group(process: subprocess.Popen[str], operation: int) -> None:
+    """Signal one child process group, ignoring an already-dead group.
+
+    Args:
+        process: The child whose session/group the signal targets.
+        operation: The signal number to deliver.
+    """
+    if process.pid is None:
+        return
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, operation)
+
+
+def _terminate_process_group(process: subprocess.Popen[str]) -> None:
+    """End one child process group: SIGTERM, a short grace, then SIGKILL.
+
+    Args:
+        process: The child to finish (and everything it spawned).
+    """
+    _signal_process_group(process, signal.SIGTERM)
+    try:
+        process.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        _signal_process_group(process, signal.SIGKILL)
+        process.wait(timeout=5)
+
+
 def _run_command(command: list[str]) -> subprocess.CompletedProcess[str]:
-    """Run one media command and capture its text output.
+    """Run one media command in its own process group, capturing output.
+
+    The child starts a new session, so cancelling this tool (SIGTERM
+    or SIGINT from the bridge runner, which signals the whole bridge
+    group) forwards to the child's whole group instead of leaving a
+    long-running media subprocess behind.
 
     Args:
         command: The program and its arguments, never a shell string.
@@ -147,10 +181,39 @@ def _run_command(command: list[str]) -> subprocess.CompletedProcess[str]:
         QaToolError: If the program is not installed.
     """
     try:
-        return subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603
+        process = subprocess.Popen(  # noqa: S603
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
     except FileNotFoundError as error:
         message = f"{command[0]} is not installed or not on PATH; install FFmpeg to run export QA"
         raise QaToolError(message) from error
+
+    def _cancel(_signum: int, _frame: object) -> None:
+        """Forward one cancellation signal to the child's group."""
+        _signal_process_group(process, signal.SIGTERM)
+        raise SystemExit(128 + _signum)
+
+    previous_handlers: dict[int, signal.Signals | signal.Handler | int] = {}
+    handlers_installed = threading.current_thread() is threading.main_thread()
+    if handlers_installed:
+        for signum in (signal.SIGTERM, signal.SIGINT):
+            previous_handlers[signum] = signal.signal(signum, _cancel)
+    try:
+        stdout, stderr = process.communicate()
+    except BaseException:
+        _terminate_process_group(process)
+        raise
+    finally:
+        if handlers_installed:
+            for signum, previous_handler in previous_handlers.items():
+                signal.signal(signum, previous_handler)
+    return subprocess.CompletedProcess(
+        command, process.returncode if process.returncode is not None else 0, stdout, stderr
+    )
 
 
 def _probe(path: Path, runner: CommandRunner) -> dict[str, object]:
@@ -319,17 +382,40 @@ def _color_check(name: str, actual: object, expected: str) -> Check:
     return Check(name, value == expected, f"{value} (expected {expected})")
 
 
-def _parse_intervals(text: str, pattern: re.Pattern[str]) -> list[tuple[float, float]]:
-    """Parse start and end pairs from FFmpeg filter output.
+def _parse_intervals(
+    text: str, pattern: re.Pattern[str], close_at: float, start_suffix: str
+) -> list[tuple[float, float]]:
+    """Parse start/end event pairs from FFmpeg filter output, in order.
+
+    A freeze (or black) run continuing to end-of-file emits its start
+    event but no end event: that unmatched start closes at
+    ``close_at`` (the last decoded timestamp of the scan window), so
+    a tail frozen through EOF is judged instead of silently passing.
 
     Args:
         text: The FFmpeg standard error text.
-        pattern: The pattern with the start and end time groups.
+        pattern: Event pattern with the event name and time groups.
+        close_at: Seconds at which an unmatched start closes.
+        start_suffix: Event name suffix marking an interval start.
 
     Returns:
         The intervals in seconds, in the order FFmpeg printed them.
     """
-    return [(float(match.group(1)), float(match.group(2))) for match in pattern.finditer(text)]
+    intervals: list[tuple[float, float]] = []
+    pending_start: float | None = None
+    for match in pattern.finditer(text):
+        event_name = match.group(1)
+        event_time = float(match.group(2))
+        if event_name.endswith(start_suffix):
+            if pending_start is not None:
+                intervals.append((pending_start, event_time))
+            pending_start = event_time
+        elif pending_start is not None:
+            intervals.append((pending_start, event_time))
+            pending_start = None
+    if pending_start is not None:
+        intervals.append((pending_start, close_at))
+    return intervals
 
 
 def _interval_touches(intervals: list[tuple[float, float]], start: float, end: float) -> bool:
@@ -349,15 +435,23 @@ def _interval_touches(intervals: list[tuple[float, float]], start: float, end: f
 
 
 def _detect_head_tail_issues(
-    path: Path, duration: float, head_tail_seconds: float, runner: CommandRunner
+    path: Path,
+    duration: float,
+    head_tail_seconds: float,
+    runner: CommandRunner,
+    video_index: int = 0,
 ) -> tuple[list[str], list[str]]:
     """Find black and frozen intervals at the head and tail of the file.
 
     Args:
         path: The video file.
-        duration: The container duration in seconds.
+        duration: The selected video stream's duration in seconds
+            (its tail locates the last window, container fallbacks
+            aside).
         head_tail_seconds: Seconds checked at each end.
         runner: Runs FFmpeg.
+        video_index: Absolute FFprobe index of the video stream to
+            scan, so an attached picture can never be scanned instead.
 
     Returns:
         The black findings and the freeze findings, each readable.
@@ -394,11 +488,15 @@ def _detect_head_tail_issues(
                 "info",
                 "-protocol_whitelist",
                 LOCAL_PROTOCOLS,
+                "-threads",
+                "2",
                 *seek_args,
                 "-i",
                 str(path),
                 "-t",
                 f"{window_seconds:.3f}",
+                "-map",
+                f"0:{video_index}",
                 "-vf",
                 filter_chain,
                 "-an",
@@ -411,13 +509,20 @@ def _detect_head_tail_issues(
             detail = result.stderr.strip() or f"exit {result.returncode}"
             message = f"ffmpeg frame scan failed for {path}: {detail}"
             raise QaToolError(message)
+        # An unmatched start closes at the scan window's end: the
+        # last decoded timestamp of this (capped) decode.
+        window_close = window_seconds
         black_intervals.extend(
             (start + offset, end + offset)
-            for start, end in _parse_intervals(result.stderr, BLACK_INTERVAL_RE)
+            for start, end in _parse_intervals(
+                result.stderr, BLACK_EVENT_RE, window_close, "_start"
+            )
         )
         freeze_intervals.extend(
             (start + offset, end + offset)
-            for start, end in _parse_intervals(result.stderr, FREEZE_INTERVAL_RE)
+            for start, end in _parse_intervals(
+                result.stderr, FREEZE_EVENT_RE, window_close, "_start"
+            )
         )
 
     black_findings: list[str] = []
@@ -434,12 +539,16 @@ def _detect_head_tail_issues(
     return black_findings, freeze_findings
 
 
-def _measure_loudness(path: Path, runner: CommandRunner) -> tuple[float | None, float | None]:
+def _measure_loudness(
+    path: Path, runner: CommandRunner, audio_index: int = 0
+) -> tuple[float | None, float | None]:
     """Measure integrated loudness and true peak with the ebur128 filter.
 
     Args:
         path: The video file.
         runner: Runs FFmpeg.
+        audio_index: Absolute FFprobe index of the audio stream to
+            measure (the probed primary audio, not just `a:0`).
 
     Returns:
         The integrated loudness in LUFS and the true peak in dBTP. A
@@ -457,10 +566,12 @@ def _measure_loudness(path: Path, runner: CommandRunner) -> tuple[float | None, 
             "info",
             "-protocol_whitelist",
             LOCAL_PROTOCOLS,
+            "-threads",
+            "2",
             "-i",
             str(path),
             "-map",
-            "0:a:0",
+            f"0:{audio_index}",
             "-af",
             "ebur128=peak=true",
             "-f",
@@ -498,6 +609,59 @@ def _duration(payload: dict[str, object]) -> float:
         return 0.0
 
 
+def _stream_duration(stream: dict[str, object]) -> float:
+    """Read one stream's duration in seconds, or 0 when unusable.
+
+    Args:
+        stream: One FFprobe stream.
+
+    Returns:
+        The stream duration, or 0 when it is missing or not a number.
+    """
+    raw = stream.get("duration")
+    try:
+        return max(0.0, float(raw)) if raw is not None else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _is_attached_pic(stream: dict[str, object]) -> bool:
+    """Return whether one video stream is cover art, not picture.
+
+    Args:
+        stream: One FFprobe video stream.
+
+    Returns:
+        True when its disposition marks it an attached picture.
+    """
+    disposition = stream.get("disposition")
+    return isinstance(disposition, dict) and disposition.get("attached_pic") == 1
+
+
+def _sample_aspect_ratio_is_square(stream: dict[str, object]) -> tuple[bool, str]:
+    """Judge one stream's sample aspect ratio against the square profile.
+
+    Args:
+        stream: One FFprobe video stream.
+
+    Returns:
+        Whether the ratio is square (or undeclared, which coded
+        pixels treat as square) and the readable ratio spelling.
+    """
+    raw = stream.get("sample_aspect_ratio")
+    if not isinstance(raw, str) or raw in ("", "N/A"):
+        return True, "unknown (treated as square)"
+    try:
+        numerator_text, denominator_text = raw.split(":", 1)
+        numerator = int(numerator_text)
+        denominator = int(denominator_text)
+    except ValueError:
+        return True, raw
+    if numerator <= 0 or denominator <= 0:
+        return True, raw
+    return numerator == denominator, raw
+
+
 def _video_checks(
     video_streams: list[dict[str, object]],
     target: ExportTarget,
@@ -529,7 +693,8 @@ def _video_checks(
         resolution_details: list[str] = []
         fps_details: list[str] = []
         pixel_format_details: list[str] = []
-        codec_ok = resolution_ok = fps_ok = pixel_format_ok = True
+        sar_details: list[str] = []
+        codec_ok = resolution_ok = fps_ok = pixel_format_ok = sar_ok = True
         color_results: dict[str, list[Check]] = {
             "color_primaries": [],
             "color_transfer": [],
@@ -563,6 +728,9 @@ def _video_checks(
             pixel_format = str(stream.get("pix_fmt") or "unknown")
             pixel_format_ok = pixel_format_ok and pixel_format == target.pixel_format
             pixel_format_details.append(f"{pixel_format} (expected {target.pixel_format})")
+            stream_sar_is_square, sar_text = _sample_aspect_ratio_is_square(stream)
+            sar_ok = sar_ok and stream_sar_is_square
+            sar_details.append(f"SAR {sar_text} (expected square 1:1)")
             color_results["color_primaries"].append(
                 _color_check("color_primaries", stream.get("color_primaries"), "bt709")
             )
@@ -579,6 +747,7 @@ def _video_checks(
         checks.append(Check("resolution", resolution_ok, "; ".join(resolution_details)))
         checks.append(Check("fps", fps_ok, "; ".join(fps_details)))
         checks.append(Check("pixel_format", pixel_format_ok, "; ".join(pixel_format_details)))
+        checks.append(Check("sample_aspect_ratio", sar_ok, "; ".join(sar_details)))
         for color_name in ("color_primaries", "color_transfer", "color_space", "color_range"):
             per_stream = color_results[color_name]
             checks.append(
@@ -588,8 +757,18 @@ def _video_checks(
                     "; ".join(item.detail for item in per_stream),
                 )
             )
+        # The scan targets the primary (first picture) stream by its
+        # exact probed index, and its tail is located by that stream's
+        # own duration when FFprobe reports one.
+        primary_stream = video_streams[0]
+        stream_duration = _stream_duration(primary_stream)
+        scan_duration = stream_duration if stream_duration > 0 else duration
         black_findings, freeze_findings = _detect_head_tail_issues(
-            resolved, duration, target.head_tail_seconds, run
+            resolved,
+            scan_duration,
+            target.head_tail_seconds,
+            run,
+            _int_value(primary_stream.get("index")),
         )
         checks.append(
             Check(
@@ -671,7 +850,9 @@ def _audio_checks(
     checks.append(Check("audio_codec", codec_ok, "; ".join(codec_details)))
     checks.append(Check("audio_sample_rate", sample_rate_ok, "; ".join(sample_rate_details)))
     checks.append(Check("audio_channels", channels_ok, "; ".join(channel_details)))
-    loudness, true_peak = _measure_loudness(resolved, run)
+    loudness, true_peak = _measure_loudness(
+        resolved, run, _int_value(audio_streams[0].get("index"))
+    )
     loudness_ok = (
         loudness is not None and abs(loudness - target.loudness) <= target.loudness_tolerance
     )
@@ -719,7 +900,9 @@ def run_export_checks(
     checks: list[Check] = []
     duration = _duration(payload)
 
-    video_streams = _streams_of(payload, "video")
+    # Cover art is an attached picture, not a video stream: excluding
+    # it keeps the one-video-stream gate about the delivered picture.
+    video_streams = [s for s in _streams_of(payload, "video") if not _is_attached_pic(s)]
     audio_streams = _streams_of(payload, "audio")
     container = payload.get("format")
     container_name = str(container.get("format_name")) if isinstance(container, dict) else "unknown"

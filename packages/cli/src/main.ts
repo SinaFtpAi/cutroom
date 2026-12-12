@@ -156,9 +156,6 @@ function buildContext(io: CliIO, globals: MergedGlobals): CommandContext {
     ...(io.doctorFixRunner !== undefined ? { doctorFixRunner: io.doctorFixRunner } : {}),
     ...(io.signal !== undefined ? { signal: io.signal } : {}),
     ...(io.runExecutor !== undefined ? { runExecutor: io.runExecutor } : {}),
-    ...(io.removePublishedFinal !== undefined
-      ? { removePublishedFinal: io.removePublishedFinal }
-      : {}),
     writeErr: io.writeErr,
     json: globals.json,
   };
@@ -360,6 +357,24 @@ function configureCommand(command: Command, io: CliIO, jsonMode: boolean): void 
 }
 
 /**
+ * Validates the original `--jobs` token as a positive safe decimal
+ * integer before any edit loading happens (fix round, finding 13):
+ * `Number(token)` alone would silently accept `1e3`, `0x10` and
+ * precision-losing giants, so anything but plain decimal digits
+ * naming a safe integer of at least 1 is a usage error.
+ *
+ * @param token - The `--jobs` value as commander collected it.
+ * @returns The job count, or undefined when the token is malformed.
+ */
+function parseJobsToken(token: unknown): number | undefined {
+  if (typeof token !== 'string' || !/^[0-9]+$/.test(token)) {
+    return undefined;
+  }
+  const jobs = Number(token);
+  return Number.isSafeInteger(jobs) && jobs >= 1 ? jobs : undefined;
+}
+
+/**
  * Builds the commander program for one run: the frozen global flags, the
  * implemented commands (one file each, per architecture section 1),
  * and a root action that turns a bare invocation into a usage finding.
@@ -539,6 +554,21 @@ function buildProgram(io: CliIO, state: RunState): Command {
   runCmd.action(async (pathArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
     const jobsValue = globals.values.jobs;
+    // A malformed `--jobs` token is a usage error refused here,
+    // before the edit is even located or loaded (finding 13).
+    if (jobsValue !== undefined && parseJobsToken(jobsValue) === undefined) {
+      recordOutcome(command, {
+        command: 'run',
+        findings: [
+          finding('CR-E8001', {
+            message: `Jobs must be a positive whole number; got '${typeof jobsValue === 'string' ? jobsValue : 'non-text value'}'.`,
+            hint: 'Pass --jobs with a whole number such as 1 or 2.',
+            data: { jobs: typeof jobsValue === 'string' ? jobsValue : null },
+          }),
+        ],
+      });
+      return;
+    }
     recordOutcome(
       command,
       await runCommand(

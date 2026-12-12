@@ -390,6 +390,118 @@ describe('cutroom stills (P3.09)', () => {
     }
   }, 180_000);
 
+  it('resolves the published generation once: video and timeline from the same pointer (finding 5)', async () => {
+    const bareDir = makeTempDir('cutroom-stills-generation-');
+    try {
+      writeWorkspaceFixture(bareDir);
+      const generationDir = join(bareDir, 'renders/generations/gen-1');
+      mkdirSync(generationDir, { recursive: true });
+      copyFileSync(join(editDir, 'renders/final.mp4'), join(generationDir, 'final.mp4'));
+      copyFileSync(join(editDir, 'edit/timeline.json'), join(generationDir, 'timeline.json'));
+      writeTextFile(
+        join(bareDir, 'renders/current.json'),
+        `${JSON.stringify({
+          generation: 'gen-1',
+          finalPath: 'renders/generations/gen-1/final.mp4',
+          timelinePath: 'renders/generations/gen-1/timeline.json',
+        })}\n`,
+      );
+      // No legacy renders/final.mp4 or edit/timeline.json exists in
+      // this fixture: only the pointer can satisfy the command.
+      let stdout = '';
+      const exitCode = await runCli(['stills', '--json', bareDir, '--at', '0.5', '--at', 'cut'], {
+        writeOut: (text: string): void => {
+          stdout += text;
+        },
+        writeErr: (): void => undefined,
+        cwd: bareDir,
+        env: {},
+        isTTY: false,
+      });
+      expect(exitCode).toBe(0);
+      const result = resultRecord(parseEnvelopeJson(stdout));
+      expect(result.final).toBe(join(generationDir, 'final.mp4'));
+      const stills = result.stills as { frame: number; path: string }[];
+      expect(stills.map((still) => still.frame)).toEqual([15, 30]);
+    } finally {
+      removeTempDir(bareDir);
+    }
+  }, 180_000);
+
+  it('ignores a generation pointer escaping the edit folder and falls back to the legacy pair', async () => {
+    const bareDir = makeTempDir('cutroom-stills-escape-');
+    try {
+      writeWorkspaceFixture(bareDir);
+      mkdirSync(join(bareDir, 'renders'), { recursive: true });
+      mkdirSync(join(bareDir, 'edit'), { recursive: true });
+      copyFileSync(join(editDir, 'renders/final.mp4'), join(bareDir, 'renders/final.mp4'));
+      copyFileSync(join(editDir, 'edit/timeline.json'), join(bareDir, 'edit/timeline.json'));
+      writeTextFile(
+        join(bareDir, 'renders/current.json'),
+        `${JSON.stringify({
+          generation: 'evil',
+          finalPath: '../outside.mp4',
+          timelinePath: '../outside.json',
+        })}\n`,
+      );
+      let stdout = '';
+      const exitCode = await runCli(['stills', '--json', bareDir, '--at', '0.5'], {
+        writeOut: (text: string): void => {
+          stdout += text;
+        },
+        writeErr: (): void => undefined,
+        cwd: bareDir,
+        env: {},
+        isTTY: false,
+      });
+      expect(exitCode).toBe(0);
+      expect(resultRecord(parseEnvelopeJson(stdout)).final).toBe(
+        join(bareDir, 'renders/final.mp4'),
+      );
+    } finally {
+      removeTempDir(bareDir);
+    }
+  }, 180_000);
+
+  it('runs overlapping stills from two edit directories under the heavy lock (finding 9)', async () => {
+    const bareDirs = [
+      makeTempDir('cutroom-stills-overlap-a-'),
+      makeTempDir('cutroom-stills-overlap-b-'),
+    ];
+    try {
+      for (const bareDir of bareDirs) {
+        writeWorkspaceFixture(bareDir);
+        mkdirSync(join(bareDir, 'renders'), { recursive: true });
+        mkdirSync(join(bareDir, 'edit'), { recursive: true });
+        copyFileSync(join(editDir, 'renders/final.mp4'), join(bareDir, 'renders/final.mp4'));
+        copyFileSync(join(editDir, 'edit/timeline.json'), join(bareDir, 'edit/timeline.json'));
+      }
+      const runs = await Promise.all(
+        bareDirs.map(async (bareDir) => {
+          let stdout = '';
+          const exitCode = await runCli(['stills', '--json', bareDir, '--at', '0.5'], {
+            writeOut: (text: string): void => {
+              stdout += text;
+            },
+            writeErr: (): void => undefined,
+            cwd: bareDir,
+            env: {},
+            isTTY: false,
+          });
+          return { exitCode, stdout, bareDir };
+        }),
+      );
+      for (const run of runs) {
+        expect(run.exitCode).toBe(0);
+        expect(pathExists(join(run.bareDir, 'renders/stills/still-15.png'))).toBe(true);
+      }
+    } finally {
+      for (const bareDir of bareDirs) {
+        removeTempDir(bareDir);
+      }
+    }
+  }, 180_000);
+
   it('refuses a frame past the end of the final', async () => {
     const { exitCode, stdout } = await runStills(['stills', '--json', editDir, '--at', 'f600']);
     expect(exitCode).toBe(1);

@@ -316,8 +316,12 @@ export async function spawnCaptured(
     }
     bounded = buildBridgeCappedCommand(command, options.memoryMb, capKind);
   }
+  // Detached: the child leads its own process group, so termination
+  // signals reach every process it spawns (a bridge tool shelling out
+  // to a long-running subprocess must not outlive its cancellation).
   const child = spawn(bounded.executable, [...bounded.args], {
     stdio: ['pipe', 'pipe', 'pipe'],
+    detached: true,
     ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
     ...(options.env !== undefined ? { env: options.env } : {}),
   });
@@ -330,6 +334,42 @@ export async function spawnCaptured(
     let aborted = false;
     let spawnError: string | null = null;
     let killTimer: ReturnType<typeof setTimeout> | undefined;
+    let terminating = false;
+
+    /**
+     * Signals the child's whole process group, falling back to the
+     * child alone when the group is already gone.
+     *
+     * @param signalName - Signal to deliver to the group.
+     */
+    const killProcessGroup = (signalName: NodeJS.Signals): void => {
+      if (child.pid === undefined) {
+        child.kill(signalName);
+        return;
+      }
+      try {
+        process.kill(-child.pid, signalName);
+      } catch {
+        child.kill(signalName);
+      }
+    };
+
+    /**
+     * Tests whether any process remains in the child's group.
+     *
+     * @returns True while signal 0 to the negative pid reaches someone.
+     */
+    const processGroupAlive = (): boolean => {
+      if (child.pid === undefined) {
+        return false;
+      }
+      try {
+        process.kill(-child.pid, 0);
+        return true;
+      } catch (error) {
+        return (error as NodeJS.ErrnoException).code === 'EPERM';
+      }
+    };
 
     /**
      * Records one stderr line in the bounded tail and forwards it.
@@ -348,9 +388,13 @@ export async function spawnCaptured(
      * Starts the SIGTERM grace window, then escalates to SIGKILL.
      */
     const terminate = (): void => {
-      child.kill('SIGTERM');
+      if (terminating) {
+        return;
+      }
+      terminating = true;
+      killProcessGroup('SIGTERM');
       killTimer = setTimeout(() => {
-        child.kill('SIGKILL');
+        killProcessGroup('SIGKILL');
       }, options.killGraceMs);
     };
 
@@ -387,23 +431,43 @@ export async function spawnCaptured(
     });
     child.on('close', (exitCode: number | null, signal: string | null) => {
       clearTimeout(timeoutTimer);
-      if (killTimer !== undefined) {
-        clearTimeout(killTimer);
-      }
       options.signal?.removeEventListener('abort', onAbort);
       if (stderrBuffer.length > 0) {
         recordStderrLine(stderrBuffer);
       }
-      resolve({
-        exitCode,
-        signal,
-        stdout,
-        stderrTail: [...stderrTail],
-        timedOut,
-        aborted,
-        spawnError,
-        capKind,
-      });
+      const finish = (): void => {
+        if (killTimer !== undefined) {
+          clearTimeout(killTimer);
+        }
+        resolve({
+          exitCode,
+          signal,
+          stdout,
+          stderrTail: [...stderrTail],
+          timedOut,
+          aborted,
+          spawnError,
+          capKind,
+        });
+      };
+      if (!terminating) {
+        finish();
+        return;
+      }
+      // The leader closed, but group members that ignored SIGTERM may
+      // still run (the SIGKILL timer above is still armed): resolving
+      // only once the group is empty lets callers release their locks
+      // knowing no bridge descendant survives the cancellation.
+      const groupDeadline = Date.now() + options.killGraceMs + 10_000;
+      const waitForGroup = async (): Promise<void> => {
+        while (processGroupAlive() && Date.now() < groupDeadline) {
+          await new Promise<void>((resolveWait) => {
+            setTimeout(resolveWait, 10);
+          });
+        }
+        finish();
+      };
+      void waitForGroup();
     });
   });
 }

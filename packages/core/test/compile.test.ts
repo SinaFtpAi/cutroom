@@ -236,6 +236,38 @@ function compileExample(exampleDir: string): Plan {
   });
 }
 
+describe('compile filesystem-safe node ids (codex P3.09)', () => {
+  it('encodes path separators in source ids injectively into node ids', () => {
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      'examples/story-min/edit.yaml',
+      EditSchema,
+    );
+    const evilEdit = {
+      ...edit,
+      sources: [
+        { id: '../evil', path: 'footage/evil.mov' },
+        { id: 'a/b', path: 'footage/ab.mov' },
+        { id: 'a_2fb', path: 'footage/a2fb.mov' },
+      ],
+      segments: [{ id: 'L01', source: '../evil', in: 0, out: 2 }],
+    };
+    const plan = compile(evilEdit, resolveExamplePreset('examples/story-min'), {
+      editDir: '/tmp/cutroom-compile-test',
+    });
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(nodeIds).toContain('ingest:source-_2e_2e_2fevil');
+    expect(nodeIds.some((nodeId) => nodeId.includes('/'))).toBe(false);
+    expect(nodeIds.some((nodeId) => nodeId.includes('..'))).toBe(false);
+    // Injective: `a/b` and the literal `a_2fb` expand to different ids.
+    expect(nodeIds).toContain('ingest:source-a_2fb');
+    expect(nodeIds).toContain('ingest:source-a_5f2fb');
+    // The raw source id still reaches the ingest params for provenance.
+    expect(planNode(plan, 'ingest:source-_2e_2e_2fevil').params).toMatchObject({
+      sourceId: '../evil',
+    });
+  });
+});
+
 describe('compile examples', () => {
   it('compiles examples/story-min to the declared story node list', () => {
     const plan = compileExample('examples/story-min');
