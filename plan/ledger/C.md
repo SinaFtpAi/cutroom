@@ -34,3 +34,4 @@ Formats:
 - 2026-12-12T20:59+0330 Ruling LC-1: P5.11 delivers 20 authored vertical starter blocks under blocks/starter/** (scope waiver for NOTICE, packages/graphics/test/starter-*.ts, packages/cli/test/blocks.test.ts, blocks/starter/**); formal R-19 ratification in integration/plan/decisions.md at gate.
 - 2026-12-12T20:59+0330 DONE P5.11 merge=3eee052 tests="COVERAGE_ENFORCE=1 BRIDGE_COVERAGE_ENFORCE=1 bash scripts/ci.sh" -> pass (root-verified, Ember tree)
 - 2026-12-13T00:05+0330 DONE t/P5-c-codex-fixes merge=3aa9bb7 tests="COVERAGE_ENFORCE=1 BRIDGE_COVERAGE_ENFORCE=1 bash scripts/ci.sh" -> pass (all 9 Codex R5b-lane-C-P5 findings fixed via opencode-20261212-210648-812f + opencode-20261212-234840-cb6b; local-only)
+- 2026-12-13T00:12+0330 START P5.03 worker=ember-headless worktree=/home/sina/projects/.worktrees/cutroom/t-P5.03
