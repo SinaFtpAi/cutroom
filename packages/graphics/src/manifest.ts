@@ -12,8 +12,8 @@ import type { BlockManifest, BlockVariable, LoadFinding } from '@cutroom/schema'
  * enum defaults that stay inside their values, a duration default that
  * respects the minimum). Finding codes reuse the registered schema
  * range (CR-E11xx) and CLI range (CR-E800x); the graphics range
- * (CR-E61xx) has no registered codes yet, so inventing one here would
- * break the registry completeness test until the root registers it.
+ * (CR-E61xx) carries the runtime and cue codes, and this module keeps
+ * reusing the older ranges for manifest problems.
  *
  * File-size reason (quality section 1): this file stays together
  * because manifest loading, semantic checks, composition variable
@@ -204,15 +204,16 @@ function articleAndKind(kindWord: string): string {
 }
 
 /**
- * Names the JSON-ish kind of a manifest default value for messages:
- * `string`, `number`, `boolean`, `null`, `array`, or `object`. The
- * default is `unknown` at the schema boundary because its type follows
- * the declared variable type.
+ * Names the JSON-ish kind of a value for messages: `string`, `number`,
+ * `boolean`, `null`, `array`, `object`, or `undefined`. Values are
+ * `unknown` at schema boundaries because their type follows a declared
+ * variable type. Shared with cue variable validation (`cues.ts`), which
+ * reports the same wrong-type findings in the same words.
  *
- * @param value - Default value to describe.
+ * @param value - Value to describe.
  * @returns Its kind word.
  */
-function defaultKindName(value: unknown): string {
+export function valueKindName(value: unknown): string {
   if (value === null) {
     return 'null';
   }
@@ -243,7 +244,7 @@ function defaultTypeFinding(
   }
   const expectedKind =
     variable.type === 'number' ? 'number' : variable.type === 'boolean' ? 'boolean' : 'string';
-  const actualKind = defaultKindName(variable.default);
+  const actualKind = valueKindName(variable.default);
   if (actualKind !== expectedKind) {
     return semanticFinding(
       manifestFile,

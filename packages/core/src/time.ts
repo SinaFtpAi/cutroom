@@ -419,6 +419,27 @@ function validatedRange(range: FrameRange, label: string): FrameRange {
 }
 
 /**
+ * Finds every aligned word with exactly this text inside one segment, in
+ * timeline order: cue anchors (graphics resolution, task P5.03) and cue
+ * QA both select the occurrence-th match from this list, so the rule
+ * lives once here. Matching is exact text equality with no
+ * normalisation, because a silent rewrite could anchor a cue to the
+ * wrong occurrence of a repeated word.
+ *
+ * @param words - Aligned words on the timeline, in timeline order.
+ * @param segmentId - Segment the words were spoken in, such as `L04`.
+ * @param text - Word text exactly as aligned.
+ * @returns Every matching word, possibly none.
+ */
+export function matchingWords<W extends { segmentId: string; text: string }>(
+  words: readonly W[],
+  segmentId: string,
+  text: string,
+): W[] {
+  return words.filter((word) => word.segmentId === segmentId && word.text === text);
+}
+
+/**
  * Rounds a frame position to the nearest frame, ties to even (bankers
  * rounding, so repeated half-frame times do not drift in one direction),
  * where positions within `epsilonFrames` of a half frame count as ties

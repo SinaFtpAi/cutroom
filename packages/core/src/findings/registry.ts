@@ -488,8 +488,14 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Caption override word count does not match segment word count',
     hint: 'Make the sum of word_count entries in the segment override equal the number of words in that segment.',
   },
+  // Cue codes (E61xx, registered by P5.03): variables, anchors and
+  // durations from graphics, plus the cue QA checks.
+  'CR-E6101': {
+    severity: 'error',
+    title: 'Cue variable does not match its block manifest',
+    hint: 'Fix the cue variable named in the message to a variable the block manifest declares, with the declared type and value.',
+  },
   // Block runtime and determinism codes (E61xx, registered by P5.02).
-  // The preceding E61xx code stays reserved for P5.03 cue variables.
   'CR-E6102': {
     severity: 'error',
     title: 'Nondeterministic composition',
@@ -504,5 +510,40 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     severity: 'error',
     title: 'Runtime lookup failed',
     hint: 'Check the data installed with installCutroomRuntime (words, markers, camera) and fix the segment id, marker name, or frame named in the message.',
+  },
+  'CR-E6105': {
+    severity: 'error',
+    title: 'Unresolvable cue anchor',
+    hint: 'Anchor the cue to a word, segment, frame, or marker that exists on the timeline, as named in the message.',
+  },
+  'CR-E6106': {
+    severity: 'error',
+    title: 'Cue duration breaks its manifest rule',
+    hint: 'Anchor the cue so it stays on screen at least the manifest minimum, or fix the block duration rule.',
+  },
+  'CR-E6107': {
+    severity: 'error',
+    title: 'Cues overlap on one layer',
+    hint: 'Move one cue so the layer cues no longer share frames, or allow overlap on that layer.',
+  },
+  'CR-E6108': {
+    severity: 'error',
+    title: 'Cue crop outside the safe area',
+    hint: 'Move or shrink the cue crop so it fits inside the safe area.',
+  },
+  'CR-E6109': {
+    severity: 'error',
+    title: 'Cue misses its word',
+    hint: 'Move the cue start to within one frame of its spoken word.',
+  },
+  'CR-E6110': {
+    severity: 'error',
+    title: 'Cue names an unknown block',
+    hint: 'Use a block name from cutroom blocks list in the cue block key.',
+  },
+  'CR-E6111': {
+    severity: 'error',
+    title: 'Cue layer not allowed by its block',
+    hint: 'Place the cue on a layer its block manifest allows.',
   },
 };

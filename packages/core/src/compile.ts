@@ -1066,6 +1066,7 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
           name: marker.name,
           frame: secondsToFrame(marker.at, rate, 'nearest'),
         })),
+        rate: rateParam,
         palette: graphics.palette,
         safeZone: graphics.safe_zone,
       };
