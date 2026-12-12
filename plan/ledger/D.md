@@ -12,3 +12,4 @@ Formats:
 - `<time> Proposal: <change> — <why> — affects <tasks>`
 - `<time> NOTE <anything the next session must know>`
 - 2026-12-11T23:49+0330 START P6.02 worker=ember-headless worktree=/home/sina/projects/.worktrees/cutroom/t-P6.02
+- 2026-12-12T21:11+0330 REVIEW P6.02 verdict=changes findings=12 file=ember/logs/review-P6.02-r0.md
