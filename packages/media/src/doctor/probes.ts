@@ -155,21 +155,26 @@ export async function computeDirectorySize(directoryPath: string): Promise<numbe
   } catch {
     return 0;
   }
-  let totalBytes = 0;
-  for (const entry of entries) {
-    const entryPath = join(directoryPath, entry.name);
-    if (entry.isDirectory()) {
-      totalBytes += await computeDirectorySize(entryPath);
-    } else {
+  // Entries walk in parallel: the shared cache holds tens of
+  // thousands of blobs, and a serial stat-per-file sum outruns the
+  // doctor probe budget on the reference machine. The sum and the
+  // skip-unreadable contract are unchanged.
+  const entrySizes = await Promise.all(
+    entries.map(async (entry) => {
+      const entryPath = join(directoryPath, entry.name);
+      if (entry.isDirectory()) {
+        return computeDirectorySize(entryPath);
+      }
       try {
-        totalBytes += (await stat(entryPath)).size;
+        return (await stat(entryPath)).size;
       } catch {
         // A vanishing or unreadable entry is skipped; the cache sum is
         // a warning gauge, not an inventory.
+        return 0;
       }
-    }
-  }
-  return totalBytes;
+    }),
+  );
+  return entrySizes.reduce((totalBytes, entrySize) => totalBytes + entrySize, 0);
 }
 
 /**
