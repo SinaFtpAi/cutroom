@@ -782,7 +782,7 @@ export async function runCommand(
       // anchor (round 4, finding 3).
       const presetCamera = resolution.resolved.value.camera;
       const planHasPunch = selectedPlan.nodes.some((node) => node.kind === 'punch');
-      if (planHasPunch && presetCamera !== undefined && presetCamera.anchor !== 'centre') {
+      if (planHasPunch && presetCamera?.anchor !== undefined && presetCamera.anchor !== 'centre') {
         passThroughWarnings.push(
           finding(CAMERA_ANCHOR_WARNING_CODE, {
             message: `Preset camera anchor "${presetCamera.anchor}" is not honoured yet; compiled shots anchor on the centre.`,

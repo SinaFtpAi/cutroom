@@ -4,13 +4,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import {
-  ContentStore,
-  CutroomError,
-  cacheKey,
-  finding,
-  saveRunState,
-} from '@cutroom/core';
+import { ContentStore, CutroomError, cacheKey, finding, saveRunState } from '@cutroom/core';
 import type { RunOutcome } from '@cutroom/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 

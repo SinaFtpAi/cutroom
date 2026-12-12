@@ -451,28 +451,6 @@ function containedJoin(baseDirectory: string, ...segments: string[]): string {
   return joinedPath;
 }
 
-/**
- * The published work-folder path of one node output: the node id and
- * port name encoded as one safe segment plus the output's own
- * extension when it is a plain alphanumeric suffix.
- *
- * @param workDirectory - Folder outputs publish into.
- * @param nodeId - Producing node id.
- * @param portName - Output port name.
- * @param extension - Output file extension, such as `.mp4`.
- * @returns The contained published path.
- */
-function publishedPathFor(
-  workDirectory: string,
-  nodeId: string,
-  portName: string,
-  extension: string,
-): string {
-  const safeExtension = /^\.[A-Za-z0-9]+$/.test(extension) ? extension : '.bin';
-  const encodedBase = safeFilesystemName(`${nodeId}-${portName}`);
-  return containedJoin(workDirectory, `${encodedBase}${safeExtension}`);
-}
-
 /** Boundary schema for one saved human-gate choices document (words). */
 const GateWordsDocumentSchema = z
   .object({
@@ -540,27 +518,6 @@ async function readGateChoicesText(spec: NodeSpec<unknown>): Promise<string | un
     return undefined;
   }
   return GateWordsDocumentSchema.safeParse(parsedChoices).success ? choicesText : undefined;
-}
-
-/**
- * Hashes one gate node's saved choices file for its cache key, so a
- * changed human decision re-runs the gate and its downstream.
- *
- * @param spec - Gate node spec carrying `choicesPath`.
- * @returns The choices content hash, or undefined when unreadable.
- */
-async function gateChoicesHash(spec: NodeSpec<unknown>): Promise<string | undefined> {
-  const choicesPath = gateChoicesPath(spec);
-  if (choicesPath === undefined) {
-    return undefined;
-  }
-  let choicesBytes: Buffer;
-  try {
-    choicesBytes = await readFile(choicesPath);
-  } catch {
-    return undefined;
-  }
-  return createHash('sha256').update(choicesBytes).digest('hex');
 }
 
 /**
