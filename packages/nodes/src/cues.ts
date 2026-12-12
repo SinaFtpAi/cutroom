@@ -5,7 +5,7 @@ import { CutroomError, toFrame } from '@cutroom/core';
 import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
 import { resolveCues } from '@cutroom/graphics';
 import type { CueResolutionContext } from '@cutroom/graphics';
-import { BlockManifestSchema, CueAtSchema, IdSchema, LayerSchema } from '@cutroom/schema';
+import { BlockManifestSchema, CueSchema, IdSchema } from '@cutroom/schema';
 import { z } from 'zod';
 
 import { processFailure, stampJsonAsset } from './internal/bridge-helpers.js';
@@ -25,8 +25,9 @@ import { processFailure, stampJsonAsset } from './internal/bridge-helpers.js';
  * therefore arrive in the `captions` input asset document; params
  * may still carry them (direct node use, tests) and win when both
  * are present. Manifests arrive in params from pipeline wiring; a
- * compiled plan run before that wiring lands reports every cue as
- * an unknown block instead of resolving against invented manifests.
+ * compiled plan run before that wiring lands fails at this node
+ * with a no-manifests process failure instead of resolving (or
+ * misreporting every cue) against invented manifests.
  */
 
 /**
@@ -40,7 +41,7 @@ export const CUES_MEMORY_MB = 512;
  * Version of this node kind; bumped when its output can change, and
  * part of every cache key and of each produced asset's provenance.
  */
-const CUES_NODE_VERSION = '1' as const;
+const CUES_NODE_VERSION = '2' as const;
 
 /**
  * One exact frame count at the params boundary: a whole frame at or
@@ -95,26 +96,18 @@ const CuesTimelineAssetSchema = z.object({
  * `palette`, and `safeZone` ride along from the preset. `segments`,
  * `words`, and `manifests` are the resolution inputs compile time
  * cannot supply (see the module note): segments and words fall back
- * to the captions asset document, manifests default to none until
- * pipeline wiring supplies them. Every time is frames here;
- * seconds-to-frames conversion happened once in the compiler.
+ * to the captions asset document, and cues present with no
+ * manifests supplied fail at this node (see `missing-manifests`).
+ * Because the node reuses the edit {@link CueSchema}, its contract
+ * is the edit contract: compiled cues arrive in frames, but a
+ * direct caller may still give a `seconds` anchor, which the
+ * resolver converts once at this node's rate (params `rate`, else
+ * the context rate). Segments, words, and markers are frame space.
  */
 export const CuesParamsSchema = z.strictObject({
-  cues: z
-    .array(
-      z
-        .strictObject({
-          block: z.string().trim().min(1).describe('Block manifest name this cue places.'),
-          at: CueAtSchema.describe('Anchor where this cue lands.'),
-          layer: LayerSchema.describe('Graphics layer this cue renders on.'),
-          vars: z
-            .record(z.string(), z.unknown())
-            .describe('Block variable values set by this cue.')
-            .optional(),
-        })
-        .describe('One graphics cue: block, anchor, layer and variables.'),
-    )
-    .describe('Graphics cues placed by this edit, in edit order.'),
+  // The schema module's CueSchema, reused verbatim so a future schema
+  // change cannot drift the node params from the edit cue shape.
+  cues: z.array(CueSchema).describe('Graphics cues placed by this edit, in edit order.'),
   segments: z
     .array(CuesSegmentSchema)
     .describe('Kept segments of the timeline in frames, in timeline order.')
@@ -146,13 +139,13 @@ export const CuesParamsSchema = z.strictObject({
     .optional(),
   palette: z
     .record(z.string(), z.unknown())
-    .describe('Named colour tokens of the preset, carried for downstream stages.')
+    .describe('Named colour tokens of the preset, written to cues.json for downstream stages.')
     .optional(),
   safeZone: z
     .string()
     .trim()
     .min(1)
-    .describe('Safe-zone name from the preset graphics, such as reel.')
+    .describe('Safe-zone name from the preset graphics, such as reel, written to cues.json.')
     .optional(),
 });
 export type CuesParams = z.infer<typeof CuesParamsSchema>;
@@ -203,7 +196,7 @@ export function createCuesNode(): NodeKind<CuesParams, { cues: 'cues' }> {
       if (ctx.params.segments === undefined || ctx.params.words === undefined) {
         let assetText: string;
         try {
-          assetText = await readFile(captions.path, 'utf8');
+          assetText = await readFile(captions.path, { encoding: 'utf8', signal: ctx.signal });
         } catch (error) {
           throw processFailure(
             'The captions input of the cues node could not be read.',
@@ -267,6 +260,20 @@ export function createCuesNode(): NodeKind<CuesParams, { cues: 'cues' }> {
         rate: { num: rate.num, den: rate.den },
       };
       const manifests = ctx.params.manifests ?? [];
+      // No manifests is a wiring failure, not an unknown-block
+      // failure: every compiled plan today carries no manifests, so
+      // reporting each cue as an unknown block (with a `blocks list`
+      // hint) would misname a missing wiring step as a bad cue.
+      if (ctx.params.cues.length > 0 && manifests.length === 0) {
+        throw processFailure(
+          'The cues node has cues to resolve but no manifests were supplied.',
+          'Supply the block manifests in the cues node params so the cues can be validated and timed.',
+          {
+            reason: 'missing-manifests',
+            cueCount: ctx.params.cues.length,
+          },
+        );
+      }
       const manifestsByName = new Map<string, (typeof manifests)[number]>();
       for (const manifest of manifests) {
         manifestsByName.set(manifest.name, manifest);
@@ -281,6 +288,11 @@ export function createCuesNode(): NodeKind<CuesParams, { cues: 'cues' }> {
       }
       const document = {
         rate: { num: rate.num, den: rate.den },
+        // Palette and safe zone are part of the output document (not
+        // just cache-key inputs): downstream stages read them from
+        // cues.json instead of re-deriving the preset graphics.
+        ...(ctx.params.palette === undefined ? {} : { palette: ctx.params.palette }),
+        ...(ctx.params.safeZone === undefined ? {} : { safeZone: ctx.params.safeZone }),
         cues: resolved.map((cue) => ({
           block: cue.block,
           layer: cue.layer,
@@ -295,7 +307,10 @@ export function createCuesNode(): NodeKind<CuesParams, { cues: 'cues' }> {
       const outputPath = join(ctx.tmpDir, 'cues.json');
       try {
         await mkdir(ctx.tmpDir, { recursive: true });
-        await writeFile(outputPath, `${JSON.stringify(document, null, 2)}\n`, 'utf8');
+        await writeFile(outputPath, `${JSON.stringify(document, null, 2)}\n`, {
+          encoding: 'utf8',
+          signal: ctx.signal,
+        });
       } catch (error) {
         throw processFailure(
           'The cues output file could not be written.',

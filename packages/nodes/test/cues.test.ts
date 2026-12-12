@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
 import { CutroomError, compile, resolvePreset } from '@cutroom/core';
 import type { BlockManifest } from '@cutroom/schema';
-import { EditSchema, PresetSchema, loadYamlWithSchema } from '@cutroom/schema';
+import { CueSchema, EditSchema, PresetSchema, loadYamlWithSchema } from '@cutroom/schema';
 import type { ZodType } from 'zod';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -228,7 +228,7 @@ describe('cues node kind (P5.03)', () => {
   it('declares the cues ports, memory cap, and determinism', () => {
     const node = createCuesNode();
     expect(node.kind).toBe('cues');
-    expect(node.version).toBe('1');
+    expect(node.version).toBe('2');
     expect(node.inputs).toEqual({ captions: 'captions' });
     expect(node.outputs).toEqual({ cues: 'cues' });
     expect(node.resources.memoryMb).toBe(CUES_MEMORY_MB);
@@ -377,7 +377,7 @@ describe('cues node kind (P5.03)', () => {
     const content = readFileSync(asset.path, 'utf8');
     expect(asset.sha256).toBe(createHash('sha256').update(content).digest('hex'));
     expect(asset.bytes).toBe(Buffer.byteLength(content));
-    expect(asset.producedBy).toMatchObject({ kind: 'cues', kindVersion: '1' });
+    expect(asset.producedBy).toMatchObject({ kind: 'cues', kindVersion: '2' });
     const document = JSON.parse(content) as {
       rate: { num: number; den: number };
       cues: {
@@ -452,6 +452,116 @@ describe('cues node kind (P5.03)', () => {
     expect(findings.map((item) => item.code)).toContain('CR-E6111');
     expect(findings.map((item) => item.code)).toContain('CR-E6101');
     expect(findings[0]?.code).toBe(thrownFinding?.code);
+  });
+
+  it('reuses the schema cue shape for node params', () => {
+    const cue = CueSchema.parse({
+      block: 'series/counter',
+      at: { word: '۱۴۰۰', segment: 'L04' },
+      layer: 'back',
+      vars: { to: 1400 },
+    });
+    expect(CuesParamsSchema.safeParse(validParams({ cues: [cue] })).success).toBe(true);
+    expect(
+      CuesParamsSchema.safeParse(validParams({ cues: [{ ...cue, extra: 1 } as never] })).success,
+    ).toBe(false);
+  });
+
+  it('fails with a no-manifests process failure when cues carry no manifests', async () => {
+    const manifestVariants: (BlockManifest[] | undefined)[] = [undefined, []];
+    for (const manifests of manifestVariants) {
+      const { ctx, findings } = makeContext(validParams({ manifests }), {
+        captions: captionsAsset(),
+      });
+      let thrown: unknown;
+      try {
+        await createCuesNode().execute(ctx);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(CutroomError);
+      const thrownFinding = thrown instanceof CutroomError ? thrown.finding : undefined;
+      expect(thrownFinding?.code).toBe('CR-E2001');
+      expect(thrownFinding?.message).toContain('no manifests');
+      expect(thrownFinding?.data?.reason).toBe('missing-manifests');
+      expect(findings).toEqual([]);
+    }
+  });
+
+  it('resolves an empty cue list with no manifests supplied', async () => {
+    const { ctx, findings } = makeContext(validParams({ cues: [], manifests: undefined }), {
+      captions: captionsAsset(),
+    });
+    const result = await createCuesNode().execute(ctx);
+    expect(findings).toEqual([]);
+    const document = JSON.parse(readFileSync(result.cues.path, 'utf8')) as {
+      cues: unknown[];
+    };
+    expect(document.cues).toEqual([]);
+  });
+
+  it('writes palette and safe zone into cues.json when supplied', async () => {
+    const { ctx } = makeContext(validParams({ palette: { brand: '#123456' }, safeZone: 'reel' }), {
+      captions: captionsAsset(),
+    });
+    const result = await createCuesNode().execute(ctx);
+    const document = JSON.parse(readFileSync(result.cues.path, 'utf8')) as {
+      palette?: Record<string, unknown>;
+      safeZone?: string;
+    };
+    expect(document.palette).toEqual({ brand: '#123456' });
+    expect(document.safeZone).toBe('reel');
+  });
+
+  it('converts a direct seconds anchor at the node rate', async () => {
+    const manifest = { ...counterManifest(), duration: { min_s: 0.5, default: 1 } };
+    const params = validParams({
+      cues: [
+        {
+          block: 'series/counter',
+          at: { seconds: 7 },
+          layer: 'back',
+          vars: { to: 1400 },
+        },
+      ],
+      manifests: [manifest],
+    });
+    const { ctx, findings } = makeContext(params, { captions: captionsAsset() });
+    const result = await createCuesNode().execute(ctx);
+    expect(findings).toEqual([]);
+    const document = JSON.parse(readFileSync(result.cues.path, 'utf8')) as {
+      cues: { startFrame: number; endFrame: number }[];
+    };
+    expect(document.cues[0]).toMatchObject({ startFrame: 210, endFrame: 240 });
+  });
+
+  it('respects an aborted signal when reading the captions asset', async () => {
+    const params: CuesParams = {
+      cues: [{ block: 'series/counter', at: { frame: 10 }, layer: 'back', vars: { to: 1 } }],
+      markers: [],
+      manifests: [counterManifest()],
+    };
+    const asset = captionsAssetWithDocument({
+      segments: [{ id: 'L04', startFrame: 180, endFrame: 300 }],
+      words: [{ segmentId: 'L04', text: '۱۴۰۰', startFrame: 210, endFrame: 225 }],
+    });
+    const { ctx } = makeContext(params, { captions: asset });
+    const controller = new AbortController();
+    controller.abort();
+    ctx.signal = controller.signal;
+    await expect(createCuesNode().execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E2001', data: { reason: 'unreadable-captions' } },
+    });
+  });
+
+  it('respects an aborted signal when writing cues.json', async () => {
+    const { ctx } = makeContext(validParams(), { captions: captionsAsset() });
+    const controller = new AbortController();
+    controller.abort();
+    ctx.signal = controller.signal;
+    await expect(createCuesNode().execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E2001', data: { reason: 'unwritable-output' } },
+    });
   });
 
   it('throws a process failure when the output folder cannot be created', async () => {
