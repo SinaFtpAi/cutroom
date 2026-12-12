@@ -34,9 +34,156 @@ the root during the run (leads' rulings stay in their ledgers). Format:
 - D-14 (2026-12-09, Claude): The root works on an `integration` branch in its own worktree and fast-forwards `main`
   after each passed gate — the kit keeps the main checkout for Sina — none.
 
+## Factory redesign (2026-12-12, with Sina; design in `factory.md`)
+- D-15 (2026-12-12, Sina): Cutroom becomes a 24/7 editing factory on a company server: upload starts the line,
+  agents draft every station, people approve — Sina wants to shoot and have the rest handled — the engine phases
+  P0 to P6 are unchanged; P7 onward is redesigned (D-27).
+- D-16 (2026-12-12, Sina): A person approves every station in one web app, with notes on time ranges and small
+  direct changes (constitution C13) — keeps Sina's control while removing technical work — more approval clicks
+  than full automation; auto-approve stays a later per-station switch.
+- D-17 (2026-12-12, Sina; superseded by D-33): Studio holds only data (formats with presets, playbooks and golden sets; one folder per
+  reel, story or video); every tool and all technical work moves to Cutroom — one engine, one source of knowledge per
+  format — Studio's `system/` tools retire after P14 (D-11 holds: media sync stays Studio's).
+- D-18 (2026-12-12, Sina and Claude; hosting changed by D-34): The server's database is PostgreSQL 17, not SQLite — many agent and render
+  workers write at once, the queue needs `FOR UPDATE SKIP LOCKED`, and the company already runs Postgres; the
+  standalone CLI stays files-only (`.cutroom/*.jsonl`) and syncs to the server — one more service to run and back up.
+- D-19 (2026-12-12, Claude): Job queues are Postgres tables claimed with `FOR UPDATE SKIP LOCKED`; no Redis, no
+  queue library — fewer dependencies and one place for state — retries, schedules and leases are ours to test
+  (P9.04).
+- D-20 (2026-12-12, Claude): Server stack: Fastify with a zod type provider, Kysely on `pg` with forward-only
+  migrations, Server-Sent Events for live updates, tus resumable uploads (`@tus/server`), React with Vite for the
+  app; each pinned with a dependency line when its task adds it — mainstream, permissive, well known to every model —
+  a swap later touches one package.
+- D-21 (2026-12-12, Sina): CPU first: the server may have no GPU, so every tool gets an efficient CPU engine and
+  `cutroom bench` picks each tool's default on the real server (`factory.md` §8, constitution C9) — Studio lost its
+  GPU on 2026-12-10 — a GPU added later only speeds things up. RVM is banned (GPL-3.0); MODNet waits for a verified
+  licence.
+- D-22 (2026-12-12, Sina): Two improvement loops stored in the server's Postgres: a taste loop (feedback events,
+  learning proposals with replay tests, Sina's yes, Studio commit) and an engine loop (fingerprinted issues, weekly
+  audit, fix only with a regression test), modelled on agent-kit's lessons loop (constitution C14, C15) — the factory
+  must learn without being told twice — proposals cost agent usage, budgeted per format.
+- D-23 (2026-12-12, Sina): Agents run on the server 24/7 through a runner with CLI adapters, a provider ladder per
+  role, budgets, and a sandbox whose only output is a changed spec — the factory must not need a person to start
+  work — provider CLIs change; adapters isolate that.
+- D-24 (2026-12-12, Claude): A vision-model judge scores drafts against each format's rubric and never approves; its
+  agreement with Sina's decisions is measured — catches bad drafts before they cost Sina time — a weak judge only
+  adds a revision round.
+- D-25 (2026-12-12, Sina): A `youtube` edit kind (long-form, 16:9, chapters, thumbnail) is built in P14 — Studio will
+  hold YouTube videos as well — none for reels and stories.
+- D-26 (2026-12-12, Sina): Publishing through the Meta Graph API, trial reels and post metrics come later; only the
+  `publish` station slot, the `PublishTarget` interface and the `publications` and `post_metrics` tables are
+  reserved now — keep the design open without building it — none.
+- D-27 (2026-12-12, Sina and Claude): Phases after P6: P7 CLI surfaces and issue capture; P8 CPU-first engines; P9
+  server and database; P10 the app; P11 knowledge (skills and docs, was P8; Studio workspace, presets and the
+  migration of reels 10 to 15, was P9.01 to P9.03; plus playbooks, golden sets, station skills and the judge rubric);
+  P12 agents on the server; P13 learning and quality; P14 factory acceptance (YouTube kind, server bench and staging,
+  soak, factory acceptance test, final system test and wrap-up, was P9.04 and P9.05). Old P7.02 and P7.03 (preview,
+  review page) move into P10 as stations of the app; P7.04 gains edit-scoped MCP; `preview/` becomes `app/`. Feature
+  ids keep their numbers — the skills and the station agents need the server and the app to exist first — the old P8
+  and P9 work starts later than planned.
+- D-28 (2026-12-12, Claude): A new lane F (factory: `server`, `db`, `agents`, `learn`) builds P9, P12 and P13; lane E
+  builds the app (P10) and knowledge (P11); lane B builds the CPU engines (P8) — the work is too large for lane E
+  alone and touches new packages only — one more lead at a time within the 3-lead cap.
+- D-29 (2026-12-12, Claude; scoped by D-42): The app's interface is Persian and right to left first (constitution C8), follows the
+  company UI standard in agent-kit's `anahai-ui-design` skill (tokens, RTL, states, accessibility), and keeps
+  developer text English — the creators who approve are Persian speakers — none.
+
+- D-30 (2026-12-12, Sina): Many operators work at once on several projects; projects carry priority, members and
+  roles, and one scheduler runs every job from Postgres pools (`heavy`, `render`, `light`, `agent`) by priority,
+  deadline and fair share, with leases, ETAs and per-person inboxes (`factory.md` §4a) — the engine, not people,
+  handles timing and the queue — scheduler and lock logic need careful tests (P9.04, P9.11, the soak test).
+- D-31 (2026-12-12, Claude; superseded by D-39): The app is built only after Sina approves a clickable mock (P10.00), which can be made
+  as soon as this plan merges, long before P10 — the app is where Sina's factory time goes — P10 parks if the
+  mock is not approved when it starts.
+- D-32 (2026-12-12, Sina): Live progress everywhere (per node, per render layer, per station, the queue, uploads),
+  all inside the Studio web app, which Sina opens in the Claude Code app's built-in browser pane; no Claude Code
+  add-on is built. `cutroom mcp --server` gives the Claude agent read and note tools and no approve tool
+  (`factory.md` §3.3, §4c) — Sina works from Claude Code all day and wants one app — every page must fit the pane's
+  narrow width.
+
+- D-33 (2026-12-12, Sina; split by D-40: the app and versions are Cutroom's, the instance is Studio's): Studio becomes the app with its database instead of a git repo: projects, formats
+  (presets, playbooks, golden sets) and every reel, story and video live in Cutroom's database as versioned rows,
+  edited through Studio's interface; the old Studio repo is imported once and archived read-only; a nightly export
+  writes everything as plain files (`factory.md` §2) — easier to run long term and to add projects with a proper
+  interface — git's free history is replaced by version rows and the export, which P9 must test.
+- D-34 (2026-12-12, Sina; generic by D-40: Cutroom supports any external or bundled PostgreSQL, Studio uses the central one): Cutroom uses its own database on the company's central PostgreSQL instance, which many
+  services share; nothing is installed on the server for it; a migrator role owns the schema and an app role reads
+  and writes; Cutroom keeps to a fixed connection budget with one pool per process; `LISTEN/NOTIFY` uses one direct
+  connection, or the event stream falls back to polling the event table if only a transaction pooler is available —
+  one shared instance to operate — Cutroom must never be the service that exhausts its connections.
+- D-35 (2026-12-12, Sina; generic by D-40: the slice and back-off are Cutroom features, the sizes are Studio's): The factory server (80 vCPU, 128 GB RAM) is shared with other services and developer
+  platforms: every Cutroom process runs in `cutroom.slice` with CPU, memory and IO limits (proposed 24 vCPU and 48 GB
+  by day, 48 and 80 GB at night, agreed with the server's operators); pools are sized from the slice; the scheduler
+  stops claiming heavy and background work while host pressure (PSI) is high; heavy background work runs at night
+  (`factory.md` §4a) — other teams must not feel Cutroom — slower renders on busy days.
+- D-36 (2026-12-12, Sina): Studio's buttons and a command box on every page drive agents that do the work; small
+  exact actions (approve, take, caption word, cut nudge, priority) run at once; all of them call one action registry
+  shared with the CLI and MCP, so an agent can do whatever a person can except approve a station or decide a
+  proposal (`factory.md` §4b) — full agent support with a real interface — every action needs a schema and a test.
+- D-37 (2026-12-12, Sina): A small change re-renders only what it touches: graph cache, changed caption frames only,
+  and a final assembled from cached closed-GOP video chunks joined without re-encoding, with audio encoded once for
+  the whole timeline; seams are tested against a whole render (`factory.md` §8, F-97) — a caption typo must cost
+  seconds — a few percent larger files from forced keyframes.
+- D-38 (2026-12-12, Sina): Sina's minutes per reel have no fixed target: lower is better, measured against the old
+  way for the same format, tracked weekly on the dashboard (`testing.md` §9 A3) — the factory is judged by the trend
+  — none.
+- D-39 (2026-12-12, Sina): The app is designed and built without waiting for a mock approval, with the
+  `ui-ux-pro-max` skill for design choices and the interaction patterns of the best fast review and editing tools
+  (frame-accurate notes on a timeline, keyboard-first, instant optimistic updates, virtualised lists); Sina reviews
+  it after it is built and asks for changes (P10.00 becomes a design spec, P10.13 is the review round) — speed over a
+  gate — a round of changes after the build.
+
+- D-40 (2026-12-12, Sina): Cutroom is generic and public-ready; Studio is a separate instance repo. Cutroom holds
+  the engine, server, app, agents, learning loops, extension points and self-hosting, with no person, company, host,
+  database instance, storage provider, private path or fixed language in its code, blocks, base presets, examples,
+  skills, docs or defaults (constitution C17); Studio holds the company's config, theme, extensions, formats, content
+  import and server setup (`studio.md`) — Sina may publish Cutroom and it must be easy for others — some work built
+  in P0 to P6 with company specifics (Sina's series blocks, the old-Studio migrate format, the dash rule, the shared
+  GPU lock path) is moved straight into the Studio repo (branch `cutroom/handover`, not pushed) or made configurable
+  by P14.08. From here on "Studio" means the company instance; the web
+  app is "the Cutroom app" (D-32, D-33 and D-36 call it Studio).
+- D-41 (2026-12-12, Sina): Order: Cutroom P7 to P14 is finished and tagged `v1.0.0` first; only then does Studio's
+  S1 to S4 run (instance repo, content, server setup, Sina's own testing, then the operators) — Cutroom is never
+  shaped around one company, and Sina tests on the server before the operators see it — Studio's real-shoot
+  feedback arrives later and becomes generic Cutroom issues or Studio tasks.
+- D-42 (2026-12-12, Claude): The app ships translated into English and Persian with RTL layout and a theme system;
+  English is the default for a new instance and Studio sets Persian; company design tokens are a theme, not the base
+  design — usable by others, first-class for Persian — two languages to keep in step (a missing translation key
+  fails CI).
+- D-43 (2026-12-12, Claude): Extension points are typed interfaces in `packages/core/src/extensions/` loaded from an
+  instance's config: storage backends (local disk built in; S3-compatible in Cutroom as generic), auth providers
+  (local accounts built in), agent adapters, importers, themes, block packs and, later, publish targets; an instance
+  repo ships its extensions as packages — company code never enters Cutroom — every interface needs a contract test
+  and a sample extension.
+
+- D-44 (2026-12-13, Sina): Structure is guarded (constitution C18): a structure map, enforced boundaries, size
+  budgets, dead-code checks, versioned public surfaces and ADRs, checked on every commit from P7.11 on, in Cutroom and
+  in Studio — the structure must stay organised and scalable for years — growth adds homes, never stretches old
+  ones; a structural shortcut is parked, not merged.
+
+- D-45 (2026-12-13, Sina): Cutroom ships one connected, agent-agnostic skill pack (open Agent Skills format): an
+  entry skill that routes, a link graph with no orphans, references generated from the code with a drift check, a
+  one-command installer for every major agent CLI and over MCP, and evals with fresh agents on several CLIs as a
+  release baseline — any agent must be able to use Cutroom at its best without reading the source — skills are kept
+  current in the same commit as the code they teach.
+- D-46 (2026-12-13, Sina): Nothing HyperFrames or the old Studio tools can do is lost: `parity.md` lists every
+  capability with its Cutroom home or a reason Sina accepted; blocks are plain HyperFrames compositions with native
+  variables and any runtime; a parity suite runs from P5 on — Cutroom adds structure on top of HyperFrames, it never
+  narrows it — gaps found (registry search and components, block audio and media, `check`, telemetry off, sound
+  sourcing and credits, finishing treatments, reference and B-roll tools, said-versus-script, clip finder) got tasks;
+  `tts` and website `capture` are used directly by block authors with source records (D-47 review).
+
+- D-47 (2026-12-13, Sina): Cutroom uses the latest stable HyperFrames: P5.00 moves the pin from 0.10.27 (R-07) to
+  0.10.40 before any graphics work; afterwards at every phase gate the root runs `hyperframes upgrade --check --json`
+  and, when a newer stable exists, a lane D task moves the exact pin with the P5.00 steps (measurements, goldens,
+  release notes into `parity.md`, ADR); a version that fails stays unpinned with a ruling — newest features and
+  fixes without surprise breakage — every HyperFrames command and capability is listed in `parity.md` and taught by
+  the generated `hyperframes-features.md`, and CI fails when the pinned CLI has a command with no row.
+
 ## Later (not in this build)
-- Public release; hosted review links; dubbing, translation, eye contact; desktop GUI; Windows-native rendering; a
-  native Rust core for simple stories.
+- A Cutroom voiceover node (beyond HyperFrames `tts` in blocks); public release and the choice of Cutroom's own licence (all dependencies already permissive, C6); dubbing,
+  translation, eye contact; desktop GUI; Windows-native rendering; a native Rust core for
+  simple stories; Meta Graph API publishing, trial reels and post metrics (D-26); auto-approve per station (C13).
 
 ## Rulings during the run
 - R-01 (2026-12-10, root): Use the two logged-in Antigravity profiles `pink` (second login) and `sinafathpourai` (main login) instead of `cutroom`, and handle the `agy --access full` folder-trust screen (`scripts/worker_access.py:190` omits `trustedWorkspaces` for `full`) by confirming `enter` on new lead worktrees until fixed in the kit — K.03 proved `agy` nesting (`agy -> agy -> opencode`) works cleanly, so the `plan/queue/` fallback is not needed — none; switching account names later is a flag change.

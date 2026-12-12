@@ -73,6 +73,11 @@ A task passes only when every line is "yes". Write each "no" as one finding with
 8. No dead code, commented-out code, debug output or leftover files.
 9. Persian and RTL rules respected in any user-visible text (C8); no em or en dash.
 10. Machine guards declared for heavy, GPU, 4K and memory (C9).
+10b. Skills (D-45): a new or changed command, key, finding, block, station or action updates the skill that teaches
+    it in the same commit; generated references regenerated; `skills.md` graph check passes.
+10a. Structure (C18): `pnpm structure` passes; code sits in the feature folder that owns it; no new package, top-level
+    folder, dependency edge, extension point, table or public interface without an ADR and the map updated in the
+    same commit; no new budget exception without a reason and an expiry; nothing generic-breaking (C17).
 
 **Evidence**
 11. The report pastes the real output of: the task's test command, `pnpm -r typecheck`, `pnpm -r lint`, and for
@@ -87,7 +92,9 @@ A task passes only when every line is "yes". Write each "no" as one finding with
 3. Look for cross-task problems a task review cannot see: two helpers doing one job, inconsistent naming, a finding
    code reused for two meanings, a schema field used differently by two packages, error messages in two styles.
 4. Check the docs and finding registry entries for everything the lane added.
-5. Check package direction and that no frozen interface drifted.
+5. Check package direction and that no frozen interface drifted; read `pnpm structure --report` and name anything
+   growing the wrong way (a package gaining unrelated features, coupling rising, exceptions piling up, a hot spot);
+   each becomes a structure task before the phase gate.
 6. Verdict: `approve`, or `changes` with a numbered list; the lane lead fixes and asks again (max 3 rounds, then the
    root rules).
 

@@ -13,8 +13,8 @@ live, and what happens when something breaks. Method adapted from Superpowers (`
                          │ owns STATUS.md, decisions.md, main branch │
                          └───────────────┬──────────────────────────┘
           ┌──────────────────┬───────────┼───────────────┬──────────────────┐
-   LEAD A (core)       LEAD B (media)  LEAD C (text+gfx)  LEAD D (render+qa)  LEAD E (surfaces+docs)
-   Hydrogen high       Hydrogen high   Hydrogen high      Hydrogen high       Hydrogen high
+   LEAD A (core)       LEAD B (media)  LEAD C (text+gfx)  LEAD D (render+qa)  LEAD E (app+docs)  LEAD F (factory)
+   Hydrogen high       Hydrogen high   Hydrogen high      Hydrogen high       Hydrogen high     Hydrogen high
    at most 3 leads run at once (root schedules by task dependencies)
           │
    per lead: up to 2 WORKERS (Muse Ember 1.1 #max, opencode-go) + 1 TASK REVIEWER (Muse Ember 1.1 #max, read)
@@ -34,11 +34,12 @@ Lanes and what they own:
 
 | Lane | Packages and folders | Phases with work |
 |---|---|---|
-| A core | `schema`, `core`, `cli` | P0, P1, P7 |
-| B media | `media`, `bridge`, `py/`, `nodes` for ingest, transcribe, cut, base, matte | P2, P3, P4 |
+| A core | `schema`, `core`, `cli`, extension points | P0, P1, P7, P8.01, P9.12, P14.08, P14.09 |
+| B media | `media`, `bridge`, `py/`, `nodes` for ingest, transcribe, cut, base, matte, head track, finishing, clips | P2, P3, P4, P6.11, P7.12, P8, P14.10 |
 | C text and graphics | `text`, `graphics`, `blocks/`, caption nodes | P3, P5 |
-| D render and QA | `render`, `qa`, `takes`, sound nodes | P4, P5, P6 |
-| E surfaces and docs | `preview`, `mcp`, `skills/`, `docs/`, `examples/`, presets, migration | P7, P8, P9 |
+| D render and QA | `render`, `qa`, `takes`, sound nodes, the judge, the HyperFrames pin (D-47) | P4, P5, P6, P8.08, P13.02 |
+| E app and docs | `app` (was `preview`), `mcp`, `skills/`, `evals/`, `docs/`, `examples/`, `demo/`, presets, migration | P7, P10, P11, P12.09, P14.01, P14.03, P14.11 |
+| F factory (D-28) | `db`, `server`, `agents`, `learn`, `deploy/` | P9, P12, P13, P14.02, P14.04 |
 
 ## 2. Reviewer placement map
 
@@ -162,10 +163,11 @@ continues. Only the four stops in `constitution.md` C12 wait for Sina; for those
 
 ## 8. Budgets and caps
 
-- At most 3 leads, 6 OpenCode panes, 1 heavy job, 1 GPU job at once.
+- At most 3 leads, 6 OpenCode panes, 1 heavy job, 1 GPU job at once. From P8, lane B (engines) may run beside lanes A
+  and E; from P9, lane F runs beside lane E; the root keeps the 3-lead cap by dependencies.
 - A task should fit one worker context: about 1 to 5 files, under about 400 changed lines; bigger is a plan defect.
 - Fix rounds: 3 per task, 3 per lane review.
-- The run ends when P9 passes, when every remaining task is parked or blocked, or at Sina's stop.
+- The run ends when P14 passes, when every remaining task is parked or blocked, or at Sina's stop.
 
 ## 9. Before the night (human prerequisites, Sina)
 
