@@ -1,7 +1,9 @@
-import { CutroomError, finding, secondsToFrame, toFrame } from '@cutroom/core';
+import { CutroomError, finding, matchingWords, secondsToFrame, toFrame } from '@cutroom/core';
 import type { Finding, Frame, Rate } from '@cutroom/core';
 import { suggest } from '@cutroom/schema';
 import type { BlockManifest, BlockVariable, Cue, CueAt, Layer } from '@cutroom/schema';
+
+import { valueKindName } from './manifest.js';
 
 /**
  * Cue resolution (task P5.03, architecture section 3.3): edit cues
@@ -254,6 +256,10 @@ function segmentById(
  * Duplicate marker names resolve to the first recorded marker, as
  * the runtime does.
  *
+ * Length reason (quality section 1): every anchor kind shares the
+ * key-path wording and the {@link anchorError} builder, so one
+ * function keeps those in step; per-kind helpers would repeat both.
+ *
  * @param at - Anchor as written in the edit, already schema-checked.
  * @param context - Frame-space timeline and rate to resolve against.
  * @param cueIndex - Cue position in the edit list, for key paths.
@@ -271,9 +277,7 @@ export function resolveCueAnchor(
   if (at.word !== undefined && at.segment !== undefined) {
     const segment = segmentById(context, at.segment, `${keyPathPrefix}.segment`);
     const occurrence = at.occurrence ?? 0;
-    const matches = context.words.filter(
-      (word) => word.segmentId === segment.id && word.text === at.word,
-    );
+    const matches = matchingWords(context.words, segment.id, at.word);
     const match = matches[occurrence];
     if (match === undefined) {
       throw anchorError(
@@ -359,22 +363,6 @@ export function resolveCueAnchor(
  */
 function hasDefault(variable: BlockVariable): boolean {
   return Object.hasOwn(variable, 'default') && variable.default !== undefined;
-}
-
-/**
- * Names the JSON-ish kind of a cue variable value for messages.
- *
- * @param value - Value a cue set.
- * @returns `string`, `number`, `boolean`, `null`, `array`, or `object`.
- */
-function valueKindName(value: unknown): string {
-  if (value === null) {
-    return 'null';
-  }
-  if (Array.isArray(value)) {
-    return 'array';
-  }
-  return typeof value;
 }
 
 /**
@@ -537,6 +525,10 @@ export function validateCueVariables(
  * of returning a timing, so the caller can exclude the cue while
  * still collecting its other findings.
  *
+ * Length reason (quality section 1): the two duration rules share the
+ * minimum-duration check and its finding wording, so one function keeps
+ * the zero-length and below-minimum reports in one order.
+ *
  * @param manifest - Manifest of the cue's block.
  * @param anchor - Anchor already resolved to a frame.
  * @param context - Timeline and rate the rule converts at.
@@ -638,6 +630,18 @@ export function resolveCues(
           { block: cue.block, cueIndex },
         ),
       );
+      // Collect-all-findings contract (C4): a bad anchor on an unknown-block
+      // cue is a second, independent problem, so resolve the anchor too
+      // and report its finding beside the block one.
+      try {
+        resolveCueAnchor(cue.at, context, cueIndex);
+      } catch (error) {
+        if (error instanceof CutroomError) {
+          findings.push(error.finding);
+        } else {
+          throw error;
+        }
+      }
       return;
     }
     const cueFindings: Finding[] = [];

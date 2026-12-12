@@ -375,6 +375,21 @@ describe('resolveCues (P5.03)', () => {
     expect(result.findings[0]?.hint).toContain('blocks list');
   });
 
+  it('reports a bad anchor beside an unknown block instead of stopping at the block', () => {
+    const cue: Cue = {
+      block: 'series/missing',
+      at: { word: 'نبود', segment: 'L09' },
+      layer: 'back',
+    };
+    const result = resolveCues([cue], new Map(), testContext());
+    expect(result.resolved).toEqual([]);
+    expect(result.findings.map((item) => item.code)).toEqual([
+      CUE_UNKNOWN_BLOCK_CODE,
+      CUE_ANCHOR_CODE,
+    ]);
+    expect(result.findings[1]?.location?.keyPath).toBe('cues[0].at.segment');
+  });
+
   it('reports a layer the manifest does not allow', () => {
     const cue: Cue = {
       block: 'series/counter',

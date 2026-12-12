@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { CutroomError, toFrame } from '@cutroom/core';
@@ -13,16 +13,20 @@ import { processFailure, stampJsonAsset } from './internal/bridge-helpers.js';
 /**
  * The `cues` node kind (task P5.03, architecture section 5): a pure
  * TypeScript node, no bridge process, that resolves the edit cues
- * against the frame-space timeline and block manifests carried in
- * its params (the compiler already converts cue anchors and markers
- * to frames in params, constitution C3) and stamps `cues.json` as
- * the `cues` asset the composition generator consumes.
+ * against the frame-space timeline and block manifests and stamps
+ * `cues.json` as the `cues` asset the composition generator consumes.
  *
- * The declared graph input is the `captions` asset; its bytes are
- * not read because the compiled params already carry the converted
- * words and segments resolution needs. Requiring the input keeps
- * graph provenance and the cache key honest until a later task
- * moves the timeline into the asset itself.
+ * The split follows what compile time can know (constitution C3):
+ * the compiler converts cue anchors and markers to frames and
+ * supplies the rate, palette, and safe-zone name in params, but it
+ * cannot know the aligned words or the timeline-frame segments (the
+ * cut mapping is computed by earlier nodes) and it reads no files,
+ * so it cannot supply block manifests either. Segments and words
+ * therefore arrive in the `captions` input asset document; params
+ * may still carry them (direct node use, tests) and win when both
+ * are present. Manifests arrive in params from pipeline wiring; a
+ * compiled plan run before that wiring lands reports every cue as
+ * an unknown block instead of resolving against invented manifests.
  */
 
 /**
@@ -48,10 +52,51 @@ const FrameCountSchema = z
   .nonnegative()
   .describe('A whole frame count at or after 0.');
 
+/** One kept segment in frame space, shared by params and the captions asset. */
+const CuesSegmentSchema = z
+  .strictObject({
+    id: IdSchema.describe('Segment id cues anchor to, such as L04.'),
+    startFrame: FrameCountSchema.describe('First frame of the segment, inclusive.'),
+    endFrame: FrameCountSchema.describe('First frame after the segment, exclusive.'),
+  })
+  .describe('One kept segment in frame space.');
+
+/** One aligned word in frame space, shared by params and the captions asset. */
+const CuesWordSchema = z
+  .strictObject({
+    segmentId: IdSchema.describe('Segment the word was spoken in, such as L04.'),
+    text: z.string().min(1).describe('Word text exactly as spoken.'),
+    startFrame: FrameCountSchema.describe('First frame of the word, inclusive.'),
+    endFrame: FrameCountSchema.describe('First frame after the word, exclusive.'),
+  })
+  .describe('One aligned word in frame space.');
+
 /**
- * Params of the `cues` node kind: the edit cues, the frame-space
- * timeline they resolve against, the block manifests they validate
- * against, and the timeline rate. Every time is frames here;
+ * The timeline fields the node reads from its `captions` input asset
+ * when params omit them: the compiler cannot know aligned words or
+ * timeline-frame segments at compile time, so the asset produced by
+ * the captions chain carries them. Other asset keys (the caption
+ * groups themselves) are ignored here.
+ */
+const CuesTimelineAssetSchema = z.object({
+  segments: z
+    .array(CuesSegmentSchema)
+    .describe('Kept segments of the timeline in frames, in timeline order.')
+    .optional(),
+  words: z
+    .array(CuesWordSchema)
+    .describe('Aligned words of the timeline in frames, in timeline order.')
+    .optional(),
+});
+
+/**
+ * Params of the `cues` node kind. `cues` and `markers` are the
+ * compiled, frame-space edit values the compiler emits; `rate`,
+ * `palette`, and `safeZone` ride along from the preset. `segments`,
+ * `words`, and `manifests` are the resolution inputs compile time
+ * cannot supply (see the module note): segments and words fall back
+ * to the captions asset document, manifests default to none until
+ * pipeline wiring supplies them. Every time is frames here;
  * seconds-to-frames conversion happened once in the compiler.
  */
 export const CuesParamsSchema = z.strictObject({
@@ -71,28 +116,13 @@ export const CuesParamsSchema = z.strictObject({
     )
     .describe('Graphics cues placed by this edit, in edit order.'),
   segments: z
-    .array(
-      z
-        .strictObject({
-          id: IdSchema.describe('Segment id cues anchor to, such as L04.'),
-          startFrame: FrameCountSchema.describe('First frame of the segment, inclusive.'),
-          endFrame: FrameCountSchema.describe('First frame after the segment, exclusive.'),
-        })
-        .describe('One kept segment in frame space.'),
-    )
-    .describe('Kept segments of the timeline in frames, in timeline order.'),
+    .array(CuesSegmentSchema)
+    .describe('Kept segments of the timeline in frames, in timeline order.')
+    .optional(),
   words: z
-    .array(
-      z
-        .strictObject({
-          segmentId: IdSchema.describe('Segment the word was spoken in, such as L04.'),
-          text: z.string().min(1).describe('Word text exactly as spoken.'),
-          startFrame: FrameCountSchema.describe('First frame of the word, inclusive.'),
-          endFrame: FrameCountSchema.describe('First frame after the word, exclusive.'),
-        })
-        .describe('One aligned word in frame space.'),
-    )
-    .describe('Aligned words of the timeline in frames, in timeline order.'),
+    .array(CuesWordSchema)
+    .describe('Aligned words of the timeline in frames, in timeline order.')
+    .optional(),
   markers: z
     .array(
       z
@@ -105,13 +135,25 @@ export const CuesParamsSchema = z.strictObject({
     .describe('Named time markers of the timeline in frames.'),
   manifests: z
     .array(BlockManifestSchema.describe('One block manifest cues validate against.'))
-    .describe('Block manifests by name; a cue naming none of them fails resolution.'),
+    .describe('Block manifests by name; a cue naming none of them fails resolution.')
+    .optional(),
   rate: z
     .strictObject({
       num: z.number().int().positive().describe('Rate numerator, such as 30000 for NTSC.'),
       den: z.number().int().positive().describe('Rate denominator, such as 1001 for NTSC.'),
     })
-    .describe('Rational timeline rate the frames were converted at.'),
+    .describe('Rational timeline rate the frames were converted at.')
+    .optional(),
+  palette: z
+    .record(z.string(), z.unknown())
+    .describe('Named colour tokens of the preset, carried for downstream stages.')
+    .optional(),
+  safeZone: z
+    .string()
+    .trim()
+    .min(1)
+    .describe('Safe-zone name from the preset graphics, such as reel.')
+    .optional(),
 });
 export type CuesParams = z.infer<typeof CuesParamsSchema>;
 
@@ -153,13 +195,66 @@ export function createCuesNode(): NodeKind<CuesParams, { cues: 'cues' }> {
           { reason: 'missing-input', input: 'captions' },
         );
       }
+      // Compile time cannot know the aligned words or timeline-frame
+      // segments, so params that omit them read the timeline from the
+      // captions asset document instead (see the module note).
+      let assetSegments: z.infer<typeof CuesTimelineAssetSchema>['segments'];
+      let assetWords: z.infer<typeof CuesTimelineAssetSchema>['words'];
+      if (ctx.params.segments === undefined || ctx.params.words === undefined) {
+        let assetText: string;
+        try {
+          assetText = await readFile(captions.path, 'utf8');
+        } catch (error) {
+          throw processFailure(
+            'The captions input of the cues node could not be read.',
+            'Check that the captions asset exists and is readable, then run the node again.',
+            {
+              reason: 'unreadable-captions',
+              path: captions.path,
+              detail: error instanceof Error ? error.message : 'Unknown error.',
+            },
+            error,
+          );
+        }
+        let assetDocument: unknown;
+        try {
+          assetDocument = JSON.parse(assetText) as unknown;
+        } catch (error) {
+          throw processFailure(
+            'The captions input of the cues node is not valid JSON.',
+            'Regenerate the captions asset, or fix its JSON, then run the node again.',
+            { reason: 'invalid-captions-json', path: captions.path },
+            error,
+          );
+        }
+        const parsedAsset = CuesTimelineAssetSchema.safeParse(assetDocument);
+        if (!parsedAsset.success) {
+          throw processFailure(
+            'The captions input of the cues node carries no usable timeline.',
+            'Supply segments and words in the captions asset, or in the cues node params.',
+            { reason: 'invalid-captions-timeline', path: captions.path },
+          );
+        }
+        assetSegments = parsedAsset.data.segments;
+        assetWords = parsedAsset.data.words;
+      }
+      const segments = ctx.params.segments ?? assetSegments;
+      const words = ctx.params.words ?? assetWords;
+      if (segments === undefined || words === undefined) {
+        throw processFailure(
+          'The cues node has no timeline to resolve against.',
+          'Supply segments and words in the captions asset, or in the cues node params.',
+          { reason: 'missing-timeline', input: 'captions' },
+        );
+      }
+      const rate = ctx.params.rate ?? ctx.rate;
       const context: CueResolutionContext = {
-        segments: ctx.params.segments.map((segment) => ({
+        segments: segments.map((segment) => ({
           id: segment.id,
           startFrame: toFrame(segment.startFrame),
           endFrame: toFrame(segment.endFrame),
         })),
-        words: ctx.params.words.map((word) => ({
+        words: words.map((word) => ({
           segmentId: word.segmentId,
           text: word.text,
           startFrame: toFrame(word.startFrame),
@@ -169,10 +264,11 @@ export function createCuesNode(): NodeKind<CuesParams, { cues: 'cues' }> {
           name: marker.name,
           frame: toFrame(marker.frame),
         })),
-        rate: { num: ctx.params.rate.num, den: ctx.params.rate.den },
+        rate: { num: rate.num, den: rate.den },
       };
-      const manifestsByName = new Map<string, (typeof ctx.params.manifests)[number]>();
-      for (const manifest of ctx.params.manifests) {
+      const manifests = ctx.params.manifests ?? [];
+      const manifestsByName = new Map<string, (typeof manifests)[number]>();
+      for (const manifest of manifests) {
         manifestsByName.set(manifest.name, manifest);
       }
       const { resolved, findings } = resolveCues(ctx.params.cues, manifestsByName, context);
@@ -184,7 +280,7 @@ export function createCuesNode(): NodeKind<CuesParams, { cues: 'cues' }> {
         throw new CutroomError(firstError);
       }
       const document = {
-        rate: { num: ctx.params.rate.num, den: ctx.params.rate.den },
+        rate: { num: rate.num, den: rate.den },
         cues: resolved.map((cue) => ({
           block: cue.block,
           layer: cue.layer,

@@ -201,14 +201,59 @@ describe('runCueQa safe area (P5.03)', () => {
     expect(findings.map((item) => item.code)).toEqual([CUE_SAFE_AREA_CODE]);
   });
 
-  it('skips the safe-area check when no safe area is supplied', () => {
+  it('checks crops against the reel safe area by default', () => {
     const findings = runCueQa([frameCue({ crop: { x: 0, y: 0, width: 50, height: 50 } })]);
-    expect(findings).toEqual([]);
+    expect(findings.map((item) => item.code)).toEqual([CUE_SAFE_AREA_CODE]);
+  });
+
+  it('catches a zero-width crop as outside the safe area', () => {
+    const findings = runCueQa([frameCue({ crop: { x: 100, y: 300, width: 0, height: 200 } })]);
+    expect(findings.map((item) => item.code)).toEqual([CUE_SAFE_AREA_CODE]);
+  });
+
+  it('catches a negative-height crop as outside the safe area', () => {
+    const findings = runCueQa([frameCue({ crop: { x: 100, y: 300, width: 200, height: -5 } })]);
+    expect(findings.map((item) => item.code)).toEqual([CUE_SAFE_AREA_CODE]);
+  });
+
+  it('catches a crop with a non-finite edge as outside the safe area', () => {
+    const findings = runCueQa([
+      frameCue({ crop: { x: Number.NaN, y: 300, width: 200, height: 200 } }),
+    ]);
+    expect(findings.map((item) => item.code)).toEqual([CUE_SAFE_AREA_CODE]);
   });
 
   it('skips cues without a crop', () => {
     const findings = runCueQa([frameCue()], { safeArea: REEL_SAFE_AREA });
     expect(findings).toEqual([]);
+  });
+});
+
+describe('runCueQa cueIndex labels (P5.03 review)', () => {
+  it('labels a word-timing finding with the cue cueIndex, not the filtered position', () => {
+    const findings = runCueQa([{ ...wordCue(212), cueIndex: 7 }], { words: TEST_WORDS });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain('Cue 7');
+    expect(findings[0]?.data?.cueIndex).toBe(7);
+  });
+
+  it('labels overlap findings with the cue cueIndex values of a filtered list', () => {
+    const findings = runCueQa([
+      { ...frameCue({ startFrame: 100, endFrame: 160 }), cueIndex: 3 },
+      { ...frameCue({ startFrame: 140, endFrame: 200 }), cueIndex: 9 },
+    ]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain('Cues 3 and 9');
+    expect(findings[0]?.data?.cueIndexes).toEqual([3, 9]);
+  });
+
+  it('labels a safe-area finding with the cue cueIndex, not the filtered position', () => {
+    const findings = runCueQa([
+      { ...frameCue({ crop: { x: 0, y: 0, width: 50, height: 50 } }), cueIndex: 11 },
+    ]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain('Cue 11');
+    expect(findings[0]?.data?.cueIndex).toBe(11);
   });
 });
 

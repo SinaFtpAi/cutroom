@@ -204,15 +204,16 @@ function articleAndKind(kindWord: string): string {
 }
 
 /**
- * Names the JSON-ish kind of a manifest default value for messages:
- * `string`, `number`, `boolean`, `null`, `array`, or `object`. The
- * default is `unknown` at the schema boundary because its type follows
- * the declared variable type.
+ * Names the JSON-ish kind of a value for messages: `string`, `number`,
+ * `boolean`, `null`, `array`, `object`, or `undefined`. Values are
+ * `unknown` at schema boundaries because their type follows a declared
+ * variable type. Shared with cue variable validation (`cues.ts`), which
+ * reports the same wrong-type findings in the same words.
  *
- * @param value - Default value to describe.
+ * @param value - Value to describe.
  * @returns Its kind word.
  */
-function defaultKindName(value: unknown): string {
+export function valueKindName(value: unknown): string {
   if (value === null) {
     return 'null';
   }
@@ -243,7 +244,7 @@ function defaultTypeFinding(
   }
   const expectedKind =
     variable.type === 'number' ? 'number' : variable.type === 'boolean' ? 'boolean' : 'string';
-  const actualKind = defaultKindName(variable.default);
+  const actualKind = valueKindName(variable.default);
   if (actualKind !== expectedKind) {
     return semanticFinding(
       manifestFile,

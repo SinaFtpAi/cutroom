@@ -1,4 +1,4 @@
-import { finding, toFrame } from '@cutroom/core';
+import { finding, matchingWords, toFrame } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
 
 /**
@@ -118,6 +118,12 @@ export interface CueQaCue {
   anchor: CueQaAnchor;
   /** Crop rectangle in composition pixels, when measured. */
   crop?: CueQaRect;
+  /**
+   * Position of this cue in the edit cue list, as the resolver recorded
+   * it. Callers feeding a filtered resolved list (failed cues dropped)
+   * set this so findings name the edit cue, not the filtered position.
+   */
+  cueIndex?: number;
 }
 
 /**
@@ -129,7 +135,11 @@ export interface CueQaCue {
 export interface CueQaOptions {
   /** Aligned words timing is checked against; without them the check is skipped. */
   words?: readonly CueQaWord[];
-  /** Safe area crops must fit inside; without it the check is skipped. */
+  /**
+   * Safe area crops must fit inside; defaults to {@link REEL_SAFE_AREA},
+   * the Studio cue QA default, so a caller that forgets the option still
+   * gets the check instead of a vacuous pass.
+   */
   safeArea?: CueQaRect;
   /** Layers on which overlapping cues are allowed. */
   allowOverlappingLayers?: readonly string[];
@@ -162,6 +172,20 @@ function qaFinding(
 }
 
 /**
+ * Names one cue in a finding: its edit-list position when the caller
+ * set `cueIndex` (a filtered resolved list drops failed cues, so the
+ * array position would mislabel every later cue), else its position
+ * in the list handed to QA.
+ *
+ * @param cue - Cue being reported.
+ * @param fallbackIndex - Position of the cue in the QA input list.
+ * @returns The cue index findings should carry.
+ */
+function cueLabel(cue: CueQaCue, fallbackIndex: number): number {
+  return cue.cueIndex ?? fallbackIndex;
+}
+
+/**
  * Checks every word-anchored cue against its spoken word: the cue
  * must start within one frame of the word start for the requested
  * occurrence, because anything wider reads as the graphic arriving
@@ -182,20 +206,19 @@ function wordTimingFindings(cues: readonly CueQaCue[], words: readonly CueQaWord
       return;
     }
     const occurrence = cue.anchor.occurrence ?? 0;
-    const matches = words.filter(
-      (word) => word.segmentId === cue.anchor.segmentId && word.text === cue.anchor.word,
-    );
+    const matches = matchingWords(words, cue.anchor.segmentId, cue.anchor.word);
+    const label = cueLabel(cue, cueIndex);
     const word = matches[occurrence];
     if (word === undefined) {
       findings.push(
         qaFinding(
           CUE_WORD_TIMING_CODE,
-          `Cue ${String(cueIndex)} of block '${cue.block}' anchors to word '${cue.anchor.word}' occurrence ${String(occurrence)} in segment '${cue.anchor.segmentId}', which the timeline never speaks.`,
+          `Cue ${String(label)} of block '${cue.block}' anchors to word '${cue.anchor.word}' occurrence ${String(occurrence)} in segment '${cue.anchor.segmentId}', which the timeline never speaks.`,
           `Anchor the cue to a word segment '${cue.anchor.segmentId}' actually speaks, or fix its occurrence index.`,
           cue.startFrame,
           {
             block: cue.block,
-            cueIndex,
+            cueIndex: label,
             segmentId: cue.anchor.segmentId,
             word: cue.anchor.word,
             occurrence,
@@ -210,12 +233,12 @@ function wordTimingFindings(cues: readonly CueQaCue[], words: readonly CueQaWord
       findings.push(
         qaFinding(
           CUE_WORD_TIMING_CODE,
-          `Cue ${String(cueIndex)} of block '${cue.block}' starts at frame ${String(cue.startFrame)}, ${String(deltaFrames)} frames from its word '${cue.anchor.word}' at frame ${String(word.startFrame)}.`,
+          `Cue ${String(label)} of block '${cue.block}' starts at frame ${String(cue.startFrame)}, ${String(deltaFrames)} frames from its word '${cue.anchor.word}' at frame ${String(word.startFrame)}.`,
           `Move the cue start to frame ${String(word.startFrame)} (within one frame of it).`,
           cue.startFrame,
           {
             block: cue.block,
-            cueIndex,
+            cueIndex: label,
             segmentId: cue.anchor.segmentId,
             word: cue.anchor.word,
             occurrence,
@@ -253,7 +276,7 @@ function overlapFindings(
       return;
     }
     const layerCues = cuesByLayer.get(cue.layer) ?? [];
-    layerCues.push({ cue, cueIndex });
+    layerCues.push({ cue, cueIndex: cueLabel(cue, cueIndex) });
     cuesByLayer.set(cue.layer, layerCues);
   });
   for (const [layer, layerCues] of cuesByLayer) {
@@ -310,6 +333,20 @@ function overlapFindings(
  * @returns True when every crop edge is inside the safe area.
  */
 function cropInsideSafeArea(crop: CueQaRect, safeArea: CueQaRect): boolean {
+  // A zero, negative, or non-finite size is an empty or inverted rect,
+  // never a crop inside anything: Studio's Rect.from_raw rejects
+  // non-positive sizes, and QA reports the same shapes as findings
+  // instead of letting them pass vacuously.
+  if (
+    !Number.isFinite(crop.x) ||
+    !Number.isFinite(crop.y) ||
+    !Number.isFinite(crop.width) ||
+    !Number.isFinite(crop.height) ||
+    crop.width <= 0 ||
+    crop.height <= 0
+  ) {
+    return false;
+  }
   return (
     crop.x >= safeArea.x &&
     crop.y >= safeArea.y &&
@@ -331,15 +368,16 @@ function safeAreaFindings(cues: readonly CueQaCue[], safeArea: CueQaRect): Findi
     if (cue.crop === undefined || cropInsideSafeArea(cue.crop, safeArea)) {
       return;
     }
+    const label = cueLabel(cue, cueIndex);
     findings.push(
       qaFinding(
         CUE_SAFE_AREA_CODE,
-        `Cue ${String(cueIndex)} of block '${cue.block}' crops to (${String(cue.crop.x)}, ${String(cue.crop.y)}, ${String(cue.crop.width)}, ${String(cue.crop.height)}), outside the safe area (${String(safeArea.x)}, ${String(safeArea.y)}, ${String(safeArea.width)}, ${String(safeArea.height)}).`,
+        `Cue ${String(label)} of block '${cue.block}' crops to (${String(cue.crop.x)}, ${String(cue.crop.y)}, ${String(cue.crop.width)}, ${String(cue.crop.height)}), outside the safe area (${String(safeArea.x)}, ${String(safeArea.y)}, ${String(safeArea.width)}, ${String(safeArea.height)}).`,
         'Move or shrink the cue crop so it fits inside the safe area.',
         cue.startFrame,
         {
           block: cue.block,
-          cueIndex,
+          cueIndex: label,
           crop: cue.crop,
           safeArea,
           startFrame: cue.startFrame,
@@ -367,8 +405,8 @@ export function runCueQa(cues: readonly CueQaCue[], options: CueQaOptions = {}):
     findings.push(...wordTimingFindings(cues, options.words));
   }
   findings.push(...overlapFindings(cues, options.allowOverlappingLayers ?? []));
-  if (options.safeArea !== undefined) {
-    findings.push(...safeAreaFindings(cues, options.safeArea));
-  }
+  // The safe-area check always runs (Studio's run_qa defaults it the
+  // same way): omitting the option must not turn QA into a vacuous pass.
+  findings.push(...safeAreaFindings(cues, options.safeArea ?? REEL_SAFE_AREA));
   return findings;
 }

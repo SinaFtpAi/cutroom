@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
+import { CutroomError, compile, resolvePreset } from '@cutroom/core';
 import type { BlockManifest } from '@cutroom/schema';
+import { EditSchema, PresetSchema, loadYamlWithSchema } from '@cutroom/schema';
+import type { ZodType } from 'zod';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { CUES_MEMORY_MB, CuesParamsSchema, createCuesNode, cuesNode } from '../src/cues.js';
@@ -177,6 +180,50 @@ function validParams(overrides: Partial<CuesParams> = {}): CuesParams {
   };
 }
 
+/** Repository root, resolved from this test file (`packages/nodes/test/`). */
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+
+/**
+ * Loads and schema-validates one repository YAML file, failing the test on
+ * any finding instead of returning half-valid data.
+ *
+ * @param relativePath - Path below the repository root.
+ * @param schema - The boundary schema for the file.
+ * @returns The validated data.
+ */
+function loadRepoYaml<T>(relativePath: string, schema: ZodType<T>): T {
+  const text = readFileSync(join(repoRoot, relativePath), 'utf8');
+  const result = loadYamlWithSchema(text, schema, { file: relativePath, env: {} });
+  expect(result.findings).toEqual([]);
+  expect(result.ok).toBe(true);
+  if (!result.ok) {
+    throw new Error(`expected ${relativePath} to load`);
+  }
+  return result.data;
+}
+
+/**
+ * Builds a captions asset whose document carries the frame-space timeline
+ * the cues node resolves against when its params omit segments and words.
+ *
+ * @param document - JSON document written as the asset bytes.
+ * @returns A fixed asset pointing at a real scratch file.
+ */
+function captionsAssetWithDocument(document: unknown): Asset {
+  const dir = scratchDir();
+  const path = join(dir, 'captions.json');
+  const content = typeof document === 'string' ? document : `${JSON.stringify(document)}\n`;
+  writeFileSync(path, content);
+  return {
+    key: 'captions-key',
+    type: 'captions',
+    path,
+    sha256: 'b'.repeat(64),
+    bytes: Buffer.byteLength(content),
+    producedBy: { node: 'captions', kind: 'captions', kindVersion: '1', inputs: [] },
+  };
+}
+
 describe('cues node kind (P5.03)', () => {
   it('declares the cues ports, memory cap, and determinism', () => {
     const node = createCuesNode();
@@ -201,6 +248,120 @@ describe('cues node kind (P5.03)', () => {
       segments: [{ id: 'L04', startFrame: -1, endFrame: 300 }],
     });
     expect(CuesParamsSchema.safeParse(badFrame).success).toBe(false);
+  });
+
+  it('accepts the params the compiler emits for a compiled plan (contract)', () => {
+    const exampleDir = 'examples/story-min';
+    const edit = loadRepoYaml(`${exampleDir}/edit.yaml`, EditSchema);
+    const resolvedPreset = resolvePreset([
+      {
+        name: `base/${edit.kind}`,
+        data: loadRepoYaml(`presets/base/${edit.kind}.yaml`, PresetSchema),
+      },
+      {
+        name: edit.preset,
+        data: loadRepoYaml(`${exampleDir}/presets/${edit.preset}.yaml`, PresetSchema),
+      },
+    ]);
+    const editWithCues = EditSchema.parse({
+      ...edit,
+      markers: [{ name: 'intro', at: 0.5 }],
+      cues: [
+        { block: 'series/counter', at: { seconds: 1.5 }, layer: 'back', vars: { from: 1 } },
+        { block: 'series/paper-sheet', at: { segment: 'L01' }, layer: 'full' },
+      ],
+    });
+    const plan = compile(editWithCues, resolvedPreset, { editDir: '/tmp/cutroom-cues-contract' });
+    const cuesNodeSpec = plan.nodes.find((node) => node.kind === 'cues');
+    expect(cuesNodeSpec).toBeDefined();
+    const parsed = CuesParamsSchema.parse(cuesNodeSpec?.params);
+    expect(parsed.cues[0]?.at.frame).toBe(45);
+    expect(parsed.markers).toEqual([{ name: 'intro', frame: 15 }]);
+    expect(parsed.rate).toEqual({ num: 30, den: 1 });
+    expect(parsed.palette).toEqual({});
+    expect(parsed.safeZone).toBe('story');
+  });
+
+  it('reads segments and words from the captions asset when params omit them', async () => {
+    const params: CuesParams = {
+      cues: [
+        {
+          block: 'series/counter',
+          at: { word: '۱۴۰۰', segment: 'L04' },
+          layer: 'back',
+          vars: { from: 70, to: 1400 },
+        },
+      ],
+      markers: [{ name: 'intro', frame: 150 }],
+      manifests: [counterManifest()],
+    };
+    const asset = captionsAssetWithDocument({
+      segments: [{ id: 'L04', startFrame: 180, endFrame: 300 }],
+      words: [{ segmentId: 'L04', text: '۱۴۰۰', startFrame: 210, endFrame: 225 }],
+    });
+    const { ctx, findings } = makeContext(params, { captions: asset });
+    const result = await createCuesNode().execute(ctx);
+    expect(findings).toEqual([]);
+    const document = JSON.parse(readFileSync(result.cues.path, 'utf8')) as {
+      cues: { startFrame: number; endFrame: number }[];
+    };
+    expect(document.cues[0]).toMatchObject({ startFrame: 210, endFrame: 300 });
+  });
+
+  it('throws a process failure when the captions asset cannot be read', async () => {
+    const params: CuesParams = {
+      cues: [{ block: 'series/counter', at: { frame: 10 }, layer: 'back', vars: { to: 1 } }],
+      markers: [],
+      manifests: [counterManifest()],
+    };
+    const missing = captionsAssetWithDocument({ segments: [], words: [] });
+    const gonePath = join(scratchDir(), 'no-such-captions.json');
+    const { ctx } = makeContext(params, { captions: { ...missing, path: gonePath } });
+    await expect(createCuesNode().execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E2001', data: { reason: 'unreadable-captions' } },
+    });
+  });
+
+  it('throws a process failure when the captions asset is not JSON', async () => {
+    const params: CuesParams = {
+      cues: [{ block: 'series/counter', at: { frame: 10 }, layer: 'back', vars: { to: 1 } }],
+      markers: [],
+      manifests: [counterManifest()],
+    };
+    const { ctx } = makeContext(params, {
+      captions: captionsAssetWithDocument('this is not json\n'),
+    });
+    await expect(createCuesNode().execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E2001', data: { reason: 'invalid-captions-json' } },
+    });
+  });
+
+  it('throws a process failure when the captions asset timeline is malformed', async () => {
+    const params: CuesParams = {
+      cues: [{ block: 'series/counter', at: { frame: 10 }, layer: 'back', vars: { to: 1 } }],
+      markers: [],
+      manifests: [counterManifest()],
+    };
+    const { ctx } = makeContext(params, {
+      captions: captionsAssetWithDocument({ segments: [{ id: 'L04' }], words: [] }),
+    });
+    await expect(createCuesNode().execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E2001', data: { reason: 'invalid-captions-timeline' } },
+    });
+  });
+
+  it('throws a process failure when neither params nor asset carry a timeline', async () => {
+    const params: CuesParams = {
+      cues: [{ block: 'series/counter', at: { frame: 10 }, layer: 'back', vars: { to: 1 } }],
+      markers: [],
+      manifests: [counterManifest()],
+    };
+    const { ctx } = makeContext(params, {
+      captions: captionsAssetWithDocument({ captions: [] }),
+    });
+    await expect(createCuesNode().execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E2001', data: { reason: 'missing-timeline' } },
+    });
   });
 
   it('resolves cues and stamps cues.json as a cues asset', async () => {
