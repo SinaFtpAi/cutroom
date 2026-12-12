@@ -1,5 +1,15 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -74,6 +84,31 @@ function clearInstalledRuntime(): void {
   delete globalScope().__CUTROOM__;
   delete globalScope().seek;
   delete globalScope().__CUTROOM_RUNTIME__;
+  delete (globalThis as unknown as Record<string, unknown>).addEventListener;
+}
+
+/**
+ * Stubs the window event-target surface the HyperFrames bridge
+ * subscribes to, because the Node test global has no dispatchEvent.
+ * Returns a dispatch function that delivers one `hf-seek` detail to
+ * every listener installs registered, exactly as a browser window
+ * would. Call before installing the runtime.
+ *
+ * @returns The fake window dispatch for `hf-seek` details.
+ */
+function stubWindowEventTarget(): (detail: unknown) => void {
+  const listeners = new Set<(event: { detail?: { time?: unknown } }) => void>();
+  (globalThis as unknown as Record<string, unknown>).addEventListener = (
+    _type: string,
+    listener: (event: { detail?: { time?: unknown } }) => void,
+  ): void => {
+    listeners.add(listener);
+  };
+  return (detail: unknown): void => {
+    for (const listener of listeners) {
+      listener({ detail: detail as { time?: unknown } });
+    }
+  };
 }
 
 afterEach(() => {
@@ -322,6 +357,64 @@ describe('installCutroomRuntime', () => {
     expect(handle.context.frame).toBe(10);
   });
 
+  it('bridges HyperFrames hf-seek events (seconds) to integer frames', () => {
+    // Regression (P5.01/P5.02 review finding 2): pinned HyperFrames
+    // never calls the frame-based window.seek; it drives registered
+    // timelines in seconds and dispatches `hf-seek` with detail.time
+    // in seconds. The installed runtime must listen, convert at the
+    // configured rate (rounding to the frame the time falls in), and
+    // keep __CUTROOM__.frame current for forward, backward, and
+    // repeated seeks alike.
+    const dispatchSeek = stubWindowEventTarget();
+    const handle = installCutroomRuntime({ fps: 30 });
+    const drawnFrames: number[] = [];
+    handle.onFrame((frame) => {
+      drawnFrames.push(frame);
+    });
+    const hfSeek = (timeSeconds: number): void => {
+      dispatchSeek({ time: timeSeconds });
+    };
+    hfSeek(2); // forward: 2s at 30fps is frame 60
+    expect(handle.context.frame).toBe(60);
+    expect(globalScope().__CUTROOM__?.frame).toBe(60);
+    hfSeek(0.5); // backward: 0.5s is frame 15
+    expect(handle.context.frame).toBe(15);
+    hfSeek(0.5); // repeated: draws again at the same frame
+    expect(handle.context.frame).toBe(15);
+    hfSeek(1.04); // 31.2 frames rounds to frame 31
+    expect(handle.context.frame).toBe(31);
+    expect(drawnFrames).toEqual([60, 15, 15, 31]);
+    // Malformed seek details are ignored, never thrown into dispatch.
+    dispatchSeek({});
+    dispatchSeek({ time: Number.NaN });
+    dispatchSeek(undefined);
+    expect(handle.context.frame).toBe(31);
+    expect(drawnFrames).toEqual([60, 15, 15, 31]);
+  });
+
+  it('converts seconds with seekToSeconds and ignores stale installs', () => {
+    const dispatchSeek = stubWindowEventTarget();
+    const first = installCutroomRuntime({ fps: 25 });
+    first.seekToSeconds(2);
+    expect(first.context.frame).toBe(50);
+    expect(() => {
+      first.seekToSeconds(-1);
+    }).toThrow(/seek time/);
+    expect(() => {
+      first.seekToSeconds(Number.NaN);
+    }).toThrow(/seek time/);
+    expect(first.context.frame).toBe(50);
+    // A second install replaces the first: hf-seek events now drive
+    // only the newest context, never the stale one.
+    const second = installCutroomRuntime({ fps: 10 });
+    dispatchSeek({ time: 3 });
+    expect(second.context.frame).toBe(30);
+    expect(first.context.frame).toBe(50);
+    expect(second.runtime.seekToSeconds).toBeTypeOf('function');
+    second.runtime.seekToSeconds(1.5);
+    expect(second.context.frame).toBe(15);
+  });
+
   it('propagates callback errors instead of swallowing them', () => {
     const handle = installCutroomRuntime();
     handle.onFrame(() => {
@@ -332,6 +425,100 @@ describe('installCutroomRuntime', () => {
     }).toThrow(/draw failed/);
     expect(handle.context.frame).toBe(3);
   });
+});
+
+describe('HyperFrames hf-seek bridge (integration)', () => {
+  it('drives the Cutroom frame through real HyperFrames seeks, forward, backward, and repeated', () => {
+    // Integration regression for the same finding: a layer-page
+    // composition that only registers a dummy timeline (HyperFrames
+    // owns seeking) and draws from the runtime frame must follow
+    // HyperFrames' own snapshot seeks -- 1s, then 2s, then back to
+    // 1s, then 2s again, in one page session -- landing on identical
+    // pixels whenever the seek time repeats.
+    execFileSync('pnpm', ['--filter', '@cutroom/graphics', 'run', 'build:runtime'], {
+      cwd: repoRoot,
+      stdio: 'pipe',
+      timeout: 120_000,
+    });
+    const workDir = mkdtempSync(join(tmpdir(), 'cutroom-hf-bridge-'));
+    try {
+      const compositionDir = join(workDir, 'bridge-test');
+      mkdirSync(compositionDir, { recursive: true });
+      copyFileSync(
+        join(repoRoot, 'packages/graphics/runtime/dist/index.js'),
+        join(compositionDir, 'runtime.js'),
+      );
+      writeFileSync(
+        join(compositionDir, 'index.html'),
+        [
+          '<!doctype html>',
+          '<html lang="en">',
+          '<head><meta charset="utf-8" /></head>',
+          '<body style="margin:0">',
+          '  <div id="root" data-composition-id="bridge-test" data-start="0" data-duration="4" data-width="540" data-height="960">',
+          '    <div id="wrap" class="clip" data-start="0" data-duration="4" data-track-index="1" style="background:#111827;width:540px;height:960px">',
+          '      <div id="bar" style="height:40px;background:#ff5a36;width:0%"></div>',
+          '    </div>',
+          '  </div>',
+          '  <script type="module">',
+          "    import { installCutroomRuntime } from './runtime.js';",
+          '    const handle = installCutroomRuntime({ fps: 30 });',
+          "    const bar = document.getElementById('bar');",
+          '    handle.onFrame((frame) => {',
+          "      bar.style.width = String((frame / 120) * 100) + '%';",
+          '    });',
+          '    window.__timelines = window.__timelines || {};',
+          "    window.__timelines['bridge-test'] = {",
+          '      duration: () => 4,',
+          '      seek: () => undefined,',
+          '      paused: () => true,',
+          '      pause: () => undefined,',
+          '      play: () => undefined,',
+          '      timeScale: () => 1,',
+          '    };',
+          '  </script>',
+          '</body>',
+          '</html>',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+      const outDir = join(workDir, 'snapshots');
+      execFileSync(
+        'pnpm',
+        [
+          '--filter',
+          '@cutroom/render',
+          'exec',
+          'hyperframes',
+          'snapshot',
+          compositionDir,
+          '--at',
+          '1,2,1,2',
+          '--no-end',
+          '--out',
+          outDir,
+        ],
+        { cwd: repoRoot, stdio: 'pipe', timeout: 180_000 },
+      );
+      const digestOf = (fileName: string): string =>
+        createHash('sha256')
+          .update(readFileSync(join(outDir, fileName)))
+          .digest('hex');
+      const firstOneSecond = digestOf('frame-00-at-1s.png');
+      const firstTwoSeconds = digestOf('frame-01-at-2s.png');
+      // Backward seek (2s -> 1s) and forward seek back (1s -> 2s)
+      // reproduce the earlier frames byte for byte...
+      expect(digestOf('frame-02-at-1s.png')).toBe(firstOneSecond);
+      expect(digestOf('frame-03-at-2s.png')).toBe(firstTwoSeconds);
+      // ...while different seek times draw different frames, proving
+      // the bridge converted seconds to frames rather than sitting
+      // at frame 0 (the original bug).
+      expect(firstTwoSeconds).not.toBe(firstOneSecond);
+    } finally {
+      rmSync(workDir, { recursive: true, force: true });
+    }
+  }, 300_000);
 });
 
 describe('runtime build', () => {

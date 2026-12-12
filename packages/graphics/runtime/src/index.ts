@@ -292,6 +292,17 @@ export interface CutroomContextInit {
  * The global fields this runtime installs, narrowed for assignment
  * without a DOM lib (this package compiles with the ES2023 lib only).
  */
+/**
+ * The HyperFrames seek event this runtime bridges: pinned
+ * HyperFrames dispatches `hf-seek` on the window with
+ * `detail.time` in seconds whenever its player seeks (see
+ * {@link seekTimeToFrame}).
+ */
+interface HyperFramesSeekEvent {
+  /** Event detail carrying the seek time in seconds, when well-formed. */
+  detail?: { time?: unknown };
+}
+
 interface InstalledGlobalScope {
   /** Installed Cutroom context, read by compositions as `window.__CUTROOM__`. */
   __CUTROOM__?: CutroomContext;
@@ -299,6 +310,8 @@ interface InstalledGlobalScope {
   seek?: (frame: number) => void;
   /** Helpers bound to the installed context, as `window.__CUTROOM_RUNTIME__`. */
   __CUTROOM_RUNTIME__?: CutroomRuntimeHelpers;
+  /** Event registration the HyperFrames bridge subscribes with, when available. */
+  addEventListener?: (type: string, listener: (event: HyperFramesSeekEvent) => void) => void;
 }
 
 /**
@@ -1052,67 +1065,102 @@ function resolveSpringPhysics(options: SpringOptions): SpringPreset {
 }
 
 /**
- * Simulates the normalized spring (0 to 1) step by step with
- * semi-implicit Euler at the frame rate, stopping when the position
- * sits within the settle tolerance of the target and the velocity
- * is equally quiet. The fixed step count makes the result a pure
- * function of the inputs on every engine.
+ * The normalized spring (0 to 1, at rest at 0) evaluated in closed
+ * form at one elapsed time in seconds. The physics is the damped
+ * harmonic oscillator `mass*x'' + damping*x' + stiffness*(x-1) = 0`
+ * with `x(0) = x'(0) = 0`, whose solution is analytic in all three
+ * damping regimes, so the value is a pure O(1) function of the time:
+ * no per-frame stepping (unstable at low frame rates, where one
+ * Euler step per frame diverges for stiff presets), no stored
+ * samples (a huge frame index stays O(1) in time and memory), and
+ * the same value at every frame rate for the same elapsed seconds.
  *
  * @param physics - Spring physics triple.
- * @param fps - Physics steps per second (one step per frame).
- * @param maxSteps - Most steps to simulate.
- * @returns Normalized positions (index 0 at frame 0) and whether the
- *   spring settled inside the cap, so exact-duration scaling can
- *   refuse to stretch a simulation that never settled.
+ * @param seconds - Elapsed time; at or before 0 the spring sits at 0.
+ * @returns The normalized position at that instant.
  */
-function simulateSpring(
-  physics: SpringPreset,
-  fps: number,
-  maxSteps: number,
-): { positions: number[]; settled: boolean } {
-  const positions: number[] = [0];
-  const stepSeconds = 1 / fps;
-  let position = 0;
-  let velocity = 0;
-  let settled = false;
-  for (let stepIndex = 0; stepIndex < maxSteps; stepIndex += 1) {
-    const acceleration =
-      (-physics.stiffness * (position - 1) - physics.damping * velocity) / physics.mass;
-    velocity += acceleration * stepSeconds;
-    position += velocity * stepSeconds;
-    positions.push(position);
-    if (
-      Math.abs(position - 1) <= SPRING_SETTLE_POSITION_TOLERANCE &&
-      Math.abs(velocity) <= SPRING_SETTLE_VELOCITY_TOLERANCE
-    ) {
-      settled = true;
-      break;
-    }
+function springNormalizedAtSeconds(physics: SpringPreset, seconds: number): number {
+  if (seconds <= 0) {
+    return 0;
   }
-  return { positions, settled };
+  const omega0 = Math.sqrt(physics.stiffness / physics.mass);
+  const zeta = physics.damping / (2 * Math.sqrt(physics.stiffness * physics.mass));
+  if (zeta < 1) {
+    const alpha = zeta * omega0;
+    const beta = omega0 * Math.sqrt(1 - zeta * zeta);
+    return (
+      1 -
+      Math.exp(-alpha * seconds) *
+        (Math.cos(beta * seconds) + (alpha / beta) * Math.sin(beta * seconds))
+    );
+  }
+  if (zeta > 1) {
+    const alpha = zeta * omega0;
+    const discriminant = omega0 * Math.sqrt(zeta * zeta - 1);
+    const slowRoot = -alpha + discriminant;
+    const fastRoot = -alpha - discriminant;
+    const slowCoefficient = fastRoot / (slowRoot - fastRoot);
+    const fastCoefficient = -slowRoot / (slowRoot - fastRoot);
+    return (
+      1 +
+      slowCoefficient * Math.exp(slowRoot * seconds) +
+      fastCoefficient * Math.exp(fastRoot * seconds)
+    );
+  }
+  return 1 - (1 + omega0 * seconds) * Math.exp(-omega0 * seconds);
 }
 
 /**
- * Reads a simulated normalized spring at a fractional frame index,
- * holding the final simulated value past the end (by then the
- * spring has settled, or hit the simulation cap).
+ * A conservative settle time in seconds for one spring: the first
+ * instant by which an analytic envelope bounds both the position
+ * error and the velocity inside the settle tolerances (and therefore
+ * stays there, since every envelope decays monotonically). Each
+ * damping regime contributes its own envelope coefficients and decay
+ * rate; undamped physics (zero damping) never settles and yields
+ * Infinity, so exact-duration scaling can refuse it. The bound is
+ * frame-rate independent, unlike a stepped simulation.
  *
- * @param positions - Simulated positions from {@link simulateSpring}.
- * @param fractionalIndex - Frame index to sample, possibly fractional.
- * @returns The interpolated normalized position.
+ * @param physics - Spring physics triple.
+ * @returns Seconds until settled by the envelope, or Infinity.
  */
-function sampleSpringPositions(positions: readonly number[], fractionalIndex: number): number {
-  const lastIndex = positions.length - 1;
-  if (fractionalIndex >= lastIndex) {
-    return positions[lastIndex] ?? 1;
+function springSettleSeconds(physics: SpringPreset): number {
+  const omega0 = Math.sqrt(physics.stiffness / physics.mass);
+  const zeta = physics.damping / (2 * Math.sqrt(physics.stiffness * physics.mass));
+  let positionCoefficient: number;
+  let velocityCoefficient: number;
+  let decayRate: number;
+  if (zeta < 1) {
+    const alpha = zeta * omega0;
+    if (alpha <= 0) {
+      return Number.POSITIVE_INFINITY;
+    }
+    const beta = omega0 * Math.sqrt(1 - zeta * zeta);
+    positionCoefficient = Math.sqrt(1 + (alpha / beta) * (alpha / beta));
+    velocityCoefficient = (omega0 * omega0) / beta;
+    decayRate = alpha;
+  } else if (zeta > 1) {
+    const alpha = zeta * omega0;
+    const discriminant = omega0 * Math.sqrt(zeta * zeta - 1);
+    const slowRoot = -alpha + discriminant;
+    const fastRoot = -alpha - discriminant;
+    const slowCoefficient = fastRoot / (slowRoot - fastRoot);
+    const fastCoefficient = -slowRoot / (slowRoot - fastRoot);
+    positionCoefficient = Math.abs(slowCoefficient) + Math.abs(fastCoefficient);
+    velocityCoefficient =
+      Math.abs(slowCoefficient * slowRoot) + Math.abs(fastCoefficient * fastRoot);
+    decayRate = -slowRoot;
+  } else {
+    // Critically damped: (1 + w*t) and w^2*t envelopes both fit under
+    // twice their zero-time scale decaying at half the natural rate.
+    positionCoefficient = 2;
+    velocityCoefficient = 2 * omega0;
+    decayRate = omega0 / 2;
   }
-  if (fractionalIndex <= 0) {
-    return positions[0] ?? 0;
-  }
-  const lowerIndex = Math.floor(fractionalIndex);
-  const lowerValue = positions[lowerIndex] ?? 0;
-  const upperValue = positions[lowerIndex + 1] ?? lowerValue;
-  return lerp(lowerValue, upperValue, fractionalIndex - lowerIndex);
+  const positionSeconds =
+    Math.log(positionCoefficient / SPRING_SETTLE_POSITION_TOLERANCE) / decayRate;
+  const velocitySeconds =
+    Math.log(velocityCoefficient / SPRING_SETTLE_VELOCITY_TOLERANCE) / decayRate;
+  return Math.max(0, positionSeconds, velocitySeconds);
 }
 
 /**
@@ -1161,11 +1209,10 @@ export function spring(options: SpringOptions): number {
   if (options.frame <= 0) {
     return fromValue;
   }
-  const maxSimulationSteps = Math.ceil(options.fps * SPRING_MAX_SIMULATION_SECONDS);
   let normalizedValue: number;
   if (durationInFrames !== undefined) {
-    const { positions, settled } = simulateSpring(physics, options.fps, maxSimulationSteps);
-    if (!settled) {
+    const settleSeconds = springSettleSeconds(physics);
+    if (!Number.isFinite(settleSeconds) || settleSeconds > SPRING_MAX_SIMULATION_SECONDS) {
       throw invalidArgumentError(
         `Spring physics (stiffness ${String(physics.stiffness)}, damping ${String(physics.damping)}, mass ${String(physics.mass)}) does not settle within ${String(SPRING_MAX_SIMULATION_SECONDS)} seconds, so it cannot be stretched onto durationInFrames ${String(durationInFrames)}.`,
         'Add damping above 0 (or use a named preset such as smooth) so the spring settles, then stretch it onto durationInFrames.',
@@ -1174,13 +1221,10 @@ export function spring(options: SpringOptions): number {
     if (options.frame >= durationInFrames) {
       return toValue;
     }
-    const naturalFrameCount = positions.length - 1;
-    const scaledIndex = (options.frame / durationInFrames) * naturalFrameCount;
-    normalizedValue = sampleSpringPositions(positions, scaledIndex);
+    const scaledSeconds = (options.frame / durationInFrames) * settleSeconds;
+    normalizedValue = springNormalizedAtSeconds(physics, scaledSeconds);
   } else {
-    const stepsNeeded = Math.ceil(options.frame);
-    const { positions } = simulateSpring(physics, options.fps, stepsNeeded);
-    normalizedValue = sampleSpringPositions(positions, options.frame);
+    normalizedValue = springNormalizedAtSeconds(physics, options.frame / options.fps);
   }
   return fromValue + (toValue - fromValue) * normalizedValue;
 }
@@ -1398,6 +1442,8 @@ export interface CutroomRuntimeHelpers {
   context: CutroomContext;
   /** Seeks the runtime to a whole frame, then draws every callback. */
   seek: (frame: number) => void;
+  /** Seeks by seconds (the HyperFrames time base), rounding to a frame. */
+  seekToSeconds: (timeSeconds: number) => void;
   /** Registers a draw callback for seeks after this call. */
   onFrame: (callback: FrameCallback) => () => void;
   /** Task-form word lookup in the installed context. */
@@ -1456,6 +1502,13 @@ export interface CutroomRuntimeHandle {
   /** Seeks the runtime to a whole frame, then draws every callback. */
   seek: (frame: number) => void;
   /**
+   * Seeks by a time in seconds (the HyperFrames `hf-seek` time base),
+   * converting to the nearest whole frame at the configured rate.
+   *
+   * @param timeSeconds - Seek time in seconds; must be finite and at least 0.
+   */
+  seekToSeconds: (timeSeconds: number) => void;
+  /**
    * Registers a draw callback for seeks after this call.
    *
    * @param callback - Draw callback run on each seek.
@@ -1467,16 +1520,44 @@ export interface CutroomRuntimeHandle {
 }
 
 /**
+ * Converts a seek time in seconds (the HyperFrames time base) to
+ * the integer frame it falls in at one frame rate, rounding to the
+ * nearest frame so a producer seeking to `frame / fps` seconds
+ * lands back on exactly that frame.
+ *
+ * @param timeSeconds - Seek time in seconds.
+ * @param fps - Frames per second of the timeline.
+ * @returns The whole frame number at or after 0.
+ * @throws {CutroomRuntimeError} When the time or rate is invalid.
+ */
+export function seekTimeToFrame(timeSeconds: number, fps: number): number {
+  assertFiniteNumber(timeSeconds, 'seek time');
+  assertPositiveNumber(fps, 'fps');
+  if (timeSeconds < 0) {
+    throw invalidArgumentError(
+      `seek time must be greater than or equal to 0 seconds; got ${String(timeSeconds)}.`,
+    );
+  }
+  return Math.round(timeSeconds * fps);
+}
+
+/**
  * Installs the runtime on the global scope: creates the context,
  * publishes it as `window.__CUTROOM__`, publishes `window.seek`
- * (the HyperFrames-compatible seek contract the series engine
- * uses), publishes the helper surface as
- * `window.__CUTROOM_RUNTIME__` (see {@link CutroomRuntimeHelpers}),
+ * (the frame-based seek contract the series engine uses), bridges
+ * HyperFrames seeks by listening for its `hf-seek` events and
+ * converting `detail.time` (seconds) to a frame at the configured
+ * rate (see {@link seekTimeToFrame}), publishes the helper surface
+ * as `window.__CUTROOM_RUNTIME__` (see {@link CutroomRuntimeHelpers}),
  * and returns the handle for registering draw callbacks.
  * Installing twice replaces the previous context, seek, and helper
- * surface; a layer page installs once. Callback errors propagate
- * out of `seek` after the frame has moved, so a broken draw never
- * fails silently.
+ * surface; the older install's `hf-seek` listener then goes silent
+ * because it only answers while its own context is the installed
+ * one. A layer page installs once. Callback errors propagate out
+ * of `seek` after the frame has moved, so a broken draw never
+ * fails silently; malformed `hf-seek` details are ignored instead,
+ * because a throwing event listener would only corrupt the host
+ * player's dispatch.
  *
  * @param init - Context data from the layer page generator.
  * @returns The installed runtime handle.
@@ -1498,6 +1579,9 @@ export function installCutroomRuntime(init: CutroomContextInit = {}): CutroomRun
       frameCallback(frame, context);
     }
   };
+  const seekToSeconds = (timeSeconds: number): void => {
+    seek(seekTimeToFrame(timeSeconds, context.fps));
+  };
   const onFrame = (callback: FrameCallback): (() => void) => {
     frameCallbacks.push(callback);
     return (): void => {
@@ -1513,6 +1597,7 @@ export function installCutroomRuntime(init: CutroomContextInit = {}): CutroomRun
   const runtime: CutroomRuntimeHelpers = {
     context,
     seek,
+    seekToSeconds,
     onFrame,
     wordFrame: (segmentId, text, options) => wordFrameInContext(context, segmentId, text, options),
     atMarker: (name) => atMarkerInContext(context, name),
@@ -1540,5 +1625,22 @@ export function installCutroomRuntime(init: CutroomContextInit = {}): CutroomRun
   globalScope.__CUTROOM__ = context;
   globalScope.seek = seek;
   globalScope.__CUTROOM_RUNTIME__ = runtime;
-  return { context, seek, onFrame, runtime };
+  // The HyperFrames bridge: pinned HyperFrames seeks registered
+  // timelines in seconds and dispatches `hf-seek` with detail.time
+  // in seconds, never the frame-based window.seek above, so the
+  // listener converts each event through seekToSeconds. It only
+  // answers while this install is the installed context, which
+  // silences listeners left behind by a replaced install.
+  const onHyperFramesSeek = (event: HyperFramesSeekEvent): void => {
+    if (globalScope.__CUTROOM__ !== context) {
+      return;
+    }
+    const timeSeconds = event.detail?.time;
+    if (typeof timeSeconds !== 'number' || !Number.isFinite(timeSeconds) || timeSeconds < 0) {
+      return;
+    }
+    seekToSeconds(timeSeconds);
+  };
+  globalScope.addEventListener?.('hf-seek', onHyperFramesSeek);
+  return { context, seek, seekToSeconds, onFrame, runtime };
 }

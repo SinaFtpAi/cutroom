@@ -144,6 +144,12 @@ export interface LoadedTimeline {
  * @param blockLabel - Name used in failure messages and script filenames.
  * @param vars - Cue variables exposed as `window.__CUTROOM__.vars`.
  * @param missingIds - Ids whose lookup must return null.
+ * @param scopedVars - HyperFrames-scoped variables returned by
+ *   `window.__hyperframes.getVariables()`; defaults to an empty
+ *   scope, so scripts fall back to `__CUTROOM__.vars` exactly as a
+ *   host without per-mount overrides would resolve. Passing scoped
+ *   values distinct from `vars` exposes any block that wrongly
+ *   reads the Cutroom cue vars instead of the scoped ones.
  * @returns The registered timeline and the fake elements it wrote to.
  */
 export function loadTimelineFromCompositionText(
@@ -151,6 +157,7 @@ export function loadTimelineFromCompositionText(
   blockLabel: string,
   vars: Readonly<Record<string, unknown>>,
   missingIds: ReadonlySet<string> = new Set<string>(),
+  scopedVars: Readonly<Record<string, unknown>> = {},
 ): LoadedTimeline {
   const scripts = [...compositionText.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
     (match) => match[1] ?? '',
@@ -218,6 +225,7 @@ export function loadTimelineFromCompositionText(
   const sandbox: Record<string, unknown> = { document: documentStub };
   sandbox.window = sandbox;
   sandbox.__CUTROOM__ = { vars };
+  sandbox.__hyperframes = { getVariables: (): Record<string, unknown> => ({ ...scopedVars }) };
   for (const script of scripts) {
     runInNewContext(script, sandbox, { filename: `${blockLabel}/index.html` });
   }
@@ -236,12 +244,20 @@ export function loadTimelineFromCompositionText(
  * @param block - Starter block whose script runs.
  * @param vars - Cue variables exposed as `window.__CUTROOM__.vars`.
  * @param missingIds - Ids whose lookup must return null.
+ * @param scopedVars - HyperFrames-scoped variables from `getVariables()`.
  * @returns The registered timeline and the fake elements it wrote to.
  */
 export function loadBlockTimeline(
   block: LoadedBlock,
   vars: Readonly<Record<string, unknown>>,
   missingIds: ReadonlySet<string> = new Set<string>(),
+  scopedVars: Readonly<Record<string, unknown>> = {},
 ): LoadedTimeline {
-  return loadTimelineFromCompositionText(compositionTextOf(block), block.name, vars, missingIds);
+  return loadTimelineFromCompositionText(
+    compositionTextOf(block),
+    block.name,
+    vars,
+    missingIds,
+    scopedVars,
+  );
 }

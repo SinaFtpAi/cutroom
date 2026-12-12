@@ -1,4 +1,11 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -464,6 +471,107 @@ describe('lintBlock', () => {
     });
   });
 
+  it('compares declared types and defaults against the manifest variables', async () => {
+    // Regression (finding 7): a manifest `number` variable and a
+    // composition `string` declaration with the same id used to pass,
+    // because only ids were compared. Types and defaults must agree
+    // at the corresponding manifest key.
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const manifest = {
+        ...scaffoldBlockManifest('series/counter'),
+        variables: [{ id: 'count', type: 'number', default: 3 }],
+      };
+      const composition = [
+        `<html data-composition-variables='[{"id":"count","type":"string","default":"three"}]'>`,
+        '<body><p data-var-text="count">three</p></body>',
+        '',
+      ].join('\n');
+      writeBlock(workspaceDir, 'series/counter', manifest, composition);
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      const findings = await lintBlock(block);
+      const typeFinding = findings.find((item) => item.location?.keyPath === 'variables[0].type');
+      expect(typeFinding?.message).toContain("'count'");
+      expect(typeFinding?.message).toContain('number');
+      expect(typeFinding?.message).toContain('string');
+      const defaultFinding = findings.find(
+        (item) => item.location?.keyPath === 'variables[0].default',
+      );
+      expect(defaultFinding?.message).toContain("'count'");
+      expect(defaultFinding?.message).toContain('default');
+    });
+  });
+
+  it('refuses a composition that is a symlink escaping the block folder', async () => {
+    // Regression (finding 6): containment compared lexical paths, so
+    // a symlinked composition read (and linted) a file outside the
+    // block. The canonical target must stay inside the block folder;
+    // an escaping composition is refused without being read or linted.
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const blockDir = join(workspaceDir, 'series/counter');
+      writeBlock(workspaceDir, 'series/counter', scaffoldBlockManifest('series/counter'), '');
+      const outsideFile = join(directory, 'outside.html');
+      writeFileSync(
+        outsideFile,
+        TITLE_COMPOSITION.replace('data-var-text="title"', 'data-var-text="undeclared"'),
+        'utf8',
+      );
+      symlinkSync(outsideFile, join(blockDir, 'index.html'));
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      let runnerCalls = 0;
+      const findings = await lintBlock(block, () => {
+        runnerCalls += 1;
+        return Promise.resolve({ status: 'ran', ok: true, findings: [] });
+      });
+      expect(runnerCalls).toBe(0);
+      expect(findings.map((item) => item.message).join('\n')).toContain('outside');
+      expect(findings.map((item) => item.message).join('\n')).not.toContain('undeclared');
+    });
+  });
+
+  it('flags fetch in a referenced script and refuses remote script sources', async () => {
+    // Regression (finding 4): only inline text was scanned, so a
+    // referenced script could fetch freely and a remote script src
+    // pulled code from the network unchecked.
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const composition = TITLE_COMPOSITION.replace(
+        '</body>',
+        '<script src="motion.js"></script>\n<script src="https://cdn.example.com/x.js"></script>\n</body>',
+      );
+      writeBlock(
+        workspaceDir,
+        'series/counter',
+        scaffoldBlockManifest('series/counter'),
+        composition,
+      );
+      writeFileSync(
+        join(workspaceDir, 'series/counter/motion.js'),
+        'const frame = 1;\nfetch("/api");\n',
+        'utf8',
+      );
+      const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
+      if (block === undefined) {
+        throw new Error('expected one discovered block');
+      }
+      const findings = await lintBlock(block);
+      const fetchFinding = findings.find(
+        (item) => item.code === 'CR-E6102' && item.message.includes('fetch'),
+      );
+      expect(fetchFinding?.location?.file?.endsWith('motion.js')).toBe(true);
+      expect(fetchFinding?.location?.line).toBe(2);
+      const remoteFinding = findings.find((item) => item.message.includes('remote script'));
+      expect(remoteFinding?.code).toBe('CR-E6102');
+    });
+  });
+
   it('reports a manifest variable missing from declarations when access is dynamic', async () => {
     await withTempDir(async (directory) => {
       const workspaceDir = join(directory, 'ws-blocks');
@@ -781,6 +889,25 @@ describe('scaffoldBlock', () => {
       expect(existsSync(join(workspaceDir, 'registry'))).toBe(false);
     });
   });
+
+  it('refuses to scaffold through a group symlink that escapes the blocks folder', async () => {
+    // Regression (finding 6): the destination check was lexical, so a
+    // symlinked group folder let `blocks new` write outside the
+    // workspace blocks tree.
+    await withTempDir((directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const outsideDir = join(directory, 'outside');
+      mkdirSync(workspaceDir, { recursive: true });
+      mkdirSync(outsideDir, { recursive: true });
+      symlinkSync(outsideDir, join(workspaceDir, 'series'), 'dir');
+      const refused = scaffoldBlock(workspaceDir, 'series/counter');
+      expect(refused.ok).toBe(false);
+      if (!refused.ok) {
+        expect(refused.findings[0]?.message).toContain('outside');
+      }
+      expect(readdirSync(outsideDir)).toEqual([]);
+    });
+  });
 });
 
 describe('addRegistryBlock', () => {
@@ -980,6 +1107,65 @@ describe('addRegistryBlock', () => {
         expect(result.findings[0]?.hint).toContain('individual');
       }
       expect(existsSync(join(workspaceDir, 'registry', 'captions'))).toBe(false);
+    });
+  });
+
+  it('keeps a successful concurrent add when the other call fails late', async () => {
+    // Regression (finding 1): both calls checked the destination
+    // before writing into it, so a late failure removed the folder
+    // the successful call had just published. Each call now stages
+    // in its own directory, publishes atomically with no clobber,
+    // and cleans up only its own staging directory.
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      let callNumber = 0;
+      const adder: RegistryAdder = async (name, targetDir) => {
+        callNumber += 1;
+        const thisCall = callNumber;
+        const compositionsDir = join(targetDir, 'compositions');
+        mkdirSync(compositionsDir, { recursive: true });
+        writeFileSync(join(compositionsDir, `${name}.html`), registryComposition, 'utf8');
+        if (thisCall === 2) {
+          // The second call fails only after the first has finished.
+          await new Promise((resolveDelay) => {
+            setTimeout(resolveDelay, 30);
+          });
+          return { status: 'failed', detail: 'late network failure' };
+        }
+        return { status: 'added' };
+      };
+      const first = addRegistryBlock(workspaceDir, 'lt-clean-bar', adder);
+      const second = addRegistryBlock(workspaceDir, 'lt-clean-bar', adder);
+      const [firstResult, secondResult] = await Promise.all([first, second]);
+      expect(firstResult.ok).toBe(true);
+      expect(secondResult.ok).toBe(false);
+      const blockDir = join(workspaceDir, 'registry', 'lt-clean-bar');
+      expect(existsSync(join(blockDir, 'block.yaml'))).toBe(true);
+      expect(existsSync(join(blockDir, 'compositions', 'lt-clean-bar.html'))).toBe(true);
+      expect(readFileSync(join(blockDir, 'block.yaml'), 'utf8')).toContain('registry/lt-clean-bar');
+      // No staging leftovers: the registry folder holds only the block.
+      expect(readdirSync(join(workspaceDir, 'registry'))).toEqual(['lt-clean-bar']);
+    });
+  });
+
+  it('refuses an add through a registry symlink that escapes the blocks folder', async () => {
+    await withTempDir(async (directory) => {
+      const workspaceDir = join(directory, 'ws-blocks');
+      const outsideDir = join(directory, 'outside');
+      mkdirSync(workspaceDir, { recursive: true });
+      mkdirSync(outsideDir, { recursive: true });
+      symlinkSync(outsideDir, join(workspaceDir, 'registry'), 'dir');
+      let adderCalls = 0;
+      const result = await addRegistryBlock(workspaceDir, 'lt-clean-bar', () => {
+        adderCalls += 1;
+        return Promise.resolve({ status: 'added' });
+      });
+      expect(result.ok).toBe(false);
+      expect(adderCalls).toBe(0);
+      if (!result.ok) {
+        expect(result.findings[0]?.message).toContain('outside');
+      }
+      expect(readdirSync(outsideDir)).toEqual([]);
     });
   });
 });

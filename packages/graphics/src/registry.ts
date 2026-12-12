@@ -1,13 +1,16 @@
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
@@ -16,6 +19,7 @@ import type { BlockManifest, BlockVariable } from '@cutroom/schema';
 
 import {
   compositionDeclaredVariables,
+  compositionExternalScripts,
   extractCompositionVariables,
   findNondeterministicCompositionUses,
   invalidBlockNameFinding,
@@ -58,6 +62,8 @@ const FILE_IO_CODE = 'CR-E8004';
 const PROCESS_FAILED_CODE = 'CR-E2001';
 /** Finding code for a HyperFrames process that timed out. */
 const PROCESS_TIMED_OUT_CODE = 'CR-E2002';
+/** Finding code for a HyperFrames process killed by its memory cap. */
+const PROCESS_MEMORY_LIMIT_CODE = 'CR-E9101';
 
 /** Where a discovered block came from. */
 export type BlockSource = 'builtin' | 'workspace' | 'registry';
@@ -161,7 +167,7 @@ export interface HyperframesLintFinding {
  */
 export type HyperframesLintOutcome =
   | { status: 'ran'; ok: boolean; findings: readonly HyperframesLintFinding[] }
-  | { status: 'failed'; detail: string; timedOut?: boolean };
+  | { status: 'failed'; detail: string; timedOut?: boolean; memoryExceeded?: boolean };
 
 /**
  * Runs `hyperframes lint` for one composition file. The CLI supplies
@@ -178,7 +184,7 @@ export type HyperframesLintRunner = (compositionFile: string) => Promise<Hyperfr
  */
 export type RegistryAddOutcome =
   | { status: 'added'; installedNames?: readonly string[] }
-  | { status: 'failed'; detail: string; timedOut?: boolean };
+  | { status: 'failed'; detail: string; timedOut?: boolean; memoryExceeded?: boolean };
 
 /**
  * Installs one registry block into a target folder with the
@@ -188,6 +194,72 @@ export type RegistryAdder = (
   registryName: string,
   targetDir: string,
 ) => Promise<RegistryAddOutcome>;
+
+/**
+ * Canonicalises one path through the filesystem: the nearest
+ * existing ancestor resolves with `realpathSync` (following every
+ * symlink), and the not-yet-existing tail is appended lexically, so
+ * a destination below a symlinked group folder canonicalises to its
+ * real location even before anything is created there. Lexical
+ * containment alone lets a symlink escape the block or group folder
+ * (review finding 6); every read, lint invocation, and publish in
+ * this module validates canonical paths instead.
+ *
+ * @param path - Path to canonicalise, absolute or relative.
+ * @returns The canonical absolute path.
+ */
+function canonicalPathOf(path: string): string {
+  let currentPath = resolve(path);
+  const missingTail: string[] = [];
+  for (;;) {
+    try {
+      const realAncestor = realpathSync(currentPath);
+      return missingTail.length === 0 ? realAncestor : join(realAncestor, ...missingTail.reverse());
+    } catch {
+      const parentPath = dirname(currentPath);
+      if (parentPath === currentPath) {
+        return resolve(path);
+      }
+      missingTail.push(basename(currentPath));
+      currentPath = parentPath;
+    }
+  }
+}
+
+/**
+ * Tells whether one canonical path lies inside (or at) one canonical
+ * root, comparing whole path segments so a sibling sharing a name
+ * prefix never counts as inside.
+ *
+ * @param canonicalRoot - Canonical root folder.
+ * @param canonicalPath - Canonical candidate path.
+ * @returns True when the candidate is the root or below it.
+ */
+function isPathInsideCanonicalRoot(canonicalRoot: string, canonicalPath: string): boolean {
+  const relativePath = relative(canonicalRoot, canonicalPath);
+  return (
+    relativePath === '' ||
+    (!relativePath.startsWith(`..${sep}`) && relativePath !== '..' && !relativePath.startsWith(sep))
+  );
+}
+
+/**
+ * Tells whether a path exists lexically, including a dangling
+ * symlink that `existsSync` (which follows links) would miss, so a
+ * dangling link at a block destination still refuses to scaffold or
+ * add over it.
+ *
+ * @param path - Absolute path to test.
+ * @returns True when any directory entry sits at the path.
+ */
+function pathExistsLexically(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Lists every `block.yaml` below a blocks root, sorted by path,
@@ -477,6 +549,24 @@ export async function lintBlock(
     );
     return findings;
   }
+  // Canonical containment (finding 6): a composition symlink must
+  // resolve inside its own block folder, or lint would read (and run
+  // HyperFrames lint against) a file outside the block tree.
+  const canonicalComposition = canonicalPathOf(compositionFile);
+  if (
+    canonicalComposition === canonicalPathOf(block.directory) ||
+    !isPathInsideCanonicalRoot(canonicalPathOf(block.directory), canonicalComposition)
+  ) {
+    findings.push(
+      finding(INVALID_VALUE_CODE, {
+        message: `Composition '${manifest.composition}' for block '${block.name}' resolves outside its block folder.`,
+        hint: `Point composition at a file inside ${block.directory}, without a symlink escape or .. path.`,
+        location: { file: block.manifestFile, keyPath: 'composition' },
+        data: { block: block.name, path: compositionFile },
+      }),
+    );
+    return findings;
+  }
 
   let compositionText: string;
   try {
@@ -533,6 +623,44 @@ export async function lintBlock(
         );
       }
     }
+    // Ids alone are not agreement (finding 7): a manifest `number`
+    // and a composition `string` declaration with the same id pass an
+    // id-only check while disagreeing about the value a cue sets.
+    // Compare each declared variable's type and default against its
+    // manifest counterpart at the corresponding manifest key.
+    const declaredById = new Map(declaredInComposition.map((variable) => [variable.id, variable]));
+    manifest.variables.forEach((variable, index) => {
+      const declaredVariable = declaredById.get(variable.id);
+      if (declaredVariable === undefined) {
+        return;
+      }
+      if (declaredVariable.type !== variable.type) {
+        findings.push(
+          finding(INVALID_VALUE_CODE, {
+            message: `Variable '${variable.id}' is declared as ${variable.type} in ${block.manifestFile} but the composition declares it as ${declaredVariable.type} in data-composition-variables.`,
+            hint: `Set the type of '${variable.id}' in ${block.manifestFile} to ${declaredVariable.type}, or fix its declaration in ${compositionFile}.`,
+            location: { file: block.manifestFile, keyPath: `variables[${String(index)}].type` },
+            data: { block: block.name, variable: variable.id },
+          }),
+        );
+      }
+      const manifestDefault = Object.hasOwn(variable, 'default') ? variable.default : undefined;
+      const declaredDefault = Object.hasOwn(declaredVariable, 'default')
+        ? declaredVariable.default
+        : undefined;
+      if (JSON.stringify(manifestDefault) !== JSON.stringify(declaredDefault)) {
+        const describeDefault = (value: unknown): string =>
+          value === undefined ? 'unset' : JSON.stringify(value);
+        findings.push(
+          finding(INVALID_VALUE_CODE, {
+            message: `Variable '${variable.id}' default is ${describeDefault(manifestDefault)} in ${block.manifestFile} but the composition declares ${describeDefault(declaredDefault)} in data-composition-variables.`,
+            hint: `Set the default of '${variable.id}' in ${block.manifestFile} and ${compositionFile} to the same value.`,
+            location: { file: block.manifestFile, keyPath: `variables[${String(index)}].default` },
+            data: { block: block.name, variable: variable.id },
+          }),
+        );
+      }
+    });
     const staticallyUsedIds = new Set(extraction.uses.map((use) => use.id));
     manifest.variables.forEach((variable, index) => {
       if (
@@ -567,15 +695,61 @@ export async function lintBlock(
     });
   }
 
-  // Nondeterministic APIs (Math.random, Date.now, and friends) make
-  // seeded, frame-exact rendering impossible, so each use is its own
-  // finding at its exact line; the hint names the runtime replaces.
-  for (const nondeterministicUse of findNondeterministicCompositionUses(compositionText)) {
+  // Render-dependent APIs (Math.random, Date.now, fetch, timers,
+  // and friends) make seeded, frame-exact, offline rendering
+  // impossible, so each use in executable code (inline or referenced
+  // scripts) is its own finding at its exact line; a remote script
+  // source is refused outright as the offline backstop. The hint
+  // names the runtime replaces.
+  const referencedScripts: { file: string; text: string }[] = [];
+  for (const externalScript of compositionExternalScripts(compositionText)) {
+    if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(externalScript.src)) {
+      findings.push(
+        finding(NONDETERMINISTIC_API_CODE, {
+          message: `Composition for block '${block.name}' loads a remote script ('${externalScript.src}'), which makes rendering depend on the network.`,
+          hint: `Inline the script from ${externalScript.src} into ${compositionFile} or a local file beside it, so rendering stays offline and deterministic.`,
+          location: { file: compositionFile, line: externalScript.line },
+          data: { block: block.name, api: 'remote script src', script: externalScript.src },
+        }),
+      );
+      continue;
+    }
+    const scriptPath = resolve(block.directory, externalScript.src);
+    if (!isPathInsideCanonicalRoot(canonicalPathOf(block.directory), canonicalPathOf(scriptPath))) {
+      findings.push(
+        finding(INVALID_VALUE_CODE, {
+          message: `Composition for block '${block.name}' references script '${externalScript.src}' outside its block folder.`,
+          hint: `Copy the script inside ${block.directory} and reference it by a relative path.`,
+          location: { file: compositionFile, line: externalScript.line },
+          data: { block: block.name, path: scriptPath },
+        }),
+      );
+      continue;
+    }
+    if (!existsSync(scriptPath)) {
+      // A missing referenced script is reported by the HyperFrames
+      // lint below; there is no code here to scan.
+      continue;
+    }
+    try {
+      referencedScripts.push({ file: scriptPath, text: readFileSync(scriptPath, 'utf8') });
+    } catch {
+      // An unreadable referenced script surfaces through the runner.
+      continue;
+    }
+  }
+  for (const nondeterministicUse of findNondeterministicCompositionUses(
+    compositionText,
+    referencedScripts,
+  )) {
     findings.push(
       finding(NONDETERMINISTIC_API_CODE, {
-        message: `Composition for block '${block.name}' uses ${nondeterministicUse.api}, which makes rendering nondeterministic.`,
-        hint: `Replace ${nondeterministicUse.api} in ${compositionFile} with a value derived from window.__CUTROOM__.frame, or with the seeded runtime stream window.__CUTROOM_RUNTIME__.random(seed)() where a pseudo-random value is needed (random(seed) returns a stream function; call it once to create the stream, or random(frame)() for one frame-pure value).`,
-        location: { file: compositionFile, line: nondeterministicUse.line },
+        message: `Composition for block '${block.name}' uses ${nondeterministicUse.api}, which makes rendering nondeterministic or dependent on external state.`,
+        hint: `Replace ${nondeterministicUse.api} in ${nondeterministicUse.file ?? compositionFile} with a value derived from window.__CUTROOM__.frame, or with the seeded runtime stream window.__CUTROOM_RUNTIME__.random(seed)() where a pseudo-random value is needed (random(seed) returns a stream function; call it once to create the stream, or random(frame)() for one frame-pure value).`,
+        location: {
+          file: nondeterministicUse.file ?? compositionFile,
+          line: nondeterministicUse.line,
+        },
         data: { block: block.name, api: nondeterministicUse.api },
       }),
     );
@@ -595,17 +769,29 @@ export async function lintBlock(
     }
     if (outcome.status === 'failed') {
       const timedOut = outcome.timedOut === true;
+      const memoryExceeded = outcome.memoryExceeded === true;
       findings.push(
-        finding(timedOut ? PROCESS_TIMED_OUT_CODE : PROCESS_FAILED_CODE, {
-          message: timedOut
-            ? `hyperframes lint timed out for block '${block.name}': ${outcome.detail}`
-            : `hyperframes lint could not run for block '${block.name}': ${outcome.detail}`,
-          hint: timedOut
-            ? 'Fix the slow composition or tool, then run cutroom blocks lint again.'
-            : 'Run cutroom doctor to fix the local setup, then run cutroom blocks lint again.',
-          location: { file: compositionFile },
-          data: { block: block.name },
-        }),
+        finding(
+          memoryExceeded
+            ? PROCESS_MEMORY_LIMIT_CODE
+            : timedOut
+              ? PROCESS_TIMED_OUT_CODE
+              : PROCESS_FAILED_CODE,
+          {
+            message: memoryExceeded
+              ? `hyperframes lint exceeded its memory cap for block '${block.name}': ${outcome.detail}`
+              : timedOut
+                ? `hyperframes lint timed out for block '${block.name}': ${outcome.detail}`
+                : `hyperframes lint could not run for block '${block.name}': ${outcome.detail}`,
+            hint: memoryExceeded
+              ? 'Split the lint into smaller steps or raise the HyperFrames memory cap, then run cutroom blocks lint again.'
+              : timedOut
+                ? 'Fix the slow composition or tool, then run cutroom blocks lint again.'
+                : 'Run cutroom doctor to fix the local setup, then run cutroom blocks lint again.',
+            location: { file: compositionFile },
+            data: { block: block.name },
+          },
+        ),
       );
     } else {
       for (const item of outcome.findings) {
@@ -671,8 +857,11 @@ export async function lintBlocks(
  * @param filePath - Absolute destination path.
  * @param text - File content.
  */
+let atomicWriteCounter = 0;
+
 function writeFileAtomic(filePath: string, text: string): void {
-  const tempPath = `${filePath}.tmp`;
+  atomicWriteCounter += 1;
+  const tempPath = `${filePath}.tmp-${String(process.pid)}-${String(atomicWriteCounter)}`;
   try {
     writeFileSync(tempPath, text, 'utf8');
     renameSync(tempPath, filePath);
@@ -722,13 +911,31 @@ export function scaffoldBlock(workspaceBlocksDir: string, blockName: string): Sc
     };
   }
   const directory = join(workspaceBlocksDir, ...parsed.segments);
-  if (existsSync(directory)) {
+  const alreadyExistsFinding = (): Finding =>
+    finding(INVALID_VALUE_CODE, {
+      message: `Block folder ${directory} already exists.`,
+      hint: 'Choose another block name, or remove the existing folder first.',
+      location: { file: directory },
+      data: { block: parsed.name, path: directory },
+    });
+  if (pathExistsLexically(directory)) {
+    return { ok: false, findings: [alreadyExistsFinding()] };
+  }
+  // Canonical containment (finding 6): a symlinked group folder must
+  // not let the scaffold write outside the blocks folder.
+  const parentDirectory = dirname(directory);
+  if (
+    !isPathInsideCanonicalRoot(
+      canonicalPathOf(workspaceBlocksDir),
+      canonicalPathOf(parentDirectory),
+    )
+  ) {
     return {
       ok: false,
       findings: [
         finding(INVALID_VALUE_CODE, {
-          message: `Block folder ${directory} already exists.`,
-          hint: 'Choose another block name, or remove the existing folder first.',
+          message: `Block folder ${directory} resolves outside the blocks folder ${workspaceBlocksDir}.`,
+          hint: 'Remove the symlink escape in the blocks folder path, then run the command again.',
           location: { file: directory },
           data: { block: parsed.name, path: directory },
         }),
@@ -738,17 +945,34 @@ export function scaffoldBlock(workspaceBlocksDir: string, blockName: string): Sc
   const manifest = scaffoldBlockManifest(parsed.name);
   const manifestFile = join(directory, 'block.yaml');
   const compositionFile = join(directory, 'index.html');
+  // Stage in a unique sibling directory, then publish the complete
+  // block with one rename (finding 1): concurrent scaffolds never
+  // share a destination or temp files, the rename refuses to clobber
+  // a block another call just published, and cleanup only ever
+  // removes this call's staging directory.
+  let stagingDirectory: string | undefined;
   try {
-    mkdirSync(directory, { recursive: true });
-    writeFileAtomic(manifestFile, stringifyYamlValue(manifest));
-    writeFileAtomic(compositionFile, scaffoldCompositionHtml(parsed.name, manifest));
-  } catch (error) {
-    // The folder did not exist before, so removing it restores the
-    // workspace exactly as it was; harness errors report as findings.
+    mkdirSync(parentDirectory, { recursive: true });
+    stagingDirectory = mkdtempSync(join(parentDirectory, '.cutroom-stage-'));
+    writeFileAtomic(join(stagingDirectory, 'block.yaml'), stringifyYamlValue(manifest));
+    writeFileAtomic(
+      join(stagingDirectory, 'index.html'),
+      scaffoldCompositionHtml(parsed.name, manifest),
+    );
     try {
-      rmSync(directory, { recursive: true, force: true });
-    } catch {
-      // Best-effort cleanup only: the finding below is the report.
+      renameSync(stagingDirectory, directory);
+    } catch (publishError) {
+      removeCreatedBlockDir(stagingDirectory);
+      stagingDirectory = undefined;
+      if (pathExistsLexically(directory)) {
+        return { ok: false, findings: [alreadyExistsFinding()] };
+      }
+      throw publishError;
+    }
+    stagingDirectory = undefined;
+  } catch (error) {
+    if (stagingDirectory !== undefined) {
+      removeCreatedBlockDir(stagingDirectory);
     }
     const detail = error instanceof Error ? error.message : String(error);
     return {
@@ -969,26 +1193,77 @@ export async function addRegistryBlock(
       ],
     };
   }
-  const directory = join(workspaceBlocksDir, 'registry', registryName);
-  if (existsSync(directory)) {
+  const registryDirectory = join(workspaceBlocksDir, 'registry');
+  const directory = join(registryDirectory, registryName);
+  const alreadyExistsFinding = (): Finding =>
+    finding(INVALID_VALUE_CODE, {
+      message: `Registry block folder ${directory} already exists.`,
+      hint: 'Choose another registry name, or remove the existing folder first.',
+      location: { file: directory },
+      data: { block: `registry/${registryName}`, path: directory },
+    });
+  if (pathExistsLexically(directory)) {
+    return { ok: false, findings: [alreadyExistsFinding()] };
+  }
+  // Canonical containment (finding 6): a symlinked registry folder
+  // must not let the adder (HyperFrames) write outside the blocks
+  // folder, so refuse before staging or invoking anything.
+  if (
+    !isPathInsideCanonicalRoot(
+      canonicalPathOf(workspaceBlocksDir),
+      canonicalPathOf(registryDirectory),
+    )
+  ) {
     return {
       ok: false,
       findings: [
         finding(INVALID_VALUE_CODE, {
-          message: `Registry block folder ${directory} already exists.`,
-          hint: 'Choose another registry name, or remove the existing folder first.',
+          message: `Registry block folder ${directory} resolves outside the blocks folder ${workspaceBlocksDir}.`,
+          hint: 'Remove the symlink escape in the blocks folder path, then run the command again.',
           location: { file: directory },
           data: { block: `registry/${registryName}`, path: directory },
         }),
       ],
     };
   }
+  // Stage the install in a unique sibling directory (finding 1):
+  // concurrent adds never share a destination, every refusal cleans
+  // up only this call's staging directory, and the finished block is
+  // published with one rename that cannot clobber a concurrent
+  // winner (renaming onto a non-empty folder fails).
+  let stagingDirectory: string;
+  try {
+    mkdirSync(registryDirectory, { recursive: true });
+    stagingDirectory = mkdtempSync(join(registryDirectory, '.cutroom-stage-'));
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return {
+      ok: false,
+      findings: [
+        finding(FILE_IO_CODE, {
+          message: `Cannot create the registry staging folder in ${registryDirectory}: ${detail}`,
+          hint: 'Check the blocks folder path and its permissions, then run the command again.',
+          location: { file: directory },
+          data: { block: `registry/${registryName}`, path: directory },
+        }),
+      ],
+    };
+  }
+  const publishStaging = (): boolean => {
+    try {
+      renameSync(stagingDirectory, directory);
+      return true;
+    } catch {
+      removeCreatedBlockDir(stagingDirectory);
+      return false;
+    }
+  };
 
   let outcome: RegistryAddOutcome;
   try {
-    outcome = await adder(registryName, directory);
+    outcome = await adder(registryName, stagingDirectory);
   } catch (error) {
-    removeCreatedBlockDir(directory);
+    removeCreatedBlockDir(stagingDirectory);
     if (error instanceof CutroomError) {
       return { ok: false, findings: [error.finding] };
     }
@@ -996,21 +1271,33 @@ export async function addRegistryBlock(
     outcome = { status: 'failed', detail };
   }
   if (outcome.status === 'failed') {
-    removeCreatedBlockDir(directory);
+    removeCreatedBlockDir(stagingDirectory);
     const timedOut = outcome.timedOut === true;
+    const memoryExceeded = outcome.memoryExceeded === true;
     return {
       ok: false,
       findings: [
-        finding(timedOut ? PROCESS_TIMED_OUT_CODE : PROCESS_FAILED_CODE, {
-          message: timedOut
-            ? `Adding registry block '${registryName}' timed out: ${outcome.detail}`
-            : `Adding registry block '${registryName}' failed: ${outcome.detail}`,
-          hint: timedOut
-            ? 'Check your network connection, then run cutroom blocks add again.'
-            : 'Check the registry name and your network connection, then run cutroom blocks add again.',
-          location: { file: directory },
-          data: { block: `registry/${registryName}`, path: directory },
-        }),
+        finding(
+          memoryExceeded
+            ? PROCESS_MEMORY_LIMIT_CODE
+            : timedOut
+              ? PROCESS_TIMED_OUT_CODE
+              : PROCESS_FAILED_CODE,
+          {
+            message: memoryExceeded
+              ? `Adding registry block '${registryName}' exceeded its memory cap: ${outcome.detail}`
+              : timedOut
+                ? `Adding registry block '${registryName}' timed out: ${outcome.detail}`
+                : `Adding registry block '${registryName}' failed: ${outcome.detail}`,
+            hint: memoryExceeded
+              ? 'Split the install into smaller steps or raise the HyperFrames memory cap, then run cutroom blocks add again.'
+              : timedOut
+                ? 'Check your network connection, then run cutroom blocks add again.'
+                : 'Check the registry name and your network connection, then run cutroom blocks add again.',
+            location: { file: directory },
+            data: { block: `registry/${registryName}`, path: directory },
+          },
+        ),
       ],
     };
   }
@@ -1025,10 +1312,10 @@ export async function addRegistryBlock(
   const installedSeveralItems =
     outcome.installedNames !== undefined
       ? outcome.installedNames.length > 1
-      : countHtmlFilesIn(join(directory, 'compositions')) > 1 ||
-        countHtmlFilesIn(join(directory, 'compositions', 'components')) > 1;
+      : countHtmlFilesIn(join(stagingDirectory, 'compositions')) > 1 ||
+        countHtmlFilesIn(join(stagingDirectory, 'compositions', 'components')) > 1;
   if (installedSeveralItems) {
-    removeCreatedBlockDir(directory);
+    removeCreatedBlockDir(stagingDirectory);
     return {
       ok: false,
       findings: [
@@ -1042,9 +1329,9 @@ export async function addRegistryBlock(
     };
   }
 
-  const installed = findInstalledComposition(directory, registryName);
+  const installed = findInstalledComposition(stagingDirectory, registryName);
   if (installed === undefined) {
-    removeCreatedBlockDir(directory);
+    removeCreatedBlockDir(stagingDirectory);
     return {
       ok: false,
       findings: [
@@ -1058,19 +1345,50 @@ export async function addRegistryBlock(
     };
   }
 
+  // Canonical containment (finding 6): an installed composition
+  // that is a symlink escaping the staging folder is neither read
+  // nor published into the registry tree.
+  if (
+    !isPathInsideCanonicalRoot(
+      canonicalPathOf(stagingDirectory),
+      canonicalPathOf(installed.absolutePath),
+    )
+  ) {
+    removeCreatedBlockDir(stagingDirectory);
+    return {
+      ok: false,
+      findings: [
+        finding(INVALID_VALUE_CODE, {
+          message: `Registry block '${registryName}' installed a composition that resolves outside its folder.`,
+          hint: 'Run hyperframes add yourself in that folder to see what it installs, then create block.yaml by hand.',
+          location: { file: directory },
+          data: { block: `registry/${registryName}`, path: directory },
+        }),
+      ],
+    };
+  }
+
   let compositionText: string;
   try {
     compositionText = readFileSync(installed.absolutePath, 'utf8');
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
+    // Keep the staged install at its final path for hand completion,
+    // unless a concurrent call already published that destination.
+    if (!publishStaging()) {
+      return { ok: false, findings: [alreadyExistsFinding()] };
+    }
     return {
       ok: false,
       findings: [
         finding(FILE_IO_CODE, {
-          message: `Cannot read installed composition ${installed.absolutePath}: ${detail}`,
+          message: `Cannot read installed composition ${join(directory, installed.relativePath)}: ${detail}`,
           hint: 'Check the installed composition file and its permissions, then complete its block.yaml by hand.',
-          location: { file: installed.absolutePath },
-          data: { block: `registry/${registryName}`, path: installed.absolutePath },
+          location: { file: join(directory, installed.relativePath) },
+          data: {
+            block: `registry/${registryName}`,
+            path: join(directory, installed.relativePath),
+          },
         }),
       ],
     };
@@ -1078,7 +1396,13 @@ export async function addRegistryBlock(
 
   const manifest = buildRegistryManifest(registryName, installed.relativePath, compositionText);
   const manifestFile = join(directory, 'block.yaml');
-  if (existsSync(manifestFile)) {
+  const stagedManifestFile = join(stagingDirectory, 'block.yaml');
+  if (existsSync(stagedManifestFile)) {
+    // Keep the installed folder at its final path for hand
+    // completion, unless a concurrent call already published it.
+    if (!publishStaging()) {
+      return { ok: false, findings: [alreadyExistsFinding()] };
+    }
     return {
       ok: false,
       findings: [
@@ -1092,9 +1416,12 @@ export async function addRegistryBlock(
     };
   }
   try {
-    writeFileAtomic(manifestFile, stringifyYamlValue(manifest));
+    writeFileAtomic(stagedManifestFile, stringifyYamlValue(manifest));
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
+    if (!publishStaging()) {
+      return { ok: false, findings: [alreadyExistsFinding()] };
+    }
     return {
       ok: false,
       findings: [
@@ -1107,13 +1434,16 @@ export async function addRegistryBlock(
       ],
     };
   }
+  if (!publishStaging()) {
+    return { ok: false, findings: [alreadyExistsFinding()] };
+  }
 
   return {
     ok: true,
     name: `registry/${registryName}`,
     directory,
     manifestFile,
-    compositionFile: installed.absolutePath,
+    compositionFile: join(directory, installed.relativePath),
     compositionRelativePath: installed.relativePath,
   };
 }

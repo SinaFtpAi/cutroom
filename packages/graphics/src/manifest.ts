@@ -467,6 +467,15 @@ const DATA_VAR_PATTERN = /\bdata-var-[A-Za-z0-9_-]+\s*=\s*["']([^"']+)["']/g;
 /** CSS custom property reads, `var(--id)`. */
 const CSS_VAR_PATTERN = /\bvar\(\s*--([A-Za-z0-9_-]+)/g;
 /**
+ * CSS custom property definitions, `--id:` in a style rule or an
+ * inline style. A property the composition defines itself and then
+ * consumes locally is styling, not a cue binding (HyperFrames only
+ * supplies values for declared variables), so reads of a locally
+ * defined property never count as variable uses. A use site always
+ * has `)` or `,` after the id, never this definition colon.
+ */
+const CSS_VAR_DEFINITION_PATTERN = /--([A-Za-z0-9_-]+)\s*:/g;
+/**
  * `window.__CUTROOM__.vars.<id>` and `vars["<id>"]` reads, the Cutroom
  * runtime variable access (task P5.02). Optional chaining is tolerated
  * because compositions guard against a missing runtime in previews.
@@ -477,7 +486,7 @@ const CUTROOM_VARS_PATTERN =
 const CUTROOM_VARS_SOURCE_PATTERN = /__CUTROOM__\s*(?:\?\.\s*|\.\s*)vars\b/g;
 /** One whole `__CUTROOM__.vars` expression, for assignment classification. */
 const CUTROOM_VARS_EXPRESSION_PATTERN =
-  /^(?:[A-Za-z_$][\w$]*\s*(?:\?\.\s*|\.\s*))*__CUTROOM__\s*(?:\?\.\s*|\.\s*)vars\s*$/;
+  /^(?:[A-Za-z_$][\w$]*\s*(?:\?\.\s*|\.\s*))*__CUTROOM__\s*(?:\?\.\s*|\.\s*)vars(?:\s*\?\?\s*\{\s*\})?\s*$/;
 /** `data-composition-variables='[...]'` declarations on the root element. */
 const DECLARED_VARIABLES_PATTERN = /\bdata-composition-variables\s*=\s*(["'])([\s\S]*?)\1/g;
 /**
@@ -493,7 +502,7 @@ const GET_VARIABLES_DIRECT_PATTERN =
   /\b(?:[A-Za-z_$][\w$]*\s*(?:\?\.\s*|\.\s*))*getVariables\s*(?:\?\.\s*)?\(\s*\)\s*(?:(?:\?\.\s*|\.\s*)([A-Za-z_$][\w$]*)|(?:\?\.\s*)?\[\s*["']([^"']+)["']\s*\])/g;
 /** One whole `getVariables()` call, for assignment classification. */
 const GET_VARIABLES_SOURCE_PATTERN =
-  /^(?:[A-Za-z_$][\w$]*\s*(?:\?\.\s*|\.\s*))*getVariables\s*(?:\?\.\s*)?\(\s*\)\s*$/;
+  /^(?:[A-Za-z_$][\w$]*\s*(?:\?\.\s*|\.\s*))*getVariables\s*(?:\?\.\s*)?\(\s*\)(?:\s*\?\?\s*\{\s*\})?\s*$/;
 /** Any `getVariables(...)` call, so a call with arguments counts dynamic. */
 const GET_VARIABLES_WITH_ARGS_PATTERN = /\bgetVariables\s*(?:\?\.\s*)?\(([^)]*)\)/g;
 /** Plain identifier assignments, for finding vars-object aliases. */
@@ -1039,8 +1048,15 @@ export function extractCompositionVariables(
   for (const match of compositionText.matchAll(DATA_VAR_PATTERN)) {
     recordUse(match[1] ?? '', match.index);
   }
+  const locallyDefinedCssProperties = new Set<string>();
+  for (const match of compositionText.matchAll(CSS_VAR_DEFINITION_PATTERN)) {
+    locallyDefinedCssProperties.add(match[1] ?? '');
+  }
   for (const match of compositionText.matchAll(CSS_VAR_PATTERN)) {
-    recordUse(match[1] ?? '', match.index);
+    const id = match[1] ?? '';
+    if (!locallyDefinedCssProperties.has(id)) {
+      recordUse(id, match.index);
+    }
   }
   for (const match of compositionText.matchAll(CUTROOM_VARS_PATTERN)) {
     recordUse(match[1] ?? match[2] ?? '', match.index);
@@ -1109,28 +1125,59 @@ export function extractCompositionVariables(
 }
 
 /**
- * One nondeterministic browser API a composition must never use
+ * One render-dependent browser API a composition must never use
  * (task P5.02, constitution C3): unseeded randomness and wall-clock
- * reads make the same cue draw different frames on every render, so
- * `blocks lint` refuses them (finding code `CR-E6102`, registered by
- * the P5.02 review fix) and blocks derive values from the frame and
- * the seeded runtime stream `window.__CUTROOM_RUNTIME__.random(seed)`
- * instead. The bare `Date()` call form is the wall-clock read the
- * task's "no `Date`" bullet covers; it is reported as `Date()` and
- * deduped against the `new Date` form that also contains it.
+ * reads make the same cue draw different frames on every render,
+ * network calls make rendering depend on external state and break
+ * offline rendering, and timers schedule work the frame seek cannot
+ * see, so `blocks lint` refuses all of them (finding code
+ * `CR-E6102`, registered by the P5.02 review fix) and blocks derive
+ * values from the frame and the seeded runtime stream
+ * `window.__CUTROOM_RUNTIME__.random(seed)` instead. The bare
+ * `Date()` call form is the wall-clock read the task's "no `Date`"
+ * bullet covers; it is reported as `Date()` and deduped against the
+ * `new Date` form that also contains it.
  */
 export type NondeterministicApi =
-  'Math.random' | 'Date.now' | 'new Date' | 'Date()' | 'performance.now';
+  | 'Math.random'
+  | 'Date.now'
+  | 'new Date'
+  | 'Date()'
+  | 'performance.now'
+  | 'fetch'
+  | 'setTimeout'
+  | 'setInterval'
+  | 'XMLHttpRequest'
+  | 'WebSocket'
+  | 'EventSource'
+  | 'sendBeacon';
 
 /**
  * One nondeterministic API use in a composition, with its 1-based
- * line so the finding points at the exact place to fix.
+ * line so the finding points at the exact place to fix. `file` is
+ * set only for uses in a referenced script, which the lint locates
+ * in that script file instead of the composition.
  */
 export interface NondeterministicCompositionUse {
   /** The API as written in the composition. */
   api: NondeterministicApi;
   /** 1-based line of the use. */
   line: number;
+  /** Referenced script file, when the use is in one. */
+  file?: string;
+}
+
+/**
+ * One referenced script's source, handed to
+ * {@link findNondeterministicCompositionUses} so network, timer, and
+ * nondeterministic calls in `<script src="...">` files are linted
+ * exactly like inline script code.
+ */
+export interface ReferencedCompositionScript {
+  /** Absolute path of the script file, for finding locations. */
+  file: string;
+  /** Script source text. */
+  text: string;
 }
 
 /**
@@ -1149,33 +1196,363 @@ const NONDETERMINISTIC_API_PATTERNS: readonly {
   { api: 'new Date', pattern: /\bnew\s+Date\b/g },
   { api: 'Date()', pattern: /\bDate\s*\(/g },
   { api: 'performance.now', pattern: /\bperformance\s*\.\s*now\b/g },
+  { api: 'fetch', pattern: /\bfetch\s*\(/g },
+  { api: 'setTimeout', pattern: /\bsetTimeout\s*\(/g },
+  { api: 'setInterval', pattern: /\bsetInterval\s*\(/g },
+  { api: 'XMLHttpRequest', pattern: /\bXMLHttpRequest\b/g },
+  { api: 'WebSocket', pattern: /\bWebSocket\s*\(/g },
+  { api: 'EventSource', pattern: /\bEventSource\s*\(/g },
+  { api: 'sendBeacon', pattern: /\bsendBeacon\s*\(/g },
 ];
 
+/** Keywords after which a `/` opens a regex literal instead of division. */
+const REGEX_PREFIX_KEYWORDS: ReadonlySet<string> = new Set([
+  'return',
+  'typeof',
+  'instanceof',
+  'in',
+  'of',
+  'new',
+  'delete',
+  'void',
+  'case',
+  'do',
+  'else',
+  'yield',
+  'await',
+]);
+
 /**
- * Finds every nondeterministic API use in one composition text, in
- * document order. The scan is textual, like the variable extractor
- * above: a mention inside a comment or string flags too, because
- * telling prose from code in an HTML file would need a parser the
- * lint path does not carry, and removing the mention is cheap.
- * `new Date(...)` contains the bare `Date()` call shape, so a
- * `Date(` match inside a `new Date` match is reported once, as
- * `new Date`, never twice.
+ * Masks every non-code character of one JavaScript source (comments,
+ * string and template-literal text, and regex literals) with spaces,
+ * preserving offsets and newlines, so the API patterns below only
+ * ever match executable code. Template interpolations stay code (the
+ * text around `${...}` is masked), and a `/` opens a regex literal
+ * only where an operand cannot precede it, so division keeps the
+ * code after it scannable. This is a lexical mask, not a parser: it
+ * knows nothing of scopes, and a regex after a closing brace (a
+ * block end) reads as division. Both limits can only over-mask
+ * exotic code, never invent a call.
+ *
+ * @param scriptText - JavaScript source to mask.
+ * @returns The masked text, the same length as the input.
+ */
+function maskJavaScriptNonCode(scriptText: string): string {
+  const masked: string[] = Array.from({ length: scriptText.length }, (_unused, index) =>
+    scriptText.charAt(index),
+  );
+  const blank = (index: number): void => {
+    if (masked[index] !== '\n') {
+      masked[index] = ' ';
+    }
+  };
+  // Frame stack: 'code' frames carry a brace depth (only the
+  // interpolation frames opened by `${` ever pop on `}` at depth 0);
+  // 'template' frames mask literal text.
+  const frames: ('code' | 'template')[] = ['code'];
+  const braceDepths: number[] = [0];
+  let index = 0;
+  let previousToken: 'operand' | 'operator' | 'start' = 'start';
+  let currentWord = '';
+  const finishWord = (): void => {
+    if (currentWord !== '') {
+      previousToken = REGEX_PREFIX_KEYWORDS.has(currentWord) ? 'operator' : 'operand';
+      currentWord = '';
+    }
+  };
+  while (index < masked.length) {
+    const character = scriptText.charAt(index);
+    if (frames[frames.length - 1] === 'template') {
+      if (character === '\\') {
+        blank(index);
+        if (index + 1 < masked.length) {
+          blank(index + 1);
+        }
+        index += 2;
+        continue;
+      }
+      if (character === '`') {
+        blank(index);
+        frames.pop();
+        braceDepths.pop();
+        previousToken = 'operand';
+        index += 1;
+        continue;
+      }
+      if (character === '$' && scriptText.charAt(index + 1) === '{') {
+        blank(index);
+        blank(index + 1);
+        frames.push('code');
+        braceDepths.push(0);
+        previousToken = 'operator';
+        currentWord = '';
+        index += 2;
+        continue;
+      }
+      blank(index);
+      index += 1;
+      continue;
+    }
+    // Code frame.
+    const nextCharacter = scriptText.charAt(index + 1);
+    if (character === '/' && nextCharacter === '/') {
+      finishWord();
+      while (index < masked.length && scriptText.charAt(index) !== '\n') {
+        blank(index);
+        index += 1;
+      }
+      continue;
+    }
+    if (character === '/' && nextCharacter === '*') {
+      finishWord();
+      blank(index);
+      blank(index + 1);
+      index += 2;
+      while (
+        index < masked.length &&
+        !(scriptText.charAt(index) === '*' && scriptText.charAt(index + 1) === '/')
+      ) {
+        blank(index);
+        index += 1;
+      }
+      if (index < masked.length) {
+        blank(index);
+        blank(index + 1);
+        index += 2;
+      }
+      continue;
+    }
+    if (character === "'" || character === '"') {
+      finishWord();
+      const quote = character;
+      blank(index);
+      index += 1;
+      while (index < masked.length) {
+        const stringCharacter = scriptText.charAt(index);
+        blank(index);
+        index += 1;
+        if (stringCharacter === '\\') {
+          if (index < masked.length) {
+            blank(index);
+            index += 1;
+          }
+        } else if (stringCharacter === quote || stringCharacter === '\n') {
+          break;
+        }
+      }
+      previousToken = 'operand';
+      continue;
+    }
+    if (character === '`') {
+      finishWord();
+      blank(index);
+      frames.push('template');
+      braceDepths.push(0);
+      index += 1;
+      continue;
+    }
+    if (character === '/' && previousToken !== 'operand') {
+      // A regex literal: mask to its closing slash, honouring escapes
+      // and character classes, then mask the flags.
+      finishWord();
+      blank(index);
+      index += 1;
+      let inClass = false;
+      while (index < masked.length) {
+        const regexCharacter = scriptText.charAt(index);
+        blank(index);
+        const wasEscape = regexCharacter === '\\';
+        index += 1;
+        if (regexCharacter === '\n') {
+          break;
+        }
+        if (wasEscape) {
+          if (index < masked.length) {
+            blank(index);
+            index += 1;
+          }
+        } else if (regexCharacter === '[') {
+          inClass = true;
+        } else if (regexCharacter === ']') {
+          inClass = false;
+        } else if (regexCharacter === '/' && !inClass) {
+          break;
+        }
+      }
+      while (index < masked.length && /[A-Za-z]/.test(scriptText.charAt(index))) {
+        blank(index);
+        index += 1;
+      }
+      previousToken = 'operand';
+      continue;
+    }
+    if (character === '{') {
+      finishWord();
+      braceDepths[braceDepths.length - 1] = (braceDepths[braceDepths.length - 1] ?? 0) + 1;
+      previousToken = 'operator';
+      index += 1;
+      continue;
+    }
+    if (character === '}') {
+      finishWord();
+      const depth = braceDepths[braceDepths.length - 1] ?? 0;
+      if (depth === 0 && frames.length > 1) {
+        blank(index);
+        frames.pop();
+        braceDepths.pop();
+        previousToken = 'operator';
+      } else {
+        braceDepths[braceDepths.length - 1] = Math.max(0, depth - 1);
+        previousToken = 'operand';
+      }
+      index += 1;
+      continue;
+    }
+    if (/[A-Za-z0-9_$]/.test(character)) {
+      currentWord += character;
+      index += 1;
+      continue;
+    }
+    finishWord();
+    if (!/\s/.test(character)) {
+      previousToken = '(),=:[]!&|?;+-*%~^<>'.includes(character) ? 'operator' : 'operand';
+    }
+    index += 1;
+  }
+  return masked.join('');
+}
+
+/** One `<script>` tag found in a composition, with its body range. */
+interface CompositionScriptTag {
+  /** Offset just past the opening tag. */
+  contentStart: number;
+  /** Offset where the closing tag starts. */
+  contentEnd: number;
+  /** Tag attributes, for the `src` check and extraction. */
+  attributes: string;
+}
+
+/**
+ * Finds every `<script>` tag body in one composition, in document
+ * order. A `>` inside a quoted attribute value would end the opening
+ * tag early for this scan; starter and registry compositions never
+ * carry one, and the miss only skips that script body.
  *
  * @param compositionText - Composition source text.
+ * @returns The script tag bodies with their attribute text.
+ */
+function compositionScriptTags(compositionText: string): CompositionScriptTag[] {
+  const tags: CompositionScriptTag[] = [];
+  const pattern = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+  for (const match of compositionText.matchAll(pattern)) {
+    const openingTag = match[0].slice(0, match[0].indexOf('>') + 1);
+    tags.push({
+      contentStart: match.index + openingTag.length,
+      contentEnd: match.index + openingTag.length + (match[2] ?? '').length,
+      attributes: match[1] ?? '',
+    });
+  }
+  return tags;
+}
+
+/**
+ * One external script a composition references with
+ * `<script src="...">`, at the 1-based line of its tag.
+ */
+export interface CompositionExternalScript {
+  /** The `src` value exactly as written. */
+  src: string;
+  /** 1-based line of the opening tag. */
+  line: number;
+}
+
+/**
+ * Extracts the external script references of one composition, in
+ * document order, so the lint can analyse referenced files and
+ * refuse remote ones. References inside HTML comments still count:
+ * the mask that skips inert text runs on script code, not on the
+ * document structure, and a commented-out reference is cheap to
+ * remove.
+ *
+ * @param compositionText - Composition source text.
+ * @returns The `src` references with their tag lines.
+ */
+export function compositionExternalScripts(compositionText: string): CompositionExternalScript[] {
+  const references: CompositionExternalScript[] = [];
+  for (const tag of compositionScriptTags(compositionText)) {
+    const srcMatch = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag.attributes);
+    if (srcMatch === null) {
+      continue;
+    }
+    // The tag line is the line of its `<script` opener, found by
+    // walking back from the body start over the opening tag itself.
+    const openerStart = compositionText.lastIndexOf('<script', tag.contentStart);
+    references.push({
+      src: srcMatch[1] ?? srcMatch[2] ?? '',
+      line: lineAtOffset(compositionText, openerStart === -1 ? tag.contentStart : openerStart),
+    });
+  }
+  return references;
+}
+
+/**
+ * Builds the executable-code mask of one whole composition: inline
+ * script bodies pass through {@link maskJavaScriptNonCode} and
+ * everything else (markup, prose, comments) is blanked, so banned
+ * APIs mentioned in inert text never flag. A fragment with no
+ * script tags at all is treated as bare script source, which keeps
+ * the direct unit-test shape working; real compositions always
+ * carry script tags.
+ *
+ * @param compositionText - Composition source text.
+ * @returns The masked text, the same length as the input.
+ */
+function maskExecutableCompositionText(compositionText: string): string {
+  const tags = compositionScriptTags(compositionText);
+  if (tags.length === 0) {
+    return maskJavaScriptNonCode(compositionText);
+  }
+  const masked: string[] = Array.from({ length: compositionText.length }, (_unused, index) =>
+    compositionText.charAt(index) === '\n' ? '\n' : ' ',
+  );
+  for (const tag of tags) {
+    if (/\bsrc\s*=/i.test(tag.attributes)) {
+      continue;
+    }
+    const body = compositionText.slice(tag.contentStart, tag.contentEnd);
+    const maskedBody = maskJavaScriptNonCode(body);
+    for (let bodyIndex = 0; bodyIndex < maskedBody.length; bodyIndex += 1) {
+      masked[tag.contentStart + bodyIndex] = maskedBody.charAt(bodyIndex);
+    }
+  }
+  return masked.join('');
+}
+
+/**
+ * Finds every nondeterministic, network, or timer API use in one
+ * masked source, in document order. `new Date(...)` contains the
+ * bare `Date()` call shape, so a `Date(` match inside a `new Date`
+ * match is reported once, as `new Date`, never twice.
+ *
+ * @param sourceText - Original source, for line numbers.
+ * @param maskedText - The same source with non-code blanked.
+ * @param file - Referenced script file to attribute, when scanning one.
  * @returns The uses with their 1-based lines, in document order.
  */
-export function findNondeterministicCompositionUses(
-  compositionText: string,
+function findUsesInMaskedSource(
+  sourceText: string,
+  maskedText: string,
+  file?: string,
 ): NondeterministicCompositionUse[] {
   // Ranges covered by `new Date`, so the bare `Date(` pattern below
   // does not report the same call a second time.
-  const newDateRanges = [...compositionText.matchAll(/\bnew\s+Date\b/g)].map((match) => ({
+  const newDateRanges = [...maskedText.matchAll(/\bnew\s+Date\b/g)].map((match) => ({
     start: match.index,
     end: match.index + match[0].length,
   }));
   const usesWithOffsets: (NondeterministicCompositionUse & { offset: number })[] = [];
   for (const { api, pattern } of NONDETERMINISTIC_API_PATTERNS) {
-    for (const match of compositionText.matchAll(pattern)) {
+    for (const match of maskedText.matchAll(pattern)) {
       if (
         api === 'Date()' &&
         newDateRanges.some((range) => match.index >= range.start && match.index < range.end)
@@ -1184,13 +1561,52 @@ export function findNondeterministicCompositionUses(
       }
       usesWithOffsets.push({
         api,
-        line: lineAtOffset(compositionText, match.index),
+        line: lineAtOffset(sourceText, match.index),
         offset: match.index,
+        ...(file !== undefined ? { file } : {}),
       });
     }
   }
   usesWithOffsets.sort((left, right) => left.offset - right.offset);
-  return usesWithOffsets.map(({ api, line }) => ({ api, line }));
+  return usesWithOffsets.map(({ api, line, file: useFile }) => ({
+    api,
+    line,
+    ...(useFile !== undefined ? { file: useFile } : {}),
+  }));
+}
+
+/**
+ * Finds every nondeterministic, network, or timer API use in one
+ * composition: executable inline script code plus every referenced
+ * script the caller supplies, each at its exact line. Inert text
+ * (markup prose, HTML comments, and JS comments, strings, template
+ * literal text, and regex literals) never flags, because only the
+ * masked executable regions are scanned. Inline uses come first in
+ * document order, then each referenced script's uses in the order
+ * the caller supplied them.
+ *
+ * @param compositionText - Composition source text.
+ * @param referencedScripts - Referenced local scripts to scan too.
+ * @returns The uses with their 1-based lines.
+ */
+export function findNondeterministicCompositionUses(
+  compositionText: string,
+  referencedScripts: readonly ReferencedCompositionScript[] = [],
+): NondeterministicCompositionUse[] {
+  const uses = findUsesInMaskedSource(
+    compositionText,
+    maskExecutableCompositionText(compositionText),
+  );
+  for (const referenced of referencedScripts) {
+    uses.push(
+      ...findUsesInMaskedSource(
+        referenced.text,
+        maskJavaScriptNonCode(referenced.text),
+        referenced.file,
+      ),
+    );
+  }
+  return uses;
 }
 
 /** Variable types a HyperFrames declaration may carry into a manifest. */
@@ -1376,7 +1792,7 @@ export function scaffoldCompositionHtml(blockName: string, manifest: BlockManife
     '<head><meta charset="utf-8"></head>',
     '<body>',
     `  <div id="root" data-composition-id="${compositionId}" data-start="0" data-duration="2" data-width="1080" data-height="1920">`,
-    `    <div id="${compositionId}-title" class="clip" data-start="0" data-duration="2" data-track-index="1" data-var-text="title">Hello</div>`,
+    `    <div id="${compositionId}-title" class="clip" data-start="0" data-duration="2" data-track-index="1" style="unicode-bidi:isolate" data-var-text="title">Hello</div>`,
     '  </div>',
     '  <script>',
     `    // Cutroom blocks read cue variables at runtime (window.__CUTROOM__.vars, task P5.02).`,
