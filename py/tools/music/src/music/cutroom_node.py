@@ -243,9 +243,11 @@ def _resolve_beat_parity(
         kicks, snares = beat_strengths(samples, ANALYSIS_SAMPLE_RATE, times)
         return kicks, snares
 
-    kick_strengths, snare_strengths = strengths_at(grid.phase_seconds)
+    # Named kick_values, not kick_strengths, so these locals never shadow
+    # the imported kick_strengths() the hits path calls.
+    kick_values, snare_values = strengths_at(grid.phase_seconds)
     multiple, group_offset = resolve_period_multiple(
-        kick_strengths + snare_strengths, base_period_seconds=grid.period_seconds
+        kick_values + snare_values, base_period_seconds=grid.period_seconds
     )
     if multiple > 1:
         grid = BeatGrid(
@@ -253,7 +255,7 @@ def _resolve_beat_parity(
             phase_seconds=grid.phase_seconds + group_offset * relative_grid.period_seconds,
             beats_per_bar=beats_per_bar,
         )
-        kick_strengths, snare_strengths = strengths_at(grid.phase_seconds)
+        kick_values, snare_values = strengths_at(grid.phase_seconds)
     # A fit can also land the grid on hat offbeats half a beat from the
     # real beats; the audio itself settles that parity, because kicks
     # and snares are far stronger on the true beats. The shifted grid
@@ -263,9 +265,9 @@ def _resolve_beat_parity(
     # beats both grids actually have inside the section.
     shifted_phase = grid.phase_seconds + grid.period_seconds / 2
     shifted_kicks, shifted_snares = strengths_at(shifted_phase)
-    common_beats = min(len(kick_strengths), len(shifted_kicks))
+    common_beats = min(len(kick_values), len(shifted_kicks))
     current_mean = (
-        float(np.mean(kick_strengths[:common_beats] + snare_strengths[:common_beats]))
+        float(np.mean(kick_values[:common_beats] + snare_values[:common_beats]))
         if common_beats
         else 0.0
     )
@@ -280,8 +282,8 @@ def _resolve_beat_parity(
             phase_seconds=shifted_phase,
             beats_per_bar=beats_per_bar,
         )
-        kick_strengths, snare_strengths = shifted_kicks, shifted_snares
-    return grid, kick_strengths, snare_strengths
+        kick_values, snare_values = shifted_kicks, shifted_snares
+    return grid, kick_values, snare_values
 
 
 def _analyse_section(source: Path, params: BuildRequest) -> LoopPlan:
@@ -325,14 +327,14 @@ def _analyse_section(source: Path, params: BuildRequest) -> LoopPlan:
             raise SectionError(msg)
     peaks = onset_peak_times(samples, ANALYSIS_SAMPLE_RATE)
     relative_grid = fit_beat_grid(peaks, beats_per_bar=params.beats_per_bar)
-    relative_grid, kick_strengths, snare_strengths = _resolve_beat_parity(
+    relative_grid, kick_values, snare_values = _resolve_beat_parity(
         samples,
         relative_grid,
         section_length=section_length,
         beats_per_bar=params.beats_per_bar,
     )
     bar_offset = choose_bar_offset(
-        kick_strengths, snare_strengths, beats_per_bar=params.beats_per_bar
+        kick_values, snare_values, beats_per_bar=params.beats_per_bar
     )
     grid = BeatGrid(
         period_seconds=relative_grid.period_seconds,

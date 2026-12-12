@@ -539,7 +539,7 @@ def test_half_beat_shift_compares_means_over_the_common_prefix(
     grid = BeatGrid(period_seconds=period, phase_seconds=phase, beats_per_bar=4)
     samples = np.zeros(22050, dtype=np.float32)
 
-    resolved, kick_strengths, _snare_strengths = _resolve_beat_parity(
+    resolved, kick_values, _snare_values = _resolve_beat_parity(
         samples,
         grid,
         section_length=phase + 9.4 * period,
@@ -548,8 +548,8 @@ def test_half_beat_shift_compares_means_over_the_common_prefix(
 
     assert resolved.period_seconds == pytest.approx(period)
     assert resolved.phase_seconds == pytest.approx(phase + period / 2)
-    assert len(kick_strengths) == 9
-    assert float(np.mean(kick_strengths)) == pytest.approx(1.1)
+    assert len(kick_values) == 9
+    assert float(np.mean(kick_values)) == pytest.approx(1.1)
 
 
 @pytest.mark.skipif(shutil.which("ffprobe") is None, reason="ffprobe is not on PATH")
