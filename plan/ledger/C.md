@@ -41,3 +41,4 @@ Formats:
 - 2026-12-13T01:09+0330 PARK P5.03 reason=3 fix rounds without approve+green ruling=root
 - 2026-12-13T01:10+0330 NOTE P5.03 correction: the second `FIX round=1` line and the 01:09 `PARK` came from a duplicate driver started by the supervising session by mistake (worktree busy, every rung refused). Ignore that PARK: the original driver continues fix round 1 as dispatch opencode-20261213-010827-2023.
 - 2026-12-13T01:58+0330 REVIEW P5.03 verdict=changes findings=9 file=ember/logs/review-P5.03-r1.md
+- 2026-12-13T01:58+0330 FIX P5.03 round=2 sent=see logs/P5.03.log
