@@ -17,6 +17,7 @@ import {
   loudnormApply,
   loudnormMeasure,
   lowpass,
+  parseLoudnormMeasurement,
 } from '../src/filters/index.js';
 import { expectFilterArgumentError } from './filter-test-helpers.js';
 
@@ -126,6 +127,55 @@ describe('audio filter builders', () => {
     );
   });
 
+  it('parses the loudnorm JSON report ffmpeg prints on stderr', () => {
+    // The parser lives beside the loudnorm builders it serves (task
+    // P3.08 review, finding 11), so every loudnorm consumer shares it.
+    expect(
+      parseLoudnormMeasurement([
+        '[Parsed_loudnorm_0 @ 0x1234] {',
+        '[Parsed_loudnorm_0 @ 0x1234]\t"input_i" : "-20.5",',
+        '[Parsed_loudnorm_0 @ 0x1234]\t"input_tp" : "-3.2",',
+        '[Parsed_loudnorm_0 @ 0x1234]\t"input_lra" : "5.1",',
+        '[Parsed_loudnorm_0 @ 0x1234]\t"input_thresh" : "-30.4",',
+        '[Parsed_loudnorm_0 @ 0x1234]\t"target_offset" : "6.5"',
+        '[Parsed_loudnorm_0 @ 0x1234] }',
+      ]),
+    ).toEqual({
+      measuredIntegratedLufs: -20.5,
+      measuredTruePeakDb: -3.2,
+      measuredLoudnessRange: 5.1,
+      measuredThresholdLufs: -30.4,
+      targetOffsetDb: 6.5,
+    });
+    expectFilterArgumentError(() => parseLoudnormMeasurement(['[info] nothing here']));
+    expectFilterArgumentError(() =>
+      parseLoudnormMeasurement([
+        '{',
+        '"input_i" : "-inf",',
+        '"input_tp" : "-inf",',
+        '"input_lra" : "0.0",',
+        '"input_thresh" : "-inf",',
+        '"target_offset" : "0.0"',
+        '}',
+      ]),
+    );
+    // A blank field is missing data, not zero: Number('') === 0 would
+    // silently master to a bogus measurement (task P3.08 review fix).
+    for (const blank of ['', ' ']) {
+      expectFilterArgumentError(() =>
+        parseLoudnormMeasurement([
+          '{',
+          `"input_i" : "${blank}",`,
+          '"input_tp" : "-3.2",',
+          '"input_lra" : "5.1",',
+          '"input_thresh" : "-30.4",',
+          '"target_offset" : "6.5"',
+          '}',
+        ]),
+      );
+    }
+  });
+
   it('rejects loudnorm targets outside the ffmpeg ranges', () => {
     expectFilterArgumentError(() => loudnormMeasure({ integratedLufs: -100, truePeakDb: -1 }));
     expectFilterArgumentError(() => loudnormMeasure({ integratedLufs: -14, truePeakDb: 1 }));
@@ -159,8 +209,38 @@ describe('audio filter builders', () => {
       'alimiter=limit=0.89:attack=2:release=60:level=disabled',
     );
     expect(alimiter({ limit: 0.8 })).toBe('alimiter=limit=0.8');
+    // Lookahead latency compensation keeps mastered audio sample-aligned
+    // with the copied picture (Codex review of lane/p3-b, finding 7).
+    expect(alimiter({ limit: 0.89, attack: 2, release: 60, autoLevel: false, latency: true })).toBe(
+      'alimiter=limit=0.89:attack=2:release=60:level=disabled:latency=1',
+    );
+    expect(alimiter({ limit: 0.8, latency: false })).toBe('alimiter=limit=0.8:latency=0');
     expectFilterArgumentError(() => alimiter({ limit: 2 }));
     expectFilterArgumentError(() => alimiter({ limit: 0.01 }));
+  });
+
+  it('parses the loudnorm report when an earlier stderr line names a {draft} path', () => {
+    // Regression (finding 8): ffmpeg logs the input path before the
+    // report, and a path containing braces must not be mistaken for
+    // the start of the JSON object.
+    expect(
+      parseLoudnormMeasurement([
+        "[mov,mp4,m4a,3g2,4gp,3gp,3g2,mj2 @ 0x1234] Opening '/renders/{draft}/take.wav' for reading",
+        '[Parsed_loudnorm_0 @ 0x1234] {',
+        '[Parsed_loudnorm_0 @ 0x1234]\t"input_i" : "-20.5",',
+        '[Parsed_loudnorm_0 @ 0x1234]\t"input_tp" : "-3.2",',
+        '[Parsed_loudnorm_0 @ 0x1234]\t"input_lra" : "5.1",',
+        '[Parsed_loudnorm_0 @ 0x1234]\t"input_thresh" : "-30.4",',
+        '[Parsed_loudnorm_0 @ 0x1234]\t"target_offset" : "6.5"',
+        '[Parsed_loudnorm_0 @ 0x1234] }',
+      ]),
+    ).toEqual({
+      measuredIntegratedLufs: -20.5,
+      measuredTruePeakDb: -3.2,
+      measuredLoudnessRange: 5.1,
+      measuredThresholdLufs: -30.4,
+      targetOffsetDb: 6.5,
+    });
   });
 
   it('builds ebur128 measurement with optional true-peak mode', () => {

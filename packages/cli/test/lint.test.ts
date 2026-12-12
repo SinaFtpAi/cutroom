@@ -1,3 +1,4 @@
+import { mkdirSync, symlinkSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -54,6 +55,118 @@ describe('cutroom lint: valid workspaces', () => {
     expect(exitCode).toBe(0);
     expect(envelope.ok).toBe(true);
     expect(envelope.findings).toEqual([]);
+  });
+
+  it('lints a libass story with the install fonts directory', async () => {
+    // Same contract as plan (task P3.08 review, finding 4): lint
+    // passes the install assets/fonts folder from the CLI repo root,
+    // so a libass preset lints clean instead of surfacing CR-E4601.
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        presetYaml: [
+          'version: 1',
+          'extends: base/story',
+          'creator:',
+          '  id: sina',
+          'captions:',
+          '  engine: libass',
+          '  style: band',
+          '  font: Vazirmatn',
+          '  weight: 800',
+          '  words: [3, 5]',
+          '  position:',
+          '    marginV: 165',
+          '',
+        ].join('\n'),
+        editYaml: [
+          'version: 1',
+          'kind: story',
+          'preset: sina/reel',
+          'title: Libass story lint',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: script.yaml',
+          'takes:',
+          '  from: auto',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 3.6',
+          'export:',
+          '  - story',
+          '',
+        ].join('\n'),
+      });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
+      expect(envelope.findings).toEqual([]);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('refuses a libass story when the install fonts folder holds no fonts', async () => {
+    // Same contract as plan (task P3.08 review round 2, finding 7):
+    // lint must refuse CR-E4601 with the setup hint when the install
+    // assets/fonts folder is empty, instead of passing a burn that
+    // would silently fall back to a system font. The fake install
+    // root symlinks the real base presets.
+    const fixtureDir = makeTempDir();
+    const fakeRoot = makeTempDir();
+    try {
+      symlinkSync(join(repoRoot, 'presets'), join(fakeRoot, 'presets'));
+      mkdirSync(join(fakeRoot, 'assets', 'fonts'), { recursive: true });
+      writeWorkspaceFixture(fixtureDir, {
+        presetYaml: [
+          'version: 1',
+          'extends: base/story',
+          'creator:',
+          '  id: sina',
+          'captions:',
+          '  engine: libass',
+          '  style: band',
+          '  font: Vazirmatn',
+          '  weight: 800',
+          '  words: [3, 5]',
+          '  position:',
+          '    marginV: 165',
+          '',
+        ].join('\n'),
+        editYaml: [
+          'version: 1',
+          'kind: story',
+          'preset: sina/reel',
+          'title: Libass story lint without fonts',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: script.yaml',
+          'takes:',
+          '  from: auto',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 3.6',
+          'export:',
+          '  - story',
+          '',
+        ].join('\n'),
+      });
+      const captured = captureCli({ cwd: fixtureDir, repoRoot: fakeRoot });
+      const exitCode = await runCli(['lint', fixtureDir, '--json'], captured.io);
+      const envelope = parseEnvelopeJson(captured.stdoutText());
+      expect(exitCode).not.toBe(0);
+      expect(envelope.ok).toBe(false);
+      const fontsFinding = envelope.findings.find((item) => item.code === 'CR-E4601');
+      expect(fontsFinding?.hint ?? '').toMatch(/setup\.sh/);
+    } finally {
+      removeTempDir(fixtureDir);
+      removeTempDir(fakeRoot);
+    }
   });
 
   it('lints the current directory when no path is given', async () => {

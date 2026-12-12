@@ -141,6 +141,29 @@ function probeDocument(streams: Record<string, unknown>[]): unknown {
 }
 
 describe('parseProbeOutput', () => {
+  it('reads the sample aspect ratio, null when ffprobes reports none (finding 6)', () => {
+    const anamorphic = parseProbeOutput(
+      '/media/anamorphic.mov',
+      probeDocument([videoStream({ sample_aspect_ratio: '4:3' }), audioStream()]),
+    );
+    expect(anamorphic.video?.sampleAspectRatio).toEqual({ num: 4, den: 3 });
+    const square = parseProbeOutput(
+      '/media/square.mov',
+      probeDocument([videoStream({ sample_aspect_ratio: '1:1' }), audioStream()]),
+    );
+    expect(square.video?.sampleAspectRatio).toEqual({ num: 1, den: 1 });
+    for (const absent of ['N/A', '0:1', undefined]) {
+      const probe = parseProbeOutput(
+        '/media/unknown.mov',
+        probeDocument([
+          videoStream(absent === undefined ? {} : { sample_aspect_ratio: absent }),
+          audioStream(),
+        ]),
+      );
+      expect(probe.video?.sampleAspectRatio).toBeNull();
+    }
+  });
+
   it('reads a BT.709 Blackmagic-style MOV: rotation, colour, frames, audio', () => {
     const probe = parseProbeOutput('/media/R15.MOV', probeDocument([videoStream(), audioStream()]));
 

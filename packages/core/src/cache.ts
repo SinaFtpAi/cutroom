@@ -151,6 +151,11 @@ export function cacheKey(input: CacheKeyInput): string {
     inputs: input.inputs,
     tools: input.tools,
     ...(normalizedRate === undefined ? {} : { rate: normalizedRate }),
+    // Param-referenced file hashes join the key only when a kind
+    // declares them, so kinds without them keep their plain key.
+    ...(input.paramFiles === undefined || input.paramFiles.length === 0
+      ? {}
+      : { paramFiles: input.paramFiles }),
   });
   return createHash('sha256').update(canonical, 'utf8').digest('hex');
 }

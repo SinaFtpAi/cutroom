@@ -13,7 +13,7 @@ import type { Finding, Plan } from '@cutroom/core';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { findWorkspace, resolveNamedPreset } from './preset.js';
-import { loadEditWithSegments } from './lint.js';
+import { installFontsFinding, loadEditWithSegments } from './lint.js';
 
 /** Finding code for a plan target that does not exist. */
 const PATH_NOT_FOUND_CODE = 'CR-E8002';
@@ -126,10 +126,26 @@ export function planCommand(
     context.workspaceDir === undefined ? undefined : resolve(context.cwd, context.workspaceDir);
   const workspaceLoad = findWorkspace(editDir, explicitDir, context.env);
 
+  // A libass preset burns with the install fonts; an unfetched
+  // assets/fonts must refuse here instead of being passed blindly
+  // into a silent system-font fallback (task P3.08 review round 2,
+  // finding 7).
+  const fontsDir = join(context.repoRoot, 'assets', 'fonts');
+  if (resolution.resolved.value.captions?.engine === 'libass') {
+    const fontsFinding = installFontsFinding(fontsDir);
+    if (fontsFinding !== undefined) {
+      return { command, findings: [fontsFinding] };
+    }
+  }
+
   let compiledPlan: Plan;
   try {
     compiledPlan = compile(edit, resolution.resolved, {
       editDir,
+      // The install fonts folder (task P3.08 review, finding 4): a
+      // libass preset needs it to compile at all, and plan runs from
+      // the install checkout, so the folder is repoRoot/assets/fonts.
+      fontsDir,
       ...(workspaceLoad.ok ? { workspace: { paths: workspaceLoad.workspace.data.paths } } : {}),
     });
   } catch (error) {
@@ -172,7 +188,10 @@ export function planCommand(
     result: {
       edit: located.editFile,
       preset: edit.preset,
-      nodes: shownPlan.nodes.map((node) => ({ id: node.id, kind: node.kind })),
+      // Params ride along so `plan --json` can prove what the
+      // compiler emitted (for example the libass fonts directory)
+      // without a second code path (task P3.08 fix round, finding 7).
+      nodes: shownPlan.nodes.map((node) => ({ id: node.id, kind: node.kind, params: node.params })),
       edges: shownPlan.edges,
       targets: shownPlan.targets,
       ...(selectedNodes !== undefined ? { selectedNodes } : {}),

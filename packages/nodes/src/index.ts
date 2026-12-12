@@ -6,6 +6,73 @@
 export const packageName = '@cutroom/nodes' as const;
 
 export { ALIGN_MEMORY_MB, AlignParamsSchema, alignNode, createAlignNode } from './align.js';
+export {
+  AUDIO_CHAIN_MEMORY_MB,
+  AudioChainDeclaredShotSchema,
+  AudioChainParamsSchema,
+  AudioChainShotParamsSchema,
+  STORY_AUDIO_HIGHPASS_HZ,
+  STORY_FADE_IN_SECONDS,
+  STORY_FADE_OUT_SECONDS,
+  assertAudioChainOutput,
+  audioChainNode,
+  buildAudioChainArgs,
+  buildAudioChainMeasureArgs,
+  createAudioChainNode,
+  deriveAudioShotsFromTimeline,
+  parseLoudnormMeasurement,
+} from './audio-chain.js';
+export type {
+  AssertAudioChainOutputOptions,
+  AudioChainDeclaredShotParams,
+  AudioChainParams,
+  AudioChainShotParams,
+  BuildAudioChainArgsOptions,
+  BuildAudioChainMeasureArgsOptions,
+} from './audio-chain.js';
+export {
+  ENCODE_FINAL_MEMORY_MB,
+  EncodeFinalParamsSchema,
+  assFontFamilies,
+  assertEncodeFinalOutput,
+  buildCaptionBurnArgs,
+  createEncodeFinalNode,
+  encodeFinalNode,
+  encodeFinalParamFilePaths,
+  fontFileFamilies,
+} from './encode-final.js';
+export type {
+  AssertEncodeFinalOutputOptions,
+  BuildCaptionBurnArgsOptions,
+  EncodeFinalParams,
+} from './encode-final.js';
+export {
+  CUT_PLAN_MEMORY_MB,
+  CutPlanParamsSchema,
+  CutPlanSegmentParamsSchema,
+  CutPlanSettingsSchema,
+  EDGE_PROOF_WINDOW_SECONDS,
+  EXPECTED_EDGE_CODE,
+  buildCutTimeline,
+  createCutPlanNode,
+  cutPlanFinding,
+  cutPlanParamFilePaths,
+  cutPlanNode,
+  planCutEdges,
+  planSegmentEdges,
+  resolveSourceDurationSeconds,
+} from './cut-plan.js';
+export type {
+  CutPlanParams,
+  CutPlanSegmentInput,
+  CutPlanSegmentParams,
+  CutPlanSettings,
+  CutReport,
+  CutReportSegment,
+  CutSourceMeasurement,
+  PlanHandles,
+  PlannedSegment,
+} from './cut-plan.js';
 export type { AlignBridgeRunner, AlignParams } from './align.js';
 export {
   INGEST_MEMORY_MB,
@@ -29,6 +96,22 @@ export type {
   SourcesFile,
 } from './ingest.js';
 export {
+  OVERLAY_MEMORY_MB,
+  OverlayParamsSchema,
+  assertOverlayOutput,
+  buildCardPrepareArgs,
+  buildOverlayArgs,
+  createOverlayNode,
+  overlayNode,
+  scaledCardSize,
+} from './overlay.js';
+export type {
+  AssertOverlayOutputOptions,
+  BuildCardPrepareArgsOptions,
+  BuildOverlayArgsOptions,
+  OverlayParams,
+} from './overlay.js';
+export {
   PROXY_CRF,
   PROXY_MEMORY_MB,
   PROXY_WIDTH,
@@ -39,6 +122,34 @@ export {
   proxyNode,
 } from './proxy.js';
 export type { BuildProxyArgsOptions, ProxyParams } from './proxy.js';
+export {
+  PUNCH_DEFAULT_UNSHARP,
+  PUNCH_MEMORY_MB,
+  PunchAnchorSchema,
+  PunchHeadTrackFrameSchema,
+  PunchHeadTrackSchema,
+  PunchParamsSchema,
+  PunchShotParamsSchema,
+  PunchUnsharpSchema,
+  anchorShareForShot,
+  assertPunchOutput,
+  buildPunchArgs,
+  createPunchNode,
+  punchCropRectangle,
+  punchNode,
+} from './punch.js';
+export type {
+  AssertPunchOutputOptions,
+  BuildPunchArgsOptions,
+  PunchAnchor,
+  PunchCropRectangle,
+  PunchCropRectangleOptions,
+  PunchHeadTrack,
+  PunchHeadTrackFrame,
+  PunchParams,
+  PunchShotParams,
+  PunchUnsharpParams,
+} from './punch.js';
 export {
   TRANSCRIBE_MEMORY_MB,
   TranscribeParamsSchema,

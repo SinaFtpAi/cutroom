@@ -729,7 +729,8 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
      * Computes one node's current cache key from its parsed params,
      * resolved input hashes in alphabetical port order, any extra
      * hashes its kind supplies, its human-gate file hash when it is a
-     * gate, and the normalized execution rate. Execution and resume
+     * gate, content hashes of any param-referenced files, and the
+     * normalized execution rate. Execution and resume
      * validation share this one calculation, so a node can never be
      * resumed under a key it would not execute under.
      *
@@ -762,6 +763,23 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
           inputHashes.push((await hashFile(gateFilePath, controller.signal)).sha256);
         }
       }
+      // Param-referenced files (findings 1 and 9): a kind may name
+      // files only inside its params (cut-plan `sourcePath`s, a
+      // libass `fontsDir`). Hash each distinct path by content so
+      // replacing the file at the same path misses the cache; a
+      // missing file fails here instead of silently reusing a stale
+      // result measured from the old bytes. Extractor order matches
+      // explainPlan.
+      const paramFilePaths = [
+        ...new Set(
+          (kindDefinition.paramFilePaths?.(spec.params) ?? []).filter((entry) => entry !== ''),
+        ),
+      ];
+      const paramFiles: { path: string; sha256: string }[] = [];
+      for (const paramFilePath of paramFilePaths) {
+        const hashed = await hashFile(paramFilePath, controller.signal);
+        paramFiles.push({ path: paramFilePath, sha256: hashed.sha256 });
+      }
       return cacheKey({
         kind: spec.kind,
         kindVersion: kindDefinition.version,
@@ -769,6 +787,7 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
         inputs: inputHashes,
         tools: options.tools ?? {},
         rate: normalizedRate,
+        ...(paramFiles.length === 0 ? {} : { paramFiles }),
       });
     };
 
@@ -1153,9 +1172,10 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
       try {
         const inputs = resolveInputs(spec, kindDefinition);
         // The shared key calculation hashes the parsed params, input
-        // and extra hashes, any gate file, and the normalized rate,
-        // matching resume validation and explainPlan, so a node an
-        // explanation called cached computes the same key here.
+        // and extra hashes, any gate file, param-referenced file
+        // hashes, and the normalized rate, matching resume validation
+        // and explainPlan, so a node an explanation called cached
+        // computes the same key here.
         nodeCacheKey = await computeNodeCacheKey(spec, kindDefinition, inputs);
 
         const cachedAssets = await lookupCache(spec, kindDefinition, nodeCacheKey);
