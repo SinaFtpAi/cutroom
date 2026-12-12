@@ -295,6 +295,79 @@ describe('starter numeric labels and fallbacks (P5.11)', () => {
     expect(fallbackHarness.elementsById.get('progress-bar-fill')?.style.width).toBe('55%');
   });
 
+  it('lets explicit cue numbers override HyperFrames declared defaults', () => {
+    // Regression (Codex R2 finding 2): HyperFrames 0.10.27 returns
+    // the declared defaults from getVariables() even with no mount
+    // override, so preferring every scoped value silently replaced
+    // a Cutroom cue value (55) with the HyperFrames default (70).
+    // A scoped value equal to the declared default must defer to an
+    // explicit cue value, in every numeric block; the scoped test
+    // above pins that a non-default scoped override still wins.
+    const blocks = discoverStarterBlocks();
+    const cueOnlyCases: {
+      slug: string;
+      cue: Readonly<Record<string, unknown>>;
+      fillId: string;
+      expected: string;
+      donut?: boolean;
+    }[] = [
+      { slug: 'progress-bar', cue: { percent: 55 }, fillId: 'progress-bar-fill', expected: '55%' },
+      {
+        slug: 'donut-chart',
+        cue: { percent: 33 },
+        fillId: 'donut-chart-ring',
+        expected: '33%',
+        donut: true,
+      },
+      {
+        slug: 'poll-card',
+        cue: { percent1: 11, percent2: 22 },
+        fillId: 'poll-card-fill-1',
+        expected: '11%',
+      },
+      {
+        slug: 'poll-card',
+        cue: { percent1: 11, percent2: 22 },
+        fillId: 'poll-card-fill-2',
+        expected: '22%',
+      },
+      {
+        slug: 'bar-chart',
+        cue: { value1: 12, value2: 34, value3: 56 },
+        fillId: 'bar-chart-fill-1',
+        expected: '12%',
+      },
+      {
+        slug: 'bar-chart',
+        cue: { value1: 12, value2: 34, value3: 56 },
+        fillId: 'bar-chart-fill-3',
+        expected: '56%',
+      },
+      { slug: 'stat-counter', cue: {}, fillId: 'stat-counter-fill', expected: '44%' },
+    ];
+    for (const cueCase of cueOnlyCases) {
+      const block = starterBlockBySlug(blocks, cueCase.slug);
+      // getVariables() returns the declared defaults, exactly as
+      // HyperFrames 0.10.27 does with no per-mount override.
+      const scopedDefaults: Record<string, unknown> = {};
+      for (const variable of block.manifest?.variables ?? []) {
+        if (variable.type === 'number') {
+          scopedDefaults[variable.id] = manifestNumberDefault(block, variable.id);
+        }
+      }
+      const cueVars: Record<string, unknown> =
+        cueCase.slug === 'stat-counter'
+          ? { ...manifestDefaultVars(block), percent: 44 }
+          : { ...cueCase.cue };
+      const harness = loadBlockTimeline(block, cueVars, new Set<string>(), scopedDefaults);
+      harness.timeline.seek(harness.timeline.duration());
+      const shown = cueCase.donut
+        ? harness.elementsById.get(cueCase.fillId)?.style.background
+        : harness.elementsById.get(cueCase.fillId)?.style.width;
+      expect(shown, `${block.name}:${cueCase.fillId}`).toContain(cueCase.expected);
+    }
+  });
+
   it('guards non-finite numbers and missing elements on seek', () => {
     const blocks = discoverStarterBlocks();
     const barBlock = starterBlockBySlug(blocks, 'bar-chart');

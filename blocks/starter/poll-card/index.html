@@ -124,14 +124,14 @@
         >
         <span class="opt-row"
           ><span class="opt-label" dir="rtl" lang="fa" data-var-text="option1">تمرین روزانه</span
-          >><span class="opt-percent" dir="rtl" lang="fa" id="poll-card-percent-1">۶۵٪</span></span
+          ><span class="opt-percent" dir="rtl" lang="fa" id="poll-card-percent-1">۶۵٪</span></span
         >
         <span class="track"
           ><span id="poll-card-fill-1" class="fill" style="width: 65%"></span
         ></span>
         <span class="opt-row"
           ><span class="opt-label" dir="rtl" lang="fa" data-var-text="option2">تمرین هفتگی</span
-          >><span class="opt-percent" dir="rtl" lang="fa" id="poll-card-percent-2">۳۵٪</span></span
+          ><span class="opt-percent" dir="rtl" lang="fa" id="poll-card-percent-2">۳۵٪</span></span
         >
         <span class="track"
           ><span id="poll-card-fill-2" class="fill fill-accent" style="width: 35%"></span
@@ -197,15 +197,51 @@
       function finitePercent(rawValue) {
         return Number.isFinite(rawValue) ? Math.max(0, Math.min(100, rawValue)) : undefined;
       }
-      // Scoped HyperFrames variables win over the Cutroom cue vars:
-      // the host passes per-mount overrides through getVariables(),
-      // so two mounts of this block can show different numbers.
+      // Precedence: an explicit per-mount HyperFrames override wins,
+      // then an explicit Cutroom cue value, then the declared
+      // default. HyperFrames 0.10.27 returns the declared defaults
+      // from getVariables() even with no mount override, so a scoped
+      // value equal to the declared default defers to the cue value
+      // instead of silently replacing it (Codex R2 finding 2).
       const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
-      const percent1RawValue = scopedVars.percent1 ?? window.__CUTROOM__?.vars?.percent1;
+      function cueAwareValue(scopedValue, cueValue, declaredDefault) {
+        return scopedValue !== undefined && scopedValue !== null && scopedValue !== declaredDefault
+          ? scopedValue
+          : (cueValue ?? scopedValue ?? declaredDefault);
+      }
+      const percent1RawValue = cueAwareValue(
+        scopedVars.percent1,
+        window.__CUTROOM__?.vars?.percent1,
+        65,
+      );
       const percent1Target = finitePercent(percent1RawValue) ?? 65;
-      const percent2RawValue = scopedVars.percent2 ?? window.__CUTROOM__?.vars?.percent2;
+      const percent2RawValue = cueAwareValue(
+        scopedVars.percent2,
+        window.__CUTROOM__?.vars?.percent2,
+        35,
+      );
       const percent2Target = finitePercent(percent2RawValue) ?? 35;
+      // Bidi isolation for embedded Latin runs (Codex R2 finding 6):
+      // isolating the whole bound element is not enough when mixed
+      // Persian text carries a Latin run, so each run is wrapped in
+      // Unicode FSI/PDI marks (U+2068/U+2069) at seek time. Existing
+      // marks are stripped first, so repeated seeks never
+      // double-wrap. A <bdi> or <span> wrapper cannot be used here
+      // because HyperFrames lint treats it as a timeline element
+      // that needs a sub-composition.
+      function isolateLatinRuns(text) {
+        return String(text)
+          .replace(/[\u2068\u2069]/g, '')
+          .replace(/[A-Za-z][A-Za-z0-9._%+\/-]*/g, '\u2068$&\u2069');
+      }
+      function isolateBoundTextRuns() {
+        const boundElements = document.querySelectorAll('[data-var-text]');
+        boundElements.forEach((element) => {
+          element.textContent = isolateLatinRuns(element.textContent ?? '');
+        });
+      }
       function applySeek(timeSeconds) {
+        isolateBoundTextRuns();
         applyCardEntrance(timeSeconds);
         const animatedPercents = [
           percent1Target * progressAt(timeSeconds, 0.4, 1.2),

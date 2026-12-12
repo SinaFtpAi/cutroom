@@ -7,6 +7,7 @@ import type { BlockManifest } from '@cutroom/schema';
 
 import {
   compositionDeclaredVariables,
+  compositionExternalScripts,
   extractCompositionVariables,
   findNondeterministicCompositionUses,
   lintManifestSemantics,
@@ -359,6 +360,30 @@ describe('extractCompositionVariables', () => {
       ].join('\n'),
     );
     expect(extraction.uses).toEqual([{ id: 'accent', line: 1 }]);
+    expect(extraction.usesDynamicVariables).toBe(false);
+  });
+
+  it('keeps a declared CSS cue variable read with a stylesheet fallback', () => {
+    // Regression (Codex R2 finding 5): a cue property declared in
+    // data-composition-variables and defined as a stylesheet default
+    // is still a cue binding when read through var(--accent, fallback);
+    // discarding every read with a matching definition reported it
+    // unused. A definition appearing only inside a script string is
+    // not a CSS declaration, so --tone stays a cue read, while a
+    // property genuinely defined in an inline style stays local.
+    const extraction = extractCompositionVariables(
+      [
+        `<div data-composition-variables='[{"id":"accent","type":"color","default":"#ff5a36"}]'>`,
+        '<style>:root { --accent: #0000ff; } .a { background: var(--accent, #ff5a36); color: var(--tone); }</style>',
+        '<p style="--pad: 4px; margin: var(--pad)">x</p>',
+        '<script>const note = "--tone: red";</script>',
+        '',
+      ].join('\n'),
+    );
+    expect(extraction.uses).toEqual([
+      { id: 'accent', line: 2 },
+      { id: 'tone', line: 2 },
+    ]);
     expect(extraction.usesDynamicVariables).toBe(false);
   });
 
@@ -773,5 +798,20 @@ describe('findNondeterministicCompositionUses', () => {
     expect(referencedUses).toEqual([
       { api: 'fetch', line: 2, file: '/blocks/series/counter/motion.js' },
     ]);
+  });
+
+  it('ignores script tags inside HTML comments', () => {
+    // Regression (Codex R2 finding 3): a commented-out script tag is
+    // inert markup, so it must produce neither a remote-script
+    // reference nor a nondeterministic API finding, while a real
+    // script after the comment is still scanned.
+    const compositionText = [
+      '<!-- <script src="https://example.invalid/evil.js"></script> -->',
+      '<!-- <script>Math.random();</script> -->',
+      '<script>const frame = 1;</script>',
+      '',
+    ].join('\n');
+    expect(compositionExternalScripts(compositionText)).toEqual([]);
+    expect(findNondeterministicCompositionUses(compositionText)).toEqual([]);
   });
 });

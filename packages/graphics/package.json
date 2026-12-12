@@ -16,5 +16,8 @@
   "dependencies": {
     "@cutroom/core": "workspace:*",
     "@cutroom/schema": "workspace:*"
+  },
+  "devDependencies": {
+    "@cutroom/media": "workspace:*"
   }
 }

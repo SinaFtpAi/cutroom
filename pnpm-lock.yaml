@@ -264,6 +264,10 @@ importers:
       '@cutroom/schema':
         specifier: workspace:*
         version: link:../schema
+    devDependencies:
+      '@cutroom/media':
+        specifier: workspace:*
+        version: link:../media
 
   packages/mcp: {}
 
