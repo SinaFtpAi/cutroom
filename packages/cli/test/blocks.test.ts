@@ -98,7 +98,10 @@ describe('cutroom blocks list', () => {
       const outcome = blocksListCommand(blocksContext(fixtureDir));
       expect(outcome.findings).toEqual([]);
       const result = asRecord(outcome.result, 'blocks list result');
-      const blocks = asArray(result.blocks, 'blocks').map((entry) => asRecord(entry, 'block'));
+      const allBlocks = asArray(result.blocks, 'blocks').map((entry) => asRecord(entry, 'block'));
+      // Built-in starter blocks from the checkout list beside the workspace
+      // block, so filter to the workspace source this test pins.
+      const blocks = allBlocks.filter((block) => block.source === 'workspace');
       expect(blocks).toHaveLength(1);
       const [counter] = blocks;
       expect(counter?.name).toBe('series/counter');
@@ -174,8 +177,12 @@ describe('cutroom blocks list', () => {
       writeTextFile(join(fixtureDir, 'blocks/series/counter/index.html'), TITLE_COMPOSITION);
       const outcome = blocksListCommand(blocksContext(fixtureDir));
       expect(outcome.findings.map((item) => item.code)).toContain('CR-E1101');
-      const blocks = asArray(asRecord(outcome.result, 'result').blocks, 'blocks');
-      expect(blocks).toEqual([]);
+      // The broken workspace block stays unlisted; built-in starter blocks
+      // from the checkout still list beside it.
+      const blocks = asArray(asRecord(outcome.result, 'result').blocks, 'blocks').map((entry) =>
+        asRecord(entry, 'block'),
+      );
+      expect(blocks.filter((block) => block.source === 'workspace')).toEqual([]);
     } finally {
       removeTempDir(fixtureDir);
     }
@@ -248,7 +255,34 @@ describe('cutroom blocks lint', () => {
       expect(envelope.command).toBe('blocks lint');
       expect(envelope.findings).toEqual([]);
       const result = asRecord(envelope.result, 'blocks lint result');
-      expect(result.blocksChecked).toBe(1);
+      // Exact pin (P5.11 review finding 8): this test is the one place the
+      // real hyperframes lint runner covers the shipped starter set, so it
+      // pins the exact checked set rather than a lower bound. The same
+      // twenty names are pinned in the graphics starter-blocks test.
+      const starterNames = [
+        'starter/bar-chart',
+        'starter/callout-card',
+        'starter/chapter-title',
+        'starter/checklist-card',
+        'starter/comment-bubble',
+        'starter/compare-card',
+        'starter/donut-chart',
+        'starter/logo-reveal',
+        'starter/lt-accent-rule',
+        'starter/lt-clean-bar',
+        'starter/lt-dark-card',
+        'starter/lt-kicker-name',
+        'starter/poll-card',
+        'starter/progress-bar',
+        'starter/question-card',
+        'starter/quote-card',
+        'starter/stat-counter',
+        'starter/steps-row',
+        'starter/subscribe-cta',
+        'starter/trend-card',
+      ];
+      expect(result.blocksChecked).toBe(starterNames.length + 1);
+      expect(asArray(result.blocks, 'blocks')).toEqual([...starterNames, 'series/counter'].sort());
     } finally {
       removeTempDir(fixtureDir);
     }

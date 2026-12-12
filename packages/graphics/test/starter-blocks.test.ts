@@ -1,0 +1,304 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { type LoadedBlock, lintBlock } from '../src/registry.js';
+import {
+  EXPECTED_BLOCK_NAMES,
+  REPO_ROOT,
+  compositionTextOf,
+  declaredVariablesOf,
+  discoverStarterBlocks,
+  fallbackTextOf,
+} from './starter-harness.js';
+
+/**
+ * Pins the starter set statically (task P5.11, as corrected by the P5.11
+ * review): twenty Cutroom-authored talking-head blocks under
+ * `blocks/starter/` that discover and lint clean, carry Persian-safe
+ * text variables whose defaults agree across every copy, and ship a
+ * golden still each. Seek behaviour lives in `starter-motion.test.ts` and
+ * `starter-numeric.test.ts`; the harnesses are `starter-harness.ts` and
+ * `starter-vm-harness.ts` (findings 7 and fix-round finding 5).
+ *
+ * These blocks are authored starters, not HyperFrames registry installs;
+ * real registry items still arrive through `blocks add` into
+ * `blocks/registry/<name>/`. A proposed ruling recording that
+ * redefinition lives in the P5.11 fix-round report, because workers may
+ * not edit `plan/decisions.md`.
+ *
+ * This file stays together because the agreement test walks every copy
+ * of each variable default (declaration, manifest, markup fallback,
+ * script fallback) in one loop over one discovered set; splitting
+ * those pins apart would thread the same block list and default maps
+ * through several files for one static contract.
+ */
+
+/**
+ * Interim golden pin (P5.11 review finding 3): SHA-256 of each
+ * `golden.png`, recorded because the frame comparator required by
+ * `plan/testing.md` section 3 (PSNR >= 45 dB for browser paths) does not
+ * exist in this repo yet. This pin hashes the committed still bytes, so
+ * a rendering change in `index.html` only fails once snapshots are
+ * recaptured; the comparator follow-up below is what closes that gap.
+ * Updating a hash needs a fresh snapshot at the block's midpoint plus a
+ * commit that says why the still changed.
+ *
+ * TODO(#P5.05/P5.07|lead): replace the SHA-256 golden pins with frame
+ * comparator checks; fix when the `plan/testing.md` section 3 comparator
+ * (PSNR >= 45 dB) lands in this repo, shared with the P5.05/P5.07 suites.
+ */
+const GOLDEN_SHA256_BY_BLOCK = new Map<string, string>([
+  ['starter/bar-chart', '29541268d0eb02ca0ef48a4c9b1e9ead3e64edf2f216cd010c9ad87f94b0f09b'],
+  ['starter/callout-card', '1a370dafb47bcdf0108955a5428a5cf7b00dca4363f732316b2bbcbd34ccb046'],
+  ['starter/chapter-title', 'caec0d1199ca90ff0d3bae7dcd5e4e39ccc58e56488e4fc392f5c717d4a4833d'],
+  ['starter/checklist-card', 'c20fb31fe6d50753a03abf8c9dd93bee7f3a73e0d3aeaa26d7ed602d0c20caea'],
+  ['starter/comment-bubble', '606000d2b0e89662f24da469b583e051beca67a739417465afeb3fb11f4c7639'],
+  ['starter/compare-card', 'ef387df8d2be801846a72f4b1374aee8d6d3e0f59ba39e739871e9de92eb4120'],
+  ['starter/donut-chart', 'a4fa516f0b9104bfa881a7281373f1ee0bbdf22498c2ec7dedc956dd2d72d166'],
+  ['starter/logo-reveal', 'a1b732251fbcaaf0e391af96a30763678db873659b7c158e90aaaf1a1cfac778'],
+  ['starter/lt-accent-rule', '8fe41abf5289f24e5fde64b72b798e937bff3ec6705d45c69b7fe6ce0449dc68'],
+  ['starter/lt-clean-bar', '9aa0124e835f4becdbfd122c3a699e033e7f9f1cefbc2ace3a60900f611344f7'],
+  ['starter/lt-dark-card', '019d14fa76ca3f5dd76e5bfc8cb480eab8bc9cc3a475244ee1374203ad8323c4'],
+  ['starter/lt-kicker-name', '9666ad07a644f659aa4c4cbc1b1d8ed130d69f5dc8b0dda9a6154800779f7163'],
+  ['starter/poll-card', 'f992341029aa842900df1a416da1ca5dcf5150a0c4f45e90b9d910d2b13fce6e'],
+  ['starter/progress-bar', '4909a771a27fc510082bef1d22a726d625ef37be5dde87d6bad73cf8a592991e'],
+  ['starter/question-card', 'efc7646217608e2d0a9fc4c05cdb54c4b787abc01d3c18f5a7db84662c4c76e8'],
+  ['starter/quote-card', '6cdca9a2bad2e9970992aeb5dde65bfa105a7f6a02674c39f65c7c57e7700528'],
+  ['starter/stat-counter', 'ccd250d58450a178476f10351424895c7e35f96d9d408312fa7153cf7fc21e1b'],
+  ['starter/steps-row', '944256c4c85470899760ba3c705e22761497731ef21ef65400c723f01a472301'],
+  ['starter/subscribe-cta', 'db51b18ea7d02c820a87ed8cc1c57ef84d2333cca88fbfbdcea15f34b363c265'],
+  ['starter/trend-card', '6fdeb1eebbeb87241fdb670765601627d894a3ee92bdcb1a6e5c30a913f97196'],
+]);
+
+/** Arabic-script letters, so a default is Persian text and not Latin placeholder copy. */
+const ARABIC_SCRIPT_PATTERN = /[\u0600-\u06FF]/;
+
+/** Em dash and en dash, banned from user-visible text (constitution C8). */
+const BANNED_DASH_PATTERN = /[\u2013\u2014]/;
+
+/** PNG file signature bytes every golden still must start with. */
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/**
+ * Script-fallback variable ids per numeric block, in script order
+ * (finding 4). Each id's `finitePercent(...) ?? <n>` fallback in the
+ * block script must equal its manifest default; the count also pins
+ * that no fallback line escapes the parser by changing shape.
+ */
+const SCRIPT_FALLBACK_VAR_IDS: Readonly<Record<string, readonly string[]>> = {
+  'bar-chart': ['value1', 'value2', 'value3'],
+  'donut-chart': ['percent'],
+  'poll-card': ['percent1', 'percent2'],
+  'progress-bar': ['percent'],
+  'stat-counter': ['percent'],
+};
+
+/**
+ * Escapes a literal string for embedding in a regular expression.
+ *
+ * @param literalText - Text to escape.
+ * @returns The escaped pattern fragment.
+ */
+function escapeRegExp(literalText: string): string {
+  return literalText.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+}
+
+/**
+ * Returns the manifest variable of one block by id, failing when absent.
+ *
+ * @param block - Starter block to read.
+ * @param variableId - Variable id to look up.
+ * @returns The matching manifest variable.
+ */
+function manifestVariableOf(block: LoadedBlock, variableId: string) {
+  const variable = block.manifest?.variables.find((candidate) => candidate.id === variableId);
+  if (variable === undefined) {
+    throw new Error(`expected manifest variable ${variableId} in ${block.name}`);
+  }
+  return variable;
+}
+
+describe('starter set (P5.11)', () => {
+  it('discovers exactly the twenty starter blocks', () => {
+    const blocks = discoverStarterBlocks();
+    expect(blocks.map((block) => block.name)).toEqual(EXPECTED_BLOCK_NAMES);
+  });
+
+  // This test pins Cutroom manifest lint only. HyperFrames lint itself is
+  // pinned exactly by the CLI `blocks lint` test in
+  // `packages/cli/test/blocks.test.ts`, which runs the real runner over
+  // the scaffold plus these twenty blocks (P5.11 review finding 8).
+  it('lints every starter block clean at the Cutroom manifest level', async () => {
+    for (const block of discoverStarterBlocks()) {
+      const findings = await lintBlock(block);
+      expect(findings, block.name).toEqual([]);
+    }
+  });
+
+  it('gives every text variable a Persian default bound right-to-left', () => {
+    for (const block of discoverStarterBlocks()) {
+      expect(block.manifest, block.name).toBeDefined();
+      const manifest = block.manifest;
+      if (manifest === undefined) {
+        throw new Error(`expected a manifest for ${block.name}`);
+      }
+      const compositionText = compositionTextOf(block);
+      const manifestText = readFileSync(join(block.directory, 'block.yaml'), 'utf8');
+      expect(compositionText, block.name).toContain('data-composition-variables');
+      expect(compositionText, block.name).toContain('dir="rtl"');
+      expect(compositionText, block.name).not.toMatch(BANNED_DASH_PATTERN);
+      expect(manifestText, block.name).not.toMatch(BANNED_DASH_PATTERN);
+      // The per-block font copies carry an owner-and-trigger TODO (finding 6).
+      expect(compositionText, block.name).toContain(
+        'TODO(#P5.04|lead): dedupe per-block Vazirmatn',
+      );
+      const stringVariables = manifest.variables.filter((variable) => variable.type === 'string');
+      expect(stringVariables.length, block.name).toBeGreaterThan(0);
+      for (const variable of stringVariables) {
+        expect(typeof variable.default, `${block.name}:${variable.id}`).toBe('string');
+        const defaultText = String(variable.default);
+        expect(ARABIC_SCRIPT_PATTERN.test(defaultText), `${block.name}:${variable.id}`).toBe(true);
+        expect(compositionText, `${block.name}:${variable.id}`).toContain(
+          `data-var-text="${variable.id}"`,
+        );
+      }
+    }
+  });
+
+  it('keeps declaration, manifest and fallback defaults in agreement', () => {
+    let colorVariableCount = 0;
+    for (const block of discoverStarterBlocks()) {
+      if (block.manifest === undefined) {
+        throw new Error(`expected a manifest for ${block.name}`);
+      }
+      const compositionText = compositionTextOf(block);
+      const manifestById = new Map(
+        block.manifest.variables.map((variable) => [variable.id, variable]),
+      );
+      const declared = declaredVariablesOf(compositionText);
+      expect(declared.map((variable) => variable.id).sort(), block.name).toEqual(
+        [...manifestById.keys()].sort(),
+      );
+      for (const declaration of declared) {
+        const manifestVariable = manifestById.get(declaration.id);
+        expect(manifestVariable, `${block.name}:${declaration.id}`).toBeDefined();
+        // Declaration default == manifest (block.yaml) default, always.
+        expect(declaration.default, `${block.name}:${declaration.id}`).toEqual(
+          manifestVariable?.default,
+        );
+        if (declaration.type === 'string') {
+          // Fallback text == default for every bound string variable.
+          expect(
+            fallbackTextOf(compositionText, declaration.id),
+            `${block.name}:${declaration.id}`,
+          ).toBe(String(declaration.default));
+        } else if (declaration.type === 'number') {
+          // Number default == inline style value (width or conic ring).
+          const defaultText = String(declaration.default);
+          const inlinePattern = new RegExp(
+            `(?:width:\\s*${defaultText}%|conic-gradient\\([^)]*?${defaultText}%)`,
+          );
+          expect(inlinePattern.test(compositionText), `${block.name}:${declaration.id}`).toBe(true);
+        } else if (declaration.type === 'color') {
+          colorVariableCount += 1;
+          // Color default == the CSS fallback hex, searched outside the
+          // declaration attribute (finding 2). The previous assertion
+          // used includes() over the whole file, which matched the hex
+          // inside the `data-composition-variables` JSON itself and
+          // passed even when the CSS fallback drifted.
+          const outsideDeclaration = compositionText.replace(
+            /data-composition-variables='[^']*'/,
+            '',
+          );
+          const cssFallbackPattern = new RegExp(
+            `var\\(--${escapeRegExp(declaration.id)},\\s*${escapeRegExp(String(declaration.default))}\\)`,
+          );
+          expect(
+            cssFallbackPattern.test(outsideDeclaration),
+            `${block.name}:${declaration.id}`,
+          ).toBe(true);
+        }
+      }
+    }
+    // Both color variables in the set (the two lower thirds) are pinned;
+    // a set with none would pass the branch above vacuously.
+    expect(colorVariableCount).toBe(2);
+  });
+
+  it('pins every script number fallback to its manifest default', () => {
+    const blocks = discoverStarterBlocks();
+    for (const [slug, expectedVarIds] of Object.entries(SCRIPT_FALLBACK_VAR_IDS)) {
+      const block = blocks.find((candidate) => candidate.name === `starter/${slug}`);
+      if (block === undefined) {
+        throw new Error(`expected starter block ${slug} to be discovered`);
+      }
+      const compositionText = compositionTextOf(block);
+      // `<var>RawValue = window.__CUTROOM__?.vars?.<id>` next to
+      // `<var>Target = finitePercent(<var>RawValue) ?? <fallback>`.
+      const fallbackPattern =
+        /const (\w+)RawValue = window\.__CUTROOM__\?\.vars\?\.(\w+);\s*const \1Target = finitePercent\(\1RawValue\) \?\? ([\d.]+);/g;
+      const matches = [...compositionText.matchAll(fallbackPattern)];
+      // The cue-variable mapping and count are pinned in script order,
+      // so a renamed or extra fallback line fails here instead of
+      // silently escaping the agreement check (finding 4).
+      expect(
+        matches.map((match) => match[2]),
+        `${block.name} fallback variable ids`,
+      ).toEqual([...expectedVarIds]);
+      // No fallback-shaped line escapes the parser above.
+      const fallbackLines =
+        compositionText.match(/finitePercent\(\w+RawValue\) \?\? [\d.]+/g) ?? [];
+      expect(fallbackLines, block.name).toHaveLength(matches.length);
+      for (const match of matches) {
+        const variableId = match[2] ?? '';
+        const manifestVariable = manifestVariableOf(block, variableId);
+        expect(Number(match[3]), `${block.name}:${variableId}`).toBe(
+          Number(manifestVariable.default),
+        );
+      }
+    }
+  });
+
+  it('hash-pins a 1080x1920 golden still for every starter block (interim comparator pin)', () => {
+    // The interim pin is a known stand-in, not a silent one (finding 5):
+    // both this suite and the starter README carry the TODO naming the
+    // lead-owned comparator work that replaces it.
+    const starterReadme = readFileSync(join(REPO_ROOT, 'blocks/starter/README.md'), 'utf8');
+    expect(starterReadme).toContain('TODO(#P5.05/P5.07|lead): replace the SHA-256 golden pins');
+    for (const block of discoverStarterBlocks()) {
+      const goldenFile = join(block.directory, 'golden.png');
+      const goldenBytes = readFileSync(goldenFile);
+      expect(goldenBytes.subarray(0, PNG_SIGNATURE.length), block.name).toEqual(PNG_SIGNATURE);
+      // PNG IHDR carries width and height as big-endian 32-bit integers.
+      expect(goldenBytes.readUInt32BE(16), `${block.name} width`).toBe(1080);
+      expect(goldenBytes.readUInt32BE(20), `${block.name} height`).toBe(1920);
+      const goldenSize = statSync(goldenFile).size;
+      expect(goldenSize, block.name).toBeGreaterThan(1024);
+      // Golden stills stay small (plan/testing.md section 3: under 200 KB).
+      expect(goldenSize, block.name).toBeLessThan(200 * 1024);
+      const digest = createHash('sha256').update(goldenBytes).digest('hex');
+      expect(digest, block.name).toBe(GOLDEN_SHA256_BY_BLOCK.get(block.name));
+    }
+  });
+
+  it('records the starter set and its font in NOTICE', () => {
+    const noticeText = readFileSync(join(REPO_ROOT, 'NOTICE'), 'utf8');
+    expect(noticeText).toContain('Starter blocks');
+    expect(noticeText).toContain('authored starter set');
+    expect(noticeText).toContain('not HyperFrames registry installs');
+    expect(noticeText).toContain('Vazirmatn');
+    expect(noticeText).toContain('TODO(#P5.04|lead): dedupe per-block Vazirmatn');
+  });
+
+  it('keeps vendored font licences free of trailing whitespace', () => {
+    for (const block of discoverStarterBlocks()) {
+      const licenceText = readFileSync(join(block.directory, 'assets/fonts/OFL.txt'), 'utf8');
+      for (const line of licenceText.split('\n')) {
+        expect(/[ \t]$/.test(line), `${block.name} OFL line`).toBe(false);
+      }
+    }
+  });
+});
