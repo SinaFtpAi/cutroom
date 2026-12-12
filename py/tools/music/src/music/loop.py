@@ -1,10 +1,19 @@
 """Whole-bar bed rendering with ffmpeg (task P6.02).
 
-The filtergraph mirrors kit ``music.py`` exactly: trim the snapped
-section (plus one crossfade of tail), resample to 48 kHz stereo, tempo-
-stretch with ``atempo``, split, chain the loops with triangular
-``acrossfade`` seams on the beat, trim to the target length and fade the
-last 4 ms out so the bed never ends on a click.
+The filtergraph follows kit ``music.py``: trim the snapped section
+(plus one crossfade of tail), resample to 48 kHz stereo, tempo-stretch
+with ``atempo``, split, chain the loops with triangular ``acrossfade``
+seams on the beat, trim to the target length and fade the last 4 ms
+out so the bed never ends on a click.
+
+One deliberate deviation from the kit script: its crossfade number
+was used raw on both sides of ``atempo``, so at any speed other than
+1 the ``acrossfade`` overlap did not match the stretched tail and
+every seam drifted by ``crossfade * (1 - 1/speed)``. Here the plan's
+crossfade is a finished-bed length and the trimmed tail is
+``crossfade * speed`` source seconds, so after the stretch the tail
+and the seam are the same length and each loop advances the bed by
+exactly one stretched section.
 """
 
 import subprocess
@@ -35,9 +44,12 @@ def _chain_head(plan: LoopPlan, *, loops: int) -> str:
     Returns:
         The head chain ending at the first section label.
     """
+    # The tail is trimmed in source seconds and stretched by atempo,
+    # so trimming crossfade * speed source seconds leaves exactly
+    # crossfade bed seconds for the acrossfade overlap to consume.
     chain = (
         f"[0:a]atrim={plan.section_start_seconds:.5f}:"
-        f"{plan.section_end_seconds + plan.crossfade_seconds:.5f},"
+        f"{plan.section_end_seconds + plan.crossfade_seconds * plan.speed:.5f},"
         "asetpts=PTS-STARTPTS,"
         f"aresample={OUTPUT_SAMPLE_RATE},"
         "aformat=channel_layouts=stereo,"
@@ -50,20 +62,23 @@ def _chain_head(plan: LoopPlan, *, loops: int) -> str:
     return chain
 
 
-def build_filtergraph(plan: LoopPlan, *, duration_seconds: float | None) -> str:
+def build_filtergraph(plan: LoopPlan) -> str:
     """Build the ffmpeg filter_complex graph for one loop plan.
 
+    The plan is the single source for the target length: its
+    ``duration_seconds`` when set, else one stretched pass over the
+    snapped section.
+
     Args:
-        plan: Loop plan with snapped section, speed and loop count.
-        duration_seconds: Target bed length; defaults to one stretched
-            pass over the snapped section.
+        plan: Loop plan with snapped section, speed, loop count and
+            target duration.
 
     Returns:
         The full graph string, ending at the ``[out]`` label.
     """
     total = (
-        duration_seconds
-        if duration_seconds is not None
+        plan.duration_seconds
+        if plan.duration_seconds is not None
         else (plan.section_end_seconds - plan.section_start_seconds) / plan.speed
     )
     parts = [_chain_head(plan, loops=plan.loops)]
@@ -86,23 +101,21 @@ def render_bed(
     source: Path,
     output: Path,
     plan: LoopPlan,
-    *,
-    duration_seconds: float | None,
 ) -> None:
     """Render the looped bed wav with ffmpeg to ``output``.
 
     Args:
         source: Source music file (any ffmpeg-readable audio).
         output: Destination wav path inside the request tmp folder.
-        plan: Loop plan for the snapped section.
-        duration_seconds: Target bed length, or None for one pass.
+        plan: Loop plan for the snapped section, carrying the target
+            bed length.
 
     Raises:
         RuntimeError: When ffmpeg exits non-zero; the message carries
             the tail of its stderr so the handler can report it.
     """
     output.parent.mkdir(parents=True, exist_ok=True)
-    graph = build_filtergraph(plan, duration_seconds=duration_seconds)
+    graph = build_filtergraph(plan)
     command = [
         "ffmpeg",
         "-v",

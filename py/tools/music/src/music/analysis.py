@@ -27,6 +27,18 @@ _STFT_WINDOW: Final = 1024
 _STFT_HOP: Final = 256
 """STFT hop in samples at the analysis rate (about 11.6 ms)."""
 
+_STFT_BLOCK_FRAMES: Final = 2048
+"""STFT frames transformed per block.
+
+Chunking the transform bounds its transient copies (windowed frames,
+magnitudes and their log) to one block of a few tens of megabytes
+however long the section is, instead of growing linearly with it.
+The flux envelope itself stays one float per hop (well under a
+kilobyte per second of section), and the block-boundary frame diffs
+against the previous block's last frame, so the envelope is identical
+to the whole-section computation.
+"""
+
 _MIN_PEAK_DISTANCE_SECONDS: Final = 0.1
 """Closest two onset peaks may sit: beats never run faster than 600/min."""
 
@@ -94,13 +106,26 @@ def _spectral_flux(samples: NDArray[np.float32]) -> NDArray[np.float64]:
     """
     if len(samples) < _STFT_WINDOW:
         return np.zeros(0, dtype=np.float64)
+    # The sliding-window view costs nothing; only the block being
+    # transformed is materialised (see _STFT_BLOCK_FRAMES).
     frames = np.lib.stride_tricks.sliding_window_view(samples, _STFT_WINDOW)[::_STFT_HOP]
-    windowed = frames * np.hanning(_STFT_WINDOW)
-    magnitudes = np.abs(np.fft.rfft(windowed, axis=1))
-    log_magnitudes = np.log1p(magnitudes)
-    differences = np.diff(log_magnitudes, axis=0)
-    flux = np.sum(np.maximum(differences, 0.0), axis=1)
-    return np.concatenate([[0.0], flux])
+    window = np.hanning(_STFT_WINDOW)
+    flux = np.zeros(len(frames), dtype=np.float64)
+    previous_log_magnitudes: NDArray[np.float64] | None = None
+    for block_start in range(0, len(frames), _STFT_BLOCK_FRAMES):
+        block_end = min(block_start + _STFT_BLOCK_FRAMES, len(frames))
+        windowed = frames[block_start:block_end] * window
+        log_magnitudes = np.log1p(np.abs(np.fft.rfft(windowed, axis=1)))
+        if previous_log_magnitudes is not None:
+            boundary = np.maximum(log_magnitudes[0] - previous_log_magnitudes, 0.0)
+            flux[block_start] = float(np.sum(boundary))
+        if len(log_magnitudes) > 1:
+            differences = np.diff(log_magnitudes, axis=0)
+            flux[block_start + 1 : block_end] = np.sum(
+                np.maximum(differences, 0.0), axis=1
+            )
+        previous_log_magnitudes = log_magnitudes[-1]
+    return flux
 
 
 def _parabolic_offset(left: float, centre: float, right: float) -> float:

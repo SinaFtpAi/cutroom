@@ -5,6 +5,7 @@ from music.grid import (
     choose_bar_offset,
     fit_beat_grid,
     plan_loop,
+    resolve_period_multiple,
     snap_section_to_bars,
 )
 from music.loop import build_filtergraph
@@ -46,6 +47,62 @@ def test_fit_doubles_a_subdivision_guess_back_to_the_beat() -> None:
     assert grid.period_seconds == pytest.approx(period, abs=0.001)
 
 
+def test_fit_plus_kick_parity_recovers_a_point_six_six_second_beat() -> None:
+    """Half-beat hat peaks at a 0.66 s beat resolve back to the true beat.
+
+    Onset times alone see a uniform 0.33 s train, so the fit returns the
+    subdivision candidate; combined kick-plus-snare strengths (strong
+    only on true beats) are what prove the beat is the double.
+    """
+    period = 0.66
+    phase = 0.3
+    times = [phase + step * period / 2 for step in range(48)]
+
+    grid = fit_beat_grid(times, beats_per_bar=4)
+    combined_strengths = [1.0 if step % 2 == 0 else 0.05 for step in range(48)]
+    multiple, group_offset = resolve_period_multiple(
+        combined_strengths, base_period_seconds=grid.period_seconds
+    )
+
+    assert grid.period_seconds == pytest.approx(period / 2, abs=0.001)
+    assert multiple == 2
+    assert group_offset == 0
+    assert grid.period_seconds * multiple == pytest.approx(period, abs=0.001)
+
+
+def test_resolve_period_multiple_reads_the_strong_parity_group() -> None:
+    """Strength on the odd subdivision beats means the true beat starts there."""
+    combined_strengths = [0.05, 1.0] * 12
+
+    assert resolve_period_multiple(
+        combined_strengths, base_period_seconds=0.33
+    ) == (2, 1)
+
+
+def test_resolve_period_multiple_triples_a_third_level_subdivision() -> None:
+    """Strength every third subdivision beat means the true beat is the triple."""
+    combined_strengths = [1.0 if step % 3 == 0 else 0.04 for step in range(36)]
+
+    assert resolve_period_multiple(
+        combined_strengths, base_period_seconds=0.22
+    ) == (3, 0)
+
+
+def test_resolve_period_multiple_keeps_an_evenly_strong_beat() -> None:
+    """Strength on every fitted beat must not double into half-tempo bars.
+
+    The pattern is the reel 06 trap pattern measured on the fitted grid:
+    even and odd beats both carry strength, so neither parity dominates.
+    Combined strengths are what keep an ordinary 4/4 groove (kicks on
+    beats 1 and 3, snares on 2 and 4) from doubling on kick parity alone.
+    """
+    combined_strengths = [0.21, 0.07, 0.95, 0.21, 0.94, 0.21, 0.32, 0.98] * 3
+
+    assert resolve_period_multiple(
+        combined_strengths, base_period_seconds=0.39474
+    ) == (1, 0)
+
+
 def test_fit_needs_at_least_four_peaks() -> None:
     """Too few onsets to fit a line is a clear error, not a guessed grid."""
     with pytest.raises(ValueError, match="at least 4"):
@@ -56,6 +113,44 @@ def test_fit_rejects_a_constant_time_train() -> None:
     """A zero period (duplicate times) cannot become a beat grid."""
     with pytest.raises(ValueError, match="period"):
         fit_beat_grid([0.5, 0.5, 0.5, 0.5, 0.5], beats_per_bar=4)
+
+
+def test_fit_rejects_a_period_below_the_documented_minimum() -> None:
+    """A 0.298 s train sits under the 0.30 s floor and must not fit silently.
+
+    The pair-difference estimate can land just under the minimum when
+    the median local diff drifts there; the fitted period leaving the
+    documented 0.30-1.20 s window is a fit failure, not a usable grid.
+    """
+    times = [0.37 + beat * 0.298 for beat in range(24)]
+
+    with pytest.raises(ValueError, match="outside"):
+        fit_beat_grid(times, beats_per_bar=4)
+
+
+def test_fit_rejects_a_period_above_the_documented_maximum() -> None:
+    """A train whose spacing drifts past 1.20 s must not fit silently.
+
+    Local spacings start inside the window so pairs exist for the
+    estimate, but the global slope lands above the documented maximum.
+    """
+    times: list[float] = []
+    moment = 0.37
+    for beat in range(24):
+        times.append(moment)
+        moment += 1.195 + 0.001 * beat
+
+    with pytest.raises(ValueError, match="outside"):
+        fit_beat_grid(times, beats_per_bar=4)
+
+
+def test_fit_accepts_periods_on_the_documented_bounds() -> None:
+    """Trains exactly on the 0.30 s and 1.20 s bounds still fit."""
+    for period in (0.30, 1.20):
+        grid = fit_beat_grid(
+            [0.37 + beat * period for beat in range(24)], beats_per_bar=4
+        )
+        assert grid.period_seconds == pytest.approx(period, abs=0.001)
 
 
 def test_choose_bar_offset_puts_kick_on_one_and_snare_on_the_backbeat() -> None:
@@ -158,6 +253,30 @@ def test_plan_loop_without_a_duration_keeps_the_source_tempo() -> None:
     assert plan.bars == 2
 
 
+def test_plan_loop_rejects_a_crossfade_longer_than_the_stretched_section() -> None:
+    """The seam length is a bed-time length, so the stretched section bounds it.
+
+    A 1.7 s crossfade fits inside the 1.92016 s source bar but not
+    inside that bar stretched by the speed the target duration picks
+    (a 2.51-bar target rounds to 3 bars, speed about 1.195, stretched
+    section about 1.61 s), so planning it would overlap past a seam.
+    """
+    period = 0.48004
+    grid = fit_beat_grid(
+        [0.37 + beat * period for beat in range(24)], beats_per_bar=4
+    )
+
+    with pytest.raises(ValueError, match="crossfade"):
+        plan_loop(
+            grid,
+            bar_offset=0,
+            section_start=0.37,
+            section_end=0.37 + 4 * period,
+            duration_seconds=2.51 * 4 * period,
+            crossfade_seconds=1.7,
+        )
+
+
 def test_filtergraph_loops_on_the_bar_boundary_with_a_crossfade() -> None:
     """The ffmpeg chain mirrors kit music.py: atempo, split, acrossfade, trim."""
     period = 0.39474
@@ -173,9 +292,16 @@ def test_filtergraph_loops_on_the_bar_boundary_with_a_crossfade() -> None:
         crossfade_seconds=0.010,
     )
 
-    graph = build_filtergraph(plan, duration_seconds=93.8)
+    graph = build_filtergraph(plan)
 
     assert "atrim=" in graph
     assert "atempo=" in graph
     assert "acrossfade=d=0.010000" in graph
     assert graph.rstrip().endswith("[out]")
+    # The trimmed tail is the bed-time crossfade scaled back into
+    # source seconds, so the stretched tail matches the seam overlap
+    # at this speed (about 1.01) instead of drifting per loop.
+    expected_trim_end = plan.section_end_seconds + plan.crossfade_seconds * plan.speed
+    assert f"atrim={plan.section_start_seconds:.5f}:{expected_trim_end:.5f}" in graph
+    # The plan carries the target length the trim uses.
+    assert f"atrim=0:{93.8:.5f}" in graph

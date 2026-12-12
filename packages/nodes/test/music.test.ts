@@ -7,6 +7,7 @@ import type { BridgeLogLine, BridgeResponse, RunBridgeOptions } from '@cutroom/b
 import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
 import { CutroomError } from '@cutroom/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import type { MusicParams } from '../src/music.js';
 import { MusicParamsSchema, createMusicNode, musicNode } from '../src/music.js';
@@ -70,6 +71,7 @@ function fakeInputAsset(): Asset {
 function fakeContext(
   params: MusicParams,
   inputs: Record<string, Asset>,
+  rate: { num: number; den: number } = { num: 30, den: 1 },
 ): { context: NodeContext<MusicParams>; logs: CapturedLog[]; findings: Finding[] } {
   const logs: CapturedLog[] = [];
   const findings: Finding[] = [];
@@ -91,7 +93,7 @@ function fakeContext(
     inputs,
     tmpDir: join(tempDirectory, 'tmp'),
     outDir: join(tempDirectory, 'out'),
-    rate: { num: 30, den: 1 },
+    rate,
     log,
     signal: new AbortController().signal,
     findings: {
@@ -154,6 +156,42 @@ describe('MusicParamsSchema', () => {
     expect(() => MusicParamsSchema.parse({ kickThreshold: 1.5 })).toThrow();
     expect(() => MusicParamsSchema.parse({ beatsPerBar: 1 })).toThrow();
   });
+
+  it('rejects a section whose end does not follow its start', () => {
+    expect(() =>
+      MusicParamsSchema.parse({ sectionStartSeconds: 5, sectionEndSeconds: 2 }),
+    ).toThrow();
+    expect(() =>
+      MusicParamsSchema.parse({ sectionStartSeconds: 5, sectionEndSeconds: 5 }),
+    ).toThrow();
+    expect(MusicParamsSchema.parse({ sectionEndSeconds: 0.5 }).sectionStartSeconds).toBe(0);
+  });
+
+  it('pins the wire schema the bridge mirror and Python model enforce', () => {
+    // Parity guard (review P6.02): the bridge package may not import
+    // this schema (architecture section 2 direction), so its contract
+    // test pins a hand mirror against the Python model while this
+    // golden pins the TS schema itself. Editing a bound, default or
+    // type on either side alone now fails one of the two tests; a
+    // deliberate change updates both. The section-order refine is
+    // invisible to JSON Schema, so it stays pinned behaviourally in
+    // the test above.
+    expect(z.toJSONSchema(MusicParamsSchema)).toEqual({
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      properties: {
+        sectionStartSeconds: { default: 0, type: 'number', minimum: 0 },
+        sectionEndSeconds: { type: 'number', exclusiveMinimum: 0 },
+        durationSeconds: { type: 'number', exclusiveMinimum: 0 },
+        beatsPerBar: { default: 4, type: 'integer', minimum: 2, maximum: 16 },
+        crossfadeSeconds: { default: 0.01, type: 'number', exclusiveMinimum: 0 },
+        kickThreshold: { default: 0.3, type: 'number', minimum: 0, maximum: 1 },
+        fps: { default: 30, type: 'number', exclusiveMinimum: 0 },
+      },
+      required: ['sectionStartSeconds', 'beatsPerBar', 'crossfadeSeconds', 'kickThreshold', 'fps'],
+      additionalProperties: false,
+    });
+  });
 });
 
 describe('music node kind', () => {
@@ -163,7 +201,7 @@ describe('music node kind', () => {
     expect(musicNode.inputs).toEqual({ audio: 'audio' });
     expect(musicNode.outputs).toEqual({ bed: 'audio', hits: 'json' });
     expect(musicNode.deterministic).toBe(true);
-    expect(musicNode.resources.memoryMb).toBeGreaterThan(0);
+    expect(musicNode.resources).toEqual({ heavy: true, memoryMb: 2048 });
   });
 
   it('runs the music build operation at the context rate and stamps both assets', async () => {
@@ -232,6 +270,39 @@ describe('music node kind', () => {
     expect(logs.some((entry) => entry.message === 'Fitting beats.')).toBe(true);
   });
 
+  it('stamps hit frames at the context rate, not the params fps', async () => {
+    const input = fakeInputAsset();
+    const params = MusicParamsSchema.parse({
+      sectionStartSeconds: 12.657,
+      sectionEndSeconds: 38.071,
+      durationSeconds: 93.8,
+      beatsPerBar: 8,
+      fps: 24,
+    });
+    const { context } = fakeContext(params, { audio: input }, { num: 30000, den: 1001 });
+    const calls: RunBridgeOptions[] = [];
+    const runner = (options: RunBridgeOptions): Promise<BridgeResponse> => {
+      calls.push(options);
+      writeFileSync(join(options.outDir, 'bed.wav'), 'bed-audio-bytes');
+      writeFileSync(join(options.outDir, 'music-hits.json'), '{"kicks":[[0,1]]}');
+      return Promise.resolve({
+        protocol: 1,
+        ok: true,
+        outputs: {
+          bed: join(options.outDir, 'bed.wav'),
+          hits: join(options.outDir, 'music-hits.json'),
+        },
+        findings: [],
+        tool_version: '0.1.0',
+      });
+    };
+
+    await createMusicNode(runner).execute(context);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.params).toMatchObject({ fps: 30000 / 1001 });
+  });
+
   it('throws the tool error finding when the operation fails', async () => {
     const input = fakeInputAsset();
     const { context, findings } = fakeContext(fakeParams(), { audio: input });
@@ -253,7 +324,9 @@ describe('music node kind', () => {
     const error = await captureCutroomError(createMusicNode(runner).execute(context));
 
     expect(error.finding).toEqual(failure);
-    expect(findings).toEqual([failure]);
+    // Like the sibling bridge nodes, error findings are thrown, not sunk:
+    // only non-error findings reach the context sink.
+    expect(findings).toEqual([]);
   });
 
   it('refuses to run without the audio input asset', async () => {

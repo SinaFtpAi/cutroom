@@ -9,6 +9,16 @@ track: a median-diff period guess seeds integer beat indices, then an
 iteratively reweighted line fit (outliers dropped past a robust MAD gate)
 refines period and phase. A tempo guess alone never sets the grid, so a
 locally wrong tempo cannot drift the loop seams.
+
+Onset times alone cannot tell a beat from its even subdivision (a
+uniform half-beat hat train is indistinguishable from faster beats), so
+the fit may return the subdivision period; the caller resolves the true
+multiple from combined kick-plus-snare parity (`resolve_period_multiple`).
+
+This module stays over the ~300-line guideline on purpose: the fit, the
+bar-one scoring, snapping and loop planning are one pipeline sharing
+`BeatGrid`/`LoopPlan`, and splitting them would pass those types back
+and forth between modules for no reuse elsewhere.
 """
 
 from dataclasses import dataclass
@@ -20,16 +30,35 @@ from numpy.typing import NDArray
 __all__ = [
     "MAX_BEAT_PERIOD_SECONDS",
     "MIN_BEAT_PERIOD_SECONDS",
+    "BeatFitError",
     "BeatGrid",
     "LoopPlan",
+    "SectionError",
     "choose_bar_offset",
     "fit_beat_grid",
     "plan_loop",
+    "resolve_period_multiple",
     "snap_section_to_bars",
 ]
 
 _MIN_PEAKS: Final = 4
 _MAX_FIT_ROUNDS: Final = 6
+_MIN_BEATS_FOR_PARITY: Final = 6
+"""Fewest subdivision beats before parity may judge a multiple."""
+
+_PARITY_WEAK_FRACTION: Final = 0.35
+"""Other-parity combined-strength mean at most this fraction of the strong group's.
+
+Measured on reel 06's true beats the weaker parity sits at 0.68 of the
+stronger, so 0.35 keeps real trap beats undoubled while a subdivision
+fit (hats mostly outside the kick and snare bands) leaves the other
+group near silence. The strengths must be kick plus snare combined:
+kick alone would double any ordinary 4/4 groove, where kicks sit on
+beats 1 and 3 and snares answer on 2 and 4.
+"""
+
+_PARITY_STRONG_FRACTION: Final = 1.6
+"""Strong-group combined mean at least this many times the overall mean."""
 
 MIN_BEAT_PERIOD_SECONDS: Final = 0.30
 """Shortest beat period the fit may return (200 BPM).
@@ -41,6 +70,24 @@ under the bound is doubled until it lands on the beat level.
 
 MAX_BEAT_PERIOD_SECONDS: Final = 1.20
 """Longest beat period the fit may return (50 BPM)."""
+
+
+class BeatFitError(ValueError):
+    """No beat grid could be fitted to the onset peaks.
+
+    A dedicated subclass (still a `ValueError` for existing callers) so
+    the bridge handler maps fit failures to its no-grid finding by type
+    instead of matching exception text.
+    """
+
+
+class SectionError(ValueError):
+    """The picked section cannot be looped on bar boundaries.
+
+    Covers a section with no whole bar after snapping, an over-long
+    crossfade, and a section that runs past the end of the audio; the
+    bridge handler maps it to its section finding by type.
+    """
 
 
 @dataclass(frozen=True)
@@ -69,7 +116,10 @@ class LoopPlan:
         bars: Whole bars stretched into the target duration.
         speed: ``atempo`` factor applied to the section (1 keeps tempo).
         loops: Section repetitions chained with crossfades.
-        crossfade_seconds: Crossfade at each loop seam, on the beat.
+        crossfade_seconds: Seam length in finished-bed (post-stretch)
+            seconds, on the beat; the render trims this many stretched
+            seconds of tail, so the seam advance is the stretched
+            section length exactly.
         duration_seconds: Target bed length, or None for one source pass.
         beat_period_seconds: Beat period after the stretch.
         bar_period_seconds: Bar period after the stretch.
@@ -99,7 +149,7 @@ def _robust_line_fit(
         The fitted (phase, period) pair in seconds.
 
     Raises:
-        ValueError: When fewer than four peaks survive the outlier gate.
+        BeatFitError: When fewer than four peaks survive the outlier gate.
     """
     keep = np.ones(len(times), dtype=bool)
     phase = float(times[0])
@@ -107,7 +157,7 @@ def _robust_line_fit(
     for _round in range(_MAX_FIT_ROUNDS):
         if int(np.sum(keep)) < _MIN_PEAKS:
             msg = "beat fit needs at least 4 surviving onset peaks"
-            raise ValueError(msg)
+            raise BeatFitError(msg)
         design = np.column_stack([np.ones(int(np.sum(keep))), indices[keep].astype(np.float64)])
         solution, *_rest = np.linalg.lstsq(design, times[keep], rcond=None)
         phase, period = float(solution[0]), float(solution[1])
@@ -137,28 +187,42 @@ def _estimate_period(times: NDArray[np.float64]) -> float:
     Hats subdivide the beat, so successive diffs land at half the beat
     period on real tracks. Pairwise diffs up to the longest usable
     period instead form clusters at every multiple of the subdivision;
-    the beat period is the smallest lag in the usable tempo range whose
+    the estimate is the smallest lag in the usable tempo range whose
     cluster holds near the most pairs, refined by the median diff in
-    its window (local pairs, so endpoint jitter averages out).
+    its window (local pairs, so endpoint jitter averages out). That
+    smallest strong lag can be a subdivision of the true beat (for a
+    true period of 0.66 s the half-beat lag 0.33 s is in range and holds
+    the most pairs); onset times cannot separate the two, so the caller
+    resolves the multiple from combined parity, never from this estimate
+    alone.
+
+    Only diffs up to the longest usable period can land in a lag window,
+    so they are collected from a sliding neighbour window instead of
+    the full pairwise matrix: the onset detector keeps peaks at least
+    100 ms apart, which bounds each peak to about a dozen neighbours
+    and keeps a ten-minute section's diffs at a few megabytes.
 
     Args:
         times: Sorted onset peak times in seconds.
 
     Returns:
-        The estimated beat period in seconds.
+        The estimated (possibly subdivision) beat period in seconds.
 
     Raises:
-        ValueError: When no usable positive pair difference exists.
+        BeatFitError: When no usable positive pair difference exists.
     """
-    differences = (times[None, :] - times[:, None]).ravel()
-    differences = np.sort(
-        differences[
-            (differences > 1e-9) & (differences <= MAX_BEAT_PERIOD_SECONDS)
-        ]
-    )
-    if len(differences) == 0:
+    neighbour_diffs: list[NDArray[np.float64]] = []
+    for index, start_time in enumerate(times):
+        end_index = int(
+            np.searchsorted(times, start_time + MAX_BEAT_PERIOD_SECONDS, side="right")
+        )
+        window_diffs = times[index + 1 : end_index] - start_time
+        if window_diffs.size:
+            neighbour_diffs.append(window_diffs[window_diffs > 1e-9])
+    if not neighbour_diffs:
         msg = "beat fit period is zero: no positive onset spacing"
-        raise ValueError(msg)
+        raise BeatFitError(msg)
+    differences = np.sort(np.concatenate(neighbour_diffs))
     lags = np.arange(MIN_BEAT_PERIOD_SECONDS, MAX_BEAT_PERIOD_SECONDS, 0.002)
     half_window = 0.015
     counts = np.array(
@@ -173,7 +237,7 @@ def _estimate_period(times: NDArray[np.float64]) -> float:
     top = int(np.max(counts)) if len(counts) else 0
     if top == 0:
         msg = "beat fit period is zero: no onset pair sits in the beat range"
-        raise ValueError(msg)
+        raise BeatFitError(msg)
     chosen = float(lags[int(np.argmax(counts >= 0.92 * top))])
     # Recentre twice on the median local diff: the first pick can sit at
     # the edge of its cluster, and local diffs carry no span drift.
@@ -240,6 +304,36 @@ def _dedupe_to_grid(
     return kept_times, kept_indices
 
 
+def _require_period_in_bounds(period: float) -> None:
+    """Reject a fitted period outside the documented usable tempo window.
+
+    The pair-difference estimate starts inside the window, but median
+    recentring and the line fit can drift its slope out of it (a
+    0.298 s train fits 0.298 s). Returning such a period silently
+    would hand the caller a grid outside the range the parity and
+    subdivision logic is tuned for, so it is a fit failure instead.
+    A nanosecond of slack keeps an exactly-on-the-bound train from
+    failing on float dust.
+
+    Args:
+        period: Fitted beat period in seconds.
+
+    Raises:
+        BeatFitError: When the period is not positive or lies outside
+            the `MIN_BEAT_PERIOD_SECONDS` to
+            `MAX_BEAT_PERIOD_SECONDS` window.
+    """
+    if period <= 0:
+        msg = "beat fit period must be positive"
+        raise BeatFitError(msg)
+    if period < MIN_BEAT_PERIOD_SECONDS - 1e-9 or period > MAX_BEAT_PERIOD_SECONDS + 1e-9:
+        msg = (
+            f"beat fit period {period:.5f} s is outside the usable "
+            f"{MIN_BEAT_PERIOD_SECONDS:.2f}-{MAX_BEAT_PERIOD_SECONDS:.2f} s range"
+        )
+        raise BeatFitError(msg)
+
+
 def fit_beat_grid(onset_times: list[float], *, beats_per_bar: int) -> BeatGrid:
     """Robustly fit a beat grid (period and phase) to onset peak times.
 
@@ -248,7 +342,10 @@ def fit_beat_grid(onset_times: list[float], *, beats_per_bar: int) -> BeatGrid:
     peaks, and subdivision peaks are deduped away per beat index before
     the outlier-rejecting line fit. Indices are then reassigned from
     the fitted grid and the fit repeats, so the slope of the final fit,
-    not any tempo guess, is the grid the loop seams land on.
+    not any tempo guess, is the grid the loop seams land on. The result
+    can still be a subdivision of the true beat when hats fill every
+    half beat above the minimum-period bound; the caller resolves that
+    multiple with combined parity (`resolve_period_multiple`).
 
     Args:
         onset_times: Detected onset peak times in seconds (any order).
@@ -258,32 +355,88 @@ def fit_beat_grid(onset_times: list[float], *, beats_per_bar: int) -> BeatGrid:
         The fitted beat grid.
 
     Raises:
-        ValueError: When fewer than four peaks are given, or the fitted
-            period is not a usable positive beat period.
+        BeatFitError: When fewer than four peaks are given, or the fitted
+            period is not positive or falls outside the documented
+            minimum/maximum beat period window.
     """
     if len(onset_times) < _MIN_PEAKS:
         msg = f"beat fit needs at least {_MIN_PEAKS} onset peaks, got {len(onset_times)}"
-        raise ValueError(msg)
+        raise BeatFitError(msg)
     times = np.sort(np.asarray(onset_times, dtype=np.float64))
     period_guess = _estimate_period(times)
     reference = _reference_peak(times, period_guess)
     kept_times, kept_indices = _dedupe_to_grid(times, reference, period_guess)
     if len(kept_times) < _MIN_PEAKS:
         msg = "beat fit period must be positive: no comb of peaks fits"
-        raise ValueError(msg)
+        raise BeatFitError(msg)
     phase, period = _robust_line_fit(kept_times, kept_indices)
-    if period <= 0:
-        msg = "beat fit period must be positive"
-        raise ValueError(msg)
+    _require_period_in_bounds(period)
     refined_times, refined_indices = _dedupe_to_grid(times, phase, period)
     if len(refined_times) >= _MIN_PEAKS:
         phase, period = _robust_line_fit(refined_times, refined_indices)
-    if period <= 0:
-        msg = "beat fit period must be positive"
-        raise ValueError(msg)
+    _require_period_in_bounds(period)
     return BeatGrid(
         period_seconds=period, phase_seconds=phase, beats_per_bar=beats_per_bar
     )
+
+
+def resolve_period_multiple(
+    combined_strengths: list[float] | NDArray[np.float64],
+    *,
+    base_period_seconds: float,
+) -> tuple[int, int]:
+    """Decide whether a fitted period is a subdivision of the true beat.
+
+    Onset times alone cannot separate a beat from its halves or thirds
+    when subdivision peaks fill every step, but kick and snare energy
+    sit on true beats only: hats live mostly outside the under-120 Hz
+    kick band and the 1.8-6 kHz snare band. So for each candidate
+    multiple (2, then 3, within the usable tempo range) the subdivision
+    beats are grouped by index modulo the multiple, and the multiple is
+    accepted only when one group carries the combined kick-plus-snare
+    strength decisively: its mean is at least
+    `_PARITY_STRONG_FRACTION` times the overall mean while every other
+    group together averages at most `_PARITY_WEAK_FRACTION` of it. The
+    combined strengths matter: kick alone would double an ordinary
+    4/4 groove (kicks on 1 and 3, snares answering on 2 and 4), and the
+    thresholds are conservative so a true beat whose pattern is merely
+    uneven (reel 06's trap pattern, weaker parity at 0.68 of the
+    stronger) is never doubled into half-tempo bars.
+
+    Args:
+        combined_strengths: Per-beat kick-plus-snare strength on the
+            fitted (possibly subdivision) grid, beat 0 first.
+        base_period_seconds: The fitted period the strengths were
+            measured on, in seconds.
+
+    Returns:
+        The accepted multiple and the beat-index offset (modulo the
+        multiple) of the strong group; `(1, 0)` keeps the fitted period.
+    """
+    strengths = np.asarray(combined_strengths, dtype=np.float64)
+    if strengths.size < _MIN_BEATS_FOR_PARITY:
+        return (1, 0)
+    overall_mean = float(np.mean(strengths))
+    if overall_mean <= 0:
+        return (1, 0)
+    for multiple in (2, 3):
+        if base_period_seconds * multiple > MAX_BEAT_PERIOD_SECONDS:
+            continue
+        group_means = [
+            float(np.mean(strengths[offset::multiple])) for offset in range(multiple)
+        ]
+        strong_offset = int(np.argmax(group_means))
+        strong_mean = group_means[strong_offset]
+        other_values = strengths[
+            np.arange(strengths.size) % multiple != strong_offset
+        ]
+        other_mean = float(np.mean(other_values)) if other_values.size else 0.0
+        if (
+            strong_mean >= _PARITY_STRONG_FRACTION * overall_mean
+            and other_mean <= _PARITY_WEAK_FRACTION * strong_mean
+        ):
+            return (multiple, strong_offset)
+    return (1, 0)
 
 
 def choose_bar_offset(
@@ -368,7 +521,7 @@ def snap_section_to_bars(
         The snapped (start, end) pair in source seconds.
 
     Raises:
-        ValueError: When the snapped section holds less than one whole bar.
+        SectionError: When the snapped section holds less than one whole bar.
     """
     bar_seconds = grid.beats_per_bar * grid.period_seconds
     first_bar_one = grid.phase_seconds + bar_offset * grid.period_seconds
@@ -378,7 +531,7 @@ def snap_section_to_bars(
     snapped_end = first_bar_one + end_index * bar_seconds
     if snapped_end - snapped_start < bar_seconds - 1e-9:
         msg = "section needs at least one whole bar after snapping to bar boundaries"
-        raise ValueError(msg)
+        raise SectionError(msg)
     return snapped_start, snapped_end
 
 
@@ -396,8 +549,13 @@ def plan_loop(
     Mirrors kit ``music.py``: with a target duration the bed holds a whole
     number of bars (the section is tempo-stretched by ``speed`` so bar 1
     starts at 0 and the last bar ends on the last sample), chained with
-    short crossfades on the beat. Without a duration the plan is one
-    unstretched pass over the snapped section.
+    short crossfades on the beat. Unlike the kit script, which used the
+    same raw crossfade number before and after the stretch, the seam here
+    is a finished-bed length: the render trims ``crossfade * speed``
+    source seconds of tail so the stretched tail and the ``acrossfade``
+    overlap agree at any speed and every loop starts exactly one
+    stretched section after the previous one. Without a duration the
+    plan is one unstretched pass over the snapped section.
 
     Args:
         grid: Fitted source beat grid.
@@ -405,14 +563,14 @@ def plan_loop(
         section_start: Picked section start in source seconds.
         section_end: Picked section end in source seconds.
         duration_seconds: Target bed length, or None for one pass.
-        crossfade_seconds: Seam crossfade length in seconds.
+        crossfade_seconds: Seam length in finished-bed seconds.
 
     Returns:
         The loop plan for the ffmpeg chain.
 
     Raises:
-        ValueError: When the snapped section is under one bar, or the
-            crossfade is not shorter than the snapped section.
+        SectionError: When the snapped section is under one bar, or the
+            crossfade is not shorter than the stretched section.
     """
     snapped_start, snapped_end = snap_section_to_bars(
         grid,
@@ -421,12 +579,24 @@ def plan_loop(
         section_end=section_end,
     )
     section_seconds = snapped_end - snapped_start
-    if crossfade_seconds >= section_seconds:
-        msg = "crossfade must be shorter than the snapped section"
-        raise ValueError(msg)
     source_bar_seconds = grid.beats_per_bar * grid.period_seconds
     if duration_seconds is None:
         bars = max(1, round(section_seconds / source_bar_seconds))
+        speed = 1.0
+    else:
+        bars = max(1, round(duration_seconds / source_bar_seconds))
+        speed = (bars * source_bar_seconds) / duration_seconds
+    # The crossfade length is measured in the finished bed, so the
+    # section it must fit inside is the stretched one: the render
+    # trims crossfade * speed source seconds of tail, which the
+    # atempo turns back into exactly the crossfade. Comparing against
+    # the source section would let a long seam overlap a whole
+    # stretched section when speed > 1.
+    stretched_section = section_seconds / speed
+    if crossfade_seconds >= stretched_section:
+        msg = "crossfade must be shorter than the stretched section"
+        raise SectionError(msg)
+    if duration_seconds is None:
         return LoopPlan(
             section_start_seconds=snapped_start,
             section_end_seconds=snapped_end,
@@ -438,9 +608,10 @@ def plan_loop(
             beat_period_seconds=grid.period_seconds,
             bar_period_seconds=source_bar_seconds,
         )
-    bars = max(1, round(duration_seconds / source_bar_seconds))
-    speed = (bars * source_bar_seconds) / duration_seconds
-    stretched_section = section_seconds / speed
+    # Each seam overlaps exactly the stretched tail, so one loop copy
+    # advances the bed by the stretched section length. The extra
+    # copy past the target guarantees the chained copies cover the
+    # final trim point however the division falls.
     loops = int(duration_seconds // stretched_section) + 1
     return LoopPlan(
         section_start_seconds=snapped_start,

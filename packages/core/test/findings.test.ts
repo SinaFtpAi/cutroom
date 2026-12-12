@@ -62,22 +62,33 @@ const expectedRegisteredCodes = [
 ] as const;
 
 /**
+ * Collects every file with one extension under a directory, recursively.
+ *
+ * @param directory - Directory to walk.
+ * @param extension - File extension to keep, including the dot.
+ * @returns Sorted absolute paths of the matching files below it.
+ */
+function collectFilesWithExtension(directory: string, extension: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const entryPath = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectFilesWithExtension(entryPath, extension));
+    } else if (entry.isFile() && entry.name.endsWith(extension)) {
+      files.push(entryPath);
+    }
+  }
+  return files.sort();
+}
+
+/**
  * Collects every TypeScript file under one directory, recursively.
  *
  * @param directory - Directory to walk.
  * @returns Sorted absolute paths of the `.ts` files below it.
  */
 function collectTypeScriptFiles(directory: string): string[] {
-  const files: string[] = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const entryPath = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...collectTypeScriptFiles(entryPath));
-    } else if (entry.isFile() && entry.name.endsWith('.ts')) {
-      files.push(entryPath);
-    }
-  }
-  return files.sort();
+  return collectFilesWithExtension(directory, '.ts');
 }
 
 /**
@@ -185,6 +196,42 @@ describe('finding code registry (P1.03)', () => {
       expect(index, code).toContain(code);
     }
     for (const code of Object.keys(FINDINGS)) {
+      expect(index, code).toContain(code);
+    }
+  });
+
+  it('registers every code literal in the Python music tool sources', () => {
+    // Parity guard (review P6.02): the scan above covers TypeScript
+    // package sources only, so a mistyped music code in the Python
+    // tool (CR-E212x) would stay green until runtime. The Python
+    // sources must satisfy the same registry, docs page and index
+    // rules as every TS literal.
+    const musicSourceDirectory = join(repoRoot, 'py', 'tools', 'music', 'src');
+    const pythonFiles = collectFilesWithExtension(musicSourceDirectory, '.py');
+    expect(pythonFiles.length).toBeGreaterThan(0);
+
+    const codePattern = /CR-[EWI]\d{4}/g;
+    const pythonCodes = new Set<string>();
+    for (const file of pythonFiles) {
+      for (const match of readFileSync(file, 'utf8').matchAll(codePattern)) {
+        pythonCodes.add(match[0]);
+      }
+    }
+    expect(pythonCodes.size).toBeGreaterThan(0);
+
+    const missingFromRegistry = [...pythonCodes]
+      .filter((code) => FINDINGS[code] === undefined)
+      .sort();
+    expect(missingFromRegistry).toEqual([]);
+
+    const findingsDocsDirectory = join(repoRoot, 'docs', 'findings');
+    const missingDocs = [...pythonCodes]
+      .filter((code) => !existsSync(join(findingsDocsDirectory, `${code}.md`)))
+      .sort();
+    expect(missingDocs).toEqual([]);
+
+    const index = readFileSync(join(findingsDocsDirectory, 'README.md'), 'utf8');
+    for (const code of pythonCodes) {
       expect(index, code).toContain(code);
     }
   });

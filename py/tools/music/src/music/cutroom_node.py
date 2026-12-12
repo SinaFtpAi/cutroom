@@ -7,11 +7,17 @@ loops whole bars with crossfades on the beat into ``bed.wav``, measures
 under-120 Hz kick hits on the finished bed and writes
 ``music-hits.json``, then answers with the single JSON response.
 
-Finding codes: the missing-input code is the registered ``CR-E2110``.
-The grid, section and decode codes (``CR-E2121`` to ``CR-E2123``) are
-local to this tool until the P6 gate registers the 212x range, the same
-local-fallback pattern the earlier bridge tools used before the P2 gate
-registered their codes.
+Finding codes (all registered in the core registry): ``CR-E2110`` for a
+missing audio input, ``CR-E2121`` when no beat grid fits, ``CR-E2122``
+for a section that cannot loop on whole bars (too short, an over-long
+crossfade, or running past the end of the file) and ``CR-E2123`` for an
+undecodable input or failed render. The handler maps typed stage errors
+to these codes; it never matches exception text.
+
+This module stays over the ~300-line guideline on purpose: like every
+sibling bridge tool it holds the request model, the analysis glue and
+the one dispatch handler in its single entry module, which the bridge
+runner loads by operation name.
 """
 
 # cutroom_py ships no py.typed marker; this keeps the workspace-root
@@ -33,11 +39,14 @@ from cutroom_py.node import node, run
 from cutroom_py.protocol import BridgeRequest, Finding, Severity, log_stderr
 from music.analysis import ANALYSIS_SAMPLE_RATE, decode_mono, onset_peak_times
 from music.grid import (
+    BeatFitError,
     BeatGrid,
     LoopPlan,
+    SectionError,
     choose_bar_offset,
     fit_beat_grid,
     plan_loop,
+    resolve_period_multiple,
 )
 from music.kicks import beat_strengths
 from music.loop import render_bed
@@ -61,13 +70,21 @@ MISSING_INPUT_CODE: Final = "CR-E2110"
 """Finding code for a request without the declared ``audio`` input."""
 
 NO_GRID_CODE: Final = "CR-E2121"
-"""Finding code when no beat grid fits the section (local until P6 gate)."""
+"""Finding code when no beat grid fits the section."""
 
 SECTION_CODE: Final = "CR-E2122"
-"""Finding code for a section that holds no whole bar (local until gate)."""
+"""Finding code for a section that holds no whole bar to loop."""
 
 DECODE_CODE: Final = "CR-E2123"
-"""Finding code for an undecodable input or failed render (local)."""
+"""Finding code for an undecodable input or failed render."""
+
+_SECTION_LENGTH_TOLERANCE_SECONDS: Final = 0.1
+"""Slack when comparing decoded length with the picked section.
+
+ffmpeg trims on packet boundaries (an mp3 frame is about 26 ms), so a
+section that ends exactly at EOF can decode a few tens of milliseconds
+short; anything beyond this slack is a section past the file's end.
+"""
 
 DEFAULT_CROSSFADE_SECONDS: Final = 0.01
 """Loop-seam crossfade in seconds (kit music.py: 10 ms on the beat)."""
@@ -92,7 +109,7 @@ class BuildRequest(BaseModel):
             one unstretched pass. Wire: ``durationSeconds``.
         beats_per_bar: Beats per bar (8 for half-time trap bars).
             Wire: ``beatsPerBar``.
-        crossfade_seconds: Loop-seam crossfade in seconds.
+        crossfade_seconds: Loop-seam crossfade in finished-bed seconds.
             Wire: ``crossfadeSeconds``.
         kick_threshold: Relative kick strength that counts as a hit.
             Wire: ``kickThreshold``.
@@ -157,7 +174,7 @@ def _error_finding(code: str, message: str, hint: str) -> Finding:
     """Build one error finding for a request the handler refuses.
 
     Args:
-        code: Registry or local tool code (``CR-E21xx`` range).
+        code: Registered finding code (``CR-E21xx`` range).
         message: One sentence saying what is wrong.
         hint: One sentence saying what to do instead.
 
@@ -167,9 +184,91 @@ def _error_finding(code: str, message: str, hint: str) -> Finding:
     return Finding(code=code, severity=Severity.ERROR, message=message, hint=hint)
 
 
-def _analyse_section(
-    source: Path, params: BuildRequest
-) -> tuple[BeatGrid, int, LoopPlan, float]:
+def _resolve_beat_parity(
+    samples: NDArray[np.float32],
+    relative_grid: BeatGrid,
+    *,
+    section_length: float,
+    beats_per_bar: int,
+) -> tuple[BeatGrid, NDArray[np.float64], NDArray[np.float64]]:
+    """Resolve the true beat period and phase from kick/snare parity.
+
+    The onset fit can land on a subdivision of the beat (hats on every
+    half beat at a slow tempo) or on hat offbeats half a beat from the
+    real beats. Onset times cannot separate those cases, so the audio
+    settles both: combined kick-plus-snare parity first (both live only
+    on true beats, so a doubled or tripled period is accepted only when
+    one parity group carries them decisively), then the half-beat phase
+    shift when the shifted grid hears stronger kicks and snares.
+
+    Args:
+        samples: Decoded section samples at the analysis rate.
+        relative_grid: Fitted grid on the section-relative timeline.
+        section_length: Decoded section length in seconds.
+        beats_per_bar: Beats per bar assumed for the grid.
+
+    Returns:
+        The resolved relative grid and the kick/snare strengths measured
+        on its beats (for bar-one choice).
+    """
+    grid = relative_grid
+
+    def strengths_at(
+        phase: float,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Kick/snare strengths for every beat strictly inside the section."""
+        if grid.period_seconds <= 0:
+            return np.zeros(0), np.zeros(0)
+        # Beats on or past the section end have no audio to measure;
+        # including a beat exactly at the end would score it zero and
+        # dilute every mean it enters.
+        count = max(0, int(np.ceil((section_length - phase) / grid.period_seconds)))
+        times = [phase + beat * grid.period_seconds for beat in range(count)]
+        kicks, snares = beat_strengths(samples, ANALYSIS_SAMPLE_RATE, times)
+        return kicks, snares
+
+    kick_strengths, snare_strengths = strengths_at(grid.phase_seconds)
+    multiple, group_offset = resolve_period_multiple(
+        kick_strengths + snare_strengths, base_period_seconds=grid.period_seconds
+    )
+    if multiple > 1:
+        grid = BeatGrid(
+            period_seconds=grid.period_seconds * multiple,
+            phase_seconds=grid.phase_seconds + group_offset * relative_grid.period_seconds,
+            beats_per_bar=beats_per_bar,
+        )
+        kick_strengths, snare_strengths = strengths_at(grid.phase_seconds)
+    # A fit can also land the grid on hat offbeats half a beat from the
+    # real beats; the audio itself settles that parity, because kicks
+    # and snares are far stronger on the true beats. The shifted grid
+    # starts half a beat later, so it can hold one beat fewer inside
+    # the section; comparing raw sums would count that missing beat
+    # against the shift, so both means run over the common prefix of
+    # beats both grids actually have inside the section.
+    shifted_phase = grid.phase_seconds + grid.period_seconds / 2
+    shifted_kicks, shifted_snares = strengths_at(shifted_phase)
+    common_beats = min(len(kick_strengths), len(shifted_kicks))
+    current_mean = (
+        float(np.mean(kick_strengths[:common_beats] + snare_strengths[:common_beats]))
+        if common_beats
+        else 0.0
+    )
+    shifted_mean = (
+        float(np.mean(shifted_kicks[:common_beats] + shifted_snares[:common_beats]))
+        if common_beats
+        else 0.0
+    )
+    if shifted_mean > current_mean:
+        grid = BeatGrid(
+            period_seconds=grid.period_seconds,
+            phase_seconds=shifted_phase,
+            beats_per_bar=beats_per_bar,
+        )
+        kick_strengths, snare_strengths = shifted_kicks, shifted_snares
+    return grid, kick_strengths, snare_strengths
+
+
+def _analyse_section(source: Path, params: BuildRequest) -> tuple[BeatGrid, int, LoopPlan]:
     """Fit the source grid, choose bar one and plan the loop.
 
     Args:
@@ -177,12 +276,16 @@ def _analyse_section(
         params: Validated build params.
 
     Returns:
-        The source-timeline grid, bar offset, loop plan and section
-        length in seconds (the decoded span, for the open-ended case).
+        The source-timeline grid, bar offset and loop plan. The
+        decoded section length is consumed inside (it bounds the
+        open-ended section and the parity grids), so it is not
+        handed back to a caller with nothing to do with it.
 
     Raises:
         RuntimeError: When ffmpeg cannot decode the section.
-        ValueError: When no grid fits or the section holds no whole bar.
+        BeatFitError: When no grid fits the section.
+        SectionError: When the picked section runs past the end of the
+            file or holds no whole bar to loop.
     """
     samples = decode_mono(
         source,
@@ -190,37 +293,25 @@ def _analyse_section(
         section_end=params.section_end_seconds,
     )
     section_length = len(samples) / ANALYSIS_SAMPLE_RATE
+    # ffmpeg decodes only what exists: a section past EOF comes back
+    # short (or empty) with exit 0, so compare the decoded span with the
+    # picked one instead of silently planning over a shorter bed.
+    if section_length <= 0:
+        msg = "picked section starts beyond the end of the audio file"
+        raise SectionError(msg)
+    if params.section_end_seconds is not None:
+        picked_length = params.section_end_seconds - params.section_start_seconds
+        if section_length < picked_length - _SECTION_LENGTH_TOLERANCE_SECONDS:
+            msg = "picked section extends beyond the end of the audio file"
+            raise SectionError(msg)
     peaks = onset_peak_times(samples, ANALYSIS_SAMPLE_RATE)
     relative_grid = fit_beat_grid(peaks, beats_per_bar=params.beats_per_bar)
-
-    def strengths_at(
-        phase: float,
-    ) -> tuple[NDArray[np.float64], NDArray[np.float64], list[float]]:
-        """Kick/snare strengths for every beat of one candidate phase."""
-        if relative_grid.period_seconds <= 0:
-            return np.zeros(0), np.zeros(0), []
-        count = int((section_length - phase) // relative_grid.period_seconds) + 1
-        times = [phase + beat * relative_grid.period_seconds for beat in range(max(0, count))]
-        kicks, snares = beat_strengths(samples, ANALYSIS_SAMPLE_RATE, times)
-        return kicks, snares, times
-
-    kick_strengths, snare_strengths, _beat_times = strengths_at(
-        relative_grid.phase_seconds
+    relative_grid, kick_strengths, snare_strengths = _resolve_beat_parity(
+        samples,
+        relative_grid,
+        section_length=section_length,
+        beats_per_bar=params.beats_per_bar,
     )
-    # A subdivision fit can land the grid on hat offbeats half a beat
-    # from the real beats; the audio itself settles the parity, because
-    # kicks and snares are far stronger on the true beats.
-    shifted_phase = relative_grid.phase_seconds + relative_grid.period_seconds / 2
-    shifted_kicks, shifted_snares, _shifted_times = strengths_at(shifted_phase)
-    if float(np.sum(shifted_kicks) + np.sum(shifted_snares)) > float(
-        np.sum(kick_strengths) + np.sum(snare_strengths)
-    ):
-        relative_grid = BeatGrid(
-            period_seconds=relative_grid.period_seconds,
-            phase_seconds=shifted_phase,
-            beats_per_bar=params.beats_per_bar,
-        )
-        kick_strengths, snare_strengths = shifted_kicks, shifted_snares
     bar_offset = choose_bar_offset(
         kick_strengths, snare_strengths, beats_per_bar=params.beats_per_bar
     )
@@ -242,7 +333,7 @@ def _analyse_section(
         duration_seconds=params.duration_seconds,
         crossfade_seconds=params.crossfade_seconds,
     )
-    return grid, bar_offset, plan, section_length
+    return grid, bar_offset, plan
 
 
 def _hits_document(
@@ -265,8 +356,12 @@ def _hits_document(
         period in seconds, and the grid the TS side stamps as JSON.
     """
     samples = decode_mono(bed_path, section_start=0.0, section_end=None)
-    bed_length = len(samples) / ANALYSIS_SAMPLE_RATE
-    beat_count = int(bed_length // plan.beat_period_seconds)
+    # The bed holds whole bars by construction, so the beat count is
+    # bars times beats per bar (the kit iterates exactly that range).
+    # Deriving it from the decoded length floors a float quotient that
+    # mathematically equals that integer and can drop the final beat
+    # when the quotient lands just below it.
+    beat_count = plan.bars * params.beats_per_bar
     beat_times = [beat * plan.beat_period_seconds for beat in range(beat_count)]
     kick_strengths, _snare = beat_strengths(
         samples, ANALYSIS_SAMPLE_RATE, beat_times
@@ -293,12 +388,68 @@ def _hits_document(
     }
 
 
+def _render_and_stamp(
+    source: Path, plan: LoopPlan, params: BuildRequest, request: BridgeRequest
+) -> BuildResponse:
+    """Render the bed and hits into ``tmp_dir``, then stamp them to ``out_dir``.
+
+    Rendering to the tmp folder first and moving at the end means a
+    killed build never leaves a half-written bed under its final name.
+
+    Args:
+        source: Source music file path.
+        plan: Loop plan that drives the render.
+        params: Validated build params (duration, threshold, fps).
+        request: The full bridge request, for the output folders.
+
+    Returns:
+        A response with ``bed`` and ``hits`` paths, or one decode
+        finding (``CR-E2123``) and no outputs.
+    """
+    tmp_bed = Path(request.tmp_dir) / "bed.wav"
+    out_bed = Path(request.out_dir) / "bed.wav"
+    tmp_hits = Path(request.tmp_dir) / "music-hits.json"
+    out_hits = Path(request.out_dir) / "music-hits.json"
+    try:
+        render_bed(source, tmp_bed, plan)
+        hits = _hits_document(tmp_bed, plan, params)
+        tmp_hits.parent.mkdir(parents=True, exist_ok=True)
+        tmp_hits.write_text(json.dumps(hits), encoding="utf-8")
+    except RuntimeError:
+        return BuildResponse(
+            outputs={},
+            findings=[
+                _error_finding(
+                    DECODE_CODE,
+                    "The music bed could not be rendered.",
+                    "Check the audio file and ffmpeg, then run the node again.",
+                )
+            ],
+        )
+    out_bed.parent.mkdir(parents=True, exist_ok=True)
+    out_hits.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(tmp_bed), str(out_bed))
+    shutil.move(str(tmp_hits), str(out_hits))
+    log_stderr(
+        "info",
+        "Music build done.",
+        operation="build",
+        beatPeriodSeconds=round(plan.beat_period_seconds, 5),
+        bars=plan.bars,
+        loops=plan.loops,
+    )
+    return BuildResponse(outputs={"bed": str(out_bed), "hits": str(out_hits)})
+
+
 @node("build", BuildRequest, BuildResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
 def build_handler(params: BuildRequest, request: BridgeRequest) -> BuildResponse:
     """Build the looped bed and kick hits from the ``audio`` input.
 
-    The bed is rendered to ``tmp_dir`` first and moved at the end, so a
-    killed build never leaves a half-written bed in ``out_dir``.
+    The handler stays the one dispatch for the operation: it validates
+    the named input, runs the analysis stages and maps each typed stage
+    error to its registered finding, so a failure reads the same no
+    matter which stage raised it. Rendering is delegated to
+    `_render_and_stamp`.
 
     Args:
         params: Validated build params.
@@ -331,7 +482,30 @@ def build_handler(params: BuildRequest, request: BridgeRequest) -> BuildResponse
         beatsPerBar=params.beats_per_bar,
     )
     try:
-        _grid, _bar_offset, plan, _section_length = _analyse_section(source, params)
+        _grid, _bar_offset, plan = _analyse_section(source, params)
+    except SectionError:
+        return BuildResponse(
+            outputs={},
+            findings=[
+                _error_finding(
+                    SECTION_CODE,
+                    "The picked section holds no whole bar to loop.",
+                    "Pick a section inside the audio file that holds at least one "
+                    "whole bar, or shorten the crossfade, then run again.",
+                )
+            ],
+        )
+    except BeatFitError:
+        return BuildResponse(
+            outputs={},
+            findings=[
+                _error_finding(
+                    NO_GRID_CODE,
+                    "No beat grid could be fitted to the music section.",
+                    "Pick a section with a clear, steady beat, then run again.",
+                )
+            ],
+        )
     except RuntimeError:
         return BuildResponse(
             outputs={},
@@ -343,65 +517,7 @@ def build_handler(params: BuildRequest, request: BridgeRequest) -> BuildResponse
                 )
             ],
         )
-    except ValueError as error:
-        text = str(error)
-        if "at least one whole bar" in text or "crossfade" in text or "shorter" in text:
-            return BuildResponse(
-                outputs={},
-                findings=[
-                    _error_finding(
-                        SECTION_CODE,
-                        "The picked section holds no whole bar to loop.",
-                        "Pick a longer music section, or shorten the crossfade, then run again.",
-                    )
-                ],
-            )
-        return BuildResponse(
-            outputs={},
-            findings=[
-                _error_finding(
-                    NO_GRID_CODE,
-                    "No beat grid could be fitted to the music section.",
-                    "Pick a section with a clear, steady beat, then run again.",
-                )
-            ],
-        )
-
-    tmp_bed = Path(request.tmp_dir) / "bed.wav"
-    out_bed = Path(request.out_dir) / "bed.wav"
-    tmp_hits = Path(request.tmp_dir) / "music-hits.json"
-    out_hits = Path(request.out_dir) / "music-hits.json"
-    try:
-        render_bed(source, tmp_bed, plan, duration_seconds=params.duration_seconds)
-        hits = _hits_document(tmp_bed, plan, params)
-        tmp_hits.parent.mkdir(parents=True, exist_ok=True)
-        tmp_hits.write_text(json.dumps(hits), encoding="utf-8")
-    except RuntimeError:
-        return BuildResponse(
-            outputs={},
-            findings=[
-                _error_finding(
-                    DECODE_CODE,
-                    "The music bed could not be rendered.",
-                    "Check the audio file and ffmpeg, then run the node again.",
-                )
-            ],
-        )
-    out_bed.parent.mkdir(parents=True, exist_ok=True)
-    out_hits.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(tmp_bed), str(out_bed))
-    shutil.move(str(tmp_hits), str(out_hits))
-    log_stderr(
-        "info",
-        "Music build done.",
-        operation="build",
-        beatPeriodSeconds=round(plan.beat_period_seconds, 5),
-        bars=plan.bars,
-        loops=plan.loops,
-    )
-    return BuildResponse(
-        outputs={"bed": str(out_bed), "hits": str(out_hits)}
-    )
+    return _render_and_stamp(source, plan, params, request)
 
 
 def main(argv: list[str] | None = None) -> int:

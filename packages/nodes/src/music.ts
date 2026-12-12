@@ -28,11 +28,19 @@ import { hashFileSha256 } from './internal/media-helpers.js';
  */
 
 /**
- * Memory cap for one music build, in megabytes. The analysis decodes the
- * picked section to mono at 22050 Hz and holds two band-limited copies
- * for the FFT masks (about 0.5 MB per second of section each), and the
- * ffmpeg loop renders one section at a time; 2 GiB covers a long section
- * with headroom under the bridge runner's memory cap.
+ * Memory cap for one music build, in megabytes. The analysis decodes
+ * the picked section to mono float32 at 22050 Hz (about 0.09 MB per
+ * second of section) and the dominant whole-section copies are the
+ * two float64 band-limited signals and their FFTs in the kick/snare
+ * strengths (together under about 1.2 MB per second at peak). The
+ * onset STFT is transformed in fixed blocks, so its transient copies
+ * do not grow with the section, and the beat-period estimate only
+ * collects neighbour diffs inside the longest usable period (a few
+ * megabytes even for ten minutes). At the rates above, 2 GiB covers
+ * a section of more than 25 minutes with headroom for the
+ * interpreter and libraries; an open-ended section longer than that
+ * needs an explicit end inside the cap, not a bigger one by default.
+ * The ffmpeg loop renders one section at a time.
  */
 export const MUSIC_MEMORY_MB = 2048;
 
@@ -57,18 +65,32 @@ const MUSIC_TIMEOUT_MS = 10 * 60_000;
  * Times are seconds here because they cross the bridge edge to the
  * Python tool, which reads them against the source audio; the compiler
  * (task P6.09) converts edit frames to seconds when it wires this kind.
+ * `crossfadeSeconds` is the seam length in the finished bed, so the
+ * tool scales it back into source seconds when it trims the loop tail.
  * `fps` is stamped from the node context rate at execution, so hit
  * frames in `music-hits.json` always match the edit frame rate.
  */
-export const MusicParamsSchema = z.strictObject({
-  sectionStartSeconds: z.number().nonnegative().default(0),
-  sectionEndSeconds: z.number().positive().optional(),
-  durationSeconds: z.number().positive().optional(),
-  beatsPerBar: z.number().int().min(2).max(16).default(4),
-  crossfadeSeconds: z.number().positive().default(0.01),
-  kickThreshold: z.number().min(0).max(1).default(0.3),
-  fps: z.number().positive().default(30),
-});
+export const MusicParamsSchema = z
+  .strictObject({
+    sectionStartSeconds: z.number().nonnegative().default(0),
+    sectionEndSeconds: z.number().positive().optional(),
+    durationSeconds: z.number().positive().optional(),
+    beatsPerBar: z.number().int().min(2).max(16).default(4),
+    crossfadeSeconds: z.number().positive().default(0.01),
+    kickThreshold: z.number().min(0).max(1).default(0.3),
+    fps: z.number().positive().default(30),
+  })
+  // A reversed section is a params error at this boundary (the executor
+  // reports it with issue summaries), not a generic tool failure later.
+  .refine(
+    (params) =>
+      params.sectionEndSeconds === undefined ||
+      params.sectionEndSeconds > params.sectionStartSeconds,
+    {
+      error: 'sectionEndSeconds must be greater than sectionStartSeconds.',
+      path: ['sectionEndSeconds'],
+    },
+  );
 
 /**
  * Parsed params of the `music` node kind.
@@ -85,10 +107,10 @@ export type MusicBridgeRunner = (options: RunBridgeOptions) => Promise<BridgeRes
  * Creates the `music` node kind around one bridge runner.
  *
  * Execution runs the Python `build` operation over the `audio` input,
- * forwards its log lines and findings to the context sinks, throws its
- * first error finding on failure, and stamps the finished bed file
- * (hash, size and provenance) as the `bed` asset and the hits JSON as
- * the `hits` asset.
+ * forwards its log lines and non-error findings to the context sinks,
+ * throws its first error finding on failure, and stamps the finished
+ * bed file (hash, size and provenance) as the `bed` asset and the hits
+ * JSON as the `hits` asset.
  *
  * @param runner - Bridge runner to invoke; defaults to the real runner.
  * @returns The `music` node kind.
@@ -107,6 +129,14 @@ export function createMusicNode(
       memoryMb: MUSIC_MEMORY_MB,
     },
     deterministic: true,
+    /**
+     * Runs past 50 lines on purpose: the node-kind interface is this one
+     * `execute` method, which must validate the input, stamp the context
+     * frame rate, call the bridge, forward findings, and stamp both
+     * assets in one dispatch (the same shape as `align.ts`); splitting
+     * it would only move the wiring checks into helpers that still need
+     * the whole context.
+     */
     async execute(ctx: NodeContext<MusicParams>): Promise<Record<'bed' | 'hits', Asset>> {
       const audio = ctx.inputs.audio;
       if (audio === undefined) {
@@ -151,7 +181,9 @@ export function createMusicNode(
         },
       });
       for (const item of response.findings) {
-        ctx.findings.add(item);
+        if (item.severity !== 'error') {
+          ctx.findings.add(item);
+        }
       }
       if (!response.ok) {
         throwToolFailure(response.findings, 'music', response.stderrTail);
