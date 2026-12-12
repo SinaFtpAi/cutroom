@@ -308,6 +308,49 @@ describe('spring', () => {
     expect(caught.finding.hint).toContain('damping');
   });
 
+  it('stays stable at a low frame rate and returns the exact endpoint', () => {
+    // Regression (P5.01/P5.02 review finding 5): the integrator stepped
+    // once per output frame, so at 12 fps `smooth` and `snappy`
+    // diverged and threw "does not settle" even at the exact endpoint
+    // frame, where the value must be the target. The solver must be
+    // stable at every supported rate, not just 30 fps and up.
+    for (const presetName of ['smooth', 'snappy', 'bouncy', 'heavy'] as const) {
+      expect(
+        spring({ frame: 12, fps: 12, preset: presetName, durationInFrames: 12 }),
+        presetName,
+      ).toBe(1);
+      const midValue = spring({ frame: 6, fps: 12, preset: presetName, durationInFrames: 12 });
+      expect(Number.isFinite(midValue), presetName).toBe(true);
+    }
+    // No divergence means no runaway overshoot at 12 fps either: the
+    // sampled peak stays near the analytic peak for each preset.
+    let smoothPeak = 0;
+    for (let frame = 0; frame <= 48; frame += 1) {
+      smoothPeak = Math.max(smoothPeak, spring({ frame, fps: 12, preset: 'smooth' }));
+    }
+    expect(smoothPeak).toBeLessThanOrEqual(1.001);
+  });
+
+  it('handles critically damped physics and very large frame indices in O(1)', () => {
+    // stiffness 100, mass 1, damping 20 is exactly critically damped
+    // (damping ratio 1): the closed form has a dedicated branch.
+    expect(
+      spring({ frame: 24, fps: 30, stiffness: 100, damping: 20, mass: 1, durationInFrames: 24 }),
+    ).toBe(1);
+    expect(
+      spring({ frame: 12, fps: 30, stiffness: 100, damping: 20, mass: 1, durationInFrames: 24 }),
+    ).toBeGreaterThan(0);
+    // A huge frame index must not allocate or loop per frame: the
+    // undamped spring (which never settles) still answers analytically
+    // with a bounded value.
+    const undamped = spring({ frame: 1_000_000, fps: 30, stiffness: 100, damping: 0, mass: 1 });
+    expect(Number.isFinite(undamped)).toBe(true);
+    expect(undamped).toBeGreaterThanOrEqual(0);
+    expect(undamped).toBeLessThanOrEqual(2);
+    const dampedLate = spring({ frame: 1_000_000, fps: 12, preset: 'smooth' });
+    expect(Math.abs(dampedLate - 1)).toBeLessThanOrEqual(0.005);
+  });
+
   it('throws coded runtime errors carrying their finding (finding 2)', () => {
     const invalid = captureRuntimeError(() => spring({ frame: 1, fps: 30, stiffness: 0 }));
     expect(invalid).toBeInstanceOf(TypeError);

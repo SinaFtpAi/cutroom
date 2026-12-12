@@ -67,6 +67,18 @@
         line-height: 1.55;
         color: #ffffff;
       }
+      /* Bidi isolation for cue-bound and script-written text: an embedded
+         Latin run or number in an override must not reorder against the
+         surrounding Persian text. A <span> element would isolate too, but
+         HyperFrames lint treats <span> as a timeline element that needs a
+         sub-composition, so the equivalent CSS isolation carries it. */
+      [data-var-text],
+      .bar-value,
+      .opt-percent,
+      #donut-chart-center,
+      #progress-bar-percent-text {
+        unicode-bidi: isolate;
+      }
     </style>
   </head>
   <body>
@@ -88,7 +100,7 @@
         <span class="label" dir="rtl" lang="fa" data-var-text="label">نکته کلیدی</span>
         <span class="text" dir="rtl" lang="fa" data-var-text="text"
           >هر ایده خوب، یک بار تمرین واقعی می‌خواهد</span
-        >
+        >>
       </div>
     </div>
     <script>

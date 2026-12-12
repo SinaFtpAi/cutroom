@@ -1,5 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -236,10 +238,11 @@ describe('starter set (P5.11)', () => {
         throw new Error(`expected starter block ${slug} to be discovered`);
       }
       const compositionText = compositionTextOf(block);
-      // `<var>RawValue = window.__CUTROOM__?.vars?.<id>` next to
-      // `<var>Target = finitePercent(<var>RawValue) ?? <fallback>`.
+      // `<var>RawValue = scopedVars.<id> ?? window.__CUTROOM__?.vars?.<id>`
+      // next to `<var>Target = finitePercent(<var>RawValue) ?? <fallback>`:
+      // scoped HyperFrames variables win, cue vars are the fallback.
       const fallbackPattern =
-        /const (\w+)RawValue = window\.__CUTROOM__\?\.vars\?\.(\w+);\s*const \1Target = finitePercent\(\1RawValue\) \?\? ([\d.]+);/g;
+        /const (\w+)RawValue = scopedVars\.(\w+) \?\? window\.__CUTROOM__\?\.vars\?\.\2;\s*const \1Target = finitePercent\(\1RawValue\) \?\? ([\d.]+);/g;
       const matches = [...compositionText.matchAll(fallbackPattern)];
       // The cue-variable mapping and count are pinned in script order,
       // so a renamed or extra fallback line fails here instead of
@@ -261,6 +264,117 @@ describe('starter set (P5.11)', () => {
       }
     }
   });
+
+  it('isolates every starter text binding and script label for bidi', () => {
+    // Regression (finding 8): plain RTL spans let embedded Latin runs
+    // and numbers in a cue override reorder against the surrounding
+    // Persian text. Every data-var-text binding, and every label a
+    // block script writes directly, must be bidi-isolated no matter
+    // what text the cue supplies. The isolation is the CSS
+    // `unicode-bidi: isolate` equivalent of <bdi>: a literal <bdi>
+    // element cannot be used here because HyperFrames lint treats
+    // <bdi> as a timeline element that needs a sub-composition
+    // (nested_structure_needs_subcomposition), which would break the
+    // clean-lint gate. CSS isolation on the bound element itself
+    // survives HyperFrames replacing its text.
+    for (const block of discoverStarterBlocks()) {
+      const compositionText = compositionTextOf(block);
+      const boundTags = [
+        ...compositionText.matchAll(/<([a-zA-Z][\w-]*)[^>]*\bdata-var-text="([^"]+)"/g),
+      ];
+      expect(boundTags.length, block.name).toBeGreaterThan(0);
+      expect(compositionText, block.name).toContain('unicode-bidi: isolate');
+      expect(compositionText, block.name).toMatch(
+        /\[data-var-text\][^{]*\{[^}]*unicode-bidi: isolate/,
+      );
+      // Labels a script writes via textContent (derived numbers) are
+      // isolated too: bar values, poll percents, donut center, and
+      // the progress percent text share the same isolation rule.
+      for (const selector of [
+        '.bar-value',
+        '.opt-percent',
+        '#donut-chart-center',
+        '#progress-bar-percent-text',
+      ]) {
+        expect(compositionText, `${block.name}:${selector}`).toContain(selector);
+      }
+    }
+  });
+
+  it('renders current starter HTML with Persian and mixed-script overrides', () => {
+    // Regression (finding 8): the golden hash pin hashes committed
+    // PNGs, so a rendering change in index.html passes until someone
+    // recaptures. This test renders the current question-card HTML
+    // through the pinned HyperFrames (on a byte-identical copy, so
+    // renderer state never lands in the checkout) with a Persian
+    // override and a mixed Persian/Latin/number override, extracts
+    // the midpoint frame from each render, and requires every frame
+    // to be a real, distinct 1080x1920 image.
+    const sourceDir = join(REPO_ROOT, 'blocks/starter/question-card');
+    const workDir = mkdtempSync(join(tmpdir(), 'cutroom-starter-render-'));
+    try {
+      const blockDir = join(workDir, 'question-card');
+      cpSync(sourceDir, blockDir, {
+        recursive: true,
+        filter: (src) => !src.includes('.hyperframes'),
+      });
+      const renderFrameAtMidpoint = (label: string, variables?: Record<string, string>): Buffer => {
+        const videoFile = join(workDir, `${label}.mp4`);
+        const stillFile = join(workDir, `${label}.png`);
+        execFileSync(
+          'pnpm',
+          [
+            '--filter',
+            '@cutroom/render',
+            'exec',
+            'hyperframes',
+            'render',
+            blockDir,
+            ...(variables === undefined ? [] : ['--variables', JSON.stringify(variables)]),
+            '--output',
+            videoFile,
+            '--quality',
+            'draft',
+          ],
+          { cwd: REPO_ROOT, stdio: 'pipe', timeout: 180_000 },
+        );
+        execFileSync('ffmpeg', ['-y', '-ss', '2.5', '-i', videoFile, '-frames:v', '1', stillFile], {
+          stdio: 'pipe',
+          timeout: 60_000,
+        });
+        return readFileSync(stillFile);
+      };
+      const frames = {
+        default: renderFrameAtMidpoint('default'),
+        persian: renderFrameAtMidpoint('persian', {
+          question: 'تو از کجا شروع می‌کنی که نتیجه بگیری؟',
+          hint: 'در بخش دیدگاه‌ها بنویس',
+        }),
+        mixed: renderFrameAtMidpoint('mixed', {
+          question: 'نتیجه Q4 را کجا دیدی؟',
+          hint: 'عدد ۱۴۰۰ و Q4',
+        }),
+      };
+      const digests = new Map<string, string>();
+      for (const [label, frameBytes] of Object.entries(frames)) {
+        expect(frameBytes.subarray(0, PNG_SIGNATURE.length), label).toEqual(PNG_SIGNATURE);
+        expect(frameBytes.readUInt32BE(16), `${label} width`).toBe(1080);
+        expect(frameBytes.readUInt32BE(20), `${label} height`).toBe(1920);
+        expect(frameBytes.length, label).toBeGreaterThan(4096);
+        expect(new Set(frameBytes).size, label).toBeGreaterThan(100);
+        digests.set(label, createHash('sha256').update(frameBytes).digest('hex'));
+      }
+      expect(digests.get('persian'), 'Persian override changes the render').not.toBe(
+        digests.get('default'),
+      );
+      expect(digests.get('mixed'), 'mixed-script override changes the render').not.toBe(
+        digests.get('default'),
+      );
+      expect(digests.get('mixed')).not.toBe(digests.get('persian'));
+    } finally {
+      rmSync(workDir, { recursive: true, force: true });
+    }
+  }, 300_000);
 
   it('hash-pins a 1080x1920 golden still for every starter block (interim comparator pin)', () => {
     // The interim pin is a known stand-in, not a silent one (finding 5):

@@ -77,6 +77,18 @@
         border-radius: 8px;
         background: #ff5a36;
       }
+      /* Bidi isolation for cue-bound and script-written text: an embedded
+         Latin run or number in an override must not reorder against the
+         surrounding Persian text. A <span> element would isolate too, but
+         HyperFrames lint treats <span> as a timeline element that needs a
+         sub-composition, so the equivalent CSS isolation carries it. */
+      [data-var-text],
+      .bar-value,
+      .opt-percent,
+      #donut-chart-center,
+      #progress-bar-percent-text {
+        unicode-bidi: isolate;
+      }
     </style>
   </head>
   <body>
@@ -96,10 +108,13 @@
         data-track-index="1"
       >
         <span class="row"
-          ><span class="label" dir="rtl" lang="fa" data-var-text="label">پیشرفت دوره</span
-          ><span class="percent-text" dir="rtl" lang="fa" id="progress-bar-percent-text"
+          ><span class="label" dir="rtl" lang="fa" data-var-text="label">پیشرفت دوره</span>><span
+            class="percent-text"
+            dir="rtl"
+            lang="fa"
+            id="progress-bar-percent-text"
             >۷۰٪</span
-          ></span
+          >></span
         >
         <span class="track"
           ><span id="progress-bar-fill" class="fill" style="width: 70%"></span
@@ -165,7 +180,11 @@
       function finitePercent(rawValue) {
         return Number.isFinite(rawValue) ? Math.max(0, Math.min(100, rawValue)) : undefined;
       }
-      const percentRawValue = window.__CUTROOM__?.vars?.percent;
+      // Scoped HyperFrames variables win over the Cutroom cue vars:
+      // the host passes per-mount overrides through getVariables(),
+      // so two mounts of this block can show different numbers.
+      const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
+      const percentRawValue = scopedVars.percent ?? window.__CUTROOM__?.vars?.percent;
       const percentTarget = finitePercent(percentRawValue) ?? 70;
       function applySeek(timeSeconds) {
         applyCardEntrance(timeSeconds);

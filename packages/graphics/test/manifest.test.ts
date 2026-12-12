@@ -346,6 +346,22 @@ describe('extractCompositionVariables', () => {
     expect(extraction.usesDynamicVariables).toBe(false);
   });
 
+  it('does not count locally defined CSS custom properties as cue variables', () => {
+    // A custom property the composition itself defines (in a style rule
+    // or an inline style) and then consumes is local styling, not a cue
+    // binding: HyperFrames only supplies values for manifest variables,
+    // so only the undefined --accent read is a cue-variable use.
+    const extraction = extractCompositionVariables(
+      [
+        '<style>:root { --tone: red; } .a { color: var(--tone); background: var(--accent); }</style>',
+        '<p style="--pad: 4px; margin: var(--pad)">x</p>',
+        '',
+      ].join('\n'),
+    );
+    expect(extraction.uses).toEqual([{ id: 'accent', line: 1 }]);
+    expect(extraction.usesDynamicVariables).toBe(false);
+  });
+
   it('deduplicates repeated uses at the first line', () => {
     const extraction = extractCompositionVariables(
       '<p data-var-text="title">a</p>\n<p data-var-text="title">b</p>\n',
@@ -689,6 +705,73 @@ describe('findNondeterministicCompositionUses', () => {
     expect(uses).toEqual([
       { api: 'Math.random', line: 1 },
       { api: 'Date.now', line: 1 },
+    ]);
+  });
+
+  it('ignores inert text, comments, and strings that merely mention banned APIs', () => {
+    // Regression: the scan used to run over the whole document text, so
+    // prose explaining the ban (or a comment, or a string) flagged a
+    // clean block. Only executable script code counts.
+    const uses = findNondeterministicCompositionUses(
+      [
+        '<p>Never call Math.random or Date.now here; fetch() and setTimeout are banned too.</p>',
+        '<!-- an HTML comment mentioning performance.now() -->',
+        '<script>',
+        'const label = "setTimeout(fetch())";',
+        '// Date.now() in a line comment',
+        '/* Math.random() in a block comment */',
+        "const note = 'new Date()';",
+        'const frame = window.__CUTROOM__.frame;',
+        '</script>',
+        '',
+      ].join('\n'),
+    );
+    expect(uses).toEqual([]);
+  });
+
+  it('flags network and timer calls in executable script code at their lines', () => {
+    const uses = findNondeterministicCompositionUses(
+      [
+        '<script>', // line 1
+        "const response = fetch('/api/items');", // line 2
+        'setTimeout(tick, 16);', // line 3
+        'const retry = window.setInterval(tick, 250);', // line 4
+        'const socket = new WebSocket(url);', // line 5
+        '</script>',
+        '',
+      ].join('\n'),
+    );
+    expect(uses).toEqual([
+      { api: 'fetch', line: 2 },
+      { api: 'setTimeout', line: 3 },
+      { api: 'setInterval', line: 4 },
+      { api: 'WebSocket', line: 5 },
+    ]);
+  });
+
+  it('scans template interpolations and referenced scripts, not literal text', () => {
+    const inlineUses = findNondeterministicCompositionUses(
+      [
+        '<script>',
+        'const text = `setTimeout is banned ${fetch("/api")}`;',
+        'const pattern = /fetch\\(setTimeout/;',
+        'const share = total / count; fetch("/after");',
+        '</script>',
+        '',
+      ].join('\n'),
+    );
+    // The template literal text and the regex literal merely mention the
+    // APIs; the interpolation and the call after a division are code.
+    expect(inlineUses).toEqual([
+      { api: 'fetch', line: 2 },
+      { api: 'fetch', line: 4 },
+    ]);
+    const referencedUses = findNondeterministicCompositionUses(
+      '<script src="motion.js"></script>\n',
+      [{ file: '/blocks/series/counter/motion.js', text: 'const frame = 1;\nfetch("/api");\n' }],
+    );
+    expect(referencedUses).toEqual([
+      { api: 'fetch', line: 2, file: '/blocks/series/counter/motion.js' },
     ]);
   });
 });

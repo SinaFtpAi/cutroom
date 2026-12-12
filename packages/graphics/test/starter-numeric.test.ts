@@ -208,6 +208,93 @@ describe('starter numeric labels and fallbacks (P5.11)', () => {
     expect(statHarness.elementsById.get('stat-counter-value')?.textContent).toBe('۱۴۰۰');
   });
 
+  it('reads numeric targets from scoped HyperFrames variables, not cue vars', () => {
+    // Regression (finding 3): the five numeric starters read their
+    // targets from window.__CUTROOM__.vars at load, so per-mount
+    // HyperFrames overrides (getVariables()) were silently ignored.
+    // Two mounts with different scoped values must settle on their
+    // own scoped numbers even when the cue vars disagree, in every
+    // numeric block.
+    const blocks = discoverStarterBlocks();
+    const mounts: {
+      slug: string;
+      scoped: Readonly<Record<string, unknown>>;
+      fillId: string;
+      expected: string;
+      donut?: boolean;
+    }[] = [
+      {
+        slug: 'progress-bar',
+        scoped: { percent: 20 },
+        fillId: 'progress-bar-fill',
+        expected: '20%',
+      },
+      {
+        slug: 'progress-bar',
+        scoped: { percent: 80 },
+        fillId: 'progress-bar-fill',
+        expected: '80%',
+      },
+      {
+        slug: 'donut-chart',
+        scoped: { percent: 25 },
+        fillId: 'donut-chart-ring',
+        expected: '25%',
+        donut: true,
+      },
+      {
+        slug: 'poll-card',
+        scoped: { percent1: 10, percent2: 90 },
+        fillId: 'poll-card-fill-1',
+        expected: '10%',
+      },
+      {
+        slug: 'poll-card',
+        scoped: { percent1: 10, percent2: 90 },
+        fillId: 'poll-card-fill-2',
+        expected: '90%',
+      },
+      {
+        slug: 'bar-chart',
+        scoped: { value1: 15, value2: 25, value3: 35 },
+        fillId: 'bar-chart-fill-1',
+        expected: '15%',
+      },
+      {
+        slug: 'bar-chart',
+        scoped: { value1: 15, value2: 25, value3: 35 },
+        fillId: 'bar-chart-fill-3',
+        expected: '35%',
+      },
+      {
+        slug: 'stat-counter',
+        scoped: { percent: 30 },
+        fillId: 'stat-counter-fill',
+        expected: '30%',
+      },
+    ];
+    for (const mount of mounts) {
+      const block = starterBlockBySlug(blocks, mount.slug);
+      // Cue vars deliberately disagree with every scoped value.
+      const cueVars: Record<string, unknown> = {};
+      for (const key of Object.keys(mount.scoped)) {
+        cueVars[key] = 99;
+      }
+      const harness = loadBlockTimeline(block, cueVars, new Set<string>(), mount.scoped);
+      harness.timeline.seek(harness.timeline.duration());
+      const shown = mount.donut
+        ? harness.elementsById.get(mount.fillId)?.style.background
+        : harness.elementsById.get(mount.fillId)?.style.width;
+      expect(shown, `${block.name}:${mount.fillId}`).toContain(mount.expected);
+    }
+    // With no scoped override the cue vars still apply (the fallback
+    // chain), so hosts that only set __CUTROOM__.vars keep working.
+    const progressBlock = starterBlockBySlug(blocks, 'progress-bar');
+    const fallbackHarness = loadBlockTimeline(progressBlock, { percent: 55 });
+    fallbackHarness.timeline.seek(fallbackHarness.timeline.duration());
+    expect(fallbackHarness.elementsById.get('progress-bar-fill')?.style.width).toBe('55%');
+  });
+
   it('guards non-finite numbers and missing elements on seek', () => {
     const blocks = discoverStarterBlocks();
     const barBlock = starterBlockBySlug(blocks, 'bar-chart');

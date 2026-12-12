@@ -545,6 +545,41 @@ describe('hyperframes process wrappers', () => {
     }
   }, 15_000);
 
+  it('caps the hyperframes child memory and preserves the memory finding', async () => {
+    // Regression (finding 9): the HyperFrames subprocess ran with no
+    // memory cap, so the child and its descendants could exhaust
+    // machine memory before the timeout fired. The runner must wrap
+    // the child in Cutroom's capped command (here forced to prlimit
+    // so the wrapper is observable) and map a cap kill onto the
+    // typed memory finding, while the timeout path above keeps its
+    // own CR-E2002 mapping.
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      writeCounterBlock(fixtureDir);
+      const capEvidenceFile = join(fixtureDir, 'cap-limits.txt');
+      const context = contextWithFakePnpm(
+        fixtureDir,
+        `grep 'Max address space' /proc/self/limits > ${capEvidenceFile}\npython3 -c "bytearray(512 * 1024 * 1024)"`,
+      );
+      const runner = createHyperframesLintRunner(context, {
+        memoryMb: 64,
+        memoryCapProbes: {
+          systemdRunScopeWorks: () => Promise.resolve(false),
+          prlimitWorks: () => Promise.resolve(true),
+        },
+      });
+      const outcome = await blocksLintCommand(context, runner);
+      const memoryFinding = outcome.findings.find((item) => item.code === 'CR-E9101');
+      expect(memoryFinding?.message).toContain('memory cap');
+      expect(readTextFile(capEvidenceFile)).toMatch(
+        /Max address space\s+67108864\s+67108864\s+bytes/,
+      );
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  }, 15_000);
+
   it('reports non-JSON hyperframes output as a runner failure', async () => {
     const fixtureDir = makeTempDir();
     try {

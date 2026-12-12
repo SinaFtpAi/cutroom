@@ -93,6 +93,18 @@
         font-weight: 700;
         color: #111827;
       }
+      /* Bidi isolation for cue-bound and script-written text: an embedded
+         Latin run or number in an override must not reorder against the
+         surrounding Persian text. A <span> element would isolate too, but
+         HyperFrames lint treats <span> as a timeline element that needs a
+         sub-composition, so the equivalent CSS isolation carries it. */
+      [data-var-text],
+      .bar-value,
+      .opt-percent,
+      #donut-chart-center,
+      #progress-bar-percent-text {
+        unicode-bidi: isolate;
+      }
     </style>
   </head>
   <body>
@@ -113,20 +125,20 @@
       >
         <span class="title" dir="rtl" lang="fa" data-var-text="title">رشد فروش ماهانه</span>
         <span class="bar-row"
-          ><span class="bar-label" dir="rtl" lang="fa" data-var-text="label1">فروردین</span
-          ><span class="track"
+          ><span class="bar-label" dir="rtl" lang="fa" data-var-text="label1">فروردین</span>><span
+            class="track"
             ><span id="bar-chart-fill-1" class="fill" style="width: 40%"></span></span
           ><span id="bar-chart-value-1" class="bar-value" dir="rtl" lang="fa">۴۰</span></span
         >
         <span class="bar-row"
-          ><span class="bar-label" dir="rtl" lang="fa" data-var-text="label2">اردیبهشت</span
-          ><span class="track"
+          ><span class="bar-label" dir="rtl" lang="fa" data-var-text="label2">اردیبهشت</span>><span
+            class="track"
             ><span id="bar-chart-fill-2" class="fill" style="width: 75%"></span></span
           ><span id="bar-chart-value-2" class="bar-value" dir="rtl" lang="fa">۷۵</span></span
         >
         <span class="bar-row"
-          ><span class="bar-label" dir="rtl" lang="fa" data-var-text="label3">خرداد</span
-          ><span class="track"
+          ><span class="bar-label" dir="rtl" lang="fa" data-var-text="label3">خرداد</span>><span
+            class="track"
             ><span id="bar-chart-fill-3" class="fill fill-accent" style="width: 100%"></span></span
           ><span id="bar-chart-value-3" class="bar-value" dir="rtl" lang="fa">۱۰۰</span></span
         >
@@ -191,11 +203,15 @@
       function finitePercent(rawValue) {
         return Number.isFinite(rawValue) ? Math.max(0, Math.min(100, rawValue)) : undefined;
       }
-      const value1RawValue = window.__CUTROOM__?.vars?.value1;
+      // Scoped HyperFrames variables win over the Cutroom cue vars:
+      // the host passes per-mount overrides through getVariables(),
+      // so two mounts of this block can show different numbers.
+      const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
+      const value1RawValue = scopedVars.value1 ?? window.__CUTROOM__?.vars?.value1;
       const value1Target = finitePercent(value1RawValue) ?? 40;
-      const value2RawValue = window.__CUTROOM__?.vars?.value2;
+      const value2RawValue = scopedVars.value2 ?? window.__CUTROOM__?.vars?.value2;
       const value2Target = finitePercent(value2RawValue) ?? 75;
-      const value3RawValue = window.__CUTROOM__?.vars?.value3;
+      const value3RawValue = scopedVars.value3 ?? window.__CUTROOM__?.vars?.value3;
       const value3Target = finitePercent(value3RawValue) ?? 100;
       function applySeek(timeSeconds) {
         applyCardEntrance(timeSeconds);

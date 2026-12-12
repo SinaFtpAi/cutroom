@@ -16,6 +16,8 @@ import type {
   RegistryAdder,
   RegistryAddOutcome,
 } from '@cutroom/graphics';
+import { buildCappedCommand, detectMemoryCapKind, isOutOfMemoryOutcome } from '@cutroom/media';
+import type { MemoryCapProbes } from '@cutroom/media';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { sortFindings } from '../render.js';
@@ -47,6 +49,14 @@ import type { LoadedWorkspace } from './preset.js';
 const HYPERFRAMES_LINT_TIMEOUT_MS = 120_000;
 /** Milliseconds one `hyperframes add` may take (it uses the network). */
 const HYPERFRAMES_ADD_TIMEOUT_MS = 180_000;
+/**
+ * Memory cap in megabytes for every HyperFrames child (lint and
+ * add): without it the child and its descendants can exhaust machine
+ * memory long before the wall-clock timeout fires (finding 9). The
+ * cap is applied through the media package's capped command builder
+ * (systemd-run scope when available, else prlimit).
+ */
+const HYPERFRAMES_MEMORY_MB = 2048;
 /** Milliseconds between SIGTERM and SIGKILL once a HyperFrames child is stopped. */
 const CHILD_KILL_GRACE_MS = 5_000;
 /** Stdout bytes kept from a HyperFrames child; the rest is drained, not buffered. */
@@ -68,6 +78,17 @@ const MAX_STDERR_BUFFER_CHARS = 64 * 1024;
 export interface HyperframesRunnerOptions {
   /** Milliseconds one HyperFrames child may run before it is stopped. */
   timeoutMs?: number;
+  /**
+   * Memory cap in megabytes for the HyperFrames child and its
+   * descendants; defaults to {@link HYPERFRAMES_MEMORY_MB}. Tests
+   * pass a tiny cap to prove the capped runner is used.
+   */
+  memoryMb?: number;
+  /**
+   * Memory-cap mechanism probes forwarded to the media detector;
+   * tests force `prlimit` so the wrapping is observable offline.
+   */
+  memoryCapProbes?: MemoryCapProbes;
 }
 
 /**
@@ -343,10 +364,12 @@ interface CapturedChild {
   stdout: string;
   /** Last stderr lines, oldest first. */
   stderrTail: readonly string[];
-  /** Why the child could not run (spawn error, timeout, or abort). */
+  /** Why the child could not run (spawn error, timeout, abort, or cap). */
   failureDetail?: string;
   /** True when the child was stopped by the wall-clock timeout. */
   timedOut: boolean;
+  /** True when the child died of its memory cap (typed CR-E9101). */
+  memoryExceeded: boolean;
 }
 
 /**
@@ -359,9 +382,12 @@ interface CapturedChild {
  * HyperFrames grandchild included), stdout is capped at
  * {@link MAX_STDOUT_BYTES} with the rest drained, and stderr keeps
  * only its last {@link STDERR_TAIL_LINES} lines through a bounded
- * partial-line buffer. Direct `spawn` stays justified because
+ * partial-line buffer. The child runs under the media package's
+ * memory cap (see {@link runCappedChildCapture}); direct `spawn`
+ * stays justified for the capture lifecycle itself because
  * `hyperframes lint --json` reports findings on stdout while exiting
- * non-zero, which the media runner drops (see {@link CapturedChild}).
+ * non-zero, which the media runner's throw-on-failure drops (see
+ * {@link CapturedChild}).
  *
  * Size reason (quality section 1): this stays one function because
  * spawn, timeout, abort, capture caps, and settlement are one
@@ -382,8 +408,52 @@ function runChildCapture(
     env: Record<string, string>;
     signal?: AbortSignal;
     timeoutMs: number;
+    memoryMb: number;
+    memoryCapProbes?: MemoryCapProbes;
   },
 ): Promise<CapturedChild> {
+  return runCappedChildCapture(executable, args, options);
+}
+
+/**
+ * Runs one command under the media package's memory cap, capturing
+ * stdout on every exit path (see {@link runChildCapture} for the
+ * capture lifecycle). The cap kind is detected once per process by
+ * the media detector; when no mechanism works the run refuses
+ * before spawning instead of running the child uncapped, mirroring
+ * the media runner. A child that dies of its cap settles with
+ * {@link CapturedChild.memoryExceeded} set, which callers map onto
+ * the typed CR-E9101 finding while timeouts keep CR-E2002.
+ *
+ * @param executable - Original executable name or path.
+ * @param args - Arguments without the executable.
+ * @param options - Working directory, environment, signal, timeout, and cap.
+ * @returns The captured outcome; failures are data, never throws.
+ */
+async function runCappedChildCapture(
+  executable: string,
+  args: readonly string[],
+  options: {
+    cwd: string;
+    env: Record<string, string>;
+    signal?: AbortSignal;
+    timeoutMs: number;
+    memoryMb: number;
+    memoryCapProbes?: MemoryCapProbes;
+  },
+): Promise<CapturedChild> {
+  const capKind = await detectMemoryCapKind(options.memoryCapProbes ?? {});
+  if (capKind === 'none') {
+    return {
+      exitCode: null,
+      stdout: '',
+      stderrTail: [],
+      timedOut: false,
+      memoryExceeded: false,
+      failureDetail: `no memory cap mechanism is available for the requested ${String(options.memoryMb)} MB cap: ${executable}`,
+    };
+  }
+  const capped = buildCappedCommand(executable, [...args], options.memoryMb, capKind);
   return new Promise<CapturedChild>((resolveCapture) => {
     let settled = false;
     let failureDetail: string | undefined;
@@ -397,7 +467,9 @@ function runChildCapture(
     // The child leads its own process group so a timeout signals the
     // whole tree: `pnpm exec` is only a wrapper around the real
     // HyperFrames grandchild, and killing pnpm alone would orphan it.
-    const child = spawn(executable, [...args], {
+    // The spawned command is the capped wrapper (systemd-run scope
+    // or prlimit), so the cap covers the whole tree as well.
+    const child = spawn(capped.executable, capped.args, {
       cwd: options.cwd,
       env: options.env,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -467,7 +539,7 @@ function runChildCapture(
      *
      * @param exitCode - Child exit code, or null for signal death.
      */
-    const settle = (exitCode: number | null): void => {
+    const settle = (exitCode: number | null, closeSignal: string | null = null): void => {
       if (settled) {
         return;
       }
@@ -481,11 +553,23 @@ function runChildCapture(
         stderrTail.push(stderrBuffer);
         stderrBuffer = '';
       }
+      // A cap kill (SIGKILL/OOM under the wrapper, exit 137 through a
+      // shell, or an allocation failure on stderr) is its own typed
+      // outcome, distinct from both timeout and abort; the timeout
+      // path already recorded its reason, so it wins when both fired.
+      const memoryExceeded =
+        !timedOut &&
+        failureDetail === undefined &&
+        isOutOfMemoryOutcome({ exitCode, signal: closeSignal, stderrTail: [...stderrTail] });
+      if (memoryExceeded) {
+        failureDetail = `${executable} exceeded its ${String(options.memoryMb)} MB memory cap`;
+      }
       resolveCapture({
         exitCode,
         stdout: Buffer.concat(stdoutChunks).toString('utf8'),
         stderrTail: [...stderrTail],
         timedOut,
+        memoryExceeded,
         ...(failureDetail !== undefined ? { failureDetail } : {}),
       });
     };
@@ -524,8 +608,8 @@ function runChildCapture(
       noteFailure(`could not start ${executable}: ${error.message}`);
       settle(null);
     });
-    child.on('close', (exitCode: number | null) => {
-      settle(exitCode);
+    child.on('close', (exitCode: number | null, closeSignal: string | null) => {
+      settle(exitCode, closeSignal);
     });
   });
 }
@@ -587,6 +671,10 @@ export function createHyperframesLintRunner(
         cwd: context.repoRoot,
         env: childEnv(context),
         timeoutMs: options.timeoutMs ?? HYPERFRAMES_LINT_TIMEOUT_MS,
+        memoryMb: options.memoryMb ?? HYPERFRAMES_MEMORY_MB,
+        ...(options.memoryCapProbes !== undefined
+          ? { memoryCapProbes: options.memoryCapProbes }
+          : {}),
         ...(context.signal !== undefined ? { signal: context.signal } : {}),
       },
     );
@@ -595,6 +683,7 @@ export function createHyperframesLintRunner(
         status: 'failed',
         detail: captured.failureDetail,
         ...(captured.timedOut ? { timedOut: true } : {}),
+        ...(captured.memoryExceeded ? { memoryExceeded: true } : {}),
       };
     }
     const jsonStart = captured.stdout.indexOf('{');
@@ -780,6 +869,10 @@ export function createRegistryAdder(
         cwd: context.repoRoot,
         env: childEnv(context),
         timeoutMs: options.timeoutMs ?? HYPERFRAMES_ADD_TIMEOUT_MS,
+        memoryMb: options.memoryMb ?? HYPERFRAMES_MEMORY_MB,
+        ...(options.memoryCapProbes !== undefined
+          ? { memoryCapProbes: options.memoryCapProbes }
+          : {}),
         ...(context.signal !== undefined ? { signal: context.signal } : {}),
       },
     );
@@ -788,6 +881,7 @@ export function createRegistryAdder(
         status: 'failed',
         detail: captured.failureDetail,
         ...(captured.timedOut ? { timedOut: true } : {}),
+        ...(captured.memoryExceeded ? { memoryExceeded: true } : {}),
       };
     }
     if (captured.exitCode !== 0) {

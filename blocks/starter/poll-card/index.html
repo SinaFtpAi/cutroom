@@ -89,6 +89,18 @@
       .fill-accent {
         background: #ff5a36;
       }
+      /* Bidi isolation for cue-bound and script-written text: an embedded
+         Latin run or number in an override must not reorder against the
+         surrounding Persian text. A <span> element would isolate too, but
+         HyperFrames lint treats <span> as a timeline element that needs a
+         sub-composition, so the equivalent CSS isolation carries it. */
+      [data-var-text],
+      .bar-value,
+      .opt-percent,
+      #donut-chart-center,
+      #progress-bar-percent-text {
+        unicode-bidi: isolate;
+      }
     </style>
   </head>
   <body>
@@ -112,14 +124,14 @@
         >
         <span class="opt-row"
           ><span class="opt-label" dir="rtl" lang="fa" data-var-text="option1">تمرین روزانه</span
-          ><span class="opt-percent" dir="rtl" lang="fa" id="poll-card-percent-1">۶۵٪</span></span
+          >><span class="opt-percent" dir="rtl" lang="fa" id="poll-card-percent-1">۶۵٪</span></span
         >
         <span class="track"
           ><span id="poll-card-fill-1" class="fill" style="width: 65%"></span
         ></span>
         <span class="opt-row"
           ><span class="opt-label" dir="rtl" lang="fa" data-var-text="option2">تمرین هفتگی</span
-          ><span class="opt-percent" dir="rtl" lang="fa" id="poll-card-percent-2">۳۵٪</span></span
+          >><span class="opt-percent" dir="rtl" lang="fa" id="poll-card-percent-2">۳۵٪</span></span
         >
         <span class="track"
           ><span id="poll-card-fill-2" class="fill fill-accent" style="width: 35%"></span
@@ -185,9 +197,13 @@
       function finitePercent(rawValue) {
         return Number.isFinite(rawValue) ? Math.max(0, Math.min(100, rawValue)) : undefined;
       }
-      const percent1RawValue = window.__CUTROOM__?.vars?.percent1;
+      // Scoped HyperFrames variables win over the Cutroom cue vars:
+      // the host passes per-mount overrides through getVariables(),
+      // so two mounts of this block can show different numbers.
+      const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
+      const percent1RawValue = scopedVars.percent1 ?? window.__CUTROOM__?.vars?.percent1;
       const percent1Target = finitePercent(percent1RawValue) ?? 65;
-      const percent2RawValue = window.__CUTROOM__?.vars?.percent2;
+      const percent2RawValue = scopedVars.percent2 ?? window.__CUTROOM__?.vars?.percent2;
       const percent2Target = finitePercent(percent2RawValue) ?? 35;
       function applySeek(timeSeconds) {
         applyCardEntrance(timeSeconds);
