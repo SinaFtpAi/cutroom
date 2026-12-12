@@ -53,7 +53,7 @@ from music.grid import (
     plan_loop,
     resolve_period_multiple,
 )
-from music.kicks import beat_strengths
+from music.kicks import beat_strengths, kick_strengths
 from music.loop import render_bed
 
 __all__ = [
@@ -403,20 +403,21 @@ def _hits_document(
     # when the quotient lands just below it.
     beat_count = plan.bars * params.beats_per_bar
     beat_times = [beat * plan.beat_period_seconds for beat in range(beat_count)]
-    kick_strengths, _snare = beat_strengths(
-        samples, ANALYSIS_SAMPLE_RATE, beat_times
-    )
-    top = float(np.max(kick_strengths)) if len(kick_strengths) else 0.0
+    # Kick-only path: measuring the finished bed reads no snare array,
+    # so it must not pay for the snare bandpass of the whole bed either.
+    kick_values = kick_strengths(samples, ANALYSIS_SAMPLE_RATE, beat_times)
+    top = float(np.max(kick_values)) if len(kick_values) else 0.0
     kicks: list[list[float]] = []
-    for index, strength in enumerate(kick_strengths):
+    for index, strength in enumerate(kick_values):
         relative = float(strength) / top if top > 0 else 0.0
         if relative > params.kick_threshold:
             frame = round(beat_times[index] * params.fps)
             kicks.append([frame, round(relative, 2)])
+    # The period is carried once, as ``beat_s`` (the kit music-hits
+    # field name); no second alias is written for it to drift from.
     return {
         "kicks": kicks,
         "beat_s": round(plan.beat_period_seconds, 5),
-        "period_s": round(plan.beat_period_seconds, 5),
         "bpm": round(60.0 / plan.beat_period_seconds, 3),
         "beats_per_bar": params.beats_per_bar,
         "fps": params.fps,

@@ -282,6 +282,9 @@ def test_build_handler_writes_bed_and_hits_on_the_measured_grid(tmp_path: Path) 
     hits = json.loads(hits_path.read_text(encoding="utf-8"))
     # Unstretched target: 3 bars of 4 beats at the source period.
     assert hits["beat_s"] == pytest.approx(PERIOD, abs=0.001)
+    # The kit hits format carries the period only as ``beat_s``; a second
+    # alias under another name could drift from it, so it stays absent.
+    assert "period_s" not in hits
     kick_frames = [row[0] for row in hits["kicks"]]
     # Bed bar one starts at frame 0; kicks sit on every downbeat of 3 bars.
     expected_frames = [round(beat * PERIOD * 30) for beat in (0, 4, 8)]

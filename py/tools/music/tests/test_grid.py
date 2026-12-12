@@ -172,6 +172,34 @@ def test_choose_bar_offset_reads_half_time_snares_in_eight_beat_bars() -> None:
     assert choose_bar_offset(kick, snare, beats_per_bar=8) == 0
 
 
+def test_choose_bar_offset_never_treats_the_downbeat_as_backbeat_in_three() -> None:
+    """3/4 backbeat is beat 2 only: snares on beats 0, 3, 6 put bar one at 2.
+
+    Kicks are uniform so only the snare term can decide. The old
+    fallback ``{0, 2}`` credited the downbeat itself as a backbeat and
+    picked offset 0; the intended 3/4 backbeat ``{1}`` picks 2.
+    """
+    kick = [1.0] * 12
+    snare = [1.0, 0.0, 0.0] * 4
+
+    assert choose_bar_offset(kick, snare, beats_per_bar=3) == 2
+
+
+def test_choose_bar_offset_reads_backbeats_two_and_four_in_six() -> None:
+    """6/4 backbeat is beats 2 and 4 (positions 1 and 3), as in 4/4.
+
+    Kicks are uniform so only the snare term can decide: snares on
+    positions 1 and 3 of bars starting at beat 4 must pick offset 4,
+    where the old fallback ``{2, 5}`` credited the wrong positions.
+    """
+    snare = [0.0] * 18
+    for beat in range(18):
+        if (beat - 4) % 6 in (1, 3):
+            snare[beat] = 1.0
+
+    assert choose_bar_offset([1.0] * 18, snare, beats_per_bar=6) == 4
+
+
 def test_choose_bar_offset_falls_back_to_kick_alone_without_snare() -> None:
     """With no snare band at all, the strongest periodic kick still marks one."""
     kick = [1.0, 0.1, 0.1, 0.1, 1.0, 0.1, 0.1, 0.1]

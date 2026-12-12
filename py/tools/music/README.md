@@ -12,7 +12,8 @@ request JSON on stdin, with the source track as the `audio` input, and
 writes one response JSON on stdout. The outputs in the response are
 `bed` (`bed.wav`, the looped bed at 48 kHz stereo float) and `hits`
 (`music-hits.json`: kick frames and strengths, the stretched beat
-period, section bounds, speed, bars and loops).
+period as `beat_s` (the kit hits field name; no alias is written),
+section bounds, speed, bars and loops).
 
 The tool decodes the picked section, fits a robust onset line (never a
 tempo guess), resolves subdivisions and half-beat phase from kick and

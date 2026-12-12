@@ -450,10 +450,15 @@ def choose_bar_offset(
 
     Each candidate offset scores twice the mean kick strength on its
     downbeats plus the mean snare strength on the backbeat positions.
-    In 4/4 the backbeat is beats 1 and 3; in a multi-bar span of 8 or
-    more beats the kit's half-time trap feel puts the snare on beat 2
-    of each 4-beat group (reel 06: snare at bar positions 2 and 6 of
-    its 8-beat bars, measured). With no snare energy the kick term
+    The backbeat positions depend on the meter. In 4/4 they are beats
+    1 and 3 (zero-indexed positions 1 and 3). In a multi-bar span of 8
+    or more beats that is a multiple of 4, the kit's half-time trap
+    feel puts the snare on beat 2 of each 4-beat group instead (reel
+    06: snare at bar positions 2 and 6 of its 8-beat bars, measured).
+    Every other meter (2, 3, and 5 to 7, 9 to 15 beats per bar) keeps
+    the 4/4 beats 2 and 4 where the bar holds them: position 1 only in
+    2/4 and 3/4 (the waltz backbeat, never the downbeat itself), and
+    positions 1 and 3 from 5/4 up. With no snare energy the kick term
     alone marks bar one, which is how a kick-only section still loops
     on its downbeat.
 
@@ -478,7 +483,10 @@ def choose_bar_offset(
     elif beats_per_bar >= 8 and beats_per_bar % 4 == 0:
         backbeat_positions = {position for position in range(2, beats_per_bar, 4)}
     else:
-        backbeat_positions = {beats_per_bar // 2 - 1, beats_per_bar - 1}
+        # Other meters keep the 4/4 backbeat beats (positions 1 and 3)
+        # where the bar holds them, so 2/4 and 3/4 credit beat 2 only
+        # and never the downbeat as its own backbeat.
+        backbeat_positions = {position for position in (1, 3) if position < beats_per_bar}
     best_offset = 0
     best_score = -1.0
     for offset in range(beats_per_bar):

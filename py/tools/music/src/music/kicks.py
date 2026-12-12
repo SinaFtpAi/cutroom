@@ -21,6 +21,7 @@ __all__ = [
     "STRENGTH_WINDOW_SECONDS",
     "bandpass",
     "beat_strengths",
+    "kick_strengths",
 ]
 
 KICK_LOW_HZ: Final = 20.0
@@ -60,22 +61,84 @@ def bandpass(
 
 
 def _window_rms(signal: NDArray[np.float64], start_sample: int, window_samples: int) -> float:
-    """RMS energy of one signal window, 0 when the window is empty.
+    """RMS energy of one signal window, 0 when the window holds no sample.
+
+    The window is intersected with the signal bounds before slicing: a
+    fitted phase can land a beat slightly before sample 0, and slicing
+    at that negative start directly would wrap to the tail samples on
+    a short signal (Python negative indexing) instead of measuring the
+    head. A window ending at or before sample 0 holds nothing.
 
     Args:
         signal: Band-limited mono signal.
-        start_sample: First sample of the window.
+        start_sample: First sample of the window; may be negative.
         window_samples: Window length in samples.
 
     Returns:
-        Root-mean-square value of the window.
+        Root-mean-square value of the in-signal part of the window.
     """
-    if start_sample >= len(signal) or window_samples <= 0:
+    if window_samples <= 0:
         return 0.0
-    segment = signal[start_sample : start_sample + window_samples]
+    end_sample = start_sample + window_samples
+    if end_sample <= 0 or start_sample >= len(signal):
+        return 0.0
+    segment = signal[max(start_sample, 0) : end_sample]
     if len(segment) == 0:
         return 0.0
     return float(np.sqrt(np.mean(segment**2)))
+
+
+def _band_strengths(
+    samples: NDArray[np.float32],
+    sample_rate: int,
+    beat_times: list[float],
+    *,
+    low_hz: float,
+    high_hz: float,
+) -> NDArray[np.float64]:
+    """RMS strengths of one band in the 80 ms after each beat.
+
+    Args:
+        samples: Mono float samples of the section being measured.
+        sample_rate: Samples per second.
+        beat_times: Beat times in seconds on the same timeline.
+        low_hz: Lowest kept frequency in Hz (inclusive).
+        high_hz: Highest kept frequency in Hz (inclusive).
+
+    Returns:
+        One strength per beat time, aligned with ``beat_times``.
+    """
+    band = bandpass(samples, sample_rate, low_hz=low_hz, high_hz=high_hz)
+    window_samples = int(STRENGTH_WINDOW_SECONDS * sample_rate)
+    strengths = np.zeros(len(beat_times), dtype=np.float64)
+    for index, beat_time in enumerate(beat_times):
+        start_sample = round(beat_time * sample_rate)
+        strengths[index] = _window_rms(band, start_sample, window_samples)
+    return strengths
+
+
+def kick_strengths(
+    samples: NDArray[np.float32], sample_rate: int, beat_times: list[float]
+) -> NDArray[np.float64]:
+    """Kick (under 120 Hz) strengths measured at each beat.
+
+    The kick-only path for callers that discard the snare array (the
+    finished-bed hits measurement): each whole-section FFT bandpass
+    costs a full transform of the section, so measuring kicks must
+    not pay for a snare transform nobody reads.
+
+    Args:
+        samples: Mono float samples of the section being measured.
+        sample_rate: Samples per second.
+        beat_times: Beat times in seconds on the same timeline.
+
+    Returns:
+        Kick-band RMS in the 80 ms after each beat, aligned with
+        ``beat_times`` (the first array of `beat_strengths`).
+    """
+    return _band_strengths(
+        samples, sample_rate, beat_times, low_hz=KICK_LOW_HZ, high_hz=KICK_HIGH_HZ
+    )
 
 
 def beat_strengths(
@@ -92,15 +155,10 @@ def beat_strengths(
         Two arrays aligned with ``beat_times``: kick-band RMS and
         snare-band RMS in the 80 ms after each beat.
     """
-    kick_band = bandpass(samples, sample_rate, low_hz=KICK_LOW_HZ, high_hz=KICK_HIGH_HZ)
-    snare_band = bandpass(
-        samples, sample_rate, low_hz=SNARE_LOW_HZ, high_hz=SNARE_HIGH_HZ
+    kick_values = _band_strengths(
+        samples, sample_rate, beat_times, low_hz=KICK_LOW_HZ, high_hz=KICK_HIGH_HZ
     )
-    window_samples = int(STRENGTH_WINDOW_SECONDS * sample_rate)
-    kick_strengths = np.zeros(len(beat_times), dtype=np.float64)
-    snare_strengths = np.zeros(len(beat_times), dtype=np.float64)
-    for index, beat_time in enumerate(beat_times):
-        start_sample = round(beat_time * sample_rate)
-        kick_strengths[index] = _window_rms(kick_band, start_sample, window_samples)
-        snare_strengths[index] = _window_rms(snare_band, start_sample, window_samples)
-    return kick_strengths, snare_strengths
+    snare_values = _band_strengths(
+        samples, sample_rate, beat_times, low_hz=SNARE_LOW_HZ, high_hz=SNARE_HIGH_HZ
+    )
+    return kick_values, snare_values

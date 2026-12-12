@@ -61,7 +61,6 @@ const BEATS_PER_BAR = 8;
 const MusicHitsSchema = z.strictObject({
   kicks: z.array(z.tuple([z.number(), z.number()])),
   beat_s: z.number(),
-  period_s: z.number(),
   bpm: z.number(),
   beats_per_bar: z.number(),
   fps: z.number(),
@@ -159,7 +158,6 @@ describe('music node on the reel 06 track (@real)', () => {
 
       // The Done-when bound: beat period within 1 ms of the recorded fit.
       expect(Math.abs(hits.beat_s - RECORDED_PERIOD_SECONDS)).toBeLessThanOrEqual(0.001);
-      expect(Math.abs(hits.period_s - RECORDED_PERIOD_SECONDS)).toBeLessThanOrEqual(0.001);
       expect(hits.beats_per_bar).toBe(BEATS_PER_BAR);
       expect(hits.bars).toBeGreaterThanOrEqual(4);
 
@@ -224,7 +222,6 @@ describe('music node on the reel 06 track (@real)', () => {
       expect(Math.abs(hits.speed - expectedSpeed)).toBeLessThanOrEqual(0.005);
       const stretchedPeriod = RECORDED_PERIOD_SECONDS / hits.speed;
       expect(Math.abs(hits.beat_s - stretchedPeriod)).toBeLessThanOrEqual(0.001);
-      expect(Math.abs(hits.period_s - stretchedPeriod)).toBeLessThanOrEqual(0.001);
       // The stretch is real: at this speed the bed period differs
       // from the source period by more than the 1 ms bound.
       expect(Math.abs(hits.beat_s - RECORDED_PERIOD_SECONDS)).toBeGreaterThan(0.001);
