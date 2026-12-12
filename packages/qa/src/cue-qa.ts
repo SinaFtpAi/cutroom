@@ -1,4 +1,4 @@
-import { toFrame } from '@cutroom/core';
+import { finding, toFrame } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
 
 /**
@@ -11,11 +11,10 @@ import type { Finding } from '@cutroom/core';
  * with the offending frame, so a seeded fault names the exact frame
  * a cue writer has to move.
  *
- * Finding codes are built directly instead of through the registry
- * helper because `packages/core/src/findings/registry.ts` does not
- * register the graphics cue range yet (the same local pattern as the
- * media filter errors): `CR-E6107` to `CR-E6109` keep one meaning
- * each until the root registers them with docs pages.
+ * Finding codes are the registered cue QA range: `CR-E6107` for
+ * same-layer overlap, `CR-E6108` for crops outside the safe area,
+ * and `CR-E6109` for word timing. Anchor, duration, and variable
+ * codes live in `@cutroom/graphics`.
  *
  * File-size reason (quality section 1): the three checks stay
  * together because they share the finding builder, the cue shape,
@@ -137,7 +136,8 @@ export interface CueQaOptions {
 }
 
 /**
- * Builds one cue QA finding at one frame.
+ * Builds one cue QA finding at one frame from its registered code,
+ * so every QA failure carries the registry docs page.
  *
  * @param code - One of the `CR-E6107` to `CR-E6109` codes above.
  * @param message - One sentence, what is wrong, naming the frames.
@@ -153,14 +153,12 @@ function qaFinding(
   frame: number,
   data: Record<string, unknown>,
 ): Finding {
-  return {
-    code,
-    severity: 'error',
+  return finding(code, {
     message,
     hint,
     location: { frame: toFrame(frame) },
     data,
-  };
+  });
 }
 
 /**

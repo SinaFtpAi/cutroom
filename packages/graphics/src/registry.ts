@@ -53,8 +53,8 @@ const INVALID_BLOCK_NAME_CODE = 'CR-E8001';
 const INVALID_VALUE_CODE = 'CR-E1104';
 /**
  * Finding code for a nondeterministic API in a composition
- * (`CR-E6102`, registered by P5.02; the preceding E61xx code stays
- * reserved for P5.03 cue-variable validation).
+ * (`CR-E6102`, registered by P5.02; cue codes CR-E6101 and
+ * CR-E6105 onward are registered by P5.03).
  */
 const NONDETERMINISTIC_API_CODE = 'CR-E6102';
 const PATH_NOT_FOUND_CODE = 'CR-E8002';

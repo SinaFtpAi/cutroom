@@ -1,4 +1,4 @@
-import { CutroomError, secondsToFrame, toFrame } from '@cutroom/core';
+import { CutroomError, finding, secondsToFrame, toFrame } from '@cutroom/core';
 import type { Finding, Frame, Rate } from '@cutroom/core';
 import { suggest } from '@cutroom/schema';
 import type { BlockManifest, BlockVariable, Cue, CueAt, Layer } from '@cutroom/schema';
@@ -14,12 +14,11 @@ import type { BlockManifest, BlockVariable, Cue, CueAt, Layer } from '@cutroom/s
  * see (which word, which segment, which marker) and reports every
  * failure as a finding with the cue key path, never a stack trace.
  *
- * Finding codes are built directly instead of through the registry
- * helper because `packages/core/src/findings/registry.ts` does not
- * register the graphics cue range yet (the same local pattern as the
- * media filter errors): `CR-E6101` is the code the task names, and
- * `CR-E6105` to `CR-E6111` keep one meaning each until the root
- * registers them with docs pages.
+ * Finding codes are the registered graphics cue range: `CR-E6101`
+ * for cue variables (the code the task names), `CR-E6105` and
+ * `CR-E6106` for anchors and durations, and `CR-E6110` and
+ * `CR-E6111` for unknown blocks and disallowed layers. Cue QA codes
+ * (`CR-E6107` to `CR-E6109`) live in `@cutroom/qa`.
  *
  * File-size reason (quality section 1): anchor resolution, variable
  * validation, and duration rules stay together because all three
@@ -174,8 +173,8 @@ export interface ResolveCuesResult {
 }
 
 /**
- * Builds one cue finding. Codes are constructed directly (see the
- * file header) because the registry does not carry the cue range yet.
+ * Builds one cue finding from its registered code, so every cue
+ * problem carries the registry severity, hint default, and docs page.
  *
  * @param code - One of the `CR-E61xx` cue codes above.
  * @param message - One sentence, what is wrong, naming the value.
@@ -191,14 +190,12 @@ function cueFinding(
   location?: Finding['location'],
   data?: Record<string, unknown>,
 ): Finding {
-  const result: Finding = { code, severity: 'error', message, hint };
-  if (location !== undefined) {
-    result.location = location;
-  }
-  if (data !== undefined) {
-    result.data = data;
-  }
-  return result;
+  return finding(code, {
+    message,
+    hint,
+    ...(location === undefined ? {} : { location }),
+    ...(data === undefined ? {} : { data }),
+  });
 }
 
 /**

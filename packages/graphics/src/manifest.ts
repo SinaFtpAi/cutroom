@@ -12,8 +12,8 @@ import type { BlockManifest, BlockVariable, LoadFinding } from '@cutroom/schema'
  * enum defaults that stay inside their values, a duration default that
  * respects the minimum). Finding codes reuse the registered schema
  * range (CR-E11xx) and CLI range (CR-E800x); the graphics range
- * (CR-E61xx) has no registered codes yet, so inventing one here would
- * break the registry completeness test until the root registers it.
+ * (CR-E61xx) carries the runtime and cue codes, and this module keeps
+ * reusing the older ranges for manifest problems.
  *
  * File-size reason (quality section 1): this file stays together
  * because manifest loading, semantic checks, composition variable
