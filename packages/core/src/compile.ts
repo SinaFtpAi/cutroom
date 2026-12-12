@@ -1280,12 +1280,17 @@ function declaredShotBlueprint(
 function declaredPunchBlueprint(
   compiledSegments: readonly CompiledSegment[],
 ): { segmentId: string; startFrame: number; zoom: number }[] {
+  // A segment that declares no shots is one plain shot at zoom 1 from
+  // its start, so a reel without punch-ins still compiles a blueprint
+  // the punch kind accepts (it refuses an empty one).
   return compiledSegments.flatMap((segment) =>
-    segment.shots.map((shot) => ({
-      segmentId: segment.id,
-      startFrame: shot.startFrame,
-      zoom: shot.zoom ?? 1,
-    })),
+    segment.shots.length === 0
+      ? [{ segmentId: segment.id, startFrame: segment.startFrame, zoom: 1 }]
+      : segment.shots.map((shot) => ({
+          segmentId: segment.id,
+          startFrame: shot.startFrame,
+          zoom: shot.zoom ?? 1,
+        })),
   );
 }
 
@@ -1390,15 +1395,18 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         rate: rateParam,
       };
     case 'transcribe':
+      // Only the keys the transcribe kind's strict params accept: the
+      // preset's `align` switch shapes the graph (declaredShape), and
+      // the script reaches match-takes, so neither belongs here. The
+      // P3 gate's story run (RW-7) failed CR-E4307 on these extras.
       return {
         engine: transcribe.engine,
         ...(transcribe.model === undefined ? {} : { model: transcribe.model }),
-        align: transcribe.align ?? true,
-        language: preset.language.ui,
-        ...(edit.script === undefined ? {} : { scriptPath: resolveEditPath(editDir, edit.script) }),
       };
     case 'align':
-      return { rate: rateParam };
+      // The align kind's strict params take no timeline rate (the P3
+      // gate's story run failed CR-E4307 on it); defaults apply.
+      return {};
     case 'match-takes':
       return {
         ...(edit.script === undefined ? {} : { scriptPath: resolveEditPath(editDir, edit.script) }),

@@ -221,6 +221,11 @@ const RUN_REAL_KINDS = [
   exportQaNode,
 ];
 
+/** Names of the implemented kinds in {@link RUN_REAL_KINDS}. */
+export const RUN_IMPLEMENTED_KIND_NAMES: ReadonlySet<string> = new Set(
+  RUN_REAL_KINDS.map((kind) => kind.kind),
+);
+
 /**
  * Builds the registry a real run executes: the implemented node kinds
  * from `@cutroom/nodes` over the planned placeholders for the kinds

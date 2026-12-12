@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { RUN_IMPLEMENTED_KIND_NAMES, buildRunRegistry } from '../src/commands/run.js';
 import { runCli } from '../src/index.js';
 
 import {
@@ -83,6 +84,27 @@ describe('cutroom plan', () => {
     expect(nodeIds.some((nodeId) => nodeId.startsWith('matte'))).toBe(false);
     expect(nodeIds.some((nodeId) => nodeId.startsWith('head-track'))).toBe(false);
     expect(nodeIds).toContain('cut-plan');
+  });
+
+  it.each([
+    ['examples/reel-min', 'reel'],
+    ['examples/story-min', 'story'],
+  ])('compiles %s into params every implemented run kind accepts', async (exampleDir, editKind) => {
+    // A planned node whose params its kind rejects fails a real run at
+    // CR-E4307; unit tests drive the kinds directly, so only this check
+    // ties the compiler's output to each kind's strict params schema.
+    const { exitCode, result } = await planJson([exampleDir], repoRoot);
+    expect(exitCode).toBe(0);
+    const registry = buildRunRegistry(editKind);
+    const implemented = planNodes(result).filter((node) =>
+      RUN_IMPLEMENTED_KIND_NAMES.has(String(node.kind)),
+    );
+    expect(implemented.length).toBeGreaterThan(0);
+    const rejected = implemented.flatMap((node) => {
+      const parsed = registry.require(String(node.kind)).params.safeParse(node.params);
+      return parsed.success ? [] : [`${String(node.id)}: ${parsed.error.message}`];
+    });
+    expect(rejected).toEqual([]);
   });
 
   it('plans a libass story with the install fonts directory', async () => {

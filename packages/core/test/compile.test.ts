@@ -493,7 +493,7 @@ describe('compile path resolution', () => {
       sourceId: 'A',
       path: join(editDir, 'footage/reel-min.mov'),
     });
-    expect(paramsOf('transcribe:source-A')).toMatchObject({
+    expect(paramsOf('match-takes')).toMatchObject({
       scriptPath: join(editDir, 'script.yaml'),
     });
     expect(paramsOf('picks')).toMatchObject({
@@ -863,10 +863,7 @@ describe('compile graph shapes', () => {
 
   it('carries preset values into node params', () => {
     const plan = compileExample('examples/reel-min');
-    expect(planNode(plan, 'transcribe:source-A').params).toMatchObject({
-      engine: 'local',
-      align: true,
-    });
+    expect(planNode(plan, 'transcribe:source-A').params).toEqual({ engine: 'local' });
     expect(planNode(plan, 'matte').params).toMatchObject({
       engine: 'mattehq',
       erodePx: 2,
@@ -1823,6 +1820,17 @@ describe('compile multi-input wiring (P3.09)', () => {
       ],
     });
     expect(planNode(plan, 'punch').params).not.toHaveProperty('shots');
+  });
+
+  it('gives a segment without declared shots one zoom-1 shot from its start', () => {
+    // reel-min declares no shots; an empty blueprint is refused by punch.
+    const plan = compileExample('examples/reel-min');
+    const declaredShots = (planNode(plan, 'punch').params as { declaredShots: unknown[] })
+      .declaredShots;
+    expect(declaredShots).toEqual([
+      { segmentId: 'L01', startFrame: 0, zoom: 1 },
+      { segmentId: 'L02', startFrame: expect.any(Number) as number, zoom: 1 },
+    ]);
   });
 
   it('refuses a non-band libass caption style and unknown position keys at compile', () => {
