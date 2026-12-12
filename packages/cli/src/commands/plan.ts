@@ -1,11 +1,12 @@
-import { existsSync, statSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 import {
   CutroomError,
   compile,
   explainPlan,
   finding,
+  fontManifestForDir,
   plannedRegistry,
   selectTargets,
 } from '@cutroom/core';
@@ -13,13 +14,10 @@ import type { Finding, Plan } from '@cutroom/core';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { findWorkspace, resolveNamedPreset } from './preset.js';
-import { installFontsFinding, loadEditWithSegments } from './lint.js';
+import { installFontsFinding, loadEditWithSegments, locateEditTarget } from './lint.js';
 
 /** Finding code for a plan target that does not exist. */
 const PATH_NOT_FOUND_CODE = 'CR-E8002';
-/** Finding code for a plan target that is not an edit. */
-const INVALID_VALUE_CODE = 'CR-E1104';
-
 /**
  * Builds the finding for a missing plan target path.
  *
@@ -36,46 +34,37 @@ function missingPlanPathFinding(targetPath: string): Finding {
 }
 
 /**
- * Locates the `edit.yaml` a plan target names: the file itself, or the
- * `edit.yaml` at the root of an edit folder.
+ * Resolves one `--target`/`--until`/`--from`/`--force` token to the
+ * node that produces it (fix round, finding 13): a plain node id
+ * passes through, and an asset key such as `cut-plan:timeline`
+ * resolves to its producing node (the longest node-id prefix whose
+ * kind declares the named output port). Anything else passes
+ * through unchanged so target selection reports it as unknown.
  *
- * @param targetPath - Absolute target path.
- * @returns The absolute edit file, or the findings that stopped the lookup.
+ * @param plan - Compiled plan the token selects from.
+ * @param target - Token as given by the user.
+ * @returns The producing node id, or the token unchanged.
  */
-function locateEditFile(
-  targetPath: string,
-): { ok: true; editFile: string } | { ok: false; findings: Finding[] } {
-  if (statSync(targetPath).isFile()) {
-    if (basename(targetPath) === 'edit.yaml') {
-      return { ok: true, editFile: targetPath };
+export function resolveAssetTarget(plan: Plan, target: string): string {
+  if (plan.nodes.some((node) => node.id === target)) {
+    return target;
+  }
+  let producerNodeId: string | undefined;
+  for (const node of plan.nodes) {
+    if (!target.startsWith(`${node.id}:`)) {
+      continue;
     }
-    return {
-      ok: false,
-      findings: [
-        finding(INVALID_VALUE_CODE, {
-          message: `Cannot plan ${basename(targetPath)}: it is not an edit.yaml.`,
-          hint: 'Pass an edit folder containing edit.yaml, or the edit.yaml file itself.',
-          location: { file: targetPath },
-          data: { path: targetPath },
-        }),
-      ],
-    };
+    const outputPort = target.slice(node.id.length + 1);
+    const kindOutputs = plannedRegistry.get(node.kind)?.outputs;
+    if (
+      kindOutputs?.[outputPort] === undefined ||
+      (producerNodeId !== undefined && producerNodeId.length >= node.id.length)
+    ) {
+      continue;
+    }
+    producerNodeId = node.id;
   }
-  const editFile = join(targetPath, 'edit.yaml');
-  if (!existsSync(editFile)) {
-    return {
-      ok: false,
-      findings: [
-        finding(PATH_NOT_FOUND_CODE, {
-          message: `No edit.yaml found in ${targetPath}.`,
-          hint: 'Pass an edit folder containing edit.yaml, or the edit.yaml file itself.',
-          location: { file: targetPath },
-          data: { path: targetPath },
-        }),
-      ],
-    };
-  }
-  return { ok: true, editFile };
+  return producerNodeId ?? target;
 }
 
 /**
@@ -99,7 +88,7 @@ export function planCommand(
   if (!existsSync(targetPath)) {
     return { command, findings: [missingPlanPathFinding(targetPath)] };
   }
-  const located = locateEditFile(targetPath);
+  const located = locateEditTarget(targetPath, 'plan');
   if (!located.ok) {
     return { command, findings: located.findings };
   }
@@ -146,6 +135,7 @@ export function planCommand(
       // libass preset needs it to compile at all, and plan runs from
       // the install checkout, so the folder is repoRoot/assets/fonts.
       fontsDir,
+      fontsManifest: fontManifestForDir(fontsDir),
       ...(workspaceLoad.ok ? { workspace: { paths: workspaceLoad.workspace.data.paths } } : {}),
     });
   } catch (error) {
@@ -159,7 +149,9 @@ export function planCommand(
   let selectedNodes: string[] | undefined;
   if (args.target !== undefined) {
     try {
-      const selection = selectTargets(compiledPlan, { until: args.target });
+      const selection = selectTargets(compiledPlan, {
+        until: resolveAssetTarget(compiledPlan, args.target),
+      });
       shownPlan = selection.plan;
       selectedNodes = selection.plan.nodes.map((node) => node.id);
     } catch (error) {

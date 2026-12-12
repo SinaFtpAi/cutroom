@@ -1,4 +1,5 @@
 import { CutroomError, finding } from './findings.js';
+import { isPlainRecord } from './plain-record.js';
 
 /**
  * Finding code for every value canonical JSON refuses (task P1.08).
@@ -92,20 +93,6 @@ function canonicalJsonError(message: string, rejectedValue: unknown): CutroomErr
 }
 
 /**
- * Tests whether an object is plain JSON data: a direct `Object.prototype`
- * (or null-prototype) record, as produced by literals, `JSON.parse` and
- * zod parsing. Class instances, `Date`, `Map` and friends are refused
- * because their JSON meaning depends on code outside the value.
- *
- * @param value - Object to test.
- * @returns True for a plain record object.
- */
-function isPlainRecord(value: object): boolean {
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
-/**
  * Canonicalises one value, tracking the chain of containers above it so
  * a circular reference fails as CR-E4501 instead of recursing forever.
  * The ancestor chain is copied per container: the same object appearing
@@ -174,7 +161,7 @@ function canonicalizeValue(value: unknown, ancestors: ReadonlySet<object>): stri
           value,
         );
       }
-      const recordValue = value as Record<string, unknown>;
+      const recordValue = value;
       const sortedKeys = Object.keys(recordValue)
         .filter((key) => recordValue[key] !== undefined)
         .sort(compareKeys);

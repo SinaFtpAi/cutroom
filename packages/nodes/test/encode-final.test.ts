@@ -153,6 +153,7 @@ function probeOf(options: {
           sampleRate: 48000,
           channels: 2,
           channelLayout: 'stereo',
+          durationSeconds: options.frames / VIDEO_FPS,
         };
   return {
     path: '/media/final.mp4',

@@ -275,6 +275,38 @@ export function outputAssetKey(nodeId: string, outputPort: string): string {
 }
 
 /**
+ * Encodes one name (a node id, port name or source id) into a single
+ * filesystem-safe path segment. ASCII letters, digits and `-` pass
+ * through; every other UTF-8 byte becomes `_` plus two lowercase hex
+ * digits, so `_` itself is escaped (`_5f`) and the encoding stays
+ * injective: two different names never encode to the same segment,
+ * and no encoded segment can be `.`, `..` or contain a separator.
+ * The compiler applies it to source ids when it builds node ids, and
+ * the executor applies it again to every segment it turns into a
+ * path, so a hand-built plan with a hostile node id still cannot
+ * escape the work directory.
+ *
+ * @param name - Name to encode.
+ * @returns One safe path segment (never empty).
+ */
+export function safeFilesystemName(name: string): string {
+  if (name === '') {
+    return '_';
+  }
+  let encodedName = '';
+  for (const byte of new TextEncoder().encode(name)) {
+    const byteCharacter = String.fromCharCode(byte);
+    const passesThrough =
+      (byte >= 0x41 && byte <= 0x5a) ||
+      (byte >= 0x61 && byte <= 0x7a) ||
+      (byte >= 0x30 && byte <= 0x39) ||
+      byteCharacter === '-';
+    encodedName += passesThrough ? byteCharacter : `_${byte.toString(16).padStart(2, '0')}`;
+  }
+  return encodedName;
+}
+
+/**
  * Compares two strings by UTF-16 code unit, the locale-independent
  * order plans and explanations sort by, so output bytes never depend
  * on the machine locale.

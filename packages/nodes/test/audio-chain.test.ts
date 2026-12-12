@@ -168,6 +168,7 @@ function probeOf(options: {
           sampleRate: 48000,
           channels: 1,
           channelLayout: 'mono',
+          durationSeconds: options.frames / VIDEO_FPS,
         };
   return {
     path: '/media/chained.mp4',

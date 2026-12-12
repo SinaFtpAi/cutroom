@@ -395,6 +395,23 @@ export async function spawnCaptured(
     let killTimer: ReturnType<typeof setTimeout> | undefined;
 
     /**
+     * Tests whether any process remains in the child's group.
+     *
+     * @returns True while signal 0 to the negative pid reaches someone.
+     */
+    const processGroupAlive = (): boolean => {
+      if (child.pid === undefined) {
+        return false;
+      }
+      try {
+        process.kill(-child.pid, 0);
+        return true;
+      } catch (error) {
+        return (error as NodeJS.ErrnoException).code === 'EPERM';
+      }
+    };
+
+    /**
      * Signals the child's whole process group, falling back to the
      * direct child when the group is already gone.
      *
@@ -518,9 +535,6 @@ export async function spawnCaptured(
     });
     child.on('close', (exitCode: number | null, signal: string | null) => {
       clearTimeout(timeoutTimer);
-      if (killTimer !== undefined) {
-        clearTimeout(killTimer);
-      }
       options.signal?.removeEventListener('abort', onAbort);
       // Detached children that somehow outlive the leader in the
       // group must not hold the runner waiting: a close with a limit
@@ -528,17 +542,40 @@ export async function spawnCaptured(
       if (stderrBuffer.length > 0) {
         recordStderrLine(stderrBuffer);
       }
-      resolve({
-        exitCode,
-        signal,
-        stdout: Buffer.concat(stdoutChunks).toString('utf8'),
-        stderrTail: [...stderrTail],
-        timedOut,
-        aborted,
-        spawnError,
-        capKind,
-        limitExceeded,
-      });
+      const finish = (): void => {
+        if (killTimer !== undefined) {
+          clearTimeout(killTimer);
+        }
+        resolve({
+          exitCode,
+          signal,
+          stdout: Buffer.concat(stdoutChunks).toString('utf8'),
+          stderrTail: [...stderrTail],
+          timedOut,
+          aborted,
+          spawnError,
+          capKind,
+          limitExceeded,
+        });
+      };
+      if (!terminating) {
+        finish();
+        return;
+      }
+      // The leader closed, but group members that ignored SIGTERM may
+      // still run (the SIGKILL timer above is still armed): resolving
+      // only once the group is empty lets callers release their locks
+      // knowing no bridge descendant survives the cancellation.
+      const groupDeadline = Date.now() + options.killGraceMs + 10_000;
+      const waitForGroup = async (): Promise<void> => {
+        while (processGroupAlive() && Date.now() < groupDeadline) {
+          await new Promise<void>((resolveWait) => {
+            setTimeout(resolveWait, 10);
+          });
+        }
+        finish();
+      };
+      void waitForGroup();
     });
   });
 }

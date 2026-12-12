@@ -1,5 +1,9 @@
+import { readFile } from 'node:fs/promises';
+import { join, resolve, sep } from 'node:path';
+
 import { envelope } from '@cutroom/core';
-import type { Envelope, Finding } from '@cutroom/core';
+import { isFourKInput } from '@cutroom/media';
+import type { Envelope, ExecutePlanOptions, Finding, Locks, Plan, RunOutcome } from '@cutroom/core';
 import type { DoctorFixRunner, DoctorProbes } from '@cutroom/media';
 
 /**
@@ -27,6 +31,8 @@ export interface CliIO {
   repoRoot?: string;
   /** Aborted when the user interrupts the run. */
   signal?: AbortSignal;
+  /** Plan executor override for tests; the real executor by default. */
+  runExecutor?: (plan: Plan, options: ExecutePlanOptions) => Promise<RunOutcome>;
 }
 
 /**
@@ -49,6 +55,14 @@ export interface CommandContext {
   doctorProbes?: Partial<DoctorProbes>;
   /** Doctor project-fix runner for tests; real spawns by default. */
   doctorFixRunner?: DoctorFixRunner;
+  /** Plan executor override for tests; the real executor by default. */
+  runExecutor?: (plan: Plan, options: ExecutePlanOptions) => Promise<RunOutcome>;
+  /** Machine locks for the executor run; the run command supplies its own. */
+  locks?: Locks;
+  /** Stderr writer for streamed progress lines; unset outside the binary. */
+  writeErr?: (text: string) => void;
+  /** Whether `--json` was passed, so progress can stream as JSON lines. */
+  json?: boolean;
 }
 
 /**
@@ -66,6 +80,91 @@ export interface CommandOutcome {
   findings: readonly Finding[];
   /** Human-readable result lines, shown instead of the raw result. */
   humanLines?: readonly string[];
+  /**
+   * Process exit code overriding the findings-derived one, for the
+   * frozen human-gate code 3 (architecture section 7): a run stopped
+   * at a gate carries no error finding, so findings alone would
+   * wrongly report success.
+   */
+  exitCode?: number;
+}
+
+/**
+ * One published final generation, resolved once from the pointer
+ * `renders/current.json` the run command atomically flips: the video
+ * and its measured timeline always describe each other because both
+ * come from the same generation folder.
+ */
+export interface FinalGeneration {
+  /** Absolute path of the generation's final video. */
+  finalPath: string;
+  /** Absolute path of the generation's timeline, when it has one. */
+  timelinePath?: string;
+  /** Generation id from the pointer, when a pointer was present. */
+  generation?: string;
+}
+
+/**
+ * Resolves the current final generation for one edit folder.
+ *
+ * The pointer is read exactly once by each caller, so a concurrent
+ * run publishing a new generation cannot swap the video mid-command.
+ * A missing or malformed pointer (older edits) falls back to the
+ * legacy `renders/final.mp4` beside `edit/timeline.json`, and any
+ * pointer path escaping the edit folder is ignored.
+ *
+ * @param editDir - Edit folder holding `renders/`.
+ * @returns The resolved final (and timeline) paths.
+ */
+export async function resolveFinalGeneration(editDir: string): Promise<FinalGeneration> {
+  const legacyFinalPath = join(editDir, 'renders', 'final.mp4');
+  const legacyTimelinePath = join(editDir, 'edit', 'timeline.json');
+  let pointerValue: unknown;
+  try {
+    pointerValue = JSON.parse(
+      await readFile(join(editDir, 'renders', 'current.json'), 'utf8'),
+    ) as unknown;
+  } catch {
+    return { finalPath: legacyFinalPath, timelinePath: legacyTimelinePath };
+  }
+  if (typeof pointerValue !== 'object' || pointerValue === null) {
+    return { finalPath: legacyFinalPath, timelinePath: legacyTimelinePath };
+  }
+  const pointer = pointerValue as Record<string, unknown>;
+  const containedPath = (candidate: unknown): string | undefined => {
+    if (typeof candidate !== 'string' || candidate === '') {
+      return undefined;
+    }
+    const resolvedCandidate = resolve(editDir, candidate);
+    const resolvedEditDir = resolve(editDir);
+    return resolvedCandidate === resolvedEditDir ||
+      resolvedCandidate.startsWith(`${resolvedEditDir}${sep}`)
+      ? resolvedCandidate
+      : undefined;
+  };
+  const generationFinalPath = containedPath(pointer.finalPath);
+  const generationTimelinePath = containedPath(pointer.timelinePath);
+  return {
+    finalPath: generationFinalPath ?? legacyFinalPath,
+    timelinePath: generationTimelinePath ?? legacyTimelinePath,
+    ...(typeof pointer.generation === 'string' ? { generation: pointer.generation } : {}),
+  };
+}
+
+/**
+ * Decode-thread arguments for one CLI ffmpeg invocation over a probed
+ * final: a 4K final decodes with `-threads 2` before its `-i` input
+ * (constitution C9, the same cap every media and node decode applies),
+ * and smaller finals decode uncapped. Callers spread the result
+ * before the input argument so the cap binds the decoder, not the
+ * encoder.
+ *
+ * @param width - Probed final width, when known.
+ * @param height - Probed final height, when known.
+ * @returns `['-threads', '2']` for a 4K final, otherwise empty.
+ */
+export function decodeThreadsArgs(width: number | null, height: number | null): string[] {
+  return isFourKInput(width, height) ? ['-threads', '2'] : [];
 }
 
 /**

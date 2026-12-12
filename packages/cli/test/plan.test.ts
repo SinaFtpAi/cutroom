@@ -67,7 +67,10 @@ describe('cutroom plan', () => {
     expect(nodes.length).toBeGreaterThan(10);
     expect(nodes[0]).toMatchObject({ id: 'ingest:source-A', kind: 'ingest' });
     const edges = asArray(result.edges, 'plan edges');
-    expect(edges.length).toBe(nodes.length - 1);
+    // A pure chain plus the two multi-input edges the fix round
+    // added: picks to cut-plan's gate input, and cut-plan's timeline
+    // to punch.
+    expect(edges.length).toBe(nodes.length + 1);
     const targets = asArray(result.targets, 'plan targets');
     expect(targets).toHaveLength(1);
     expect(result.explanation).toBeUndefined();
@@ -136,6 +139,11 @@ describe('cutroom plan', () => {
       const encodeFinal = planNodes(result).find((node) => node.id === 'encode-final');
       const encodeFinalParams = asRecord(encodeFinal?.params, 'encode-final params');
       expect(encodeFinalParams.fontsDir).toBe(join(repoRoot, 'assets', 'fonts'));
+      // Finding 11: the sorted font-content manifest rides into the
+      // compiled encode params, so a swapped font file misses cache.
+      const fontsManifest = asRecord(encodeFinalParams.fontsManifest, 'fonts manifest');
+      expect(Object.keys(fontsManifest)).toContain('Vazirmatn-Regular.ttf');
+      expect(fontsManifest['Vazirmatn-Regular.ttf']).toMatch(/^[0-9a-f]{64}$/);
     } finally {
       removeTempDir(fixtureDir);
     }
@@ -235,6 +243,32 @@ describe('cutroom plan', () => {
     expect(targetedIds.length).toBeLessThan(fullNodeIds.length);
     const selected = asArray(result.selectedNodes, 'selectedNodes').map(String);
     expect(selected).toEqual(targetedIds);
+  });
+
+  it('resolves an asset-key --target to its producing node (finding 13)', async () => {
+    const byAsset = await planJson(
+      ['examples/reel-min', '--target', 'cut-plan:timeline'],
+      repoRoot,
+    );
+    expect(byAsset.exitCode).toBe(0);
+    const assetTargetedIds = planNodes(byAsset.result).map((node) => String(node.id));
+    expect(assetTargetedIds).toContain('cut-plan');
+    expect(assetTargetedIds).toContain('ingest:source-A');
+
+    const byNode = await planJson(['examples/reel-min', '--target', 'cut-plan'], repoRoot);
+    const nodeTargetedIds = planNodes(byNode.result).map((node) => String(node.id));
+    expect(assetTargetedIds).toEqual(nodeTargetedIds);
+
+    // Per-source asset keys carry two colons; the longest node-id
+    // prefix still resolves to the producing node.
+    const byPerSourceAsset = await planJson(
+      ['examples/reel-min', '--target', 'ingest:source-A:video'],
+      repoRoot,
+    );
+    expect(byPerSourceAsset.exitCode).toBe(0);
+    expect(planNodes(byPerSourceAsset.result).map((node) => String(node.id))).toEqual([
+      'ingest:source-A',
+    ]);
   });
 
   it('rejects an unknown --target', async () => {

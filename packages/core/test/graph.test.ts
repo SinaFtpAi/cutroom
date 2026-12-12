@@ -19,6 +19,7 @@ import {
   cacheKey,
   explainPlan,
   outputAssetKey,
+  safeFilesystemName,
   selectTargets,
   topologicalOrder,
 } from '../src/index.js';
@@ -1165,5 +1166,26 @@ describe('explainPlan (P1.09)', () => {
     const error = catchCutroomError(() => explainPlan(plan, { registry: fakeRegistry() }));
     expect(error.finding.code).toBe('CR-E4401');
     expect(error.finding.message).toContain('no-such-kind');
+  });
+});
+
+describe('safeFilesystemName', () => {
+  it('passes plain names through and escapes everything else injectively', () => {
+    expect(safeFilesystemName('source-A')).toBe('source-A');
+    expect(safeFilesystemName('')).toBe('_');
+    expect(safeFilesystemName('../evil')).toBe('_2e_2e_2fevil');
+    expect(safeFilesystemName('a/b')).toBe('a_2fb');
+    expect(safeFilesystemName('a_2fb')).toBe('a_5f2fb');
+    expect(safeFilesystemName('a:b')).toBe('a_3ab');
+    expect(safeFilesystemName('café')).toBe('caf_c3_a9');
+    const names = ['', '.', '..', 'a/b', 'a\\b', 'a_b', '_5f', 'x y'];
+    const encoded = names.map((name) => safeFilesystemName(name));
+    expect(new Set(encoded).size).toBe(names.length);
+    for (const segment of encoded) {
+      expect(segment).not.toContain('/');
+      expect(segment).not.toContain('\\');
+      expect(segment).not.toBe('.');
+      expect(segment).not.toBe('..');
+    }
   });
 });
