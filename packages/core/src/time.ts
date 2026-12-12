@@ -419,16 +419,6 @@ function validatedRange(range: FrameRange, label: string): FrameRange {
 }
 
 /**
- * Rounds a frame position to the nearest frame, ties to even (bankers
- * rounding, so repeated half-frame times do not drift in one direction),
- * where positions within `epsilonFrames` of a half frame count as ties
- * to absorb float error (see {@link secondsToFrame}).
- *
- * @param framePosition - Exact frame position, greater than or equal to 0.
- * @param epsilonFrames - Float guard expressed in frames at the rate.
- * @returns The nearest frame, ties to even.
- */
-/**
  * Finds every aligned word with exactly this text inside one segment, in
  * timeline order: cue anchors (graphics resolution, task P5.03) and cue
  * QA both select the occurrence-th match from this list, so the rule
@@ -449,6 +439,16 @@ export function matchingWords<W extends { segmentId: string; text: string }>(
   return words.filter((word) => word.segmentId === segmentId && word.text === text);
 }
 
+/**
+ * Rounds a frame position to the nearest frame, ties to even (bankers
+ * rounding, so repeated half-frame times do not drift in one direction),
+ * where positions within `epsilonFrames` of a half frame count as ties
+ * to absorb float error (see {@link secondsToFrame}).
+ *
+ * @param framePosition - Exact frame position, greater than or equal to 0.
+ * @param epsilonFrames - Float guard expressed in frames at the rate.
+ * @returns The nearest frame, ties to even.
+ */
 function roundNearestTiesToEven(framePosition: number, epsilonFrames: number): number {
   const lowerFrame = Math.floor(framePosition);
   const fraction = framePosition - lowerFrame;
