@@ -82,9 +82,10 @@ function counterManifest(overrides: Partial<BlockManifest> = {}): BlockManifest 
 /**
  * A fixed-duration paper-sheet manifest on the full layer.
  *
+ * @param overrides - Manifest fields to replace for one fixture.
  * @returns The manifest.
  */
-function paperManifest(): BlockManifest {
+function paperManifest(overrides: Partial<BlockManifest> = {}): BlockManifest {
   return {
     version: 1,
     name: 'series/paper-sheet',
@@ -94,6 +95,7 @@ function paperManifest(): BlockManifest {
     variables: [],
     safe_zone: true,
     composition: 'index.html',
+    ...overrides,
   };
 }
 
@@ -495,6 +497,39 @@ describe('resolveCues (P5.03)', () => {
     expect(result.findings).toEqual([]);
     expect(result.resolved[0]?.startFrame).toBe(30);
     expect(result.resolved[0]?.anchor.kind).toBe('frame');
+  });
+
+  it('reports CR-E6106 instead of throwing when the manifest minimum overflows', () => {
+    const cues: Cue[] = [
+      { block: 'series/paper-sheet', at: { segment: 'L03' }, layer: 'full' },
+      {
+        block: 'series/counter',
+        at: { word: '۱۴۰۰', segment: 'L04' },
+        layer: 'back',
+        vars: { to: 1400 },
+      },
+    ];
+    const manifests = new Map<string, BlockManifest>([
+      ['series/paper-sheet', paperManifest({ duration: { min_s: 1e308, default: 2 } })],
+      ['series/counter', counterManifest()],
+    ]);
+    // The overflow is one cue's finding, not a throw aborting the batch:
+    // the neighbouring sane cue still resolves.
+    const result = resolveCues(cues, manifests, testContext());
+    expect(result.findings.map((item) => item.code)).toEqual([CUE_DURATION_CODE]);
+    expect(result.resolved).toHaveLength(1);
+    expect(result.resolved[0]?.cueIndex).toBe(1);
+  });
+
+  it('reports CR-E6106 instead of throwing when the manifest default overflows', () => {
+    const cue: Cue = { block: 'series/paper-sheet', at: { segment: 'L03' }, layer: 'full' };
+    const manifests = new Map([
+      ['series/paper-sheet', paperManifest({ duration: { min_s: 0.4, default: 1e308 } })],
+    ]);
+    const result = resolveCues([cue], manifests, testContext());
+    expect(result.resolved).toEqual([]);
+    expect(result.findings.map((item) => item.code)).toEqual([CUE_DURATION_CODE]);
+    expect(result.findings[0]?.message).toContain('series/paper-sheet');
   });
 
   it('returns empty results for an empty cue list', () => {

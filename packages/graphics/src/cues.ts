@@ -523,7 +523,8 @@ export function validateCueVariables(
  * the anchored segment ends, and either way the result must clear
  * the manifest minimum. Failures append `CR-E6106` findings instead
  * of returning a timing, so the caller can exclude the cue while
- * still collecting its other findings.
+ * still collecting its other findings; a manifest duration too large
+ * to convert to frames is reported the same way, never thrown.
  *
  * Length reason (quality section 1): the two duration rules share the
  * minimum-duration check and its finding wording, so one function keeps
@@ -543,31 +544,57 @@ function cueTiming(
   cueIndex: number,
   findings: Finding[],
 ): { endFrame: Frame; durationFrames: number } | undefined {
-  const minFrames = secondsToFrame(manifest.duration.min_s, context.rate, 'nearest');
+  // A schema-valid but near-overflow manifest duration (for example
+  // ~1e308 s) makes secondsToFrame/toFrame throw CR-E1001. Convert
+  // that throw into this cue's CR-E6106 finding so resolveCues keeps
+  // its collect-all-findings contract for every other cue.
+  let minFrames: number;
   let endFrame: Frame;
   let durationFrames: number;
-  if (manifest.duration.default === 'until_segment_end') {
-    const segment =
-      anchor.segmentId === undefined
-        ? undefined
-        : context.segments.find((candidate) => candidate.id === anchor.segmentId);
-    if (segment === undefined) {
-      findings.push(
-        cueFinding(
-          CUE_DURATION_CODE,
-          `Cue ${String(cueIndex)} of block '${manifest.name}' runs until its segment ends, but its anchor names no segment.`,
-          'Anchor the cue to a segment or a word in a segment, or change the block duration default.',
-          { keyPath: `cues[${String(cueIndex)}].at`, frame: anchor.frame },
-          { block: manifest.name, cueIndex },
-        ),
-      );
-      return undefined;
+  try {
+    minFrames = secondsToFrame(manifest.duration.min_s, context.rate, 'nearest');
+    if (manifest.duration.default === 'until_segment_end') {
+      const segment =
+        anchor.segmentId === undefined
+          ? undefined
+          : context.segments.find((candidate) => candidate.id === anchor.segmentId);
+      if (segment === undefined) {
+        findings.push(
+          cueFinding(
+            CUE_DURATION_CODE,
+            `Cue ${String(cueIndex)} of block '${manifest.name}' runs until its segment ends, but its anchor names no segment.`,
+            'Anchor the cue to a segment or a word in a segment, or change the block duration default.',
+            { keyPath: `cues[${String(cueIndex)}].at`, frame: anchor.frame },
+            { block: manifest.name, cueIndex },
+          ),
+        );
+        return undefined;
+      }
+      endFrame = segment.endFrame;
+      durationFrames = endFrame - anchor.frame;
+    } else {
+      durationFrames = secondsToFrame(manifest.duration.default, context.rate, 'nearest');
+      endFrame = toFrame(anchor.frame + durationFrames);
     }
-    endFrame = segment.endFrame;
-    durationFrames = endFrame - anchor.frame;
-  } else {
-    durationFrames = secondsToFrame(manifest.duration.default, context.rate, 'nearest');
-    endFrame = toFrame(anchor.frame + durationFrames);
+  } catch (error) {
+    if (!(error instanceof CutroomError)) {
+      throw error;
+    }
+    findings.push(
+      cueFinding(
+        CUE_DURATION_CODE,
+        `Cue ${String(cueIndex)} of block '${manifest.name}' has a manifest duration that cannot become frames: ${error.finding.message}`,
+        'Lower the block manifest minimum or default duration to a value the timeline rate can convert.',
+        { keyPath: `cues[${String(cueIndex)}].at`, frame: anchor.frame },
+        {
+          block: manifest.name,
+          cueIndex,
+          minSeconds: manifest.duration.min_s,
+          defaultDuration: manifest.duration.default,
+        },
+      ),
+    );
+    return undefined;
   }
   if (durationFrames <= 0) {
     findings.push(
