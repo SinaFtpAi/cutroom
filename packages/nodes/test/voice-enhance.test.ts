@@ -178,9 +178,9 @@ describe('voice-enhance node kind', () => {
     expect(call?.params).toEqual({ model: 'MossFormer2_SE_48K' });
     expect(call?.inputs).toEqual({ audio: input.path });
     const expectedSha256 = createHash('sha256')
-      .update(readFileSync(join(tempDirectory, 'out', 'enhanced.wav')))
+      .update(readFileSync(join(tempDirectory, 'tmp', 'bridge-out', 'enhanced.wav')))
       .digest('hex');
-    expect(assets.enhanced.path).toBe(join(tempDirectory, 'out', 'enhanced.wav'));
+    expect(assets.enhanced.path).toBe(join(tempDirectory, 'tmp', 'bridge-out', 'enhanced.wav'));
     expect(assets.enhanced.sha256).toBe(expectedSha256);
     expect(assets.enhanced.type).toBe('audio');
     expect(assets.enhanced.producedBy).toEqual({

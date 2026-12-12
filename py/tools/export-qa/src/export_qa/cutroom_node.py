@@ -64,6 +64,7 @@ _CHECK_CODES: Final[dict[str, str]] = {
     "resolution": "CR-E7002",
     "fps": "CR-E7002",
     "pixel_format": "CR-E7002",
+    "sample_aspect_ratio": "CR-E7002",
     "color_primaries": "CR-E7002",
     "color_transfer": "CR-E7002",
     "color_space": "CR-E7002",

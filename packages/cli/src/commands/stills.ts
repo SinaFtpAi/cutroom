@@ -16,6 +16,7 @@ import { probeMedia, run } from '@cutroom/media';
 import { readMeasuredTimeline, timelineVideoSpans } from '@cutroom/nodes';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
+import { decodeThreadsArgs, resolveFinalGeneration } from '../render.js';
 import { locateEditTarget, loadEditWithSegments } from './lint.js';
 import { resolveNamedPreset } from './preset.js';
 
@@ -213,8 +214,9 @@ function resolveAtValue(
 
 /**
  * Runs `cutroom stills [path] --at <time|frame|cut|anchor>...`:
- * captures one PNG per resolved frame from the rendered final
- * (`renders/final.mp4`) into `renders/stills/`, atomically. This
+ * captures one PNG per resolved frame from the rendered final (the
+ * published generation resolved once) into `renders/stills/`,
+ * atomically. This
  * function runs long on purpose: edit loading, measured-timeline
  * resolution, probing and the locked extraction loop share one flow
  * of findings, so splitting them would thread the same state
@@ -260,14 +262,18 @@ export async function stillsCommand(
       ],
     };
   }
-  const finalPath = join(editDir, 'renders', 'final.mp4');
+  // The published generation is resolved exactly once, here: the
+  // video and its measured timeline come from the same generation a
+  // concurrent run may publish next, never a mix of two runs.
+  const generation = await resolveFinalGeneration(editDir);
+  const finalPath = generation.finalPath;
   if (!existsSync(finalPath)) {
     return {
       command,
       findings: [
         finding(PATH_NOT_FOUND_CODE, {
           message: `No rendered final found at ${finalPath}.`,
-          hint: `Run cutroom run ${editDir} first so renders/final.mp4 exists.`,
+          hint: `Run cutroom run ${editDir} first so a rendered final exists.`,
           location: { file: finalPath },
           data: { path: finalPath },
         }),
@@ -300,7 +306,7 @@ export async function stillsCommand(
   // persists the cut-plan timeline at edit/timeline.json, and the
   // final was built from those edges, so cut and anchor stills must
   // resolve there. A corrupt persisted timeline refuses loudly.
-  const measuredTimelinePath = join(editDir, 'edit', 'timeline.json');
+  const measuredTimelinePath = generation.timelinePath ?? join(editDir, 'edit', 'timeline.json');
   const hasMeasuredTimeline = existsSync(measuredTimelinePath);
   // Cut and anchor stills resolve on measured edges (fix round,
   // finding 15): the final was built from the cut-plan timeline, so
@@ -457,6 +463,7 @@ export async function stillsCommand(
             '-loglevel',
             'error',
             '-y',
+            ...decodeThreadsArgs(probe.width, probe.height),
             '-i',
             finalPath,
             '-vf',

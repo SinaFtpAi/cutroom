@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { copyFile, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, resolve, sep } from 'node:path';
+
+import { z } from 'zod';
 
 import { ContentStore, cacheKey } from './cache.js';
 import { CutroomError, finding } from './findings.js';
@@ -15,12 +17,18 @@ import type {
   Plan,
   PortType,
 } from './graph.js';
-import { outputAssetKey, topologicalOrder, unknownNodeKindError } from './graph.js';
+import {
+  outputAssetKey,
+  safeFilesystemName,
+  topologicalOrder,
+  unknownNodeKindError,
+} from './graph.js';
 import { FileLocks } from './locks.js';
 import type { LockHandle, Locks } from './locks.js';
 import type { ProgressSink } from './progress.js';
 import { RUNSTATE_CORRUPT_CODE, loadRunState, saveRunState } from './runstate.js';
 import type { NodeRunRecord, NodeStatus, RunState } from './runstate.js';
+import { normalizedRateKey } from './time.js';
 import type { Rate } from './time.js';
 
 /**
@@ -110,6 +118,14 @@ export interface ExecutePlanOptions {
   previousState?: RunState;
   /** Clock override for state timestamps; tests pass a fixed instant. */
   now?: () => string;
+  /**
+   * Keeps loaded records for nodes outside this plan in the persisted
+   * state instead of dropping them: a `--from` slice run must not erase
+   * the ancestor records a later resume still needs. Callers passing a
+   * previous state from another run set this; the default keeps the
+   * strict wrong-state refusal.
+   */
+  preservePreviousRecords?: boolean;
 }
 
 /**
@@ -258,6 +274,153 @@ async function pathExists(filePath: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * Tests whether a resolved path sits inside one folder (or is the
+ * folder itself): the containment every executor filesystem operation
+ * must prove before it touches a path built from a node id, a port
+ * name or a recorded run-state path.
+ *
+ * @param candidatePath - Path to test.
+ * @param baseDirectory - Folder it must stay under.
+ * @returns True when the candidate is the base or below it.
+ */
+function isContainedIn(candidatePath: string, baseDirectory: string): boolean {
+  const resolvedBase = resolve(baseDirectory);
+  const resolvedCandidate = resolve(candidatePath);
+  return (
+    resolvedCandidate === resolvedBase || resolvedCandidate.startsWith(`${resolvedBase}${sep}`)
+  );
+}
+
+/**
+ * Joins path segments under one folder and refuses the result when it
+ * escapes, so a traversal node id can never steer a removal or a
+ * publication outside the work directory.
+ *
+ * @param baseDirectory - Folder every segment must stay under.
+ * @param segments - Segments to join.
+ * @returns The contained absolute path.
+ */
+function containedJoin(baseDirectory: string, ...segments: string[]): string {
+  const joinedPath = resolve(join(baseDirectory, ...segments));
+  if (!isContainedIn(joinedPath, baseDirectory)) {
+    throw new Error(`path "${joinedPath}" escapes its base directory "${baseDirectory}"`);
+  }
+  return joinedPath;
+}
+
+/**
+ * The published work-folder path of one node output: the node id and
+ * port name encoded as one safe segment plus the output's own
+ * extension when it is a plain alphanumeric suffix.
+ *
+ * @param workDirectory - Folder outputs publish into.
+ * @param nodeId - Producing node id.
+ * @param portName - Output port name.
+ * @param extension - Output file extension, such as `.mp4`.
+ * @returns The contained published path.
+ */
+function publishedPathFor(
+  workDirectory: string,
+  nodeId: string,
+  portName: string,
+  extension: string,
+): string {
+  const safeExtension = /^\.[A-Za-z0-9]+$/.test(extension) ? extension : '.bin';
+  const encodedBase = safeFilesystemName(`${nodeId}-${portName}`);
+  return containedJoin(workDirectory, `${encodedBase}${safeExtension}`);
+}
+
+/** Boundary schema for one saved human-gate choices document (words). */
+const GateWordsDocumentSchema = z
+  .object({
+    words: z.array(
+      z
+        .object({
+          text: z.string().min(1),
+          start: z.number().nonnegative(),
+          end: z.number().nonnegative(),
+        })
+        .refine((word) => word.end >= word.start, {
+          error: 'Gate word end must not be before its start.',
+          path: ['end'],
+        }),
+    ),
+  })
+  .refine(
+    (document) =>
+      document.words.every((word, index) => {
+        const previousWord = document.words[index - 1];
+        return previousWord === undefined || word.start >= previousWord.start;
+      }),
+    { error: 'Gate words must be sorted by start time.', path: ['words'] },
+  );
+
+/**
+ * The saved choices path one gate node's params name, when they name
+ * one as a non-empty string (the compiler emits `choicesPath`).
+ *
+ * @param spec - Node spec to read.
+ * @returns The resolved choices path, or undefined.
+ */
+function gateChoicesPath(spec: NodeSpec<unknown>): string | undefined {
+  if (typeof spec.params !== 'object' || spec.params === null) {
+    return undefined;
+  }
+  const choicesPath = (spec.params as { choicesPath?: unknown }).choicesPath;
+  return typeof choicesPath === 'string' && choicesPath.trim() !== ''
+    ? resolve(choicesPath)
+    : undefined;
+}
+
+/**
+ * Reads and validates one gate node's saved choices document.
+ *
+ * @param spec - Gate node spec carrying `choicesPath`.
+ * @returns The validated choices text, or undefined when the file is
+ *   missing or is not a sorted words document.
+ */
+async function readGateChoicesText(spec: NodeSpec<unknown>): Promise<string | undefined> {
+  const choicesPath = gateChoicesPath(spec);
+  if (choicesPath === undefined) {
+    return undefined;
+  }
+  let choicesText: string;
+  try {
+    choicesText = await readFile(choicesPath, 'utf8');
+  } catch {
+    return undefined;
+  }
+  let parsedChoices: unknown;
+  try {
+    parsedChoices = JSON.parse(choicesText) as unknown;
+  } catch {
+    return undefined;
+  }
+  return GateWordsDocumentSchema.safeParse(parsedChoices).success ? choicesText : undefined;
+}
+
+/**
+ * Hashes one gate node's saved choices file for its cache key, so a
+ * changed human decision re-runs the gate and its downstream.
+ *
+ * @param spec - Gate node spec carrying `choicesPath`.
+ * @returns The choices content hash, or undefined when unreadable.
+ */
+async function gateChoicesHash(spec: NodeSpec<unknown>): Promise<string | undefined> {
+  const choicesPath = gateChoicesPath(spec);
+  if (choicesPath === undefined) {
+    return undefined;
+  }
+  let choicesBytes: Buffer;
+  try {
+    choicesBytes = await readFile(choicesPath);
+  } catch {
+    return undefined;
+  }
+  return createHash('sha256').update(choicesBytes).digest('hex');
 }
 
 /**
@@ -438,7 +601,11 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
     // selections legitimately run a slice of a plan a previous run
     // recorded whole, and the cache-key comparison below is what
     // protects reuse correctness there.
-    if (options.previousState !== undefined && loadedState !== null) {
+    if (
+      options.previousState !== undefined &&
+      loadedState !== null &&
+      options.preservePreviousRecords !== true
+    ) {
       for (const loadedNodeId of Object.keys(loadedState.nodes)) {
         if (!specById.has(loadedNodeId)) {
           throw new CutroomError(
@@ -453,11 +620,39 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
     }
 
     const state: RunState = { nodes: {} };
+    // Preserved records for nodes outside this plan ride along in the
+    // persisted state, so a slice run never erases ancestors a later
+    // resume still needs (the scheduler below only walks plan nodes).
+    if (options.preservePreviousRecords === true && loadedState !== null) {
+      for (const [preservedNodeId, preservedRecord] of Object.entries(loadedState.nodes)) {
+        if (!specById.has(preservedNodeId)) {
+          state.nodes[preservedNodeId] = cloneNodeRunRecord(preservedRecord);
+        }
+      }
+    }
+    const rateKey = normalizedRateKey(options.rate);
     const assetsByKey = new Map<string, Asset>();
     for (const suppliedAsset of Object.values(options.inputAssets ?? {})) {
       assetsByKey.set(suppliedAsset.key, suppliedAsset);
     }
     const completedNodeIds = new Set<string>();
+
+    /**
+     * Copies one content-store blob onto its published path through a
+     * hidden sibling temp file, so a restore never leaves partial
+     * bytes under the final name.
+     */
+    const materializeBlob = async (blobPath: string, finalPath: string): Promise<void> => {
+      await mkdir(dirname(finalPath), { recursive: true });
+      const temporaryPath = join(dirname(finalPath), `.tmp-${randomUUID()}`);
+      try {
+        await copyFile(blobPath, temporaryPath);
+        await rename(temporaryPath, finalPath);
+      } catch (error) {
+        await rm(temporaryPath, { force: true }).catch(() => undefined);
+        throw error;
+      }
+    };
 
     // Nodes recorded done by the earlier run are reused up front, in
     // topological order, only when the cache key recomputed from the
@@ -486,6 +681,16 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
         }
         inputHashes.push(inputAsset.sha256);
       }
+      // A human gate keys on the saved choices bytes too: changing
+      // the human decision must re-run the gate and its downstream.
+      if (allInputHashesKnown && kindDefinition.humanGate === true) {
+        const choicesHash = await gateChoicesHash(spec);
+        if (choicesHash === undefined) {
+          allInputHashesKnown = false;
+        } else {
+          inputHashes.push(choicesHash);
+        }
+      }
       const currentCacheKey = allInputHashesKnown
         ? cacheKey({
             kind: spec.kind,
@@ -493,15 +698,40 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
             params: spec.params,
             inputs: inputHashes,
             tools: options.tools ?? {},
+            rate: rateKey,
           })
         : undefined;
+      // A recorded output is trusted only when the published bytes
+      // still hash to the recorded SHA-256 (and the recorded path
+      // stays inside the work folder): a tampered or swapped file
+      // restores its blob from the content store when one is
+      // configured, and otherwise forces the producer to rerun.
       let outputsExist = previousRecord?.status === 'done';
       if (outputsExist && previousRecord !== undefined) {
         for (const portName of Object.keys(kindDefinition.outputs)) {
+          const recordedHash = previousRecord.outputHashes?.[portName] ?? '';
           const outputPath =
             previousRecord.outputPaths?.[portName] ??
-            join(options.workDir, `${nodeId}-${portName}.bin`);
-          if (!(await pathExists(outputPath))) {
+            publishedPathFor(options.workDir, nodeId, portName, '.bin');
+          let verified = false;
+          if (
+            recordedHash !== '' &&
+            isContainedIn(outputPath, options.workDir) &&
+            (await pathExists(outputPath))
+          ) {
+            verified = (await hashFile(outputPath, controller.signal)).sha256 === recordedHash;
+          }
+          if (!verified && recordedHash !== '' && isContainedIn(outputPath, options.workDir)) {
+            const blob =
+              contentStore === undefined
+                ? null
+                : await contentStore.getBlob(recordedHash).catch(() => null);
+            if (blob !== null) {
+              await materializeBlob(blob.path, resolve(outputPath));
+              verified = true;
+            }
+          }
+          if (!verified) {
             outputsExist = false;
             break;
           }
@@ -531,7 +761,7 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
             type: portType,
             path:
               previousRecord.outputPaths?.[portName] ??
-              join(options.workDir, `${nodeId}-${portName}.bin`),
+              publishedPathFor(options.workDir, nodeId, portName, '.bin'),
             sha256: previousRecord.outputHashes?.[portName] ?? '',
             bytes: previousRecord.outputBytes?.[portName] ?? 0,
             producedBy: {
@@ -659,7 +889,8 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
      * `.bin` fallback when the work folder holds no such file yet.
      */
     const publishedCachePath = async (nodeId: string, portName: string): Promise<string> => {
-      const fallbackPath = join(options.workDir, `${nodeId}-${portName}.bin`);
+      const fallbackPath = publishedPathFor(options.workDir, nodeId, portName, '.bin');
+      const encodedBase = safeFilesystemName(`${nodeId}-${portName}`);
       let workEntryNames: string[];
       try {
         workEntryNames = await readdir(options.workDir);
@@ -667,12 +898,11 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
         return fallbackPath;
       }
       const publishedName = workEntryNames
-        .filter(
-          (entryName) =>
-            entryName === `${nodeId}-${portName}` || entryName.startsWith(`${nodeId}-${portName}.`),
-        )
+        .filter((entryName) => entryName === encodedBase || entryName.startsWith(`${encodedBase}.`))
         .sort()[0];
-      return publishedName === undefined ? fallbackPath : join(options.workDir, publishedName);
+      return publishedName === undefined
+        ? fallbackPath
+        : containedJoin(options.workDir, publishedName);
     };
 
     /**
@@ -723,18 +953,7 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
           publishedContentMatches = publishedHash.sha256 === blobHash;
         }
         if (!publishedContentMatches) {
-          await mkdir(options.workDir, { recursive: true });
-          // The temp name starts with a dot and never matches the
-          // published-name lookup above, so a crash between copy and
-          // rename leaves nothing a later run could mistake for output.
-          const temporaryPath = join(dirname(finalPath), `.tmp-${randomUUID()}`);
-          try {
-            await copyFile(blob.path, temporaryPath);
-            await rename(temporaryPath, finalPath);
-          } catch (error) {
-            await rm(temporaryPath, { force: true }).catch(() => undefined);
-            throw error;
-          }
+          await materializeBlob(blob.path, finalPath);
         }
         cachedAssets[portName] = {
           key: outputAssetKey(spec.id, portName),
@@ -813,7 +1032,7 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
           portName,
           portType,
           temporaryPath,
-          finalPath: join(options.workDir, `${spec.id}-${portName}${extname(temporaryPath)}`),
+          finalPath: publishedPathFor(options.workDir, spec.id, portName, extname(temporaryPath)),
           sha256,
           bytes,
         });
@@ -888,12 +1107,23 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
           }
           inputHashes.push(inputAsset.sha256);
         }
+        if (kindDefinition.humanGate === true) {
+          const choicesHash = await gateChoicesHash(spec);
+          if (choicesHash === undefined) {
+            throw nodeFailedError(
+              nodeId,
+              new Error(`human gate node "${nodeId}" has no readable saved choices`),
+            );
+          }
+          inputHashes.push(choicesHash);
+        }
         nodeCacheKey = cacheKey({
           kind: spec.kind,
           kindVersion: kindDefinition.version,
           params: spec.params,
           inputs: inputHashes,
           tools: options.tools ?? {},
+          rate: rateKey,
         });
 
         const cachedResult = await lookupCache(spec, kindDefinition, nodeCacheKey);
@@ -963,7 +1193,13 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
           },
         };
 
-        temporaryDir = join(options.workDir, '.tmp', nodeId);
+        // The staging folder is proven contained before any removal:
+        // node ids are encoded single segments, so a traversal id
+        // can never steer this recursive delete outside the workDir.
+        temporaryDir = containedJoin(
+          containedJoin(options.workDir, '.tmp'),
+          safeFilesystemName(nodeId),
+        );
         await rm(temporaryDir, { recursive: true, force: true });
         await mkdir(temporaryDir, { recursive: true });
         // Findings raised by this execution collect in their own list
@@ -971,22 +1207,61 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
         // record and cache entry even when sibling nodes run in
         // parallel (fix round, finding 1).
         const nodeFindings: Finding[] = [];
-        const result = await kindDefinition.execute({
-          params: spec.params,
-          inputs,
-          tmpDir: temporaryDir,
-          outDir: options.workDir,
-          rate: options.rate,
-          log: nodeLogger,
-          signal: controller.signal,
-          findings: {
-            add: (nodeFinding: Finding): void => {
-              nodeFindings.push(nodeFinding);
-              collectedFindings.push(nodeFinding);
-            },
-          },
-          locks,
-        });
+        // A human gate with a valid saved choices document produces
+        // its approved words here, through the same staging and
+        // publish transaction as any executed node; the kind's own
+        // execute never runs for a gate (the planned picks kind
+        // refuses, and a real picks implementation lands in P4).
+        const result =
+          kindDefinition.humanGate === true
+            ? await (async (): Promise<Record<string, Asset>> => {
+                const choicesText = await readGateChoicesText(spec);
+                if (choicesText === undefined) {
+                  throw nodeFailedError(
+                    nodeId,
+                    new Error(`human gate node "${nodeId}" saved choices are missing or invalid`),
+                  );
+                }
+                const gateAssets: Record<string, Asset> = {};
+                for (const [portName, portType] of Object.entries(kindDefinition.outputs)) {
+                  const gateOutputPath = containedJoin(
+                    temporaryDir,
+                    `${safeFilesystemName(portName)}.json`,
+                  );
+                  await writeFile(gateOutputPath, choicesText, 'utf8');
+                  const hashedGateOutput = await hashFile(gateOutputPath, controller.signal);
+                  gateAssets[portName] = {
+                    key: outputAssetKey(nodeId, portName),
+                    type: portType,
+                    path: gateOutputPath,
+                    sha256: hashedGateOutput.sha256,
+                    bytes: hashedGateOutput.bytes,
+                    producedBy: {
+                      node: nodeId,
+                      kind: spec.kind,
+                      kindVersion: kindDefinition.version,
+                      inputs: [...Object.values(spec.inputs)],
+                    },
+                  };
+                }
+                return gateAssets;
+              })()
+            : await kindDefinition.execute({
+                params: spec.params,
+                inputs,
+                tmpDir: temporaryDir,
+                outDir: options.workDir,
+                rate: options.rate,
+                log: nodeLogger,
+                signal: controller.signal,
+                findings: {
+                  add: (nodeFinding: Finding): void => {
+                    nodeFindings.push(nodeFinding);
+                    collectedFindings.push(nodeFinding);
+                  },
+                },
+                locks,
+              });
         const publishedAssets = await publishOutputs(
           spec,
           kindDefinition,
@@ -1088,10 +1363,16 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
           }
           const kindDefinition = requiredMapValue(kindById, nodeId);
           if (kindDefinition.humanGate === true) {
-            await transition(nodeId, 'waiting-human');
-            waitingNodeId = nodeId;
-            stopStarting = true;
-            break;
+            // The gate lifts only when its saved choices document
+            // exists and validates as approved words; until then the
+            // run waits here (exit 3) and nothing downstream starts.
+            const gateSpec = requiredMapValue(specById, nodeId);
+            if ((await readGateChoicesText(gateSpec)) === undefined) {
+              await transition(nodeId, 'waiting-human');
+              waitingNodeId = nodeId;
+              stopStarting = true;
+              break;
+            }
           }
           if (runningNodeTasks.size >= options.jobs) {
             break;

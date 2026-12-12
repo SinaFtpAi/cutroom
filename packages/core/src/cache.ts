@@ -155,6 +155,7 @@ export function cacheKey(input: CacheKeyInput): string {
     params: input.params,
     inputs: input.inputs,
     tools: input.tools,
+    ...(input.rate === undefined ? {} : { rate: input.rate }),
   });
   return createHash('sha256').update(canonical, 'utf8').digest('hex');
 }

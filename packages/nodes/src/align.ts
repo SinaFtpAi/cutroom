@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import {
   forwardBridgeLog,
+  privateBridgeOutDir,
   processFailure,
   stampJsonAsset,
   throwToolFailure,
@@ -126,7 +127,7 @@ export function createAlignNode(
           allowCpuFallback: ctx.params.allowCpuFallback,
         },
         inputs: { audio: audio.path, transcript: transcript.path },
-        outDir: ctx.outDir,
+        outDir: await privateBridgeOutDir(ctx.tmpDir),
         tmpDir: ctx.tmpDir,
         memoryMb: ALIGN_MEMORY_MB,
         signal: ctx.signal,

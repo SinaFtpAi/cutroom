@@ -47,6 +47,32 @@ export const RATE_29_97: Rate = Object.freeze({ num: 30000, den: 1001 });
 export const RATE_59_94: Rate = Object.freeze({ num: 60000, den: 1001 });
 
 /**
+ * The cache-key spelling of one timeline rate: the fraction reduced by
+ * its greatest common divisor, so `60/2` and `30/1` key identically
+ * while a real rate change (`30000/1001` vs `30/1`) keys differently
+ * even for kinds whose params carry no rate of their own.
+ *
+ * @param rate - Timeline rate to normalize.
+ * @returns Reduced `num/den` text.
+ */
+export function normalizedRateKey(rate: Rate): string {
+  const numerator = Math.abs(Math.trunc(rate.num));
+  const denominator = Math.abs(Math.trunc(rate.den));
+  if (denominator === 0) {
+    return `${String(numerator)}/0`;
+  }
+  let first = numerator;
+  let second = denominator;
+  while (second !== 0) {
+    const remainder = first % second;
+    first = second;
+    second = remainder;
+  }
+  const divisor = first === 0 ? 1 : first;
+  return `${String(numerator / divisor)}/${String(denominator / divisor)}`;
+}
+
+/**
  * Converts seconds at a file edge to an integer frame.
  *
  * Float guard (task P1.02): seconds arrive as IEEE 754 doubles, so an

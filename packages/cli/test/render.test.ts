@@ -6,6 +6,7 @@ import { probeMedia } from '@cutroom/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { runCli } from '../src/index.js';
+import { decodeThreadsArgs } from '../src/render.js';
 import {
   makeTempDir,
   parseEnvelopeJson,
@@ -93,6 +94,13 @@ async function runRender(args: readonly string[]): Promise<{ exitCode: number; s
 }
 
 describe('cutroom render (P3.09)', () => {
+  it('caps decodes of 4K finals with -threads 2 and leaves smaller finals uncapped (finding 9)', () => {
+    expect(decodeThreadsArgs(3840, 2160)).toEqual(['-threads', '2']);
+    expect(decodeThreadsArgs(4096, 2160)).toEqual(['-threads', '2']);
+    expect(decodeThreadsArgs(1920, 1080)).toEqual([]);
+    expect(decodeThreadsArgs(null, null)).toEqual([]);
+  });
+
   it('renders an exact frame range of the final', async () => {
     const { exitCode, stdout } = await runRender([
       'render',
@@ -321,4 +329,72 @@ describe('cutroom render (P3.09)', () => {
       removeTempDir(bareDir);
     }
   });
+
+  it('renders from the published generation pointer when no legacy final exists (finding 5)', async () => {
+    const bareDir = makeTempDir('cutroom-render-generation-');
+    try {
+      writeWorkspaceFixture(bareDir);
+      const generationDir = join(bareDir, 'renders/generations/gen-9');
+      mkdirSync(generationDir, { recursive: true });
+      copyFileSync(join(editDir, 'renders/final.mp4'), join(generationDir, 'final.mp4'));
+      writeTextFile(
+        join(bareDir, 'renders/current.json'),
+        `${JSON.stringify({
+          generation: 'gen-9',
+          finalPath: 'renders/generations/gen-9/final.mp4',
+        })}\n`,
+      );
+      let stdout = '';
+      const exitCode = await runCli(['render', '--json', bareDir, '--frames', '10-40'], {
+        writeOut: (text: string): void => {
+          stdout += text;
+        },
+        writeErr: (): void => undefined,
+        cwd: bareDir,
+        env: {},
+        isTTY: false,
+      });
+      expect(exitCode).toBe(0);
+      const result = resultRecord(parseEnvelopeJson(stdout));
+      expect(result.final).toBe(join(generationDir, 'final.mp4'));
+      const probe = await probeMedia(result.output as string);
+      expect(Number(probe.durationFrames)).toBe(30);
+    } finally {
+      removeTempDir(bareDir);
+    }
+  }, 180_000);
+
+  it('runs overlapping frame-range renders from two edit directories under the heavy lock (finding 9)', async () => {
+    const bareDirs = [
+      makeTempDir('cutroom-render-overlap-a-'),
+      makeTempDir('cutroom-render-overlap-b-'),
+    ];
+    try {
+      for (const bareDir of bareDirs) {
+        writeWorkspaceFixture(bareDir);
+        mkdirSync(join(bareDir, 'renders'), { recursive: true });
+        copyFileSync(join(editDir, 'renders/final.mp4'), join(bareDir, 'renders/final.mp4'));
+      }
+      const runs = await Promise.all(
+        bareDirs.map(async (bareDir) => {
+          const exitCode = await runCli(['render', '--json', bareDir, '--frames', '10-40'], {
+            writeOut: (): void => undefined,
+            writeErr: (): void => undefined,
+            cwd: bareDir,
+            env: {},
+            isTTY: false,
+          });
+          return { exitCode, bareDir };
+        }),
+      );
+      for (const run of runs) {
+        expect(run.exitCode).toBe(0);
+        expect(pathExists(join(run.bareDir, 'renders/render-10-40.mp4'))).toBe(true);
+      }
+    } finally {
+      for (const bareDir of bareDirs) {
+        removeTempDir(bareDir);
+      }
+    }
+  }, 180_000);
 });

@@ -4,11 +4,19 @@ import { readFileSync, statSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, cacheKey, finding, saveRunState } from '@cutroom/core';
+import {
+  ContentStore,
+  CutroomError,
+  cacheKey,
+  finding,
+  normalizedRateKey,
+  saveRunState,
+} from '@cutroom/core';
 import type { RunOutcome } from '@cutroom/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { buildRunRegistry, removePublishedFinal, runCommand } from '../src/commands/run.js';
+import { buildRunRegistry, runCommand } from '../src/commands/run.js';
+import { resolveFinalGeneration } from '../src/render.js';
 import { runCli } from '../src/index.js';
 import type { CommandContext } from '../src/index.js';
 import {
@@ -204,7 +212,11 @@ describe('cutroom run (P3.09)', () => {
     const videoPath = stubVideoPath();
     const stderrLines: string[] = [];
     let calledWithNodeIds: string[] = [];
+    let summarySeenBeforeExecutor = false;
     const context = runContext((plan, options) => {
+      // Finding 14: the structured plan summary must already be on
+      // stderr before the executor is ever called.
+      summarySeenBeforeExecutor = stderrLines.some((line) => line.includes('plan-summary'));
       calledWithNodeIds = plan.nodes.map((node) => node.id);
       options.progress?.emit({ type: 'node-start', nodeId: 'ingest:source-A' });
       options.progress?.emit({ type: 'node-end', nodeId: 'ingest:source-A' });
@@ -240,12 +252,20 @@ describe('cutroom run (P3.09)', () => {
       cached: [],
       estimatedDiskBytes: Buffer.byteLength(SOURCE_BYTES),
     });
-    expect(outcome.humanLines?.[0]).toContain('1 node(s) to run');
+    // Finding 14: the summary is a structured stderr event emitted
+    // before execution, never part of the final human lines.
+    expect(summarySeenBeforeExecutor).toBe(true);
+    const summaryEvent = JSON.parse(stderrLines[0] ?? '{}') as Record<string, unknown>;
+    expect(summaryEvent.type).toBe('plan-summary');
+    expect(summaryEvent.nodesToRun).toEqual(['ingest:source-A']);
+    expect(outcome.humanLines?.join('\n')).not.toContain('Plan summary');
     expect(outcome.humanLines?.join('\n')).toContain('ingest:source-A done');
     // Fix round, finding 16: an `--until ingest` partial run must not
-    // pose as the final for stills/render.
+    // pose as the final for stills/render (finding 5: no generation
+    // pointer is flipped for a partial slice).
     const finalPath = join(editDir, 'renders/final.mp4');
     expect(pathExists(finalPath)).toBe(false);
+    expect(pathExists(join(editDir, 'renders/current.json'))).toBe(false);
     expect(result.finalPath).toBeUndefined();
     expect(stderrLines.join('')).toContain('ingest:source-A');
   }, 120_000);
@@ -288,9 +308,15 @@ describe('cutroom run (P3.09)', () => {
     // presets), so a missing anchor fails here too.
     expect(outcome.findings[0]?.data?.anchor).toBe('head');
     expect(outcome.findings[0]?.data).not.toHaveProperty('layouts');
-    const finalPath = join(editDir, 'renders/final.mp4');
+    // Finding 5: publication is the generation pointer, resolved
+    // once by readers; the legacy path is not written any more.
+    const finalPath = asRecord(outcome.result, 'run result').finalPath as string;
+    expect(finalPath).toContain(join('renders', 'generations'));
     expect(pathExists(finalPath)).toBe(true);
-    expect(asRecord(outcome.result, 'run result').finalPath).toBe(finalPath);
+    expect(pathExists(join(editDir, 'renders/final.mp4'))).toBe(false);
+    const generation = await resolveFinalGeneration(editDir);
+    expect(generation.finalPath).toBe(finalPath);
+    expect(generation.generation).toBeTypeOf('string');
   }, 120_000);
 
   it('streams a throttled progress line in human mode', async () => {
@@ -389,16 +415,69 @@ describe('cutroom run (P3.09)', () => {
     expect(outcome.findings[0]?.code).toBe('CR-E8002');
   });
 
-  it('resumes from a node with the previous run state satisfying ancestors', async () => {
-    await saveRunState(editDir, 'run-current', {
-      nodes: {
-        'ingest:source-A': { status: 'done' },
-        'cut-plan': { status: 'done' },
-      },
-    });
-    let selectedNodeIds: string[] = [];
-    const context = runContext((plan) => {
-      selectedNodeIds = plan.nodes.map((node) => node.id);
+  it('validates --from ancestors against current inputs, materializes tampered outputs, replays findings, then refuses a stale ancestor (finding 3)', async () => {
+    // The stub executor mimics the real one's persisted state: a
+    // done transcribe record (the sole ancestor of align) whose
+    // cache key is computed from the exact params, input hash,
+    // tools and rate the CLI handed it, with real output bytes
+    // under the run work folder and a blob in the content store.
+    // A bare hand-saved `done` record (the old mocked resume test)
+    // must NOT satisfy a slice any more.
+    const workDir = join(editDir, '.cutroom/runs/run-current/work');
+    await mkdir(workDir, { recursive: true });
+    const videoBytes = Buffer.from('validated transcript bytes');
+    const videoPath = join(workDir, 'transcribe-transcript.json');
+    writeTextFile(videoPath, videoBytes.toString('utf8'));
+    const hashOf = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
+    const store = new ContentStore(join(editDir, '.cutroom/cache'));
+    const videoBlob = await store.putBlobFromFile(videoPath);
+    let stubCalls = 0;
+    let lastInputAssets: Record<string, unknown> | undefined;
+    let ancestorWarningRecorded = false;
+    const context = runContext((plan, options) => {
+      stubCalls += 1;
+      lastInputAssets = options.inputAssets;
+      if (!ancestorWarningRecorded) {
+        ancestorWarningRecorded = true;
+        const ingestNode = plan.nodes.find((node) => node.id === 'transcribe:source-A');
+        const kindDefinition = options.registry.get('transcribe');
+        if (ingestNode !== undefined && kindDefinition !== undefined) {
+          const inputHashes = Object.keys(kindDefinition.inputs)
+            .sort()
+            .map(
+              (portName) => options.inputAssets?.[ingestNode.inputs[portName] ?? '']?.sha256 ?? '',
+            );
+          const nodes: RunOutcome['state']['nodes'] = {
+            'transcribe:source-A': {
+              status: 'done',
+              cacheKey: cacheKey({
+                kind: ingestNode.kind,
+                kindVersion: kindDefinition.version,
+                params: ingestNode.params,
+                inputs: inputHashes,
+                tools: options.tools ?? {},
+                rate: normalizedRateKey(options.rate),
+              }),
+              outputHashes: { transcript: videoBlob.sha256 },
+              outputPaths: { transcript: videoPath },
+              outputBytes: { transcript: videoBlob.bytes },
+              findings: [
+                finding('CR-W4308', {
+                  message: 'Ancestor transcribe replayed warning.',
+                  hint: 'This warning must replay on the resumed slice.',
+                  data: { replay: 'ancestor' },
+                }),
+              ],
+            },
+          };
+          return saveRunState(editDir, 'run-current', { nodes }).then(() => ({
+            exitCode: 0 as const,
+            state: { nodes },
+            assets: {},
+            findings: [],
+          }));
+        }
+      }
       const outcome: RunOutcome = {
         exitCode: 0,
         state: { nodes: {} },
@@ -407,13 +486,86 @@ describe('cutroom run (P3.09)', () => {
       };
       return Promise.resolve(outcome);
     });
-    const outcome = await runCommand(
-      { path: editDir, from: 'transcribe:source-A', until: 'transcribe:source-A' },
+
+    const first = await runCommand({ path: editDir, until: 'transcribe:source-A' }, context);
+    expect(first.findings).toEqual([]);
+    expect(stubCalls).toBe(1);
+
+    // Tamper with the recorded output: the validated resume must
+    // rematerialize it from the content-store blob and supply the
+    // ancestor asset with its recorded hash.
+    writeTextFile(videoPath, 'tampered bytes');
+    const resumed = await runCommand(
+      { path: editDir, from: 'align:source-A', until: 'align:source-A' },
       context,
     );
-    expect(outcome.findings).toEqual([]);
-    expect(selectedNodeIds).toEqual(['transcribe:source-A']);
-  });
+    expect(stubCalls).toBe(2);
+    expect(readFileSync(videoPath, 'utf8')).toBe(videoBytes.toString('utf8'));
+    const suppliedIngest = lastInputAssets?.['transcribe:source-A:transcript'] as
+      { sha256?: string } | undefined;
+    expect(suppliedIngest?.sha256).toBe(hashOf(videoBytes));
+    // The ancestor's recorded findings replay into the slice outcome.
+    expect(resumed.findings.map((item) => item.code)).toContain('CR-W4308');
+
+    // Changing the ancestor's input (the source footage, which is
+    // also transcribe's audio input) recomputes a different
+    // transcribe cache key: the slice refuses CR-E4204 before the
+    // executor runs again.
+    writeTextFile(join(workspaceDir, 'footage/fixture.mov'), 'changed ancestor input bytes');
+    const stale = await runCommand(
+      { path: editDir, from: 'align:source-A', until: 'align:source-A' },
+      context,
+    );
+    expect(stubCalls).toBe(2);
+    expect(stale.findings[0]?.code).toBe('CR-E4204');
+    expect(stale.findings[0]?.data).toMatchObject({ node: 'transcribe:source-A' });
+  }, 180_000);
+
+  it('runs two consecutive real executor ingests, then refuses a --from slice after the ancestor input changes (finding 3)', async () => {
+    // No injected executor: the real executePlan ingests a tiny real
+    // video twice (second time resumed through --from), proving the
+    // CLI validation accepts the executor's own recorded keys.
+    const generated = stubVideoPath();
+    const { copyFileSync } = await import('node:fs');
+    copyFileSync(generated, join(workspaceDir, 'footage/fixture.mov'));
+    const realContext: CommandContext = {
+      cwd: workspaceDir,
+      env: {},
+      repoRoot: new URL('../../../', import.meta.url).pathname,
+      json: true,
+      writeErr: (): void => undefined,
+    };
+    const first = await runCommand({ path: editDir, until: 'ingest:source-A' }, realContext);
+    // Ingest probes report info findings for the synthetic source
+    // (unknown colour/Apple-Log metadata); neither run may error.
+    expect(first.findings.filter((item) => item.severity === 'error')).toEqual([]);
+    const second = await runCommand(
+      { path: editDir, from: 'ingest:source-A', until: 'ingest:source-A' },
+      realContext,
+    );
+    expect(second.findings.filter((item) => item.severity === 'error')).toEqual([]);
+    expect(asRecord(second.result, 'run result').state).toMatchObject({
+      'ingest:source-A': 'done',
+    });
+
+    // Change the ancestor input, then resume from a descendant:
+    // the slice refuses CR-E4204 before align (or anything else)
+    // runs, and no align record is ever persisted.
+    writeTextFile(join(workspaceDir, 'footage/fixture.mov'), 'changed ancestor input');
+    const refused = await runCommand(
+      { path: editDir, from: 'align:source-A', until: 'align:source-A' },
+      realContext,
+    );
+    expect(refused.findings.map((item) => item.code)).toContain('CR-E4204');
+    expect(refused.findings[0]?.data).toMatchObject({ fromNode: 'align:source-A' });
+    const persisted = JSON.parse(
+      readFileSync(join(editDir, '.cutroom/runs/run-current/state.json'), 'utf8'),
+    ) as { nodes: Record<string, { status: string }> };
+    expect(persisted.nodes['transcribe:source-A']).toBeUndefined();
+    // Record preservation: the slice runs above never erased the
+    // ancestor's done record.
+    expect(persisted.nodes['ingest:source-A']?.status).toBe('done');
+  }, 180_000);
 
   it('refuses a --from whose ancestors no previous run finished', async () => {
     const context = runContext(() => {
@@ -452,14 +604,20 @@ describe('cutroom run (P3.09)', () => {
   });
 
   it('reports the executor failure with the plan summary kept', async () => {
-    const context = runContext(() =>
-      Promise.reject(
-        new CutroomError(finding('CR-E4304', { message: 'Node "ingest:source-A" failed.' })),
-      ),
+    const stderrLines: string[] = [];
+    const context = runContext(
+      () =>
+        Promise.reject(
+          new CutroomError(finding('CR-E4304', { message: 'Node "ingest:source-A" failed.' })),
+        ),
+      stderrLines,
     );
     const outcome = await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
     expect(outcome.findings[0]?.code).toBe('CR-E4304');
-    expect(outcome.humanLines?.[0]).toContain('Plan summary:');
+    // Finding 14: the summary was already emitted to stderr before
+    // execution, so it survives the failure there.
+    expect(stderrLines.join('')).toContain('plan-summary');
+    expect(outcome.humanLines?.join('\n')).not.toContain('Plan summary');
   });
 
   it('reports cached nodes on a second run and honours --force, --no-cache and source changes', async () => {
@@ -618,10 +776,14 @@ describe('cutroom run (P3.09)', () => {
       expect(codes).toContain('CR-W4308');
       expect(codes).toContain('CR-W4309');
       expect(outcome.findings.every((item) => item.severity !== 'error')).toBe(true);
-      expect(pathExists(join(storyDir, 'renders/final.mp4'))).toBe(true);
-      expect(readFileSync(join(storyDir, 'edit/timeline.json'), 'utf8')).toBe(
-        'measured timeline v1\n',
-      );
+      // Finding 5: one generation pointer pairs the final video with
+      // this run's measured timeline; legacy paths stay unwritten.
+      const generation = await resolveFinalGeneration(storyDir);
+      expect(pathExists(generation.finalPath)).toBe(true);
+      expect(generation.timelinePath).toBeDefined();
+      expect(readFileSync(generation.timelinePath ?? '', 'utf8')).toBe('measured timeline v1\n');
+      expect(pathExists(join(storyDir, 'renders/final.mp4'))).toBe(false);
+      expect(pathExists(join(storyDir, 'edit/timeline.json'))).toBe(false);
     } finally {
       removeTempDir(storyDir);
     }
@@ -660,10 +822,11 @@ describe('cutroom run (P3.09)', () => {
       });
       const failed = await runCommand({ path: storyDir }, failingContext);
       expect(failed.findings.map((item) => item.code)).toContain('CR-E3003');
+      expect(pathExists(join(storyDir, 'renders/current.json'))).toBe(false);
       expect(pathExists(join(storyDir, 'renders/final.mp4'))).toBe(false);
       expect(pathExists(join(storyDir, 'edit/timeline.json'))).toBe(false);
 
-      // Then a clean full run publishes timeline v1.
+      // Then a clean full run publishes timeline v1 as a generation.
       const cleanContext = runContext(() => {
         const outcome: RunOutcome = {
           exitCode: 0,
@@ -674,13 +837,14 @@ describe('cutroom run (P3.09)', () => {
         return Promise.resolve(outcome);
       });
       await runCommand({ path: storyDir }, cleanContext);
-      expect(readFileSync(join(storyDir, 'edit/timeline.json'), 'utf8')).toBe(
+      const goodGeneration = await resolveFinalGeneration(storyDir);
+      expect(readFileSync(goodGeneration.timelinePath ?? '', 'utf8')).toBe(
         'measured timeline v1\n',
       );
 
       // Finally a partial `--until ingest` run whose outcome happens
       // to carry a newer cut-plan timeline asset: it must not replace
-      // the published timeline that describes the current final.
+      // the published generation that describes the current final.
       writeTextFile(timelinePath, 'measured timeline v2 CHANGED\n');
       const partialContext = runContext(() => {
         const outcome: RunOutcome = {
@@ -692,9 +856,9 @@ describe('cutroom run (P3.09)', () => {
         return Promise.resolve(outcome);
       });
       await runCommand({ path: storyDir, until: 'ingest:source-A' }, partialContext);
-      expect(readFileSync(join(storyDir, 'edit/timeline.json'), 'utf8')).toBe(
-        'measured timeline v1\n',
-      );
+      const afterPartial = await resolveFinalGeneration(storyDir);
+      expect(afterPartial.generation).toBe(goodGeneration.generation);
+      expect(readFileSync(afterPartial.timelinePath ?? '', 'utf8')).toBe('measured timeline v1\n');
     } finally {
       removeTempDir(storyDir);
     }
@@ -933,19 +1097,67 @@ describe('cutroom run (P3.09)', () => {
     }
   }, 120_000);
 
-  it('removes the just-published final when the timeline publish fails (round 3, finding 4)', async () => {
-    // The final is renamed into place before the measured timeline
-    // publishes; a timeline failure must not leave a new final beside
-    // the old timeline, and the outcome must not report a finalPath.
-    const storyDir = makeTempDir('cutroom-run-story-timeline-fail-');
+  it('preserves the existing good generation when a replacement publish fails staging (finding 5)', async () => {
+    const storyDir = makeTempDir('cutroom-run-story-gen-fail-');
     try {
       writeStoryFixture(storyDir);
       const video = stubVideoAsset(storyDir, 'encode-final', 'encode-final');
       const timelinePath = join(storyDir, 'stub-timeline.json');
       writeTextFile(timelinePath, 'measured timeline v1\n');
-      // A directory at the timeline destination makes the atomic
-      // rename onto it fail deterministically.
-      await mkdir(join(storyDir, 'edit/timeline.json'), { recursive: true });
+      const timelineAsset = {
+        key: 'cut-plan:timeline',
+        type: 'timeline' as const,
+        path: timelinePath,
+        sha256: 'd'.repeat(64),
+        bytes: 21,
+        producedBy: { node: 'cut-plan', kind: 'cut-plan', kindVersion: '1', inputs: [] },
+      };
+      const goodContext = runContext(() => {
+        const outcome: RunOutcome = {
+          exitCode: 0,
+          state: { nodes: {} },
+          assets: { [video.key]: video.asset, 'cut-plan:timeline': timelineAsset },
+          findings: [],
+        };
+        return Promise.resolve(outcome);
+      });
+      await runCommand({ path: storyDir }, goodContext);
+      const goodGeneration = await resolveFinalGeneration(storyDir);
+      const goodFinalBytes = readFileSync(goodGeneration.finalPath);
+
+      // The replacement run's timeline asset points at a missing
+      // file, so staging fails before the pointer flip.
+      const brokenTimelineAsset = {
+        ...timelineAsset,
+        path: join(storyDir, 'no-such-timeline.json'),
+      };
+      const failingContext = runContext(() => {
+        const outcome: RunOutcome = {
+          exitCode: 0,
+          state: { nodes: {} },
+          assets: { [video.key]: video.asset, 'cut-plan:timeline': brokenTimelineAsset },
+          findings: [],
+        };
+        return Promise.resolve(outcome);
+      });
+      const outcome = await runCommand({ path: storyDir }, failingContext);
+      expect(outcome.findings.map((item) => item.code)).toContain('CR-E8004');
+      expect(asRecord(outcome.result, 'run result').finalPath).toBeUndefined();
+      const afterFailure = await resolveFinalGeneration(storyDir);
+      expect(afterFailure.generation).toBe(goodGeneration.generation);
+      expect(afterFailure.finalPath).toBe(goodGeneration.finalPath);
+      expect(readFileSync(afterFailure.finalPath)).toEqual(goodFinalBytes);
+      expect(readFileSync(afterFailure.timelinePath ?? '', 'utf8')).toBe('measured timeline v1\n');
+    } finally {
+      removeTempDir(storyDir);
+    }
+  }, 120_000);
+
+  it('leaves no pointer when the first publish fails staging (finding 5)', async () => {
+    const storyDir = makeTempDir('cutroom-run-story-gen-first-fail-');
+    try {
+      writeStoryFixture(storyDir);
+      const video = stubVideoAsset(storyDir, 'encode-final', 'encode-final');
       const context = runContext(() => {
         const outcome: RunOutcome = {
           exitCode: 0,
@@ -955,7 +1167,7 @@ describe('cutroom run (P3.09)', () => {
             'cut-plan:timeline': {
               key: 'cut-plan:timeline',
               type: 'timeline',
-              path: timelinePath,
+              path: join(storyDir, 'no-such-timeline.json'),
               sha256: 'd'.repeat(64),
               bytes: 21,
               producedBy: { node: 'cut-plan', kind: 'cut-plan', kindVersion: '1', inputs: [] },
@@ -967,117 +1179,212 @@ describe('cutroom run (P3.09)', () => {
       });
       const outcome = await runCommand({ path: storyDir }, context);
       expect(outcome.findings.map((item) => item.code)).toContain('CR-E8004');
-      expect(pathExists(join(storyDir, 'renders/final.mp4'))).toBe(false);
-      expect(asRecord(outcome.result, 'run result').finalPath).toBeUndefined();
+      expect(pathExists(join(storyDir, 'renders/current.json'))).toBe(false);
+      const generation = await resolveFinalGeneration(storyDir);
+      expect(pathExists(generation.finalPath)).toBe(false);
     } finally {
       removeTempDir(storyDir);
     }
   }, 120_000);
 
-  it('keeps the finalPath reported when the rollback removal fails (round 5, finding 2)', async () => {
-    // Same timeline-failure setup as the successful-removal test above,
-    // but the injected remover refuses without deleting: the caller must
-    // push the rollback finding AND keep finalPath reported, because
-    // the remaining final still sits beside the still-current timeline.
-    // Reverting the caller to an unconditional `finalPath = undefined`
-    // would hide that mismatch and fail this test even though the
-    // helper-level pin below would stay green.
-    const storyDir = makeTempDir('cutroom-run-story-timeline-rollback-fail-');
-    try {
-      writeStoryFixture(storyDir);
-      const video = stubVideoAsset(storyDir, 'encode-final', 'encode-final');
-      const timelinePath = join(storyDir, 'stub-timeline.json');
-      writeTextFile(timelinePath, 'measured timeline v1\n');
-      await mkdir(join(storyDir, 'edit/timeline.json'), { recursive: true });
-      const finalPath = join(storyDir, 'renders/final.mp4');
-      const removerCalls: string[] = [];
-      const context = runContext(() => {
-        const outcome: RunOutcome = {
-          exitCode: 0,
-          state: { nodes: {} },
-          assets: {
-            [video.key]: video.asset,
-            'cut-plan:timeline': {
-              key: 'cut-plan:timeline',
-              type: 'timeline',
-              path: timelinePath,
-              sha256: 'd'.repeat(64),
-              bytes: 21,
-              producedBy: { node: 'cut-plan', kind: 'cut-plan', kindVersion: '1', inputs: [] },
-            },
-          },
+  it('refuses a concurrent run on the same edit while the first holds the edit lock (finding 5)', async () => {
+    let enteredResolve: (() => void) | undefined;
+    const entered = new Promise<void>((resolvePromise) => {
+      enteredResolve = resolvePromise;
+    });
+    let releaseResolve: (() => void) | undefined;
+    const releaseGate = new Promise<void>((resolvePromise) => {
+      releaseResolve = resolvePromise;
+    });
+    let executorCalls = 0;
+    const context = runContext(async () => {
+      executorCalls += 1;
+      enteredResolve?.();
+      await releaseGate;
+      const outcome: RunOutcome = { exitCode: 0, state: { nodes: {} }, assets: {}, findings: [] };
+      return outcome;
+    });
+    const firstRun = runCommand({ path: editDir, until: 'ingest:source-A' }, context);
+    await entered;
+    const second = await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
+    expect(second.findings.map((item) => item.code)).toContain('CR-E4301');
+    expect(executorCalls).toBe(1);
+    releaseResolve?.();
+    const first = await firstRun;
+    expect(first.findings).toEqual([]);
+  }, 120_000);
+
+  it('pins the CLI gate sequence: exit 3 waiting-human, choices saved, then a completed downstream publish (finding 6)', async () => {
+    // First invocation waits at picks (exit 3 through the CLI);
+    // after the choices document is saved at the picks node's
+    // choicesPath, the next invocation completes and publishes.
+    const video = stubVideoAsset(workspaceDir, 'encode', 'encode');
+    const timelinePath = join(workspaceDir, 'gate-timeline.json');
+    writeTextFile(timelinePath, 'gate timeline\n');
+    let gateOpen = false;
+    let choicesSeenByExecutor = false;
+    const executor = (plan: { nodes: { id: string; params: unknown }[] }): Promise<RunOutcome> => {
+      const picksNode = plan.nodes.find((node) => node.id === 'picks');
+      const choicesPath =
+        picksNode !== undefined && typeof picksNode.params === 'object' && picksNode.params !== null
+          ? (picksNode.params as { choicesPath?: unknown }).choicesPath
+          : undefined;
+      choicesSeenByExecutor =
+        typeof choicesPath === 'string' && pathExists(choicesPath) && gateOpen;
+      if (!gateOpen) {
+        const waiting: RunOutcome = {
+          exitCode: 3,
+          waitingNodeId: 'picks',
+          state: { nodes: { picks: { status: 'waiting-human' } } },
+          assets: {},
           findings: [],
         };
+        return Promise.resolve(waiting);
+      }
+      const completed: RunOutcome = {
+        exitCode: 0,
+        state: { nodes: {} },
+        assets: {
+          [video.key]: video.asset,
+          'cut-plan:timeline': {
+            key: 'cut-plan:timeline',
+            type: 'timeline',
+            path: timelinePath,
+            sha256: 'e'.repeat(64),
+            bytes: 14,
+            producedBy: { node: 'cut-plan', kind: 'cut-plan', kindVersion: '1', inputs: [] },
+          },
+        },
+        findings: [],
+      };
+      return Promise.resolve(completed);
+    };
+    let stdout = '';
+    const io = {
+      writeOut: (text: string): void => {
+        stdout += text;
+      },
+      writeErr: (): void => undefined,
+      cwd: workspaceDir,
+      env: {},
+      isTTY: false,
+      repoRoot: new URL('../../../', import.meta.url).pathname,
+      runExecutor: executor,
+    };
+    const waitingExit = await runCli(['run', '--json', editDir, '--until', 'encode'], io);
+    expect(waitingExit).toBe(3);
+    expect(resultRecord(parseEnvelopeJson(stdout))).toMatchObject({ waitingNodeId: 'picks' });
+    expect(pathExists(join(editDir, 'renders/current.json'))).toBe(false);
+
+    writeTextFile(
+      join(editDir, 'edit/choices.json'),
+      `${JSON.stringify({ words: [{ text: 'hello', start: 0, end: 0.5 }] })}\n`,
+    );
+    gateOpen = true;
+    stdout = '';
+    const completedExit = await runCli(['run', '--json', editDir, '--until', 'encode'], io);
+    expect(completedExit).toBe(0);
+    expect(choicesSeenByExecutor).toBe(true);
+    const generation = await resolveFinalGeneration(editDir);
+    expect(pathExists(generation.finalPath)).toBe(true);
+    expect(readFileSync(generation.timelinePath ?? '', 'utf8')).toBe('gate timeline\n');
+  }, 180_000);
+
+  it('refuses malformed --jobs tokens as CR-E8001 before loading the edit (finding 13)', async () => {
+    let executed = false;
+    const io = {
+      writeOut: (): void => undefined,
+      writeErr: (): void => undefined,
+      cwd: workspaceDir,
+      env: {},
+      isTTY: false,
+      repoRoot: new URL('../../../', import.meta.url).pathname,
+      runExecutor: () => {
+        executed = true;
+        const outcome: RunOutcome = { exitCode: 0, state: { nodes: {} }, assets: {}, findings: [] };
+        return Promise.resolve(outcome);
+      },
+    };
+    for (const token of ['abc', '2.5', '0', '1e2', '0x10', '99999999999999999999999']) {
+      let stdout = '';
+      const capturedIo = {
+        ...io,
+        writeOut: (text: string): void => {
+          stdout += text;
+        },
+      };
+      const exitCode = await runCli(
+        ['run', '--json', editDir, '--until', 'ingest:source-A', `--jobs=${token}`],
+        capturedIo,
+      );
+      expect(exitCode, token).toBe(2);
+      expect(parseEnvelopeJson(stdout).findings[0]?.code, token).toBe('CR-E8001');
+    }
+    expect(executed).toBe(false);
+
+    // A plain decimal token still runs.
+    let stdout = '';
+    const validIo = {
+      ...io,
+      writeOut: (text: string): void => {
+        stdout += text;
+      },
+    };
+    const validExit = await runCli(
+      ['run', '--json', editDir, '--until', 'ingest:source-A', '--jobs', '2'],
+      validIo,
+    );
+    expect(validExit).toBe(0);
+    expect(executed).toBe(true);
+    expect(stdout).not.toBe('');
+  }, 120_000);
+
+  it('fingerprints the uv bridge environment and passes rate and font manifest into execution (finding 11)', async () => {
+    const storyDir = makeTempDir('cutroom-run-story-libass-');
+    try {
+      writeStoryFixture(storyDir, {
+        presetExtraLines: [
+          'captions:',
+          '  engine: libass',
+          '  style: band',
+          '  font: Vazirmatn',
+          '  weight: 800',
+          '  words: [3, 5]',
+          '  position:',
+          '    marginV: 165',
+          '  highlights:',
+          "    bad: '#ff7a7a'",
+          "    safe: '#71e39b'",
+          "    blue: '#7ec8ff'",
+          "    brand: '#ffd166'",
+        ],
+      });
+      let capturedTools: Record<string, string> | undefined;
+      let capturedRate: unknown;
+      let capturedFontManifest: unknown;
+      const context = runContext((plan, options) => {
+        capturedTools = options.tools;
+        capturedRate = options.rate;
+        const encodeNode = plan.nodes.find((node) => node.id === 'encode-final');
+        capturedFontManifest = (encodeNode?.params as { fontsManifest?: unknown } | undefined)
+          ?.fontsManifest;
+        const outcome: RunOutcome = { exitCode: 0, state: { nodes: {} }, assets: {}, findings: [] };
         return Promise.resolve(outcome);
       });
-      context.removePublishedFinal = (path: string) => {
-        removerCalls.push(path);
-        return Promise.resolve(
-          finding('CR-E8004', {
-            message: `The just-published final video at ${path} could not be removed after its timeline publish failed: stub refusal`,
-            hint: `Remove ${path} manually, then run again; until then the final beside the still-current timeline may not match it.`,
-            location: { file: path },
-            data: { path, reason: 'final-rollback-failed' },
-          }),
-        );
-      };
-      const outcome = await runCommand({ path: storyDir }, context);
-      expect(removerCalls).toEqual([finalPath]);
-      // Both failures are reported: the timeline publish (data.path is
-      // the timeline destination) and the rollback (reason marker).
-      const fileIoFindings = outcome.findings.filter((item) => item.code === 'CR-E8004');
-      expect(fileIoFindings).toHaveLength(2);
-      expect(
-        fileIoFindings.some((item) => item.data?.path === join(storyDir, 'edit/timeline.json')),
-      ).toBe(true);
-      const rollbackFinding = fileIoFindings.find(
-        (item) => item.data?.reason === 'final-rollback-failed',
-      );
-      expect(rollbackFinding?.data?.path).toBe(finalPath);
-      expect(rollbackFinding?.message).toContain(finalPath);
-      // The whole point of the branch: the surviving final stays
-      // reported, in the result and in the human lines, and remains
-      // on disk for the user to remove manually.
-      expect(pathExists(finalPath)).toBe(true);
-      expect(asRecord(outcome.result, 'run result').finalPath).toBe(finalPath);
-      expect(outcome.humanLines).toContain(`Final video: ${finalPath}`);
+      const outcome = await runCommand({ path: storyDir, until: 'encode-final' }, context);
+      expect(outcome.findings.map((item) => item.code)).not.toContain('CR-E8004');
+      expect(capturedTools?.uv).toMatch(/uv/);
+      expect(capturedTools?.bridgePython).toMatch(/Python/);
+      expect(capturedTools?.bridgeLockSha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(capturedTools?.python3).toBeUndefined();
+      expect(capturedRate).toEqual({ num: 30, den: 1 });
+      const manifest = capturedFontManifest as Record<string, string>;
+      expect(Object.keys(manifest)).toContain('Vazirmatn-Regular.ttf');
+      expect(manifest['Vazirmatn-Regular.ttf']).toMatch(/^[0-9a-f]{64}$/);
     } finally {
       removeTempDir(storyDir);
     }
-  }, 120_000);
-
-  it('removePublishedFinal removes a published final and reports no finding', async () => {
-    const rollbackDir = makeTempDir('cutroom-run-rollback-ok-');
-    try {
-      const finalPath = join(rollbackDir, 'final.mp4');
-      writeTextFile(finalPath, 'video bytes');
-      const result = await removePublishedFinal(finalPath);
-      expect(result).toBeUndefined();
-      expect(pathExists(finalPath)).toBe(false);
-    } finally {
-      removeTempDir(rollbackDir);
-    }
-  });
-
-  it('removePublishedFinal surfaces CR-E8004 and leaves the final when removal fails (round 4, finding 2)', async () => {
-    // A non-empty directory at the final path makes the real fs rm
-    // fail, which is exactly the silent-rollback case: the caller must
-    // learn the file remains (so it stays reported beside the old
-    // timeline) instead of clearing the path and hiding the mismatch.
-    const rollbackDir = makeTempDir('cutroom-run-rollback-fail-');
-    try {
-      const finalPath = join(rollbackDir, 'final.mp4');
-      await mkdir(join(finalPath, 'nested'), { recursive: true });
-      writeTextFile(join(finalPath, 'nested', 'keep.txt'), 'kept');
-      const result = await removePublishedFinal(finalPath);
-      expect(result?.code).toBe('CR-E8004');
-      expect(result?.data?.path).toBe(finalPath);
-      expect(result?.message).toContain(finalPath);
-      expect(pathExists(join(finalPath, 'nested', 'keep.txt'))).toBe(true);
-    } finally {
-      removeTempDir(rollbackDir);
-    }
-  });
+  }, 180_000);
 
   it('treats a corrupt plan sidecar as no previous run instead of throwing (finding 11)', async () => {
     writeTextFile(
@@ -1116,7 +1423,7 @@ describe('cutroom run (P3.09)', () => {
     });
     expect(registry.get('cut-plan')?.inputs).toEqual({ video: 'video', gate: 'words' });
     expect(registry.get('cut-reel')?.inputs).toEqual({ timeline: 'timeline' });
-    expect(registry.get('cut-reel')?.version).toBe('1');
+    expect(registry.get('cut-reel')?.version).toBe('2');
     expect(registry.get('captions')?.inputs).toEqual({ words: 'words', timeline: 'timeline' });
     expect(registry.get('export-qa')?.outputs).toEqual({ report: 'report' });
     // Kinds with no real node yet stay planned, so a reel run stops honestly.
