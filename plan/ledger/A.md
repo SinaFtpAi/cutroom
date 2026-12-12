@@ -90,3 +90,4 @@ Formats:
 - 2026-12-11T23:23+0330 FIX P3.09 round=3 sent=see logs/P3.09.log
 - 2026-12-12T00:15+0330 REVIEW P3.09 verdict=changes findings=4 file=ember/logs/review-P3.09-r3.md
 - 2026-12-12T00:16+0330 PARK P3.09 reason=3 fix rounds without approve+green ruling=root
+- 2026-12-13T00:40+0330 DONE P3.09-codex-fixes merge=50a1d59 tests="COVERAGE_ENFORCE=1 BRIDGE_COVERAGE_ENFORCE=1 bash scripts/ci.sh" -> pass (all 14 Codex sol findings fixed)
