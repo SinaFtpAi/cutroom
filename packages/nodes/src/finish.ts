@@ -92,6 +92,29 @@ export const FINISH_MEMORY_MB = 2048;
 export const FINISH_DEFAULT_GRAIN_SEED = 424242;
 
 /**
+ * Largest halation radius, in pixels. A finish look radius past this
+ * bound is not a usable bloom, and ffmpeg's `gblur` sigma stops at
+ * 1024, so an unbounded value would reach ffmpeg and fail there
+ * (CR-E2001) instead of failing in the builder with CR-E3003. The
+ * bound matches the blur sigma cap below.
+ */
+export const FINISH_HALATION_RADIUS_MAX_PX = 150;
+
+/**
+ * Largest blur sigma, in pixels: the strongest regional blur a look
+ * can ask for before the region is a flat wash.
+ */
+export const FINISH_BLUR_SIGMA_MAX_PX = 150;
+
+/**
+ * Largest blur feather, in pixels: the widest soft edge a look can
+ * ask for on the blur mask. The builder also refuses a feather past
+ * the frame's narrowest side, so a bad value fails with CR-E3003
+ * here instead of inside ffmpeg.
+ */
+export const FINISH_BLUR_FEATHER_MAX_PX = 150;
+
+/**
  * x264 CRF of the finish output: this file is the compositor's
  * master input, so it is encoded near-losslessly at the level the
  * punch node uses for intermediates, never at a delivery CRF.
@@ -154,7 +177,12 @@ export type FinishRegion = z.infer<typeof FinishRegionSchema>;
  * so an empty params object is a plain re-encode of the base video.
  * `blurRegion` is null when regional blur is off; a region set with
  * a zero sigma is refused because the blur would silently do
- * nothing while looking configured.
+ * nothing while looking configured. The halation radius, blur sigma
+ * and blur feather share the 150 px cap (the `FINISH_*_MAX_PX`
+ * constants above), mirrored by the preset keys in
+ * `packages/schema/src/preset.ts`; change the caps in both places or
+ * neither, because that package does not depend on this one. The
+ * builder adds a frame-relative ceiling on top of the schema cap.
  */
 export const FinishParamsSchema = z.strictObject({
   grainStrength: z.number().min(0).max(1).default(0),
@@ -170,10 +198,10 @@ export const FinishParamsSchema = z.strictObject({
   vignetteStrength: z.number().min(0).max(1).default(0),
   sharpenAmount: z.number().min(0).max(1).default(0),
   halationStrength: z.number().min(0).max(1).default(0),
-  halationRadiusPx: z.number().min(0).default(24),
+  halationRadiusPx: z.number().min(0).max(FINISH_HALATION_RADIUS_MAX_PX).default(24),
   blurRegion: FinishRegionSchema.nullable().default(null),
-  blurSigmaPx: z.number().positive().max(150).default(12),
-  blurFeatherPx: z.number().min(0).default(8),
+  blurSigmaPx: z.number().positive().max(FINISH_BLUR_SIGMA_MAX_PX).default(12),
+  blurFeatherPx: z.number().min(0).max(FINISH_BLUR_FEATHER_MAX_PX).default(8),
 });
 
 /**
@@ -414,24 +442,43 @@ export function buildFinishArgs(options: BuildFinishArgsOptions): string[] {
   if (
     typeof params.halationRadiusPx !== 'number' ||
     !Number.isFinite(params.halationRadiusPx) ||
-    params.halationRadiusPx < 0
+    params.halationRadiusPx < 0 ||
+    params.halationRadiusPx > FINISH_HALATION_RADIUS_MAX_PX
   ) {
     throw finishFailure(
       'CR-E3003',
-      `Finish halation radius must be 0 or more pixels; got ${String(params.halationRadiusPx)}.`,
+      `Finish halation radius must be from 0 to ${String(FINISH_HALATION_RADIUS_MAX_PX)} px; got ${String(params.halationRadiusPx)}.`,
       'Pass a halation radius such as 24 px, or 0 for a tight bloom.',
       { field: 'halationRadiusPx', value: params.halationRadiusPx },
+    );
+  }
+  // Frame-relative ceiling: a radius wider than the widest frame side
+  // spreads the bloom past the whole picture, so refuse it here with
+  // CR-E3003 instead of letting ffmpeg fail on the gblur sigma.
+  const largestFrameSidePx = Math.max(options.sourceWidth, options.sourceHeight);
+  if (params.halationRadiusPx > largestFrameSidePx) {
+    throw finishFailure(
+      'CR-E3003',
+      `Finish halation radius ${String(params.halationRadiusPx)} px is wider than the ${String(options.sourceWidth)}x${String(options.sourceHeight)} frame (widest side ${String(largestFrameSidePx)} px).`,
+      'Pass a halation radius at most the widest side of the frame, such as 24 px.',
+      {
+        field: 'halationRadiusPx',
+        value: params.halationRadiusPx,
+        sourceWidth: options.sourceWidth,
+        sourceHeight: options.sourceHeight,
+        maxPx: largestFrameSidePx,
+      },
     );
   }
   if (
     typeof params.blurSigmaPx !== 'number' ||
     !Number.isFinite(params.blurSigmaPx) ||
     params.blurSigmaPx <= 0 ||
-    params.blurSigmaPx > 150
+    params.blurSigmaPx > FINISH_BLUR_SIGMA_MAX_PX
   ) {
     throw finishFailure(
       'CR-E3003',
-      `Finish blur sigma must be above 0 and at most 150 px; got ${String(params.blurSigmaPx)}.`,
+      `Finish blur sigma must be above 0 and at most ${String(FINISH_BLUR_SIGMA_MAX_PX)} px; got ${String(params.blurSigmaPx)}.`,
       'Pass a blur sigma such as 12 px.',
       { field: 'blurSigmaPx', value: params.blurSigmaPx },
     );
@@ -439,13 +486,32 @@ export function buildFinishArgs(options: BuildFinishArgsOptions): string[] {
   if (
     typeof params.blurFeatherPx !== 'number' ||
     !Number.isFinite(params.blurFeatherPx) ||
-    params.blurFeatherPx < 0
+    params.blurFeatherPx < 0 ||
+    params.blurFeatherPx > FINISH_BLUR_FEATHER_MAX_PX
   ) {
     throw finishFailure(
       'CR-E3003',
-      `Finish blur feather must be 0 or more pixels; got ${String(params.blurFeatherPx)}.`,
+      `Finish blur feather must be from 0 to ${String(FINISH_BLUR_FEATHER_MAX_PX)} px; got ${String(params.blurFeatherPx)}.`,
       'Pass a blur feather such as 8 px, or 0 for a hard edge.',
       { field: 'blurFeatherPx', value: params.blurFeatherPx },
+    );
+  }
+  // Frame-relative ceiling: the feather box-blurs the mask on both
+  // axes, so a feather past the narrowest frame side washes the mask
+  // across the whole frame; refuse it here with CR-E3003.
+  const smallestFrameSidePx = Math.min(options.sourceWidth, options.sourceHeight);
+  if (params.blurFeatherPx > smallestFrameSidePx) {
+    throw finishFailure(
+      'CR-E3003',
+      `Finish blur feather ${String(params.blurFeatherPx)} px is wider than the narrowest side (${String(smallestFrameSidePx)} px) of the ${String(options.sourceWidth)}x${String(options.sourceHeight)} frame.`,
+      'Pass a blur feather at most the narrowest side of the frame, such as 8 px, or 0 for a hard edge.',
+      {
+        field: 'blurFeatherPx',
+        value: params.blurFeatherPx,
+        sourceWidth: options.sourceWidth,
+        sourceHeight: options.sourceHeight,
+        maxPx: smallestFrameSidePx,
+      },
     );
   }
   if (options.frameCount < 1) {

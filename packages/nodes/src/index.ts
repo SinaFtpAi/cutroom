@@ -253,7 +253,10 @@ export {
 } from './grade.js';
 export type { GradeBridgeRunner, GradeParams, SkinRegion } from './grade.js';
 export {
+  FINISH_BLUR_FEATHER_MAX_PX,
+  FINISH_BLUR_SIGMA_MAX_PX,
   FINISH_DEFAULT_GRAIN_SEED,
+  FINISH_HALATION_RADIUS_MAX_PX,
   FINISH_MEMORY_MB,
   FinishParamsSchema,
   FinishRegionSchema,

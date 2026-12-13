@@ -364,7 +364,8 @@
             "halation_radius_px": {
               "type": "number",
               "minimum": 0,
-              "description": "Halation glow radius in pixels (px); larger spreads the bloom further."
+              "maximum": 150,
+              "description": "Halation glow radius in pixels (px), 0 to 150; larger spreads the bloom further."
             },
             "blur_region": {
               "type": "object",
@@ -407,7 +408,8 @@
             "blur_feather_px": {
               "type": "number",
               "minimum": 0,
-              "description": "Soft edge width of the blur rectangle in pixels (px); 0 is a hard edge."
+              "maximum": 150,
+              "description": "Soft edge width of the blur rectangle in pixels (px), 0 to 150; 0 is a hard edge."
             }
           },
           "additionalProperties": false,

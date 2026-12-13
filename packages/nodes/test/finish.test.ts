@@ -462,8 +462,16 @@ describe('finish node kind (P6.11)', () => {
     expect(() => FinishParamsSchema.parse({ sharpenAmount: 2 })).toThrow();
     expect(() => FinishParamsSchema.parse({ halationStrength: 1.1 })).toThrow();
     expect(() => FinishParamsSchema.parse({ halationRadiusPx: -1 })).toThrow();
+    // The pixel caps match the blur sigma cap: a halation radius past
+    // the cap (and past ffmpeg gblur's 1024 sigma ceiling) must fail at
+    // the schema, never inside ffmpeg.
+    expect(FinishParamsSchema.parse({ halationRadiusPx: 150 }).halationRadiusPx).toBe(150);
+    expect(() => FinishParamsSchema.parse({ halationRadiusPx: 151 })).toThrow();
+    expect(() => FinishParamsSchema.parse({ halationRadiusPx: 1025 })).toThrow();
     expect(() => FinishParamsSchema.parse({ blurSigmaPx: 0 })).toThrow();
     expect(() => FinishParamsSchema.parse({ blurFeatherPx: -1 })).toThrow();
+    expect(FinishParamsSchema.parse({ blurFeatherPx: 150 }).blurFeatherPx).toBe(150);
+    expect(() => FinishParamsSchema.parse({ blurFeatherPx: 151 })).toThrow();
     expect(() =>
       FinishParamsSchema.parse({ blurRegion: { x: 0.6, y: 0, width: 0.5, height: 0.5 } }),
     ).toThrow();
@@ -600,6 +608,14 @@ describe('finish node kind (P6.11)', () => {
     expect(thrownFindingCode(() => buildFinishArgs(withParams({ halationRadiusPx: -1 })))).toBe(
       'CR-E3003',
     );
+    // Direct callers bypass the schema, so the builder enforces the
+    // cap itself, including past ffmpeg gblur's 1024 sigma ceiling.
+    expect(thrownFindingCode(() => buildFinishArgs(withParams({ halationRadiusPx: 151 })))).toBe(
+      'CR-E3003',
+    );
+    expect(thrownFindingCode(() => buildFinishArgs(withParams({ halationRadiusPx: 1025 })))).toBe(
+      'CR-E3003',
+    );
     expect(thrownFindingCode(() => buildFinishArgs(withParams({ blurSigmaPx: 0 })))).toBe(
       'CR-E3003',
     );
@@ -607,6 +623,9 @@ describe('finish node kind (P6.11)', () => {
       'CR-E3003',
     );
     expect(thrownFindingCode(() => buildFinishArgs(withParams({ blurFeatherPx: -1 })))).toBe(
+      'CR-E3003',
+    );
+    expect(thrownFindingCode(() => buildFinishArgs(withParams({ blurFeatherPx: 151 })))).toBe(
       'CR-E3003',
     );
     expect(thrownFindingCode(() => buildFinishArgs({ ...base, sourceWidth: 0 }))).toBe('CR-E3003');
@@ -620,6 +639,55 @@ describe('finish node kind (P6.11)', () => {
         buildFinishArgs(withParams({ blurRegion: { x: -0.1, y: 0, width: 0.5, height: 0.5 } })),
       ),
     ).toBe('CR-E3003');
+  });
+
+  it('refuses halation and feather past the frame in the builder with CR-E3003', () => {
+    // A value under the 150 px schema cap can still be past a small
+    // frame: the builder compares against the probed frame, so a bad
+    // param fails with CR-E3003 here instead of inside ffmpeg. The
+    // halation ceiling is the frame's widest side and the feather
+    // ceiling is its narrowest side, and the boundary itself passes.
+    const smallFrameBase = {
+      inputPath: '/media/base.mp4',
+      outputPath: '/media/finished.mp4',
+      params: finishParams({}),
+      sourceWidth: 100,
+      sourceHeight: 80,
+      frameCount: toFrame(CLIP_FRAMES),
+      frameRate: { num: 30, den: 1 },
+      hasAudio: false,
+      inputWidth: 100,
+      inputHeight: 80,
+    };
+    const withSmallFrameParams = (override: Partial<FinishParams>) => ({
+      ...smallFrameBase,
+      params: { ...smallFrameBase.params, ...override },
+    });
+    const halationError = thrownError(() =>
+      buildFinishArgs(withSmallFrameParams({ halationRadiusPx: 101 })),
+    );
+    expect(halationError.finding.code).toBe('CR-E3003');
+    expect(halationError.finding.data).toMatchObject({
+      field: 'halationRadiusPx',
+      value: 101,
+      sourceWidth: 100,
+      sourceHeight: 80,
+      maxPx: 100,
+    });
+    expect(() => buildFinishArgs(withSmallFrameParams({ halationRadiusPx: 100 }))).not.toThrow();
+
+    const featherError = thrownError(() =>
+      buildFinishArgs(withSmallFrameParams({ blurFeatherPx: 81 })),
+    );
+    expect(featherError.finding.code).toBe('CR-E3003');
+    expect(featherError.finding.data).toMatchObject({
+      field: 'blurFeatherPx',
+      value: 81,
+      sourceWidth: 100,
+      sourceHeight: 80,
+      maxPx: 80,
+    });
+    expect(() => buildFinishArgs(withSmallFrameParams({ blurFeatherPx: 80 }))).not.toThrow();
   });
 
   it('asserts finished frames, size and codec post-encode, throwing CR-E3101', () => {

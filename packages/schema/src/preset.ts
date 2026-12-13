@@ -381,7 +381,12 @@ export type FinishBlurRegionPreset = z.infer<typeof FinishBlurRegionPresetSchema
  * shape as the grade node's per-shot exposure), so the keys stay
  * plain scalars here. `grain_seed` is capped two below ffmpeg's
  * signed 32-bit seed maximum because the node derives the chroma
- * seeds by adding 1 and 2 to it.
+ * seeds by adding 1 and 2 to it. The halation radius, blur sigma and
+ * blur feather share a 150 px cap, mirrored by the finish node
+ * params in `packages/nodes/src/finish.ts` (that package does not
+ * depend on this one, so change the caps in both places or neither);
+ * the cap keeps a schema-valid radius from passing ffmpeg's `gblur`
+ * sigma ceiling of 1024 and failing inside ffmpeg.
  */
 export const FinishPresetSchema = z
   .strictObject({
@@ -419,7 +424,8 @@ export const FinishPresetSchema = z
     halation_radius_px: z
       .number()
       .min(0)
-      .describe('Halation glow radius in pixels (px); larger spreads the bloom further.')
+      .max(150)
+      .describe('Halation glow radius in pixels (px), 0 to 150; larger spreads the bloom further.')
       .optional(),
     blur_region: FinishBlurRegionPresetSchema.describe(
       'Normalized rectangle regional blur softens; absent means no regional blur.',
@@ -433,7 +439,8 @@ export const FinishPresetSchema = z
     blur_feather_px: z
       .number()
       .min(0)
-      .describe('Soft edge width of the blur rectangle in pixels (px); 0 is a hard edge.')
+      .max(150)
+      .describe('Soft edge width of the blur rectangle in pixels (px), 0 to 150; 0 is a hard edge.')
       .optional(),
   })
   .describe('Finishing treatments applied to the base video after the grade.');

@@ -49,8 +49,15 @@ describe('preset look.finish (P6.11)', () => {
     expect(() => FinishPresetSchema.parse({ sharpen_amount: -0.2 })).toThrow();
     expect(() => FinishPresetSchema.parse({ halation_strength: 2 })).toThrow();
     expect(() => FinishPresetSchema.parse({ halation_radius_px: -1 })).toThrow();
+    // The pixel caps match the blur sigma cap (150 px), so a radius
+    // past ffmpeg gblur's 1024 sigma ceiling fails at the preset too.
+    expect(FinishPresetSchema.parse({ halation_radius_px: 150 }).halation_radius_px).toBe(150);
+    expect(() => FinishPresetSchema.parse({ halation_radius_px: 151 })).toThrow();
+    expect(() => FinishPresetSchema.parse({ halation_radius_px: 1025 })).toThrow();
     expect(() => FinishPresetSchema.parse({ blur_sigma_px: 0 })).toThrow();
     expect(() => FinishPresetSchema.parse({ blur_feather_px: -1 })).toThrow();
+    expect(FinishPresetSchema.parse({ blur_feather_px: 150 }).blur_feather_px).toBe(150);
+    expect(() => FinishPresetSchema.parse({ blur_feather_px: 151 })).toThrow();
     expect(() =>
       FinishPresetSchema.parse({ blur_region: { x: 0.6, y: 0, width: 0.5, height: 0.5 } }),
     ).toThrow();
