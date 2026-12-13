@@ -579,6 +579,6 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   'CR-E7007': {
     severity: 'error',
     title: 'Asset licence is not allowed by the preset',
-    hint: 'Replace the asset with a CC0, CC BY or own-work asset, or allow its licence in the preset allowed list.',
+    hint: 'Replace the asset with a CC0, CC BY or own-work asset, or add its licence to the allowedLicences list passed to the credits check.',
   },
 };

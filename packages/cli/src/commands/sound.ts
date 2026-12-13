@@ -55,7 +55,13 @@ const LIBRARY_DISPLAY_DIR = 'sound/sfx';
 /** Edits-library credits file name the sfx node looks up first. */
 const LIBRARY_CREDITS_NAME = 'credits.txt';
 
-/** One search hit as the Openverse tool writes it to `hits.json`. */
+/**
+ * One search hit as the Openverse tool writes it to `hits.json`.
+ * `url` is the landing page; `fileUrl` is the direct file to
+ * download, and a hit saved by `sound search` carries it so a later
+ * `sound fetch --from <file>` can download without the record
+ * endpoint.
+ */
 const SoundHitSchema = z.strictObject({
   id: z.string().min(1),
   title: z.string(),
@@ -64,6 +70,7 @@ const SoundHitSchema = z.strictObject({
   licenceUrl: z.string(),
   credit: z.string(),
   url: z.string(),
+  fileUrl: z.string(),
   durationSeconds: z.number().nullable(),
   tags: z.array(z.string()),
   filetype: z.string(),
@@ -393,7 +400,10 @@ async function readToolJson<T>(
  * Runs `cutroom sound fetch <id> [--licence cc0,by] [--from <file>]`:
  * downloads one Openverse recording into the workspace `sound/sfx/`
  * library and appends its credit line to the library `credits.txt`
- * (once per file). A licence the tool refuses, a missing workspace,
+ * (once per file). `--from` takes a saved search result (the hits a
+ * `sound search` printed, or its `--json` envelope) so the fetch
+ * needs no record endpoint; the tool accepts that shape and the raw
+ * API records. A licence the tool refuses, a missing workspace,
  * or a library file holding different bytes writes nothing.
  *
  * @param args - Recording id, optional licence list and saved-search file.

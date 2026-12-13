@@ -46,6 +46,7 @@ const SEARCH_HIT = {
   licenceUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
   credit: '"Deep Whoosh #1" by Kinoton is marked with CC0 1.0.',
   url: 'https://freesound.org/people/Kinoton/sounds/351256',
+  fileUrl: 'https://cdn.example.org/351256.mp3',
   durationSeconds: 3.155,
   tags: ['whoosh', 'sfx'],
   filetype: 'mp3',
@@ -163,6 +164,9 @@ describe('cutroom sound search', () => {
     expect(hits[0]?.licence).toBe('cc0');
     expect(hits[0]?.author).toBe('Kinoton');
     expect(hits[0]?.credit).toContain('Kinoton');
+    // The hit carries its direct file URL so a later fetch --from can
+    // download it without the record endpoint (P6.10 fix round).
+    expect(hits[0]?.fileUrl).toBe(SEARCH_HIT.fileUrl);
   });
 
   it('passes a custom --licence list through and shows hits to a human', async () => {
@@ -246,6 +250,30 @@ describe('cutroom sound fetch', () => {
       expect(readTextFile(join(workspaceDir, 'sound', 'sfx', 'credits.txt'))).toBe(
         FETCH_CREDIT_LINE,
       );
+    } finally {
+      removeTempDir(workspaceDir);
+    }
+  });
+
+  it('passes a real search-output file to fetch --from (P6.10 fix round)', async () => {
+    const workspaceDir = makeTempDir('cutroom-sound-ws-');
+    try {
+      writeWorkspaceFixture(workspaceDir);
+      // Exactly the document `sound search` writes/prints: a bare list
+      // of Cutroom hit documents, fileUrl included.
+      const savedPath = join(workspaceDir, 'saved-hits.json');
+      writeTextFile(savedPath, `${JSON.stringify([SEARCH_HIT])}\n`);
+      const { runner, calls } = fakeSoundRunner();
+      const captured = captureCli({ cwd: workspaceDir, soundRunner: runner });
+      const exitCode = await runCli(
+        ['sound', 'fetch', SEARCH_HIT.id, '--from', 'saved-hits.json', '--json'],
+        captured.io,
+      );
+      expect(exitCode).toBe(0);
+      expect(calls[0]?.inputs).toEqual({ hits: savedPath });
+      const savedHits = JSON.parse(readTextFile(savedPath)) as Record<string, unknown>[];
+      expect(savedHits[0]?.fileUrl).toBe(SEARCH_HIT.fileUrl);
+      expect(pathExists(join(workspaceDir, 'sound', 'sfx', FETCHED_NAME))).toBe(true);
     } finally {
       removeTempDir(workspaceDir);
     }

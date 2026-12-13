@@ -17,9 +17,9 @@ import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
  * from, its author, its licence and the credit line to publish. This
  * module is the QA gate and the credits writer for those records:
  * {@link checkAssetSources} fails an asset with no record, an
- * incomplete record, or a licence the preset does not allow (default
- * allowed: CC0, CC BY and own work), each time with the exact fix in
- * the hint, and {@link buildCreditsText} writes the surviving records
+ * incomplete record, or a licence outside the allowed list it is run
+ * with (default allowed: CC0, CC BY and own work), each time with the
+ * exact fix in the hint, and {@link buildCreditsText} writes the surviving records
  * as the `credits.txt` lines of the final. The `credits` node kind
  * runs that check at the end of a pipeline and stamps the file as a
  * `report` asset; a failed check refuses before any file is written,
@@ -49,8 +49,9 @@ const CREDITS_NODE_VERSION = '1' as const;
 /**
  * Licence codes allowed by default (task P6.10): CC0 (no conditions),
  * CC BY (credit required, supplied by the record) and own work. A
- * preset may allow more (for example `pdm` or a specific `by-sa`
- * asset), but nothing else passes unless a preset says so.
+ * caller may allow more (for example `pdm` or a specific `by-sa`
+ * asset) through the `allowedLicences` param, but nothing else
+ * passes unless that list says so.
  */
 export const DEFAULT_ALLOWED_LICENCES: readonly string[] = ['cc0', 'by', 'own'];
 
@@ -115,8 +116,8 @@ export type AssetSourceParams = z.infer<typeof AssetSourceParamsSchema>;
 
 /**
  * Params of the `credits` node kind: the assets the edit used, the
- * source records from `asset_sources`, and the licences the preset
- * allows (the CC0, CC BY and own default when the preset says none).
+ * source records from `asset_sources`, and the licences the check
+ * allows (the CC0, CC BY and own default when none are passed).
  */
 export const CreditsParamsSchema = z.strictObject({
   assets: z.array(UsedAssetParamsSchema).default([]),
@@ -213,7 +214,7 @@ export function normalizeLicence(licence: string): string {
  * `by 4.0`.
  *
  * @param licence - Licence as written in the record.
- * @param allowedLicences - Licences the preset allows, as written.
+ * @param allowedLicences - Licences the check allows, as written.
  * @returns True when the normalized licence is in the normalized set.
  */
 export function isLicenceAllowed(
@@ -280,11 +281,47 @@ interface ResolveAssetSourceResult {
 }
 
 /**
+ * The directory part of a normalized asset path: everything before
+ * the last `/`, or empty when the path names a bare file or stem.
+ *
+ * @param path - Normalized asset path.
+ * @returns Its folder, such as `sound/sfx`, or an empty string.
+ */
+function assetDirectory(path: string): string {
+  const slash = path.lastIndexOf('/');
+  return slash < 0 ? '' : path.slice(0, slash);
+}
+
+/**
+ * Tests whether one record may stand for one used asset at the
+ * file-name and stem levels: the record kind must equal the asset
+ * kind whenever the record carries one (records from the schema and
+ * from `sound fetch` always do), and neither side may name a folder
+ * the other side contradicts. A bare stem on either side carries no
+ * folder, so it still matches a library file; a same-named record
+ * from another folder never does, because crediting its author
+ * would publish the wrong credit.
+ *
+ * @param asset - Used asset to match.
+ * @param source - Source record candidate.
+ * @returns True when the record is kind and folder compatible.
+ */
+function sourceMayMatchAsset(asset: UsedAssetParams, source: AssetSourceParams): boolean {
+  if (source.kind !== undefined && source.kind !== asset.kind) {
+    return false;
+  }
+  const assetDir = assetDirectory(normalizedAssetPath(asset.path));
+  const sourceDir = assetDirectory(normalizedAssetPath(source.path));
+  return assetDir === '' || sourceDir === '' || assetDir === sourceDir;
+}
+
+/**
  * Finds the source record of one used asset. An exact normalized-path
  * match wins; failing that, a file-name match; failing that, a stem
- * match. A level with more than one matching record is ambiguous:
- * choosing one silently could credit the wrong author, so the caller
- * fails the asset instead.
+ * match. Only kind- and folder-compatible records count (see
+ * {@link sourceMayMatchAsset}). A level with more than one matching
+ * record is ambiguous: choosing one silently could credit the wrong
+ * author, so the caller fails the asset instead.
  *
  * @param asset - Used asset to match.
  * @param sources - Source records to match against.
@@ -308,7 +345,8 @@ function resolveAssetSource(
       continue;
     }
     const matches = sources.filter(
-      (source) => keyOf(normalizedAssetPath(source.path)) === wantedKey,
+      (source) =>
+        keyOf(normalizedAssetPath(source.path)) === wantedKey && sourceMayMatchAsset(asset, source),
     );
     const onlyMatch = matches.length === 1 ? matches[0] : undefined;
     if (onlyMatch !== undefined) {
@@ -322,26 +360,32 @@ function resolveAssetSource(
 }
 
 /**
- * Deduplicates and sorts used assets by normalized path, so findings
- * and credit lines are deterministic and one asset used twice (a bed
- * that is also an SFX source) is checked and credited once.
+ * Deduplicates and sorts used assets by normalized path and kind, so
+ * findings and credit lines are deterministic and one asset used
+ * twice in the same kind is checked and credited once. The same path
+ * used under two kinds stays two assets: each kind needs its own
+ * kind-compatible record, and the first kind listed must not win.
  *
  * @param assets - Used assets as listed.
- * @returns Each distinct asset once, sorted by path.
+ * @returns Each distinct asset once, sorted by path then kind.
  */
 function distinctAssets(assets: readonly UsedAssetParams[]): UsedAssetParams[] {
-  const byPath = new Map<string, UsedAssetParams>();
+  const byPathAndKind = new Map<string, UsedAssetParams>();
   for (const asset of assets) {
-    const key = normalizedAssetPath(asset.path);
-    if (!byPath.has(key)) {
-      byPath.set(key, { path: key, kind: asset.kind });
+    const path = normalizedAssetPath(asset.path);
+    const key = `${asset.kind} ${path}`;
+    if (!byPathAndKind.has(key)) {
+      byPathAndKind.set(key, { path, kind: asset.kind });
     }
   }
-  return [...byPath.values()].sort((left, right) => {
+  return [...byPathAndKind.values()].sort((left, right) => {
     if (left.path < right.path) {
       return -1;
     }
-    return left.path > right.path ? 1 : 0;
+    if (left.path > right.path) {
+      return 1;
+    }
+    return left.kind < right.kind ? -1 : left.kind > right.kind ? 1 : 0;
   });
 }
 
@@ -352,12 +396,12 @@ function distinctAssets(assets: readonly UsedAssetParams[]): UsedAssetParams[] {
  * `CR-E7006` when it has no record, more than one matching record, or
  * a record missing the fields its licence needs (a licence always; a
  * source url, author and credit for everything but own work). A
- * complete record whose licence the preset does not allow fails with
- * `CR-E7007`. Every hint names the exact fix.
+ * complete record whose licence is outside the allowed list fails
+ * with `CR-E7007`. Every hint names the exact fix.
  *
  * @param assets - Assets the edit uses.
  * @param sources - Source records from `asset_sources`.
- * @param allowedLicences - Licences the preset allows.
+ * @param allowedLicences - Licences the check allows.
  * @returns One error finding per failing asset; empty when all pass.
  */
 export function checkAssetSources(
@@ -427,7 +471,7 @@ export function checkAssetSources(
       findings.push(
         finding('CR-E7007', {
           message: `Asset "${asset.path}" (${asset.kind}) licence "${licence}" is not allowed here; allowed licences are ${allowedNormalized.join(', ')}.`,
-          hint: `Replace the asset with one under ${allowedNormalized.join(', ')}, or allow ${licence} in the preset allowedLicences list.`,
+          hint: `Replace the asset with one under ${allowedNormalized.join(', ')}, or add ${licence} to the allowedLicences list passed to the credits check.`,
           data: {
             path: asset.path,
             kind: asset.kind,

@@ -235,6 +235,11 @@ describe('checkAssetSources', () => {
     expect(findings[0]?.hint).toContain('cc0');
     expect(findings[0]?.hint).toContain('by');
     expect(findings[0]?.hint).toContain('own');
+    // The fix must name the real mechanism (the allowedLicences the
+    // check runs with), not a preset key that does not exist.
+    expect(findings[0]?.hint).toContain('allowedLicences');
+    expect(findings[0]?.hint).toContain('by-sa');
+    expect(findings[0]?.hint).not.toContain('preset allowedLicences list');
   });
 
   it('honours a preset allowed-licence list, case-insensitively', () => {
@@ -248,6 +253,55 @@ describe('checkAssetSources', () => {
     const stemRecord: AssetSourceParams = { ...CLICK_RECORD, path: 'click-soft' };
     expect(checkAssetSources([CLICK_ASSET], [stemRecord])).toEqual([]);
     expect(checkAssetSources([{ path: 'click-soft', kind: 'sfx' }], [CLICK_RECORD])).toEqual([]);
+  });
+
+  it('rejects a same-stem record of another kind (P6.10 fix round)', () => {
+    // An own-work image record must not satisfy an SFX asset that
+    // merely shares its stem: QA would pass a disallowed asset and
+    // credits.txt would print the image author's credit.
+    const imageRecord: AssetSourceParams = {
+      path: 'click-soft',
+      kind: 'image',
+      licence: 'own',
+    };
+    const findings = checkAssetSources([CLICK_ASSET], [imageRecord]);
+    expect(findings.map((item) => item.code)).toEqual(['CR-E7006']);
+    expect(findings[0]?.data).toMatchObject({ reason: 'no-source-record' });
+    expect(buildCreditsText([CLICK_ASSET], [imageRecord])).toBe('');
+  });
+
+  it('rejects an exact-path record of another kind (P6.10 fix round)', () => {
+    const imageRecord: AssetSourceParams = { ...CLICK_RECORD, kind: 'image' };
+    const findings = checkAssetSources([CLICK_ASSET], [imageRecord]);
+    expect(findings.map((item) => item.code)).toEqual(['CR-E7006']);
+  });
+
+  it('rejects a same-filename record from another folder (P6.10 fix round)', () => {
+    const otherFolderRecord: AssetSourceParams = {
+      ...CLICK_RECORD,
+      path: 'other-author/click-soft.mp3',
+    };
+    const findings = checkAssetSources([CLICK_ASSET], [otherFolderRecord]);
+    expect(findings.map((item) => item.code)).toEqual(['CR-E7006']);
+    expect(findings[0]?.data).toMatchObject({ reason: 'no-source-record' });
+  });
+
+  it('still matches a record that carries no kind (P6.10 fix round)', () => {
+    const kindlessRecord: AssetSourceParams = { ...CLICK_RECORD, kind: undefined };
+    expect(checkAssetSources([CLICK_ASSET], [kindlessRecord])).toEqual([]);
+  });
+
+  it('checks the same path once per kind, not once per path (P6.10 fix round)', () => {
+    const findings = checkAssetSources(
+      [
+        { path: 'shared.mp3', kind: 'sfx' },
+        { path: 'shared.mp3', kind: 'music' },
+        { path: 'shared.mp3', kind: 'sfx' },
+      ],
+      [{ ...CLICK_RECORD, path: 'shared.mp3', kind: 'sfx' }],
+    );
+    expect(findings.map((item) => item.code)).toEqual(['CR-E7006']);
+    expect(findings[0]?.data).toMatchObject({ kind: 'music', reason: 'no-source-record' });
   });
 
   it('reports every bad asset at once, sorted by path', () => {

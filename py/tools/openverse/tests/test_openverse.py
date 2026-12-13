@@ -7,10 +7,18 @@ network: every client here is an in-memory fake.
 from __future__ import annotations
 
 import io
+import json
+import urllib.parse
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from openverse.client import AudioHit, OpenverseError
+from openverse.client import (
+    ApiSettings,
+    AudioHit,
+    OpenverseClient,
+    OpenverseError,
+    SearchRequest,
+)
 from openverse.download import Downloader, LicenceRefusedError
 from openverse.filters import HitFilter
 
@@ -125,6 +133,68 @@ def test_fetch_writes_the_file_once_and_credits_it_once(tmp_path: Path) -> None:
         "| source: https://freesound.org/people/Kinoton/sounds/351256"
     ]
     assert not list(tmp_path.glob("*.part"))
+
+
+class _StubbedClient(OpenverseClient):
+    """The real client with its one network seam stubbed to canned JSON."""
+
+    def __init__(self, payload: dict[str, Any]) -> None:
+        """Keep the canned reply body and record every URL asked for."""
+        super().__init__(
+            ApiSettings(
+                base_url="https://api.openverse.org/v1",
+                timeout_seconds=5.0,
+                user_agent="cutroom-test/0.1",
+            )
+        )
+        self._body = json.dumps(payload).encode("utf-8")
+        self.urls: list[str] = []
+
+    def _open(self, url: str, accept: str) -> io.BytesIO:  # type: ignore[override]
+        """Record the URL and answer with the canned JSON body."""
+        self.urls.append(url)
+        return io.BytesIO(self._body)
+
+
+def _search_payload() -> dict[str, Any]:
+    """One reply holding cc0, by, by-sa and by-nc records."""
+    return {
+        "results": [
+            api_record(id="cc0-hit", license="cc0"),
+            api_record(id="by-hit", license="by"),
+            api_record(id="by-sa-hit", license="by-sa"),
+            api_record(id="by-nc-hit", license="by-nc"),
+        ]
+    }
+
+
+def test_search_sends_the_commercial_filter_for_cc0_and_by() -> None:
+    """Search sends license_type=commercial when every wanted code allows it."""
+    client = _StubbedClient(_search_payload())
+    hits = client.search(SearchRequest(text="whoosh", licenses=("cc0", "by"), page_size=20))
+    query = urllib.parse.parse_qs(urllib.parse.urlparse(client.urls[0]).query)
+    assert query.get("license_type") == ["commercial"]
+    assert [hit.id for hit in hits] == ["cc0-hit", "by-hit"]
+
+
+def test_search_omits_the_commercial_filter_for_by_nc() -> None:
+    """Search omits license_type for by-nc and still keeps only by-nc hits."""
+    client = _StubbedClient(_search_payload())
+    hits = client.search(SearchRequest(text="whoosh", licenses=("by-nc",), page_size=20))
+    query = urllib.parse.parse_qs(urllib.parse.urlparse(client.urls[0]).query)
+    assert "license_type" not in query
+    assert [hit.id for hit in hits] == ["by-nc-hit"]
+
+
+def test_search_omits_the_commercial_filter_for_a_mixed_list() -> None:
+    """Search omits license_type when any wanted code is non-commercial."""
+    client = _StubbedClient(_search_payload())
+    hits = client.search(
+        SearchRequest(text="whoosh", licenses=("cc0", "by-nc"), page_size=20)
+    )
+    query = urllib.parse.parse_qs(urllib.parse.urlparse(client.urls[0]).query)
+    assert "license_type" not in query
+    assert [hit.id for hit in hits] == ["cc0-hit", "by-nc-hit"]
 
 
 def test_allow_any_licence_downloads_a_refused_code(tmp_path: Path) -> None:

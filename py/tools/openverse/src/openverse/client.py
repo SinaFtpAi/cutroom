@@ -21,6 +21,12 @@ MILLISECONDS_PER_SECOND = 1000.0
 ACCEPT_JSON = "application/json"
 ACCEPT_ANY = "*/*"
 COMMERCIAL_USE = "commercial"
+# Licence codes whose use the Openverse ``license_type=commercial``
+# filter admits (public-domain and attribution-only codes, including
+# share-alike). A search that wants any other code (``by-nc`` and
+# kin) cannot send that filter: it would return zero hits, so it
+# omits it and the local licence filter keeps only the wanted codes.
+COMMERCIAL_CODES = frozenset({"cc0", "by", "by-sa", "pdm"})
 UNKNOWN_CREATOR = "unknown creator"
 
 
@@ -183,9 +189,12 @@ class OpenverseClient:
         """The results for one search that carry one of the requested licence codes.
 
         The API times out on a single licence code such as ``by`` (HTTP
-        504 in the old tool's measurements), so the request asks for
-        commercial-use results instead and keeps only the wanted
-        codes here.
+        504 in the old tool's measurements), so when every wanted code
+        permits commercial use the request asks for commercial-use
+        results and keeps only the wanted codes here. When any wanted
+        code is non-commercial (``by-nc`` and kin) that filter would
+        hide every wanted hit, so it is omitted instead and the same
+        local filter does all the keeping.
 
         Args:
             request: Search words, wanted licence codes and page size.
@@ -196,13 +205,10 @@ class OpenverseClient:
         Raises:
             OpenverseError: When the reply cannot be read.
         """
-        query = urllib.parse.urlencode(
-            {
-                "q": request.text,
-                "license_type": COMMERCIAL_USE,
-                "page_size": request.page_size,
-            }
-        )
+        params: dict[str, Any] = {"q": request.text, "page_size": request.page_size}
+        if request.licenses and all(code in COMMERCIAL_CODES for code in request.licenses):
+            params["license_type"] = COMMERCIAL_USE
+        query = urllib.parse.urlencode(params)
         payload = self._get_json(f"{self._settings.base_url}/audio/?{query}")
         results = payload.get("results")
         if not isinstance(results, list):

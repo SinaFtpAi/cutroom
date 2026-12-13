@@ -12,8 +12,16 @@ licences is refused unless ``allowAnyLicence`` is set.
 
 The record endpoint answered HTTP 504 during the old Studio tool's
 first run, so ``fetch`` also accepts a ``hits`` input: a saved search
-result file (the raw API records) to take the hit from instead. The
-CLI exposes it as ``sound fetch <id> --from <file>``.
+result file to take the hit from instead. The CLI exposes it as
+``sound fetch <id> --from <file>``. Two record shapes are accepted,
+as a bare JSON list or wrapped in one object under ``hits`` /
+``results`` / the CLI envelope's ``result.hits``: the raw Openverse
+API records (``license``/``creator``, ``url`` is the file), and the
+Cutroom hit documents ``search`` itself writes (``licence``/
+``author``, ``url`` is the landing page and ``fileUrl`` is the file;
+a saved document without ``fileUrl`` cannot be fetched, because its
+``url`` is a page, not audio). Re-run ``sound search`` to refresh an
+old saved file.
 
 Finding codes (all registered in the core registry): ``CR-E2130``
 when the API or a download fails, ``CR-E2131`` when the licence is
@@ -203,6 +211,7 @@ def _hit_document(hit: AudioHit) -> dict[str, object]:
         "licenceUrl": hit.license_url,
         "credit": hit.credit_text,
         "url": hit.landing_url or hit.file_url,
+        "fileUrl": hit.file_url,
         "durationSeconds": hit.duration_seconds,
         "tags": list(hit.tags),
         "filetype": hit.filetype,
@@ -257,8 +266,89 @@ def search_hits(
     return SearchResponse(outputs={"hits": str(out_path)})
 
 
+def _saved_records(document: object) -> list[object]:
+    """The record list inside one saved search document.
+
+    A saved file is either the bare list ``search`` writes, the CLI
+    ``--json`` envelope (its hits sit under ``result.hits``), or one
+    object wrapping the list under ``hits`` or ``results``.
+
+    Args:
+        document: The parsed JSON document.
+
+    Returns:
+        The records it holds, or an empty list when it holds none.
+    """
+    if isinstance(document, list):
+        return document
+    if isinstance(document, dict):
+        for key in ("hits", "results"):
+            wrapped = document.get(key)
+            if isinstance(wrapped, list):
+                return wrapped
+        result = document.get("result")
+        if isinstance(result, dict):
+            wrapped = result.get("hits")
+            if isinstance(wrapped, list):
+                return wrapped
+    return []
+
+
+def _hit_from_saved_record(record: dict[str, object]) -> AudioHit:
+    """Build one hit from a saved record, in either accepted shape.
+
+    Cutroom hit documents (recognised by ``fileUrl``, ``licence`` or
+    ``author``) spell the same fields differently from raw API
+    records and keep the direct file URL in ``fileUrl`` because their
+    ``url`` is the landing page; a Cutroom document without
+    ``fileUrl`` has no downloadable file and is refused here instead
+    of downloading its landing page.
+
+    Args:
+        record: One saved record object.
+
+    Returns:
+        The parsed hit.
+
+    Raises:
+        OpenverseError: When the record carries no id or no file URL.
+    """
+    if "fileUrl" in record or "licence" in record or "author" in record:
+        hit_id = str(record.get("id") or "")
+        file_url = str(record.get("fileUrl") or "")
+        if not hit_id or not file_url:
+            raise OpenverseError(
+                "the saved hit has no fileUrl; re-run cutroom sound search to refresh it"
+            )
+        duration = record.get("durationSeconds")
+        raw_tags = record.get("tags")
+        return AudioHit(
+            id=hit_id,
+            title=str(record.get("title") or "untitled"),
+            license=str(record.get("licence") or record.get("license") or "").lower(),
+            license_url=str(record.get("licenceUrl") or record.get("license_url") or ""),
+            creator=str(record.get("author") or record.get("creator") or "unknown creator"),
+            duration_seconds=(
+                float(duration)
+                if isinstance(duration, int | float) and not isinstance(duration, bool)
+                else None
+            ),
+            tags=tuple(
+                str(tag) for tag in (raw_tags if isinstance(raw_tags, list) else [])
+            ),
+            file_url=file_url,
+            landing_url=str(record.get("url") or ""),
+            attribution=str(record.get("credit") or ""),
+            filetype=str(record.get("filetype") or "").lower(),
+        )
+    return AudioHit.from_api(record)  # type: ignore[arg-type]
+
+
 def _hit_for_fetch(client: AudioClient, hit_id: str, request: BridgeRequest) -> AudioHit:
     """Resolve one hit for fetch: the saved search results when given, else the record endpoint.
+
+    The saved file may hold raw API records or Cutroom hit documents
+    (see the module note), bare or wrapped in an envelope object.
 
     Args:
         client: API client (a fake in tests).
@@ -271,22 +361,20 @@ def _hit_for_fetch(client: AudioClient, hit_id: str, request: BridgeRequest) -> 
 
     Raises:
         HitNotFoundError: When the id is in neither place, or the
-            saved results cannot be read as API records.
+            saved results hold no usable record for the id.
         OpenverseError: When the record endpoint cannot be reached.
     """
     hits_value = request.inputs.get("hits")
     if hits_value is None:
         return client.get_hit(hit_id)
     try:
-        records = json.loads(Path(hits_value).read_text(encoding="utf-8"))
+        document = json.loads(Path(hits_value).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise HitNotFoundError(f"could not read the saved search results: {hits_value}") from error
-    if not isinstance(records, list):
-        raise HitNotFoundError(f"{hits_value} must hold the JSON list a search prints")
-    for record in records:
+    for record in _saved_records(document):
         if isinstance(record, dict) and str(record.get("id")) == hit_id:
             try:
-                return AudioHit.from_api(record)
+                return _hit_from_saved_record(record)
             except OpenverseError as error:
                 raise HitNotFoundError(str(error)) from error
     raise HitNotFoundError(f"{hit_id} is not in the saved search results")

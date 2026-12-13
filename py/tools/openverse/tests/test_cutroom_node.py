@@ -99,6 +99,7 @@ def test_search_writes_hits_with_licence_author_and_credit(tmp_path: Path) -> No
             "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
             "credit": '"Deep Whoosh #1" by Kinoton is marked with CC0 1.0.',
             "url": "https://freesound.org/people/Kinoton/sounds/351256",
+            "fileUrl": "https://cdn.example.org/351256.mp3",
             "durationSeconds": pytest.approx(3.155),
             "tags": ["whoosh", "sfx"],
             "filetype": "mp3",
@@ -189,6 +190,86 @@ def test_fetch_reads_the_hit_from_a_saved_search_file(tmp_path: Path) -> None:
     response = fetch_hit(client, FetchParams(id="eab8a6e2-0ac8-4615-9e0d-ebde30523783"), request)  # type: ignore[arg-type]
     assert response.findings == []
     assert response.outputs["file"] is not None
+
+
+def _cutroom_hit_document() -> dict[str, Any]:
+    """One record shaped exactly like the documents ``search`` writes.
+
+    Finding P6.10-1: ``licence``/``author`` spellings, ``url`` is the
+    landing page and ``fileUrl`` is the direct file. A raw API record
+    looks nothing like this, so the saved-file tests must use it.
+    """
+    return {
+        "id": "eab8a6e2-0ac8-4615-9e0d-ebde30523783",
+        "title": "Deep Whoosh #1",
+        "author": "Kinoton",
+        "licence": "cc0",
+        "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "credit": '"Deep Whoosh #1" by Kinoton is marked with CC0 1.0.',
+        "url": "https://freesound.org/people/Kinoton/sounds/351256",
+        "fileUrl": "https://cdn.example.org/351256.mp3",
+        "durationSeconds": 3.155,
+        "tags": ["whoosh", "sfx"],
+        "filetype": "mp3",
+    }
+
+
+def test_fetch_reads_a_cutroom_hit_document_from_the_saved_file(tmp_path: Path) -> None:
+    """Fetch downloads fileUrl from a saved Cutroom-shaped search file."""
+    saved = tmp_path / "hits.json"
+    saved.write_text(json.dumps([_cutroom_hit_document()]), encoding="utf-8")
+
+    class _NoRecordClient(_FakeClient):
+        def get_hit(self, hit_id: str) -> AudioHit:
+            """Get hit."""
+            raise AssertionError("fetch asked the record endpoint despite --from hits")
+
+    client = _NoRecordClient()
+    request = _request(tmp_path, "fetch", inputs={"hits": str(saved)})
+    params = FetchParams(id="eab8a6e2-0ac8-4615-9e0d-ebde30523783")
+    response = fetch_hit(client, params, request)  # type: ignore[arg-type]
+    assert response.findings == []
+    # The direct file URL is downloaded, never the landing page in url.
+    assert client.opened_urls == ["https://cdn.example.org/351256.mp3"]
+    record_path = response.outputs["record"]
+    assert record_path is not None
+    record = json.loads(Path(record_path).read_text(encoding="utf-8"))
+    assert record["licence"] == "cc0"
+    assert record["author"] == "Kinoton"
+    assert record["url"] == "https://freesound.org/people/Kinoton/sounds/351256"
+    assert record["fileUrl"] == "https://cdn.example.org/351256.mp3"
+
+
+def test_fetch_reads_the_cli_json_envelope_from_the_saved_file(tmp_path: Path) -> None:
+    """Fetch accepts a saved ``sound search --json`` envelope file."""
+    saved = tmp_path / "search.json"
+    envelope = {
+        "command": "sound search",
+        "ok": True,
+        "result": {"hits": [_cutroom_hit_document()]},
+    }
+    saved.write_text(json.dumps(envelope), encoding="utf-8")
+    client = _FakeClient()
+    request = _request(tmp_path, "fetch", inputs={"hits": str(saved)})
+    params = FetchParams(id="eab8a6e2-0ac8-4615-9e0d-ebde30523783")
+    response = fetch_hit(client, params, request)  # type: ignore[arg-type]
+    assert response.findings == []
+    assert client.opened_urls == ["https://cdn.example.org/351256.mp3"]
+
+
+def test_fetch_refuses_a_cutroom_document_without_file_url(tmp_path: Path) -> None:
+    """Fetch refuses an old saved document that has no fileUrl."""
+    document = _cutroom_hit_document()
+    del document["fileUrl"]
+    saved = tmp_path / "hits.json"
+    saved.write_text(json.dumps([document]), encoding="utf-8")
+    client = _FakeClient()
+    request = _request(tmp_path, "fetch", inputs={"hits": str(saved)})
+    params = FetchParams(id="eab8a6e2-0ac8-4615-9e0d-ebde30523783")
+    response = fetch_hit(client, params, request)  # type: ignore[arg-type]
+    assert response.outputs == {}
+    assert [finding.code for finding in response.findings] == [NOT_FOUND_CODE]
+    assert client.opened_urls == []
 
 
 def test_fetch_unknown_id_in_saved_search_is_not_found(tmp_path: Path) -> None:
