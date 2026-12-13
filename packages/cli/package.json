@@ -21,6 +21,7 @@
     "@cutroom/nodes": "workspace:*",
     "@cutroom/schema": "workspace:*",
     "@cutroom/text": "workspace:*",
+    "@cutroom/takes": "workspace:*",
     "commander": "^15.1.0",
     "zod": "^4.6.7"
   }

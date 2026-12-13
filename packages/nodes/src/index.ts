@@ -199,6 +199,31 @@ export type { TranscribeBridgeRunner, TranscribeParams } from './transcribe.js';
 export { audioOperationFailure, bridgeOperationFailure } from './internal/bridge-helpers.js';
 export type { BridgeRunner } from './internal/bridge-helpers.js';
 export {
+  MATCH_TAKES_MEMORY_MB,
+  MatchTakesParamsSchema,
+  buildSilenceDetectArgs,
+  createMatchTakesNode,
+  matchTakesNode,
+  parseSilenceLines,
+  speechBurstsFromSilences,
+} from './match-takes.js';
+export type {
+  MatchTakesBridgeRunner,
+  MatchTakesNodeDeps,
+  MatchTakesParams,
+  MeasureSpeechBursts,
+  MeasureSpeechBurstsOptions,
+  SilenceSpan,
+} from './match-takes.js';
+export {
+  PICKS_MEMORY_MB,
+  PICKS_NODE_VERSION,
+  PicksParamsSchema,
+  createPicksNode,
+  picksNode,
+} from './picks.js';
+export type { PicksDurationProbe, PicksNodeDeps, PicksParams } from './picks.js';
+export {
   VoiceCleanParamsSchema,
   createVoiceCleanNode,
   runAudioBridgeOperation,

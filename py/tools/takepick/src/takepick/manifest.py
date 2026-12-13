@@ -7,6 +7,7 @@ so a name changes exactly when its clip changes, and a stale clip can never keep
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -172,7 +173,16 @@ class TranscriptWords:
         else:
             entries = cls._word_list(raw.get("words", []), path)
         words = tuple(cls._word(entry, path) for entry in entries)
-        return cls(tuple(word for word in words if word.text))
+        # Flagged zero-length unplaced aligner words carry no usable
+        # time: _word keeps them only so this filter can drop them
+        # before timed scoring ever sees them.
+        return cls(
+            tuple(
+                word
+                for word in words
+                if word.text and word.end > word.start
+            )
+        )
 
     def within(self, start: float, end: float) -> tuple[TimedWord, ...]:
         """Return the words whose midpoint lies in a time range.
@@ -266,11 +276,16 @@ class TranscriptWords:
         text = entry.get("text")
         if not isinstance(text, str):
             raise TakepickError(f"transcript {path}: every word needs a text field")
-        return TimedWord(
-            text=text.strip(),
-            start=cls._seconds(entry.get("start"), path),
-            end=cls._seconds(entry.get("end"), path),
-        )
+        start = cls._seconds(entry.get("start"), path)
+        end = cls._seconds(entry.get("end"), path)
+        flagged_unplaced = entry.get("zero_length") is True or entry.get("aligned") is False
+        if not (math.isfinite(start) and math.isfinite(end)) or start < 0 or end < 0:
+            raise TakepickError(f"transcript {path}: a word time is impossible")
+        if end <= start and not flagged_unplaced:
+            raise TakepickError(
+                f"transcript {path}: a word end must be after its start"
+            )
+        return TimedWord(text=text.strip(), start=start, end=end)
 
     @staticmethod
     def _seconds(value: object, path: Path) -> float:

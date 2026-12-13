@@ -287,6 +287,11 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Node parameters are invalid',
     hint: 'Fix the node parameters at the reported node so they match the kind schema, then run again.',
   },
+  'CR-E4308': {
+    severity: 'error',
+    title: 'Picks server port is already in use',
+    hint: 'Stop the other picks server (cutroom picks --status shows it), then run cutroom picks --open again.',
+  },
   'CR-I4301': {
     severity: 'info',
     title: 'Stale lock taken over',
@@ -547,6 +552,17 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     severity: 'error',
     title: 'Caption override word count does not match segment word count',
     hint: 'Make the sum of word_count entries in the segment override equal the number of words in that segment.',
+  },
+  // Take matching codes (E37xx, registered by P4.01).
+  'CR-E3701': {
+    severity: 'error',
+    title: 'Take matching input is invalid',
+    hint: 'Fix the script, transcript or burst input named in the message and try again.',
+  },
+  'CR-W3701': {
+    severity: 'warning',
+    title: 'A script line has no candidate take',
+    hint: 'Check the transcript and audio for this line; if the line was not shot, remove it from the script.',
   },
   // Export QA codes (E7xxx, registered by the P3.09 fix round for the
   // Python export-qa tool, which emits them over the bridge).

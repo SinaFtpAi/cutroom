@@ -232,7 +232,11 @@ function plannedKindError(kind: string): CutroomError {
  * port names and types, keyed by kind name. The compiler chains nodes by
  * these ports, so one table keeps the declared graphs and their wiring
  * in step; the real (P2 to P6) kinds may widen a port, but v0 keeps one
- * in and one out per kind so every plan is a valid chain. Memory and
+ * in and one out per kind so every plan is a valid chain. The real
+ * `match-takes` (`words`+`audio` in, `takes`+`scores` out) and `picks`
+ * (`takes` in, `choices` out) ports are not wired here yet: the P3.09
+ * multi-port table below still carries them as pass-through `words`
+ * kinds until a task wires their real ports. Memory and
  * machine-guard values here are provisional v0 declarations (section 9
  * of `architecture.md`); each kind's own task replaces them with
  * measured budgets when it implements the kind.
@@ -1432,6 +1436,11 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
           edit.choices === undefined
             ? resolveEditPath(editDir, 'edit/choices.json')
             : resolveEditPath(editDir, edit.choices),
+        // The takes asset reaches the gate from the executor's
+        // work/cache layout, so the reel the document's proxy
+        // resolves against is passed explicitly (the folder the
+        // edit's relative paths already resolve against).
+        reelRoot: editDir,
       };
     case 'cut-plan':
       return {

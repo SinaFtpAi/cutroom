@@ -169,7 +169,7 @@ export default tseslint.config(
   },
   {
     // The takepick page script runs in the browser, not in Node.
-    files: ['py/tools/takepick/src/takepick/page/**/*.js'],
+    files: ['py/tools/takepick/src/takepick/page/**/*.js', 'packages/takes/src/app/page/**/*.js'],
     languageOptions: {
       globals: {
         document: 'readonly',
@@ -183,7 +183,7 @@ export default tseslint.config(
   {
     // Tool config files must use a default export to be loaded by their
     // tools; application code still may not (rule above).
-    files: ['**/vitest.config.{ts,tsx,mts,cts}'],
+    files: ['**/{vitest,playwright}.config.{ts,tsx,mts,cts}'],
     rules: {
       'import-x/no-default-export': 'off',
     },

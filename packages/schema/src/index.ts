@@ -111,3 +111,14 @@ export type {
   YamlSourceLocation,
 } from './load.js';
 export { damerauLevenshtein, suggest } from './suggest.js';
+export {
+  ScriptEntrySchema,
+  ScriptFileSchema,
+  ScriptLineIdSchema,
+  ScriptLineSchema,
+  ScriptPartSchema,
+  expandScriptLines,
+  normalizeScriptEntries,
+  pickerLineId,
+} from './script.js';
+export type { ScriptEntry, ScriptFile, ScriptLine, ScriptLineId, ScriptPart } from './script.js';

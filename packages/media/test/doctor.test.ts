@@ -952,8 +952,9 @@ describe('real doctor probes against this machine', () => {
     const driverVersion = await probes.nvidiaDriverVersion();
     expect(driverVersion === null || /^\d+\.\d+/.test(driverVersion)).toBe(true);
     // Walking ~/.cache/cutroom takes seconds on the reference machine
-    // (~17 GB), and can exceed the 5s default under parallel load.
-  }, 15_000);
+    // (~17 GB), and can exceed the 5s default under parallel load;
+    // like the real-machine probes below, budget it generously.
+  }, 120_000);
 
   it('probes HyperFrames and its browser via pnpm exec', async () => {
     const observed = await probes.hyperframes();

@@ -1134,6 +1134,9 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
         contentStore === undefined ||
         options.noCache === true ||
         !kindDefinition.deterministic ||
+        // A human gate node's output depends on its gate file content,
+        // which no input hash covers, so it never serves from cache.
+        kindDefinition.humanGate === true ||
         forcedNodeIds.has(spec.id)
       ) {
         return null;
@@ -1296,7 +1299,13 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
             for (const [portName, portType] of Object.entries(kindDefinition.outputs)) {
               await stageOneOutput(portName, portType);
             }
-            await contentStore.putAction(nodeCacheKey, outputHashes, { findings: nodeFindings });
+            // A human gate's output depends on its gate file content
+            // at run time, so its action is never published: lookup
+            // already refuses gate kinds, and a published entry could
+            // only go stale against the owner's latest choices (P4.02).
+            if (kindDefinition.humanGate !== true) {
+              await contentStore.putAction(nodeCacheKey, outputHashes, { findings: nodeFindings });
+            }
           },
           { signal: controller.signal },
         );

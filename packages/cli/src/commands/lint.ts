@@ -3,7 +3,13 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 
 import { CutroomError, compile, finding } from '@cutroom/core';
 import type { Finding, Location } from '@cutroom/core';
-import { EditSchema, PresetSchema, SegmentSchema, loadYamlWithSchema } from '@cutroom/schema';
+import {
+  EditSchema,
+  PresetSchema,
+  ScriptFileSchema,
+  SegmentSchema,
+  loadYamlWithSchema,
+} from '@cutroom/schema';
 import type { Edit, YamlSourceLocation } from '@cutroom/schema';
 import { lintPersianText } from '@cutroom/text';
 import type { HighlightSpan } from '@cutroom/text';
@@ -123,9 +129,6 @@ export function locateEditTarget(
   }
   return { ok: true, editFile, editDir: targetPath };
 }
-
-/** Script files hold one spoken line per entry. */
-const ScriptLinesSchema = z.array(z.string());
 
 /** External segment files hold a list of segments (architecture 3.3). */
 const SegmentsFileSchema = z.array(SegmentSchema);
@@ -301,10 +304,13 @@ function persianTextLocation(
 }
 
 /**
- * Validates one `script.yaml` (a list of spoken lines) into the lint
- * state and lints every authored line as caption text, so an em dash
- * or a thousands separator in a spoken line fails lint at its own line
- * instead of reaching a renderer.
+ * Validates one `script.yaml` against the canonical script schema (the
+ * same `ScriptFileSchema` the match-takes node parses with, so a script
+ * lint accepts, object lines with ids and split parts included, is the
+ * script matching accepts, and a blank line fails here, not midway
+ * through a run), then lints every authored line and split part as
+ * caption text, so an em dash or a thousands separator in a spoken line
+ * fails lint at its own line instead of reaching a renderer.
  *
  * @param scriptFile - Absolute script path.
  * @param context - Run context (environment for the loader).
@@ -317,7 +323,7 @@ function lintScriptFile(scriptFile: string, context: CommandContext, state: Lint
     state.findings.push(...readResult.findings);
     return;
   }
-  const loaded = loadYamlWithSchema(readResult.text, ScriptLinesSchema, {
+  const loaded = loadYamlWithSchema(readResult.text, ScriptFileSchema, {
     file: scriptFile,
     env: context.env,
     envAllowedKeyPaths: [],
@@ -326,13 +332,23 @@ function lintScriptFile(scriptFile: string, context: CommandContext, state: Lint
     state.findings.push(...toCoreFindings(loaded.findings));
     return;
   }
-  for (const [lineIndex, lineText] of loaded.data.entries()) {
-    const keyPath = `[${String(lineIndex)}]`;
+  const lintAuthoredText = (text: string, keyPath: string): void => {
     state.findings.push(
-      ...lintPersianText(lineText, {
+      ...lintPersianText(text, {
         location: persianTextLocation(scriptFile, keyPath, loaded.locations[keyPath]),
       }),
     );
+  };
+  for (const [lineIndex, entry] of loaded.data.entries()) {
+    const entryKeyPath = `[${String(lineIndex)}]`;
+    if (typeof entry === 'string') {
+      lintAuthoredText(entry, entryKeyPath);
+      continue;
+    }
+    lintAuthoredText(entry.text, `${entryKeyPath}.text`);
+    for (const [partIndex, part] of (entry.parts ?? []).entries()) {
+      lintAuthoredText(part.text, `${entryKeyPath}.parts[${String(partIndex)}].text`);
+    }
   }
 }
 
