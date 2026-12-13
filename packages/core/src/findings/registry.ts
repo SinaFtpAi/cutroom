@@ -169,6 +169,22 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Optional ML stack is not installed',
     hint: 'Install the ml extra for this tool with uv sync --extra ml, then run again.',
   },
+  // Music beat-grid codes (E212x, registered by P6.02).
+  'CR-E2121': {
+    severity: 'error',
+    title: 'No beat grid could be fitted to the music section',
+    hint: 'Pick a section with a clear, steady beat, then run again.',
+  },
+  'CR-E2122': {
+    severity: 'error',
+    title: 'The picked music section holds no whole bar to loop',
+    hint: 'Pick a section inside the audio file that holds at least one whole bar, or shorten the crossfade, then run again.',
+  },
+  'CR-E2123': {
+    severity: 'error',
+    title: 'Music audio could not be decoded or rendered',
+    hint: 'Check the audio file exists and ffmpeg can read it, then run again.',
+  },
   'CR-I2110': {
     severity: 'info',
     title: 'Tool ran on the CPU',

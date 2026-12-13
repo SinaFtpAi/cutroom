@@ -232,6 +232,52 @@ describe('finding code registry (P1.03)', () => {
       expect(index, code).toContain(code);
     }
   });
+
+  it('registers every code literal in the Python tool sources', () => {
+    // Parity guard (reviews P6.02): the scan above covers TypeScript
+    // package sources only, so a mistyped code in any Python tool
+    // would stay green until runtime. Every tool's Python sources
+    // must satisfy the same registry, docs page and index rules as
+    // every TS literal.
+    const toolsDirectory = join(repoRoot, 'py', 'tools');
+    const pythonFiles: string[] = [];
+    for (const entry of readdirSync(toolsDirectory, { withFileTypes: true })) {
+      if (!entry.isDirectory()) {
+        continue;
+      }
+      const sourceDirectory = join(toolsDirectory, entry.name, 'src');
+      if (existsSync(sourceDirectory)) {
+        pythonFiles.push(...collectSourceFiles(sourceDirectory, '.py'));
+      }
+    }
+    pythonFiles.sort();
+    expect(pythonFiles.length).toBeGreaterThan(0);
+
+    const codePattern = /CR-[EWI]\d{4}/g;
+    const pythonCodes = new Set<string>();
+    for (const file of pythonFiles) {
+      for (const match of readFileSync(file, 'utf8').matchAll(codePattern)) {
+        pythonCodes.add(match[0]);
+      }
+    }
+    expect(pythonCodes.size).toBeGreaterThan(0);
+
+    const missingFromRegistry = [...pythonCodes]
+      .filter((code) => FINDINGS[code] === undefined)
+      .sort();
+    expect(missingFromRegistry).toEqual([]);
+
+    const findingsDocsDirectory = join(repoRoot, 'docs', 'findings');
+    const missingDocs = [...pythonCodes]
+      .filter((code) => !existsSync(join(findingsDocsDirectory, `${code}.md`)))
+      .sort();
+    expect(missingDocs).toEqual([]);
+
+    const index = readFileSync(join(findingsDocsDirectory, 'README.md'), 'utf8');
+    for (const code of pythonCodes) {
+      expect(index, code).toContain(code);
+    }
+  });
 });
 
 describe('finding(code, overrides)', () => {
