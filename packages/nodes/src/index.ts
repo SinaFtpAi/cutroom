@@ -320,3 +320,49 @@ export {
   gradeNode,
 } from './grade.js';
 export type { GradeBridgeRunner, GradeParams, SkinRegion } from './grade.js';
+
+// Phase anchors (contract freeze, R-21). Parallel lanes add their exports inside their own phase
+// block below, between its begin and end lines, so two lanes never edit the same lines. Keep the
+// blank line between blocks.
+
+// >>> P4 begin: takes, cut, grade, camera, base, matte, reframe.
+//   Node kinds: match-takes and picks follow-ups, tighten, camera, base, matte, head-track, reframe
+//   (grade is above).
+// <<< P4 end.
+
+// >>> P5 begin: graphics.
+//   Node kinds: compose-layers, render-layer, and the cues and captions follow-ups.
+// <<< P5 end.
+
+// >>> P6 begin: finishing.
+//   Node kinds: composite, music follow-ups, sfx, mix, loudness, encode, stills, contact-sheet,
+//   cover, review-pack.
+// <<< P6 end.
+
+// >>> P7 begin: agent surfaces.
+//   No new node kinds are planned; the executor's issue-event hook lives in core.
+// <<< P7 end.
+
+// >>> P8 begin: CPU engines.
+//   Engine selection per node (nodes.<kind>.engine and .device) and the chunked render helpers.
+// <<< P8 end.
+
+// >>> P9 begin: server.
+//   Node kinds stay engine-side; server code lives in @cutroom/server, which nodes must not import.
+// <<< P9 end.
+
+// >>> P10 begin: app.
+//   No node kinds; the app imports only @cutroom/schema.
+// <<< P10 end.
+
+// >>> P12 begin: agents.
+//   No node kinds; agents edit specs only (constitution C1).
+// <<< P12 end.
+
+// >>> P13 begin: learning.
+//   No node kinds; the judge runs as an agent job.
+// <<< P13 end.
+
+// >>> P14 begin: YouTube and clips.
+//   Node kinds: clips and the YouTube chapter and thumbnail additions.
+// <<< P14 end.
