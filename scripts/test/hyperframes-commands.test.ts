@@ -122,6 +122,56 @@ describe('hyperframes command-table check (P5.00)', () => {
     expect(covered.stdout).toContain('all 2 pinned HyperFrames commands');
   });
 
+  it('regression: an 18-character command gets one padding space and is not invisible', () => {
+    // The pinned renderer pads names to column 19 (`padEnd(19)`), so
+    // an 18-character name is followed by exactly one space before
+    // its description. A parser requiring two or more spaces never
+    // saw such a command and the gate passed in silence: the
+    // longest current command (`remove-background`, 17 characters)
+    // left only one character of headroom.
+    const eighteenChar = 'eighteen-character';
+    expect(eighteenChar).toHaveLength(18);
+    const helpLine = `  ${eighteenChar.padEnd(19)}Do a thing\n`;
+    const uncovered = runWithInputs(
+      '  lint              Validate a composition\n' + helpLine,
+      PARITY_HEADER + '| `lint` | blocks lint |\n',
+    );
+    expect(uncovered.status).toBe(1);
+    expect(uncovered.stderr).toContain(`: ${eighteenChar}.`);
+    const covered = runWithInputs(
+      '  lint              Validate a composition\n' + helpLine,
+      PARITY_HEADER + '| `lint` | blocks lint |\n| `eighteen-character` | In blocks |\n',
+    );
+    expect(covered.status).toBe(0);
+    expect(covered.stdout).toContain('all 2 pinned HyperFrames commands');
+  });
+
+  it('regression: a 25-character command is not invisible, separated or glued', () => {
+    // At 19 characters and above `padEnd(19)` adds no space, so the
+    // renderer glues a long name to its sentence-case description;
+    // a one-space separator is the other form a parser must accept.
+    // Either way the command must be seen under its own name, never
+    // as the name glued to the description's first word.
+    const longName = 'an-extremely-long-command';
+    expect(longName).toHaveLength(25);
+    const separatedLine = `  ${longName} Do a thing\n`;
+    const gluedLine = `  ${longName.padEnd(19)}Do a thing\n`;
+    for (const helpLine of [separatedLine, gluedLine]) {
+      const uncovered = runWithInputs(
+        '  lint              Validate a composition\n' + helpLine,
+        PARITY_HEADER + '| `lint` | blocks lint |\n',
+      );
+      expect(uncovered.status).toBe(1);
+      expect(uncovered.stderr).toContain(`: ${longName}.`);
+      const covered = runWithInputs(
+        '  lint              Validate a composition\n' + helpLine,
+        PARITY_HEADER + '| `lint` | blocks lint |\n| `an-extremely-long-command` | In blocks |\n',
+      );
+      expect(covered.status).toBe(0);
+      expect(covered.stdout).toContain('all 2 pinned HyperFrames commands');
+    }
+  });
+
   it('regression: a subcommand named in parentheses does not cover a top-level command', () => {
     // The first parser counted every backticked token in a row's first
     // cell, so `timeline`'s subcommands (`move`, `trim`) counted as

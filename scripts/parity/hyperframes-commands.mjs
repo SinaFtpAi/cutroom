@@ -44,15 +44,24 @@ const pinnedBinPath = join(
  * Extracts the top-level command names from `hyperframes --help` output.
  *
  * Command rows are indented, carry the name in the first column, and
- * are followed by at least two spaces and a description (or nothing,
- * when an over-long name pushes the description to the next line).
- * Section headings have no indent, and the Examples block starts its
- * lines with `$`, so neither is mistaken for a command. The name
- * pattern must accept every spelling a CLI may use (underscores and
- * a leading digit included): a name the parser skips is a command
- * this gate cannot see, and an unseen command passes in silence
- * (P5.00 review regression). Names are de-duplicated so a command
- * printed twice cannot inflate the count.
+ * are followed by at least one space and a description (or nothing).
+ * The pinned renderer pads names to column 19 (`name.padEnd(19)`),
+ * so a short name is followed by many spaces, an 18-character name
+ * by exactly one, and a name of 19 characters or more by none at
+ * all: its sentence-case description is glued straight onto the
+ * name. Requiring two or more spaces therefore made any such
+ * command invisible and the gate passed in silence (P5.00 review
+ * regression; the longest current command, `remove-background`,
+ * is 17 characters). Past the padded column the name is recovered
+ * at the description's first capital letter, because command names
+ * in this CLI are lowercase kebab-case and descriptions start a
+ * sentence. Section headings have no indent, and the Examples
+ * block starts its lines with `$`, so neither is mistaken for a
+ * command even with a one-space separator. The name pattern must
+ * accept every spelling a CLI may use (underscores and a leading
+ * digit included): a name the parser skips is a command this gate
+ * cannot see, and an unseen command passes in silence. Names are
+ * de-duplicated so a command printed twice cannot inflate the count.
  *
  * @param {string} helpText - Full `--help` output.
  * @returns {string[]} Command names in the order the CLI prints them.
@@ -61,10 +70,25 @@ function parseHelpCommands(helpText) {
   const commands = [];
   const seen = new Set();
   for (const line of helpText.split(/\r?\n/u)) {
-    const match = /^ {2,}([A-Za-z0-9][A-Za-z0-9_-]*)(?:\s{2,}\S.*)?$/u.exec(line.trimEnd());
-    if (match?.[1] !== undefined && !seen.has(match[1])) {
-      seen.add(match[1]);
-      commands.push(match[1]);
+    // `\s+`, not `\s{2,}`: `padEnd(19)` leaves an 18-character name
+    // with a single trailing space before its description.
+    const match = /^ {2,}([A-Za-z0-9][A-Za-z0-9_-]*)(?:\s+\S.*)?$/u.exec(line.trimEnd());
+    let name = match?.[1];
+    if (name !== undefined && name.length > 19) {
+      // A name of 19+ characters gets no padding, so the captured
+      // token is the name glued to the description's first word
+      // (`an-extremely-long-commandDo`): the description starts at
+      // the first capital letter at or past the padded column.
+      // Names written in one piece (no capital at or past column
+      // 19) are already whole and stay untouched.
+      const gluedDescStart = name.search(/[A-Z]/u);
+      if (gluedDescStart >= 19) {
+        name = name.slice(0, gluedDescStart);
+      }
+    }
+    if (name !== undefined && !seen.has(name)) {
+      seen.add(name);
+      commands.push(name);
     }
   }
   return commands;
