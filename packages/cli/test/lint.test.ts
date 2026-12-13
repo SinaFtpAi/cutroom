@@ -618,3 +618,41 @@ describe('cutroom lint: performance budget', () => {
     }
   });
 });
+
+describe('cutroom lint: preset engine choices (task P8.01)', () => {
+  it('reports an unknown nodes engine with a did-you-mean hint from the fixture preset', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        presetYaml: [
+          'version: 1',
+          'extends: base/reel',
+          'creator:',
+          '  id: sina',
+          'nodes:',
+          '  transcribe:',
+          '    engine: tarane',
+          '    device: auto',
+          '',
+        ].join('\n'),
+      });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+
+      expect(exitCode).toBe(1);
+      const engineFinding = envelope.findings.find((item) => item.code === 'CR-E1210');
+      expect(engineFinding).toBeDefined();
+      expect(engineFinding?.hint).toContain('taraneh');
+      expect(engineFinding?.location?.keyPath).toBe('nodes.transcribe.engine');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('lint clean examples stay clean with the engine lint wired in', async () => {
+    for (const example of ['examples/reel-min', 'examples/story-min']) {
+      const { exitCode, envelope } = await lintJson([example], repoRoot);
+      expect(exitCode, example).toBe(0);
+      expect(envelope.findings, example).toEqual([]);
+    }
+  });
+});

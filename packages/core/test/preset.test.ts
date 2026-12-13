@@ -505,3 +505,48 @@ describe('built-in base presets', () => {
     expect(resolved.origin['format.export']).toBe('base/story');
   });
 });
+
+describe('nodes preset key (task P8.01)', () => {
+  it('deep-merges nodes.<kind> like every other preset key, keeping engine params', () => {
+    const base = completePresetData();
+    base.nodes = {
+      transcribe: { engine: 'taraneh', device: 'auto' },
+      matte: { engine: 'mattehq', device: 'auto', keyframe_every: 3 },
+    };
+    const resolved = resolvePreset([
+      { name: 'base/reel', data: base },
+      {
+        name: 'sina/reel',
+        data: { nodes: { transcribe: { device: 'cpu' }, align: { engine: 'wav2vec2-persian-ctc' } } },
+      },
+    ]);
+
+    // The creator layer changes only the device; the base engine survives.
+    expect(resolved.value.nodes?.transcribe).toEqual({ engine: 'taraneh', device: 'cpu' });
+    expect(resolved.origin['nodes.transcribe.device']).toBe('sina/reel');
+    expect(resolved.origin['nodes.transcribe.engine']).toBe('base/reel');
+    // Engine-specific params ride along untouched.
+    expect(resolved.value.nodes?.matte?.keyframe_every).toBe(3);
+    expect(resolved.origin['nodes.matte.keyframe_every']).toBe('base/reel');
+    // A node set only by the creator layer resolves whole.
+    expect(resolved.value.nodes?.align?.engine).toBe('wav2vec2-persian-ctc');
+    expect(resolved.origin['nodes.align.engine']).toBe('sina/reel');
+  });
+
+  it('accepts a preset layer without a nodes key, as older presets carry none', () => {
+    const resolved = resolvePreset([baseLayer()]);
+    expect(resolved.value.nodes).toBeUndefined();
+    expect(CompletePresetSchema.safeParse(resolved.value).success).toBe(true);
+  });
+
+  it('validates the nodes key at the schema boundary and rejects a bad device', () => {
+    const parsed = PresetSchema.parse({
+      version: 1,
+      nodes: { matte: { engine: 'mattehq', device: 'auto', keyframe_every: 3 } },
+    });
+    expect(parsed.nodes?.matte?.engine).toBe('mattehq');
+    expect(() =>
+      PresetSchema.parse({ version: 1, nodes: { matte: { engine: 'mattehq', device: 'gpu' } } }),
+    ).toThrow();
+  });
+});

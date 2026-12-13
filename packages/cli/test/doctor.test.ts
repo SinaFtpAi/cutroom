@@ -383,3 +383,74 @@ describe('cutroom doctor (CLI envelope over the media checks)', () => {
     expect(output).toContain('doctor: failed');
   });
 });
+
+describe('doctor engine lines (task P8.01)', () => {
+  it('lists every registry node with engine, device, runtime and reason', async () => {
+    const result = await runDoctorCommand(healthyCommandOptions());
+
+    const nodes = result.engines.map((choice) => choice.node);
+    expect(nodes).toContain('transcribe');
+    expect(nodes).toContain('matte');
+    expect(nodes).toContain('segment');
+    expect(nodes).toContain('depth');
+    expect(new Set(nodes).size).toBe(nodes.length);
+    for (const choice of result.engines) {
+      expect(choice.engine.trim()).not.toBe('');
+      expect(choice.device).toBeTruthy();
+      expect(choice.runtime).toBeTruthy();
+      expect(choice.reason).toContain('registry default');
+    }
+    expect(result.text).toContain('Engines:');
+    expect(result.text).toContain('transcribe: taraneh');
+    expect(result.text).toContain('matte: mattehq');
+  });
+
+  it('takes the engine choice from a passing bench report for this host', async () => {
+    const result = await runDoctorCommand({
+      ...healthyCommandOptions(),
+      benchHost: 'test-host',
+      benchReport: {
+        host: 'test-host',
+        entries: [
+          {
+            node: 'transcribe',
+            engine: 'whisper',
+            device: 'cpu',
+            qualityPass: true,
+            wallTimeSeconds: 5,
+          },
+          {
+            node: 'transcribe',
+            engine: 'taraneh',
+            device: 'cuda',
+            qualityPass: false,
+            wallTimeSeconds: 1,
+          },
+        ],
+      },
+    });
+
+    const transcribe = result.engines.find((choice) => choice.node === 'transcribe');
+    expect(transcribe?.engine).toBe('whisper');
+    expect(transcribe?.source).toBe('bench');
+    expect(result.text).toContain('bench');
+  });
+
+  it('envelopes the engine choices in doctor --json', async () => {
+    const captured = captureCli({ repoRoot: '/fake/repo', doctorProbes: healthyProbes() });
+    const exitCode = await runCli(['doctor', '--json'], captured.io);
+
+    expect(exitCode).toBe(0);
+    const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
+    const result = resultRecord(capturedEnvelope);
+    const engines = result.engines as Array<Record<string, unknown>>;
+    expect(Array.isArray(engines)).toBe(true);
+    const nodes = engines.map((choice) => choice.node);
+    expect(nodes).toContain('transcribe');
+    expect(nodes).toContain('matte');
+    const transcribe = engines.find((choice) => choice.node === 'transcribe');
+    expect(transcribe?.engine).toBe('taraneh');
+    expect(transcribe?.runtime).toBe('torch');
+    expect(transcribe?.reason).toBeTruthy();
+  });
+});
