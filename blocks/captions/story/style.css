@@ -8,9 +8,14 @@
  * styles converged on.
  */
 
+/*
+ * The font is the block's own pinned copy (scripts/fonts.json SHA-256),
+ * referenced block-relative so render, snapshot and the Studio preview all
+ * resolve it, like the starter blocks (ruling R-19; dedupe in P5.04).
+ */
 @font-face {
   font-family: 'Vazirmatn';
-  src: url('/assets/fonts/Vazirmatn-ExtraBold.ttf') format('truetype');
+  src: url('assets/fonts/Vazirmatn-ExtraBold.ttf') format('truetype');
   font-weight: 800;
   font-style: normal;
   font-display: block;

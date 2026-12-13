@@ -11,14 +11,20 @@ import contextlib
 import io
 import json
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from cutroom_py.node import run
+from cutroom_py.node import node, registered_nodes, run
 from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
 
 from export_qa.checks import Check, CommandRunner, ExportTarget, run_export_checks
-from export_qa.cutroom_node import ExportQaRequest, export_qa_handler
+from export_qa.cutroom_node import (
+    TOOL_VERSION,
+    ExportQaRequest,
+    ExportQaResponse,
+    export_qa_handler,
+)
 
 PROBE_OK = """{
   "streams": [
@@ -164,6 +170,33 @@ def test_handler_refuses_a_missing_video_input(tmp_path: Path) -> None:
     assert [finding.code for finding in result.findings] == ["CR-E7000"]
 
 
+@pytest.fixture
+def export_qa_check_registered() -> Iterator[None]:
+    """Register export-qa's ``check`` handler for one test, then restore.
+
+    The bridge registry is process-wide and keyed by operation name.
+    Each tool runs in its own process in production, but one pytest
+    process collects every tool, and the grade tool registers its own
+    ``check`` operation too, so the last import would otherwise win.
+
+    Yields:
+        Nothing; the export-qa handler is registered while the test runs.
+    """
+    previous = registered_nodes().get("check")
+    node("check", ExportQaRequest, ExportQaResponse, tool_version=TOOL_VERSION)(export_qa_handler)
+    try:
+        yield
+    finally:
+        if previous is not None:
+            node(
+                previous.operation,
+                previous.request_model,
+                previous.response_model,
+                tool_version=previous.tool_version,
+            )(previous.handler)
+
+
+@pytest.mark.usefixtures("export_qa_check_registered")
 def test_run_check_round_trips_one_request_to_one_response(tmp_path: Path) -> None:
     """Dispatch one stdin request to one stdout response with exit 0.
 

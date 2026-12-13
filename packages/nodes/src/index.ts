@@ -105,6 +105,8 @@ export type {
   PlanHandles,
   PlannedSegment,
 } from './cut-plan.js';
+export { CUES_MEMORY_MB, CuesParamsSchema, createCuesNode, cuesNode } from './cues.js';
+export type { CuesParams } from './cues.js';
 export type { AlignBridgeRunner, AlignParams } from './align.js';
 export {
   INGEST_MEMORY_MB,

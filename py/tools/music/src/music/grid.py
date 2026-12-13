@@ -4,12 +4,11 @@ This is the librosa-free replacement for the Studio kit's hand-measured
 constants (task P6.02). The kit measured reel 06's track once with librosa
 (robust line fit over librosa beats, residual under 21 ms: period 0.39474 s
 at beat 0 = 0.815 s, downbeats on beats 30 + 8n) and froze the numbers in
-``music.py``. The P6 plan texts name a 0.48004 s family for this track
-(``plan/tasks/P6.md`` P6.02, ``plan/spec.md`` F-51); that value does not
-match the kit measurement (0.39474 s = 151.998 BPM) or the `@real` fit
-pinned in ``packages/nodes/test/music.real.test.ts``, so the measured
-fit is the acceptance evidence and the plan texts await the lead's
-correction. Here the same fit runs on detected onset peaks from any
+``music.py``. Ruling R-20 (``plan/decisions.md``) adopts that measured
+period (0.39474 s = 151.998 BPM, pinned by the `@real` fit in
+``packages/nodes/test/music.real.test.ts``) as the P6.02 acceptance
+value in ``plan/tasks/P6.md`` and ``plan/spec.md`` F-51, superseding
+the old 0.48004 s estimate. Here the same fit runs on detected onset peaks from any
 track: a median-diff period guess seeds integer beat indices, then an
 iteratively reweighted line fit (outliers dropped past a robust MAD gate)
 refines period and phase. A tempo guess alone never sets the grid, so a

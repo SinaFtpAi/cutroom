@@ -205,18 +205,25 @@ export interface NodeKind<P, O extends Record<string, PortType>> {
   kind: string; version: string;                       // bump version when output can change
   params: z.ZodType<P>;
   inputs: Record<string, PortType>; outputs: O;
+  optionalInputs?: Record<string, PortType>;           // wired or omitted; hashed only when wired (R-17)
   resources: { heavy?: boolean; gpu?: 'required' | 'optional'; memoryMb: number; decoders4k?: number };
   deterministic: boolean;                              // false: output hash recorded, never reused across runs
+  paramFilePaths?: (params: unknown) => string[];      // files named in params, hashed into the key (R-16, R-17)
   humanGate?: boolean;                                 // run stops here until the gate's file exists
+  humanGateFile?(params: P): string | undefined;       // that file; hashed into the gate's key (R-16, R-18)
   execute(ctx: NodeContext<P>): Promise<Record<keyof O, Asset>>;
+  cacheInputHashes?(params: P, inputs: Record<string, Asset>): Promise<readonly string[]>; // extra key hashes (R-16)
 }
 export interface NodeContext<P> {
   params: P; inputs: Record<string, Asset>; tmpDir: string; outDir: string;
   rate: Rate; log: Logger; signal: AbortSignal; findings: FindingSink; locks: Locks;
 }
 export interface Plan { nodes: NodeSpec<unknown>[]; edges: Array<[from: string, to: string]>; targets: string[] }
-export interface CacheKeyInput { kind: string; kindVersion: string; params: unknown; inputs: string[] /* sha256 */;
-  tools: Record<string, string> /* ffmpeg, hyperframes, python tool versions */ }
+export interface PortInputHash { portName: string; sha256: string }
+export interface CacheKeyInput { kind: string; kindVersion: string; params: unknown;
+  inputs: PortInputHash[] /* by port, alphabetical (R-17) */; extraInputs?: readonly string[] /* kind and gate hashes */;
+  tools: Record<string, string> /* ffmpeg, hyperframes, python tool versions */;
+  rate?: Rate /* normalized */; paramFiles?: { path: string; sha256: string }[] }
 export function cacheKey(input: CacheKeyInput): string;                  // sha256 of canonical JSON
 
 // packages/core/src/preset.ts

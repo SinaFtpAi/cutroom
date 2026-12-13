@@ -12,6 +12,7 @@ export {
   frameRange,
   frameToSeconds,
   intersectRanges,
+  matchingWords,
   normalizedRateKey,
   rangeContains,
   rangeLength,

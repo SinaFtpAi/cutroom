@@ -17,9 +17,9 @@ import type { MusicParams } from '../src/music.js';
  * through the bridge node, and the fitted period and kick frames match
  * the fit recorded in the kit source (`edit/music.py`: period 0.39474 s,
  * beat 0 at 0.815 s, downbeats on beats 30 + 8n, so the picked section
- * starts exactly on a downbeat). The plan text names a 0.48004 s family;
- * the measured track is 0.39474 s, so this test pins the measured fit
- * and records the discrepancy for the P6 gate. One case leaves the
+ * starts exactly on a downbeat). Ruling R-20 in `plan/decisions.md`
+ * adopts this measured 0.39474 s period as the P6.02 acceptance value,
+ * superseding the plan's old 0.48004 s estimate. One case leaves the
  * duration unset (one unstretched pass, because the recorded period
  * is the source period); a second case stretches to the kit's 93.8 s
  * reel length and pins the stretched period at recorded/speed. The

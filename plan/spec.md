@@ -168,7 +168,7 @@ and the engine loop (`factory.md` §6, §7).
 - **F-50 Mix.** Voice, music bed (gain under voice in LU, high-pass, EQ), SFX on frames, short fades, master limiter,
   two-pass loudnorm to -14 LUFS and true peak -1.5 dBTP (preset). *Accept:* export QA loudness within 0.5 LU.
 - **F-51 Beat grid.** Robust beat fit of the used music section and kick onset under 120 Hz for drops. *Accept:*
-  on reel 06's music, beat period within 1 ms of the recorded 0.48004 s style fit.
+  on reel 06's music, beat period within 1 ms of the measured 0.39474 s kit fit (ruling R-20).
 - **F-52 Compositor.** Base, back layer times (1 minus matte), person, wall, front; 3-channel PNG treated as opaque;
   float intermediate. *Accept:* golden composite stills.
 - **F-53 Export presets.** reel, story, feed 4:5, 1:1, shorts, 16:9, each with safe zones. *Accept:* a caption box

@@ -1,0 +1,30 @@
+version: 1
+name: starter/bar-chart
+description: 'Three-bar chart card: month labels, values, and bars sized by typed number variables.'
+layer: [front]
+duration: { min_s: 0.6, default: 6 }
+variables:
+  - { id: title, type: string, default: 'رشد فروش ماهانه', description: 'Chart title.' }
+  - { id: label1, type: string, default: 'فروردین', description: 'First bar label.' }
+  - { id: label2, type: string, default: 'اردیبهشت', description: 'Second bar label.' }
+  - { id: label3, type: string, default: 'خرداد', description: 'Third bar label.' }
+  - {
+      id: value1,
+      type: number,
+      default: 40,
+      description: 'First bar width on a 0 to 100 scale; its Persian value label is derived from this number.',
+    }
+  - {
+      id: value2,
+      type: number,
+      default: 75,
+      description: 'Second bar width on a 0 to 100 scale; its Persian value label is derived from this number.',
+    }
+  - {
+      id: value3,
+      type: number,
+      default: 100,
+      description: 'Third bar width on a 0 to 100 scale; its Persian value label is derived from this number.',
+    }
+safe_zone: true
+composition: index.html

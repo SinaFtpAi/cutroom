@@ -69,7 +69,6 @@ The tests synthesize their own tracks (click trains with kicks and
 snares, half-beat hats, hat offbeats) and need only `ffmpeg` on PATH;
 the reel 06 `@real` node test pins the measured 0.39474 s period
 (151.998 BPM, beat 0 at 0.815 s, downbeats on beats 30 + 8n, kit fit
-residual under 21 ms). The plan texts naming a 0.48004 s family for
-this track (`plan/tasks/P6.md` P6.02, `plan/spec.md` F-51) conflict
-with that measurement; the measured fit is the acceptance evidence
-pending the lead's plan correction and ruling.
+residual under 21 ms). Ruling R-20 in `plan/decisions.md` adopts that
+measured period as the P6.02 acceptance value (`plan/tasks/P6.md`
+P6.02, `plan/spec.md` F-51), superseding the old 0.48004 s estimate.

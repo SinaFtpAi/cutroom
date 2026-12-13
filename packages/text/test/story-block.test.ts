@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 
 import { BlockManifestSchema } from '@cutroom/schema';
@@ -49,6 +50,22 @@ describe('story caption block manifest', () => {
     expect(indexHtml).toContain('href="style.css"');
     expect(indexHtml).toContain('data-composition-id="captions-story"');
     expect(indexHtml).toContain('data-no-timeline');
+  });
+
+  it('loads its own pinned Vazirmatn ExtraBold block-relative', () => {
+    // A server-root font path breaks the HyperFrames preview and fails
+    // blocks lint, so the block carries the pinned file beside it.
+    const styleCss = readBlockFile('style.css');
+    expect(styleCss).toContain("url('assets/fonts/Vazirmatn-ExtraBold.ttf')");
+    expect(styleCss).not.toContain("url('/assets/");
+    const pins = JSON.parse(
+      readFileSync(new URL('../../../scripts/fonts.json', import.meta.url), 'utf8'),
+    ) as { files: { file: string; sha256: string }[] };
+    const pinned = pins.files.find((entry) => entry.file === 'Vazirmatn-ExtraBold.ttf');
+    expect(pinned).toBeDefined();
+    const fontBytes = readFileSync(new URL('assets/fonts/Vazirmatn-ExtraBold.ttf', BLOCK_DIR));
+    expect(createHash('sha256').update(fontBytes).digest('hex')).toBe(pinned?.sha256);
+    expect(existsSync(new URL('assets/fonts/OFL.txt', BLOCK_DIR))).toBe(true);
   });
 
   it('mounts rtl caption lines and reads window.__CUTROOM__ vars', () => {

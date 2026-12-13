@@ -5,6 +5,12 @@ import { Command, CommanderError } from 'commander';
 
 import { CutroomError, ENVELOPE_VERSION, finding } from '@cutroom/core';
 
+import {
+  blocksAddCommand,
+  blocksLintCommand,
+  blocksListCommand,
+  blocksNewCommand,
+} from './commands/blocks.js';
 import { doctorCommand } from './commands/doctor.js';
 import { initCommand } from './commands/init.js';
 import { lintCommand } from './commands/lint.js';
@@ -193,8 +199,8 @@ function commandNameFromArgs(args: readonly string[]): string {
     }
   }
   const [first, second] = positional;
-  if (first === 'preset' && second !== undefined) {
-    return `preset ${second}`;
+  if ((first === 'preset' || first === 'blocks') && second !== undefined) {
+    return `${first} ${second}`;
   }
   return first ?? 'cutroom';
 }
@@ -695,6 +701,56 @@ function buildProgram(io: CliIO, state: RunState): Command {
     );
   });
   program.addCommand(stillsCmd);
+
+  const blocksCmd = new Command('blocks').description('Graphics block helpers');
+  const blocksListCmd = new Command('list').description('List known graphics blocks');
+  addGlobalOptions(blocksListCmd);
+  blocksListCmd.action((_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(command, blocksListCommand(buildContext(io, globals)));
+  });
+  blocksCmd.addCommand(blocksListCmd);
+
+  const blocksLintCmd = new Command('lint').description('Check block manifests and compositions');
+  addGlobalOptions(blocksLintCmd);
+  blocksLintCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(command, await blocksLintCommand(buildContext(io, globals)));
+  });
+  blocksCmd.addCommand(blocksLintCmd);
+
+  const blocksAddCmd = new Command('add')
+    .description('Add a registry block to the workspace')
+    .argument('<name>', 'Registry item name, for example lt-clean-bar');
+  addGlobalOptions(blocksAddCmd);
+  blocksAddCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await blocksAddCommand(
+        { name: typeof nameArg === 'string' ? nameArg : '' },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  blocksCmd.addCommand(blocksAddCmd);
+
+  const blocksNewCmd = new Command('new')
+    .description('Scaffold a new block')
+    .argument('<name>', 'Block name, for example series/counter');
+  addGlobalOptions(blocksNewCmd);
+  blocksNewCmd.action((nameArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      blocksNewCommand(
+        { name: typeof nameArg === 'string' ? nameArg : '' },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  blocksCmd.addCommand(blocksNewCmd);
+  program.addCommand(blocksCmd);
 
   return program;
 }

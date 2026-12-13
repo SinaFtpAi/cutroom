@@ -13,6 +13,7 @@ import {
   rangeContains,
   rangeLength,
   rangesOverlap,
+  matchingWords,
   secondsToFrame,
   shiftRange,
   toFrame,
@@ -640,6 +641,29 @@ describe('invalid time input throws CR-E1001', () => {
   it('rejects a shift whose end would overflow to a non-finite frame', () => {
     const hugeRange = frameRange(toFrame(0), frameInput(Number.MAX_VALUE));
     expectInvalidTime(() => shiftRange(hugeRange, Number.MAX_VALUE));
+  });
+});
+
+describe('matchingWords', () => {
+  const words = [
+    { segmentId: 'L04', text: 'نسخه', startFrame: 190 },
+    { segmentId: 'L04', text: '۱۴۰۰', startFrame: 210 },
+    { segmentId: 'L04', text: '۱۴۰۰', startFrame: 245 },
+    { segmentId: 'L03', text: '۱۴۰۰', startFrame: 90 },
+  ];
+
+  it('returns every exact match in a segment, in order', () => {
+    expect(matchingWords(words, 'L04', '۱۴۰۰').map((word) => word.startFrame)).toEqual([210, 245]);
+  });
+
+  it('returns no words when the segment never speaks the word', () => {
+    expect(matchingWords(words, 'L04', 'نبود')).toEqual([]);
+    expect(matchingWords(words, 'L09', '۱۴۰۰')).toEqual([]);
+    expect(matchingWords([], 'L04', '۱۴۰۰')).toEqual([]);
+  });
+
+  it('does not normalise text silently', () => {
+    expect(matchingWords(words, 'L04', '1400')).toEqual([]);
   });
 });
 

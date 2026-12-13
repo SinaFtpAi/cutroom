@@ -1,0 +1,21 @@
+version: 1
+name: starter/donut-chart
+description: 'Donut completion card: a percent ring, a center percentage, a title, and a caption.'
+layer: [front]
+duration: { min_s: 0.6, default: 5 }
+variables:
+  - { id: title, type: string, default: 'تکمیل دوره', description: 'Card title above the ring.' }
+  - {
+      id: caption,
+      type: string,
+      default: 'از کل درس‌های دوره',
+      description: 'Caption under the ring.',
+    }
+  - {
+      id: percent,
+      type: number,
+      default: 70,
+      description: 'Ring fill, from 0 to 100; the center percentage text is derived from this number.',
+    }
+safe_zone: true
+composition: index.html

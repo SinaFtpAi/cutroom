@@ -1,0 +1,20 @@
+version: 1
+name: starter/quote-card
+description: 'Quote card with a large quote mark, a quotation line, and the speaker name.'
+layer: [front]
+duration: { min_s: 0.6, default: 5 }
+variables:
+  - {
+      id: text,
+      type: string,
+      default: 'موفقیت از جایی شروع می‌شود که بهانه‌ها تمام می‌شوند',
+      description: 'The quotation text.',
+    }
+  - {
+      id: speaker,
+      type: string,
+      default: 'سینا کریمی',
+      description: 'Speaker name under the quotation.',
+    }
+safe_zone: true
+composition: index.html

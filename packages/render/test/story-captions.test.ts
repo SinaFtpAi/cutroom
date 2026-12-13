@@ -73,11 +73,12 @@ const HYPERFRAMES_BIN = join(
   'hyperframes.mjs',
 );
 /**
- * ExtraBold Vazirmatn (preset weight 800), fetched by `setup.sh` into the
- * gitignored `assets/fonts/`; goldens must never be made with a fallback
- * font, because the fallback would silently change every pixel.
+ * ExtraBold Vazirmatn (preset weight 800): the block's own committed copy
+ * of the `scripts/fonts.json` pin, which style.css loads block-relative;
+ * goldens must never be made with a fallback font, because the fallback
+ * would silently change every pixel.
  */
-const FONT_FILE = join(REPO_ROOT, 'assets', 'fonts', 'Vazirmatn-ExtraBold.ttf');
+const FONT_FILE = join(BLOCK_DIR, 'assets', 'fonts', 'Vazirmatn-ExtraBold.ttf');
 /**
  * Browser-path golden floor from `plan/testing.md` section 3.
  */
@@ -95,13 +96,6 @@ const MAX_GOLDEN_BYTES = 200_000;
  */
 const ALLOWED_LINT_WARNING_CODES: ReadonlySet<string> = new Set([
   'nested_structure_needs_subcomposition',
-  // The block font is referenced from the project server root
-  // (`/assets/fonts/...` in style.css): HyperFrames render and snapshot
-  // serve the project at that root, and a relative `../../../assets/...`
-  // path would traverse above the block folder when the block is linted
-  // as its own project. Cutroom preview (P7) must serve generated
-  // projects at the server root too, or this warning is the reminder.
-  'root_path_missing_in_preview',
 ]);
 
 /**
@@ -286,8 +280,8 @@ let renderedStills: Map<string, string> | undefined;
 function captureGoldenStills(cases: readonly GoldenCase[]): Map<string, string> {
   if (!existsSync(FONT_FILE)) {
     throw new Error(
-      'Vazirmatn-ExtraBold.ttf is missing from assets/fonts; run bash setup.sh ' +
-        '(or fetch the files in scripts/fonts.json) before making caption goldens.',
+      'Vazirmatn-ExtraBold.ttf is missing from blocks/captions/story/assets/fonts; ' +
+        'restore the pinned file from scripts/fonts.json before making caption goldens.',
     );
   }
   const indexHtmlPath = join(BLOCK_DIR, 'index.html');
@@ -306,11 +300,9 @@ function captureGoldenStills(cases: readonly GoldenCase[]): Map<string, string> 
   const projectDir = join(scratchRoot, 'project');
   const projectBlockDir = join(projectDir, 'blocks', 'captions', 'story');
   mkdirSync(projectBlockDir, { recursive: true });
-  mkdirSync(join(projectDir, 'assets'), { recursive: true });
-  // The stylesheet reaches the font as /assets/fonts/... from the
-  // project server root, so mirror the repo layout under the project
-  // folder and link the real (gitignored) font folder into it.
-  symlinkSync(join(REPO_ROOT, 'assets', 'fonts'), join(projectDir, 'assets', 'fonts'), 'dir');
+  // The stylesheet reaches the font block-relative (assets/fonts/...
+  // beside style.css), so link the block's own pinned font folder in.
+  symlinkSync(join(BLOCK_DIR, 'assets'), join(projectBlockDir, 'assets'), 'dir');
 
   const clips = cases
     .map((goldenCase, index) => {
@@ -432,7 +424,7 @@ function captureMultilineStill(): string {
 
   const projectDir = join(scratchRoot, 'multiline-project');
   mkdirSync(join(projectDir, 'assets'), { recursive: true });
-  symlinkSync(join(REPO_ROOT, 'assets', 'fonts'), join(projectDir, 'assets', 'fonts'), 'dir');
+  symlinkSync(join(BLOCK_DIR, 'assets', 'fonts'), join(projectDir, 'assets', 'fonts'), 'dir');
   writeFileSync(join(projectDir, 'index.html'), patched);
   copyFileSync(join(BLOCK_DIR, 'style.css'), join(projectDir, 'style.css'));
 
