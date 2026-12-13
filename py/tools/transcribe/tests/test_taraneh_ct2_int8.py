@@ -15,7 +15,7 @@ import json
 import sys
 import types
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import pytest
 from pydantic import ValidationError
@@ -44,7 +44,7 @@ MODEL_BYTES = b"converted-int8-weights"
 class WritingConverter:
     """Fake converter: writes a complete checkpoint with known weights."""
 
-    def __init__(self, fail: bool = False) -> None:
+    def __init__(self, *, fail: bool = False) -> None:
         """Remembers whether the conversion should fail."""
         self.fail = fail
         self.calls: list[tuple[str, Path, str]] = []
@@ -206,7 +206,7 @@ def test_find_models_json_walks_up_to_the_repo_scripts_folder(tmp_path: Path) ->
     deep.mkdir(parents=True)
 
     assert find_models_json(deep) == tmp_path / "scripts" / "models.json"
-    assert find_models_json(tmp_path / "elsewhere") is None
+    assert find_models_json(Path("/definitely-not-a-cutroom-repo")) is None
 
 
 def test_int8_engine_forces_cpu_int8_settings_and_its_name(
@@ -249,10 +249,15 @@ def test_int8_engine_decoder_uses_int8_checkpoint_and_threads(
     captured: dict[str, Any] = {}
 
     class FakeDecoder:
-        def __init__(self, model_dir: Path, device: str, compute_type: str, batch: int, threads: int = 0) -> None:
+        def __init__(
+            self, model_dir: Path, device: str, compute_type: str, batch: int, threads: int = 0
+        ) -> None:
             captured.update(
-                model_dir=model_dir, device=device, compute_type=compute_type,
-                batch=batch, threads=threads,
+                model_dir=model_dir,
+                device=device,
+                compute_type=compute_type,
+                batch=batch,
+                threads=threads,
             )
 
         def decode(self, clips: list[Samples]) -> list[str]:
@@ -355,18 +360,21 @@ def test_app_run_writes_the_same_transcript_shape_for_int8(
 
 
 @pytest.mark.parametrize(
-    ("device", "gpu", "expected"),
+    ("device", "host", "expected"),
     [
-        ("cpu", True, "taraneh-ct2-int8"),
-        ("cpu", False, "taraneh-ct2-int8"),
-        ("auto", False, "taraneh-ct2-int8"),
-        ("auto", True, "taraneh"),
-        ("cuda", True, "taraneh"),
+        ("cpu", "gpu", "taraneh-ct2-int8"),
+        ("cpu", "cpu-only", "taraneh-ct2-int8"),
+        ("auto", "cpu-only", "taraneh-ct2-int8"),
+        ("auto", "gpu", "taraneh"),
+        ("cuda", "gpu", "taraneh"),
     ],
 )
-def test_local_engine_name_picks_int8_for_cpu_runs(device: str, gpu: bool, expected: str) -> None:
+def test_local_engine_name_picks_int8_for_cpu_runs(
+    device: Literal["auto", "cpu", "cuda"], host: str, expected: str
+) -> None:
     """CPU runs use the int8 engine; GPU runs keep the float16 taraneh engine."""
-    assert _local_engine_name(TranscribeRequest(device=device), lambda: gpu) == expected  # type: ignore[arg-type]
+    gpu = host == "gpu"
+    assert _local_engine_name(TranscribeRequest(device=device), lambda: gpu) == expected
 
 
 def _bridge_request(tmp_path: Path, device: str) -> Any:
@@ -408,20 +416,25 @@ def _patch_app_run(monkeypatch: pytest.MonkeyPatch, seen: list[str]) -> None:
 
 
 @pytest.mark.parametrize(
-    ("device", "gpu", "expected"),
+    ("device", "host", "expected"),
     [
-        ("cpu", True, "taraneh-ct2-int8"),
-        ("auto", False, "taraneh-ct2-int8"),
-        ("auto", True, "taraneh"),
-        ("cuda", True, "taraneh"),
+        ("cpu", "gpu", "taraneh-ct2-int8"),
+        ("auto", "cpu-only", "taraneh-ct2-int8"),
+        ("auto", "gpu", "taraneh"),
+        ("cuda", "gpu", "taraneh"),
     ],
 )
 def test_handler_local_run_engine_choice(
-    device: str, gpu: bool, expected: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    device: Literal["auto", "cpu", "cuda"],
+    host: str,
+    expected: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The handler routes local runs to int8 on CPU and taraneh on GPU."""
     from transcribe import cutroom_node
 
+    gpu = host == "gpu"
     seen: list[str] = []
     monkeypatch.setattr(cutroom_node, "_gpu_available", lambda: gpu)
     _patch_app_run(monkeypatch, seen)
@@ -449,7 +462,13 @@ def test_app_convert_merges_the_record_into_models_json(
     seen: list[tuple[str, Path, str, str]] = []
 
     def fake_convert(
-        checkpoint: str, cache_dir: Path, quantization: str, *, engine_id: str, converter: Any = None
+        checkpoint: str,
+        cache_dir: Path,
+        quantization: str,
+        *,
+        engine_id: str,
+        converter: Any = None,
+        **_kwargs: Any,
     ) -> ConversionRecord:
         seen.append((checkpoint, cache_dir, quantization, engine_id))
         return record
@@ -468,7 +487,10 @@ def test_app_convert_merges_the_record_into_models_json(
 
 
 def test_cli_convert_prints_the_sha_and_writes_models_json(
-    int8_app: cli.App, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    int8_app: cli.App,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The convert CLI command converts once and prints the hash."""
     record = ConversionRecord(
@@ -486,9 +508,7 @@ def test_cli_convert_prints_the_sha_and_writes_models_json(
     monkeypatch.setattr(cli, "convert_checkpoint", fake_convert)
     target = tmp_path / "models.json"
 
-    assert cli.Cli(lambda settings: int8_app).main(
-        ["convert", "--models-json", str(target)]
-    ) == 0
+    assert cli.Cli(lambda settings: int8_app).main(["convert", "--models-json", str(target)]) == 0
 
     out = capsys.readouterr().out
     assert "e" * 64 in out
@@ -507,6 +527,6 @@ def test_shipped_config_selects_int8_engine_and_thread_share(tmp_path: Path) -> 
     assert settings.taraneh.threads == 0
 
     bad = tmp_path / "bad.yaml"
-    bad.write_text(text.replace("batch_size: 8", "batch_size: 8\n  threads: -1"), "utf-8")
+    bad.write_text(text.replace("threads: 0", "threads: -1"), "utf-8")
     with pytest.raises(ValidationError):
         SettingsLoader(bad).load()
