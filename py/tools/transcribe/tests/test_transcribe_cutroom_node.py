@@ -115,7 +115,7 @@ def test_gemini_handler_writes_transcript_and_moves_it_from_tmp(
 def test_local_handler_maps_to_the_taraneh_engine(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Pass engine ``local`` to the app as its taraneh engine.
+    """Pass engine ``local`` to the app as its taraneh engine on a GPU host.
 
     Args:
         tmp_path: Pytest temp directory for the out and tmp folders.
@@ -133,6 +133,7 @@ def test_local_handler_maps_to_the_taraneh_engine(
         transcript.write_json(output)
         return transcript
 
+    monkeypatch.setattr(cutroom_node, "_gpu_available", lambda: True)
     monkeypatch.setattr(App, "run", fake_run)
     request = _request(tmp_path, {"engine": "local"})
 
