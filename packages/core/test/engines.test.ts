@@ -108,6 +108,16 @@ describe('ENGINE_REGISTRY coverage', () => {
     expect(findEngine('voice-enhance', 'mossformer2')?.licence).toBe('Apache-2.0');
   });
 
+  it('registers taraneh-ct2-int8 as the MIT cpu-only ctranslate2 transcribe engine', () => {
+    // Task P8.04: deleting or relicensing this entry must fail here,
+    // not pass silently through the generic registry shape checks.
+    const spec = findEngine('transcribe', 'taraneh-ct2-int8');
+    expect(spec).toBeDefined();
+    expect(spec?.licence).toBe('MIT');
+    expect(spec?.devices).toEqual(['cpu']);
+    expect(spec?.runtime).toBe('ctranslate2');
+  });
+
   it('never registers a banned engine', () => {
     const names = ENGINE_REGISTRY.map((spec) => `${spec.node}:${spec.name}`);
     expect(names.some((entry) => entry.includes('rvm'))).toBe(false);

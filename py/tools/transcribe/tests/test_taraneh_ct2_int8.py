@@ -319,6 +319,128 @@ def test_int8_engine_decoder_uses_int8_checkpoint_and_threads(
     assert captured["threads"] == 5
 
 
+def _patch_int8_engine_base(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stubs the taraneh base init so int8 decoder tests need no checkout."""
+
+    def fake_base_init(
+        self: TaranehEngine, settings: TaranehSettings, device: str, cache_dir: Path
+    ) -> None:
+        self._settings = settings
+        self._device = device
+        self._cache_dir = cache_dir
+        self._ct2 = None
+        self._ct2_checked = False
+        self._spec = {"checkpoint": "areffarhadi/Taraneh-WLarge"}
+
+    monkeypatch.setattr(TaranehEngine, "__init__", fake_base_init)
+
+
+def test_int8_engine_auto_converts_a_missing_checkpoint_on_first_decode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A missing folder is converted by ensure() on first use (float-path contract)."""
+    import transcribe.engines.taraneh_ct2_int8 as int8_module
+
+    ensured: list[tuple[str, str]] = []
+    built: list[Path] = []
+
+    class FakeCheckpoint:
+        def __init__(self, checkpoint: str, cache_dir: Path, quantization: str) -> None:
+            self._checkpoint = checkpoint
+            self._quantization = quantization
+            self._cache_dir = cache_dir
+
+        def ensure(self) -> Path:
+            # Stands in for ensure() converting the missing folder.
+            ensured.append((self._checkpoint, self._quantization))
+            return self._cache_dir / "ct2" / "cp-int8"
+
+    class FakeDecoder:
+        def __init__(
+            self, model_dir: Path, device: str, compute_type: str, batch: int, threads: int = 0
+        ) -> None:
+            built.append(model_dir)
+
+    _patch_int8_engine_base(monkeypatch)
+    monkeypatch.setattr(int8_module, "Ct2Checkpoint", FakeCheckpoint)
+    monkeypatch.setattr(int8_module, "Ct2WhisperDecoder", FakeDecoder)
+
+    engine = int8_module.TaranehCt2Int8Engine(_taraneh_settings(), "cpu", tmp_path)
+    engine._ct2_decoder()
+
+    assert ensured == [("areffarhadi/Taraneh-WLarge", "int8")]
+    assert built == [tmp_path / "ct2" / "cp-int8"]
+
+
+def test_int8_engine_raises_typed_error_when_ensure_returns_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Failed auto-conversion raises the typed checkpoint error, not a bare RuntimeError."""
+    import transcribe.engines.taraneh_ct2_int8 as int8_module
+    from transcribe.engines.taraneh_ct2_int8 import Int8CheckpointMissingError
+
+    built: list[Path] = []
+
+    class FakeCheckpoint:
+        def __init__(self, checkpoint: str, cache_dir: Path, quantization: str) -> None:
+            pass
+
+        def ensure(self) -> None:
+            return None
+
+    class FakeDecoder:
+        def __init__(self, model_dir: Path, *args: Any, **kwargs: Any) -> None:
+            built.append(model_dir)
+
+    _patch_int8_engine_base(monkeypatch)
+    monkeypatch.setattr(int8_module, "Ct2Checkpoint", FakeCheckpoint)
+    monkeypatch.setattr(int8_module, "Ct2WhisperDecoder", FakeDecoder)
+
+    engine = int8_module.TaranehCt2Int8Engine(_taraneh_settings(), "cpu", tmp_path)
+
+    with pytest.raises(Int8CheckpointMissingError) as excinfo:
+        engine._ct2_decoder()
+
+    assert isinstance(excinfo.value, RuntimeError)
+    assert excinfo.value.message == (
+        "taraneh-ct2-int8 needs its converted checkpoint, but creating it failed."
+    )
+    assert excinfo.value.hint == (
+        "Run `transcribe convert` to create or repair the int8 checkpoint, then run again."
+    )
+    assert built == []
+
+
+def test_handler_maps_missing_int8_checkpoint_to_cr_e2111(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The handler reports the typed checkpoint error as CR-E2111 with its remedy."""
+    from transcribe.engines.taraneh_ct2_int8 import Int8CheckpointMissingError
+
+    def failing_run(
+        app: cli.App, source: Path, output: Path, engine: str, model: str | None = None
+    ) -> Any:
+        raise Int8CheckpointMissingError
+
+    monkeypatch.setattr(cli.App, "run", failing_run)
+
+    result = transcribe_handler(
+        TranscribeRequest(engine="local", device="cpu"), _bridge_request(tmp_path, "cpu")
+    )
+
+    assert result.outputs == {}
+    assert [finding.code for finding in result.findings] == ["CR-E2111"]
+    finding = result.findings[0]
+    assert finding.severity.value == "error"
+    assert finding.message == (
+        "taraneh-ct2-int8 needs its converted checkpoint, but creating it failed."
+    )
+    assert finding.hint == (
+        "Run `transcribe convert` to create or repair the int8 checkpoint, then run again."
+    )
+    assert finding.data == {"reason": "int8-checkpoint-missing", "engine": "taraneh"}
+
+
 def test_factory_builds_the_int8_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The factory maps the engine name to the int8 engine class."""
     import transcribe.engines.taraneh_ct2_int8 as int8_module
@@ -382,21 +504,24 @@ def test_app_run_writes_the_same_transcript_shape_for_int8(
 
 
 @pytest.mark.parametrize(
-    ("device", "host", "expected"),
+    ("device", "expected"),
     [
-        ("cpu", "gpu", "taraneh-ct2-int8"),
-        ("cpu", "cpu-only", "taraneh-ct2-int8"),
-        ("auto", "cpu-only", "taraneh-ct2-int8"),
-        ("auto", "gpu", "taraneh"),
-        ("cuda", "gpu", "taraneh"),
+        ("cpu", "taraneh"),
+        ("auto", "taraneh"),
+        ("cuda", "taraneh"),
     ],
 )
-def test_local_engine_name_picks_int8_for_cpu_runs(
-    device: Literal["auto", "cpu", "cuda"], host: str, expected: str
+def test_local_engine_name_keeps_taraneh_until_int8_acceptance_passes(
+    device: Literal["auto", "cpu", "cuda"], expected: str
 ) -> None:
-    """CPU runs use the int8 engine; GPU runs keep the float16 taraneh engine."""
-    gpu = host == "gpu"
-    assert _local_engine_name(TranscribeRequest(device=device), lambda: gpu) == expected
+    """The int8 engine is gated: no local device routes to it by default.
+
+    P8.04 acceptance (WER within 1 point of float, at least 2x decode
+    and end-to-end speed, passing bench entry) is unmeasured, so CPU
+    and GPU local runs both keep the float taraneh engine.
+    """
+    assert _local_engine_name(TranscribeRequest(device=device)) == expected
+    assert _local_engine_name(TranscribeRequest(engine="gemini")) == "gemini"
 
 
 def _bridge_request(tmp_path: Path, device: str) -> Any:
@@ -438,27 +563,21 @@ def _patch_app_run(monkeypatch: pytest.MonkeyPatch, seen: list[str]) -> None:
 
 
 @pytest.mark.parametrize(
-    ("device", "host", "expected"),
+    ("device", "expected"),
     [
-        ("cpu", "gpu", "taraneh-ct2-int8"),
-        ("auto", "cpu-only", "taraneh-ct2-int8"),
-        ("auto", "gpu", "taraneh"),
-        ("cuda", "gpu", "taraneh"),
+        ("cpu", "taraneh"),
+        ("auto", "taraneh"),
+        ("cuda", "taraneh"),
     ],
 )
 def test_handler_local_run_engine_choice(
     device: Literal["auto", "cpu", "cuda"],
-    host: str,
     expected: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The handler routes local runs to int8 on CPU and taraneh on GPU."""
-    from transcribe import cutroom_node
-
-    gpu = host == "gpu"
+    """The handler keeps taraneh for every local run until int8 passes @real."""
     seen: list[str] = []
-    monkeypatch.setattr(cutroom_node, "_gpu_available", lambda: gpu)
     _patch_app_run(monkeypatch, seen)
 
     result = transcribe_handler(

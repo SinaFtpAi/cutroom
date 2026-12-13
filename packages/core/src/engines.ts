@@ -277,9 +277,12 @@ export const ENGINE_REGISTRY: readonly EngineSpec[] = [
   modelEngine('transcribe', 'taraneh', 'MIT', ['cpu', 'cuda'], 'torch', TRANSCRIBE_QUALITY),
   // The CPU decode of the same Taraneh checkpoint (task P8.04): int8
   // CTranslate2 weights recorded in scripts/models.json. It is not the
-  // registry default (taraneh above stays first) because the registry
-  // default also serves GPU hosts; the Python local engine routes CPU
-  // runs to it, and a passing bench entry can select it per host.
+  // registry default (taraneh above stays first): the Python bridge
+  // does not route CPU runs to it until the @real acceptance (WER
+  // within 1 point of float, at least 2x decode and end-to-end speed
+  // on the same fixtures, plus a passing bench entry) is measured.
+  // It stays registered so an explicit preset or a passing bench
+  // entry on this host can select it.
   modelEngine('transcribe', 'taraneh-ct2-int8', 'MIT', ['cpu'], 'ctranslate2', TRANSCRIBE_QUALITY),
   modelEngine('transcribe', 'whisper', 'MIT', ['cpu', 'cuda'], 'torch', TRANSCRIBE_QUALITY),
   modelEngine('transcribe', 'gemini', 'proprietary', ['cpu'], 'none', TRANSCRIBE_QUALITY),

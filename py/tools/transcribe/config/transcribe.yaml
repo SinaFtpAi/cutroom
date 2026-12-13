@@ -2,7 +2,7 @@
 
 # taraneh: the Persian fine-tune of Whisper large-v3 (best Persian scores we found, built-in
 # word alignment). taraneh-ct2-int8: the same model decoded by CTranslate2 at int8 on the CPU
-# (the CPU default for local runs; make its weights with `transcribe convert`).
+# (explicit engine only until the @real acceptance passes; make its weights with `transcribe convert`).
 # whisper: plain Whisper large-v3, the baseline for `transcribe bakeoff`.
 # gemini: the cloud engine through OpenRouter, for machines without a GPU (Siavash's edits).
 engine: taraneh

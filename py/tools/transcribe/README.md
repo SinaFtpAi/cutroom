@@ -86,10 +86,21 @@ missing: run `uv sync --extra fast --extra baseline` again.
 
 ## CPU engine: taraneh-ct2-int8
 
-On a machine without a GPU, a `local` run decodes with CTranslate2 at
-int8 instead of the float16 GPU copy (task P8.04). The transcript shape
-is the same; only the decoder and its weights differ. Make the int8
-weights once, into the same gitignored cache as the float16 copy:
+`taraneh-ct2-int8` decodes the same checkpoint with CTranslate2 at
+int8 on the CPU (task P8.04). The transcript shape is the same; only
+the decoder and its weights differ. It is **not** the bridge CPU
+default yet: the task acceptance is unmeasured. No `@real` run on
+reel 15 and the story fixture has shown the int8 word error rate
+within 1 point of the float output, a decode and end-to-end speed of
+at least 2x the float CPU path on the same fixtures, or a passing
+bench quality entry — an int8-only excerpt cannot prove any of
+those, because the forced aligner is common to both paths. Until
+`tests/test_taraneh_ct2_int8_real.py` is run on a quiet machine and
+passes (it measures both paths on the same clips and prints the WER
+delta and both timings), a bridge `local` run keeps the float
+taraneh engine on CPU and GPU alike. Use the int8 engine explicitly
+through the CLI meanwhile. Make the int8 weights once, into the same
+gitignored cache as the float16 copy:
 
 ```bash
 uv run transcribe convert            # writes ~/.cache/sina-transcribe/ct2/areffarhadi--Taraneh-WLarge-int8
@@ -105,10 +116,42 @@ preprocessor files) next to the weights, prints the sha256 of
 The checkpoint licence is MIT (model card), recorded with the hash.
 Decoder threads come from `taraneh.threads` in
 `config/transcribe.yaml` (0 = CTranslate2 default); set it to the
-node's share of cores on a shared machine. Through the bridge, a
-`local` request that lands on the CPU (device `cpu`, `auto` without a
-GPU, or a cuda request that fell back) routes to this engine
-automatically; the bridge contract itself is unchanged.
+node's share of cores on a shared machine. Checkpoint contract: the
+first explicit decode auto-converts a missing folder, like the float
+path; `convert` pre-makes it and records the hash ahead of time. If
+no complete int8 checkpoint can be made, the engine raises a typed
+error that the bridge reports as CR-E2111 with the `transcribe
+convert` remedy, never a silent fallback to another engine. The
+bridge contract itself is unchanged.
+
+To run the acceptance measurement (quiet machine, real fixtures):
+
+```bash
+CUTROOM_RUN_REAL_TRANSCRIBE=1 uv run pytest tests/test_taraneh_ct2_int8_real.py -s
+```
+
+It transcribes the reel-15 (and story, when its footage is present)
+clip with both the float CPU path and the int8 engine, prints the
+WER delta against the float output and the decode-only and
+end-to-end times for both, and asserts the task thresholds (within
+1 WER point, at least 2x on both timings). Only a passing run may
+re-enable int8 as the bridge CPU default.
+
+First both-paths decode measurement (2026-12-14, this build machine
+under parallel-worker load, so treat the times as a lower-bound
+signal, threads pinned to 4): the reel-15 first-30 s clip holds
+17.8 s of VAD speech in 5 clips. The float CPU decoder (float16
+weights upcast to float32 on CPU) decoded in 59.4 s with WER 0.0000
+against the stored transcript words in that span; the int8 decoder
+took 40.0 s with WER 0.0682 against the same reference — a decode
+ratio of 1.48x and a WER delta of 6.8 points on a 44-word sample.
+Neither task threshold (within 1 point, at least 2x) is met, and
+the common forced aligner can only pull the end-to-end ratio closer
+to 1 than the decode ratio. The stories fixture has no footage on
+this machine (see `fixtures.manifest.yaml`), so the story leg stays
+skipped until its footage exists. The CPU default therefore stays
+gated on the float taraneh engine; rerun the `@real` test above on
+a quiet machine before revisiting the thresholds.
 
 ## Use
 
