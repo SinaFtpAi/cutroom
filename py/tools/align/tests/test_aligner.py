@@ -76,6 +76,29 @@ def test_the_window_is_the_segment_padded_and_clamped_to_the_audio() -> None:
     assert backend.calls == [(("سلام",), 0.0, 10.0)]
 
 
+def test_a_segment_past_the_end_of_the_audio_keeps_its_times_and_is_unsupported() -> None:
+    # The segment's padded window clamps to `end <= start` (its start is
+    # past the 10 s file). It must not reach the backend at all: the words
+    # keep their old times, the segment is flagged unsupported, and the
+    # earlier segment still aligns.
+    backend = FakeBackend(audio_seconds=10.0)
+    transcript = make_transcript(
+        (1.0, 2.0, [("سلام", 1.0, 1.2)]),
+        (20.0, 21.0, [("سلام", 20.0, 20.2), ("ایمان", 20.3, 20.5)]),
+    )
+
+    result = make_aligner(backend).align(transcript, audio_seconds=10.0)
+
+    past = result.transcript.segments[1].words
+    assert [(word.start, word.end, word.aligned) for word in past] == [
+        (20.0, 20.2, False),
+        (20.3, 20.5, False),
+    ]
+    assert result.unsupported_segments == (False, True)
+    assert backend.calls == [(("سلام",), 0.5, 2.5)]
+    assert result.counts.aligned == 1
+
+
 def test_a_word_with_an_unknown_character_keeps_its_times_and_is_not_sent() -> None:
     backend = FakeBackend()
     transcript = make_transcript((1.0, 2.0, [("سلام", 0.0, 0.0), ("PowerShell", 1.4, 1.9)]))

@@ -6,9 +6,14 @@ Synthetic samples at 1 kHz keep the arithmetic readable: 10 ms frames are
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import numpy as np
+import numpy.typing as npt
 import pytest
 
-from align.envelope import check_word_onsets
+from align.audio import AudioLoader
+from align.envelope import check_word_onsets, check_word_onsets_in_file
 from align.transcript import WordEntry
 
 RATE = 1000
@@ -108,3 +113,79 @@ def test_audio_below_the_silence_threshold_has_no_onset() -> None:
 def test_no_words_and_no_samples_produce_no_findings() -> None:
     assert check_word_onsets([], samples([(2.0, 4.0)]), RATE) == []
     assert check_word_onsets([word("سلام", 2.5, 2.8)], [], RATE) == []
+
+
+class SliceLoader(AudioLoader):
+    """Hands out slices of synthetic samples by window; a whole decode fails the test."""
+
+    def __init__(self, values: list[float]) -> None:
+        """Keeps the synthetic samples and records every window requested."""
+        self._samples = np.asarray(values, dtype=np.float32)
+        self.sample_rate = RATE
+        self.load_calls = 0
+        self.window_calls: list[tuple[float, float]] = []
+
+    def load(self, path: Path) -> npt.NDArray[np.float32]:
+        """Fails the test: the windowed check must never decode the whole file."""
+        del path
+        self.load_calls += 1
+        msg = "whole-file decode used for the envelope check"
+        raise AssertionError(msg)
+
+    def load_window(
+        self, path: Path, start_seconds: float, end_seconds: float
+    ) -> npt.NDArray[np.float32]:
+        """Records the window and returns that slice of the synthetic samples."""
+        del path
+        self.window_calls.append((start_seconds, end_seconds))
+        start = round(start_seconds * RATE)
+        end = round(end_seconds * RATE)
+        return self._samples[start:end].copy()
+
+
+def test_the_windowed_check_flags_a_late_word_without_decoding_the_whole_file() -> None:
+    loader = SliceLoader(samples([(2.0, 4.0)]))
+
+    findings = check_word_onsets_in_file([word("سلام", 2.5, 2.8)], Path("take.wav"), loader=loader)
+
+    assert [finding.code for finding in findings] == ["CR-W5101"]
+    assert findings[0].data is not None
+    assert findings[0].data["late_by_seconds"] == pytest.approx(0.5, abs=0.02)
+    assert findings[0].data["onset_seconds"] == pytest.approx(2.0, abs=0.02)
+    assert loader.load_calls == 0
+    assert loader.window_calls == [(0.0, 2.8)]
+
+
+def test_the_windowed_check_does_not_decode_the_gap_between_far_apart_words() -> None:
+    # A chosen-takes transcript: two late words 48 s apart in a 52 s file.
+    # The envelope windows must hug each word (pre-roll plus the onset
+    # search), never span the unchosen audio between them.
+    values = samples([(2.0, 4.0), (50.0, 52.0)])
+    loader = SliceLoader(values)
+    words = [word("سلام", 2.5, 2.8), word("ایمان", 50.5, 50.8)]
+
+    findings = check_word_onsets_in_file(words, Path("take.wav"), loader=loader)
+
+    assert [finding.code for finding in findings] == ["CR-W5101", "CR-W5101"]
+    assert loader.load_calls == 0
+    assert loader.window_calls == [(0.0, 2.8), (47.5, 50.8)]
+    for start, end in loader.window_calls:
+        assert not (start < 10.0 and end > 40.0)
+
+
+def test_the_windowed_check_keeps_the_on_time_and_short_pause_verdicts() -> None:
+    on_time = SliceLoader(samples([(2.0, 4.0)]))
+    assert check_word_onsets_in_file(
+        [word("سلام", 2.05, 2.4)], Path("take.wav"), loader=on_time
+    ) == []
+
+    short_pause = SliceLoader(samples([(0.0, 1.0), (1.5, 3.0)]))
+    assert check_word_onsets_in_file(
+        [word("سلام", 2.0, 2.3)], Path("take.wav"), loader=short_pause
+    ) == []
+
+    before_onset = SliceLoader(samples([(2.0, 4.0)]))
+    assert check_word_onsets_in_file(
+        [word("سلام", 1.9, 2.4)], Path("take.wav"), loader=before_onset
+    ) == []
+    assert on_time.load_calls == short_pause.load_calls == before_onset.load_calls == 0

@@ -1,8 +1,9 @@
 """Tests for the align bridge operation (task P2.08): `align` -> `words.json`.
 
 The model backend is replaced by `tests/fakes.FakeBackend` through the
-handler's `_make_backend` seam, and the envelope sample loader is replaced
-by synthetic samples, so no GPU, model weights or FFmpeg run here. The
+handler's `_make_backend` seam, and the windowed envelope check runs
+against synthetic samples through a fake `AudioLoader`, so no GPU, model
+weights or FFmpeg run here. The
 real round trip is the @real test in `packages/nodes/test/align.real.test.ts`.
 """
 
@@ -20,8 +21,9 @@ import numpy as np
 from cutroom_py.node import run
 from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
 
+import align.envelope as envelope_module
 from align import cutroom_node
-from align.audio import Samples
+from align.audio import AudioLoader, Samples
 from align.contracts import WordTiming
 from align.cutroom_node import AlignRequest, align_handler, main
 from fakes import FakeBackend
@@ -59,11 +61,6 @@ def segment(start: float, end: float, words: list[tuple[str, float, float]]) -> 
     }
 
 
-def silence(seconds: float = 10.0) -> Samples:
-    """Returns silent samples, so the envelope check finds no onset."""
-    return np.zeros(int(seconds * SAMPLE_RATE), dtype=np.float32)
-
-
 def request(
     tmp_path: Path,
     params: dict[str, Any] | None = None,
@@ -89,9 +86,11 @@ def request(
 
 
 def patch_backend(monkeypatch: pytest.MonkeyPatch, backend: FakeBackend) -> None:
-    """Routes the handler's backend factory and sample loader to fakes."""
+    """Routes the handler's backend factory and windowed envelope check to fakes."""
     monkeypatch.setattr(cutroom_node, "_make_backend", lambda _settings: backend)
-    monkeypatch.setattr(cutroom_node, "load_samples", lambda _path: (silence(), SAMPLE_RATE))
+    monkeypatch.setattr(
+        cutroom_node, "check_word_onsets_in_file", lambda _words, _path, **_kw: []
+    )
 
 
 def read_words(tmp_path: Path) -> dict[str, Any]:
@@ -184,13 +183,48 @@ class LateBackend(FakeBackend):
         return [WordTiming(3.5, 3.8, 0.9) for _word in words]
 
 
-def test_handler_reports_a_word_late_after_a_long_pause(
+class RecordingWindowLoader(AudioLoader):
+    """Serves envelope windows from synthetic samples; a whole decode fails the test."""
+
+    def __init__(self, samples: Samples) -> None:
+        """Keeps the synthetic samples and records every decode requested."""
+        self._samples = samples
+        self.sample_rate = SAMPLE_RATE
+        self.load_calls = 0
+        self.window_calls: list[tuple[float, float]] = []
+
+    def load(self, path: Path) -> Samples:
+        """Fails the test: the handler must never whole-decode for the envelope."""
+        del path
+        self.load_calls += 1
+        msg = "whole-file decode used for the envelope check"
+        raise AssertionError(msg)
+
+    def load_window(self, path: Path, start_seconds: float, end_seconds: float) -> Samples:
+        """Records the window and returns that slice of the synthetic samples."""
+        del path
+        self.window_calls.append((start_seconds, end_seconds))
+        start = round(start_seconds * SAMPLE_RATE)
+        end = round(end_seconds * SAMPLE_RATE)
+        return self._samples[start:end].copy()
+
+
+def test_handler_reports_a_word_late_after_a_long_pause_without_a_whole_decode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The real windowed envelope check runs here, against a loader whose
+    # whole-file `load` raises: if the handler decoded the take to check
+    # onsets, this test would error instead of reporting CR-W5101.
     patch_backend(monkeypatch, LateBackend())
+    monkeypatch.setattr(
+        cutroom_node,
+        "check_word_onsets_in_file",
+        envelope_module.check_word_onsets_in_file,
+    )
     samples = np.zeros(6 * SAMPLE_RATE, dtype=np.float32)
     samples[2 * SAMPLE_RATE :] = 0.5  # voice from 2.0 s, after 2 s of silence
-    monkeypatch.setattr(cutroom_node, "load_samples", lambda _path: (samples, SAMPLE_RATE))
+    loader = RecordingWindowLoader(samples)
+    monkeypatch.setattr(envelope_module, "AudioLoader", lambda: loader)
     transcript = write_transcript(tmp_path / "late.json", [segment(3.0, 4.0, [("سلام", 3.0, 3.2)])])
     audio = tmp_path / "take.wav"
     audio.write_bytes(b"fake audio")
@@ -205,6 +239,10 @@ def test_handler_reports_a_word_late_after_a_long_pause(
     assert finding.data is not None
     assert finding.data["word_text"] == "سلام"
     assert finding.data["late_by_seconds"] > 0.3
+    assert loader.load_calls == 0
+    # One bounded window ending at the placed word (3.5-3.8 s): pre-roll
+    # before it, and the tail of the 6 s file is never decoded.
+    assert loader.window_calls == [(0.5, 3.8)]
 
 
 def test_missing_audio_input_is_an_error_finding(
@@ -236,6 +274,30 @@ def test_missing_transcript_input_is_an_error_finding(
     assert [finding.code for finding in result.findings] == ["CR-E5102"]
     assert result.findings[0].data is not None
     assert result.findings[0].data["input"] == "transcript"
+
+
+def test_auto_device_resolves_to_cpu_even_when_a_gpu_is_available(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # CPU-first (P8.05, factory section 8): `auto` is the registry default
+    # device, which is the CPU; a GPU is used only when a preset asks for
+    # `cuda` explicitly. The bench (P8.02) may refine this later.
+    seen_devices: list[str] = []
+
+    def make_backend(settings: Any) -> FakeBackend:
+        seen_devices.append(settings.runtime.device)
+        return FakeBackend()
+
+    patch_backend(monkeypatch, FakeBackend())
+    monkeypatch.setattr(cutroom_node, "_make_backend", make_backend)
+    monkeypatch.setattr(cutroom_node, "_gpu_available", lambda: True)
+    req = request(tmp_path, {"device": "auto"})
+
+    result = align_handler(AlignRequest(device="auto"), req)
+
+    assert seen_devices == ["cpu"]
+    assert result.findings == []
+    assert result.outputs == {"words": str(tmp_path / "out" / "words.json")}
 
 
 def test_cuda_without_gpu_falls_back_to_cpu_when_allowed(

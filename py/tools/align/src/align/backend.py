@@ -24,7 +24,7 @@ import numpy as np
 import torch
 from transformers import AutoModelForCTC, AutoTokenizer
 
-from align.audio import SAMPLE_RATE, AudioLoader, Samples
+from align.audio import AudioLoader
 from align.contracts import WordTiming
 
 if TYPE_CHECKING:
@@ -80,27 +80,36 @@ class Wav2VecBackend:
             char.lower(): code for char, code in tokenizer.get_vocab().items()
         }
         self._blank_id = self._find_blank_id()
-        model = AutoModelForCTC.from_pretrained(settings.model.name, cache_dir=cache_dir)
+        # float32 on every device (P8.05): the CPU engine is the default,
+        # and pinning the dtype keeps CPU word times independent of a
+        # checkpoint that might otherwise load as float16.
+        model = AutoModelForCTC.from_pretrained(
+            settings.model.name, cache_dir=cache_dir, dtype=torch.float32
+        )
         self._model = model.to(self._device)
         self._model.eval()
         self._loader = AudioLoader()
-        self._waveform: Samples | None = None
+        self._audio_path: Path | None = None
 
     def dictionary(self) -> Mapping[str, int]:
         """The model's token dictionary, as the tokenizer built it (lowercase keys)."""
         return self._dictionary
 
     def load_audio(self, path: Path) -> float:
-        """Decodes the file to 16 kHz mono through FFmpeg and returns its length in seconds.
+        """Remembers the file to align against and probes its length in seconds.
+
+        Only the segment windows the aligner asks for are decoded later
+        (see `_emission`), so a transcript holding only the chosen takes
+        never pays to decode the rest of a long take.
 
         Args:
             path: Media file to align against.
 
         Returns:
-            Duration of the decoded audio in seconds.
+            Duration of the file in seconds.
         """
-        self._waveform = self._loader.load(path)
-        return float(self._waveform.shape[0] / SAMPLE_RATE)
+        self._audio_path = path
+        return self._loader.duration(path)
 
     def align_words(
         self, words: Sequence[str], start: float, end: float
@@ -114,13 +123,20 @@ class Wav2VecBackend:
 
         Returns:
             One timing per word, or `None` for every word when the window
-            cannot be aligned (no path, or a word the path does not cover).
+            cannot be aligned (empty or backwards, no path, or a word the
+            path does not cover).
         """
-        if self._waveform is None:
+        if self._audio_path is None:
             msg = "load_audio must run before align_words"
             raise RuntimeError(msg)
         if not words:
             return []
+        if end <= start:
+            # A segment at or past the end of the audio clamps to an empty
+            # window. Place nothing instead of letting `load_window`
+            # raise its empty-span error and lose every other segment;
+            # the aligner's support check flags this segment unsupported.
+            return [None] * len(words)
         tokens = self._tokens(words)
         if tokens is None:
             return [None] * len(words)
@@ -161,13 +177,14 @@ class Wav2VecBackend:
 
     def _emission(self, start: float, end: float) -> torch.Tensor:
         """Runs the model on one window and returns per-frame log probabilities."""
-        waveform = self._waveform
-        if waveform is None:
+        audio_path = self._audio_path
+        if audio_path is None:
             msg = "load_audio must run before align_words"
             raise RuntimeError(msg)
-        first = int(start * SAMPLE_RATE)
-        last = int(end * SAMPLE_RATE)
-        chunk = torch.from_numpy(np.ascontiguousarray(waveform[first:last]))
+        window = self._loader.load_window(audio_path, start, end)
+        # Cast explicitly: the model runs float32 (P8.05), whatever dtype
+        # the decoder returned.
+        chunk = torch.from_numpy(np.ascontiguousarray(window, dtype=np.float32))
         if chunk.shape[0] < MIN_WAVEFORM_SAMPLES:
             chunk = torch.nn.functional.pad(chunk, (0, MIN_WAVEFORM_SAMPLES - chunk.shape[0]))
         with torch.inference_mode():
