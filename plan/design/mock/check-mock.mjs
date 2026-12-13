@@ -171,6 +171,96 @@ for (const breakpoint of ["719px", "1099px"]) {
   );
 }
 
+// The issues empty state offers its next action (spec section 7).
+const issuesSection = html.slice(html.indexOf('data-page="issues"'));
+const issuesBlock = issuesSection.slice(0, issuesSection.indexOf("</section>"));
+check(
+  issuesBlock.includes('data-i18n="clear-filter"') &&
+    /<(button|a)\b/.test(issuesBlock),
+  "issues empty state has no clear-filter action",
+);
+
+// The neutral default ships two Persian weights only (spec section 16.4).
+const fontFiles = [...tokensCss.matchAll(/Vazirmatn-([A-Za-z]+)\.ttf/g)].map(
+  (m) => m[1],
+);
+check(
+  fontFiles.length === 2 &&
+    fontFiles.includes("Regular") &&
+    fontFiles.includes("SemiBold"),
+  "tokens.css must reference exactly Vazirmatn Regular and SemiBold, got: " +
+    fontFiles.join(", "),
+);
+
+// Text and control boundaries meet WCAG AA in both themes (spec section 2.1).
+function themeTokens(selector) {
+  const start = tokensCss.indexOf(selector);
+  if (start < 0) return {};
+  const open = tokensCss.indexOf("{", start);
+  const close = tokensCss.indexOf("\n}", open);
+  const values = {};
+  for (const match of tokensCss
+    .slice(open + 1, close)
+    .matchAll(/(--[a-z0-9-]+):\s*(#[0-9a-f]{6});/g)) {
+    values[match[1]] = match[2];
+  }
+  return values;
+}
+function luminance(hex) {
+  const channels = [1, 3, 5].map((offset) => {
+    const value = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.03928
+      ? value / 12.92
+      : Math.pow((value + 0.055) / 1.055, 2.4);
+  });
+  return (
+    0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+  );
+}
+function contrast(foreground, background) {
+  const first = luminance(foreground);
+  const second = luminance(background);
+  return (
+    (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05)
+  );
+}
+const lightTokens = themeTokens(":root {");
+const darkTokens = { ...lightTokens, ...themeTokens('[data-theme="dark"]') };
+const contrastPairs = [
+  ["--color-text", "--color-surface", 4.5],
+  ["--color-text-muted", "--color-surface", 4.5],
+  ["--color-accent", "--color-surface", 4.5],
+  ["--color-accent", "--color-accent-soft", 4.5],
+  ["--color-on-accent", "--color-accent", 4.5],
+  ["--color-on-accent", "--color-accent-hover", 4.5],
+  ["--color-danger", "--color-surface", 4.5],
+  ["--color-success", "--color-surface", 4.5],
+  ["--color-warning", "--color-surface", 4.5],
+  ["--color-focus", "--color-surface", 3],
+  ["--color-border-strong", "--color-surface", 3],
+];
+for (const [themeName, themeValues] of [
+  ["light", lightTokens],
+  ["dark", darkTokens],
+]) {
+  for (const [foreground, background, minimum] of contrastPairs) {
+    const ratio = contrast(themeValues[foreground], themeValues[background]);
+    check(
+      ratio >= minimum,
+      themeName +
+        " " +
+        foreground +
+        " on " +
+        background +
+        " is " +
+        ratio.toFixed(2) +
+        ":1, below " +
+        minimum +
+        ":1",
+    );
+  }
+}
+
 if (failures.length > 0) {
   console.error("FAIL plan/design mock coverage (" + failures.length + "):");
   for (const failure of failures) console.error("  - " + failure);
