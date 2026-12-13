@@ -100,7 +100,15 @@ class TranscriptAligner:
             return segment.model_copy(update={"words": words}), False
 
         start, end = self._window(segment, audio_seconds)
-        timings = self._backend.align_words([text for _, text in planned], start, end)
+        if end <= start:
+            # The segment sits at or past the end of the audio, so its
+            # clamped window is empty. Send nothing to the backend (its
+            # window decode rejects an empty span): every word keeps its
+            # old times and the support check below flags the segment
+            # unsupported, exactly like audio that does not hold the text.
+            timings: list[WordTiming | None] = [None] * len(planned)
+        else:
+            timings = self._backend.align_words([text for _, text in planned], start, end)
         placed = [
             (index, timing)
             for (index, _), timing in zip(planned, timings, strict=True)

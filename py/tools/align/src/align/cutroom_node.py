@@ -36,7 +36,7 @@ from cutroom_py.node import node, run
 from cutroom_py.protocol import BridgeRequest, Finding, Severity, log_stderr
 from pydantic import BaseModel, ConfigDict, Field
 
-from align.envelope import check_word_onsets, load_samples
+from align.envelope import check_word_onsets_in_file
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -342,8 +342,10 @@ def align_handler(params: AlignRequest, request: BridgeRequest) -> AlignResponse
         aligned=counts.aligned,
         unsupported=counts.unsupported,
     )
-    samples, sample_rate = load_samples(Path(audio))
-    findings.extend(check_word_onsets(result.transcript.words, samples, sample_rate))
+    # Windowed envelope check (P8.05 fix round): decodes only a short
+    # window ending at each word, never the whole take, so a transcript
+    # holding only the chosen takes stays window-only end to end.
+    findings.extend(check_word_onsets_in_file(result.transcript.words, Path(audio)))
 
     document = build_words_document(result.transcript, result.unsupported_segments)
     tmp_path = Path(request.tmp_dir) / "words.json"

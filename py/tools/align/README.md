@@ -19,8 +19,12 @@ clean; the `@real` reel-15 test pins its times to the whisperx-written file with
 1. **Load.** transformers loads the wav2vec2 CTC model named in `config/align.yaml` (for Persian,
    `jonatasgrosman/wav2vec2-large-xlsr-53-persian`, the default whisperx picks for `fa`) in
    float32. The file's length is probed, not decoded; each segment window is decoded to
-   16 kHz mono by FFmpeg when its turn comes (`align/audio.py`), so a transcript holding only
-   the chosen takes never decodes the rest of a long take.
+   16 kHz mono by FFmpeg when its turn comes (`align/audio.py`). The bridge envelope check
+   (`CR-W5101`) is windowed the same way: it decodes only a short span ending at each word
+   (a `LONG_PAUSE_SECONDS` pre-roll plus a 2 s onset search, `align/envelope.py`), so a
+   transcript holding only the chosen takes never decodes the rest of a long take. Audio
+   between words further apart than that search is not decoded for the envelope check, and
+   an onset more than 2 s before a word is not flagged for that word.
 2. **Clean.** Zero-width characters (ZWNJ, ZWJ, tatweel) and punctuation are removed from each word
    before it goes to the model. The output keeps the original word text.
 3. **Vocabulary check.** The model only has its own character set. A word that holds a character

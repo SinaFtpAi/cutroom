@@ -123,13 +123,20 @@ class Wav2VecBackend:
 
         Returns:
             One timing per word, or `None` for every word when the window
-            cannot be aligned (no path, or a word the path does not cover).
+            cannot be aligned (empty or backwards, no path, or a word the
+            path does not cover).
         """
         if self._audio_path is None:
             msg = "load_audio must run before align_words"
             raise RuntimeError(msg)
         if not words:
             return []
+        if end <= start:
+            # A segment at or past the end of the audio clamps to an empty
+            # window. Place nothing instead of letting `load_window`
+            # raise its empty-span error and lose every other segment;
+            # the aligner's support check flags this segment unsupported.
+            return [None] * len(words)
         tokens = self._tokens(words)
         if tokens is None:
             return [None] * len(words)

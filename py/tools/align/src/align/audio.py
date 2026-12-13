@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import shutil
 import subprocess
 from typing import TYPE_CHECKING
@@ -130,6 +131,17 @@ class AudioLoader:
     def duration(self, path: Path) -> float:
         """Returns the length of `path` in seconds, probing instead of decoding it.
 
+        The probe value is the container (format) duration. It can differ
+        slightly from the decoded sample count (edit lists, codec padding),
+        which only moves the aligner's clamp by that difference; windows
+        that start past the decodable audio decode short or empty and are
+        handled by the caller. When ffprobe reports nothing usable (an
+        empty or `N/A` duration, or a negative/non-finite value) or is not
+        installed, the length is measured by decoding instead, so an
+        unusable probe never surfaces as a bare `ValueError`. A file
+        FFmpeg cannot decode at all still fails from the probe or the
+        fallback decode.
+
         Args:
             path: Media file FFmpeg can read.
 
@@ -138,7 +150,8 @@ class AudioLoader:
 
         Raises:
             FileNotFoundError: If `path` does not exist.
-            subprocess.CalledProcessError: If ffprobe cannot read the file.
+            subprocess.CalledProcessError: If neither ffprobe nor FFmpeg
+                can read the file.
         """
         if not path.is_file():
             msg = f"No such file: {path}"
@@ -158,4 +171,12 @@ class AudioLoader:
             str(path),
         ]
         result = subprocess.run(command, capture_output=True, check=True)  # noqa: S603
-        return float(result.stdout.decode("utf-8").strip())
+        try:
+            probed = float(result.stdout.decode("utf-8").strip())
+        except ValueError:
+            probed = math.nan
+        if not math.isfinite(probed) or probed < 0:
+            # Empty/`N/A`/garbage probe output: fall back to the decoded
+            # length rather than leak a bare ValueError (P8.05 fix round).
+            return float(len(self.load(path)) / self.sample_rate)
+        return probed

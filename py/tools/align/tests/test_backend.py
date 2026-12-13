@@ -156,6 +156,19 @@ def bare_backend(frames: list[int], *, loaded: bool = True) -> tuple[Any, FakeMo
     return backend, model, loader
 
 
+def test_align_words_with_an_empty_or_backwards_window_places_nothing() -> None:
+    # A segment at or past the end of the audio clamps to `end <= start`.
+    # That must place nothing (the aligner then flags the segment
+    # unsupported and keeps its old times), never reach `load_window`,
+    # whose empty-span error would crash the whole run.
+    backend, model, loader = bare_backend([BLANK, 1, BLANK, 2, BLANK, 1])
+
+    assert backend.align_words(["a", "a"], 2.0, 2.0) == [None, None]
+    assert backend.align_words(["a"], 2.0, 1.0) == [None]
+    assert model.calls == 0
+    assert loader.window_calls == []
+
+
 def test_align_words_places_words_with_the_fake_model() -> None:
     backend, model, _loader = bare_backend([BLANK, 1, BLANK, 2, BLANK, 1])
 
