@@ -48,6 +48,10 @@ let scratchDir = '';
 let quietVideo = '';
 /** Silent-audio video of the same shape, for the refusal proof. */
 let silentVideo = '';
+/** Video with no audio stream at all, for the refusal proof. */
+let noAudioVideo = '';
+/** Tone video at 24 fps, refused against the 30 fps timeline rate. */
+let mismatchVideo = '';
 
 /** Frame rate of every fixture, frames per second. */
 const FIXTURE_FPS = 30;
@@ -126,6 +130,57 @@ beforeAll(() => {
       silentVideo,
     ],
     'silent video',
+  );
+  noAudioVideo = join(scratchDir, 'no-audio.mp4');
+  generateMedia(
+    [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=blue:s=320x240:r=30:d=1',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      noAudioVideo,
+    ],
+    'no-audio video',
+  );
+  mismatchVideo = join(scratchDir, 'mismatch.mp4');
+  generateMedia(
+    [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=blue:s=320x240:r=24:d=2',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=440:sample_rate=48000:d=2',
+      '-map',
+      '0:v',
+      '-map',
+      '1:a',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'pcm_s16le',
+      '-ac',
+      '2',
+      '-shortest',
+      mismatchVideo,
+    ],
+    'mismatch video',
   );
 });
 
@@ -341,6 +396,31 @@ describe('loudness builders', () => {
     expect(graph).toContain('-frames:v 120');
   });
 
+  it('measures without the limiter for the report pass', () => {
+    const graph = buildLoudnessMeasureArgs({
+      inputPath: '/media/loud.mov',
+      params,
+      withLimiter: false,
+    }).join(' ');
+    expect(graph).not.toContain('alimiter=');
+    expect(graph).toContain('print_format=json');
+  });
+
+  it('builds an audio-only apply without picture mapping', () => {
+    const graph = buildLoudnessArgs({
+      inputPath: '/media/mix.mov',
+      outputPath: '/media/loud.mov',
+      params,
+      frameCount: FIXTURE_FRAME_COUNT,
+      frameRate: { num: FIXTURE_FPS, den: 1 },
+      hasVideo: false,
+      measurement,
+    }).join(' ');
+    expect(graph).not.toContain('-c:v copy');
+    expect(graph).not.toContain('-frames:v');
+    expect(graph).toContain('aresample=48000');
+  });
+
   it('omits the limiter when the master sets none and honours linear=false', () => {
     const noLimiter = LoudnessParamsSchema.parse({ master: { limiter: undefined }, linear: false });
     const graph = buildLoudnessArgs({
@@ -390,8 +470,9 @@ describe('loudness node kind', () => {
     const { context, logs } = fakeContext(
       LoudnessParamsSchema.parse({ master: { limiter: 0.89 } }),
       {
-      video: videoAsset(quietVideo),
-    });
+        video: videoAsset(quietVideo),
+      },
+    );
 
     const assets = await loudnessNode.execute(context);
 
@@ -431,22 +512,52 @@ describe('loudness node kind', () => {
     expect(existsSync(join(tmpDir, 'loudness.json'))).toBe(false);
   });
 
+  it('refuses a video with no audio stream and a frame-rate mismatch', async () => {
+    const params = LoudnessParamsSchema.parse({ master: { limiter: 0.89 } });
+    const noAudioRun = fakeContext(params, { video: videoAsset(noAudioVideo) });
+    const noAudioError = await thrownError(loudnessNode.execute(noAudioRun.context));
+    expect(noAudioError.finding.code).toBe('CR-E3002');
+
+    const mismatchRun = fakeContext(params, { video: videoAsset(mismatchVideo) });
+    const mismatchError = await thrownError(loudnessNode.execute(mismatchRun.context));
+    expect(mismatchError.finding.code).toBe('CR-E3002');
+    expect(mismatchError.finding.message).toContain('frame rate');
+  });
+
   it('guards the finished output frame count and audio codec', async () => {
     const probe = await probeMedia(quietVideo);
     const wrongAudio = {
       ...probe,
-      audio:
-        probe.audio === null ? null : { ...probe.audio, codecName: 'aac' },
+      audio: probe.audio === null ? null : { ...probe.audio, codecName: 'aac' },
     };
-    const error = await thrownError(() =>
+    const error = await thrownError(() => {
       assertLoudnessOutput({
         outputPath: '/media/loud.mov',
         sourcePath: quietVideo,
         expectedFrameCount: FIXTURE_FRAME_COUNT,
         outputProbe: wrongAudio,
-      }),
-    );
+      });
+    });
     expect(error.finding.code).toBe('CR-E3101');
     expect(existsSync(join(scratchDir, 'quiet.mp4'))).toBe(true);
+
+    const wrongFrames = {
+      ...probe,
+      durationFrames: 30 as never,
+      video:
+        probe.video === null
+          ? null
+          : { ...probe.video, durationFrames: 30 as never, reportedFrameCount: 30 },
+    };
+    const frameError = await thrownError(() => {
+      assertLoudnessOutput({
+        outputPath: '/media/loud.mov',
+        sourcePath: quietVideo,
+        expectedFrameCount: FIXTURE_FRAME_COUNT,
+        outputProbe: wrongFrames,
+      });
+    });
+    expect(frameError.finding.code).toBe('CR-E3101');
+    expect(frameError.finding.message).toContain('frame count');
   });
 });

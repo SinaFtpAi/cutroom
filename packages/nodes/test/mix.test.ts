@@ -47,6 +47,14 @@ let voiceVideo = '';
 let halfVoiceVideo = '';
 /** Bed audio: a 200 Hz stereo tone for 4 seconds at 48 kHz. */
 let bedAudio = '';
+/** Video with no audio stream at all, for the refusal proof. */
+let noAudioVideo = '';
+/** Video with a 5.1 soundtrack, refused before any measure pass. */
+let surroundVideo = '';
+/** Tone video at 24 fps, refused against the 30 fps timeline rate. */
+let mismatchVideo = '';
+/** Video whose soundtrack is digital silence, refused at measure. */
+let silentVoiceVideo = '';
 
 /** Frame rate of every fixture, frames per second. */
 const FIXTURE_FPS = 30;
@@ -111,7 +119,64 @@ beforeAll(() => {
       '-f',
       'lavfi',
       '-i',
-      'aevalsrc=0.5*sin(2*PI*1000*t)*(t<2):d=4:s=48000:c=stereo',
+      'sine=frequency=1000:sample_rate=48000:d=2',
+      '-f',
+      'lavfi',
+      '-i',
+      'anullsrc=r=48000:cl=mono:d=2',
+      '-filter_complex',
+      '[1:a][2:a]concat=n=2:v=0:a=1,apad=whole_dur=4[out]',
+      '-map',
+      '0:v',
+      '-map',
+      '[out]',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'pcm_s16le',
+      '-ac',
+      '2',
+      '-shortest',
+      halfVoiceVideo,
+    ],
+    'half voice video',
+  );
+  noAudioVideo = join(scratchDir, 'no-audio.mp4');
+  generateMedia(
+    [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=blue:s=320x240:r=30:d=1',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      noAudioVideo,
+    ],
+    'no-audio video',
+  );
+  surroundVideo = join(scratchDir, 'surround.mp4');
+  generateMedia(
+    [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=blue:s=320x240:r=30:d=1',
+      '-f',
+      'lavfi',
+      '-i',
+      'anullsrc=r=48000:cl=5.1:d=1',
       '-map',
       '0:v',
       '-map',
@@ -123,9 +188,71 @@ beforeAll(() => {
       '-c:a',
       'pcm_s16le',
       '-shortest',
-      halfVoiceVideo,
+      surroundVideo,
     ],
-    'half voice video',
+    'surround video',
+  );
+  mismatchVideo = join(scratchDir, 'mismatch.mp4');
+  generateMedia(
+    [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=blue:s=320x240:r=24:d=2',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=1000:sample_rate=48000:d=2',
+      '-map',
+      '0:v',
+      '-map',
+      '1:a',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'pcm_s16le',
+      '-ac',
+      '2',
+      '-shortest',
+      mismatchVideo,
+    ],
+    'mismatch video',
+  );
+  silentVoiceVideo = join(scratchDir, 'silent-voice.mp4');
+  generateMedia(
+    [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=blue:s=320x240:r=30:d=2',
+      '-f',
+      'lavfi',
+      '-i',
+      'anullsrc=r=48000:cl=stereo:d=2',
+      '-map',
+      '0:v',
+      '-map',
+      '1:a',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'pcm_s16le',
+      '-shortest',
+      silentVoiceVideo,
+    ],
+    'silent voice video',
   );
   bedAudio = join(scratchDir, 'bed.wav');
   generateMedia(
@@ -442,6 +569,35 @@ describe('buildMixArgs', () => {
     const badChannels = await thrownError(() => buildMixArgs({ ...baseOptions, channels: 3 }));
     expect(badChannels.finding.code).toBe('CR-E3003');
   });
+
+  it('refuses an out-of-band bed gain and a bad sample rate', async () => {
+    const badGain = await thrownError(() => buildMixArgs({ ...baseOptions, bedGainDb: 999 }));
+    expect(badGain.finding.code).toBe('CR-E3003');
+    const badRate = await thrownError(() => buildMixArgs({ ...baseOptions, sampleRate: 0 }));
+    expect(badRate.finding.code).toBe('CR-E3003');
+  });
+
+  it('lays out a mono mix and an audio-only output', () => {
+    const monoGraph = buildMixArgs({ ...baseOptions, channels: 1 }).join(' ');
+    expect(monoGraph).toContain('channel_layouts=mono');
+    expect(monoGraph).toContain('amix=inputs=2');
+    const audioOnly = buildMixArgs({ ...baseOptions, hasVideo: false }).join(' ');
+    expect(audioOnly).not.toContain('-c:v copy');
+    expect(audioOnly).not.toContain('-frames:v');
+  });
+
+  it('carries EQ width options and a fade-out-only bus', () => {
+    const graph = buildMixArgs({
+      ...baseOptions,
+      params: MixParamsSchema.parse({
+        eqBands: [{ frequencyHz: 300, gainDb: -3, widthType: 'o', width: 2 }],
+        fadeOutSeconds: 0.2,
+      }),
+    }).join(' ');
+    expect(graph).toContain('equalizer=f=300:t=o:w=2:g=-3');
+    expect(graph).toContain('afade=t=out');
+    expect(graph).not.toContain('afade=t=in');
+  });
 });
 
 describe('mix node kind', () => {
@@ -496,9 +652,8 @@ describe('mix node kind', () => {
     // The expected bed gain follows the kit rule from independently
     // measured loudness values: voice integrated minus 13 LU, minus
     // the (un-EQ'd here, 200 Hz through a 40 Hz highpass) bed level.
-    const expectedGain =
-      measureIntegratedLufs(voiceVideo) - 13 - measureIntegratedLufs(bedAudio);
-    const gainMatch = logs.join('\n').match(/bed gain ([+-][\d.]+) dB/);
+    const expectedGain = measureIntegratedLufs(voiceVideo) - 13 - measureIntegratedLufs(bedAudio);
+    const gainMatch = /bed gain ([+-][\d.]+) dB/.exec(logs.join('\n'));
     expect(gainMatch).not.toBeNull();
     expect(Math.abs(Number(gainMatch?.[1]) - expectedGain)).toBeLessThanOrEqual(0.5);
     const probe = await probeMedia(assets.video.path);
@@ -509,9 +664,10 @@ describe('mix node kind', () => {
   });
 
   it('dips the bed by the dip gain inside its frame window only', async () => {
-    // The voice tone is silent after 2 s, so the 2.7-3.3 s window
-    // carries only the bed; the dip (2.5-3.5 s at -20 dB, 0.25 s
-    // ramps) must lower that window by about 20 dB against a no-dip run.
+    // The voice tone is silent after 2 s, so the 2.85-3.15 s window
+    // (inside the dip plateau, clear of its 0.25 s ramps) carries
+    // only the dipped bed; the dip must lower that window by about
+    // 20 dB against a no-dip run.
     const dipParams = MixParamsSchema.parse({
       dips: [{ startFrame: 75, endFrame: 105, gainDb: -20 }],
     });
@@ -520,16 +676,16 @@ describe('mix node kind', () => {
       bed: fileAsset(bedAudio, 'audio'),
     });
     const dipAssets = await mixNode.execute(dipRun.context);
-    const dipDb = windowRmsDb(decodeMonoSamples(dipAssets.video.path), 2.7, 3.3);
+    const dipDb = windowRmsDb(decodeMonoSamples(dipAssets.video.path), 2.85, 3.15);
 
     const plainRun = fakeContext(MixParamsSchema.parse({}), {
       video: fileAsset(halfVoiceVideo, 'video'),
       bed: fileAsset(bedAudio, 'audio'),
     });
     const plainAssets = await mixNode.execute(plainRun.context);
-    const plainDb = windowRmsDb(decodeMonoSamples(plainAssets.video.path), 2.7, 3.3);
+    const plainDb = windowRmsDb(decodeMonoSamples(plainAssets.video.path), 2.85, 3.15);
 
-    expect(Math.abs(plainDb - dipDb + 20)).toBeLessThanOrEqual(2);
+    expect(Math.abs(plainDb - dipDb - 20)).toBeLessThanOrEqual(2);
   });
 
   it('fades the mixed head in over the fade-in seconds', async () => {
@@ -574,6 +730,52 @@ describe('mix node kind', () => {
     expect(existsSync(join(tmpDir, 'mix.mov'))).toBe(false);
   });
 
+  it('refuses a video with no audio stream and a bed with no audio', async () => {
+    const params = MixParamsSchema.parse({});
+    const noAudioRun = fakeContext(params, {
+      video: fileAsset(noAudioVideo, 'video'),
+      bed: fileAsset(bedAudio, 'audio'),
+    });
+    const noAudioError = await thrownError(mixNode.execute(noAudioRun.context));
+    expect(noAudioError.finding.code).toBe('CR-E3002');
+
+    const bedlessRun = fakeContext(params, {
+      video: fileAsset(voiceVideo, 'video'),
+      bed: fileAsset(noAudioVideo, 'audio'),
+    });
+    const bedError = await thrownError(mixNode.execute(bedlessRun.context));
+    expect(bedError.finding.code).toBe('CR-E3002');
+    expect(bedError.finding.message).toContain('Bed file');
+  });
+
+  it('refuses a frame-rate mismatch and a surround soundtrack', async () => {
+    const params = MixParamsSchema.parse({});
+    const mismatchRun = fakeContext(params, {
+      video: fileAsset(mismatchVideo, 'video'),
+      bed: fileAsset(bedAudio, 'audio'),
+    });
+    const mismatchError = await thrownError(mixNode.execute(mismatchRun.context));
+    expect(mismatchError.finding.code).toBe('CR-E3002');
+    expect(mismatchError.finding.message).toContain('frame rate');
+
+    const surroundRun = fakeContext(params, {
+      video: fileAsset(surroundVideo, 'video'),
+      bed: fileAsset(bedAudio, 'audio'),
+    });
+    const surroundError = await thrownError(mixNode.execute(surroundRun.context));
+    expect(surroundError.finding.code).toBe('CR-E3003');
+    expect(surroundError.finding.message).toContain('channels');
+  });
+
+  it('refuses a silent voice soundtrack at the measure pass', async () => {
+    const { context } = fakeContext(MixParamsSchema.parse({}), {
+      video: fileAsset(silentVoiceVideo, 'video'),
+      bed: fileAsset(bedAudio, 'audio'),
+    });
+    const error = await thrownError(mixNode.execute(context));
+    expect(error.finding.code).toBe('CR-E3003');
+  });
+
   it('guards the finished output frame count and audio codec', async () => {
     const probe = await probeMedia(voiceVideo);
     const wrongFrames = {
@@ -584,14 +786,29 @@ describe('mix node kind', () => {
           ? null
           : { ...probe.video, durationFrames: 30 as never, reportedFrameCount: 30 },
     };
-    const error = await thrownError(() =>
+    const error = await thrownError(() => {
       assertMixOutput({
         outputPath: '/media/mix.mov',
         sourcePath: voiceVideo,
         expectedFrameCount: FIXTURE_FRAME_COUNT,
         outputProbe: wrongFrames,
-      }),
-    );
+      });
+    });
     expect(error.finding.code).toBe('CR-E3101');
+
+    const wrongCodec = {
+      ...probe,
+      audio: probe.audio === null ? null : { ...probe.audio, codecName: 'aac' },
+    };
+    const codecError = await thrownError(() => {
+      assertMixOutput({
+        outputPath: '/media/mix.mov',
+        sourcePath: voiceVideo,
+        expectedFrameCount: FIXTURE_FRAME_COUNT,
+        outputProbe: wrongCodec,
+      });
+    });
+    expect(codecError.finding.code).toBe('CR-E3101');
+    expect(codecError.finding.message).toContain('PCM');
   });
 });
