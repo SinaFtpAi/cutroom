@@ -654,4 +654,68 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Export QA loudness check failed',
     hint: 'Re-master the audio to the preset loudness and true-peak ceiling, then re-encode.',
   },
+
+  // Phase anchors (contract freeze, R-21). Parallel lanes register their codes inside their own
+  // phase block below, between its begin and end lines, so two lanes never edit the same lines of
+  // this table. Keep the blank line between blocks; prettier keeps at most one. The ranges are
+  // reservations: register a code before using it, and never reuse a code (R-18).
+
+  // >>> P4 begin: takes, cut edges, tighten, matte, head track, reframe, base video, migrate part 1.
+  //   Reserved: CR-E33xx cut edges and tighten, CR-E35xx matte and head track, CR-E36xx camera rows
+  //   and reframe, CR-E38xx base video and migrate part 1 (grade CR-E34xx and take matching
+  //   CR-E37xx are above).
+  // <<< P4 end.
+
+  // >>> P5 begin: blocks, cues, composition generator, caption styles, series ports, layer render, transitions.
+  //   Reserved: CR-E62xx transitions and flash rules, CR-E63xx composition generator, caption
+  //   styles and layer render, CR-E64xx series ports and the parity suite, CR-E65xx HyperFrames-
+  //   native blocks and block media (block manifests, runtime and cues CR-E61xx are above).
+  // <<< P5 end.
+
+  // >>> P6 begin: compositor, SFX, mix and loudness, final encode, stills, review pack, asset sources.
+  //   Reserved: CR-E71xx compositor and finishing treatments, CR-E72xx SFX, mix and loudness,
+  //   CR-E73xx final encode and export presets, CR-E74xx stills, contact sheets, cover, review pack
+  //   and credits (export QA CR-E70xx and music CR-E212x are above).
+  // <<< P6 end.
+
+  // >>> P7 begin: check, MCP, interchange, migrate part 2, cache commands, issue and feedback events.
+  //   Reserved: CR-E75xx to CR-E77xx check audits, CR-E81xx MCP server and scoped tools, CR-E82xx
+  //   migrate part 2, CR-E83xx interchange, CR-E84xx issue and feedback events (cache commands
+  //   reuse CR-E45xx).
+  // <<< P7 end.
+
+  // >>> P8 begin: engines, bench, CPU runtimes, render profiles, chunked render.
+  //   Reserved: CR-E92xx engine registry, bench and CPU runtimes, CR-E66xx render profiles and
+  //   chunked render.
+  // <<< P8 end.
+
+  // >>> P9 begin: database, server API, accounts, scheduler, workers, media store, stations.
+  //   Reserved: CR-E94xx database and migrations, CR-E95xx server API, accounts, roles and events,
+  //   CR-E96xx scheduler, workers, uploads, media store, intake and stations. Route handlers that
+  //   are not built yet raise CR-E0001 (NOT_IMPLEMENTED_CODE), not CR-E9001, which is the doctor's
+  //   missing-tool code.
+  // <<< P9 end.
+
+  // >>> P10 begin: the factory web app.
+  //   Reserved: CR-E97xx app-side checks the server reports (the app itself shows server findings).
+  // <<< P10 end.
+
+  // >>> P12 begin: agents on the server.
+  //   Reserved: CR-E93xx agent runner, adapters, sandbox, ladder and budgets.
+  'CR-E9301': {
+    severity: 'error',
+    title: 'Agent changed a file outside its station',
+    hint: "Change only the station's allowed files (edit.yaml, script.yaml, edit/choices.json, edit/segments.yaml, caption overrides).",
+  },
+  // <<< P12 end.
+
+  // >>> P13 begin: feedback, judge, issues audit, learning pass, proposals, metrics.
+  //   Reserved: CR-E98xx feedback events on the server, judge, issues audit, learning pass, replay
+  //   and proposals.
+  // <<< P13 end.
+
+  // >>> P14 begin: YouTube kind, self-hosting, extensions, genericity check, clip finder.
+  //   Reserved: CR-E99xx extensions, genericity check, self-host and soak; YouTube and clips reuse
+  //   their node ranges.
+  // <<< P14 end.
 };

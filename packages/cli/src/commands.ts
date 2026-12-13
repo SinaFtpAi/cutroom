@@ -267,4 +267,50 @@ export const COMMANDS: readonly CliCommand[] = [
     flags: [],
   },
   { name: 'mcp', description: 'Start the MCP server on stdio', flags: [] },
+
+  // Phase anchors (contract freeze, R-21). Parallel lanes add their command entries inside their
+  // own phase block below, between its begin and end lines, so two lanes never edit the same lines
+  // of this table. Keep the blank line between blocks.
+
+  // >>> P4 begin: takes and cut.
+  //   Commands: picks and migrate follow-ups (the picks and migrate entries are above).
+  // <<< P4 end.
+
+  // >>> P5 begin: graphics.
+  //   Commands: blocks follow-ups (the blocks entries are above).
+  // <<< P5 end.
+
+  // >>> P6 begin: finishing.
+  //   Commands: qa and stills follow-ups (the qa and stills entries are above).
+  // <<< P6 end.
+
+  // >>> P7 begin: agent surfaces.
+  //   Commands: report, issues list, issues show, cache follow-ups, structure; mcp --edit and
+  //   --scope flags go on the mcp entry above.
+  // <<< P7 end.
+
+  // >>> P8 begin: CPU engines.
+  //   Commands: bench.
+  // <<< P8 end.
+
+  // >>> P9 begin: server and database.
+  //   Commands: db migrate, db status, serve, user, worker, station, project, sync push, sync pull,
+  //   pull, push, export.
+  // <<< P9 end.
+
+  // >>> P10 begin: app.
+  //   Commands: none planned; the app is served by serve.
+  // <<< P10 end.
+
+  // >>> P12 begin: agents.
+  //   Commands: agents.
+  // <<< P12 end.
+
+  // >>> P13 begin: learning.
+  //   Commands: learn and judge commands, as P13 names them.
+  // <<< P13 end.
+
+  // >>> P14 begin: self-hosting and extensions.
+  //   Commands: import --formats and the extension commands, as P14 names them.
+  // <<< P14 end.
 ];

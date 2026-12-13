@@ -4,34 +4,63 @@ import tseslint from 'typescript-eslint';
 
 /**
  * Package dependency tiers from `plan/architecture.md` section 2, lowest first.
- * A package may import Cutroom packages from strictly lower tiers only:
- * `schema` <- `core` <- (`media`, `text`, `bridge`) <- (`graphics`, `takes`,
- * `qa`) <- `render` <- `nodes` <- (`cli`, `mcp`, `preview`).
+ * A package may import Cutroom packages from strictly lower tiers only (R-06):
+ * `schema` <- `core` <- (`media`, `text`, `bridge`, `db`, `extension-api`) <-
+ * (`graphics`, `takes`, `qa`) <- `render` <- `nodes` <- `agents` <- `learn` <-
+ * `server` <- (`cli`, `mcp`). `extension-api` sits in the third tier because it
+ * depends only on `schema` and `core`.
  */
 const PACKAGE_TIERS = [
   ['schema'],
   ['core'],
-  ['media', 'text', 'bridge'],
+  ['media', 'text', 'bridge', 'db', 'extension-api'],
   ['graphics', 'takes', 'qa'],
   ['render'],
   ['nodes'],
-  ['cli', 'mcp', 'preview'],
+  ['agents'],
+  ['learn'],
+  ['server'],
+  ['cli', 'mcp'],
 ];
 
-const ALL_PACKAGES = PACKAGE_TIERS.flat();
+/**
+ * Packages outside the tier stack, each with the only packages it may
+ * import. No other package may import them. `app` is the browser bundle of
+ * the factory web app (was `preview`, D-27): it talks to the server API only,
+ * so it may import `schema` (API types) and nothing else (section 2).
+ */
+const ISOLATED_PACKAGES = {
+  app: ['schema'],
+};
+
+const ALL_PACKAGES = [...PACKAGE_TIERS.flat(), ...Object.keys(ISOLATED_PACKAGES)];
+
+/**
+ * Returns the Cutroom packages that `packageName` may import: every package
+ * in a strictly lower tier, or the fixed list of an isolated package.
+ *
+ * @param {string} packageName - Package directory name under `packages/`.
+ * @returns {string[]} Allowed package directory names.
+ */
+function allowedPackagesFor(packageName) {
+  if (Object.hasOwn(ISOLATED_PACKAGES, packageName)) {
+    return ISOLATED_PACKAGES[packageName];
+  }
+  const tierIndex = PACKAGE_TIERS.findIndex((tier) => tier.includes(packageName));
+  return PACKAGE_TIERS.slice(0, tierIndex).flat();
+}
 
 /**
  * Returns the Cutroom packages that `packageName` must never import.
  *
- * That is every package in the same tier or a higher tier, because no
- * package imports a package to its right in the tier list above.
+ * That is every other package it is not allowed to import: the same and
+ * higher tiers, and every isolated package.
  *
  * @param {string} packageName - Package directory name under `packages/`.
  * @returns {string[]} Forbidden package directory names.
  */
 function forbiddenPackagesFor(packageName) {
-  const tierIndex = PACKAGE_TIERS.findIndex((tier) => tier.includes(packageName));
-  const allowedPackages = new Set(PACKAGE_TIERS.slice(0, tierIndex).flat());
+  const allowedPackages = new Set(allowedPackagesFor(packageName));
   return ALL_PACKAGES.filter(
     (candidate) => candidate !== packageName && !allowedPackages.has(candidate),
   );
@@ -48,14 +77,7 @@ function forbiddenPackagesFor(packageName) {
  * @returns {[string, object]} ESLint rule severity and options.
  */
 function directionRuleFor(packageName) {
-  const allowedPackages = ALL_PACKAGES.filter((candidate) =>
-    PACKAGE_TIERS.slice(
-      0,
-      PACKAGE_TIERS.findIndex((tier) => tier.includes(packageName)),
-    )
-      .flat()
-      .includes(candidate),
-  );
+  const allowedPackages = allowedPackagesFor(packageName);
   const allowedText =
     allowedPackages.length > 0
       ? allowedPackages.map((candidate) => `@cutroom/${candidate}`).join(', ')
@@ -80,7 +102,7 @@ function directionRuleFor(packageName) {
           ],
           message:
             `@cutroom/${packageName} may only import ${allowedText} ` +
-            `(plan/architecture.md section 2); @cutroom/${forbiddenPackage} is to its right.`,
+            `(plan/architecture.md section 2); @cutroom/${forbiddenPackage} is not below it.`,
         };
       }),
     },
