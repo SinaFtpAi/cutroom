@@ -1,0 +1,189 @@
+/*
+ * Cutroom neutral default theme tokens (P10.00 design spec, section 2).
+ *
+ * This file is the contract P10.01 implements: components use these
+ * semantic tokens only, never raw colour, radius, shadow or z-index
+ * values. An instance theme overrides the marked tokens (colours,
+ * fonts, logo); the structural tokens (spacing, type sizes, motion,
+ * z-index) are fixed by the spec so every theme keeps one layout.
+ *
+ * Colours are the neutral slate scale plus one blue accent. Text
+ * pairs meet WCAG AA: normal text at 4.5:1 or better in both themes.
+ */
+
+/* Persian font for the mock. setup.sh fetches these OFL files into
+ * assets/fonts; when they are absent the system fallback stack is
+ * used, so the mock still renders. The real app serves the instance
+ * theme fonts itself (P10.01); it never downloads a font by default
+ * for Latin text. */
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("../../../assets/fonts/Vazirmatn-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+/* The neutral default ships two weights (spec section 16, point 4):
+ * Bold maps to Semibold until an instance theme supplies its own
+ * Bold, so the mock never fetches a third Persian font file. */
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("../../../assets/fonts/Vazirmatn-SemiBold.ttf") format("truetype");
+  font-weight: 500 700;
+  font-display: swap;
+}
+
+:root {
+  /* Theme-overridable: colour */
+  --color-bg: #f7f8fa;
+  --color-surface: #ffffff;
+  --color-surface-raised: #ffffff;
+  --color-surface-sunken: #edf0f3;
+  --color-text: #171a20;
+  --color-text-muted: #525c6b;
+  --color-text-faint: #636c7a;
+  --color-border: #d5dbe4;
+  --color-border-strong: #717b8a;
+  --color-accent: #2456c8;
+  --color-accent-hover: #1c46a6;
+  --color-accent-soft: #e3ebfd;
+  --color-on-accent: #ffffff;
+  --color-success: #14663d;
+  --color-success-soft: #e0f2e7;
+  --color-warning: #7a4d00;
+  --color-warning-soft: #fdf0d5;
+  --color-danger: #b3261e;
+  --color-danger-soft: #fde8e6;
+  --color-info: #2456c8;
+  --color-info-soft: #e3ebfd;
+  --color-focus: #2456c8;
+  --color-player-bg: #101216;
+  --color-player-text: #f2f4f7;
+  --color-player-overlay: rgb(255 255 255 / 0.14);
+  --color-player-overlay-soft: rgb(255 255 255 / 0.1);
+  --color-player-overlay-strong: rgb(255 255 255 / 0.2);
+  --color-scrim: rgb(16 18 22 / 0.5);
+  --color-mark: #e8b34b;
+  --color-mark-changed: #b3261e;
+
+  /* Theme-overridable: fonts. Latin uses the system stack (no download,
+   * which is what the first-load budget assumes). Persian leads with
+   * Vazirmatn, already pinned in scripts/fonts.json (OFL-1.1). */
+  --font-sans:
+    system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+  --font-mono:
+    ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Theme-overridable: logo handled by P10.01, not a token here. */
+
+  /* Fixed structural tokens: type scale (rem, so browser zoom works) */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --leading-tight: 1.3;
+  --leading-normal: 1.55;
+  --leading-relaxed: 1.75;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* Fixed: spacing (4 px base scale) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+
+  /* Fixed: radius, shadow, z-index, controls */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+  --shadow-sm: 0 1px 2px rgb(16 18 22 / 0.08);
+  --shadow-md: 0 4px 16px rgb(16 18 22 / 0.14);
+  --shadow-lg: 0 12px 40px rgb(16 18 22 / 0.22);
+  --z-nav: 40;
+  --z-sticky: 30;
+  --z-menu: 60;
+  --z-dialog: 80;
+  --z-toast: 90;
+  --control-h: 2.25rem;
+  --touch-target: 2.75rem;
+
+  /* Fixed layout measures */
+  --sidebar-w: 15.5rem;
+  --rail-w: 21rem;
+  --content-max: 90rem;
+  --topbar-h: 3.5rem;
+
+  /* Fixed: motion. Components animate transform and opacity only. */
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-slow: 320ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Persian text needs taller leading than Latin at the same size
+ * (Vazirmatn has tall ascenders); the app switches this by language,
+ * never by guessing from the script of one string. */
+:root[lang="fa"] {
+  --font-sans: "Vazirmatn", system-ui, -apple-system, "Segoe UI", Tahoma,
+    sans-serif;
+  --leading-tight: 1.45;
+  --leading-normal: 1.8;
+  --leading-relaxed: 2;
+}
+
+/* Dark theme: same token names, theme supplies the values. The app
+ * sets data-theme on the root element from the user's choice, the
+ * instance default, or the OS when the user picks System (P10.01). */
+:root[data-theme="dark"] {
+  --color-bg: #121419;
+  --color-surface: #1b1f27;
+  --color-surface-raised: #232833;
+  --color-surface-sunken: #262b36;
+  --color-text: #eef1f6;
+  --color-text-muted: #aeb8c6;
+  --color-text-faint: #8d97a8;
+  --color-border: #363e4f;
+  --color-border-strong: #6b7789;
+  --color-accent: #7ea7f7;
+  --color-accent-hover: #9db9ff;
+  --color-accent-soft: #24365e;
+  --color-on-accent: #101216;
+  --color-success: #6fd598;
+  --color-success-soft: #1d3a2a;
+  --color-warning: #f0bc4e;
+  --color-warning-soft: #3d2f12;
+  --color-danger: #ff9d94;
+  --color-danger-soft: #451f1c;
+  --color-info: #8fb0f5;
+  --color-info-soft: #24365e;
+  --color-focus: #9db9ff;
+  --color-player-bg: #0a0b0e;
+  --color-mark: #f0bc4e;
+  --color-mark-changed: #ff9d94;
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-md: 0 4px 16px rgb(0 0 0 / 0.45);
+  --shadow-lg: 0 12px 40px rgb(0 0 0 / 0.55);
+}
+
+/* Reduced motion: collapse every duration token. Components that
+ * animate transform for progress keep the transform (it carries
+ * information) but it arrives without travel. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 1ms;
+    --motion-base: 1ms;
+    --motion-slow: 1ms;
+  }
+}
