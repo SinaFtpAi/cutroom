@@ -58,6 +58,8 @@
       }
       .cols {
         display: flex;
+        /* RTL row (HyperFrames 0.10.33 lint): the before/after columns read right to left. */
+        direction: rtl;
         gap: 24px;
         margin-top: 28px;
       }

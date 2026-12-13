@@ -8,7 +8,7 @@ or the reason it is not carried (D-46). Rules:
 - A HyperFrames upgrade (new pin, ADR) adds its new capabilities here first, each with a home or a reason.
 - P14.05's gate reads this file; an open row fails it.
 
-## HyperFrames (pinned to the latest stable: 0.10.40 on 2026-12-13, D-47)
+## HyperFrames (pinned to the latest stable: 0.10.42 on 2026-12-13, D-47)
 
 Every command of the pinned CLI and every engine capability. "Through Cutroom" means a Cutroom command or node wraps
 it; "in blocks" means an agent uses it directly while authoring a block or its assets (taught by `cutroom-blocks`);
@@ -55,7 +55,7 @@ CI when a command has no row here, so an upgrade cannot add a capability nobody 
 
 | Command | Cutroom home | Suite |
 |---|---|---|
-| `lint` (including Persian, Arabic and Urdu letters split into one element each; GSAP tweens past a clip's end) | `blocks lint` and every layer composition (P5.14, P5.09) | suite |
+| `lint` (including Persian, Arabic and Urdu letters split into one element each; GSAP tweens past a clip's end; RTL word rows without dir or direction; `setTimeout`/`setInterval` in compositions) | `blocks lint` and every layer composition (P5.14, P5.09) | suite |
 | `check` (lint, runtime, layout, contrast, `sweep_static`, unmounted compositions, final resting frame, edge-cropped text pills, SVG strokes across labels, text over faces) | `blocks check` and every generated layer composition, mapped to findings with the `Fix:` line (P5.14, P5.09); text over faces is part of caption QA (F-54) | suite |
 | `layout`, `inspect`, `validate` | Deprecated aliases of `check`; not used | |
 | `snapshot` (`--at`, `--range`, `--composition`, `--elements`, `--zoom`, `--angle`, `--against`, single HTML file) | Block golden stills and `blocks dev --snapshot` (P5.14); `--elements` feeds caption and cue QA with what is visible per frame (F-54) | suite |
@@ -76,7 +76,7 @@ CI when a command has no row here, so an upgrade cannot add a capability nobody 
 | `present` (slideshow decks) | Not video editing; not used | |
 | `render` (`draft`, `looks`, `delivery`; `--strict`; `--batch`; `--docker`; detached) | Layer render with `--strict` always on (P5.09); qualities follow proxy and final profiles (F-96, F-53); variants reuse the layer cache instead of `--batch`; Cutroom's container image replaces `--docker` (P14.02) | suite |
 | `clean` | Called by Cutroom's cache prune for HyperFrames' own leftovers (F-04) | |
-| `doctor`, `browser` | Wrapped by `cutroom doctor` (P2, done) | |
+| `doctor` (including `--json` local render readiness from 0.10.42), `browser` | Wrapped by `cutroom doctor` (P2, done); the JSON readiness flag is a candidate input for the doctor dependency checks | |
 | `docs` | `cutroom-blocks` links the topics | |
 | `skills`, `update`, `upgrade` | `cutroom skills install --with-hyperframes` at the pinned version (P11.20); upgrades only by the rule of D-47 | |
 

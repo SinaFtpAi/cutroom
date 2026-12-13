@@ -20,24 +20,24 @@
  * or a global install: the table checked is the table we ship.
  */
 
-import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
+import { execFile } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
-const defaultParityPath = join(repoRoot, "plan", "parity.md");
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const defaultParityPath = join(repoRoot, 'plan', 'parity.md');
 const pinnedBinPath = join(
   repoRoot,
-  "packages",
-  "render",
-  "node_modules",
-  "hyperframes",
-  "bin",
-  "hyperframes.mjs",
+  'packages',
+  'render',
+  'node_modules',
+  'hyperframes',
+  'bin',
+  'hyperframes.mjs',
 );
 
 /**
@@ -53,7 +53,7 @@ const pinnedBinPath = join(
  */
 function parseHelpCommands(helpText) {
   const commands = [];
-  for (const line of helpText.split("\n")) {
+  for (const line of helpText.split('\n')) {
     const match = /^ {2}([a-z][a-z0-9-]*)\s{2,}\S/u.exec(line);
     if (match && match[1] !== undefined) {
       commands.push(match[1]);
@@ -77,20 +77,17 @@ function parseParityCommands(parityText) {
   const covered = new Set();
   // Only the HyperFrames section assigns homes; the Studio tools table
   // below it names Cutroom tools, not HyperFrames commands.
-  const sectionStart = parityText.indexOf("## HyperFrames");
+  const sectionStart = parityText.indexOf('## HyperFrames');
   const sectionEnd = parityText.indexOf("## The old Studio repo's tools");
   const section =
     sectionStart === -1
       ? parityText
-      : parityText.slice(
-          sectionStart,
-          sectionEnd === -1 ? undefined : sectionEnd,
-        );
-  for (const line of section.split("\n")) {
-    if (!line.startsWith("|")) {
+      : parityText.slice(sectionStart, sectionEnd === -1 ? undefined : sectionEnd);
+  for (const line of section.split('\n')) {
+    if (!line.startsWith('|')) {
       continue;
     }
-    const firstCell = line.split("|")[1] ?? "";
+    const firstCell = line.split('|')[1] ?? '';
     // A row may show a command with its arguments (`` `capture <url>` ``);
     // the command name is the first word inside the backticks.
     for (const token of firstCell.matchAll(/`([a-z][a-z0-9-]*)(?:\s[^`]*)?`/gu)) {
@@ -111,18 +108,17 @@ async function capturePinnedHelp() {
   // Telemetry stays off in every HyperFrames call Cutroom makes (C15);
   // the env switch is honoured by every pinned version this check has
   // been run against (0.10.27 and 0.10.42 both report it as the source).
-  const env = { ...process.env, HYPERFRAMES_NO_TELEMETRY: "1" };
+  const env = { ...process.env, HYPERFRAMES_NO_TELEMETRY: '1' };
   if (existsSync(pinnedBinPath)) {
-    const { stdout } = await execFileAsync(
-      process.execPath,
-      [pinnedBinPath, "--help"],
-      { env, timeout: 120_000 },
-    );
+    const { stdout } = await execFileAsync(process.execPath, [pinnedBinPath, '--help'], {
+      env,
+      timeout: 120_000,
+    });
     return stdout;
   }
   const { stdout } = await execFileAsync(
-    "pnpm",
-    ["--filter", "@cutroom/render", "exec", "hyperframes", "--help"],
+    'pnpm',
+    ['--filter', '@cutroom/render', 'exec', 'hyperframes', '--help'],
     { cwd: repoRoot, env, timeout: 120_000 },
   );
   return stdout;
@@ -141,25 +137,21 @@ function readFlag(args, flag) {
 }
 
 const args = process.argv.slice(2);
-const helpTextFlag = readFlag(args, "--help-text");
+const helpTextFlag = readFlag(args, '--help-text');
 const helpText =
-  helpTextFlag !== undefined
-    ? readFileSync(helpTextFlag, "utf8")
-    : await capturePinnedHelp();
-const parityPath = readFlag(args, "--parity") ?? defaultParityPath;
-const parityText = readFileSync(parityPath, "utf8");
+  helpTextFlag !== undefined ? readFileSync(helpTextFlag, 'utf8') : await capturePinnedHelp();
+const parityPath = readFlag(args, '--parity') ?? defaultParityPath;
+const parityText = readFileSync(parityPath, 'utf8');
 
 const cliCommands = parseHelpCommands(helpText);
 const coveredCommands = parseParityCommands(parityText);
-const missingCommands = cliCommands.filter(
-  (command) => !coveredCommands.has(command),
-);
+const missingCommands = cliCommands.filter((command) => !coveredCommands.has(command));
 
 if (cliCommands.length === 0) {
   console.error(
-    "hyperframes-commands: no commands parsed from --help output; " +
-      "the CLI help format may have changed. Inspect `hyperframes --help` " +
-      "and update parseHelpCommands in this script.",
+    'hyperframes-commands: no commands parsed from --help output; ' +
+      'the CLI help format may have changed. Inspect `hyperframes --help` ' +
+      'and update parseHelpCommands in this script.',
   );
   process.exit(1);
 }
@@ -167,13 +159,13 @@ if (cliCommands.length === 0) {
 if (missingCommands.length > 0) {
   console.error(
     `hyperframes-commands: ${missingCommands.length} pinned CLI command(s) ` +
-      `have no row in plan/parity.md: ${missingCommands.join(", ")}. ` +
-      "Add a row with a Cutroom home or an off reason (see plan/parity.md).",
+      `have no row in plan/parity.md: ${missingCommands.join(', ')}. ` +
+      'Add a row with a Cutroom home or an off reason (see plan/parity.md).',
   );
   process.exit(1);
 }
 
 console.log(
   `hyperframes-commands: all ${cliCommands.length} pinned HyperFrames ` +
-    `commands have a parity row in ${parityPath.replace(`${repoRoot}/`, "")}.`,
+    `commands have a parity row in ${parityPath.replace(`${repoRoot}/`, '')}.`,
 );

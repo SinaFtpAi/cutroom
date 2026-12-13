@@ -56,25 +56,25 @@ import { withHeavyProcessGuards } from './support.js';
  * (PSNR >= 45 dB) lands in this repo, shared with the P5.05/P5.07 suites.
  */
 const GOLDEN_SHA256_BY_BLOCK = new Map<string, string>([
-  ['starter/bar-chart', '29541268d0eb02ca0ef48a4c9b1e9ead3e64edf2f216cd010c9ad87f94b0f09b'],
+  ['starter/bar-chart', '4ddac2322cfdd0499a1b508e2ec9e9ade57335e85fd7ce0c36cbf49aa63468c0'],
   ['starter/callout-card', '1a370dafb47bcdf0108955a5428a5cf7b00dca4363f732316b2bbcbd34ccb046'],
   ['starter/chapter-title', 'caec0d1199ca90ff0d3bae7dcd5e4e39ccc58e56488e4fc392f5c717d4a4833d'],
   ['starter/checklist-card', 'c20fb31fe6d50753a03abf8c9dd93bee7f3a73e0d3aeaa26d7ed602d0c20caea'],
-  ['starter/comment-bubble', '606000d2b0e89662f24da469b583e051beca67a739417465afeb3fb11f4c7639'],
-  ['starter/compare-card', 'ef387df8d2be801846a72f4b1374aee8d6d3e0f59ba39e739871e9de92eb4120'],
+  ['starter/comment-bubble', 'd71c1617afe4b6837d526e86bbb175e3cb1de9970b74516717c84faf7e2243bf'],
+  ['starter/compare-card', 'ddc508110ab4b91b00a60ea0ff127c3c02fc19cad991dc99b25b7f4dc0f51e37'],
   ['starter/donut-chart', 'a4fa516f0b9104bfa881a7281373f1ee0bbdf22498c2ec7dedc956dd2d72d166'],
   ['starter/logo-reveal', 'a1b732251fbcaaf0e391af96a30763678db873659b7c158e90aaaf1a1cfac778'],
   ['starter/lt-accent-rule', '8fe41abf5289f24e5fde64b72b798e937bff3ec6705d45c69b7fe6ce0449dc68'],
   ['starter/lt-clean-bar', '9aa0124e835f4becdbfd122c3a699e033e7f9f1cefbc2ace3a60900f611344f7'],
   ['starter/lt-dark-card', '019d14fa76ca3f5dd76e5bfc8cb480eab8bc9cc3a475244ee1374203ad8323c4'],
   ['starter/lt-kicker-name', '9666ad07a644f659aa4c4cbc1b1d8ed130d69f5dc8b0dda9a6154800779f7163'],
-  ['starter/poll-card', 'f992341029aa842900df1a416da1ca5dcf5150a0c4f45e90b9d910d2b13fce6e'],
-  ['starter/progress-bar', '4909a771a27fc510082bef1d22a726d625ef37be5dde87d6bad73cf8a592991e'],
+  ['starter/poll-card', '0c780ccf4716cd57d4c86aa43821d51320cfc1b1331184e0055e5834b76e441a'],
+  ['starter/progress-bar', '904c0e5f966fcd5bf28b7fcf1a7cc66ccd14c20bb9084a11a9eb7e3bcb8faeb8'],
   ['starter/question-card', 'efc7646217608e2d0a9fc4c05cdb54c4b787abc01d3c18f5a7db84662c4c76e8'],
   ['starter/quote-card', '6cdca9a2bad2e9970992aeb5dde65bfa105a7f6a02674c39f65c7c57e7700528'],
   ['starter/stat-counter', 'ccd250d58450a178476f10351424895c7e35f96d9d408312fa7153cf7fc21e1b'],
-  ['starter/steps-row', '944256c4c85470899760ba3c705e22761497731ef21ef65400c723f01a472301'],
-  ['starter/subscribe-cta', 'db51b18ea7d02c820a87ed8cc1c57ef84d2333cca88fbfbdcea15f34b363c265'],
+  ['starter/steps-row', 'f5154ddcf17182b97cde652533368bbd75b5264139e561b1af8b9d0093463ee9'],
+  ['starter/subscribe-cta', '32f81b68def9437c0f73064e1f57657f253bf1ef797bc4b4a0d6bfb75c73d6a3'],
   ['starter/trend-card', '6fdeb1eebbeb87241fdb670765601627d894a3ee92bdcb1a6e5c30a913f97196'],
 ]);
 

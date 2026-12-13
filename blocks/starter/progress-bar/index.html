@@ -50,6 +50,8 @@
       }
       .row {
         display: flex;
+        /* RTL row (HyperFrames 0.10.33 lint): label at the right, percent at the left. */
+        direction: rtl;
         align-items: baseline;
         justify-content: space-between;
       }

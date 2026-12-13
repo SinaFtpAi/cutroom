@@ -58,6 +58,8 @@
       }
       .row {
         display: flex;
+        /* RTL row (HyperFrames 0.10.33 lint): badge and step text read right to left. */
+        direction: rtl;
         align-items: center;
         gap: 18px;
         margin-top: 26px;
