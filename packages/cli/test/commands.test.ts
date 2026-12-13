@@ -64,8 +64,17 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
       'export-timeline',
       'migrate',
       'mcp',
+      'bench',
     ];
     expect(names).toEqual(expected);
+  });
+
+  it('records the bench node, engine and fixture filter flags', () => {
+    const bench = commandNamed('bench');
+    expect(flagNamed(bench, '--node').takesValue).toBe(true);
+    expect(flagNamed(bench, '--node').valueName).toBe('<kind>');
+    expect(flagNamed(bench, '--engine').valueName).toBe('<name>');
+    expect(flagNamed(bench, '--fixture').valueName).toBe('<id>');
   });
 
   it('records the doctor --fix flag as a boolean flag', () => {
