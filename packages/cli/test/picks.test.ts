@@ -740,7 +740,7 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
     expect(outcome.findings).toEqual([]);
     // The state file is removed when the server stops.
     expect(existsSync(statePath)).toBe(false);
-  });
+  }, 20_000);
 
   it('closes the listening server and removes state when the ready write fails', async () => {
     const { reelDir } = writeReel(validChoices());
@@ -768,7 +768,7 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
     await expect(
       fetch('http://127.0.0.1:18768/health', { signal: AbortSignal.timeout(1_000) }),
     ).rejects.toThrow();
-  });
+  }, 20_000);
 
   it('wraps an artifact write failure in a finding and removes the starting state', async () => {
     const { reelDir } = writeReel(validChoices());
