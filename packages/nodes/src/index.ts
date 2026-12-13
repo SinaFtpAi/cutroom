@@ -130,6 +130,39 @@ export type {
 export { MUSIC_MEMORY_MB, MusicParamsSchema, createMusicNode, musicNode } from './music.js';
 export type { MusicBridgeRunner, MusicParams } from './music.js';
 export {
+  SFX_MEMORY_MB,
+  SfxAnchorParamsSchema,
+  SfxMarkerParamsSchema,
+  SfxParamsSchema,
+  SfxSegmentParamsSchema,
+  SfxWordParamsSchema,
+  assertSfxOutput,
+  buildSfxArgs,
+  createSfxNode,
+  findPeakSample,
+  isSoundCredited,
+  measureSfxPeak,
+  resolveSfxAnchorFrame,
+  resolveSfxSoundFile,
+  sfxNode,
+  sfxPlacementForPeak,
+} from './sfx.js';
+export type {
+  AssertSfxOutputOptions,
+  BuildSfxArgsOptions,
+  FindPeakSampleResult,
+  MeasureSfxPeakOptions,
+  MeasureSfxPeakResult,
+  ResolveSfxSoundFileResult,
+  SfxAnchorParams,
+  SfxCueParams,
+  SfxMarkerParams,
+  SfxParams,
+  SfxPlacement,
+  SfxSegmentParams,
+  SfxWordParams,
+} from './sfx.js';
+export {
   OVERLAY_MEMORY_MB,
   OverlayParamsSchema,
   assertOverlayOutput,
