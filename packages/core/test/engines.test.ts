@@ -148,6 +148,15 @@ describe('ENGINE_REGISTRY coverage', () => {
     expect(defaultEngineForNode('transcribe')?.name).toBe('taraneh');
     expect(defaultEngineForNode('matte')?.name).toBe('mattehq');
     expect(defaultEngineForNode('voice-clean')?.name).toBe('deepfilternet');
+    // Task P8.11: bench records both voice tools, so each keeps a
+    // registry default with the shared voice quality gate the bench
+    // scores against (snr_improvement_db at least 5 dB).
+    expect(defaultEngineForNode('voice-enhance')?.name).toBe('mossformer2');
+    expect(findEngine('voice-enhance', 'mossformer2')?.quality).toEqual({
+      metric: 'snr_improvement_db',
+      threshold: 5,
+      against: 'noisy speech fixture',
+    });
     expect(enginesForNode('transcribe')[0]?.name).toBe('taraneh');
     expect(defaultEngineForNode('no-such-node')).toBeUndefined();
   });
