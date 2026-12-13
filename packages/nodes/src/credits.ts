@@ -373,7 +373,7 @@ function distinctAssets(assets: readonly UsedAssetParams[]): UsedAssetParams[] {
   const byPathAndKind = new Map<string, UsedAssetParams>();
   for (const asset of assets) {
     const path = normalizedAssetPath(asset.path);
-    const key = `${asset.kind} ${path}`;
+    const key = `${asset.kind}\0${path}`;
     if (!byPathAndKind.has(key)) {
       byPathAndKind.set(key, { path, kind: asset.kind });
     }
