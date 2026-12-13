@@ -1,7 +1,9 @@
+import { mkdirSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { RUN_IMPLEMENTED_KIND_NAMES, buildRunRegistry } from '../src/commands/run.js';
 import { runCli } from '../src/index.js';
 
 import {
@@ -66,7 +68,10 @@ describe('cutroom plan', () => {
     expect(nodes.length).toBeGreaterThan(10);
     expect(nodes[0]).toMatchObject({ id: 'ingest:source-A', kind: 'ingest' });
     const edges = asArray(result.edges, 'plan edges');
-    expect(edges.length).toBe(nodes.length - 1);
+    // A pure chain plus the two multi-input edges the fix round
+    // added: picks to cut-plan's gate input, and cut-plan's timeline
+    // to punch.
+    expect(edges.length).toBe(nodes.length + 1);
     const targets = asArray(result.targets, 'plan targets');
     expect(targets).toHaveLength(1);
     expect(result.explanation).toBeUndefined();
@@ -79,6 +84,155 @@ describe('cutroom plan', () => {
     expect(nodeIds.some((nodeId) => nodeId.startsWith('matte'))).toBe(false);
     expect(nodeIds.some((nodeId) => nodeId.startsWith('head-track'))).toBe(false);
     expect(nodeIds).toContain('cut-plan');
+  });
+
+  it.each([
+    ['examples/reel-min', 'reel'],
+    ['examples/story-min', 'story'],
+  ])('compiles %s into params every implemented run kind accepts', async (exampleDir, editKind) => {
+    // A planned node whose params its kind rejects fails a real run at
+    // CR-E4307; unit tests drive the kinds directly, so only this check
+    // ties the compiler's output to each kind's strict params schema.
+    const { exitCode, result } = await planJson([exampleDir], repoRoot);
+    expect(exitCode).toBe(0);
+    const registry = buildRunRegistry(editKind);
+    const implemented = planNodes(result).filter((node) =>
+      RUN_IMPLEMENTED_KIND_NAMES.has(String(node.kind)),
+    );
+    expect(implemented.length).toBeGreaterThan(0);
+    const rejected = implemented.flatMap((node) => {
+      const parsed = registry.require(String(node.kind)).params.safeParse(node.params);
+      return parsed.success ? [] : [`${String(node.id)}: ${parsed.error.message}`];
+    });
+    expect(rejected).toEqual([]);
+  });
+
+  it('plans a libass story with the install fonts directory', async () => {
+    // The libass final encode needs the install assets/fonts folder:
+    // plan passes it from the CLI repo root, so a libass preset plans
+    // instead of failing CR-E4601 with an internal-API hint no user
+    // can act on (task P3.08 review, finding 4).
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        presetYaml: [
+          'version: 1',
+          'extends: base/story',
+          'creator:',
+          '  id: sina',
+          'captions:',
+          '  engine: libass',
+          '  style: band',
+          '  font: Vazirmatn',
+          '  weight: 800',
+          '  words: [3, 5]',
+          '  position:',
+          '    marginV: 165',
+          '',
+        ].join('\n'),
+        editYaml: [
+          'version: 1',
+          'kind: story',
+          'preset: sina/reel',
+          'title: Libass story plan',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: script.yaml',
+          'takes:',
+          '  from: auto',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 3.6',
+          'export:',
+          '  - story',
+          '',
+        ].join('\n'),
+      });
+      const { exitCode, envelope, result } = await planJson([fixtureDir], fixtureDir);
+      expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
+      expect(envelope.findings).toEqual([]);
+      expect(planNodes(result).map((node) => node.id)).toContain('encode-final');
+      // The exact folder matters, not just any non-blank directory
+      // (task P3.08 fix round, finding 7): the burn resolves fonts
+      // from the install assets/fonts folder under the CLI repo root.
+      const encodeFinal = planNodes(result).find((node) => node.id === 'encode-final');
+      const encodeFinalParams = asRecord(encodeFinal?.params, 'encode-final params');
+      expect(encodeFinalParams.fontsDir).toBe(join(repoRoot, 'assets', 'fonts'));
+      // Finding 11: the sorted font-content manifest rides into the
+      // compiled encode params, so a swapped font file misses cache.
+      const fontsManifest = asRecord(encodeFinalParams.fontsManifest, 'fonts manifest');
+      expect(Object.keys(fontsManifest)).toContain('Vazirmatn-Regular.ttf');
+      expect(fontsManifest['Vazirmatn-Regular.ttf']).toMatch(/^[0-9a-f]{64}$/);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('refuses a libass plan when the install fonts folder holds no fonts', async () => {
+    // Plan passes repoRoot/assets/fonts blindly today; a checkout
+    // whose setup never fetched Vazirmatn must refuse here with the
+    // setup hint instead of planning a burn that silently falls back
+    // to a system font (task P3.08 review round 2, finding 7). The
+    // fake install root symlinks the real base presets and carries
+    // an empty assets/fonts folder.
+    const fixtureDir = makeTempDir();
+    const fakeRoot = makeTempDir();
+    try {
+      symlinkSync(join(repoRoot, 'presets'), join(fakeRoot, 'presets'));
+      mkdirSync(join(fakeRoot, 'assets', 'fonts'), { recursive: true });
+      writeWorkspaceFixture(fixtureDir, {
+        presetYaml: [
+          'version: 1',
+          'extends: base/story',
+          'creator:',
+          '  id: sina',
+          'captions:',
+          '  engine: libass',
+          '  style: band',
+          '  font: Vazirmatn',
+          '  weight: 800',
+          '  words: [3, 5]',
+          '  position:',
+          '    marginV: 165',
+          '',
+        ].join('\n'),
+        editYaml: [
+          'version: 1',
+          'kind: story',
+          'preset: sina/reel',
+          'title: Libass story without fonts',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: script.yaml',
+          'takes:',
+          '  from: auto',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 3.6',
+          'export:',
+          '  - story',
+          '',
+        ].join('\n'),
+      });
+      const captured = captureCli({ cwd: fixtureDir, repoRoot: fakeRoot });
+      const exitCode = await runCli(['plan', fixtureDir, '--json'], captured.io);
+      const envelope = parseEnvelopeJson(captured.stdoutText());
+      expect(exitCode).not.toBe(0);
+      expect(envelope.ok).toBe(false);
+      const codes = envelope.findings.map((item) => item.code);
+      expect(codes).toContain('CR-E4601');
+      const fontsFinding = envelope.findings.find((item) => item.code === 'CR-E4601');
+      expect(fontsFinding?.hint ?? '').toMatch(/setup\.sh/);
+    } finally {
+      removeTempDir(fixtureDir);
+      removeTempDir(fakeRoot);
+    }
   });
 
   it('explains every node with --explain', async () => {
@@ -111,6 +265,32 @@ describe('cutroom plan', () => {
     expect(targetedIds.length).toBeLessThan(fullNodeIds.length);
     const selected = asArray(result.selectedNodes, 'selectedNodes').map(String);
     expect(selected).toEqual(targetedIds);
+  });
+
+  it('resolves an asset-key --target to its producing node (finding 13)', async () => {
+    const byAsset = await planJson(
+      ['examples/reel-min', '--target', 'cut-plan:timeline'],
+      repoRoot,
+    );
+    expect(byAsset.exitCode).toBe(0);
+    const assetTargetedIds = planNodes(byAsset.result).map((node) => String(node.id));
+    expect(assetTargetedIds).toContain('cut-plan');
+    expect(assetTargetedIds).toContain('ingest:source-A');
+
+    const byNode = await planJson(['examples/reel-min', '--target', 'cut-plan'], repoRoot);
+    const nodeTargetedIds = planNodes(byNode.result).map((node) => String(node.id));
+    expect(assetTargetedIds).toEqual(nodeTargetedIds);
+
+    // Per-source asset keys carry two colons; the longest node-id
+    // prefix still resolves to the producing node.
+    const byPerSourceAsset = await planJson(
+      ['examples/reel-min', '--target', 'ingest:source-A:video'],
+      repoRoot,
+    );
+    expect(byPerSourceAsset.exitCode).toBe(0);
+    expect(planNodes(byPerSourceAsset.result).map((node) => String(node.id))).toEqual([
+      'ingest:source-A',
+    ]);
   });
 
   it('rejects an unknown --target', async () => {

@@ -35,6 +35,7 @@
     "cutroom-py",
     "align",
     "cutroom-echo",
+    "cutroom-export-qa",
     "depth",
     "matte",
     "mattehq",

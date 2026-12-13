@@ -19,6 +19,7 @@ import {
   cacheKey,
   explainPlan,
   outputAssetKey,
+  safeFilesystemName,
   selectTargets,
   topologicalOrder,
 } from '../src/index.js';
@@ -828,6 +829,76 @@ describe('explainPlan (P1.09)', () => {
     expect(rerunIngest.cacheKey).not.toBe(previous['ingest-a']?.cacheKey);
   });
 
+  it('names a changed param-file hash and keeps the key when unchanged (finding 1)', () => {
+    const measuredKind = {
+      ...fakeNodeKind('measured', { source: 'video' }, { video: 'video' }),
+      paramFilePaths: (params: unknown): string[] => {
+        const files = (params as { files?: unknown }).files;
+        return Array.isArray(files)
+          ? files.filter((entry): entry is string => typeof entry === 'string')
+          : [];
+      },
+    };
+    const registry = new NodeKindRegistry([measuredKind]);
+    const specs: NodeSpec<unknown>[] = [
+      {
+        id: 'm1',
+        kind: 'measured',
+        params: { files: ['/media/a.wav', '/media/b.wav'] },
+        inputs: { source: 'source-a' },
+      },
+    ];
+    const plan = samplePlan(specs, registry);
+    const paramFilesBefore = [
+      { path: '/media/a.wav', sha256: 'a'.repeat(64) },
+      { path: '/media/b.wav', sha256: 'b'.repeat(64) },
+    ];
+    const previous: Record<string, NodeCacheSnapshot> = {
+      m1: {
+        cacheKey: cacheKey({
+          kind: 'measured',
+          kindVersion: '1',
+          params: specs[0]?.params,
+          inputs: ['a'.repeat(64)],
+          tools: {},
+          paramFiles: paramFilesBefore,
+        }),
+        kindVersion: '1',
+        params: specs[0]?.params,
+        inputHashes: { source: 'a'.repeat(64) },
+        tools: {},
+        paramFileHashes: { '/media/a.wav': 'a'.repeat(64), '/media/b.wav': 'b'.repeat(64) },
+      },
+    };
+    const unchanged = explainPlan(plan, {
+      registry,
+      previous,
+      currentInputHashes: { m1: { source: 'a'.repeat(64) } },
+      currentParamFileHashes: {
+        m1: { '/media/a.wav': 'a'.repeat(64), '/media/b.wav': 'b'.repeat(64) },
+      },
+    });
+    expect(explanationFor(unchanged, 'm1').decision).toBe('cached');
+    expect(explanationFor(unchanged, 'm1').cacheKey).toBe(previous.m1?.cacheKey);
+
+    const changed = explainPlan(plan, {
+      registry,
+      previous,
+      currentInputHashes: { m1: { source: 'a'.repeat(64) } },
+      currentParamFileHashes: {
+        m1: { '/media/a.wav': 'a'.repeat(64), '/media/b.wav': 'c'.repeat(64) },
+      },
+    });
+    const explanation = explanationFor(changed, 'm1');
+    expect(explanation.decision).toBe('will-run');
+    expect(explanation.reasons).toContainEqual({
+      kind: 'param-files-changed',
+      paramPaths: ['/media/b.wav'],
+    });
+    expect(explanation.message).toContain('/media/b.wav');
+    expect(explanation.cacheKey).not.toBe(previous.m1?.cacheKey);
+  });
+
   it('reports will-run with no previous result for every node', () => {
     // No tools are passed either: with no snapshot to compare against,
     // the current key is computed with an empty tool set.
@@ -1095,5 +1166,26 @@ describe('explainPlan (P1.09)', () => {
     const error = catchCutroomError(() => explainPlan(plan, { registry: fakeRegistry() }));
     expect(error.finding.code).toBe('CR-E4401');
     expect(error.finding.message).toContain('no-such-kind');
+  });
+});
+
+describe('safeFilesystemName', () => {
+  it('passes plain names through and escapes everything else injectively', () => {
+    expect(safeFilesystemName('source-A')).toBe('source-A');
+    expect(safeFilesystemName('')).toBe('_');
+    expect(safeFilesystemName('../evil')).toBe('_2e_2e_2fevil');
+    expect(safeFilesystemName('a/b')).toBe('a_2fb');
+    expect(safeFilesystemName('a_2fb')).toBe('a_5f2fb');
+    expect(safeFilesystemName('a:b')).toBe('a_3ab');
+    expect(safeFilesystemName('café')).toBe('caf_c3_a9');
+    const names = ['', '.', '..', 'a/b', 'a\\b', 'a_b', '_5f', 'x y'];
+    const encoded = names.map((name) => safeFilesystemName(name));
+    expect(new Set(encoded).size).toBe(names.length);
+    for (const segment of encoded) {
+      expect(segment).not.toContain('/');
+      expect(segment).not.toContain('\\');
+      expect(segment).not.toBe('.');
+      expect(segment).not.toBe('..');
+    }
   });
 });

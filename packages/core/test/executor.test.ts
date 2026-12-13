@@ -13,6 +13,7 @@ import { z } from 'zod';
 import type {
   Asset,
   ExternalAsset,
+  Finding,
   NodeContext,
   NodeKind,
   NodeSpec,
@@ -31,6 +32,7 @@ import {
   LOCK_IO_CODE,
   FileLocks,
   NodeKindRegistry,
+  finding,
   RUNSTATE_CORRUPT_CODE,
   buildPlan,
   cacheKey,
@@ -196,6 +198,10 @@ interface FakeKindOptions {
   emitFrameProgress?: { framesDone: number; framesTotal: number };
   /** Content written to every output; defaults to the kind and port. */
   content?: string;
+  /** Param-referenced files whose content hashes join the cache key. */
+  paramFilePaths?: ((params: unknown) => string[]) | undefined;
+  /** Finding added to the sink on every execution, like a QA failure. */
+  findingToAdd?: Finding;
 }
 
 /**
@@ -231,6 +237,7 @@ function fakeNodeKind(
     outputs,
     resources,
     deterministic: true,
+    ...(options.paramFilePaths === undefined ? {} : { paramFilePaths: options.paramFilePaths }),
     execute: async (ctx: NodeContext<unknown>) => {
       if (options.executions !== undefined) {
         options.executions.count += 1;
@@ -273,6 +280,9 @@ function fakeNodeKind(
         }
         if (options.emitFrameProgress !== undefined) {
           ctx.log.info('frame progress', options.emitFrameProgress);
+        }
+        if (options.findingToAdd !== undefined) {
+          ctx.findings.add({ ...options.findingToAdd });
         }
         const result: Record<string, Asset> = {};
         for (const [portName, portType] of Object.entries(outputs)) {
@@ -693,6 +703,7 @@ describe('executor resource guards (P1.10)', () => {
     };
 
     const firstOutcome = await executePlan(plan, runOptions);
+
     expect(firstOutcome.exitCode).toBe(0);
     expect(executions.count).toBe(1);
 
@@ -713,6 +724,298 @@ describe('executor resource guards (P1.10)', () => {
     expect(thirdOutcome.state.nodes['parts-node']?.cacheKey).not.toBe(
       firstOutcome.state.nodes['parts-node']?.cacheKey,
     );
+  });
+
+  it('invalidates the cache when a param-referenced file changes at the same path (finding 1)', async () => {
+    // Regression: cut-plan segments name their sources only by a
+    // `sourcePath` param, so replacing a second source file at the
+    // same path must miss the cache even though params and wired
+    // input hashes are unchanged.
+    const executions = { count: 0 };
+    const firstSource = join(editDirectory, 'first.wav');
+    const secondSource = join(editDirectory, 'second.wav');
+    await writeFile(firstSource, 'first take', 'utf8');
+    await writeFile(secondSource, 'second take one', 'utf8');
+    const kind = fakeNodeKind(
+      'measured-fake',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      {
+        executions,
+        paramFilePaths: (params) => {
+          const files = (params as { files?: unknown }).files;
+          return Array.isArray(files)
+            ? files.filter((entry): entry is string => typeof entry === 'string')
+            : [];
+        },
+      },
+    );
+    const registry = new NodeKindRegistry([kind]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'measure-node',
+          kind: 'measured-fake',
+          params: { nodeId: 'measure-node', files: [firstSource, secondSource] },
+          inputs: { source: 'source-a' },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const run = (): Promise<Awaited<ReturnType<typeof executePlan>>> =>
+      executePlan(plan, {
+        registry,
+        editDir: editDirectory,
+        workDir: workDirectory,
+        cacheRootDir: join(editDirectory, 'cache-root'),
+        jobs: 1,
+        memoryBudgetMb: 1024,
+        rate: { num: 30, den: 1 },
+        log: silentLogger,
+        now: () => FIXED_NOW,
+        inputAssets: externalInputAssets,
+      });
+
+    await run();
+    expect(executions.count).toBe(1);
+    // Unchanged files: the cached result is reused.
+    await run();
+    expect(executions.count).toBe(1);
+    // Replace the second source at the same path: cache must miss.
+    await writeFile(secondSource, 'second take two', 'utf8');
+    await run();
+    expect(executions.count).toBe(2);
+  });
+
+  it('reuses a done node only when its cache key still matches, and never under noCache', async () => {
+    // Fix round, finding 3: state reuse with no cache-key comparison
+    // silently reused stale outputs after params changed, and
+    // `--no-cache` did not rerun done nodes. No content-store cache
+    // is configured here, so only the persisted state can satisfy a
+    // rerun — exactly the path that was unsafe.
+    const executions = { count: 0 };
+    const kind = fakeNodeKind(
+      'det-fake',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions },
+    );
+    const registry = new NodeKindRegistry([kind]);
+    const planForFlavour = (flavour: string) =>
+      buildPlan(
+        [
+          {
+            id: 'det-node',
+            kind: 'det-fake',
+            params: { nodeId: 'det-node', flavour },
+            inputs: { source: 'source-a' },
+          },
+        ],
+        registry,
+        { externalAssets: [externalSource] },
+      );
+    const runOptions = {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      runId: 'reuse-run',
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+    };
+
+    const firstOutcome = await executePlan(planForFlavour('one'), runOptions);
+    expect(firstOutcome.exitCode).toBe(0);
+    expect(executions.count).toBe(1);
+
+    // Same plan, same run id: the done node resumes without rerunning.
+    const resumedOutcome = await executePlan(planForFlavour('one'), runOptions);
+    expect(resumedOutcome.exitCode).toBe(0);
+    expect(executions.count).toBe(1);
+
+    // Changed params change the cache key, so the done record must
+    // not be reused.
+    const changedOutcome = await executePlan(planForFlavour('two'), runOptions);
+    expect(changedOutcome.exitCode).toBe(0);
+    expect(executions.count).toBe(2);
+
+    // `--no-cache` reruns done nodes even with a matching key.
+    const uncachedOutcome = await executePlan(planForFlavour('two'), {
+      ...runOptions,
+      noCache: true,
+    });
+    expect(uncachedOutcome.exitCode).toBe(0);
+    expect(executions.count).toBe(3);
+  });
+
+  it('replays a cached node findings on reuse and on a cache hit (P3.09 fix round, finding 1)', async () => {
+    // A node that finishes while adding an error finding (export QA
+    // failing its checks while still shipping its report) must fail
+    // every later run it satisfies: neither run-state reuse nor a
+    // content-store cache hit may turn the failure into silence.
+    const executions = { count: 0 };
+    const qaFinding = finding('CR-E3003', {
+      message: 'Export QA check failed.',
+      data: { check: 'loudness' },
+    });
+    const kind: NodeKind<unknown, Record<string, PortType>> = {
+      ...fakeNodeKind(
+        'qa-fake',
+        { source: 'video' },
+        { report: 'report' },
+        { memoryMb: 64 },
+        { executions, findingToAdd: qaFinding },
+      ),
+      deterministic: true,
+    };
+    const registry = new NodeKindRegistry([kind]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'qa-node',
+          kind: 'qa-fake',
+          params: { nodeId: 'qa-node' },
+          inputs: { source: 'source-a' },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const runOptions = {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      cacheRootDir: join(editDirectory, 'cache-root'),
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+    };
+
+    const firstOutcome = await executePlan(plan, runOptions);
+
+    expect(executions.count).toBe(1);
+    expect(firstOutcome.findings.map((item) => item.code)).toEqual(['CR-E3003']);
+    expect(firstOutcome.state.nodes['qa-node']?.findings?.map((item) => item.code)).toEqual([
+      'CR-E3003',
+    ]);
+
+    // Second run: the done record is reused from run state, the node
+    // does not execute again, and its finding still fails the run.
+    const reusedOutcome = await executePlan(plan, runOptions);
+    expect(executions.count).toBe(1);
+    // The second run in this edit folder also surfaces the stale
+    // run-lock takeover info (CR-I4301); the replayed QA failure is
+    // the finding that must survive, pinned exactly on the record.
+    expect(reusedOutcome.findings.map((item) => item.code)).toContain('CR-E3003');
+
+    // Third run under a fresh run id and work dir: no state to reuse,
+    // so the content-store cache hit must replay the stored finding.
+    const freshWorkDir = join(testDirectory, 'work-fresh');
+    await mkdir(freshWorkDir, { recursive: true });
+    const cachedOutcome = await executePlan(plan, {
+      ...runOptions,
+      runId: 'cache-hit-run',
+      workDir: freshWorkDir,
+    });
+    expect(executions.count).toBe(1);
+    expect(cachedOutcome.findings.map((item) => item.code)).toContain('CR-E3003');
+    expect(cachedOutcome.state.nodes['qa-node']?.findings?.map((item) => item.code)).toEqual([
+      'CR-E3003',
+    ]);
+  });
+
+  it('ignores run-state records for nodes outside a selected slice', async () => {
+    const executions = { count: 0 };
+    const kind = fakeNodeKind(
+      'slice-fake',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions },
+    );
+    const registry = new NodeKindRegistry([kind]);
+    const fullPlan = buildPlan(parallelSpecs(['slice-a', 'slice-b'], 'slice-fake'), registry, {
+      externalAssets: [externalSource],
+    });
+    const runOptions = {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      runId: 'slice-run',
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+    };
+    const fullOutcome = await executePlan(fullPlan, runOptions);
+    expect(fullOutcome.exitCode).toBe(0);
+    expect(executions.count).toBe(2);
+
+    const slicePlan = buildPlan(parallelSpecs(['slice-a'], 'slice-fake'), registry, {
+      externalAssets: [externalSource],
+    });
+    const sliceOutcome = await executePlan(slicePlan, runOptions);
+    expect(sliceOutcome.exitCode).toBe(0);
+    // The slice reuses slice-a's done record instead of refusing the
+    // run over slice-b's record, which the slice does not contain.
+    expect(executions.count).toBe(2);
+  });
+
+  it('preserves records outside the plan when preservePreviousRecords is set (finding 3)', async () => {
+    const executions = { count: 0 };
+    const kind = fakeNodeKind(
+      'preserve-fake',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions },
+    );
+    const registry = new NodeKindRegistry([kind]);
+    const fullPlan = buildPlan(parallelSpecs(['keep-a', 'keep-b'], 'preserve-fake'), registry, {
+      externalAssets: [externalSource],
+    });
+    const runOptions = {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      runId: 'preserve-run',
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+    };
+    const fullOutcome = await executePlan(fullPlan, runOptions);
+    expect(executions.count).toBe(2);
+
+    const slicePlan = buildPlan(parallelSpecs(['keep-a'], 'preserve-fake'), registry, {
+      externalAssets: [externalSource],
+    });
+    const sliceOutcome = await executePlan(slicePlan, {
+      ...runOptions,
+      previousState: fullOutcome.state,
+      preservePreviousRecords: true,
+    });
+    expect(sliceOutcome.exitCode).toBe(0);
+    // keep-a reused from the previous state; keep-b was never in the
+    // slice plan, yet its record survives in the outcome and on disk
+    // for a later resume instead of being erased by the slice.
+    expect(executions.count).toBe(2);
+    expect(sliceOutcome.state.nodes['keep-b']?.status).toBe('done');
+    const persisted = await loadRunState(editDirectory, 'preserve-run');
+    expect(persisted?.nodes['keep-b']?.status).toBe('done');
   });
 
   it('fails the run with CR-E4304 and marks the node failed when a node throws', async () => {
@@ -2657,5 +2960,296 @@ describe('R5b P1 executor regressions', () => {
     const reacquired = await locks.acquireRunLock(editDirectory, new AbortController().signal);
     await reacquired.release();
     expect(existsSync(lockPath)).toBe(true);
+  });
+});
+
+describe('codex review fixes (P3.09)', () => {
+  let testDirectory = '';
+  let editDirectory = '';
+  let workDirectory = '';
+
+  beforeEach(async () => {
+    testDirectory = await mkdtemp(join(tmpdir(), 'cutroom-executor-codex-'));
+    editDirectory = join(testDirectory, 'edit');
+    workDirectory = join(testDirectory, 'work');
+    await mkdir(editDirectory, { recursive: true });
+    await mkdir(workDirectory, { recursive: true });
+  });
+
+  afterEach(async () => {
+    await rm(testDirectory, { recursive: true, force: true });
+  });
+
+  it('keeps every filesystem operation inside the work directory for a traversal node id', async () => {
+    const sentinelDirectory = join(testDirectory, 'evil-node');
+    await mkdir(sentinelDirectory, { recursive: true });
+    await writeFile(join(sentinelDirectory, 'keep.txt'), 'keep me', 'utf8');
+    const executions = { count: 0 };
+    const kind = fakeNodeKind(
+      'evil-fake',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions },
+    );
+    const registry = new NodeKindRegistry([kind]);
+    const plan = buildPlan(
+      [
+        {
+          id: '../../evil-node',
+          kind: 'evil-fake',
+          params: { nodeId: '../../evil-node' },
+          inputs: { source: externalSource.key },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const outcome = await executePlan(plan, {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 },
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+      locks: new FileLocks({
+        heavyLockPath: join(testDirectory, 'heavy.lock'),
+        gpuLockPath: join(testDirectory, 'gpu.lock'),
+      }),
+    });
+    expect(executions.count).toBe(1);
+    expect(readFileSync(join(sentinelDirectory, 'keep.txt'), 'utf8')).toBe('keep me');
+    const publishedPaths = Object.values(outcome.assets)
+      .filter((asset) => asset.producedBy.node === '../../evil-node')
+      .map((asset) => asset.path);
+    for (const publishedPath of publishedPaths) {
+      expect(resolve(publishedPath).startsWith(`${resolve(workDirectory)}/`)).toBe(true);
+    }
+  });
+
+  it('reruns a resumed node whose published bytes no longer match the recorded hash', async () => {
+    const executions = { count: 0 };
+    const kind = fakeNodeKind(
+      'tamper-fake',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions },
+    );
+    const registry = new NodeKindRegistry([kind]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'tamper-node',
+          kind: 'tamper-fake',
+          params: { nodeId: 'tamper-node' },
+          inputs: { source: externalSource.key },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const locks = new FileLocks({
+      heavyLockPath: join(testDirectory, 'heavy.lock'),
+      gpuLockPath: join(testDirectory, 'gpu.lock'),
+    });
+    const options = {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 } as const,
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+      locks,
+    };
+    const first = await executePlan(plan, { ...options, runId: 'tamper-run' });
+    const publishedPath = first.assets['tamper-node:video']?.path ?? '';
+    expect(publishedPath).not.toBe('');
+    await writeFile(publishedPath, 'tampered bytes', 'utf8');
+    const second = await executePlan(plan, {
+      ...options,
+      runId: 'tamper-run',
+      previousState: first.state,
+    });
+    expect(executions.count).toBe(2);
+    expect(readFileSync(publishedPath, 'utf8')).toBe('tamper-fake-video');
+    expect(second.assets['tamper-node:video']?.sha256).toBe(
+      first.assets['tamper-node:video']?.sha256,
+    );
+  });
+
+  it('restores tampered published bytes from the content store on resume instead of rerunning', async () => {
+    const executions = { count: 0 };
+    const kind = fakeNodeKind(
+      'restore-fake',
+      { source: 'video' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions },
+    );
+    const registry = new NodeKindRegistry([kind]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'restore-node',
+          kind: 'restore-fake',
+          params: { nodeId: 'restore-node' },
+          inputs: { source: externalSource.key },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const locks = new FileLocks({
+      heavyLockPath: join(testDirectory, 'heavy.lock'),
+      gpuLockPath: join(testDirectory, 'gpu.lock'),
+    });
+    const options = {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 } as const,
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+      locks,
+      cacheRootDir: testDirectory,
+    };
+    const first = await executePlan(plan, { ...options, runId: 'restore-run' });
+    const publishedPath = first.assets['restore-node:video']?.path ?? '';
+    await writeFile(publishedPath, 'tampered bytes', 'utf8');
+    const second = await executePlan(plan, {
+      ...options,
+      runId: 'restore-run',
+      previousState: first.state,
+    });
+    expect(executions.count).toBe(1);
+    expect(readFileSync(publishedPath, 'utf8')).toBe('restore-fake-video');
+    expect(second.assets['restore-node:video']?.sha256).toBe(
+      first.assets['restore-node:video']?.sha256,
+    );
+  });
+
+  it('leaves a human gate waiting, completes it from a valid choices file, and keys reuse on the choices hash', async () => {
+    const choicesPath = join(testDirectory, 'choices.json');
+    const producerExecutions = { count: 0 };
+    const gateExecutions = { count: 0 };
+    const downstreamExecutions = { count: 0 };
+    const producerKind = fakeNodeKind(
+      'words-producer',
+      { source: 'video' },
+      { words: 'words' },
+      { memoryMb: 64 },
+      { executions: producerExecutions },
+    );
+    const gateKind: NodeKind<unknown, Record<string, PortType>> = {
+      ...fakeNodeKind(
+        'picks-fake',
+        { words: 'words' },
+        { words: 'words' },
+        { memoryMb: 64 },
+        { executions: gateExecutions },
+      ),
+      humanGate: true,
+    };
+    const downstreamKind = fakeNodeKind(
+      'downstream-fake',
+      { words: 'words' },
+      { video: 'video' },
+      { memoryMb: 64 },
+      { executions: downstreamExecutions },
+    );
+    const registry = new NodeKindRegistry([producerKind, gateKind, downstreamKind]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'producer',
+          kind: 'words-producer',
+          params: { nodeId: 'producer' },
+          inputs: { source: externalSource.key },
+        },
+        {
+          id: 'picks-node',
+          kind: 'picks-fake',
+          params: { nodeId: 'picks-node', choicesPath },
+          inputs: { words: outputAssetKey('producer', 'words') },
+        },
+        {
+          id: 'after-node',
+          kind: 'downstream-fake',
+          params: { nodeId: 'after-node' },
+          inputs: { words: outputAssetKey('picks-node', 'words') },
+        },
+      ],
+      registry,
+      { externalAssets: [externalSource] },
+    );
+    const locks = new FileLocks({
+      heavyLockPath: join(testDirectory, 'heavy.lock'),
+      gpuLockPath: join(testDirectory, 'gpu.lock'),
+    });
+    const baseOptions = {
+      registry,
+      editDir: editDirectory,
+      workDir: workDirectory,
+      jobs: 1,
+      memoryBudgetMb: 1024,
+      rate: { num: 30, den: 1 } as const,
+      log: silentLogger,
+      now: () => FIXED_NOW,
+      inputAssets: externalInputAssets,
+      locks,
+    };
+    const waiting = await executePlan(plan, { ...baseOptions, runId: 'gate-run' });
+    expect(waiting.exitCode).toBe(3);
+    expect(waiting.waitingNodeId).toBe('picks-node');
+    expect(downstreamExecutions.count).toBe(0);
+
+    const approvedWords = {
+      words: [
+        { text: 'hello', start: 0, end: 0.5 },
+        { text: 'world', start: 0.5, end: 1 },
+      ],
+    };
+    await writeFile(choicesPath, `${JSON.stringify(approvedWords)}\n`, 'utf8');
+    const completed = await executePlan(plan, {
+      ...baseOptions,
+      runId: 'gate-run',
+      previousState: waiting.state,
+    });
+    expect(completed.exitCode).toBe(0);
+    expect(gateExecutions.count).toBe(0);
+    expect(downstreamExecutions.count).toBe(1);
+    const gateWordsPath = completed.assets['picks-node:words']?.path ?? '';
+    expect(JSON.parse(readFileSync(gateWordsPath, 'utf8'))).toEqual(approvedWords);
+
+    const reused = await executePlan(plan, {
+      ...baseOptions,
+      runId: 'gate-run',
+      previousState: completed.state,
+    });
+    expect(reused.exitCode).toBe(0);
+    expect(downstreamExecutions.count).toBe(1);
+
+    await writeFile(
+      choicesPath,
+      `${JSON.stringify({ words: [{ text: 'changed', start: 0, end: 1 }] })}\n`,
+      'utf8',
+    );
+    const changed = await executePlan(plan, {
+      ...baseOptions,
+      runId: 'gate-run',
+      previousState: reused.state,
+    });
+    expect(changed.exitCode).toBe(0);
+    expect(downstreamExecutions.count).toBe(2);
   });
 });

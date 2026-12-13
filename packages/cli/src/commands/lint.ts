@@ -2,9 +2,11 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 
 import { CutroomError, compile, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import type { Finding, Location } from '@cutroom/core';
 import { EditSchema, PresetSchema, SegmentSchema, loadYamlWithSchema } from '@cutroom/schema';
-import type { Edit } from '@cutroom/schema';
+import type { Edit, YamlSourceLocation } from '@cutroom/schema';
+import { lintPersianText } from '@cutroom/text';
+import type { HighlightSpan } from '@cutroom/text';
 import { z } from 'zod';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
@@ -23,6 +25,104 @@ import type { LoadedWorkspace } from './preset.js';
 const PATH_NOT_FOUND_CODE = 'CR-E8002';
 /** Finding code for a file lint cannot classify. */
 const INVALID_VALUE_CODE = 'CR-E1104';
+/** Compile finding code for an install fonts folder without fonts. */
+const INSTALL_FONTS_MISSING_CODE = 'CR-E4601';
+
+/** Font file extensions libass can resolve from the install fonts folder. */
+const FONT_FILE_PATTERN = /\.(ttf|otf|ttc|woff2?)$/i;
+
+/**
+ * Checks the install fonts folder for a libass burn: a missing setup
+ * (fonts arrive via `setup.sh`, git only carries `.gitkeep`) must
+ * refuse here instead of letting libass silently substitute a system
+ * font for the pinned Vazirmatn (task P3.08 review round 2, finding
+ * 7; constitution C3/C8). Shared by `lint` and `plan`, which both
+ * pass `assets/fonts` into the compiler.
+ *
+ * @param fontsDir - Absolute install fonts folder to inspect.
+ * @returns The refusal finding, or undefined when a font file exists.
+ */
+export function installFontsFinding(fontsDir: string): Finding | undefined {
+  let entries: string[] = [];
+  try {
+    entries = readdirSync(fontsDir);
+  } catch {
+    entries = [];
+  }
+  if (entries.some((entry) => FONT_FILE_PATTERN.test(entry))) {
+    return undefined;
+  }
+  return finding(INSTALL_FONTS_MISSING_CODE, {
+    message: `The install fonts folder holds no font files: ${fontsDir}.`,
+    hint: 'Run bash setup.sh in the Cutroom checkout to fetch the pinned caption fonts into assets/fonts, then lint or plan again.',
+    location: { file: fontsDir },
+    data: { fontsDir, reason: 'fonts-dir-empty' },
+  });
+}
+
+/**
+ * Locates the `edit.yaml` a command target names: the file itself, or
+ * the `edit.yaml` at the root of an edit folder. Shared by run, plan,
+ * render and stills (fix round, finding 14) so the target rule and its
+ * wording live in one place, parameterized only by the verb phrase.
+ *
+ * @param targetPath - Absolute target path.
+ * @param verbPhrase - Verb phrase for the refusal message, such as
+ *   `run`, `plan`, `render` or `capture stills from`.
+ * @returns The absolute edit file and folder, or the findings.
+ */
+export function locateEditTarget(
+  targetPath: string,
+  verbPhrase: string,
+): { ok: true; editFile: string; editDir: string } | { ok: false; findings: Finding[] } {
+  let targetStat: ReturnType<typeof statSync>;
+  try {
+    targetStat = statSync(targetPath);
+  } catch {
+    return {
+      ok: false,
+      findings: [
+        finding(PATH_NOT_FOUND_CODE, {
+          message: `No edit.yaml found in ${targetPath}.`,
+          hint: 'Pass an edit folder containing edit.yaml, or the edit.yaml file itself.',
+          location: { file: targetPath },
+          data: { path: targetPath },
+        }),
+      ],
+    };
+  }
+  if (targetStat.isFile()) {
+    if (basename(targetPath) === 'edit.yaml') {
+      return { ok: true, editFile: targetPath, editDir: dirname(targetPath) };
+    }
+    return {
+      ok: false,
+      findings: [
+        finding(INVALID_VALUE_CODE, {
+          message: `Cannot ${verbPhrase} ${basename(targetPath)}: it is not an edit.yaml.`,
+          hint: 'Pass an edit folder containing edit.yaml, or the edit.yaml file itself.',
+          location: { file: targetPath },
+          data: { path: targetPath },
+        }),
+      ],
+    };
+  }
+  const editFile = join(targetPath, 'edit.yaml');
+  if (!existsSync(editFile)) {
+    return {
+      ok: false,
+      findings: [
+        finding(PATH_NOT_FOUND_CODE, {
+          message: `No edit.yaml found in ${targetPath}.`,
+          hint: 'Pass an edit folder containing edit.yaml, or the edit.yaml file itself.',
+          location: { file: targetPath },
+          data: { path: targetPath },
+        }),
+      ],
+    };
+  }
+  return { ok: true, editFile, editDir: targetPath };
+}
 
 /** Script files hold one spoken line per entry. */
 const ScriptLinesSchema = z.array(z.string());
@@ -35,7 +135,15 @@ const SegmentsFileSchema = z.array(SegmentSchema);
  * the compile-ready edit, or every finding that stopped the load.
  */
 export type EditLoad =
-  | { ok: true; edit: Edit; editFile: string; editDir: string; segmentsFile?: string }
+  | {
+      ok: true;
+      edit: Edit;
+      editFile: string;
+      editDir: string;
+      segmentsFile?: string;
+      /** Edit-file value positions by key path, for caption lint lines. */
+      locations: Readonly<Record<string, YamlSourceLocation>>;
+    }
   | { ok: false; findings: Finding[]; editFile: string; editDir: string; segmentsFile?: string };
 
 /**
@@ -67,7 +175,7 @@ export function loadEditWithSegments(
   }
   const edit = loaded.data;
   if (typeof edit.segments !== 'string') {
-    return { ok: true, edit, editFile, editDir };
+    return { ok: true, edit, editFile, editDir, locations: loaded.locations };
   }
   const segmentsFile = resolve(editDir, edit.segments);
   if (!existsSync(segmentsFile)) {
@@ -110,6 +218,7 @@ export function loadEditWithSegments(
     editFile,
     editDir,
     segmentsFile,
+    locations: loaded.locations,
   };
 }
 
@@ -170,7 +279,32 @@ function walkFiles(dir: string, excludedDirs: ReadonlySet<string>): string[] {
 }
 
 /**
- * Validates one `script.yaml` (a list of spoken lines) into the lint state.
+ * Builds the location `lintPersianText` reports authored caption text
+ * at: its file, its YAML line when the loader recorded one, and the key
+ * path of the exact value inside that file.
+ *
+ * @param file - File the text lives in.
+ * @param keyPath - Key path of the text value in that file.
+ * @param source - Loader-recorded value position, when known.
+ * @returns The base location for Persian lint findings.
+ */
+function persianTextLocation(
+  file: string,
+  keyPath: string,
+  source: YamlSourceLocation | undefined,
+): Location {
+  return {
+    file,
+    keyPath,
+    ...(source === undefined ? {} : { line: source.line, column: source.column }),
+  };
+}
+
+/**
+ * Validates one `script.yaml` (a list of spoken lines) into the lint
+ * state and lints every authored line as caption text, so an em dash
+ * or a thousands separator in a spoken line fails lint at its own line
+ * instead of reaching a renderer.
  *
  * @param scriptFile - Absolute script path.
  * @param context - Run context (environment for the loader).
@@ -190,6 +324,61 @@ function lintScriptFile(scriptFile: string, context: CommandContext, state: Lint
   });
   if (!loaded.ok) {
     state.findings.push(...toCoreFindings(loaded.findings));
+    return;
+  }
+  for (const [lineIndex, lineText] of loaded.data.entries()) {
+    const keyPath = `[${String(lineIndex)}]`;
+    state.findings.push(
+      ...lintPersianText(lineText, {
+        location: persianTextLocation(scriptFile, keyPath, loaded.locations[keyPath]),
+      }),
+    );
+  }
+}
+
+/**
+ * Lints the authored caption text of one edit's `captions.overrides`:
+ * every replacement group text is Persian-linted at its own key path
+ * and file line, with its highlight phrases resolved to spans so the
+ * Latin-run split warning fires too. A phrase missing from its group
+ * text contributes no span here; chunking validation owns that error.
+ *
+ * @param edit - Loaded edit whose overrides are linted.
+ * @param editFile - Absolute `edit.yaml` path for finding locations.
+ * @param locations - Edit-file value positions by key path.
+ * @param state - Accumulator to fill.
+ */
+function lintCaptionOverrides(
+  edit: Edit,
+  editFile: string,
+  locations: Readonly<Record<string, YamlSourceLocation>>,
+  state: LintState,
+): void {
+  const overrides = edit.captions?.overrides;
+  if (overrides === undefined) {
+    return;
+  }
+  for (const [segmentId, groups] of Object.entries(overrides)) {
+    for (const [groupIndex, group] of groups.entries()) {
+      const text = group[1];
+      const highlights: HighlightSpan[] = [];
+      const searchFromByPhrase = new Map<string, number>();
+      for (const [phrase, tone] of Object.entries(group[2]?.highlight ?? {})) {
+        const searchFrom = searchFromByPhrase.get(phrase) ?? 0;
+        const start = text.indexOf(phrase, searchFrom);
+        if (start >= 0) {
+          highlights.push({ start, end: start + phrase.length, tone });
+          searchFromByPhrase.set(phrase, start + phrase.length);
+        }
+      }
+      const keyPath = `captions.overrides.${segmentId}[${String(groupIndex)}][1]`;
+      state.findings.push(
+        ...lintPersianText(text, {
+          highlights,
+          location: persianTextLocation(editFile, keyPath, locations[keyPath]),
+        }),
+      );
+    }
   }
 }
 
@@ -307,9 +496,10 @@ function presetNameBelow(presetFile: string, presetsDir: string): string | undef
 
 /**
  * Lints one edit file end to end: schema (with external segments merged),
- * its script reference, its preset resolution, and a compile pass so
- * semantic problems (unknown sources, broken anchors) surface at lint
- * time instead of at run time.
+ * its script reference and authored caption overrides (Persian text
+ * rules), its preset resolution, and a compile pass so semantic
+ * problems (unknown sources, broken anchors) surface at lint time
+ * instead of at run time.
  *
  * @param editFile - Absolute `edit.yaml` path.
  * @param context - Run context.
@@ -341,6 +531,9 @@ function lintEditFile(editFile: string, context: CommandContext, state: LintStat
       lintScriptFile(scriptFile, context, state);
     }
   }
+  // Authored caption overrides are linted before preset resolution so a
+  // missing preset never hides a Persian problem in the override text.
+  lintCaptionOverrides(edit, loaded.editFile, loaded.locations, state);
   const explicitDir =
     context.workspaceDir === undefined ? undefined : resolve(context.cwd, context.workspaceDir);
   const resolution = resolveNamedPreset(edit.preset, {
@@ -356,9 +549,24 @@ function lintEditFile(editFile: string, context: CommandContext, state: LintStat
     return;
   }
   const workspaceLoad = findWorkspace(editDir, explicitDir, context.env);
+  // A libass preset burns with the install fonts; an unfetched
+  // assets/fonts must refuse here instead of passing blindly into a
+  // silent system-font fallback (finding 7, round 2).
+  const fontsDir = join(context.repoRoot, 'assets', 'fonts');
+  if (resolution.resolved.value.captions?.engine === 'libass') {
+    const fontsFinding = installFontsFinding(fontsDir);
+    if (fontsFinding !== undefined) {
+      state.findings.push(fontsFinding);
+      return;
+    }
+  }
   try {
     compile(edit, resolution.resolved, {
       editDir,
+      // The install fonts folder (task P3.08 review, finding 4): a
+      // libass preset needs it to compile at all, and lint runs from
+      // the install checkout, so the folder is repoRoot/assets/fonts.
+      fontsDir,
       ...(workspaceLoad.ok ? { workspace: { paths: workspaceLoad.workspace.data.paths } } : {}),
     });
   } catch (error) {

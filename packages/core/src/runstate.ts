@@ -3,7 +3,8 @@ import { dirname, join, resolve } from 'node:path';
 
 import { z } from 'zod';
 
-import { CutroomError, finding } from './findings.js';
+import { CutroomError, FindingSchema, finding, parsedFindingToFinding } from './findings.js';
+import type { Finding } from './findings.js';
 
 /**
  * One node's lifecycle status (architecture section 8): `pending` (not
@@ -34,6 +35,14 @@ export interface NodeRunRecord {
   outputPaths?: Record<string, string>;
   /** Byte size of each output port's file, when the node finished. */
   outputBytes?: Record<string, number>;
+  /**
+   * Findings the node raised while it ran, when it finished. Persisted so
+   * a reused or cached node replays the same findings on the next run: a
+   * node that finished with error findings (export QA failing its checks
+   * while still shipping its report) must not turn silent on rerun just
+   * because its outputs came from the cache (fix round, finding 1).
+   */
+  findings?: Finding[];
 }
 
 /**
@@ -71,6 +80,7 @@ const NodeRunRecordSchema = z.strictObject({
   outputHashes: z.record(z.string().min(1), z.string().min(1)).optional(),
   outputPaths: z.record(z.string().min(1), z.string().min(1)).optional(),
   outputBytes: z.record(z.string().min(1), z.number().int().nonnegative()).optional(),
+  findings: z.array(FindingSchema).optional(),
 });
 
 /**
@@ -153,6 +163,9 @@ function cloneNodeRunRecord(parsedRecord: z.infer<typeof NodeRunRecordSchema>): 
     ...(parsedRecord.outputBytes === undefined
       ? {}
       : { outputBytes: { ...parsedRecord.outputBytes } }),
+    ...(parsedRecord.findings === undefined
+      ? {}
+      : { findings: parsedRecord.findings.map((item) => parsedFindingToFinding(item)) }),
   };
 }
 

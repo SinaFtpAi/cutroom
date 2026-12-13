@@ -12,6 +12,8 @@ import {
   LocationSchema,
   finding,
   notImplemented,
+  parsedFindingToFinding,
+  stripUndefinedValues,
 } from '../src/index.js';
 import type { Frame } from '../src/index.js';
 
@@ -62,22 +64,34 @@ const expectedRegisteredCodes = [
 ] as const;
 
 /**
+ * Collects every source file with one extension under a directory,
+ * recursively.
+ *
+ * @param directory - Directory to walk.
+ * @param extension - File suffix to collect, such as `.ts` or `.py`.
+ * @returns Sorted absolute paths of the matching files below it.
+ */
+function collectSourceFiles(directory: string, extension: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const entryPath = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectSourceFiles(entryPath, extension));
+    } else if (entry.isFile() && entry.name.endsWith(extension)) {
+      files.push(entryPath);
+    }
+  }
+  return files.sort();
+}
+
+/**
  * Collects every TypeScript file under one directory, recursively.
  *
  * @param directory - Directory to walk.
  * @returns Sorted absolute paths of the `.ts` files below it.
  */
 function collectTypeScriptFiles(directory: string): string[] {
-  const files: string[] = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const entryPath = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...collectTypeScriptFiles(entryPath));
-    } else if (entry.isFile() && entry.name.endsWith('.ts')) {
-      files.push(entryPath);
-    }
-  }
-  return files.sort();
+  return collectSourceFiles(directory, '.ts');
 }
 
 /**
@@ -103,14 +117,44 @@ function packageSourceFiles(): string[] {
 }
 
 /**
- * Scans every package source file for finding-code literals.
+ * Collects the Python source files whose emitted finding codes the
+ * registry must cover (fix round, finding 9): every tool's `src/`
+ * tree plus the shared bridge package, test folders excluded (they
+ * legitimately carry fake codes such as `CR-I0001`).
+ *
+ * @returns Sorted absolute paths of all Python package sources.
+ */
+function pythonSourceFiles(): string[] {
+  const files: string[] = [];
+  const toolsDirectory = join(repoRoot, 'py', 'tools');
+  for (const entry of readdirSync(toolsDirectory, { withFileTypes: true })) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    const sourceDirectory = join(toolsDirectory, entry.name, 'src');
+    if (existsSync(sourceDirectory)) {
+      files.push(...collectSourceFiles(sourceDirectory, '.py'));
+    }
+  }
+  const bridgeSourceDirectory = join(repoRoot, 'py', 'cutroom_py', 'src');
+  if (existsSync(bridgeSourceDirectory)) {
+    files.push(...collectSourceFiles(bridgeSourceDirectory, '.py'));
+  }
+  return files.sort();
+}
+
+/**
+ * Scans every TypeScript and Python package source file for
+ * finding-code literals, so a code a Python tool emits over the
+ * bridge must be registered and documented exactly like a
+ * TypeScript one.
  *
  * @returns The distinct `CR-E####`, `CR-W####` and `CR-I####` codes used.
  */
 function scannedFindingCodes(): Set<string> {
   const codePattern = /CR-[EWI]\d{4}/g;
   const codes = new Set<string>();
-  for (const file of packageSourceFiles()) {
+  for (const file of [...packageSourceFiles(), ...pythonSourceFiles()]) {
     for (const match of readFileSync(file, 'utf8').matchAll(codePattern)) {
       codes.add(match[0]);
     }
@@ -395,5 +439,101 @@ describe('FindingSchema and LocationSchema', () => {
     for (const badLocation of badLocations) {
       expect(LocationSchema.safeParse(badLocation).success).toBe(false);
     }
+  });
+});
+
+describe('parsedFindingToFinding and stripUndefinedValues (round 3, finding 7)', () => {
+  it('strips undefined fields generically instead of copying each Location field', () => {
+    // The parsed location carries every absent optional as present-but-
+    // undefined; conversion must drop those keys without naming fields,
+    // so a future Location field survives untouched.
+    const parsed = FindingSchema.parse({
+      code: 'CR-E1101',
+      severity: 'error',
+      message: 'Something is off.',
+      hint: 'Fix it.',
+      location: { file: 'edit.yaml', frame: 90 },
+    });
+    const converted = parsedFindingToFinding(parsed);
+    expect(converted.location).toEqual({ file: 'edit.yaml', frame: 90 });
+    expect(converted.location).not.toHaveProperty('line');
+    expect(converted).not.toHaveProperty('docs');
+    expect(converted).not.toHaveProperty('data');
+  });
+
+  it('keeps every set location and data field', () => {
+    const parsed = FindingSchema.parse({
+      code: 'CR-E1101',
+      severity: 'error',
+      message: 'Something is off.',
+      hint: 'Fix it.',
+      location: { node: 'punch', seconds: 1.5 },
+      docs: 'docs/findings/CR-E1101.md',
+      data: { nested: { present: true } },
+    });
+    const converted = parsedFindingToFinding(parsed);
+    expect(converted.location).toEqual({ node: 'punch', seconds: 1.5 });
+    expect(converted.docs).toBe('docs/findings/CR-E1101.md');
+    expect(converted.data).toEqual({ nested: { present: true } });
+  });
+
+  it('strips undefined values recursively through objects and arrays', () => {
+    expect(
+      stripUndefinedValues({ keep: 1, drop: undefined, list: [{ drop: undefined, keep: 2 }, 3] }),
+    ).toEqual({ keep: 1, list: [{ keep: 2 }, 3] });
+    expect(stripUndefinedValues('text')).toBe('text');
+    expect(stripUndefinedValues(0)).toBe(0);
+    expect(stripUndefinedValues(undefined)).toBeUndefined();
+    expect(stripUndefinedValues(null)).toBeNull();
+  });
+
+  it('passes non-plain objects through unchanged instead of rebuilding them (round 4, finding 4)', () => {
+    // A Date or class instance rebuilt key by key loses its prototype
+    // and methods; only plain objects and arrays are walked, every
+    // other value keeps its identity so parsed data stays as parsed.
+    class Marker {
+      constructor(readonly at: Date) {}
+    }
+    const when = new Date('2026-12-11T00:00:00.000Z');
+    const marker = new Marker(when);
+    const cleaned = stripUndefinedValues({
+      marker,
+      drop: undefined,
+      list: [marker, when],
+    }) as { marker: Marker; list: [Marker, Date] };
+    expect(cleaned.marker).toBe(marker);
+    expect(cleaned.list[0]).toBe(marker);
+    expect(cleaned.list[1]).toBe(when);
+    expect(cleaned).not.toHaveProperty('drop');
+  });
+
+  it('does not loop on a cyclic plain object (round 4, finding 4)', () => {
+    // Parsed JSON can never cycle, but the exported helper must not
+    // hang if a future caller hands it one: the cyclic branch passes
+    // through and every other field is still cleaned.
+    const cyclic: Record<string, unknown> = { keep: 1, drop: undefined };
+    cyclic.self = cyclic;
+    const cleaned = stripUndefinedValues(cyclic) as Record<string, unknown>;
+    expect(cleaned.keep).toBe(1);
+    expect(cleaned).not.toHaveProperty('drop');
+    // The cyclic branch passes through with identity intact: an
+    // implementation that truncated the cycle to an empty object (or
+    // dropped it) would still satisfy the two assertions above.
+    expect(cleaned.self).toBe(cyclic);
+  });
+
+  it('keeps a parsed __proto__ entry as an own property without touching the prototype', () => {
+    // Parsed JSON can carry an own `__proto__` key. Key assignment
+    // would invoke the Object.prototype setter instead of creating
+    // that own property, dropping the entry and replacing the rebuilt
+    // object's prototype, so the rebuild must create data properties.
+    const parsed: unknown = JSON.parse('{"__proto__":{"polluted":true},"keep":1,"nil":null}');
+    const cleaned = stripUndefinedValues(parsed) as Record<string, unknown>;
+    expect(Object.hasOwn(cleaned, '__proto__')).toBe(true);
+    expect(cleaned.__proto__).toEqual({ polluted: true });
+    expect(cleaned.keep).toBe(1);
+    expect(cleaned.nil).toBeNull();
+    expect(Object.getPrototypeOf(cleaned)).toBe(Object.prototype);
+    expect(Object.prototype).not.toHaveProperty('polluted');
   });
 });

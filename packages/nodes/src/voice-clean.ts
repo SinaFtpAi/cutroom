@@ -13,7 +13,11 @@ import {
 } from '@cutroom/core';
 import { z } from 'zod';
 
-import { forwardBridgeLog, throwToolFailure } from './internal/bridge-helpers.js';
+import {
+  forwardBridgeLog,
+  privateBridgeOutDir,
+  throwToolFailure,
+} from './internal/bridge-helpers.js';
 import { hashFileSha256 } from './internal/media-helpers.js';
 
 /**
@@ -151,7 +155,9 @@ export async function runAudioBridgeOperation(options: AudioBridgeRunOptions): P
     operation: options.operation,
     params: options.params,
     inputs: { audio: options.input.path },
-    outDir: options.outDir,
+    // Private under tmpDir: the executor publishes only outputs from
+    // inside tmpDir, so the shared work folder is never the outDir.
+    outDir: await privateBridgeOutDir(options.tmpDir),
     tmpDir: options.tmpDir,
     signal: options.signal,
     memoryMb: options.memoryMb,

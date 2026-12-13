@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import {
   redactSecretValues,
   sanitizeToolDetail,
@@ -15,6 +17,21 @@ import type { Asset, Finding, Logger, PortType } from '@cutroom/core';
  * `voice-clean`), keeping log forwarding, `CR-E2001` error wrapping, tool
  * failure handling, and JSON asset stamping in one place.
  */
+
+/**
+ * Creates and returns the private output folder one bridge call
+ * writes into: under the node's own `tmpDir`, never the shared work
+ * folder (`ctx.outDir`), because the executor publishes only outputs
+ * returned from inside `tmpDir` and rejects anything else.
+ *
+ * @param tmpDir - The node execution's private temporary folder.
+ * @returns The created bridge output folder path.
+ */
+export async function privateBridgeOutDir(tmpDir: string): Promise<string> {
+  const bridgeOutDir = join(tmpDir, 'bridge-out');
+  await mkdir(bridgeOutDir, { recursive: true });
+  return bridgeOutDir;
+}
 
 /**
  * Builds a `CR-E2001` CutroomError for a bridge wiring or output failure.

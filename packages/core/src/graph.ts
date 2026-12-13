@@ -104,6 +104,14 @@ export interface NodeKind<P, O extends Record<string, PortType>> {
   };
   /** False means the output hash is recorded and never reused across runs. */
   deterministic: boolean;
+  /**
+   * Files the params name directly, whose content hashes join every
+   * cache key for this kind (see {@link CacheKeyInput.paramFiles}).
+   * Pure and synchronous: it only reads the params shape; the
+   * executor hashes the returned paths. Omit for kinds whose inputs
+   * are all wired assets.
+   */
+  paramFilePaths?: ((params: unknown) => string[]) | undefined;
   /** True means the run stops here until the gate's file exists. */
   humanGate?: boolean;
   /**
@@ -156,6 +164,14 @@ export interface CacheKeyInput {
    * 2). Absent means the key predates rate-aware keys.
    */
   rate?: Rate;
+  /**
+   * Content hashes of files the params name directly (a cut-plan
+   * `sourcePath`, a libass `fontsDir` font): replacing such a file at
+   * the same path changes the key even though the path string in
+   * params is identical (findings 1 and 9). Absent or empty keeps
+   * the plain key.
+   */
+  paramFiles?: { path: string; sha256: string }[] | undefined;
 }
 
 /**
@@ -256,6 +272,38 @@ export interface BuildPlanOptions {
  */
 export function outputAssetKey(nodeId: string, outputPort: string): string {
   return `${nodeId}:${outputPort}`;
+}
+
+/**
+ * Encodes one name (a node id, port name or source id) into a single
+ * filesystem-safe path segment. ASCII letters, digits and `-` pass
+ * through; every other UTF-8 byte becomes `_` plus two lowercase hex
+ * digits, so `_` itself is escaped (`_5f`) and the encoding stays
+ * injective: two different names never encode to the same segment,
+ * and no encoded segment can be `.`, `..` or contain a separator.
+ * The compiler applies it to source ids when it builds node ids, and
+ * the executor applies it again to every segment it turns into a
+ * path, so a hand-built plan with a hostile node id still cannot
+ * escape the work directory.
+ *
+ * @param name - Name to encode.
+ * @returns One safe path segment (never empty).
+ */
+export function safeFilesystemName(name: string): string {
+  if (name === '') {
+    return '_';
+  }
+  let encodedName = '';
+  for (const byte of new TextEncoder().encode(name)) {
+    const byteCharacter = String.fromCharCode(byte);
+    const passesThrough =
+      (byte >= 0x41 && byte <= 0x5a) ||
+      (byte >= 0x61 && byte <= 0x7a) ||
+      (byte >= 0x30 && byte <= 0x39) ||
+      byteCharacter === '-';
+    encodedName += passesThrough ? byteCharacter : `_${byte.toString(16).padStart(2, '0')}`;
+  }
+  return encodedName;
 }
 
 /**
@@ -1027,6 +1075,11 @@ export interface NodeCacheSnapshot {
   tools: Record<string, string>;
   /** Execution frame rate the previous run used, when recorded. */
   rate?: Rate;
+  /**
+   * Content hash per param-referenced file path the previous run
+   * used; absent for kinds (or runs) that declare none.
+   */
+  paramFileHashes?: Record<string, string> | undefined;
 }
 
 /**
@@ -1045,6 +1098,7 @@ export type PlanExplanationReason =
   | { kind: 'extra-inputs-changed' }
   | { kind: 'tools-changed'; changedToolNames: string[] }
   | { kind: 'rate-changed'; previousRate: Rate; currentRate: Rate }
+  | { kind: 'param-files-changed'; paramPaths: string[] }
   | { kind: 'ancestor-will-run'; ancestorNodeIds: string[] }
   | { kind: 'unchanged'; cacheKey: string };
 
@@ -1090,6 +1144,12 @@ export interface ExplainPlanOptions {
    * reported as changed on its own.
    */
   currentInputHashes?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /**
+   * Current content hash per node id and param-referenced file path
+   * (see {@link NodeKind.paramFilePaths}). A path absent here is
+   * unknown until hashed and is never reported as changed on its own.
+   */
+  currentParamFileHashes?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /**
    * Current tool versions, compared with each snapshot's tools. When
    * omitted, tool comparison is skipped.
@@ -1196,6 +1256,9 @@ function reasonClause(reason: PlanExplanationReason): string {
         `to ${String(reason.currentRate.num)}/${String(reason.currentRate.den)}`
       );
     }
+    case 'param-files-changed': {
+      return `param file hashes changed (${reason.paramPaths.join(', ')})`;
+    }
     case 'ancestor-will-run': {
       return (
         `ancestor${reason.ancestorNodeIds.length === 1 ? '' : 's'} ` +
@@ -1256,6 +1319,15 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
     }
     const previousSnapshot = options.previous?.[nodeId];
     const currentHashes = options.currentInputHashes?.[nodeId] ?? {};
+    // Param-referenced files hash in extractor order (deduped, empty
+    // paths dropped, matching the executor), so an unchanged node
+    // reproduces its previous key exactly.
+    const paramPaths = [
+      ...new Set(
+        (kindDefinition.paramFilePaths?.(spec.params) ?? []).filter((entry) => entry !== ''),
+      ),
+    ];
+    const currentParamHashes = options.currentParamFileHashes?.[nodeId] ?? {};
     if (previousSnapshot === undefined) {
       reasons.push({ kind: 'no-previous-result' });
     } else {
@@ -1327,6 +1399,15 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
           reasons.push({ kind: 'rate-changed', previousRate, currentRate });
         }
       }
+      const previousParamHashes = previousSnapshot.paramFileHashes ?? {};
+      const changedParamPaths = paramPaths.filter(
+        (paramPath) =>
+          currentParamHashes[paramPath] !== undefined &&
+          currentParamHashes[paramPath] !== previousParamHashes[paramPath],
+      );
+      if (changedParamPaths.length > 0) {
+        reasons.push({ kind: 'param-files-changed', paramPaths: changedParamPaths });
+      }
     }
     const willRunAncestorIds = requiredAdjacencyList(predecessorsByNode, nodeId).filter(
       (predecessorNodeId) => decisionByNodeId.get(predecessorNodeId) === 'will-run',
@@ -1353,16 +1434,28 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
     // Extra hashes join after the port hashes, matching the executor.
     const extraInputHashList = options.extraCacheInputHashes?.[nodeId] ?? [];
     const keyRate = options.rate ?? previousSnapshot?.rate;
-    const computedCacheKey = allInputHashesKnown
-      ? cacheKey({
-          kind: spec.kind,
-          kindVersion: kindDefinition.version,
-          params: spec.params,
-          inputs: [...currentInputHashList, ...extraInputHashList],
-          tools: options.tools ?? previousSnapshot?.tools ?? {},
-          ...(keyRate === undefined ? {} : { rate: keyRate }),
-        })
-      : undefined;
+    const allParamFileHashesKnown = paramPaths.every(
+      (paramPath) => currentParamHashes[paramPath] !== undefined,
+    );
+    const computedCacheKey =
+      allInputHashesKnown && (paramPaths.length === 0 || allParamFileHashesKnown)
+        ? cacheKey({
+            kind: spec.kind,
+            kindVersion: kindDefinition.version,
+            params: spec.params,
+            inputs: [...currentInputHashList, ...extraInputHashList],
+            tools: options.tools ?? previousSnapshot?.tools ?? {},
+            ...(keyRate === undefined ? {} : { rate: keyRate }),
+            ...(paramPaths.length === 0
+              ? {}
+              : {
+                  paramFiles: paramPaths.map((paramPath) => ({
+                    path: paramPath,
+                    sha256: currentParamHashes[paramPath] ?? '',
+                  })),
+                }),
+          })
+        : undefined;
 
     const decision: PlanNodeExplanation['decision'] = reasons.length > 0 ? 'will-run' : 'cached';
     let nodeCacheKey: string;

@@ -28,6 +28,7 @@ resolution-markers = [
 members = [
     "align",
     "cutroom-echo",
+    "cutroom-export-qa",
     "cutroom-py",
     "cutroom-workspace",
     "depth",
@@ -894,6 +895,17 @@ nvtx = [
 name = "cutroom-echo"
 version = "0.1.0"
 source = { editable = "tools/echo" }
+dependencies = [
+    { name = "cutroom-py" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "cutroom-py", editable = "cutroom_py" }]
+
+[[package]]
+name = "cutroom-export-qa"
+version = "0.1.0"
+source = { editable = "tools/export-qa" }
 dependencies = [
     { name = "cutroom-py" },
 ]

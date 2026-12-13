@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { FINDING_CODE_RANGES, FINDINGS } from './findings/registry.js';
+import { isPlainRecord } from './plain-record.js';
 import type { Frame } from './time.js';
 
 export { FINDING_CODE_RANGES, FINDINGS };
@@ -190,3 +191,83 @@ export const FindingSchema = z.strictObject({
   docs: z.string().min(1).optional(),
   data: z.record(z.string(), z.unknown()).optional(),
 });
+
+/**
+ * Recursive worker for {@link stripUndefinedValues}: walks plain
+ * objects and arrays, passing every other value (and any branch that
+ * cycles back to an ancestor) through unchanged instead of looping.
+ *
+ * @param value - Parsed value to clean.
+ * @param ancestors - Objects and arrays on the current walk path.
+ * @returns The value with every undefined object entry removed.
+ */
+function stripUndefinedValuesInner(value: unknown, ancestors: Set<object>): unknown {
+  if (Array.isArray(value)) {
+    if (ancestors.has(value)) {
+      return value;
+    }
+    ancestors.add(value);
+    const cleaned = value.map((item) => stripUndefinedValuesInner(item, ancestors));
+    ancestors.delete(value);
+    return cleaned;
+  }
+  if (isPlainRecord(value)) {
+    if (ancestors.has(value)) {
+      return value;
+    }
+    ancestors.add(value);
+    // Build with Object.fromEntries, never key assignment: parsed JSON
+    // can carry an own `__proto__` entry, and `cleaned[key] = ...`
+    // would invoke the Object.prototype setter instead of creating
+    // that own property, silently dropping the entry and replacing
+    // the rebuilt object's prototype. fromEntries uses each key as a
+    // plain data property, so `__proto__` stays an own entry on an
+    // object whose prototype is still Object.prototype.
+    const entries: [string, unknown][] = [];
+    for (const [key, entryValue] of Object.entries(value)) {
+      if (entryValue !== undefined) {
+        entries.push([key, stripUndefinedValuesInner(entryValue, ancestors)]);
+      }
+    }
+    ancestors.delete(value);
+    return Object.fromEntries(entries);
+  }
+  return value;
+}
+
+/**
+ * Strips `undefined` object values recursively, so a boundary-parsed
+ * shape whose absent optionals read as present-but-undefined (the way
+ * zod spells them) becomes a plain value carrying only the fields that
+ * were actually set. Arrays keep their order and length; primitives,
+ * `null`, `undefined` itself and every non-plain object (a `Date`, a
+ * class instance) pass through unchanged with their identity intact,
+ * because rebuilding those key by key would mangle them, and a branch
+ * cycling back to an ancestor stops the walk instead of looping
+ * (round 4, finding 4). Generic on purpose: a future optional field
+ * is stripped without this helper having to name it (round 3,
+ * finding 7).
+ *
+ * @param value - Parsed value to clean.
+ * @returns The value with every undefined object entry removed.
+ */
+export function stripUndefinedValues(value: unknown): unknown {
+  return stripUndefinedValuesInner(value, new Set<object>());
+}
+
+/**
+ * Converts one finding parsed through {@link FindingSchema} back to a
+ * {@link Finding} the rest of the engine carries. Zod's output spells
+ * every absent optional field as present-but-undefined, which the
+ * strict optional types on {@link Finding} reject, so the parsed shape
+ * goes through {@link stripUndefinedValues}, which drops those fields
+ * generically instead of copying each one by name. The cast is sound
+ * for this caller only: the input is a zod-parsed JSON shape, so every
+ * object the helper rebuilds is the plain object it recurses into.
+ *
+ * @param parsedFinding - One finding as parsed from a file boundary.
+ * @returns The finding, with no undefined optional fields.
+ */
+export function parsedFindingToFinding(parsedFinding: z.infer<typeof FindingSchema>): Finding {
+  return stripUndefinedValues(parsedFinding) as Finding;
+}

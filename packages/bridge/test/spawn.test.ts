@@ -342,6 +342,160 @@ describe('spawnCaptured', () => {
     expect(outcome.stderrTail.length).toBeLessThan(50);
   });
 
+  it('kills the whole process group when the signal aborts a child that spawned a subprocess', async () => {
+    const pidPath = join(tempDirectory, 'grandchild.pid');
+    const script = [
+      `import { spawn } from 'node:child_process';`,
+      `import { writeFileSync } from 'node:fs';`,
+      `const grandchild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });`,
+      `writeFileSync(${JSON.stringify(pidPath)}, String(grandchild.pid));`,
+      `setInterval(() => {}, 1000);`,
+    ].join('\n');
+    const command = writeFake('group-parent', script);
+    const controller = new AbortController();
+    let grandchildPid = 0;
+    const poll = setInterval(() => {
+      try {
+        const text = readFileSync(pidPath, 'utf8').trim();
+        if (text !== '') {
+          grandchildPid = Number(text);
+          controller.abort();
+        }
+      } catch {
+        // The pid file has not landed yet.
+      }
+    }, 10);
+    try {
+      const outcome = await spawnCaptured(
+        command,
+        baseOptions({ signal: controller.signal, killGraceMs: 200 }),
+      );
+      expect(outcome.aborted).toBe(true);
+      expect(grandchildPid).toBeGreaterThan(0);
+      // The grandchild must be gone before spawnCaptured resolves, so
+      // the caller can release its locks at once.
+      let alive = true;
+      try {
+        process.kill(grandchildPid, 0);
+      } catch {
+        alive = false;
+      }
+      expect(alive).toBe(false);
+    } finally {
+      clearInterval(poll);
+      if (grandchildPid > 0) {
+        try {
+          process.kill(grandchildPid, 'SIGKILL');
+        } catch {
+          // Already gone, which is the passing case.
+        }
+      }
+    }
+  });
+
+  it('waits out a grandchild that ignores SIGTERM until the SIGKILL escalation', async () => {
+    const pidPath = join(tempDirectory, 'stubborn-grandchild.pid');
+    const readyPath = join(tempDirectory, 'stubborn-grandchild.ready');
+    const grandchildScript =
+      `process.on('SIGTERM', () => {});` +
+      `require('fs').writeFileSync(${JSON.stringify(readyPath)}, 'ready');` +
+      `setInterval(() => {}, 1000);`;
+    const script = [
+      `import { spawn } from 'node:child_process';`,
+      `import { writeFileSync } from 'node:fs';`,
+      `const grandchild = spawn(process.execPath, ['-e', ${JSON.stringify(grandchildScript)}], { stdio: 'ignore' });`,
+      `writeFileSync(${JSON.stringify(pidPath)}, String(grandchild.pid));`,
+      `setInterval(() => {}, 1000);`,
+    ].join('\n');
+    const command = writeFake('group-stubborn-parent', script);
+    const controller = new AbortController();
+    let grandchildPid = 0;
+    const poll = setInterval(() => {
+      try {
+        grandchildPid = Number(readFileSync(pidPath, 'utf8').trim());
+        readFileSync(readyPath, 'utf8');
+        controller.abort();
+      } catch {
+        // The grandchild has not installed its SIGTERM handler yet.
+      }
+    }, 10);
+    try {
+      const outcome = await spawnCaptured(
+        command,
+        baseOptions({ signal: controller.signal, killGraceMs: 300 }),
+      );
+      expect(outcome.aborted).toBe(true);
+      expect(grandchildPid).toBeGreaterThan(0);
+      let alive = true;
+      try {
+        process.kill(grandchildPid, 0);
+      } catch {
+        alive = false;
+      }
+      // Resolving waited for the group to empty: the stubborn
+      // grandchild was SIGKILLed by the escalation, not abandoned.
+      expect(alive).toBe(false);
+    } finally {
+      clearInterval(poll);
+      if (grandchildPid > 0) {
+        try {
+          process.kill(grandchildPid, 'SIGKILL');
+        } catch {
+          // Already gone, which is the passing case.
+        }
+      }
+    }
+  }, 30_000);
+
+  it('ignores a second terminate() while the SIGKILL grace window runs', async () => {
+    const readyPath = join(tempDirectory, 'ignore-term.ready');
+    const command = writeFake(
+      'ignore-term',
+      [
+        `import { writeFileSync } from 'node:fs';`,
+        `process.on('SIGTERM', () => {});`,
+        `writeFileSync(${JSON.stringify(readyPath)}, 'ready');`,
+        `setInterval(() => {}, 1000);`,
+      ].join('\n'),
+    );
+    const controller = new AbortController();
+    const outcomePromise = spawnCaptured(
+      command,
+      baseOptions({ signal: controller.signal, timeoutMs: 400, killGraceMs: 900 }),
+    );
+    // Abort only after the child has installed its SIGTERM handler
+    // (signalled via the ready file), so the first terminate is
+    // genuinely absorbed by the child and the timeout's terminate
+    // is the second, no-op one.
+    await new Promise<void>((resolvePoll) => {
+      const poll = setInterval(() => {
+        if (existsSync(readyPath)) {
+          clearInterval(poll);
+          controller.abort();
+          resolvePoll();
+        }
+      }, 10);
+    });
+    const outcome = await outcomePromise;
+    // The abort terminated first; the later timeout terminate is a
+    // no-op, and the original SIGKILL escalation ends the child.
+    expect(outcome.aborted).toBe(true);
+    expect(outcome.timedOut).toBe(true);
+    expect(outcome.signal).toBe('SIGKILL');
+  }, 30_000);
+
+  it('aborts a spawn whose executable does not exist without a process group', async () => {
+    const controller = new AbortController();
+    const outcomePromise = spawnCaptured(
+      { executable: join(tempDirectory, 'no-such-executable'), args: [] },
+      baseOptions({ signal: controller.signal, killGraceMs: 50 }),
+    );
+    controller.abort();
+    const outcome = await outcomePromise;
+    expect(outcome.aborted).toBe(true);
+    expect(outcome.spawnError).not.toBeNull();
+  }, 30_000);
+
   it('detects systemd-run first and falls back to prlimit', async () => {
     await expect(
       detectBridgeMemoryCapKind({ systemdRunScopeWorks: () => Promise.resolve(true) }),
