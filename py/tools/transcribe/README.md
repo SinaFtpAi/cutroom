@@ -84,6 +84,32 @@ wheel, and the tool loads it from the env on its own
 install is needed. A `libcublas.so.12 not found` error means the extras are
 missing: run `uv sync --extra fast --extra baseline` again.
 
+## CPU engine: taraneh-ct2-int8
+
+On a machine without a GPU, a `local` run decodes with CTranslate2 at
+int8 instead of the float16 GPU copy (task P8.04). The transcript shape
+is the same; only the decoder and its weights differ. Make the int8
+weights once, into the same gitignored cache as the float16 copy:
+
+```bash
+uv run transcribe convert            # writes ~/.cache/sina-transcribe/ct2/areffarhadi--Taraneh-WLarge-int8
+uv run transcribe run take-03.mov --engine taraneh-ct2-int8
+```
+
+`convert` runs the CTranslate2 transformers converter with
+`--quantization int8`, saves the Whisper processor (tokenizer and
+preprocessor files) next to the weights, prints the sha256 of
+`model.bin` and records it in `scripts/models.json` at the repo root
+(`--models-json` overrides that path). Verify a cached copy with
+`sha256sum ~/.cache/sina-transcribe/ct2/areffarhadi--Taraneh-WLarge-int8/model.bin`.
+The checkpoint licence is MIT (model card), recorded with the hash.
+Decoder threads come from `taraneh.threads` in
+`config/transcribe.yaml` (0 = CTranslate2 default); set it to the
+node's share of cores on a shared machine. Through the bridge, a
+`local` request that lands on the CPU (device `cpu`, `auto` without a
+GPU, or a cuda request that fell back) routes to this engine
+automatically; the bridge contract itself is unchanged.
+
 ## Use
 
 ```bash

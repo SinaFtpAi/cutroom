@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from transcribe.audio import AudioLoader
 from transcribe.config import DEFAULT_CONFIG, Settings, SettingsLoader
+from transcribe.ct2model import convert_checkpoint, find_models_json, merge_model_record
 from transcribe.glossary import Glossary
 from transcribe.pipeline import Transcriber
 from transcribe.segmenter import SegmentPlanner
@@ -16,6 +18,7 @@ from transcribe.segmenter import SegmentPlanner
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
+    from transcribe.ct2model import ConversionRecord
     from transcribe.engines.base import Engine
     from transcribe.pipeline import Detector
     from transcribe.transcript import Transcript
@@ -35,6 +38,10 @@ class EngineFactory:
             from transcribe.engines.taraneh import TaranehEngine  # noqa: PLC0415
 
             return TaranehEngine(s.taraneh, s.device, s.cache_dir)
+        if name == "taraneh-ct2-int8":
+            from transcribe.engines.taraneh_ct2_int8 import TaranehCt2Int8Engine  # noqa: PLC0415
+
+            return TaranehCt2Int8Engine(s.taraneh, s.device, s.cache_dir)
         if name == "whisper":
             from transcribe.engines.whisper import WhisperEngine  # noqa: PLC0415
 
@@ -48,8 +55,9 @@ class App:
 
     # Local engines run on this machine (GPU when present) and are compared by `bakeoff`.
     ENGINES = ("taraneh", "whisper")
-    # Every engine `run` accepts; gemini is the cloud engine for machines without a GPU.
-    ALL_ENGINES = (*ENGINES, "gemini")
+    # Every engine `run` accepts: taraneh-ct2-int8 is the CPU decode of the
+    # taraneh model, gemini is the cloud engine for machines without a GPU.
+    ALL_ENGINES = (*ENGINES, "taraneh-ct2-int8", "gemini")
 
     def __init__(self, settings: Settings) -> None:
         """Builds the shared, engine independent parts once; the VAD waits for a local run."""
@@ -94,6 +102,45 @@ class App:
         transcript.write_json(output)
         return transcript
 
+    def convert(
+        self, quantization: str = "int8", models_json: Path | None = None
+    ) -> ConversionRecord:
+        """Converts the taraneh checkpoint and records its weights hash.
+
+        The int8 engine resolves the checkpoint id through the pinned
+        taraneh code, so the conversion and the engine can never
+        disagree about which checkpoint they use. The record merges
+        into ``scripts/models.json`` (found from this file, or at
+        ``models_json`` when given) so the converted weights are
+        verifiable against the repo.
+
+        Args:
+            quantization: CTranslate2 quantization; ``int8`` serves the
+                taraneh-ct2-int8 engine.
+            models_json: Explicit ``models.json`` path; when omitted
+                the repo's file is found by walking up, and when none
+                is found the record is only returned (the CLI prints
+                it), never written to a guessed place.
+
+        Returns:
+            The conversion record with the ``model.bin`` sha256.
+        """
+        engine = self._engines.build("taraneh-ct2-int8")
+        converted = convert_checkpoint(
+            engine.model,
+            self._settings.cache_dir,
+            quantization,
+            engine_id=engine.name,
+        )
+        # The weights changed neither licence nor node kind in conversion:
+        # the record keeps the model card's MIT licence (see README) and
+        # the transcribe node this tool serves.
+        record = replace(converted, node="transcribe", licence="MIT")
+        target = models_json if models_json is not None else find_models_json(Path(__file__))
+        if target is not None:
+            merge_model_record(target, record.to_dict())
+        return record
+
     def _local_detector(self) -> Detector:
         """Builds the Silero VAD on first use; it needs the torch stack (the `local` extra)."""
         if self._detector is None:
@@ -137,6 +184,16 @@ class Cli:
         bake = commands.add_parser("bakeoff", help="Run every engine on one file and compare.")
         bake.add_argument("source", type=Path)
         bake.add_argument("-o", "--out-dir", type=Path, default=Path("bakeoff"))
+        convert = commands.add_parser(
+            "convert",
+            help="Convert taraneh to CTranslate2 int8 in the cache; record its sha256.",
+        )
+        convert.add_argument("--quantization", choices=["int8"], default="int8")
+        convert.add_argument(
+            "--models-json",
+            type=Path,
+            help="models.json to record into; defaults to the repo's scripts/models.json",
+        )
         self._parser = parser
 
     def main(self, argv: Sequence[str] | None = None) -> int:
@@ -152,6 +209,12 @@ class Cli:
             output = args.output or args.source.with_suffix(".json")
             transcript = app.run(args.source, output, engine, model=args.model)
             sys.stdout.write(f"{len(transcript.words)} words -> {output}\n")
+        elif args.command == "convert":
+            record = app.convert(args.quantization, args.models_json)
+            sys.stdout.write(
+                f"{record.engine_id} {record.quantization} sha256 {record.sha256}"
+                f" -> {record.model_dir}\n"
+            )
         else:
             report = app.bakeoff(args.source, args.out_dir)
             sys.stdout.write(f"Report -> {report}\n")

@@ -22,7 +22,10 @@ from __future__ import annotations
 import shutil
 import sys
 from pathlib import Path
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 from cutroom_py.node import node, run
 from cutroom_py.protocol import BridgeRequest, Finding, Severity, log_stderr
@@ -196,6 +199,34 @@ def _effective_device(
     return "cpu", None
 
 
+def _local_engine_name(params: TranscribeRequest, gpu_available: Callable[[], bool]) -> str:
+    """Maps bridge params to the app engine name for this run.
+
+    The bridge contract stays ``local``/``gemini`` (unchanged by task
+    P8.04), so the CPU default lives here: a local run that will
+    execute on the CPU uses ``taraneh-ct2-int8``, while a run with a
+    GPU keeps the float16 taraneh engine. ``auto`` therefore probes
+    for a GPU; ``gemini`` never does.
+
+    Args:
+        params: Validated params, with ``device`` already resolved by
+            ``_effective_device`` (a refused or fallen-back cuda
+            request arrives here as ``cpu``).
+        gpu_available: Probe consulted only for ``device: auto``.
+
+    Returns:
+        The app engine name: ``gemini``, ``taraneh`` or
+        ``taraneh-ct2-int8``.
+    """
+    if params.engine == "gemini":
+        return "gemini"
+    if params.device == "cpu":
+        return "taraneh-ct2-int8"
+    if params.device == "auto" and not gpu_available():
+        return "taraneh-ct2-int8"
+    return "taraneh"
+
+
 @node("transcribe", TranscribeRequest, TranscribeResponse, tool_version=TOOL_VERSION)
 def transcribe_handler(params: TranscribeRequest, request: BridgeRequest) -> TranscribeResponse:
     """Transcribe the ``audio`` input and move ``transcript.json`` to ``out_dir``.
@@ -203,7 +234,9 @@ def transcribe_handler(params: TranscribeRequest, request: BridgeRequest) -> Tra
     The transcript is written to ``tmp_dir`` first and moved at the end,
     so a killed run never leaves a half-written file in ``out_dir``
     (architecture section 6). The ``local`` engine maps to the tool's
-    taraneh engine; ``gemini`` goes through the app's cloud path, whose
+    taraneh engine on a GPU and to ``taraneh-ct2-int8`` on the CPU (task
+    P8.04, see ``_local_engine_name``); ``gemini`` goes through the app's
+    cloud path, whose
     key comes from the ``OPENROUTER_API_KEY`` environment variable or
     ``py/tools/openrouter/.env`` by name and is never printed.
 
@@ -250,7 +283,8 @@ def transcribe_handler(params: TranscribeRequest, request: BridgeRequest) -> Tra
 
     settings = SettingsLoader().load().model_copy(update={"device": device})
     app = App(settings)
-    engine_name = "gemini" if params.engine == "gemini" else "taraneh"
+    effective = params.model_copy(update={"device": device})
+    engine_name = _local_engine_name(effective, _gpu_available)
     model = params.model if params.engine == "gemini" else None
     tmp_path = Path(request.tmp_dir) / "transcript.json"
     out_path = Path(request.out_dir) / "transcript.json"

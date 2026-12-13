@@ -1,0 +1,15 @@
+{
+  "models": [
+    {
+      "id": "taraneh-ct2-int8",
+      "source": "areffarhadi/Taraneh-WLarge",
+      "quantization": "int8",
+      "runtime": "ctranslate2",
+      "file": "model.bin",
+      "sha256": "91523e963d88a97b3ccba5f2290c331af23a27c5bea6594a8133e52c1de5ab5f",
+      "files": ["model.bin", "tokenizer.json", "preprocessor_config.json"],
+      "node": "transcribe",
+      "licence": "MIT"
+    }
+  ]
+}

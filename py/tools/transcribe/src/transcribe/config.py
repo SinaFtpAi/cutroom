@@ -34,6 +34,9 @@ class TaranehSettings(_Strict):
     backend: Literal["auto", "ct2", "transformers"]
     compute_type: str
     batch_size: int = Field(gt=0)
+    # OpenMP threads for the CTranslate2 CPU decoder: the node's share of
+    # cores. 0 lets CTranslate2 choose its default.
+    threads: int = Field(default=0, ge=0)
 
 
 class WhisperSettings(_Strict):
@@ -67,7 +70,7 @@ class GeminiSettings(_Strict):
 class Settings(_Strict):
     """Everything `transcribe` reads from its config file."""
 
-    engine: Literal["taraneh", "whisper", "gemini"]
+    engine: Literal["taraneh", "taraneh-ct2-int8", "whisper", "gemini"]
     device: str
     cache_dir: Path
     glossary: Path

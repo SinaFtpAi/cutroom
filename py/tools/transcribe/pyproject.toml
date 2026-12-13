@@ -118,6 +118,7 @@ branch = true
 # checked on Sina's machine with `transcribe bakeoff`, not in unit tests.
 omit = [
   "src/transcribe/engines/taraneh.py",
+  "src/transcribe/engines/taraneh_ct2_int8.py",
   "src/transcribe/engines/whisper.py",
   "src/transcribe/engines/ct2decode.py",
   "src/transcribe/vad.py",
