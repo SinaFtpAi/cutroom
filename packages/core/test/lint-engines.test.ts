@@ -99,7 +99,7 @@ describe('lintPresetEngines', () => {
     expect(findings).toEqual([]);
   });
 
-  it('warns when the last bench quality check failed on this host', () => {
+  it('errors when the last bench quality check failed on this host', () => {
     const bench: BenchReport = {
       host: 'test-host',
       entries: [{ node: 'transcribe', engine: 'taraneh', qualityPass: false }],
@@ -115,12 +115,12 @@ describe('lintPresetEngines', () => {
       },
     );
     expect(findings).toHaveLength(1);
-    expect(findings[0]?.code).toBe('CR-W1212');
-    expect(findings[0]?.severity).toBe('warning');
+    expect(findings[0]?.code).toBe('CR-E1212');
+    expect(findings[0]?.severity).toBe('error');
     expect(findings[0]?.data?.host).toBe('test-host');
   });
 
-  it('does not warn about a bench failure recorded for another host', () => {
+  it('does not error about a bench failure recorded for another host', () => {
     const bench: BenchReport = {
       host: 'other-host',
       entries: [{ node: 'transcribe', engine: 'taraneh', qualityPass: false }],

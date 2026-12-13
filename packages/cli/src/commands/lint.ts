@@ -3,6 +3,7 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 
 import {
   CutroomError,
+  benchHostKey,
   compile,
   finding,
   lintPresetEngines,
@@ -500,12 +501,16 @@ function lintPresetFile(
   // Preset engine choices (task P8.01): the `nodes` selections are
   // judged here, in the file that sets them, so an unknown engine or
   // a banned licence fails lint at its own line instead of at run.
+  // The bench is filtered by this machine's host key, so a bench
+  // measured on another host never fails (or passes) a choice here.
+  const benchHost = benchHostKey();
   state.findings.push(
     ...lintPresetEngines(loaded.data.nodes, {
       file: presetFile,
       locations: loaded.locations,
       allowedLicences: allowedEngineLicences(context.repoRoot),
-      bench: loadBenchReportFromDir(join(context.repoRoot, 'bench')),
+      bench: loadBenchReportFromDir(join(context.repoRoot, 'bench'), benchHost),
+      host: benchHost,
     }),
   );
   if (presetName !== undefined) {

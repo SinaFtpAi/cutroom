@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { cpus, hostname } from 'node:os';
 import { join } from 'node:path';
 
 import { isPlainRecord } from './plain-record.js';
@@ -106,6 +107,27 @@ export interface BenchReport {
   generatedAt?: string | undefined;
   /** One result per engine and device that was benched. */
   entries: BenchEngineEntry[];
+}
+
+/**
+ * Builds the bench host key of one machine: its hostname plus its CPU
+ * model (task P8.02 writes `bench/<host>.json` under this same key, and
+ * P8.01 resolution, doctor and lint all read only the report whose
+ * host equals it). The two parts are trimmed and joined with `--`; an
+ * empty part is dropped, and `unknown-host` stands when both are empty,
+ * so the key is never empty. Called with no arguments it reads this
+ * machine through `node:os`; tests pass explicit parts instead.
+ *
+ * @param hostnameValue - Machine hostname, defaults to `os.hostname()`.
+ * @param cpuModel - CPU model name, defaults to the first CPU's model.
+ * @returns The host key, such as `my-host--My CPU 3000`.
+ */
+export function benchHostKey(
+  hostnameValue: string = hostname(),
+  cpuModel: string = cpus()[0]?.model ?? '',
+): string {
+  const parts = [hostnameValue.trim(), cpuModel.trim()].filter((part) => part !== '');
+  return parts.length > 0 ? parts.join('--') : 'unknown-host';
 }
 
 /** Where an {@link EngineChoice} came from. */
@@ -498,13 +520,18 @@ export function parseBenchReport(data: unknown): BenchReport | undefined {
  * when several hosts' reports sit beside each other). A missing
  * folder or a folder of unusable files reads as undefined, which
  * callers treat as "no bench measured yet" and fall back to the
- * registry defaults. The host key inside the file still has to match
- * a caller-named host in resolution; this loader only finds the file.
+ * registry defaults. When the caller names a host (the CLI passes
+ * {@link benchHostKey} of this machine), only a report for that host
+ * is returned: another host's bench file sitting beside it is
+ * skipped, never taken as this host's verdict. Without a host the
+ * loader keeps its original first-usable behaviour for unit callers
+ * that already filtered the report themselves.
  *
  * @param benchDir - Folder holding `bench/<host>.json` reports.
- * @returns The first parsed report, or undefined when none reads.
+ * @param host - Host key of this machine, when the caller knows it.
+ * @returns The first parsed report for the host, or undefined.
  */
-export function loadBenchReportFromDir(benchDir: string): BenchReport | undefined {
+export function loadBenchReportFromDir(benchDir: string, host?: string): BenchReport | undefined {
   let fileNames: string[];
   try {
     fileNames = readdirSync(benchDir)
@@ -517,7 +544,7 @@ export function loadBenchReportFromDir(benchDir: string): BenchReport | undefine
     try {
       const parsed: unknown = JSON.parse(readFileSync(join(benchDir, fileName), 'utf8'));
       const report = parseBenchReport(parsed);
-      if (report !== undefined) {
+      if (report !== undefined && benchMatchesHost(report, host)) {
         return report;
       }
     } catch {

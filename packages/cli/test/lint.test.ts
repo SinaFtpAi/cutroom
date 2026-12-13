@@ -1,6 +1,7 @@
 import { mkdirSync, symlinkSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
+import { benchHostKey } from '@cutroom/core';
 import { describe, expect, it } from 'vitest';
 
 import { runCli } from '../src/index.js';
@@ -32,6 +33,29 @@ async function lintJson(
   const captured = captureCli({ cwd });
   const exitCode = await runCli(['lint', ...args, '--json'], captured.io);
   return { exitCode, envelope: parseEnvelopeJson(captured.stdoutText()) };
+}
+
+/**
+ * Builds a fake install root holding the real base presets and one
+ * bench report that fails the taraneh quality check, so a lint test
+ * can place the bench on disk under `bench/` and drive the preset
+ * engine lint through the CLI with that root as `repoRoot`.
+ *
+ * @param host - Host key stamped inside the bench report.
+ * @param benchFileName - File name of the report under `bench/`.
+ * @returns The fake install root, to remove with `removeTempDir`.
+ */
+function fakeInstallRootWithFailedBench(host: string, benchFileName: string): string {
+  const fakeRoot = makeTempDir();
+  symlinkSync(join(repoRoot, 'presets'), join(fakeRoot, 'presets'));
+  writeTextFile(
+    join(fakeRoot, 'bench', benchFileName),
+    JSON.stringify({
+      host,
+      entries: [{ node: 'transcribe', engine: 'taraneh', qualityPass: false }],
+    }),
+  );
+  return fakeRoot;
 }
 
 describe('cutroom lint: valid workspaces', () => {
@@ -645,6 +669,73 @@ describe('cutroom lint: preset engine choices (task P8.01)', () => {
       expect(engineFinding?.location?.keyPath).toBe('nodes.transcribe.engine');
     } finally {
       removeTempDir(fixtureDir);
+    }
+  });
+
+  it('fails lint when the chosen engine failed its bench check on this host', async () => {
+    const fixtureDir = makeTempDir();
+    const host = benchHostKey();
+    const fakeRoot = fakeInstallRootWithFailedBench(host, `${host}.json`);
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        presetYaml: [
+          'version: 1',
+          'extends: base/reel',
+          'creator:',
+          '  id: sina',
+          'nodes:',
+          '  transcribe:',
+          '    engine: taraneh',
+          '    device: auto',
+          '',
+        ].join('\n'),
+      });
+      const captured = captureCli({ cwd: fixtureDir, repoRoot: fakeRoot });
+      const exitCode = await runCli(['lint', fixtureDir, '--json'], captured.io);
+      const envelope = parseEnvelopeJson(captured.stdoutText());
+
+      // F-90: choosing an engine whose quality check failed is a lint
+      // error, so lint exits 1 instead of passing with a warning.
+      expect(exitCode).toBe(1);
+      const benchFinding = envelope.findings.find((item) => item.code === 'CR-E1212');
+      expect(benchFinding).toBeDefined();
+      expect(benchFinding?.severity).toBe('error');
+      expect(benchFinding?.location?.keyPath).toBe('nodes.transcribe.engine');
+    } finally {
+      removeTempDir(fixtureDir);
+      removeTempDir(fakeRoot);
+    }
+  });
+
+  it('ignores a bench failure recorded for another host on disk', async () => {
+    const fixtureDir = makeTempDir();
+    const fakeRoot = fakeInstallRootWithFailedBench(
+      'other-host--Other CPU',
+      'other-host--Other CPU.json',
+    );
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        presetYaml: [
+          'version: 1',
+          'extends: base/reel',
+          'creator:',
+          '  id: sina',
+          'nodes:',
+          '  transcribe:',
+          '    engine: taraneh',
+          '    device: auto',
+          '',
+        ].join('\n'),
+      });
+      const captured = captureCli({ cwd: fixtureDir, repoRoot: fakeRoot });
+      const exitCode = await runCli(['lint', fixtureDir, '--json'], captured.io);
+      const envelope = parseEnvelopeJson(captured.stdoutText());
+
+      expect(exitCode).toBe(0);
+      expect(envelope.findings.map((item) => item.code)).not.toContain('CR-E1212');
+    } finally {
+      removeTempDir(fixtureDir);
+      removeTempDir(fakeRoot);
     }
   });
 

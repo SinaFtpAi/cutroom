@@ -21,7 +21,7 @@ export const UNKNOWN_ENGINE_CODE = 'CR-E1210';
 /** Finding code: the chosen engine licence is outside the allow list. */
 export const ENGINE_LICENCE_CODE = 'CR-E1211';
 /** Finding code: the chosen engine last failed its bench quality check here. */
-export const ENGINE_BENCH_FAILED_CODE = 'CR-W1212';
+export const ENGINE_BENCH_FAILED_CODE = 'CR-E1212';
 /** Finding code: the preset `nodes` key names a node kind with no registry entry. */
 export const UNKNOWN_NODE_ENGINE_CODE = 'CR-E1213';
 /** Finding code: the preset device is not one the chosen engine supports. */
@@ -106,9 +106,9 @@ function suggestionHint(suggestions: readonly string[], fallback: string): strin
  * Lints the `nodes` key of one preset (task P8.01): every node kind
  * selection is checked against the registry, the licence allow list
  * when the caller passes one, and this host's bench verdicts when a
- * bench report is given. A bench failure is a warning, not an error:
- * the preset named the engine on purpose, so lint warns that its
- * quality check failed here instead of refusing the choice. Internal
+ * bench report is given. A bench failure is an error (F-90 accept
+ * line: choosing an engine whose quality check failed is a lint
+ * error), so `cutroom lint` exits 1 for that choice. Internal
  * engines (licence `internal`, Cutroom's own code) skip the licence
  * check because the allow list judges third-party engines only.
  * The five checks share one walk over the selections, so the lint

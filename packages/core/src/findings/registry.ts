@@ -129,8 +129,8 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Engine licence is not allowed',
     hint: 'Pick an engine with an allowed licence, or record the licence ruling in scripts/licences.allow.json.',
   },
-  'CR-W1212': {
-    severity: 'warning',
+  'CR-E1212': {
+    severity: 'error',
     title: 'Engine failed its bench quality check on this host',
     hint: 'Pick another engine for this node, or rerun cutroom bench and fix the engine quality first.',
   },

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { EnvelopeSchema } from '@cutroom/core';
+import { EnvelopeSchema, benchHostKey } from '@cutroom/core';
 import type { DoctorProbes } from '@cutroom/media';
 import { probeOpenRouterKeyPresent } from '@cutroom/media';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -440,10 +440,11 @@ describe('doctor engine lines (task P8.01)', () => {
     const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-doctor-bench-'));
     try {
       mkdirSync(join(repoRoot, 'bench'));
+      const host = benchHostKey();
       writeFileSync(
-        join(repoRoot, 'bench', 'test-host.json'),
+        join(repoRoot, 'bench', `${host}.json`),
         JSON.stringify({
-          host: 'test-host',
+          host,
           entries: [
             {
               node: 'transcribe',
@@ -464,6 +465,40 @@ describe('doctor engine lines (task P8.01)', () => {
       const transcribe = result.engines.find((choice) => choice.node === 'transcribe');
       expect(transcribe?.engine).toBe('whisper');
       expect(transcribe?.source).toBe('bench');
+    } finally {
+      rmSync(repoRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('ignores a bench/<host>.json from another host on disk', async () => {
+    const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-doctor-bench-other-'));
+    try {
+      mkdirSync(join(repoRoot, 'bench'));
+      writeFileSync(
+        join(repoRoot, 'bench', 'other-host--Other CPU.json'),
+        JSON.stringify({
+          host: 'other-host--Other CPU',
+          entries: [
+            {
+              node: 'transcribe',
+              engine: 'whisper',
+              device: 'cpu',
+              qualityPass: true,
+              wallTimeSeconds: 5,
+            },
+          ],
+        }),
+      );
+      const result = await runDoctorCommand({
+        repoRoot,
+        durationMs: 0,
+        probes: healthyProbes(),
+      });
+
+      // Another host's bench must not drive this host's choices.
+      const transcribe = result.engines.find((choice) => choice.node === 'transcribe');
+      expect(transcribe?.engine).toBe('taraneh');
+      expect(transcribe?.source).toBe('registry-default');
     } finally {
       rmSync(repoRoot, { recursive: true, force: true });
     }

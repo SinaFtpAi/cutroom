@@ -1,6 +1,12 @@
 import { join } from 'node:path';
 
-import { envelope, finding, listEngineChoices, loadBenchReportFromDir } from '@cutroom/core';
+import {
+  benchHostKey,
+  envelope,
+  finding,
+  listEngineChoices,
+  loadBenchReportFromDir,
+} from '@cutroom/core';
 import type { BenchReport, EngineChoice, EngineSpec, Envelope } from '@cutroom/core';
 import type {
   AppliedDoctorFix,
@@ -48,7 +54,11 @@ export interface DoctorCommandOptions {
   engineRegistry?: readonly EngineSpec[] | undefined;
   /** Bench report consulted for `device: auto` engine lines, when measured. */
   benchReport?: BenchReport | null | undefined;
-  /** Host key the bench report must match to be consulted. */
+  /**
+   * Host key the bench report must match to be consulted. Defaults to
+   * {@link benchHostKey} of this machine, so a report measured on
+   * another host never drives the engine lines.
+   */
   benchHost?: string | undefined;
 }
 
@@ -175,16 +185,19 @@ export async function runDoctorCommand(
   const durationMs = options.durationMs ?? Math.round(performance.now() - startedAt);
   // Engine choices ride beside the media report (task P8.01): a bench
   // report for this host may move a choice, otherwise the registry
-  // defaults stand and each line says so. With no bench passed in,
-  // the `bench/<host>.json` reports in the checkout are consulted.
+  // defaults stand and each line says so. The host defaults to this
+  // machine's bench host key, and with no bench passed in the loader
+  // is filtered by it, so another host's `bench/<host>.json` on disk
+  // is ignored instead of driving the choices.
+  const benchHost = options.benchHost ?? benchHostKey();
   const bench =
     options.benchReport === undefined
-      ? loadBenchReportFromDir(join(report.repoRoot, 'bench'))
+      ? loadBenchReportFromDir(join(report.repoRoot, 'bench'), benchHost)
       : options.benchReport;
   const engines = listEngineChoices({
     ...(options.engineRegistry === undefined ? {} : { registry: options.engineRegistry }),
     bench,
-    ...(options.benchHost === undefined ? {} : { host: options.benchHost }),
+    host: benchHost,
   });
   const resultEnvelope = envelope('doctor', { ...report, engines }, findings, durationMs);
   const result: DoctorCommandResult = {
@@ -234,6 +247,9 @@ export async function doctorCommand(
     fix: args.fix === true,
     repoRoot: context.repoRoot,
     env: { ...context.env },
+    // The CLI entry names this machine's host explicitly, so engine
+    // choices only ever read a bench measured here (task P8.01).
+    benchHost: benchHostKey(),
     ...(context.doctorProbes !== undefined ? { probes: context.doctorProbes } : {}),
     ...(context.doctorFixRunner !== undefined ? { runner: context.doctorFixRunner } : {}),
   });

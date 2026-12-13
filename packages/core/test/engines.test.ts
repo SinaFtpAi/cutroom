@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpus, hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { BenchReport, EngineSpec } from '../src/index.js';
 import {
   ENGINE_REGISTRY,
+  benchHostKey,
   defaultDeviceForEngine,
   defaultEngineForNode,
   enginesForNode,
@@ -314,6 +315,23 @@ describe('parseBenchReport', () => {
   });
 });
 
+describe('benchHostKey', () => {
+  it('joins the trimmed hostname and CPU model with a double dash', () => {
+    expect(benchHostKey('  my-host ', '  My CPU 3000 ')).toBe('my-host--My CPU 3000');
+  });
+
+  it('drops an empty part and never returns an empty key', () => {
+    expect(benchHostKey('my-host', '')).toBe('my-host');
+    expect(benchHostKey('', 'My CPU')).toBe('My CPU');
+    expect(benchHostKey('', '')).toBe('unknown-host');
+  });
+
+  it('reads this machine hostname and CPU model by default', () => {
+    expect(benchHostKey()).toBe(benchHostKey(hostname(), cpus()[0]?.model ?? ''));
+    expect(benchHostKey()).toContain(hostname());
+  });
+});
+
 describe('loadBenchReportFromDir', () => {
   it('reads the first usable bench report in the folder and skips corrupt files', () => {
     const benchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-'));
@@ -329,6 +347,33 @@ describe('loadBenchReportFromDir', () => {
       const report = loadBenchReportFromDir(benchDir);
       expect(report?.host).toBe('test-host');
       expect(report?.entries[0]?.engine).toBe('whisper');
+    } finally {
+      rmSync(benchDir, { recursive: true, force: true });
+    }
+  });
+
+  it('skips a bench file for another host when a host is named', () => {
+    const benchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-host-'));
+    try {
+      // Sorted first, so the old first-file pick would take this one.
+      writeFileSync(
+        join(benchDir, 'a-other-host.json'),
+        JSON.stringify({
+          host: 'other-host',
+          entries: [{ node: 'transcribe', engine: 'whisper', qualityPass: true }],
+        }),
+      );
+      writeFileSync(
+        join(benchDir, 'b-this-host.json'),
+        JSON.stringify({
+          host: 'this-host',
+          entries: [{ node: 'transcribe', engine: 'taraneh', qualityPass: true }],
+        }),
+      );
+      const report = loadBenchReportFromDir(benchDir, 'this-host');
+      expect(report?.host).toBe('this-host');
+      expect(report?.entries[0]?.engine).toBe('taraneh');
+      expect(loadBenchReportFromDir(benchDir, 'missing-host')).toBeUndefined();
     } finally {
       rmSync(benchDir, { recursive: true, force: true });
     }

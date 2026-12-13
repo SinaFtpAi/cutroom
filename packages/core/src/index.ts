@@ -97,6 +97,7 @@ export { NodeKindRegistry } from './registry.js';
 export {
   ENGINE_NODES,
   ENGINE_REGISTRY,
+  benchHostKey,
   defaultDeviceForEngine,
   defaultEngineForNode,
   enginesForNode,
