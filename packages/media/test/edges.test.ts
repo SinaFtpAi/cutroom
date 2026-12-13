@@ -217,6 +217,41 @@ describe('checkEdgeSilence', () => {
     expect(violations).toEqual([]);
   });
 
+  it('passes an untimed take spanning two speech spans with no burst at the join', () => {
+    // No aligned words overlap the segment (the aligner skipped the
+    // take), so both spoken spans are the take itself: with no last
+    // word or span to anchor an out burst, the second sentence span
+    // must not read as a burst across the out join.
+    const untimed: EdgeSourceMeasurement = {
+      silences: SILENCES,
+      words: [],
+      durationSeconds: 6,
+    };
+    const violations = checkEdgeSilence(
+      [{ id: 'L01', sourcePath: 'a.wav', inSeconds: 1.8, outSeconds: 4.24 }],
+      new Map([['a.wav', untimed]]),
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it('catches a burst after the last timed word before the out edge', () => {
+    // Same spans as the untimed case, but timed: the last word sits
+    // in the first span, so the second span sounds after the last
+    // word's decay and crosses the out join as a burst.
+    const timedWithBurst: EdgeSourceMeasurement = {
+      silences: SILENCES,
+      words: [word('hello', 2.0, 2.5)],
+      durationSeconds: 6,
+    };
+    const violations = checkEdgeSilence(
+      [{ id: 'L01', sourcePath: 'a.wav', inSeconds: 1.8, outSeconds: 4.24 }],
+      new Map([['a.wav', timedWithBurst]]),
+    );
+    expect(violations).toContainEqual(
+      expect.objectContaining({ segmentId: 'L01', side: 'out', reason: 'burst-across-join' }),
+    );
+  });
+
   it('catches a verdict word sounding across the out join', () => {
     // The verdict starts inside the segment tail and keeps sounding
     // past the out edge: speech continues across the join.

@@ -642,13 +642,26 @@ function edgeViolationMessage(violation: EdgeViolation): string {
  * the first violating edge refuses `CR-E3301` carrying the RMS
  * level trace around that edge from {@link measureEdgeTrace}, the
  * kit's hand-check row, so the operator sees the sound at the join.
+ * The one `wordsPath` times one source only, so a timeline cutting
+ * from more than one source file refuses `CR-E3003` instead of
+ * proving the other sources against words that never sounded there.
  *
  * @param options - Clips, words path, measurement settings and signal.
  * @throws {CutroomError} `CR-E3301` naming the first bad edge;
- *   `CR-E3003` when the words file cannot be read as a words
- *   document; the measurement codes when ffmpeg fails.
+ *   `CR-E3003` when the clips span more than one source or the
+ *   words file cannot be read as a words document; the measurement
+ *   codes when ffmpeg fails.
  */
 async function proveTimelineEdges(options: ProveTimelineEdgesOptions): Promise<void> {
+  const sourcePaths = [...new Set(options.clips.map((clip) => clip.sourcePath))];
+  if (sourcePaths.length > 1) {
+    throw cutReelFailure(
+      'CR-E3003',
+      `The edge proof cannot prove a timeline cutting from ${String(sourcePaths.length)} source files (${sourcePaths.join(', ')}) against one aligned words file.`,
+      'Cut the reel one source at a time with that source\u2019s own words file so every edge is proved against words from its own file.',
+      { sources: sourcePaths, reason: 'edge-proof-multiple-sources' },
+    );
+  }
   let wordsDocument: z.infer<typeof CutReelWordsDocumentSchema>;
   try {
     wordsDocument = CutReelWordsDocumentSchema.parse(
@@ -745,6 +758,18 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
     outputs: { video: 'video' },
     resources: { heavy: true, memoryMb: CUT_REEL_MEMORY_MB, decoders4k: 1 },
     deterministic: true,
+    // The aligned words are named only by the `wordsPath` param, so
+    // their content hash joins the cache key through this
+    // declaration: re-aligned words at the same path must miss the
+    // cache and re-run the edge proof, never reuse a reel proved
+    // against the old words.
+    paramFilePaths: (params: unknown): string[] => {
+      if (typeof params !== 'object' || params === null) {
+        return [];
+      }
+      const wordsPath: unknown = (params as { wordsPath?: unknown }).wordsPath;
+      return typeof wordsPath === 'string' && wordsPath !== '' ? [wordsPath] : [];
+    },
     async execute(ctx: NodeContext<CutReelParams>): Promise<Record<'video', Asset>> {
       const timelineInput = ctx.inputs.timeline;
       if (timelineInput === undefined) {
@@ -834,9 +859,21 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
         const segmentRows: CutReelSegmentRow[] = [];
         for (const [clipIndex, clip] of clips.entries()) {
           const segmentId = clipNames[clipIndex] ?? '';
+          // A missing entry refuses instead of defaulting to one
+          // source: a multi-source edit would otherwise write
+          // segments.yaml naming footage the segment never cuts from.
+          const segmentSource = ctx.params.segmentSources?.[segmentId];
+          if (segmentSource === undefined) {
+            throw cutReelFailure(
+              'CR-E3003',
+              `Segment "${segmentId}" has no source named in segmentSources for the generated segments file.`,
+              `Name the footage source of segment "${segmentId}" in segmentSources, then run again.`,
+              { segment: segmentId, reason: 'segment-source-missing' },
+            );
+          }
           segmentRows.push({
             id: segmentId,
-            source: ctx.params.segmentSources?.[segmentId] ?? 'A',
+            source: segmentSource,
             inSeconds: frameToSeconds(toFrame(clip.startFrame), rate),
             outSeconds: frameToSeconds(toFrame(clip.endFrame), rate),
           });

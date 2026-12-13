@@ -15,6 +15,7 @@ import {
   buildCutReelConcatArgs,
   buildCutReelFinalMuxArgs,
   createCutReelNode,
+  cutReelNode,
   planSegmentsFromChoices,
   renderSegmentsYaml,
 } from '../src/cut-reel.js';
@@ -472,6 +473,75 @@ function generateEdgeSource(path: string): void {
 }
 
 describe('cut-reel measured edges and join fades (task P4.03)', () => {
+  it('declares the words path as a cache-keyed param file', () => {
+    // The aligned words live only inside params, so their content
+    // hash must join the cache key: re-aligned words at the same path
+    // must miss the cache and re-run the edge proof, not reuse a
+    // reel proved against the old words.
+    expect(cutReelNode.paramFilePaths?.({ wordsPath: '/media/words.json' })).toEqual([
+      '/media/words.json',
+    ]);
+    expect(cutReelNode.paramFilePaths?.({})).toEqual([]);
+    expect(cutReelNode.paramFilePaths?.({ wordsPath: '' })).toEqual([]);
+  });
+
+  it('refuses a generated segments file when a segment has no named source', async () => {
+    // A multi-source edit names each segment's source in
+    // `segmentSources`; silently defaulting a missing entry to `A`
+    // would write segments.yaml pointing at the wrong footage.
+    const dir = scratchDir();
+    const timelinePath = join(dir, 'timeline.json');
+    const timeline = buildCutTimeline([plannedSegment('L01', 'a.mp4', 13, 45)], {
+      num: 30,
+      den: 1,
+    });
+    writeFileSync(timelinePath, `${JSON.stringify(timeline)}\n`, 'utf8');
+    const params = CutReelParamsSchema.parse({
+      rate: { num: 30, den: 1 },
+      segments: ['L01'],
+      segmentsPath: join(dir, 'edit', 'segments.yaml'),
+    });
+    const { ctx } = makeContext(params, { timeline: fileAsset(timelinePath, 'timeline') });
+    await expect(createCutReelNode().execute(ctx)).rejects.toMatchObject({
+      finding: {
+        code: 'CR-E3003',
+        data: { segment: 'L01', reason: 'segment-source-missing' },
+      },
+    });
+  });
+
+  it('refuses the edge proof for a timeline cutting from two sources', async () => {
+    // One words file times one source; proving the second source
+    // against the first source's words would pass or fail edges on
+    // words that never sounded in that file, so the node refuses.
+    const dir = scratchDir();
+    const sourceA = join(dir, 'a.mp4');
+    const sourceB = join(dir, 'b.mp4');
+    generateEdgeSource(sourceA);
+    generateEdgeSource(sourceB);
+    const wordsPath = join(dir, 'words.json');
+    writeFileSync(
+      wordsPath,
+      `${JSON.stringify({ words: [{ text: 'hello', start: 0.5, end: 1.2 }] })}\n`,
+      'utf8',
+    );
+    const timelinePath = join(dir, 'timeline.json');
+    const timeline = buildCutTimeline(
+      [plannedSegment('L01', sourceA, 13, 45), plannedSegment('L02', sourceB, 13, 45)],
+      { num: 30, den: 1 },
+    );
+    writeFileSync(timelinePath, `${JSON.stringify(timeline)}\n`, 'utf8');
+    const params = CutReelParamsSchema.parse({
+      rate: { num: 30, den: 1 },
+      segments: ['L01', 'L02'],
+      wordsPath,
+    });
+    const { ctx } = makeContext(params, { timeline: fileAsset(timelinePath, 'timeline') });
+    await expect(createCutReelNode().execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3003', data: { reason: 'edge-proof-multiple-sources' } },
+    });
+  }, 300_000);
+
   it('fades every audio clip 8 ms at both joins by default', () => {
     const audioArgs = buildCutReelAudioArgs({
       clip: { sourcePath: 'b.mp4', startFrame: 15, endFrame: 35 },
@@ -602,6 +672,7 @@ describe('cut-reel measured edges and join fades (task P4.03)', () => {
       segments: ['L01'],
       wordsPath,
       segmentsPath,
+      segmentSources: { L01: 'A' },
     });
     const { ctx } = makeContext(params, { timeline: fileAsset(timelinePath, 'timeline') });
     const result = await createCutReelNode().execute(ctx);

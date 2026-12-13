@@ -493,19 +493,23 @@ export function checkEdgeSilence(
       // The out burst is measured from the span holding the last
       // picked word, never from the first word's span: a take with
       // several sentences has several spans, and they are the take
-      // itself, not a breath across the join.
+      // itself, not a breath across the join. An untimed take has no
+      // last word to anchor that measurement, so its spans cannot
+      // read as a burst: the check runs only when one exists.
       const lastSpan =
         lastWord === undefined ? undefined : spanContaining(speechSpans, lastWord.startSeconds);
-      const burstStart = lastSpan?.endSeconds ?? lastWord?.endSeconds ?? segment.inSeconds;
-      const burst = speechSpans.find(
-        (span) =>
-          span !== targetSpan &&
-          span.startSeconds >= burstStart - EDGE_EPSILON_SECONDS &&
-          span.endSeconds <= segment.outSeconds + EDGE_EPSILON_SECONDS &&
-          span.startSeconds < segment.outSeconds - EDGE_EPSILON_SECONDS,
-      );
-      if (burst !== undefined) {
-        violations.push(edgeViolation(segment, 'out', 'burst-across-join', segment.outSeconds));
+      const burstStartSeconds = lastSpan?.endSeconds ?? lastWord?.endSeconds;
+      if (burstStartSeconds !== undefined) {
+        const burst = speechSpans.find(
+          (span) =>
+            span !== targetSpan &&
+            span.startSeconds >= burstStartSeconds - EDGE_EPSILON_SECONDS &&
+            span.endSeconds <= segment.outSeconds + EDGE_EPSILON_SECONDS &&
+            span.startSeconds < segment.outSeconds - EDGE_EPSILON_SECONDS,
+        );
+        if (burst !== undefined) {
+          violations.push(edgeViolation(segment, 'out', 'burst-across-join', segment.outSeconds));
+        }
       }
     }
   }
