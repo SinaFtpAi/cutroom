@@ -284,7 +284,6 @@ describe('compile examples', () => {
       'cut-reel',
       'punch',
       'voice-clean',
-      'voice-enhance',
       'tighten',
       'grade',
       'base',
@@ -341,7 +340,6 @@ describe('compile examples', () => {
       'cut-reel',
       'punch',
       'voice-clean',
-      'voice-enhance',
       'tighten',
       'grade',
       'base',
@@ -1383,6 +1381,93 @@ describe('compile declared shape choices', () => {
     // With alignment off, transcription feeds the captions words port
     // directly (task P3.09 wiring).
     expect(planNode(plan, 'captions').inputs.words).toBe('transcribe:source-A:transcript');
+  });
+
+  it('runs voice-clean on the cut audio after cut-reel and drops voice-enhance by default (P8.11)', () => {
+    // Task P8.11: both voice tools work on the cut audio after picks,
+    // never on raw takes, and voice-enhance is off unless the preset
+    // turns it on. The story-min preset names no enhancement engine,
+    // so the compiled story carries voice-clean only, placed after
+    // cut-reel on the picture chain (its input is the punched cut,
+    // whose audio is the cut audio).
+    const edit = EditSchema.parse(storyEditData());
+    const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
+      editDir: '/tmp/cutroom-compile-test',
+    });
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(nodeIds).toContain('voice-clean');
+    expect(nodeIds).not.toContain('voice-enhance');
+    expect(nodeIds.indexOf('voice-clean')).toBeGreaterThan(nodeIds.indexOf('cut-reel'));
+    expect(plan.edges).toContainEqual(['punch', 'voice-clean']);
+    expect(plan.edges).toContainEqual(['voice-clean', 'tighten']);
+  });
+
+  it('adds voice-enhance after voice-clean when the preset names an enhancement engine (P8.11)', () => {
+    // Turning enhancement on is a preset engine choice (task P8.01
+    // `nodes` key): naming `mossformer2` for voice-enhance adds the
+    // node right after voice-clean, still on the cut audio after
+    // cut-reel, and the chosen engine reaches its params.
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const preset = {
+      ...resolved,
+      value: {
+        ...resolved.value,
+        nodes: { 'voice-enhance': { engine: 'mossformer2' } },
+      },
+    };
+    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(nodeIds).toContain('voice-clean');
+    expect(nodeIds).toContain('voice-enhance');
+    expect(nodeIds.indexOf('voice-clean')).toBeGreaterThan(nodeIds.indexOf('cut-reel'));
+    expect(nodeIds.indexOf('voice-enhance')).toBe(nodeIds.indexOf('voice-clean') + 1);
+    expect(plan.edges).toContainEqual(['voice-clean', 'voice-enhance']);
+    expect(plan.edges).toContainEqual(['voice-enhance', 'tighten']);
+    expect(planNode(plan, 'voice-enhance').params).toMatchObject({ engine: 'mossformer2' });
+  });
+
+  it('requires a named engine, not only a device, to turn voice-enhance on in a reel (P8.11)', () => {
+    // A device-only `nodes` entry chooses where an engine would run,
+    // not whether enhancement runs: the reel-min preset names no
+    // enhancement engine, so a device-only entry keeps the node out,
+    // while naming the engine adds it after cut-reel (and therefore
+    // after the picks gate) exactly as in a story.
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      'examples/reel-min/edit.yaml',
+      EditSchema,
+    );
+    const resolved = resolveExamplePreset('examples/reel-min');
+    const deviceOnlyPlan = compile(
+      edit,
+      {
+        ...resolved,
+        value: {
+          ...resolved.value,
+          nodes: { 'voice-enhance': { device: 'cpu' } },
+        },
+      },
+      { editDir: exampleEditDir('examples/reel-min') },
+    );
+    expect(deviceOnlyPlan.nodes.map((node) => node.id)).not.toContain('voice-enhance');
+    const enabledPlan = compile(
+      edit,
+      {
+        ...resolved,
+        value: {
+          ...resolved.value,
+          nodes: { 'voice-enhance': { engine: 'mossformer2', device: 'cpu' } },
+        },
+      },
+      { editDir: exampleEditDir('examples/reel-min') },
+    );
+    const enabledNodeIds = enabledPlan.nodes.map((node) => node.id);
+    expect(enabledNodeIds).toContain('voice-enhance');
+    expect(enabledNodeIds.indexOf('voice-enhance')).toBe(enabledNodeIds.indexOf('voice-clean') + 1);
+    expect(enabledNodeIds.indexOf('voice-clean')).toBeGreaterThan(enabledNodeIds.indexOf('picks'));
+    expect(enabledNodeIds.indexOf('voice-clean')).toBeGreaterThan(
+      enabledNodeIds.indexOf('cut-reel'),
+    );
   });
 
   it('keeps the align node in a reel whose preset turns alignment off', () => {
