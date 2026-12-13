@@ -238,6 +238,30 @@ def test_missing_transcript_input_is_an_error_finding(
     assert result.findings[0].data["input"] == "transcript"
 
 
+def test_auto_device_resolves_to_cpu_even_when_a_gpu_is_available(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # CPU-first (P8.05, factory section 8): `auto` is the registry default
+    # device, which is the CPU; a GPU is used only when a preset asks for
+    # `cuda` explicitly. The bench (P8.02) may refine this later.
+    seen_devices: list[str] = []
+
+    def make_backend(settings: Any) -> FakeBackend:
+        seen_devices.append(settings.runtime.device)
+        return FakeBackend()
+
+    patch_backend(monkeypatch, FakeBackend())
+    monkeypatch.setattr(cutroom_node, "_make_backend", make_backend)
+    monkeypatch.setattr(cutroom_node, "_gpu_available", lambda: True)
+    req = request(tmp_path, {"device": "auto"})
+
+    result = align_handler(AlignRequest(device="auto"), req)
+
+    assert seen_devices == ["cpu"]
+    assert result.findings == []
+    assert result.outputs == {"words": str(tmp_path / "out" / "words.json")}
+
+
 def test_cuda_without_gpu_falls_back_to_cpu_when_allowed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

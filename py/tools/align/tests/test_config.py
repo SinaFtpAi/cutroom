@@ -16,7 +16,7 @@ def test_the_shipped_config_loads_with_the_approved_values() -> None:
     assert settings.model.name == "jonatasgrosman/wav2vec2-large-xlsr-53-persian"
     assert settings.model.language == "fa"
     assert settings.model.cache_path.is_absolute()
-    assert settings.runtime.device == "cuda"
+    assert settings.runtime.device == "cpu"
     assert settings.alignment.window_padding_seconds == 0.5
     assert settings.alignment.min_segment_score == 0.3
     assert settings.alignment.vocab_fallback is True

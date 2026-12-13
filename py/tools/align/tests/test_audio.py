@@ -52,6 +52,36 @@ def test_load_missing_file_is_a_file_not_found_error(tmp_path: Path) -> None:
         AudioLoader().load(tmp_path / "missing.wav")
 
 
+def test_load_window_decodes_only_the_requested_span(tmp_path: Path) -> None:
+    path = write_tone(tmp_path / "tone.wav")
+
+    samples = AudioLoader(sample_rate=8000).load_window(path, 0.1, 0.3)
+
+    assert samples.dtype == np.float32
+    assert len(samples) == 1600
+    assert float(samples.mean()) == pytest.approx(0.25, abs=0.01)
+
+
+def test_load_window_rejects_an_empty_or_backwards_span(tmp_path: Path) -> None:
+    path = write_tone(tmp_path / "tone.wav")
+
+    with pytest.raises(ValueError, match="window end must be after window start"):
+        AudioLoader(sample_rate=8000).load_window(path, 0.3, 0.3)
+    with pytest.raises(ValueError, match="window end must be after window start"):
+        AudioLoader(sample_rate=8000).load_window(path, 0.3, 0.1)
+
+
+def test_load_window_missing_file_is_a_file_not_found_error(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="No such file"):
+        AudioLoader(sample_rate=8000).load_window(tmp_path / "missing.wav", 0.0, 1.0)
+
+
+def test_duration_reports_the_file_length_without_decoding_it(tmp_path: Path) -> None:
+    path = write_tone(tmp_path / "tone.wav")
+
+    assert AudioLoader(sample_rate=8000).duration(path) == pytest.approx(0.5, abs=0.05)
+
+
 def test_missing_ffmpeg_fails_at_construction(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(shutil, "which", lambda _name: None)
 
