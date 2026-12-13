@@ -12,6 +12,7 @@ import {
   LOUDNESS_MEMORY_MB as INDEX_LOUDNESS_MEMORY_MB,
   LoudnessParamsSchema as IndexLoudnessParamsSchema,
   REQUIRED_LOUDNESS_TOLERANCES as INDEX_REQUIRED_TOLERANCES,
+  applyTruePeakTrim as indexApplyTruePeakTrim,
   assertLoudnessOutput as indexAssertLoudnessOutput,
   buildLoudnessArgs as indexBuildLoudnessArgs,
   buildLoudnessMeasureArgs as indexBuildLoudnessMeasureArgs,
@@ -22,6 +23,7 @@ import {
   LOUDNESS_MEMORY_MB,
   REQUIRED_LOUDNESS_TOLERANCES,
   LoudnessParamsSchema,
+  applyTruePeakTrim,
   assertLoudnessOutput,
   buildLoudnessArgs,
   buildLoudnessMeasureArgs,
@@ -434,6 +436,78 @@ describe('loudness builders', () => {
     }).join(' ');
     expect(graph).not.toContain('alimiter=');
     expect(graph).toContain('linear=false');
+  });
+});
+
+describe('applyTruePeakTrim', () => {
+  it('pulls an over-ceiling file down to at most the true-peak target', async () => {
+    const loudPath = join(scratchDir, 'loud-for-trim.mp4');
+    generateMedia(
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=blue:s=320x240:r=30:d=4',
+        '-f',
+        'lavfi',
+        '-i',
+        'aevalsrc=0.9*sin(2*PI*440*t):d=4:s=48000:c=stereo',
+        '-map',
+        '0:v',
+        '-map',
+        '1:a',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'pcm_s16le',
+        '-shortest',
+        loudPath,
+      ],
+      'loud video',
+    );
+    const targetTruePeakDb = -1.5;
+    const before = measureFinished(loudPath);
+    expect(before.measuredTruePeakDb).toBeGreaterThan(targetTruePeakDb);
+    const trimDb = targetTruePeakDb - before.measuredTruePeakDb;
+    expect(trimDb).toBeLessThan(0);
+    const trimmedPath = join(scratchDir, 'loud-trimmed.mov');
+    await applyTruePeakTrim(loudPath, trimmedPath, trimDb, true, new AbortController().signal);
+    const after = measureFinished(trimmedPath);
+    // A pure gain trim moves the true peak by the trim itself, so the
+    // overshooting file must land at (not over) the ceiling; a no-op
+    // trim would leave it well above the target.
+    expect(after.measuredTruePeakDb).toBeLessThanOrEqual(targetTruePeakDb);
+    expect(
+      Math.abs(before.measuredTruePeakDb + trimDb - after.measuredTruePeakDb),
+    ).toBeLessThanOrEqual(0.2);
+    const probe = await probeMedia(trimmedPath);
+    expect(Number(probe.durationFrames)).toBe(FIXTURE_FRAME_COUNT);
+  });
+
+  it('refuses a zero, positive or non-finite trim gain with CR-E3003', async () => {
+    for (const trimDb of [0, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const error = await thrownError(
+        applyTruePeakTrim(
+          join(scratchDir, 'loud-for-trim.mp4'),
+          join(scratchDir, 'loud-trim-refused.mov'),
+          trimDb,
+          false,
+          new AbortController().signal,
+        ),
+      );
+      expect(error.finding.code).toBe('CR-E3003');
+      expect(error.finding.data).toMatchObject({ reason: 'true-peak-trim-invalid' });
+    }
+  });
+
+  it('re-exports the same trim seam from the package index', () => {
+    expect(indexApplyTruePeakTrim).toBe(applyTruePeakTrim);
   });
 });
 

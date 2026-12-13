@@ -420,7 +420,11 @@ export function assertLoudnessOutput(options: AssertLoudnessOutputOptions): void
  * a few hundredths of a decibel over the ceiling (reel 15 lands at
  * -1.45 dBTP against a -1.5 target), so the finished file is pulled
  * down by exactly the overshoot and re-measured by the caller. The
- * picture is stream-copied; only the audio gain changes.
+ * picture is stream-copied; only the audio gain changes. Exported as
+ * the test seam for the trim loop `execute` runs (the
+ * {@link assertLoudnessOutput} precedent): through `execute` the trim
+ * only engages on a measured overshoot, so tests drive this seam
+ * directly on an over-ceiling file and on invalid gains.
  *
  * @param inputPath - Mastered temp file to trim.
  * @param outputPath - Trimmed temp file path.
@@ -430,7 +434,7 @@ export function assertLoudnessOutput(options: AssertLoudnessOutputOptions): void
  * @throws {CutroomError} CR-E3003 when the trim is not a finite
  *   negative gain in the sane -96 to 0 dB band.
  */
-async function applyTruePeakTrim(
+export async function applyTruePeakTrim(
   inputPath: string,
   outputPath: string,
   trimDb: number,

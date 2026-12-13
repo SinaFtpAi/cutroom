@@ -399,8 +399,8 @@ async function measureBranchLoudness(
  * @param options - Inputs, output, params, gain and probed shape.
  * @returns ffmpeg arguments in spawn order.
  * @throws {CutroomError} CR-E3101 for a zero frame count; CR-E3003
- *   for an invalid gain, sample rate, channel count or fades that do
- *   not fit the timeline.
+ *   for an invalid gain, sample rate, channel count, fades that do
+ *   not fit the timeline, or a dip ending past the frame count.
  */
 export function buildMixArgs(options: BuildMixArgsOptions): string[] {
   if (options.frameCount < 1) {
@@ -439,6 +439,26 @@ export function buildMixArgs(options: BuildMixArgsOptions): string[] {
       'Shorten the mix fades or lengthen the timeline.',
       { fadeInSeconds, fadeOutSeconds, durationSeconds, reason: 'fades-do-not-fit' },
     );
+  }
+  // A dip ending past the timeline never completes its ramp-out, and
+  // a dip wholly past the end would silently do nothing, so both
+  // refuse here like the fades above (the `sfx` anchor bound): the
+  // window is end-exclusive, so ending exactly at frameCount is in.
+  for (const dip of options.params.dips) {
+    if (dip.endFrame > options.frameCount) {
+      throw mixFailure(
+        'CR-E3003',
+        `Mix bed dip frames ${String(dip.startFrame)}-${String(dip.endFrame)} end past the ${String(options.frameCount)} frames timeline.`,
+        `Move the dip so it ends at or before frame ${String(options.frameCount)}.`,
+        {
+          startFrame: dip.startFrame,
+          endFrame: dip.endFrame,
+          gainDb: dip.gainDb,
+          frameCount: options.frameCount,
+          reason: 'dip-out-of-range',
+        },
+      );
+    }
   }
 
   const layout = options.channels === 1 ? 'mono' : 'stereo';

@@ -131,6 +131,7 @@ export {
   LOUDNESS_MEMORY_MB,
   LoudnessParamsSchema,
   REQUIRED_LOUDNESS_TOLERANCES,
+  applyTruePeakTrim,
   assertLoudnessOutput,
   buildLoudnessArgs,
   buildLoudnessMeasureArgs,

@@ -563,6 +563,54 @@ describe('buildMixArgs', () => {
     expect(error.finding.code).toBe('CR-E3003');
   });
 
+  it('refuses a dip ending past the timeline and allows a dip ending exactly at it', async () => {
+    const pastEnd = await thrownError(() =>
+      buildMixArgs({
+        ...baseOptions,
+        params: MixParamsSchema.parse({
+          dips: [{ startFrame: 75, endFrame: FIXTURE_FRAME_COUNT + 1, gainDb: -20 }],
+        }),
+      }),
+    );
+    expect(pastEnd.finding.code).toBe('CR-E3003');
+    expect(pastEnd.finding.data).toMatchObject({
+      reason: 'dip-out-of-range',
+      startFrame: 75,
+      endFrame: FIXTURE_FRAME_COUNT + 1,
+      frameCount: FIXTURE_FRAME_COUNT,
+    });
+    expect(pastEnd.finding.message).toContain('75');
+    expect(pastEnd.finding.message).toContain(String(FIXTURE_FRAME_COUNT + 1));
+    expect(pastEnd.finding.message).toContain(String(FIXTURE_FRAME_COUNT));
+
+    // A dip wholly past the end must refuse too, not silently do nothing.
+    const whollyPastEnd = await thrownError(() =>
+      buildMixArgs({
+        ...baseOptions,
+        params: MixParamsSchema.parse({
+          dips: [{ startFrame: 150, endFrame: 180, gainDb: -20 }],
+        }),
+      }),
+    );
+    expect(whollyPastEnd.finding.code).toBe('CR-E3003');
+    expect(whollyPastEnd.finding.data).toMatchObject({
+      reason: 'dip-out-of-range',
+      startFrame: 150,
+      endFrame: 180,
+      frameCount: FIXTURE_FRAME_COUNT,
+    });
+
+    // endFrame == frameCount stays allowed (end-exclusive): the dip
+    // window runs 2.5 s to the 4 s timeline end at 30 fps.
+    const graph = buildMixArgs({
+      ...baseOptions,
+      params: MixParamsSchema.parse({
+        dips: [{ startFrame: 75, endFrame: FIXTURE_FRAME_COUNT, gainDb: -20 }],
+      }),
+    }).join(' ');
+    expect(graph).toContain('between(t,2.5,4)');
+  });
+
   it('refuses a zero frame count and a non mono/stereo soundtrack', async () => {
     const zeroFrames = await thrownError(() => buildMixArgs({ ...baseOptions, frameCount: 0 }));
     expect(zeroFrames.finding.code).toBe('CR-E3101');
