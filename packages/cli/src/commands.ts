@@ -267,4 +267,28 @@ export const COMMANDS: readonly CliCommand[] = [
     flags: [],
   },
   { name: 'mcp', description: 'Start the MCP server on stdio', flags: [] },
+  {
+    name: 'bench',
+    description: 'Run registry engines on fixed fixtures and write the host bench report',
+    flags: [
+      {
+        name: '--node',
+        description: 'Bench only this node kind',
+        takesValue: true,
+        valueName: '<kind>',
+      },
+      {
+        name: '--engine',
+        description: 'Bench only this engine name',
+        takesValue: true,
+        valueName: '<name>',
+      },
+      {
+        name: '--fixture',
+        description: 'Bench only this fixture id from bench/fixtures.yaml',
+        takesValue: true,
+        valueName: '<id>',
+      },
+    ],
+  },
 ];

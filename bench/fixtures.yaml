@@ -1,0 +1,23 @@
+version: 1
+fixtures:
+  - id: talking-head-10s
+    kind: manifest
+    description: Ten seconds of talking head with speech from reel 15.
+    duration_s: 10
+    manifest_fixture: RW-1
+    path: creators/sina/reels/15-twenty-times-faster/footage/R15.MOV
+    start_s: 60
+    reference_transcript: creators/sina/reels/15-twenty-times-faster/transcripts/R15-aligned.json
+  - id: reel-60s
+    kind: manifest
+    description: Sixty seconds of the reel 15 section starting at one minute.
+    duration_s: 60
+    manifest_fixture: RW-1
+    path: creators/sina/reels/15-twenty-times-faster/footage/R15.MOV
+    start_s: 60
+    reference_transcript: creators/sina/reels/15-twenty-times-faster/transcripts/R15-aligned.json
+  - id: synthetic-talking-head
+    kind: synthetic
+    description: Synthetic moving-ellipse talking head from tests/fixtures/media/make.sh with its matching matte.
+    duration_s: 2
+    reference_matte: talking-head-matte.mp4

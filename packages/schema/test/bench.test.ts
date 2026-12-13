@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  BenchFixtureSchema,
-  BenchFixturesFileSchema,
-  BenchReportSchema,
-} from '../src/bench.js';
+import { BenchFixtureSchema, BenchFixturesFileSchema, BenchReportSchema } from '../src/bench.js';
 
 /**
  * Tests for the bench schemas (task P8.02): the fixed fixture list in
@@ -170,8 +166,6 @@ describe('BenchReportSchema', () => {
 
   it('refuses duplicate aggregated entries for one node, engine and device', () => {
     const entry = { node: 'matte', engine: 'mattehq', device: 'cpu' as const };
-    expect(
-      BenchReportSchema.safeParse({ host: 'h', entries: [entry, entry] }).success,
-    ).toBe(false);
+    expect(BenchReportSchema.safeParse({ host: 'h', entries: [entry, entry] }).success).toBe(false);
   });
 });

@@ -502,6 +502,18 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'OPENROUTER_API_KEY is not set',
     hint: 'Set OPENROUTER_API_KEY in the environment or in the repo .env file; local transcription engines need no key.',
   },
+  // Bench data and report errors (E92xx, registered by P8.02 for
+  // `cutroom bench` in core/src/bench).
+  'CR-E9220': {
+    severity: 'error',
+    title: 'Bench fixture or report data is invalid',
+    hint: 'Fix bench/fixtures.yaml or delete the invalid bench report, then run cutroom bench again.',
+  },
+  'CR-E9221': {
+    severity: 'error',
+    title: 'Bench report could not be written',
+    hint: 'Check the bench folder path and its permissions, then run cutroom bench again.',
+  },
   // Text and caption codes (5xxx, registered by the P2 gate).
   'CR-W5101': {
     severity: 'warning',

@@ -12,6 +12,7 @@ import type {
   ResolvedBenchFixture,
 } from '../src/index.js';
 import {
+  extractTranscriptWords,
   loadBenchReportFromDir,
   parseBenchReport,
   qualityPasses,
@@ -21,6 +22,7 @@ import {
   validateBenchReport,
   wordErrorRate,
   wordsWithinRatio,
+  writeBenchMarkdownFile,
   writeBenchReportFile,
 } from '../src/index.js';
 
@@ -79,17 +81,18 @@ const ONE_FIXTURE: readonly ResolvedBenchFixture[] = [
  * @returns The fake runner function.
  */
 function fakeQualityRunner(): BenchEngineRunner {
-  return async (request) => {
+  return (request) => {
     if (request.spec.name === 'fast-failed') {
-      return { status: 'ok', qualityValue: 0.9, outputBytes: 10 };
+      return Promise.resolve({ status: 'ok', qualityValue: 0.9, outputBytes: 10 });
     }
-    return { status: 'ok', qualityValue: 0.05, outputBytes: 10 };
+    return Promise.resolve({ status: 'ok', qualityValue: 0.05, outputBytes: 10 });
   };
 }
 
 /** Locks that count acquisitions and live holders for concurrency assertions. */
 class CountingLocks implements Locks {
   heavyAcquisitions = 0;
+  gpuAcquisitions = 0;
   liveHolders = 0;
   maxLiveHolders = 0;
 
@@ -103,8 +106,9 @@ class CountingLocks implements Locks {
     this.maxLiveHolders = Math.max(this.maxLiveHolders, this.liveHolders);
     return {
       path: 'fake.lock',
-      release: async (): Promise<void> => {
+      release: (): Promise<void> => {
         this.liveHolders -= 1;
+        return Promise.resolve();
       },
     };
   }
@@ -125,6 +129,7 @@ class CountingLocks implements Locks {
    * @returns The held lock.
    */
   acquireGpu(): Promise<LockHandle> {
+    this.gpuAcquisitions += 1;
     return Promise.resolve(this.take());
   }
 
@@ -143,15 +148,13 @@ describe('qualityPasses', () => {
     expect(qualityPasses({ metric: 'word_error_rate', threshold: 0.15, against: 'ref' }, 0.1)).toBe(
       true,
     );
-    expect(
-      qualityPasses({ metric: 'word_error_rate', threshold: 0.15, against: 'ref' }, 0.2),
-    ).toBe(false);
+    expect(qualityPasses({ metric: 'word_error_rate', threshold: 0.15, against: 'ref' }, 0.2)).toBe(
+      false,
+    );
   });
 
   it('treats overlap scores as higher-is-better and missing values as failures', () => {
-    expect(qualityPasses({ metric: 'alpha_iou', threshold: 0.9, against: 'ref' }, 0.95)).toBe(
-      true,
-    );
+    expect(qualityPasses({ metric: 'alpha_iou', threshold: 0.9, against: 'ref' }, 0.95)).toBe(true);
     expect(qualityPasses({ metric: 'alpha_iou', threshold: 0.9, against: 'ref' }, 0.8)).toBe(false);
     expect(qualityPasses({ metric: 'alpha_iou', threshold: 0.9, against: 'ref' }, undefined)).toBe(
       false,
@@ -195,10 +198,13 @@ describe('runBench with a fake engine pair', () => {
   it('records timed runs, aggregates entries and never chooses the failing engine', async () => {
     const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-core-'));
     try {
+      // Wide separations (250 ms / 50 ms / 5 ms) keep the ranking
+      // stable when the machine is busy: the measured walls are
+      // real timers, so the fake engines must not race by 20 ms.
       const delays: Record<string, number> = {
-        'slow-ok': 0.03,
-        'fast-ok': 0.01,
-        'fast-failed': 0.001,
+        'slow-ok': 0.25,
+        'fast-ok': 0.05,
+        'fast-failed': 0.005,
       };
       const timedRunner: BenchEngineRunner = async (request) => {
         const delayMs = Math.round((delays[request.spec.name] ?? 0.01) * 1000);
@@ -262,9 +268,9 @@ describe('runBench with a fake engine pair', () => {
 
   it('records an unavailable fixture as skipped runs without calling the runner', async () => {
     let runnerCalls = 0;
-    const runner: BenchEngineRunner = async () => {
+    const runner: BenchEngineRunner = () => {
       runnerCalls += 1;
-      return { status: 'ok', qualityValue: 0.05 };
+      return Promise.resolve({ status: 'ok', qualityValue: 0.05 });
     };
     const result = await runBench({
       registry: FAKE_REGISTRY,
@@ -283,25 +289,31 @@ describe('runBench with a fake engine pair', () => {
   });
 
   it('records a throwing runner as a failed run and keeps the bench going', async () => {
-    const runner: BenchEngineRunner = async (request) => {
-      if (request.spec.name === 'fast-failed') {
-        throw new Error('tool exploded');
-      }
-      return { status: 'ok', qualityValue: 0.05 };
-    };
-    const result = await runBench({
-      registry: FAKE_REGISTRY,
-      fixtures: ONE_FIXTURE,
-      runner,
-      signal: new AbortController().signal,
-      host: 'test-host',
-      outDir: '/unused-bench-out',
-      node: 'transcribe',
-    });
-    const failedRun = result.report.runs.find((run) => run.engine === 'fast-failed');
-    expect(failedRun?.status).toBe('failed');
-    expect(failedRun?.reason).toContain('tool exploded');
-    expect(result.report.entries).toHaveLength(3);
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-throw-'));
+    try {
+      const runner: BenchEngineRunner = (request) => {
+        if (request.spec.name === 'fast-failed') {
+          return Promise.reject(new Error('tool exploded'));
+        }
+        return Promise.resolve({ status: 'ok', qualityValue: 0.05 });
+      };
+      const result = await runBench({
+        registry: FAKE_REGISTRY,
+        fixtures: ONE_FIXTURE,
+        runner,
+        locks: new CountingLocks(),
+        signal: new AbortController().signal,
+        host: 'test-host',
+        outDir: scratchDir,
+        node: 'transcribe',
+      });
+      const failedRun = result.report.runs.find((run) => run.engine === 'fast-failed');
+      expect(failedRun?.status).toBe('failed');
+      expect(failedRun?.reason).toContain('tool exploded');
+      expect(result.report.entries).toHaveLength(3);
+    } finally {
+      rmSync(scratchDir, { recursive: true, force: true });
+    }
   });
 
   it('reports unknown node, engine and fixture filters as findings', async () => {
@@ -323,29 +335,113 @@ describe('runBench with a fake engine pair', () => {
   });
 
   it('aggregates the worst measured quality across fixtures', async () => {
-    const fixtures: readonly ResolvedBenchFixture[] = [
-      { id: 'f1', path: '/a.mov', durationSeconds: 10 },
-      { id: 'f2', path: '/b.mov', durationSeconds: 60 },
-    ];
-    const runner: BenchEngineRunner = async (request) => ({
-      status: 'ok',
-      qualityValue: request.fixture.id === 'f1' ? 0.05 : 0.1,
-      outputBytes: 7,
-    });
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-agg-'));
+    try {
+      const fixtures: readonly ResolvedBenchFixture[] = [
+        { id: 'f1', path: '/a.mov', durationSeconds: 10 },
+        { id: 'f2', path: '/b.mov', durationSeconds: 60 },
+      ];
+      const runner: BenchEngineRunner = (request) =>
+        Promise.resolve({
+          status: 'ok' as const,
+          qualityValue: request.fixture.id === 'f1' ? 0.05 : 0.1,
+          outputBytes: 7,
+        });
+      const result = await runBench({
+        registry: FAKE_REGISTRY,
+        fixtures,
+        runner,
+        locks: new CountingLocks(),
+        signal: new AbortController().signal,
+        host: 'test-host',
+        outDir: scratchDir,
+        node: 'transcribe',
+        engine: 'fast-ok',
+      });
+      const entry = result.report.entries[0];
+      expect(entry?.qualityValue).toBe(0.1);
+      expect(entry?.outputBytes).toBe(14);
+      expect(entry?.fixtureIds).toEqual(['f1', 'f2']);
+    } finally {
+      rmSync(scratchDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('extractTranscriptWords', () => {
+  it('reads flat words and segment words, dropping unusable entries', () => {
+    expect(
+      extractTranscriptWords({
+        words: [{ text: 'a', start: 1 }, { text: '' }, { start: 2 }, { text: 'b' }],
+      }),
+    ).toEqual([
+      { text: 'a', start: 1 },
+      { text: 'b', start: 0 },
+    ]);
+    expect(
+      extractTranscriptWords({
+        segments: [{ words: [{ text: 'c', start: 3 }] }, { words: 'nope' }, 'plain'],
+      }),
+    ).toEqual([{ text: 'c', start: 3 }]);
+    expect(extractTranscriptWords(null)).toEqual([]);
+    expect(extractTranscriptWords({ segments: [] })).toEqual([]);
+  });
+});
+
+describe('runBench measurements and guards', () => {
+  it('holds the GPU lock for a cuda-only engine and sums outputPaths sizes', async () => {
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-gpu-'));
+    try {
+      const firstOutput = join(scratchDir, 'first.wav');
+      const secondOutput = join(scratchDir, 'second.wav');
+      writeFileSync(firstOutput, '12345');
+      writeFileSync(secondOutput, '123');
+      const cudaSpec: EngineSpec = {
+        ...fakeEngine('transcribe', 'cuda-only'),
+        devices: ['cuda'],
+      };
+      const locks = new CountingLocks();
+      const result = await runBench({
+        registry: [cudaSpec],
+        fixtures: ONE_FIXTURE,
+        runner: () =>
+          Promise.resolve({
+            status: 'ok',
+            qualityValue: 0.05,
+            outputPaths: [firstOutput, secondOutput, join(scratchDir, 'gone.wav')],
+          }),
+        locks,
+        signal: new AbortController().signal,
+        host: 'test-host',
+        outDir: scratchDir,
+      });
+      expect(result.report.runs[0]?.device).toBe('cuda');
+      expect(result.report.runs[0]?.outputBytes).toBe(8);
+      expect(locks.gpuAcquisitions).toBe(1);
+    } finally {
+      rmSync(scratchDir, { recursive: true, force: true });
+    }
+  });
+
+  it('stops at an already aborted signal with the interruption finding', async () => {
+    const controller = new AbortController();
+    controller.abort('user interrupt');
+    let runnerCalls = 0;
     const result = await runBench({
       registry: FAKE_REGISTRY,
-      fixtures,
-      runner,
-      signal: new AbortController().signal,
+      fixtures: ONE_FIXTURE,
+      runner: () => {
+        runnerCalls += 1;
+        return Promise.resolve({ status: 'ok' });
+      },
+      signal: controller.signal,
       host: 'test-host',
       outDir: '/unused-bench-out',
       node: 'transcribe',
-      engine: 'fast-ok',
     });
-    const entry = result.report.entries[0];
-    expect(entry?.qualityValue).toBe(0.1);
-    expect(entry?.outputBytes).toBe(14);
-    expect(entry?.fixtureIds).toEqual(['f1', 'f2']);
+    expect(runnerCalls).toBe(0);
+    expect(result.report.runs).toEqual([]);
+    expect(result.findings.map((item) => item.code)).toContain('CR-E4306');
   });
 });
 
@@ -398,6 +494,67 @@ describe('writeBenchReportFile', () => {
       expect(thrownCode).toBe('CR-E9220');
     } finally {
       rmSync(benchDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('writeBenchMarkdownFile', () => {
+  it('writes the table beside the JSON report and names unmeasured fields', async () => {
+    const benchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-md-'));
+    try {
+      const writtenPath = await writeBenchMarkdownFile(benchDir, {
+        host: 'test-host--CPU 3000',
+        generatedAt: '2026-12-14T00:00:00.000Z',
+        entries: [],
+        runs: [
+          {
+            node: 'transcribe',
+            engine: 'taraneh',
+            device: 'cpu',
+            fixture: 'talking-head-10s',
+            status: 'ok',
+            qualityMetric: 'word_error_rate',
+            qualityValue: 0.05,
+            qualityPass: true,
+          },
+          {
+            node: 'matte',
+            engine: 'mattehq',
+            fixture: 'synthetic-talking-head',
+            status: 'skipped',
+            reason: 'env not synced',
+          },
+        ],
+      });
+      expect(writtenPath.endsWith('.md')).toBe(true);
+      const markdown = readFileSync(writtenPath, 'utf8');
+      expect(markdown).toContain('| transcribe | taraneh |');
+      expect(markdown).toContain('word_error_rate=0.05');
+      expect(markdown).toContain('skipped (env not synced)');
+      expect(markdown).toContain('| matte | mattehq | - |');
+    } finally {
+      rmSync(benchDir, { recursive: true, force: true });
+    }
+  });
+
+  it('throws the bench IO code when the Markdown folder cannot be created', async () => {
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-md-fail-'));
+    try {
+      const blockedPath = join(scratchDir, 'not-a-folder');
+      writeFileSync(blockedPath, 'plain file');
+      let thrownCode: string | undefined;
+      try {
+        await writeBenchMarkdownFile(blockedPath, {
+          host: 'h',
+          entries: [],
+          runs: [],
+        });
+      } catch (error) {
+        thrownCode = (error as { finding?: { code?: string } }).finding?.code;
+      }
+      expect(thrownCode).toBe('CR-E9221');
+    } finally {
+      rmSync(scratchDir, { recursive: true, force: true });
     }
   });
 });

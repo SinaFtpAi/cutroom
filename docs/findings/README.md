@@ -109,6 +109,8 @@ prefixes:
 - [`CR-E9122`](CR-E9122.md): No memory cap mechanism works on this machine (error)
 - [`CR-E9123`](CR-E9123.md): Free disk space is below the doctor minimum (error)
 - [`CR-E9125`](CR-E9125.md): A lock directory cannot be created or written (error)
+- [`CR-E9220`](CR-E9220.md): Bench fixture or report data is invalid (error)
+- [`CR-E9221`](CR-E9221.md): Bench report could not be written (error)
 - [`CR-I2110`](CR-I2110.md): Tool ran on the CPU (info)
 - [`CR-I3001`](CR-I3001.md): Apple Log colour detection is unknown (info)
 - [`CR-I4301`](CR-I4301.md): Stale lock taken over (info)

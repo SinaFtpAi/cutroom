@@ -119,6 +119,32 @@ export type {
   ResolveEngineChoiceInput,
 } from './engines.js';
 export {
+  BENCH_DATA_CODE,
+  BENCH_IO_CODE,
+  aggregateBenchRuns,
+  benchReportFileName,
+  extractTranscriptWords,
+  metricIsLowerBetter,
+  qualityPasses,
+  renderBenchMarkdown,
+  runBench,
+  validateBenchReport,
+  wordErrorRate,
+  wordsWithinRatio,
+  writeBenchMarkdownFile,
+  writeBenchReportFile,
+} from './bench/index.js';
+export type {
+  BenchEngineRunner,
+  BenchRunOutcome,
+  BenchRunReport,
+  BenchRunRequest,
+  BenchRunResult,
+  ResolvedBenchFixture,
+  RunBenchOptions,
+  TranscriptWord,
+} from './bench/index.js';
+export {
   ENGINE_BENCH_FAILED_CODE,
   ENGINE_DEVICE_CODE,
   ENGINE_LICENCE_CODE,
