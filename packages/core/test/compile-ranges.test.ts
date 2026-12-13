@@ -89,7 +89,7 @@ describe('mergeFrameRanges', () => {
         const coveredBy = (rangeList: typeof merged): Set<number> => {
           const frames = new Set<number>();
           for (const range of rangeList) {
-            for (let frame = range.start; frame < range.end; frame += 1) {
+            for (let frame: number = range.start; frame < range.end; frame += 1) {
               frames.add(frame);
             }
           }
@@ -227,12 +227,14 @@ describe('matteRangeCacheKey', () => {
   it('changes when the range or the matte parameters change', () => {
     const range = frameRange(toFrame(85), toFrame(145));
     const base = matteRangeCacheKey('take-a', range, { device: 'cpu' });
-    expect(matteRangeCacheKey('take-a', frameRange(toFrame(85), toFrame(146)), { device: 'cpu' })).not.toBe(base);
+    expect(
+      matteRangeCacheKey('take-a', frameRange(toFrame(85), toFrame(146)), { device: 'cpu' }),
+    ).not.toBe(base);
     expect(matteRangeCacheKey('take-a', range, { device: 'cuda' })).not.toBe(base);
     expect(matteRangeCacheKey('take-b', range, { device: 'cpu' })).not.toBe(base);
     // Key order in the params object does not matter.
-    expect(
-      matteRangeCacheKey('take-a', range, { engine: 'mattehq', device: 'cpu' }),
-    ).toBe(matteRangeCacheKey('take-a', range, { device: 'cpu', engine: 'mattehq' }));
+    expect(matteRangeCacheKey('take-a', range, { engine: 'mattehq', device: 'cpu' })).toBe(
+      matteRangeCacheKey('take-a', range, { device: 'cpu', engine: 'mattehq' }),
+    );
   });
 });

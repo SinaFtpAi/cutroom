@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -154,13 +155,13 @@ describe('buildCompositeArgs', () => {
     });
     const filter = args.join(' ');
     expect(filter).toContain('alphamerge');
-    expect(filter).toContain('overlay=0:0');
+    expect(filter).toContain('overlay=x=0:y=0');
     // Inside the ranges the matte luma passes; outside it is forced to
     // 255 (opaque), so the back layer shows only behind the person
     // where a matte range covers the frame.
     expect(filter).toContain('geq=lum=');
-    expect(filter).toContain('between(n,85,144)');
-    expect(filter).toContain('between(n,285,354)');
+    expect(filter).toContain('between(N\\,85\\,144)');
+    expect(filter).toContain('between(N\\,285\\,354)');
     expect(filter).toContain('255');
     expect(args).toContain('/media/back.mp4');
     expect(args[args.length - 1]).toBe('/media/out.mp4');
@@ -175,8 +176,8 @@ describe('buildCompositeArgs', () => {
       matteRanges: [],
     });
     // No between() term: the gate expression is the constant 255.
-    expect(args.join(' ')).not.toContain('between(n,');
-    expect(args.join(' ')).toContain('geq=lum=255');
+    expect(args.join(' ')).not.toContain('between(N');
+    expect(args.join(' ')).toContain("geq=lum='255'");
   });
 });
 
@@ -199,6 +200,92 @@ describe('composite node kind', () => {
     expect(compositeNode.outputs).toEqual({ video: 'video' });
     expect(compositeNode.resources.heavy).toBe(true);
   });
+
+  it('shows the back layer only inside the matte range on a live ffmpeg run', async () => {
+    // Synthetic 64x64 clips: a red back, a blue person, and a black
+    // (fully transparent) alpha. Inside the matte range the back
+    // must show (red); outside it the person stays opaque (blue).
+    const clip = (name: string, color: string): string => {
+      const path = join(tempDirectory, name);
+      const made = spawnSync(
+        'ffmpeg',
+        [
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          `color=c=${color}:s=64x64:r=10:d=1`,
+          '-c:v',
+          'libx264',
+          '-pix_fmt',
+          'yuv420p',
+          path,
+        ],
+        { encoding: 'utf8', timeout: 60_000 },
+      );
+      expect(made.status).toBe(0);
+      return path;
+    };
+    const backPath = clip('back.mp4', 'red');
+    const personPath = clip('person.mp4', 'blue');
+    const alphaPath = clip('alpha.mp4', 'black');
+    const assetAt = (path: string, type: Asset['type']): Asset => ({
+      key: `key-${path}`,
+      type,
+      path,
+      sha256: 'd'.repeat(64),
+      bytes: 1,
+      producedBy: { node: 'test', kind: 'test', kindVersion: '1', inputs: [] },
+    });
+    mkdirSync(join(tempDirectory, 'tmp'), { recursive: true });
+    const params = CompositeParamsSchema.parse({
+      rate: { num: 10, den: 1 },
+      matteRanges: [{ startFrame: 3, endFrame: 6 }],
+    });
+    const result = await compositeNode.execute(
+      fakeContext(params, {
+        video: assetAt(personPath, 'video'),
+        back: assetAt(backPath, 'video'),
+        matte: assetAt(alphaPath, 'matte'),
+      }),
+    );
+    /**
+     * Reads the centre pixel of one output frame as RGB.
+     *
+     * @param frame - Zero-based frame index to extract.
+     * @returns The centre pixel's [red, green, blue] bytes.
+     */
+    const centrePixel = (frame: number): [number, number, number] => {
+      const extracted = spawnSync(
+        'ffmpeg',
+        [
+          '-i',
+          result.video.path,
+          '-vf',
+          `select=eq(n\\,${String(frame)}),crop=32:32:16:16,format=rgb24`,
+          '-frames:v',
+          '1',
+          '-f',
+          'rawvideo',
+          '-',
+        ],
+        { timeout: 60_000 },
+      );
+      expect(extracted.status).toBe(0);
+      const centerOffset = (16 * 32 + 16) * 3;
+      return [
+        extracted.stdout[centerOffset] ?? -1,
+        extracted.stdout[centerOffset + 1] ?? -1,
+        extracted.stdout[centerOffset + 2] ?? -1,
+      ];
+    };
+    // Frame 0 is outside the range: opaque blue person.
+    expect(centrePixel(0)[2]).toBeGreaterThan(200);
+    expect(centrePixel(0)[0]).toBeLessThan(50);
+    // Frame 4 is inside the range: black alpha lets the red back show.
+    expect(centrePixel(4)[0]).toBeGreaterThan(200);
+    expect(centrePixel(4)[2]).toBeLessThan(50);
+  }, 120_000);
 
   it('passes the person stream through unchanged when no back layer is wired', async () => {
     // With no back layer there is nothing behind the person to show,

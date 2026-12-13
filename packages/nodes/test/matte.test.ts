@@ -132,23 +132,28 @@ describe('matte node kind', () => {
     expect(matteNode.kind).toBe('matte');
     expect(matteNode.inputs).toEqual({ video: 'video' });
     expect(matteNode.outputs).toEqual({ matte: 'matte' });
-    expect(matteNode.resources).toEqual({ heavy: true, gpu: 'optional', memoryMb: MATTE_MEMORY_MB });
+    expect(matteNode.resources).toEqual({
+      heavy: true,
+      gpu: 'optional',
+      memoryMb: MATTE_MEMORY_MB,
+    });
     expect(matteNode.deterministic).toBe(true);
   });
 
   it('mattes only the param range: bridge start and duration come from frames at the rate', async () => {
     const calls: RunBridgeOptions[] = [];
-    const runner: MatteBridgeRunner = async (options) => {
+    const runner: MatteBridgeRunner = (options) => {
       calls.push(options);
       const alphaPath = join(options.outDir, 'alpha.mp4');
       writeFileSync(alphaPath, 'alpha-bytes');
       const response: BridgeResponse = {
+        protocol: 1,
+        tool_version: 'test',
         ok: true,
         outputs: { alpha: alphaPath },
         findings: [],
-        stderrTail: [],
       };
-      return response;
+      return Promise.resolve(response);
     };
     const node = createMatteNode(runner);
     const { context } = fakeContext(validParams(), { video: fakeInputAsset() });
@@ -169,11 +174,17 @@ describe('matte node kind', () => {
 
   it('converts NTSC frames without drifting to a rounded fps', async () => {
     let seenParams: Record<string, unknown> | undefined;
-    const runner: MatteBridgeRunner = async (options) => {
+    const runner: MatteBridgeRunner = (options) => {
       seenParams = options.params;
       const alphaPath = join(options.outDir, 'alpha.mp4');
       writeFileSync(alphaPath, 'alpha-bytes');
-      return { ok: true, outputs: { alpha: alphaPath }, findings: [], stderrTail: [] };
+      return Promise.resolve({
+        protocol: 1,
+        tool_version: 'test',
+        ok: true,
+        outputs: { alpha: alphaPath },
+        findings: [],
+      });
     };
     const node = createMatteNode(runner);
     const params = MatteParamsSchema.parse({
@@ -184,23 +195,27 @@ describe('matte node kind', () => {
     });
     const { context } = fakeContext(params, { video: fakeInputAsset() });
     await node.execute(context);
-    expect(seenParams).toMatchObject({ startSeconds: 1001 / 1000 * 1, durationSeconds: 1001 / 1000 });
+    // Frame 30000 at 30000/1001 fps is exactly 1001 seconds (not the
+    // 1000 s a rounded 30 fps would give); 30 frames are 1.001 s.
+    expect(seenParams).toMatchObject({ startSeconds: 1001, durationSeconds: 1001 / 1000 });
   });
 
   it('throws the tool first error finding on failure', async () => {
-    const runner: MatteBridgeRunner = async () => ({
-      ok: false,
-      outputs: {},
-      findings: [
-        {
-          code: 'CR-E2113',
-          severity: 'error',
-          message: 'The matte ML stack is not installed.',
-          hint: 'Install the ml extra.',
-        },
-      ],
-      stderrTail: [],
-    });
+    const runner: MatteBridgeRunner = () =>
+      Promise.resolve({
+        protocol: 1,
+        tool_version: 'test',
+        ok: false,
+        outputs: {},
+        findings: [
+          {
+            code: 'CR-E2113',
+            severity: 'error',
+            message: 'The matte ML stack is not installed.',
+            hint: 'Install the ml extra.',
+          },
+        ],
+      });
     const node = createMatteNode(runner);
     const { context, findings } = fakeContext(validParams(), { video: fakeInputAsset() });
     await expect(node.execute(context)).rejects.toBeInstanceOf(CutroomError);
@@ -208,9 +223,7 @@ describe('matte node kind', () => {
   });
 
   it('refuses to run without a video input', async () => {
-    const node = createMatteNode(async () => {
-      throw new Error('runner must not be called');
-    });
+    const node = createMatteNode(() => Promise.reject(new Error('runner must not be called')));
     const { context } = fakeContext(validParams(), {});
     await expect(node.execute(context)).rejects.toBeInstanceOf(CutroomError);
   });
