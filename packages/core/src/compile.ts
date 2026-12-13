@@ -1487,8 +1487,20 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       };
     case 'voice-clean':
       return { engine: sound.voice.clean };
-    case 'voice-enhance':
-      return { rate: rateParam };
+    case 'voice-enhance': {
+      // Enhancement is off unless the preset names its engine (task
+      // P8.11): declaredShape only plans this node when `preset.nodes`
+      // carries an engine for it, so a miss here is an internal bug.
+      const enhanceChoice = preset.nodes?.['voice-enhance'];
+      if (enhanceChoice?.engine === undefined) {
+        throw new Error('internal error: voice-enhance planned without a preset engine');
+      }
+      // The device rides along as the preset's compute choice.
+      return {
+        engine: enhanceChoice.engine,
+        ...(enhanceChoice.device === undefined ? {} : { device: enhanceChoice.device }),
+      };
+    }
     case 'tighten':
       return {
         gapFrames: durationPairToFrames(cut.gap_s, rate),
@@ -2130,6 +2142,20 @@ function wireChain(
 }
 
 /**
+ * Returns the engine the preset names for `voice-enhance`, when it
+ * turns enhancement on (task P8.11). Enhancement is off by default, so
+ * a missing `nodes` section or a `nodes.voice-enhance` entry with only
+ * a device keeps the node out of the plan: a device says where an
+ * engine would run, not whether it runs.
+ *
+ * @param preset - Complete resolved preset.
+ * @returns The chosen enhancement engine name, or undefined when off.
+ */
+function voiceEnhanceEngine(preset: CompletePreset): string | undefined {
+  return preset.nodes?.['voice-enhance']?.engine;
+}
+
+/**
  * Selects the declared shape entries for one edit kind and preset
  * (architecture section 5): a reel takes the takes gate and the matte
  * chain, a story skips both unless turned on. The preset turns the
@@ -2149,6 +2175,9 @@ function wireChain(
  * the audio chain for a finish that exists (task P3.08 review
  * round 2, finding 5). The ASS-producing `captions` node that feeds
  * `encode-final` is assigned to P3.09 (R-15 in `decisions.md`).
+ * The `voice-enhance` entry joins only when the preset names its
+ * engine (task P8.11): enhancement is an opt-in step, while
+ * `voice-clean` stays on the default chain.
  *
  * @param edit - Edit spec being compiled.
  * @param preset - Complete resolved preset.
@@ -2157,12 +2186,17 @@ function wireChain(
 function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] {
   const matteEnabled = preset.matte.enabled;
   const alignEnabled = preset.transcribe.align ?? true;
+  const enhanceEngine = voiceEnhanceEngine(preset);
   if (edit.kind === 'reel') {
     // A reel keeps its pre-P3.08 shape here: alignment dropping is a
     // story option only (task P3.08 review, finding 8), so no align
-    // filter applies to reels.
+    // filter applies to reels. The voice-enhance node joins only when
+    // the preset names its engine (task P8.11), and both voice tools
+    // sit after cut-reel, so they clean the cut audio rather than the
+    // raw takes.
     return compileReelShape
       .filter((entry) => matteEnabled || (entry.kind !== 'matte' && entry.kind !== 'head-track'))
+      .filter((entry) => entry.kind !== 'voice-enhance' || enhanceEngine !== undefined)
       .map((entry) => ({ id: entry.id, kind: entry.kind }));
   }
   const wantsTakesGate =
@@ -2178,6 +2212,11 @@ function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] 
         entry.kind === 'render-layer' ||
         entry.kind === 'composite')
     ) {
+      continue;
+    }
+    // Enhancement is off unless the preset names its engine (task
+    // P8.11); voice-clean stays because it is the default chain.
+    if (entry.kind === 'voice-enhance' && enhanceEngine === undefined) {
       continue;
     }
     entries.push({ id: entry.id, kind: entry.kind });
