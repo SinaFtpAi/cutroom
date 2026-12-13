@@ -177,6 +177,36 @@ describe('FeedbackStore (P7.10)', () => {
     expect(await store.readAll()).toEqual([first, second]);
   });
 
+  it('refuses to append a schema-invalid event with CR-E4706', async () => {
+    const workspaceRoot = await makeTempWorkspace();
+    const store = new FeedbackStore(workspaceRoot);
+    const invalid = { ...sampleEvent(), outcome: 'oops' } as unknown as FeedbackEvent;
+    await expect(store.append(invalid)).rejects.toMatchObject({
+      finding: { code: FEEDBACK_ARGUMENT_CODE },
+    });
+    await expect(store.append(invalid)).rejects.toMatchObject({
+      finding: { code: 'CR-E4706' },
+    });
+    expect(await store.readAll()).toEqual([]);
+    expect(existsSync(join(workspaceRoot, '.cutroom', 'feedback.jsonl'))).toBe(false);
+  });
+
+  it('refuses to append a note without text, blank text, or an empty range', async () => {
+    const workspaceRoot = await makeTempWorkspace();
+    const store = new FeedbackStore(workspaceRoot);
+    const noteWithoutText: FeedbackEvent = { ...sampleEvent() };
+    delete noteWithoutText.text;
+    const blankText: FeedbackEvent = { ...sampleEvent({ kind: 'approve' }), text: '   ' };
+    const emptyRange: FeedbackEvent = { ...sampleEvent(), range: {} };
+    for (const invalid of [noteWithoutText, blankText, emptyRange]) {
+      await expect(store.append(invalid)).rejects.toMatchObject({
+        finding: { code: FEEDBACK_ARGUMENT_CODE },
+      });
+    }
+    expect(await store.readAll()).toEqual([]);
+    expect(existsSync(join(workspaceRoot, '.cutroom', 'feedback.jsonl'))).toBe(false);
+  });
+
   it('reads a missing file as an empty store', async () => {
     const workspaceRoot = await makeTempWorkspace();
     expect(await new FeedbackStore(workspaceRoot).readAll()).toEqual([]);
@@ -207,6 +237,23 @@ describe('FeedbackStore (P7.10)', () => {
     await expect(new FeedbackStore(workspaceRoot).readAll()).rejects.toMatchObject({
       finding: { code: 'CR-E4704' },
     });
+  });
+
+  it('reports a note line without text as corruption', async () => {
+    const workspaceRoot = await makeTempWorkspace();
+    const directory = join(workspaceRoot, '.cutroom');
+    await mkdir(directory, { recursive: true });
+    const noteWithoutText: Record<string, unknown> = { ...sampleEvent() };
+    delete noteWithoutText.text;
+    writeFileSync(
+      join(directory, 'feedback.jsonl'),
+      `${JSON.stringify(noteWithoutText)}\n`,
+      'utf8',
+    );
+    await expect(new FeedbackStore(workspaceRoot).readAll()).rejects.toMatchObject({
+      finding: { code: 'CR-E4704' },
+    });
+    await expect(new FeedbackStore(workspaceRoot).readAll()).rejects.toThrow('Line 1');
   });
 
   it('loses no line when four processes append at once', async () => {
@@ -264,5 +311,6 @@ describe('FeedbackStore (P7.10)', () => {
     for (const line of readFeedbackLines(workspaceRoot)) {
       expect(FeedbackEventSchema.safeParse(JSON.parse(line)).success).toBe(true);
     }
-  });
+    // Four child vitest processes cannot finish inside the default 5s.
+  }, 180_000);
 });

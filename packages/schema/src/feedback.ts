@@ -42,8 +42,9 @@ export type FeedbackEventOutcome = z.infer<typeof FeedbackEventOutcomeSchema>;
  * One feedback event range (architecture section 11,
  * `feedback_events.range`): the timeline frames the note or change
  * points at. Frames are integers, end exclusive, per constitution C3;
- * either end may be absent (a whole-edit note has no range). The end
- * must not sit before the start.
+ * either end may be absent (a whole-edit note has no range), but a
+ * range that is present must name at least one end: an empty range
+ * points at nothing. The end must not sit before the start.
  */
 export const FeedbackEventRangeSchema = z
   .strictObject({
@@ -51,13 +52,28 @@ export const FeedbackEventRangeSchema = z
     endFrame: z.number().int().nonnegative().describe('Frame after the range, exclusive.'),
   })
   .partial()
-  .refine(
-    (range) =>
-      range.startFrame === undefined ||
-      range.endFrame === undefined ||
-      range.endFrame >= range.startFrame,
-    { error: 'endFrame must not be before startFrame.' },
-  )
+  .superRefine((range, ctx) => {
+    // Both ends absent means the range carries no frame information,
+    // so it is not a range at all; omit the field instead of sending {}.
+    if (range.startFrame === undefined && range.endFrame === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'A range must name at least one of startFrame or endFrame.',
+      });
+      return;
+    }
+    if (
+      range.startFrame !== undefined &&
+      range.endFrame !== undefined &&
+      range.endFrame < range.startFrame
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'endFrame must not be before startFrame.',
+        path: ['endFrame'],
+      });
+    }
+  })
   .describe('Timeline frame range the feedback points at; either end may be absent.');
 
 /**
@@ -71,8 +87,10 @@ export type FeedbackEventRange = z.infer<typeof FeedbackEventRangeSchema>;
  * mode as one line of `<workspace>/.cutroom/feedback.jsonl` and on a
  * server as one `feedback_events` row. Field names follow the JSONL
  * event style of section 16 (`edit` for `edit_id`, `at` for
- * `created_at`). `text` is required for notes (enforced by the core
- * factory, task P7.10); a picks change carries its detail in
+ * `created_at`). `text` is required for notes and, when supplied on
+ * any kind, must be non-blank; this schema enforces both, so the
+ * factory and the store's append and read paths all reject the same
+ * events (task P7.10). A picks change carries its detail in
  * `responseDiff` instead. `pushedAt` is stamped when a sync sends the
  * event to a server.
  */
@@ -110,6 +128,27 @@ export const FeedbackEventSchema = z
       .min(1)
       .describe('ISO timestamp of when a sync sent this event to a server.')
       .optional(),
+  })
+  .superRefine((event, ctx) => {
+    // The boundary schema, not only the core factory, enforces the
+    // text rule so store append and read reject the same lines the
+    // factory refuses: a note must say something, and text supplied
+    // on any other kind must not be blank either.
+    if (event.kind === 'note' && (event.text === undefined || event.text.trim() === '')) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'A feedback note needs text: say what the note is about.',
+        path: ['text'],
+      });
+      return;
+    }
+    if (event.text?.trim() === '') {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'The feedback text is blank: write the note or change in words.',
+        path: ['text'],
+      });
+    }
   })
   .describe('One feedback event: a note or change in feedback.jsonl (section 11).');
 
