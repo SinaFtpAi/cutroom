@@ -9,6 +9,7 @@ import {
   GradePresetSchema,
   GraphicsPresetSchema,
   MattePresetSchema,
+  NodesPresetSchema,
   PathSchema,
   PresetFormatSchema,
   PresetLanguageSchema,
@@ -79,6 +80,10 @@ export const CompletePresetSchema = z
     sound: SoundPresetSchema,
     transcribe: TranscribePresetSchema,
     review: ReviewPresetSchema,
+    // Additive P8.01 key: older presets carry no `nodes` choices and
+    // resolve with the registry defaults, so it stays optional here
+    // beside `creator` instead of failing every pre-P8 preset whole.
+    nodes: NodesPresetSchema.optional(),
   })
   .describe('A complete resolved preset: every section present and complete.');
 

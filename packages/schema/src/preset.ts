@@ -573,6 +573,67 @@ export const ReviewPresetSchema = z
 export type ReviewPreset = z.infer<typeof ReviewPresetSchema>;
 
 /**
+ * `nodes.<kind>.device:` compute device an engine choice asks for. `auto`
+ * means the engine registry decides for this host (a passing bench result
+ * when one exists, otherwise the registry default device, task P8.01).
+ */
+export const EngineDeviceChoiceSchema = z
+  .enum(['auto', 'cpu', 'cuda', 'openvino'])
+  .describe(
+    'Compute device for a node engine: auto (registry decides for this host), cpu, cuda, or openvino.',
+  );
+
+/**
+ * Inferred engine device choice type.
+ */
+export type EngineDeviceChoice = z.infer<typeof EngineDeviceChoiceSchema>;
+
+/**
+ * `nodes.<kind>:` engine choice of one node kind (task P8.01, architecture
+ * sections 3.2 and 15). Every field is optional because a preset layer may
+ * set only the device, or only one engine parameter: the deep merge in
+ * core fills the rest from the parent layer. Extra keys beyond `engine`
+ * and `device` are that engine's own parameters (for example
+ * `keyframe_every` on the matte engine), so the object stays loose rather
+ * than strict: new engines bring new parameter names without a schema
+ * change here, and the engine lint checks the names that matter.
+ */
+export const NodeEnginePresetSchema = z
+  .looseObject({
+    engine: IdSchema.describe(
+      'Engine name for this node kind from the engine registry, such as taraneh or mattehq.',
+    ).optional(),
+    device: EngineDeviceChoiceSchema.describe(
+      'Compute device for the chosen engine: auto, cpu, cuda, or openvino.',
+    ).optional(),
+  })
+  .describe(
+    'Engine choice for one node kind: an engine name, a device, and that engine own parameters.',
+  );
+
+/**
+ * Inferred per-node engine preset type.
+ */
+export type NodeEnginePreset = z.infer<typeof NodeEnginePresetSchema>;
+
+/**
+ * `nodes:` per-node-kind engine choices of a preset, keyed by node kind
+ * (architecture section 5). Deep-merged like every other preset key:
+ * a creator layer may override one node's device and keep the base
+ * preset's engine and engine parameters.
+ */
+export const NodesPresetSchema = z
+  .record(z.string(), NodeEnginePresetSchema)
+  .describe(
+    'Per-node engine choices keyed by node kind, each with an engine, a device, and engine parameters.',
+  );
+
+/**
+ * Inferred nodes preset type.
+ */
+export type NodesPreset = z.infer<typeof NodesPresetSchema>;
+
+/**
  * Recursive-partial variants of the sections that nest objects
  * (`camera.drift`, `captions.highlights`, `sound.*`): built level by
  * level with `.partial()` and explicit descriptions, because
@@ -678,6 +739,10 @@ export const PresetSchema = z
       .deepPartial(ReviewPresetSchema)
       .describe('Review stills and critic toggle.')
       .optional(),
+    // Additive key of task P8.01 (minor schema version bump, architecture
+    // section 3.2): older preset layers carry no `nodes` key and resolve
+    // unchanged, so it stays optional here and in the completeness schema.
+    nodes: NodesPresetSchema.optional(),
   })
   .describe(
     'Preset file for one creator and kind (reel or story); a layer may set only the sections it changes.',

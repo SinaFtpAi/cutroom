@@ -97,6 +97,43 @@ export type {
 } from './graph.js';
 export { NodeKindRegistry } from './registry.js';
 export {
+  ENGINE_NODES,
+  ENGINE_REGISTRY,
+  benchHostKey,
+  defaultDeviceForEngine,
+  defaultEngineForNode,
+  enginesForNode,
+  findEngine,
+  listEngineChoices,
+  loadBenchReportFromDir,
+  parseBenchReport,
+  resolveEngineChoice,
+} from './engines.js';
+export type {
+  BenchEngineEntry,
+  BenchReport,
+  EngineChoice,
+  EngineChoiceSource,
+  EngineDevice,
+  EngineQualitySpec,
+  EngineRuntime,
+  EngineSpec,
+  ResolveEngineChoiceInput,
+} from './engines.js';
+export {
+  ENGINE_BENCH_FAILED_CODE,
+  ENGINE_DEVICE_CODE,
+  ENGINE_LICENCE_CODE,
+  UNKNOWN_ENGINE_CODE,
+  UNKNOWN_NODE_ENGINE_CODE,
+  lintPresetEngines,
+} from './lint/engines.js';
+export type {
+  EngineLintLocations,
+  LintPresetEnginesOptions,
+  NodeEngineSelection,
+} from './lint/engines.js';
+export {
   AUDIO_CHAIN_MAX_LUFS,
   AUDIO_CHAIN_MAX_LIMITER,
   AUDIO_CHAIN_MAX_TRUE_PEAK_DB,

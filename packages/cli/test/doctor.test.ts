@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { EnvelopeSchema } from '@cutroom/core';
+import { EnvelopeSchema, benchHostKey } from '@cutroom/core';
 import type { DoctorProbes } from '@cutroom/media';
 import { probeOpenRouterKeyPresent } from '@cutroom/media';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -381,5 +381,144 @@ describe('cutroom doctor (CLI envelope over the media checks)', () => {
     expect(output).toContain('CR-E9110');
     expect(output).toContain('apt-get install -y nodejs');
     expect(output).toContain('doctor: failed');
+  });
+});
+
+describe('doctor engine lines (task P8.01)', () => {
+  it('lists every registry node with engine, device, runtime and reason', async () => {
+    const result = await runDoctorCommand(healthyCommandOptions());
+
+    const nodes = result.engines.map((choice) => choice.node);
+    expect(nodes).toContain('transcribe');
+    expect(nodes).toContain('matte');
+    expect(nodes).toContain('segment');
+    expect(nodes).toContain('depth');
+    expect(new Set(nodes).size).toBe(nodes.length);
+    for (const choice of result.engines) {
+      expect(choice.engine.trim()).not.toBe('');
+      expect(choice.device).toBeTruthy();
+      expect(choice.runtime).toBeTruthy();
+      expect(choice.reason).toContain('registry default');
+    }
+    expect(result.text).toContain('Engines:');
+    expect(result.text).toContain('transcribe: taraneh');
+    expect(result.text).toContain('matte: mattehq');
+  });
+
+  it('takes the engine choice from a passing bench report for this host', async () => {
+    const result = await runDoctorCommand({
+      ...healthyCommandOptions(),
+      benchHost: 'test-host',
+      benchReport: {
+        host: 'test-host',
+        entries: [
+          {
+            node: 'transcribe',
+            engine: 'whisper',
+            device: 'cpu',
+            qualityPass: true,
+            wallTimeSeconds: 5,
+          },
+          {
+            node: 'transcribe',
+            engine: 'taraneh',
+            device: 'cuda',
+            qualityPass: false,
+            wallTimeSeconds: 1,
+          },
+        ],
+      },
+    });
+
+    const transcribe = result.engines.find((choice) => choice.node === 'transcribe');
+    expect(transcribe?.engine).toBe('whisper');
+    expect(transcribe?.source).toBe('bench');
+    expect(result.text).toContain('bench');
+  });
+
+  it('reads bench/<host>.json from the checkout when no bench is passed in', async () => {
+    const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-doctor-bench-'));
+    try {
+      mkdirSync(join(repoRoot, 'bench'));
+      const host = benchHostKey();
+      writeFileSync(
+        join(repoRoot, 'bench', `${host}.json`),
+        JSON.stringify({
+          host,
+          entries: [
+            {
+              node: 'transcribe',
+              engine: 'whisper',
+              device: 'cpu',
+              qualityPass: true,
+              wallTimeSeconds: 5,
+            },
+          ],
+        }),
+      );
+      const result = await runDoctorCommand({
+        repoRoot,
+        durationMs: 0,
+        probes: healthyProbes(),
+      });
+
+      const transcribe = result.engines.find((choice) => choice.node === 'transcribe');
+      expect(transcribe?.engine).toBe('whisper');
+      expect(transcribe?.source).toBe('bench');
+    } finally {
+      rmSync(repoRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('ignores a bench/<host>.json from another host on disk', async () => {
+    const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-doctor-bench-other-'));
+    try {
+      mkdirSync(join(repoRoot, 'bench'));
+      writeFileSync(
+        join(repoRoot, 'bench', 'other-host--Other CPU.json'),
+        JSON.stringify({
+          host: 'other-host--Other CPU',
+          entries: [
+            {
+              node: 'transcribe',
+              engine: 'whisper',
+              device: 'cpu',
+              qualityPass: true,
+              wallTimeSeconds: 5,
+            },
+          ],
+        }),
+      );
+      const result = await runDoctorCommand({
+        repoRoot,
+        durationMs: 0,
+        probes: healthyProbes(),
+      });
+
+      // Another host's bench must not drive this host's choices.
+      const transcribe = result.engines.find((choice) => choice.node === 'transcribe');
+      expect(transcribe?.engine).toBe('taraneh');
+      expect(transcribe?.source).toBe('registry-default');
+    } finally {
+      rmSync(repoRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('envelopes the engine choices in doctor --json', async () => {
+    const captured = captureCli({ repoRoot: '/fake/repo', doctorProbes: healthyProbes() });
+    const exitCode = await runCli(['doctor', '--json'], captured.io);
+
+    expect(exitCode).toBe(0);
+    const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
+    const result = resultRecord(capturedEnvelope);
+    const engines = result.engines as Record<string, unknown>[];
+    expect(Array.isArray(engines)).toBe(true);
+    const nodes = engines.map((choice) => choice.node);
+    expect(nodes).toContain('transcribe');
+    expect(nodes).toContain('matte');
+    const transcribe = engines.find((choice) => choice.node === 'transcribe');
+    expect(transcribe?.engine).toBe('taraneh');
+    expect(transcribe?.runtime).toBe('torch');
+    expect(transcribe?.reason).toBeTruthy();
   });
 });
