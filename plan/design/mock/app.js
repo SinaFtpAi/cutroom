@@ -479,7 +479,12 @@ function routeFromHash() {
   const hash = window.location.hash;
   // Hashes that are not routes (the skip link targets #main) must
   // move focus to main, not change page: only "#/" hashes route.
+  // On a fresh load at #main or # there is no visible page yet
+  // (.page is display:none until showPage adds is-visible), so route
+  // to inbox first or a reload renders an empty main area. When a
+  // page is already visible, keep it and only move focus to main.
   if (hash && !hash.startsWith("#/")) {
+    if (!document.querySelector(".page.is-visible")) showPage("inbox");
     const mainElement = document.getElementById("main");
     if (mainElement) mainElement.focus({ preventScroll: true });
     return;

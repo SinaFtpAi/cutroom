@@ -111,6 +111,26 @@ check(
     appJs.includes('getElementById("main")'),
   "router does not guard hashes that are not routes (skip link would change page)",
 );
+/* A fresh load at a non-route hash (#main from a skip-link history
+ * entry, or the empty fragment #) has no visible page yet: .page is
+ * display:none until showPage adds is-visible, and routeFromHash()
+ * is the only startup route. The non-route branch must therefore
+ * fall back to inbox when no .page.is-visible exists, or the mock
+ * renders an empty main area until a nav link is clicked. */
+const routeFromHashStart = appJs.indexOf("function routeFromHash()");
+const routeFromHashEnd = appJs.indexOf(
+  "window.addEventListener",
+  routeFromHashStart,
+);
+const routeFromHashBlock =
+  routeFromHashStart >= 0 && routeFromHashEnd > routeFromHashStart
+    ? appJs.slice(routeFromHashStart, routeFromHashEnd)
+    : "";
+check(
+  routeFromHashBlock.includes('querySelector(".page.is-visible")') &&
+    routeFromHashBlock.includes('showPage("inbox")'),
+  "router does not fall back to inbox when a non-route hash loads with no page visible (#main or # would render an empty main area)",
+);
 /* Frame-exact example: at 24 fps, 4.0 to 8.0 s is frames 96 to 192
  * (216/24 = 9 s). P10.04 copies this example, so the wrong end frame
  * must never come back in the spec or any mock occurrence. */
