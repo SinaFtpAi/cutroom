@@ -1,0 +1,154 @@
+import { createHash } from 'node:crypto';
+
+import { describe, expect, it } from 'vitest';
+
+import { chunkCacheKey, chunkRangeDigest } from '../../src/chunks/key.js';
+
+/**
+ * Chunk cache keys (task P8.13, F-97): a chunk is keyed by the frame
+ * hashes of every layer inside its range plus the encode parameters,
+ * so a caption edit invalidates only the chunks that overlap it.
+ */
+
+/**
+ * Builds a deterministic fake content hash for one layer frame.
+ *
+ * @param label - Layer and frame label.
+ * @returns A 64 character lowercase hex hash.
+ */
+function fakeHash(label: string): string {
+  return createHash('sha256').update(label).digest('hex');
+}
+
+/** A 90 frame reel of fake per-frame hashes, in timeline order. */
+const captionHashes = Array.from({ length: 90 }, (_unused, frame) =>
+  fakeHash(`caption-${String(frame)}`),
+);
+/** The base layer never changes in these tests. */
+const baseHashes = Array.from({ length: 90 }, (_unused, frame) =>
+  fakeHash(`base-${String(frame)}`),
+);
+
+const settings = {
+  width: 1080,
+  height: 1920,
+  crf: 18,
+  preset: 'veryfast',
+  pixelFormat: 'yuv420p',
+} as const;
+
+describe('chunkRangeDigest', () => {
+  it('digests only the frames inside the range', () => {
+    const range = { startFrame: 60, endFrame: 90 };
+    const changedOutside = [...captionHashes];
+    changedOutside[10] = fakeHash('caption-rewritten');
+    expect(chunkRangeDigest(changedOutside, range)).toBe(chunkRangeDigest(captionHashes, range));
+  });
+
+  it('changes when a frame inside the range changes', () => {
+    const range = { startFrame: 60, endFrame: 90 };
+    const changedInside = [...captionHashes];
+    changedInside[70] = fakeHash('caption-rewritten');
+    expect(chunkRangeDigest(changedInside, range)).not.toBe(chunkRangeDigest(captionHashes, range));
+  });
+
+  it('refuses a layer with fewer hashes than the range end', () => {
+    expect(() =>
+      chunkRangeDigest(captionHashes.slice(0, 70), { startFrame: 60, endFrame: 90 }),
+    ).toThrow(RangeError);
+  });
+
+  it('refuses a malformed frame hash', () => {
+    const malformed = [...captionHashes];
+    malformed[75] = 'not-a-hash';
+    expect(() => chunkRangeDigest(malformed, { startFrame: 60, endFrame: 90 })).toThrow(RangeError);
+  });
+});
+
+describe('chunkCacheKey', () => {
+  const firstChunk = { index: 0, startFrame: 0, endFrame: 60 };
+  const secondChunk = { index: 1, startFrame: 60, endFrame: 90 };
+
+  it('is stable regardless of layer object key order', () => {
+    const first = chunkCacheKey({
+      profile: 'final',
+      range: firstChunk,
+      encode: settings,
+      frameRate: { num: 30, den: 1 },
+      layers: { captions: captionHashes, base: baseHashes },
+    });
+    const second = chunkCacheKey({
+      profile: 'final',
+      range: firstChunk,
+      encode: settings,
+      frameRate: { num: 30, den: 1 },
+      layers: { base: baseHashes, captions: captionHashes },
+    });
+    expect(first).toBe(second);
+    expect(first).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('rebuilds only chunks whose own frame range changed', () => {
+    const changedCaptions = [...captionHashes];
+    changedCaptions[70] = fakeHash('a one word caption fix');
+    const beforeFirst = chunkCacheKey({
+      profile: 'final',
+      range: firstChunk,
+      encode: settings,
+      frameRate: { num: 30, den: 1 },
+      layers: { captions: captionHashes, base: baseHashes },
+    });
+    const afterFirst = chunkCacheKey({
+      profile: 'final',
+      range: firstChunk,
+      encode: settings,
+      frameRate: { num: 30, den: 1 },
+      layers: { captions: changedCaptions, base: baseHashes },
+    });
+    const beforeSecond = chunkCacheKey({
+      profile: 'final',
+      range: secondChunk,
+      encode: settings,
+      frameRate: { num: 30, den: 1 },
+      layers: { captions: captionHashes, base: baseHashes },
+    });
+    const afterSecond = chunkCacheKey({
+      profile: 'final',
+      range: secondChunk,
+      encode: settings,
+      frameRate: { num: 30, den: 1 },
+      layers: { captions: changedCaptions, base: baseHashes },
+    });
+    expect(afterFirst).toBe(beforeFirst);
+    expect(afterSecond).not.toBe(beforeSecond);
+  });
+
+  it('separates profiles, ranges, rates and encode settings', () => {
+    const baseOptions = {
+      profile: 'final',
+      range: firstChunk,
+      encode: settings,
+      frameRate: { num: 30, den: 1 },
+      layers: { captions: captionHashes, base: baseHashes },
+    } as const;
+    const baseKey = chunkCacheKey(baseOptions);
+    expect(chunkCacheKey({ ...baseOptions, profile: 'draft' })).not.toBe(baseKey);
+    expect(chunkCacheKey({ ...baseOptions, range: secondChunk })).not.toBe(baseKey);
+    expect(chunkCacheKey({ ...baseOptions, frameRate: { num: 30000, den: 1001 } })).not.toBe(
+      baseKey,
+    );
+    expect(chunkCacheKey({ ...baseOptions, encode: { ...settings, crf: 12 } })).not.toBe(baseKey);
+  });
+
+  it('rejects a malformed range', () => {
+    expect(() =>
+      chunkCacheKey({
+        profile: 'final',
+        range: { index: 0, startFrame: 10, endFrame: 10 },
+        encode: settings,
+        frameRate: { num: 30, den: 1 },
+        layers: { captions: captionHashes },
+      }),
+    ).toThrow(RangeError);
+  });
+});

@@ -1,0 +1,185 @@
+import type { ChunkFrameRate, ChunkRange } from './plan.js';
+
+/**
+ * Closed-GOP chunk encoding (task P8.13, F-97): every chunk starts with
+ * an IDR frame, has no scene-cut keyframes and no open GOP, so the
+ * concat demuxer can join chunks by stream copy and every seam decodes
+ * cleanly without referencing frames from another file.
+ */
+
+/** Encoder settings one render profile fixes for every chunk it encodes. */
+export interface ChunkEncodeSettings {
+  /** Picture width in pixels (the profile canvas, already scaled). */
+  width: number;
+  /** Picture height in pixels (the profile canvas, already scaled). */
+  height: number;
+  /** x264 constant rate factor; lower is higher quality. */
+  crf: number;
+  /** x264 speed preset, for example `veryfast` or `slow`. */
+  preset: string;
+  /** Output pixel format, for example `yuv420p`. */
+  pixelFormat: string;
+}
+
+/** Options for {@link buildChunkEncodeArgs}. */
+export interface BuildChunkEncodeArgsOptions {
+  /** Source intermediate to cut the chunk from. */
+  inputPath: string;
+  /** Chunk output path (a temp path when the caller caches it). */
+  outputPath: string;
+  /** Frame range the chunk renders; `startFrame` seeks the input. */
+  range: ChunkRange;
+  /** Timeline frame rate, so the output keeps the timeline timing. */
+  frameRate: ChunkFrameRate;
+  /** Profile encoder settings. */
+  settings: ChunkEncodeSettings;
+}
+
+/** Decimal places of the seek seconds: ffmpeg times are microseconds. */
+const SEEK_DECIMALS = 6;
+
+/**
+ * Converts a frame number to seconds, rounded to microseconds, for the
+ * `-ss` seek of one chunk. Kept local to the chunk encoder because the
+ * render package must not depend on the core time module just for a
+ * seek offset.
+ *
+ * @param frame - Timeline frame to seek to.
+ * @param frameRate - Timeline rate.
+ * @returns The frame's start time in seconds.
+ */
+function frameToSeekSeconds(frame: number, frameRate: ChunkFrameRate): number {
+  return (frame * frameRate.den) / frameRate.num;
+}
+
+/**
+ * Validates one encode settings object before any argument is built.
+ *
+ * @param settings - Settings to validate.
+ * @throws {RangeError} When a size, CRF or name cannot encode a chunk.
+ */
+function assertEncodeSettings(settings: ChunkEncodeSettings): void {
+  if (!Number.isInteger(settings.width) || settings.width < 1) {
+    throw new RangeError(
+      `Chunk width must be a positive whole number; got ${String(settings.width)}.`,
+    );
+  }
+  if (!Number.isInteger(settings.height) || settings.height < 1) {
+    throw new RangeError(
+      `Chunk height must be a positive whole number; got ${String(settings.height)}.`,
+    );
+  }
+  if (!Number.isInteger(settings.crf) || settings.crf < 0 || settings.crf > 51) {
+    throw new RangeError(
+      `Chunk CRF must be a whole number from 0 to 51; got ${String(settings.crf)}.`,
+    );
+  }
+  if (settings.preset.trim() === '' || settings.pixelFormat.trim() === '') {
+    throw new RangeError('Chunk preset and pixel format must not be empty.');
+  }
+}
+
+/**
+ * Builds the ffmpeg arguments for one closed-GOP chunk, without the
+ * `ffmpeg` executable. Pure: the same options always give the same
+ * arguments. The first output frame is forced to an IDR keyframe,
+ * scene-cut keyframes are disabled on both x264 and the muxer side, and
+ * the chunk stops at the exact frame count, so a later stream-copy
+ * concat cannot drift.
+ *
+ * @param options - Input, output, frame range, rate and profile settings.
+ * @returns ffmpeg arguments in spawn order.
+ * @throws {RangeError} When the range or encoder settings are invalid.
+ */
+export function buildChunkEncodeArgs(options: BuildChunkEncodeArgsOptions): string[] {
+  const { range, frameRate, settings } = options;
+  if (!Number.isInteger(range.startFrame) || !Number.isInteger(range.endFrame)) {
+    throw new RangeError('Chunk range bounds must be whole frame numbers.');
+  }
+  if (range.startFrame < 0 || range.endFrame <= range.startFrame) {
+    throw new RangeError(
+      `Chunk range must be a positive frame span; got ${String(range.startFrame)}-${String(range.endFrame)}.`,
+    );
+  }
+  if (!Number.isInteger(frameRate.num) || !Number.isInteger(frameRate.den)) {
+    throw new RangeError('Chunk frame rate must be a whole-number ratio.');
+  }
+  if (frameRate.num <= 0 || frameRate.den <= 0) {
+    throw new RangeError('Chunk frame rate parts must be positive.');
+  }
+  assertEncodeSettings(settings);
+  const frameCount = range.endFrame - range.startFrame;
+  const seekSeconds = frameToSeekSeconds(range.startFrame, frameRate).toFixed(SEEK_DECIMALS);
+  const rate = `${String(frameRate.num)}/${String(frameRate.den)}`;
+  // The GOP equals the chunk: one keyframe at frame 0, no later
+  // keyframe that could depend on a frame a neighbouring chunk owns.
+  const gop = String(frameCount);
+  return [
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-y',
+    '-ss',
+    seekSeconds,
+    '-i',
+    options.inputPath,
+    '-map',
+    '0:v:0',
+    '-an',
+    '-c:v',
+    'libx264',
+    '-preset',
+    settings.preset,
+    '-crf',
+    String(settings.crf),
+    '-pix_fmt',
+    settings.pixelFormat,
+    '-g',
+    gop,
+    '-keyint_min',
+    gop,
+    '-sc_threshold',
+    '0',
+    '-x264-params',
+    'open-gop=0:scenecut=0',
+    '-force_key_frames',
+    'expr:eq(n,0)',
+    '-frames:v',
+    String(frameCount),
+    '-r',
+    rate,
+    '-fps_mode',
+    'cfr',
+    '-avoid_negative_ts',
+    'make_zero',
+    '-map_metadata',
+    '-1',
+    '-map_metadata:s:v',
+    '-1',
+    '-map_chapters',
+    '-1',
+    options.outputPath,
+  ];
+}
+
+/**
+ * Lists the frame indexes that must sit within PSNR 50 dB of a whole
+ * render: both sides of every seam, one frame before and after. The
+ * first and last timeline frames are included only when they exist.
+ *
+ * @param chunks - Planned chunks, in timeline order.
+ * @param totalFrames - Total frames of the timeline.
+ * @returns Sorted unique seam frame indexes.
+ */
+export function seamFramesForChunks(chunks: readonly ChunkRange[], totalFrames: number): number[] {
+  const seamFrames = new Set<number>();
+  for (const chunk of chunks.slice(1)) {
+    const seam = chunk.startFrame;
+    for (const frame of [seam - 1, seam, seam + 1]) {
+      if (frame >= 0 && frame < totalFrames) {
+        seamFrames.add(frame);
+      }
+    }
+  }
+  return [...seamFrames].sort((firstFrame, secondFrame) => firstFrame - secondFrame);
+}
