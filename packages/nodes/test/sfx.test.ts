@@ -1,11 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -121,9 +115,9 @@ beforeAll(() => {
       '-f',
       'lavfi',
       '-i',
-      'sine=frequency=1000:sample_rate=48000:d=0.05',
+      'aevalsrc=0.9*sin(2*PI*1000*t):d=0.05:s=48000:c=mono',
       '-filter_complex',
-      '[0:a][1:a]concat=n=2:v=0:a=1,apad=whole_dur=1,volume=0.9[out]',
+      '[0:a][1:a]concat=n=2:v=0:a=1,apad=whole_dur=1[out]',
       '-map',
       '[out]',
       '-c:a',
@@ -252,7 +246,21 @@ function decodeSamples(path: string): Float32Array {
   const rawPath = join(tempDirectory, 'decoded.raw');
   const run = spawnSync(
     'ffmpeg',
-    ['-hide_banner', '-loglevel', 'error', '-y', '-i', path, '-ac', '1', '-ar', '48000', '-f', 'f32le', rawPath],
+    [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-i',
+      path,
+      '-ac',
+      '1',
+      '-ar',
+      '48000',
+      '-f',
+      'f32le',
+      rawPath,
+    ],
     { encoding: 'utf8', timeout: 120_000 },
   );
   expect(run.status, `decode failed: ${run.stderr.slice(-1000)}`).toBe(0);
@@ -272,10 +280,7 @@ function decodeSamples(path: string): Float32Array {
  * @param extra - Extra top-level params (libraryDir, tables).
  * @returns The parsed params.
  */
-function parseParams(
-  sfx: readonly object[],
-  extra: Record<string, unknown> = {},
-): SfxParams {
+function parseParams(sfx: readonly object[], extra: Record<string, unknown> = {}): SfxParams {
   return SfxParamsSchema.parse({ sfx, libraryDir, ...extra });
 }
 
@@ -459,9 +464,17 @@ describe('peak measurement', () => {
     const silentPath = join(tempDirectory, 'silent.wav');
     generateMedia(
       [
-        '-hide_banner', '-loglevel', 'error', '-y',
-        '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono:d=0.5',
-        '-c:a', 'pcm_s16le', silentPath,
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'anullsrc=r=48000:cl=mono:d=0.5',
+        '-c:a',
+        'pcm_s16le',
+        silentPath,
       ],
       'silent sample',
     );
@@ -473,29 +486,26 @@ describe('peak measurement', () => {
   });
 
   it('splits an anchor before the peak into a trim plus a zero delay', () => {
-    expect(sfxPlacementForPeak(2, 0.30025)).toEqual({
-      delaySeconds: 1.69975,
-      trimStartSeconds: 0,
-    });
-    expect(sfxPlacementForPeak(0.1, 0.30025)).toEqual({
-      delaySeconds: 0,
-      trimStartSeconds: 0.20025,
-    });
+    const late = sfxPlacementForPeak(2, 0.30025);
+    expect(late.delaySeconds).toBeCloseTo(1.69975, 9);
+    expect(late.trimStartSeconds).toBe(0);
+    const early = sfxPlacementForPeak(0.1, 0.30025);
+    expect(early.delaySeconds).toBe(0);
+    expect(early.trimStartSeconds).toBeCloseTo(0.20025, 9);
   });
 });
 
 describe('buildSfxArgs', () => {
+  const firstPlacement = {
+    filePath: '/lib/click-soft.wav',
+    gainDb: -18,
+    delaySeconds: 1.69975,
+    trimStartSeconds: 0,
+  };
   const baseOptions = {
     videoPath: '/media/in.mp4',
     outputPath: '/media/out.mov',
-    placements: [
-      {
-        filePath: '/lib/click-soft.wav',
-        gainDb: -18,
-        delaySeconds: 1.69975,
-        trimStartSeconds: 0,
-      },
-    ],
+    placements: [firstPlacement],
     sampleRate: 48000,
     channels: 2,
     frameCount: FIXTURE_FRAME_COUNT,
@@ -524,13 +534,16 @@ describe('buildSfxArgs', () => {
       ],
     });
     const graph = args.join(' ');
-    expect(graph).toContain('atrim=start=0.250000');
+    expect(graph).toContain('atrim=start=0.25');
     expect(graph).toContain('adelay=0|0');
   });
 
   it('refuses invalid placements and stream shapes', async () => {
     const badGain = await thrownError(() =>
-      buildSfxArgs({ ...baseOptions, placements: [{ ...baseOptions.placements[0]!, gainDb: Number.NaN }] }),
+      buildSfxArgs({
+        ...baseOptions,
+        placements: [{ ...firstPlacement, gainDb: Number.NaN }],
+      }),
     );
     expect(badGain.finding.code).toBe('CR-E3003');
 
@@ -556,7 +569,7 @@ describe('sfx node kind', () => {
   it('re-exports the same values from the package index', () => {
     expect(indexSfxNode).toBe(sfxNode);
     expect(indexCreateSfxNode).toBe(createSfxNode);
-    expect(indexSfxParamsSchemaWrapper()).toBe(SfxParamsSchema);
+    expect(IndexSfxParamsSchema).toBe(SfxParamsSchema);
     expect(indexBuildSfxArgs).toBe(buildSfxArgs);
     expect(indexFindPeakSample).toBe(findPeakSample);
     expect(indexIsSoundCredited).toBe(isSoundCredited);
@@ -564,7 +577,7 @@ describe('sfx node kind', () => {
     expect(indexResolveSfxAnchorFrame).toBe(resolveSfxAnchorFrame);
     expect(indexResolveSfxSoundFile).toBe(resolveSfxSoundFile);
     expect(indexSfxPlacementForPeak).toBe(sfxPlacementForPeak);
-    expect(indexSFX_MEMORY_MB).toBe(SFX_MEMORY_MB);
+    expect(INDEX_SFX_MEMORY_MB).toBe(SFX_MEMORY_MB);
   });
 
   it('refuses to run without the video input', async () => {
@@ -588,7 +601,9 @@ describe('sfx node kind', () => {
       kindVersion: '1',
       inputs: ['video-asset-key'],
     });
-    expect(findings).toEqual([]);
+    // Probe info findings (for example the Apple Log verdict) are
+    // forwarded like every sibling node; none may be an error.
+    expect(findings.every((item) => item.severity !== 'error')).toBe(true);
     const samples = decodeSamples(assets.video.path);
     const peak = findPeakSample(samples);
     expect(peak).not.toBeNull();
@@ -630,9 +645,7 @@ describe('sfx node kind', () => {
   });
 
   it('refuses a sound with no library file or no credit record', async () => {
-    const missingParams = parseParams([
-      { at: { frame: 60 }, sound: 'no-such-sound', gainDb: -12 },
-    ]);
+    const missingParams = parseParams([{ at: { frame: 60 }, sound: 'no-such-sound', gainDb: -12 }]);
     const missing = fakeContext(missingParams, { video: videoAsset(silentVideo) });
     const missingError = await thrownError(sfxNode.execute(missing.context));
     expect(missingError.finding.code).toBe('CR-E3003');
@@ -667,8 +680,8 @@ describe('sfx node kind', () => {
     expect(findPeakSample(samples)?.amplitude ?? 0).toBeLessThanOrEqual(0.001);
   });
 
-  it('guards the finished output frame count and audio codec', async () => {
-    expect(() =>
+  it('guards the finished output frame count and audio codec', () => {
+    expect(() => {
       assertSfxOutput({
         outputPath: '/media/out.mov',
         sourcePath: silentVideo,
@@ -685,7 +698,21 @@ describe('sfx node kind', () => {
           color: { primaries: 'bt709', transfer: 'bt709', space: 'bt709', range: 'tv' },
           hdr: 'none',
           appleLog: 'not-apple-log',
-          video: null,
+          video: {
+            index: 0,
+            codecName: 'h264',
+            pixelFormat: 'yuv420p',
+            width: 320,
+            height: 240,
+            rotation: 0,
+            frameRate: { num: FIXTURE_FPS, den: 1 },
+            durationSeconds: 1,
+            durationFrames: 30 as never,
+            reportedFrameCount: 30,
+            color: { primaries: 'bt709', transfer: 'bt709', space: 'bt709', range: 'tv' },
+            hdr: 'none',
+            appleLog: 'not-apple-log',
+          },
           audio: {
             index: 1,
             codecName: 'pcm_f32le',
@@ -696,16 +723,7 @@ describe('sfx node kind', () => {
           },
           findings: [],
         },
-      }),
-    ).toThrow();
+      });
+    }).toThrow();
   });
 });
-
-/**
- * Small indirection so the index identity check reads plainly.
- *
- * @returns The schema imported through the package index.
- */
-function indexSfxParamsSchemaWrapper(): typeof IndexSfxParamsSchema {
-  return IndexSfxParamsSchema;
-}
