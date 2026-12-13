@@ -325,6 +325,98 @@
       "additionalProperties": false,
       "description": "Colour input, LUT, look and skin check."
     },
+    "look": {
+      "type": "object",
+      "properties": {
+        "finish": {
+          "type": "object",
+          "properties": {
+            "grain_strength": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Seeded film grain strength, 0 to 1; 0 is off."
+            },
+            "grain_seed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483645,
+              "description": "Seed of the deterministic grain pattern; the same seed gives the same grain."
+            },
+            "vignette_strength": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Vignette darkening toward the corners, 0 to 1; 0 is off."
+            },
+            "sharpen_amount": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Edge sharpening amount, 0 to 1; 0 is off."
+            },
+            "halation_strength": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Highlight bloom (halation) strength, 0 to 1; 0 is off."
+            },
+            "halation_radius_px": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Halation glow radius in pixels (px); larger spreads the bloom further."
+            },
+            "blur_region": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Left edge of the blur rectangle as a frame fraction, 0 to 1."
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Top edge of the blur rectangle as a frame fraction, 0 to 1."
+                },
+                "width": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1,
+                  "description": "Width of the blur rectangle as a frame fraction, 0 to 1."
+                },
+                "height": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1,
+                  "description": "Height of the blur rectangle as a frame fraction, 0 to 1."
+                }
+              },
+              "required": ["x", "y", "width", "height"],
+              "additionalProperties": false,
+              "description": "Normalized rectangle regional blur softens; absent means no regional blur."
+            },
+            "blur_sigma_px": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 150,
+              "description": "Regional blur strength as a Gaussian sigma in pixels (px)."
+            },
+            "blur_feather_px": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Soft edge width of the blur rectangle in pixels (px); 0 is a hard edge."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Finishing treatments applied to the base video after the grade."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Look finishing treatments applied to the base video after the grade."
+    },
     "matte": {
       "type": "object",
       "properties": {

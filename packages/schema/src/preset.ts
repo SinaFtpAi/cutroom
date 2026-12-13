@@ -321,6 +321,145 @@ export const GradePresetSchema = GradePresetObjectSchema.refine(gradeSkinRangeIn
 export type GradePreset = z.infer<typeof GradePresetSchema>;
 
 /**
+ * Normalized blur rectangle inside the frame, as frame fractions, for
+ * the preset `look.finish.blur_region` key: the region regional blur
+ * softens. The corners must stay inside the frame, exactly as the
+ * finish node's `blurRegion` param requires.
+ *
+ * Keep in step with `FinishRegionSchema` in
+ * `packages/nodes/src/finish.ts`, which spells the same geometry,
+ * bounds and inside-frame refine for the node param. The two copies
+ * stay separate because `@cutroom/nodes` does not depend on
+ * `@cutroom/schema` (review P4.05 finding 8); change the bounds or
+ * the refine in both places or neither.
+ */
+export const FinishBlurRegionPresetSchema = z
+  .strictObject({
+    x: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe('Left edge of the blur rectangle as a frame fraction, 0 to 1.'),
+    y: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe('Top edge of the blur rectangle as a frame fraction, 0 to 1.'),
+    width: z
+      .number()
+      .gt(0)
+      .max(1)
+      .describe('Width of the blur rectangle as a frame fraction, 0 to 1.'),
+    height: z
+      .number()
+      .gt(0)
+      .max(1)
+      .describe('Height of the blur rectangle as a frame fraction, 0 to 1.'),
+  })
+  .refine((region) => region.x + region.width <= 1 && region.y + region.height <= 1, {
+    error: 'blur_region must lie within the frame',
+  })
+  .describe('Normalized blur rectangle inside the frame, as frame fractions.');
+
+/**
+ * Inferred finish blur region preset type.
+ */
+export type FinishBlurRegionPreset = z.infer<typeof FinishBlurRegionPresetSchema>;
+
+/**
+ * `look.finish:` finishing treatments of a preset (task P6.11):
+ * seeded film grain, vignette, regional blur, sharpen and halation on
+ * the base video, after the grade and before the compositor.
+ *
+ * Every key is optional so preset layers that predate this section
+ * stay valid: a layer that omits a key inherits the finish node's
+ * default for it (every treatment off, grain seed fixed), and the
+ * compiler passes through only the keys the resolved preset actually
+ * sets. Strengths are 0 to 1 (0 is off). The look station changes
+ * these keys per range; per-range values reach the node as separate
+ * whole-file finish executions (one setting per execution, the same
+ * shape as the grade node's per-shot exposure), so the keys stay
+ * plain scalars here. `grain_seed` is capped two below ffmpeg's
+ * signed 32-bit seed maximum because the node derives the chroma
+ * seeds by adding 1 and 2 to it.
+ */
+export const FinishPresetSchema = z
+  .strictObject({
+    grain_strength: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe('Seeded film grain strength, 0 to 1; 0 is off.')
+      .optional(),
+    grain_seed: z
+      .number()
+      .int()
+      .min(0)
+      .max(2147483645)
+      .describe('Seed of the deterministic grain pattern; the same seed gives the same grain.')
+      .optional(),
+    vignette_strength: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe('Vignette darkening toward the corners, 0 to 1; 0 is off.')
+      .optional(),
+    sharpen_amount: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe('Edge sharpening amount, 0 to 1; 0 is off.')
+      .optional(),
+    halation_strength: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe('Highlight bloom (halation) strength, 0 to 1; 0 is off.')
+      .optional(),
+    halation_radius_px: z
+      .number()
+      .min(0)
+      .describe('Halation glow radius in pixels (px); larger spreads the bloom further.')
+      .optional(),
+    blur_region: FinishBlurRegionPresetSchema.describe(
+      'Normalized rectangle regional blur softens; absent means no regional blur.',
+    ).optional(),
+    blur_sigma_px: z
+      .number()
+      .positive()
+      .max(150)
+      .describe('Regional blur strength as a Gaussian sigma in pixels (px).')
+      .optional(),
+    blur_feather_px: z
+      .number()
+      .min(0)
+      .describe('Soft edge width of the blur rectangle in pixels (px); 0 is a hard edge.')
+      .optional(),
+  })
+  .describe('Finishing treatments applied to the base video after the grade.');
+
+/**
+ * Inferred finish preset type.
+ */
+export type FinishPreset = z.infer<typeof FinishPresetSchema>;
+
+/**
+ * `look:` look-station settings of a preset, holding the finishing
+ * treatments. Only `finish` exists today; the section is a strict
+ * object so a mistyped key fails lint instead of being ignored.
+ */
+export const LookPresetSchema = z
+  .strictObject({
+    finish: FinishPresetSchema.optional(),
+  })
+  .describe('Look settings of a preset, including the finishing treatments.');
+
+/**
+ * Inferred look preset type.
+ */
+export type LookPreset = z.infer<typeof LookPresetSchema>;
+
+/**
  * `matte:` person-matte settings of a preset; sizes are pixels at the edge.
  */
 export const MattePresetSchema = z
@@ -656,6 +795,9 @@ export const PresetSchema = z
       .optional(),
     camera: PartialCameraPresetSchema.describe('Camera layouts, drift and anchor.').optional(),
     grade: PartialGradePresetSchema.describe('Colour input, LUT, look and skin check.').optional(),
+    look: LookPresetSchema.describe(
+      'Look finishing treatments applied to the base video after the grade.',
+    ).optional(),
     matte: z
       .deepPartial(MattePresetSchema)
       .describe('Person-matte settings; sizes in pixels.')

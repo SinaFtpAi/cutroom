@@ -499,7 +499,7 @@ describe('finish node kind (P6.11)', () => {
     const graph = args[args.indexOf('-filter_complex') + 1] ?? '';
     expect(graph).toContain('noise=');
     expect(graph).toContain('c0s=25');
-    expect(graph).toContain('allf=t');
+    expect(graph).toContain('c0f=t');
     expect(graph).toContain('c0_seed=424242');
     expect(graph).toContain('vignette=');
     expect(graph).toContain('unsharp=');
@@ -569,9 +569,57 @@ describe('finish node kind (P6.11)', () => {
       inputHeight: CLIP_HEIGHT,
     };
     expect(thrownFindingCode(() => buildFinishArgs(base))).toBe('CR-E3003');
+    expect(thrownFindingCode(() => buildFinishArgs({ ...base, frameCount: toFrame(0) }))).toBe(
+      'CR-E3101',
+    );
+  });
+
+  it('re-validates direct-caller params in the builder with CR-E3003', () => {
+    const base = {
+      inputPath: '/media/base.mp4',
+      outputPath: '/media/finished.mp4',
+      params: finishParams({}),
+      sourceWidth: CLIP_WIDTH,
+      sourceHeight: CLIP_HEIGHT,
+      frameCount: toFrame(CLIP_FRAMES),
+      frameRate: { num: 30, den: 1 },
+      hasAudio: false,
+      inputWidth: CLIP_WIDTH,
+      inputHeight: CLIP_HEIGHT,
+    };
+    const withParams = (override: Partial<FinishParams>) => ({
+      ...base,
+      params: { ...base.params, ...override },
+    });
+    expect(thrownFindingCode(() => buildFinishArgs(withParams({ grainStrength: 1.5 })))).toBe(
+      'CR-E3003',
+    );
+    expect(thrownFindingCode(() => buildFinishArgs(withParams({ grainSeed: 2147483646 })))).toBe(
+      'CR-E3003',
+    );
+    expect(thrownFindingCode(() => buildFinishArgs(withParams({ halationRadiusPx: -1 })))).toBe(
+      'CR-E3003',
+    );
+    expect(thrownFindingCode(() => buildFinishArgs(withParams({ blurSigmaPx: 0 })))).toBe(
+      'CR-E3003',
+    );
+    expect(thrownFindingCode(() => buildFinishArgs(withParams({ blurSigmaPx: 151 })))).toBe(
+      'CR-E3003',
+    );
+    expect(thrownFindingCode(() => buildFinishArgs(withParams({ blurFeatherPx: -1 })))).toBe(
+      'CR-E3003',
+    );
+    expect(thrownFindingCode(() => buildFinishArgs({ ...base, sourceWidth: 0 }))).toBe('CR-E3003');
     expect(
-      thrownFindingCode(() => buildFinishArgs({ ...base, frameCount: toFrame(0) })),
-    ).toBe('CR-E3101');
+      thrownFindingCode(() =>
+        buildFinishArgs(withParams({ blurRegion: { x: 0.6, y: 0, width: 0.5, height: 0.5 } })),
+      ),
+    ).toBe('CR-E3003');
+    expect(
+      thrownFindingCode(() =>
+        buildFinishArgs(withParams({ blurRegion: { x: -0.1, y: 0, width: 0.5, height: 0.5 } })),
+      ),
+    ).toBe('CR-E3003');
   });
 
   it('asserts finished frames, size and codec post-encode, throwing CR-E3101', () => {
@@ -608,119 +656,115 @@ describe('finish node kind (P6.11)', () => {
     expect(shortByOne.finding.code).toBe('CR-E3101');
     expect(shortByOne.finding.message).toContain('expected 30 frames');
     expect(shortByOne.finding.message).toContain('got 29');
+
+    const wrongSize = thrownError(() => {
+      assertFinishOutput({
+        ...guardBase,
+        expectedFrameCount: CLIP_FRAMES,
+        expectedWidth: CLIP_WIDTH,
+        expectedHeight: CLIP_HEIGHT,
+        outputProbe: probeOf({
+          frames: CLIP_FRAMES,
+          width: CLIP_WIDTH + 2,
+          height: CLIP_HEIGHT,
+          codecName: 'h264',
+        }),
+      });
+    });
+    expect(wrongSize.finding.code).toBe('CR-E3101');
+    expect(wrongSize.finding.message).toContain('expected h264 at 320x240');
   });
 
-  it(
-    'finishes a real clip keeping frames, size, codec and audio, stamps its asset',
-    async () => {
-      const { ctx } = makeContext(
-        finishParams({ grainStrength: 0.4, vignetteStrength: 0.5 }),
-        { video: fileAsset(sourceClip) },
-      );
-      const outputs = await finishNode.execute(ctx);
-      const finished = outputs.video;
-      expect(finished?.type).toBe('video');
-      expect(finished?.producedBy.kind).toBe('finish');
-      const probe = await probeMedia(finished?.path ?? '', { signal: ctx.signal });
-      expect(probe.video?.codecName).toBe('h264');
-      expect(Number(probe.durationFrames)).toBe(CLIP_FRAMES);
-      expect(probe.width).toBe(CLIP_WIDTH);
-      expect(probe.height).toBe(CLIP_HEIGHT);
-      expect(probe.audio).not.toBeNull();
-    },
-    180_000,
-  );
+  it('finishes a real clip keeping frames, size, codec and audio, stamps its asset', async () => {
+    const { ctx } = makeContext(finishParams({ grainStrength: 0.4, vignetteStrength: 0.5 }), {
+      video: fileAsset(sourceClip),
+    });
+    const outputs = await finishNode.execute(ctx);
+    const finished = outputs.video;
+    expect(finished.type).toBe('video');
+    expect(finished.producedBy.kind).toBe('finish');
+    const probe = await probeMedia(finished.path, { signal: ctx.signal });
+    expect(probe.video?.codecName).toBe('h264');
+    expect(Number(probe.durationFrames)).toBe(CLIP_FRAMES);
+    expect(probe.width).toBe(CLIP_WIDTH);
+    expect(probe.height).toBe(CLIP_HEIGHT);
+    expect(probe.audio).not.toBeNull();
+  }, 180_000);
 
-  it(
-    'fails with CR-E2001 when the video input is missing',
-    async () => {
-      const { ctx } = makeContext(finishParams({}), {});
-      await expect(finishNode.execute(ctx)).rejects.toMatchObject({
-        finding: { code: 'CR-E2001' },
-      });
-    },
-    60_000,
-  );
+  it('fails with CR-E2001 when the video input is missing', async () => {
+    const { ctx } = makeContext(finishParams({}), {});
+    await expect(finishNode.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E2001' },
+    });
+  }, 60_000);
 
-  it(
-    'is bit-identical across two runs with the same seeded grain',
-    async () => {
-      const params = finishParams({ grainStrength: 0.5, grainSeed: 424242 });
-      const first = makeContext(params, { video: fileAsset(sourceClip) });
-      const second = makeContext(params, { video: fileAsset(sourceClip) });
-      const firstOut = await finishNode.execute(first.ctx);
-      const secondOut = await finishNode.execute(second.ctx);
-      expect(sha256OfFile(firstOut.video.path)).toBe(sha256OfFile(secondOut.video.path));
-      expect(firstOut.video.sha256).toBe(secondOut.video.sha256);
-    },
-    240_000,
-  );
+  it('is bit-identical across two runs with the same seeded grain', async () => {
+    const params = finishParams({ grainStrength: 0.5, grainSeed: 424242 });
+    const first = makeContext(params, { video: fileAsset(sourceClip) });
+    const second = makeContext(params, { video: fileAsset(sourceClip) });
+    const firstOut = await finishNode.execute(first.ctx);
+    const secondOut = await finishNode.execute(second.ctx);
+    expect(sha256OfFile(firstOut.video.path)).toBe(sha256OfFile(secondOut.video.path));
+    expect(firstOut.video.sha256).toBe(secondOut.video.sha256);
+  }, 240_000);
 
-  it(
-    'changes pixels per treatment: vignette darkens corners, blur smooths its region',
-    async () => {
-      const sourceLuma = firstFrameLuma(sourceClip);
-      const center = { x: 150, y: 110, width: 20, height: 20 };
-      const corner = { x: 2, y: 2, width: 18, height: 18 };
+  it('changes pixels per treatment: vignette darkens corners, blur smooths its region', async () => {
+    const sourceLuma = firstFrameLuma(sourceClip);
+    const center = { x: 150, y: 110, width: 20, height: 20 };
+    const corner = { x: 2, y: 2, width: 18, height: 18 };
 
-      const vignetteCtx = makeContext(finishParams({ vignetteStrength: 0.8 }), {
+    const vignetteCtx = makeContext(finishParams({ vignetteStrength: 0.8 }), {
+      video: fileAsset(sourceClip),
+    });
+    const vignetted = await finishNode.execute(vignetteCtx.ctx);
+    const vignetteLuma = firstFrameLuma(vignetted.video.path);
+    expect(meanLuma(vignetteLuma, CLIP_WIDTH, corner)).toBeLessThan(
+      meanLuma(sourceLuma, CLIP_WIDTH, corner),
+    );
+    expect(meanLuma(vignetteLuma, CLIP_WIDTH, center)).toBeGreaterThan(
+      meanLuma(vignetteLuma, CLIP_WIDTH, corner),
+    );
+
+    const blurCtx = makeContext(
+      finishParams({
+        blurRegion: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
+        blurSigmaPx: 12,
+        blurFeatherPx: 8,
+      }),
+      { video: fileAsset(sourceClip) },
+    );
+    const blurred = await finishNode.execute(blurCtx.ctx);
+    const blurLuma = firstFrameLuma(blurred.video.path);
+    expect(lumaStdDev(blurLuma, CLIP_WIDTH, center)).toBeLessThan(
+      lumaStdDev(sourceLuma, CLIP_WIDTH, center),
+    );
+  }, 240_000);
+
+  it('matches a committed golden still for every treatment and the combined look', async () => {
+    mkdirSync(GOLDEN_DIR, { recursive: true });
+    const rendered = new Map<string, string>();
+    for (const goldenCase of GOLDEN_CASES) {
+      const { ctx } = makeContext(finishParams(goldenCase.params), {
         video: fileAsset(sourceClip),
       });
-      const vignetted = await finishNode.execute(vignetteCtx.ctx);
-      const vignetteLuma = firstFrameLuma(vignetted.video.path);
-      expect(meanLuma(vignetteLuma, CLIP_WIDTH, corner)).toBeLessThan(
-        meanLuma(sourceLuma, CLIP_WIDTH, corner),
-      );
-      expect(meanLuma(vignetteLuma, CLIP_WIDTH, center)).toBeGreaterThan(
-        meanLuma(vignetteLuma, CLIP_WIDTH, corner),
-      );
-
-      const blurCtx = makeContext(
-        finishParams({
-          blurRegion: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
-          blurSigmaPx: 12,
-          blurFeatherPx: 8,
-        }),
-        { video: fileAsset(sourceClip) },
-      );
-      const blurred = await finishNode.execute(blurCtx.ctx);
-      const blurLuma = firstFrameLuma(blurred.video.path);
-      expect(lumaStdDev(blurLuma, CLIP_WIDTH, center)).toBeLessThan(
-        lumaStdDev(sourceLuma, CLIP_WIDTH, center),
-      );
-    },
-    240_000,
-  );
-
-  it(
-    'matches a committed golden still for every treatment and the combined look',
-    async () => {
-      mkdirSync(GOLDEN_DIR, { recursive: true });
-      const rendered = new Map<string, string>();
-      for (const goldenCase of GOLDEN_CASES) {
-        const { ctx } = makeContext(finishParams(goldenCase.params), {
-          video: fileAsset(sourceClip),
-        });
-        const outputs = await finishNode.execute(ctx);
-        const stillPath = join(ctx.tmpDir, `${goldenCase.id}.png`);
-        extractStill(outputs.video.path, stillPath);
-        rendered.set(goldenCase.id, stillPath);
+      const outputs = await finishNode.execute(ctx);
+      const stillPath = join(ctx.tmpDir, `${goldenCase.id}.png`);
+      extractStill(outputs.video.path, stillPath);
+      rendered.set(goldenCase.id, stillPath);
+    }
+    const update = goldenUpdateMode();
+    for (const goldenCase of GOLDEN_CASES) {
+      const still = rendered.get(goldenCase.id) ?? '';
+      const golden = join(GOLDEN_DIR, `${goldenCase.id}.png`);
+      if (update) {
+        copyFileSync(still, golden);
       }
-      const update = goldenUpdateMode();
-      for (const goldenCase of GOLDEN_CASES) {
-        const still = rendered.get(goldenCase.id) ?? '';
-        const golden = join(GOLDEN_DIR, `${goldenCase.id}.png`);
-        if (update) {
-          copyFileSync(still, golden);
-        }
-        expect(existsSync(golden), `missing golden still for ${goldenCase.id}`).toBe(true);
-        const goldenBytes = statSync(golden).size;
-        expect(goldenBytes, `golden ${goldenCase.id} size`).toBeGreaterThan(0);
-        expect(goldenBytes, `golden ${goldenCase.id} size`).toBeLessThan(MAX_GOLDEN_BYTES);
-        const psnr = lumaPsnrDb(firstFrameLuma(still), firstFrameLuma(golden));
-        expect(psnr, `golden ${goldenCase.id} PSNR`).toBeGreaterThanOrEqual(MIN_GOLDEN_PSNR_DB);
-      }
-    },
-    600_000,
-  );
+      expect(existsSync(golden), `missing golden still for ${goldenCase.id}`).toBe(true);
+      const goldenBytes = statSync(golden).size;
+      expect(goldenBytes, `golden ${goldenCase.id} size`).toBeGreaterThan(0);
+      expect(goldenBytes, `golden ${goldenCase.id} size`).toBeLessThan(MAX_GOLDEN_BYTES);
+      const psnr = lumaPsnrDb(firstFrameLuma(still), firstFrameLuma(golden));
+      expect(psnr, `golden ${goldenCase.id} PSNR`).toBeGreaterThanOrEqual(MIN_GOLDEN_PSNR_DB);
+    }
+  }, 600_000);
 });

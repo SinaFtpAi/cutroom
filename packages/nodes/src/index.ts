@@ -252,3 +252,19 @@ export {
   gradeNode,
 } from './grade.js';
 export type { GradeBridgeRunner, GradeParams, SkinRegion } from './grade.js';
+export {
+  FINISH_DEFAULT_GRAIN_SEED,
+  FINISH_MEMORY_MB,
+  FinishParamsSchema,
+  FinishRegionSchema,
+  assertFinishOutput,
+  buildFinishArgs,
+  createFinishNode,
+  finishNode,
+} from './finish.js';
+export type {
+  AssertFinishOutputOptions,
+  BuildFinishArgsOptions,
+  FinishParams,
+  FinishRegion,
+} from './finish.js';
