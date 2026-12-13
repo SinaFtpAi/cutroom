@@ -81,23 +81,45 @@ Formats:
 - 2026-12-10T23:06+0330 DONE P3.01 merge=9e4e505 tests="COVERAGE_ENFORCE=1 BRIDGE_COVERAGE_ENFORCE=1 bash scripts/ci.sh" -> pass (root-verified after copying gitignored fonts to lane-p3-b)
 - 2026-12-10T23:07+0330 START P3.02 worker=ember-headless worktree=/home/sina/projects/.worktrees/cutroom/t-P3.02
 - 2026-12-10T23:07+0330 PARK P3.02 reason=every model rung failed ruling=root
+- 2026-12-10T23:07+0330 START P4.05 worker=ember-headless worktree=/home/sina/projects/.worktrees/cutroom/t-P4.05
+- 2026-12-10T23:07+0330 PARK P4.05 reason=every model rung failed ruling=root
 - 2026-12-10T23:09+0330 START P3.02 worker=ember-headless worktree=/home/sina/projects/.worktrees/cutroom/t-P3.02
+- 2026-12-10T23:09+0330 START P4.05 worker=ember-headless worktree=/home/sina/projects/.worktrees/cutroom/t-P4.05
 - 2026-12-11T00:09+0330 REVIEW P3.02 verdict=changes findings=4 file=ember/logs/review-P3.02-r0.md
 - 2026-12-11T00:09+0330 FIX P3.02 round=1 sent=see logs/P3.02.log
+- 2026-12-11T00:35+0330 REVIEW P4.05 verdict=changes findings=10 file=ember/logs/review-P4.05-r0.md
+- 2026-12-11T00:35+0330 FIX P4.05 round=1 sent=see logs/P4.05.log
 - 2026-12-11T00:39+0330 REVIEW P3.02 verdict=approve findings=0 file=ember/logs/review-P3.02-r1.md
 - 2026-12-11T00:42+0330 DONE P3.02 merge=7c89187 tests="COVERAGE_ENFORCE=1 BRIDGE_COVERAGE_ENFORCE=1 bash scripts/ci.sh" -> pass (root-verified, Ember tree)
 - 2026-12-11T00:43+0330 START P3.08 worker=ember-headless worktree=/home/sina/projects/.worktrees/cutroom/t-P3.08
+- 2026-12-11T01:35+0330 REVIEW P4.05 verdict=changes findings=0 file=ember/logs/review-P4.05-r1.md
+- 2026-12-11T01:35+0330 FIX P4.05 round=2 sent=see logs/P4.05.log
+- 2026-12-11T01:36+0330 PARK P4.05 reason=3 fix rounds without approve+green ruling=root
 - 2026-12-11T01:41+0330 PARK P3.08 reason=every model rung failed ruling=root
+- 2026-12-11T02:09+0330 REVIEW P4.05 verdict=changes findings=12 file=ember/logs/review-P4.05-r0.md
+- 2026-12-11T02:09+0330 FIX P4.05 round=1 sent=see logs/P4.05.log
 - 2026-12-11T02:36+0330 REVIEW P3.08 verdict=changes findings=11 file=ember/logs/review-P3.08-r0.md
 - 2026-12-11T02:36+0330 FIX P3.08 round=1 sent=see logs/P3.08.log
+- 2026-12-11T04:04+0330 REVIEW P4.05 verdict=changes findings=9 file=ember/logs/review-P4.05-r1.md
+- 2026-12-11T04:04+0330 FIX P4.05 round=2 sent=see logs/P4.05.log
 - 2026-12-11T05:09+0330 REVIEW P3.08 verdict=changes findings=7 file=ember/logs/review-P3.08-r1.md
 - 2026-12-11T05:09+0330 FIX P3.08 round=2 sent=see logs/P3.08.log
+- 2026-12-11T05:48+0330 FIX P4.05 round=1 sent=see logs/P4.05.log
 - 2026-12-11T05:55+0330 REVIEW P3.08 verdict=changes findings=10 file=ember/logs/review-P3.08-r0.md
 - 2026-12-11T05:55+0330 FIX P3.08 round=1 sent=see logs/P3.08.log
+- 2026-12-11T06:15+0330 REVIEW P4.05 verdict=changes findings=10 file=ember/logs/review-P4.05-r0.md
+- 2026-12-11T06:15+0330 FIX P4.05 round=1 sent=see logs/P4.05.log
 - 2026-12-11T06:21+0330 REVIEW P3.08 verdict=changes findings=10 file=ember/logs/review-P3.08-r1.md
 - 2026-12-11T06:21+0330 FIX P3.08 round=2 sent=see logs/P3.08.log
 - 2026-12-11T06:53+0330 REVIEW P3.08 verdict=changes findings=12 file=ember/logs/review-P3.08-r2.md
 - 2026-12-11T06:53+0330 FIX P3.08 round=3 sent=see logs/P3.08.log
+- 2026-12-11T07:02+0330 REVIEW P4.05 verdict=changes findings=5 file=ember/logs/review-P4.05-r1.md
+- 2026-12-11T07:02+0330 FIX P4.05 round=2 sent=see logs/P4.05.log
 - 2026-12-11T07:20+0330 REVIEW P3.08 verdict=changes findings=8 file=ember/logs/review-P3.08-r3.md
 - 2026-12-11T07:20+0330 PARK P3.08 reason=3 fix rounds without approve+green ruling=root
+- 2026-12-11T07:32+0330 REVIEW P4.05 verdict=changes findings=7 file=ember/logs/review-P4.05-r2.md
+- 2026-12-11T07:32+0330 FIX P4.05 round=3 sent=see logs/P4.05.log
+- 2026-12-11T07:54+0330 REVIEW P4.05 verdict=changes findings=5 file=ember/logs/review-P4.05-r3.md
+- 2026-12-11T07:54+0330 PARK P4.05 reason=3 fix rounds without approve+green ruling=root
 - 2026-12-11T11:07+0330 DONE P3.08 merge=cc7a13e tests="COVERAGE_ENFORCE=1 BRIDGE_COVERAGE_ENFORCE=1 bash scripts/ci.sh" -> pass (root-verified; R-15 ratified)
+- 2026-12-11T11:18+0330 DONE P4.05 merge=3b88da3 tests="COVERAGE_ENFORCE=1 BRIDGE_COVERAGE_ENFORCE=1 bash scripts/ci.sh" -> pass (root-verified; R-16 ratified)

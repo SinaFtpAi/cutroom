@@ -240,6 +240,8 @@ function plannedKindError(kind: string): CutroomError {
 interface PlannedKindPorts {
   /** Input ports by name (task P3.09: kinds declare every real input). */
   inputs: Readonly<Record<string, PortType>>;
+  /** Optional input ports a plan may wire or omit (task P4.05). */
+  optionalInputs?: Readonly<Record<string, PortType>> | undefined;
   /** Output ports by name (task P3.09: kinds declare every real output). */
   outputs: Readonly<Record<string, PortType>>;
   /** Heavy machine-guard declaration for the executor. */
@@ -345,11 +347,22 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     outputs: { video: 'video' },
     memoryMb: 512,
   },
+  // The planned grade entry mirrors the real grade node's declared
+  // resources (2048 MB, heavy, one 4K decoder, no GPU) so a plan made
+  // before the kind lands budgets the executor the same way; the
+  // node's own declaration in packages/nodes/src/grade.ts is the
+  // measured one and wins once the kind is registered.
   grade: {
+    // The implemented grade node's real ports (packages/nodes):
+    // compiled grade specs must validate against the real registry,
+    // so the planned entry mirrors them exactly, optional matte
+    // included; no compiled plan wires the matte yet (P4.07/P4.08).
     inputs: { video: 'video' },
-    outputs: { video: 'video' },
-    memoryMb: 1024,
-    gpu: 'optional',
+    optionalInputs: { matte: 'matte' },
+    outputs: { graded: 'video' },
+    memoryMb: 2048,
+    heavy: true,
+    decodes4k: true,
   },
   base: {
     inputs: { video: 'video' },
@@ -575,6 +588,7 @@ function plannedKind(
     version: '0',
     params: z.record(z.string(), z.unknown()),
     inputs: { ...ports.inputs },
+    ...(ports.optionalInputs === undefined ? {} : { optionalInputs: { ...ports.optionalInputs } }),
     outputs: { ...ports.outputs },
     resources,
     deterministic: true,
@@ -1494,13 +1508,53 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         gapFrames: durationPairToFrames(cut.gap_s, rate),
         joinFadeFrames: durationToFrames(cut.join_fade_s, rate),
       };
-    case 'grade':
+    case 'grade': {
+      // Pass through only the numeric look keys the resolved preset
+      // actually sets: an absent key must keep the grade node's own
+      // default (neutral look, default skin range) instead of
+      // arriving as an explicit undefined the node schema would
+      // reject, and a set key reaches the node unchanged.
+      //
+      // A preset may set only one skin bound; the other side inherits
+      // the grade node's default range (0.15 to 0.75, mirrored in
+      // packages/nodes/src/grade.ts). A lone bound past the opposite
+      // default passes the preset refine (which only compares two
+      // bounds the preset itself set) and would fail late against
+      // the node schema, so the effective range is checked here,
+      // where compile errors belong.
+      const effectiveSkinLumaMin = grade.skin_luma_min ?? 0.15;
+      const effectiveSkinLumaMax = grade.skin_luma_max ?? 0.75;
+      if (effectiveSkinLumaMin > effectiveSkinLumaMax) {
+        const loneBoundIsMin =
+          grade.skin_luma_min !== undefined && grade.skin_luma_max === undefined;
+        throw compileError(
+          `Preset grade skin range ${String(effectiveSkinLumaMin)} to ${String(effectiveSkinLumaMax)} is inverted against the grade node defaults.`,
+          loneBoundIsMin
+            ? 'Set grade.skin_luma_min at or below 0.75, or set grade.skin_luma_max above it, in the preset.'
+            : 'Set grade.skin_luma_max at or above 0.15, or set grade.skin_luma_min below it, in the preset.',
+          loneBoundIsMin ? 'grade.skin_luma_min' : 'grade.skin_luma_max',
+          { skinLumaMin: effectiveSkinLumaMin, skinLumaMax: effectiveSkinLumaMax },
+        );
+      }
       return {
         input: grade.input,
-        lut: grade.lut,
+        // A relative preset lut resolves against the edit folder,
+        // like sources, script and choices: CompileOptions carries
+        // no preset file location, and a verbatim relative path
+        // would be read against the bridge process cwd instead.
+        lut: grade.lut === null ? null : resolveEditPath(editDir, grade.lut),
         look: grade.look,
         skinCheck: grade.skin_check,
+        ...(grade.saturation === undefined ? {} : { saturation: grade.saturation }),
+        ...(grade.s_curve_gain === undefined ? {} : { sCurveGain: grade.s_curve_gain }),
+        ...(grade.warm_skin === undefined ? {} : { warmSkin: grade.warm_skin }),
+        ...(grade.exposure_stops === undefined ? {} : { exposureStops: grade.exposure_stops }),
+        ...(grade.denoise === undefined ? {} : { denoise: grade.denoise }),
+        ...(grade.skin_luma_min === undefined ? {} : { skinLumaMin: grade.skin_luma_min }),
+        ...(grade.skin_luma_max === undefined ? {} : { skinLumaMax: grade.skin_luma_max }),
+        ...(grade.skin_region === undefined ? {} : { skinRegion: grade.skin_region }),
       };
+    }
     case 'base':
       return {
         format: {

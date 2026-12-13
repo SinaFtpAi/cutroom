@@ -48,6 +48,7 @@ import type {
   NodeContext,
   NodeKind,
   NodeCacheSnapshot,
+  PortInputHash,
   PortType,
   ProgressEvent,
   RunOutcome,
@@ -954,16 +955,27 @@ export async function runCommand(
                   sourceHashes: sourceHashesById,
                 }
               : ancestorSpec.params;
-          const ancestorInputHashes: string[] = [];
+          // Mirrors the executor's key: (port, hash) pairs for the
+          // required ports plus the optional ports the plan wires, in
+          // alphabetical port order, then the gate file hash as an
+          // extra input.
+          const ancestorInputHashes: PortInputHash[] = [];
+          const ancestorExtraHashes: string[] = [];
           let inputsKnown = true;
-          for (const portName of Object.keys(ancestorKind.inputs).sort()) {
+          const ancestorPortNames = [
+            ...Object.keys(ancestorKind.inputs),
+            ...Object.keys(ancestorKind.optionalInputs ?? {}).filter(
+              (portName) => portName in ancestorSpec.inputs,
+            ),
+          ].sort();
+          for (const portName of ancestorPortNames) {
             const assetKey = ancestorSpec.inputs[portName];
             const inputAsset = assetKey === undefined ? undefined : validatedAssetsByKey[assetKey];
             if (inputAsset === undefined || inputAsset.sha256 === '') {
               inputsKnown = false;
               break;
             }
-            ancestorInputHashes.push(inputAsset.sha256);
+            ancestorInputHashes.push({ portName, sha256: inputAsset.sha256 });
           }
           if (inputsKnown && ancestorKind.humanGate === true) {
             const choicesPathValue =
@@ -975,7 +987,7 @@ export async function runCommand(
             } else {
               try {
                 const choicesBytes = await readFile(choicesPathValue);
-                ancestorInputHashes.push(createHash('sha256').update(choicesBytes).digest('hex'));
+                ancestorExtraHashes.push(createHash('sha256').update(choicesBytes).digest('hex'));
               } catch {
                 inputsKnown = false;
               }
@@ -991,6 +1003,7 @@ export async function runCommand(
             kindVersion: ancestorKind.version,
             params: ancestorParams,
             inputs: ancestorInputHashes,
+            ...(ancestorExtraHashes.length === 0 ? {} : { extraInputs: ancestorExtraHashes }),
             tools,
             rate,
           });

@@ -437,9 +437,10 @@ describe('cutroom run (P3.09)', () => {
         if (ingestNode !== undefined && kindDefinition !== undefined) {
           const inputHashes = Object.keys(kindDefinition.inputs)
             .sort()
-            .map(
-              (portName) => options.inputAssets?.[ingestNode.inputs[portName] ?? '']?.sha256 ?? '',
-            );
+            .map((portName) => ({
+              portName,
+              sha256: options.inputAssets?.[ingestNode.inputs[portName] ?? '']?.sha256 ?? '',
+            }));
           const nodes: RunOutcome['state']['nodes'] = {
             'transcribe:source-A': {
               status: 'done',
@@ -648,13 +649,16 @@ describe('cutroom run (P3.09)', () => {
             const assetKey = node.inputs[portName] ?? '';
             const externalHash = options.inputAssets?.[assetKey]?.sha256;
             if (externalHash !== undefined && externalHash !== '') {
-              return externalHash;
+              return { portName, sha256: externalHash };
             }
             const separatorIndex = assetKey.lastIndexOf(':');
-            return outputHashFor(
-              assetKey.slice(0, separatorIndex),
-              assetKey.slice(separatorIndex + 1),
-            );
+            return {
+              portName,
+              sha256: outputHashFor(
+                assetKey.slice(0, separatorIndex),
+                assetKey.slice(separatorIndex + 1),
+              ),
+            };
           });
         const outputHashes: Record<string, string> = {};
         const outputPaths: Record<string, string> = {};

@@ -140,8 +140,9 @@ const StoredActionEntrySchema = z.strictObject({
  * input hashes and tool versions, so identical inputs always produce
  * the identical key regardless of object key order.
  *
- * Input order is significant: `inputs` is a list hashed in order, so
- * callers pass input hashes in port order. Params and tools key order
+ * Input order is significant: `inputs` is a list of (port, hash) pairs
+ * hashed in order, so callers pass them in port order; kind-supplied
+ * `extraInputs` hash after them in their own order. Params and tools key order
  * and `undefined` param fields never change the key. A supplied
  * `rate` joins the key in normalized form, so 60/2 and 30/1 hash
  * alike while 30000/1001 hashes differently (R5b P1 major 2).
@@ -159,6 +160,11 @@ export function cacheKey(input: CacheKeyInput): string {
     kindVersion: input.kindVersion,
     params: input.params,
     inputs: input.inputs,
+    // Kind-supplied extra hashes join only when present, so kinds
+    // without them keep their plain key.
+    ...(input.extraInputs === undefined || input.extraInputs.length === 0
+      ? {}
+      : { extraInputs: [...input.extraInputs] }),
     tools: input.tools,
     ...(normalizedRate === undefined ? {} : { rate: normalizedRate }),
     // Param-referenced file hashes join the key only when a kind

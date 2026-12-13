@@ -4,8 +4,9 @@ import { runBridgeNode } from '@cutroom/bridge';
 import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
 import { z } from 'zod';
 
-import type { AudioBridgeRunner } from './voice-clean.js';
-import { audioOperationFailure, runAudioBridgeOperation } from './voice-clean.js';
+import type { BridgeRunner } from './internal/bridge-helpers.js';
+import { bridgeOperationFailure } from './internal/bridge-helpers.js';
+import { runAudioBridgeOperation } from './voice-clean.js';
 
 /**
  * Params of the optional `voice-enhance` node kind, validated at
@@ -24,7 +25,7 @@ export type VoiceEnhanceParams = z.infer<typeof VoiceEnhanceParamsSchema>;
 /**
  * Runner seam for the `voice-enhance` factory.
  */
-export type VoiceEnhanceBridgeRunner = AudioBridgeRunner;
+export type VoiceEnhanceBridgeRunner = BridgeRunner;
 
 /**
  * Memory cap for one enhancement, in megabytes. The measured peak
@@ -75,7 +76,7 @@ export function createVoiceEnhanceNode(
     async execute(context: NodeContext<VoiceEnhanceParams>): Promise<{ enhanced: Asset }> {
       const input: Asset | undefined = context.inputs.audio;
       if (input === undefined) {
-        throw audioOperationFailure(
+        throw bridgeOperationFailure(
           'The voice-enhance node needs an audio input asset, but none was wired to its audio port.',
         );
       }

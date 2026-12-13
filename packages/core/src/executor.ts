@@ -25,6 +25,7 @@ import type {
   NodeKindLookup,
   NodeSpec,
   Plan,
+  PortInputHash,
   PortType,
 } from './graph.js';
 import {
@@ -858,7 +859,14 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
       kindDefinition: AnyNodeKind,
     ): Record<string, Asset> => {
       const inputs: Record<string, Asset> = {};
-      for (const portName of Object.keys(kindDefinition.inputs)) {
+      // Required ports first; optional ports (the grade node's
+      // matte) resolve only when the plan wires them, so an unwired
+      // optional input is absent from the context, not an error.
+      const requiredPorts = Object.keys(kindDefinition.inputs);
+      const wiredOptionalPorts = Object.keys(kindDefinition.optionalInputs ?? {}).filter(
+        (portName) => portName in spec.inputs,
+      );
+      for (const portName of [...requiredPorts, ...wiredOptionalPorts]) {
         const assetKey = spec.inputs[portName];
         if (assetKey === undefined) {
           throw executorArgumentError(`Node "${spec.id}" does not wire its input "${portName}".`, {
@@ -921,22 +929,29 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
       inputs: Record<string, Asset>,
     ): Promise<string> => {
       const parsedParams = requiredMapValue(parsedParamsById, spec.id);
-      const sortedPortNames = Object.keys(kindDefinition.inputs).sort();
-      const inputHashes: string[] = [];
+      // Wired optional ports (the grade node's matte) are in the
+      // resolved inputs, so they hash too; unwired ones are absent
+      // from both sides, matching explainPlan.
+      const sortedPortNames = Object.keys(inputs).sort();
+      const inputHashes: PortInputHash[] = [];
       for (const portName of sortedPortNames) {
         const inputAsset = inputs[portName];
         if (inputAsset === undefined) {
           throw new Error(`internal error: no resolved input "${portName}" for node "${spec.id}"`);
         }
-        inputHashes.push(inputAsset.sha256);
+        // The port name hashes with the content hash: bare ordered
+        // lists coincide when a different optional socket carries
+        // the same content, which must never share a cache identity.
+        inputHashes.push({ portName, sha256: inputAsset.sha256 });
       }
+      const extraInputHashes: string[] = [];
       if (kindDefinition.cacheInputHashes !== undefined) {
-        inputHashes.push(...(await kindDefinition.cacheInputHashes(parsedParams, inputs)));
+        extraInputHashes.push(...(await kindDefinition.cacheInputHashes(parsedParams, inputs)));
       }
       if (kindDefinition.humanGate === true) {
         const gateFilePath = gateFilePathFor(kindDefinition, parsedParams);
         if (gateFilePath !== undefined) {
-          inputHashes.push((await hashFile(gateFilePath, controller.signal)).sha256);
+          extraInputHashes.push((await hashFile(gateFilePath, controller.signal)).sha256);
         }
       }
       // Param-referenced files (findings 1 and 9): a kind may name
@@ -961,6 +976,7 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
         kindVersion: kindDefinition.version,
         params: parsedParams,
         inputs: inputHashes,
+        ...(extraInputHashes.length === 0 ? {} : { extraInputs: extraInputHashes }),
         tools: options.tools ?? {},
         rate: normalizedRate,
         ...(paramFiles.length === 0 ? {} : { paramFiles }),

@@ -169,27 +169,151 @@ export const CameraPresetSchema = z
 export type CameraPreset = z.infer<typeof CameraPresetSchema>;
 
 /**
+ * Normalized skin rectangle inside the frame, as frame fractions, for the
+ * preset `grade.skin_region` key: the face box the skin check measures
+ * instead of its centre-box fallback. The corners must stay inside the
+ * frame, exactly as the grade node's `skinRegion` param requires.
+ *
+ * Keep in step with `SkinRegionSchema` in
+ * `packages/nodes/src/grade.ts`, which spells the same geometry, bounds
+ * and inside-frame refine for the node param. The two copies stay
+ * separate because `@cutroom/nodes` does not depend on
+ * `@cutroom/schema` (review P4.05 finding 8); change the bounds or the
+ * refine in both places or neither.
+ */
+export const GradeSkinRegionPresetSchema = z
+  .strictObject({
+    x: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe('Left edge of the skin rectangle as a frame fraction, 0 to 1.'),
+    y: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe('Top edge of the skin rectangle as a frame fraction, 0 to 1.'),
+    width: z
+      .number()
+      .gt(0)
+      .max(1)
+      .describe('Width of the skin rectangle as a frame fraction, 0 to 1.'),
+    height: z
+      .number()
+      .gt(0)
+      .max(1)
+      .describe('Height of the skin rectangle as a frame fraction, 0 to 1.'),
+  })
+  .refine((region) => region.x + region.width <= 1 && region.y + region.height <= 1, {
+    error: 'skin_region must lie within the frame',
+  })
+  .describe('Normalized skin rectangle inside the frame, as frame fractions.');
+
+/**
+ * Inferred grade skin region preset type.
+ */
+export type GradeSkinRegionPreset = z.infer<typeof GradeSkinRegionPresetSchema>;
+
+/**
  * `grade:` input colour space, optional LUT and look, and the skin check.
  * `lut` and `look` are explicitly nullable in section 3.2, not absent.
+ *
+ * The numeric look keys (`saturation`, `s_curve_gain`, `warm_skin`,
+ * `exposure_stops`, `denoise`, `skin_luma_min`, `skin_luma_max`,
+ * `skin_region`) are optional so existing preset layers that set only
+ * the section 3.2 keys stay valid: a layer that omits one inherits the
+ * grade node's default for it (neutral look, skin range 0.15 to 0.75,
+ * centre-box skin region), and the compiler passes through only the
+ * keys the resolved preset actually sets. `exposure_stops` applies
+ * only to the HLG and Apple Log technical bases; Rec.709 input is
+ * already display-referred, so it is ignored there.
  */
-export const GradePresetSchema = z
-  .strictObject({
-    input: z
-      .string()
-      .trim()
-      .min(1)
-      .describe('Input colour space of the footage, such as auto to detect it.'),
-    lut: z
-      .union([PathSchema, z.null()])
-      .describe('Optional LUT file path, or null when no LUT is applied.'),
-    look: z
-      .union([z.string().trim().min(1), z.null()])
-      .describe('Optional named look to apply, or null for no look.'),
-    skin_check: z
-      .boolean()
-      .describe('Whether to check that skin tones stay in the preset range after grading.'),
-  })
-  .describe('Colour input, optional LUT and look, and skin check of a preset.');
+const GradePresetObjectSchema = z.strictObject({
+  input: z
+    .string()
+    .trim()
+    .min(1)
+    .describe('Input colour space of the footage, such as auto to detect it.'),
+  lut: z
+    .union([PathSchema, z.null()])
+    .describe(
+      'Optional LUT file path, or null when no LUT is applied. A relative path resolves against the edit folder at compile time, like other edit paths; an absolute path passes through unchanged.',
+    ),
+  look: z
+    .union([z.string().trim().min(1), z.null()])
+    .describe('Optional named look to apply, or null for no look.'),
+  skin_check: z
+    .boolean()
+    .describe('Whether to check that skin tones stay in the preset range after grading.'),
+  saturation: z
+    .number()
+    .min(0)
+    .max(3)
+    .describe('Look saturation multiplier around Rec.709 luma; 1 is neutral.')
+    .optional(),
+  s_curve_gain: z
+    .number()
+    .min(0)
+    .max(3)
+    .describe('Look S-curve gain; 1 is neutral and higher gains deepen shadows and highlights.')
+    .optional(),
+  warm_skin: z
+    .number()
+    .min(0)
+    .max(1)
+    .describe('Warm midtone tint amount for skin, 0 to 1; 0 is off.')
+    .optional(),
+  exposure_stops: z
+    .number()
+    .min(-6)
+    .max(6)
+    .describe(
+      'Linear-light exposure before the tone map; applies to HLG and Apple Log only, ignored for Rec.709 input.',
+    )
+    .optional(),
+  denoise: z
+    .enum(['auto', 'on', 'off'])
+    .describe('Light 16-bit denoise before grading: auto (on for Apple Log only), on, or off.')
+    .optional(),
+  skin_luma_min: z
+    .number()
+    .min(0)
+    .max(1)
+    .describe('Lowest acceptable skin luma on the graded output, 0 to 1.')
+    .optional(),
+  skin_luma_max: z
+    .number()
+    .min(0)
+    .max(1)
+    .describe('Highest acceptable skin luma on the graded output, 0 to 1.')
+    .optional(),
+  skin_region: GradeSkinRegionPresetSchema.describe(
+    'Normalized face rectangle the skin check measures, instead of the centre-box fallback.',
+  ).optional(),
+});
+
+/**
+ * Checks that a grade section's skin range is not inverted when it sets
+ * both bounds. Shared by the full grade schema and its layer partial,
+ * so a single preset layer is held to the same rule as the merged one.
+ *
+ * @param grade - Grade section keys a schema parsed.
+ * @returns True when either bound is absent or min is at or below max.
+ */
+function gradeSkinRangeInOrder(grade: {
+  skin_luma_min?: number | undefined;
+  skin_luma_max?: number | undefined;
+}): boolean {
+  return (
+    grade.skin_luma_min === undefined ||
+    grade.skin_luma_max === undefined ||
+    grade.skin_luma_min <= grade.skin_luma_max
+  );
+}
+
+export const GradePresetSchema = GradePresetObjectSchema.refine(gradeSkinRangeInOrder, {
+  error: 'skin_luma_min must not be above skin_luma_max',
+}).describe('Colour input, optional LUT and look, and skin check of a preset.');
 
 /**
  * Inferred grade preset type.
@@ -477,6 +601,17 @@ const PartialCaptionsPresetSchema = CaptionsPresetSchema.extend({
   .partial()
   .describe('Caption engine, style, font, grouping and highlight colours of a preset.');
 
+/**
+ * Layer partial of the grade section, built by hand because the full
+ * schema carries refines `z.deepPartial` cannot rebuild: every key is
+ * optional, `skin_region` stays whole (its four edges only make sense
+ * together and its inside-frame refine still applies), and the skin
+ * range order check still holds when a layer sets both bounds.
+ */
+const PartialGradePresetSchema = GradePresetObjectSchema.partial()
+  .refine(gradeSkinRangeInOrder, { error: 'skin_luma_min must not be above skin_luma_max' })
+  .describe('Colour input, optional LUT and look, and skin check of a preset.');
+
 const PartialSoundPresetSchema = SoundPresetSchema.extend({
   voice: VoicePresetSchema.partial().describe('Voice-cleaning choice for this preset.'),
   bed: BedPresetSchema.partial().describe('Music-bed placement under the voice.'),
@@ -520,10 +655,7 @@ export const PresetSchema = z
       .describe('Silence-cut settings in seconds and decibels.')
       .optional(),
     camera: PartialCameraPresetSchema.describe('Camera layouts, drift and anchor.').optional(),
-    grade: z
-      .deepPartial(GradePresetSchema)
-      .describe('Colour input, LUT, look and skin check.')
-      .optional(),
+    grade: PartialGradePresetSchema.describe('Colour input, LUT, look and skin check.').optional(),
     matte: z
       .deepPartial(MattePresetSchema)
       .describe('Person-matte settings; sizes in pixels.')

@@ -95,6 +95,16 @@ export interface NodeKind<P, O extends Record<string, PortType>> {
   version: string;
   params: ZodType<P>;
   inputs: Record<string, PortType>;
+  /**
+   * Input ports a plan may wire or omit. A wired optional port is
+   * type-checked and hashed into the cache key like a required one;
+   * an omitted one is simply absent from the node's context inputs.
+   * The grade node's matte port is the first user (task P4.05): the
+   * skin region comes from the explicit `skinRegion` param when one
+   * is set, else from the matte when a caller wires one, else from
+   * the centre box.
+   */
+  optionalInputs?: Record<string, PortType>;
   outputs: O;
   resources: {
     heavy?: boolean;
@@ -108,8 +118,10 @@ export interface NodeKind<P, O extends Record<string, PortType>> {
    * Files the params name directly, whose content hashes join every
    * cache key for this kind (see {@link CacheKeyInput.paramFiles}).
    * Pure and synchronous: it only reads the params shape; the
-   * executor hashes the returned paths. Omit for kinds whose inputs
-   * are all wired assets.
+   * executor hashes the returned paths before its cache lookup. Omit
+   * for kinds whose inputs are all wired assets. The grade node's
+   * preset LUT is the first user: replacing the file at the same
+   * path must miss the cache even though the path string is unchanged.
    */
   paramFilePaths?: ((params: unknown) => string[]) | undefined;
   /** True means the run stops here until the gate's file exists. */
@@ -147,15 +159,37 @@ export interface Plan {
 }
 
 /**
+ * One wired input's contribution to a cache key: the port it is
+ * wired to and the content hash of the asset it carries. The port
+ * name travels with the hash because bare ordered hash lists
+ * coincide when a different optional socket carries the same
+ * content, which must never share a cache identity.
+ */
+export interface PortInputHash {
+  /** Input port name the asset is wired to. */
+  portName: string;
+  /** Lowercase hex SHA-256 of the asset content. */
+  sha256: string;
+}
+
+/**
  * Everything a cache key is hashed from (architecture section 4): the kind
- * and its version, the canonical params, the input hashes, and the versions
- * of the external tools that can change the output.
+ * and its version, the canonical params, the (port, hash) input pairs, and
+ * the versions of the external tools that can change the output.
  */
 export interface CacheKeyInput {
   kind: string;
   kindVersion: string;
   params: unknown;
-  inputs: string[];
+  inputs: PortInputHash[];
+  /**
+   * Extra content hashes, in order, a kind supplies through its
+   * `cacheInputHashes` hook (plus a human gate's file hash): files
+   * its `execute` reads that are not wired as input assets. They key
+   * apart from the port-named input hashes because they belong to
+   * no port. Absent or empty keeps the plain key.
+   */
+  extraInputs?: readonly string[] | undefined;
   tools: Record<string, string>;
   /**
    * Execution frame rate a node reading `ctx.rate` can observe. When
@@ -168,8 +202,8 @@ export interface CacheKeyInput {
    * Content hashes of files the params name directly (a cut-plan
    * `sourcePath`, a libass `fontsDir` font): replacing such a file at
    * the same path changes the key even though the path string in
-   * params is identical (findings 1 and 9). Absent or empty keeps
-   * the plain key.
+   * params is identical (findings 1 and 9; the grade node's preset
+   * LUT, task P4.05). Absent or empty keeps the plain key.
    */
   paramFiles?: { path: string; sha256: string }[] | undefined;
 }
@@ -464,6 +498,25 @@ export function unknownNodeKindError(
 }
 
 /**
+ * Finds the first input port a kind declares as both required and
+ * optional, when there is one. Such a port would be hashed twice in
+ * a cache key but once by the executor, desyncing `explainPlan`
+ * from execution, so registration, `buildPlan` and `explainPlan`
+ * all refuse it; this one check keeps the three guards from
+ * drifting apart, while each caller builds its own error wording.
+ *
+ * @param kindDefinition - Kind whose declared ports are checked.
+ * @returns The overlapping port name, or undefined when none overlap.
+ */
+export function overlappingOptionalInputPort(
+  kindDefinition: Pick<AnyNodeKind, 'inputs' | 'optionalInputs'>,
+): string | undefined {
+  return Object.keys(kindDefinition.optionalInputs ?? {}).find(
+    (portName) => portName in kindDefinition.inputs,
+  );
+}
+
+/**
  * Builds the CR-E4204 error for a node id that is not in the plan,
  * naming the flag or option that carried it.
  *
@@ -720,6 +773,20 @@ export function buildPlan(
     if (kindDefinition === undefined) {
       throw unknownNodeKindError(spec.kind, knownKindNames, spec.id);
     }
+    // A port declared both required and optional hashes twice here
+    // but once in the executor's cache key, desyncing explainPlan
+    // from execution. The registry refuses the overlap at
+    // registration; this repeats it for custom lookups, which are
+    // part of the NodeKindLookup contract.
+    const overlappingPort = overlappingOptionalInputPort(kindDefinition);
+    if (overlappingPort !== undefined) {
+      throw graphPlanInvalidError(
+        `Kind "${spec.kind}" declares input port "${overlappingPort}" as both required and optional.`,
+        `Declare "${overlappingPort}" in inputs or in optionalInputs of kind "${spec.kind}", not both.`,
+        { node: spec.id, kind: spec.kind, port: overlappingPort },
+        spec.id,
+      );
+    }
     nodeById.set(spec.id, { spec, kind: kindDefinition });
   }
 
@@ -758,7 +825,9 @@ export function buildPlan(
   const edgeKeys = new Set<string>();
   for (const { spec, kind: kindDefinition } of nodeById.values()) {
     for (const wiredPort of Object.keys(spec.inputs)) {
-      if (!(wiredPort in kindDefinition.inputs)) {
+      const isRequired = wiredPort in kindDefinition.inputs;
+      const isOptional = wiredPort in (kindDefinition.optionalInputs ?? {});
+      if (!isRequired && !isOptional) {
         throw graphPlanInvalidError(
           `Node "${spec.id}" wires unknown input port "${wiredPort}" that kind "${spec.kind}" does not declare.`,
           `Remove "${wiredPort}" from node "${spec.id}", or add it to the inputs of kind "${spec.kind}".`,
@@ -767,9 +836,25 @@ export function buildPlan(
         );
       }
     }
-    for (const [portName, expectedType] of Object.entries(kindDefinition.inputs)) {
+    // Required ports come first, then wired optional ports: both are
+    // type-checked the same way, but an omitted optional port (the
+    // grade node's matte when no caller wires one) is not an error.
+    const declaredPorts: { portName: string; expectedType: PortType; required: boolean }[] = [
+      ...Object.entries(kindDefinition.inputs).map(([portName, expectedType]) => ({
+        portName,
+        expectedType,
+        required: true,
+      })),
+      ...Object.entries(kindDefinition.optionalInputs ?? {})
+        .filter(([portName]) => portName in spec.inputs)
+        .map(([portName, expectedType]) => ({ portName, expectedType, required: false })),
+    ];
+    for (const { portName, expectedType, required } of declaredPorts) {
       const assetKey = spec.inputs[portName];
       if (assetKey === undefined) {
+        if (!required) {
+          continue;
+        }
         throw graphPlanInvalidError(
           `Node "${spec.id}" does not wire its required input "${portName}".`,
           `Wire input "${portName}" of node "${spec.id}" to an asset of type ${expectedType}.`,
@@ -1140,8 +1225,11 @@ export interface ExplainPlanOptions {
   previous?: Readonly<Record<string, NodeCacheSnapshot>>;
   /**
    * Current input content hash per node id and input port. A port
-   * absent here is unknown until its producer runs and is never
-   * reported as changed on its own.
+   * in the current plan absent here is unknown until its producer
+   * runs and is never reported as changed on its own; a previous
+   * port absent from the current plan's port set (an optional port
+   * such as `matte` that was wired before and unwired now) is a
+   * known removal and is reported as changed.
    */
   currentInputHashes?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /**
@@ -1310,6 +1398,17 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
     if (kindDefinition === undefined) {
       throw unknownNodeKindError(spec.kind, knownKindNames, nodeId);
     }
+    // Same overlap guard as buildPlan: a hand-built plan over a
+    // custom lookup must not let explainPlan hash a port twice.
+    const overlappingPort = overlappingOptionalInputPort(kindDefinition);
+    if (overlappingPort !== undefined) {
+      throw graphPlanInvalidError(
+        `Kind "${spec.kind}" declares input port "${overlappingPort}" as both required and optional.`,
+        `Declare "${overlappingPort}" in inputs or in optionalInputs of kind "${spec.kind}", not both.`,
+        { node: nodeId, kind: spec.kind, port: overlappingPort },
+        nodeId,
+      );
+    }
     const reasons: PlanExplanationReason[] = [];
     if (forcedNodeIds.has(nodeId)) {
       reasons.push({ kind: 'forced' });
@@ -1328,6 +1427,15 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
       ),
     ];
     const currentParamHashes = options.currentParamFileHashes?.[nodeId] ?? {};
+    // The current port set is the declared inputs plus the
+    // optional ports this plan wires: exactly the ports hashed
+    // into the cache key below.
+    const currentPortNames = new Set<string>([
+      ...Object.keys(kindDefinition.inputs),
+      ...Object.keys(kindDefinition.optionalInputs ?? {}).filter(
+        (portName) => portName in spec.inputs,
+      ),
+    ]);
     if (previousSnapshot === undefined) {
       reasons.push({ kind: 'no-previous-result' });
     } else {
@@ -1342,14 +1450,33 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
       if (changedKeys.length > 0) {
         reasons.push({ kind: 'params-changed', changedParamKeys: changedKeys });
       }
+      // A previous port outside the current port set was unwired
+      // (an optional matte wired last run, omitted now), which is
+      // a known removal, unlike a declared port whose hash is
+      // merely unknown until its producer runs. Flagging only hash
+      // differences would report such a node cached under a newly
+      // computed key while the executor, hashing only the unwired
+      // inputs, misses (review P4.05 finding 3).
       const changedPorts = new Set<string>();
       for (const [portName, previousHash] of Object.entries(previousSnapshot.inputHashes)) {
         const currentHash = currentHashes[portName];
-        if (currentHash !== undefined && currentHash !== previousHash) {
+        if (!currentPortNames.has(portName)) {
+          changedPorts.add(portName);
+        } else if (currentHash !== undefined && currentHash !== previousHash) {
           changedPorts.add(portName);
         }
       }
       for (const portName of Object.keys(currentHashes)) {
+        if (!(portName in previousSnapshot.inputHashes)) {
+          changedPorts.add(portName);
+        }
+      }
+      // A port in the current port set that the previous run never
+      // hashed was newly wired (an optional matte added to the plan):
+      // the wiring itself is known even when the new hash is not yet
+      // (its producer will run first), so it must read as changed
+      // instead of silently keeping the unwired node's cached verdict.
+      for (const portName of currentPortNames) {
         if (!(portName in previousSnapshot.inputHashes)) {
           changedPorts.add(portName);
         }
@@ -1420,15 +1547,17 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
     // snapshot key is rebuilt, so an unchanged node reproduces its
     // previous key exactly. A missing hash means an ancestor will
     // produce it, and the honest key is then the previous one.
-    const sortedPortNames = Object.keys(kindDefinition.inputs).sort(compareStrings);
-    const currentInputHashList: string[] = [];
+    // Wired optional ports hash too: adding a matte input must
+    // change the grade node's key, omitting it must not.
+    const sortedPortNames = [...currentPortNames].sort(compareStrings);
+    const currentInputHashList: PortInputHash[] = [];
     let allInputHashesKnown = true;
     for (const portName of sortedPortNames) {
       const portHash = currentHashes[portName];
       if (portHash === undefined) {
         allInputHashesKnown = false;
       } else {
-        currentInputHashList.push(portHash);
+        currentInputHashList.push({ portName, sha256: portHash });
       }
     }
     // Extra hashes join after the port hashes, matching the executor.
@@ -1443,7 +1572,8 @@ export function explainPlan(plan: Plan, options: ExplainPlanOptions): PlanNodeEx
             kind: spec.kind,
             kindVersion: kindDefinition.version,
             params: spec.params,
-            inputs: [...currentInputHashList, ...extraInputHashList],
+            inputs: currentInputHashList,
+            ...(extraInputHashList.length === 0 ? {} : { extraInputs: [...extraInputHashList] }),
             tools: options.tools ?? previousSnapshot?.tools ?? {},
             ...(keyRate === undefined ? {} : { rate: keyRate }),
             ...(paramPaths.length === 0

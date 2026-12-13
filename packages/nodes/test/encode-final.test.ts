@@ -449,8 +449,11 @@ describe('encode-final params and node contract', () => {
         kind: 'encode-final',
         kindVersion: encodeFinalNode.version,
         params: baseParams,
-        // Executor hashes inputs in alphabetical port order.
-        inputs: [assSha256, 'v'.repeat(64)],
+        // Executor hashes (port, hash) pairs in alphabetical port order.
+        inputs: [
+          { portName: 'captionsAss', sha256: assSha256 },
+          { portName: 'video', sha256: 'v'.repeat(64) },
+        ],
         tools: {},
       });
     expect(keyFor('a'.repeat(64))).not.toBe(keyFor('b'.repeat(64)));

@@ -94,14 +94,14 @@ describe('cache keys and blobs (property)', () => {
           kind: 'property-node',
           kindVersion: '1',
           params,
-          inputs: ['a'.repeat(64)],
+          inputs: [{ portName: 'source', sha256: 'a'.repeat(64) }],
           tools: { ffmpeg: '7.0', hyperframes: '0.10.27' },
         };
         const reorderedInput: CacheKeyInput = {
           kind: 'property-node',
           kindVersion: '1',
           params: withReversedKeys(params),
-          inputs: ['a'.repeat(64)],
+          inputs: [{ portName: 'source', sha256: 'a'.repeat(64) }],
           tools: { hyperframes: '0.10.27', ffmpeg: '7.0' },
         };
         return cacheKey(originalInput) === cacheKey(reorderedInput);
@@ -117,7 +117,7 @@ describe('cache keys and blobs (property)', () => {
           kind: 'property-node',
           kindVersion: '2',
           params,
-          inputs: ['b'.repeat(64)],
+          inputs: [{ portName: 'source', sha256: 'b'.repeat(64) }],
           tools: { ffmpeg: '7.0' },
         };
         const expectedKey = createHash('sha256').update(canonicalJson(input)).digest('hex');
