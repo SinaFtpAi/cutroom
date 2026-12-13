@@ -1,7 +1,13 @@
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 
-import { CutroomError, compile, finding } from '@cutroom/core';
+import {
+  CutroomError,
+  compile,
+  finding,
+  lintPresetEngines,
+  loadBenchReportFromDir,
+} from '@cutroom/core';
 import type { Finding, Location } from '@cutroom/core';
 import { EditSchema, PresetSchema, SegmentSchema, loadYamlWithSchema } from '@cutroom/schema';
 import type { Edit, YamlSourceLocation } from '@cutroom/schema';
@@ -431,6 +437,34 @@ function lintWorkspaceFile(
 }
 
 /**
+ * Reads the licence allow list the engine lint judges preset engine
+ * choices against (`scripts/licences.allow.json` in the install
+ * checkout). A missing or malformed file reads as undefined, which
+ * skips only the licence check instead of failing every lint on an
+ * install that does not carry the file.
+ *
+ * @param repoRoot - Cutroom install checkout root.
+ * @returns The allowed licence strings, or undefined when unreadable.
+ */
+function allowedEngineLicences(repoRoot: string): readonly string[] | undefined {
+  try {
+    const parsed: unknown = JSON.parse(
+      readFileSync(join(repoRoot, 'scripts', 'licences.allow.json'), 'utf8'),
+    );
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return undefined;
+    }
+    const allowed: unknown = (parsed as Record<string, unknown>).allowedLicences;
+    if (!Array.isArray(allowed)) {
+      return undefined;
+    }
+    return allowed.filter((entry): entry is string => typeof entry === 'string');
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Lints one preset file against the preset schema and, when its name is
  * known, resolves it over its extends chain so a missing parent or a cycle
  * is reported here rather than at plan time.
@@ -463,6 +497,17 @@ function lintPresetFile(
     state.findings.push(...toCoreFindings(loaded.findings));
     return;
   }
+  // Preset engine choices (task P8.01): the `nodes` selections are
+  // judged here, in the file that sets them, so an unknown engine or
+  // a banned licence fails lint at its own line instead of at run.
+  state.findings.push(
+    ...lintPresetEngines(loaded.data.nodes, {
+      file: presetFile,
+      locations: loaded.locations,
+      allowedLicences: allowedEngineLicences(context.repoRoot),
+      bench: loadBenchReportFromDir(join(context.repoRoot, 'bench')),
+    }),
+  );
   if (presetName !== undefined) {
     const resolution = resolveNamedPreset(presetName, {
       startDir,

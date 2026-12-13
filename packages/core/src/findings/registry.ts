@@ -117,6 +117,33 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Invalid preset extends value',
     hint: 'Set extends to a built-in preset or a workspace preset path.',
   },
+  // Preset engine choices (E121x, registered by P8.01 for the
+  // `nodes.<kind>.{engine,device}` lint in core/src/lint/engines.ts).
+  'CR-E1210': {
+    severity: 'error',
+    title: 'Unknown engine for node',
+    hint: 'Set the engine to a name registered for that node kind.',
+  },
+  'CR-E1211': {
+    severity: 'error',
+    title: 'Engine licence is not allowed',
+    hint: 'Pick an engine with an allowed licence, or record the licence ruling in scripts/licences.allow.json.',
+  },
+  'CR-W1212': {
+    severity: 'warning',
+    title: 'Engine failed its bench quality check on this host',
+    hint: 'Pick another engine for this node, or rerun cutroom bench and fix the engine quality first.',
+  },
+  'CR-E1213': {
+    severity: 'error',
+    title: 'Unknown node kind in preset nodes key',
+    hint: 'Fix the node kind name to one that has an engine registry entry.',
+  },
+  'CR-E1214': {
+    severity: 'error',
+    title: 'Engine does not support the preset device',
+    hint: 'Use device auto, or a device the chosen engine supports.',
+  },
   // Bridge and process errors (E2xxx).
   'CR-E2001': {
     severity: 'error',

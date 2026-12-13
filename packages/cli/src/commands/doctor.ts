@@ -1,5 +1,7 @@
-import { envelope, finding } from '@cutroom/core';
-import type { Envelope } from '@cutroom/core';
+import { join } from 'node:path';
+
+import { envelope, finding, listEngineChoices, loadBenchReportFromDir } from '@cutroom/core';
+import type { BenchReport, EngineChoice, EngineSpec, Envelope } from '@cutroom/core';
 import type {
   AppliedDoctorFix,
   DoctorFixRunner,
@@ -39,6 +41,15 @@ export interface DoctorCommandOptions {
   runner?: DoctorFixRunner | undefined;
   /** Milliseconds stamped on the envelope; measured when unset. */
   durationMs?: number | undefined;
+  /**
+   * Engine registry overrides for the engine lines (task P8.01); the
+   * built-in registry by default. Tests pass a fake registry.
+   */
+  engineRegistry?: readonly EngineSpec[] | undefined;
+  /** Bench report consulted for `device: auto` engine lines, when measured. */
+  benchReport?: BenchReport | null | undefined;
+  /** Host key the bench report must match to be consulted. */
+  benchHost?: string | undefined;
 }
 
 /** The full result of one `cutroom doctor` invocation. */
@@ -55,17 +66,26 @@ export interface DoctorCommandResult {
   findings: DoctorReport['findings'];
   /** Frozen exit code: 0, or 1 when an error finding fired. */
   exitCode: ExitCode;
+  /**
+   * One resolved engine choice per registry node (task P8.01): node,
+   * engine, device, runtime and why it was chosen. Carried beside the
+   * media report so `--json` lists every node without changing the
+   * report shape the media checks own.
+   */
+  engines: readonly EngineChoice[];
   /** The `--json` envelope for this command. */
-  envelope: Envelope<DoctorReport>;
+  envelope: Envelope<DoctorReport & { engines: readonly EngineChoice[] }>;
   /** Human-readable rendering of the same result. */
   text: string;
 }
 
 /**
  * Formats the text handed to the CLI renderer for one doctor result:
- * a line per check, the findings with hints, the fixes that ran, the
- * system commands left to run, and the final verdict. Pure, so the
- * renderer and tests share exactly one rendering.
+ * a line per check, the findings with hints, one line per node engine
+ * choice (task P8.01: node, engine, device, runtime and why it was
+ * chosen), the fixes that ran, the system commands left to run, and
+ * the final verdict. Pure, so the renderer and tests share exactly
+ * one rendering.
  *
  * @param result - Doctor command result to render.
  * @returns Human-readable doctor text without a trailing newline.
@@ -79,6 +99,16 @@ export function formatDoctorText(result: DoctorCommandResult): string {
   for (const found of result.report.findings) {
     lines.push(`${found.code} (${found.severity}): ${found.message}`);
     lines.push(`  Hint: ${found.hint}`);
+  }
+  // Engine lines (task P8.01 bullet 5): every registry node with the
+  // engine, device and runtime that would run today, and why.
+  if (result.engines.length > 0) {
+    lines.push('Engines:');
+    for (const choice of result.engines) {
+      lines.push(
+        `- ${choice.node}: ${choice.engine} (${choice.runtime}, ${choice.device}) - ${choice.reason}`,
+      );
+    }
   }
   const ranFixes = result.appliedFixes.filter((candidate) => !candidate.skipped);
   if (ranFixes.length > 0) {
@@ -143,7 +173,20 @@ export async function runDoctorCommand(
     ? EXIT_CODES.findingsError
     : EXIT_CODES.success;
   const durationMs = options.durationMs ?? Math.round(performance.now() - startedAt);
-  const resultEnvelope = envelope('doctor', report, findings, durationMs);
+  // Engine choices ride beside the media report (task P8.01): a bench
+  // report for this host may move a choice, otherwise the registry
+  // defaults stand and each line says so. With no bench passed in,
+  // the `bench/<host>.json` reports in the checkout are consulted.
+  const bench =
+    options.benchReport === undefined
+      ? loadBenchReportFromDir(join(report.repoRoot, 'bench'))
+      : options.benchReport;
+  const engines = listEngineChoices({
+    ...(options.engineRegistry === undefined ? {} : { registry: options.engineRegistry }),
+    bench,
+    ...(options.benchHost === undefined ? {} : { host: options.benchHost }),
+  });
+  const resultEnvelope = envelope('doctor', { ...report, engines }, findings, durationMs);
   const result: DoctorCommandResult = {
     report,
     ...(options.fix === true ? { initialReport } : {}),
@@ -151,6 +194,7 @@ export async function runDoctorCommand(
     printedSystemCommands,
     findings,
     exitCode,
+    engines,
     envelope: resultEnvelope,
     text: '',
   };
@@ -160,7 +204,8 @@ export async function runDoctorCommand(
 /**
  * Adapts {@link runDoctorCommand} to the command handler contract that
  * `main.ts` dispatches through: `doctorCommand({ fix }, context)` returns
- * a {@link CommandOutcome} whose result is the final doctor report, whose
+ * a {@link CommandOutcome} whose result is the final doctor report plus
+ * its engine choices, whose
  * findings drive the frozen exit code and envelope `ok`, and whose human
  * lines are the doctor text. `--json` rendering and exit-code mapping stay
  * with the shared renderer in `render.ts` and `exit.ts`, so the envelope
@@ -194,7 +239,9 @@ export async function doctorCommand(
   });
   return {
     command: 'doctor',
-    result: result.report,
+    // The envelope result carries the engine choices beside the media
+    // report checks, so `doctor --json` lists every node (task P8.01).
+    result: { ...result.report, engines: result.engines },
     findings: result.findings,
     humanLines: result.text.split('\n'),
   };

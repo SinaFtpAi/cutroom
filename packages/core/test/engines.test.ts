@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import type { BenchReport, EngineSpec } from '../src/index.js';
@@ -8,6 +12,7 @@ import {
   enginesForNode,
   findEngine,
   listEngineChoices,
+  loadBenchReportFromDir,
   parseBenchReport,
   plannedNodeKinds,
   resolveEngineChoice,
@@ -30,11 +35,7 @@ import {
  * @param devices - Devices the engine supports.
  * @returns One engine spec.
  */
-function fakeEngine(
-  node: string,
-  name: string,
-  devices: EngineSpec['devices'],
-): EngineSpec {
+function fakeEngine(node: string, name: string, devices: EngineSpec['devices']): EngineSpec {
   return {
     node,
     name,
@@ -310,5 +311,37 @@ describe('parseBenchReport', () => {
     expect(parseBenchReport('bench')).toBeUndefined();
     expect(parseBenchReport({ host: 'x' })).toBeUndefined();
     expect(parseBenchReport({ entries: [{ node: 'transcribe' }] })).toBeUndefined();
+  });
+});
+
+describe('loadBenchReportFromDir', () => {
+  it('reads the first usable bench report in the folder and skips corrupt files', () => {
+    const benchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-'));
+    try {
+      writeFileSync(join(benchDir, 'a-corrupt.json'), 'not json\n');
+      writeFileSync(
+        join(benchDir, 'b-host.json'),
+        JSON.stringify({
+          host: 'test-host',
+          entries: [{ node: 'transcribe', engine: 'whisper', qualityPass: true }],
+        }),
+      );
+      const report = loadBenchReportFromDir(benchDir);
+      expect(report?.host).toBe('test-host');
+      expect(report?.entries[0]?.engine).toBe('whisper');
+    } finally {
+      rmSync(benchDir, { recursive: true, force: true });
+    }
+  });
+
+  it('reads undefined when the bench folder is missing or holds no usable report', () => {
+    expect(loadBenchReportFromDir('/nonexistent-cutroom-bench-dir')).toBeUndefined();
+    const benchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-empty-'));
+    try {
+      writeFileSync(join(benchDir, 'empty.json'), '{}\n');
+      expect(loadBenchReportFromDir(benchDir)).toBeUndefined();
+    } finally {
+      rmSync(benchDir, { recursive: true, force: true });
+    }
   });
 });

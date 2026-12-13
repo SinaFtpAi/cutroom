@@ -506,6 +506,30 @@
       },
       "additionalProperties": false,
       "description": "Review stills and critic toggle."
+    },
+    "nodes": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "engine": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Engine name for this node kind from the engine registry, such as taraneh or mattehq."
+          },
+          "device": {
+            "type": "string",
+            "enum": ["auto", "cpu", "cuda", "openvino"],
+            "description": "Compute device for the chosen engine: auto, cpu, cuda, or openvino."
+          }
+        },
+        "additionalProperties": {},
+        "description": "Engine choice for one node kind: an engine name, a device, and that engine own parameters."
+      },
+      "description": "Per-node engine choices keyed by node kind, each with an engine, a device, and engine parameters."
     }
   },
   "required": ["version"],

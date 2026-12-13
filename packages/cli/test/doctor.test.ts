@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -436,6 +436,39 @@ describe('doctor engine lines (task P8.01)', () => {
     expect(result.text).toContain('bench');
   });
 
+  it('reads bench/<host>.json from the checkout when no bench is passed in', async () => {
+    const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-doctor-bench-'));
+    try {
+      mkdirSync(join(repoRoot, 'bench'));
+      writeFileSync(
+        join(repoRoot, 'bench', 'test-host.json'),
+        JSON.stringify({
+          host: 'test-host',
+          entries: [
+            {
+              node: 'transcribe',
+              engine: 'whisper',
+              device: 'cpu',
+              qualityPass: true,
+              wallTimeSeconds: 5,
+            },
+          ],
+        }),
+      );
+      const result = await runDoctorCommand({
+        repoRoot,
+        durationMs: 0,
+        probes: healthyProbes(),
+      });
+
+      const transcribe = result.engines.find((choice) => choice.node === 'transcribe');
+      expect(transcribe?.engine).toBe('whisper');
+      expect(transcribe?.source).toBe('bench');
+    } finally {
+      rmSync(repoRoot, { recursive: true, force: true });
+    }
+  });
+
   it('envelopes the engine choices in doctor --json', async () => {
     const captured = captureCli({ repoRoot: '/fake/repo', doctorProbes: healthyProbes() });
     const exitCode = await runCli(['doctor', '--json'], captured.io);
@@ -443,7 +476,7 @@ describe('doctor engine lines (task P8.01)', () => {
     expect(exitCode).toBe(0);
     const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
     const result = resultRecord(capturedEnvelope);
-    const engines = result.engines as Array<Record<string, unknown>>;
+    const engines = result.engines as Record<string, unknown>[];
     expect(Array.isArray(engines)).toBe(true);
     const nodes = engines.map((choice) => choice.node);
     expect(nodes).toContain('transcribe');

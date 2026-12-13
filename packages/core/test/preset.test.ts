@@ -517,7 +517,9 @@ describe('nodes preset key (task P8.01)', () => {
       { name: 'base/reel', data: base },
       {
         name: 'sina/reel',
-        data: { nodes: { transcribe: { device: 'cpu' }, align: { engine: 'wav2vec2-persian-ctc' } } },
+        data: {
+          nodes: { transcribe: { device: 'cpu' }, align: { engine: 'wav2vec2-persian-ctc' } },
+        },
       },
     ]);
 
