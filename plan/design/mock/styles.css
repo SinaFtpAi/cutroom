@@ -1,0 +1,982 @@
+/*
+ * Cutroom app mock styles (P10.00). Components use tokens.css only:
+ * no raw colours, radii, shadows or z-index values. Layout uses
+ * logical properties (margin-inline-start, inset-inline-start and
+ * friends) so the same stylesheet works in LTR and RTL; flipped
+ * media icons are handled in markup with [dir] selectors, never by
+ * physical properties.
+ *
+ * Breakpoints (spec section 4): desktop above 1099px, the Claude
+ * Code browser pane from 720px to 1099px, phone up to 719px.
+ */
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--leading-normal);
+}
+
+:root[lang="fa"] body {
+  letter-spacing: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+[dir="ltr"] {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip-link {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  inset-inline-start: var(--space-2);
+  z-index: var(--z-toast);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  border-radius: var(--radius-sm);
+  font-weight: var(--weight-semibold);
+  transform: translateY(-300%);
+}
+.skip-link:focus-visible {
+  transform: none;
+}
+
+/* App shell: sidebar navigation beside the content column. */
+.app-shell {
+  display: grid;
+  grid-template-columns: var(--sidebar-w) 1fr;
+  min-height: 100vh;
+}
+
+.sidebar {
+  position: sticky;
+  inset-block-start: 0;
+  align-self: start;
+  height: 100vh;
+  overflow-y: auto;
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border-inline-end: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  text-decoration: none;
+  color: var(--color-text);
+}
+.brand-mark {
+  display: grid;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: var(--radius-md);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: var(--text-sm);
+}
+
+.nav-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.nav-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--control-h);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  text-decoration: none;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+.nav-link:hover {
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
+}
+.nav-link.is-active {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-weight: var(--weight-semibold);
+}
+.nav-badge {
+  margin-inline-start: auto;
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+}
+
+.sidebar-foot {
+  margin-block-start: auto;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.main-column {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: var(--z-sticky);
+  min-height: var(--topbar-h);
+  padding: var(--space-2) var(--space-5);
+  background: var(--color-surface);
+  border-block-end: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.command-box {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 16rem;
+  max-inline-size: 32rem;
+  padding-inline: var(--space-3);
+  min-height: var(--control-h);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+}
+.command-box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+.command-box input:focus {
+  outline: none;
+}
+.command-box:focus-within {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+kbd {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  padding-inline: var(--space-2);
+  padding-block: 0.1rem;
+  border: 1px solid var(--color-border);
+  border-block-end-width: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+}
+
+.shell-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+.conn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+.conn-dot {
+  inline-size: 0.55rem;
+  block-size: 0.55rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-success);
+}
+.conn.is-offline .conn-dot {
+  background: var(--color-danger);
+}
+
+.content {
+  inline-size: 100%;
+  max-inline-size: var(--content-max);
+  margin-inline: auto;
+  padding: var(--space-6);
+}
+
+.page {
+  display: none;
+}
+.page.is-visible {
+  display: block;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  margin-block-end: var(--space-5);
+}
+.page-head h1 {
+  margin: 0;
+  font-size: var(--text-2xl);
+  line-height: var(--leading-tight);
+}
+.page-head .subtitle {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+.page-head .actions {
+  margin-inline-start: auto;
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+/* Buttons. Approve is primary; quiet is secondary; danger names the
+ * destructive act itself. All states (hover, focus, active, disabled)
+ * are defined here once, per spec section 7. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
+}
+.btn:active {
+  transform: translateY(1px);
+}
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.btn-primary {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+}
+.btn-quiet {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+  color: var(--color-text);
+}
+.btn-quiet:hover:not(:disabled) {
+  background: var(--color-surface-sunken);
+}
+.btn-danger {
+  background: var(--color-danger);
+  color: var(--color-on-accent);
+}
+.btn-ghost {
+  background: transparent;
+  color: var(--color-accent);
+}
+.btn-ghost:hover:not(:disabled) {
+  background: var(--color-accent-soft);
+}
+.btn-small {
+  min-height: 2rem;
+  padding-inline: var(--space-3);
+  font-size: var(--text-xs);
+}
+
+/* State chips: station, job and verdict states share one set. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
+  padding-block: 0.1rem;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+.chip-success {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+.chip-warning {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+.chip-danger {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+.chip-info {
+  background: var(--color-info-soft);
+  color: var(--color-info);
+}
+
+/* Cards and lists */
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  box-shadow: var(--shadow-sm);
+}
+.card h2,
+.card h3 {
+  margin-block-start: 0;
+}
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.row-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.row-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-2);
+  border-block-end: 1px solid var(--color-border);
+  flex-wrap: wrap;
+}
+.row-item:last-child {
+  border-block-end: 0;
+}
+.row-main {
+  min-width: 0;
+  flex: 1 1 12rem;
+}
+.row-title {
+  font-weight: var(--weight-semibold);
+  margin: 0;
+}
+.row-meta {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  margin: 0;
+}
+.numeric {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Forms. Every field has a visible label; errors link with
+ * aria-describedby in the real app and show the hint text here. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.field label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+.field .hint {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  margin: 0;
+}
+.field .error-text {
+  font-size: var(--text-sm);
+  color: var(--color-danger);
+  margin: 0;
+}
+.input,
+.textarea,
+.select {
+  min-height: var(--control-h);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+  inline-size: 100%;
+}
+.textarea {
+  min-height: 5rem;
+  resize: vertical;
+}
+.input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+/* Progress. The bar fill scales with transform, never width, so a
+ * 2 Hz event stream stays cheap (spec sections 7 and 13). The fill
+ * fraction arrives as --fill from the event handler. */
+.progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.progress-track {
+  flex: 1;
+  block-size: 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-sunken);
+  overflow: hidden;
+}
+.progress-fill {
+  block-size: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+  /* transform-origin takes no logical keywords, so the physical
+   * origin flips by direction here (the one deliberate exception). */
+  transform-origin: left;
+  transform: scaleX(var(--fill, 0));
+  transition: transform var(--motion-base) var(--ease-standard);
+}
+[dir="rtl"] .progress-fill {
+  transform-origin: right;
+}
+.progress.is-done .progress-fill {
+  background: var(--color-success);
+}
+.progress.is-failed .progress-fill {
+  background: var(--color-danger);
+}
+.progress.is-indeterminate .progress-fill {
+  inline-size: 40%;
+  animation: progress-slide 1.4s ease-in-out infinite;
+}
+@keyframes progress-slide {
+  0% {
+    transform: translateX(0) scaleX(1);
+  }
+  50% {
+    transform: translateX(120%) scaleX(1);
+  }
+  100% {
+    transform: translateX(0) scaleX(1);
+  }
+}
+.progress-label {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+/* Station frame */
+.station-strip {
+  list-style: none;
+  margin: 0 0 var(--space-5);
+  padding: 0;
+  display: flex;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+}
+.station-strip li {
+  flex: 1 1 7rem;
+}
+.station-step {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  text-decoration: none;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+.station-step.is-current {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+  font-weight: var(--weight-semibold);
+}
+.station-step.is-approved {
+  color: var(--color-success);
+}
+
+.station-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--rail-w);
+  gap: var(--space-5);
+  align-items: start;
+}
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.player {
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--color-player-bg);
+  color: var(--color-player-text);
+  box-shadow: var(--shadow-md);
+}
+.player-screen {
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: var(--space-5);
+  font-size: var(--text-lg);
+}
+.player-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4);
+  border-block-start: 1px solid rgb(255 255 255 / 0.14);
+}
+.player-bar .btn {
+  background: rgb(255 255 255 / 0.1);
+  color: var(--color-player-text);
+  border-color: rgb(255 255 255 / 0.2);
+}
+.player-bar .btn:hover {
+  background: rgb(255 255 255 / 0.2);
+}
+.frame-readout {
+  margin-inline-start: auto;
+  font-size: var(--text-sm);
+  color: var(--color-player-text);
+}
+
+/* Timeline: segments, caption and cue lanes, note marks, and the
+ * selected range. The playhead moves by transform only. */
+.timeline {
+  margin-block-start: var(--space-4);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+.timeline-lane {
+  position: relative;
+  block-size: 2rem;
+  margin-block-end: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+}
+.timeline-lane .seg {
+  position: absolute;
+  inset-block: 0.25rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-accent-soft);
+  border: 1px solid var(--color-accent);
+}
+.timeline-lane .seg.is-changed {
+  background: var(--color-danger-soft);
+  border-color: var(--color-danger);
+}
+.timeline-lane .mark {
+  position: absolute;
+  inset-block-start: 0.3rem;
+  inline-size: 0.7rem;
+  block-size: 1.4rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-mark);
+  border: 1px solid var(--color-text);
+  transform: translateX(-50%);
+}
+.timeline-lane .mark.is-changed {
+  background: var(--color-mark-changed);
+}
+.timeline-range {
+  margin-block-start: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.notes-panel .note {
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+}
+.note p {
+  margin: var(--space-1) 0 0;
+}
+.note .meta {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  margin: 0;
+}
+.note.is-resolved {
+  opacity: 0.65;
+}
+
+.finding-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+.finding-list a {
+  color: var(--color-accent);
+}
+
+/* Takes, stills, captions, read sheet */
+.take-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: var(--space-3);
+}
+.take-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  background: var(--color-surface);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+.take-card.is-picked {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 2px var(--color-accent-soft);
+}
+.take-thumb {
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+  display: grid;
+  place-items: center;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  margin-block-end: var(--space-2);
+}
+
+.still-strip {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+  padding-block-end: var(--space-2);
+}
+.still {
+  flex: 0 0 8rem;
+  aspect-ratio: 9 / 16;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
+  display: grid;
+  place-items: end center;
+  padding: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.caption-row {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr auto;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+}
+.caption-row:hover {
+  background: var(--color-surface-sunken);
+}
+.caption-row.is-changed {
+  background: var(--color-warning-soft);
+}
+.caption-time {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.read-sheet-line {
+  font-size: var(--text-2xl);
+  line-height: var(--leading-relaxed);
+  text-align: center;
+  padding: var(--space-8) var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+.script-line {
+  display: grid;
+  grid-template-columns: 2.5rem 1fr;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--color-border);
+}
+.script-line .num {
+  color: var(--color-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+del.mismatch {
+  color: var(--color-danger);
+  text-decoration-color: var(--color-danger);
+}
+ins.match {
+  text-decoration: none;
+  background: var(--color-success-soft);
+}
+
+/* Upload, queue, dashboard */
+.dropzone {
+  border: 2px dashed var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  padding: var(--space-8);
+  text-align: center;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+}
+.pool-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-block-start: var(--space-6);
+}
+.pool-head h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: var(--space-4);
+}
+.metric-value {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+  margin: 0;
+}
+.metric-label {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  margin: 0;
+}
+
+/* Empty, loading and error states (spec section 7) */
+.state-box {
+  text-align: center;
+  padding: var(--space-10) var(--space-5);
+  color: var(--color-text-muted);
+}
+.state-box h2 {
+  color: var(--color-text);
+}
+.skeleton {
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+  min-block-size: 1rem;
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* Dialog (confirm only where the spec allows it) and toast */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-dialog);
+  background: rgb(16 18 22 / 0.5);
+  display: none;
+  place-items: center;
+  padding: var(--space-4);
+}
+.dialog-backdrop.is-open {
+  display: grid;
+}
+.dialog {
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: var(--space-6);
+  max-inline-size: 28rem;
+  inline-size: 100%;
+}
+.toast-region {
+  position: fixed;
+  inset-block-end: var(--space-4);
+  inset-inline-end: var(--space-4);
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.toast {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-inline-start: 4px solid var(--color-success);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-sm);
+  max-inline-size: 24rem;
+}
+
+/* Browser pane width (720px to 1099px): the sidebar narrows and the
+ * station rail stacks under the work, video first. */
+@media (max-width: 1099px) {
+  .app-shell {
+    grid-template-columns: 4.25rem 1fr;
+  }
+  .sidebar {
+    padding: var(--space-3);
+    align-items: center;
+  }
+  .brand-text,
+  .nav-link .nav-label,
+  .sidebar-foot {
+    display: none;
+  }
+  .nav-link {
+    justify-content: center;
+    min-inline-size: var(--touch-target);
+    position: relative;
+  }
+  .nav-badge {
+    margin-inline-start: 0;
+    position: absolute;
+    inset-inline-end: -0.35rem;
+    inset-block-start: -0.35rem;
+  }
+  .station-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Phone (up to 719px): navigation becomes a horizontal row under the
+ * top bar, content is one column, targets grow to 44px. */
+@media (max-width: 719px) {
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sidebar {
+    position: static;
+    block-size: auto;
+    flex-direction: row;
+    align-items: center;
+    overflow-x: auto;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--color-border);
+  }
+  .brand-text {
+    display: block;
+  }
+  .nav-list {
+    flex-direction: row;
+  }
+  /* The mock has no icon font, so phone navigation keeps short text
+   * labels in the scrollable row; the real app may swap in icons
+   * (spec section 4) as long as every destination stays labelled
+   * for screen readers. */
+  .nav-link .nav-label {
+    display: inline;
+  }
+  .nav-badge {
+    position: static;
+    margin-inline-start: var(--space-2);
+  }
+  .sidebar-foot {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-block-start: 0;
+    margin-inline-start: auto;
+    white-space: nowrap;
+  }
+  .content {
+    padding: var(--space-4);
+  }
+  .btn,
+  .nav-link,
+  .station-step {
+    min-height: var(--touch-target);
+  }
+  .caption-row {
+    grid-template-columns: 4.5rem 1fr;
+  }
+}
+
+/* Reduced motion outside the tokens: no sliding or pulsing. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .progress.is-indeterminate .progress-fill,
+  .skeleton {
+    animation: none;
+  }
+}
