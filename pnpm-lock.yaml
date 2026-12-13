@@ -366,8 +366,8 @@ importers:
   packages/render:
     devDependencies:
       hyperframes:
-        specifier: 0.10.27
-        version: 0.10.27(@types/node@22.20.7)(supports-color@7.2.0)
+        specifier: 0.10.42
+        version: 0.10.42(@types/node@22.20.7)(supports-color@7.2.0)
 
   packages/schema:
     dependencies:
@@ -1661,8 +1661,8 @@ packages:
   html-escaper@2.0.2:
     resolution: {integrity: sha512-H2iMtd0I4Mt5eYiapRdIDjp+XzelXQ0tFE4JS7YFwFevXXMmOp9myNrUvCg0D6ws8iqkRPBfKHgbwig1SmlLfg==}
 
-  hyperframes@0.10.27:
-    resolution: {integrity: sha512-ArTgJfkh3KHV/ixqVliyTppMAP3UUWqdVEPwqhiaquYaTbL9h128MeCqc9gln4rgPWgonamgTVBkD4lfNL+Gzw==}
+  hyperframes@0.10.42:
+    resolution: {integrity: sha512-0KnvfK1XfALp2oHjTFPHZzgP4o8jEq28f67jFZUN6CRD+neaQOTOXhrvNkm1qXCPwvOI19KjDq3oAH2LZh6WZw==}
     engines: {node: '>=22.19.0'}
     hasBin: true
 
@@ -3298,7 +3298,7 @@ snapshots:
 
   html-escaper@2.0.2: {}
 
-  hyperframes@0.10.27(@types/node@22.20.7)(supports-color@7.2.0):
+  hyperframes@0.10.42(@types/node@22.20.7)(supports-color@7.2.0):
     dependencies:
       '@hono/node-server': 2.1.11(hono@4.13.24)
       '@puppeteer/browsers': 3.3.1(yauzl@3.4.0)
