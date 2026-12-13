@@ -41,6 +41,8 @@ const STRINGS = {
     "new-edit": "New edit",
     "priority-urgent": "Urgent",
     "priority-high": "High",
+    "priority-normal": "Normal",
+    "priority-low": "Low",
     "waiting": "waiting",
     "ready": "ready",
     "open": "Open",
@@ -242,6 +244,8 @@ const STRINGS = {
     "new-edit": "تدوین تازه",
     "priority-urgent": "فوری",
     "priority-high": "مهم",
+    "priority-normal": "معمولی",
+    "priority-low": "کم‌اهمیت",
     "waiting": "در انتظار",
     "ready": "آماده",
     "open": "باز کردن",
@@ -472,7 +476,15 @@ function showPage(pageId) {
   if (heading) heading.focus({ preventScroll: true });
 }
 function routeFromHash() {
-  const pageId = window.location.hash.replace("#/", "") || "inbox";
+  const hash = window.location.hash;
+  // Hashes that are not routes (the skip link targets #main) must
+  // move focus to main, not change page: only "#/" hashes route.
+  if (hash && !hash.startsWith("#/")) {
+    const mainElement = document.getElementById("main");
+    if (mainElement) mainElement.focus({ preventScroll: true });
+    return;
+  }
+  const pageId = hash.replace("#/", "") || "inbox";
   showPage(pageId);
 }
 window.addEventListener("hashchange", routeFromHash);

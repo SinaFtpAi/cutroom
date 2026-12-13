@@ -99,6 +99,29 @@ check(
 check(html.includes('src="app.js"'), "mock does not load app.js");
 check(html.includes('name="viewport"'), "mock has no viewport meta tag");
 check(html.includes("skip to content"), "mock has no skip link");
+/* The skip link targets #main, which is not a route: main must be
+ * focusable and the router must guard non-route hashes (below the
+ * catalogue checks the app.js guard itself is pinned). */
+check(
+  html.includes('id="main" tabindex="-1"'),
+  "main is not focusable for the skip link",
+);
+check(
+  appJs.includes('startsWith("#/")') &&
+    appJs.includes('getElementById("main")'),
+  "router does not guard hashes that are not routes (skip link would change page)",
+);
+/* Frame-exact example: at 24 fps, 4.0 to 8.0 s is frames 96 to 192
+ * (216/24 = 9 s). P10.04 copies this example, so the wrong end frame
+ * must never come back in the spec or any mock occurrence. */
+check(
+  !spec.includes("96 to 216") && !html.includes("96 to 216"),
+  "spec or mock still shows frames 96 to 216 for 4.0 to 8.0 s at 24 fps",
+);
+check(
+  spec.includes("frames 96 to 192") && html.includes("frames 96 to 192"),
+  "spec or mock lacks the correct frame range 96 to 192 for 4.0 to 8.0 s",
+);
 check(html.includes('role="progressbar"'), "mock has no progressbar example");
 check(
   html.includes('id="command-box"'),
@@ -139,6 +162,28 @@ check(
   "app.js does not switch document direction for fa",
 );
 
+/* Station strip and priority chips are UI labels, not data: a label
+ * with no data-i18n never switches language, and the catalogue loop
+ * above cannot see a key that was never used. Fail on presence. */
+for (const match of html.matchAll(
+  /<a class="station-step[^"]*"[^>]*>([\s\S]*?)<\/a>/g,
+)) {
+  check(
+    /data-i18n="[^"]+"/.test(match[1]),
+    "station-step label has no data-i18n: " + match[1].trim(),
+  );
+}
+for (const match of html.matchAll(
+  /<span class="chip[^"]*"([^>]*)>([^<]*)<\/span>/g,
+)) {
+  if (match[2].trim()) {
+    check(
+      match[1].includes("data-i18n="),
+      "chip label has no data-i18n: " + match[2].trim(),
+    );
+  }
+}
+
 // Tokens: light and dark, type, spacing, motion, breakpoints.
 for (const token of [
   "--color-bg:",
@@ -147,6 +192,10 @@ for (const token of [
   "--color-accent:",
   "--color-danger:",
   "--color-focus:",
+  "--color-player-overlay:",
+  "--color-player-overlay-soft:",
+  "--color-player-overlay-strong:",
+  "--color-scrim:",
   "--text-base:",
   "--text-lg:",
   "--space-4:",
@@ -171,13 +220,65 @@ for (const breakpoint of ["719px", "1099px"]) {
   );
 }
 
+/* Token-only contract (spec section 2): component styles must not
+ * carry raw colours. Comments may name a token value, so strip them
+ * before scanning for rgb() or hex values. */
+const stylesWithoutComments = stylesCss.replace(/\/\*[\s\S]*?\*\//g, "");
+check(
+  !/rgb\(/.test(stylesWithoutComments) &&
+    !/#[0-9a-fA-F]{3,8}\b/.test(stylesWithoutComments),
+  "styles.css uses raw colours outside tokens.css (rgb() or hex value)",
+);
+for (const token of [
+  "--color-player-overlay",
+  "--color-player-overlay-soft",
+  "--color-player-overlay-strong",
+  "--color-scrim",
+]) {
+  check(spec.includes(token), "spec token table lacks token: " + token);
+}
+
+/* Pane band (720px to 1099px): labels must stay in the accessibility
+ * tree. display:none on the brand text, nav labels or the sidebar
+ * foot would blank the rail and hide the sign-in link, so forbid it
+ * in the pane block and require the glyphs and visual hiding. */
+const paneStart = stylesCss.indexOf("@media (max-width: 1099px)");
+const paneEnd = stylesCss.indexOf("@media (max-width: 719px)", paneStart);
+const paneBlock =
+  paneStart >= 0 && paneEnd > paneStart
+    ? stylesCss.slice(paneStart, paneEnd)
+    : "";
+check(paneBlock.length > 0, "styles.css has no pane (max-width: 1099px) block");
+check(
+  !/(brand-text|nav-label|sidebar-foot)[^}]*display:\s*none/.test(paneBlock),
+  "pane block display:none hides brand, nav labels or sidebar foot",
+);
+check(
+  paneBlock.includes("clip-path: inset(50%)"),
+  "pane block does not visually hide labels with the visually-hidden technique",
+);
+check(
+  paneBlock.includes(".nav-glyph"),
+  "pane block does not show a visible glyph per nav destination",
+);
+check(
+  (html.match(/class="nav-glyph"/g) || []).length >= 9,
+  "mock nav lacks a short visible glyph per destination (including sign-in)",
+);
+
 // The issues empty state offers its next action (spec section 7).
 const issuesSection = html.slice(html.indexOf('data-page="issues"'));
 const issuesBlock = issuesSection.slice(0, issuesSection.indexOf("</section>"));
+/* The element bearing the clear-filter key must itself be the
+ * action: any button elsewhere in the section (the verdict buttons)
+ * must not satisfy this pin if clear-filter becomes a span. */
+const clearFilterTag = issuesBlock.match(
+  /<([a-z][a-z0-9-]*)\b[^>]*data-i18n="clear-filter"/i,
+);
 check(
-  issuesBlock.includes('data-i18n="clear-filter"') &&
-    /<(button|a)\b/.test(issuesBlock),
-  "issues empty state has no clear-filter action",
+  clearFilterTag !== null &&
+    (clearFilterTag[1] === "button" || clearFilterTag[1] === "a"),
+  "issues empty state clear-filter element is not a button or link",
 );
 
 // The neutral default ships two Persian weights only (spec section 16.4).
@@ -238,6 +339,12 @@ const contrastPairs = [
   ["--color-warning", "--color-surface", 4.5],
   ["--color-focus", "--color-surface", 3],
   ["--color-border-strong", "--color-surface", 3],
+  ["--color-border-strong", "--color-surface-sunken", 3],
+  ["--color-text-faint", "--color-surface", 4.5],
+  ["--color-success", "--color-success-soft", 4.5],
+  ["--color-warning", "--color-warning-soft", 4.5],
+  ["--color-danger", "--color-danger-soft", 4.5],
+  ["--color-info", "--color-info-soft", 4.5],
 ];
 for (const [themeName, themeValues] of [
   ["light", lightTokens],

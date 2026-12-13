@@ -40,9 +40,9 @@
   --color-surface-sunken: #edf0f3;
   --color-text: #171a20;
   --color-text-muted: #525c6b;
-  --color-text-faint: #767f8d;
+  --color-text-faint: #636c7a;
   --color-border: #d5dbe4;
-  --color-border-strong: #8a94a3;
+  --color-border-strong: #717b8a;
   --color-accent: #2456c8;
   --color-accent-hover: #1c46a6;
   --color-accent-soft: #e3ebfd;
@@ -58,6 +58,10 @@
   --color-focus: #2456c8;
   --color-player-bg: #101216;
   --color-player-text: #f2f4f7;
+  --color-player-overlay: rgb(255 255 255 / 0.14);
+  --color-player-overlay-soft: rgb(255 255 255 / 0.1);
+  --color-player-overlay-strong: rgb(255 255 255 / 0.2);
+  --color-scrim: rgb(16 18 22 / 0.5);
   --color-mark: #e8b34b;
   --color-mark-changed: #b3261e;
 

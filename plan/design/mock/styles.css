@@ -136,6 +136,13 @@ body {
   color: var(--color-accent);
   font-weight: var(--weight-semibold);
 }
+/* Short glyphs stand in for labels only at pane width (below); the
+ * full labels stay in the accessibility tree there. aria-hidden in
+ * markup, so screen readers use the label and sighted pane users
+ * still see a visible mark per destination. */
+.nav-glyph {
+  display: none;
+}
 .nav-badge {
   margin-inline-start: auto;
   padding-inline: var(--space-2);
@@ -590,15 +597,15 @@ kbd {
   gap: var(--space-2);
   flex-wrap: wrap;
   padding: var(--space-3) var(--space-4);
-  border-block-start: 1px solid rgb(255 255 255 / 0.14);
+  border-block-start: 1px solid var(--color-player-overlay);
 }
 .player-bar .btn {
-  background: rgb(255 255 255 / 0.1);
+  background: var(--color-player-overlay-soft);
   color: var(--color-player-text);
-  border-color: rgb(255 255 255 / 0.2);
+  border-color: var(--color-player-overlay-strong);
 }
 .player-bar .btn:hover {
-  background: rgb(255 255 255 / 0.2);
+  background: var(--color-player-overlay-strong);
 }
 .frame-readout {
   margin-inline-start: auto;
@@ -845,7 +852,7 @@ ins.match {
   position: fixed;
   inset: 0;
   z-index: var(--z-dialog);
-  background: rgb(16 18 22 / 0.5);
+  background: var(--color-scrim);
   display: none;
   place-items: center;
   padding: var(--space-4);
@@ -893,10 +900,28 @@ ins.match {
     padding: var(--space-3);
     align-items: center;
   }
+  /* Visually hide labels with the visually-hidden technique, never
+   * display:none, so nav links and the sign-in link keep accessible
+   * names at pane width; the short glyphs below stay visible. */
   .brand-text,
   .nav-link .nav-label,
+  .sidebar-foot .nav-label,
+  .sidebar-user {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .nav-glyph {
+    display: inline;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-bold);
+  }
   .sidebar-foot {
-    display: none;
+    align-items: center;
+    text-align: center;
   }
   .nav-link {
     justify-content: center;
@@ -934,6 +959,21 @@ ins.match {
   }
   .brand-text {
     display: block;
+  }
+  /* Undo the pane band visual hiding: phone keeps full text labels. */
+  .brand-text,
+  .nav-link .nav-label,
+  .sidebar-foot .nav-label,
+  .sidebar-user {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+  }
+  .nav-glyph {
+    display: none;
   }
   .nav-list {
     flex-direction: row;

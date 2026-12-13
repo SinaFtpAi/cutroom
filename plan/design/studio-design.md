@@ -34,9 +34,9 @@ Text pairs meet WCAG AA: 4.5:1 or better for normal text. Focus rings and active
 | `--color-surface-sunken` | `#edf0f3` | `#262b36` | tracks, note bodies, hover wells |
 | `--color-text` | `#171a20` | `#eef1f6` | primary text |
 | `--color-text-muted` | `#525c6b` | `#aeb8c6` | secondary text |
-| `--color-text-faint` | `#767f8d` | `#8d97a8` | timestamps, hints (never essential text) |
+| `--color-text-faint` | `#636c7a` | `#8d97a8` | timestamps, hints (never essential text) |
 | `--color-border` | `#d5dbe4` | `#363e4f` | dividers, field borders |
-| `--color-border-strong` | `#8a94a3` | `#6b7789` | dropzones, active control borders, strong dividers |
+| `--color-border-strong` | `#717b8a` | `#6b7789` | dropzones, active control borders, strong dividers |
 | `--color-accent` | `#2456c8` | `#7ea7f7` | primary action, links, current step |
 | `--color-accent-hover` | `#1c46a6` | `#9db9ff` | primary hover |
 | `--color-accent-soft` | `#e3ebfd` | `#24365e` | selected rows, info wells |
@@ -52,6 +52,10 @@ Text pairs meet WCAG AA: 4.5:1 or better for normal text. Focus rings and active
 | `--color-focus` | `#2456c8` | `#9db9ff` | focus ring; always paired with a 2px outline and offset |
 | `--color-player-bg` | `#101216` | `#0a0b0e` | video surface in both themes |
 | `--color-player-text` | `#f2f4f7` | `#f2f4f7` | player chrome text |
+| `--color-player-overlay` | `rgb(255 255 255 / 0.14)` | `rgb(255 255 255 / 0.14)` | player bar divider over video |
+| `--color-player-overlay-soft` | `rgb(255 255 255 / 0.1)` | `rgb(255 255 255 / 0.1)` | player control fill over video |
+| `--color-player-overlay-strong` | `rgb(255 255 255 / 0.2)` | `rgb(255 255 255 / 0.2)` | player control border and hover over video |
+| `--color-scrim` | `rgb(16 18 22 / 0.5)` | `rgb(16 18 22 / 0.5)` | dialog backdrop scrim |
 | `--color-mark` | `#e8b34b` | `#f0bc4e` | note marks on the timeline |
 | `--color-mark-changed` | `#b3261e` | `#ff9d94` | marks on invalidated ranges |
 
@@ -109,7 +113,7 @@ Three layout bands. The breakpoints are the same in the mock CSS and in this spe
 | Band | Width | Layout |
 |---|---|---|
 | Desktop | above 1099px | Sidebar navigation (15.5rem) beside the content column. Station pages: work column plus a 21rem rail (notes, findings, actions) to the inline-end side. |
-| Claude Code browser pane | 720px to 1099px | The pane beside the chat in the Claude Code app. Sidebar collapses to an icon rail (labels hidden, badges kept). Station rail stacks under the work: video first, then notes and actions, because at pane width the approver watches before reading. Tests run at 800px and 1024px (P10.12 adds the pane-width Playwright project; if the pane's exact width differs, the band still covers it). |
+| Claude Code browser pane | 720px to 1099px | The pane beside the chat in the Claude Code app. Sidebar collapses to an icon rail (full labels visually hidden so every destination keeps its accessible name, short glyphs shown, badges kept, sidebar foot and sign-in link kept visible). Station rail stacks under the work: video first, then notes and actions, because at pane width the approver watches before reading. Tests run at 800px and 1024px (P10.12 adds the pane-width Playwright project; if the pane's exact width differs, the band still covers it). |
 | Phone | up to 719px | Navigation becomes a horizontal scrollable row of short text links with the brand; the sign-in link stays in the same row. Content is one column, station rail stacks below the player, and every control is at least 44px tall. The read sheet is phone-first (P10.05). (The mock has no icon font; the real app may use icons here provided every destination keeps an accessible name.) |
 
 Rules for all bands: content max width 90rem, centred, with page padding from `--space-6` (desktop and pane) and `--space-4` (phone). The top bar (command box, connection state, theme and language switches) is sticky in every band. No horizontal scrolling except inside the stills strip and the timeline, which scroll intentionally. Pinch zoom stays enabled; nothing sets `maximum-scale` or `user-scalable: no`. Text never goes below `--text-xs`; at 200 percent browser zoom every page still works in the pane band.
@@ -183,7 +187,7 @@ Every station page shares one frame (P10.03): station strip, station head (state
 
 1. **Script (P10.05).** Numbered lines in an editor (direct text edits are direct changes). Below: the read sheet, one line per screen at `--text-2xl`, phone first, Space or swipe to advance, works offline once loaded. After intake, the transcript sits beside the script with mismatched words marked (deleted word in danger, inserted word in success soft). Persian rules checked as you type. Layout note: before intake the player column holds the script and read sheet; after intake the transcript takes the second half of the work column.
 2. **Takes (P10.06).** One group per line: candidate takes as clips in a grid, the agent pick marked with its reason (script match, delivery, picture, mistakes). Clicking another take is a direct change and re-plans the cut; the picks page behaviour from `packages/takes` ports into this frame, and the standalone page stays for CLI mode.
-3. **Rough cut (P10.08a, P10.04).** Proxy player and timeline of segments and shots; a cuts list with nudge-by-frames controls; layer toggles and safe-zone guides on the player. Selecting 4.0 to 8.0 s stores frames 96 to 216 at 24 fps and shows both readings.
+3. **Rough cut (P10.08a, P10.04).** Proxy player and timeline of segments and shots; a cuts list with nudge-by-frames controls; layer toggles and safe-zone guides on the player. Selecting 4.0 to 8.0 s stores frames 96 to 192 at 24 fps and shows both readings.
 4. **Look (P10.08b).** Stills at every cut before and after the grade (before and after pairs stay adjacent in the strip), the proxy playing the graded draft, preset look picker limited to the preset looks, and notes pinned to frames.
 5. **Captions (P10.07).** Caption list beside the player: frame ranges in a Latin island, text (Persian lines render RTL with bidi isolation; mechanical Latin runs stay as one LTR run), inline edits as direct changes, chunk split and merge per row, style picker limited to the preset styles. A changed caption row is highlighted; fixing one word re-renders only that range and the job log line in the rail says the range.
 6. **Graphics and sound (P10.08c).** Cue list with per-cue layer toggles, music and SFX lanes on the timeline, mute and solo per lane, drop-a-cue as a quiet button beside the cue (never a hidden swipe-only action on phone). Loudness readings are Latin islands.

@@ -26,19 +26,19 @@
         </a>
         <nav aria-label="Primary">
           <ul class="nav-list">
-            <li><a class="nav-link" href="#/inbox"><span class="nav-label" data-i18n="nav-inbox">Inbox</span><span class="nav-badge numeric">4</span></a></li>
-            <li><a class="nav-link" href="#/projects"><span class="nav-label" data-i18n="nav-projects">Projects</span></a></li>
-            <li><a class="nav-link" href="#/queue"><span class="nav-label" data-i18n="nav-queue">Queue</span></a></li>
-            <li><a class="nav-link" href="#/creators"><span class="nav-label" data-i18n="nav-creators">Creators</span></a></li>
-            <li><a class="nav-link" href="#/formats"><span class="nav-label" data-i18n="nav-formats">Formats</span></a></li>
-            <li><a class="nav-link" href="#/dashboard"><span class="nav-label" data-i18n="nav-dashboard">Dashboard</span></a></li>
-            <li><a class="nav-link" href="#/proposals"><span class="nav-label" data-i18n="nav-proposals">Proposals</span></a></li>
-            <li><a class="nav-link" href="#/issues"><span class="nav-label" data-i18n="nav-issues">Issues</span></a></li>
+            <li><a class="nav-link" href="#/inbox"><span class="nav-glyph" aria-hidden="true" dir="ltr">In</span><span class="nav-label" data-i18n="nav-inbox">Inbox</span><span class="nav-badge numeric">4</span></a></li>
+            <li><a class="nav-link" href="#/projects"><span class="nav-glyph" aria-hidden="true" dir="ltr">Pr</span><span class="nav-label" data-i18n="nav-projects">Projects</span></a></li>
+            <li><a class="nav-link" href="#/queue"><span class="nav-glyph" aria-hidden="true" dir="ltr">Qu</span><span class="nav-label" data-i18n="nav-queue">Queue</span></a></li>
+            <li><a class="nav-link" href="#/creators"><span class="nav-glyph" aria-hidden="true" dir="ltr">Cr</span><span class="nav-label" data-i18n="nav-creators">Creators</span></a></li>
+            <li><a class="nav-link" href="#/formats"><span class="nav-glyph" aria-hidden="true" dir="ltr">Fo</span><span class="nav-label" data-i18n="nav-formats">Formats</span></a></li>
+            <li><a class="nav-link" href="#/dashboard"><span class="nav-glyph" aria-hidden="true" dir="ltr">Da</span><span class="nav-label" data-i18n="nav-dashboard">Dashboard</span></a></li>
+            <li><a class="nav-link" href="#/proposals"><span class="nav-glyph" aria-hidden="true" dir="ltr">Pp</span><span class="nav-label" data-i18n="nav-proposals">Proposals</span></a></li>
+            <li><a class="nav-link" href="#/issues"><span class="nav-glyph" aria-hidden="true" dir="ltr">Is</span><span class="nav-label" data-i18n="nav-issues">Issues</span></a></li>
           </ul>
         </nav>
         <div class="sidebar-foot">
-          <span>Demo operator (owner)</span>
-          <a class="btn btn-quiet btn-small" href="#/sign-in" data-i18n="nav-sign-in">Sign in page</a>
+          <span class="sidebar-user">Demo operator (owner)</span>
+          <a class="btn btn-quiet btn-small" href="#/sign-in"><span class="nav-glyph" aria-hidden="true" dir="ltr">Si</span><span class="nav-label" data-i18n="nav-sign-in">Sign in page</span></a>
         </div>
       </aside>
 
@@ -56,7 +56,7 @@
           </div>
         </header>
 
-        <main class="content" id="main">
+        <main class="content" id="main" tabindex="-1">
           <!-- Sign in (P10.01) -->
           <section class="page" data-page="sign-in" aria-labelledby="sign-in-heading">
             <div class="card" style="max-inline-size: 26rem; margin-inline: auto">
@@ -104,13 +104,13 @@
                   <a class="btn btn-quiet btn-small" href="#/rough-cut" data-i18n="open">Open</a>
                 </li>
                 <li class="row-item">
-                  <span class="chip">Normal</span>
+                  <span class="chip" data-i18n="priority-normal">Normal</span>
                   <div class="row-main"><p class="row-title">Reel 21, studio tour</p><p class="row-meta">Project North · Takes station</p></div>
                   <span class="numeric" dir="ltr">~3 min</span><span class="chip chip-warning" data-i18n="waiting">waiting</span>
                   <a class="btn btn-quiet btn-small" href="#/takes" data-i18n="open">Open</a>
                 </li>
                 <li class="row-item">
-                  <span class="chip">Low</span>
+                  <span class="chip" data-i18n="priority-low">Low</span>
                   <div class="row-main"><p class="row-title">YouTube chapter cut, part 2</p><p class="row-meta">Project Long form · Final station</p></div>
                   <span class="numeric" dir="ltr">~8 min</span><span class="chip chip-info" data-i18n="ready">ready</span>
                   <a class="btn btn-quiet btn-small" href="#/final" data-i18n="open">Open</a>
@@ -127,8 +127,8 @@
             </div>
             <div class="card"><ul class="row-list">
               <li class="row-item"><span class="chip chip-danger" data-i18n="priority-urgent">Urgent</span><div class="row-main"><p class="row-title">Project North</p><p class="row-meta">12 edits · deadline <span dir="ltr">2026-12-20</span></p></div><a class="btn btn-quiet btn-small" href="#/project" data-i18n="open">Open</a></li>
-              <li class="row-item"><span class="chip">Normal</span><div class="row-main"><p class="row-title">Project Stories</p><p class="row-meta">5 edits · no deadline</p></div><a class="btn btn-quiet btn-small" href="#/project" data-i18n="open">Open</a></li>
-              <li class="row-item"><span class="chip">Low</span><div class="row-main"><p class="row-title">Project Long form</p><p class="row-meta">3 edits · archive candidate</p></div><a class="btn btn-quiet btn-small" href="#/project" data-i18n="open">Open</a></li>
+              <li class="row-item"><span class="chip" data-i18n="priority-normal">Normal</span><div class="row-main"><p class="row-title">Project Stories</p><p class="row-meta">5 edits · no deadline</p></div><a class="btn btn-quiet btn-small" href="#/project" data-i18n="open">Open</a></li>
+              <li class="row-item"><span class="chip" data-i18n="priority-low">Low</span><div class="row-main"><p class="row-title">Project Long form</p><p class="row-meta">3 edits · archive candidate</p></div><a class="btn btn-quiet btn-small" href="#/project" data-i18n="open">Open</a></li>
             </ul></div>
           </section>
 
@@ -159,13 +159,13 @@
               <div class="actions"><a class="btn btn-quiet" href="#/upload" data-i18n="upload-more">Add media</a></div>
             </div>
             <ol class="station-strip">
-              <li><a class="station-step is-approved" href="#/script">1 Script</a></li>
-              <li><a class="station-step is-approved" href="#/takes">2 Takes</a></li>
-              <li><a class="station-step is-approved" href="#/rough-cut">3 Rough cut</a></li>
-              <li><a class="station-step is-approved" href="#/look">4 Look</a></li>
-              <li><a class="station-step is-current" href="#/captions">5 Captions</a></li>
-              <li><a class="station-step" href="#/graphics-sound">6 Graphics and sound</a></li>
-              <li><a class="station-step" href="#/final">7 Final</a></li>
+              <li><a class="station-step is-approved" href="#/script"><span class="numeric" dir="ltr">1</span> <span data-i18n="script-title">Script</span></a></li>
+              <li><a class="station-step is-approved" href="#/takes"><span class="numeric" dir="ltr">2</span> <span data-i18n="takes-title">Takes</span></a></li>
+              <li><a class="station-step is-approved" href="#/rough-cut"><span class="numeric" dir="ltr">3</span> <span data-i18n="rough-title">Rough cut</span></a></li>
+              <li><a class="station-step is-approved" href="#/look"><span class="numeric" dir="ltr">4</span> <span data-i18n="look-title">Look</span></a></li>
+              <li><a class="station-step is-current" href="#/captions"><span class="numeric" dir="ltr">5</span> <span data-i18n="captions-title">Captions</span></a></li>
+              <li><a class="station-step" href="#/graphics-sound"><span class="numeric" dir="ltr">6</span> <span data-i18n="graphics-title">Graphics and sound</span></a></li>
+              <li><a class="station-step" href="#/final"><span class="numeric" dir="ltr">7</span> <span data-i18n="final-title">Final</span></a></li>
             </ol>
             <div class="grid-2">
               <div class="card"><h2 data-i18n="line-progress-title">Line progress</h2>
@@ -202,7 +202,7 @@
 
           <!-- Station: Script (P10.05) -->
           <section class="page" data-page="script" aria-labelledby="script-heading">
-            <ol class="station-strip"><li><a class="station-step is-current" href="#/script">1 Script</a></li><li><a class="station-step" href="#/takes">2 Takes</a></li><li><a class="station-step" href="#/rough-cut">3 Rough cut</a></li><li><a class="station-step" href="#/look">4 Look</a></li><li><a class="station-step" href="#/captions">5 Captions</a></li><li><a class="station-step" href="#/graphics-sound">6 Graphics and sound</a></li><li><a class="station-step" href="#/final">7 Final</a></li></ol>
+            <ol class="station-strip"><li><a class="station-step is-current" href="#/script"><span class="numeric" dir="ltr">1</span> <span data-i18n="script-title">Script</span></a></li><li><a class="station-step" href="#/takes"><span class="numeric" dir="ltr">2</span> <span data-i18n="takes-title">Takes</span></a></li><li><a class="station-step" href="#/rough-cut"><span class="numeric" dir="ltr">3</span> <span data-i18n="rough-title">Rough cut</span></a></li><li><a class="station-step" href="#/look"><span class="numeric" dir="ltr">4</span> <span data-i18n="look-title">Look</span></a></li><li><a class="station-step" href="#/captions"><span class="numeric" dir="ltr">5</span> <span data-i18n="captions-title">Captions</span></a></li><li><a class="station-step" href="#/graphics-sound"><span class="numeric" dir="ltr">6</span> <span data-i18n="graphics-title">Graphics and sound</span></a></li><li><a class="station-step" href="#/final"><span class="numeric" dir="ltr">7</span> <span data-i18n="final-title">Final</span></a></li></ol>
             <div class="page-head"><div><h1 id="script-heading" tabindex="-1" data-i18n="script-title">Script</h1><p class="subtitle"><span class="chip chip-info" data-i18n="state-awaiting">awaiting approval</span> <span data-i18n="round-label">round</span> <span class="numeric">1</span></p></div></div>
             <div class="station-layout">
               <div class="stack">
@@ -230,7 +230,7 @@
 
           <!-- Station: Takes (P10.06) -->
           <section class="page" data-page="takes" aria-labelledby="takes-heading">
-            <ol class="station-strip"><li><a class="station-step is-approved" href="#/script">1 Script</a></li><li><a class="station-step is-current" href="#/takes">2 Takes</a></li><li><a class="station-step" href="#/rough-cut">3 Rough cut</a></li><li><a class="station-step" href="#/look">4 Look</a></li><li><a class="station-step" href="#/captions">5 Captions</a></li><li><a class="station-step" href="#/graphics-sound">6 Graphics and sound</a></li><li><a class="station-step" href="#/final">7 Final</a></li></ol>
+            <ol class="station-strip"><li><a class="station-step is-approved" href="#/script"><span class="numeric" dir="ltr">1</span> <span data-i18n="script-title">Script</span></a></li><li><a class="station-step is-current" href="#/takes"><span class="numeric" dir="ltr">2</span> <span data-i18n="takes-title">Takes</span></a></li><li><a class="station-step" href="#/rough-cut"><span class="numeric" dir="ltr">3</span> <span data-i18n="rough-title">Rough cut</span></a></li><li><a class="station-step" href="#/look"><span class="numeric" dir="ltr">4</span> <span data-i18n="look-title">Look</span></a></li><li><a class="station-step" href="#/captions"><span class="numeric" dir="ltr">5</span> <span data-i18n="captions-title">Captions</span></a></li><li><a class="station-step" href="#/graphics-sound"><span class="numeric" dir="ltr">6</span> <span data-i18n="graphics-title">Graphics and sound</span></a></li><li><a class="station-step" href="#/final"><span class="numeric" dir="ltr">7</span> <span data-i18n="final-title">Final</span></a></li></ol>
             <div class="page-head"><div><h1 id="takes-heading" tabindex="-1" data-i18n="takes-title">Takes</h1><p class="subtitle"><span data-i18n="takes-subtitle">The agent pick is marked with its reason. Click another take to change it directly.</span></p></div></div>
             <div class="station-layout">
               <div class="stack">
@@ -253,7 +253,7 @@
 
           <!-- Station: Rough cut (P10.08a, player and timeline P10.04) -->
           <section class="page" data-page="rough-cut" aria-labelledby="rough-heading">
-            <ol class="station-strip"><li><a class="station-step is-approved" href="#/script">1 Script</a></li><li><a class="station-step is-approved" href="#/takes">2 Takes</a></li><li><a class="station-step is-current" href="#/rough-cut">3 Rough cut</a></li><li><a class="station-step" href="#/look">4 Look</a></li><li><a class="station-step" href="#/captions">5 Captions</a></li><li><a class="station-step" href="#/graphics-sound">6 Graphics and sound</a></li><li><a class="station-step" href="#/final">7 Final</a></li></ol>
+            <ol class="station-strip"><li><a class="station-step is-approved" href="#/script"><span class="numeric" dir="ltr">1</span> <span data-i18n="script-title">Script</span></a></li><li><a class="station-step is-approved" href="#/takes"><span class="numeric" dir="ltr">2</span> <span data-i18n="takes-title">Takes</span></a></li><li><a class="station-step is-current" href="#/rough-cut"><span class="numeric" dir="ltr">3</span> <span data-i18n="rough-title">Rough cut</span></a></li><li><a class="station-step" href="#/look"><span class="numeric" dir="ltr">4</span> <span data-i18n="look-title">Look</span></a></li><li><a class="station-step" href="#/captions"><span class="numeric" dir="ltr">5</span> <span data-i18n="captions-title">Captions</span></a></li><li><a class="station-step" href="#/graphics-sound"><span class="numeric" dir="ltr">6</span> <span data-i18n="graphics-title">Graphics and sound</span></a></li><li><a class="station-step" href="#/final"><span class="numeric" dir="ltr">7</span> <span data-i18n="final-title">Final</span></a></li></ol>
             <div class="page-head"><div><h1 id="rough-heading" tabindex="-1" data-i18n="rough-title">Rough cut</h1><p class="subtitle"><span class="chip chip-info" data-i18n="state-awaiting">awaiting approval</span> <span data-i18n="round-label">round</span> <span class="numeric">2</span> · <span data-i18n="presence">Demo approver is reviewing</span></p></div>
             <div class="actions"><button class="btn btn-quiet btn-small" type="button" data-i18n="release-hold">Release hold</button></div></div>
             <div class="station-layout">
@@ -269,7 +269,7 @@
                 </div>
                 <div class="timeline" dir="ltr" data-timeline>
                   <div class="timeline-lane"><span class="seg" style="inset-inline-start: 2%; inline-size: 30%"></span><span class="seg is-changed" style="inset-inline-start: 34%; inline-size: 18%"></span><span class="seg" style="inset-inline-start: 54%; inline-size: 44%"></span><span class="mark is-changed" style="inset-inline-start: 40%" title="Changed range"></span></div>
-                  <p class="timeline-range"><span data-i18n="selected-range">Selected range</span>: <span class="numeric js-range-readout">frames 96 to 216</span> · <span dir="ltr">4.0 to 8.0 s</span></p>
+                  <p class="timeline-range"><span data-i18n="selected-range">Selected range</span>: <span class="numeric js-range-readout">frames 96 to 192</span> · <span dir="ltr">4.0 to 8.0 s</span></p>
                 </div>
                 <div class="card"><h2 data-i18n="cuts-title">Cuts</h2><ul class="row-list">
                   <li class="row-item"><div class="row-main"><p class="row-title">Cut at frame 96</p><p class="row-meta" data-i18n="cut-tighten">Segment 2 drags. Tighten it.</p></div><button class="btn btn-quiet btn-small js-step" type="button" data-frame-delta="-1" data-i18n="nudge-back">Nudge back 1 frame</button><button class="btn btn-quiet btn-small js-step" type="button" data-frame-delta="1" data-i18n="nudge-forward">Nudge forward 1 frame</button></li>
@@ -281,7 +281,7 @@
                   <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40" data-i18n-aria="layer-matte" style="--fill: 0.4"><span class="progress-track"><span class="progress-fill" style="display:block"></span></span><span class="progress-label"><span data-i18n="layer-matte">Matte ranges</span> <span class="numeric" dir="ltr">36/90</span></span></div>
                 </div>
                 <div class="card notes-panel"><h2 data-i18n="notes-title">Notes</h2>
-                  <div class="note"><p class="meta"><span class="numeric" dir="ltr">frames 96 to 216</span> · <span data-i18n="topic-cut">cut</span></p><p>4 to 8 s drags, tighten it.</p></div>
+                  <div class="note"><p class="meta"><span class="numeric" dir="ltr">frames 96 to 192</span> · <span data-i18n="topic-cut">cut</span></p><p>4 to 8 s drags, tighten it.</p></div>
                   <form class="js-note-form"><div class="field"><label for="rough-note" data-i18n="note-add-label">New note on the selected range</label><input class="input js-note-input" id="rough-note" type="text" /></div><button class="btn btn-quiet btn-small" type="submit" data-i18n="note-add-btn" style="margin-block-start: var(--space-2)">Add note</button></form>
                 </div>
                 <div class="card"><h2 data-i18n="findings-title">Findings and judge</h2><ul class="finding-list"><li><a href="#/rough-cut"><span class="numeric" dir="ltr">CR-E0000</span> · <span data-i18n="finding-range">changed range needs review</span></a></li></ul></div>
@@ -294,7 +294,7 @@
 
           <!-- Station: Look (P10.08b) -->
           <section class="page" data-page="look" aria-labelledby="look-heading">
-            <ol class="station-strip"><li><a class="station-step is-approved" href="#/script">1 Script</a></li><li><a class="station-step is-approved" href="#/takes">2 Takes</a></li><li><a class="station-step is-approved" href="#/rough-cut">3 Rough cut</a></li><li><a class="station-step is-current" href="#/look">4 Look</a></li><li><a class="station-step" href="#/captions">5 Captions</a></li><li><a class="station-step" href="#/graphics-sound">6 Graphics and sound</a></li><li><a class="station-step" href="#/final">7 Final</a></li></ol>
+            <ol class="station-strip"><li><a class="station-step is-approved" href="#/script"><span class="numeric" dir="ltr">1</span> <span data-i18n="script-title">Script</span></a></li><li><a class="station-step is-approved" href="#/takes"><span class="numeric" dir="ltr">2</span> <span data-i18n="takes-title">Takes</span></a></li><li><a class="station-step is-approved" href="#/rough-cut"><span class="numeric" dir="ltr">3</span> <span data-i18n="rough-title">Rough cut</span></a></li><li><a class="station-step is-current" href="#/look"><span class="numeric" dir="ltr">4</span> <span data-i18n="look-title">Look</span></a></li><li><a class="station-step" href="#/captions"><span class="numeric" dir="ltr">5</span> <span data-i18n="captions-title">Captions</span></a></li><li><a class="station-step" href="#/graphics-sound"><span class="numeric" dir="ltr">6</span> <span data-i18n="graphics-title">Graphics and sound</span></a></li><li><a class="station-step" href="#/final"><span class="numeric" dir="ltr">7</span> <span data-i18n="final-title">Final</span></a></li></ol>
             <div class="page-head"><div><h1 id="look-heading" tabindex="-1" data-i18n="look-title">Look</h1><p class="subtitle" data-i18n="look-subtitle">Stills at every cut, before and after the grade.</p></div></div>
             <div class="station-layout">
               <div class="stack">
@@ -313,21 +313,21 @@
 
           <!-- Station: Captions (P10.07) -->
           <section class="page" data-page="captions" aria-labelledby="captions-heading">
-            <ol class="station-strip"><li><a class="station-step is-approved" href="#/script">1 Script</a></li><li><a class="station-step is-approved" href="#/takes">2 Takes</a></li><li><a class="station-step is-approved" href="#/rough-cut">3 Rough cut</a></li><li><a class="station-step is-approved" href="#/look">4 Look</a></li><li><a class="station-step is-current" href="#/captions">5 Captions</a></li><li><a class="station-step" href="#/graphics-sound">6 Graphics and sound</a></li><li><a class="station-step" href="#/final">7 Final</a></li></ol>
+            <ol class="station-strip"><li><a class="station-step is-approved" href="#/script"><span class="numeric" dir="ltr">1</span> <span data-i18n="script-title">Script</span></a></li><li><a class="station-step is-approved" href="#/takes"><span class="numeric" dir="ltr">2</span> <span data-i18n="takes-title">Takes</span></a></li><li><a class="station-step is-approved" href="#/rough-cut"><span class="numeric" dir="ltr">3</span> <span data-i18n="rough-title">Rough cut</span></a></li><li><a class="station-step is-approved" href="#/look"><span class="numeric" dir="ltr">4</span> <span data-i18n="look-title">Look</span></a></li><li><a class="station-step is-current" href="#/captions"><span class="numeric" dir="ltr">5</span> <span data-i18n="captions-title">Captions</span></a></li><li><a class="station-step" href="#/graphics-sound"><span class="numeric" dir="ltr">6</span> <span data-i18n="graphics-title">Graphics and sound</span></a></li><li><a class="station-step" href="#/final"><span class="numeric" dir="ltr">7</span> <span data-i18n="final-title">Final</span></a></li></ol>
             <div class="page-head"><div><h1 id="captions-heading" tabindex="-1" data-i18n="captions-title">Captions</h1><p class="subtitle"><span class="chip chip-warning" data-i18n="state-changed">changed ranges highlighted</span></p></div></div>
             <div class="station-layout">
               <div class="stack">
                 <div class="player" data-player><div class="player-screen"><span lang="fa" dir="rtl">این جمله زیرنویس است</span></div><div class="player-bar"><button class="btn btn-small js-play" type="button" data-i18n="play">Play</button><button class="btn btn-small js-step" type="button" data-frame-delta="-1" data-i18n="step-back">Back 1 frame</button><button class="btn btn-small js-step" type="button" data-frame-delta="1" data-i18n="step-forward">Forward 1 frame</button><span class="frame-readout numeric js-frame-readout" dir="ltr">Frame 120 / 900</span></div></div>
                 <div class="card"><h2 data-i18n="caption-list-title">Caption list</h2>
                   <div class="caption-row"><span class="caption-time numeric" dir="ltr">f 0 to 90</span><span>First caption line.</span><button class="btn btn-quiet btn-small" type="button" data-i18n="edit-caption">Edit</button></div>
-                  <div class="caption-row is-changed"><span class="caption-time numeric" dir="ltr">f 96 to 216</span><span lang="fa" dir="rtl" style="text-align: start">عدد <bdi>۷۰</bdi> را برجسته کنید</span><button class="btn btn-quiet btn-small" type="button" data-i18n="edit-caption">Edit</button></div>
+                  <div class="caption-row is-changed"><span class="caption-time numeric" dir="ltr">f 96 to 192</span><span lang="fa" dir="rtl" style="text-align: start">عدد <bdi>۷۰</bdi> را برجسته کنید</span><button class="btn btn-quiet btn-small" type="button" data-i18n="edit-caption">Edit</button></div>
                   <div class="caption-row"><span class="caption-time numeric" dir="ltr">f 230 to 330</span><span>Third caption line.</span><button class="btn btn-quiet btn-small" type="button" data-i18n="split-merge">Split or merge</button></div>
                   <p class="hint" data-i18n="caption-hint">Fixing one word re-renders only that range.</p>
                 </div>
                 <div class="card"><div class="field"><label for="caption-style" data-i18n="caption-style-label">Caption style</label><select class="select" id="caption-style"><option>Preset style A</option><option>Preset style B</option></select><p class="hint" data-i18n="caption-style-hint">Limited to this preset styles.</p></div></div>
               </div>
               <div class="rail">
-                <div class="card"><h2 data-i18n="findings-title">Findings and judge</h2><ul class="finding-list"><li><a href="#/captions"><span class="numeric" dir="ltr">frames 96 to 216</span> · <span data-i18n="finding-caption">highlight needs review</span></a></li></ul></div>
+                <div class="card"><h2 data-i18n="findings-title">Findings and judge</h2><ul class="finding-list"><li><a href="#/captions"><span class="numeric" dir="ltr">frames 96 to 192</span> · <span data-i18n="finding-caption">highlight needs review</span></a></li></ul></div>
                 <div class="card notes-panel"><h2 data-i18n="notes-title">Notes</h2><div class="note"><p class="meta"><span data-i18n="topic-captions">captions</span></p><p lang="fa" dir="rtl" style="text-align: start">عدد را برجسته کنید و بقیه دست نخورد.</p></div></div>
                 <div class="card stack"><button class="btn btn-primary js-approve" type="button" data-i18n="approve">Approve</button><button class="btn btn-quiet" type="button" data-i18n="request-changes">Request changes</button><a class="btn btn-ghost" href="#/graphics-sound" data-i18n="next-station">Next station</a></div>
               </div>
@@ -336,7 +336,7 @@
 
           <!-- Station: Graphics and sound (P10.08c) -->
           <section class="page" data-page="graphics-sound" aria-labelledby="graphics-heading">
-            <ol class="station-strip"><li><a class="station-step is-approved" href="#/script">1 Script</a></li><li><a class="station-step is-approved" href="#/takes">2 Takes</a></li><li><a class="station-step is-approved" href="#/rough-cut">3 Rough cut</a></li><li><a class="station-step is-approved" href="#/look">4 Look</a></li><li><a class="station-step is-approved" href="#/captions">5 Captions</a></li><li><a class="station-step is-current" href="#/graphics-sound">6 Graphics and sound</a></li><li><a class="station-step" href="#/final">7 Final</a></li></ol>
+            <ol class="station-strip"><li><a class="station-step is-approved" href="#/script"><span class="numeric" dir="ltr">1</span> <span data-i18n="script-title">Script</span></a></li><li><a class="station-step is-approved" href="#/takes"><span class="numeric" dir="ltr">2</span> <span data-i18n="takes-title">Takes</span></a></li><li><a class="station-step is-approved" href="#/rough-cut"><span class="numeric" dir="ltr">3</span> <span data-i18n="rough-title">Rough cut</span></a></li><li><a class="station-step is-approved" href="#/look"><span class="numeric" dir="ltr">4</span> <span data-i18n="look-title">Look</span></a></li><li><a class="station-step is-approved" href="#/captions"><span class="numeric" dir="ltr">5</span> <span data-i18n="captions-title">Captions</span></a></li><li><a class="station-step is-current" href="#/graphics-sound"><span class="numeric" dir="ltr">6</span> <span data-i18n="graphics-title">Graphics and sound</span></a></li><li><a class="station-step" href="#/final"><span class="numeric" dir="ltr">7</span> <span data-i18n="final-title">Final</span></a></li></ol>
             <div class="page-head"><div><h1 id="graphics-heading" tabindex="-1" data-i18n="graphics-title">Graphics and sound</h1><p class="subtitle" data-i18n="graphics-subtitle">Every layer on the proxy. Toggle layers, mute or solo a lane, drop a cue.</p></div></div>
             <div class="station-layout">
               <div class="stack">
@@ -356,7 +356,7 @@
 
           <!-- Station: Final (P10.09) -->
           <section class="page" data-page="final" aria-labelledby="final-heading">
-            <ol class="station-strip"><li><a class="station-step is-approved" href="#/script">1 Script</a></li><li><a class="station-step is-approved" href="#/takes">2 Takes</a></li><li><a class="station-step is-approved" href="#/rough-cut">3 Rough cut</a></li><li><a class="station-step is-approved" href="#/look">4 Look</a></li><li><a class="station-step is-approved" href="#/captions">5 Captions</a></li><li><a class="station-step is-approved" href="#/graphics-sound">6 Graphics and sound</a></li><li><a class="station-step is-current" href="#/final">7 Final</a></li></ol>
+            <ol class="station-strip"><li><a class="station-step is-approved" href="#/script"><span class="numeric" dir="ltr">1</span> <span data-i18n="script-title">Script</span></a></li><li><a class="station-step is-approved" href="#/takes"><span class="numeric" dir="ltr">2</span> <span data-i18n="takes-title">Takes</span></a></li><li><a class="station-step is-approved" href="#/rough-cut"><span class="numeric" dir="ltr">3</span> <span data-i18n="rough-title">Rough cut</span></a></li><li><a class="station-step is-approved" href="#/look"><span class="numeric" dir="ltr">4</span> <span data-i18n="look-title">Look</span></a></li><li><a class="station-step is-approved" href="#/captions"><span class="numeric" dir="ltr">5</span> <span data-i18n="captions-title">Captions</span></a></li><li><a class="station-step is-approved" href="#/graphics-sound"><span class="numeric" dir="ltr">6</span> <span data-i18n="graphics-title">Graphics and sound</span></a></li><li><a class="station-step is-current" href="#/final"><span class="numeric" dir="ltr">7</span> <span data-i18n="final-title">Final</span></a></li></ol>
             <div class="page-head"><div><h1 id="final-heading" tabindex="-1" data-i18n="final-title">Final</h1><p class="subtitle" data-i18n="final-subtitle">Full resolution player, QA and judge results, cover. Approving final is the one confirmation.</p></div></div>
             <div class="station-layout">
               <div class="stack">
