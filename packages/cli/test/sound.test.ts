@@ -69,8 +69,7 @@ const FETCH_RECORD = {
   credit: SEARCH_HIT.credit,
 } as const;
 /** Credit line the library credits file must carry for the fetch. */
-const FETCH_CREDIT_LINE =
-  `${FETCHED_NAME} | ${SEARCH_HIT.credit} | source: ${SEARCH_HIT.url}\n`;
+const FETCH_CREDIT_LINE = `${FETCHED_NAME} | ${SEARCH_HIT.credit} | source: ${SEARCH_HIT.url}\n`;
 
 /**
  * Builds a fake sound bridge runner that records its calls and serves
@@ -83,13 +82,13 @@ function fakeSoundRunner(): {
   calls: SoundOptions[];
 } {
   const calls: SoundOptions[] = [];
-  const runner = async (options: SoundOptions): Promise<SoundResult> => {
+  const runner = (options: SoundOptions): Promise<SoundResult> => {
     calls.push(options);
     mkdirSync(options.outDir, { recursive: true });
     if (options.operation === 'search') {
       const hitsPath = join(options.outDir, 'hits.json');
       writeTextFile(hitsPath, `${JSON.stringify([SEARCH_HIT])}\n`);
-      return { ok: true, outputs: { hits: hitsPath }, findings: [] };
+      return Promise.resolve({ ok: true, outputs: { hits: hitsPath }, findings: [] });
     }
     if (options.operation === 'fetch') {
       const filePath = join(options.outDir, FETCHED_NAME);
@@ -98,13 +97,13 @@ function fakeSoundRunner(): {
       writeTextFile(recordPath, `${JSON.stringify(FETCH_RECORD)}\n`);
       const creditsPath = join(options.outDir, 'credits.txt');
       writeTextFile(creditsPath, FETCH_CREDIT_LINE);
-      return {
+      return Promise.resolve({
         ok: true,
         outputs: { file: filePath, record: recordPath, credits: creditsPath },
         findings: [],
-      };
+      });
     }
-    throw new Error(`unexpected operation ${options.operation}`);
+    return Promise.reject(new Error(`unexpected operation ${options.operation}`));
   };
   return { runner, calls };
 }
@@ -127,9 +126,9 @@ function refusingSoundRunner(): {
     docs: 'docs/findings/CR-E2131.md',
     data: { licence: 'by-nc' },
   };
-  const runner = async (options: SoundOptions): Promise<SoundResult> => {
+  const runner = (options: SoundOptions): Promise<SoundResult> => {
     calls.push(options);
-    return { ok: false, outputs: {}, findings: [refusal] };
+    return Promise.resolve({ ok: false, outputs: {}, findings: [refusal] });
   };
   return { runner, calls };
 }
@@ -158,7 +157,7 @@ describe('cutroom sound search', () => {
     expect(envelope.command).toBe('sound search');
     expect(envelope.ok).toBe(true);
     const result = resultRecord(envelope);
-    const hits = result.hits as Array<Record<string, unknown>>;
+    const hits = result.hits as Record<string, unknown>[];
     expect(hits).toHaveLength(1);
     expect(hits[0]?.id).toBe(SEARCH_HIT.id);
     expect(hits[0]?.licence).toBe('cc0');

@@ -14,6 +14,7 @@ import { presetExplainCommand } from './commands/preset.js';
 import { renderCommand } from './commands/render.js';
 import { runCommand } from './commands/run.js';
 import { schemaCommand } from './commands/schema.js';
+import { soundFetchCommand, soundSearchCommand } from './commands/sound.js';
 import { stillsCommand } from './commands/stills.js';
 import { EXIT_CODES } from './commands.js';
 import { exitCodeForFindings } from './exit.js';
@@ -162,6 +163,7 @@ function buildContext(io: CliIO, globals: MergedGlobals): CommandContext {
     ...(io.doctorFixRunner !== undefined ? { doctorFixRunner: io.doctorFixRunner } : {}),
     ...(io.signal !== undefined ? { signal: io.signal } : {}),
     ...(io.runExecutor !== undefined ? { runExecutor: io.runExecutor } : {}),
+    ...(io.soundRunner !== undefined ? { soundRunner: io.soundRunner } : {}),
     writeErr: io.writeErr,
     json: globals.json,
   };
@@ -192,8 +194,8 @@ function commandNameFromArgs(args: readonly string[]): string {
     }
   }
   const [first, second] = positional;
-  if (first === 'preset' && second !== undefined) {
-    return `preset ${second}`;
+  if ((first === 'preset' || first === 'sound') && second !== undefined) {
+    return `${first} ${second}`;
   }
   return first ?? 'cutroom';
 }
@@ -667,6 +669,55 @@ function buildProgram(io: CliIO, state: RunState): Command {
     );
   });
   program.addCommand(stillsCmd);
+
+  const soundCmd = new Command('sound').description('Search and download openly licensed sound');
+  const soundSearchCmd = new Command('search')
+    .description('Search openly licensed sound on Openverse')
+    .argument('<query>', 'Words to search for')
+    .option('--licence <codes>', 'Licence codes to keep, comma separated (default cc0,by)');
+  addGlobalOptions(soundSearchCmd);
+  soundSearchCmd.action(async (queryArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const licenceValue = globals.values.licence;
+    recordOutcome(
+      command,
+      await soundSearchCommand(
+        {
+          query: typeof queryArg === 'string' ? queryArg : '',
+          ...(typeof licenceValue === 'string' ? { licence: licenceValue } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  soundCmd.addCommand(soundSearchCmd);
+  const soundFetchCmd = new Command('fetch')
+    .description('Download one Openverse recording into the workspace sound library')
+    .argument('<id>', 'Recording id from a sound search')
+    .option(
+      '--licence <codes>',
+      'Licence codes a download may carry, comma separated (default cc0,by)',
+    )
+    .option('--from <file>', 'Saved search results file to take the recording from');
+  addGlobalOptions(soundFetchCmd);
+  soundFetchCmd.action(async (idArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const licenceValue = globals.values.licence;
+    const fromValue = globals.values.from;
+    recordOutcome(
+      command,
+      await soundFetchCommand(
+        {
+          id: typeof idArg === 'string' ? idArg : '',
+          ...(typeof licenceValue === 'string' ? { licence: licenceValue } : {}),
+          ...(typeof fromValue === 'string' ? { from: fromValue } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  soundCmd.addCommand(soundFetchCmd);
+  program.addCommand(soundCmd);
 
   return program;
 }

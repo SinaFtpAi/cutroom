@@ -185,6 +185,22 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Music audio could not be decoded or rendered',
     hint: 'Check the audio file exists and ffmpeg can read it, then run again.',
   },
+  // Openverse sound sourcing codes (E213x, registered by P6.10).
+  'CR-E2130': {
+    severity: 'error',
+    title: 'Openverse request failed',
+    hint: 'Check the network connection and try again; if the record endpoint stays down, save a search result and fetch from it with --from.',
+  },
+  'CR-E2131': {
+    severity: 'error',
+    title: 'Openverse licence is not allowed',
+    hint: 'Choose a CC0 or CC BY recording, or pass --licence with a licence the preset allows.',
+  },
+  'CR-E2132': {
+    severity: 'error',
+    title: 'Openverse recording was not found',
+    hint: 'Run cutroom sound search again and fetch an id it printed, or save the search results and pass --from.',
+  },
   'CR-I2110': {
     severity: 'info',
     title: 'Tool ran on the CPU',
@@ -553,5 +569,16 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     severity: 'error',
     title: 'Export QA loudness check failed',
     hint: 'Re-master the audio to the preset loudness and true-peak ceiling, then re-encode.',
+  },
+  // Asset source and licence QA codes (E7006 to E7007, registered by P6.10).
+  'CR-E7006': {
+    severity: 'error',
+    title: 'Asset has no source record',
+    hint: 'Add an asset_sources entry in edit.yaml with url, author, licence and credit, or fetch the asset with cutroom sound fetch.',
+  },
+  'CR-E7007': {
+    severity: 'error',
+    title: 'Asset licence is not allowed by the preset',
+    hint: 'Replace the asset with a CC0, CC BY or own-work asset, or allow its licence in the preset allowed list.',
   },
 };

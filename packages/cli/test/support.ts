@@ -39,6 +39,8 @@ export interface CaptureOptions {
   doctorFixRunner?: CliIO['doctorFixRunner'];
   /** Repository root override for locating base presets and doctor files. */
   repoRoot?: string;
+  /** Fake Openverse bridge runner, when a test injects canned sound results. */
+  soundRunner?: CliIO['soundRunner'];
 }
 
 /**
@@ -77,6 +79,7 @@ export function captureCli(options: CaptureOptions = {}): CliCapture {
     ...(options.doctorProbes !== undefined ? { doctorProbes: options.doctorProbes } : {}),
     ...(options.doctorFixRunner !== undefined ? { doctorFixRunner: options.doctorFixRunner } : {}),
     ...(options.repoRoot !== undefined ? { repoRoot: options.repoRoot } : {}),
+    ...(options.soundRunner !== undefined ? { soundRunner: options.soundRunner } : {}),
   };
   return {
     io,

@@ -57,6 +57,8 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
       'blocks lint',
       'blocks add',
       'blocks new',
+      'sound search',
+      'sound fetch',
       'cache stats',
       'cache prune',
       'cache verify',

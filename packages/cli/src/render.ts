@@ -7,6 +7,50 @@ import type { Envelope, ExecutePlanOptions, Finding, Locks, Plan, RunOutcome } f
 import type { DoctorFixRunner, DoctorProbes } from '@cutroom/media';
 
 /**
+ * One `sound search`/`sound fetch` bridge call as the CLI sees it: the
+ * Openverse tool and operation, the validated params, optional input
+ * files (a saved search result for fetch), and the staging folders the
+ * tool writes into. The minimal shape keeps the CLI free of a bridge
+ * dependency; the nodes package supplies the real runner.
+ */
+export interface SoundBridgeOptions {
+  /** Tool directory name under `py/tools`, such as `openverse`. */
+  tool: string;
+  /** Operation name, such as `search` or `fetch`. */
+  operation: string;
+  /** Operation params, validated by the tool's own request model. */
+  params: Record<string, unknown>;
+  /** Input name to file path, for every input the operation declared. */
+  inputs: Record<string, string>;
+  /** Folder the tool moves its finished outputs into. */
+  outDir: string;
+  /** Scratch folder the tool writes outputs to while running. */
+  tmpDir: string;
+  /** Cancellation signal forwarded to the runner. */
+  signal?: AbortSignal;
+}
+
+/**
+ * One bridge result as the CLI sees it: the ok flag, output paths by
+ * name, and every finding the tool produced (errors included, so a
+ * refused licence reaches the user unchanged).
+ */
+export interface SoundBridgeResult {
+  /** True when the operation succeeded and outputs are ready. */
+  ok: boolean;
+  /** Output name to file path, for every output the operation declared. */
+  outputs: Record<string, string>;
+  /** Every finding the tool produced, errors included. */
+  findings: Finding[];
+}
+
+/**
+ * The sound bridge runner operations call: the real Openverse runner
+ * by default, or a fake in tests so the CLI mapping runs offline.
+ */
+export type SoundBridgeRunner = (options: SoundBridgeOptions) => Promise<SoundBridgeResult>;
+
+/**
  * Everything the CLI needs from its host process, injected so tests can
  * capture output and run in a fake folder without touching the terminal.
  * `main` builds the real one from `process`; nothing else in the package
@@ -33,6 +77,8 @@ export interface CliIO {
   signal?: AbortSignal;
   /** Plan executor override for tests; the real executor by default. */
   runExecutor?: (plan: Plan, options: ExecutePlanOptions) => Promise<RunOutcome>;
+  /** Openverse bridge runner override for tests; the real runner by default. */
+  soundRunner?: SoundBridgeRunner;
 }
 
 /**
@@ -57,6 +103,8 @@ export interface CommandContext {
   doctorFixRunner?: DoctorFixRunner;
   /** Plan executor override for tests; the real executor by default. */
   runExecutor?: (plan: Plan, options: ExecutePlanOptions) => Promise<RunOutcome>;
+  /** Openverse bridge runner override for tests; the real runner by default. */
+  soundRunner?: SoundBridgeRunner;
   /** Machine locks for the executor run; the run command supplies its own. */
   locks?: Locks;
   /** Stderr writer for streamed progress lines; unset outside the binary. */

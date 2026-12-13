@@ -42,6 +42,28 @@ export {
 } from './captions.js';
 export type { CaptionsParams, CaptionsSegmentParams } from './captions.js';
 export {
+  ASSET_KINDS,
+  AssetSourceParamsSchema,
+  CREDITS_MEMORY_MB,
+  CreditsParamsSchema,
+  DEFAULT_ALLOWED_LICENCES,
+  UsedAssetParamsSchema,
+  buildCreditsText,
+  checkAssetSources,
+  createCreditsNode,
+  creditsNode,
+  isLicenceAllowed,
+  normalizeLicence,
+  runOpenverseBridge,
+} from './credits.js';
+export type {
+  AssetKind,
+  AssetSourceParams,
+  CreditsParams,
+  OpenverseBridgeRunner,
+  UsedAssetParams,
+} from './credits.js';
+export {
   ENCODE_FINAL_MEMORY_MB,
   EncodeFinalParamsSchema,
   assFontFamilies,

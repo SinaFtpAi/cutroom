@@ -170,7 +170,9 @@ describe('CreditsParamsSchema', () => {
   });
 
   it('rejects an unknown asset kind and an empty asset path', () => {
-    expect(() => CreditsParamsSchema.parse({ assets: [{ path: 'x.mp3', kind: 'video' }] })).toThrow();
+    expect(() =>
+      CreditsParamsSchema.parse({ assets: [{ path: 'x.mp3', kind: 'video' }] }),
+    ).toThrow();
     expect(() => CreditsParamsSchema.parse({ assets: [{ path: '', kind: 'sfx' }] })).toThrow();
     expect(() =>
       CreditsParamsSchema.parse({ assets: [], sources: [{ path: 'x.mp3', bogus: 1 }] }),
@@ -203,9 +205,10 @@ describe('checkAssetSources', () => {
       licence: 'CC BY 4.0',
       url: 'https://example.org/bed',
     };
-    const incomplete = checkAssetSources([{ path: 'audio/music/bed.mp3', kind: 'music' }], [
-      byRecord,
-    ]);
+    const incomplete = checkAssetSources(
+      [{ path: 'audio/music/bed.mp3', kind: 'music' }],
+      [byRecord],
+    );
     expect(incomplete.map((item) => item.code)).toEqual(['CR-E7006']);
     expect(incomplete[0]?.message).toContain('author');
     expect(incomplete[0]?.message).toContain('credit');
@@ -244,9 +247,7 @@ describe('checkAssetSources', () => {
   it('matches a record by file stem when the asset path differs', () => {
     const stemRecord: AssetSourceParams = { ...CLICK_RECORD, path: 'click-soft' };
     expect(checkAssetSources([CLICK_ASSET], [stemRecord])).toEqual([]);
-    expect(
-      checkAssetSources([{ path: 'click-soft', kind: 'sfx' }], [CLICK_RECORD]),
-    ).toEqual([]);
+    expect(checkAssetSources([{ path: 'click-soft', kind: 'sfx' }], [CLICK_RECORD])).toEqual([]);
   });
 
   it('reports every bad asset at once, sorted by path', () => {

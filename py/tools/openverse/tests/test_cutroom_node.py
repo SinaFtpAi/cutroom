@@ -19,10 +19,9 @@ from openverse.cutroom_node import (
     search_hits,
 )
 from pydantic import ValidationError
+from test_openverse import api_record
 
 from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest  # type: ignore[import-untyped]
-
-from test_openverse import api_record
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -37,6 +36,7 @@ class _FakeClient:
         payload: bytes = b"fake audio bytes",
         search_error: str | None = None,
     ) -> None:
+        """Init."""
         self._hits = hits if hits is not None else [AudioHit.from_api(api_record())]
         self._payload = payload
         self._search_error = search_error
@@ -44,6 +44,7 @@ class _FakeClient:
         self.search_texts: list[str] = []
 
     def search(self, request: Any) -> list[AudioHit]:
+        """Search."""
         self.search_texts.append(str(request.text))
         if self._search_error is not None:
             raise OpenverseError(self._search_error)
@@ -51,12 +52,14 @@ class _FakeClient:
         return [hit for hit in self._hits if hit.license in wanted]
 
     def get_hit(self, hit_id: str) -> AudioHit:
+        """Get hit."""
         for hit in self._hits:
             if hit.id == hit_id:
                 return hit
         raise OpenverseError(f"no such hit {hit_id}")
 
     def open_file(self, url: str) -> io.BytesIO:
+        """Open file."""
         self.opened_urls.append(url)
         return io.BytesIO(self._payload)
 
@@ -78,6 +81,7 @@ def _request(tmp_path: Path, operation: str, inputs: dict[str, str] | None = Non
 
 
 def test_search_writes_hits_with_licence_author_and_credit(tmp_path: Path) -> None:
+    """Search writes hits with licence author and credit."""
     client = _FakeClient()
     params = SearchParams(query="deep whoosh")
     assert params.licences == ["cc0", "by"]
@@ -104,9 +108,12 @@ def test_search_writes_hits_with_licence_author_and_credit(tmp_path: Path) -> No
 
 
 def test_search_api_failure_is_a_registered_finding(tmp_path: Path) -> None:
+    """Search api failure is a registered finding."""
     client = _FakeClient(search_error="connection refused")
     response = search_hits(
-        client, SearchParams(query="whoosh"), _request(tmp_path, "search")  # type: ignore[arg-type]
+        client,
+        SearchParams(query="whoosh"),
+        _request(tmp_path, "search"),  # type: ignore[arg-type]
     )
     assert response.outputs == {}
     assert [finding.code for finding in response.findings] == [API_CODE]
@@ -114,6 +121,7 @@ def test_search_api_failure_is_a_registered_finding(tmp_path: Path) -> None:
 
 
 def test_search_params_reject_an_empty_query_and_a_huge_limit() -> None:
+    """Search params reject an empty query and a huge limit."""
     with pytest.raises(ValidationError):
         SearchParams(query="")
     with pytest.raises(ValidationError):
@@ -121,6 +129,7 @@ def test_search_params_reject_an_empty_query_and_a_huge_limit() -> None:
 
 
 def test_fetch_lands_file_record_and_credit_line(tmp_path: Path) -> None:
+    """Fetch lands file record and credit line."""
     client = _FakeClient()
     hit_id = "eab8a6e2-0ac8-4615-9e0d-ebde30523783"
     params = FetchParams(id=hit_id)
@@ -151,6 +160,7 @@ def test_fetch_lands_file_record_and_credit_line(tmp_path: Path) -> None:
 
 
 def test_fetch_refuses_a_disallowed_licence_before_downloading(tmp_path: Path) -> None:
+    """Fetch refuses a disallowed licence before downloading."""
     hit = AudioHit.from_api(api_record(license="by-nc"))
     client = _FakeClient(hits=[hit])
     params = FetchParams(id=hit.id)
@@ -162,6 +172,7 @@ def test_fetch_refuses_a_disallowed_licence_before_downloading(tmp_path: Path) -
 
 
 def test_fetch_reads_the_hit_from_a_saved_search_file(tmp_path: Path) -> None:
+    """Fetch reads the hit from a saved search file."""
     # The old tool's --from path: the record endpoint was unreliable, so
     # fetch can take the hit from a saved search result instead. The
     # fake client's get_hit raises if the handler asks the API.
@@ -170,6 +181,7 @@ def test_fetch_reads_the_hit_from_a_saved_search_file(tmp_path: Path) -> None:
 
     class _NoRecordClient(_FakeClient):
         def get_hit(self, hit_id: str) -> AudioHit:
+            """Get hit."""
             raise AssertionError("fetch asked the record endpoint despite --from hits")
 
     client = _NoRecordClient()
@@ -180,6 +192,7 @@ def test_fetch_reads_the_hit_from_a_saved_search_file(tmp_path: Path) -> None:
 
 
 def test_fetch_unknown_id_in_saved_search_is_not_found(tmp_path: Path) -> None:
+    """Fetch unknown id in saved search is not found."""
     saved = tmp_path / "hits.json"
     saved.write_text(json.dumps([api_record()]), encoding="utf-8")
     request = _request(tmp_path, "fetch", inputs={"hits": str(saved)})

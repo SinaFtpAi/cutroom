@@ -1,0 +1,262 @@
+"""Talks to the Openverse audio API: search, one record by id, and the file stream.
+
+Ported from the old Studio ``system/tools/openverse`` tool (task
+P6.10): the API needs no key, anonymous ``page_size`` may not exceed
+20, and a single licence code such as ``by`` can time out, so search
+asks for commercial-use results and keeps the wanted licence codes
+itself.
+"""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, field
+from typing import Any, BinaryIO, Protocol
+
+MILLISECONDS_PER_SECOND = 1000.0
+ACCEPT_JSON = "application/json"
+ACCEPT_ANY = "*/*"
+COMMERCIAL_USE = "commercial"
+UNKNOWN_CREATOR = "unknown creator"
+
+
+class OpenverseError(RuntimeError):
+    """The API could not be reached, or it sent a reply this tool cannot read."""
+
+
+class HitNotFoundError(OpenverseError):
+    """The requested recording does not exist in the API or the saved search results."""
+
+
+@dataclass(frozen=True)
+class ApiSettings:
+    """How to reach the Openverse API.
+
+    Attributes:
+        base_url: API root, for example ``https://api.openverse.org/v1``.
+        timeout_seconds: Per-request timeout in seconds.
+        user_agent: Sent with every request so the API can tell this tool apart.
+    """
+
+    base_url: str
+    timeout_seconds: float
+    user_agent: str
+
+
+@dataclass(frozen=True)
+class SearchRequest:
+    """One search: the words, and the licence codes a result must carry.
+
+    Attributes:
+        text: Search words.
+        licenses: Licence codes (lower case) a hit must carry.
+        page_size: Results asked for in one page.
+    """
+
+    text: str
+    licenses: tuple[str, ...]
+    page_size: int
+
+
+@dataclass(frozen=True)
+class AudioHit:
+    """One audio result, with the fields the filters, the credits and the download need.
+
+    Attributes:
+        id: Openverse recording id.
+        title: Recording title.
+        license: Licence code, lower case (for example ``cc0``).
+        license_url: Licence text URL, when the API sends one.
+        creator: Author name, or ``unknown creator``.
+        duration_seconds: Length in seconds, when measured.
+        tags: Tag names on the recording.
+        file_url: Direct file URL to download.
+        landing_url: Source page URL for the recording.
+        attribution: Credit text from the API, when it sends one.
+        filetype: File extension without a dot, lower case.
+        raw: The API record this hit was built from.
+    """
+
+    id: str
+    title: str
+    license: str
+    license_url: str
+    creator: str
+    duration_seconds: float | None
+    tags: tuple[str, ...]
+    file_url: str
+    landing_url: str
+    attribution: str
+    filetype: str
+    raw: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
+
+    @classmethod
+    def from_api(cls, data: dict[str, Any]) -> AudioHit:
+        """Build a hit from one API record.
+
+        Args:
+            data: One result object from the audio endpoint.
+
+        Returns:
+            The parsed hit.
+
+        Raises:
+            OpenverseError: When the record carries no id or no file URL.
+        """
+        hit_id = str(data.get("id") or "")
+        file_url = str(data.get("url") or "")
+        if not hit_id or not file_url:
+            raise OpenverseError("a result has no id or no file url")
+        duration_ms = data.get("duration")
+        duration = (
+            float(duration_ms) / MILLISECONDS_PER_SECOND
+            if isinstance(duration_ms, int | float) and not isinstance(duration_ms, bool)
+            else None
+        )
+        raw_tags = data.get("tags")
+        tags = tuple(
+            str(tag.get("name", ""))
+            for tag in (raw_tags if isinstance(raw_tags, list) else [])
+            if isinstance(tag, dict)
+        )
+        return cls(
+            id=hit_id,
+            title=str(data.get("title") or "untitled"),
+            license=str(data.get("license") or "").lower(),
+            license_url=str(data.get("license_url") or ""),
+            creator=str(data.get("creator") or UNKNOWN_CREATOR),
+            duration_seconds=duration,
+            tags=tags,
+            file_url=file_url,
+            landing_url=str(data.get("foreign_landing_url") or data.get("detail_url") or ""),
+            attribution=str(data.get("attribution") or ""),
+            filetype=str(data.get("filetype") or "").lower(),
+            raw=dict(data),
+        )
+
+    @property
+    def credit_text(self) -> str:
+        """The attribution to credit. Built from the title and creator when the API sends none."""
+        if self.attribution:
+            return self.attribution
+        return (
+            f'"{self.title}" by {self.creator}, licence {self.license.upper()} ({self.license_url})'
+        )
+
+
+class AudioClient(Protocol):
+    """The Openverse calls the download and bridge layers need.
+
+    Tests pass an in-memory fake with the same three methods, so the
+    handlers never touch the network in a test run.
+    """
+
+    def search(self, request: SearchRequest) -> list[AudioHit]:
+        """Return the hits matching one search request."""
+        ...
+
+    def get_hit(self, hit_id: str) -> AudioHit:
+        """Return the hit with one Openverse id."""
+        ...
+
+    def open_file(self, url: str) -> AbstractContextManager[BinaryIO]:
+        """Open one file URL as a readable byte stream."""
+        ...
+
+
+class OpenverseClient:
+    """Reads the audio endpoints of one Openverse API. No key is sent."""
+
+    def __init__(self, settings: ApiSettings) -> None:
+        """Keep the API settings (base URL, timeout, user agent).
+
+        Args:
+            settings: API root, timeout and user agent.
+        """
+        self._settings = settings
+
+    def search(self, request: SearchRequest) -> list[AudioHit]:
+        """The results for one search that carry one of the requested licence codes.
+
+        The API times out on a single licence code such as ``by`` (HTTP
+        504 in the old tool's measurements), so the request asks for
+        commercial-use results instead and keeps only the wanted
+        codes here.
+
+        Args:
+            request: Search words, wanted licence codes and page size.
+
+        Returns:
+            The matching hits, in API order.
+
+        Raises:
+            OpenverseError: When the reply cannot be read.
+        """
+        query = urllib.parse.urlencode(
+            {
+                "q": request.text,
+                "license_type": COMMERCIAL_USE,
+                "page_size": request.page_size,
+            }
+        )
+        payload = self._get_json(f"{self._settings.base_url}/audio/?{query}")
+        results = payload.get("results")
+        if not isinstance(results, list):
+            raise OpenverseError("the search reply has no results list")
+        wanted = frozenset(request.licenses)
+        hits = [AudioHit.from_api(item) for item in results if isinstance(item, dict)]
+        return [hit for hit in hits if hit.license in wanted]
+
+    def get_hit(self, hit_id: str) -> AudioHit:
+        """One audio record by its Openverse id.
+
+        Args:
+            hit_id: Openverse recording id from a search result.
+
+        Returns:
+            The parsed hit.
+
+        Raises:
+            HitNotFoundError: When the API answers 404 for the id.
+            OpenverseError: When the reply cannot be read.
+        """
+        payload = self._get_json(f"{self._settings.base_url}/audio/{urllib.parse.quote(hit_id)}/")
+        return AudioHit.from_api(payload)
+
+    def open_file(self, url: str) -> Any:
+        """An open response for the file at ``url``. The caller reads and closes it.
+
+        Args:
+            url: File URL from a hit record.
+
+        Returns:
+            The opened response, usable as a context manager.
+        """
+        return self._open(url, ACCEPT_ANY)
+
+    def _get_json(self, url: str) -> dict[str, Any]:
+        """The JSON object at ``url``. Raises OpenverseError when the reply is not one."""
+        with self._open(url, ACCEPT_JSON) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        if not isinstance(payload, dict):
+            raise OpenverseError(f"{url} did not return a JSON object")
+        return payload
+
+    def _open(self, url: str, accept: str) -> Any:
+        """Open ``url`` with the user agent set. HTTP 404 is a miss, not a failure."""
+        request = urllib.request.Request(
+            url,
+            headers={"User-Agent": self._settings.user_agent, "Accept": accept},
+        )
+        try:
+            return urllib.request.urlopen(request, timeout=self._settings.timeout_seconds)
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                raise HitNotFoundError(f"no recording at {url} (HTTP 404)") from error
+            raise OpenverseError(f"could not reach {url}: {error}") from error
+        except (urllib.error.URLError, OSError) as error:
+            raise OpenverseError(f"could not reach {url}: {error}") from error

@@ -230,6 +230,38 @@ export const COMMANDS: readonly CliCommand[] = [
     flags: [],
   },
   { name: 'blocks new', description: 'Scaffold a new block', args: '<name>', flags: [] },
+  {
+    name: 'sound search',
+    description: 'Search openly licensed sound on Openverse',
+    args: '<query>',
+    flags: [
+      {
+        name: '--licence',
+        description: 'Licence codes to keep, comma separated',
+        takesValue: true,
+        valueName: 'cc0,by',
+      },
+    ],
+  },
+  {
+    name: 'sound fetch',
+    description: 'Download one Openverse recording into the workspace sound library',
+    args: '<id>',
+    flags: [
+      {
+        name: '--licence',
+        description: 'Licence codes a download may carry, comma separated',
+        takesValue: true,
+        valueName: 'cc0,by',
+      },
+      {
+        name: '--from',
+        description: 'Saved search results file to take the recording from',
+        takesValue: true,
+        valueName: '<file>',
+      },
+    ],
+  },
   { name: 'cache stats', description: 'Show cache size and counts', flags: [] },
   {
     name: 'cache prune',
