@@ -196,6 +196,28 @@ def test_merge_model_record_creates_then_replaces_by_id(tmp_path: Path) -> None:
     assert taraneh["sha256"] == "c" * 64
     assert taraneh["quantization"] == "int8"
     assert taraneh["file"] == "model.bin"
+    # The repo's Prettier gate must accept the generated file, so a file
+    # list that fits the print width stays on the key's line.
+    assert '"files": ["model.bin"]' in target.read_text(encoding="utf-8")
+
+
+def test_merge_model_record_breaks_a_file_list_that_overflows(tmp_path: Path) -> None:
+    """A long file list goes multi-line, still as valid JSON."""
+    target = tmp_path / "models.json"
+    entry = ConversionRecord(
+        engine_id="taraneh-ct2-int8",
+        checkpoint="org/Model",
+        quantization="int8",
+        model_dir=tmp_path / "model",
+        sha256="a" * 64,
+        files=tuple(f"file-{index}-with-a-long-name.json" for index in range(6)),
+    )
+
+    merge_model_record(target, entry.to_dict())
+
+    text = target.read_text(encoding="utf-8")
+    assert '"files": [\n' in text
+    assert json.loads(text)["models"][0]["files"] == list(entry.files)
 
 
 def test_find_models_json_walks_up_to_the_repo_scripts_folder(tmp_path: Path) -> None:
