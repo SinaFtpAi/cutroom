@@ -325,6 +325,29 @@ describe('SfxParamsSchema', () => {
     ).toThrow();
   });
 
+  it('bounds gainDb to the -96 to 96 dB band the builder enforces', () => {
+    expect(() =>
+      SfxParamsSchema.parse({
+        sfx: [{ at: { frame: 1 }, sound: 'click-soft', gainDb: 97 }],
+      }),
+    ).toThrow();
+    expect(() =>
+      SfxParamsSchema.parse({
+        sfx: [{ at: { frame: 1 }, sound: 'click-soft', gainDb: -97 }],
+      }),
+    ).toThrow();
+    expect(
+      SfxParamsSchema.parse({
+        sfx: [{ at: { frame: 1 }, sound: 'click-soft', gainDb: 96 }],
+      }).sfx[0]?.gainDb,
+    ).toBe(96);
+    expect(
+      SfxParamsSchema.parse({
+        sfx: [{ at: { frame: 1 }, sound: 'click-soft', gainDb: -96 }],
+      }).sfx[0]?.gainDb,
+    ).toBe(-96);
+  });
+
   it('rejects a non-finite gain and unknown params', () => {
     expect(() =>
       SfxParamsSchema.parse({
@@ -406,6 +429,15 @@ describe('sfx library and credits', () => {
     expect(isSoundCredited(credits, 'other')).toBe(true);
     expect(isSoundCredited(credits, 'missing')).toBe(false);
     expect(isSoundCredited(credits, 'click')).toBe(false);
+  });
+
+  it('credits a sound named by a path token, by its basename stem', () => {
+    // The rec bank lists path tokens (`pop/<file>.mp3`); the stem must
+    // be compared against the token's basename, not the whole token.
+    const credits = 'pop/6ff2d0e8-pop-5.mp3: rec bank recording\n';
+    expect(isSoundCredited(credits, '6ff2d0e8-pop-5')).toBe(true);
+    expect(isSoundCredited(credits, '6ff2d0e8-pop')).toBe(false);
+    expect(isSoundCredited('pop/6ff2d0e8-pop-5: rec\n', '6ff2d0e8-pop-5')).toBe(true);
   });
 
   it('resolves a sound name to the one library file with that stem', async () => {
@@ -665,6 +697,134 @@ describe('sfx node kind', () => {
     expect(creditError.finding.code).toBe('CR-E3003');
     expect(creditError.finding.message).toContain('click-soft');
     expect(creditError.finding.message).toContain('credits');
+  });
+
+  it('credits sounds from the nearest per-folder credits file (forge comma list)', async () => {
+    // The forge bank carries its own CREDITS.txt as a comma list and no
+    // root credits file exists; a root-only lookup never sees it.
+    const bankDir = join(tempDirectory, 'forge-lib', 'forge');
+    mkdirSync(bankDir, { recursive: true });
+    writeFileSync(join(bankDir, 'forge-hit.wav'), readFileSync(clickSample));
+    writeFileSync(join(bankDir, 'CREDITS.txt'), 'forge-hit, other-hit: forge bank\n');
+    const params = parseParams([{ at: { frame: 60 }, sound: 'forge-hit', gainDb: -12 }], {
+      libraryDir: join(tempDirectory, 'forge-lib'),
+    });
+    const { context } = fakeContext(params, { video: videoAsset(silentVideo) });
+    const assets = await sfxNode.execute(context);
+    expect(assets.video.type).toBe('video');
+  });
+
+  it('credits sounds from a parent folder credits file by path token (rec layout)', async () => {
+    // rec/pop/ holds the file; rec/CREDITS.txt lists `pop/<file>.mp3`
+    // style path tokens, found by walking up from the sound folder.
+    const popDir = join(tempDirectory, 'rec-lib', 'rec', 'pop');
+    mkdirSync(popDir, { recursive: true });
+    writeFileSync(join(popDir, '6ff2d0e8-pop-5.wav'), readFileSync(clickSample));
+    writeFileSync(
+      join(tempDirectory, 'rec-lib', 'rec', 'CREDITS.txt'),
+      'pop/6ff2d0e8-pop-5.wav: rec bank\n',
+    );
+    const params = parseParams([{ at: { frame: 60 }, sound: '6ff2d0e8-pop-5', gainDb: -12 }], {
+      libraryDir: join(tempDirectory, 'rec-lib'),
+    });
+    const { context } = fakeContext(params, { video: videoAsset(silentVideo) });
+    const assets = await sfxNode.execute(context);
+    expect(assets.video.type).toBe('video');
+  });
+
+  it('uses only the nearest credits file, not a farther one that credits the sound', async () => {
+    const bankDir = join(tempDirectory, 'nested-lib', 'bank');
+    mkdirSync(bankDir, { recursive: true });
+    writeFileSync(join(bankDir, 'click-soft.wav'), readFileSync(clickSample));
+    writeFileSync(join(bankDir, 'credits.txt'), 'someone else: a different sound\n');
+    writeFileSync(join(tempDirectory, 'nested-lib', 'credits.txt'), 'click-soft: root credit\n');
+    const params = parseParams([{ at: { frame: 60 }, sound: 'click-soft', gainDb: -12 }], {
+      libraryDir: join(tempDirectory, 'nested-lib'),
+    });
+    const { context } = fakeContext(params, { video: videoAsset(silentVideo) });
+    const error = await thrownError(sfxNode.execute(context));
+    expect(error.finding.code).toBe('CR-E3003');
+    expect(error.finding.message).toContain('click-soft');
+    expect(error.finding.message).toContain('credits');
+  });
+
+  it('resolves a relative creditsPath against the library folder, not the cwd', async () => {
+    const altDir = join(tempDirectory, 'alt-lib');
+    mkdirSync(altDir, { recursive: true });
+    writeFileSync(join(altDir, 'click-soft.wav'), readFileSync(clickSample));
+    writeFileSync(join(altDir, 'ALT-CREDITS.txt'), 'click-soft: alt credits\n');
+    const params = parseParams([{ at: { frame: 60 }, sound: 'click-soft', gainDb: -12 }], {
+      libraryDir: altDir,
+      creditsPath: 'ALT-CREDITS.txt',
+    });
+    const { context } = fakeContext(params, { video: videoAsset(silentVideo) });
+    const assets = await sfxNode.execute(context);
+    expect(assets.video.type).toBe('video');
+  });
+
+  it('refuses a cue anchored at or past the last frame before resolving sounds', async () => {
+    // Frame 90 is exactly the 90-frame fixture duration: the hit would
+    // be delayed past the voice and truncated by the first-duration
+    // mix, so the node must refuse. The missing sound proves the
+    // refusal happens before any sound resolution or peak decode.
+    const params = parseParams([
+      { at: { frame: FIXTURE_FRAME_COUNT }, sound: 'no-such-sound', gainDb: -12 },
+    ]);
+    const { context } = fakeContext(params, { video: videoAsset(silentVideo) });
+    const error = await thrownError(sfxNode.execute(context));
+    expect(error.finding.code).toBe('CR-E3003');
+    expect(error.finding.message).toContain('sfx[0]');
+    expect(error.finding.message).toContain(String(FIXTURE_FRAME_COUNT));
+    expect(error.finding.message).toContain('frames');
+  });
+
+  it('refuses a past-end cue even when an earlier cue is valid', async () => {
+    const params = parseParams([
+      { at: { frame: 60 }, sound: 'click-soft', gainDb: -12 },
+      { at: { frame: 999 }, sound: 'click-soft', gainDb: -12 },
+    ]);
+    const { context } = fakeContext(params, { video: videoAsset(silentVideo) });
+    const error = await thrownError(sfxNode.execute(context));
+    expect(error.finding.code).toBe('CR-E3003');
+    expect(error.finding.message).toContain('sfx[1]');
+    expect(error.finding.message).toContain('999');
+    expect(error.finding.message).toContain(String(FIXTURE_FRAME_COUNT));
+  });
+
+  it('refuses a non mono/stereo soundtrack before resolving any cue sound', async () => {
+    const surroundPath = join(tempDirectory, 'surround.mov');
+    generateMedia(
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=blue:s=320x240:r=30:d=1',
+        '-f',
+        'lavfi',
+        '-i',
+        'anullsrc=r=48000:cl=5.1:d=1',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'pcm_s16le',
+        '-shortest',
+        surroundPath,
+      ],
+      'surround video',
+    );
+    // The missing sound would fail first if cue resolution ran before
+    // the channel check; the channel refusal must win.
+    const params = parseParams([{ at: { frame: 10 }, sound: 'no-such-sound', gainDb: -12 }]);
+    const { context } = fakeContext(params, { video: videoAsset(surroundPath) });
+    const error = await thrownError(sfxNode.execute(context));
+    expect(error.finding.code).toBe('CR-E3003');
+    expect(error.finding.message).toContain('channels');
   });
 
   it('passes the input through with no cues', async () => {

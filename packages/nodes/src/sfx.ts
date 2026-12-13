@@ -1,5 +1,5 @@
 import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
-import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 
 import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
 import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
@@ -134,9 +134,17 @@ export type SfxAnchorParams = z.infer<typeof SfxAnchorParamsSchema>;
 export const SfxCueParamsSchema = z.strictObject({
   at: SfxAnchorParamsSchema,
   sound: z.string().trim().min(1),
-  gainDb: z.number().refine((gain) => Number.isFinite(gain), {
-    error: 'SFX gainDb must be a finite number of decibels.',
-  }),
+  // Bounded here, at plan validation, to the same -96 to +96 dB band
+  // the mix builder enforces, so an out-of-range gain refuses in
+  // milliseconds instead of after every sample is peak-decoded. The
+  // builder keeps its own guard for direct callers.
+  gainDb: z
+    .number()
+    .min(-96, { error: 'SFX gainDb must be between -96 and 96 decibels.' })
+    .max(96, { error: 'SFX gainDb must be between -96 and 96 decibels.' })
+    .refine((gain) => Number.isFinite(gain), {
+      error: 'SFX gainDb must be a finite number of decibels.',
+    }),
 });
 
 /**
@@ -200,8 +208,11 @@ export type SfxWordParams = z.infer<typeof SfxWordParamsSchema>;
  * the credits file that must credit every used sound, and the measured
  * anchor tables (segments, markers, words) in timeline frames.
  * `libraryDir` defaults to the workspace-relative `sound/sfx`; the
- * wiring passes the absolute workspace path. `creditsPath` defaults to
- * `credits.txt` (or `CREDITS.txt`) inside the library.
+ * wiring passes the absolute workspace path. Without `creditsPath`,
+ * each sound is credited by the nearest `credits.txt` (or
+ * `CREDITS.txt`) from its own folder up to the library folder; an
+ * explicit `creditsPath` wins for every sound and resolves against
+ * the library folder when relative.
  */
 export const SfxParamsSchema = z.strictObject({
   sfx: z.array(SfxCueParamsSchema).default([]),
@@ -414,9 +425,11 @@ export function resolveSfxAnchorFrame(
 /**
  * Tests whether a credits file credits one library sound. Studio banks
  * list their sounds as plain tokens in free text (`click-soft: made
- * locally`), so a sound is credited when a whitespace-, comma- or
- * colon-separated token equals its stem or its file name: a substring
- * match would credit `click` from the token `click-soft`.
+ * locally`), as comma lists, or as path tokens (`pop/hit-5.mp3`), so a
+ * sound is credited when a whitespace-, comma- or colon-separated
+ * token equals its stem, its file name, or the basename stem of a
+ * path token: a substring match would credit `click` from the token
+ * `click-soft`.
  *
  * @param creditsText - Whole credits file text.
  * @param stem - Sound stem to look up, such as `click-soft`.
@@ -429,9 +442,14 @@ export function isSoundCredited(creditsText: string, stem: string): boolean {
     if (trimmed === stem) {
       return true;
     }
-    // A file-name token (`click-soft.wav`) credits its stem.
-    const extension = extname(trimmed).toLowerCase();
-    return SFX_AUDIO_EXTENSIONS.has(extension) && trimmed.slice(0, -extension.length) === stem;
+    // A path token (`pop/hit-5.mp3`, as the rec bank lists its sounds)
+    // credits by the stem of its basename, never by a substring of it.
+    const fileName = basename(trimmed);
+    if (fileName === stem) {
+      return true;
+    }
+    const extension = extname(fileName).toLowerCase();
+    return SFX_AUDIO_EXTENSIONS.has(extension) && fileName.slice(0, -extension.length) === stem;
   });
 }
 
@@ -913,44 +931,71 @@ export function assertSfxOutput(options: AssertSfxOutputOptions): void {
 }
 
 /**
- * Reads the library credits file: the explicit `creditsPath` when set,
- * else `credits.txt` or `CREDITS.txt` inside the library folder.
+ * Reads the credits file covering one resolved library sound. An
+ * explicit `creditsPath` wins for every sound (resolved against the
+ * library folder when relative, never the process working directory);
+ * otherwise the nearest `credits.txt` or `CREDITS.txt` wins, searched
+ * from the sound's own folder up to the library folder, because the
+ * Studio banks keep their credits beside their sounds (per-folder
+ * forge and playbook credits, the rec bank's folder crediting its
+ * `pop/` path tokens). Only the nearest file counts: a nearer bank
+ * file that omits the sound refuses, even when a farther file credits
+ * it. A sound resolved outside the library is covered only by a
+ * credits file in its own folder.
  *
  * @param params - Parsed sfx params carrying the library and credits path.
- * @returns The credits file text.
- * @throws {CutroomError} CR-E3003 when no credits file exists at the
- *   default location; CR-E4303 when the named file cannot be read.
+ * @param filePath - Resolved library sound file.
+ * @returns The credits file text covering the sound.
+ * @throws {CutroomError} CR-E3003 when no credits file covers the
+ *   sound; CR-E4303 when the named credits file cannot be read.
  */
-async function readLibraryCredits(params: SfxParams): Promise<string> {
+async function readCreditsForSound(params: SfxParams, filePath: string): Promise<string> {
+  const libraryRoot = resolve(params.libraryDir);
   if (params.creditsPath !== undefined) {
+    const creditsPath = isAbsolute(params.creditsPath)
+      ? params.creditsPath
+      : resolve(libraryRoot, params.creditsPath);
     try {
-      return await readFile(params.creditsPath, 'utf8');
+      return await readFile(creditsPath, 'utf8');
     } catch (error) {
       throw new CutroomError(
         finding('CR-E4303', {
-          message: `Could not read the sfx credits file: ${params.creditsPath}.`,
+          message: `Could not read the sfx credits file: ${creditsPath}.`,
           hint: 'Check that the credits file exists and is readable, then run again.',
-          data: { creditsPath: params.creditsPath, reason: 'credits-unreadable' },
+          data: { creditsPath, reason: 'credits-unreadable' },
         }),
         { cause: error },
       );
     }
   }
-  for (const fileName of ['credits.txt', 'CREDITS.txt']) {
-    const candidate = join(params.libraryDir, fileName);
-    try {
-      return await readFile(candidate, 'utf8');
-    } catch {
-      // Absence at this spelling only means trying the next one; a file
-      // that exists but cannot be read still refuses below when neither
-      // spelling yields text.
+  const soundFolder = dirname(resolve(filePath));
+  const insideLibrary =
+    soundFolder === libraryRoot || soundFolder.startsWith(`${libraryRoot}${sep}`);
+  const folders: string[] = [];
+  let folder = soundFolder;
+  for (;;) {
+    folders.push(folder);
+    if (!insideLibrary || folder === libraryRoot) {
+      break;
+    }
+    folder = dirname(folder);
+  }
+  for (const candidateFolder of folders) {
+    for (const fileName of ['credits.txt', 'CREDITS.txt']) {
+      try {
+        return await readFile(join(candidateFolder, fileName), 'utf8');
+      } catch {
+        // Absence at this folder or spelling only means trying the
+        // next one up; a file that exists but cannot be read still
+        // refuses below when no covering file yields text.
+      }
     }
   }
   throw sfxFailure(
     'CR-E3003',
-    `The sfx library folder ${params.libraryDir} carries no credits file (credits.txt).`,
-    'Add a credits.txt to sound/sfx listing each sound with its source and licence.',
-    { libraryDir: params.libraryDir, reason: 'credits-missing' },
+    `No credits file covers the sfx sound ${filePath} in the library folder ${params.libraryDir}.`,
+    'Add a credits.txt beside the sound (or in the library folder) listing it with its source and licence.',
+    { path: filePath, libraryDir: params.libraryDir, reason: 'credits-missing' },
   );
 }
 
@@ -1032,15 +1077,57 @@ export function createSfxNode(): NodeKind<SfxParams, { video: 'video' }> {
         );
       }
 
+      // The soundtrack shape is checked here, before any cue is
+      // resolved or peak decoded, because buildSfxArgs would only
+      // refuse it after every sample had already been measured.
+      if (channels !== 1 && channels !== 2) {
+        throw sfxFailure(
+          'CR-E3003',
+          `SFX mix supports mono or stereo soundtracks; got ${String(channels)} channels.`,
+          'Re-export the soundtrack as mono or stereo before adding sound effects.',
+          { channels, reason: 'channels-unsupported' },
+        );
+      }
+
       // Resolve every cue before spawning anything: anchor frames,
       // library files, credits and measured peaks all refuse here, so
       // a bad cue fails in milliseconds instead of after an encode.
+      // Anchors resolve (and bound against the input duration) for
+      // all cues first, so a past-end cue refuses before any sound is
+      // resolved or peak decoded: at or past the last frame the hit
+      // would be delayed past the voice and silently truncated by
+      // the first-duration mix.
       const tables: SfxAnchorTables = {
         segments: ctx.params.segments,
         markers: ctx.params.markers,
         words: ctx.params.words,
       };
-      const creditsText = ctx.params.sfx.length === 0 ? null : await readLibraryCredits(ctx.params);
+      const durationFrames = Number(probe.durationFrames);
+      const anchorFrames: number[] = [];
+      for (let cueIndex = 0; cueIndex < ctx.params.sfx.length; cueIndex += 1) {
+        const cue = ctx.params.sfx[cueIndex];
+        if (cue === undefined) {
+          anchorFrames.push(0);
+          continue;
+        }
+        const cueLabel = `sfx[${String(cueIndex)}]`;
+        const anchorFrame = resolveSfxAnchorFrame(cue.at, tables, cueLabel);
+        if (anchorFrame >= durationFrames) {
+          throw sfxFailure(
+            'CR-E3003',
+            `${cueLabel} anchors to frame ${String(anchorFrame)}, which is at or past the end of the ${String(durationFrames)} frames input.`,
+            'Anchor the cue before the last frame of the input.',
+            {
+              cue: cueLabel,
+              anchorFrame,
+              durationFrames,
+              reason: 'anchor-past-end',
+            },
+          );
+        }
+        anchorFrames.push(anchorFrame);
+      }
+      const creditsByFile = new Map<string, string>();
       const peakByFile = new Map<string, MeasureSfxPeakResult>();
       const placements: SfxPlacement[] = [];
       for (let cueIndex = 0; cueIndex < ctx.params.sfx.length; cueIndex += 1) {
@@ -1049,9 +1136,14 @@ export function createSfxNode(): NodeKind<SfxParams, { video: 'video' }> {
           continue;
         }
         const cueLabel = `sfx[${String(cueIndex)}]`;
-        const anchorFrame = resolveSfxAnchorFrame(cue.at, tables, cueLabel);
+        const anchorFrame = anchorFrames[cueIndex] ?? 0;
         const resolved = await resolveSfxSoundFile(cue.sound, ctx.params.libraryDir);
-        if (creditsText !== null && !isSoundCredited(creditsText, resolved.stem)) {
+        let creditsText = creditsByFile.get(resolved.filePath);
+        if (creditsText === undefined) {
+          creditsText = await readCreditsForSound(ctx.params, resolved.filePath);
+          creditsByFile.set(resolved.filePath, creditsText);
+        }
+        if (!isSoundCredited(creditsText, resolved.stem)) {
           throw sfxFailure(
             'CR-E3003',
             `${cueLabel} sound "${cue.sound}" has no entry in the sfx library credits file.`,
