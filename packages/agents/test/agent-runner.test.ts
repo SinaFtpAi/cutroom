@@ -1,0 +1,397 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { CutroomError, finding } from '@cutroom/core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { createFakeAdapter } from '../src/adapters/fake.js';
+import {
+  buildAgentJob,
+  claimAndRunOneAgentJob,
+  runAgentJobs,
+} from '../src/job.js';
+import type {
+  AgentAdapter,
+  AgentJob,
+  AgentJobBundle,
+  AgentResult,
+  ClaimedAgentJob,
+  AgentJobQueue,
+} from '../src/job.js';
+
+/**
+ * The wrong Persian caption wording the queued `fix-caption` scenario repairs.
+ */
+const OLD_CAPTION_WORDING = 'نسخه‌ی قدیمی';
+const NEW_CAPTION_WORDING = 'نسخه‌ی تازه';
+
+/**
+ * The smallest bundle a station job needs: paths the fake adapter never
+ * reads, present so the job matches the frozen contract exactly.
+ */
+const CAPTIONS_BUNDLE: AgentJobBundle = {
+  skill: 'skill.md',
+  playbook: 'playbook.md',
+  preset: 'preset.yaml',
+  examples: [],
+  notes: [],
+  stills: [],
+  findings: [],
+};
+
+/**
+ * One queued job in the in-memory test server below.
+ */
+interface QueuedJob {
+  /** Jobs-table id the queue claims under. */
+  jobId: string;
+  /** Sandbox folder the job works in. */
+  sandboxDir: string;
+  /** Queue state the test server reports back. */
+  state: 'queued' | 'leased' | 'done' | 'failed';
+  /** Result the server stored on completion. */
+  result?: AgentResult;
+  /** Reason the server stored on failure. */
+  failureReason?: string;
+}
+
+/**
+ * An in-memory stand-in for the server's agent pool (architecture section
+ * 13): `claim` leases the next queued job and builds its {@link AgentJob}
+ * with {@link buildAgentJob}, exactly as the database-backed queue the P9
+ * server owns will. It records completions and failures so a test can
+ * assert the whole job path: queued, claimed, run, checked, stored.
+ */
+class InMemoryAgentQueue implements AgentJobQueue {
+  /** Jobs still waiting, in claim order. */
+  readonly jobs: QueuedJob[] = [];
+
+  /**
+   * Adds one captions job for a sandbox folder.
+   *
+   * @param jobId - Jobs-table id to claim the job under.
+   * @param sandboxDir - Sandbox folder holding the edit text files.
+   */
+  enqueue(jobId: string, sandboxDir: string): void {
+    this.jobs.push({ jobId, sandboxDir, state: 'queued' });
+  }
+
+  /**
+   * Leases the first queued job, or returns `null` when the pool is empty.
+   *
+   * @param owner - Lease owner name stored by the real queue.
+   * @returns The claimed job, or `null`.
+   */
+  async claim(owner: string): Promise<ClaimedAgentJob | null> {
+    void owner;
+    const queuedJob = this.jobs.find((job) => job.state === 'queued');
+    if (queuedJob === undefined) {
+      return null;
+    }
+    queuedJob.state = 'leased';
+    const job = buildAgentJob({
+      id: queuedJob.jobId,
+      role: 'station',
+      station: 'captions',
+      sandboxDir: queuedJob.sandboxDir,
+      bundle: CAPTIONS_BUNDLE,
+      model: 'fake-model',
+      account: 'fake',
+      maxSeconds: 60,
+    });
+    return { jobId: queuedJob.jobId, job, attempts: 0 };
+  }
+
+  /**
+   * Records a completed job and its result, as the server stores them.
+   *
+   * @param claimed - The leased job being completed.
+   * @param result - The adapter result to store.
+   */
+  async complete(claimed: ClaimedAgentJob, result: AgentResult): Promise<void> {
+    const queuedJob = this.jobs.find((job) => job.jobId === claimed.jobId);
+    if (queuedJob !== undefined) {
+      queuedJob.state = 'done';
+      queuedJob.result = result;
+    }
+  }
+
+  /**
+   * Records a failed job and the reason, as the server stores them.
+   *
+   * @param claimed - The leased job being failed.
+   * @param reason - Why the job failed, in plain words.
+   */
+  async fail(claimed: ClaimedAgentJob, reason: string): Promise<void> {
+    const queuedJob = this.jobs.find((job) => job.jobId === claimed.jobId);
+    if (queuedJob !== undefined) {
+      queuedJob.state = 'failed';
+      queuedJob.failureReason = reason;
+    }
+  }
+}
+
+describe('agent job runner (P12.01)', () => {
+  let sandboxDir: string;
+  let otherSandboxDir: string;
+
+  beforeEach(async () => {
+    sandboxDir = await mkdtemp(join(tmpdir(), 'cutroom-runner-sandbox-'));
+    otherSandboxDir = await mkdtemp(join(tmpdir(), 'cutroom-runner-other-'));
+    await writeFile(
+      join(sandboxDir, 'edit.yaml'),
+      `version: 1\ncaptions:\n  overrides:\n    L01: ${OLD_CAPTION_WORDING}\n`,
+      'utf8',
+    );
+    await writeFile(
+      join(otherSandboxDir, 'edit.yaml'),
+      `version: 1\ncaptions:\n  overrides:\n    L01: ${OLD_CAPTION_WORDING}\n`,
+      'utf8',
+    );
+  });
+
+  afterEach(async () => {
+    await rm(sandboxDir, { recursive: true, force: true });
+    await rm(otherSandboxDir, { recursive: true, force: true });
+  });
+
+  it('fixes one caption through the whole job path against the test server', async () => {
+    const queue = new InMemoryAgentQueue();
+    queue.enqueue('job-caption-1', sandboxDir);
+    const summary = await runAgentJobs({
+      owner: 'test-runner',
+      queue,
+      adapter: createFakeAdapter({ scenario: 'fix-caption' }),
+    });
+    expect(summary).toEqual({ claimed: 1, completed: 1, failed: 0 });
+    const queuedJob = queue.jobs[0];
+    expect(queuedJob?.state).toBe('done');
+    expect(queuedJob?.result?.outcome).toBe('changed');
+    expect(queuedJob?.result?.changedFiles).toEqual(['edit.yaml']);
+    const repaired = await readFile(join(sandboxDir, 'edit.yaml'), 'utf8');
+    expect(repaired).toContain(NEW_CAPTION_WORDING);
+    expect(repaired).not.toContain(OLD_CAPTION_WORDING);
+  });
+
+  it('fails a job whose adapter throws, then runs the next job', async () => {
+    const queue = new InMemoryAgentQueue();
+    queue.enqueue('job-broken-1', sandboxDir);
+    queue.enqueue('job-caption-2', otherSandboxDir);
+    const explodingAdapter: AgentAdapter = {
+      name: 'fake',
+      available: async () => ({ ok: true }),
+      usage: async () => [],
+      run: async (job: AgentJob) => {
+        if (job.id === 'job-broken-1') {
+          throw new CutroomError(
+            finding('CR-E8004', { message: 'The scenario file cannot be read.' }),
+          );
+        }
+        return createFakeAdapter({ scenario: 'fix-caption' }).run(
+          job,
+          new AbortController().signal,
+        );
+      },
+    };
+    const summary = await runAgentJobs({
+      owner: 'test-runner',
+      queue,
+      adapter: explodingAdapter,
+    });
+    expect(summary).toEqual({ claimed: 2, completed: 1, failed: 1 });
+    expect(queue.jobs[0]?.state).toBe('failed');
+    expect(queue.jobs[0]?.failureReason).toContain('CR-E8004');
+    expect(queue.jobs[1]?.state).toBe('done');
+    await expect(readFile(join(otherSandboxDir, 'edit.yaml'), 'utf8')).resolves.toContain(
+      NEW_CAPTION_WORDING,
+    );
+  });
+
+  it('fails a job whose result names a file outside the sandbox', async () => {
+    const queue = new InMemoryAgentQueue();
+    queue.enqueue('job-escape-1', sandboxDir);
+    const escapingAdapter: AgentAdapter = {
+      name: 'fake',
+      available: async () => ({ ok: true }),
+      usage: async () => [],
+      run: async () => ({
+        outcome: 'changed',
+        changedFiles: ['../outside.yaml'],
+        summary: 'Scripted escape.',
+        reportEvents: [],
+      }),
+    };
+    const summary = await runAgentJobs({
+      owner: 'test-runner',
+      queue,
+      adapter: escapingAdapter,
+    });
+    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1 });
+    expect(queue.jobs[0]?.result).toBeUndefined();
+    expect(queue.jobs[0]?.failureReason).toContain('../outside.yaml');
+  });
+
+  it('fails (rather than completes) a job whose agent reports failure', async () => {
+    const queue = new InMemoryAgentQueue();
+    queue.enqueue('job-failed-1', sandboxDir);
+    const failingAdapter: AgentAdapter = {
+      name: 'fake',
+      available: async () => ({ ok: true }),
+      usage: async () => [],
+      run: async () => ({
+        outcome: 'failed',
+        changedFiles: [],
+        summary: 'The scripted agent failed.',
+        reportEvents: [],
+      }),
+    };
+    const summary = await runAgentJobs({
+      owner: 'test-runner',
+      queue,
+      adapter: failingAdapter,
+    });
+    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1 });
+    expect(queue.jobs[0]?.state).toBe('failed');
+    expect(queue.jobs[0]?.failureReason).toContain('The scripted agent failed.');
+  });
+
+  it('returns an empty summary when the agent pool has no job', async () => {
+    const queue = new InMemoryAgentQueue();
+    const summary = await runAgentJobs({
+      owner: 'test-runner',
+      queue,
+      adapter: createFakeAdapter({ scenario: 'fix-caption' }),
+    });
+    expect(summary).toEqual({ claimed: 0, completed: 0, failed: 0 });
+    const single = await claimAndRunOneAgentJob({
+      owner: 'test-runner',
+      queue,
+      adapter: createFakeAdapter({ scenario: 'fix-caption' }),
+    });
+    expect(single).toBeNull();
+  });
+
+  it('stops after maxJobs even when more jobs are queued', async () => {
+    const queue = new InMemoryAgentQueue();
+    queue.enqueue('job-caption-3', sandboxDir);
+    queue.enqueue('job-caption-4', otherSandboxDir);
+    const summary = await runAgentJobs({
+      owner: 'test-runner',
+      queue,
+      adapter: createFakeAdapter({ scenario: 'fix-caption' }),
+      maxJobs: 1,
+    });
+    expect(summary).toEqual({ claimed: 1, completed: 1, failed: 0 });
+    expect(queue.jobs[1]?.state).toBe('queued');
+  });
+
+  it('claims nothing when the caller signal is already aborted', async () => {
+    const queue = new InMemoryAgentQueue();
+    queue.enqueue('job-caption-5', sandboxDir);
+    const controller = new AbortController();
+    controller.abort();
+    const summary = await runAgentJobs({
+      owner: 'test-runner',
+      queue,
+      adapter: createFakeAdapter({ scenario: 'fix-caption' }),
+      signal: controller.signal,
+    });
+    expect(summary).toEqual({ claimed: 0, completed: 0, failed: 0 });
+    expect(queue.jobs[0]?.state).toBe('queued');
+  });
+
+  it('aborts a job that runs past its maxSeconds limit', async () => {
+    const queue = new InMemoryAgentQueue();
+    queue.enqueue('job-slow-1', sandboxDir);
+    const seenAborted: boolean[] = [];
+    const slowAdapter: AgentAdapter = {
+      name: 'fake',
+      available: async () => ({ ok: true }),
+      usage: async () => [],
+      run: async (_job: AgentJob, signal: AbortSignal) => {
+        await new Promise<void>((resolve) => {
+          signal.addEventListener('abort', () => resolve(), { once: true });
+        });
+        seenAborted.push(signal.aborted);
+        return { outcome: 'failed', changedFiles: [], summary: 'Aborted.', reportEvents: [] };
+      },
+    };
+    // The queued job's 60 s limit is replaced below through a claim wrapper.
+    const summary = await runAgentJobs({
+      owner: 'test-runner',
+      queue: {
+        claim: async (owner: string) => {
+          const claimed = await queue.claim(owner);
+          if (claimed === null) {
+            return null;
+          }
+          return { ...claimed, job: { ...claimed.job, maxSeconds: 0.05 } };
+        },
+        complete: (claimed, result) => queue.complete(claimed, result),
+        fail: (claimed, reason) => queue.fail(claimed, reason),
+      } satisfies AgentJobQueue,
+      adapter: slowAdapter,
+    });
+    expect(seenAborted).toEqual([true]);
+    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1 });
+  });
+
+  it('builds the default MCP command from the sandbox and station', () => {
+    const job = buildAgentJob({
+      id: 'job-mcp-1',
+      role: 'station',
+      station: 'captions',
+      sandboxDir: '/tmp/sandbox',
+      bundle: CAPTIONS_BUNDLE,
+      model: 'fake-model',
+      account: 'fake',
+      maxSeconds: 30,
+    });
+    expect(job.mcp).toEqual({
+      command: 'cutroom',
+      args: ['mcp', '--edit', '/tmp/sandbox', '--scope', 'captions'],
+    });
+    expect(job.station).toBe('captions');
+  });
+
+  it('keeps an explicit MCP command and omits --scope without a station', () => {
+    const job = buildAgentJob({
+      id: 'job-mcp-2',
+      role: 'triage',
+      sandboxDir: '/tmp/sandbox',
+      bundle: CAPTIONS_BUNDLE,
+      mcp: { command: 'other-mcp', args: ['serve'] },
+      model: 'fake-model',
+      account: 'fake',
+      maxSeconds: 30,
+    });
+    expect(job.mcp).toEqual({ command: 'other-mcp', args: ['serve'] });
+    expect(job.station).toBeUndefined();
+  });
+
+  it('rejects a job input without a positive time limit', () => {
+    expect(() =>
+      buildAgentJob({
+        id: 'job-bad-1',
+        role: 'station',
+        sandboxDir: '/tmp/sandbox',
+        bundle: CAPTIONS_BUNDLE,
+        model: 'fake-model',
+        account: 'fake',
+        maxSeconds: 0,
+      }),
+    ).toThrowError(CutroomError);
+    expect(() =>
+      buildAgentJob({
+        id: 'job-bad-1',
+        role: 'station',
+        sandboxDir: '/tmp/sandbox',
+        bundle: CAPTIONS_BUNDLE,
+        model: 'fake-model',
+        account: 'fake',
+        maxSeconds: 0,
+      }),
+    ).toThrowError('CR-E1104');
+  });
+});

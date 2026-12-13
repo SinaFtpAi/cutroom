@@ -1,0 +1,13 @@
+# Scripted scenario for the fake agent adapter (P12.01): `fix-caption`
+# replaces the wrong caption wording in `edit.yaml` inside the sandbox.
+# The fake adapter applies these changes in order and reports them as
+# `changedFiles`; every downstream agent test stays deterministic.
+scenario: fix-caption
+summary: "Fixed the caption wording for segment L01."
+tokensIn: 120
+tokensOut: 40
+changes:
+  - path: edit.yaml
+    replace:
+      find: "نسخه‌ی قدیمی"
+      with: "نسخه‌ی تازه"
