@@ -71,9 +71,10 @@ class AlignRequest(BaseModel):
     """Params for the align operation.
 
     Attributes:
-        device: ``auto`` lets the tool pick (CUDA when a GPU answers,
-            otherwise the CPU), ``cuda`` requires a GPU and ``cpu`` forces
-            the CPU. Defaults to ``auto``.
+        device: ``auto`` uses the CPU, the registry default device
+            (CPU-first, P8.05; the bench of P8.02 may refine it later),
+            ``cuda`` requires a GPU and ``cpu`` forces the CPU.
+            Defaults to ``auto``.
         allow_cpu_fallback: When a ``cuda`` request finds no GPU, run on
             the CPU instead of failing. Serialized on the wire as
             ``allowCpuFallback``. Defaults to True.
@@ -142,7 +143,10 @@ def _error_finding(code: str, message: str, hint: str, data: dict[str, object]) 
 def _effective_device(params: AlignRequest, findings: list[Finding]) -> tuple[str, Finding | None]:
     """Resolve the device the alignment model should run with.
 
-    A ``cuda`` request with no GPU either falls back to the CPU with a
+    ``auto`` is the CPU: the engine registry's default device is the CPU
+    (CPU-first, P8.01/P8.05), and until the bench of P8.02 reports a
+    passing result for this host that default stands, GPU or not. A
+    ``cuda`` request with no GPU either falls back to the CPU with a
     warning (when the caller allowed it) or stops the run with an error,
     so a preset never silently runs somewhere else than it asked.
 
@@ -155,12 +159,10 @@ def _effective_device(params: AlignRequest, findings: list[Finding]) -> tuple[st
         The device to configure and, when the run must stop, the error
         finding (``None`` to continue).
     """
-    if params.device == "cpu":
+    if params.device in {"cpu", "auto"}:
         return "cpu", None
     if _gpu_available():
         return "cuda", None
-    if params.device == "auto":
-        return "cpu", None
     if not params.allow_cpu_fallback:
         return params.device, _error_finding(
             _GPU_UNAVAILABLE_CODE,

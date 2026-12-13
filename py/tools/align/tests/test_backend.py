@@ -11,14 +11,14 @@ and the backend instance is built without `__init__` so no weights load.
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 import torch
-
-from pathlib import Path
 
 from align.backend import Wav2VecBackend, _backtrack, _merge_repeats, _trellis, _word_timings
 
@@ -123,7 +123,7 @@ class FakeLoader:
         self.duration_calls.append(path)
         return self._seconds
 
-    def load_window(self, path: Path, start: float, end: float) -> np.ndarray:
+    def load_window(self, path: Path, start: float, end: float) -> npt.NDArray[np.float64]:
         """Records the window and returns silent float64 samples spanning it."""
         self.window_calls.append((path, start, end))
         return np.zeros(int((end - start) * 16_000), dtype=np.float64)
@@ -133,9 +133,7 @@ DICTIONARY = {"[pad]": 0, "a": 1, "|": 2}
 AUDIO_PATH = Path("take.wav")
 
 
-def bare_backend(
-    frames: list[int], *, loaded: bool = True
-) -> tuple[Any, FakeModel, FakeLoader]:
+def bare_backend(frames: list[int], *, loaded: bool = True) -> tuple[Any, FakeModel, FakeLoader]:
     """Builds a `Wav2VecBackend` without loading weights, wired to a fake model.
 
     Args:

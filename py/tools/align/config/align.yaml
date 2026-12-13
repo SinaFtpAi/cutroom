@@ -9,8 +9,11 @@ model:
   cache_dir: ~/.cache/sina-tools/align
 
 runtime:
-  # cuda runs the model on the GPU. cpu works but is slow for a whole take.
-  device: cuda
+  # cpu is the default (P8.05, CPU-first): alignment runs per segment
+  # window, so only those windows are decoded and inferred. Set cuda to
+  # opt back in on a GPU machine, or ask for it per run through the
+  # bridge `device` param.
+  device: cpu
 
 alignment:
   # Seconds added before and after each transcript segment when the audio is cut for the model.
