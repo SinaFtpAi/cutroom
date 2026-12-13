@@ -43,19 +43,27 @@ const pinnedBinPath = join(
 /**
  * Extracts the top-level command names from `hyperframes --help` output.
  *
- * Command rows are indented by two spaces, carry the name in the first
- * column, and are followed by at least two spaces and a description.
+ * Command rows are indented, carry the name in the first column, and
+ * are followed by at least two spaces and a description (or nothing,
+ * when an over-long name pushes the description to the next line).
  * Section headings have no indent, and the Examples block starts its
- * lines with `$`, so neither is mistaken for a command.
+ * lines with `$`, so neither is mistaken for a command. The name
+ * pattern must accept every spelling a CLI may use (underscores and
+ * a leading digit included): a name the parser skips is a command
+ * this gate cannot see, and an unseen command passes in silence
+ * (P5.00 review regression). Names are de-duplicated so a command
+ * printed twice cannot inflate the count.
  *
  * @param {string} helpText - Full `--help` output.
  * @returns {string[]} Command names in the order the CLI prints them.
  */
 function parseHelpCommands(helpText) {
   const commands = [];
-  for (const line of helpText.split('\n')) {
-    const match = /^ {2}([a-z][a-z0-9-]*)\s{2,}\S/u.exec(line);
-    if (match && match[1] !== undefined) {
+  const seen = new Set();
+  for (const line of helpText.split(/\r?\n/u)) {
+    const match = /^ {2,}([A-Za-z0-9][A-Za-z0-9_-]*)(?:\s{2,}\S.*)?$/u.exec(line.trimEnd());
+    if (match?.[1] !== undefined && !seen.has(match[1])) {
+      seen.add(match[1]);
       commands.push(match[1]);
     }
   }
@@ -68,7 +76,13 @@ function parseHelpCommands(helpText) {
  * Rows group related commands in one cell, for example
  * `` `doctor`, `browser` `` or `` `layout`, `inspect`, `validate` ``.
  * Only the first cell counts: naming a command in prose elsewhere in a
- * row does not assign it a home.
+ * row does not assign it a home. Parenthesised groups are stripped
+ * first, because they name a command's subcommands, flags or options
+ * (`` `timeline` (`move`, `trim`) ``, `` `render` (`draft`) ``), never
+ * top-level homes: counting `move` there would cover a future
+ * top-level `move` command that nobody listed (P5.00 review
+ * regression). Commands grouped after the group still count, as in
+ * `` `doctor` (…), `browser` ``.
  *
  * @param {string} parityText - Full parity ledger text.
  * @returns {Set<string>} Command names with a HyperFrames parity row.
@@ -87,10 +101,10 @@ function parseParityCommands(parityText) {
     if (!line.startsWith('|')) {
       continue;
     }
-    const firstCell = line.split('|')[1] ?? '';
+    const firstCell = (line.split('|')[1] ?? '').replace(/\([^)]*\)/gu, '');
     // A row may show a command with its arguments (`` `capture <url>` ``);
     // the command name is the first word inside the backticks.
-    for (const token of firstCell.matchAll(/`([a-z][a-z0-9-]*)(?:\s[^`]*)?`/gu)) {
+    for (const token of firstCell.matchAll(/`([A-Za-z0-9][A-Za-z0-9_-]*)(?:\s[^`]*)?`/gu)) {
       if (token[1] !== undefined) {
         covered.add(token[1]);
       }
@@ -133,7 +147,17 @@ async function capturePinnedHelp() {
  */
 function readFlag(args, flag) {
   const index = args.indexOf(flag);
-  return index === -1 ? undefined : args[index + 1];
+  if (index === -1) {
+    return undefined;
+  }
+  const value = args[index + 1];
+  // A flag without its value must fail here, not fall back to the
+  // pinned CLI or the real ledger and pass against the wrong input.
+  if (value === undefined || value.startsWith('--')) {
+    console.error(`hyperframes-commands: ${flag} needs a value after it.`);
+    process.exit(1);
+  }
+  return value;
 }
 
 const args = process.argv.slice(2);
