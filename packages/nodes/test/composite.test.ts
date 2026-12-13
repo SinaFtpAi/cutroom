@@ -1,0 +1,216 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import type { CompositeParams } from '../src/composite.js';
+import {
+  CompositeParamsSchema,
+  alphaModeAtFrame,
+  buildCompositeArgs,
+  compositeNode,
+  compositeSegments,
+} from '../src/composite.js';
+
+/**
+ * Tests for the range-limited alpha read in the `composite` node kind
+ * (task P8.06): frames inside a matte range read the matte, frames
+ * outside treat the person as opaque over the base, and the ffmpeg
+ * argument builder pins that gate.
+ */
+
+let tempDirectory = '';
+
+beforeEach(() => {
+  tempDirectory = mkdtempSync(join(tmpdir(), 'cutroom-composite-'));
+});
+
+afterEach(() => {
+  rmSync(tempDirectory, { recursive: true, force: true });
+});
+
+/** Fake locks that resolve immediately, for node contexts in tests. */
+const fakeLocks: Locks = {
+  acquireHeavy: () => Promise.resolve({ path: 'heavy.lock', release: () => Promise.resolve() }),
+  acquireGpu: () => Promise.resolve({ path: 'gpu.lock', release: () => Promise.resolve() }),
+  acquireRunLock: () => Promise.resolve({ path: 'run.lock', release: () => Promise.resolve() }),
+};
+
+/**
+ * Builds one fake asset backed by a real file in the temp folder.
+ *
+ * @param name - File name inside the temp folder.
+ * @param bytes - File content.
+ * @param type - Port type stamped on the asset.
+ * @returns The fake asset.
+ */
+function fakeAsset(name: string, bytes: string, type: Asset['type']): Asset {
+  const path = join(tempDirectory, name);
+  writeFileSync(path, bytes);
+  return {
+    key: `key-${name}`,
+    type,
+    path,
+    sha256: 'b'.repeat(64),
+    bytes: bytes.length,
+    producedBy: { node: 'test', kind: 'test', kindVersion: '1', inputs: [] },
+  };
+}
+
+/**
+ * Builds a node context for the composite node.
+ *
+ * @param params - Validated composite params.
+ * @param inputs - Input assets keyed by port name.
+ * @returns The context.
+ */
+function fakeContext(
+  params: CompositeParams,
+  inputs: Record<string, Asset>,
+): NodeContext<CompositeParams> {
+  const findings: Finding[] = [];
+  const log: Logger = {
+    debug: () => undefined,
+    info: () => undefined,
+    warn: () => undefined,
+    error: () => undefined,
+  };
+  return {
+    params,
+    inputs,
+    tmpDir: join(tempDirectory, 'tmp'),
+    outDir: join(tempDirectory, 'out'),
+    rate: { num: 30, den: 1 },
+    log,
+    signal: new AbortController().signal,
+    findings: {
+      add: (findingToAdd: Finding): void => {
+        findings.push(findingToAdd);
+      },
+    },
+    locks: fakeLocks,
+  };
+}
+
+describe('alphaModeAtFrame', () => {
+  const ranges = [
+    { startFrame: 85, endFrame: 145 },
+    { startFrame: 285, endFrame: 355 },
+  ];
+
+  it('reads the matte inside a range and treats the person as opaque outside', () => {
+    expect(alphaModeAtFrame(84, ranges)).toBe('opaque');
+    expect(alphaModeAtFrame(85, ranges)).toBe('matte');
+    expect(alphaModeAtFrame(144, ranges)).toBe('matte');
+    expect(alphaModeAtFrame(145, ranges)).toBe('opaque');
+    expect(alphaModeAtFrame(300, ranges)).toBe('matte');
+    expect(alphaModeAtFrame(355, ranges)).toBe('opaque');
+  });
+
+  it('treats every frame as opaque when no range needs the person', () => {
+    expect(alphaModeAtFrame(0, [])).toBe('opaque');
+    expect(alphaModeAtFrame(1000, [])).toBe('opaque');
+  });
+});
+
+describe('compositeSegments', () => {
+  it('tiles the timeline with alternating opaque and matte segments, no gaps', () => {
+    const segments = compositeSegments(400, [
+      { startFrame: 85, endFrame: 145 },
+      { startFrame: 285, endFrame: 355 },
+    ]);
+    expect(segments).toEqual([
+      { startFrame: 0, endFrame: 85, mode: 'opaque' },
+      { startFrame: 85, endFrame: 145, mode: 'matte' },
+      { startFrame: 145, endFrame: 285, mode: 'opaque' },
+      { startFrame: 285, endFrame: 355, mode: 'matte' },
+      { startFrame: 355, endFrame: 400, mode: 'opaque' },
+    ]);
+  });
+
+  it('returns one opaque segment for an empty range list and clamps ranges to the timeline', () => {
+    expect(compositeSegments(100, [])).toEqual([{ startFrame: 0, endFrame: 100, mode: 'opaque' }]);
+    expect(compositeSegments(100, [{ startFrame: 90, endFrame: 999 }])).toEqual([
+      { startFrame: 0, endFrame: 90, mode: 'opaque' },
+      { startFrame: 90, endFrame: 100, mode: 'matte' },
+    ]);
+    expect(compositeSegments(0, [{ startFrame: 0, endFrame: 10 }])).toEqual([]);
+  });
+});
+
+describe('buildCompositeArgs', () => {
+  it('gates the matte alpha to the ranges so the person stays opaque outside them', () => {
+    const args = buildCompositeArgs({
+      backPath: '/media/back.mp4',
+      personPath: '/media/person.mp4',
+      mattePath: '/media/alpha.mp4',
+      outputPath: '/media/out.mp4',
+      matteRanges: [
+        { startFrame: 85, endFrame: 145 },
+        { startFrame: 285, endFrame: 355 },
+      ],
+    });
+    const filter = args.join(' ');
+    expect(filter).toContain('alphamerge');
+    expect(filter).toContain('overlay=0:0');
+    // Inside the ranges the matte luma passes; outside it is forced to
+    // 255 (opaque), so the back layer shows only behind the person
+    // where a matte range covers the frame.
+    expect(filter).toContain('geq=lum=');
+    expect(filter).toContain('between(n,85,144)');
+    expect(filter).toContain('between(n,285,354)');
+    expect(filter).toContain('255');
+    expect(args).toContain('/media/back.mp4');
+    expect(args[args.length - 1]).toBe('/media/out.mp4');
+  });
+
+  it('forces full opacity when the range list is empty', () => {
+    const args = buildCompositeArgs({
+      backPath: '/media/back.mp4',
+      personPath: '/media/person.mp4',
+      mattePath: '/media/alpha.mp4',
+      outputPath: '/media/out.mp4',
+      matteRanges: [],
+    });
+    // No between() term: the gate expression is the constant 255.
+    expect(args.join(' ')).not.toContain('between(n,');
+    expect(args.join(' ')).toContain('geq=lum=255');
+  });
+});
+
+describe('compositeParamsSchema', () => {
+  it('rejects an inverted matte range', () => {
+    expect(() =>
+      CompositeParamsSchema.parse({
+        rate: { num: 30, den: 1 },
+        matteRanges: [{ startFrame: 100, endFrame: 100 }],
+      }),
+    ).toThrow();
+  });
+});
+
+describe('composite node kind', () => {
+  it('declares heavy resources with optional back and matte inputs', () => {
+    expect(compositeNode.kind).toBe('composite');
+    expect(compositeNode.inputs).toEqual({ video: 'video' });
+    expect(compositeNode.optionalInputs).toEqual({ back: 'video', matte: 'matte' });
+    expect(compositeNode.outputs).toEqual({ video: 'video' });
+    expect(compositeNode.resources.heavy).toBe(true);
+  });
+
+  it('passes the person stream through unchanged when no back layer is wired', async () => {
+    // With no back layer there is nothing behind the person to show,
+    // so the composite is the person stream itself, matte or not.
+    const video = fakeAsset('person.mp4', 'person-bytes', 'video');
+    const params = CompositeParamsSchema.parse({
+      rate: { num: 30, den: 1 },
+      matteRanges: [{ startFrame: 85, endFrame: 145 }],
+    });
+    const result = await compositeNode.execute(fakeContext(params, { video }));
+    expect(result.video.type).toBe('video');
+    expect(readFileSync(result.video.path, 'utf8')).toBe('person-bytes');
+    expect(result.video.bytes).toBe(12);
+  });
+});
