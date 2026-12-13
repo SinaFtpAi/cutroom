@@ -89,6 +89,14 @@ export type {
   Shot,
   Takes,
 } from './edit.js';
+export {
+  ISSUE_EVENT_SOURCES,
+  ISSUE_REPORT_KINDS,
+  IssueEventSchema,
+  IssueEventSourceSchema,
+  IssueReportKindSchema,
+} from './issue.js';
+export type { IssueEvent, IssueEventSource, IssueReportKind } from './issue.js';
 export { BlockDurationSchema, BlockManifestSchema, BlockVariableSchema } from './block.js';
 export type { BlockDuration, BlockManifest, BlockVariable } from './block.js';
 export {

@@ -342,6 +342,22 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Edit cannot be compiled',
     hint: 'Fix the edit at the reported location and run lint again.',
   },
+  // Issue store errors (E47xx, registered by P7.09).
+  'CR-E4701': {
+    severity: 'error',
+    title: 'Issue store is corrupt',
+    hint: 'Open the issues file at the reported line, fix or remove the unreadable line, then run the command again.',
+  },
+  'CR-E4702': {
+    severity: 'error',
+    title: 'Issue store operation failed',
+    hint: 'Check the .cutroom folder in the workspace is writable and has enough free space, then run again.',
+  },
+  'CR-E4703': {
+    severity: 'error',
+    title: 'Invalid issue event',
+    hint: 'Fix the named field so the event matches the issue event schema, then run the command again.',
+  },
   // CLI and usage errors (E8xxx, registered by P1.12).
   'CR-E8001': {
     severity: 'error',

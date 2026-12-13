@@ -131,6 +131,26 @@ export {
   FileLocks,
 } from './locks.js';
 export type { FileLocksOptions, LockHandle, Locks } from './locks.js';
+export { fingerprintIssue, normaliseIssueMessage } from './issues/fingerprint.js';
+export type { IssueFingerprintInput } from './issues/fingerprint.js';
+export {
+  ISSUES_ARGUMENT_CODE,
+  ISSUE_NEAR_DUPLICATE_THRESHOLD,
+  IssueGroupSchema,
+  groupIssueEvents,
+  issueEventInputForFinding,
+  issueEventInputsForFindings,
+  issueTitleSimilarity,
+  makeIssueEvent,
+} from './issues/events.js';
+export type {
+  IssueEventInput,
+  IssueEventSink,
+  IssueFindingContext,
+  IssueGroup,
+} from './issues/events.js';
+export { ISSUES_CORRUPT_CODE, ISSUES_IO_CODE, IssueStore } from './issues/store.js';
+export type { IssueStoreOptions } from './issues/store.js';
 export { RUNSTATE_CORRUPT_CODE, RUNSTATE_IO_CODE, loadRunState, saveRunState } from './runstate.js';
 export type { NodeRunRecord, NodeStatus, RunState } from './runstate.js';
 export type { ProgressEvent, ProgressSink } from './progress.js';

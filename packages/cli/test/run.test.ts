@@ -4,7 +4,15 @@ import { readFileSync, statSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { ContentStore, CutroomError, cacheKey, finding, saveRunState } from '@cutroom/core';
+import {
+  ContentStore,
+  CutroomError,
+  IssueStore,
+  cacheKey,
+  finding,
+  makeIssueEvent,
+  saveRunState,
+} from '@cutroom/core';
 import type { RunOutcome } from '@cutroom/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -1429,5 +1437,32 @@ describe('cutroom run (P3.09)', () => {
     expect(storyRegistry.get('tighten')?.version).toBe('1');
     expect(storyRegistry.get('picks')?.version).toBe('0');
     expect(storyRegistry.get('picks')?.humanGate).toBe(true);
+  });
+
+  it('hands the executor a workspace issue sink and the preset family (P7.09)', async () => {
+    let seenPresetFamily: string | undefined;
+    const context = runContext(async (_plan, options) => {
+      seenPresetFamily = options.presetFamily;
+      // The sink the executor records through must land in the
+      // workspace issues file, so a real failed run leaves its event
+      // where `cutroom issues list` reads it.
+      await options.issueSink?.record(
+        makeIssueEvent({
+          source: 'run',
+          kind: 'crash',
+          code: 'CR-E4304',
+          text: 'Node "ingest" failed.',
+          data: { node: 'ingest' },
+        }),
+      );
+      const outcome: RunOutcome = { exitCode: 0, state: { nodes: {} }, assets: {}, findings: [] };
+      return outcome;
+    });
+    await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
+    expect(seenPresetFamily).toBe('sina/reel');
+    const events = await new IssueStore(workspaceDir).readAll();
+    expect(events).toHaveLength(1);
+    expect(events[0]?.kind).toBe('crash');
+    expect(events[0]?.data).toMatchObject({ node: 'ingest' });
   });
 });

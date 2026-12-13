@@ -267,4 +267,30 @@ export const COMMANDS: readonly CliCommand[] = [
     flags: [],
   },
   { name: 'mcp', description: 'Start the MCP server on stdio', flags: [] },
+  {
+    name: 'report',
+    description: 'Add an issue event to the workspace issues file',
+    args: '<kind> "<text>"',
+    flags: [
+      {
+        name: '--edit',
+        description: 'Edit folder this report belongs to',
+        takesValue: true,
+        valueName: '<path>',
+      },
+      {
+        name: '--at',
+        description: 'Timeline frame or time in seconds',
+        takesValue: true,
+        valueName: '<value>',
+      },
+    ],
+  },
+  { name: 'issues list', description: 'List issue groups by fingerprint', flags: [] },
+  {
+    name: 'issues show',
+    description: 'Show the events of one issue group',
+    args: '<id>',
+    flags: [],
+  },
 ];

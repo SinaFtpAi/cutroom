@@ -151,7 +151,8 @@ describe('cutroom report (P7.09)', () => {
       writeWorkspaceFixture(workspaceDirectory);
       const captured = captureCli({ cwd: workspaceDirectory });
       const exitCode = await runCli(['report', 'oops', 'Something.', '--json'], captured.io);
-      expect(exitCode).toBe(1);
+      // CR-E8001 is the usage-error code, which exits 2 (section 7).
+      expect(exitCode).toBe(2);
       const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
       expect(capturedEnvelope.findings[0]?.code).toBe('CR-E8001');
       expect(capturedEnvelope.findings[0]?.message).toContain('oops');
@@ -167,7 +168,7 @@ describe('cutroom report (P7.09)', () => {
       writeWorkspaceFixture(workspaceDirectory);
       const captured = captureCli({ cwd: workspaceDirectory });
       const exitCode = await runCli(['report', 'idea', '   ', '--json'], captured.io);
-      expect(exitCode).toBe(1);
+      expect(exitCode).toBe(2);
       const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
       expect(capturedEnvelope.findings[0]?.code).toBe('CR-E8001');
     } finally {

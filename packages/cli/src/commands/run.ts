@@ -21,6 +21,7 @@ import {
   ContentStore,
   CutroomError,
   FileLocks,
+  IssueStore,
   HEAD_TRACK_ASSET_KEY,
   NodeKindRegistry,
   cacheKey,
@@ -1314,6 +1315,20 @@ export async function runCommand(
         locks: executorLocks,
         ...(context.signal !== undefined ? { signal: context.signal } : {}),
         ...(args.noCache === true ? { noCache: true } : {}),
+        // Issue capture (task P7.09 step 4): the executor records its
+        // failure events into the workspace issues file through this
+        // sink, fingerprinted with the edit's preset family. Without
+        // a workspace the run records nothing (the edit-only folder
+        // has no issues file to append to).
+        ...(workspaceLoad.ok
+          ? {
+              issueSink: {
+                record: (event: Parameters<IssueStore['append']>[0]): Promise<void> =>
+                  new IssueStore(workspaceLoad.workspace.dir).append(event),
+              },
+              presetFamily: edit.preset,
+            }
+          : {}),
         ...(previousStateOption === undefined
           ? {}
           : { previousState: previousStateOption, preservePreviousRecords: true }),

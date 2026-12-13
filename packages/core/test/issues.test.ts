@@ -16,6 +16,7 @@ import type {
   ExecutePlanOptions,
   Finding,
   Frame,
+  IssueFingerprintInput,
   NodeContext,
   NodeKind,
   PortType,
@@ -122,21 +123,25 @@ interface ChildOutcome {
  */
 function spawnAppenderChild(workspaceRoot: string, childTag: string): Promise<ChildOutcome> {
   return new Promise<ChildOutcome>((resolvePromise, rejectPromise) => {
-    const childProcess = spawn(process.execPath, [vitestCliPath, 'run', 'test/issues-child.test.ts'], {
-      cwd: packageRoot,
-      env: {
-        ...process.env,
-        CUTROOM_ISSUES_CHILD_ROOT: workspaceRoot,
-        CUTROOM_ISSUES_CHILD_TAG: childTag,
-        // The child must not inherit the parent coverage gate: it only
-        // exercises a slice of the store, so coverage thresholds would
-        // fail it for the wrong reason.
-        COVERAGE_ENFORCE: '0',
+    const childProcess = spawn(
+      process.execPath,
+      [vitestCliPath, 'run', 'test/issues-child.test.ts'],
+      {
+        cwd: packageRoot,
+        env: {
+          ...process.env,
+          CUTROOM_ISSUES_CHILD_ROOT: workspaceRoot,
+          CUTROOM_ISSUES_CHILD_TAG: childTag,
+          // The child must not inherit the parent coverage gate: it only
+          // exercises a slice of the store, so coverage thresholds would
+          // fail it for the wrong reason.
+          COVERAGE_ENFORCE: '0',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: 60_000,
+        killSignal: 'SIGKILL',
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 60_000,
-      killSignal: 'SIGKILL',
-    });
+    );
     let stdout = '';
     let stderr = '';
     childProcess.stdout.setEncoding('utf8');
@@ -170,8 +175,12 @@ describe('normaliseIssueMessage (P7.09)', () => {
     expect(normaliseIssueMessage('missing /home/sina/reels/a.mov here')).toBe(
       'missing <path> here',
     );
-    expect(normaliseIssueMessage('missing presets/sina/reel.yaml here')).toBe('missing <path> here');
-    expect(normaliseIssueMessage('missing C:\\Users\\sina\\a.mov here')).toBe('missing <path> here');
+    expect(normaliseIssueMessage('missing presets/sina/reel.yaml here')).toBe(
+      'missing <path> here',
+    );
+    expect(normaliseIssueMessage('missing C:\\Users\\sina\\a.mov here')).toBe(
+      'missing <path> here',
+    );
   });
 
   it('replaces hashes and times', () => {
@@ -192,11 +201,18 @@ describe('normaliseIssueMessage (P7.09)', () => {
       .array(fc.constantFrom(...'0123456789abcdef'.split('')), { minLength: 64, maxLength: 64 })
       .map((chars) => chars.join(''));
     fc.assert(
-      fc.property(word, number, pathPart, hash, (verb, firstNumber, folder, blobHash, secondNumber) => {
-        const first = `${verb} after ${String(firstNumber)} frames in /home/${folder}/a-${String(secondNumber)}.mov blob ${blobHash} at 2026-12-14T10:00:00.000Z`;
-        const second = `${verb} after ${String(secondNumber + 7)} frames in /home/other/b-${String(firstNumber)}.mov blob ${'b'.repeat(64)} at 2030-01-01T01:02:03.000Z`;
-        return normaliseIssueMessage(first) === normaliseIssueMessage(second);
-      }),
+      fc.property(
+        word,
+        number,
+        pathPart,
+        hash,
+        number,
+        (verb, firstNumber, folder, blobHash, secondNumber) => {
+          const first = `${verb} after ${String(firstNumber)} frames in /home/${folder}/a-${String(secondNumber)}.mov blob ${blobHash} at 2026-12-14T10:00:00.000Z`;
+          const second = `${verb} after ${String(secondNumber + 7)} frames in /home/other/b-${String(firstNumber)}.mov blob ${'b'.repeat(64)} at 2030-01-01T01:02:03.000Z`;
+          return normaliseIssueMessage(first) === normaliseIssueMessage(second);
+        },
+      ),
       { seed: 20261214, numRuns: 200 },
     );
   });
@@ -233,7 +249,10 @@ describe('fingerprintIssue (P7.09, architecture section 16)', () => {
       presetFamily: 'sina/reel',
     };
     expect(
-      fingerprintIssue({ ...base, message: 'failed at /home/a/x.mov frame 12 blob ' + 'a'.repeat(64) }),
+      fingerprintIssue({
+        ...base,
+        message: 'failed at /home/a/x.mov frame 12 blob ' + 'a'.repeat(64),
+      }),
     ).toBe(
       fingerprintIssue({
         ...base,
@@ -259,10 +278,17 @@ describe('fingerprintIssue (P7.09, architecture section 16)', () => {
   });
 
   it('ignores absent optional fields instead of hashing nulls', () => {
+    // A caller object may carry explicit undefined optionals; the
+    // fingerprint must hash exactly as if they were absent.
+    const sparseInput: Record<string, unknown> = { message: 'Boom.' };
+    sparseInput.code = undefined;
+    sparseInput.nodeKind = undefined;
     expect(fingerprintIssue({ message: 'Boom.' })).toBe(
-      fingerprintIssue({ message: 'Boom.', code: undefined, nodeKind: undefined }),
+      fingerprintIssue(sparseInput as unknown as IssueFingerprintInput),
     );
-    expect(fingerprintIssue({ message: 'Boom.' })).not.toBe(fingerprintIssue({ message: 'Boom.' , code: 'CR-E4304' }));
+    expect(fingerprintIssue({ message: 'Boom.' })).not.toBe(
+      fingerprintIssue({ message: 'Boom.', code: 'CR-E4304' }),
+    );
   });
 });
 
@@ -409,7 +435,9 @@ describe('issueTitleSimilarity and groupIssueEvents (P7.09)', () => {
     const groups = groupIssueEvents([first, second, far]);
     const firstGroup = groups.find((group) => group.fingerprint === first.fingerprint);
     const farGroup = groups.find((group) => group.fingerprint === far.fingerprint);
-    expect(firstGroup?.nearDuplicates.map((pair) => pair.fingerprint)).toEqual([second.fingerprint]);
+    expect(firstGroup?.nearDuplicates.map((pair) => pair.fingerprint)).toEqual([
+      second.fingerprint,
+    ]);
     expect(firstGroup?.nearDuplicates[0]?.ratio).toBeGreaterThanOrEqual(0.8);
     expect(farGroup?.nearDuplicates).toEqual([]);
   });
@@ -461,13 +489,13 @@ describe('IssueStore (P7.09)', () => {
     expect(caughtError).toBeInstanceOf(CutroomError);
     if (caughtError instanceof CutroomError) {
       expect(caughtError.finding.code).toBe(ISSUES_CORRUPT_CODE);
-      expect(caughtError.finding.message).toContain('line 2');
+      expect(caughtError.finding.message).toContain('Line 2');
     }
   });
 
   it('refuses to append a schema-invalid event with CR-E4703', async () => {
     const store = new IssueStore(workspaceDirectory);
-    const invalid = { ...sampleEvent(), fingerprint: 'short' } as IssueEvent;
+    const invalid: IssueEvent = { ...sampleEvent(), fingerprint: 'short' };
     let caughtError: unknown = null;
     try {
       await store.append(invalid);
@@ -528,19 +556,19 @@ function fakeHookKind(
     outputs: { video: 'video' },
     resources: { memoryMb: 64 },
     deterministic: true,
-    execute: async (ctx: NodeContext<unknown>): Promise<Record<string, Asset>> => {
+    execute: (ctx: NodeContext<unknown>): Promise<Record<string, Asset>> => {
       for (const item of findingsToAdd) {
         ctx.findings.add({ ...item });
       }
       if (shouldThrow) {
-        throw new Error('boom');
+        return Promise.reject(new Error('boom'));
       }
       writeFileSync(join(ctx.tmpDir, 'video.bin'), `${kind}-video`, 'utf8');
       const nodeId =
         typeof ctx.params === 'object' && ctx.params !== null
           ? ((ctx.params as { nodeId?: unknown }).nodeId as string)
           : kind;
-      return {
+      return Promise.resolve({
         video: {
           key: outputAssetKey(nodeId, 'video'),
           type: 'video',
@@ -549,7 +577,7 @@ function fakeHookKind(
           bytes: 11,
           producedBy: { node: nodeId, kind, kindVersion: '1', inputs: [] },
         },
-      };
+      });
     },
   };
 }
@@ -617,9 +645,7 @@ describe('executor issue hook (P7.09)', () => {
       ],
       registry,
       {
-        externalAssets: [
-          { key: 'source-a', type: 'video', sha256: 'a'.repeat(64) },
-        ],
+        externalAssets: [{ key: 'source-a', type: 'video', sha256: 'a'.repeat(64) }],
       },
     );
     await expect(
@@ -639,7 +665,10 @@ describe('executor issue hook (P7.09)', () => {
     const store = new IssueStore(testDirectory);
     const firstCode = finding('CR-E7001', { message: 'Container check failed.' });
     const sameCodeAgain = finding('CR-E7001', { message: 'Container check failed again.' });
-    const otherCode = finding('CR-E7005', { message: 'Loudness check failed.' });
+    const otherCode = finding('CR-E7005', {
+      message: 'Loudness check failed.',
+      location: { node: 'qa-node', frame: 30 as Frame },
+    });
     const kind = fakeHookKind('qa-fake', [firstCode, sameCodeAgain, otherCode], false);
     const registry = new NodeKindRegistry([kind]);
     const plan = buildPlan(
@@ -653,9 +682,7 @@ describe('executor issue hook (P7.09)', () => {
       ],
       registry,
       {
-        externalAssets: [
-          { key: 'source-a', type: 'video', sha256: 'a'.repeat(64) },
-        ],
+        externalAssets: [{ key: 'source-a', type: 'video', sha256: 'a'.repeat(64) }],
       },
     );
     const outcome = await executePlan(plan, { ...hookOptions(store), registry });
@@ -663,6 +690,9 @@ describe('executor issue hook (P7.09)', () => {
     const events = await store.readAll();
     expect(events.map((event) => event.code).sort()).toEqual(['CR-E7001', 'CR-E7005']);
     expect(events.every((event) => event.source === 'run' && event.kind === 'wrong')).toBe(true);
+    const loudnessEvent = events.find((event) => event.code === 'CR-E7005');
+    expect(loudnessEvent?.nodeKind).toBe('qa-fake');
+    expect(loudnessEvent?.frame).toBe(30);
   });
 
   it('writes no event for a clean run, and a throwing sink never masks the outcome', async () => {
@@ -680,9 +710,7 @@ describe('executor issue hook (P7.09)', () => {
       ],
       registry,
       {
-        externalAssets: [
-          { key: 'source-a', type: 'video', sha256: 'a'.repeat(64) },
-        ],
+        externalAssets: [{ key: 'source-a', type: 'video', sha256: 'a'.repeat(64) }],
       },
     );
     const outcome = await executePlan(plan, { ...hookOptions(cleanStore), registry });
@@ -708,9 +736,7 @@ describe('executor issue hook (P7.09)', () => {
       ],
       qaRegistry,
       {
-        externalAssets: [
-          { key: 'source-a', type: 'video', sha256: 'a'.repeat(64) },
-        ],
+        externalAssets: [{ key: 'source-a', type: 'video', sha256: 'a'.repeat(64) }],
       },
     );
     const outcomeWithBadSink = await executePlan(qaPlan, {
@@ -739,9 +765,7 @@ describe('executor issue hook (P7.09)', () => {
       ],
       registry,
       {
-        externalAssets: [
-          { key: 'source-a', type: 'video', sha256: 'a'.repeat(64) },
-        ],
+        externalAssets: [{ key: 'source-a', type: 'video', sha256: 'a'.repeat(64) }],
       },
     );
     let caughtError: unknown = null;

@@ -7,11 +7,13 @@ import { CutroomError, ENVELOPE_VERSION, finding } from '@cutroom/core';
 
 import { doctorCommand } from './commands/doctor.js';
 import { initCommand } from './commands/init.js';
+import { issuesListCommand, issuesShowCommand } from './commands/issues.js';
 import { lintCommand } from './commands/lint.js';
 import { newCommand } from './commands/new.js';
 import { planCommand } from './commands/plan.js';
 import { presetExplainCommand } from './commands/preset.js';
 import { renderCommand } from './commands/render.js';
+import { reportCommand } from './commands/report.js';
 import { runCommand } from './commands/run.js';
 import { schemaCommand } from './commands/schema.js';
 import { stillsCommand } from './commands/stills.js';
@@ -194,6 +196,9 @@ function commandNameFromArgs(args: readonly string[]): string {
   const [first, second] = positional;
   if (first === 'preset' && second !== undefined) {
     return `preset ${second}`;
+  }
+  if (first === 'issues' && second !== undefined) {
+    return `issues ${second}`;
   }
   return first ?? 'cutroom';
 }
@@ -667,6 +672,57 @@ function buildProgram(io: CliIO, state: RunState): Command {
     );
   });
   program.addCommand(stillsCmd);
+
+  const reportCmd = new Command('report')
+    .description('Add an issue event to the workspace issues file')
+    .argument('<kind>', 'Report kind: slowed, wrong, missing, conflict, dead-weight, idea or crash')
+    .argument('<text>', 'What happened, in plain words')
+    .option('--edit <path>', 'Edit folder this report belongs to')
+    .option('--at <value>', 'Timeline frame (whole number) or time in seconds');
+  addGlobalOptions(reportCmd);
+  reportCmd.action(
+    async (kindArg: unknown, textArg: unknown, _options: unknown, command: Command) => {
+      const globals = mergedOptions(command);
+      recordOutcome(
+        command,
+        await reportCommand(
+          {
+            kind: typeof kindArg === 'string' ? kindArg : '',
+            text: typeof textArg === 'string' ? textArg : '',
+            ...(typeof globals.values.edit === 'string' ? { edit: globals.values.edit } : {}),
+            ...(typeof globals.values.at === 'string' ? { at: globals.values.at } : {}),
+          },
+          buildContext(io, globals),
+        ),
+      );
+    },
+  );
+  program.addCommand(reportCmd);
+
+  const issuesCmd = new Command('issues').description('Inspect recorded issue events');
+  const issuesListCmd = new Command('list').description('List issue groups by fingerprint');
+  addGlobalOptions(issuesListCmd);
+  issuesListCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(command, await issuesListCommand(buildContext(io, globals)));
+  });
+  issuesCmd.addCommand(issuesListCmd);
+  const issuesShowCmd = new Command('show')
+    .description('Show the events of one issue group')
+    .argument('<id>', 'Issue fingerprint or event id');
+  addGlobalOptions(issuesShowCmd);
+  issuesShowCmd.action(async (idArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await issuesShowCommand(
+        { id: typeof idArg === 'string' ? idArg : '' },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  issuesCmd.addCommand(issuesShowCmd);
+  program.addCommand(issuesCmd);
 
   return program;
 }
