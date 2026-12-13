@@ -116,10 +116,11 @@ describe('makeFeedbackEvent (P7.10)', () => {
   });
 
   it('rejects a note without text and a note with blank text', () => {
-    for (const text of [undefined, '   ']) {
-      expect.assertions(3);
+    expect.assertions(6);
+    const noteInputs: FeedbackEventInput[] = [{ kind: 'note' }, { kind: 'note', text: '   ' }];
+    for (const input of noteInputs) {
       try {
-        sampleEvent({ kind: 'note', text });
+        makeFeedbackEvent(input, { at: FIXED_AT });
       } catch (error) {
         expect(error).toBeInstanceOf(CutroomError);
         expect((error as CutroomError).finding.code).toBe(FEEDBACK_ARGUMENT_CODE);
@@ -129,9 +130,7 @@ describe('makeFeedbackEvent (P7.10)', () => {
   });
 
   it('rejects a range whose end is before its start and negative frames', () => {
-    expect(() => sampleEvent({ range: { startFrame: 200, endFrame: 100 } })).toThrow(
-      CutroomError,
-    );
+    expect(() => sampleEvent({ range: { startFrame: 200, endFrame: 100 } })).toThrow(CutroomError);
     expect(() => sampleEvent({ range: { startFrame: -1 } })).toThrow(CutroomError);
   });
 
@@ -146,7 +145,10 @@ describe('makeFeedbackEvent (P7.10)', () => {
   });
 
   it('accepts an approve event with no text', () => {
-    const event = sampleEvent({ kind: 'approve', text: undefined, outcome: 'approved-next' });
+    const event = makeFeedbackEvent(
+      { kind: 'approve', edit: 'reels/demo', outcome: 'approved-next' },
+      { at: FIXED_AT },
+    );
     expect(event.kind).toBe('approve');
     expect(event.outcome).toBe('approved-next');
     expect(event.text).toBeUndefined();

@@ -358,6 +358,22 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Invalid issue event',
     hint: 'Fix the named field so the event matches the issue event schema, then run the command again.',
   },
+  // Feedback store errors (E47xx, registered by P7.10).
+  'CR-E4704': {
+    severity: 'error',
+    title: 'Feedback store is corrupt',
+    hint: 'Open the feedback file at the reported line, fix or remove the unreadable line, then run the command again.',
+  },
+  'CR-E4705': {
+    severity: 'error',
+    title: 'Feedback store operation failed',
+    hint: 'Check the .cutroom folder in the workspace is writable and has enough free space, then run again.',
+  },
+  'CR-E4706': {
+    severity: 'error',
+    title: 'Invalid feedback event',
+    hint: 'Fix the named field so the event matches the feedback event schema, then run the command again.',
+  },
   // CLI and usage errors (E8xxx, registered by P1.12).
   'CR-E8001': {
     severity: 'error',

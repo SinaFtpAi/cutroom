@@ -151,6 +151,10 @@ export type {
 } from './issues/events.js';
 export { ISSUES_CORRUPT_CODE, ISSUES_IO_CODE, IssueStore } from './issues/store.js';
 export type { IssueStoreOptions } from './issues/store.js';
+export { FEEDBACK_ARGUMENT_CODE, makeFeedbackEvent } from './feedback/events.js';
+export type { FeedbackEventInput } from './feedback/events.js';
+export { FEEDBACK_CORRUPT_CODE, FEEDBACK_IO_CODE, FeedbackStore } from './feedback/store.js';
+export type { FeedbackStoreOptions } from './feedback/store.js';
 export { RUNSTATE_CORRUPT_CODE, RUNSTATE_IO_CODE, loadRunState, saveRunState } from './runstate.js';
 export type { NodeRunRecord, NodeStatus, RunState } from './runstate.js';
 export type { ProgressEvent, ProgressSink } from './progress.js';
