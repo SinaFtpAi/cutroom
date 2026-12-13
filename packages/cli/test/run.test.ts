@@ -1420,7 +1420,7 @@ describe('cutroom run (P3.09)', () => {
     });
     expect(registry.get('cut-plan')?.inputs).toEqual({ video: 'video', gate: 'words' });
     expect(registry.get('cut-reel')?.inputs).toEqual({ timeline: 'timeline' });
-    expect(registry.get('cut-reel')?.version).toBe('2');
+    expect(registry.get('cut-reel')?.version).toBe('3');
     expect(registry.get('captions')?.inputs).toEqual({ words: 'words', timeline: 'timeline' });
     expect(registry.get('export-qa')?.outputs).toEqual({ report: 'report' });
     // Kinds with no real node yet stay planned, so a reel run stops honestly.

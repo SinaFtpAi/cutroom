@@ -109,6 +109,23 @@ describe('planChoiceEdges', () => {
     expect(planned[0]?.outSeconds).toBeCloseTo(2.94, 6);
   });
 
+  it('keeps edges outside aligned words that outrun the measured decay', () => {
+    // The word tail drops under the silence floor at 2.40 s, but
+    // the aligner ends the word at 2.50 s: the offset follows the
+    // word end so the out edge never lands inside the word.
+    const planned = planChoiceEdges(
+      [{ id: 'L05', startSeconds: 2.0, endSeconds: 2.5 }],
+      [word('hello', 2.0, 2.5)],
+      [
+        { startSeconds: 0, endSeconds: 1.86 },
+        { startSeconds: 2.4, endSeconds: 6 },
+      ],
+      6,
+    );
+    expect(planned[0]?.offsetSeconds).toBeCloseTo(2.5, 6);
+    expect(planned[0]?.outSeconds).toBeCloseTo(2.54, 6);
+  });
+
   it('refuses an inverted choice range instead of planning crossing edges', () => {
     expect(() =>
       planChoiceEdges([{ id: 'L04', startSeconds: 2.5, endSeconds: 2.0 }], [], SILENCES, 6),
@@ -179,6 +196,25 @@ describe('checkEdgeSilence', () => {
     expect(violations).toContainEqual(
       expect.objectContaining({ segmentId: 'L01', side: 'in', reason: 'burst-across-join' }),
     );
+  });
+
+  it('passes a take with several sentences and no burst at the join', () => {
+    // Two spoken spans belong to the take itself (two sentences);
+    // only a burst after the last word may sit across the out join.
+    const severalSentences: EdgeSourceMeasurement = {
+      silences: [
+        { startSeconds: 0, endSeconds: 1.86 },
+        { startSeconds: 2.9, endSeconds: 3.3 },
+        { startSeconds: 4.2, endSeconds: 6 },
+      ],
+      words: [word('hello', 2.0, 2.5), word('world', 3.5, 4.0)],
+      durationSeconds: 6,
+    };
+    const violations = checkEdgeSilence(
+      [{ id: 'L01', sourcePath: 'a.wav', inSeconds: 1.8, outSeconds: 4.24 }],
+      new Map([['a.wav', severalSentences]]),
+    );
+    expect(violations).toEqual([]);
   });
 
   it('catches a verdict word sounding across the out join', () => {

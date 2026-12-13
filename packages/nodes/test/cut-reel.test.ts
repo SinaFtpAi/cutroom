@@ -573,9 +573,7 @@ describe('cut-reel measured edges and join fades (task P4.03)', () => {
         data: { segment: 'L01', side: 'in', reason: 'word-across-join', wordText: 'hello' },
       },
     });
-    const trace = (
-      failure as { finding: { data: { trace: unknown } } }
-    ).finding.data.trace;
+    const trace = (failure as { finding: { data: { trace: unknown } } }).finding.data.trace;
     expect(typeof trace).toBe('string');
     expect(String(trace).split(' ')).toHaveLength(9);
   }, 300_000);
