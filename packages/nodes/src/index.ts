@@ -129,6 +129,41 @@ export type {
   IngestSourceRecord,
   SourcesFile,
 } from './ingest.js';
+export {
+  LOUDNESS_MEMORY_MB,
+  LoudnessParamsSchema,
+  REQUIRED_LOUDNESS_TOLERANCES,
+  applyTruePeakTrim,
+  assertLoudnessOutput,
+  buildLoudnessArgs,
+  buildLoudnessMeasureArgs,
+  createLoudnessNode,
+  loudnessNode,
+} from './loudness.js';
+export type {
+  AssertLoudnessOutputOptions,
+  BuildLoudnessArgsOptions,
+  BuildLoudnessMeasureArgsOptions,
+  LoudnessParams,
+  LoudnessReport,
+} from './loudness.js';
+export {
+  MIX_MEMORY_MB,
+  MixDipParamsSchema,
+  MixEqBandParamsSchema,
+  MixParamsSchema,
+  assertMixOutput,
+  buildMixArgs,
+  createMixNode,
+  mixNode,
+} from './mix.js';
+export type {
+  AssertMixOutputOptions,
+  BuildMixArgsOptions,
+  MixDipParams,
+  MixEqBandParams,
+  MixParams,
+} from './mix.js';
 export { MUSIC_MEMORY_MB, MusicParamsSchema, createMusicNode, musicNode } from './music.js';
 export type { MusicBridgeRunner, MusicParams } from './music.js';
 export {
