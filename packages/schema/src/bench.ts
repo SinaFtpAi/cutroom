@@ -83,7 +83,11 @@ export const BenchFixtureSchema = z
   })
   .describe('One fixed bench fixture: a media slice every engine run measures against.')
   .superRefine((fixture, context) => {
-    if (fixture.kind === 'manifest' && fixture.path === undefined && fixture.manifest_file === undefined) {
+    if (
+      fixture.kind === 'manifest' &&
+      fixture.path === undefined &&
+      fixture.manifest_file === undefined
+    ) {
       context.addIssue({
         code: 'custom',
         path: ['path'],
@@ -97,10 +101,7 @@ export const BenchFixtureSchema = z
         message: 'manifest_file needs manifest_fixture to look the file up.',
       });
     }
-    if (
-      fixture.manifest_transcript_file !== undefined &&
-      fixture.manifest_fixture === undefined
-    ) {
+    if (fixture.manifest_transcript_file !== undefined && fixture.manifest_fixture === undefined) {
       context.addIssue({
         code: 'custom',
         path: ['manifest_fixture'],

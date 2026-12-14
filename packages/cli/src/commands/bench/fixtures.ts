@@ -290,8 +290,7 @@ async function resolveOneFixture(
     fixture.manifest_fixture === undefined
       ? undefined
       : await loadManifestFixtureFiles(repoRoot, options.env, fixture.manifest_fixture);
-  const mediaPathOutcome =
-    fixture.path ?? manifestFootagePath(fixture, manifestFiles);
+  const mediaPathOutcome = fixture.path ?? manifestFootagePath(fixture, manifestFiles);
   if (typeof mediaPathOutcome !== 'string') {
     return { ...base, unavailableReason: mediaPathOutcome.unavailableReason };
   }
