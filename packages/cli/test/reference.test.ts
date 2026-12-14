@@ -96,7 +96,12 @@ function fakeReferenceRunner(): {
       );
       return Promise.resolve({
         ok: true,
-        outputs: { video: videoPath, metadata: metadataPath, thumbnail: thumbnailPath, record: recordPath },
+        outputs: {
+          video: videoPath,
+          metadata: metadataPath,
+          thumbnail: thumbnailPath,
+          record: recordPath,
+        },
         findings: [],
       });
     }
@@ -182,7 +187,10 @@ describe('cutroom reference fetch', () => {
       writeWorkspaceFixture(workspaceDir);
       const { runner, calls } = fakeReferenceRunner();
       const captured = captureCli({ cwd: workspaceDir, toolRunner: runner });
-      const exitCode = await runCli(['reference', 'fetch', 'file:///etc/passwd', '--json'], captured.io);
+      const exitCode = await runCli(
+        ['reference', 'fetch', 'file:///etc/passwd', '--json'],
+        captured.io,
+      );
       expect(exitCode).toBe(2);
       expect(calls).toEqual([]);
       const envelope = parseEnvelopeJson(captured.stdoutText());
@@ -226,7 +234,7 @@ describe('cutroom reference measure', () => {
       const envelope = parseEnvelopeJson(captured.stdoutText());
       expect(envelope.command).toBe('reference measure');
       const result = resultRecord(envelope);
-      const cuts = result.cuts as Array<Record<string, unknown>>;
+      const cuts = result.cuts as Record<string, unknown>[];
       expect(cuts.map((cut) => cut.frame)).toEqual([15, 35]);
     } finally {
       removeTempDir(dir);

@@ -228,6 +228,28 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Openverse recording was not found',
     hint: 'Run cutroom sound search again and fetch an id it printed, or save the search results and pass --from.',
   },
+  // Reference study codes (E214x, registered by P7.12).
+  'CR-E2140': {
+    severity: 'error',
+    title: 'Reference fetch failed',
+    hint: 'Check the link is reachable and yt-dlp is installed with uv tool install yt-dlp, then run again.',
+  },
+  'CR-E2141': {
+    severity: 'error',
+    title: 'Reference measure failed',
+    hint: 'Check the video file and any labels file, then run cutroom reference measure again.',
+  },
+  // B-roll library codes (E215x, registered by P7.12).
+  'CR-E2150': {
+    severity: 'error',
+    title: 'B-roll index failed',
+    hint: 'Run cutroom broll index with folders that exist, then run again.',
+  },
+  'CR-E2151': {
+    severity: 'error',
+    title: 'B-roll search has nothing to search',
+    hint: 'Run cutroom broll index <folders> first, or pass --folder <dir> to this search.',
+  },
   'CR-I2110': {
     severity: 'info',
     title: 'Tool ran on the CPU',

@@ -190,10 +190,10 @@ describe('cutroom broll search', () => {
       expect(calls[0]?.params).toMatchObject({ roots: [] });
       const envelope = parseEnvelopeJson(captured.stdoutText());
       const result = resultRecord(envelope);
-      const candidates = result.candidates as Array<Record<string, unknown>>;
+      const candidates = result.candidates as Record<string, unknown>[];
       expect(candidates).toHaveLength(1);
       expect(candidates[0]?.license).toBe('owned');
-      const excluded = result.excluded as Array<Record<string, unknown>>;
+      const excluded = result.excluded as Record<string, unknown>[];
       expect(excluded[0]?.reason).toBe('missing rights record');
     } finally {
       removeTempDir(workspaceDir);

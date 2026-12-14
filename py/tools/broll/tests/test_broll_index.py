@@ -23,7 +23,7 @@ def _library(base: Path) -> tuple[Path, Path]:
             {
                 "license": "owned",
                 "allowed": True,
-                "source": "Sina archive",
+                "source": "camera archive",
                 "tags": ["keyboard", "typing", "terminal", "night"],
                 "description": "Hands typing code at night",
                 "duration": 6.5,
@@ -49,7 +49,7 @@ def _library(base: Path) -> tuple[Path, Path]:
                 "coffee_pour.mp4": {
                     "license": "owned",
                     "allowed": True,
-                    "source": "Sina archive",
+                    "source": "camera archive",
                     "tags": ["coffee", "morning", "desk"],
                     "description": "Pouring coffee at desk",
                     "duration": 5.0,

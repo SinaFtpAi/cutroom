@@ -1,10 +1,14 @@
-import { readFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 
-import { envelope } from '@cutroom/core';
+import { CutroomError, envelope, finding } from '@cutroom/core';
 import { isFourKInput } from '@cutroom/media';
 import type { Envelope, ExecutePlanOptions, Finding, Locks, Plan, RunOutcome } from '@cutroom/core';
 import type { DoctorFixRunner, DoctorProbes } from '@cutroom/media';
+import type { ZodType } from 'zod';
+
+import { findWorkspace } from './commands/preset.js';
 
 /**
  * One `sound search`/`sound fetch` bridge call as the CLI sees it: the
@@ -51,6 +55,211 @@ export interface SoundBridgeResult {
 export type SoundBridgeRunner = (options: SoundBridgeOptions) => Promise<SoundBridgeResult>;
 
 /**
+ * One generic bridge call as the CLI sees it (task P7.12): the same
+ * shape as {@link SoundBridgeOptions}, named for tools that are not
+ * sound (`reference`, `broll`) so their commands never borrow the
+ * sound runner's name.
+ */
+export type ToolBridgeOptions = SoundBridgeOptions;
+
+/** One generic bridge result as the CLI sees it; see {@link ToolBridgeOptions}. */
+export type ToolBridgeResult = SoundBridgeResult;
+
+/**
+ * The generic bridge runner the reference and broll commands call: the
+ * real runner by default, or a fake in tests so the CLI mapping runs
+ * offline.
+ */
+export type ToolBridgeRunner = (options: ToolBridgeOptions) => Promise<ToolBridgeResult>;
+
+/** Finding code for a tool run that produced no usable output. */
+const PROCESS_CODE = 'CR-E2001';
+
+/**
+ * Builds the process finding for a tool success that carried no usable
+ * output: the tool ran, so the fix belongs to the tool or its log, not
+ * to the user's words.
+ *
+ * @param message - One sentence naming what is missing.
+ * @param hint - One sentence saying what to do instead.
+ * @param data - Machine-readable details attached to the finding.
+ * @returns The finding.
+ */
+export function toolOutputFinding(
+  message: string,
+  hint: string,
+  data: Record<string, unknown>,
+): Finding {
+  return finding(PROCESS_CODE, { message, hint, data });
+}
+
+/**
+ * Runs one bridge operation in a fresh staging folder and hands back the
+ * result plus a cleanup that removes the staging folder. A thrown
+ * `CutroomError` from the runner (a crash, a timeout) becomes its
+ * finding; any other throw becomes a generic process finding, because
+ * raw exception text must not reach the envelope. Shared by the
+ * reference and broll commands (task P7.12), which otherwise stage
+ * bridge calls identically.
+ *
+ * @param context - Run context carrying the runner override and signal.
+ * @param runner - Bridge runner to call (the real one by default).
+ * @param tool - Tool directory name under `py/tools`, such as `reference`.
+ * @param operation - Bridge operation, such as `fetch` or `index`.
+ * @param params - Operation params the tool's model validates.
+ * @param inputs - Input files by port name.
+ * @param stagingPrefix - Temp folder prefix naming the calling command.
+ * @returns The bridge result with its cleanup, or the findings that stopped the call.
+ */
+export async function runStagedBridgeOperation(
+  context: CommandContext,
+  runner: ToolBridgeRunner,
+  tool: string,
+  operation: string,
+  params: Record<string, unknown>,
+  inputs: Record<string, string>,
+  stagingPrefix: string,
+): Promise<{ result: ToolBridgeResult; cleanup: () => Promise<void> } | { findings: Finding[] }> {
+  let stagingDir: string;
+  try {
+    stagingDir = await mkdtemp(join(tmpdir(), stagingPrefix));
+  } catch {
+    return {
+      findings: [
+        toolOutputFinding(
+          `Could not create a staging folder for the ${tool} ${operation} request.`,
+          'Check that the system temp folder is writable, then run again.',
+          { operation, reason: 'staging-unwritable' },
+        ),
+      ],
+    };
+  }
+  const cleanup = async (): Promise<void> => {
+    await rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
+  };
+  const outDir = join(stagingDir, 'out');
+  const tmpDir = join(stagingDir, 'tmp');
+  try {
+    await mkdir(outDir, { recursive: true });
+    await mkdir(tmpDir, { recursive: true });
+    const result = await runner({
+      tool,
+      operation,
+      params,
+      inputs,
+      outDir,
+      tmpDir,
+      ...(context.signal === undefined ? {} : { signal: context.signal }),
+    });
+    return { result, cleanup };
+  } catch (error) {
+    await cleanup();
+    if (error instanceof CutroomError) {
+      return { findings: [error.finding] };
+    }
+    return {
+      findings: [
+        toolOutputFinding(
+          `The ${tool} ${operation} operation failed to run.`,
+          `Read the ${tool} tool log for this command, fix the tool, and run again.`,
+          { operation, reason: 'runner-threw' },
+        ),
+      ],
+    };
+  }
+}
+
+/**
+ * Resolves the workspace a command stores files in, exactly as
+ * `sound fetch` does: an explicit `--workspace` wins, else the nearest
+ * workspace file at or above the working directory. Shared by the
+ * reference and broll commands (task P7.12), which both land files in
+ * the workspace.
+ *
+ * @param context - Run context (cwd, workspace, env).
+ * @returns The workspace directory, or the findings that refuse the run.
+ */
+export function resolveWorkspaceDir(
+  context: CommandContext,
+): { workspaceDir: string } | { findings: Finding[] } {
+  const explicitDir =
+    context.workspaceDir === undefined ? undefined : resolve(context.cwd, context.workspaceDir);
+  const workspaceLoad = findWorkspace(context.cwd, explicitDir, context.env);
+  if (!workspaceLoad.ok) {
+    return { findings: workspaceLoad.findings };
+  }
+  return { workspaceDir: workspaceLoad.workspace.dir };
+}
+
+/**
+ * Copies one staged file into a folder by temp sibling and rename, so an
+ * interrupted copy never leaves a partial file under its final name.
+ * Shared by the reference and broll commands (task P7.12), which both
+ * move tool outputs into the workspace.
+ *
+ * @param sourcePath - Staged file inside the tool output folder.
+ * @param destinationPath - Final file inside the workspace folder.
+ */
+export async function copyFileAtomically(
+  sourcePath: string,
+  destinationPath: string,
+): Promise<void> {
+  const tempPath = `${destinationPath}.tmp-${String(process.pid)}`;
+  try {
+    await copyFile(sourcePath, tempPath);
+    await rename(tempPath, destinationPath);
+  } finally {
+    await rm(tempPath, { force: true }).catch(() => undefined);
+  }
+}
+
+/**
+ * Reads and validates one JSON output file of a bridge operation. A
+ * missing or malformed file is a tool failure, never a user error, so
+ * the finding names the tool and its log.
+ *
+ * @param path - Absolute output file path from the bridge result.
+ * @param schema - Boundary schema the parsed JSON must satisfy.
+ * @param tool - Tool directory name for messages, such as `reference`.
+ * @param outputName - Output port name for messages, such as `report`.
+ * @returns The parsed value, or the finding that stops the command.
+ */
+export async function readBridgeJson<T>(
+  path: string,
+  schema: ZodType<T>,
+  tool: string,
+  outputName: string,
+): Promise<{ value: T } | { findings: Finding[] }> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readFile(path, 'utf8')) as unknown;
+  } catch {
+    return {
+      findings: [
+        toolOutputFinding(
+          `The ${tool} ${outputName} output could not be read.`,
+          `Read the ${tool} tool log for this command, fix the tool, and run again.`,
+          { reason: 'output-unreadable', output: outputName, path },
+        ),
+      ],
+    };
+  }
+  const validated = schema.safeParse(parsed);
+  if (!validated.success) {
+    return {
+      findings: [
+        toolOutputFinding(
+          `The ${tool} ${outputName} output is malformed.`,
+          `Read the ${tool} tool log for this command, fix the tool, and run again.`,
+          { reason: 'output-malformed', output: outputName, path },
+        ),
+      ],
+    };
+  }
+  return { value: validated.data };
+}
+
+/**
  * Everything the CLI needs from its host process, injected so tests can
  * capture output and run in a fake folder without touching the terminal.
  * `main` builds the real one from `process`; nothing else in the package
@@ -79,6 +288,8 @@ export interface CliIO {
   runExecutor?: (plan: Plan, options: ExecutePlanOptions) => Promise<RunOutcome>;
   /** Openverse bridge runner override for tests; the real runner by default. */
   soundRunner?: SoundBridgeRunner;
+  /** Generic bridge runner override for tests (reference and broll, P7.12). */
+  toolRunner?: ToolBridgeRunner;
 }
 
 /**
@@ -105,6 +316,8 @@ export interface CommandContext {
   runExecutor?: (plan: Plan, options: ExecutePlanOptions) => Promise<RunOutcome>;
   /** Openverse bridge runner override for tests; the real runner by default. */
   soundRunner?: SoundBridgeRunner;
+  /** Generic bridge runner override for tests (reference and broll, P7.12). */
+  toolRunner?: ToolBridgeRunner;
   /** Machine locks for the executor run; the run command supplies its own. */
   locks?: Locks;
   /** Stderr writer for streamed progress lines; unset outside the binary. */

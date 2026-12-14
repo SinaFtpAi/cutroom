@@ -14,6 +14,7 @@ from broll.cutroom_node import (
     index_to_request,
     search_to_request,
 )
+from pydantic import ValidationError
 from test_broll_index import _library
 
 from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest  # type: ignore[import-untyped]
@@ -96,5 +97,5 @@ def test_search_without_roots_or_index_is_a_finding(tmp_path: Path) -> None:
 
 def test_search_params_reject_an_empty_query() -> None:
     """The search query must not be empty."""
-    with pytest.raises(Exception, match="query"):  # noqa: B017 - pydantic raises ValidationError
+    with pytest.raises(ValidationError, match="query"):
         SearchParams(query="")

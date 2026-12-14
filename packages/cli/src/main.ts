@@ -11,6 +11,7 @@ import {
   blocksListCommand,
   blocksNewCommand,
 } from './commands/blocks.js';
+import { brollIndexCommand, brollSearchCommand } from './commands/broll.js';
 import { doctorCommand } from './commands/doctor.js';
 import { initCommand } from './commands/init.js';
 import { issuesListCommand, issuesShowCommand } from './commands/issues.js';
@@ -19,6 +20,7 @@ import { newCommand } from './commands/new.js';
 import { picksCommand } from './commands/picks.js';
 import { planCommand } from './commands/plan.js';
 import { presetExplainCommand } from './commands/preset.js';
+import { referenceFetchCommand, referenceMeasureCommand } from './commands/reference.js';
 import { renderCommand } from './commands/render.js';
 import { reportCommand } from './commands/report.js';
 import { runCommand } from './commands/run.js';
@@ -173,6 +175,7 @@ function buildContext(io: CliIO, globals: MergedGlobals): CommandContext {
     ...(io.signal !== undefined ? { signal: io.signal } : {}),
     ...(io.runExecutor !== undefined ? { runExecutor: io.runExecutor } : {}),
     ...(io.soundRunner !== undefined ? { soundRunner: io.soundRunner } : {}),
+    ...(io.toolRunner !== undefined ? { toolRunner: io.toolRunner } : {}),
     writeErr: io.writeErr,
     json: globals.json,
   };
@@ -203,7 +206,14 @@ function commandNameFromArgs(args: readonly string[]): string {
     }
   }
   const [first, second] = positional;
-  if ((first === 'preset' || first === 'blocks' || first === 'sound') && second !== undefined) {
+  if (
+    (first === 'preset' ||
+      first === 'blocks' ||
+      first === 'sound' ||
+      first === 'reference' ||
+      first === 'broll') &&
+    second !== undefined
+  ) {
     return `${first} ${second}`;
   }
   if (first === 'issues' && second !== undefined) {
@@ -687,7 +697,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
     .option(
       '--at <value>',
       'Time, frame, cut or anchor to capture (repeatable)',
-      collectAtValues,
+      collectValues,
       [],
     );
   addGlobalOptions(stillsCmd);
@@ -859,18 +869,135 @@ function buildProgram(io: CliIO, state: RunState): Command {
   soundCmd.addCommand(soundFetchCmd);
   program.addCommand(soundCmd);
 
+  const referenceCmd = new Command('reference').description(
+    'Fetch and measure reference videos for pacing study',
+  );
+  const referenceFetchCmd = new Command('fetch')
+    .description('Download one reference video for pacing study, outside any edit')
+    .argument('<url>', 'Absolute http or https link to the video')
+    .option('--name <stem>', 'File stem for the downloaded reference')
+    .option('--playlist', 'Allow a playlist instead of one video')
+    .option('--max-height <pixels>', 'Largest video height to download');
+  addGlobalOptions(referenceFetchCmd);
+  referenceFetchCmd.action(async (urlArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const nameValue = globals.values.name;
+    const maxHeightValue = globals.values.maxHeight;
+    recordOutcome(
+      command,
+      await referenceFetchCommand(
+        {
+          url: typeof urlArg === 'string' ? urlArg : '',
+          ...(typeof nameValue === 'string' ? { name: nameValue } : {}),
+          ...(globals.values.playlist === true ? { playlist: true } : {}),
+          ...(typeof maxHeightValue === 'string' ? { maxHeight: maxHeightValue } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  referenceCmd.addCommand(referenceFetchCmd);
+  const referenceMeasureCmd = new Command('measure')
+    .description('Measure cut timing, motion energy and audio onsets of a reference')
+    .argument('<file>', 'Video file to measure')
+    .option('--labels <file>', 'Labels file to compare measured events against')
+    .option('--crop <x,y,w,h>', 'Crop for motion measurement, as x,y,w,h')
+    .option('--scene-threshold <n>', 'Scene-change threshold for cut detection')
+    .option('--onset-db <db>', 'Audio onset threshold in decibels')
+    .option('--window <seconds>', 'Label match window in seconds')
+    .option('--previews <dir>', 'Folder to write one preview still per cut');
+  addGlobalOptions(referenceMeasureCmd);
+  referenceMeasureCmd.action(async (fileArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const labelsValue = globals.values.labels;
+    const cropValue = globals.values.crop;
+    const sceneThresholdValue = globals.values.sceneThreshold;
+    const onsetDbValue = globals.values.onsetDb;
+    const windowValue = globals.values.window;
+    const previewsValue = globals.values.previews;
+    recordOutcome(
+      command,
+      await referenceMeasureCommand(
+        {
+          file: typeof fileArg === 'string' ? fileArg : '',
+          ...(typeof labelsValue === 'string' ? { labels: labelsValue } : {}),
+          ...(typeof cropValue === 'string' ? { crop: cropValue } : {}),
+          ...(typeof sceneThresholdValue === 'string'
+            ? { sceneThreshold: sceneThresholdValue }
+            : {}),
+          ...(typeof onsetDbValue === 'string' ? { onsetDb: onsetDbValue } : {}),
+          ...(typeof windowValue === 'string' ? { windowSeconds: windowValue } : {}),
+          ...(typeof previewsValue === 'string' ? { previews: previewsValue } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  referenceCmd.addCommand(referenceMeasureCmd);
+  program.addCommand(referenceCmd);
+
+  const brollCmd = new Command('broll').description(
+    'Index and search rights-cleared B-roll folders',
+  );
+  const brollIndexCmd = new Command('index')
+    .description('Index rights-cleared B-roll folders into the workspace')
+    .argument('<folders...>', 'Folders to scan read-only');
+  addGlobalOptions(brollIndexCmd);
+  brollIndexCmd.action(async (foldersArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const folders = Array.isArray(foldersArg)
+      ? foldersArg.filter((item): item is string => typeof item === 'string')
+      : [];
+    recordOutcome(command, await brollIndexCommand({ folders }, buildContext(io, globals)));
+  });
+  brollCmd.addCommand(brollIndexCmd);
+  const brollSearchCmd = new Command('search')
+    .description('Search the B-roll library for rights-cleared candidates')
+    .argument('<query>', 'Words to search for')
+    .option(
+      '--folder <dir>',
+      'Folder to search instead of the saved index (repeatable)',
+      collectValues,
+      [],
+    )
+    .option('--top <n>', 'Most candidates to return')
+    .option('--duration <seconds>', 'Trim length wanted per candidate, in seconds');
+  addGlobalOptions(brollSearchCmd);
+  brollSearchCmd.action(async (queryArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const foldersValue = globals.values.folder;
+    const topValue = globals.values.top;
+    const durationValue = globals.values.duration;
+    recordOutcome(
+      command,
+      await brollSearchCommand(
+        {
+          query: typeof queryArg === 'string' ? queryArg : '',
+          ...(Array.isArray(foldersValue)
+            ? { folders: foldersValue.filter((item): item is string => typeof item === 'string') }
+            : {}),
+          ...(typeof topValue === 'string' ? { top: topValue } : {}),
+          ...(typeof durationValue === 'string' ? { duration: durationValue } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  brollCmd.addCommand(brollSearchCmd);
+  program.addCommand(brollCmd);
+
   return program;
 }
 
 /**
- * Commander option collector for repeatable `--at` values: each use
- * appends one value to the list gathered so far.
+ * Commander option collector for repeatable flags (`--at`, `--folder`):
+ * each use appends one value to the list gathered so far.
  *
- * @param value - One `--at` value as given.
- * @param previous - Values collected from earlier `--at` uses.
+ * @param value - One flag value as given.
+ * @param previous - Values collected from earlier uses.
  * @returns The extended list.
  */
-function collectAtValues(value: string, previous: string[]): string[] {
+function collectValues(value: string, previous: string[]): string[] {
   return [...previous, value];
 }
 

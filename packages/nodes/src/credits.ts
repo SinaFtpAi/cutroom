@@ -145,6 +145,13 @@ export type OpenverseBridgeRunner = (options: RunBridgeOptions) => Promise<Bridg
 export const runOpenverseBridge: OpenverseBridgeRunner = runBridgeNode;
 
 /**
+ * The generic bridge runner the reference and broll CLI commands call
+ * (task P7.12): the same {@link runBridgeNode} under a tool-neutral
+ * name, because those commands name their own tool folder per call.
+ */
+export const runToolBridge: OpenverseBridgeRunner = runBridgeNode;
+
+/**
  * Normalizes one licence as written in a record or a preset onto the
  * short code the checks compare: lower case, version numbers and the
  * words `licence`/`license` dropped, `CC` prefixes removed, and the

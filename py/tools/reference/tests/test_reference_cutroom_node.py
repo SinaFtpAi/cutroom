@@ -8,9 +8,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 from reference.cutroom_node import (
     FETCH_CODE,
-    MEASURE_CODE,
+    MISSING_INPUT_CODE,
     FetchParams,
     MeasureParams,
     fetch_to_request,
@@ -77,7 +78,7 @@ def test_fetch_failure_is_a_registered_finding(tmp_path: Path) -> None:
 
 def test_fetch_params_reject_a_bad_max_height() -> None:
     """The fetch height cap must be positive."""
-    with pytest.raises(Exception, match="maxHeight"):  # noqa: B017 - pydantic raises ValidationError
+    with pytest.raises(ValidationError, match="maxHeight"):
         FetchParams(url="https://example.com/v", maxHeight=0)
 
 
@@ -87,7 +88,7 @@ def test_measure_without_a_video_input_is_a_finding(tmp_path: Path) -> None:
     response = measure_to_request(MeasureParams(), request)
     assert response.outputs == {}
     assert len(response.findings) == 1
-    assert response.findings[0].code == MEASURE_CODE
+    assert response.findings[0].code == MISSING_INPUT_CODE
 
 
 @pytest.mark.skipif(
@@ -103,6 +104,8 @@ def test_measure_reports_planted_cuts_within_one_frame(tmp_path: Path) -> None:
             "-f", "lavfi", "-i", "color=c=black:s=64x64:r=25:d=0.6",
             "-f", "lavfi", "-i", "color=c=white:s=64x64:r=25:d=0.8",
             "-f", "lavfi", "-i", "color=c=red:s=64x64:r=25:d=0.6",
+            "-filter_complex", "[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]",
+            "-map", "[v]",
             "-c:v", "ffv1", "-y", str(clip),
         ],
         capture_output=True,
@@ -119,5 +122,5 @@ def test_measure_reports_planted_cuts_within_one_frame(tmp_path: Path) -> None:
 
 def test_measure_params_reject_a_short_crop() -> None:
     """A crop must hold exactly x, y, width and height."""
-    with pytest.raises(Exception, match="crop"):  # noqa: B017 - pydantic raises ValidationError
+    with pytest.raises(ValidationError, match="crop"):
         MeasureParams(crop=[8, 8, 32])
