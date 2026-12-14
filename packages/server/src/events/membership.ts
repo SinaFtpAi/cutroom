@@ -35,8 +35,8 @@ export interface ProjectMembershipProvider {
 
 /**
  * In-memory memberships for tests, dev servers and the period before
- * the projects queries exist. Grants take effect on the next subscribe
- * (a live subscription keeps the snapshot it connected with).
+ * the projects queries exist. A grant or revocation takes effect on the
+ * next membership refresh (or the next subscribe).
  */
 export class StaticProjectMemberships implements ProjectMembershipProvider {
   /** Projects by user id. */
@@ -91,7 +91,7 @@ export class StaticProjectMemberships implements ProjectMembershipProvider {
  * event with neither audience reaches admins only.
  *
  * @param viewer - The subscribed viewer.
- * @param viewerProjects - Membership snapshot taken at subscribe time.
+ * @param viewerProjects - The viewer's current project grants (re-read on a bounded interval).
  * @param stored - The stored event to test.
  * @returns True when the event may be delivered to the viewer.
  */

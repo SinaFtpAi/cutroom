@@ -1,6 +1,6 @@
 import { CutroomError, finding } from '@cutroom/core';
 
-import type { EventHub } from './hub.js';
+import type { EventHub, Subscription } from './hub.js';
 import type { EventViewer } from './membership.js';
 import type { StoredStreamEvent } from './types.js';
 
@@ -47,12 +47,12 @@ export interface SseRawResponse {
    */
   write(chunk: string): boolean;
   /**
-   * Registers the connection-close callback.
+   * Registers the connection-close or socket-error callback.
    *
-   * @param event - The close event name.
-   * @param listener - Called when the client disconnects.
+   * @param event - The event name.
+   * @param listener - Called when the client disconnects or the socket errors.
    */
-  on(event: 'close', listener: () => void): void;
+  on(event: 'close' | 'error', listener: () => void): void;
 }
 
 /**
@@ -113,17 +113,22 @@ export function formatResyncFrame(): string {
 }
 
 /**
- * Attaches one viewer to the hub over a hijacked response: sends the
- * SSE headers, writes the resync frame and replay (when resuming),
- * then every live event the viewer may receive, plus comment
- * heartbeats. The returned closer unsubscribes and stops the
- * heartbeat; it also runs automatically when the client disconnects.
+ * Attaches one viewer to the hub over a response that the caller may
+ * not have hijacked yet: subscribes first (buffering resync and replay
+ * frames), calls `onReady`, sends the SSE headers, then releases the
+ * buffered frames, live events and comment heartbeats. Subscribing
+ * before the headers means a live-only client still receives events
+ * published while memberships are read, a membership failure still
+ * reaches the caller's error envelope, and a disconnect during the read
+ * tears the stream down. The returned closer unsubscribes and stops the
+ * heartbeat; it also runs automatically when the client disconnects or
+ * the socket errors.
  *
  * @param raw - The response to write frames to.
  * @param hub - The hub to subscribe to.
- * @param viewer - The signed-in viewer (membership snapshot is taken here).
+ * @param viewer - The signed-in viewer (memberships are re-read on a bounded interval).
  * @param afterSeq - Resume cursor from `Last-Event-ID`, when sent.
- * @param options - Heartbeat interval override (tests use a short one).
+ * @param options - Heartbeat interval and the ready callback (hijack here).
  * @returns The closer function.
  */
 export async function attachEventStream(
@@ -131,24 +136,29 @@ export async function attachEventStream(
   hub: EventHub,
   viewer: EventViewer,
   afterSeq: number | undefined,
-  options: { heartbeatMs?: number } = {},
+  options: { heartbeatMs?: number; onReady?: () => void } = {},
 ): Promise<() => void> {
-  raw.writeHead(200, {
-    'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache, no-transform',
-    Connection: 'keep-alive',
-    'X-Accel-Buffering': 'no',
-  });
-  raw.flushHeaders?.();
-  let closed = false;
+  /** Live state: closed flag, subscription and heartbeat. */
+  const streamState: {
+    closed: boolean;
+    subscription: Subscription | undefined;
+    heartbeat: ReturnType<typeof setInterval> | undefined;
+  } = { closed: false, subscription: undefined, heartbeat: undefined };
+  /** Frames produced before the headers go out (resync, then replay). */
+  const held: string[] = [];
+  let streaming = false;
   /**
-   * Writes one frame; a dead socket ends the stream instead of
-   * throwing into the hub's delivery loop.
+   * Writes one frame; frames wait for the headers, and a dead socket
+   * ends the stream instead of throwing into the hub's delivery loop.
    *
    * @param frame - The framed text to write.
    */
   function writeFrame(frame: string): void {
-    if (closed) {
+    if (streamState.closed) {
+      return;
+    }
+    if (!streaming) {
+      held.push(frame);
       return;
     }
     try {
@@ -157,34 +167,64 @@ export async function attachEventStream(
       close();
     }
   }
-  const subscription = await hub.subscribe(
+  /**
+   * Ends the stream: stops the heartbeat and unsubscribes. Idempotent,
+   * because the socket close, an attach failure and the app shutdown can
+   * all call it.
+   */
+  function close(): void {
+    if (streamState.closed) {
+      return;
+    }
+    streamState.closed = true;
+    if (streamState.heartbeat !== undefined) {
+      clearInterval(streamState.heartbeat);
+      streamState.heartbeat = undefined;
+    }
+    streamState.subscription?.unsubscribe();
+  }
+  // Register before the membership await: a disconnect during the
+  // lookup must not leak the subscription or the heartbeat.
+  raw.on('close', close);
+  raw.on('error', close);
+  // Take the log position before the lookup so a live-only client
+  // replays what was published while memberships were read; a resume
+  // cursor is already that position.
+  const cursor = afterSeq ?? hub.log.latestSeq;
+  const started = await hub.subscribe(
     viewer,
     (stored) => {
       writeFrame(formatEventFrame(stored));
     },
     {
-      ...(afterSeq !== undefined ? { afterSeq } : {}),
+      afterSeq: cursor,
       onResync: (): void => {
         writeFrame(formatResyncFrame());
       },
     },
   );
-  const heartbeat = setInterval(() => {
+  streamState.subscription = started;
+  if (streamState.closed) {
+    started.unsubscribe();
+    return close;
+  }
+  // Hijack only now that the subscription is live, so a membership
+  // failure above still reaches the normal envelope error path.
+  options.onReady?.();
+  raw.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  raw.flushHeaders?.();
+  streaming = true;
+  for (const frame of held.splice(0)) {
+    writeFrame(frame);
+  }
+  streamState.heartbeat = setInterval(() => {
     writeFrame(': heartbeat\n\n');
   }, options.heartbeatMs ?? SSE_HEARTBEAT_MS);
-  heartbeat.unref();
-  /**
-   * Ends the stream: stops the heartbeat and unsubscribes. Idempotent,
-   * because the socket close and the app shutdown can both call it.
-   */
-  function close(): void {
-    if (closed) {
-      return;
-    }
-    closed = true;
-    clearInterval(heartbeat);
-    subscription.unsubscribe();
-  }
-  raw.on('close', close);
+  streamState.heartbeat.unref();
   return close;
 }

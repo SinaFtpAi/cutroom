@@ -18,20 +18,31 @@ import type {
  * second per client per job (section 12); every other event is
  * delivered at once, in log order.
  *
- * Two server processes fan out through one shared log: either the
- * polling fallback (each hub re-reads the log after its cursor every
- * {@link EVENT_POLL_INTERVAL_MS}) or `LISTEN/NOTIFY` over one direct
- * connection (D-34), where the notify is only a wake-up hint and the
- * hub still catches up by reading the log. The `pg` client belongs to
- * `@cutroom/db`; this hub takes the structural {@link ListenClient} so
- * the server package needs no database driver of its own.
+ * The log is an in-process {@link BoundedEventLog}. One hub, or two app
+ * instances in the same OS process that share that object, deliver each
+ * other's events. A JavaScript object is not shared between OS
+ * processes: polling reads only this process's log, and a
+ * `LISTEN/NOTIFY` wake-up from another process still finds nothing new
+ * here. Cross-process fanout needs the database-backed `event_log`
+ * table (D-34); this hub already carries the poll and notify plumbing,
+ * and `createServerApp` starts `connectFanout` on its ready hook, so a
+ * database log can take this log's place without touching delivery.
+ * The `pg` client belongs to `@cutroom/db`; this hub takes the
+ * structural {@link ListenClient} so the server package needs no
+ * database driver of its own.
  */
 
 /** How often a coalesced job update may reach one client (4 a second). */
 export const PROGRESS_COALESCE_WINDOW_MS = 250;
 
-/** Default polling fallback interval for the shared log (D-34). */
+/** Default polling interval for the log (D-34); in-process for now. */
 export const EVENT_POLL_INTERVAL_MS = 1000;
+
+/**
+ * How often one subscription re-reads its project memberships, so a
+ * revoked grant stops the stream without waiting for a reconnect.
+ */
+export const MEMBERSHIP_REFRESH_INTERVAL_MS = 60_000;
 
 /** Postgres channel the hub notifies on, one direct connection per process. */
 export const NOTIFY_CHANNEL = 'cutroom_events';
@@ -71,11 +82,16 @@ export interface EventHubOptions {
   /** Coalescing window per client per job. Default {@link PROGRESS_COALESCE_WINDOW_MS}. */
   progressWindowMs?: number;
   /**
-   * Polling fallback interval in milliseconds; 0 (or unset here, where
-   * the app passes its default) disables polling. Unset means no
-   * polling for a directly constructed hub.
+   * Polling interval in milliseconds; 0 (or unset here, where the app
+   * passes its default) disables polling. Unset means no polling for a
+   * directly constructed hub.
    */
   pollIntervalMs?: number;
+  /**
+   * Membership re-read interval in milliseconds; 0 disables the
+   * refresh. Default {@link MEMBERSHIP_REFRESH_INTERVAL_MS}.
+   */
+  membershipRefreshMs?: number;
   /** Direct-connection client for `LISTEN/NOTIFY` fanout, when available. */
   listenClient?: ListenClient;
 }
@@ -123,14 +139,20 @@ interface CoalesceState {
 }
 
 /**
- * One subscribed client: its viewer, its membership snapshot (taken at
- * subscribe time; reconnecting refreshes it) and its coalescing state.
+ * One subscribed client: its viewer, its current membership set (read at
+ * subscribe time and refreshed on a bounded interval) and its
+ * coalescing state.
  */
 interface Subscriber {
   viewer: EventViewer;
+  /** Grants used for filtering; replaced by each successful refresh. */
   projects: ReadonlySet<string>;
   listener: StreamListener;
   coalesce: Map<string, CoalesceState>;
+  /** Timer that re-reads memberships, or null for admins and when refresh is off. */
+  refreshTimer: ReturnType<typeof setInterval> | null;
+  /** True while a refresh read is in flight, so ticks never overlap. */
+  refreshing: boolean;
 }
 
 /**
@@ -180,6 +202,9 @@ export class EventHub {
   /** Coalescing window in milliseconds. */
   readonly #progressWindowMs: number;
 
+  /** Membership refresh interval in milliseconds; 0 disables it. */
+  readonly #membershipRefreshMs: number;
+
   /** Optional direct-connection client for LISTEN/NOTIFY fanout. */
   readonly #listenClient: ListenClient | undefined;
 
@@ -200,6 +225,7 @@ export class EventHub {
     this.#memberships = options.memberships;
     this.#now = options.now ?? ((): number => Date.now());
     this.#progressWindowMs = options.progressWindowMs ?? PROGRESS_COALESCE_WINDOW_MS;
+    this.#membershipRefreshMs = options.membershipRefreshMs ?? MEMBERSHIP_REFRESH_INTERVAL_MS;
     this.#listenClient = options.listenClient;
     // A hub over a pre-filled shared log starts at its newest entry:
     // replay is a subscribe-time read, polling is for what lands after.
@@ -300,11 +326,13 @@ export class EventHub {
   }
 
   /**
-   * Subscribes one viewer: snapshots their memberships, replays the
+   * Subscribes one viewer: reads their memberships, replays the
    * retained events after `afterSeq` that may reach them (in order,
    * uncoalesced, so resume is complete), then delivers live events.
    * Registration and replay happen with no await between them, so no
-   * live event can slip between the replay and the stream.
+   * live event can slip between the replay and the stream. The
+   * membership set is re-read on a bounded interval, so a revoked grant
+   * stops delivery without a reconnect.
    *
    * @param viewer - The subscribing viewer.
    * @param listener - Receiver for every delivered event.
@@ -324,8 +352,19 @@ export class EventHub {
       projects,
       listener,
       coalesce: new Map(),
+      refreshTimer: null,
+      refreshing: false,
     };
     this.#subscribers.add(subscriber);
+    if (!viewer.isAdmin && this.#membershipRefreshMs > 0) {
+      const timer = setInterval(() => {
+        void this.#refreshMemberships(subscriber);
+      }, this.#membershipRefreshMs);
+      // A subscription must not keep a test process or a closing server
+      // alive; unsubscribe and close() clear it deterministically.
+      timer.unref();
+      subscriber.refreshTimer = timer;
+    }
     let resync = false;
     let replayed = 0;
     if (options.afterSeq !== undefined) {
@@ -353,9 +392,9 @@ export class EventHub {
   /**
    * Starts `LISTEN/NOTIFY` fanout on the configured direct connection:
    * registers the wake-up listener and issues `LISTEN`. Without a
-   * listen client this is a no-op (polling, when on, still fans out).
-   * Callers that construct the hub themselves call this once at
-   * startup; `cutroom serve` wiring passes its client the same way.
+   * listen client this is a no-op (polling, when on, still runs).
+   * `createServerApp` calls this once from its ready hook, so `listen`
+   * and `ready` fail when the connection cannot subscribe.
    *
    * @returns Resolves when the listener is registered and LISTEN is sent.
    */
@@ -372,7 +411,8 @@ export class EventHub {
 
   /**
    * Stops polling, drops every subscription (clearing held coalesced
-   * timers) and removes the notify listener. Idempotent.
+   * timers and membership refreshes) and removes the notify listener.
+   * Idempotent.
    */
   close(): void {
     if (this.#pollTimer !== null) {
@@ -381,6 +421,7 @@ export class EventHub {
     }
     for (const subscriber of this.#subscribers) {
       this.#clearCoalesceTimers(subscriber);
+      this.#clearRefreshTimer(subscriber);
     }
     this.#subscribers.clear();
     this.#listenClient?.setNotificationListener(null);
@@ -497,13 +538,54 @@ export class EventHub {
   }
 
   /**
-   * Removes one subscriber and clears its held coalescing timers.
+   * Re-reads one subscriber's memberships and replaces the filter set,
+   * so a revoked grant stops delivery on the next project event.
+   * Ticks never overlap; a read that lands after unsubscribe is
+   * ignored. A failed read keeps the last known grants and retries on
+   * the next tick, so a transient database error does not disconnect
+   * live viewers.
+   *
+   * @param subscriber - The subscriber to refresh.
+   */
+  async #refreshMemberships(subscriber: Subscriber): Promise<void> {
+    if (subscriber.refreshing) {
+      return;
+    }
+    subscriber.refreshing = true;
+    try {
+      const projects = await this.#memberships.projectsOf(subscriber.viewer.userId);
+      if (this.#subscribers.has(subscriber)) {
+        subscriber.projects = projects;
+      }
+    } catch {
+      // Keep the last known grants; the next tick retries.
+    } finally {
+      subscriber.refreshing = false;
+    }
+  }
+
+  /**
+   * Removes one subscriber and clears its held coalescing timers and
+   * membership refresh.
    *
    * @param subscriber - The subscriber to remove.
    */
   #remove(subscriber: Subscriber): void {
     this.#clearCoalesceTimers(subscriber);
+    this.#clearRefreshTimer(subscriber);
     this.#subscribers.delete(subscriber);
+  }
+
+  /**
+   * Clears the membership refresh timer of one subscriber.
+   *
+   * @param subscriber - The subscriber whose timer is cleared.
+   */
+  #clearRefreshTimer(subscriber: Subscriber): void {
+    if (subscriber.refreshTimer !== null) {
+      clearInterval(subscriber.refreshTimer);
+      subscriber.refreshTimer = null;
+    }
   }
 
   /**

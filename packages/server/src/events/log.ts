@@ -10,10 +10,12 @@ import type { StoredStreamEvent, StreamEventInput } from './types.js';
  * disconnect reports a gap and the client resyncs from fresh state
  * instead of replaying a partial history.
  *
- * Only this package's in-memory log exists until the database-backed
- * `event_log` table lands with the P9.02 queries; the hub depends on
- * this class's append/read shape, and two server processes share one
- * log through the shared database (polling) or `LISTEN/NOTIFY`.
+ * This log lives in one OS process's memory. Two app instances in that
+ * process can share the same object, but another process cannot read
+ * it, so polling and `LISTEN/NOTIFY` fan out nothing across processes
+ * until a database-backed `event_log` reader (D-34) takes this class's
+ * append/read shape. The hub depends on that shape, not on where the
+ * entries live.
  */
 
 /** Maximum entries the bounded log retains; older entries are pruned. */

@@ -7,11 +7,19 @@ import {
   InMemoryNotificationStore,
   NotificationService,
   StaticProjectMemberships,
+  attachEventStream,
   formatEventFrame,
   formatResyncFrame,
   parseLastEventId,
 } from '../src/index.js';
-import type { ListenClient, StationEvent, StoredStreamEvent, StreamEvent } from '../src/index.js';
+import type {
+  ListenClient,
+  ProjectMembershipProvider,
+  SseRawResponse,
+  StationEvent,
+  StoredStreamEvent,
+  StreamEvent,
+} from '../src/index.js';
 
 /** Project ids the fixtures route events to. */
 const PROJECT_A = 'project-a';
@@ -82,6 +90,63 @@ async function waitFor(predicate: () => boolean, label: string): Promise<void> {
     },
     { timeout: 2000, interval: 10 },
   );
+}
+
+/**
+ * A fake SSE response for the attach-ordering tests: records the order of
+ * headers and frames, and lets a test fire the socket close.
+ */
+class FakeSseResponse implements SseRawResponse {
+  /** Actions in order: `headers` once, then each frame text. */
+  readonly order: string[] = [];
+
+  /** Frame text written after the headers. */
+  readonly frames: string[] = [];
+
+  /** Status passed to `writeHead`, unset until headers are sent. */
+  status: number | undefined;
+
+  /** Close and error listeners the writer registered. */
+  readonly listeners: (() => void)[] = [];
+
+  /**
+   * Records the headers action.
+   *
+   * @param statusCode - HTTP status code.
+   */
+  writeHead(statusCode: number): void {
+    this.status = statusCode;
+    this.order.push('headers');
+  }
+
+  /**
+   * Records one frame.
+   *
+   * @param chunk - The frame text.
+   * @returns Always true (the fake never blocks).
+   */
+  write(chunk: string): boolean {
+    this.frames.push(chunk);
+    this.order.push(chunk);
+    return true;
+  }
+
+  /**
+   * Records one close or error listener.
+   *
+   * @param _event - Event name.
+   * @param listener - Called when the fake socket closes.
+   */
+  on(_event: 'close' | 'error', listener: () => void): void {
+    this.listeners.push(listener);
+  }
+
+  /** Fires every registered close/error listener, as a disconnect does. */
+  emitClose(): void {
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
 }
 
 describe('BoundedEventLog', () => {
@@ -266,6 +331,115 @@ describe('EventHub filtering and resume', () => {
     expect(hub.subscriberCount).toBe(0);
     hub.close();
   });
+
+  it('stops delivering project events after a refresh revokes the membership', async () => {
+    const grants = new Map<string, string[]>([['alice-id', [PROJECT_A]]]);
+    let reads = 0;
+    const memberships: ProjectMembershipProvider = {
+      projectsOf: (userId: string): Promise<ReadonlySet<string>> => {
+        reads += 1;
+        return Promise.resolve(new Set(grants.get(userId) ?? []));
+      },
+    };
+    const hub = new EventHub({ memberships, membershipRefreshMs: 10 });
+    const alice = await collect(hub, 'alice-id');
+    await hub.publishStation(PROJECT_A, {
+      type: 'station.changed',
+      edit: EDIT_ID,
+      event: stationEventFixture(),
+    });
+    await waitFor(() => alice.events.length === 1, 'granted delivery before the revocation');
+    grants.delete('alice-id');
+    await waitFor(() => reads >= 2, 'membership refresh');
+    // Let the refreshed snapshot land before publishing again.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await hub.publishStation(PROJECT_A, {
+      type: 'station.changed',
+      edit: EDIT_ID,
+      event: stationEventFixture(),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(alice.events).toHaveLength(1);
+    alice.unsubscribe();
+    hub.close();
+  });
+});
+
+describe('SSE attach ordering', () => {
+  it('replays an event published while the membership lookup is in flight', async () => {
+    let releaseMembership = (): void => undefined;
+    const membershipRead = new Promise<void>((resolve) => {
+      releaseMembership = resolve;
+    });
+    let reads = 0;
+    const memberships: ProjectMembershipProvider = {
+      projectsOf: (): Promise<ReadonlySet<string>> => {
+        reads += 1;
+        return membershipRead.then(() => new Set([PROJECT_A]));
+      },
+    };
+    const hub = new EventHub({ memberships, membershipRefreshMs: 0 });
+    const raw = new FakeSseResponse();
+    const attaching = attachEventStream(
+      raw,
+      hub,
+      { userId: 'alice-id', isAdmin: false },
+      undefined,
+    );
+    await waitFor(() => reads === 1, 'membership lookup started');
+    await hub.publishStation(PROJECT_A, {
+      type: 'station.changed',
+      edit: EDIT_ID,
+      event: stationEventFixture(),
+    });
+    releaseMembership();
+    await attaching;
+    expect(raw.status).toBe(200);
+    expect(raw.order[0]).toBe('headers');
+    expect(raw.frames.join('')).toContain('event: station.changed');
+    expect(hub.subscriberCount).toBe(1);
+    hub.close();
+  });
+
+  it('drops the subscription when the client disconnects during the lookup', async () => {
+    let releaseMembership = (): void => undefined;
+    const membershipRead = new Promise<void>((resolve) => {
+      releaseMembership = resolve;
+    });
+    const memberships: ProjectMembershipProvider = {
+      projectsOf: (): Promise<ReadonlySet<string>> =>
+        membershipRead.then(() => new Set([PROJECT_A])),
+    };
+    const hub = new EventHub({ memberships, membershipRefreshMs: 0 });
+    const raw = new FakeSseResponse();
+    const attaching = attachEventStream(
+      raw,
+      hub,
+      { userId: 'alice-id', isAdmin: false },
+      undefined,
+    );
+    await waitFor(() => raw.listeners.length === 2, 'close and error listeners attached');
+    raw.emitClose();
+    releaseMembership();
+    await attaching;
+    expect(hub.subscriberCount).toBe(0);
+    expect(raw.status).toBeUndefined();
+  });
+
+  it('rejects before any headers when the membership read fails', async () => {
+    const memberships: ProjectMembershipProvider = {
+      projectsOf: (): Promise<ReadonlySet<string>> =>
+        Promise.reject(new Error('membership store unavailable')),
+    };
+    const hub = new EventHub({ memberships, membershipRefreshMs: 0 });
+    const raw = new FakeSseResponse();
+    await expect(
+      attachEventStream(raw, hub, { userId: 'alice-id', isAdmin: false }, undefined),
+    ).rejects.toThrow('membership store unavailable');
+    expect(raw.status).toBeUndefined();
+    expect(raw.frames).toEqual([]);
+    hub.close();
+  });
 });
 
 describe('EventHub progress coalescing and job events', () => {
@@ -400,8 +574,8 @@ describe('EventHub progress coalescing and job events', () => {
   });
 });
 
-describe('cross-process fanout', () => {
-  it('delivers through 1 s-style polling when two hubs share one log', async () => {
+describe('fanout across app instances over one shared log', () => {
+  it('delivers through 1 s-style polling when two hubs share one in-process log', async () => {
     const memberships = new StaticProjectMemberships({ 'alice-id': [PROJECT_A] });
     const log = new BoundedEventLog(100);
     const hubA = new EventHub({ memberships, log });
@@ -418,7 +592,7 @@ describe('cross-process fanout', () => {
     hubB.close();
   });
 
-  it('fans out over LISTEN/NOTIFY without duplicating the sender copy', async () => {
+  it('fans out over LISTEN/NOTIFY between two hubs sharing one in-process log', async () => {
     const memberships = new StaticProjectMemberships({ 'alice-id': [PROJECT_A] });
     const log = new BoundedEventLog(100);
     const listeners = new Set<(payload: string) => void>();

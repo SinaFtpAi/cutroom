@@ -53,7 +53,7 @@ export interface ServerAppOptions {
   loginWindowSeconds?: number;
   /** Clock, injectable so expiry tests stay fast. */
   now?: () => Date;
-  /** Shared bounded event log; two processes pass the same log (the database stand-in). */
+  /** Shared bounded event log; app instances in one OS process share the object (not across processes). */
   eventLog?: BoundedEventLog;
   /** Project memberships filtering the event stream; empty when unset. */
   memberships?: ProjectMembershipProvider;
@@ -78,6 +78,12 @@ export type ServerApp = FastifyInstance & {
   eventHub: EventHub;
   /** Notification service streaming to recipients (P9.08). */
   notifications: NotificationService;
+  /**
+   * Resolves when `LISTEN/NOTIFY` is connected (at once without a
+   * listen client). `ready` and `listen` await it, so a failed LISTEN
+   * refuses to serve rather than running with dead inbound fanout.
+   */
+  fanoutReady: Promise<void>;
 };
 
 /**
@@ -226,6 +232,17 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   );
   app.eventHub = eventHub;
   app.notifications = notifications;
+  // Start the one direct connection at app startup. The ready hook
+  // awaits the same promise, so a failed LISTEN rejects listen()/ready()
+  // instead of serving with an open publisher and no inbound fanout.
+  const fanoutReady = eventHub.connectFanout();
+  // Nothing may await this before listen(); keep a rejection from
+  // becoming an unhandled one before the ready hook observes it.
+  void fanoutReady.catch(() => undefined);
+  app.fanoutReady = fanoutReady;
+  app.addHook('onReady', async () => {
+    await fanoutReady;
+  });
   app.addHook('onClose', () => {
     eventHub.close();
   });
@@ -449,12 +466,18 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
         }
         throw error;
       }
-      reply.hijack();
       await attachEventStream(
         reply.raw,
         eventHub,
         { userId: session.user.id, isAdmin: session.user.isAdmin },
         afterSeq,
+        {
+          // Hijack only after the subscription is live; a membership
+          // failure before that still gets the JSON error envelope.
+          onReady: (): void => {
+            reply.hijack();
+          },
+        },
       );
       return reply;
     }

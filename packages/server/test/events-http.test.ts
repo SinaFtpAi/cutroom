@@ -5,10 +5,11 @@ import {
   BoundedEventLog,
   InMemoryAccountStore,
   InMemoryNotificationStore,
+  NOTIFY_CHANNEL,
   StaticProjectMemberships,
   createServerApp,
 } from '../src/index.js';
-import type { ServerApp, StationEvent } from '../src/index.js';
+import type { ListenClient, ServerApp, StationEvent } from '../src/index.js';
 
 /** Password every seeded account shares in these tests. */
 const SEED_PASSWORD = 'correct horse battery';
@@ -48,7 +49,9 @@ function stationEventFixture(): StationEvent {
 /**
  * Starts one serving instance on an ephemeral port.
  *
- * @param options - App options (shared store/log make two processes).
+ * @param options - App options (a shared store/log makes two app
+ *   instances in this one OS process; the log object itself is not
+ *   shared across processes).
  * @returns The app and its base URL.
  */
 async function startServer(
@@ -226,7 +229,7 @@ describe('GET /api/events', () => {
     expect(client.buffer).toMatch(/id: \d+\n/);
   });
 
-  it('resumes after reconnect and delivers across two server processes', async () => {
+  it('resumes after reconnect and delivers across two app instances over one shared log', async () => {
     const store = new InMemoryAccountStore();
     const log = new BoundedEventLog(100);
     const memberships = new StaticProjectMemberships(new Map());
@@ -302,5 +305,56 @@ describe('GET /api/events', () => {
       expect(id).toBeGreaterThan(Number(cursor));
     }
     expect(resumed.buffer).not.toContain('stream.resync');
+  });
+
+  it('starts LISTEN/NOTIFY on the supplied client when the app becomes ready', async () => {
+    const statements: string[] = [];
+    let listener: ((payload: string) => void) | null = null;
+    const client: ListenClient = {
+      query: (sql: string): Promise<unknown> => {
+        statements.push(sql);
+        return Promise.resolve();
+      },
+      setNotificationListener: (next): void => {
+        listener = next;
+      },
+    };
+    await startServer({
+      store: new InMemoryAccountStore(),
+      listenClient: client,
+      pollIntervalMs: 0,
+    });
+    expect(statements).toContain(`LISTEN ${NOTIFY_CHANNEL}`);
+    expect(listener).not.toBeNull();
+  });
+
+  it('refuses to become ready when the supplied LISTEN fails', async () => {
+    const app = createServerApp({
+      store: new InMemoryAccountStore(),
+      listenClient: {
+        query: (): Promise<unknown> => Promise.reject(new Error('LISTEN refused')),
+        setNotificationListener: (): void => undefined,
+      },
+      pollIntervalMs: 0,
+    });
+    await expect(app.ready()).rejects.toThrow('LISTEN refused');
+    // Fastify rethrows the ready error from close; the test already saw it.
+    await app.close().catch(() => undefined);
+  });
+
+  it('answers a membership read failure with an envelope, not a hijacked empty stream', async () => {
+    const store = new InMemoryAccountStore();
+    const memberships = {
+      projectsOf: (): Promise<ReadonlySet<string>> =>
+        Promise.reject(new Error('membership store unavailable')),
+    };
+    const { baseUrl } = await startServer({ store, memberships, pollIntervalMs: 0 });
+    await seedAccount(store, 'alice');
+    const response = await fetch(`${baseUrl}/api/events`, {
+      headers: { cookie: await login(baseUrl, 'alice') },
+    });
+    expect(response.status).toBe(500);
+    const body = (await response.json()) as { findings: { code: string }[] };
+    expect(body.findings[0]?.code).toBe('CR-E0003');
   });
 });
