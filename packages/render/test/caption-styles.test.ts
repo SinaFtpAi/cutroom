@@ -298,10 +298,10 @@ function wordsOfLine(text: string): string[] {
 /**
  * Builds the batch project for one style and captures one still per
  * valid corpus line in a single snapshot run. The shipped block files
- * are copied to a scratch project; a `getVariables()` stub installed
- * before the block script serves the concatenated `words_json` (each
- * clip word timed inside its one-second clip, so the middle word is
- * active at the capture instant), and the demo line between the
+ * are copied to a scratch project; the host mount serves the
+ * concatenated `words_json` through native `data-variable-values`
+ * (each clip word timed inside its one-second clip, so the middle
+ * word is active at the capture instant), and the demo line between the
  * caption-clips markers is replaced by one clip per corpus line built
  * with `captionLineToHtml`, the `dom.ts` Persian runs. The block is
  * mounted as a sub-composition, the same way the P5.04 composition
@@ -350,8 +350,7 @@ function captureStyleStills(
               {
                 start: goldenCase.normalized.indexOf(goldenCase.highlight),
                 end:
-                  goldenCase.normalized.indexOf(goldenCase.highlight) +
-                  goldenCase.highlight.length,
+                  goldenCase.normalized.indexOf(goldenCase.highlight) + goldenCase.highlight.length,
                 ...(goldenCase.highlightTone === undefined
                   ? {}
                   : { tone: goldenCase.highlightTone }),
@@ -384,33 +383,24 @@ function captureStyleStills(
     'data-duration="2"',
     `data-duration="${String(cases.length)}"`,
   );
-  const mainClose = batchBlock.indexOf('</main>');
-  if (mainClose < 0) {
-    throw new Error(`blocks/captions/${slug}/index.html has no </main> for the variables script.`);
-  }
-  // Encode `<` so the JSON can never terminate the script element. The
-  // stub stands in for the host mount: in a mounted render,
-  // HyperFrames itself answers getVariables() from data-variable-values.
-  const varsScript =
-    `<script>window.__hyperframes = Object.assign(window.__hyperframes || {}, { ` +
-    `getVariables: () => ({ lines_html: '', words_json: ` +
-    `${JSON.stringify(JSON.stringify(wordsJson)).replaceAll('<', String.raw`\u003c`)} }) });</script>\n`;
-  const withVars =
-    batchBlock.slice(0, mainClose + '</main>'.length) +
-    varsScript +
-    batchBlock.slice(mainClose + '</main>'.length);
 
   const projectDir = join(scratchRoot, `${slug}-project`);
   const projectBlockDir = join(projectDir, 'blocks', 'captions', slug);
   mkdirSync(projectBlockDir, { recursive: true });
   symlinkSync(join(blockDir, 'assets'), join(projectBlockDir, 'assets'), 'dir');
-  writeFileSync(join(projectBlockDir, 'index.html'), withVars);
+  writeFileSync(join(projectBlockDir, 'index.html'), batchBlock);
   copyFileSync(join(blockDir, 'style.css'), join(projectBlockDir, 'style.css'));
+  // Word timings reach the block through the host mount's native
+  // data-variable-values, exactly as the composition generator mounts a
+  // cue (task P5.14); HyperFrames answers getVariables() from it. The
+  // attribute is single-quoted and the JSON holds no single quote.
+  const variableValues = JSON.stringify({ words_json: JSON.stringify(wordsJson) });
   const rootHtml =
     '<!doctype html>\n<html lang="fa">\n<head><meta charset="UTF-8" /></head>\n<body>\n' +
     `<div id="golden-root" data-composition-id="golden-root" data-start="0" data-duration="${String(cases.length)}" data-width="1080" data-height="1920" data-no-timeline>\n` +
     `<div id="captions-host" class="clip" data-start="0" data-duration="${String(cases.length)}" data-track-index="0" ` +
-    `data-composition-id="${compositionId}" data-composition-src="blocks/captions/${slug}/index.html"></div>\n` +
+    `data-composition-id="${compositionId}" data-composition-src="blocks/captions/${slug}/index.html" ` +
+    `data-variable-values='${variableValues}'></div>\n` +
     '</div>\n</body>\n</html>\n';
   writeFileSync(join(projectDir, 'index.html'), rootHtml);
 
@@ -490,9 +480,7 @@ const scratchHolder: { root: string | undefined } = { root: undefined };
  * @param cases - Valid corpus cases in order.
  * @returns Rendered stills keyed by `${slug}/${caseId}`.
  */
-function captureAllStyleStills(
-  cases: readonly GoldenCase[],
-): Map<string, Map<string, string>> {
+function captureAllStyleStills(cases: readonly GoldenCase[]): Map<string, Map<string, string>> {
   scratchHolder.root = mkdtempSync(join(tmpdir(), 'cutroom-caption-styles-'));
   const all = new Map<string, Map<string, string>>();
   for (const style of CAPTION_STYLES) {
@@ -598,21 +586,15 @@ describe('caption style blocks (P5.05)', () => {
       expect(styleCss, style.slug).toContain("url('assets/fonts/Vazirmatn-ExtraBold.ttf')");
       expect(styleCss, style.slug).not.toContain("url('/assets/");
       for (const tone of HIGHLIGHT_TONE_VARS) {
-        expect(styleCss, `${style.slug}:${tone.tone}`).toContain(
-          `[data-tone='${tone.tone}']`,
-        );
+        expect(styleCss, `${style.slug}:${tone.tone}`).toContain(`[data-tone='${tone.tone}']`);
         expect(styleCss, `${style.slug}:${tone.id}`).toContain(
           `var(--${tone.id}, ${tone.defaultColor})`,
         );
       }
       // The block carries the pinned font copy, block-relative, with its
       // licence, so goldens are never made with a fallback font.
-      const fontBytes = readFileSync(
-        join(blockDir, 'assets', 'fonts', 'Vazirmatn-ExtraBold.ttf'),
-      );
-      expect(createHash('sha256').update(fontBytes).digest('hex'), style.slug).toBe(
-        pinned?.sha256,
-      );
+      const fontBytes = readFileSync(join(blockDir, 'assets', 'fonts', 'Vazirmatn-ExtraBold.ttf'));
+      expect(createHash('sha256').update(fontBytes).digest('hex'), style.slug).toBe(pinned?.sha256);
       expect(existsSync(join(blockDir, 'assets', 'fonts', 'OFL.txt')), style.slug).toBe(true);
     }
   });

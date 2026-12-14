@@ -1,0 +1,116 @@
+/*
+ * Karaoke box caption style (task P5.05, preset captions.style: karaoke-box).
+ *
+ * A dark rounded box holds the whole group while the spoken word fills with the brand tone and inverts to dark ink, karaoke style. Upcoming words dim so the eye lands on the filled word; highlight tones still colour their phrases until their word is spoken.
+ */
+
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('assets/fonts/Vazirmatn-ExtraBold.ttf') format('truetype');
+  font-weight: 800;
+  font-style: normal;
+  font-display: block;
+}
+
+html,
+body {
+  width: 1080px;
+  height: 1920px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+body {
+  font-family: 'Vazirmatn', sans-serif;
+}
+
+#caption-root {
+  position: absolute;
+  inset: 0;
+  width: 1080px;
+  height: 1920px;
+  overflow: hidden;
+  direction: rtl;
+}
+
+#caption-lines,
+.caption-lines {
+  position: absolute;
+  right: 72px;
+  bottom: 300px;
+  left: 72px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  direction: rtl;
+}
+
+.caption-line bdi {
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  white-space: nowrap;
+}
+
+.caption-highlight {
+  font-weight: inherit;
+}
+
+.caption-line {
+  display: block;
+  max-width: 936px;
+  padding: 26px 44px 32px;
+  border-radius: 28px;
+  background: rgba(9, 12, 17, 0.88);
+  color: #fbf7ee;
+  font-family: 'Vazirmatn', sans-serif;
+  font-size: 72px;
+  font-weight: 800;
+  line-height: 1.5;
+  text-align: center;
+  overflow-wrap: break-word;
+}
+
+.caption-word {
+  border-radius: 14px;
+  padding: 0 10px;
+}
+
+.caption-word.is-before {
+  opacity: 0.55;
+}
+
+.caption-word.is-active {
+  background: var(--highlight_brand, #ffd166);
+  color: #14100a;
+}
+
+.caption-highlight[data-tone='bad'] {
+  color: var(--highlight_bad, #ff7a7a);
+}
+
+.caption-highlight[data-tone='safe'] {
+  color: var(--highlight_safe, #71e39b);
+}
+
+.caption-highlight[data-tone='blue'] {
+  color: var(--highlight_blue, #7ec8ff);
+}
+
+.caption-highlight[data-tone='brand'] {
+  color: var(--highlight_brand, #ffd166);
+}
+
+.caption-clip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}

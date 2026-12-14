@@ -20,9 +20,11 @@ assets/fonts/ with the font licence text in OFL.txt. Vendoring decision:
 per-block copies are deliberate until the generator injects fonts.
 TODO(#P5.04|lead): dedupe per-block Vazirmatn copies; fix when the P5.04
 generator injects fonts from assets/fonts (fetched-fonts decision R-05).
-The story caption block (blocks/captions/story) carries its own
-Vazirmatn ExtraBold copy under assets/fonts/ the same way, with OFL.txt,
-so blocks lint and the HyperFrames preview resolve it block-relative.
+The story caption block (blocks/captions/story) and the five caption
+style blocks (blocks/captions/highlight, karaoke-box, pop, bold-stack
+and minimal) each carry their own Vazirmatn ExtraBold copy under
+assets/fonts/ the same way, with OFL.txt, so blocks lint and the
+HyperFrames preview resolve them block-relative.
 Vazirmatn, Copyright 2015 The Vazirmatn Project Authors
 (https://github.com/rastikerdar/vazirmatn), licensed under the SIL Open
 Font License, Version 1.1 (https://scripts.sil.org/OFL).
