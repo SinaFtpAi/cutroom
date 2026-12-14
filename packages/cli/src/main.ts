@@ -6,6 +6,7 @@ import { Command, CommanderError } from 'commander';
 import { CutroomError, ENVELOPE_VERSION, finding } from '@cutroom/core';
 
 import { benchCommand } from './commands/bench.js';
+import { checkCommand } from './commands/check.js';
 import {
   blocksAddCommand,
   blocksCheckCommand,
@@ -521,6 +522,31 @@ function buildProgram(io: CliIO, state: RunState): Command {
     );
   });
   program.addCommand(lintCmd);
+
+  const checkCmd = new Command('check')
+    .description('Lint plus one browser session of runtime audits')
+    .argument('[path]', 'Workspace folder, edit folder or file to check')
+    .option('--at <value>', 'Frame or seconds to audit (repeatable)', collectValues, [])
+    .option('--snapshots', 'Capture audit snapshot stills', false);
+  addGlobalOptions(checkCmd);
+  checkCmd.action(async (pathArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const atValue = globals.values.at;
+    recordOutcome(
+      command,
+      await checkCommand(
+        {
+          ...(typeof pathArg === 'string' ? { path: pathArg } : {}),
+          at: Array.isArray(atValue)
+            ? atValue.filter((item): item is string => typeof item === 'string')
+            : [],
+          snapshots: globals.values.snapshots === true,
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(checkCmd);
 
   const presetCmd = new Command('preset').description('Preset helpers');
   const explainCmd = new Command('explain')

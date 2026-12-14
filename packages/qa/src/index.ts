@@ -13,3 +13,4 @@ export {
   runCueQa,
 } from './cue-qa.js';
 export type { CueQaAnchor, CueQaCue, CueQaOptions, CueQaRect, CueQaWord } from './cue-qa.js';
+export * from './check/index.js';

@@ -1,0 +1,472 @@
+import { finding, toFrame } from '@cutroom/core';
+import type { Finding } from '@cutroom/core';
+
+import { compositeOver, contrastRatio, minimumContrastRatio, parseCssColor } from './color.js';
+import { rectInsideSafeZone } from './safe-zones.js';
+import {
+  CHECK_CAPTION_OVERLAP_CODE,
+  CHECK_CONTRAST_CODE,
+  CHECK_MISSING_FONT_CODE,
+  CHECK_PERSIAN_ORDER_CODE,
+  CHECK_SAFE_ZONE_CODE,
+  CHECK_TEXT_OVERFLOW_CODE,
+} from './types.js';
+import type { CheckRect, PageAuditOptions, PageRun, PageSnapshot } from './types.js';
+
+/** Pixel tolerance for browser layout rounding in overflow and overlap checks. */
+const LAYOUT_TOLERANCE_PX = 1;
+
+/** Latin text sequence treated as one left-to-right run for the bidi order check. */
+const LATIN_RUN_PATTERN = /[A-Za-z0-9][A-Za-z0-9 .,'’_\-/:]*[A-Za-z0-9]|[A-Za-z0-9]/g;
+
+/** One expected or captured direction run for ordering comparisons. */
+interface DirectionRun {
+  /** Trimmed run text. */
+  text: string;
+  /** Run reading direction. */
+  dir: 'ltr' | 'rtl';
+}
+
+/**
+ * Builds one page audit finding carrying the frame, selector and still
+ * path the task requires, so every page finding points at one frame
+ * and one element.
+ *
+ * @param code - Registered check audit code.
+ * @param snapshot - Page snapshot the finding came from.
+ * @param selector - CSS selector of the offending element.
+ * @param message - One sentence naming what is wrong.
+ * @param hint - One sentence naming the fix.
+ * @param options - Audit options with the still path for this frame.
+ * @param data - Additional machine-readable detail.
+ * @returns The finding.
+ */
+function pageFinding(
+  code: string,
+  snapshot: PageSnapshot,
+  selector: string,
+  message: string,
+  hint: string,
+  options: PageAuditOptions,
+  data: Record<string, unknown> = {},
+): Finding {
+  return finding(code, {
+    message,
+    hint,
+    location: { frame: toFrame(Math.max(0, snapshot.frame)), selector },
+    data: {
+      page: snapshot.page,
+      frame: snapshot.frame,
+      selector,
+      still: options.stillPath ?? null,
+      ...data,
+    },
+  });
+}
+
+/**
+ * Tests whether two rectangles overlap by more than the layout
+ * tolerance on both axes. Touching edges do not count as an overlap.
+ *
+ * @param first - First rectangle.
+ * @param second - Second rectangle.
+ * @returns True when the boxes share pixels.
+ */
+function rectsOverlap(first: CheckRect, second: CheckRect): boolean {
+  const overlapX =
+    Math.min(first.x + first.width, second.x + second.width) - Math.max(first.x, second.x);
+  const overlapY =
+    Math.min(first.y + first.height, second.y + second.height) - Math.max(first.y, second.y);
+  return overlapX > LAYOUT_TOLERANCE_PX && overlapY > LAYOUT_TOLERANCE_PX;
+}
+
+/**
+ * Rounds a ratio to two decimals for stable finding data and tests.
+ *
+ * @param value - Number to round.
+ * @returns The rounded number.
+ */
+function roundRatio(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Splits one caption text into the expected sequence of left-to-right
+ * Latin runs and right-to-left runs. The browser collection yields
+ * runs from the DOM; this function yields the runs the text itself
+ * implies, so an unisolated Latin word inside an RTL line fails the
+ * comparison (constitution C8).
+ *
+ * @param text - Visible caption text in DOM order.
+ * @param baseDir - Direction of non-Latin runs, from the caption line.
+ * @returns Expected runs with trimmed non-empty text.
+ */
+export function expectedDirectionRuns(
+  text: string,
+  baseDir: 'ltr' | 'rtl' = 'rtl',
+): DirectionRun[] {
+  const runs: DirectionRun[] = [];
+  let cursor = 0;
+  for (const match of text.matchAll(LATIN_RUN_PATTERN)) {
+    const index = match.index;
+    const before = text.slice(cursor, index).trim();
+    if (before !== '') {
+      runs.push({ text: before, dir: baseDir });
+    }
+    const latin = match[0].trim();
+    if (latin !== '') {
+      runs.push({ text: latin, dir: 'ltr' });
+    }
+    cursor = index + match[0].length;
+  }
+  const after = text.slice(cursor).trim();
+  if (after !== '') {
+    runs.push({ text: after, dir: baseDir });
+  }
+  return runs;
+}
+
+/**
+ * Merges adjacent DOM runs that share a direction and drops
+ * whitespace-only runs, so a line split by highlight spans or text
+ * nodes compares equal to the expected runs of its text.
+ *
+ * @param runs - Captured runs in DOM order.
+ * @returns Normalised direction runs.
+ */
+function normalizeCapturedRuns(runs: readonly PageRun[]): DirectionRun[] {
+  const merged: DirectionRun[] = [];
+  for (const run of runs) {
+    const previous = merged[merged.length - 1];
+    if (previous?.dir === run.dir) {
+      previous.text = `${previous.text}${run.text}`;
+    } else {
+      merged.push({ text: run.text, dir: run.dir });
+    }
+  }
+  return merged
+    .map((run) => ({ text: run.text.trim(), dir: run.dir }))
+    .filter((run) => run.text !== '');
+}
+
+/**
+ * Compares two direction-run lists by direction and text.
+ *
+ * @param expected - Expected runs from the caption text.
+ * @param captured - Captured DOM runs.
+ * @returns True when every run matches in order.
+ */
+function directionRunsMatch(
+  expected: readonly DirectionRun[],
+  captured: readonly DirectionRun[],
+): boolean {
+  if (expected.length !== captured.length) {
+    return false;
+  }
+  return expected.every((run, index) => {
+    const candidate = captured[index];
+    return candidate?.dir === run.dir && candidate.text === run.text;
+  });
+}
+
+/**
+ * Checks that visible runs sit in the visual order their direction
+ * implies: right to left in an RTL line, left to right in an LTR line.
+ * Skipped when the browser gave fewer than two distinct run positions.
+ *
+ * @param runs - Captured runs with x positions in DOM order.
+ * @param direction - Computed direction of the caption line.
+ * @returns True when the positions respect the reading order.
+ */
+function runsInVisualOrder(runs: readonly PageRun[], direction: 'ltr' | 'rtl'): boolean {
+  const positioned = runs.filter((run) => run.text.trim() !== '');
+  if (positioned.length < 2) {
+    return true;
+  }
+  const distinct = new Set(positioned.map((run) => Math.round(run.x)));
+  if (distinct.size < 2) {
+    return true;
+  }
+  for (let index = 1; index < positioned.length; index += 1) {
+    const previous = positioned[index - 1];
+    const current = positioned[index];
+    if (previous === undefined || current === undefined) {
+      continue;
+    }
+    if (
+      direction === 'rtl'
+        ? current.x > previous.x + LAYOUT_TOLERANCE_PX
+        : current.x + LAYOUT_TOLERANCE_PX < previous.x
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Audits text overflow of every text-bearing element against its box.
+ *
+ * @param snapshot - Page snapshot at one frame.
+ * @param options - Safe zones and still path.
+ * @returns One finding per overflowing element.
+ */
+function overflowFindings(snapshot: PageSnapshot, options: PageAuditOptions): Finding[] {
+  const findings: Finding[] = [];
+  for (const element of snapshot.elements) {
+    if (element.text === '') {
+      continue;
+    }
+    if (element.overflowX <= LAYOUT_TOLERANCE_PX && element.overflowY <= LAYOUT_TOLERANCE_PX) {
+      continue;
+    }
+    findings.push(
+      pageFinding(
+        CHECK_TEXT_OVERFLOW_CODE,
+        snapshot,
+        element.selector,
+        `Text in ${element.selector} overflows its box by ${String(Math.round(element.overflowX))}px across and ${String(Math.round(element.overflowY))}px down.`,
+        'Shorten the line, widen the box, or reduce the font size so the text fits inside its box.',
+        options,
+        { overflowX: element.overflowX, overflowY: element.overflowY },
+      ),
+    );
+  }
+  return findings;
+}
+
+/**
+ * Audits every text-bearing element against each export preset's safe
+ * zone.
+ *
+ * @param snapshot - Page snapshot at one frame.
+ * @param options - Export safe zones and still path.
+ * @returns One finding per element and preset whose safe zone it leaves.
+ */
+function safeZoneFindings(snapshot: PageSnapshot, options: PageAuditOptions): Finding[] {
+  const findings: Finding[] = [];
+  for (const element of snapshot.elements) {
+    if (element.text === '') {
+      continue;
+    }
+    for (const zone of options.safeZones) {
+      if (rectInsideSafeZone(element.rect, zone.safe)) {
+        continue;
+      }
+      findings.push(
+        pageFinding(
+          CHECK_SAFE_ZONE_CODE,
+          snapshot,
+          element.selector,
+          `${element.selector} leaves the ${zone.preset} safe zone.`,
+          `Move or shrink ${element.selector} so its box stays inside the ${zone.preset} safe zone.`,
+          options,
+          { preset: zone.preset, rect: element.rect, safeZone: zone.safe },
+        ),
+      );
+    }
+  }
+  return findings;
+}
+
+/**
+ * Audits caption text contrast against its effective background for
+ * every text-bearing element.
+ *
+ * @param snapshot - Page snapshot at one frame.
+ * @param options - Still path and other audit options.
+ * @returns One finding per text element below its WCAG AA ratio.
+ */
+function contrastFindings(snapshot: PageSnapshot, options: PageAuditOptions): Finding[] {
+  const findings: Finding[] = [];
+  for (const element of snapshot.elements) {
+    if (element.text === '') {
+      continue;
+    }
+    const background = parseCssColor(element.style.background);
+    const textColor = compositeOver(parseCssColor(element.style.color), background);
+    const ratio = contrastRatio(textColor, background);
+    const required = minimumContrastRatio(element.style.fontSizePx, element.style.fontWeight);
+    if (ratio >= required) {
+      continue;
+    }
+    findings.push(
+      pageFinding(
+        CHECK_CONTRAST_CODE,
+        snapshot,
+        element.selector,
+        `Text in ${element.selector} has contrast ${String(roundRatio(ratio))}:1, below the required ${String(required)}:1.`,
+        'Darken the background or lighten the text until the contrast ratio meets the WCAG AA floor.',
+        options,
+        {
+          ratio: roundRatio(ratio),
+          required,
+          fontSizePx: element.style.fontSizePx,
+          color: element.style.color,
+          background: element.style.background,
+        },
+      ),
+    );
+  }
+  return findings;
+}
+
+/**
+ * Audits Persian caption run order against the runs its text implies.
+ *
+ * @param snapshot - Page snapshot at one frame.
+ * @param options - Still path and other audit options.
+ * @returns One finding per caption line whose DOM run order or visual order is wrong.
+ */
+function persianOrderFindings(snapshot: PageSnapshot, options: PageAuditOptions): Finding[] {
+  const findings: Finding[] = [];
+  for (const element of snapshot.elements) {
+    if (element.runs === undefined) {
+      continue;
+    }
+    const expected = expectedDirectionRuns(element.text, element.style.direction);
+    const captured = normalizeCapturedRuns(element.runs);
+    const orderWrong = !directionRunsMatch(expected, captured);
+    const positionWrong = !orderWrong && !runsInVisualOrder(element.runs, element.style.direction);
+    if (!orderWrong && !positionWrong) {
+      continue;
+    }
+    findings.push(
+      pageFinding(
+        CHECK_PERSIAN_ORDER_CODE,
+        snapshot,
+        element.selector,
+        orderWrong
+          ? `Caption ${element.selector} has DOM runs that do not match the expected Persian and Latin run order.`
+          : `Caption ${element.selector} lays its runs out in the wrong visual order for its direction.`,
+        'Render each Latin run as an isolated bdi with dir="ltr" inside the dir="rtl" caption line.',
+        options,
+        { expected, captured, direction: element.style.direction },
+      ),
+    );
+  }
+  return findings;
+}
+
+/**
+ * Audits caption boxes for pairwise overlap at one frame.
+ *
+ * @param snapshot - Page snapshot at one frame.
+ * @param options - Still path and other audit options.
+ * @returns One finding per overlapping caption box pair.
+ */
+function captionOverlapFindings(snapshot: PageSnapshot, options: PageAuditOptions): Finding[] {
+  const findings: Finding[] = [];
+  const boxes = snapshot.elements.filter((element) => element.isCaption);
+  for (let leftIndex = 0; leftIndex < boxes.length; leftIndex += 1) {
+    const left = boxes[leftIndex];
+    if (left === undefined) {
+      continue;
+    }
+    for (let rightIndex = leftIndex + 1; rightIndex < boxes.length; rightIndex += 1) {
+      const right = boxes[rightIndex];
+      if (right === undefined || !rectsOverlap(left.rect, right.rect)) {
+        continue;
+      }
+      findings.push(
+        pageFinding(
+          CHECK_CAPTION_OVERLAP_CODE,
+          snapshot,
+          left.selector,
+          `Caption boxes ${left.selector} and ${right.selector} overlap at frame ${String(snapshot.frame)}.`,
+          'Move or shorten one caption so the caption boxes no longer share pixels.',
+          options,
+          {
+            selector: left.selector,
+            otherSelector: right.selector,
+            rect: left.rect,
+            otherRect: right.rect,
+          },
+        ),
+      );
+    }
+  }
+  return findings;
+}
+
+/**
+ * Normalises a CSS font weight word to its numeric string so `normal`
+ * and `400` (or `bold` and `700`) compare as the same face.
+ *
+ * @param weight - FontFace weight as the browser reports it.
+ * @returns The numeric weight string.
+ */
+function normalizeFontWeight(weight: string): string {
+  const trimmed = weight.trim().toLowerCase();
+  if (trimmed === 'normal') {
+    return '400';
+  }
+  if (trimmed === 'bold') {
+    return '700';
+  }
+  return trimmed;
+}
+
+/**
+ * Audits declared page fonts for a failed load. A failed `@font-face`
+ * whose family and weight still has a loaded face (for example the
+ * layer page's own copy beside a block's duplicate declaration) is not
+ * a missing font and is skipped, so one font family never reports twice.
+ *
+ * @param snapshot - Page snapshot at one frame.
+ * @param options - Still path and other audit options.
+ * @returns One finding per font family and weight with no loaded face.
+ */
+function missingFontFindings(snapshot: PageSnapshot, options: PageAuditOptions): Finding[] {
+  const findings: Finding[] = [];
+  const loadedFaces = new Set(
+    snapshot.fonts
+      .filter((font) => font.status === 'loaded')
+      .map((font) => `${font.family}\u0000${normalizeFontWeight(font.weight)}`),
+  );
+  const reportedFaces = new Set<string>();
+  for (const font of snapshot.fonts) {
+    if (font.status !== 'error') {
+      continue;
+    }
+    const faceKey = `${font.family}\u0000${normalizeFontWeight(font.weight)}`;
+    if (loadedFaces.has(faceKey) || reportedFaces.has(faceKey)) {
+      continue;
+    }
+    reportedFaces.add(faceKey);
+    const selector = font.selector ?? `@font-face ${font.family}`;
+    findings.push(
+      pageFinding(
+        CHECK_MISSING_FONT_CODE,
+        snapshot,
+        selector,
+        `Font "${font.family}" (weight ${font.weight}) failed to load.`,
+        'Add the font file named by the @font-face rule under assets/fonts, or use a font that exists.',
+        options,
+        { family: font.family, weight: font.weight, status: font.status },
+      ),
+    );
+  }
+  return findings;
+}
+
+/**
+ * Runs every page audit on one frame snapshot: overflow, safe zones,
+ * contrast, Persian run order, caption overlap and missing fonts. The
+ * result order is deterministic: code order groups the findings by
+ * audit, and each group keeps snapshot element order (constitution C3).
+ *
+ * @param snapshot - Page snapshot collected from the browser at one frame.
+ * @param options - Export safe zones and still path.
+ * @returns Every finding for this page and frame, possibly none.
+ */
+export function auditPageSnapshot(snapshot: PageSnapshot, options: PageAuditOptions): Finding[] {
+  return [
+    ...overflowFindings(snapshot, options),
+    ...safeZoneFindings(snapshot, options),
+    ...contrastFindings(snapshot, options),
+    ...persianOrderFindings(snapshot, options),
+    ...captionOverlapFindings(snapshot, options),
+    ...missingFontFindings(snapshot, options),
+  ];
+}

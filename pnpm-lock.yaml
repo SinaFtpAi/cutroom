@@ -279,6 +279,9 @@ importers:
       '@cutroom/nodes':
         specifier: workspace:*
         version: link:../nodes
+      '@cutroom/qa':
+        specifier: workspace:*
+        version: link:../qa
       '@cutroom/schema':
         specifier: workspace:*
         version: link:../schema
