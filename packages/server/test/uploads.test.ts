@@ -1,0 +1,328 @@
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { CutroomError } from '@cutroom/core';
+
+import {
+  InMemoryUploadStore,
+  LocalDiskMediaStore,
+  UploadService,
+} from '../src/index.js';
+import type { DiskSpaceProvider } from '../src/index.js';
+
+/** One edit id; the service trusts the declared edit until P9.11 owns projects. */
+const EDIT_ID = '00000000-0000-4000-8000-0000000000aa';
+
+/** One user id, as the signed-in session would supply. */
+const USER_ID = '00000000-0000-4000-8000-0000000000bb';
+
+/** The SHA-256 hex of `content`, computed independently of the store. */
+function sha256Of(content: Uint8Array): string {
+  return createHash('sha256').update(content).digest('hex');
+}
+
+/** The base64 SHA-1 digest `content`, as a tus Upload-Checksum header carries it. */
+function sha1Base64Of(content: Uint8Array): string {
+  return createHash('sha1').update(content).digest('base64');
+}
+
+/** Deterministic bytes of one length, so a resumed upload reassembles recognisably. */
+function patternBytes(length: number, seed = 7): Buffer {
+  const bytes = Buffer.alloc(length);
+  for (let index = 0; index < length; index += 1) {
+    bytes[index] = (index * 31 + seed) % 251;
+  }
+  return bytes;
+}
+
+/** Runs `action` and returns the thrown finding, failing when nothing is thrown. */
+async function thrownFinding(action: () => Promise<unknown>): Promise<{
+  code: string;
+  data: Record<string, unknown> | undefined;
+}> {
+  try {
+    await action();
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      return { code: error.finding.code, data: error.finding.data as Record<string, unknown> | undefined };
+    }
+    throw error;
+  }
+  throw new Error('Expected the action to throw, but it resolved.');
+}
+
+/** A disk provider whose free space the test sets by hand. */
+class FakeDiskSpace implements DiskSpaceProvider {
+  /** Free bytes the next admission check sees. */
+  free = Number.MAX_SAFE_INTEGER;
+
+  /** Reports the free space the test set. */
+  freeBytes(): Promise<number> {
+    return Promise.resolve(this.free);
+  }
+}
+
+describe('UploadService', () => {
+  let root: string;
+  let stagingDir: string;
+  let media: LocalDiskMediaStore;
+  let disk: FakeDiskSpace;
+  let service: UploadService;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'cutroom-upload-media-'));
+    stagingDir = await mkdtemp(join(tmpdir(), 'cutroom-upload-staging-'));
+    media = new LocalDiskMediaStore(root);
+    disk = new FakeDiskSpace();
+    service = new UploadService(media, new InMemoryUploadStore(), {
+      stagingDir,
+      diskSpace: disk,
+    });
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+    await rm(stagingDir, { recursive: true, force: true });
+  });
+
+  it('declares an upload with its own tus session and an empty staging file', async () => {
+    const content = patternBytes(300);
+    const upload = await service.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: content.length,
+      mime: 'video/quicktime',
+    });
+
+    expect(upload.editId).toBe(EDIT_ID);
+    expect(upload.userId).toBe(USER_ID);
+    expect(upload.bytesExpected).toBe(content.length);
+    expect(upload.bytesReceived).toBe(0);
+    expect(upload.state).toBe('receiving');
+    expect(upload.mediaSha256).toBeNull();
+    expect(upload.tusId).not.toBe(upload.id);
+    expect((await stat(join(stagingDir, `${upload.tusId}.part`))).size).toBe(0);
+    expect(await service.getOffset(upload.tusId)).toBe(0);
+  });
+
+  it('resumes an interrupted upload from the confirmed offset and stores it whole', async () => {
+    const chunkA = patternBytes(1000);
+    const chunkB = patternBytes(1500, 41);
+    const chunkC = patternBytes(500, 97);
+    const whole = Buffer.concat([chunkA, chunkB, chunkC]);
+    const upload = await service.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: whole.length,
+      mime: 'video/quicktime',
+    });
+
+    const afterA = await service.appendChunk(upload.tusId, 0, chunkA, {
+      algorithm: 'sha1',
+      digestBase64: sha1Base64Of(chunkA),
+    });
+    expect(afterA.bytesReceived).toBe(chunkA.length);
+    expect(afterA.state).toBe('receiving');
+
+    // The connection drops here; a fresh client asks HEAD for the offset.
+    expect(await service.getOffset(upload.tusId)).toBe(chunkA.length);
+
+    // The middle chunk arrives as a stream of two writes, as a socket sends it.
+    async function* chunkBStream(): AsyncGenerator<Uint8Array> {
+      yield chunkB.subarray(0, 700);
+      yield chunkB.subarray(700);
+    }
+    const afterB = await service.appendChunk(upload.tusId, chunkA.length, chunkBStream());
+    expect(afterB.bytesReceived).toBe(chunkA.length + chunkB.length);
+    expect(afterB.state).toBe('receiving');
+
+    const finished = await service.appendChunk(
+      upload.tusId,
+      chunkA.length + chunkB.length,
+      chunkC,
+    );
+    expect(finished.state).toBe('complete');
+    expect(finished.bytesReceived).toBe(whole.length);
+    expect(finished.mediaSha256).toBe(sha256Of(whole));
+
+    const object = await media.get(sha256Of(whole));
+    expect(object?.bytes).toBe(whole.length);
+    expect(object?.mime).toBe('video/quicktime');
+    expect(object?.refCount).toBe(1);
+    expect(Buffer.from(await media.readRange(sha256Of(whole), 0, whole.length)).equals(whole)).toBe(true);
+    // The staging file was promoted, not left behind.
+    await expect(stat(join(stagingDir, `${upload.tusId}.part`))).rejects.toThrow();
+  });
+
+  it('stores a duplicate upload once and reference-counts both uploads', async () => {
+    const content = patternBytes(800);
+    const first = await service.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: content.length,
+    });
+    const second = await service.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: content.length,
+    });
+    await service.appendChunk(first.tusId, 0, content);
+    const finishedSecond = await service.appendChunk(second.tusId, 0, content);
+
+    expect(finishedSecond.mediaSha256).toBe(sha256Of(content));
+    const object = await media.get(sha256Of(content));
+    expect(object?.refCount).toBe(2);
+    expect(await media.totalBytes()).toBe(content.length);
+
+    await service.detachMedia(first.tusId);
+    expect((await media.get(sha256Of(content)))?.refCount).toBe(1);
+    await service.detachMedia(second.tusId);
+    expect(await media.get(sha256Of(content))).toBeUndefined();
+    // Detaching again is a no-op, never a second release.
+    await service.detachMedia(second.tusId);
+  });
+
+  it('refuses a chunk at the wrong offset as CR-E9615 and keeps the confirmed bytes', async () => {
+    const upload = await service.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: 100,
+    });
+    await service.appendChunk(upload.tusId, 0, patternBytes(40));
+
+    const failure = await thrownFinding(() =>
+      service.appendChunk(upload.tusId, 0, patternBytes(10)),
+    );
+    expect(failure.code).toBe('CR-E9615');
+    expect(failure.data?.expectedOffset).toBe(40);
+    expect(await service.getOffset(upload.tusId)).toBe(40);
+  });
+
+  it('refuses a chunk whose checksum disagrees as CR-E9616 and writes nothing', async () => {
+    const upload = await service.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: 100,
+    });
+    const chunk = patternBytes(40);
+    const failure = await thrownFinding(() =>
+      service.appendChunk(upload.tusId, 0, chunk, {
+        algorithm: 'sha1',
+        digestBase64: sha1Base64Of(patternBytes(40, 99)),
+      }),
+    );
+    expect(failure.code).toBe('CR-E9616');
+    expect(await service.getOffset(upload.tusId)).toBe(0);
+    expect((await stat(join(stagingDir, `${upload.tusId}.part`))).size).toBe(0);
+
+    // The same chunk with its true checksum lands cleanly afterwards.
+    const accepted = await service.appendChunk(upload.tusId, 0, chunk, {
+      algorithm: 'sha1',
+      digestBase64: sha1Base64Of(chunk),
+    });
+    expect(accepted.bytesReceived).toBe(40);
+  });
+
+  it('refuses a chunk that crosses the declared length as CR-E9617', async () => {
+    const upload = await service.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: 50,
+    });
+    const failure = await thrownFinding(() =>
+      service.appendChunk(upload.tusId, 0, patternBytes(51)),
+    );
+    expect(failure.code).toBe('CR-E9617');
+    expect(await service.getOffset(upload.tusId)).toBe(0);
+  });
+
+  it('refuses more chunks after completion as CR-E9619', async () => {
+    const upload = await service.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: 10,
+    });
+    await service.appendChunk(upload.tusId, 0, patternBytes(10));
+    const failure = await thrownFinding(() =>
+      service.appendChunk(upload.tusId, 10, patternBytes(1)),
+    );
+    expect(failure.code).toBe('CR-E9619');
+  });
+
+  it('reports an unknown tus session as CR-E9614', async () => {
+    const missing = '00000000-0000-4000-8000-0000000000ff';
+    expect((await thrownFinding(() => service.getOffset(missing))).code).toBe('CR-E9614');
+    expect((await thrownFinding(() => service.appendChunk(missing, 0, patternBytes(1)))).code).toBe(
+      'CR-E9614',
+    );
+    expect((await thrownFinding(() => service.cancelUpload(missing))).code).toBe('CR-E9614');
+  });
+
+  it('cancels an upload, removes its staging file and refuses later chunks', async () => {
+    const upload = await service.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: 100,
+    });
+    await service.appendChunk(upload.tusId, 0, patternBytes(30));
+
+    const cancelled = await service.cancelUpload(upload.tusId);
+    expect(cancelled.state).toBe('cancelled');
+    await expect(stat(join(stagingDir, `${upload.tusId}.part`))).rejects.toThrow();
+    expect(
+      (await thrownFinding(() => service.appendChunk(upload.tusId, 30, patternBytes(10)))).code,
+    ).toBe('CR-E9619');
+  });
+
+  it('refuses admission past the disk reserve as CR-E9613 and records nothing', async () => {
+    const guarding = new UploadService(media, new InMemoryUploadStore(), {
+      stagingDir,
+      diskSpace: disk,
+      diskReserveBytes: 100,
+      queuedOutputBytes: () => Promise.resolve(300),
+    });
+    disk.free = 1000;
+
+    // 1000 free - 100 reserve - 300 queued leaves 600: 601 does not fit.
+    const failure = await thrownFinding(() =>
+      guarding.createUpload({ editId: EDIT_ID, userId: USER_ID, bytesExpected: 601 }),
+    );
+    expect(failure.code).toBe('CR-E9613');
+    expect(failure.data?.reserveBytes).toBe(100);
+    expect(failure.data?.freeBytes).toBe(1000);
+
+    const admitted = await guarding.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: 600,
+    });
+    expect(admitted.state).toBe('receiving');
+  });
+
+  it('keeps the stored bytes readable through the media store after finalizing', async () => {
+    const content = Buffer.concat([patternBytes(36, 5), patternBytes(64, 3)]);
+    const upload = await service.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: content.length,
+    });
+    const finished = await service.appendChunk(upload.tusId, 0, content);
+    const stored = finished.mediaSha256;
+    expect(stored).not.toBeNull();
+    if (stored === null) {
+      throw new Error('A completed upload must name its media object.');
+    }
+    const again = await media.readRange(stored, 0, content.length);
+    expect(Buffer.from(again).equals(content)).toBe(true);
+    // And byte-exact on disk at the content address.
+    const object = await media.get(stored);
+    expect(object).toBeDefined();
+    if (object !== undefined) {
+      expect((await readFile(join(root, object.path))).equals(content)).toBe(true);
+    }
+  });
+});
