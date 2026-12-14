@@ -1157,6 +1157,106 @@ describe('station events publish to the hub (fix round)', () => {
       expect(captionsInvalidation.changedKeys.length).toBeGreaterThan(0);
     }
   });
+
+  it('publishes note.resolved for the one note a direct change resolves (fix round)', async () => {
+    const { service, captured } = makeServiceWithHub();
+    const stations = await seedStory(service);
+    await service.runManualDraft(stationNamed(stations, 'script').id);
+    await service.approveStation(stationNamed(stations, 'script').id, 'approver-1');
+    await service.approveStation(stationNamed(stations, 'rough-cut').id, 'approver-1');
+    const captions = stationNamed(stations, 'captions');
+    const matching = await service.addNote(captions.id, 'sara-1', {
+      scope: 'caption',
+      ref: 'L01',
+      text: 'fix this caption word',
+    });
+    await service.addNote(captions.id, 'sara-1', {
+      scope: 'caption',
+      ref: 'L02',
+      text: 'wording on the second line',
+    });
+    await service.addNote(captions.id, 'sara-1', {
+      scope: 'station',
+      topic: 'sound',
+      text: 'the bed is too loud',
+    });
+
+    const result = await service.applyDirectChange(captions.id, 'sara-1', {
+      kind: 'caption-text',
+      caption: 'L01',
+      text: 'fixed caption words',
+    });
+
+    const notes = await service.listNotes(captions.id);
+    expect(notes.map((note) => note.resolvedByVersionId)).toEqual([result.versionId, null, null]);
+    const resolved = captured.filter((event) => event.type === 'note.resolved');
+    expect(resolved).toEqual([
+      {
+        type: 'note.resolved',
+        edit: EDIT_ID,
+        station: captions.id,
+        noteId: matching.id,
+        versionId: result.versionId,
+      },
+    ]);
+  });
+
+  it('publishes note.resolved per newly resolved note on revise, never republishing old ones (fix round)', async () => {
+    const { service, captured } = makeServiceWithHub();
+    const stations = await seedStory(service);
+    const script = stationNamed(stations, 'script');
+    await service.runManualDraft(script.id);
+    const first = await service.addNote(script.id, 'approver-1', {
+      scope: 'station',
+      text: 'first open note',
+    });
+    const second = await service.addNote(script.id, 'approver-1', {
+      scope: 'station',
+      text: 'second open note',
+    });
+    await service.requestChangesStation(script.id, 'approver-1', 'shorten');
+
+    const revised = await service.reviseStation(script.id);
+    const resolvedAfterFirst = captured.filter((event) => event.type === 'note.resolved');
+    expect(resolvedAfterFirst).toEqual([
+      {
+        type: 'note.resolved',
+        edit: EDIT_ID,
+        station: script.id,
+        noteId: first.id,
+        versionId: revised.draftVersionId,
+      },
+      {
+        type: 'note.resolved',
+        edit: EDIT_ID,
+        station: script.id,
+        noteId: second.id,
+        versionId: revised.draftVersionId,
+      },
+    ]);
+
+    // A second revision resolves only the note opened since the first:
+    // the frame reducer clears a note per event, so republishing the
+    // already-resolved notes would be noise at best.
+    const third = await service.addNote(script.id, 'approver-1', {
+      scope: 'station',
+      text: 'third open note',
+    });
+    await service.requestChangesStation(script.id, 'approver-1', 'again');
+    const revisedAgain = await service.reviseStation(script.id);
+
+    const resolvedAfterSecond = captured.filter((event) => event.type === 'note.resolved');
+    expect(resolvedAfterSecond).toHaveLength(3);
+    expect(resolvedAfterSecond[2]).toEqual({
+      type: 'note.resolved',
+      edit: EDIT_ID,
+      station: script.id,
+      noteId: third.id,
+      versionId: revisedAgain.draftVersionId,
+    });
+    expect(resolvedAfterSecond[0]?.versionId).toBe(revised.draftVersionId);
+    expect(resolvedAfterSecond[1]?.versionId).toBe(revised.draftVersionId);
+  });
 });
 
 describe('state machine property walk (seeded random)', () => {

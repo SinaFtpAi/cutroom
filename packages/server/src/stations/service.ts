@@ -748,7 +748,23 @@ export class StationService {
       'Revision written; render started.',
     );
     const finished = await this.#finishRenderCycle(rendering, actor, options);
+    // Collect the open note ids before resolving: afterwards every note
+    // looks resolved, so the ids the stream must announce would be lost.
+    // Live clients clear a note only on its `note.resolved` event, so
+    // each newly resolved note publishes one, in write order.
+    const openNoteIds = (await this.#store.listNotesForStation(station.id))
+      .filter((note) => note.resolvedByVersionId === null)
+      .map((note) => note.id);
     await this.#store.resolveNotesForStation(station.id, version.id);
+    for (const noteId of openNoteIds) {
+      await this.#publish(finished.projectId, {
+        type: 'note.resolved',
+        edit: finished.editId,
+        station: station.id,
+        noteId,
+        versionId: version.id,
+      });
+    }
     await this.invalidateApprovedStations(
       station.editId,
       actor,
@@ -1350,19 +1366,21 @@ export class StationService {
    * and a cut nudge or cue toggle resolves the frame notes its changed
    * ranges overlap (a nudge also resolves caption and take notes naming
    * its segment). Every other note, such as an unrelated sound note,
-   * stays open for its own answer.
+   * stays open for its own answer. Each newly resolved note publishes
+   * one `note.resolved` event, the only signal live clients clear on.
    *
-   * @param stationId - Station whose notes may resolve.
+   * @param station - Station whose notes may resolve.
    * @param change - The direct change just applied.
    * @param changedRanges - Timeline ranges the change touched.
    * @param versionId - The new edit version that answers the notes.
    */
   async #resolveMatchingNotes(
-    stationId: string,
+    station: StationRecord,
     change: DirectChange,
     changedRanges: FrameRange[] | null,
     versionId: string,
   ): Promise<void> {
+    const stationId = station.id;
     const notes = await this.#store.listNotesForStation(stationId);
     /**
      * Whether one note's frames overlap the ranges this change touched.
@@ -1406,6 +1424,17 @@ export class StationService {
       .map((note) => note.id);
     if (matchingIds.length > 0) {
       await this.#store.resolveNotesById(stationId, versionId, matchingIds);
+      // Live clients clear a note only on its `note.resolved` event, so
+      // publish one per newly resolved note after the store write.
+      for (const noteId of matchingIds) {
+        await this.#publish(station.projectId, {
+          type: 'note.resolved',
+          edit: station.editId,
+          station: stationId,
+          noteId,
+          versionId,
+        });
+      }
     }
   }
 
@@ -1478,7 +1507,7 @@ export class StationService {
       applied.changedRanges,
     );
     const finished = await this.#finishRenderCycle(rendering, 'server', {});
-    await this.#resolveMatchingNotes(stationId, change, applied.changedRanges, version.id);
+    await this.#resolveMatchingNotes(finished, change, applied.changedRanges, version.id);
     await this.#store.appendDirectChange({
       id: this.#idFactory(),
       stationId,
