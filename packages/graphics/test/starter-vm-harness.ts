@@ -159,14 +159,13 @@ export interface LoadedTimeline {
  *
  * @param compositionText - Composition source text to run.
  * @param blockLabel - Name used in failure messages and script filenames.
- * @param vars - Cue variables exposed as `window.__CUTROOM__.vars`.
+ * @param vars - Native HyperFrames variables returned by
+ *   `window.__hyperframes.getVariables()`: the values the host mount
+ *   carries in `data-variable-values`, layered over the declared
+ *   defaults exactly as the HyperFrames runtime resolves them (task
+ *   P5.14). No Cutroom vars object is installed, so a block still
+ *   reading the removed path sees nothing here and fails its test.
  * @param missingIds - Ids whose lookup must return null.
- * @param scopedVars - HyperFrames-scoped variables returned by
- *   `window.__hyperframes.getVariables()`; defaults to an empty
- *   scope, so scripts fall back to `__CUTROOM__.vars` exactly as a
- *   host without per-mount overrides would resolve. Passing scoped
- *   values distinct from `vars` exposes any block that wrongly
- *   reads the Cutroom cue vars instead of the scoped ones.
  * @param boundTextOverrides - Cue-bound text by `data-var-text` id,
  *   seeded instead of the authored fallback, as the host binding
  *   would leave the element before the first seek.
@@ -177,7 +176,6 @@ export function loadTimelineFromCompositionText(
   blockLabel: string,
   vars: Readonly<Record<string, unknown>>,
   missingIds: ReadonlySet<string> = new Set<string>(),
-  scopedVars: Readonly<Record<string, unknown>> = {},
   boundTextOverrides: Readonly<Record<string, string>> = {},
 ): LoadedTimeline {
   const scripts = [...compositionText.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
@@ -249,8 +247,7 @@ export function loadTimelineFromCompositionText(
 
   const sandbox: Record<string, unknown> = { document: documentStub };
   sandbox.window = sandbox;
-  sandbox.__CUTROOM__ = { vars };
-  sandbox.__hyperframes = { getVariables: (): Record<string, unknown> => ({ ...scopedVars }) };
+  sandbox.__hyperframes = { getVariables: (): Record<string, unknown> => ({ ...vars }) };
   for (const script of scripts) {
     runInNewContext(script, sandbox, { filename: `${blockLabel}/index.html` });
   }
@@ -274,9 +271,9 @@ export function loadTimelineFromCompositionText(
  * Runs one starter block's script through {@link loadTimelineFromCompositionText}.
  *
  * @param block - Starter block whose script runs.
- * @param vars - Cue variables exposed as `window.__CUTROOM__.vars`.
+ * @param vars - Native variables from `getVariables()` (see
+ *   {@link loadTimelineFromCompositionText}).
  * @param missingIds - Ids whose lookup must return null.
- * @param scopedVars - HyperFrames-scoped variables from `getVariables()`.
  * @param boundTextOverrides - Cue-bound text by `data-var-text` id.
  * @returns The registered timeline and the fake elements it wrote to.
  */
@@ -284,7 +281,6 @@ export function loadBlockTimeline(
   block: LoadedBlock,
   vars: Readonly<Record<string, unknown>>,
   missingIds: ReadonlySet<string> = new Set<string>(),
-  scopedVars: Readonly<Record<string, unknown>> = {},
   boundTextOverrides: Readonly<Record<string, string>> = {},
 ): LoadedTimeline {
   return loadTimelineFromCompositionText(
@@ -292,7 +288,6 @@ export function loadBlockTimeline(
     block.name,
     vars,
     missingIds,
-    scopedVars,
     boundTextOverrides,
   );
 }

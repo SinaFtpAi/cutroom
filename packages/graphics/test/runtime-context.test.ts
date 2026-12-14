@@ -163,7 +163,9 @@ describe('createCutroomContext', () => {
     expect(context.fps).toBe(30);
     expect(context.width).toBe(1080);
     expect(context.height).toBe(1920);
-    expect(context.vars).toEqual({});
+    // Task P5.14: the context carries timing data only; cue variables
+    // reach blocks through HyperFrames native bindings instead.
+    expect('vars' in context).toBe(false);
     expect(context.words).toEqual([]);
     expect(context.segments).toEqual([]);
     expect(context.camera).toEqual([]);
@@ -173,14 +175,11 @@ describe('createCutroomContext', () => {
 
   it('copies caller-owned collections so later mutation cannot leak in', () => {
     const words = [{ segmentId: 'L01', text: 'سلام', startFrame: 1, endFrame: 2 }];
-    const vars: Record<string, unknown> = { title: 'before' };
     const palette: Record<string, string> = { brand: '#FF8A4C' };
-    const context = createCutroomContext({ words, vars, palette });
+    const context = createCutroomContext({ words, palette });
     words.push({ segmentId: 'L02', text: 'بعد', startFrame: 3, endFrame: 4 });
-    vars.title = 'after';
     palette.brand = '#000000';
     expect(context.words).toHaveLength(1);
-    expect(context.vars.title).toBe('before');
     expect(context.palette.brand).toBe('#FF8A4C');
   });
 

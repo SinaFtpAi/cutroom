@@ -208,13 +208,15 @@ describe('starter numeric labels and fallbacks (P5.11)', () => {
     expect(statHarness.elementsById.get('stat-counter-value')?.textContent).toBe('۱۴۰۰');
   });
 
-  it('reads numeric targets from scoped HyperFrames variables, not cue vars', () => {
-    // Regression (finding 3): the five numeric starters read their
-    // targets from window.__CUTROOM__.vars at load, so per-mount
-    // HyperFrames overrides (getVariables()) were silently ignored.
-    // Two mounts with different scoped values must settle on their
-    // own scoped numbers even when the cue vars disagree, in every
-    // numeric block.
+  it('reads numeric targets from native HyperFrames variables only', () => {
+    // Task P5.14 removed the Cutroom vars path one way only: the five
+    // numeric starters read their targets from getVariables() (the
+    // host mount's data-variable-values layered over the declared
+    // defaults), and the vm harness installs no Cutroom vars object,
+    // so any block still reading the old path would settle on its
+    // declared default here instead of the mount value. Two mounts
+    // with different native values must settle on their own numbers
+    // in every numeric block.
     const blocks = discoverStarterBlocks();
     const mounts: {
       slug: string;
@@ -275,34 +277,22 @@ describe('starter numeric labels and fallbacks (P5.11)', () => {
     ];
     for (const mount of mounts) {
       const block = starterBlockBySlug(blocks, mount.slug);
-      // Cue vars deliberately disagree with every scoped value.
-      const cueVars: Record<string, unknown> = {};
-      for (const key of Object.keys(mount.scoped)) {
-        cueVars[key] = 99;
-      }
-      const harness = loadBlockTimeline(block, cueVars, new Set<string>(), mount.scoped);
+      const harness = loadBlockTimeline(block, mount.scoped);
       harness.timeline.seek(harness.timeline.duration());
       const shown = mount.donut
         ? harness.elementsById.get(mount.fillId)?.style.background
         : harness.elementsById.get(mount.fillId)?.style.width;
       expect(shown, `${block.name}:${mount.fillId}`).toContain(mount.expected);
     }
-    // With no scoped override the cue vars still apply (the fallback
-    // chain), so hosts that only set __CUTROOM__.vars keep working.
-    const progressBlock = starterBlockBySlug(blocks, 'progress-bar');
-    const fallbackHarness = loadBlockTimeline(progressBlock, { percent: 55 });
-    fallbackHarness.timeline.seek(fallbackHarness.timeline.duration());
-    expect(fallbackHarness.elementsById.get('progress-bar-fill')?.style.width).toBe('55%');
   });
 
-  it('lets explicit cue numbers override HyperFrames declared defaults', () => {
-    // Regression (Codex R2 finding 2): HyperFrames 0.10.27 returns
-    // the declared defaults from getVariables() even with no mount
-    // override, so preferring every scoped value silently replaced
-    // a Cutroom cue value (55) with the HyperFrames default (70).
-    // A scoped value equal to the declared default must defer to an
-    // explicit cue value, in every numeric block; the scoped test
-    // above pins that a non-default scoped override still wins.
+  it('lets explicit native cue numbers override HyperFrames declared defaults', () => {
+    // The host mount carries the cue numbers in data-variable-values;
+    // HyperFrames layers them over the declared defaults, so
+    // getVariables() returns the cue number (55), never the declared
+    // default (70). These mounts pin exactly that layering in every
+    // numeric block: the native value the host sets is the value the
+    // block settles on.
     const blocks = discoverStarterBlocks();
     const cueOnlyCases: {
       slug: string;
@@ -347,19 +337,13 @@ describe('starter numeric labels and fallbacks (P5.11)', () => {
     ];
     for (const cueCase of cueOnlyCases) {
       const block = starterBlockBySlug(blocks, cueCase.slug);
-      // getVariables() returns the declared defaults, exactly as
-      // HyperFrames 0.10.27 does with no per-mount override.
-      const scopedDefaults: Record<string, unknown> = {};
-      for (const variable of block.manifest?.variables ?? []) {
-        if (variable.type === 'number') {
-          scopedDefaults[variable.id] = manifestNumberDefault(block, variable.id);
-        }
-      }
+      // The mount sets the cue numbers natively; getVariables()
+      // returns them layered over the declared defaults.
       const cueVars: Record<string, unknown> =
         cueCase.slug === 'stat-counter'
           ? { ...manifestDefaultVars(block), percent: 44 }
           : { ...cueCase.cue };
-      const harness = loadBlockTimeline(block, cueVars, new Set<string>(), scopedDefaults);
+      const harness = loadBlockTimeline(block, cueVars);
       harness.timeline.seek(harness.timeline.duration());
       const shown = cueCase.donut
         ? harness.elementsById.get(cueCase.fillId)?.style.background

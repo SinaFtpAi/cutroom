@@ -1,15 +1,25 @@
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import type { RegistryAdder } from '@cutroom/graphics';
+import type {
+  BlockDevRunner,
+  CatalogRunner,
+  HyperframesCheckRunner,
+  RegistryAdder,
+} from '@cutroom/graphics';
 
 import {
   blocksAddCommand,
+  blocksCheckCommand,
+  blocksDevCommand,
   blocksLintCommand,
   blocksListCommand,
   blocksNewCommand,
+  blocksSearchCommand,
+  createHyperframesCatalogRunner,
+  createHyperframesCheckRunner,
   createHyperframesLintRunner,
   createRegistryAdder,
 } from '../src/commands/blocks.js';
@@ -661,6 +671,316 @@ describe('hyperframes process wrappers', () => {
       );
       const outcome = await blocksAddCommand({ name: 'lt-clean-bar' }, context);
       expect(outcome.findings[0]?.message).toContain('Project folder not found');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+});
+
+describe('cutroom blocks search (P5.14)', () => {
+  it('searches on the offline words tier unless the user opts into on-device', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      const seenOnDevice: boolean[] = [];
+      const runner: CatalogRunner = (_query, options) => {
+        seenOnDevice.push(options.onDevice);
+        return Promise.resolve({
+          status: 'ran' as const,
+          tier: options.onDevice ? 'on-device' : 'words',
+          total: 448,
+          items: [
+            {
+              name: 'lt-clean-bar',
+              type: 'block',
+              title: 'Lower Third Clean Bar',
+              description: 'A clean lower third.',
+              tags: ['lower-third'],
+            },
+          ],
+        });
+      };
+      const wordsOutcome = await blocksSearchCommand(
+        { query: 'lower third' },
+        blocksContext(fixtureDir),
+        runner,
+      );
+      expect(wordsOutcome.findings).toEqual([]);
+      expect(wordsOutcome.humanLines?.join('\n')).toContain('words tier');
+      expect(wordsOutcome.humanLines?.join('\n')).toContain('lt-clean-bar');
+      const result = asRecord(wordsOutcome.result, 'blocks search result');
+      expect(result.tier).toBe('words');
+      expect(result.total).toBe(448);
+      const deviceOutcome = await blocksSearchCommand(
+        { query: 'lower third', onDevice: true },
+        blocksContext(fixtureDir),
+        runner,
+      );
+      expect(deviceOutcome.findings).toEqual([]);
+      expect(seenOnDevice).toEqual([false, true]);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('parses the real catalog runner JSON and keeps telemetry off', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      const binDir = join(fixtureDir, 'fake-bin');
+      mkdirSync(binDir, { recursive: true });
+      const evidenceFile = join(fixtureDir, 'catalog-args.txt');
+      const pnpmPath = join(binDir, 'pnpm');
+      writeFileSync(
+        pnpmPath,
+        [
+          '#!/bin/sh',
+          `printf '%s\\n%s\\n' "$*" "$HYPERFRAMES_NO_TELEMETRY" > ${evidenceFile}`,
+          `printf '%s' '{"query":"lower third","tier":"words","total":448,"results":[{"name":"lt-clean-bar","type":"block","title":"Lower Third Clean Bar","description":"A clean lower third.","tags":["lower-third"]}]}'`,
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+      chmodSync(pnpmPath, 0o755);
+      const context: CommandContext = {
+        cwd: fixtureDir,
+        env: { PATH: `${binDir}:${process.env.PATH ?? ''}` },
+        repoRoot,
+      };
+      const runner = createHyperframesCatalogRunner(context);
+      const outcome = await runner('lower third', { onDevice: false });
+      expect(outcome.status).toBe('ran');
+      if (outcome.status === 'ran') {
+        expect(outcome.tier).toBe('words');
+        expect(outcome.total).toBe(448);
+        expect(outcome.items.map((item) => item.name)).toEqual(['lt-clean-bar']);
+        expect(outcome.items[0]?.title).toBe('Lower Third Clean Bar');
+      }
+      const evidence = readTextFile(evidenceFile);
+      expect(evidence).toContain('catalog --query lower third --json');
+      expect(evidence).not.toContain('--on-device');
+      expect(evidence).toContain('\n1');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('answers an empty query with a usage finding instead of calling the runner', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      let calls = 0;
+      const runner: CatalogRunner = () => {
+        calls += 1;
+        return Promise.resolve({ status: 'ran', tier: 'words', items: [] });
+      };
+      const outcome = await blocksSearchCommand({ query: '  ' }, blocksContext(fixtureDir), runner);
+      expect(calls).toBe(0);
+      expect(outcome.findings.map((item) => item.code)).toEqual(['CR-E1104']);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+});
+
+describe('cutroom blocks check (P5.14)', () => {
+  it('maps hyperframes check findings onto findings carrying the Fix line', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      writeCounterBlock(fixtureDir);
+      const runner: HyperframesCheckRunner = () =>
+        Promise.resolve({
+          status: 'ran',
+          ok: false,
+          findings: [
+            {
+              severity: 'error',
+              code: 'layout_overflow',
+              message: 'The box overflows the frame.',
+              fixHint: 'Shrink the box or move it inside the frame.',
+              section: 'layout',
+              file: 'index.html',
+              line: 3,
+            },
+            {
+              severity: 'warning',
+              code: 'outside_safe_zone',
+              message: 'Text sits in the safe zone.',
+              section: 'layout',
+            },
+          ],
+        });
+      const outcome = await blocksCheckCommand(
+        { name: 'series/counter' },
+        blocksContext(fixtureDir),
+        runner,
+      );
+      expect(outcome.findings).toHaveLength(2);
+      // The CLI sorts findings, so look each mapped finding up by its
+      // rule code rather than by position.
+      const overflowFinding = outcome.findings.find((item) =>
+        item.message.includes('layout_overflow'),
+      );
+      expect(overflowFinding?.severity).toBe('error');
+      expect(overflowFinding?.hint).toContain('Fix:');
+      expect(overflowFinding?.hint).toContain('Shrink the box');
+      expect(overflowFinding?.location?.line).toBe(3);
+      const safeZoneFinding = outcome.findings.find((item) =>
+        item.message.includes('outside_safe_zone'),
+      );
+      expect(safeZoneFinding?.severity).toBe('warning');
+      expect(safeZoneFinding?.hint.length).toBeGreaterThan(0);
+      const result = asRecord(outcome.result, 'blocks check result');
+      expect(result.blocksChecked).toBe(1);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('refuses an unknown block name before any check runs', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      let calls = 0;
+      const runner: HyperframesCheckRunner = () => {
+        calls += 1;
+        return Promise.resolve({ status: 'ran', ok: true, findings: [] });
+      };
+      const outcome = await blocksCheckCommand(
+        { name: 'series/missing' },
+        blocksContext(fixtureDir),
+        runner,
+      );
+      expect(calls).toBe(0);
+      expect(outcome.findings.map((item) => item.code)).toEqual(['CR-E1104']);
+      expect(outcome.findings[0]?.message).toContain('series/missing');
+      expect(outcome.findings[0]?.hint).toContain('cutroom blocks list');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('flattens per-section findings from the real check runner JSON', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      writeCounterBlock(fixtureDir);
+      const binDir = join(fixtureDir, 'fake-bin');
+      mkdirSync(binDir, { recursive: true });
+      const pnpmPath = join(binDir, 'pnpm');
+      writeFileSync(
+        pnpmPath,
+        [
+          '#!/bin/sh',
+          `printf '%s' '{"ok":false,"lint":{"findings":[]},"layout":{"findings":[{"severity":"error","code":"layout_overflow","message":"The box overflows.","fixHint":"Shrink the box.","sourceFile":"index.html"}]}}'`,
+          'exit 1',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+      chmodSync(pnpmPath, 0o755);
+      const context: CommandContext = {
+        cwd: fixtureDir,
+        env: { PATH: `${binDir}:${process.env.PATH ?? ''}` },
+        repoRoot,
+      };
+      const runner = createHyperframesCheckRunner(context);
+      const outcome = await blocksCheckCommand({ name: 'series/counter' }, context, runner);
+      const overflowFinding = outcome.findings.find((item) =>
+        item.message.includes('layout_overflow'),
+      );
+      expect(overflowFinding?.severity).toBe('error');
+      expect(overflowFinding?.hint).toContain('Fix: Shrink the box.');
+      expect(overflowFinding?.data?.section).toBe('layout');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('answers through the CLI envelope for an unknown block', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      const captured = captureCli({ cwd: fixtureDir });
+      const exitCode = await runCli(['blocks', 'check', 'series/missing', '--json'], captured.io);
+      const envelope = parseEnvelopeJson(captured.stdoutText());
+      expect(envelope.command).toBe('blocks check');
+      expect(exitCode).not.toBe(0);
+      expect(envelope.findings.map((item) => item.code)).toContain('CR-E1104');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+});
+
+describe('cutroom blocks dev (P5.14)', () => {
+  it('previews one staged block and reports the staging project', async () => {
+    const fixtureDir = makeTempDir();
+    let stagingDir: string | undefined;
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      writeCounterBlock(fixtureDir);
+      let seenMode: string | undefined;
+      const runner: BlockDevRunner = (mode, stagedDir) => {
+        seenMode = mode;
+        expect(existsSync(join(stagedDir, 'index.html'))).toBe(true);
+        return Promise.resolve({ status: 'ran', detail: 'preview started' });
+      };
+      const outcome = await blocksDevCommand(
+        { name: 'series/counter' },
+        blocksContext(fixtureDir),
+        runner,
+      );
+      expect(outcome.findings).toEqual([]);
+      expect(seenMode).toBe('preview');
+      const result = asRecord(outcome.result, 'blocks dev result');
+      expect(result.mode).toBe('preview');
+      stagingDir = String(result.stagingDir);
+      expect(existsSync(stagingDir)).toBe(true);
+      expect(outcome.humanLines?.join('\n')).toContain('preview started');
+      expect(outcome.humanLines?.join('\n')).toContain('--stop');
+    } finally {
+      removeTempDir(fixtureDir);
+      if (stagingDir !== undefined) {
+        rmSync(stagingDir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it('refuses --snapshot together with --keyframes before staging anything', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      writeCounterBlock(fixtureDir);
+      let calls = 0;
+      const runner: BlockDevRunner = () => {
+        calls += 1;
+        return Promise.resolve({ status: 'ran', detail: 'unreachable' });
+      };
+      const outcome = await blocksDevCommand(
+        { name: 'series/counter', snapshot: true, keyframes: true },
+        blocksContext(fixtureDir),
+        runner,
+      );
+      expect(calls).toBe(0);
+      expect(outcome.findings.map((item) => item.code)).toEqual(['CR-E1104']);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('refuses an unknown block name', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      const outcome = await blocksDevCommand(
+        { name: 'series/missing' },
+        blocksContext(fixtureDir),
+        () => Promise.resolve({ status: 'ran', detail: 'unreachable' }),
+      );
+      expect(outcome.findings.map((item) => item.code)).toEqual(['CR-E1104']);
+      expect(outcome.findings[0]?.message).toContain('series/missing');
     } finally {
       removeTempDir(fixtureDir);
     }

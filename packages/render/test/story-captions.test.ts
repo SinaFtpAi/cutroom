@@ -37,9 +37,10 @@ import { parse as parseYaml } from '../../text/node_modules/yaml/dist/index.js';
  * with `PRODUCER_DISABLE_GPU=1` and `--no-browser-gpu` (one worker, no
  * network). One extra golden instead goes through the shipped mount
  * path itself: `captionLinesToHtml` markup handed to the block script
- * as `window.__CUTROOM__.vars.lines_html`, proving the wrapper stack
- * the generator mounts renders stacked and centred. Regenerate the
- * goldens with `CUTROOM_UPDATE_GOLDEN=1` (or `--update-golden`) on the
+ * through native HyperFrames variables (task P5.14), proving the
+ * wrapper stack the generator mounts renders stacked and centred.
+ * Regenerate the goldens with `CUTROOM_UPDATE_GOLDEN=1` (or
+ * `--update-golden`) on the
  * test command, and say why in the ledger.
  */
 
@@ -57,7 +58,7 @@ const BLOCK_DIR = join(REPO_ROOT, 'blocks', 'captions', 'story');
 const GOLDEN_DIR = join(REPO_ROOT, 'tests', 'golden', 'story-captions');
 /**
  * Golden id of the multiline still captured through the shipped
- * `window.__CUTROOM__.vars.lines_html` mount script.
+ * native-variables `lines_html` mount script.
  */
 const MULTILINE_GOLDEN_ID = 'multiline-lines-html';
 /**
@@ -388,11 +389,13 @@ function captureGoldenStills(cases: readonly GoldenCase[]): Map<string, string> 
 
 /**
  * Captures the multiline golden through the shipped mount path: a copy
- * of the block composition whose `window.__CUTROOM__.vars.lines_html`
- * holds two `captionLinesToHtml` lines, set before the block's own
- * mount script runs (exactly where the composition generator puts it).
- * The shipped script itself must read the vars and replace the host
- * contents; nothing in the harness touches the host directly.
+ * of the block composition whose native `lines_html` variable holds
+ * two `captionLinesToHtml` lines, served by a `getVariables()` stub
+ * installed before the block's own mount script runs (exactly the
+ * values the composition generator's host mount carries in
+ * `data-variable-values`, task P5.14). The shipped script itself must
+ * read the variable and replace the host contents; nothing in the
+ * harness touches the host directly.
  *
  * @returns The rendered still path.
  * @throws When the scratch project or the snapshot fails.
@@ -411,12 +414,15 @@ function captureMultilineStill(): string {
   const shipped = readFileSync(join(BLOCK_DIR, 'index.html'), 'utf8');
   const mainClose = shipped.indexOf('</main>');
   if (mainClose < 0) {
-    throw new Error('blocks/captions/story/index.html has no </main> for the vars script.');
+    throw new Error('blocks/captions/story/index.html has no </main> for the variables script.');
   }
   // Encode `<` so caption markup can never terminate the script element.
+  // The stub stands in for the host mount: in a mounted render,
+  // HyperFrames itself answers getVariables() from data-variable-values.
   const varsScript =
-    `<script>window.__CUTROOM__ = { vars: { lines_html: ` +
-    `${JSON.stringify(linesHtml).replaceAll('<', String.raw`\u003c`)} } };</script>\n`;
+    `<script>window.__hyperframes = Object.assign(window.__hyperframes || {}, { ` +
+    `getVariables: () => ({ lines_html: ` +
+    `${JSON.stringify(linesHtml).replaceAll('<', String.raw`\u003c`)} }) });</script>\n`;
   const patched =
     shipped.slice(0, mainClose + '</main>'.length) +
     varsScript +
