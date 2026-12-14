@@ -141,7 +141,10 @@ describe('YouTube preset section', () => {
     expect(text.split('\n')[0]).toBe(
       '# yaml-language-server: $schema=../../schemas/preset.schema.json',
     );
-    const result = loadYamlWithSchema(text, PresetSchema, 'presets/base/youtube.yaml');
+    const result = loadYamlWithSchema(text, PresetSchema, {
+      file: 'presets/base/youtube.yaml',
+      env: {},
+    });
     if (!result.ok) {
       throw new Error(`base/youtube.yaml must validate: ${JSON.stringify(result.findings)}`);
     }

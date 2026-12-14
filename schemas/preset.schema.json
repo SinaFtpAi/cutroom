@@ -674,6 +674,38 @@
       "additionalProperties": false,
       "description": "Review stills and critic toggle."
     },
+    "youtube": {
+      "type": "object",
+      "properties": {
+        "chapters_enabled": {
+          "type": "boolean",
+          "description": "Whether chapter metadata is written for this preset.",
+          "default": true
+        },
+        "thumbnail_width": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Thumbnail width in pixels; 1280 is the platform thumbnail width.",
+          "default": 1280
+        },
+        "thumbnail_height": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Thumbnail height in pixels; 720 pairs with the 1280 width for 16:9.",
+          "default": 720
+        },
+        "thumbnail_at_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Output-timeline second whose frame becomes the thumbnail; 0 is the opening frame.",
+          "default": 0
+        }
+      },
+      "additionalProperties": false,
+      "description": "YouTube publish settings: chapters and thumbnail."
+    },
     "nodes": {
       "type": "object",
       "propertyNames": {
@@ -701,5 +733,5 @@
   },
   "required": ["version"],
   "additionalProperties": false,
-  "description": "Preset file for one creator and kind (reel or story); a layer may set only the sections it changes."
+  "description": "Preset file for one creator and kind (reel, story or youtube); a layer may set only the sections it changes."
 }

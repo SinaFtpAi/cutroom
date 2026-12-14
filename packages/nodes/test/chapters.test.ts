@@ -18,9 +18,8 @@ import {
 } from '../src/chapters.js';
 import type { ChaptersParams } from '../src/chapters.js';
 import { ExportQaParamsSchema, exportQaNode } from '../src/export-qa.js';
-import { thumbnailNode } from '../src/thumbnail.js';
+import { ThumbnailParamsSchema, thumbnailNode } from '../src/thumbnail.js';
 import type { ThumbnailParams } from '../src/thumbnail.js';
-import { ThumbnailParamsSchema } from '../src/thumbnail.js';
 
 /**
  * Tests for the `chapters` node kind (task P14.01, feature F-140):
@@ -55,21 +54,11 @@ function generateClip(args: readonly string[], label: string): void {
  * @param path - Media file to inspect.
  * @returns Chapter starts in seconds and titles, in file order.
  */
-function probeChapters(
-  path: string,
-): { startSeconds: number; title: string }[] {
-  const run = spawnSync(
-    'ffprobe',
-    [
-      '-v',
-      'error',
-      '-show_chapters',
-      '-of',
-      'json',
-      path,
-    ],
-    { encoding: 'utf8', timeout: 120_000 },
-  );
+function probeChapters(path: string): { startSeconds: number; title: string }[] {
+  const run = spawnSync('ffprobe', ['-v', 'error', '-show_chapters', '-of', 'json', path], {
+    encoding: 'utf8',
+    timeout: 120_000,
+  });
   expect(run.status, `ffprobe failed: ${run.stderr.slice(-1000)}`).toBe(0);
   const document = JSON.parse(run.stdout) as {
     chapters?: { start_time?: string; tags?: { title?: string } }[];
@@ -421,7 +410,9 @@ describe('ten minute YouTube fixture (done when)', () => {
         '-map',
         '1:a',
         '-vf',
-        'volume=0.3',
+        'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
+        '-filter:a',
+        'volume=2.3',
         '-c:v',
         'libx264',
         '-preset',
@@ -430,6 +421,14 @@ describe('ten minute YouTube fixture (done when)', () => {
         '30',
         '-pix_fmt',
         'yuv420p',
+        '-color_primaries',
+        'bt709',
+        '-color_trc',
+        'bt709',
+        '-colorspace',
+        'bt709',
+        '-color_range',
+        'tv',
         '-c:a',
         'aac',
         '-ac',

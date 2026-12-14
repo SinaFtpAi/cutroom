@@ -191,8 +191,8 @@ describe('buildThumbnailArgs', () => {
     });
     expect(args).toContain('-ss');
     expect(args).toContain('1.000000');
-    expect(args).toContain('scale=1280:720:force_original_aspect_ratio=decrease');
-    expect(args).toContain('pad=1280:720:(ow-iw)/2:(oh-ih)/2');
+    expect(args.join(' ')).toContain('scale=1280:720:force_original_aspect_ratio=decrease');
+    expect(args.join(' ')).toContain('pad=1280:720:(ow-iw)/2:(oh-ih)/2');
     expect(args.at(-1)).toBe('/thumb.png');
   });
 
@@ -215,7 +215,7 @@ describe('buildThumbnailArgs', () => {
 
 describe('assertThumbnailOutput', () => {
   it('throws CR-E3101 when the probed size disagrees', () => {
-    const error = thrownError(() =>
+    const error = thrownError(() => {
       assertThumbnailOutput({
         outputPath: '/thumb.png',
         sourcePath: '/in.mp4',
@@ -223,8 +223,8 @@ describe('assertThumbnailOutput', () => {
         expectedHeight: 720,
         actualWidth: 640,
         actualHeight: 360,
-      }),
-    );
+      });
+    });
     expect(error.finding.code).toBe('CR-E3101');
     expect(error.finding.message).toContain('1280x720');
   });

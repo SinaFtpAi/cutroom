@@ -308,7 +308,7 @@ describe('@cutroom/schema inferred types', () => {
     expectTypeOf<Workspace['version']>().toEqualTypeOf<1>();
     expectTypeOf<Workspace['creators']>().toEqualTypeOf<string[]>();
     expectTypeOf<Preset['version']>().toEqualTypeOf<1>();
-    expectTypeOf<Edit['kind']>().toEqualTypeOf<'reel' | 'story'>();
+    expectTypeOf<Edit['kind']>().toEqualTypeOf<'reel' | 'story' | 'youtube'>();
     expectTypeOf<Segment['shots']>().toEqualTypeOf<
       { at: number; layout?: 'F' | 'S'; zoom?: number }[] | undefined
     >();

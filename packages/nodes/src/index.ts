@@ -413,4 +413,36 @@ export type {
 
 // >>> P14 begin: YouTube and clips.
 //   Node kinds: clips and the YouTube chapter and thumbnail additions.
+export {
+  CHAPTERS_MEMORY_MB,
+  ChapterParamsSchema,
+  ChaptersParamsSchema,
+  assertChaptersOutput,
+  buildChaptersArgs,
+  buildChaptersMetadata,
+  chaptersNode,
+  createChaptersNode,
+  formatChapterTimestamp,
+} from './chapters.js';
+export type {
+  AssertChaptersOutputOptions,
+  BuildChaptersArgsOptions,
+  ChapterParams,
+  ChaptersParams,
+} from './chapters.js';
+export {
+  THUMBNAIL_DEFAULT_HEIGHT,
+  THUMBNAIL_DEFAULT_WIDTH,
+  THUMBNAIL_MEMORY_MB,
+  ThumbnailParamsSchema,
+  assertThumbnailOutput,
+  buildThumbnailArgs,
+  createThumbnailNode,
+  thumbnailNode,
+} from './thumbnail.js';
+export type {
+  AssertThumbnailOutputOptions,
+  BuildThumbnailArgsOptions,
+  ThumbnailParams,
+} from './thumbnail.js';
 // <<< P14 end.

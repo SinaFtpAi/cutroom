@@ -42,6 +42,7 @@ export {
   SoundPresetSchema,
   TranscribePresetSchema,
   VoicePresetSchema,
+  YoutubePresetSchema,
 } from './preset.js';
 export type {
   BedPreset,
@@ -68,12 +69,14 @@ export type {
   SoundPreset,
   TranscribePreset,
   VoicePreset,
+  YoutubePreset,
 } from './preset.js';
 export { CueAtSchema, CueSchema, CuesSchema } from './cues.js';
 export type { Cue, CueAt, Cues } from './cues.js';
 export {
   AssetSourceSchema,
   CaptionOverrideGroupSchema,
+  ChapterSchema,
   CaptionsOverridesSchema,
   EditBedSchema,
   EditCaptionsSchema,
@@ -91,6 +94,7 @@ export {
 export type {
   AssetSource,
   CaptionOverrideGroup,
+  Chapter,
   CaptionsOverrides,
   Edit,
   EditBed,

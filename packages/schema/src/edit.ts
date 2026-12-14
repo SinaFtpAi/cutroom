@@ -312,6 +312,56 @@ export const EditSoundSchema = z
 export type EditSound = z.infer<typeof EditSoundSchema>;
 
 /**
+ * One YouTube chapter of an edit (task P14.01, feature F-140): a
+ * title and its start time on the output timeline in seconds at this
+ * edge. Chapters sit on the rough cut and land in the export
+ * metadata; the first chapter must start at 0 and starts must
+ * strictly increase, which the `chapters` list schema below enforces
+ * for the whole edit so a bad list fails lint before any render.
+ */
+export const ChapterSchema = z
+  .strictObject({
+    title: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Chapter title shown on the rough cut and in the export metadata.'),
+    at: SecondsSchema.describe(
+      'Chapter start in seconds on the output timeline; the first chapter starts at 0.',
+    ),
+  })
+  .describe('One YouTube chapter: a title and its output-timeline start in seconds.');
+
+/**
+ * Inferred chapter type.
+ */
+export type Chapter = z.infer<typeof ChapterSchema>;
+
+/**
+ * Checks that a chapter list starts at 0 and strictly increases, the
+ * two rules YouTube itself imposes on chapter timestamps. Shared by
+ * the edit schema only: the chapters node re-checks the same rules in
+ * frames against the probed duration, because the edit schema cannot
+ * know the finished video length.
+ *
+ * @param chapters - Chapter list a schema parsed.
+ * @returns True when the list is non-empty, starts at 0 and increases.
+ */
+function chaptersStartAtZeroAndIncrease(chapters: readonly Chapter[]): boolean {
+  if (chapters.length === 0) {
+    return false;
+  }
+  let previousAt = -1;
+  for (const chapter of chapters) {
+    if (chapter.at <= previousAt) {
+      return false;
+    }
+    previousAt = chapter.at;
+  }
+  return chapters[0]?.at === 0;
+}
+
+/**
  * One export entry of an edit: a preset export name such as `reel`, or an
  * object naming a workspace export preset such as `{preset: feed45}`.
  */
@@ -342,7 +392,11 @@ export type EditExportItem = z.infer<typeof EditExportItemSchema>;
 export const EditSchema = z
   .strictObject({
     version: VersionSchema.describe('Schema version of this edit file; only version 1 exists.'),
-    kind: z.enum(['reel', 'story']).describe('Edit kind: reel or story.'),
+    kind: z
+      .enum(['reel', 'story', 'youtube'])
+      .describe(
+        'Edit kind: reel, story or youtube (long-form 16:9 with chapters and a thumbnail).',
+      ),
     preset: PathSchema.describe('Preset path for this edit, such as sina/reel.'),
     title: z.string().trim().min(1).describe('Human-readable title of this edit.'),
     sources: z
@@ -378,6 +432,16 @@ export const EditSchema = z
       .describe('Graphics cues placed by this edit.')
       .optional(),
     sound: EditSoundSchema.describe('Music bed and anchored sound effects.').optional(),
+    chapters: z
+      .array(ChapterSchema.describe('One YouTube chapter: title and output-timeline start.'))
+      .min(1)
+      .refine(chaptersStartAtZeroAndIncrease, {
+        error: 'chapters must start at 0 and their at values must strictly increase',
+      })
+      .describe(
+        'YouTube chapters on the output timeline in seconds; the first starts at 0 and starts strictly increase.',
+      )
+      .optional(),
     export: z
       .array(EditExportItemSchema.describe('One export entry: a profile name or an export preset.'))
       .describe('Exports to make from this edit, such as reel.')
