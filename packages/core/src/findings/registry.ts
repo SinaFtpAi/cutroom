@@ -539,6 +539,12 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Cut edge does not sit in measured silence',
     hint: 'Move the segment edge into the silence before the first word or after the last word decay, so no clipped word, breath, click or verdict word crosses the join.',
   },
+  // Tighten burst check (W33xx, registered by P4.04).
+  'CR-W3302': {
+    severity: 'warning',
+    title: 'Unclaimed burst at a tighten cut inside a word span',
+    hint: 'Listen at the flagged cut: keep the burst as part of the word, or move the segment edge so the burst stays outside the kept speech.',
+  },
   'CR-E5201': {
     severity: 'error',
     title: 'Thousands separator inside a Persian number',
