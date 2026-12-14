@@ -884,6 +884,11 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Accounts file lock timed out',
     hint: 'Stop the process holding the accounts lock named in the message, or remove that lock file if the process is gone, then run again.',
   },
+  'CR-E9512': {
+    severity: 'error',
+    title: 'Invalid Last-Event-ID',
+    hint: 'Send the numeric id of the last event received in the Last-Event-ID header, or omit the header to start live.',
+  },
   'CR-E9601': {
     severity: 'error',
     title: 'Job failed after 3 attempts',

@@ -154,6 +154,7 @@ prefixes:
 - [`CR-E9509`](CR-E9509.md): Route not found (error)
 - [`CR-E9510`](CR-E9510.md): Accounts file is unreadable or corrupt (error)
 - [`CR-E9511`](CR-E9511.md): Accounts file lock timed out (error)
+- [`CR-E9512`](CR-E9512.md): Invalid Last-Event-ID (error)
 - [`CR-E9601`](CR-E9601.md): Job failed after 3 attempts (error)
 - [`CR-E9602`](CR-E9602.md): Scheduler configuration is invalid (error)
 - [`CR-E9603`](CR-E9603.md): Worker job or configuration is invalid (error)

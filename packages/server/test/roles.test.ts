@@ -327,6 +327,10 @@ describe('route table (architecture section 12)', () => {
 describe('role matrix: every route times every caller kind', () => {
   it('answers 401, 403 or the handler result exactly as the table declares', async () => {
     const app = await seededApp();
+    // The event stream never ends, so `inject` cannot answer it: the
+    // matrix opens that one route over a real socket and aborts.
+    const address = await app.listen({ port: 0, host: '127.0.0.1' });
+    const baseUrl = address.replace('[::1]', '127.0.0.1');
     const sessions = new Map<CallerKind, MatrixSession>();
     for (const caller of CALLERS) {
       if (caller !== 'signed-out') {
@@ -344,13 +348,24 @@ describe('role matrix: every route times every caller kind', () => {
               headers[CSRF_HEADER_NAME] = session.csrfToken;
             }
           }
+          const label = `${route.method} ${route.path} as ${caller}`;
+          if (route.id === 'events' && callerAllowed(caller, route)) {
+            const controller = new AbortController();
+            const stream = await fetch(`${baseUrl}/api/events`, {
+              headers,
+              signal: controller.signal,
+            });
+            expect(stream.status, label).toBe(200);
+            expect(stream.headers.get('content-type'), label).toContain('text/event-stream');
+            controller.abort();
+            continue;
+          }
           const response = await app.inject({
             method: route.method,
             url: concreteUrl(route.path),
             headers,
             ...(route.method === 'POST' ? { payload: validBody(route) } : {}),
           });
-          const label = `${route.method} ${route.path} as ${caller}`;
           if (!callerAllowed(caller, route)) {
             expect(response.statusCode, label).toBe(caller === 'signed-out' ? 401 : 403);
             continue;

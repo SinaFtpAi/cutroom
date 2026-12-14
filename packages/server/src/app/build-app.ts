@@ -20,6 +20,17 @@ import {
 } from '../auth/service.js';
 import { InMemoryAccountStore } from '../auth/store.js';
 import type { AccountStore } from '../auth/store.js';
+import {
+  BoundedEventLog,
+  EVENT_POLL_INTERVAL_MS,
+  EventHub,
+  StaticProjectMemberships,
+  attachEventStream,
+  parseLastEventId,
+} from '../events/index.js';
+import type { ListenClient, ProjectMembershipProvider } from '../events/index.js';
+import { InMemoryNotificationStore, NotificationService } from '../notifications/index.js';
+import type { NotificationStore } from '../notifications/index.js';
 import { accountMeetsMinimum } from '../roles/roles.js';
 import { buildOpenApiDocument } from '../routes/openapi.js';
 import { ROUTES } from '../routes/route-table.js';
@@ -42,6 +53,18 @@ export interface ServerAppOptions {
   loginWindowSeconds?: number;
   /** Clock, injectable so expiry tests stay fast. */
   now?: () => Date;
+  /** Shared bounded event log; app instances in one OS process share the object (not across processes). */
+  eventLog?: BoundedEventLog;
+  /** Project memberships filtering the event stream; empty when unset. */
+  memberships?: ProjectMembershipProvider;
+  /** Notification persistence; in-memory when unset. */
+  notificationStore?: NotificationStore;
+  /** Pre-built event hub; takes precedence over the log/membership knobs. */
+  eventHub?: EventHub;
+  /** Direct-connection client for LISTEN/NOTIFY fanout (see `EventHub.connectFanout`). */
+  listenClient?: ListenClient;
+  /** Polling fallback interval in ms; 0 disables. Default {@link EVENT_POLL_INTERVAL_MS}. */
+  pollIntervalMs?: number;
 }
 
 /**
@@ -49,7 +72,19 @@ export interface ServerAppOptions {
  * so `cutroom user` plumbing and tests reach the same accounts the
  * routes sign in to.
  */
-export type ServerApp = FastifyInstance & { serverService: AuthService };
+export type ServerApp = FastifyInstance & {
+  serverService: AuthService;
+  /** The event hub behind `GET /api/events` (P9.08); stations and jobs publish here. */
+  eventHub: EventHub;
+  /** Notification service streaming to recipients (P9.08). */
+  notifications: NotificationService;
+  /**
+   * Resolves when `LISTEN/NOTIFY` is connected (at once without a
+   * listen client). `ready` and `listen` await it, so a failed LISTEN
+   * refuses to serve rather than running with dead inbound fanout.
+   */
+  fanoutReady: Promise<void>;
+};
 
 /**
  * Reads one cookie value from a request header by hand (no cookie
@@ -158,7 +193,8 @@ interface LoginBody {
 
 /**
  * Builds the Fastify app with every section 12 route registered from
- * the route table (P9.03): sign-in and health are built here; every
+ * the route table (P9.03): sign-in, health and the event stream
+ * (P9.08) are built here; every
  * other handler answers `CR-E0001` until its own task lands, after the
  * same authentication, role, CSRF and zod gates the real handler will
  * run. `GET /api/openapi.json` (signed-in) serves the generated
@@ -182,6 +218,34 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   });
   const app = Fastify({ logger: false }) as unknown as ServerApp;
   app.serverService = service;
+  const eventHub =
+    options.eventHub ??
+    new EventHub({
+      log: options.eventLog ?? new BoundedEventLog(),
+      memberships: options.memberships ?? new StaticProjectMemberships(),
+      pollIntervalMs: options.pollIntervalMs ?? EVENT_POLL_INTERVAL_MS,
+      ...(options.listenClient !== undefined ? { listenClient: options.listenClient } : {}),
+    });
+  const notifications = new NotificationService(
+    options.notificationStore ?? new InMemoryNotificationStore(),
+    eventHub,
+  );
+  app.eventHub = eventHub;
+  app.notifications = notifications;
+  // Start the one direct connection at app startup. The ready hook
+  // awaits the same promise, so a failed LISTEN rejects listen()/ready()
+  // instead of serving with an open publisher and no inbound fanout.
+  const fanoutReady = eventHub.connectFanout();
+  // Nothing may await this before listen(); keep a rejection from
+  // becoming an unhandled one before the ready hook observes it.
+  void fanoutReady.catch(() => undefined);
+  app.fanoutReady = fanoutReady;
+  app.addHook('onReady', async () => {
+    await fanoutReady;
+  });
+  app.addHook('onClose', () => {
+    eventHub.close();
+  });
 
   app.setNotFoundHandler((request, reply) => {
     sendEnvelope(
@@ -387,6 +451,35 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
           startedAtMs,
         );
       }
+    }
+    if (route.id === 'events') {
+      // The one streaming route (P9.08): same session and viewer
+      // gates as every JSON route, then the response is hijacked for
+      // SSE frames instead of an envelope. A bad resume cursor is a
+      // 400 finding, answered before the hijack.
+      let afterSeq: number | undefined;
+      try {
+        afterSeq = parseLastEventId(request.headers['last-event-id']);
+      } catch (error) {
+        if (error instanceof CutroomError) {
+          return sendEnvelope(reply, 400, route.id, undefined, [error.finding], startedAtMs);
+        }
+        throw error;
+      }
+      await attachEventStream(
+        reply.raw,
+        eventHub,
+        { userId: session.user.id, isAdmin: session.user.isAdmin },
+        afterSeq,
+        {
+          // Hijack only after the subscription is live; a membership
+          // failure before that still gets the JSON error envelope.
+          onReady: (): void => {
+            reply.hijack();
+          },
+        },
+      );
+      return reply;
     }
     if (route.id === 'auth.logout') {
       await service.logout(token);
