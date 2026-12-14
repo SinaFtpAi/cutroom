@@ -18,6 +18,7 @@ import {
   blocksListCommand,
   blocksNewCommand,
   blocksSearchCommand,
+  createBlockDevRunner,
   createHyperframesCatalogRunner,
   createHyperframesCheckRunner,
   createHyperframesLintRunner,
@@ -420,12 +421,43 @@ describe('cutroom blocks add', () => {
       expect(outcome.findings).toEqual([]);
       const result = asRecord(outcome.result, 'blocks add result');
       expect(result.name).toBe('registry/lt-clean-bar');
+      expect(result.kind).toBe('block');
       expect(result.composition).toBe('compositions/lt-clean-bar.html');
       expect(pathExists(String(result.manifest))).toBe(true);
       expect(readTextFile(String(result.manifest))).toContain(
         'composition: compositions/lt-clean-bar.html',
       );
       expect(outcome.humanLines?.join('\n')).toContain('complete');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('reports the installed kind for a registry component', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      const componentAdder: RegistryAdder = (name, targetDir) => {
+        const componentsDir = join(targetDir, 'compositions/components');
+        mkdirSync(componentsDir, { recursive: true });
+        writeFileSync(
+          join(componentsDir, `${name}.html`),
+          TITLE_COMPOSITION.replace('data-composition-id="main"', 'data-composition-id="shake"'),
+          'utf8',
+        );
+        return Promise.resolve({ status: 'added', installedNames: [name] });
+      };
+      const outcome = await blocksAddCommand(
+        { name: 'camera-shake' },
+        blocksContext(fixtureDir),
+        componentAdder,
+      );
+      expect(outcome.findings).toEqual([]);
+      const result = asRecord(outcome.result, 'blocks add component result');
+      expect(result.kind).toBe('component');
+      expect(result.composition).toBe('compositions/components/camera-shake.html');
+      expect(outcome.humanLines?.join('\n')).toContain('Added registry component');
+      expect(outcome.humanLines?.join('\n')).not.toContain('Added registry block');
     } finally {
       removeTempDir(fixtureDir);
     }
@@ -981,6 +1013,110 @@ describe('cutroom blocks dev (P5.14)', () => {
       );
       expect(outcome.findings.map((item) => item.code)).toEqual(['CR-E1104']);
       expect(outcome.findings[0]?.message).toContain('series/missing');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  /**
+   * Writes a fake `pnpm` that records its arguments and telemetry
+   * switch, then prints the given HyperFrames stdout, so the real
+   * dev runner's argument and output parsing runs against canned
+   * pinned-CLI output offline (the catalog/check runner pattern).
+   *
+   * @param fixtureDir - Fixture workspace folder.
+   * @param stdoutPayload - JSON the fake HyperFrames prints.
+   * @returns The context and evidence file the fake writes.
+   */
+  function devContextWithFakePnpm(fixtureDir: string, stdoutPayload: string) {
+    const binDir = join(fixtureDir, 'fake-bin');
+    mkdirSync(binDir, { recursive: true });
+    const evidenceFile = join(fixtureDir, 'dev-args.txt');
+    const pnpmPath = join(binDir, 'pnpm');
+    writeFileSync(
+      pnpmPath,
+      [
+        '#!/bin/sh',
+        `printf '%s\\n%s\\n' "$*" "$HYPERFRAMES_NO_TELEMETRY" > ${evidenceFile}`,
+        `printf '%s' '${stdoutPayload}'`,
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    chmodSync(pnpmPath, 0o755);
+    const context: CommandContext = {
+      cwd: fixtureDir,
+      env: { PATH: `${binDir}:${process.env.PATH ?? ''}` },
+      repoRoot,
+    };
+    return { context, evidenceFile };
+  }
+
+  it('surfaces the printed Studio URL from the real preview runner', async () => {
+    const fixtureDir = makeTempDir();
+    let stagingDir: string | undefined;
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      writeCounterBlock(fixtureDir);
+      const studioUrl = 'http://127.0.0.1:3002/#project/cutroom-blocks-dev-smoke';
+      const { context, evidenceFile } = devContextWithFakePnpm(
+        fixtureDir,
+        `{"schemaVersion":1,"operation":"start","ok":true,"result":{"state":"started","mode":"background","serverUrl":"http://127.0.0.1:3002","studioUrl":"${studioUrl}","browserOpened":false}}`,
+      );
+      const outcome = await blocksDevCommand(
+        { name: 'series/counter' },
+        context,
+        createBlockDevRunner(context),
+      );
+      expect(outcome.findings).toEqual([]);
+      const result = asRecord(outcome.result, 'blocks dev preview result');
+      expect(result.previewUrl).toBe(studioUrl);
+      expect(outcome.humanLines?.join('\n')).toContain(studioUrl);
+      stagingDir = String(result.stagingDir);
+      const stopLine = outcome.humanLines?.find((line) => line.includes('--stop')) ?? '';
+      expect(stopLine).toContain('hyperframes preview');
+      expect(stopLine).toContain(stagingDir);
+      const evidence = readTextFile(evidenceFile);
+      expect(evidence).toContain('preview');
+      expect(evidence).toContain('--background');
+      expect(evidence).toContain('--no-open');
+      expect(evidence).toContain('--json');
+      expect(evidence).toContain('\n1');
+    } finally {
+      removeTempDir(fixtureDir);
+      if (stagingDir !== undefined) {
+        rmSync(stagingDir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it('carries the parsed keyframes payload through the real dev runner', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      writeCounterBlock(fixtureDir);
+      const { context, evidenceFile } = devContextWithFakePnpm(
+        fixtureDir,
+        `{"project":"smoke","runtime":"all","compositions":[{"composition":"index.html","source":"index.html","tweens":[{"target":"#title","start":0,"duration":1}],"traces":[],"cssKeyframes":[{"name":"pulse"}],"anime":[]}],"_meta":{"version":"0.10.42"}}`,
+      );
+      const outcome = await blocksDevCommand(
+        { name: 'series/counter', keyframes: true },
+        context,
+        createBlockDevRunner(context),
+      );
+      expect(outcome.findings).toEqual([]);
+      const result = asRecord(outcome.result, 'blocks dev keyframes result');
+      const keyframes = asRecord(result.keyframes, 'blocks dev keyframes payload');
+      const compositions = asArray(keyframes.compositions, 'keyframes compositions');
+      const first = asRecord(compositions[0], 'keyframes composition');
+      expect(asArray(first.tweens, 'keyframes tweens')).toHaveLength(1);
+      expect(asArray(first.cssKeyframes, 'keyframes cssKeyframes')).toHaveLength(1);
+      const human = outcome.humanLines?.join('\n') ?? '';
+      expect(human).toContain('index.html');
+      expect(human).toContain('1 tweens');
+      const evidence = readTextFile(evidenceFile);
+      expect(evidence).toContain('keyframes');
+      expect(evidence).toContain('--json');
     } finally {
       removeTempDir(fixtureDir);
     }

@@ -1,5 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
@@ -29,7 +31,10 @@ import {
 } from '../src/registry.js';
 
 import { loadTimelineFromCompositionText } from './starter-vm-harness.js';
-import { withTempDir } from './support.js';
+import { withHeavyProcessGuards, withTempDir } from './support.js';
+
+/** Repository root, resolved from this test file (`packages/graphics/test/`). */
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 /**
  * Pins the HyperFrames-native variable path (task P5.14): cue variables
@@ -129,7 +134,7 @@ describe('native variables (P5.14)', () => {
     ]);
   });
 
-  it('renders an unmodified registry block with variables set from a cue', async () => {
+  it('renders an unmodified registry block with cue variables (VM harness unit test)', async () => {
     await withTempDir(async (directory) => {
       const blocksRoot = join(directory, 'ws-blocks');
       writeRegistryBlock(blocksRoot, REGISTRY_COMPOSITION);
@@ -242,6 +247,58 @@ describe('native variables (P5.14)', () => {
     });
   });
 
+  it('rebases relative and staged check finding files into the block folder', async () => {
+    await withTempDir(async (directory) => {
+      const blocksRoot = join(directory, 'ws-blocks');
+      writeRegistryBlock(blocksRoot, REGISTRY_COMPOSITION);
+      const block = discoverRegistryBlock(blocksRoot);
+      const compositionInBlock = join(block.directory, 'compositions/reg-card.html');
+      let stagedDirSeen = '';
+      const runner: HyperframesCheckRunner = (stagedDir) => {
+        stagedDirSeen = stagedDir;
+        return Promise.resolve({
+          status: 'ran' as const,
+          ok: false,
+          findings: [
+            {
+              severity: 'error',
+              code: 'layout_overflow',
+              message: 'Host finding.',
+              file: 'index.html',
+              line: 3,
+            },
+            {
+              severity: 'error',
+              code: 'layout_overflow',
+              message: 'Relative composition finding.',
+              file: 'compositions/reg-card.html',
+              line: 5,
+            },
+            {
+              severity: 'error',
+              code: 'layout_overflow',
+              message: 'Absolute staged finding.',
+              file: join(stagedDir, 'compositions/reg-card.html'),
+              line: 7,
+            },
+          ],
+        });
+      };
+      const findings = await checkBlock(block, runner);
+      expect(stagedDirSeen).not.toBe('');
+      expect(findings).toHaveLength(3);
+      // A finding on the generated staging host points at the
+      // composition it mounts, in the block folder...
+      expect(findings[0]?.location?.file).toBe(compositionInBlock);
+      expect(findings[0]?.location?.line).toBe(3);
+      // ...a relative composition path rebases under the block
+      // folder, never as a bare path from the staging root...
+      expect(findings[1]?.location?.file).toBe(compositionInBlock);
+      // ...and an absolute staged path rebases the same way.
+      expect(findings[2]?.location?.file).toBe(compositionInBlock);
+    });
+  });
+
   it('searches the catalog offline on the words tier unless the user opts in', async () => {
     const seenOptions: { onDevice: boolean }[] = [];
     const runner: CatalogRunner = (_query, options) => {
@@ -328,4 +385,114 @@ describe('native variables (P5.14)', () => {
       expect(seenMode).toBe('snapshot');
     });
   });
+
+  it('settles cue variables into a real HyperFrames snapshot through a buildBlockMount host', async () => {
+    // Acceptance (task P5.14): the VM-harness test above is a unit
+    // test only. This test mounts the unmodified registry block
+    // through the shipped `buildBlockMount` host shape and lets real
+    // HyperFrames render it, so a wrong host shape (values the
+    // runtime never reads back) fails here instead of passing.
+    await withTempDir(async (directory) => {
+      /**
+       * Writes one snapshot project: the registry composition under
+       * `compositions/` and a host root mounting it natively.
+       *
+       * @param label - Project folder name and stills folder stem.
+       * @param variables - Cue values carried on the host mount.
+       * @returns The project folder and its stills output folder.
+       */
+      const writeSnapshotProject = (
+        label: string,
+        variables: Record<string, unknown>,
+      ): { projectDir: string; outDir: string } => {
+        const projectDir = join(directory, label);
+        const compositionsDir = join(projectDir, 'compositions');
+        mkdirSync(compositionsDir, { recursive: true });
+        writeFileSync(join(compositionsDir, 'reg-card.html'), REGISTRY_COMPOSITION, 'utf8');
+        const mount = buildBlockMount({
+          compositionSrc: 'compositions/reg-card.html',
+          compositionId: 'reg-card',
+          startSeconds: 0,
+          durationSeconds: 2,
+          variables,
+          trackIndex: 1,
+        });
+        const hostText = [
+          '<!doctype html>',
+          '<html lang="en">',
+          '<head><meta charset="utf-8"></head>',
+          '<body>',
+          `<div id="root" data-composition-id="native-host" data-start="0" data-duration="2" data-width="1080" data-height="1920" data-no-timeline>`,
+          `  ${mount}`,
+          '</div>',
+          '</body>',
+          '</html>',
+          '',
+        ].join('\n');
+        writeFileSync(join(projectDir, 'index.html'), hostText, 'utf8');
+        return { projectDir, outDir: join(directory, `${label}-stills`) };
+      };
+
+      const cueProject = writeSnapshotProject('native-cue', { title: 'Cue title', percent: 42 });
+      const defaultProject = writeSnapshotProject('native-default', {
+        title: 'Hello',
+        percent: 10,
+      });
+
+      /**
+       * Hashes the single still a snapshot run wrote.
+       *
+       * @param outDir - Snapshot output folder.
+       * @returns The still digest and byte size.
+       */
+      const digestSingleStill = (outDir: string): { digest: string; bytes: number } => {
+        const stills = readdirSync(outDir).filter((name) => name.endsWith('.png'));
+        expect(stills).toHaveLength(1);
+        const stillFile = join(outDir, stills[0] ?? '');
+        const bytes = readFileSync(stillFile);
+        expect(bytes.length).toBeGreaterThan(0);
+        return { digest: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
+      };
+
+      // The heavy browser launch goes through the machine guards
+      // (heavy lock, memory-capped runner), exactly like the other
+      // real-snapshot tests in this package.
+      await withHeavyProcessGuards(async (runGuarded) => {
+        for (const project of [cueProject, defaultProject]) {
+          const result = await runGuarded(
+            'pnpm',
+            [
+              '--filter',
+              '@cutroom/render',
+              'exec',
+              'hyperframes',
+              'snapshot',
+              project.projectDir,
+              '--at',
+              '1.5',
+              '--no-end',
+              '--keep',
+              '-o',
+              project.outDir,
+              '--no-browser-gpu',
+              '--json',
+            ],
+            {
+              cwd: repoRoot,
+              timeoutMs: 240_000,
+              env: { ...process.env, PRODUCER_DISABLE_GPU: '1', HYPERFRAMES_NO_TELEMETRY: '1' },
+            },
+          );
+          expect(result.exitCode).toBe(0);
+        }
+      });
+      const cueStill = digestSingleStill(cueProject.outDir);
+      const defaultStill = digestSingleStill(defaultProject.outDir);
+      // Real HyperFrames layered the cue values over the declared
+      // defaults and settled them into the frame: the cue still and
+      // the default still differ, which no stub `getVariables()` in
+      // a harness can prove.
+      expect(cueStill.digest).not.toBe(defaultStill.digest);
+    });
+  }, 600_000);
 });

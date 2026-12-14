@@ -320,10 +320,14 @@ export type BlockDevMode = 'preview' | 'snapshot' | 'keyframes';
 
 /**
  * Outcome of one dev run by an injected runner: it ran (with a detail
- * line for the user) or it could not run at all.
+ * line for the user) or it could not run at all. A preview run may
+ * carry the printed Studio `previewUrl` the user opens, and a
+ * keyframes run carries the parsed keyframes payload HyperFrames
+ * reported, so `blocks dev` surfaces the data it asked for instead
+ * of a bare confirmation line.
  */
 export type BlockDevOutcome =
-  | { status: 'ran'; detail: string }
+  | { status: 'ran'; detail: string; previewUrl?: string; keyframes?: unknown }
   | { status: 'failed'; detail: string; timedOut?: boolean; memoryExceeded?: boolean };
 
 /**
@@ -350,6 +354,10 @@ export type RunBlockDevResult =
       detail: string;
       stagingDir: string;
       hostFile: string;
+      /** Printed Studio URL for a preview run, when the runner reported one. */
+      previewUrl?: string;
+      /** Parsed keyframes payload for a keyframes run, when reported. */
+      keyframes?: unknown;
     }
   | { ok: false; findings: Finding[] };
 
@@ -2003,7 +2011,12 @@ export function prepareDevPreviewStaging(
  * severities read as errors, so a check failure never downgrades to a
  * note), the code and section ride along as data, and a file inside
  * the staging project is reported at the same relative path inside
- * the block folder, where the fix belongs.
+ * the block folder, where the fix belongs. Relative reported paths
+ * (the shape check reports use, such as `index.html` for the staging
+ * host or `compositions/<name>.html` for the composition) rebase
+ * under the block folder the same way, and a finding on the generated
+ * staging host maps onto the composition it mounts, because the host
+ * is Cutroom's own scaffolding and the fix belongs in the block.
  *
  * @param block - Block being checked.
  * @param item - One HyperFrames check finding.
@@ -2018,12 +2031,39 @@ function hyperframesCheckFinding(
   const severity =
     item.severity === 'warning' ? 'warning' : item.severity === 'info' ? 'info' : 'error';
   const rulePrefix = item.code !== undefined && item.code !== '' ? `[${item.code}] ` : '';
+  // The staged host (`index.html` at the staging root) is generated
+  // whenever the composition is not itself that root file; findings
+  // on it belong to the composition it mounts.
+  const compositionSegments = (block.manifest?.composition ?? 'index.html')
+    .split('/')
+    .filter((segment) => segment !== '' && segment !== '.');
+  const hasGeneratedHost = compositionSegments.join('/') !== 'index.html';
+  const compositionFileInBlock = join(block.directory, ...compositionSegments);
+  const rebaseStagedRelative = (stagedRelative: string): string =>
+    stagedRelative === 'index.html' && hasGeneratedHost
+      ? compositionFileInBlock
+      : join(block.directory, ...stagedRelative.split(sep));
   let reportedFile = item.file ?? block.manifestFile;
-  if (reportedFile.startsWith(sep) || reportedFile.includes(':\\')) {
+  if (reportedFile.startsWith(sep) || /^[A-Za-z]:[\\/]/.test(reportedFile)) {
     const stagedRelative = relative(stagedDir, reportedFile);
-    reportedFile = stagedRelative.startsWith('..')
-      ? reportedFile
-      : join(block.directory, stagedRelative);
+    if (
+      stagedRelative !== '' &&
+      stagedRelative !== '..' &&
+      !stagedRelative.startsWith(`..${sep}`)
+    ) {
+      reportedFile = rebaseStagedRelative(stagedRelative);
+    }
+  } else if (item.file !== undefined && item.file !== '') {
+    const relativeReported = item.file.replace(/^\.\//, '');
+    if (relativeReported === 'index.html' && hasGeneratedHost) {
+      reportedFile = compositionFileInBlock;
+    } else if (
+      relativeReported !== '..' &&
+      !relativeReported.startsWith('../') &&
+      !relativeReported.startsWith(sep)
+    ) {
+      reportedFile = join(block.directory, ...relativeReported.split('/'));
+    }
   }
   return finding(INVALID_VALUE_CODE, {
     severity,
@@ -2192,5 +2232,9 @@ export async function runBlockDev(
     detail: outcome.detail,
     stagingDir: staging.stagingDir,
     hostFile: staging.hostFile,
+    // The preview URL and keyframes payload ride along so the CLI
+    // surfaces exactly what the user asked `blocks dev` for.
+    ...(outcome.previewUrl !== undefined ? { previewUrl: outcome.previewUrl } : {}),
+    ...(outcome.keyframes !== undefined ? { keyframes: outcome.keyframes } : {}),
   };
 }

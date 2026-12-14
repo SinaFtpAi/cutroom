@@ -384,6 +384,10 @@ export async function blocksAddCommand(
     command,
     result: {
       name: added.name,
+      // The installed kind (block or component) is part of the
+      // result: add reports it so callers never guess from the
+      // folder shape (ADR 0002, task P5.14).
+      kind: added.kind,
       registryName: args.name,
       directory: added.directory,
       manifest: added.manifestFile,
@@ -391,7 +395,7 @@ export async function blocksAddCommand(
     },
     findings: [],
     humanLines: [
-      `Added registry block ${added.name} at ${added.directory}.`,
+      `Added registry ${added.kind} ${added.name} at ${added.directory}.`,
       `Next: complete ${added.manifestFile} (description, layers, duration, and variables), then run cutroom blocks lint.`,
     ],
   };
@@ -574,12 +578,25 @@ export async function blocksDevCommand(
   }
   const humanLines = [dev.detail];
   // Only a kept staging folder is worth reporting: keyframes answers
-  // text only and has already removed its folder (P5.14).
+  // with its payload instead and has already removed its folder.
   if (mode !== 'keyframes') {
     humanLines.push(`Staging project: ${dev.stagingDir}`);
   }
   if (mode === 'preview') {
-    humanLines.push(`Stop the preview with: hyperframes preview ${dev.stagingDir} --stop`);
+    // The printed Studio URL is the whole point of a preview: surface
+    // it verbatim so the user (or agent) can open it without hunting
+    // through the child output this command captured and discarded.
+    if (dev.previewUrl !== undefined) {
+      humanLines.push(`Preview: ${dev.previewUrl}`);
+    }
+    humanLines.push(
+      `Stop the preview with: pnpm --filter @cutroom/render exec hyperframes preview ${dev.stagingDir} --stop`,
+    );
+  }
+  if (mode === 'keyframes') {
+    // The keyframes payload is what the user asked for, so the human
+    // output lists it (the full payload rides in the result).
+    humanLines.push(...keyframesSummaryLines(dev.keyframes));
   }
   return {
     command,
@@ -589,6 +606,8 @@ export async function blocksDevCommand(
       detail: dev.detail,
       stagingDir: dev.stagingDir,
       hostFile: dev.hostFile,
+      previewUrl: dev.previewUrl ?? null,
+      keyframes: dev.keyframes ?? null,
     },
     findings: [...block.findings],
     humanLines,
@@ -1443,14 +1462,90 @@ export function createHyperframesCheckRunner(
 }
 
 /**
- * Builds the real dev runner: `hyperframes preview --background`,
- * `snapshot`, or `keyframes` against the staged project through the
- * pinned CLI. Preview starts detached (`--background --no-open`) so
- * the command returns while the server keeps serving the staging
- * folder; snapshot stills land in the staging folder's usual
- * `.hyperframes/artifacts/snapshots` output, which the caller
- * reports. Non-zero exits surface the JSON error message or the
- * stderr tail as the failure detail.
+ * Reads the printed Studio URL out of one background preview start:
+ * the `--json` lifecycle report carries `result.studioUrl` (verified
+ * live against hyperframes 0.10.42), and the plain-text form prints
+ * a `Studio    http://...` line, which is the fallback for output
+ * without JSON.
+ *
+ * @param stdout - Captured HyperFrames stdout.
+ * @returns The preview URL, or undefined when the output carries none.
+ */
+function previewUrlFromStdout(stdout: string): string | undefined {
+  const report = parseHyperframesJsonReport(stdout);
+  const resultValue: unknown = report?.result;
+  if (typeof resultValue === 'object' && resultValue !== null && !Array.isArray(resultValue)) {
+    const result = resultValue as Record<string, unknown>;
+    if (typeof result.studioUrl === 'string' && result.studioUrl !== '') {
+      return result.studioUrl;
+    }
+    if (typeof result.serverUrl === 'string' && result.serverUrl !== '') {
+      return result.serverUrl;
+    }
+  }
+  const studioLine = /Studio\s+(https?:\/\/\S+)/.exec(stdout);
+  if (studioLine?.[1] !== undefined) {
+    return studioLine[1];
+  }
+  const anyUrl = /(https?:\/\/\S+)/.exec(stdout);
+  return anyUrl?.[1]?.replace(/[.,)]$/, '');
+}
+
+/**
+ * Summarises one parsed keyframes payload into human lines: one line
+ * per composition with its tween, trace, CSS-keyframe, and anime
+ * counts, exactly the lists HyperFrames reports per composition
+ * (verified live against hyperframes 0.10.42). An unrecognized
+ * payload shape still gets one line naming the composition count it
+ * carries, and the full payload rides in the command result.
+ *
+ * @param payload - Parsed keyframes payload from the dev runner.
+ * @returns Human-readable lines listing the keyframes.
+ */
+function keyframesSummaryLines(payload: unknown): string[] {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+    return ['Keyframes: the runner returned no readable keyframes payload.'];
+  }
+  const compositions: unknown = (payload as Record<string, unknown>).compositions;
+  if (!Array.isArray(compositions)) {
+    return ['Keyframes listed.'];
+  }
+  const countOf = (entry: Record<string, unknown>, key: string): number =>
+    Array.isArray(entry[key]) ? entry[key].length : 0;
+  return compositions.map((entry) => {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      return '- (unnamed composition)';
+    }
+    const composition = entry as Record<string, unknown>;
+    const name =
+      typeof composition.composition === 'string'
+        ? composition.composition
+        : typeof composition.source === 'string'
+          ? composition.source
+          : '(unnamed composition)';
+    return (
+      `- ${name}: ${String(countOf(composition, 'tweens'))} tweens, ` +
+      `${String(countOf(composition, 'traces'))} traces, ` +
+      `${String(countOf(composition, 'cssKeyframes'))} CSS keyframes, ` +
+      `${String(countOf(composition, 'anime'))} anime`
+    );
+  });
+}
+
+/**
+ * Builds the real dev runner: `hyperframes preview --background
+ * --no-open --json`, `snapshot`, or `keyframes` against the staged
+ * project through the pinned CLI. The preview flags are the pinned
+ * 0.10.42 CLI's own documented form (its `--help` lists
+ * `--background`, `--no-open`, and the lifecycle `--json`, and a
+ * live background start with them returns the JSON report carrying
+ * the Studio URL, which this runner surfaces as `previewUrl`):
+ * preview starts detached so the command returns while the server
+ * keeps serving the staging folder; snapshot stills land in the
+ * staging folder's usual `.hyperframes/artifacts/snapshots` output,
+ * which the caller reports; keyframes runs answer with the parsed
+ * JSON payload carried on the outcome. Non-zero exits surface the
+ * JSON error message or the stderr tail as the failure detail.
  *
  * @param context - Run context (checkout root, environment, signal).
  * @param options - Optional timeout override, for tests with a hanging fake.
@@ -1495,12 +1590,53 @@ export function createBlockDevRunner(
             : tail.trim()),
       };
     }
-    const detail =
-      mode === 'snapshot'
-        ? `Snapshot stills written under ${join(stagedDir, '.hyperframes', 'artifacts', 'snapshots')}.`
-        : mode === 'keyframes'
-          ? `Keyframes listed for the staged project at ${stagedDir}.`
-          : `HyperFrames preview started for the staged project at ${stagedDir}.`;
-    return { status: 'ran', detail };
+    if (mode === 'preview') {
+      // The background start answers with the lifecycle JSON report
+      // carrying the Studio URL; surface that URL instead of
+      // discarding the child output that printed it. A report with
+      // `ok: false` is a failed start even on a zero exit.
+      const report = parseHyperframesJsonReport(captured.stdout);
+      const reportError: unknown = report?.error;
+      if (report !== undefined && reportError !== undefined && reportError !== null) {
+        return {
+          status: 'failed',
+          detail: hyperframesReportErrorMessage(report) ?? 'hyperframes preview reported an error',
+        };
+      }
+      const previewUrl = previewUrlFromStdout(captured.stdout);
+      return {
+        status: 'ran',
+        detail:
+          previewUrl !== undefined
+            ? `HyperFrames preview started at ${previewUrl} for the staged project at ${stagedDir}.`
+            : `HyperFrames preview started for the staged project at ${stagedDir}.`,
+        ...(previewUrl !== undefined ? { previewUrl } : {}),
+      };
+    }
+    if (mode === 'keyframes') {
+      // The keyframes JSON is the payload the user asked for; carry
+      // it through instead of reducing the run to a bare count line.
+      const payload = parseHyperframesJsonReport(captured.stdout);
+      if (payload === undefined) {
+        const tail = captured.stderrTail.at(-1) ?? '';
+        return {
+          status: 'failed',
+          detail:
+            hyperframesErrorMessage(captured.stdout) ??
+            (tail === ''
+              ? 'hyperframes keyframes produced no JSON output'
+              : `hyperframes keyframes produced no JSON output: ${tail}`),
+        };
+      }
+      return {
+        status: 'ran',
+        detail: `Keyframes listed for the staged project at ${stagedDir}.`,
+        keyframes: payload,
+      };
+    }
+    return {
+      status: 'ran',
+      detail: `Snapshot stills written under ${join(stagedDir, '.hyperframes', 'artifacts', 'snapshots')}.`,
+    };
   };
 }
