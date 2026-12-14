@@ -89,18 +89,17 @@ missing: run `uv sync --extra fast --extra baseline` again.
 `taraneh-ct2-int8` decodes the same checkpoint with CTranslate2 at
 int8 on the CPU (task P8.04). The transcript shape is the same; only
 the decoder and its weights differ. It is **not** the bridge CPU
-default yet: the task acceptance is unmeasured. No `@real` run on
-reel 15 and the story fixture has shown the int8 word error rate
-within 1 point of the float output, a decode and end-to-end speed of
-at least 2x the float CPU path on the same fixtures, or a passing
-bench quality entry — an int8-only excerpt cannot prove any of
-those, because the forced aligner is common to both paths. Until
-`tests/test_taraneh_ct2_int8_real.py` is run on a quiet machine and
-passes (it measures both paths on the same clips and prints the WER
-delta and both timings), a bridge `local` run keeps the float
-taraneh engine on CPU and GPU alike. Use the int8 engine explicitly
-through the CLI meanwhile. Make the int8 weights once, into the same
-gitignored cache as the float16 copy:
+default: the `@real` acceptance is measured and not met on this
+machine (WER delta 6.8 points against float, decode 1.50x and
+end-to-end 1.33x, below the 1-point and 2x thresholds; numbers
+below). An int8-only excerpt cannot prove the acceptance, because
+the forced aligner is common to both paths. Until a quiet-machine
+run of `tests/test_taraneh_ct2_int8_real.py` passes (it measures
+both paths on the same clips and prints the WER delta and both
+timings), a bridge `local` run keeps the float taraneh engine on
+CPU and GPU alike. Use the int8 engine explicitly through the CLI
+meanwhile. Make the int8 weights once, into the same gitignored
+cache as the float16 copy:
 
 ```bash
 uv run transcribe convert            # writes ~/.cache/sina-transcribe/ct2/areffarhadi--Taraneh-WLarge-int8
@@ -137,21 +136,20 @@ end-to-end times for both, and asserts the task thresholds (within
 1 WER point, at least 2x on both timings). Only a passing run may
 re-enable int8 as the bridge CPU default.
 
-First both-paths decode measurement (2026-12-14, this build machine
-under parallel-worker load, so treat the times as a lower-bound
-signal, threads pinned to 4): the reel-15 first-30 s clip holds
-17.8 s of VAD speech in 5 clips. The float CPU decoder (float16
-weights upcast to float32 on CPU) decoded in 59.4 s with WER 0.0000
-against the stored transcript words in that span; the int8 decoder
-took 40.0 s with WER 0.0682 against the same reference — a decode
-ratio of 1.48x and a WER delta of 6.8 points on a 44-word sample.
-Neither task threshold (within 1 point, at least 2x) is met, and
-the common forced aligner can only pull the end-to-end ratio closer
-to 1 than the decode ratio. The stories fixture has no footage on
-this machine (see `fixtures.manifest.yaml`), so the story leg stays
-skipped until its footage exists. The CPU default therefore stays
-gated on the float taraneh engine; rerun the `@real` test above on
-a quiet machine before revisiting the thresholds.
+Both-paths acceptance measurement (2026-12-14, this build machine
+under parallel-worker load, so treat the times as a loaded-machine
+signal; shipped settings, CTranslate2 default threads): the reel-15
+first-30 s clip holds 17.8 s of VAD speech in 5 clips and 44 stored
+reference words. Word error rate against that reference: float
+0.0000, int8 0.0682, a delta of 6.8 points; int8 against the float
+output is also 0.0682. Decode-only: float 43.1 s, int8 28.7 s,
+1.50x. End to end: float 224.2 s, int8 168.0 s, 1.33x. The test
+prints those lines and then fails its thresholds (within 1 WER
+point, at least 2x on both timings), so the CPU default stays gated
+on the float taraneh engine. The stories fixture has no footage on
+this machine (`fixtures.manifest.yaml` records the fallback), so the
+story leg stays skipped until its footage exists. Rerun the command
+above on a quiet machine before revisiting the thresholds.
 
 ## Use
 

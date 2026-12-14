@@ -375,17 +375,24 @@ def test_int8_engine_auto_converts_a_missing_checkpoint_on_first_decode(
 def test_int8_engine_raises_typed_error_when_ensure_returns_none(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Failed auto-conversion raises the typed checkpoint error, not a bare RuntimeError."""
+    """Failed auto-conversion raises the typed checkpoint error, not a bare RuntimeError.
+
+    A second call must raise the same typed error: the failed attempt is
+    cached, and the bridge must never see the generic CR-E2001 on a retry.
+    """
     import transcribe.engines.taraneh_ct2_int8 as int8_module
     from transcribe.engines.taraneh_ct2_int8 import Int8CheckpointMissingError
 
     built: list[Path] = []
+    ensured: list[tuple[str, str]] = []
 
     class FakeCheckpoint:
         def __init__(self, checkpoint: str, cache_dir: Path, quantization: str) -> None:
-            pass
+            self._checkpoint = checkpoint
+            self._quantization = quantization
 
-        def ensure(self) -> None:
+        def ensure(self) -> Path | None:
+            ensured.append((self._checkpoint, self._quantization))
             return None
 
     class FakeDecoder:
@@ -408,6 +415,15 @@ def test_int8_engine_raises_typed_error_when_ensure_returns_none(
     assert excinfo.value.hint == (
         "Run `transcribe convert` to create or repair the int8 checkpoint, then run again."
     )
+    assert built == []
+
+    # The failed conversion is cached: the retry re-raises the typed
+    # error without converting again.
+    with pytest.raises(Int8CheckpointMissingError) as retry:
+        engine._ct2_decoder()
+
+    assert retry.value.hint == excinfo.value.hint
+    assert ensured == [("areffarhadi/Taraneh-WLarge", "int8")]
     assert built == []
 
 

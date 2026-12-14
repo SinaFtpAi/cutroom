@@ -140,10 +140,11 @@ class TaranehCt2Int8Engine(TaranehEngine):
                 self._settings.batch_size,
                 threads=self._settings.threads,
             )
-        # The check above either builds the decoder or raises, so the
-        # cached value is set whenever this returns.
+        # A first call whose ensure() returned None raised above but left
+        # _ct2_checked set, so a second call lands here with no decoder.
+        # Re-raise the typed error: a bare RuntimeError would lose the
+        # convert hint and reach the bridge as the generic CR-E2001.
         decoder = self._ct2
-        if decoder is None:  # pragma: no cover - unreachable after the check
-            msg = "taraneh-ct2-int8 decoder was not built."
-            raise RuntimeError(msg)
+        if decoder is None:
+            raise Int8CheckpointMissingError
         return decoder
