@@ -542,6 +542,37 @@ describe('export QA checks (P6.06)', () => {
     ).rejects.toMatchObject({ finding: { code: 'CR-E9101' } });
   });
 
+  it('wraps a real ffprobe failure once and keeps its stderr tail in the finding data', async () => {
+    // A real non-video file makes ffprobe exit 1 through the default capped
+    // runner; this pins the single QA prefix and the retained stderr tail that
+    // an injected runner alone cannot catch.
+    const path = join(scratchDir(), 'not-a-video.mp4');
+    writeFileSync(path, 'this is not a video file');
+    let failure: unknown;
+    try {
+      await checkExportQa(path, SMALL_TARGET);
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(CutroomError);
+    if (!(failure instanceof CutroomError)) {
+      throw new Error('expected checkExportQa to reject with CutroomError');
+    }
+    const failureFinding = failure.finding;
+    expect(failureFinding.code).toBe('CR-E2001');
+    expect(failureFinding.message.match(/Export QA could not run:/g)).toHaveLength(1);
+    expect(failureFinding.message).toContain('Process exited with code 1: ffprobe');
+    const stderrTail = failureFinding.data?.stderrTail;
+    expect(Array.isArray(stderrTail)).toBe(true);
+    if (!Array.isArray(stderrTail)) {
+      throw new Error('expected stderrTail in the QA finding data');
+    }
+    const stderrText = stderrTail
+      .filter((line): line is string => typeof line === 'string')
+      .join('\n');
+    expect(stderrText).toContain('not-a-video.mp4');
+  });
+
   it('runs the real ffprobe and ffmpeg scans on a synthetic delivery file', async () => {
     const dir = scratchDir();
     const path = join(dir, 'final.mp4');

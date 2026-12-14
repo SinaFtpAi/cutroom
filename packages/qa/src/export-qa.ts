@@ -32,6 +32,9 @@ import { z } from 'zod';
 /** Protocols FFprobe and FFmpeg may open; network protocols stay shut. */
 const LOCAL_PROTOCOLS = 'file,pipe';
 
+/** Prefix on every QA tool failure so nested wraps stay idempotent. */
+const QA_FAILURE_PREFIX = 'Export QA could not run: ';
+
 /** Allowed distance between the probed and expected frame rates. */
 const FPS_TOLERANCE = 0.01;
 
@@ -296,8 +299,13 @@ function qaToolFailure(
   cause?: unknown,
 ): CutroomError {
   const sentence = message.endsWith('.') ? message : `${message}.`;
+  // Keep a message that already carries the QA prefix unchanged so a
+  // wrapped QA error never gains a second identical prefix.
+  const text = sentence.startsWith(QA_FAILURE_PREFIX)
+    ? sentence
+    : `${QA_FAILURE_PREFIX}${sentence}`;
   const built = finding('CR-E2001', {
-    message: `Export QA could not run: ${sentence}`,
+    message: text,
     hint: 'Check that the video file exists and FFmpeg is installed, then run again.',
     data,
   });
@@ -307,8 +315,9 @@ function qaToolFailure(
 /**
  * Runs one media command through the shared capped process runner
  * from `@cutroom/media`, converting its stderr tail back into text.
- * A memory-cap death keeps its own `CR-E9101` code; every other
- * process failure becomes a QA `CR-E2001` failure with context.
+ * `run` errors pass through unchanged so {@link runCommand} is the
+ * single wrapping point and keeps the underlying finding data,
+ * including `stderrTail`.
  *
  * @param command - Executable and arguments, never a shell string.
  * @param options - Signal and memory cap.
@@ -324,29 +333,18 @@ async function runMediaCommand(
       qaToolFailure('the media command was empty', { reason: 'empty-command' }),
     );
   }
-  try {
-    const result = await run(executable, args, {
-      memoryMb: options.memoryMb ?? EXPORT_QA_MEMORY_MB,
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-    });
-    return { stdout: result.stdout, stderr: result.stderrTail.join('\n') };
-  } catch (error) {
-    if (error instanceof CutroomError && error.finding.code !== 'CR-E2001') {
-      throw error;
-    }
-    const detail =
-      error instanceof CutroomError
-        ? error.finding.message
-        : error instanceof Error
-          ? error.message
-          : String(error);
-    throw qaToolFailure(detail, { command: executable }, error);
-  }
+  const result = await run(executable, args, {
+    memoryMb: options.memoryMb ?? EXPORT_QA_MEMORY_MB,
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+  });
+  return { stdout: result.stdout, stderr: result.stderrTail.join('\n') };
 }
 
 /**
- * Runs one media command through the injected runner, normalising its
- * failures to a QA `CR-E2001` while preserving other Cutroom codes.
+ * Runs one media command through the given runner and wraps every
+ * failure except other Cutroom codes as one QA `CR-E2001`, keeping the
+ * underlying finding data (stderr tail, argv, exit code) alongside the
+ * command name.
  *
  * @param runner - Command runner to invoke.
  * @param command - Executable and arguments.
@@ -370,7 +368,8 @@ async function runCommand(
         : error instanceof Error
           ? error.message
           : String(error);
-    throw qaToolFailure(detail, { command: command[0] ?? '' }, error);
+    const underlyingData = error instanceof CutroomError ? error.finding.data : undefined;
+    throw qaToolFailure(detail, { ...(underlyingData ?? {}), command: command[0] ?? '' }, error);
   }
 }
 
