@@ -165,7 +165,7 @@ describe('Persian rules checked as you type', () => {
   });
 
   it('flags the Persian thousands separator and both dashes, thousands first', () => {
-    const issues = scriptTextIssues('عدد ۱۴۰۰\u066C است \u2014 سلام');
+    const issues = scriptTextIssues('عدد ۱\u066C۴۰۰ است \u2014 سلام');
     expect(issues.map((issue) => issue.code)).toEqual([
       PERSIAN_THOUSANDS_SEPARATOR_CODE,
       PERSIAN_DASH_CODE,
