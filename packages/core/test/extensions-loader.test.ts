@@ -16,6 +16,7 @@ import {
   loadExtensions,
   parseExtensionConfig,
   registerExtension,
+  resolveExtensionSpecifier,
   validateTheme,
 } from '../src/index.js';
 import type { CutroomExtension, Theme } from '../src/index.js';
@@ -189,9 +190,51 @@ describe('extension loader (P14.09a)', () => {
         '',
       ].join('\n'),
     );
-    const registry = await loadExtensions([{ package: pathToFileURL(packageDirectory).href }]);
+    const registry = await loadExtensions([{ package: packageDirectory }]);
     expect(registry.extensions()).toEqual(['@x/my-theme']);
     expect(registry.get('theme')?.extension).toBe('@x/my-theme');
+  });
+});
+
+describe('local path resolution (P14.09a, Node refuses folder imports)', () => {
+  it('resolves a folder through its package entry field', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-ext-entry-'));
+    await writeFile(
+      join(directory, 'package.json'),
+      JSON.stringify({ name: '@x/entry', exports: { '.': { import: './lib/entry.mjs' } } }),
+    );
+    await mkdir(join(directory, 'lib'));
+    await writeFile(join(directory, 'lib', 'entry.mjs'), 'export {};\n');
+    const specifier = await resolveExtensionSpecifier(directory);
+    expect(specifier).toBe(pathToFileURL(join(directory, 'lib', 'entry.mjs')).href);
+  });
+
+  it('falls back to index.mjs for a folder with no entry field', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-ext-index-'));
+    await writeFile(join(directory, 'package.json'), JSON.stringify({ name: '@x/index' }));
+    await writeFile(join(directory, 'index.mjs'), 'export {};\n');
+    expect(await resolveExtensionSpecifier(directory)).toBe(
+      pathToFileURL(join(directory, 'index.mjs')).href,
+    );
+  });
+
+  it('passes a bare specifier untouched and returns a file URL for a file', async () => {
+    expect(await resolveExtensionSpecifier('@x/installed')).toBe('@x/installed');
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-ext-file-'));
+    const file = join(directory, 'single.mjs');
+    await writeFile(file, 'export {};\n');
+    expect(await resolveExtensionSpecifier(file)).toBe(pathToFileURL(file).href);
+  });
+
+  it('rejects a missing path and a folder with no entry file', async () => {
+    await expect(
+      resolveExtensionSpecifier(join(tmpdir(), 'cutroom-ext-missing-xyz')),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E9901' } });
+    const empty = await mkdtemp(join(tmpdir(), 'cutroom-ext-empty-'));
+    await writeFile(join(empty, 'package.json'), JSON.stringify({ name: '@x/empty' }));
+    await expect(resolveExtensionSpecifier(empty)).rejects.toMatchObject({
+      finding: { code: 'CR-E9901' },
+    });
   });
 });
 

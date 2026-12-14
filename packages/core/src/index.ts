@@ -205,6 +205,7 @@ export {
   parseExtensionConfig,
   parseExtensionConfigEntries,
   registerExtension,
+  resolveExtensionSpecifier,
   validateTheme,
 } from './extensions/index.js';
 export type {

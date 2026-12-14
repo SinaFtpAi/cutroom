@@ -1,5 +1,6 @@
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { readFile, stat } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { CutroomError, finding } from '../findings.js';
 import type { Logger } from '../graph.js';
@@ -176,25 +177,141 @@ export function extensionFromModule(value: unknown, specifier: string): CutroomE
 }
 
 /**
+ * Extension entry files tried, in order, when a local folder has no
+ * package entry: the built-in index shapes of a small extension package.
+ */
+const DEFAULT_ENTRY_FILES = ['index.mjs', 'index.js'] as const;
+
+/**
+ * Whether a specifier names a filesystem path rather than an installed
+ * package (bare specifiers like `@scope/name` stay with Node).
+ *
+ * @param specifier - The config entry package value.
+ * @returns True for `./`, `../`, `/` and `file:` specifiers.
+ */
+function isLocalSpecifier(specifier: string): boolean {
+  return (
+    specifier.startsWith('./') ||
+    specifier.startsWith('../') ||
+    specifier.startsWith('/') ||
+    specifier.startsWith('file:')
+  );
+}
+
+/**
+ * Reads the entry file a local extension package names in its
+ * package.json: the `exports` string or its `.`/`import`/`default`
+ * target, else `module`, else `main`.
+ *
+ * @param packageJson - The parsed package.json value.
+ * @returns The entry path relative to the package, or undefined.
+ */
+function packageEntryField(packageJson: unknown): string | undefined {
+  if (!isPlainRecord(packageJson)) {
+    return undefined;
+  }
+  const exportsField = packageJson.exports;
+  if (typeof exportsField === 'string') {
+    return exportsField;
+  }
+  if (isPlainRecord(exportsField)) {
+    const dot = exportsField['.'];
+    if (typeof dot === 'string') {
+      return dot;
+    }
+    if (isPlainRecord(dot)) {
+      for (const condition of ['import', 'default', 'node']) {
+        const target = dot[condition];
+        if (typeof target === 'string') {
+          return target;
+        }
+      }
+    }
+  }
+  for (const field of ['module', 'main']) {
+    const value = packageJson[field];
+    if (typeof value === 'string' && value.length > 0) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Resolves one extension specifier to the URL a dynamic import can
+ * load. Bare package names pass through; local paths resolve against
+ * the working directory, and a folder resolves through its
+ * package.json entry or default index file, because Node's ESM loader
+ * refuses directory imports. Configuration errors (a folder with no
+ * entry, unreadable package.json) surface as `CR-E9901` here, before
+ * any work starts.
+ *
+ * @param specifier - Package name or local path from the config entry.
+ * @param cwd - Working directory local paths resolve against.
+ * @returns A bare package name or a `file:` URL of the entry module.
+ * @throws {CutroomError} `CR-E9901` when a local path has no entry.
+ */
+export async function resolveExtensionSpecifier(
+  specifier: string,
+  cwd: string = process.cwd(),
+): Promise<string> {
+  if (!isLocalSpecifier(specifier)) {
+    return specifier;
+  }
+  const path = specifier.startsWith('file:') ? fileURLToPath(specifier) : resolve(cwd, specifier);
+  let info;
+  try {
+    info = await stat(path);
+  } catch (error) {
+    throw configInvalid(`Extension path ${specifier} does not exist.`, {
+      package: specifier,
+      path,
+      cause: error instanceof Error ? error.message : String(error),
+    });
+  }
+  if (info.isFile()) {
+    return pathToFileURL(path).href;
+  }
+  if (!info.isDirectory()) {
+    throw configInvalid(`Extension path ${specifier} is not a file or folder.`, {
+      package: specifier,
+      path,
+    });
+  }
+  let packageJson: unknown;
+  try {
+    packageJson = JSON.parse(await readFile(join(path, 'package.json'), 'utf8'));
+  } catch (error) {
+    throw configInvalid(`Extension folder ${specifier} has no readable package.json.`, {
+      package: specifier,
+      path,
+      cause: error instanceof Error ? error.message : String(error),
+    });
+  }
+  const entry = packageEntryField(packageJson) ?? DEFAULT_ENTRY_FILES[0];
+  const entryPath = resolve(path, entry);
+  const entryInfo = await stat(entryPath).catch(() => undefined);
+  if (!entryInfo?.isFile()) {
+    throw configInvalid(`Extension folder ${specifier} entry ${entry} does not exist.`, {
+      package: specifier,
+      path: entryPath,
+    });
+  }
+  return pathToFileURL(entryPath).href;
+}
+
+/**
  * Loads one extension module with a dynamic import. Bare specifiers
  * resolve through Node's package resolution (the installed packages);
- * `./`, `../`, `/` and `file:` specifiers resolve against the current
- * working directory, which is how a local path extension is named.
+ * `./`, `../`, `/` and `file:` specifiers resolve through
+ * {@link resolveExtensionSpecifier}, which absorbs Node's refusal of
+ * directory imports.
  *
  * @param specifier - Package name or local path.
  * @returns The imported module namespace.
  */
 async function importExtensionModule(specifier: string): Promise<unknown> {
-  const isPath =
-    specifier.startsWith('./') ||
-    specifier.startsWith('../') ||
-    specifier.startsWith('/') ||
-    specifier.startsWith('file:');
-  if (!isPath) {
-    return import(specifier) as Promise<unknown>;
-  }
-  const href = specifier.startsWith('file:') ? specifier : pathToFileURL(resolve(specifier)).href;
-  return import(href) as Promise<unknown>;
+  return import(await resolveExtensionSpecifier(specifier)) as Promise<unknown>;
 }
 
 /**

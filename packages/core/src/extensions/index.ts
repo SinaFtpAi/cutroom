@@ -62,6 +62,7 @@ export {
   loadExtensions,
   parseExtensionConfig,
   registerExtension,
+  resolveExtensionSpecifier,
 } from './loader.js';
 export type { LoadExtensionsOptions } from './loader.js';
 export type { PublishTarget } from './publish.js';
