@@ -654,25 +654,23 @@ describe('caption style blocks (P5.05)', () => {
     const pop = byStyle.get('pop')?.get('plain-persian');
     const boldStack = byStyle.get('bold-stack')?.get('plain-persian');
     const minimal = byStyle.get('minimal')?.get('plain-persian');
-    for (const [label, still] of [
-      ['highlight', plain],
-      ['karaoke-box', karaoke],
-      ['pop', pop],
-      ['bold-stack', boldStack],
-      ['minimal', minimal],
-    ] as const) {
-      if (still === undefined) {
-        throw new Error(`No captured plain-persian still for style ${label}.`);
-      }
+    if (
+      plain === undefined ||
+      karaoke === undefined ||
+      pop === undefined ||
+      boldStack === undefined ||
+      minimal === undefined
+    ) {
+      throw new Error('Missing a captured plain-persian still for a caption style.');
     }
     const pairs: readonly [string, string][] = [
-      [plain as string, karaoke as string],
-      [plain as string, pop as string],
-      [plain as string, boldStack as string],
-      [plain as string, minimal as string],
-      [karaoke as string, pop as string],
-      [karaoke as string, minimal as string],
-      [pop as string, minimal as string],
+      [plain, karaoke],
+      [plain, pop],
+      [plain, boldStack],
+      [plain, minimal],
+      [karaoke, pop],
+      [karaoke, minimal],
+      [pop, minimal],
     ];
     for (const [first, second] of pairs) {
       expect(psnrAverageDb(first, second)).toBeLessThan(MIN_GOLDEN_PSNR_DB);
