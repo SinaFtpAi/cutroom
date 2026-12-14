@@ -991,6 +991,27 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Invalid station request',
     hint: 'Fix the field named in the message (a note scope field, a direct-change target, or the station line) and send the request again.',
   },
+  // P9.11 projects, members, inbox and daily limits.
+  'CR-E9630': {
+    severity: 'error',
+    title: 'Project not found',
+    hint: 'Run cutroom project list --server <url> to see the project ids you belong to, then retry.',
+  },
+  'CR-E9631': {
+    severity: 'error',
+    title: 'Invalid project request',
+    hint: 'Fix the field named in the message (project name, daily slot limit, member or assignee) and send the request again.',
+  },
+  'CR-E9632': {
+    severity: 'error',
+    title: 'Project role too low',
+    hint: 'Ask a project owner to add or raise the membership named in the message, then retry.',
+  },
+  'CR-E9633': {
+    severity: 'error',
+    title: 'Edit not found in any project',
+    hint: 'Check the edit id against the edit list, then retry with a known edit id.',
+  },
   // <<< P9 end.
 
   // >>> P10 begin: the factory web app.

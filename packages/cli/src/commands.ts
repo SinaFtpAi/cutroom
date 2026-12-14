@@ -509,6 +509,82 @@ export const COMMANDS: readonly CliCommand[] = [
       },
     ],
   },
+  {
+    name: 'project list',
+    description: 'List the projects you belong to on a server',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
+  {
+    name: 'project create',
+    description: 'Create a project on a server; you become its owner',
+    args: '<name>',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        takesValue: true,
+        valueName: '<url>',
+      },
+      {
+        name: '--priority',
+        description: 'Project priority',
+        takesValue: true,
+        valueName: '<priority>',
+        choices: ['urgent', 'high', 'normal', 'low'],
+      },
+      {
+        name: '--daily-limit',
+        description: 'Daily slot-seconds limit for the project',
+        takesValue: true,
+        valueName: '<seconds>',
+      },
+    ],
+  },
+  {
+    name: 'project members',
+    description: 'List the members of one project on a server',
+    args: '<project>',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
+  {
+    name: 'project member',
+    description: 'Add a member with a role to a project; owner only',
+    args: '<project> <userId> <role>',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
+  {
+    name: 'project inbox',
+    description: 'Show the stations waiting for you on a server',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
   // <<< P9 end.
 
   // >>> P10 begin: app.

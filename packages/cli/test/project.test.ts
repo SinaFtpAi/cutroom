@@ -30,9 +30,7 @@ afterEach(async () => {
  * @param withInbox - Whether to seed the waiting station.
  * @returns The server base URL and the approver account id.
  */
-async function seededServer(
-  withInbox: boolean,
-): Promise<{ baseUrl: string; userId: string }> {
+async function seededServer(withInbox: boolean): Promise<{ baseUrl: string; userId: string }> {
   const app = createServerApp();
   apps.push(app);
   const user = await app.serverService.createUser({

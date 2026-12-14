@@ -159,8 +159,8 @@ describe('seeded factory inbox (P9.11)', () => {
       if (previous === undefined || current === undefined) {
         continue;
       }
-      const previousDeadline = previous.deadline === null ? '' : previous.deadline;
-      const currentDeadline = current.deadline === null ? '' : current.deadline;
+      const previousDeadline = previous.deadline ?? '';
+      const currentDeadline = current.deadline ?? '';
       expect(previousDeadline <= currentDeadline).toBe(true);
       if (previousDeadline === currentDeadline) {
         expect(previous.waitingSeconds).toBeGreaterThanOrEqual(current.waitingSeconds);
@@ -187,13 +187,17 @@ describe('seeded factory inbox (P9.11)', () => {
     await factory.projects.addMember(project.id, 'user-owner', false, 'user-b', 'approver');
     const stationId = await seedDraftedEdit(factory, project.id, 'edit-1', 'Reel 1');
 
-    expect((await factory.inbox.inboxForUser('user-a', { isAdmin: false })).map((i) => i.id)).toContain(stationId);
+    expect(
+      (await factory.inbox.inboxForUser('user-a', { isAdmin: false })).map((i) => i.id),
+    ).toContain(stationId);
     await factory.projects.assignStation(stationId, 'user-b', {
       userId: 'user-owner',
       isAdmin: false,
     });
     expect(await factory.inbox.inboxForUser('user-a', { isAdmin: false })).toEqual([]);
-    expect((await factory.inbox.inboxForUser('user-b', { isAdmin: false })).map((i) => i.id)).toEqual([stationId]);
+    expect(
+      (await factory.inbox.inboxForUser('user-b', { isAdmin: false })).map((i) => i.id),
+    ).toEqual([stationId]);
   });
 
   it('estimates review time from past awaiting periods of the same station', async () => {
@@ -229,13 +233,7 @@ describe('seeded factory inbox (P9.11)', () => {
     });
     await projects.addMember(project.id, 'user-owner', false, 'user-a', 'approver');
     await projects.addMember(project.id, 'user-owner', false, 'user-op', 'operator');
-    await seedDraftedEdit(
-      factory,
-      project.id,
-      'edit-soon',
-      'Due soon',
-      '2026-12-14T10:00:00.000Z',
-    );
+    await seedDraftedEdit(factory, project.id, 'edit-soon', 'Due soon', '2026-12-14T10:00:00.000Z');
     await seedDraftedEdit(
       factory,
       project.id,

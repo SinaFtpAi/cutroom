@@ -30,6 +30,13 @@ import { runCommand } from './commands/run.js';
 import { schemaCommand } from './commands/schema.js';
 import { serveCommand } from './commands/serve.js';
 import {
+  projectCreateCommand,
+  projectInboxCommand,
+  projectListCommand,
+  projectMemberAddCommand,
+  projectMembersCommand,
+} from './commands/project.js';
+import {
   stationApproveCommand,
   stationNoteCommand,
   stationStatusCommand,
@@ -221,7 +228,8 @@ function commandNameFromArgs(args: readonly string[]): string {
       first === 'blocks' ||
       first === 'sound' ||
       first === 'user' ||
-      first === 'station') &&
+      first === 'station' ||
+      first === 'project') &&
     second !== undefined
   ) {
     return `${first} ${second}`;
@@ -1170,6 +1178,134 @@ function buildProgram(io: CliIO, state: RunState): Command {
   );
   stationCmd.addCommand(stationNoteCmd);
   program.addCommand(stationCmd);
+
+  const projectCmd = new Command('project').description('Projects on a server');
+  const projectListCmd = new Command('list')
+    .description('List the projects you belong to')
+    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)');
+  addGlobalOptions(projectListCmd);
+  projectListCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await projectListCommand(
+        {
+          ...(typeof globals.values.server === 'string'
+            ? { serverUrl: globals.values.server }
+            : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  projectCmd.addCommand(projectListCmd);
+
+  const projectCreateCmd = new Command('create')
+    .description('Create a project; you become its owner')
+    .argument('<name>', 'Project name')
+    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)')
+    .option('--priority <priority>', 'Project priority')
+    .option('--daily-limit <seconds>', 'Daily slot-seconds limit');
+  addGlobalOptions(projectCreateCmd);
+  projectCreateCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await projectCreateCommand(
+        typeof nameArg === 'string' ? nameArg : '',
+        {
+          ...(typeof globals.values.server === 'string'
+            ? { serverUrl: globals.values.server }
+            : {}),
+          ...(typeof globals.values.priority === 'string'
+            ? { priority: globals.values.priority }
+            : {}),
+          ...(typeof globals.values['daily-limit'] === 'string'
+            ? { dailyLimit: globals.values['daily-limit'] }
+            : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  projectCmd.addCommand(projectCreateCmd);
+
+  const projectMembersCmd = new Command('members')
+    .description('List the members of one project')
+    .argument('<project>', 'Project id on the server')
+    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)');
+  addGlobalOptions(projectMembersCmd);
+  projectMembersCmd.action(async (projectArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await projectMembersCommand(
+        typeof projectArg === 'string' ? projectArg : '',
+        {
+          ...(typeof globals.values.server === 'string'
+            ? { serverUrl: globals.values.server }
+            : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  projectCmd.addCommand(projectMembersCmd);
+
+  const projectMemberCmd = new Command('member')
+    .description('Add a member with a role to a project; owner only')
+    .argument('<project>', 'Project id on the server')
+    .argument('<userId>', 'Account id being added')
+    .argument('<role>', 'Role: owner, approver, operator or viewer')
+    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)');
+  addGlobalOptions(projectMemberCmd);
+  projectMemberCmd.action(
+    async (
+      projectArg: unknown,
+      userArg: unknown,
+      roleArg: unknown,
+      _options: unknown,
+      command: Command,
+    ) => {
+      const globals = mergedOptions(command);
+      recordOutcome(
+        command,
+        await projectMemberAddCommand(
+          typeof projectArg === 'string' ? projectArg : '',
+          typeof userArg === 'string' ? userArg : '',
+          typeof roleArg === 'string' ? roleArg : '',
+          {
+            ...(typeof globals.values.server === 'string'
+              ? { serverUrl: globals.values.server }
+              : {}),
+          },
+          buildContext(io, globals),
+        ),
+      );
+    },
+  );
+  projectCmd.addCommand(projectMemberCmd);
+
+  const projectInboxCmd = new Command('inbox')
+    .description('Show the stations waiting for you')
+    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)');
+  addGlobalOptions(projectInboxCmd);
+  projectInboxCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await projectInboxCommand(
+        {
+          ...(typeof globals.values.server === 'string'
+            ? { serverUrl: globals.values.server }
+            : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  projectCmd.addCommand(projectInboxCmd);
+  program.addCommand(projectCmd);
 
   return program;
 }

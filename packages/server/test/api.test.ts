@@ -173,7 +173,8 @@ describe('login, sessions and cookies', () => {
       url: '/api/me/inbox',
       headers: { cookie },
     });
-    expect(before.statusCode).toBe(501);
+    // Built by P9.11: a live session reads the (empty) inbox with 200.
+    expect(before.statusCode).toBe(200);
     advanceSeconds(61);
     const after = await app.inject({
       method: 'GET',
@@ -479,7 +480,7 @@ describe('openapi document', () => {
     const { cookie } = await login(app, 'nadia');
     const response = await app.inject({
       method: 'GET',
-      url: '/api/projects',
+      url: '/api/proposals',
       headers: { cookie },
     });
     expect(response.statusCode).toBe(501);

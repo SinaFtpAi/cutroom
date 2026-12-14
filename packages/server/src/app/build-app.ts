@@ -27,7 +27,6 @@ import {
   BoundedEventLog,
   EVENT_POLL_INTERVAL_MS,
   EventHub,
-  StaticProjectMemberships,
   attachEventStream,
   parseLastEventId,
 } from '../events/index.js';
@@ -41,13 +40,16 @@ import {
 import type { DiskSpaceProvider, MediaStore } from '../media/index.js';
 import { InMemoryNotificationStore, NotificationService } from '../notifications/index.js';
 import type { NotificationStore } from '../notifications/index.js';
-import type { NoteInput } from '@cutroom/schema';
+import type { NoteInput, ProjectRole } from '@cutroom/schema';
 
 import type { DirectChange } from '../contracts/stations.js';
+import { InboxService } from '../inbox/index.js';
+import { ProjectService } from '../projects/index.js';
+import type { ProjectEditRecord, ProjectRecord } from '../projects/index.js';
 import { accountMeetsMinimum } from '../roles/roles.js';
 import { buildOpenApiDocument } from '../routes/openapi.js';
-import { StationService } from '../stations/index.js';
-import type { StationRecord } from '../stations/index.js';
+import { InMemoryStationStore, StationService } from '../stations/index.js';
+import type { StationRecord, StationStore } from '../stations/index.js';
 import { ROUTES } from '../routes/route-table.js';
 import type { RouteDefinition } from '../routes/route-table.js';
 import { InMemoryUploadStore, UploadService } from '../uploads/index.js';
@@ -98,6 +100,12 @@ export interface ServerAppOptions {
   queuedOutputBytes?: () => Promise<number>;
   /** Pre-built station service (P9.09); in-memory over the event hub when unset. */
   stationService?: StationService;
+  /** Station persistence shared by the station, project and inbox services. */
+  stationStore?: StationStore;
+  /** Pre-built project service (P9.11); in-memory when unset. */
+  projectService?: ProjectService;
+  /** Pre-built inbox service (P9.11); wired over the other services when unset. */
+  inboxService?: InboxService;
 }
 
 /**
@@ -123,6 +131,10 @@ export type ServerApp = FastifyInstance & {
   uploadService: UploadService;
   /** Stations, holds, notes and direct changes (P9.09). */
   stationService: StationService;
+  /** Projects, members, roles, daily limits and assignment (P9.11). */
+  projectService: ProjectService;
+  /** The per-person inbox and deadline risks (P9.11). */
+  inboxService: InboxService;
 };
 
 /** The tus protocol version this server speaks (tus 1.0.0). */
@@ -276,11 +288,23 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   });
   const app = Fastify({ logger: false }) as unknown as ServerApp;
   app.serverService = service;
+  // P9.11: one station store backs the station line, project assignment
+  // and the inbox, so an assignment or a new station is visible to all
+  // three at once. The project service also answers the event hub's
+  // membership reads (P9.08), replacing the static test provider.
+  const stationStore = options.stationStore ?? new InMemoryStationStore();
+  const projectService =
+    options.projectService ??
+    new ProjectService({
+      stationStore,
+      ...(options.now !== undefined ? { now: options.now } : {}),
+    });
+  app.projectService = projectService;
   const eventHub =
     options.eventHub ??
     new EventHub({
       log: options.eventLog ?? new BoundedEventLog(),
-      memberships: options.memberships ?? new StaticProjectMemberships(),
+      memberships: options.memberships ?? projectService,
       pollIntervalMs: options.pollIntervalMs ?? EVENT_POLL_INTERVAL_MS,
       ...(options.listenClient !== undefined ? { listenClient: options.listenClient } : {}),
     });
@@ -336,10 +360,22 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   const stationService =
     options.stationService ??
     new StationService({
+      store: stationStore,
       eventHub,
       ...(options.now !== undefined ? { now: options.now } : {}),
     });
   app.stationService = stationService;
+  // P9.11: the inbox reads the same stations and projects, and its
+  // deadline risks notify through the same notification service.
+  const inboxService =
+    options.inboxService ??
+    new InboxService({
+      projects: projectService,
+      stations: stationService,
+      notifications,
+      ...(options.now !== undefined ? { now: options.now } : {}),
+    });
+  app.inboxService = inboxService;
   // Idle holds expire on their own (10 idle minutes), not only when the
   // next acquire or release happens to look; the sweep stops on close.
   stationHoldSweep.stop = stationService.startHoldSweep();
@@ -612,6 +648,126 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
       state: station.state,
       assigneeId: station.assigneeId,
       rounds: station.rounds,
+    };
+  }
+
+  /**
+   * Maps a project finding code to its HTTP status: unknown projects and
+   * edits are 404, a role the project does not grant is 403, and every
+   * other project refusal is a plain 400 (P9.11).
+   *
+   * @param code - The finding code to map.
+   * @returns The HTTP status.
+   */
+  function projectErrorStatus(code: string): number {
+    switch (code) {
+      case 'CR-E9630':
+      case 'CR-E9633':
+        return 404;
+      case 'CR-E9632':
+        return 403;
+      default:
+        return 400;
+    }
+  }
+
+  /**
+   * Sends one thrown project finding as an envelope error at its mapped
+   * status, keeping the code the client must act on.
+   *
+   * @param reply - The reply to send through.
+   * @param command - Envelope command name (the route id).
+   * @param error - The caught error; rethrown when it is no finding.
+   * @param startedAtMs - Handler entry reading.
+   * @returns The reply, for chaining.
+   */
+  function sendProjectError(
+    reply: FastifyReply,
+    command: string,
+    error: unknown,
+    startedAtMs: number,
+  ): FastifyReply {
+    if (!(error instanceof CutroomError)) {
+      throw error;
+    }
+    return sendEnvelope(
+      reply,
+      projectErrorStatus(error.finding.code),
+      command,
+      undefined,
+      [error.finding],
+      startedAtMs,
+    );
+  }
+
+  /**
+   * Projects one project record onto the frozen project result shape.
+   *
+   * @param project - The project record to project.
+   * @returns The route result object.
+   */
+  function projectView(project: ProjectRecord): Record<string, unknown> {
+    return {
+      id: project.id,
+      workspaceId: project.workspaceId,
+      name: project.name,
+      priority: project.priority,
+      dailySlotSeconds: project.dailySlotSeconds,
+      archivedAt: project.archivedAt,
+    };
+  }
+
+  /**
+   * Projects one project edit onto the frozen edit result shape.
+   *
+   * @param edit - The edit record to project.
+   * @returns The route result object.
+   */
+  function editView(edit: ProjectEditRecord): Record<string, unknown> {
+    return {
+      id: edit.id,
+      projectId: edit.projectId,
+      formatId: edit.formatId,
+      title: edit.title,
+      state: edit.state,
+      deadline: edit.deadline,
+      createdBy: edit.createdBy,
+    };
+  }
+
+  /**
+   * Projects one inbox item onto the frozen inbox result shape (the
+   * waiting-time seconds stay service-side; clients derive them from
+   * `waitingSince` against their own clock reading).
+   *
+   * @param item - The inbox item to project.
+   * @returns The route result object.
+   */
+  function inboxView(item: {
+    id: string;
+    editId: string;
+    projectId: string;
+    name: string;
+    state: string;
+    assigneeId: string | null;
+    rounds: number;
+    priority: string;
+    deadline: string | null;
+    waitingSince: string;
+    estimatedReviewSeconds: number;
+  }): Record<string, unknown> {
+    return {
+      id: item.id,
+      editId: item.editId,
+      projectId: item.projectId,
+      name: item.name,
+      state: item.state,
+      assigneeId: item.assigneeId,
+      rounds: item.rounds,
+      priority: item.priority,
+      deadline: item.deadline,
+      waitingSince: item.waitingSince,
+      estimatedReviewSeconds: item.estimatedReviewSeconds,
     };
   }
 
@@ -1099,6 +1255,123 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
         );
       } catch (error) {
         return sendStationError(reply, route.id, error, startedAtMs);
+      }
+    }
+    if (
+      route.id === 'me.inbox' ||
+      route.id.startsWith('projects.') ||
+      route.id === 'edits.list' ||
+      route.id === 'edits.create' ||
+      route.id === 'edits.get'
+    ) {
+      const params = request.params as Record<string, string>;
+      const userId = session.user.id;
+      const isAdmin = session.user.isAdmin;
+      try {
+        if (route.id === 'me.inbox') {
+          const items = await inboxService.inboxForUser(userId, { isAdmin });
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            { stations: items.map((item) => inboxView(item)) },
+            [],
+            startedAtMs,
+          );
+        }
+        if (route.id === 'projects.list') {
+          const projects = await projectService.listProjectsForUser(userId, isAdmin);
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            { projects: projects.map((project) => projectView(project)) },
+            [],
+            startedAtMs,
+          );
+        }
+        if (route.id === 'projects.create') {
+          const body = request.body as {
+            name: string;
+            workspaceId?: string;
+            priority?: 'urgent' | 'high' | 'normal' | 'low';
+            dailySlotSeconds?: number | null;
+          };
+          const project = await projectService.createProject({
+            name: body.name,
+            ...(body.workspaceId !== undefined ? { workspaceId: body.workspaceId } : {}),
+            ...(body.priority !== undefined ? { priority: body.priority } : {}),
+            ...(body.dailySlotSeconds !== undefined
+              ? { dailySlotSeconds: body.dailySlotSeconds }
+              : {}),
+            createdBy: userId,
+          });
+          return await sendEnvelope(reply, 200, route.id, projectView(project), [], startedAtMs);
+        }
+        if (route.id === 'projects.members.list') {
+          const projectId = params.id ?? '';
+          await projectService.requireProjectRole(projectId, userId, 'viewer', isAdmin);
+          const members = await projectService.listMembers(projectId);
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            { members: members.map((member) => ({ userId: member.userId, role: member.role })) },
+            [],
+            startedAtMs,
+          );
+        }
+        if (route.id === 'projects.members.add') {
+          const body = request.body as { userId: string; role: ProjectRole };
+          const member = await projectService.addMember(
+            params.id ?? '',
+            userId,
+            isAdmin,
+            body.userId,
+            body.role,
+          );
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            { userId: member.userId, role: member.role },
+            [],
+            startedAtMs,
+          );
+        }
+        if (route.id === 'edits.list') {
+          const edits = await projectService.listEditsForUser(userId, isAdmin);
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            { edits: edits.map((edit) => editView(edit)) },
+            [],
+            startedAtMs,
+          );
+        }
+        if (route.id === 'edits.create') {
+          const body = request.body as {
+            projectId: string;
+            title: string;
+            formatId?: string;
+            deadline?: string;
+          };
+          await projectService.requireProjectRole(body.projectId, userId, 'operator', isAdmin);
+          const edit = await projectService.createEdit({
+            projectId: body.projectId,
+            title: body.title,
+            ...(body.formatId !== undefined ? { formatId: body.formatId } : {}),
+            ...(body.deadline !== undefined ? { deadline: body.deadline } : {}),
+            createdBy: userId,
+          });
+          return await sendEnvelope(reply, 200, route.id, editView(edit), [], startedAtMs);
+        }
+        const edit = await projectService.requireEdit(params.id ?? '');
+        await projectService.requireProjectRole(edit.projectId, userId, 'viewer', isAdmin);
+        return await sendEnvelope(reply, 200, route.id, editView(edit), [], startedAtMs);
+      } catch (error) {
+        return sendProjectError(reply, route.id, error, startedAtMs);
       }
     }
     return sendEnvelope(reply, 501, route.id, undefined, [notImplemented(route.id)], startedAtMs);

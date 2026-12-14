@@ -520,6 +520,16 @@ export class StationService {
   }
 
   /**
+   * Lists every station in every edit of the line (the per-person inbox
+   * of P9.11 reads waiting stations across projects from here).
+   *
+   * @returns The station records in creation order.
+   */
+  async listAllStations(): Promise<StationRecord[]> {
+    return this.#store.listAllStations();
+  }
+
+  /**
    * Lists one edit's versions in write order.
    *
    * @param editId - Owning edit id.

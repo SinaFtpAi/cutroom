@@ -246,6 +246,44 @@ export type {
   StationStore,
   StationVersionRecord,
 } from './stations/index.js';
+export {
+  DEV_WORKSPACE_ID,
+  InMemoryProjectStore,
+  PROJECT_EDIT_NOT_FOUND_CODE,
+  PROJECT_INVALID_CODE,
+  PROJECT_NOT_FOUND_CODE,
+  PROJECT_ROLE_CODE,
+  ProjectService,
+  dailyLimitWaitReason,
+  isOverDailyLimit,
+  selectNextClaimableJob,
+  utcDayKey,
+} from './projects/index.js';
+export type {
+  ClaimableJobSelection,
+  CreateProjectEditInput,
+  CreateProjectInput,
+  DailyLimitStatus,
+  DailyLimitWaitingJob,
+  ProjectActor,
+  ProjectEditRecord,
+  ProjectMemberRecord,
+  ProjectRecord,
+  ProjectServiceOptions,
+  ProjectStore,
+  SelectNextClaimableOptions,
+  StationAssignmentStore,
+} from './projects/index.js';
+export { DEFAULT_REVIEW_ESTIMATE_SECONDS, InboxService } from './inbox/index.js';
+export type {
+  DeadlineCheckJob,
+  DeadlineRisk,
+  DeadlineRiskInput,
+  InboxItem,
+  InboxNotifier,
+  InboxServiceOptions,
+  InboxStationSource,
+} from './inbox/index.js';
 export { notifyAgentPauses, pauseReasonText, planAgentPauses } from './agents/pause.js';
 export type {
   AgentJobPauseReason,

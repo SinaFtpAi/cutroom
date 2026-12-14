@@ -4,14 +4,15 @@ import { CutroomError } from '@cutroom/core';
 
 import {
   InMemoryProjectStore,
+  InMemoryStationStore,
   ProjectService,
+  StationService,
   dailyLimitWaitReason,
   isOverDailyLimit,
   selectNextClaimableJob,
   utcDayKey,
 } from '../src/index.js';
 import type { ProjectServiceOptions } from '../src/index.js';
-import { InMemoryStationStore, StationService } from '../src/index.js';
 
 /** Mutable clock reading shared by one test's services. */
 interface TestClock {
@@ -76,9 +77,9 @@ describe('projects, members and roles (P9.11)', () => {
     const clock: TestClock = { now: new Date('2026-12-14T09:00:00.000Z') };
     const projects = makeProjects(clock);
 
-    expect(
-      await codeOf(projects.createProject({ name: '  ', createdBy: 'user-owner' })),
-    ).toBe('CR-E9631');
+    expect(await codeOf(projects.createProject({ name: '  ', createdBy: 'user-owner' }))).toBe(
+      'CR-E9631',
+    );
     expect(
       await codeOf(
         projects.createProject({
@@ -113,8 +114,8 @@ describe('projects, members and roles (P9.11)', () => {
     expect(await projects.roleOf(project.id, 'user-operator')).toBe('operator');
     const members = await projects.listMembers(project.id);
     expect(members.map((member) => member.userId).sort()).toEqual([
-      'user-operator',
       'user-approver',
+      'user-operator',
       'user-owner',
     ]);
     expect(members.find((member) => member.userId === 'user-operator')?.role).toBe('operator');
@@ -136,12 +137,12 @@ describe('projects, members and roles (P9.11)', () => {
     await projects.addMember(project.id, 'user-owner', false, 'user-editor', 'operator');
 
     await projects.requireProjectRole(project.id, 'user-editor', 'operator');
-    expect(
-      await codeOf(projects.requireProjectRole(project.id, 'user-editor', 'approver')),
-    ).toBe('CR-E9632');
-    expect(
-      await codeOf(projects.requireProjectRole(project.id, 'user-stranger', 'viewer')),
-    ).toBe('CR-E9632');
+    expect(await codeOf(projects.requireProjectRole(project.id, 'user-editor', 'approver'))).toBe(
+      'CR-E9632',
+    );
+    expect(await codeOf(projects.requireProjectRole(project.id, 'user-stranger', 'viewer'))).toBe(
+      'CR-E9632',
+    );
   });
 
   it('creates edits in a project with a deadline, and refuses other projects', async () => {
@@ -181,9 +182,9 @@ describe('projects, members and roles (P9.11)', () => {
     expect(updated.dailySlotSeconds).toBe(7200);
     const prioritised = await projects.setPriority(project.id, 'user-owner', false, 'urgent');
     expect(prioritised.priority).toBe('urgent');
-    expect(
-      await codeOf(projects.setDailySlotLimit(project.id, 'user-editor', false, 60)),
-    ).toBe('CR-E9632');
+    expect(await codeOf(projects.setDailySlotLimit(project.id, 'user-editor', false, 60))).toBe(
+      'CR-E9632',
+    );
   });
 });
 

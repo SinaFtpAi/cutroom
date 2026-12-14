@@ -160,6 +160,8 @@ export interface StationStore {
   getStation(stationId: string): Promise<StationRecord | undefined>;
   /** Lists one edit's stations in line order. */
   listStationsForEdit(editId: string): Promise<StationRecord[]>;
+  /** Lists every stored station (the inbox source reads across edits). */
+  listAllStations(): Promise<StationRecord[]>;
   /** Stores one edit version. */
   saveVersion(record: StationVersionRecord): Promise<StationVersionRecord>;
   /** Finds one edit version by id. */
@@ -257,6 +259,11 @@ export class InMemoryStationStore implements StationStore {
       .filter((station) => station.editId === editId)
       .sort((left, right) => left.ordinal - right.ordinal);
     return Promise.resolve(clone(stations));
+  }
+
+  /** Lists every stored station in creation order. */
+  listAllStations(): Promise<StationRecord[]> {
+    return Promise.resolve(clone([...this.#stations.values()]));
   }
 
   /** Stores one edit version at the end of its edit's chain. */

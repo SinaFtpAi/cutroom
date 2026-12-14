@@ -72,7 +72,11 @@ async function seedAndSignIn(
   const body = JSON.parse(login.body) as { result: { csrfToken: string } };
   const setCookie = login.headers['set-cookie'];
   const cookieLine = String(Array.isArray(setCookie) ? setCookie[0] : setCookie);
-  return { cookie: cookieLine.split(';')[0] ?? '', csrfToken: body.result.csrfToken, userId: user.id };
+  return {
+    cookie: cookieLine.split(';')[0] ?? '',
+    csrfToken: body.result.csrfToken,
+    userId: user.id,
+  };
 }
 
 describe('project routes (P9.11)', () => {
@@ -207,7 +211,7 @@ describe('project routes (P9.11)', () => {
   it('answers the caller inbox with the awaiting station and its estimate', async () => {
     const app = makeApp();
     const approver = await seedAndSignIn(app, 'approver-one', 'approver');
-    const project = await app.projectService.createProject({
+    await app.projectService.createProject({
       id: PROJECT_ID,
       name: 'Series',
       priority: 'high',

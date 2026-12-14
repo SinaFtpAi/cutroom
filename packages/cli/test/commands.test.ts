@@ -81,6 +81,11 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
       'station approve',
       'station note',
       'worker',
+      'project list',
+      'project create',
+      'project members',
+      'project member',
+      'project inbox',
     ];
     expect(names).toEqual(expected);
   });

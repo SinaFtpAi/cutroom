@@ -87,7 +87,9 @@ const HealthResultSchema = z.strictObject({ status: z.literal('ok') });
 /** Create-project body: name required, priority defaults to normal. */
 const ProjectCreateBodySchema = z.strictObject({
   name: z.string().min(1).max(200),
+  workspaceId: z.uuid().optional(),
   priority: z.enum(PROJECT_PRIORITIES).optional(),
+  dailySlotSeconds: z.number().int().positive().nullable().optional(),
 });
 
 /** Add-member body: target account id and the role to grant. */
@@ -268,7 +270,26 @@ const ProjectResultSchema = z.strictObject({
   workspaceId: ResultIdSchema,
   name: z.string(),
   priority: z.enum(PROJECT_PRIORITIES),
+  dailySlotSeconds: z.number().int().positive().nullable(),
   archivedAt: ResultDateTimeSchema.nullable(),
+});
+
+/**
+ * One inbox row (P9.11): a station awaiting this caller, with its
+ * project priority, edit deadline and learned review-time estimate.
+ */
+const InboxItemResultSchema = z.strictObject({
+  id: ResultIdSchema,
+  editId: ResultIdSchema,
+  projectId: ResultIdSchema,
+  name: StationNameSchema,
+  state: StationStateSchema,
+  assigneeId: ResultIdSchema.nullable(),
+  rounds: z.number().int().nonnegative(),
+  priority: z.enum(PROJECT_PRIORITIES),
+  deadline: ResultDateTimeSchema.nullable(),
+  waitingSince: ResultDateTimeSchema,
+  estimatedReviewSeconds: z.number().int().nonnegative(),
 });
 
 /** One project membership (`project_members`, section 11). */
@@ -432,7 +453,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     path: '/api/me/inbox',
     summary: 'The callers inbox: stations waiting on them (P9.11).',
     minimumRole: 'viewer',
-    resultSchema: listResultSchema('stations', StationResultSchema),
+    resultSchema: listResultSchema('stations', InboxItemResultSchema),
   },
   {
     id: 'projects.list',
