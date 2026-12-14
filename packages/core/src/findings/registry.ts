@@ -654,6 +654,12 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Reframe cannot keep the face in the safe area on the flagged frames',
     hint: 'Move the speaker toward the centre of the frame or accept the flagged frames, as named in the message.',
   },
+  // Camera planning (E35xx, registered by P4.06).
+  'CR-E3502': {
+    severity: 'error',
+    title: 'Camera plan is invalid',
+    hint: 'Fix the camera geometry, shots, timeline, head track or anchor named in the message, then run again.',
+  },
   'CR-E5201': {
     severity: 'error',
     title: 'Thousands separator inside a Persian number',
