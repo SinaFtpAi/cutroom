@@ -310,6 +310,13 @@ export class AuthService {
     if (failures.length >= this.#loginMaxAttempts) {
       throw new CutroomError(finding(LOGIN_RATE_LIMITED_CODE, { data: { name } }));
     }
+    // Reserve this attempt's failure slot before the first await, so
+    // parallel attempts consume the lockout budget instead of all
+    // passing the check above while verification is in flight. A
+    // success below deletes the key, releasing the reservation along
+    // with any earlier failures.
+    failures.push(this.#now().getTime());
+    this.#failuresByClient.set(lockKey, failures);
     const user = await this.store.findUserByName(name);
     // Unknown names verify against one dummy hash, generated once per
     // service, so the work (and the failure) looks the same whether or
@@ -317,8 +324,7 @@ export class AuthService {
     const storedHash = user?.passwordHash ?? (await this.#dummyPasswordHash());
     const passwordOk = await verifyPassword(storedHash, password);
     if (user?.disabledAt !== null || !passwordOk) {
-      failures.push(this.#now().getTime());
-      this.#failuresByClient.set(lockKey, failures);
+      // The slot reserved above already counts this failure.
       throw loginFailedError();
     }
     this.#failuresByClient.delete(lockKey);

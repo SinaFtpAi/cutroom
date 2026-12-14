@@ -145,6 +145,34 @@ describe('AuthService over an in-memory store', () => {
     expect(JSON.stringify(record)).not.toContain(session.token);
   });
 
+  it('limits parallel wrong-password sign-ins to the lockout budget', async () => {
+    const service = new AuthService(new InMemoryAccountStore());
+    await service.createUser({
+      name: 'nadia',
+      displayName: 'Nadia',
+      password: 'a-password-that-is-long-enough',
+      role: 'viewer',
+      isAdmin: false,
+    });
+    // Fire all attempts before any can finish verifying, so a lockout
+    // checked only after the first await would let every attempt through.
+    const results = await Promise.allSettled(
+      Array.from({ length: 10 }, () =>
+        service.login('nadia', 'a-wrong-password-entirely', '127.0.0.1'),
+      ),
+    );
+    const codes = results.map((result) =>
+      result.status === 'rejected' && result.reason instanceof CutroomError
+        ? result.reason.finding.code
+        : 'not-a-login-failure',
+    );
+    const failed = codes.filter((code) => code === 'CR-E9503').length;
+    const rateLimited = codes.filter((code) => code === 'CR-E9504').length;
+    expect(failed).toBeLessThanOrEqual(5);
+    expect(rateLimited).toBe(10 - failed);
+    expect(rateLimited).toBeGreaterThanOrEqual(5);
+  });
+
   it('gives every login a distinct token and CSRF secret', async () => {
     const service = new AuthService(new InMemoryAccountStore());
     await service.createUser({
