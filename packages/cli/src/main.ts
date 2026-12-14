@@ -29,6 +29,11 @@ import { reportCommand } from './commands/report.js';
 import { runCommand } from './commands/run.js';
 import { schemaCommand } from './commands/schema.js';
 import { serveCommand } from './commands/serve.js';
+import {
+  stationApproveCommand,
+  stationNoteCommand,
+  stationStatusCommand,
+} from './commands/station.js';
 import { soundFetchCommand, soundSearchCommand } from './commands/sound.js';
 import { stillsCommand } from './commands/stills.js';
 import { userAddCommand, userListCommand, userPasswordCommand } from './commands/user.js';
@@ -212,7 +217,11 @@ function commandNameFromArgs(args: readonly string[]): string {
   }
   const [first, second] = positional;
   if (
-    (first === 'preset' || first === 'blocks' || first === 'sound' || first === 'user') &&
+    (first === 'preset' ||
+      first === 'blocks' ||
+      first === 'sound' ||
+      first === 'user' ||
+      first === 'station') &&
     second !== undefined
   ) {
     return `${first} ${second}`;
@@ -1073,6 +1082,94 @@ function buildProgram(io: CliIO, state: RunState): Command {
   });
   userCmd.addCommand(userPasswordCmd);
   program.addCommand(userCmd);
+
+  const stationCmd = new Command('station').description('Stations of one edit on a server');
+  const stationStatusCmd = new Command('status')
+    .description('Show the stations of one edit')
+    .argument('<edit>', 'Edit id on the server')
+    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)');
+  addGlobalOptions(stationStatusCmd);
+  stationStatusCmd.action(async (editArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await stationStatusCommand(
+        typeof editArg === 'string' ? editArg : '',
+        {
+          ...(typeof globals.values.server === 'string'
+            ? { serverUrl: globals.values.server }
+            : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  stationCmd.addCommand(stationStatusCmd);
+
+  const stationApproveCmd = new Command('approve')
+    .description('Approve one awaiting station')
+    .argument('<edit>', 'Edit id on the server')
+    .argument('<station>', 'Station name, such as captions')
+    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)');
+  addGlobalOptions(stationApproveCmd);
+  stationApproveCmd.action(
+    async (editArg: unknown, stationArg: unknown, _options: unknown, command: Command) => {
+      const globals = mergedOptions(command);
+      recordOutcome(
+        command,
+        await stationApproveCommand(
+          typeof editArg === 'string' ? editArg : '',
+          typeof stationArg === 'string' ? stationArg : '',
+          {
+            ...(typeof globals.values.server === 'string'
+              ? { serverUrl: globals.values.server }
+              : {}),
+          },
+          buildContext(io, globals),
+        ),
+      );
+    },
+  );
+  stationCmd.addCommand(stationApproveCmd);
+
+  const stationNoteCmd = new Command('note')
+    .description('Add a note to one station')
+    .argument('<edit>', 'Edit id on the server')
+    .argument('<station>', 'Station name, such as captions')
+    .argument('<text>', 'Note text in Persian or English')
+    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)')
+    .option('--range <a-b>', 'Frame range the note points at, such as 120-240')
+    .option('--frame <n>', 'Single frame the note points at');
+  addGlobalOptions(stationNoteCmd);
+  stationNoteCmd.action(
+    async (
+      editArg: unknown,
+      stationArg: unknown,
+      textArg: unknown,
+      _options: unknown,
+      command: Command,
+    ) => {
+      const globals = mergedOptions(command);
+      recordOutcome(
+        command,
+        await stationNoteCommand(
+          typeof editArg === 'string' ? editArg : '',
+          typeof stationArg === 'string' ? stationArg : '',
+          typeof textArg === 'string' ? textArg : '',
+          {
+            ...(typeof globals.values.server === 'string'
+              ? { serverUrl: globals.values.server }
+              : {}),
+            ...(typeof globals.values.range === 'string' ? { range: globals.values.range } : {}),
+            ...(typeof globals.values.frame === 'string' ? { frame: globals.values.frame } : {}),
+          },
+          buildContext(io, globals),
+        ),
+      );
+    },
+  );
+  stationCmd.addCommand(stationNoteCmd);
+  program.addCommand(stationCmd);
 
   return program;
 }

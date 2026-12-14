@@ -18,6 +18,7 @@ import {
   RenderPresetSchema,
   ReviewPresetSchema,
   SoundPresetSchema,
+  StationListSchema,
   TranscribePresetSchema,
   VersionSchema,
   suggest,
@@ -94,6 +95,9 @@ export const CompletePresetSchema = z
     // Additive P8.08 key, same rule: older presets carry no `render`
     // choices and the draft/final profile defaults apply.
     render: RenderPresetSchema.optional(),
+    // Additive P9.09 key, same rule: older presets carry no `stations`
+    // list and the format-kind default line applies.
+    stations: StationListSchema.optional(),
   })
   .describe('A complete resolved preset: every section present and complete.');
 

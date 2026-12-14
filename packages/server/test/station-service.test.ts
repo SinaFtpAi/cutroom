@@ -226,9 +226,7 @@ describe('manual drafter and approval chain (P9.09a)', () => {
 
   it('answers an unknown station with the not-found code', async () => {
     const { service } = makeService();
-    expect(await findingCodeOf(service.getStation('no-such-station'))).toBe(
-      STATION_NOT_FOUND_CODE,
-    );
+    expect(await findingCodeOf(service.getStation('no-such-station'))).toBe(STATION_NOT_FOUND_CODE);
   });
 
   it('runs a story through every station by approvals alone', async () => {
@@ -319,9 +317,9 @@ describe('holds with presence and expiry (P9.09b)', () => {
 
     const hold = await service.acquireHold(script.id, 'sara-1');
     expect(hold.userId).toBe('sara-1');
-    expect(
-      (new Date(hold.expiresAt).getTime() - new Date(hold.renewedAt).getTime()) / 1000,
-    ).toBe(HOLD_IDLE_TIMEOUT_SECONDS);
+    expect((new Date(hold.expiresAt).getTime() - new Date(hold.renewedAt).getTime()) / 1000).toBe(
+      HOLD_IDLE_TIMEOUT_SECONDS,
+    );
 
     advanceSeconds(300);
     const renewed = await service.acquireHold(script.id, 'sara-1');
@@ -347,7 +345,7 @@ describe('holds with presence and expiry (P9.09b)', () => {
       await service.acquireHold(script.id, 'omid-2');
     } catch (error) {
       if (error instanceof CutroomError) {
-        holderId = error.finding.data?.['holderId'];
+        holderId = error.finding.data?.holderId;
         expect(error.finding.code).toBe('CR-E9622');
       }
     }
@@ -464,7 +462,7 @@ describe('direct changes (P9.09c)', () => {
     const latest = versions.at(-1);
     expect(latest?.parentId).not.toBeNull();
     expect(latest?.author).toBe('user:sara-1');
-    expect(latest?.spec['takes']).toEqual({ from: [{ line: 'L01', take: 'take-2' }] });
+    expect(latest?.spec.takes).toEqual({ from: [{ line: 'L01', take: 'take-2' }] });
     expect(result.versionId).toBe(latest?.id);
   });
 
@@ -477,7 +475,7 @@ describe('direct changes (P9.09c)', () => {
       text: 'سلام دنیا',
     });
     const versions = await service.listVersions(EDIT_ID);
-    expect(versions.at(-1)?.spec['captions']).toEqual({
+    expect(versions.at(-1)?.spec.captions).toEqual({
       overrides: { L01: [[2, 'سلام دنیا']] },
     });
   });
@@ -492,7 +490,7 @@ describe('direct changes (P9.09c)', () => {
     });
     expect(result.changedRanges).toEqual([{ start: 0, end: 123 }]);
     const versions = await service.listVersions(EDIT_ID);
-    const segments = versions.at(-1)?.spec['segments'] as { id: string; out: number }[];
+    const segments = versions.at(-1)?.spec.segments as { id: string; out: number }[];
     expect(segments[0]?.out).toBe(4.1);
     const events = await service.listEvents(captions.id);
     expect(events.at(-3)?.event).toBe('direct-change');
@@ -508,7 +506,7 @@ describe('direct changes (P9.09c)', () => {
       enabled: false,
     });
     const versions = await service.listVersions(EDIT_ID);
-    const cues = versions.at(-1)?.spec['cues'] as { block: string; enabled?: boolean }[];
+    const cues = versions.at(-1)?.spec.cues as { block: string; enabled?: boolean }[];
     expect(cues[0]).toMatchObject({ block: 'card-intro', enabled: false });
     expect(cues[1]?.enabled).toBeUndefined();
   });
@@ -567,9 +565,9 @@ describe('direct-change conflict on one target (P9.09c)', () => {
       }
     }
     expect(conflict?.finding.code).toBe(DIRECT_CHANGE_CONFLICT_CODE);
-    expect(conflict?.finding.data?.['target']).toBe('caption-text:L01');
-    expect(conflict?.finding.data?.['previousAuthorId']).toBe('sara-1');
-    expect(conflict?.finding.data?.['previousText']).toBe('first wording');
+    expect(conflict?.finding.data?.target).toBe('caption-text:L01');
+    expect(conflict?.finding.data?.previousAuthorId).toBe('sara-1');
+    expect(conflict?.finding.data?.previousText).toBe('first wording');
 
     const confirmed = await service.applyDirectChange(
       captions.id,
@@ -579,7 +577,7 @@ describe('direct-change conflict on one target (P9.09c)', () => {
     );
     expect(confirmed.station.state).toBe('awaiting-approval');
     const versions = await service.listVersions(EDIT_ID);
-    expect(versions.at(-1)?.spec['captions']).toEqual({
+    expect(versions.at(-1)?.spec.captions).toEqual({
       overrides: { L01: [[2, 'second wording']] },
     });
   });
@@ -659,9 +657,7 @@ describe('invalidation by output hashes (P9.09d, F-123)', () => {
       null,
     );
     expect(invalidated).toEqual([]);
-    expect((await service.getStation(stationNamed(stations, 'script').id)).state).toBe(
-      'approved',
-    );
+    expect((await service.getStation(stationNamed(stations, 'script').id)).state).toBe('approved');
   });
 });
 
@@ -672,16 +668,25 @@ describe('applyDirectChangeToSpec (pure)', () => {
       { kind: 'take', line: 'L02', take: 'take-9' },
       30,
     );
-    expect(applied.spec['takes']).toEqual({ from: [{ line: 'L02', take: 'take-9' }] });
+    expect(applied.spec.takes).toEqual({ from: [{ line: 'L02', take: 'take-9' }] });
     expect(applied.changedRanges).toBeNull();
   });
 
   it('refuses a nudge that would invert the segment', () => {
-    expect(() =>
-      applyDirectChangeToSpec(storySpec(), { kind: 'cut-nudge', cut: 'L01.out', frames: -1000 }, 30),
-    ).toThrowError(
-      expect.objectContaining({ finding: expect.objectContaining({ code: DIRECT_CHANGE_INVALID_CODE }) }),
-    );
+    let thrown: unknown;
+    try {
+      applyDirectChangeToSpec(
+        storySpec(),
+        { kind: 'cut-nudge', cut: 'L01.out', frames: -1000 },
+        30,
+      );
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(CutroomError);
+    if (thrown instanceof CutroomError) {
+      expect(thrown.finding.code).toBe(DIRECT_CHANGE_INVALID_CODE);
+    }
   });
 });
 
@@ -747,9 +752,9 @@ describe('state machine property walk (seeded random)', () => {
       }
 
       const after = await service.getStation(station.id);
-      expect(validStates.has(after.state), `step ${step}`).toBe(true);
+      expect(validStates.has(after.state), `step ${String(step)}`).toBe(true);
       if (after.state === 'approved') {
-        expect(after.approvedVersionId, `step ${step}`).not.toBeNull();
+        expect(after.approvedVersionId, `step ${String(step)}`).not.toBeNull();
         expect(Object.keys(after.outputHashes).length).toBeGreaterThan(0);
       }
       const events = await service.listEvents(station.id);

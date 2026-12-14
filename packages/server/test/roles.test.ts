@@ -396,6 +396,16 @@ describe('role matrix: every route times every caller kind', () => {
             expect(response.statusCode, label).toBe(404);
             const body = JSON.parse(response.body) as { findings: { code: string }[] };
             expect(body.findings[0]?.code, label).toBe('CR-E9610');
+          } else if (route.id === 'edits.stations.list') {
+            // Built by P9.09: the matrix edit id never entered the line.
+            expect(response.statusCode, label).toBe(404);
+            const body = JSON.parse(response.body) as { findings: { code: string }[] };
+            expect(body.findings[0]?.code, label).toBe('CR-E9624');
+          } else if (route.id.startsWith('stations.')) {
+            // Built by P9.09: the matrix station id was never created.
+            expect(response.statusCode, label).toBe(404);
+            const body = JSON.parse(response.body) as { findings: { code: string }[] };
+            expect(body.findings[0]?.code, label).toBe('CR-E9620');
           } else {
             // Every other handler belongs to a later P9 task and answers
             // the not-implemented finding once the role gate passes.

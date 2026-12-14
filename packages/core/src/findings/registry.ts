@@ -960,6 +960,37 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Upload is not receiving chunks',
     hint: 'Head the tus URL to see its offset, or declare a new upload if this one finished or was cancelled.',
   },
+  // P9.09 stations, holds, notes and invalidation.
+  'CR-E9620': {
+    severity: 'error',
+    title: 'Station not found',
+    hint: 'Run cutroom station status <edit> --server <url> to list the station ids of the edit, then retry.',
+  },
+  'CR-E9621': {
+    severity: 'error',
+    title: 'Station state does not allow this change',
+    hint: 'Read the station state named in the message, then send only the change that state allows (for example approve only a station awaiting approval).',
+  },
+  'CR-E9622': {
+    severity: 'error',
+    title: 'Another person holds this station',
+    hint: 'Wait for the holder named in the message to release the station, or take the hold over from the app once it expires after 10 idle minutes.',
+  },
+  'CR-E9623': {
+    severity: 'error',
+    title: 'Direct change conflicts with an earlier change',
+    hint: 'Read the earlier change named in the message, then send the change again with confirm set to true to keep yours.',
+  },
+  'CR-E9624': {
+    severity: 'error',
+    title: 'Edit not found',
+    hint: 'Check the edit id against the edit list, then retry with a known edit id.',
+  },
+  'CR-E9625': {
+    severity: 'error',
+    title: 'Invalid station request',
+    hint: 'Fix the field named in the message (a note scope field, a direct-change target, or the station line) and send the request again.',
+  },
   // <<< P9 end.
 
   // >>> P10 begin: the factory web app.

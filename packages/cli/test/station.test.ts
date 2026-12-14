@@ -93,7 +93,7 @@ describe('cutroom station (P9.09)', () => {
     const statusExit = await runCli(['station', 'status', EDIT_ID, '--json'], statusCapture.io);
     expect(statusExit).toBe(0);
     const statusEnvelope = parseEnvelopeJson(statusCapture.stdoutText());
-    const stations = resultRecord(statusEnvelope)['stations'] as { name: string; state: string }[];
+    const stations = resultRecord(statusEnvelope).stations as { name: string; state: string }[];
     expect(stations.map((station) => station.name)).toEqual([
       'script',
       'rough-cut',
@@ -122,15 +122,15 @@ describe('cutroom station (P9.09)', () => {
       const exit = await runCli(['station', 'approve', EDIT_ID, name, '--json'], capture.io);
       expect(exit, name).toBe(0);
       const envelope = parseEnvelopeJson(capture.stdoutText());
-      expect(resultRecord(envelope)['state']).toBe('approved');
+      expect(resultRecord(envelope).state).toBe('approved');
     }
 
     const finalCapture = cliAgainst(baseUrl);
     const finalExit = await runCli(['station', 'status', EDIT_ID, '--json'], finalCapture.io);
     expect(finalExit).toBe(0);
-    const finalStations = resultRecord(parseEnvelopeJson(finalCapture.stdoutText()))[
-      'stations'
-    ] as { state: string }[];
+    const finalStations = resultRecord(parseEnvelopeJson(finalCapture.stdoutText())).stations as {
+      state: string;
+    }[];
     expect(finalStations.every((station) => station.state === 'approved')).toBe(true);
   }, 60_000);
 

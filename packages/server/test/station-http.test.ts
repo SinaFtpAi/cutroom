@@ -125,7 +125,7 @@ describe('station routes (P9.09)', () => {
       headers: { cookie: viewer.cookie },
     });
     expect(list.statusCode).toBe(200);
-    const stations = (parseBody(list.body).result['stations'] ?? []) as { name: string }[];
+    const stations = (parseBody(list.body).result.stations ?? []) as { name: string }[];
     expect(stations.map((station) => station.name)).toEqual([
       'script',
       'rough-cut',
@@ -141,7 +141,7 @@ describe('station routes (P9.09)', () => {
       payload: {},
     });
     expect(hold.statusCode, hold.body).toBe(200);
-    expect(parseBody(hold.body).result['stationId']).toBe(scriptId);
+    expect(parseBody(hold.body).result.stationId).toBe(scriptId);
 
     // An operator may not approve: the route minimum role refuses first.
     const refused = await app.inject({
@@ -159,7 +159,7 @@ describe('station routes (P9.09)', () => {
       payload: { reason: 'good' },
     });
     expect(approve.statusCode, approve.body).toBe(200);
-    expect(parseBody(approve.body).result['state']).toBe('approved');
+    expect(parseBody(approve.body).result.state).toBe('approved');
 
     const roughCut = await app.stationService.getStation(ids.get('rough-cut') ?? '');
     expect(roughCut.state).toBe('awaiting-approval');
@@ -209,7 +209,7 @@ describe('station routes (P9.09)', () => {
       headers: { cookie: operator.cookie },
     });
     expect(list.statusCode).toBe(200);
-    expect(((parseBody(list.body).result['notes'] ?? []) as unknown[]).length).toBe(1);
+    expect(((parseBody(list.body).result.notes ?? []) as unknown[]).length).toBe(1);
 
     const change = await app.inject({
       method: 'POST',
@@ -219,8 +219,8 @@ describe('station routes (P9.09)', () => {
     });
     expect(change.statusCode, change.body).toBe(200);
     const result = parseBody(change.body).result;
-    expect(typeof result['versionId']).toBe('string');
-    expect((result['station'] as { state: string }).state).toBe('awaiting-approval');
+    expect(typeof result.versionId).toBe('string');
+    expect((result.station as { state: string }).state).toBe('awaiting-approval');
   });
 
   it('refuses a second hold over HTTP while the first is live', async () => {

@@ -31,7 +31,7 @@ describe('StationListSchema', () => {
     ]);
   });
 
-  it.each([
+  it.each<unknown>([
     [],
     ['final', 'script'],
     ['script', 'script'],

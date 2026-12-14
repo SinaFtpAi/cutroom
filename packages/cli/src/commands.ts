@@ -440,6 +440,57 @@ export const COMMANDS: readonly CliCommand[] = [
     flags: [],
   },
   {
+    name: 'station status',
+    description: 'Show the stations of one edit on a server',
+    args: '<edit>',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
+  {
+    name: 'station approve',
+    description: 'Approve one awaiting station on a server',
+    args: '<edit> <station>',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
+  {
+    name: 'station note',
+    description: 'Add a note to one station on a server',
+    args: '<edit> <station> "<text>"',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        takesValue: true,
+        valueName: '<url>',
+      },
+      {
+        name: '--range',
+        description: 'Frame range the note points at, such as 120-240',
+        takesValue: true,
+        valueName: 'a-b',
+      },
+      {
+        name: '--frame',
+        description: 'Single frame the note points at',
+        takesValue: true,
+        valueName: 'n',
+      },
+    ],
+  },
+  {
     name: 'worker',
     description: 'Run jobs from a pool until interrupted',
     flags: [

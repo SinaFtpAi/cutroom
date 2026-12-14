@@ -217,6 +217,35 @@ export {
   directChangeTarget,
   nextStationState,
 } from './contracts/index.js';
+export {
+  DIRECT_CHANGE_CONFLICT_CODE,
+  DIRECT_CHANGE_INVALID_CODE,
+  EDIT_NOT_FOUND_CODE,
+  STATION_HOLD_CONFLICT_CODE,
+  STATION_NOT_FOUND_CODE,
+  STATION_TRANSITION_CODE,
+  InMemoryStationStore,
+  StationService,
+  applyDirectChangeToSpec,
+  canonicalJson,
+  computeStationOutputHashes,
+  directChangeSummary,
+  sha256HexOf,
+} from './stations/index.js';
+export type {
+  AppliedDirectChange,
+  ApplyDirectChangeOptions,
+  CreateEditStationsInput,
+  DirectChangeOutcome,
+  DirectChangeRecord,
+  StationDraftOptions,
+  StationEditRecord,
+  StationEventRecord,
+  StationRecord,
+  StationServiceOptions,
+  StationStore,
+  StationVersionRecord,
+} from './stations/index.js';
 export { notifyAgentPauses, pauseReasonText, planAgentPauses } from './agents/pause.js';
 export type {
   AgentJobPauseReason,
