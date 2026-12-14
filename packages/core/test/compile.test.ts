@@ -146,6 +146,38 @@ function planNode(plan: Plan, nodeId: string): Plan['nodes'][number] {
 }
 
 /**
+ * Collects the kinds of every node one node depends on, directly or
+ * through another edge (walking the plan edges backwards).
+ *
+ * @param plan - Compiled plan with its resolved edges.
+ * @param nodeId - Node whose ancestry to collect.
+ * @returns The ancestor kinds, without duplicates, in discovery order.
+ */
+function ancestorKinds(plan: Plan, nodeId: string): string[] {
+  const kindById = new Map(plan.nodes.map((node) => [node.id, node.kind]));
+  const parents = new Map<string, string[]>();
+  for (const [from, to] of plan.edges) {
+    parents.set(to, [...(parents.get(to) ?? []), from]);
+  }
+  const seen = new Set<string>();
+  const kinds: string[] = [];
+  const pending = [...(parents.get(nodeId) ?? [])];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (current === undefined || seen.has(current)) {
+      continue;
+    }
+    seen.add(current);
+    const kind = kindById.get(current);
+    if (kind !== undefined) {
+      kinds.push(kind);
+    }
+    pending.push(...(parents.get(current) ?? []));
+  }
+  return kinds;
+}
+
+/**
  * The external assets one compiled plan needs: every wired input asset
  * no plan node produces (source footage, per-source audio, the punch
  * head-track dummy), typed by the planned port that consumes it, so
@@ -288,6 +320,7 @@ describe('compile examples', () => {
       'tighten',
       'grade',
       'base',
+      'head-track',
       'camera',
       'reframe',
       'overlay',
@@ -306,17 +339,20 @@ describe('compile examples', () => {
       'cover',
       'review-pack',
     ]);
-    // A story skips match-takes, picks, matte and head-track unless the
-    // preset turns them on (architecture section 5); the story-min
-    // preset keeps matte off and has no takes choice beyond auto.
+    // A story skips match-takes, picks and matte unless the preset
+    // turns them on (architecture section 5); the story-min preset
+    // keeps matte off and has no takes choice beyond auto. The head
+    // track is planned either way (task P8.09 finding 2).
     expect(plan.nodes.map((node) => node.kind)).not.toContain('match-takes');
     expect(plan.nodes.map((node) => node.kind)).not.toContain('picks');
     expect(plan.nodes.map((node) => node.kind)).not.toContain('matte');
-    expect(plan.nodes.map((node) => node.kind)).not.toContain('head-track');
+    expect(plan.nodes.map((node) => node.kind)).toContain('head-track');
     // Per-source ingest feeds the cut plan directly (task P3.09 multi-
     // input wiring): transcription and alignment run on the declared
     // per-source audio external, and their words reach the captions
     // node, not the cut plan.
+    expect(plan.edges).toContainEqual(['base', 'head-track']);
+    expect(plan.edges).toContainEqual(['head-track', 'camera']);
     expect(plan.edges).toContainEqual(['transcribe:source-A', 'align:source-A']);
     expect(plan.edges).toContainEqual(['ingest:source-A', 'cut-plan']);
     expect(plan.edges).toContainEqual(['align:source-A', 'cut-plan']);
@@ -918,7 +954,7 @@ describe('compile declared shape choices', () => {
     });
   });
 
-  it('drops the matte chain from a reel whose preset disables the matte', () => {
+  it('plans the head track without a matte for camera and reframe when matte is off', () => {
     const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
       'examples/reel-min/edit.yaml',
       EditSchema,
@@ -935,8 +971,47 @@ describe('compile declared shape choices', () => {
     const plan = compile(edit, preset, { editDir: exampleEditDir('examples/reel-min') });
     const nodeKinds: readonly string[] = plan.nodes.map((node) => node.kind);
     expect(nodeKinds).not.toContain('matte');
-    expect(nodeKinds).not.toContain('head-track');
-    expect(plan.edges).toContainEqual(['base', 'camera']);
+    expect(nodeKinds).toContain('head-track');
+    // The picture chain runs base to head track to camera; the removed
+    // matte is not an ancestor of either consumer (task P8.09 finding 2).
+    expect(plan.edges).toContainEqual(['base', 'head-track']);
+    expect(plan.edges).toContainEqual(['head-track', 'camera']);
+    for (const consumer of ['camera', 'reframe'] as const) {
+      const ancestors = ancestorKinds(plan, consumer);
+      expect(ancestors).toContain('head-track');
+      expect(ancestors).not.toContain('matte');
+    }
+  });
+
+  it('keeps the matte ahead of the head track for the matte-head engine', () => {
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      'examples/reel-min/edit.yaml',
+      EditSchema,
+    );
+    const resolved = resolveExamplePreset('examples/reel-min');
+    const preset = {
+      ...resolved,
+      value: {
+        ...resolved.value,
+        nodes: {
+          ...resolved.value.nodes,
+          'head-track': {
+            engine: 'matte-head',
+            sample_every: 3,
+            smoothing_window: 7,
+          },
+        },
+      },
+    };
+    const plan = compile(edit, preset, { editDir: exampleEditDir('examples/reel-min') });
+    expect(planNode(plan, 'head-track').params).toEqual({
+      engine: 'matte-head',
+      sampleEvery: 3,
+      smoothingWindow: 7,
+    });
+    expect(plan.edges).toContainEqual(['base', 'matte']);
+    expect(plan.edges).toContainEqual(['matte', 'head-track']);
+    expect(plan.edges).toContainEqual(['head-track', 'camera']);
   });
 
   it('wires the story audio chain and final encode with preset values', () => {

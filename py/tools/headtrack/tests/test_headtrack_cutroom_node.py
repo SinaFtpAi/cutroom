@@ -158,7 +158,7 @@ def test_run_rejects_an_even_smoothing_window_with_invalid_params(
     response = BridgeResponse.model_validate_json(stdout.getvalue())
     assert response.ok is False
     assert [finding.code for finding in response.findings] == ["CR-E2001"]
-    error_rows = response.findings[0].data["errors"]  # type: ignore[index]
+    error_rows = response.findings[0].data["errors"]
     assert error_rows[0]["loc"] == ["smoothing_window"]
 
 
