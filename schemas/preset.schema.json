@@ -325,6 +325,100 @@
       "additionalProperties": false,
       "description": "Colour input, LUT, look and skin check."
     },
+    "look": {
+      "type": "object",
+      "properties": {
+        "finish": {
+          "type": "object",
+          "properties": {
+            "grain_strength": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Seeded film grain strength, 0 to 1; 0 is off."
+            },
+            "grain_seed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483645,
+              "description": "Seed of the deterministic grain pattern; the same seed gives the same grain."
+            },
+            "vignette_strength": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Vignette darkening toward the corners, 0 to 1; 0 is off."
+            },
+            "sharpen_amount": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Edge sharpening amount, 0 to 1; 0 is off."
+            },
+            "halation_strength": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Highlight bloom (halation) strength, 0 to 1; 0 is off."
+            },
+            "halation_radius_px": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 150,
+              "description": "Halation glow radius in pixels (px), 0 to 150; larger spreads the bloom further."
+            },
+            "blur_region": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Left edge of the blur rectangle as a frame fraction, 0 to 1."
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Top edge of the blur rectangle as a frame fraction, 0 to 1."
+                },
+                "width": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1,
+                  "description": "Width of the blur rectangle as a frame fraction, 0 to 1."
+                },
+                "height": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1,
+                  "description": "Height of the blur rectangle as a frame fraction, 0 to 1."
+                }
+              },
+              "required": ["x", "y", "width", "height"],
+              "additionalProperties": false,
+              "description": "Normalized rectangle regional blur softens; absent means no regional blur."
+            },
+            "blur_sigma_px": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 150,
+              "description": "Regional blur strength as a Gaussian sigma in pixels (px)."
+            },
+            "blur_feather_px": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 150,
+              "description": "Soft edge width of the blur rectangle in pixels (px), 0 to 150; 0 is a hard edge."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Finishing treatments applied to the base video after the grade."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Look finishing treatments applied to the base video after the grade."
+    },
     "matte": {
       "type": "object",
       "properties": {
@@ -579,9 +673,122 @@
       },
       "additionalProperties": false,
       "description": "Review stills and critic toggle."
+    },
+    "youtube": {
+      "type": "object",
+      "properties": {
+        "chapters_enabled": {
+          "type": "boolean",
+          "description": "Whether chapter metadata is written for this preset.",
+          "default": true
+        },
+        "thumbnail_width": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Thumbnail width in pixels; 1280 is the platform thumbnail width.",
+          "default": 1280
+        },
+        "thumbnail_height": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Thumbnail height in pixels; 720 pairs with the 1280 width for 16:9.",
+          "default": 720
+        },
+        "thumbnail_at_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Output-timeline second whose frame becomes the thumbnail; 0 is the opening frame.",
+          "default": 0
+        }
+      },
+      "additionalProperties": false,
+      "description": "YouTube publish settings: chapters and thumbnail."
+    },
+    "nodes": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "engine": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Engine name for this node kind from the engine registry, such as taraneh or mattehq."
+          },
+          "device": {
+            "type": "string",
+            "enum": ["auto", "cpu", "cuda", "openvino"],
+            "description": "Compute device for the chosen engine: auto, cpu, cuda, or openvino."
+          }
+        },
+        "additionalProperties": {},
+        "description": "Engine choice for one node kind: an engine name, a device, and that engine own parameters."
+      },
+      "description": "Per-node engine choices keyed by node kind, each with an engine, a device, and engine parameters."
+    },
+    "render": {
+      "type": "object",
+      "properties": {
+        "draft": {
+          "type": "object",
+          "properties": {
+            "height": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "description": "Draft render height in pixels; the draft picture never grows past the preset format height."
+            },
+            "encode": {
+              "type": "string",
+              "enum": [
+                "ultrafast",
+                "superfast",
+                "veryfast",
+                "faster",
+                "fast",
+                "medium",
+                "slow",
+                "slower",
+                "veryslow"
+              ],
+              "description": "x264 encode preset for draft renders, such as veryfast."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Draft render profile settings: height in pixels and the x264 encode preset."
+        },
+        "final": {
+          "type": "object",
+          "properties": {
+            "encode": {
+              "type": "string",
+              "enum": [
+                "ultrafast",
+                "superfast",
+                "veryfast",
+                "faster",
+                "fast",
+                "medium",
+                "slow",
+                "slower",
+                "veryslow"
+              ],
+              "description": "x264 encode preset for final renders, such as slow."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Final render profile settings: the x264 encode preset."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Draft and final render profile settings of a preset."
     }
   },
   "required": ["version"],
   "additionalProperties": false,
-  "description": "Preset file for one creator and kind (reel or story); a layer may set only the sections it changes."
+  "description": "Preset file for one creator and kind (reel, story or youtube); a layer may set only the sections it changes."
 }

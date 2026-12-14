@@ -46,3 +46,9 @@ The script prints the time taken and the peak VRAM that torch allocated.
 The test is recorded in `notes/records/2026-11-22-voiceenhance-clearvoice-test.md`. The three takes
 for listening are the `_lufs` files in `notes/tmp/gpu-tests/voiceenhance/` (gitignored): `raw_lufs.wav`,
 `voiceclean_lufs.wav` and `clearvoice_lufs.wav`. Sina picks by ear.
+
+## On CPU
+
+Enhancement runs on the CPU by default: `torch`/`torchaudio` come from the PyTorch CPU
+index, so `uv sync` pulls no CUDA wheels (P8.03). Pass `--device cuda` on a machine
+with a GPU.

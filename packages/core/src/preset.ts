@@ -8,15 +8,19 @@ import {
   CutPresetSchema,
   GradePresetSchema,
   GraphicsPresetSchema,
+  LookPresetSchema,
   MattePresetSchema,
+  NodesPresetSchema,
   PathSchema,
   PresetFormatSchema,
   PresetLanguageSchema,
   PresetSchema,
+  RenderPresetSchema,
   ReviewPresetSchema,
   SoundPresetSchema,
   TranscribePresetSchema,
   VersionSchema,
+  YoutubePresetSchema,
   suggest,
 } from '@cutroom/schema';
 
@@ -79,6 +83,22 @@ export const CompletePresetSchema = z
     sound: SoundPresetSchema,
     transcribe: TranscribePresetSchema,
     review: ReviewPresetSchema,
+    // Additive P8.01 key: older presets carry no `nodes` choices and
+    // resolve with the registry defaults, so it stays optional here
+    // beside `creator` instead of failing every pre-P8 preset whole.
+    nodes: NodesPresetSchema.optional(),
+    // Additive P6.11 key: the finishing treatments. Every look.finish
+    // key is optional and no base preset sets one, so it stays
+    // optional; without it here a preset's look block failed this
+    // strict check instead of reaching the compiler (audit #2 M2).
+    look: LookPresetSchema.optional(),
+    // Additive P8.08 key, same rule: older presets carry no `render`
+    // choices and the draft/final profile defaults apply.
+    render: RenderPresetSchema.optional(),
+    // Additive P14.01 key: only YouTube presets carry publish
+    // settings, so it stays optional here beside `nodes` instead of
+    // failing every reel and story preset whole.
+    youtube: YoutubePresetSchema.optional(),
   })
   .describe('A complete resolved preset: every section present and complete.');
 

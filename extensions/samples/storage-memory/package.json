@@ -1,0 +1,13 @@
+{
+  "name": "@cutroom/sample-storage-memory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "description": "Sample storage extension: an in-memory StorageBackend showing the section 19 contract.",
+  "dependencies": {
+    "@cutroom/extension-api": "workspace:*"
+  }
+}

@@ -113,8 +113,9 @@ function makeContext(
   const lock = (): Promise<{ path: string; release: () => Promise<void> }> =>
     Promise.resolve({ path: 'lock', release: () => Promise.resolve() });
   // The executor parses params through the schema, whose
-  // defaults fill format, hdr, and useKeyframes; mirror that.
+  // defaults fill profile, format, hdr, and useKeyframes; mirror that.
   const params: RenderLayerParams = {
+    profile: 'final',
     format: 'prores4444',
     hdr: false,
     useKeyframes: true,

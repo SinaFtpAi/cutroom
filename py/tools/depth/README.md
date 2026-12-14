@@ -63,3 +63,9 @@ Output 1080x1920, 300 frames, 30 fps. Details in [the test record](../../../../n
 - Model loop: about 20 s for 300 frames (about 15 fps).
 - VRAM for the whole GPU (nvidia-smi, 1 s samples): 1363 MiB before the run, 13483 MiB peak during it.
   The peak includes the other processes on the card and PyTorch's cached memory, so treat it as an upper bound.
+
+## On CPU
+
+Depth runs on the CPU by default: `torch`/`torchvision` come from the PyTorch CPU
+index, so `uv sync --extra ml` pulls no CUDA wheels, and the model runs in float32
+(P8.03). `CUDA_VISIBLE_DEVICES` is hidden when `--device cpu`.

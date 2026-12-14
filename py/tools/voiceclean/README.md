@@ -52,3 +52,8 @@ uv run pytest -q
 The tests cover the config loader, the filter string builder and the chunk
 planner. They run no model; the DeepFilterNet step is checked by running the tool
 on a real take.
+
+## On CPU
+
+Voiceclean runs on the CPU: `torch`/`torchaudio` come from the PyTorch CPU index, so
+`uv sync` pulls no CUDA wheels (P8.03). DeepFilterNet needs no GPU.

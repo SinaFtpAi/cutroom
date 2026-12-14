@@ -1,0 +1,113 @@
+/*
+ * Pop caption style (task P5.05, preset captions.style: pop).
+ *
+ * Each word pops at its start time: the inline transform seek writes scales the active word from 0.55 to 1.18 and settles it at 1, in the brand tone, while upcoming words sit faint. The pop is a pure function of seek time, never a CSS transition, so parallel frame renders agree.
+ */
+
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('assets/fonts/Vazirmatn-ExtraBold.ttf') format('truetype');
+  font-weight: 800;
+  font-style: normal;
+  font-display: block;
+}
+
+html,
+body {
+  width: 1080px;
+  height: 1920px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+body {
+  font-family: 'Vazirmatn', sans-serif;
+}
+
+#caption-root {
+  position: absolute;
+  inset: 0;
+  width: 1080px;
+  height: 1920px;
+  overflow: hidden;
+  direction: rtl;
+}
+
+#caption-lines,
+.caption-lines {
+  position: absolute;
+  right: 72px;
+  bottom: 300px;
+  left: 72px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  direction: rtl;
+}
+
+.caption-line bdi {
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  white-space: nowrap;
+}
+
+.caption-highlight {
+  font-weight: inherit;
+}
+
+.caption-line {
+  display: block;
+  max-width: 936px;
+  padding: 6px 10px;
+  color: #ffffff;
+  font-family: 'Vazirmatn', sans-serif;
+  font-size: 84px;
+  font-weight: 800;
+  line-height: 1.45;
+  text-align: center;
+  overflow-wrap: break-word;
+  text-shadow: 0 4px 0 rgba(9, 12, 17, 0.9);
+}
+
+.caption-word {
+  display: inline-block;
+}
+
+.caption-word.is-before {
+  opacity: 0.3;
+}
+
+.caption-word.is-active {
+  color: var(--highlight_brand, #ffd166);
+}
+
+.caption-highlight[data-tone='bad'] {
+  color: var(--highlight_bad, #ff7a7a);
+}
+
+.caption-highlight[data-tone='safe'] {
+  color: var(--highlight_safe, #71e39b);
+}
+
+.caption-highlight[data-tone='blue'] {
+  color: var(--highlight_blue, #7ec8ff);
+}
+
+.caption-highlight[data-tone='brand'] {
+  color: var(--highlight_brand, #ffd166);
+}
+
+.caption-clip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}

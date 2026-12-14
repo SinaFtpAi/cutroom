@@ -1,0 +1,13 @@
+{
+  "name": "@cutroom/sample-auth-static",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "description": "Sample auth extension: static users from config behind the section 19 AuthProvider contract.",
+  "dependencies": {
+    "@cutroom/extension-api": "workspace:*"
+  }
+}

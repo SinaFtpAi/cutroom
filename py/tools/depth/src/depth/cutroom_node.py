@@ -21,36 +21,56 @@ import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, Literal
+from typing import Final, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from cutroom_py.bench import bench_host_key as _bench_host_key
+from cutroom_py.bench import find_bench_dir, read_cpu_beat_cost
 from cutroom_py.gpu import GPU_LOCK_PATH, gpu_lock
 from cutroom_py.node import node, run
 from cutroom_py.protocol import BridgeRequest, Finding, Severity, log_stderr
+from depth.dav2_onnx import DAV2_ONNX_PATH, normalise_depth, predict_depth
 from depth.depth import (
     CHECKPOINT_PATH,
     CHECKPOINT_SHA256,
     VDA_DIR,
     DepthSetupError,
+    extract_still,
+    probe_fps,
+    probe_frame_count,
     run_depth,
     sha256_file,
+    trim_clip,
 )
 
+# Handler-side names for the ffmpeg boundary helpers, so tests can fake
+# the trim and still-grab without touching the real ffmpeg helpers.
+_trim_clip = trim_clip
+_extract_still = extract_still
+
 __all__ = [
+    "BEAT_MAX_RES",
+    "BEAT_WARNING_SECONDS",
     "CHECKPOINT_PATH",
     "CPU_FALLBACK_CODE",
     "CPU_SECONDS_PER_FRAME",
+    "CPU_SECONDS_PER_STILL",
+    "DAV2_ONNX_PATH",
     "EXPECTED_CHECKPOINT_SHA256",
     "GPU_LOCK_PATH",
+    "LONG_BEAT_CODE",
     "MISSING_INPUT_CODE",
     "SETUP_MISSING_CODE",
     "TOOL_VERSION",
     "VDA_DIR",
+    "CueRange",
     "DepthRequest",
     "DepthResponse",
     "DepthRunReport",
+    "beat_cost_estimate",
     "depth_handler",
+    "find_bench_dir",
     "gpu_lock",
     "main",
 ]
@@ -82,27 +102,101 @@ mistakes it for a promise.
 EXPECTED_CHECKPOINT_SHA256: Final = CHECKPOINT_SHA256
 """SHA-256 the downloaded Small checkpoint must match before it is used."""
 
+LONG_BEAT_CODE: Final = "CR-W2110"
+"""Warning code for a beat (cue range for depth) longer than 4 seconds."""
+
+BEAT_WARNING_SECONDS: Final = 4.0
+"""Beat length in seconds above which a depth run earns a warning (task P8.10).
+
+Longer beats cost linearly more CPU inference; the warning carries the
+cost estimate so a spec author can split the beat or accept the time.
+"""
+
+BEAT_MAX_RES: Final = 720
+"""Long-side cap, in pixels, for vda-small beat runs (task P8.10).
+
+Beats are short parallax moments, so 720p depth is the CPU budget;
+whole-clip runs keep the caller's ``maxRes``.
+"""
+
+CPU_SECONDS_PER_STILL: Final = 0.5
+"""Planning estimate for one dav2-small-onnx still on the CPU, in seconds.
+
+Not a measurement: one 518x518 ViT-Small ONNX pass is far cheaper than
+a video frame sweep, and P8.12's bench replaces this estimate.
+"""
+
+CPU_SECONDS_PER_FRAME_BY_ENGINE: Final[dict[str, float]] = {
+    "vda-small": CPU_SECONDS_PER_FRAME,
+    "dav2-small-onnx": CPU_SECONDS_PER_STILL,
+}
+"""Planning CPU seconds per unit of work, by engine (per frame or per still)."""
+
+class CueRange(BaseModel):
+    """One planned cue range in source frames, end-exclusive (task P8.06 shape).
+
+    Attributes:
+        start_frame: First source frame of the range. Serialized on
+            the wire as ``startFrame``.
+        end_frame: First source frame after the range. Serialized on
+            the wire as ``endFrame``.
+    """
+
+    model_config = ConfigDict(strict=True, extra="forbid", populate_by_name=True)
+
+    start_frame: int = Field(ge=0, alias="startFrame")
+    end_frame: int = Field(gt=0, alias="endFrame")
+
+    @model_validator(mode="after")
+    def check_end_after_start(self) -> Self:
+        """Require the range to hold at least one frame.
+
+        Returns:
+            The validated range, unchanged.
+
+        Raises:
+            ValueError: When the end frame does not follow the start.
+        """
+        if self.end_frame <= self.start_frame:
+            msg = "cue range endFrame must follow startFrame"
+            raise ValueError(msg)
+        return self
+
+
 class DepthRequest(BaseModel):
     """Params for the depth operation.
 
     Attributes:
+        engine: ``vda-small`` (video beats, the default) or
+            ``dav2-small-onnx`` (one still per beat). Defaults to
+            ``vda-small``.
         device: ``auto``, ``cuda``, or ``cpu``. Defaults to ``auto``.
         allow_cpu_fallback: When a ``cuda`` request finds no GPU, run on
             the CPU instead of failing. Serialized on the wire as
             ``allowCpuFallback``. Defaults to True.
         max_res: Long side of the decoded frames in pixels, as upstream
             caps it. Serialized on the wire as ``maxRes``. Defaults to
-            1280, the upstream default.
+            1280, the upstream default. Beat runs (cue ranges) are
+            capped at 720 regardless (task P8.10).
         grayscale: Write the depth video in grayscale instead of the
             inferno colour map. Defaults to False.
+        cue_ranges: Planned source-frame ranges to run depth on, from
+            the P8.06 range planner. Empty runs the whole clip.
+            Serialized on the wire as ``cueRanges``.
+        fps: Clip frame rate, turning cue-range frames into seconds
+            for the long-beat warning. Probed from the video when
+            omitted. Serialized on the wire as ``fps``.
     """
 
     model_config = ConfigDict(strict=True, extra="forbid", populate_by_name=True)
 
+    engine: Literal["vda-small", "dav2-small-onnx"] = Field(default="vda-small")
     device: Literal["auto", "cuda", "cpu"] = Field(default="auto")
     allow_cpu_fallback: bool = Field(default=True, alias="allowCpuFallback")
     max_res: int = Field(default=1280, gt=0, alias="maxRes")
     grayscale: bool = Field(default=False)
+    cue_ranges: list[CueRange] = Field(default_factory=list, alias="cueRanges")
+    fps: float | None = Field(default=None, gt=0)
 
 
 class DepthResponse(BaseModel):
@@ -223,6 +317,129 @@ def _setup_error() -> Finding | None:
     return None
 
 
+def beat_cost_estimate(
+    frames: int, engine: str, bench_dir: Path | None
+) -> tuple[float, str]:
+    """Estimate CPU seconds from the local bench or the engine's planning rate."""
+    if bench_dir is not None:
+        estimate = read_cpu_beat_cost(
+            bench_dir, host=_bench_host_key(), node="depth", engine=engine, frames=frames
+        )
+        if estimate is not None:
+            return estimate, "bench"
+    rate = CPU_SECONDS_PER_FRAME_BY_ENGINE.get(engine, CPU_SECONDS_PER_FRAME)
+    return frames * rate, "planning-estimate"
+
+
+def _dav2_setup_error() -> Finding | None:
+    """Check the exported dav2-small ONNX file is present.
+
+    Returns:
+        The error finding naming the fix, or None when ready.
+    """
+    if not DAV2_ONNX_PATH.is_file() or DAV2_ONNX_PATH.stat().st_size == 0:
+        # An empty file is a killed export that setup.sh never finished;
+        # naming it missing sends the user to the script that re-exports.
+        return _error_finding(
+            SETUP_MISSING_CODE,
+            f"The dav2-small ONNX model is missing at {DAV2_ONNX_PATH}.",
+            "Run bash py/tools/depth/setup.sh to export the dav2-small ONNX "
+            "model into ~/.cache/cutroom/models/depth.",
+        )
+    return None
+
+
+def _long_beat_findings(
+    params: DepthRequest, fps: float, bench_dir: Path | None
+) -> list[Finding]:
+    """Build one warning per cue range longer than the beat threshold.
+
+    Args:
+        params: Depth params carrying the cue ranges.
+        fps: Clip frame rate, turning range frames into seconds.
+        bench_dir: Bench folder for measured cost estimates, if any.
+
+    Returns:
+        One CR-W2110 warning per over-long range, in range order.
+    """
+    findings: list[Finding] = []
+    for index, cue_range in enumerate(params.cue_ranges):
+        range_frames = cue_range.end_frame - cue_range.start_frame
+        range_seconds = range_frames / fps
+        if range_seconds <= BEAT_WARNING_SECONDS:
+            continue
+        units = 1 if params.engine == "dav2-small-onnx" else range_frames
+        estimated, source = beat_cost_estimate(units, params.engine, bench_dir)
+        findings.append(
+            Finding(
+                code=LONG_BEAT_CODE,
+                severity=Severity.WARNING,
+                message=(
+                    f"Depth beat {index} is {range_seconds:.1f} seconds long, "
+                    f"over the {BEAT_WARNING_SECONDS:.0f} second budget; "
+                    f"the estimated CPU time is about {estimated:.0f} seconds."
+                ),
+                hint=(
+                    "Split the beat into ranges under 4 seconds, or accept "
+                    "the estimated time and run on the CPU."
+                ),
+                data={
+                    "reason": "long-beat",
+                    "engine": params.engine,
+                    "rangeIndex": index,
+                    "startFrame": cue_range.start_frame,
+                    "endFrame": cue_range.end_frame,
+                    "rangeFrames": range_frames,
+                    "rangeSeconds": range_seconds,
+                    "estimatedSeconds": estimated,
+                    "estimateSource": source,
+                },
+            )
+        )
+    return findings
+
+
+def _run_dav2_still(still_path: Path, out_path: Path, onnx_path: Path) -> Path:
+    """Run dav2-small-onnx on one grabbed still and write its depth PNG.
+
+    Args:
+        still_path: Grabbed RGB still inside the request tmp folder.
+        out_path: Depth PNG path to write, inside the tmp folder.
+        onnx_path: Exported dav2-small ONNX file.
+
+    Returns:
+        The depth PNG path it wrote.
+    """
+    import numpy as np
+    from PIL import Image
+
+    with Image.open(still_path) as grabbed:
+        rgb = grabbed.convert("RGB")
+        image = np.asarray(rgb)
+    depth = predict_depth(image, onnx_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(normalise_depth(depth), mode="L").save(str(out_path))
+    return out_path
+
+
+def _resolve_fps(params: DepthRequest, video_path: Path) -> float:
+    """Resolve the frame rate for beat timing (params first, then ffprobe).
+
+    Args:
+        params: Depth params, which may name the rate already.
+        video_path: Input video to probe when the params do not.
+
+    Returns:
+        The frame rate in frames per second.
+    """
+    if params.fps is not None:
+        return params.fps
+    try:
+        return probe_fps(video_path)
+    except (OSError, RuntimeError, ValueError):
+        return 30.0
+
+
 def _run_depth(
     source: Path,
     output_dir: Path,
@@ -265,15 +482,130 @@ def _run_depth(
     )
 
 
+def _run_vda_once(
+    source: Path,
+    run_dir: Path,
+    *,
+    max_res: int,
+    grayscale: bool,
+    device: str,
+) -> DepthRunReport:
+    """Run upstream vda-small once, holding the GPU lock on CUDA runs.
+
+    Args:
+        source: Clip or beat trim to run depth on.
+        run_dir: Folder upstream writes its videos into.
+        max_res: Long-side cap for this run.
+        grayscale: Write the depth video in grayscale.
+        device: Resolved device, ``cuda`` or ``cpu``.
+
+    Returns:
+        The depth report for this run.
+    """
+    if device == "cuda":
+        with gpu_lock():
+            return _run_depth(
+                source,
+                run_dir,
+                max_res=max_res,
+                grayscale=grayscale,
+                device=device,
+                vda_dir=VDA_DIR,
+                checkpoint_path=CHECKPOINT_PATH,
+            )
+    return _run_depth(
+        source,
+        run_dir,
+        max_res=max_res,
+        grayscale=grayscale,
+        device=device,
+        vda_dir=VDA_DIR,
+        checkpoint_path=CHECKPOINT_PATH,
+    )
+
+
+def _run_dav2_stills(
+    params: DepthRequest,
+    video_path: Path,
+    tmp_dir: Path,
+    out_dir: Path,
+    device: str,
+    bench_dir: Path | None,
+) -> DepthResponse:
+    """Run dav2-small-onnx on the midpoint still of every beat.
+
+    Stills are the cheap CPU path for a graphic block: one frame per
+    cue range (or the clip midpoint when no ranges are planned),
+    inferred once and written as a greyscale PNG per beat.
+
+    Args:
+        params: Depth params: engine ``dav2-small-onnx`` plus ranges.
+        video_path: Input video.
+        tmp_dir: Request tmp folder for grabbed stills.
+        out_dir: Request out folder for the finished depth PNGs.
+        device: Resolved device, for the info finding.
+        bench_dir: Bench folder for measured cost estimates, if any.
+
+    Returns:
+        A response with one ``still_<index>`` output per beat.
+    """
+    fps = _resolve_fps(params, video_path)
+    findings: list[Finding] = _long_beat_findings(params, fps, bench_dir)
+    if params.cue_ranges:
+        still_frames = [
+            cue_range.start_frame + (cue_range.end_frame - cue_range.start_frame) // 2
+            for cue_range in params.cue_ranges
+        ]
+    else:
+        still_frames = [probe_frame_count(video_path) // 2]
+    outputs: dict[str, str] = {}
+    staged_moves: list[tuple[Path, Path]] = []
+    for index, frame in enumerate(still_frames):
+        still_path = _extract_still(video_path, frame, fps, tmp_dir / f"still_{index}.png")
+        depth_path = _run_dav2_still(still_path, tmp_dir / f"depth_{index}.png", DAV2_ONNX_PATH)
+        # Stage every still in tmp_dir; outputs move only after the
+        # whole loop succeeds, so a later failure leaves out_dir empty.
+        staged_moves.append((depth_path, out_dir / depth_path.name))
+        outputs[f"still_{index}"] = str(out_dir / depth_path.name)
+    for staged_path, out_path in staged_moves:
+        shutil.move(str(staged_path), str(out_path))
+    if device == "cpu":
+        estimated, estimate_source = beat_cost_estimate(
+            len(still_frames), "dav2-small-onnx", bench_dir
+        )
+        findings.append(
+            Finding(
+                code=CPU_FALLBACK_CODE,
+                severity=Severity.INFO,
+                message=(
+                    f"Depth stills ran on the CPU; the estimated time for "
+                    f"{len(still_frames)} still(s) is about {estimated:.0f} seconds."
+                ),
+                hint="Use device cuda on a machine with a GPU to run depth faster.",
+                data={
+                    "reason": "cpu-fallback",
+                    "device": device,
+                    "requestedDevice": params.device,
+                    "engine": params.engine,
+                    "stills": len(still_frames),
+                    "estimatedSeconds": estimated,
+                    "estimateSource": estimate_source,
+                },
+            )
+        )
+    return DepthResponse(outputs=outputs, findings=findings)
+
+
 @node("depth", DepthRequest, DepthResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
 def depth_handler(params: DepthRequest, request: BridgeRequest) -> DepthResponse:
     """Run depth on the ``video`` input and move both videos to ``out_dir``.
 
     Upstream writes ``<name>_src.mp4`` and ``<name>_vis.mp4`` into the
-    request tmp folder first; only the finished pair is moved into
-    ``out_dir``, so a killed run never leaves a half-written video under
-    its final name. GPU runs hold the shared GPU lock; CPU runs report
-    an info finding with the estimated run time.
+    request tmp folder first; every range's outputs are staged there
+    and moved into ``out_dir`` only after all ranges finish, so a
+    failure during inference leaves no published videos. GPU runs hold the
+    shared GPU lock; CPU runs report an info finding with the
+    estimated run time.
 
     Args:
         params: Validated depth params.
@@ -305,7 +637,7 @@ def depth_handler(params: DepthRequest, request: BridgeRequest) -> DepthResponse
     device, device_error = _effective_device(params)
     if device_error is not None:
         return DepthResponse(outputs={}, findings=[device_error])
-    setup_error = _setup_error()
+    setup_error = _dav2_setup_error() if params.engine == "dav2-small-onnx" else _setup_error()
     if setup_error is not None:
         return DepthResponse(outputs={}, findings=[setup_error])
 
@@ -314,48 +646,80 @@ def depth_handler(params: DepthRequest, request: BridgeRequest) -> DepthResponse
     out_dir = Path(request.out_dir)
     tmp_dir.mkdir(parents=True, exist_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
+    video_path = Path(video_path_value)
+    bench_dir = find_bench_dir()
+    findings: list[Finding] = []
+
+    if params.engine == "dav2-small-onnx":
+        return _run_dav2_stills(params, video_path, tmp_dir, out_dir, device, bench_dir)
+
+    # vda-small: one upstream run per beat (or one whole-clip run).
+    fps = _resolve_fps(params, video_path) if params.cue_ranges else 30.0
+    findings.extend(_long_beat_findings(params, fps, bench_dir))
+    ranges: list[CueRange | None] = list(params.cue_ranges) or [None]
+    outputs: dict[str, str] = {}
+    staged_moves: list[tuple[Path, Path]] = []
+    total_frames = 0
     try:
-        if device == "cuda":
-            with gpu_lock():
-                report = _run_depth(
-                    Path(video_path_value),
-                    tmp_dir,
-                    max_res=params.max_res,
-                    grayscale=params.grayscale,
-                    device=device,
-                    vda_dir=VDA_DIR,
-                    checkpoint_path=CHECKPOINT_PATH,
+        for index, cue_range in enumerate(ranges):
+            if cue_range is None:
+                source = video_path
+                run_dir = tmp_dir
+                effective_max_res = params.max_res
+            else:
+                source = _trim_clip(
+                    video_path,
+                    tmp_dir / f"range_{index}.mp4",
+                    start_frame=cue_range.start_frame,
+                    frame_count=cue_range.end_frame - cue_range.start_frame,
+                    fps=fps,
                 )
-        else:
-            report = _run_depth(
-                Path(video_path_value),
-                tmp_dir,
-                max_res=params.max_res,
+                run_dir = tmp_dir / f"range_{index}_out"
+                # Beats run at 720p: parallax moments do not need 1280p depth.
+                effective_max_res = BEAT_MAX_RES
+            run_dir.mkdir(parents=True, exist_ok=True)
+
+            report = _run_vda_once(
+                source,
+                run_dir,
+                max_res=effective_max_res,
                 grayscale=params.grayscale,
                 device=device,
-                vda_dir=VDA_DIR,
-                checkpoint_path=CHECKPOINT_PATH,
             )
+            total_frames += (
+                cue_range.end_frame - cue_range.start_frame if cue_range else report.frames
+            )
+            # Stage every range in tmp_dir and move nothing yet: a
+            # later range failure must leave out_dir with no outputs.
+            staged_moves.append((report.depth_path, out_dir / report.depth_path.name))
+            if report.source_path.is_file():
+                staged_moves.append((report.source_path, out_dir / report.source_path.name))
+            if cue_range is None:
+                outputs["depth"] = str(out_dir / report.depth_path.name)
+                outputs["source"] = str(out_dir / report.source_path.name)
+            else:
+                outputs[f"depth_{index}"] = str(out_dir / report.depth_path.name)
+                outputs[f"source_{index}"] = str(out_dir / report.source_path.name)
+        for staged_path, out_path in staged_moves:
+            shutil.move(str(staged_path), str(out_path))
     except DepthSetupError:
-        return DepthResponse(outputs={}, findings=[_setup_error() or _error_finding(
+        # Re-check setup so the finding names what vanished, if it still has.
+        vanished = _setup_error() or _error_finding(
             SETUP_MISSING_CODE,
             "The Video Depth Anything setup vanished during the run.",
             "Run bash py/tools/depth/setup.sh and run again.",
-        )])
-    shutil.move(str(report.depth_path), str(out_dir / report.depth_path.name))
-    if report.source_path.is_file():
-        shutil.move(str(report.source_path), str(out_dir / report.source_path.name))
+        )
+        return DepthResponse(outputs={}, findings=[vanished])
 
-    findings: list[Finding] = []
     if device == "cpu":
-        estimated = report.frames * CPU_SECONDS_PER_FRAME
+        estimated, estimate_source = beat_cost_estimate(total_frames, "vda-small", bench_dir)
         findings.append(
             Finding(
                 code=CPU_FALLBACK_CODE,
                 severity=Severity.INFO,
                 message=(
                     f"Depth ran on the CPU rather than the GPU; "
-                    f"the estimated time for {report.frames} frames is about "
+                    f"the estimated time for {total_frames} frames is about "
                     f"{estimated:.0f} seconds."
                 ),
                 hint="Use device cuda on a machine with a GPU to run depth faster.",
@@ -363,18 +727,14 @@ def depth_handler(params: DepthRequest, request: BridgeRequest) -> DepthResponse
                     "reason": "cpu-fallback",
                     "device": device,
                     "requestedDevice": params.device,
-                    "frames": report.frames,
+                    "engine": params.engine,
+                    "frames": total_frames,
                     "estimatedSeconds": estimated,
+                    "estimateSource": estimate_source,
                 },
             )
         )
-    return DepthResponse(
-        outputs={
-            "depth": str(out_dir / report.depth_path.name),
-            "source": str(out_dir / report.source_path.name),
-        },
-        findings=findings,
-    )
+    return DepthResponse(outputs=outputs, findings=findings)
 
 
 def main(argv: list[str] | None = None) -> int:

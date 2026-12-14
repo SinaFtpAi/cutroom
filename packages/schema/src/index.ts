@@ -24,18 +24,29 @@ export {
   CaptionsPresetSchema,
   CreatorIdentitySchema,
   CutPresetSchema,
+  DraftRenderPresetSchema,
+  EngineDeviceChoiceSchema,
+  FinishBlurRegionPresetSchema,
+  FinalRenderPresetSchema,
+  FinishPresetSchema,
   GradePresetSchema,
   GradeSkinRegionPresetSchema,
   GraphicsPresetSchema,
+  LookPresetSchema,
   MasterPresetSchema,
   MattePresetSchema,
+  NodeEnginePresetSchema,
+  NodesPresetSchema,
   PresetFormatSchema,
   PresetLanguageSchema,
   PresetSchema,
+  RenderPresetSchema,
   ReviewPresetSchema,
   SoundPresetSchema,
   TranscribePresetSchema,
   VoicePresetSchema,
+  X264PresetNameSchema,
+  YoutubePresetSchema,
 } from './preset.js';
 export type {
   BedPreset,
@@ -44,23 +55,36 @@ export type {
   CaptionsPreset,
   CreatorIdentity,
   CutPreset,
+  DraftRenderPreset,
+  EngineDeviceChoice,
+  FinalRenderPreset,
+  FinishBlurRegionPreset,
+  FinishPreset,
   GradePreset,
   GradeSkinRegionPreset,
   GraphicsPreset,
+  LookPreset,
   MasterPreset,
   MattePreset,
+  NodeEnginePreset,
+  NodesPreset,
   Preset,
   PresetFormat,
   PresetLanguage,
+  RenderPreset,
   ReviewPreset,
   SoundPreset,
   TranscribePreset,
   VoicePreset,
+  X264PresetName,
+  YoutubePreset,
 } from './preset.js';
 export { CueAtSchema, CueSchema, CuesSchema } from './cues.js';
 export type { Cue, CueAt, Cues } from './cues.js';
 export {
+  AssetSourceSchema,
   CaptionOverrideGroupSchema,
+  ChapterSchema,
   CaptionsOverridesSchema,
   EditBedSchema,
   EditCaptionsSchema,
@@ -76,7 +100,9 @@ export {
   TakesSchema,
 } from './edit.js';
 export type {
+  AssetSource,
   CaptionOverrideGroup,
+  Chapter,
   CaptionsOverrides,
   Edit,
   EditBed,
@@ -91,6 +117,28 @@ export type {
   Shot,
   Takes,
 } from './edit.js';
+export {
+  ISSUE_EVENT_SOURCES,
+  ISSUE_REPORT_KINDS,
+  IssueEventSchema,
+  IssueEventSourceSchema,
+  IssueReportKindSchema,
+} from './issue.js';
+export type { IssueEvent, IssueEventSource, IssueReportKind } from './issue.js';
+export {
+  FEEDBACK_EVENT_KINDS,
+  FEEDBACK_EVENT_OUTCOMES,
+  FeedbackEventKindSchema,
+  FeedbackEventOutcomeSchema,
+  FeedbackEventRangeSchema,
+  FeedbackEventSchema,
+} from './feedback.js';
+export type {
+  FeedbackEvent,
+  FeedbackEventKind,
+  FeedbackEventOutcome,
+  FeedbackEventRange,
+} from './feedback.js';
 export { BlockDurationSchema, BlockManifestSchema, BlockVariableSchema } from './block.js';
 export type { BlockDuration, BlockManifest, BlockVariable } from './block.js';
 export {
@@ -100,6 +148,22 @@ export {
   renderJsonSchema,
 } from './jsonschema.js';
 export type { JsonSchemaKind } from './jsonschema.js';
+export {
+  BenchFixtureSchema,
+  BenchFixturesFileSchema,
+  BenchReportEntrySchema,
+  BenchReportSchema,
+  BenchRunSchema,
+  BenchRunStatusSchema,
+} from './bench.js';
+export type {
+  BenchFixture,
+  BenchFixturesFile,
+  BenchReportEntry,
+  BenchReportFile,
+  BenchRun,
+  BenchRunStatus,
+} from './bench.js';
 export { loadYaml, loadYamlWithSchema, stringifyYamlValue } from './load.js';
 export type {
   LoadFinding,
@@ -122,3 +186,35 @@ export {
   pickerLineId,
 } from './script.js';
 export type { ScriptEntry, ScriptFile, ScriptLine, ScriptLineId, ScriptPart } from './script.js';
+export { ActorSchema, isActor } from './actor.js';
+export type { Actor } from './actor.js';
+export {
+  NOTE_SCOPES,
+  NOTE_TOPICS,
+  NoteInputSchema,
+  NoteSchema,
+  NoteScopeSchema,
+  NoteTopicSchema,
+  STATION_EVENT_KINDS,
+  STATION_NAMES,
+  STATION_STATES,
+  StationEventKindSchema,
+  StationNameSchema,
+  StationStateSchema,
+} from './station.js';
+export type {
+  Note,
+  NoteInput,
+  NoteScope,
+  NoteTopic,
+  StationEventKind,
+  StationName,
+  StationState,
+} from './station.js';
+export {
+  PROJECT_PRIORITIES,
+  PROJECT_ROLES,
+  ProjectPrioritySchema,
+  ProjectRoleSchema,
+} from './project.js';
+export type { ProjectPriority, ProjectRole } from './project.js';

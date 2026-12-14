@@ -105,6 +105,52 @@ export const AUDIO_CHAIN_MIN_LIMITER = 0.0625;
 export const AUDIO_CHAIN_MAX_LIMITER = 1;
 
 /**
+ * Bed placement bounds of the `mix` node schema in loudness units
+ * below the voice (audit #1, major 2): the preset `sound.bed`
+ * fields are unbounded numbers, so compile refuses values the node
+ * would reject instead of failing after the upstream work. The node
+ * schema imports these, the `audio-chain` bounds precedent.
+ */
+export const MIX_MIN_UNDER_VOICE_LU = 0;
+export const MIX_MAX_UNDER_VOICE_LU = 60;
+
+/**
+ * Upper bound of the `mix` bed highpass cutoff in hertz, the top of
+ * the audible band; see {@link MIX_MIN_UNDER_VOICE_LU}.
+ */
+export const MIX_MAX_HIGHPASS_HZ = 20_000;
+
+/**
+ * External asset key of the music bed the `mix` node lays under the
+ * voice (audit #1, major 2): the real mix kind takes the bed on its
+ * own `bed` audio port, so compiled plans declare this external for
+ * it whenever a mix node is planned. The planned `music` kind still
+ * passes the picture through on the video chain, so the bed cannot
+ * come from its output yet; run wiring supplies the edit's
+ * `sound.bed` file here when the mix kind is implemented.
+ */
+export const MUSIC_BED_ASSET_KEY = 'external:music-bed';
+
+/**
+ * ClearVoice model each `voice-enhance` engine runs (audit #1, major
+ * 1): the preset names an engine from the engine registry, while the
+ * node and its bridge tool take the ClearVoice model name. An engine
+ * missing here refuses at compile time instead of reaching the node
+ * as a param its strict schema rejects.
+ */
+const VOICE_ENHANCE_ENGINE_MODELS: Readonly<Record<string, string>> = {
+  mossformer2: 'MossFormer2_SE_48K',
+};
+
+/**
+ * Preset devices the `voice-enhance` node can honour. The node
+ * declares `gpu: 'required'` and its bridge takes no device, so the
+ * executor's GPU lock places it; `auto` and `cuda` say the same, and
+ * any other device would be silently ignored, so it refuses.
+ */
+const VOICE_ENHANCE_DEVICES: ReadonlySet<string> = new Set(['auto', 'cuda']);
+
+/**
  * Export-QA loudness tolerance in LU (task P3.09): the Studio gate
  * allows the finished loudness within 1 LU of the preset master
  * (`DEFAULT_LOUDNESS_TOLERANCE` in system/studio/tools/export_qa.py).
@@ -368,6 +414,17 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     heavy: true,
     decodes4k: true,
   },
+  // The finish entry mirrors the real finish node's ports and
+  // resources (task P6.11, packages/nodes/src/finish.ts: 2048 MB,
+  // heavy, one 4K decoder, CPU only), so a compiled finish validates
+  // against the run registry that registers the real kind.
+  finish: {
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
+    memoryMb: 2048,
+    heavy: true,
+    decodes4k: true,
+  },
   base: {
     inputs: { video: 'video' },
     outputs: { video: 'video' },
@@ -379,14 +436,22 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     inputs: { video: 'video' },
     outputs: { video: 'video' },
     memoryMb: 4096,
-    gpu: 'optional',
     heavy: true,
+    decodes4k: true,
+    // The mattehq tool takes the shared GPU lock itself, so the
+    // planned entry must not add an executor GPU lock too: the executor
+    // lock is non-reentrant and would deadlock against the tool's.
   },
   'head-track': {
     inputs: { video: 'video' },
-    outputs: { video: 'video' },
+    // The `head` JSON output is what camera and reframe consume (task
+    // P8.09); the video pass-through keeps the declared chain wired.
+    outputs: { video: 'video', head: 'json' },
     memoryMb: 1024,
-    gpu: 'optional',
+    heavy: true,
+    decodes4k: true,
+    // The matte tool's head operation is CPU-only and takes no GPU
+    // lock; declaring GPU here would serialize it with real GPU work.
   },
   camera: {
     inputs: { video: 'video' },
@@ -443,15 +508,23 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     outputs: { video: 'video' },
     memoryMb: 512,
   },
+  // The mix and loudness entries mirror the real kinds' ports and
+  // resources (audit #1, major 2; packages/nodes/src/mix.ts and
+  // loudness.ts): mix takes the music bed on its own `bed` audio
+  // port, loudness writes its report beside the video, and both are
+  // heavy at 1024 MB, so a plan made now budgets the executor the
+  // way the registered kinds will.
   mix: {
-    inputs: { video: 'video' },
+    inputs: { video: 'video', bed: 'audio' },
     outputs: { video: 'video' },
     memoryMb: 1024,
+    heavy: true,
   },
   loudness: {
     inputs: { video: 'video' },
-    outputs: { video: 'video' },
-    memoryMb: 512,
+    outputs: { video: 'video', report: 'json' },
+    memoryMb: 1024,
+    heavy: true,
   },
   encode: {
     inputs: { video: 'video' },
@@ -474,6 +547,18 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     inputs: { video: 'video', captionsAss: 'captions' },
     outputs: { video: 'video' },
     memoryMb: 2048,
+    heavy: true,
+    decodes4k: true,
+  },
+  chapters: {
+    inputs: { video: 'video' },
+    outputs: { video: 'video', chapters: 'json' },
+    memoryMb: 512,
+  },
+  thumbnail: {
+    inputs: { video: 'video' },
+    outputs: { thumbnail: 'image' },
+    memoryMb: 1024,
     heavy: true,
     decodes4k: true,
   },
@@ -526,6 +611,7 @@ const PLANNED_KIND_ORDER = Object.freeze([
   'voice-enhance',
   'tighten',
   'grade',
+  'finish',
   'base',
   'matte',
   'head-track',
@@ -544,6 +630,8 @@ const PLANNED_KIND_ORDER = Object.freeze([
   'encode',
   'audio-chain',
   'encode-final',
+  'chapters',
+  'thumbnail',
   'export-qa',
   'cue-qa',
   'stills',
@@ -1365,6 +1453,30 @@ function originBeyondBase(
 }
 
 /**
+ * Reads one numeric engine parameter from a preset `nodes.<kind>` record,
+ * under any of its accepted spellings (the node params use camelCase, a
+ * preset layer may write snake_case). A value that is not a finite number
+ * reads as unset, so the node params take their schema defaults instead
+ * of carrying preset text into a strict integer param.
+ *
+ * @param entry - The preset `nodes.<kind>` record, possibly empty.
+ * @param keys - Spellings to try, in preference order.
+ * @returns The first numeric value found, or undefined.
+ */
+function nodeEngineNumberParam(
+  entry: Readonly<Record<string, unknown>>,
+  keys: readonly string[],
+): number | undefined {
+  for (const key of keys) {
+    const value: unknown = entry[key];
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Builds the params of one node from the edit and the resolved preset:
  * every preset value the kind needs, in frame space where it is a time,
  * and every edit path resolved against the edit folder. Params are
@@ -1510,8 +1622,48 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       };
     case 'voice-clean':
       return { engine: sound.voice.clean };
-    case 'voice-enhance':
-      return { rate: rateParam };
+    case 'voice-enhance': {
+      // Enhancement is off unless the preset names its engine (task
+      // P8.11): declaredShape only plans this node when `preset.nodes`
+      // carries an engine for it, so a miss here is an internal bug.
+      const enhanceChoice = preset.nodes?.['voice-enhance'];
+      if (enhanceChoice?.engine === undefined) {
+        throw new Error('internal error: voice-enhance planned without a preset engine');
+      }
+      // The node's strict params take only the ClearVoice model (audit
+      // #1, major 1), so the engine maps to its model here and every
+      // preset choice the node cannot honour refuses instead of being
+      // dropped or failing CR-E4307 at run time.
+      const model = VOICE_ENHANCE_ENGINE_MODELS[enhanceChoice.engine];
+      if (model === undefined) {
+        throw compileError(
+          `Voice-enhance engine "${enhanceChoice.engine}" has no model the voice-enhance node can run.`,
+          `Set nodes.voice-enhance.engine in the preset to one of: ${Object.keys(VOICE_ENHANCE_ENGINE_MODELS).join(', ')}.`,
+          'nodes.voice-enhance.engine',
+          { engine: enhanceChoice.engine, reason: 'voice-enhance-engine-unknown' },
+        );
+      }
+      if (enhanceChoice.device !== undefined && !VOICE_ENHANCE_DEVICES.has(enhanceChoice.device)) {
+        throw compileError(
+          `Voice-enhance device "${enhanceChoice.device}" is set in the preset, but the voice-enhance node runs on the GPU only.`,
+          'Set nodes.voice-enhance.device to auto or cuda in the preset, or remove it.',
+          'nodes.voice-enhance.device',
+          { device: enhanceChoice.device, reason: 'voice-enhance-device-unsupported' },
+        );
+      }
+      const unsupportedKeys = Object.keys(enhanceChoice).filter(
+        (key) => key !== 'engine' && key !== 'device',
+      );
+      if (unsupportedKeys.length > 0) {
+        throw compileError(
+          `Voice-enhance engine parameters ${unsupportedKeys.join(', ')} are set in the preset, but the voice-enhance node takes none.`,
+          'Remove these keys from nodes.voice-enhance in the preset; only engine and device apply.',
+          `nodes.voice-enhance.${unsupportedKeys[0] ?? ''}`,
+          { keys: unsupportedKeys, reason: 'voice-enhance-params-unsupported' },
+        );
+      }
+      return { model };
+    }
     case 'tighten':
       return {
         gapFrames: durationPairToFrames(cut.gap_s, rate),
@@ -1564,6 +1716,31 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         ...(grade.skin_region === undefined ? {} : { skinRegion: grade.skin_region }),
       };
     }
+    case 'finish': {
+      // Pass through only the look.finish keys the resolved preset
+      // sets (snake_case preset keys to the node's camelCase params),
+      // exactly as for grade: an absent key keeps the finish node's
+      // own default (that treatment off), and declaredShape plans this
+      // node only when at least one key is set.
+      const finish = preset.look?.finish ?? {};
+      return {
+        ...(finish.grain_strength === undefined ? {} : { grainStrength: finish.grain_strength }),
+        ...(finish.grain_seed === undefined ? {} : { grainSeed: finish.grain_seed }),
+        ...(finish.vignette_strength === undefined
+          ? {}
+          : { vignetteStrength: finish.vignette_strength }),
+        ...(finish.sharpen_amount === undefined ? {} : { sharpenAmount: finish.sharpen_amount }),
+        ...(finish.halation_strength === undefined
+          ? {}
+          : { halationStrength: finish.halation_strength }),
+        ...(finish.halation_radius_px === undefined
+          ? {}
+          : { halationRadiusPx: finish.halation_radius_px }),
+        ...(finish.blur_region === undefined ? {} : { blurRegion: finish.blur_region }),
+        ...(finish.blur_sigma_px === undefined ? {} : { blurSigmaPx: finish.blur_sigma_px }),
+        ...(finish.blur_feather_px === undefined ? {} : { blurFeatherPx: finish.blur_feather_px }),
+      };
+    }
     case 'base':
       return {
         format: {
@@ -1579,8 +1756,31 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         erodePx: matte.erode_px,
         featherPx: matte.feather_px,
       };
-    case 'head-track':
-      return { anchor: camera.anchor };
+    case 'head-track': {
+      // Only the keys the head-track kind's strict params accept (task
+      // P8.09): the preset `nodes.head-track` engine and its sample and
+      // smoothing parameters map across, the device stays with engine
+      // resolution, and every omitted key takes the schema default, so a
+      // compiled plan always parses against the kind registry.
+      const headTrackEntry: Readonly<Record<string, unknown>> = preset.nodes?.['head-track'] ?? {};
+      const headTrackParams: Record<string, unknown> = {};
+      const engine: unknown = headTrackEntry.engine;
+      if (engine === 'mediapipe-face' || engine === 'matte-head') {
+        headTrackParams.engine = engine;
+      }
+      const sampleEvery = nodeEngineNumberParam(headTrackEntry, ['sampleEvery', 'sample_every']);
+      if (sampleEvery !== undefined) {
+        headTrackParams.sampleEvery = sampleEvery;
+      }
+      const smoothingWindow = nodeEngineNumberParam(headTrackEntry, [
+        'smoothingWindow',
+        'smoothing_window',
+      ]);
+      if (smoothingWindow !== undefined) {
+        headTrackParams.smoothingWindow = smoothingWindow;
+      }
+      return headTrackParams;
+    }
     case 'camera':
       return {
         layouts: camera.layouts,
@@ -1830,8 +2030,46 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         declaredShots: declaredShotBlueprint(compiledSegments),
       };
     }
-    case 'mix':
-      return { rate: rateParam };
+    case 'mix': {
+      // The real mix params (audit #1, major 2): the preset bed block
+      // places the bed under the voice. The preset numbers are
+      // unbounded, so values the node schema refuses stop here. No
+      // preset or edit key carries bed EQ bands, dips or bed fades
+      // yet, so the bands and dips are explicitly empty and the fades
+      // stay off rather than inventing values.
+      const bedBounds = [
+        {
+          value: bed.under_voice_lu,
+          min: MIX_MIN_UNDER_VOICE_LU,
+          max: MIX_MAX_UNDER_VOICE_LU,
+          keyPath: 'sound.bed.under_voice_lu',
+          unit: 'LU',
+        },
+        {
+          value: bed.highpass_hz,
+          min: 0,
+          max: MIX_MAX_HIGHPASS_HZ,
+          keyPath: 'sound.bed.highpass_hz',
+          unit: 'Hz',
+        },
+      ];
+      for (const bound of bedBounds) {
+        if (!Number.isFinite(bound.value) || bound.value < bound.min || bound.value > bound.max) {
+          throw compileError(
+            `Preset bed value ${String(bound.value)} (${bound.unit}) at ${bound.keyPath} is outside the mix range ${String(bound.min)}..${String(bound.max)}.`,
+            `Set ${bound.keyPath} in the preset to a value between ${String(bound.min)} and ${String(bound.max)}.`,
+            bound.keyPath,
+            { value: bound.value, min: bound.min, max: bound.max },
+          );
+        }
+      }
+      return {
+        underVoiceLu: bed.under_voice_lu,
+        highpassHz: bed.highpass_hz,
+        eqBands: [],
+        dips: [],
+      };
+    }
     case 'loudness':
       return {
         master: {
@@ -1852,10 +2090,10 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       // not implement, or a libass engine without the fonts directory
       // run wiring must pass, refuses the compile here instead of
       // failing CR-E3003 after all upstream work (finding 2 and 6).
-      if (format.export !== 'story' && format.export !== 'reel') {
+      if (format.export !== 'story' && format.export !== 'reel' && format.export !== 'youtube') {
         throw compileError(
           `Export profile "${format.export}" is not implemented by the final encode.`,
-          'Set format.export to story or reel in the preset.',
+          'Set format.export to story, reel or youtube in the preset.',
           'format.export',
           { exportProfile: format.export },
         );
@@ -1885,6 +2123,43 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
           ? { fontsManifest: context.fontsManifest }
           : {}),
       };
+    }
+    case 'chapters': {
+      if (edit.chapters === undefined) {
+        throw compileError(
+          'Chapters are enabled but the edit has no chapters.',
+          'Add a chapters list starting at 0 seconds, or set youtube.chapters_enabled to false.',
+          'chapters',
+          {},
+        );
+      }
+      const chapters = edit.chapters.map(({ title, at }) => ({
+        title,
+        startFrame: secondsToFrame(at, rate, 'nearest'),
+      }));
+      const overlapIndex = chapters.findIndex(
+        (chapter, index) => chapter.startFrame === chapters[index - 1]?.startFrame,
+      );
+      if (overlapIndex !== -1) {
+        throw compileError(
+          `Chapters ${String(overlapIndex)} and ${String(overlapIndex + 1)} start on the same frame.`,
+          'Space the chapter starts so each rounds to a different frame at the preset frame rate.',
+          'chapters',
+          { chapterIndex: overlapIndex },
+        );
+      }
+      return { chapters };
+    }
+    case 'thumbnail': {
+      const youtube = preset.youtube;
+      // Presets without a YouTube section use the thumbnail node's defaults.
+      return youtube === undefined
+        ? {}
+        : {
+            width: youtube.thumbnail_width,
+            height: youtube.thumbnail_height,
+            atFrame: secondsToFrame(youtube.thumbnail_at_s, rate, 'nearest'),
+          };
     }
     case 'export-qa':
       // Flat real-node params (task P3.09), mirroring the Python
@@ -1987,22 +2262,18 @@ interface ChainPredecessor {
  * @param sourcesById - Sources by id.
  * @param sourceIds - Source ids in edit order.
  * @param context - Params context shared by every node.
- * @returns The node specs in declared order, plus fan-in edges from
- *   every per-source terminal node to the first shared node, so no
- *   used source drops out of the shared chain's ancestry (R5b P1
- *   major 1). The v0 kinds declare one input port, so the shared node
- *   still wires its input from the last source; the extra edges make
- *   the executor wait for every source and keep every source
- *   reachable from the targets.
+ * @returns Node specs in declared order, plus ordering edges that keep
+ *   each source terminal and the YouTube thumbnail reachable from
+ *   downstream targets without adding an input port.
  */
 function wireChain(
   entries: readonly CompileShapeEntry[],
   sourcesById: ReadonlyMap<string, { id: string; path: string }>,
   sourceIds: readonly string[],
   context: Omit<NodeParamsContext, 'sourceId' | 'resolvedSourcePath'>,
-): { nodes: NodeSpec<unknown>[]; fanInEdges: [from: string, to: string][] } {
+): { nodes: NodeSpec<unknown>[]; orderingEdges: [from: string, to: string][] } {
   const nodes: NodeSpec<unknown>[] = [];
-  const fanInEdges: [from: string, to: string][] = [];
+  const orderingEdges: [from: string, to: string][] = [];
   const previousBySource = new Map<string, ChainPredecessor>();
   let previousSingle: ChainPredecessor | undefined;
   let lastTemplated: ChainPredecessor | undefined;
@@ -2142,10 +2413,38 @@ function wireChain(
         inputs.video = predecessorOutput(concrete, 'video');
         inputs.timeline = outputOf(nodeIdByKind.get('cut-plan'), 'timeline', concrete.id);
         break;
+      case 'mix':
+        // The picture stays on the chain; the bed is the declared
+        // music-bed external (see MUSIC_BED_ASSET_KEY).
+        inputs.video = predecessorOutput(concrete, 'video');
+        inputs.bed = MUSIC_BED_ASSET_KEY;
+        break;
       case 'encode-final':
         inputs.video = outputOf(nodeIdByKind.get('audio-chain'), 'video', concrete.id);
         inputs.captionsAss = outputOf(nodeIdByKind.get('captions'), 'captionsAss', concrete.id);
         break;
+      case 'thumbnail':
+        inputs.video = outputOf(
+          nodeIdByKind.get('chapters') ?? nodeIdByKind.get('encode-final'),
+          'video',
+          concrete.id,
+        );
+        break;
+      case 'export-qa': {
+        const thumbnailId = nodeIdByKind.get('thumbnail');
+        if (thumbnailId === undefined) {
+          inputs.video = predecessorOutput(concrete, 'video');
+        } else {
+          inputs.video = outputOf(
+            nodeIdByKind.get('chapters') ?? nodeIdByKind.get('encode-final'),
+            'video',
+            concrete.id,
+          );
+          // Targeting QA must finish the thumbnail too, even though QA reads only video.
+          orderingEdges.push([thumbnailId, concrete.id]);
+        }
+        break;
+      }
       default: {
         const onlyInput = Object.entries(ports.inputs)[0];
         if (onlyInput === undefined) {
@@ -2174,7 +2473,7 @@ function wireChain(
       for (const fanInSourceId of sourceIds) {
         const terminal = previousBySource.get(fanInSourceId);
         if (terminal !== undefined) {
-          fanInEdges.push([terminal.nodeId, concrete.id]);
+          orderingEdges.push([terminal.nodeId, concrete.id]);
         }
       }
       sawSingleNode = true;
@@ -2190,16 +2489,48 @@ function wireChain(
   for (const concrete of expandEntries(entries, sourceIds)) {
     pushNode(concrete);
   }
-  return { nodes, fanInEdges };
+  return { nodes, orderingEdges };
+}
+
+/**
+ * Returns the engine the preset names for `voice-enhance`, when it
+ * turns enhancement on (task P8.11). Enhancement is off by default, so
+ * a missing `nodes` section or a `nodes.voice-enhance` entry with only
+ * a device keeps the node out of the plan: a device says where an
+ * engine would run, not whether it runs.
+ *
+ * @param preset - Complete resolved preset.
+ * @returns The chosen enhancement engine name, or undefined when off.
+ */
+function voiceEnhanceEngine(preset: CompletePreset): string | undefined {
+  return preset.nodes?.['voice-enhance']?.engine;
+}
+
+/**
+ * Tests whether the preset asks for finishing treatments (task P6.11,
+ * audit #2 M2): any key set under `look.finish`, by any layer. The
+ * finish node is then planned after the grade, so a finish look is
+ * never dropped silently; with no key set the node stays out of the
+ * plan, because a finish with every treatment off is only a re-encode.
+ *
+ * @param preset - Complete resolved preset.
+ * @returns True when at least one `look.finish` key is set.
+ */
+function finishRequested(preset: CompletePreset): boolean {
+  const finish = preset.look?.finish;
+  return finish !== undefined && Object.values(finish).some((value) => value !== undefined);
 }
 
 /**
  * Selects the declared shape entries for one edit kind and preset
  * (architecture section 5): a reel takes the takes gate and the matte
  * chain, a story skips both unless turned on. The preset turns the
- * matte chain on through `matte.enabled` for either kind, so a reel
- * preset that disables the matte drops it too. No preset key switches
- * the takes gate in v0, so a story turns it on only through an explicit
+ * matte on through `matte.enabled` for either kind, so a preset that
+ * disables the matte drops the matte node. The head track is planned
+ * either way (task P8.09): the `mediapipe-face` engine reads the base
+ * video directly, so camera and reframe never need a matte ancestor;
+ * only the `matte-head` engine still needs the matte node ahead of it,
+ * because it measures the alpha that node produces. No preset key switches
  * takes list or a choices file; `takes: {from: auto}` and a script
  * alone (both present in `examples/story-min`) keep the gate out.
  * Alignment is optional for stories (task P3.08): `transcribe.align:
@@ -2213,20 +2544,42 @@ function wireChain(
  * the audio chain for a finish that exists (task P3.08 review
  * round 2, finding 5). The ASS-producing `captions` node that feeds
  * `encode-final` is assigned to P3.09 (R-15 in `decisions.md`).
+ * The `voice-enhance` entry joins only when the preset names its
+ * engine (task P8.11): enhancement is an opt-in step, while
+ * `voice-clean` stays on the default chain. The `finish` entry joins
+ * after the grade only when the preset sets a `look.finish` key
+ * (task P6.11, audit #2 M2), for reels and stories alike.
+ * YouTube follows the story shape through the final encode, then adds
+ * optional chapter metadata and a thumbnail before export QA. Its
+ * default pipeline omits matte and head tracking.
  *
  * @param edit - Edit spec being compiled.
  * @param preset - Complete resolved preset.
  * @returns Shape entries in execution order.
  */
 function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] {
-  const matteEnabled = preset.matte.enabled;
+  // The head track's MediaPipe engine reads the base picture, so reels
+  // and stories can plan it with matte off (task P8.09 finding 2).
+  // The `matte-head` engine measures the matte node's alpha, so that
+  // engine keeps the matte ahead of it even when the preset switch is
+  // off: the engine choice itself asks for the matte.
+  const matteHeadEngine = preset.nodes?.['head-track']?.engine === 'matte-head';
+  const matteEnabled = preset.matte.enabled || matteHeadEngine;
   const alignEnabled = preset.transcribe.align ?? true;
+  const enhanceEngine = voiceEnhanceEngine(preset);
+  const finishPlanned = finishRequested(preset);
   if (edit.kind === 'reel') {
     // A reel keeps its pre-P3.08 shape here: alignment dropping is a
     // story option only (task P3.08 review, finding 8), so no align
-    // filter applies to reels.
+    // filter applies to reels. Only the matte is gated; the head track
+    // is always planned. The voice-enhance node joins only when the
+    // preset names its engine (task P8.11), and both voice tools sit
+    // after cut-reel, so they clean the cut audio rather than the raw
+    // takes.
     return compileReelShape
-      .filter((entry) => matteEnabled || (entry.kind !== 'matte' && entry.kind !== 'head-track'))
+      .filter((entry) => entry.kind !== 'matte' || matteEnabled)
+      .filter((entry) => entry.kind !== 'voice-enhance' || enhanceEngine !== undefined)
+      .filter((entry) => entry.kind !== 'finish' || finishPlanned)
       .map((entry) => ({ id: entry.id, kind: entry.kind }));
   }
   const wantsTakesGate =
@@ -2244,14 +2597,35 @@ function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] 
     ) {
       continue;
     }
+    // Enhancement is off unless the preset names its engine (task
+    // P8.11); voice-clean stays because it is the default chain.
+    if (entry.kind === 'voice-enhance' && enhanceEngine === undefined) {
+      continue;
+    }
+    // Finishing joins only when the preset sets a look.finish key.
+    if (entry.kind === 'finish' && !finishPlanned) {
+      continue;
+    }
     entries.push({ id: entry.id, kind: entry.kind });
     if (entry.kind === 'align' && wantsTakesGate) {
       entries.push({ id: 'match-takes', kind: 'match-takes' });
       entries.push({ id: 'picks', kind: 'picks' });
     }
-    if (entry.kind === 'base' && matteEnabled) {
-      entries.push({ id: 'matte', kind: 'matte' });
-      entries.push({ id: 'head-track', kind: 'head-track' });
+    if (entry.kind === 'base') {
+      if (matteEnabled) {
+        entries.push({ id: 'matte', kind: 'matte' });
+      }
+      // Stories always plan head tracking for camera and reframe (P8.09).
+      // YouTube preserves P14.01's opt-in matte and head-track chain.
+      if (edit.kind === 'story' || matteEnabled) {
+        entries.push({ id: 'head-track', kind: 'head-track' });
+      }
+    }
+    if (entry.kind === 'encode-final' && edit.kind === 'youtube') {
+      if (preset.youtube?.chapters_enabled !== false) {
+        entries.push({ id: 'chapters', kind: 'chapters' });
+      }
+      entries.push({ id: 'thumbnail', kind: 'thumbnail' });
     }
   }
   return alignEnabled ? entries : entries.filter((entry) => entry.kind !== 'align');
@@ -2260,7 +2634,7 @@ function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] 
 /**
  * Compiles an edit spec plus its resolved preset into a run plan (task
  * P1.11): seconds become frames once at the preset rate, paths resolve
- * relative to the edit, node specs follow the declared story or reel
+ * relative to the edit, node specs follow the declared story, reel or YouTube
  * graph of architecture section 5 with params from the preset, and
  * every kind is referenced by name (unimplemented kinds stay `planned`
  * and stop `run` with `CR-E4401`). The plan is validated through
@@ -2343,7 +2717,7 @@ export function compile(
       sourcePathsById.set(sourceId, resolveEditPath(options.editDir, source.path));
     }
   }
-  const { nodes, fanInEdges } = wireChain(entries, sourcesById, sourceIds, {
+  const { nodes, orderingEdges } = wireChain(entries, sourcesById, sourceIds, {
     edit,
     preset,
     rate,
@@ -2395,24 +2769,33 @@ export function compile(
       sha256: externalAssetKeyHash(HEAD_TRACK_ASSET_KEY),
     });
   }
+  // The music-bed external for the mix node's `bed` port, declared
+  // whenever a mix node is planned (audit #1, major 2).
+  if (nodes.some((node) => node.kind === 'mix')) {
+    externalAssetByKey.set(MUSIC_BED_ASSET_KEY, {
+      key: MUSIC_BED_ASSET_KEY,
+      type: 'audio',
+      sha256: externalAssetKeyHash(MUSIC_BED_ASSET_KEY),
+    });
+  }
   const builtPlan = buildPlan(nodes, plannedRegistry, {
     externalAssets: [...externalAssetByKey.values()],
     targets: [lastNode.id],
   });
-  if (fanInEdges.length === 0) {
+  if (orderingEdges.length === 0) {
     return builtPlan;
   }
   // The one-input-per-kind wiring can only name one fanned-in source
   // in the shared node's input, so the remaining fan-in lives in the
   // edge list: the executor then waits for every per-source terminal
   // before the shared chain starts, and reachability from every used
-  // source to the targets holds. Duplicate edges (the wired last
-  // source) collapse, and the merged edge list is revalidated as a
-  // DAG in the same sorted order buildPlan returns.
+  // source to the targets holds. The thumbnail also orders before QA
+  // without passing an asset to it. Duplicate edges collapse, and the
+  // merged edge list is revalidated as a DAG in buildPlan's sorted order.
   const edgeKeys = new Set(
     builtPlan.edges.map(([fromNodeId, toNodeId]) => `${fromNodeId}\u0000${toNodeId}`),
   );
-  for (const [fromNodeId, toNodeId] of fanInEdges) {
+  for (const [fromNodeId, toNodeId] of orderingEdges) {
     edgeKeys.add(`${fromNodeId}\u0000${toNodeId}`);
   }
   const edges: [from: string, to: string][] = [...edgeKeys]
@@ -2431,7 +2814,13 @@ export function compile(
               ? 1
               : 0,
     );
-  const planWithFanIn: Plan = { ...builtPlan, edges };
-  topologicalOrder(planWithFanIn);
-  return planWithFanIn;
+  const nodeById = new Map(builtPlan.nodes.map((node) => [node.id, node]));
+  const orderedNodes = topologicalOrder({ ...builtPlan, edges }).map((nodeId) => {
+    const node = nodeById.get(nodeId);
+    if (node === undefined) {
+      throw new Error(`internal error: no compiled node "${nodeId}"`);
+    }
+    return node;
+  });
+  return { ...builtPlan, nodes: orderedNodes, edges };
 }

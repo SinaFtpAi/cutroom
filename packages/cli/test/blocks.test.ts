@@ -292,9 +292,16 @@ describe('cutroom blocks lint', () => {
         'starter/subscribe-cta',
         'starter/trend-card',
       ];
-      // The checkout also ships the P3.06 story caption block, which
-      // the real lint covers here too.
-      const builtInNames = ['captions/story', ...starterNames];
+      // The checkout also ships the P3.06 story caption block and the
+      // five P5.05 caption styles, which the real lint covers here too.
+      const captionStyleNames = [
+        'captions/bold-stack',
+        'captions/highlight',
+        'captions/karaoke-box',
+        'captions/minimal',
+        'captions/pop',
+      ];
+      const builtInNames = ['captions/story', ...captionStyleNames, ...starterNames];
       expect(result.blocksChecked).toBe(builtInNames.length + 1);
       expect(asArray(result.blocks, 'blocks')).toEqual([...builtInNames, 'series/counter'].sort());
     } finally {

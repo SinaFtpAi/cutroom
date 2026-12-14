@@ -17,7 +17,7 @@ import {
   renderPicksPage,
   startPicksServer,
 } from '@cutroom/takes';
-import type { PicksManifest, TakesDocument } from '@cutroom/takes';
+import type { PicksFeedbackTarget, PicksManifest, TakesDocument } from '@cutroom/takes';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import type { PicksCommandDeps } from './picks.js';
@@ -29,6 +29,7 @@ import {
   writePicksServerState,
 } from './picks-server.js';
 import type { PicksServerLock } from './picks-server.js';
+import { findWorkspace } from './preset.js';
 
 /**
  * The serve mode of `cutroom picks` (task P4.02, split from the
@@ -237,12 +238,15 @@ function waitUntilAborted(signal: AbortSignal | undefined): Promise<void> {
  * @param paths - Resolved target paths.
  * @param deps - Command seams.
  * @param signal - Cancellation signal.
+ * @param feedback - Where saved line changes are recorded as picks
+ *   feedback, or undefined when no workspace was found.
  * @returns The outcome (the entry point reports it to the log file).
  */
 async function serveMode(
   paths: PicksPaths,
   deps: PicksCommandDeps,
   signal: AbortSignal | undefined,
+  feedback: PicksFeedbackTarget | undefined,
 ): Promise<CommandOutcome> {
   const writeServerState = deps.writeServerState ?? writePicksServerState;
   // The callback below flips this holder; a plain boolean would be
@@ -345,6 +349,7 @@ async function serveMode(
       port: document.port,
       takesHash,
       instanceId,
+      ...(feedback === undefined ? {} : { feedback }),
     });
     await writeServerState(paths.reelDir, {
       pid: process.pid,
@@ -416,5 +421,38 @@ export async function servePicksCommand(
       ],
     };
   }
-  return serveMode(paths, deps, context.signal);
+  return serveMode(paths, deps, context.signal, picksFeedbackTarget(paths, context));
+}
+
+/**
+ * Finds where the picks page records feedback: the `--workspace`
+ * folder when given, otherwise the first workspace at or above the
+ * reel folder. Without a workspace the page still saves choices; only
+ * the feedback events (task P7.10) are skipped, so a picks run never
+ * fails for lack of a workspace.
+ *
+ * @param paths - Resolved target paths.
+ * @param context - Run context (cwd, workspace, environment).
+ * @returns The feedback target, or undefined when no workspace is found.
+ */
+function picksFeedbackTarget(
+  paths: PicksPaths,
+  context: CommandContext,
+): PicksFeedbackTarget | undefined {
+  const explicitDir =
+    context.workspaceDir === undefined ? undefined : resolve(context.cwd, context.workspaceDir);
+  const workspaceLoad = findWorkspace(paths.reelDir, explicitDir, context.env);
+  if (!workspaceLoad.ok) {
+    return undefined;
+  }
+  return {
+    workspaceDir: workspaceLoad.workspace.dir,
+    edit: paths.editDir,
+    // The detached serve child's stderr is its log file, so a failed
+    // feedback append is visible there without failing the save.
+    onError: (error: unknown) => {
+      const reason = error instanceof CutroomError ? error.finding.message : String(error);
+      process.stderr.write(`cutroom picks: picks feedback not recorded: ${reason}\n`);
+    },
+  };
 }

@@ -715,7 +715,9 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
     const { reelDir, editDir } = writeReel(validChoices());
     writeRealProxy(reelDir);
     const controller = new AbortController();
-    const { deps } = fakeDeps();
+    const { deps } = fakeDeps({
+      acquireHeavyLock: () => Promise.resolve({ release: () => Promise.resolve() }),
+    });
     const serving = servePicksCommand(
       { path: reelDir },
       { ...contextFor(reelDir), signal: controller.signal },
@@ -740,13 +742,14 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
     expect(outcome.findings).toEqual([]);
     // The state file is removed when the server stops.
     expect(existsSync(statePath)).toBe(false);
-  });
+  }, 20_000);
 
   it('closes the listening server and removes state when the ready write fails', async () => {
     const { reelDir } = writeReel(validChoices());
     writeRealProxy(reelDir);
     let writes = 0;
     const { deps } = fakeDeps({
+      acquireHeavyLock: () => Promise.resolve({ release: () => Promise.resolve() }),
       writeServerState: async (stateReelDir, state) => {
         writes += 1;
         if (writes > 1) {
@@ -768,7 +771,7 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
     await expect(
       fetch('http://127.0.0.1:18768/health', { signal: AbortSignal.timeout(1_000) }),
     ).rejects.toThrow();
-  });
+  }, 20_000);
 
   it('wraps an artifact write failure in a finding and removes the starting state', async () => {
     const { reelDir } = writeReel(validChoices());
@@ -795,6 +798,7 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
     });
     const controller = new AbortController();
     const { deps } = fakeDeps({
+      acquireHeavyLock: () => Promise.resolve({ release: () => Promise.resolve() }),
       probeDurationSeconds: async () => {
         await probeGate;
         return 391.29;

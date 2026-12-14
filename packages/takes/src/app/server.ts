@@ -7,12 +7,15 @@ import { join } from 'node:path';
 import { CutroomError, finding as buildFinding } from '@cutroom/core';
 
 import { portInUseError } from '../finding.js';
+import { recordChoicesFeedback, savedLineChoices } from './choices-feedback.js';
+import type { PicksFeedbackTarget } from './choices-feedback.js';
 import {
   MAXIMUM_CHOICES_BODY_BYTES,
   readChoicesText,
   validateChoices,
   writeChoices,
 } from './choices.js';
+import type { ChoicesData } from './choices.js';
 import { CLIP_NAME_PATTERN, manifestClipFiles } from './manifest.js';
 import type { PicksManifest } from './manifest.js';
 import { readPicksPageAssets, renderPicksPage } from './page.js';
@@ -65,6 +68,12 @@ export interface PicksServerOptions {
    * recorded instance before reusing or stopping it.
    */
   instanceId?: string;
+  /**
+   * Where each saved line change is recorded as picks feedback. When
+   * absent (no workspace found), choices still save and no feedback
+   * is recorded.
+   */
+  feedback?: PicksFeedbackTarget;
 }
 
 /**
@@ -365,7 +374,8 @@ async function handleRequest(
 /**
  * Handles the choices POST: declared-length and size checks, the
  * origin check against this server's own host, JSON parsing, manifest
- * validation, then the atomic store. A validation refusal answers
+ * validation, then the atomic store, then (when a feedback target is
+ * set) one picks feedback event per changed line. A validation refusal answers
  * 400 with its reason and stores nothing; a filesystem failure
  * answers 500 but still carries the finding's reason text, so the
  * page can show what went wrong either way.
@@ -417,8 +427,11 @@ async function handleChoicesPost(
     sendText(response, 400, 'body is not valid JSON');
     return;
   }
+  let choices: ChoicesData;
+  let previousLines: Record<string, unknown> | undefined;
   try {
-    const choices = validateChoices(data, options.manifest);
+    choices = validateChoices(data, options.manifest);
+    previousLines = await previousLineChoices(options);
     await writeChoices(options.choicesPath, choices);
   } catch (error) {
     if (error instanceof CutroomError) {
@@ -431,6 +444,32 @@ async function handleChoicesPost(
     }
     throw error;
   }
+  if (options.feedback !== undefined && previousLines !== undefined) {
+    // Best-effort: the choices are already stored, so a feedback
+    // failure goes to the target's onError and never changes the 204.
+    await recordChoicesFeedback(options.feedback, previousLines, choices);
+  }
   response.writeHead(204, { 'Accept-Ranges': 'bytes' });
   response.end();
+}
+
+/**
+ * Reads the line choices saved before this POST, for the feedback
+ * diff. Only read when feedback is on; an unreadable or malformed
+ * file yields undefined (no feedback this save) and never blocks it.
+ *
+ * @param options - Server options.
+ * @returns The earlier line choices, or undefined.
+ */
+async function previousLineChoices(
+  options: PicksServerOptions,
+): Promise<Record<string, unknown> | undefined> {
+  if (options.feedback === undefined) {
+    return undefined;
+  }
+  try {
+    return savedLineChoices(await readChoicesText(options.choicesPath));
+  } catch {
+    return undefined;
+  }
 }

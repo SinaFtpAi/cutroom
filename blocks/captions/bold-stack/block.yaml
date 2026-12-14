@@ -1,0 +1,40 @@
+version: 1
+name: captions/bold-stack
+description: >-
+  Bold stack captions: heavy stacked pills, one per caption line, with the pill holding the spoken word lifted.
+layer: [front]
+duration:
+  min_s: 0.6
+  default: until_segment_end
+variables:
+  - id: lines_html
+    type: string
+    default: ''
+    description: >-
+      Caption lines as HTML from the text package: the output of
+      captionLinesToHtml for the caption groups of this cue.
+  - id: words_json
+    type: string
+    default: ''
+    description: >-
+      Word timings as a JSON array of {text, start, end} in seconds
+      relative to the cue start, in the same order as the words in
+      lines_html. Empty leaves every word in its base state.
+  - id: highlight_bad
+    type: color
+    default: '#ff7a7a'
+    description: 'Preset highlight colour for the bad tone (cue-set from preset captions.highlights).'
+  - id: highlight_safe
+    type: color
+    default: '#71e39b'
+    description: 'Preset highlight colour for the safe tone (cue-set from preset captions.highlights).'
+  - id: highlight_blue
+    type: color
+    default: '#7ec8ff'
+    description: 'Preset highlight colour for the blue tone (cue-set from preset captions.highlights).'
+  - id: highlight_brand
+    type: color
+    default: '#ffd166'
+    description: 'Preset highlight colour for the brand tone (cue-set from preset captions.highlights).'
+safe_zone: true
+composition: index.html

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -6,6 +7,8 @@ import { CutroomError, finding, frameToSeconds } from '@cutroom/core';
 import type { Asset, Frame, NodeContext, NodeKind, Rate } from '@cutroom/core';
 import { encodeMedia, probeMedia, run, subtitles as subtitlesFilter } from '@cutroom/media';
 import type { MediaProbe } from '@cutroom/media';
+import { renderChunked } from '@cutroom/render';
+import type { ChunkToolVersions } from '@cutroom/render';
 import { z } from 'zod';
 
 import {
@@ -45,6 +48,23 @@ import {
  * required font family actually exists in the directory before
  * burning.
  *
+ * Chunked mode (task P8.13, F-97; params `chunked`): instead of the
+ * media whole-file delivery encode, `execute` routes the finished
+ * picture through the render package's `renderChunked` engine, which
+ * encodes cached closed-GOP chunks of about 2 s and splices them by
+ * stream copy with the audio encoded once. Chunk keys hash this
+ * node's per-frame decoded-picture hashes ({@link videoFrameHashes})
+ * inside each chunk range, so a rerun whose unchanged ranges decode
+ * pixel-identically reuses those chunks and rebuilds only the ranges
+ * a fix touched; the node's log line reports both counts. Reuse is
+ * safe by construction (an identical decoded frame hashes
+ * identically), never by file identity. One honest limit: the libass
+ * burn re-encodes the whole intermediate, so after a libass caption
+ * fix every decoded frame differs from the previous burn and chunked
+ * mode rebuilds all chunks (correct output, no speedup) until the
+ * burn writes a pixel-preserving intermediate. Chunked mode needs
+ * the input's audio stream to mux and refuses silent inputs.
+ *
  * Runs past 50 lines in `execute` on purpose: the node-kind interface
  * is that one method, which must probe, optionally burn captions,
  * encode, verify and stamp its asset in one dispatch (the same shape
@@ -62,7 +82,7 @@ export const ENCODE_FINAL_MEMORY_MB = 2048;
  * Version of this node kind; bumped when its output can change, and
  * part of every cache key and of each produced asset's provenance.
  */
-const ENCODE_FINAL_NODE_VERSION = '3' as const;
+const ENCODE_FINAL_NODE_VERSION = '4' as const;
 
 /**
  * x264 CRF of the caption burn-in intermediate: the delivery encode
@@ -80,7 +100,8 @@ const RateSchema = z.strictObject({
 /**
  * Params of the `encode-final` node kind. `profile` names one of the
  * delivery profiles this node implements (task P3.08 review, finding
- * 6): both base profiles currently share the media `delivery` encode,
+ * 6; `youtube` added by task P14.01 for the base YouTube preset):
+ * every base profile currently shares the media `delivery` encode,
  * so any other value is refused at parse time instead of silently
  * encoding the delivery preset anyway. `width` and `height` are the
  * story profile size the compiler emits from the preset format; they
@@ -88,16 +109,24 @@ const RateSchema = z.strictObject({
  * already match them (framing belongs to punch, not to the final
  * encode). `captionsEngine` names the preset caption engine; `libass`
  * additionally requires `fontsDir` here and the ASS script as the
- * `captionsAss` graph input (finding 7).
+ * `captionsAss` graph input (finding 7). The optional chunked fields
+ * (task P8.13) turn on the render package's chunked encode: `chunked`
+ * with its persistent `chunkCacheDir`, and the profile quality knobs
+ * `chunkCrf` (default 18, the delivery CRF) and `chunkPreset`
+ * (default `medium`, the delivery encode's x264 preset).
  */
 export const EncodeFinalParamsSchema = z
   .strictObject({
-    profile: z.enum(['story', 'reel']).default('story'),
+    profile: z.enum(['story', 'reel', 'youtube']).default('story'),
     width: z.number().int().positive().optional(),
     height: z.number().int().positive().optional(),
     rate: RateSchema.optional(),
     captionsEngine: z.enum(['libass', 'hyperframes', 'none']).default('none'),
     fontsDir: z.string().min(1).optional(),
+    chunked: z.boolean().optional(),
+    chunkCacheDir: z.string().min(1).optional(),
+    chunkCrf: z.number().int().min(0).max(51).optional(),
+    chunkPreset: z.string().min(1).optional(),
   })
   .refine((params) => (params.width === undefined) === (params.height === undefined), {
     error:
@@ -108,6 +137,11 @@ export const EncodeFinalParamsSchema = z
     error:
       'libass caption burn-in needs fontsDir; pass the fonts directory holding the caption fonts (assets/fonts).',
     path: ['fontsDir'],
+  })
+  .refine((params) => params.chunked !== true || params.chunkCacheDir !== undefined, {
+    error:
+      'Chunked final encode needs chunkCacheDir; pass the workspace cache directory that holds the reusable render chunks.',
+    path: ['chunkCacheDir'],
   });
 
 /**
@@ -635,6 +669,148 @@ async function resolveAssFontFiles(assPath: string, fontsDir: string): Promise<s
   );
 }
 
+/** Options for {@link videoFrameHashes}. */
+export interface VideoFrameHashesOptions {
+  /** Memory cap in megabytes for the hashing ffmpeg child. */
+  memoryMb: number;
+  /** Cancels the hashing ffmpeg run. */
+  signal?: AbortSignal | undefined;
+}
+
+/**
+ * Hashes every decoded video frame of one file, in presentation
+ * order, with ffmpeg's `framemd5` muxer (one small checksum line per
+ * frame on stdout, so a reel hashes without holding raw frames in
+ * memory). Each MD5 line becomes the frame's SHA-256 content hash
+ * (`video-frame:<index>:<md5>`), the per-layer frame hashes the
+ * chunked encode keys its chunks by (task P8.13, F-97): two frames
+ * with identical decoded pixels always hash alike, and any pixel
+ * change moves exactly that frame's hash. The pass costs one decode
+ * of the input; in exchange a fix rerun re-encodes only the chunks
+ * whose ranges changed instead of the whole timeline.
+ *
+ * @param inputPath - Video file to hash, frame by frame.
+ * @param expectedFrameCount - Exact frames the file must hold.
+ * @param options - Memory cap and cancellation signal.
+ * @returns One lowercase hex SHA-256 per frame, in order.
+ * @throws {CutroomError} CR-E3101 when the hashed frame count (or a
+ *   truncated metre) disagrees with `expectedFrameCount`; the media
+ *   runner's codes (CR-E2001, CR-E9101) when ffmpeg fails.
+ */
+export async function videoFrameHashes(
+  inputPath: string,
+  expectedFrameCount: number,
+  options: VideoFrameHashesOptions,
+): Promise<string[]> {
+  const result = await run(
+    'ffmpeg',
+    [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-i',
+      inputPath,
+      '-map',
+      '0:v:0',
+      '-an',
+      '-f',
+      'framemd5',
+      '-',
+    ],
+    {
+      memoryMb: options.memoryMb,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    },
+  );
+  const hashes: string[] = [];
+  for (const rawLine of result.stdout.split('\n')) {
+    const line = rawLine.trim();
+    // Comment lines (`#format:`, `#version:`) and blanks carry no frame.
+    if (line === '' || line.startsWith('#')) {
+      continue;
+    }
+    const fields = line.split(',').map((field) => field.trim());
+    const frameMd5 = fields[5];
+    if (fields.length !== 6 || frameMd5 === undefined || !/^[0-9a-f]{32}$/.test(frameMd5)) {
+      throw encodeFinalFailure(
+        'CR-E3101',
+        `Frame hash metre line for ${inputPath} did not parse: ${line}.`,
+        'Re-run the chunked encode so the frame hashes are measured again.',
+        { path: inputPath, reason: 'framemd5-unparsed', line },
+      );
+    }
+    // Include the frame index so identical neighbour frames (a frozen
+    // passage) still hash distinctly per position, like a layer render
+    // keying its own frames in order.
+    hashes.push(
+      createHash('sha256')
+        .update(`video-frame:${String(hashes.length)}:${frameMd5}`)
+        .digest('hex'),
+    );
+  }
+  if (result.stdoutTruncated || hashes.length !== expectedFrameCount) {
+    throw encodeFinalFailure(
+      'CR-E3101',
+      `Frame hash count mismatch for ${inputPath}: expected ${String(expectedFrameCount)} frames, got ${String(hashes.length)}.`,
+      'Re-run the chunked encode so the frame hashes are measured again.',
+      {
+        path: inputPath,
+        reason: 'frame-hash-count',
+        expectedFrameCount,
+        actualFrameCount: hashes.length,
+      },
+    );
+  }
+  return hashes;
+}
+
+/**
+ * Reads the tool versions a chunk key must fold in (task P8.13): the
+ * ffmpeg banner line plus the `x264 core` build line a one-frame
+ * libx264 encode prints, so an encoder upgrade never reuses chunks
+ * encoded by the previous build (F-04). The probe frames ride the
+ * same capped runner as every other ffmpeg child.
+ *
+ * @param signal - Cancellation signal for both probe runs.
+ * @returns The ffmpeg and x264 version strings for chunk keys.
+ * @throws {CutroomError} The media runner's codes when a probe fails.
+ */
+async function chunkToolVersions(signal: AbortSignal): Promise<ChunkToolVersions> {
+  const versionRun = await run('ffmpeg', ['-version'], {
+    memoryMb: ENCODE_FINAL_MEMORY_MB,
+    signal,
+  });
+  const ffmpegLine = versionRun.stdout.split('\n')[0]?.trim() ?? '';
+  const probeRun = await run(
+    'ffmpeg',
+    [
+      '-hide_banner',
+      '-loglevel',
+      'info',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=black:s=16x16:r=1:d=0.04',
+      '-frames:v',
+      '1',
+      '-c:v',
+      'libx264',
+      '-f',
+      'null',
+      '-',
+    ],
+    { memoryMb: ENCODE_FINAL_MEMORY_MB, signal },
+  );
+  const x264Line = /x264 core \d+ r\d+/.exec(probeRun.stderrTail.join('\n'))?.[0];
+  return {
+    ffmpeg: ffmpegLine === '' ? 'ffmpeg (version unreadable)' : ffmpegLine,
+    // A build that prints no x264 core line still keys on its ffmpeg
+    // banner; the fallback keeps the key stable, never silently shared
+    // with a different ffmpeg build.
+    x264: x264Line ?? ffmpegLine,
+  };
+}
+
 /**
  * Creates the `encode-final` node kind.
  *
@@ -754,6 +930,17 @@ export function createEncodeFinalNode(): NodeKind<EncodeFinalParams, { video: 'v
           },
         );
       }
+      // Chunked mode muxes the once-encoded audio in the splice, so
+      // a silent input has nothing to mux (task P8.13): refuse here,
+      // before any burn or encode work, naming the chunked reason.
+      if (ctx.params.chunked === true && probe.audio === null) {
+        throw encodeFinalFailure(
+          'CR-E3003',
+          `Chunked final encode needs an audio stream to mux, but ${video.path} has none.`,
+          'Turn chunked off for silent inputs, or supply the mixed audio on the input video.',
+          { reason: 'chunked-needs-audio', path: video.path },
+        );
+      }
       if (ctx.params.captionsEngine === 'libass') {
         // The builder re-checks the fonts dir so a hand-built params
         // object that bypassed the schema still fails before any
@@ -799,21 +986,62 @@ export function createEncodeFinalNode(): NodeKind<EncodeFinalParams, { video: 'v
           await rename(burnTempPath, captionedPath);
           encodeInputPath = captionedPath;
         }
-        // Both implemented profiles (`story`, `reel`) share the media
-        // delivery encode today; the schema enum above refuses any
-        // other profile before this point. `encodeMedia`
-        // writes a temp sibling, verifies the exact frame count and
-        // renames, and this node verifies codec, size and audio on
-        // top before publishing under `ctx.tmpDir`.
-        await encodeMedia({
-          inputPath: encodeInputPath,
-          outputPath: tempPath,
-          preset: 'delivery',
-          frameCount: probe.durationFrames,
-          frameRate: rate,
-          memoryMb: ENCODE_FINAL_MEMORY_MB,
-          signal: ctx.signal,
-        });
+        if (ctx.params.chunked === true) {
+          // Chunked production path (task P8.13, F-97): the render
+          // engine encodes cached closed-GOP chunks and splices them
+          // by stream copy, muxing this input's audio encoded once.
+          // The schema refine guarantees chunkCacheDir when chunked
+          // is on; the empty-string fallback keeps a hand-built
+          // params object failing inside the chunk cache instead of
+          // crashing here. `renderChunked` verifies the spliced temp
+          // file's frame count and durations before renaming it onto
+          // `tempPath`, and this node verifies codec, size and audio
+          // on top before publishing under `ctx.tmpDir`.
+          const frameHashes = await videoFrameHashes(
+            encodeInputPath,
+            Number(probe.durationFrames),
+            { memoryMb: ENCODE_FINAL_MEMORY_MB, signal: ctx.signal },
+          );
+          const report = await renderChunked({
+            sourcePath: encodeInputPath,
+            audioPath: encodeInputPath,
+            outputPath: tempPath,
+            cacheDirectory: ctx.params.chunkCacheDir ?? '',
+            profile: ctx.params.profile,
+            settings: {
+              width: width ?? displayed.width,
+              height: height ?? displayed.height,
+              crf: ctx.params.chunkCrf ?? 18,
+              preset: ctx.params.chunkPreset ?? 'medium',
+              pixelFormat: 'yuv420p',
+            },
+            frameRate: rate,
+            frameCount: Number(probe.durationFrames),
+            layers: { video: frameHashes },
+            tools: await chunkToolVersions(ctx.signal),
+            memoryMb: ENCODE_FINAL_MEMORY_MB,
+            signal: ctx.signal,
+          });
+          ctx.log.info(
+            `Chunked final encode rebuilt ${String(report.rebuiltChunks.length)} chunk(s), reused ${String(report.reusedChunks.length)} chunk(s): ${outputPath}.`,
+          );
+        } else {
+          // All implemented profiles share the media
+          // delivery encode today; the schema enum above refuses any
+          // other profile before this point. `encodeMedia`
+          // writes a temp sibling, verifies the exact frame count and
+          // renames, and this node verifies codec, size and audio on
+          // top before publishing under `ctx.tmpDir`.
+          await encodeMedia({
+            inputPath: encodeInputPath,
+            outputPath: tempPath,
+            preset: 'delivery',
+            frameCount: probe.durationFrames,
+            frameRate: rate,
+            memoryMb: ENCODE_FINAL_MEMORY_MB,
+            signal: ctx.signal,
+          });
+        }
         const outputProbe = await probeMedia(tempPath, { signal: ctx.signal });
         assertEncodeFinalOutput({
           outputPath,

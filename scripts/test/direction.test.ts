@@ -1,10 +1,11 @@
+import { readdirSync } from 'node:fs';
 import { mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ESLint } from 'eslint';
 import type { Linter } from 'eslint';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 /** Repository root, derived from this test file location (`scripts/test/`). */
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -119,4 +120,154 @@ describe('package dependency direction', () => {
       'expected no parser crash for the .tsx file (no findings without a rule id)',
     ).toEqual([]);
   }, 60_000);
+});
+
+/** Importer and imported package pairs the direction rule must allow. */
+const ALLOWED_PAIRS: [string, string][] = [
+  ['db', 'schema'],
+  ['db', 'core'],
+  ['extension-api', 'core'],
+  ['agents', 'nodes'],
+  ['agents', 'extension-api'],
+  ['learn', 'agents'],
+  ['server', 'learn'],
+  ['server', 'db'],
+  ['cli', 'server'],
+  ['mcp', 'server'],
+  ['app', 'schema'],
+];
+
+/** Importer and imported package pairs the direction rule must forbid. */
+const FORBIDDEN_PAIRS: [string, string][] = [
+  ['db', 'media'],
+  ['db', 'graphics'],
+  ['extension-api', 'nodes'],
+  ['extension-api', 'db'],
+  ['agents', 'server'],
+  ['agents', 'learn'],
+  ['learn', 'server'],
+  ['server', 'cli'],
+  ['nodes', 'agents'],
+  ['app', 'core'],
+  ['app', 'server'],
+  ['cli', 'app'],
+  ['server', 'app'],
+];
+
+/**
+ * Every workspace package directory. A package added without a tier in
+ * `eslint.config.js` gets no direction rule at all, so this list is read
+ * from disk, not from the config. Each must refuse a top-tier import:
+ * `cli` and `mcp` share the top tier, so each refuses the other, and
+ * every other package refuses `cli`.
+ */
+const COVERAGE_PAIRS: [string, string][] = readdirSync(join(repoRoot, 'packages'), {
+  withFileTypes: true,
+})
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name)
+  .sort()
+  .map((packageName) => [packageName, packageName === 'cli' ? 'mcp' : 'cli']);
+
+/**
+ * Path of the one-import probe for an importer and imported pair.
+ *
+ * @param importerPackage - Package directory the probe is written to.
+ * @param importedPackage - Package directory the probe imports.
+ * @returns Absolute probe path under the importer's `src/` folder.
+ */
+function probePath(importerPackage: string, importedPackage: string): string {
+  return join(
+    repoRoot,
+    'packages',
+    importerPackage,
+    'src',
+    `direction-probe-${String(process.pid)}-${importedPackage}.ts`,
+  );
+}
+
+/**
+ * Factory package direction (`plan/architecture.md` section 2, P9.01):
+ * `db` and `extension-api` sit beside `media`; `agents` <- `learn` <-
+ * `server` <- (`cli`, `mcp`) above `nodes`; `app` imports only `schema`
+ * and nothing imports `app`.
+ *
+ * The probes are generated rather than committed fixtures because each
+ * pair needs only one import line. All of them are written first and
+ * linted in one ESLint call, because each ESLint instance builds its own
+ * TypeScript program and many separate runs load the machine enough to
+ * slow other suites in the parallel root run. The probes are removed
+ * afterwards, even when linting throws.
+ */
+describe('factory package dependency direction', () => {
+  const messagesByProbe = new Map<string, Linter.LintMessage[]>();
+  const probePaths = [
+    ...new Set(
+      [...ALLOWED_PAIRS, ...FORBIDDEN_PAIRS, ...COVERAGE_PAIRS].map(([importer, imported]) =>
+        probePath(importer, imported),
+      ),
+    ),
+  ];
+
+  beforeAll(async () => {
+    for (const [importer, imported] of [...ALLOWED_PAIRS, ...FORBIDDEN_PAIRS, ...COVERAGE_PAIRS]) {
+      const probeSource = [
+        `import { packageName } from '@cutroom/${imported}';`,
+        '',
+        '/** Direction probe; removed after linting. */',
+        'export const probePackageName: string = packageName;',
+        '',
+      ].join('\n');
+      await writeFile(probePath(importer, imported), probeSource, 'utf8');
+    }
+    const eslint = new ESLint({ cwd: repoRoot });
+    for (const lintResult of await eslint.lintFiles(probePaths)) {
+      messagesByProbe.set(
+        lintResult.filePath,
+        lintResult.messages.filter((message) => message.ruleId === 'no-restricted-imports'),
+      );
+    }
+  }, 180_000);
+
+  afterAll(async () => {
+    await Promise.all(probePaths.map((path) => rm(path, { force: true })));
+  });
+
+  /**
+   * The `no-restricted-imports` messages of one linted probe.
+   *
+   * @param importer - Package directory the probe was written to.
+   * @param imported - Package directory the probe imports.
+   * @returns The messages; fails when the probe was not linted.
+   */
+  function restrictedImportMessages(importer: string, imported: string): Linter.LintMessage[] {
+    const messages = messagesByProbe.get(probePath(importer, imported));
+    if (messages === undefined) {
+      throw new Error(`probe ${importer} -> ${imported} was not linted`);
+    }
+    return messages;
+  }
+
+  it.each(ALLOWED_PAIRS)('allows @cutroom/%s to import @cutroom/%s', (importer, imported) => {
+    expect(restrictedImportMessages(importer, imported)).toEqual([]);
+  });
+
+  it.each(COVERAGE_PAIRS)(
+    'gives @cutroom/%s a direction rule (refuses @cutroom/%s)',
+    (importer, imported) => {
+      expect(
+        restrictedImportMessages(importer, imported).length,
+        `packages/${importer} has no tier in eslint.config.js`,
+      ).toBeGreaterThan(0);
+    },
+  );
+
+  it.each(FORBIDDEN_PAIRS)(
+    'forbids @cutroom/%s from importing @cutroom/%s',
+    (importer, imported) => {
+      const messages = restrictedImportMessages(importer, imported);
+      expect(messages.length, 'expected a no-restricted-imports finding').toBeGreaterThan(0);
+      expect(messages[0]?.message).toContain('plan/architecture.md section 2');
+    },
+  );
 });

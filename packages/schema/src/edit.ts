@@ -19,6 +19,63 @@ export const SourceSchema = z
 export type EditSource = z.infer<typeof SourceSchema>;
 
 /**
+ * One asset source record of an edit (task P6.10, feature F-59): a
+ * non-footage asset the edit uses (music, an SFX file, b-roll, an
+ * image, a font, a registry item) plus where it came from. The record
+ * fields are optional at this schema boundary on purpose: an
+ * incomplete record must still parse so export QA can fail it with a
+ * finding that names the missing field instead of a bare schema error.
+ * A record fetched with `cutroom sound fetch` carries all of them.
+ */
+export const AssetSourceSchema = z
+  .strictObject({
+    path: PathSchema.describe(
+      'Asset file path or library name as the edit uses it, such as sound/sfx/click-soft.mp3.',
+    ),
+    kind: z
+      .enum(['music', 'sfx', 'b-roll', 'image', 'font', 'registry', 'other'])
+      .describe('Asset kind: music, sfx, b-roll, image, font, registry item or other.'),
+    url: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Page the asset was downloaded from; omit only for own work.')
+      .optional(),
+    author: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Creator credited for the asset; omit only for own work.')
+      .optional(),
+    licence: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Licence code or spelled-out licence, such as cc0, CC BY 4.0 or own.')
+      .optional(),
+    credit: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Credit line written to credits.txt, exactly as the author asks for it.')
+      .optional(),
+    licence_url: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Licence text URL for the asset licence, when the source gives one.')
+      .optional(),
+  })
+  .describe(
+    'Source record of one non-footage asset: its path, kind, source page, author, licence and credit line.',
+  );
+
+/**
+ * Inferred asset-source-record type.
+ */
+export type AssetSource = z.infer<typeof AssetSourceSchema>;
+
+/**
  * `takes:` choice of an edit: `auto` matches the transcript to the script,
  * or an explicit list of take assignments replaces the auto match.
  */
@@ -255,6 +312,56 @@ export const EditSoundSchema = z
 export type EditSound = z.infer<typeof EditSoundSchema>;
 
 /**
+ * One YouTube chapter of an edit (task P14.01, feature F-140): a
+ * title and its start time on the output timeline in seconds at this
+ * edge. Chapters sit on the rough cut and land in the export
+ * metadata; the first chapter must start at 0 and starts must
+ * strictly increase, which the `chapters` list schema below enforces
+ * for the whole edit so a bad list fails lint before any render.
+ */
+export const ChapterSchema = z
+  .strictObject({
+    title: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Chapter title shown on the rough cut and in the export metadata.'),
+    at: SecondsSchema.describe(
+      'Chapter start in seconds on the output timeline; the first chapter starts at 0.',
+    ),
+  })
+  .describe('One YouTube chapter: a title and its output-timeline start in seconds.');
+
+/**
+ * Inferred chapter type.
+ */
+export type Chapter = z.infer<typeof ChapterSchema>;
+
+/**
+ * Checks that a chapter list starts at 0 and strictly increases, the
+ * two rules YouTube itself imposes on chapter timestamps. Shared by
+ * the edit schema only: the chapters node re-checks the same rules in
+ * frames against the probed duration, because the edit schema cannot
+ * know the finished video length.
+ *
+ * @param chapters - Chapter list a schema parsed.
+ * @returns True when the list is non-empty, starts at 0 and increases.
+ */
+function chaptersStartAtZeroAndIncrease(chapters: readonly Chapter[]): boolean {
+  if (chapters.length === 0) {
+    return false;
+  }
+  let previousAt = -1;
+  for (const chapter of chapters) {
+    if (chapter.at <= previousAt) {
+      return false;
+    }
+    previousAt = chapter.at;
+  }
+  return chapters[0]?.at === 0;
+}
+
+/**
  * One export entry of an edit: a preset export name such as `reel`, or an
  * object naming a workspace export preset such as `{preset: feed45}`.
  */
@@ -285,12 +392,22 @@ export type EditExportItem = z.infer<typeof EditExportItemSchema>;
 export const EditSchema = z
   .strictObject({
     version: VersionSchema.describe('Schema version of this edit file; only version 1 exists.'),
-    kind: z.enum(['reel', 'story']).describe('Edit kind: reel or story.'),
+    kind: z
+      .enum(['reel', 'story', 'youtube'])
+      .describe(
+        'Edit kind: reel, story or youtube (long-form 16:9 with chapters and a thumbnail).',
+      ),
     preset: PathSchema.describe('Preset path for this edit, such as sina/reel.'),
     title: z.string().trim().min(1).describe('Human-readable title of this edit.'),
     sources: z
       .array(SourceSchema.describe('One footage source: id and file path.'))
       .describe('Footage sources this edit cuts from.'),
+    asset_sources: z
+      .array(AssetSourceSchema.describe('One asset source record: path, kind, licence and credit.'))
+      .describe(
+        'Source records for every non-footage asset this edit uses (music, SFX, b-roll, images, fonts, registry items); export QA fails an asset with no record or a licence the preset does not allow.',
+      )
+      .optional(),
     script: PathSchema.describe(
       'Numbered-lines script file for takes matching; stories may omit it.',
     ).optional(),
@@ -315,6 +432,16 @@ export const EditSchema = z
       .describe('Graphics cues placed by this edit.')
       .optional(),
     sound: EditSoundSchema.describe('Music bed and anchored sound effects.').optional(),
+    chapters: z
+      .array(ChapterSchema.describe('One YouTube chapter: title and output-timeline start.'))
+      .min(1)
+      .refine(chaptersStartAtZeroAndIncrease, {
+        error: 'chapters must start at 0 and their at values must strictly increase',
+      })
+      .describe(
+        'Chapters are only allowed on YouTube edits. Starts are output-timeline seconds, beginning at 0 and strictly increasing.',
+      )
+      .optional(),
     export: z
       .array(EditExportItemSchema.describe('One export entry: a profile name or an export preset.'))
       .describe('Exports to make from this edit, such as reel.')
@@ -324,9 +451,20 @@ export const EditSchema = z
       .describe('Deep-merged overrides over the resolved preset, keyed like preset sections.')
       .optional(),
   })
+  .superRefine((edit, context) => {
+    if (edit.chapters !== undefined && edit.kind !== 'youtube') {
+      context.addIssue({
+        code: 'custom',
+        path: ['chapters'],
+        message: 'Chapters are only allowed when kind is youtube.',
+      });
+    }
+  })
   .describe(
     'Edit spec (edit.yaml); times are source seconds at the edge and the compiler converts them to frames once.',
-  );
+  )
+  // Zod does not translate the cross-field refinement into JSON Schema.
+  .meta({ dependentSchemas: { chapters: { properties: { kind: { const: 'youtube' } } } } });
 
 /**
  * Inferred edit type.
