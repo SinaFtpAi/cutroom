@@ -201,6 +201,18 @@ export default tseslint.config(
       },
     },
   },
+  {
+    // Block helper libraries run in the browser (HyperFrames Chromium) and
+    // optionally export via CommonJS for unit tests.
+    files: ['blocks/**/*.js'],
+    languageOptions: {
+      globals: {
+        document: 'readonly',
+        window: 'readonly',
+        module: 'readonly',
+      },
+    },
+  },
   ...directionBlocks,
   {
     // Tool config files must use a default export to be loaded by their
