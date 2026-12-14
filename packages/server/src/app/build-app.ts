@@ -11,6 +11,7 @@ import {
   CSRF_HEADER_NAME,
   FORBIDDEN_CODE,
   INVALID_REQUEST_CODE,
+  LOGIN_FAILED_CODE,
   LOGIN_RATE_LIMITED_CODE,
   ROUTE_NOT_FOUND_CODE,
   SESSION_COOKIE_NAME,
@@ -264,8 +265,15 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
       result = await service.login(body.name, body.password, request.ip);
     } catch (error) {
       if (error instanceof CutroomError) {
-        const status = error.finding.code === LOGIN_RATE_LIMITED_CODE ? 429 : 401;
-        return sendEnvelope(reply, status, route.id, undefined, [error.finding], startedAtMs);
+        // Only a refused sign-in is a 401. Any other finding (for
+        // example an unreadable accounts file) keeps its own code
+        // and message at 500 instead of masquerading as a bad password.
+        if (error.finding.code === LOGIN_FAILED_CODE) {
+          return sendEnvelope(reply, 401, route.id, undefined, [error.finding], startedAtMs);
+        }
+        if (error.finding.code === LOGIN_RATE_LIMITED_CODE) {
+          return sendEnvelope(reply, 429, route.id, undefined, [error.finding], startedAtMs);
+        }
       }
       throw error;
     }

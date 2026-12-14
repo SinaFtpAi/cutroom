@@ -27,5 +27,5 @@ export type {
   LoginResult,
   PublicUser,
 } from './service.js';
-export { FileAccountStore, InMemoryAccountStore } from './store.js';
+export { ACCOUNT_STORE_CORRUPT_CODE, FileAccountStore, InMemoryAccountStore } from './store.js';
 export type { AccountStore, SessionRecord, UserRecord } from './store.js';

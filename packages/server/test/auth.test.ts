@@ -1,8 +1,21 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
+
+import { CutroomError } from '@cutroom/core';
 
 import {
   AuthService,
@@ -11,6 +24,7 @@ import {
   hashPassword,
   verifyPassword,
 } from '../src/index.js';
+import type { SessionRecord, UserRecord } from '../src/index.js';
 
 /** Temp directories this file created, removed after each test. */
 const tempDirs: string[] = [];
@@ -220,4 +234,206 @@ describe('FileAccountStore (cutroom serve --dev and cutroom user)', () => {
     // that exist but are temporarily unreadable.
     await expect(new FileAccountStore(filePath).listUsers()).rejects.toThrow();
   });
+
+  it('names the accounts file when its JSON is corrupt', async () => {
+    const filePath = join(tempDir(), 'accounts.json');
+    writeFileSync(filePath, '{not json', 'utf8');
+    await expectAccountsFileError(() => new FileAccountStore(filePath).listUsers(), filePath);
+  });
+
+  it('names the accounts file when the users and sessions arrays are missing', async () => {
+    const filePath = join(tempDir(), 'accounts.json');
+    writeFileSync(filePath, '{}\n', 'utf8');
+    await expectAccountsFileError(() => new FileAccountStore(filePath).listUsers(), filePath);
+  });
+
+  it('names the accounts file when a stored date or role is invalid', async () => {
+    const filePath = join(tempDir(), 'accounts.json');
+    const badDate = join(tempDir(), 'bad-date.json');
+    writeFileSync(
+      badDate,
+      JSON.stringify({
+        users: [
+          {
+            id: '00000000-0000-4000-8000-000000000001',
+            name: 'nadia',
+            displayName: 'Nadia',
+            passwordHash: '$argon2id$unused-in-this-test',
+            role: 'viewer',
+            isAdmin: false,
+            disabledAt: null,
+            createdAt: 'not-a-date',
+          },
+        ],
+        sessions: [],
+      }),
+      'utf8',
+    );
+    await expectAccountsFileError(() => new FileAccountStore(badDate).listUsers(), badDate);
+
+    const badRole = join(tempDir(), 'bad-role.json');
+    writeFileSync(
+      badRole,
+      JSON.stringify({
+        users: [
+          {
+            id: '00000000-0000-4000-8000-000000000001',
+            name: 'nadia',
+            displayName: 'Nadia',
+            passwordHash: '$argon2id$unused-in-this-test',
+            role: 'superuser',
+            isAdmin: false,
+            disabledAt: null,
+            createdAt: '2026-12-14T00:00:00.000Z',
+          },
+        ],
+        sessions: [],
+      }),
+      'utf8',
+    );
+    await expectAccountsFileError(() => new FileAccountStore(badRole).listUsers(), badRole);
+    // The first temp file must stay untouched by the second case.
+    expect(existsSync(filePath)).toBe(false);
+  });
+
+  it('keeps every concurrent user and session across two store instances', async () => {
+    const directory = tempDir();
+    const filePath = join(directory, 'accounts.json');
+    const first = new FileAccountStore(filePath);
+    const second = new FileAccountStore(filePath);
+    const users = Array.from({ length: 20 }, (_unused, index) => makeUser(index));
+    await Promise.all(
+      users.map((user, index) => (index % 2 === 0 ? first : second).createUser(user)),
+    );
+    const sessions = users.map((user, index) => makeSession(index, user.id));
+    await Promise.all(
+      sessions.map((session, index) => (index % 2 === 0 ? second : first).createSession(session)),
+    );
+    // authenticate() touches a session on every request, so concurrent
+    // touches must not lose the rename or overwrite each other.
+    await Promise.all(
+      sessions.map((session, index) =>
+        (index % 2 === 0 ? first : second).touchSession(
+          session.id,
+          new Date('2026-12-14T01:00:00.000Z'),
+        ),
+      ),
+    );
+
+    const reread = new FileAccountStore(filePath);
+    const storedUsers = await reread.listUsers();
+    expect(storedUsers.map((user) => user.name).sort()).toEqual(
+      users.map((user) => user.name).sort(),
+    );
+    for (const session of sessions) {
+      const stored = await reread.findSessionByTokenHash(session.id);
+      expect(stored?.userId, session.id).toBe(session.userId);
+      expect(stored?.lastSeenAt.toISOString()).toBe('2026-12-14T01:00:00.000Z');
+    }
+    // No lock or temp file may survive a completed mutation.
+    expect(readdirSync(directory)).toEqual(['accounts.json']);
+  });
+
+  it('keeps sessions valid under concurrent authenticate calls', async () => {
+    const filePath = join(tempDir(), 'accounts.json');
+    const first = new AuthService(new FileAccountStore(filePath));
+    await first.createUser({
+      name: 'nadia',
+      displayName: 'Nadia',
+      password: 'a-password-that-is-long-enough',
+      role: 'viewer',
+      isAdmin: false,
+    });
+    const session = await first.login('nadia', 'a-password-that-is-long-enough', '127.0.0.1');
+    const second = new AuthService(new FileAccountStore(filePath));
+    const authenticated = await Promise.all(
+      Array.from({ length: 12 }, (_unused, index) =>
+        (index % 2 === 0 ? first : second).authenticate(session.token),
+      ),
+    );
+    for (const result of authenticated) {
+      expect(result?.user.name).toBe('nadia');
+    }
+    await expect(second.authenticate(session.token)).resolves.toMatchObject({
+      user: { name: 'nadia' },
+    });
+  });
+
+  it('takes over a lock left behind by a dead process', async () => {
+    const directory = tempDir();
+    const filePath = join(directory, 'accounts.json');
+    // A holder that already exited: its lock file must not block the
+    // next writer forever (the serve-plus-user cross-process case).
+    const child = spawnSync(process.execPath, ['-e', ''], { encoding: 'utf8' });
+    expect(child.pid).toBeDefined();
+    writeFileSync(`${filePath}.lock`, `${String(child.pid)}\n`, 'utf8');
+
+    const store = new FileAccountStore(filePath);
+    await store.createUser(makeUser(99));
+    expect(await store.listUsers()).toHaveLength(1);
+    expect(readdirSync(directory)).toEqual(['accounts.json']);
+  });
 });
+
+/**
+ * Builds one stored user record for direct FileAccountStore tests.
+ *
+ * @param index - Distinguishes the record id and sign-in name.
+ * @returns The user record to store.
+ */
+function makeUser(index: number): UserRecord {
+  return {
+    id: randomUUID(),
+    name: `user-${String(index)}`,
+    displayName: `User ${String(index)}`,
+    passwordHash: '$argon2id$unused-in-this-test',
+    role: 'viewer',
+    isAdmin: false,
+    disabledAt: null,
+    createdAt: new Date('2026-12-14T00:00:00.000Z'),
+  };
+}
+
+/**
+ * Builds one stored session record for direct FileAccountStore tests.
+ *
+ * @param index - Distinguishes the session id.
+ * @param userId - Owning account id.
+ * @returns The session record to store.
+ */
+function makeSession(index: number, userId: string): SessionRecord {
+  const stamp = new Date('2026-12-14T00:00:00.000Z');
+  return {
+    id: `session-${String(index)}-${randomUUID()}`,
+    userId,
+    csrfTokenHash: `csrf-${String(index)}`,
+    createdAt: stamp,
+    expiresAt: new Date('2026-12-21T00:00:00.000Z'),
+    lastSeenAt: stamp,
+  };
+}
+
+/**
+ * Asserts that one store read fails as a corrupt-accounts finding
+ * naming the file, instead of a raw parse error.
+ *
+ * @param run - The read to run against the corrupt file.
+ * @param filePath - The corrupt accounts file path.
+ */
+async function expectAccountsFileError(
+  run: () => Promise<unknown>,
+  filePath: string,
+): Promise<void> {
+  let caught: unknown;
+  try {
+    await run();
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeInstanceOf(CutroomError);
+  if (caught instanceof CutroomError) {
+    expect(caught.finding.code).toBe('CR-E9510');
+    expect(caught.finding.message).toContain(filePath);
+    expect(caught.finding.hint).toContain(filePath);
+  }
+}

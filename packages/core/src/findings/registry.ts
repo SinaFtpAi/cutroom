@@ -739,6 +739,11 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Route not found',
     hint: 'Check the path against GET /api/openapi.json.',
   },
+  'CR-E9510': {
+    severity: 'error',
+    title: 'Accounts file is unreadable or corrupt',
+    hint: 'Fix the accounts file named in the message or remove it, then recreate accounts with cutroom user add.',
+  },
   // <<< P9 end.
 
   // >>> P10 begin: the factory web app.

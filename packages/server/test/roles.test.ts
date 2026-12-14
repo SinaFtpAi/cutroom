@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { PROJECT_ROLES } from '@cutroom/schema';
 
 import { CSRF_HEADER_NAME, ROUTES, createServerApp, roleAtLeast } from '../src/index.js';
-import type { RouteDefinition } from '../src/index.js';
+import type { RouteDefinition, RouteMinimumRole } from '../src/index.js';
 
 /**
  * Every caller kind the matrix enumerates (testing section 5a): the four
@@ -68,7 +68,7 @@ function validBody(route: RouteDefinition): Record<string, unknown> {
         kind: 'reel',
       };
     case 'formats.versions.create':
-      return { preset: {}, reason: 'Matrix version.' };
+      return { preset: { version: 1 }, reason: 'Matrix version.' };
     case 'actions.execute':
       return { input: {} };
     case 'command.execute':
@@ -80,16 +80,162 @@ function validBody(route: RouteDefinition): Record<string, unknown> {
   }
 }
 
+/** One expected route: the independent oracle for the route table. */
+interface ExpectedRoute {
+  id: string;
+  method: 'GET' | 'POST';
+  path: string;
+  minimumRole: RouteMinimumRole;
+}
+
 /**
- * Whether `caller` may pass the minimum role of `route`, mirroring the
- * hierarchy the route table declares (admin passes every minimum).
+ * Every section 12 route with its minimum role, written out in the
+ * test from `plan/architecture.md` section 12 and the factory
+ * permission lines (viewer reads, operator writes, approver approves
+ * and decides reviews, owner manages members, formats and proposals).
+ * This list is the oracle: it never reads `ROUTES`, so flipping a
+ * minimum role in the route table fails here instead of following
+ * the table. Changing an entry needs a ruling, not a silent edit.
+ */
+const EXPECTED_ROUTES: readonly ExpectedRoute[] = [
+  { id: 'health', method: 'GET', path: '/api/health', minimumRole: 'public' },
+  { id: 'auth.login', method: 'POST', path: '/api/auth/login', minimumRole: 'public' },
+  { id: 'auth.logout', method: 'POST', path: '/api/auth/logout', minimumRole: 'signed-in' },
+  { id: 'me.inbox', method: 'GET', path: '/api/me/inbox', minimumRole: 'viewer' },
+  { id: 'projects.list', method: 'GET', path: '/api/projects', minimumRole: 'viewer' },
+  { id: 'projects.create', method: 'POST', path: '/api/projects', minimumRole: 'operator' },
+  {
+    id: 'projects.members.list',
+    method: 'GET',
+    path: '/api/projects/:id/members',
+    minimumRole: 'viewer',
+  },
+  {
+    id: 'projects.members.add',
+    method: 'POST',
+    path: '/api/projects/:id/members',
+    minimumRole: 'owner',
+  },
+  { id: 'edits.list', method: 'GET', path: '/api/edits', minimumRole: 'viewer' },
+  { id: 'edits.create', method: 'POST', path: '/api/edits', minimumRole: 'operator' },
+  { id: 'edits.get', method: 'GET', path: '/api/edits/:id', minimumRole: 'viewer' },
+  {
+    id: 'edits.versions.list',
+    method: 'GET',
+    path: '/api/edits/:id/versions',
+    minimumRole: 'viewer',
+  },
+  {
+    id: 'edits.stations.list',
+    method: 'GET',
+    path: '/api/edits/:id/stations',
+    minimumRole: 'viewer',
+  },
+  { id: 'stations.hold', method: 'POST', path: '/api/stations/:id/hold', minimumRole: 'operator' },
+  {
+    id: 'stations.release',
+    method: 'POST',
+    path: '/api/stations/:id/release',
+    minimumRole: 'operator',
+  },
+  {
+    id: 'stations.approve',
+    method: 'POST',
+    path: '/api/stations/:id/approve',
+    minimumRole: 'approver',
+  },
+  {
+    id: 'stations.request-changes',
+    method: 'POST',
+    path: '/api/stations/:id/request-changes',
+    minimumRole: 'approver',
+  },
+  { id: 'stations.redo', method: 'POST', path: '/api/stations/:id/redo', minimumRole: 'approver' },
+  {
+    id: 'stations.direct-change',
+    method: 'POST',
+    path: '/api/stations/:id/direct-change',
+    minimumRole: 'operator',
+  },
+  {
+    id: 'stations.notes.create',
+    method: 'POST',
+    path: '/api/stations/:id/notes',
+    minimumRole: 'operator',
+  },
+  {
+    id: 'stations.notes.list',
+    method: 'GET',
+    path: '/api/stations/:id/notes',
+    minimumRole: 'viewer',
+  },
+  { id: 'uploads.create', method: 'POST', path: '/api/uploads', minimumRole: 'operator' },
+  { id: 'uploads.tus', method: 'POST', path: '/api/uploads/tus/*', minimumRole: 'operator' },
+  { id: 'media.get', method: 'GET', path: '/api/media/:sha256', minimumRole: 'viewer' },
+  { id: 'jobs.list', method: 'GET', path: '/api/jobs', minimumRole: 'viewer' },
+  { id: 'jobs.cancel', method: 'POST', path: '/api/jobs/:id/cancel', minimumRole: 'operator' },
+  { id: 'issues.list', method: 'GET', path: '/api/issues', minimumRole: 'viewer' },
+  {
+    id: 'issues.verdict',
+    method: 'POST',
+    path: '/api/issues/:id/verdict',
+    minimumRole: 'approver',
+  },
+  {
+    id: 'issues.events.create',
+    method: 'POST',
+    path: '/api/issue-events',
+    minimumRole: 'operator',
+  },
+  {
+    id: 'feedback-events.create',
+    method: 'POST',
+    path: '/api/feedback-events',
+    minimumRole: 'operator',
+  },
+  { id: 'proposals.list', method: 'GET', path: '/api/proposals', minimumRole: 'viewer' },
+  { id: 'proposals.create', method: 'POST', path: '/api/proposals', minimumRole: 'operator' },
+  {
+    id: 'proposals.decide',
+    method: 'POST',
+    path: '/api/proposals/:id/decide',
+    minimumRole: 'owner',
+  },
+  { id: 'formats.list', method: 'GET', path: '/api/formats', minimumRole: 'viewer' },
+  { id: 'formats.create', method: 'POST', path: '/api/formats', minimumRole: 'owner' },
+  {
+    id: 'formats.versions.list',
+    method: 'GET',
+    path: '/api/formats/:id/versions',
+    minimumRole: 'viewer',
+  },
+  {
+    id: 'formats.versions.create',
+    method: 'POST',
+    path: '/api/formats/:id/versions',
+    minimumRole: 'owner',
+  },
+  { id: 'versions.undo', method: 'POST', path: '/api/versions/:id/undo', minimumRole: 'operator' },
+  { id: 'actions.list', method: 'GET', path: '/api/actions', minimumRole: 'viewer' },
+  { id: 'actions.execute', method: 'POST', path: '/api/actions/:name', minimumRole: 'operator' },
+  { id: 'command.execute', method: 'POST', path: '/api/command', minimumRole: 'operator' },
+  { id: 'metrics', method: 'GET', path: '/api/metrics', minimumRole: 'operator' },
+  { id: 'events', method: 'GET', path: '/api/events', minimumRole: 'viewer' },
+];
+
+/**
+ * Whether `caller` may pass the expected minimum role of `route`,
+ * taken from {@link EXPECTED_ROUTES} (admin passes every minimum).
  *
  * @param caller - The caller kind under test.
  * @param route - The route-table entry under test.
- * @returns True when the caller's role meets the route minimum.
+ * @returns True when the caller's role meets the expected minimum.
  */
 function callerAllowed(caller: CallerKind, route: RouteDefinition): boolean {
-  if (route.minimumRole === 'public') {
+  const expected = EXPECTED_ROUTES.find((candidate) => candidate.id === route.id);
+  expect(expected, route.id).toBeDefined();
+  const minimumRole = expected?.minimumRole ?? 'owner';
+  if (minimumRole === 'public') {
     return true;
   }
   if (caller === 'signed-out') {
@@ -98,7 +244,7 @@ function callerAllowed(caller: CallerKind, route: RouteDefinition): boolean {
   if (caller === 'admin') {
     return true;
   }
-  return roleAtLeast(caller, route.minimumRole);
+  return roleAtLeast(caller, minimumRole);
 }
 
 /** One signed-in matrix caller: its session cookie and CSRF token. */
@@ -154,24 +300,25 @@ async function seededApp(): Promise<ReturnType<typeof createServerApp>> {
 }
 
 describe('route table (architecture section 12)', () => {
-  it('registers every section 12 route family exactly with its minimum role', () => {
+  it('registers every section 12 route exactly with its expected minimum role', () => {
+    // No extra route, no missing route, no duplicate id or method+path.
+    expect(ROUTES.map((route) => route.id).sort()).toEqual(
+      EXPECTED_ROUTES.map((route) => route.id).sort(),
+    );
     const keys = ROUTES.map((route) => `${route.method} ${route.path}`);
-    expect(keys).toContain('POST /api/auth/login');
-    expect(keys).toContain('POST /api/auth/logout');
-    expect(keys).toContain('GET /api/health');
-    expect(keys).toContain('GET /api/events');
-    expect(keys).toContain('GET /api/metrics');
-    expect(keys).toContain('POST /api/command');
     expect(keys.length).toBe(new Set(keys).size);
-    for (const route of ROUTES) {
-      expect(route.path.startsWith('/api/'), route.path).toBe(true);
-      expect(route.summary.length, route.id).toBeGreaterThan(0);
+    // Every route matches the independent oracle by value: flipping
+    // any minimum role, method or path in the table fails here.
+    for (const expected of EXPECTED_ROUTES) {
+      const route = ROUTES.find((candidate) => candidate.id === expected.id);
+      expect(route, expected.id).toBeDefined();
+      expect(route?.method, expected.id).toBe(expected.method);
+      expect(route?.path, expected.id).toBe(expected.path);
+      expect(route?.minimumRole, expected.id).toBe(expected.minimumRole);
+      expect(route?.path.startsWith('/api/'), expected.id).toBe(true);
+      expect(route?.summary.length ?? 0, expected.id).toBeGreaterThan(0);
     }
-  });
-
-  it('keeps approve at approver or above, so an operator cannot approve', () => {
-    const approve = ROUTES.find((candidate) => candidate.id === 'stations.approve');
-    expect(approve?.minimumRole).toBe('approver');
+    // The hierarchy the oracle relies on (section 12, F-104).
     expect(roleAtLeast('approver', 'approver')).toBe(true);
     expect(roleAtLeast('operator', 'approver')).toBe(false);
   });

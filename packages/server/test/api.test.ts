@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import { EnvelopeSchema } from '@cutroom/core';
 
-import { CSRF_HEADER_NAME, SESSION_COOKIE_NAME, createServerApp } from '../src/index.js';
-import type { ServerAppOptions } from '../src/index.js';
+import { CSRF_HEADER_NAME, ROUTES, SESSION_COOKIE_NAME, createServerApp } from '../src/index.js';
+import type { RouteDefinition, ServerAppOptions } from '../src/index.js';
 
 /** One seeded account per role, all sharing one known password. */
 const SEED_PASSWORD = 'correct horse battery';
@@ -303,8 +304,89 @@ describe('login rate limit', () => {
   });
 });
 
+/** One operation of the served OpenAPI document, as the test reads it. */
+interface OpenApiOperation {
+  operationId?: string;
+  summary?: string;
+  parameters?: { name: string }[];
+  responses?: Record<string, { content?: Record<string, { schema?: Record<string, unknown> }> }>;
+}
+
+/** The slice of the served OpenAPI document these tests validate. */
+interface OpenApiDocumentView {
+  openapi?: string;
+  info?: { title?: string; version?: string };
+  paths?: Record<string, Record<string, OpenApiOperation>>;
+}
+
+/**
+ * Converts one route-table path to its OpenAPI template form, written
+ * independently of the generator so a wrong conversion fails here.
+ *
+ * @param path - Route-table path, for example `/api/edits/:id`.
+ * @returns The OpenAPI path template.
+ */
+function expectedOpenApiPath(path: string): string {
+  return path
+    .replaceAll(':sha256', '{sha256}')
+    .replaceAll(':id', '{id}')
+    .replaceAll(':name', '{name}')
+    .replaceAll('*', '{path}');
+}
+
+/**
+ * Lists the path parameter names of one route-table path, in order.
+ *
+ * @param path - Route-table path.
+ * @returns Parameter names without their colon (`path` for the tus `*`).
+ */
+function expectedPathParameters(path: string): string[] {
+  const names: string[] = [];
+  for (const segment of path.split('/')) {
+    if (segment.startsWith(':')) {
+      names.push(segment.slice(1));
+    } else if (segment === '*') {
+      names.push('path');
+    }
+  }
+  return names;
+}
+
+/**
+ * Finds one route-table entry by id, failing the test when it is absent.
+ *
+ * @param id - Route id, for example `auth.logout`.
+ * @returns The route definition.
+ */
+function routeById(id: string): RouteDefinition {
+  const route = ROUTES.find((candidate) => candidate.id === id);
+  expect(route, id).toBeDefined();
+  if (route === undefined) {
+    throw new Error(`Route ${id} is missing from the route table.`);
+  }
+  return route;
+}
+
+/**
+ * Reads the JSON Schema the OpenAPI document declares for one
+ * operation's success result (the envelope's `result` property).
+ *
+ * @param document - The served document.
+ * @param route - The route whose operation to read.
+ * @returns The declared result schema.
+ */
+function declaredResultSchema(
+  document: OpenApiDocumentView,
+  route: RouteDefinition,
+): Record<string, unknown> {
+  const operation = document.paths?.[expectedOpenApiPath(route.path)]?.[route.method.toLowerCase()];
+  const envelope = operation?.responses?.['200']?.content?.['application/json']?.schema;
+  const properties = envelope?.properties as Record<string, unknown> | undefined;
+  return (properties?.result ?? {}) as Record<string, unknown>;
+}
+
 describe('openapi document', () => {
-  it('lists every route-table path in the OpenAPI document', async () => {
+  it('enumerates, validates and documents every route-table route', async () => {
     const app = createServerApp(clockedOptions().options);
     await seedUser(app, 'nadia', 'viewer');
     const { cookie } = await login(app, 'nadia');
@@ -314,14 +396,190 @@ describe('openapi document', () => {
       headers: { cookie },
     });
     expect(response.statusCode).toBe(200);
-    const document = JSON.parse(response.body) as {
-      openapi: string;
-      paths: Record<string, Record<string, unknown>>;
+    const document = JSON.parse(response.body) as OpenApiDocumentView;
+
+    // The document itself: dialect, metadata and path count.
+    expect(document.openapi).toBe('3.1.0');
+    expect(document.info?.title).toBeTruthy();
+    expect(document.info?.version).toBeTruthy();
+    const expectedPaths = new Set(ROUTES.map((route) => expectedOpenApiPath(route.path)));
+    expect(Object.keys(document.paths ?? {}).sort()).toEqual([...expectedPaths].sort());
+
+    // Routes that answer with bytes or a protocol stream carry no JSON
+    // result; every other route declares a result shape with fields.
+    const noJsonResult = new Set(['uploads.tus', 'media.get', 'events']);
+    const operationIds = new Set<string>();
+    for (const route of ROUTES) {
+      const openApiPath = expectedOpenApiPath(route.path);
+      const operation = document.paths?.[openApiPath]?.[route.method.toLowerCase()];
+      const label = `${route.method} ${openApiPath} (${route.id})`;
+      expect(operation, label).toBeDefined();
+      expect(operation?.operationId, label).toBe(route.id);
+      expect(operation?.summary, label).toBe(route.summary);
+      operationIds.add(operation?.operationId ?? '');
+      expect(
+        (operation?.parameters ?? []).map((parameter) => parameter.name),
+        label,
+      ).toEqual(expectedPathParameters(route.path));
+      expect(operation?.responses?.default, label).toBeDefined();
+
+      // The declared result schema must be exactly the JSON Schema of
+      // the route's own result schema, so the document cannot drift
+      // from the schemas the handlers are checked against.
+      const expected = z.toJSONSchema(route.resultSchema) as Record<string, unknown>;
+      delete expected.$schema;
+      const declared = declaredResultSchema(document, route);
+      expect(declared, label).toEqual(expected);
+      if (!noJsonResult.has(route.id)) {
+        const properties = declared.properties as Record<string, unknown> | undefined;
+        expect(Object.keys(properties ?? {}).length, label).toBeGreaterThan(0);
+      }
+    }
+    expect(operationIds.size).toBe(ROUTES.length);
+    await app.close();
+  });
+
+  it('answers the built routes with results matching their result schemas', async () => {
+    const app = createServerApp(clockedOptions().options);
+    await seedUser(app, 'nadia', 'viewer');
+
+    const health = await app.inject({ method: 'GET', url: '/api/health' });
+    expect(health.statusCode).toBe(200);
+    const healthBody = JSON.parse(health.body) as { result: unknown };
+    expect(routeById('health').resultSchema.safeParse(healthBody.result).success).toBe(true);
+
+    const loginResponse = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { name: 'nadia', password: SEED_PASSWORD },
+    });
+    expect(loginResponse.statusCode).toBe(200);
+    const loginBody = JSON.parse(loginResponse.body) as {
+      result: { csrfToken: string };
     };
-    expect(document.openapi).toMatch(/^3\./);
-    expect(document.paths['/api/health']).toBeDefined();
-    expect(document.paths['/api/auth/login']).toBeDefined();
-    expect(document.paths['/api/projects/{id}/members']).toBeDefined();
+    expect(routeById('auth.login').resultSchema.safeParse(loginBody.result).success).toBe(true);
+
+    const { cookie, csrfToken } = await login(app, 'nadia');
+    const logout = await app.inject({
+      method: 'POST',
+      url: '/api/auth/logout',
+      headers: { cookie, [CSRF_HEADER_NAME]: csrfToken },
+      payload: {},
+    });
+    expect(logout.statusCode).toBe(200);
+    const logoutBody = JSON.parse(logout.body) as { result: unknown };
+    expect(logoutBody.result).toEqual({ signedOut: true });
+    expect(routeById('auth.logout').resultSchema.safeParse(logoutBody.result).success).toBe(true);
+    await app.close();
+  });
+
+  it('keeps a stub route inside the error envelope, with no result', async () => {
+    const app = createServerApp(clockedOptions().options);
+    await seedUser(app, 'nadia', 'viewer');
+    const { cookie } = await login(app, 'nadia');
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/projects',
+      headers: { cookie },
+    });
+    expect(response.statusCode).toBe(501);
+    const parsed = EnvelopeSchema.safeParse(JSON.parse(response.body));
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.ok).toBe(false);
+    expect(parsed.data?.findings[0]?.code).toBe('CR-E0001');
+    await app.close();
+  });
+});
+
+describe('direct-change and format-version bodies', () => {
+  /** One station id enough for the gate: paths take any segment. */
+  const STATION_URL = '/api/stations/00000000-0000-4000-8000-000000000001/direct-change';
+
+  it('rejects a direct change missing the fields its kind needs', async () => {
+    const app = createServerApp(clockedOptions().options);
+    await seedUser(app, 'omid', 'operator');
+    const { cookie, csrfToken } = await login(app, 'omid');
+    const incomplete: Record<string, unknown>[] = [
+      { change: { kind: 'take' } },
+      { change: { kind: 'take', line: 'L01' } },
+      { change: { kind: 'caption-text', caption: 'L01' } },
+      { change: { kind: 'cut-nudge', cut: 'cut-1' } },
+      { change: { kind: 'cut-nudge', cut: 'cut-1', frames: 1.5 } },
+      { change: { kind: 'cue-toggle', cue: 'card-1' } },
+      { change: { kind: 'cue-toggle', cue: 'card-1', enabled: 'yes' } },
+      { change: { kind: 'take', line: 'L01', take: 'take-1', frames: 3 } },
+      { change: { kind: 'bogus', line: 'L01', take: 'take-1' } },
+    ];
+    for (const payload of incomplete) {
+      const response = await app.inject({
+        method: 'POST',
+        url: STATION_URL,
+        headers: { cookie, [CSRF_HEADER_NAME]: csrfToken },
+        payload,
+      });
+      expect(response.statusCode, JSON.stringify(payload)).toBe(400);
+      const body = JSON.parse(response.body) as { findings: { code: string }[] };
+      expect(body.findings[0]?.code, JSON.stringify(payload)).toBe('CR-E9505');
+    }
+    await app.close();
+  });
+
+  it('passes every complete direct-change kind to the handler gate', async () => {
+    const app = createServerApp(clockedOptions().options);
+    await seedUser(app, 'omid', 'operator');
+    const { cookie, csrfToken } = await login(app, 'omid');
+    const complete: Record<string, unknown>[] = [
+      { change: { kind: 'take', line: 'L01', take: 'take-1' } },
+      { change: { kind: 'caption-text', caption: 'L01', text: 'Fixed caption.' } },
+      { change: { kind: 'cut-nudge', cut: 'cut-1', frames: -3 } },
+      { change: { kind: 'cue-toggle', cue: 'card-1', enabled: false } },
+    ];
+    for (const payload of complete) {
+      const response = await app.inject({
+        method: 'POST',
+        url: STATION_URL,
+        headers: { cookie, [CSRF_HEADER_NAME]: csrfToken },
+        payload,
+      });
+      // 501 is the P9.09 stub: the body passed validation and roles.
+      expect(response.statusCode, JSON.stringify(payload)).toBe(501);
+    }
+    await app.close();
+  });
+
+  it('requires a real preset for a format version, not any record', async () => {
+    const app = createServerApp(clockedOptions().options);
+    await seedUser(app, 'owner1', 'owner');
+    const { cookie, csrfToken } = await login(app, 'owner1');
+    const url = '/api/formats/00000000-0000-4000-8000-000000000002/versions';
+    const invalidPresets: Record<string, unknown>[] = [
+      {},
+      { version: 2 },
+      { version: '1' },
+      { version: 1, unknownKey: true },
+      { version: 1, cut: { silence_db: 'loud' } },
+    ];
+    for (const preset of invalidPresets) {
+      const response = await app.inject({
+        method: 'POST',
+        url,
+        headers: { cookie, [CSRF_HEADER_NAME]: csrfToken },
+        payload: { preset, reason: 'Test version.' },
+      });
+      expect(response.statusCode, JSON.stringify(preset)).toBe(400);
+      const body = JSON.parse(response.body) as { findings: { code: string; message: string }[] };
+      expect(body.findings[0]?.code, JSON.stringify(preset)).toBe('CR-E9505');
+      expect(body.findings[0]?.message, JSON.stringify(preset)).toContain('preset');
+    }
+
+    const valid = await app.inject({
+      method: 'POST',
+      url,
+      headers: { cookie, [CSRF_HEADER_NAME]: csrfToken },
+      payload: { preset: { version: 1 }, reason: 'Test version.' },
+    });
+    // 501 is the P9.13 stub: the preset passed the shared schema.
+    expect(valid.statusCode).toBe(501);
     await app.close();
   });
 });

@@ -1,6 +1,12 @@
-import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { chmod, mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 
+import { z } from 'zod';
+
+import { CutroomError, finding } from '@cutroom/core';
+import { ProjectRoleSchema } from '@cutroom/schema';
 import type { ProjectRole } from '@cutroom/schema';
 
 /**
@@ -15,6 +21,40 @@ function filesystemErrorCode(error: unknown): string | undefined {
   }
   const code: unknown = (error as { code?: unknown }).code;
   return typeof code === 'string' ? code : undefined;
+}
+
+/** Finding code for an accounts file that cannot be read or fails validation. */
+export const ACCOUNT_STORE_CORRUPT_CODE = 'CR-E9510';
+
+/**
+ * Builds the error every unreadable accounts file surfaces as, naming
+ * the file in both message and hint so the operator knows which file
+ * to fix instead of seeing a generic internal error.
+ *
+ * @param filePath - Path of the accounts file that failed.
+ * @param detail - What failed, without a trailing period.
+ * @param cause - The underlying parse, validation or read error.
+ * @returns The error to throw at the store boundary.
+ */
+function accountsFileError(filePath: string, detail: string, cause?: unknown): CutroomError {
+  const built = finding(ACCOUNT_STORE_CORRUPT_CODE, {
+    message: `The accounts file at ${filePath} ${detail}.`,
+    hint: `Fix or remove the accounts file at ${filePath}, then recreate accounts with cutroom user add.`,
+    data: { filePath },
+  });
+  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+}
+
+/**
+ * Waits briefly before retrying the accounts-file lock.
+ *
+ * @param milliseconds - How long to wait.
+ * @returns A promise that resolves after the wait.
+ */
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolveDelay) => {
+    setTimeout(resolveDelay, milliseconds);
+  });
 }
 
 /**
@@ -243,27 +283,55 @@ export class InMemoryAccountStore implements AccountStore {
   }
 }
 
+/**
+ * One stored date-time: an ISO 8601 string, as `Date.toISOString()`
+ * writes it. Validated on read so a hand-edited or truncated file
+ * fails with a named accounts-file error, not an Invalid Date that
+ * poisons every later comparison.
+ */
+const StoredDateTimeSchema = z.iso.datetime({ offset: true });
+
+/**
+ * One serialized {@link UserRecord} as the dev account file holds it.
+ * Strict on purpose: the whole file is rewritten on every mutation,
+ * so an unknown key must refuse the read instead of being silently
+ * dropped by the next write.
+ */
+const SerializedUserSchema = z.strictObject({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  displayName: z.string(),
+  passwordHash: z.string(),
+  role: ProjectRoleSchema,
+  isAdmin: z.boolean(),
+  disabledAt: StoredDateTimeSchema.nullable(),
+  createdAt: StoredDateTimeSchema,
+});
+
+/** One serialized {@link SessionRecord} as the dev account file holds it. */
+const SerializedSessionSchema = z.strictObject({
+  id: z.string().min(1),
+  userId: z.string().min(1),
+  csrfTokenHash: z.string(),
+  createdAt: StoredDateTimeSchema,
+  expiresAt: StoredDateTimeSchema,
+  lastSeenAt: StoredDateTimeSchema,
+});
+
 /** On-disk shape of the dev account file (dates as ISO strings). */
-interface FileStoreShape {
-  users: SerializedUserRecord[];
-  sessions: SerializedSessionRecord[];
-}
+const FileStoreSchema = z.strictObject({
+  users: z.array(SerializedUserSchema),
+  sessions: z.array(SerializedSessionSchema),
+});
 
 /** One serialized {@link UserRecord}. */
-interface SerializedUserRecord extends Omit<UserRecord, 'disabledAt' | 'createdAt'> {
-  disabledAt: string | null;
-  createdAt: string;
-}
+type SerializedUserRecord = z.infer<typeof SerializedUserSchema>;
 
 /** One serialized {@link SessionRecord}. */
-interface SerializedSessionRecord extends Omit<
-  SessionRecord,
-  'createdAt' | 'expiresAt' | 'lastSeenAt'
-> {
-  createdAt: string;
-  expiresAt: string;
-  lastSeenAt: string;
-}
+type SerializedSessionRecord = z.infer<typeof SerializedSessionSchema>;
+
+/** On-disk shape of the dev account file (dates as ISO strings). */
+type FileStoreShape = z.infer<typeof FileStoreSchema>;
 
 /**
  * Serializes one user record for the dev account file.
@@ -333,6 +401,14 @@ function deserializeSession(record: SerializedSessionRecord): SessionRecord {
  * production, and the file format is never a public surface.
  */
 export class FileAccountStore implements AccountStore {
+  /**
+   * Mutation queues keyed by resolved accounts-file path, shared by
+   * every store instance in this process: two instances (or a dev
+   * server plus in-process user commands) serialize their
+   * read-modify-write cycles instead of overwriting each other.
+   */
+  static readonly #mutationQueues = new Map<string, Promise<void>>();
+
   /** Absolute path of the JSON account file. */
   readonly #filePath: string;
 
@@ -360,9 +436,26 @@ export class FileAccountStore implements AccountStore {
       if (filesystemErrorCode(error) === 'ENOENT') {
         return { users: [], sessions: [] };
       }
-      throw error;
+      throw accountsFileError(this.#filePath, 'could not be read', error);
     }
-    const shape = JSON.parse(text) as FileStoreShape;
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(text) as unknown;
+    } catch (error) {
+      throw accountsFileError(this.#filePath, 'is not valid JSON', error);
+    }
+    // Validate before trusting any field: a missing array, a bad role
+    // or an invalid date must name this file, not surface downstream
+    // as a raw TypeError or a generic internal error.
+    const parsed = FileStoreSchema.safeParse(parsedJson);
+    if (!parsed.success) {
+      const details = parsed.error.issues
+        .slice(0, 3)
+        .map((issue) => [...issue.path.map(String), issue.message].join(' '))
+        .join('; ');
+      throw accountsFileError(this.#filePath, `has an invalid shape (${details})`, parsed.error);
+    }
+    const shape: FileStoreShape = parsed.data;
     return {
       users: shape.users.map(deserializeUser),
       sessions: shape.sessions.map(deserializeSession),
@@ -381,17 +474,146 @@ export class FileAccountStore implements AccountStore {
       sessions: state.sessions.map(serializeSession),
     };
     await mkdir(dirname(this.#filePath), { recursive: true });
-    const tempPath = `${this.#filePath}.tmp`;
-    // 0600: the file holds password and session digests, so other local
-    // users must not read it whatever the process umask allows.
-    await writeFile(tempPath, `${JSON.stringify(shape, null, 2)}\n`, {
-      encoding: 'utf8',
-      mode: 0o600,
+    // One temp name per write, never a shared sibling: concurrent
+    // writers (now serialized, but a crash or a second process can
+    // still race) must not rename each other's temp file away.
+    const tempPath = `${this.#filePath}.${String(process.pid)}.${randomUUID()}.tmp`;
+    try {
+      // 0600: the file holds password and session digests, so other local
+      // users must not read it whatever the process umask allows.
+      await writeFile(tempPath, `${JSON.stringify(shape, null, 2)}\n`, {
+        encoding: 'utf8',
+        mode: 0o600,
+      });
+      // The mode option applies only when the temp file is created; be
+      // explicit so a reused temp name can never keep a looser mode.
+      await chmod(tempPath, 0o600);
+      await rename(tempPath, this.#filePath);
+    } catch (error) {
+      await unlink(tempPath).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /**
+   * Whether the lock file at `lockPath` was left by a dead holder: its
+   * owner process is gone, or it is far older than any single
+   * mutation of this small file can take.
+   *
+   * @param lockPath - Path of the lock file to inspect.
+   * @returns True when the lock may be taken over.
+   */
+  async #lockIsStale(lockPath: string): Promise<boolean> {
+    try {
+      const info = await stat(lockPath);
+      if (Date.now() - info.mtimeMs > 30_000) {
+        return true;
+      }
+      const owner = await readFile(lockPath, 'utf8');
+      const pid = Number.parseInt(owner.split('\n')[0] ?? '', 10);
+      if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) {
+        try {
+          process.kill(pid, 0);
+        } catch (error) {
+          if (filesystemErrorCode(error) === 'ESRCH') {
+            return true;
+          }
+        }
+      }
+      return false;
+    } catch {
+      // The lock vanished (or cannot be read) under us: not stale, the
+      // retry loop will simply try to create it again.
+      return false;
+    }
+  }
+
+  /**
+   * Takes the cross-process lock for this accounts file by creating
+   * `${filePath}.lock` exclusively, retrying while another process
+   * holds it. This covers `cutroom serve` running beside a separate
+   * `cutroom user` process, which the in-process queue cannot see.
+   *
+   * @returns The open lock file handle, to release after the mutation.
+   */
+  async #acquireFileLock(): Promise<FileHandle> {
+    const lockPath = `${this.#filePath}.lock`;
+    await mkdir(dirname(this.#filePath), { recursive: true });
+    // About ten seconds of retries at 15 ms: far longer than one
+    // mutation takes, short enough to fail loudly on a stuck holder.
+    for (let attempt = 0; attempt < 700; attempt += 1) {
+      try {
+        const handle = await open(lockPath, 'wx', 0o600);
+        try {
+          await handle.writeFile(`${String(process.pid)}\n`, 'utf8');
+        } catch (error) {
+          await handle.close().catch(() => undefined);
+          await unlink(lockPath).catch(() => undefined);
+          throw error;
+        }
+        return handle;
+      } catch (error) {
+        if (filesystemErrorCode(error) !== 'EEXIST') {
+          throw error;
+        }
+        if (await this.#lockIsStale(lockPath)) {
+          await unlink(lockPath).catch(() => undefined);
+          continue;
+        }
+        await delay(15);
+      }
+    }
+    throw new Error(
+      `Timed out waiting for the accounts file lock at ${lockPath} (for ${this.#filePath}); another process may be stuck.`,
+    );
+  }
+
+  /**
+   * Releases the cross-process lock taken by {@link #acquireFileLock}.
+   *
+   * @param handle - The open lock file handle.
+   */
+  async #releaseFileLock(handle: FileHandle): Promise<void> {
+    await handle.close().catch(() => undefined);
+    await unlink(`${this.#filePath}.lock`).catch(() => undefined);
+  }
+
+  /**
+   * Runs one read-modify-write mutation under both locks: first the
+   * in-process queue for this file path (shared across instances),
+   * then the cross-process lock file. Every mutation goes through
+   * here so concurrent requests, including the session touch on
+   * every authenticated request, cannot lose each other's writes.
+   *
+   * @param operation - The read-modify-write cycle to run locked.
+   * @returns Whatever the operation returns.
+   */
+  async #withMutationLock<T>(operation: () => Promise<T>): Promise<T> {
+    const key = resolve(this.#filePath);
+    const previous = FileAccountStore.#mutationQueues.get(key) ?? Promise.resolve();
+    let releaseQueue: () => void = () => undefined;
+    const current = new Promise<void>((resolveCurrent) => {
+      releaseQueue = resolveCurrent;
     });
-    // The mode option applies only when the temp file is created; a retry
-    // after a crash may find one left by an earlier run with a looser mode.
-    await chmod(tempPath, 0o600);
-    await rename(tempPath, this.#filePath);
+    const queued = previous.then(
+      () => current,
+      () => current,
+    );
+    FileAccountStore.#mutationQueues.set(key, queued);
+    await previous.catch(() => undefined);
+    let handle: FileHandle | undefined;
+    try {
+      handle = await this.#acquireFileLock();
+      return await operation();
+    } finally {
+      if (handle !== undefined) {
+        await this.#releaseFileLock(handle);
+      }
+      releaseQueue();
+      if (FileAccountStore.#mutationQueues.get(key) === queued) {
+        FileAccountStore.#mutationQueues.delete(key);
+      }
+    }
   }
 
   /**
@@ -401,10 +623,12 @@ export class FileAccountStore implements AccountStore {
    * @returns The stored record.
    */
   async createUser(user: UserRecord): Promise<UserRecord> {
-    const state = await this.#readAll();
-    state.users.push(user);
-    await this.#writeAll(state);
-    return user;
+    return this.#withMutationLock(async () => {
+      const state = await this.#readAll();
+      state.users.push(user);
+      await this.#writeAll(state);
+      return user;
+    });
   }
 
   /**
@@ -446,11 +670,13 @@ export class FileAccountStore implements AccountStore {
    * @param passwordHash - The new argon2id PHC string.
    */
   async setPasswordHash(userId: string, passwordHash: string): Promise<void> {
-    const state = await this.#readAll();
-    state.users = state.users.map((candidate) =>
-      candidate.id === userId ? { ...candidate, passwordHash } : candidate,
-    );
-    await this.#writeAll(state);
+    await this.#withMutationLock(async () => {
+      const state = await this.#readAll();
+      state.users = state.users.map((candidate) =>
+        candidate.id === userId ? { ...candidate, passwordHash } : candidate,
+      );
+      await this.#writeAll(state);
+    });
   }
 
   /**
@@ -460,11 +686,13 @@ export class FileAccountStore implements AccountStore {
    * @param disabledAt - Stamp to set, or null to re-enable.
    */
   async setUserDisabledAt(userId: string, disabledAt: Date | null): Promise<void> {
-    const state = await this.#readAll();
-    state.users = state.users.map((candidate) =>
-      candidate.id === userId ? { ...candidate, disabledAt } : candidate,
-    );
-    await this.#writeAll(state);
+    await this.#withMutationLock(async () => {
+      const state = await this.#readAll();
+      state.users = state.users.map((candidate) =>
+        candidate.id === userId ? { ...candidate, disabledAt } : candidate,
+      );
+      await this.#writeAll(state);
+    });
   }
 
   /**
@@ -474,10 +702,12 @@ export class FileAccountStore implements AccountStore {
    * @returns The stored record.
    */
   async createSession(session: SessionRecord): Promise<SessionRecord> {
-    const state = await this.#readAll();
-    state.sessions.push(session);
-    await this.#writeAll(state);
-    return session;
+    return this.#withMutationLock(async () => {
+      const state = await this.#readAll();
+      state.sessions.push(session);
+      await this.#writeAll(state);
+      return session;
+    });
   }
 
   /**
@@ -498,11 +728,13 @@ export class FileAccountStore implements AccountStore {
    * @param lastSeenAt - Stamp to record.
    */
   async touchSession(tokenHash: string, lastSeenAt: Date): Promise<void> {
-    const state = await this.#readAll();
-    state.sessions = state.sessions.map((candidate) =>
-      candidate.id === tokenHash ? { ...candidate, lastSeenAt } : candidate,
-    );
-    await this.#writeAll(state);
+    await this.#withMutationLock(async () => {
+      const state = await this.#readAll();
+      state.sessions = state.sessions.map((candidate) =>
+        candidate.id === tokenHash ? { ...candidate, lastSeenAt } : candidate,
+      );
+      await this.#writeAll(state);
+    });
   }
 
   /**
@@ -511,9 +743,11 @@ export class FileAccountStore implements AccountStore {
    * @param tokenHash - Token digest of the session to delete.
    */
   async deleteSession(tokenHash: string): Promise<void> {
-    const state = await this.#readAll();
-    state.sessions = state.sessions.filter((candidate) => candidate.id !== tokenHash);
-    await this.#writeAll(state);
+    await this.#withMutationLock(async () => {
+      const state = await this.#readAll();
+      state.sessions = state.sessions.filter((candidate) => candidate.id !== tokenHash);
+      await this.#writeAll(state);
+    });
   }
 
   /**
@@ -522,8 +756,10 @@ export class FileAccountStore implements AccountStore {
    * @param userId - Account whose sessions are deleted.
    */
   async deleteSessionsForUser(userId: string): Promise<void> {
-    const state = await this.#readAll();
-    state.sessions = state.sessions.filter((candidate) => candidate.userId !== userId);
-    await this.#writeAll(state);
+    await this.#withMutationLock(async () => {
+      const state = await this.#readAll();
+      state.sessions = state.sessions.filter((candidate) => candidate.userId !== userId);
+      await this.#writeAll(state);
+    });
   }
 }
