@@ -41,15 +41,18 @@ function resultOf(body: string): unknown {
  * @param app - The app under test.
  * @returns The session cookie, CSRF token, plaintext session token and user id.
  */
-async function operatorSession(app: ServerApp): Promise<{
+async function operatorSession(
+  app: ServerApp,
+  accountName = 'sync-operator',
+): Promise<{
   cookie: string;
   csrfToken: string;
   sessionToken: string;
   userId: string;
 }> {
   await app.serverService.createUser({
-    name: 'sync-operator',
-    displayName: 'Sync Operator',
+    name: accountName,
+    displayName: accountName,
     password: SYNC_PASSWORD,
     role: 'operator',
     isAdmin: false,
@@ -57,7 +60,7 @@ async function operatorSession(app: ServerApp): Promise<{
   const login = await app.inject({
     method: 'POST',
     url: '/api/auth/login',
-    payload: { name: 'sync-operator', password: SYNC_PASSWORD },
+    payload: { name: accountName, password: SYNC_PASSWORD },
   });
   expect(login.statusCode, login.body).toBe(200);
   const body = JSON.parse(login.body) as {
@@ -146,6 +149,87 @@ describe('issue-event sync handler (P9.12)', () => {
       // The wire names stop at the boundary; storage keeps the column names.
       expect(Object.hasOwn(stored ?? {}, 'edit')).toBe(false);
       expect(Object.hasOwn(stored ?? {}, 'run')).toBe(false);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('preserves a non-UUID edit folder path in data instead of refusing it (B2)', async () => {
+    const app = syncApp();
+    try {
+      const { cookie, csrfToken } = await operatorSession(app);
+      const editPath = '/workspace/edits/one';
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/issue-events',
+        headers: { cookie, [CSRF_HEADER_NAME]: csrfToken },
+        payload: {
+          id: CLIENT_EVENT_ID,
+          source: 'agent',
+          kind: 'wrong',
+          text: 'Caption clipped.',
+          edit: editPath,
+          run: 'run-folder-7',
+          data: { atSeconds: 3.5 },
+        },
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      const stored = app.syncStore.listIssueEvents()[0];
+      // The folder path and run reference ride in data; neither lands
+      // in an id column, and the caller's own data survives.
+      expect(stored?.data).toMatchObject({ editPath, runRef: 'run-folder-7', atSeconds: 3.5 });
+      expect(stored?.editId).toBeUndefined();
+      expect(stored?.runId).toBeUndefined();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('answers 409 when another author reuses a stored event id (m2)', async () => {
+    const app = syncApp();
+    try {
+      const first = await operatorSession(app, 'sync-author-a');
+      const second = await operatorSession(app, 'sync-author-b');
+      const payload = {
+        id: CLIENT_EVENT_ID,
+        source: 'sync',
+        kind: 'crash',
+        text: 'Sent by author A.',
+      };
+      const firstPost = await app.inject({
+        method: 'POST',
+        url: '/api/issue-events',
+        headers: { cookie: first.cookie, [CSRF_HEADER_NAME]: first.csrfToken },
+        payload,
+      });
+      expect(firstPost.statusCode, firstPost.body).toBe(200);
+
+      // The same author resending after a lost acknowledgement still
+      // dedupes idempotently; another author reusing the id conflicts.
+      const resent = await app.inject({
+        method: 'POST',
+        url: '/api/issue-events',
+        headers: { cookie: first.cookie, [CSRF_HEADER_NAME]: first.csrfToken },
+        payload,
+      });
+      expect(resent.statusCode, resent.body).toBe(200);
+
+      const conflicting = await app.inject({
+        method: 'POST',
+        url: '/api/issue-events',
+        headers: { cookie: second.cookie, [CSRF_HEADER_NAME]: second.csrfToken },
+        payload: { ...payload, text: 'Sent by author B under the same id.' },
+      });
+      expect(conflicting.statusCode).toBe(409);
+      const body = JSON.parse(conflicting.body) as { findings: { code: string }[] };
+      expect(body.findings[0]?.code).toBe('CR-E9515');
+      // Only author A's record was ever stored.
+      expect(app.syncStore.listIssueEvents()).toHaveLength(1);
+      expect(app.syncStore.listIssueEvents()[0]).toMatchObject({
+        id: CLIENT_EVENT_ID,
+        authorId: first.userId,
+        text: 'Sent by author A.',
+      });
     } finally {
       await app.close();
     }
@@ -246,6 +330,76 @@ describe('feedback-event sync handler (P9.12)', () => {
       expect(stored?.authorId).toBe(userId);
       expect(stored?.authorId).not.toBe(CLAIMED_AUTHOR_ID);
       expect(stored?.claimedAuthorId).toBe(CLAIMED_AUTHOR_ID);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('accepts a standalone feedback shape: folder edit, free topic, no text on redo (B1)', async () => {
+    const app = syncApp();
+    try {
+      const { cookie, csrfToken } = await operatorSession(app);
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/feedback-events',
+        headers: { cookie, [CSRF_HEADER_NAME]: csrfToken },
+        payload: {
+          id: CLIENT_EVENT_ID,
+          kind: 'redo',
+          editId: '/workspace/edits/one',
+          topic: 'colour-grade-again',
+          authorId: 'sina-laptop',
+          range: { start: 10, end: 20 },
+        },
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      const stored = app.syncStore.listFeedbackEvents()[0];
+      expect(stored).toMatchObject({
+        id: CLIENT_EVENT_ID,
+        kind: 'redo',
+        text: '',
+        editId: '/workspace/edits/one',
+        topic: 'colour-grade-again',
+        range: { start: 10, end: 20 },
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('answers 409 when another author reuses a stored feedback id (m2)', async () => {
+    const app = syncApp();
+    try {
+      const first = await operatorSession(app, 'feedback-author-a');
+      const second = await operatorSession(app, 'feedback-author-b');
+      const payload = {
+        id: CLIENT_EVENT_ID,
+        kind: 'note',
+        text: 'Feedback from author A.',
+      };
+      const firstPost = await app.inject({
+        method: 'POST',
+        url: '/api/feedback-events',
+        headers: { cookie: first.cookie, [CSRF_HEADER_NAME]: first.csrfToken },
+        payload,
+      });
+      expect(firstPost.statusCode, firstPost.body).toBe(200);
+
+      const conflicting = await app.inject({
+        method: 'POST',
+        url: '/api/feedback-events',
+        headers: { cookie: second.cookie, [CSRF_HEADER_NAME]: second.csrfToken },
+        payload: { ...payload, text: 'Feedback from author B under the same id.' },
+      });
+      expect(conflicting.statusCode).toBe(409);
+      const body = JSON.parse(conflicting.body) as { findings: { code: string }[] };
+      expect(body.findings[0]?.code).toBe('CR-E9515');
+      expect(app.syncStore.listFeedbackEvents()).toHaveLength(1);
+      expect(app.syncStore.listFeedbackEvents()[0]).toMatchObject({
+        id: CLIENT_EVENT_ID,
+        authorId: first.userId,
+        text: 'Feedback from author A.',
+      });
     } finally {
       await app.close();
     }

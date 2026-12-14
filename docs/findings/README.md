@@ -172,6 +172,7 @@ prefixes:
 - [`CR-E9512`](CR-E9512.md): Invalid Last-Event-ID (error)
 - [`CR-E9513`](CR-E9513.md): Sync server did not accept the data (error)
 - [`CR-E9514`](CR-E9514.md): Sync file is unreadable or corrupt (error)
+- [`CR-E9515`](CR-E9515.md): Sync event id already belongs to another author (error)
 - [`CR-E9601`](CR-E9601.md): Job failed after 3 attempts (error)
 - [`CR-E9602`](CR-E9602.md): Scheduler configuration is invalid (error)
 - [`CR-E9603`](CR-E9603.md): Worker job or configuration is invalid (error)

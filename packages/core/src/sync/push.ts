@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 
 import { CutroomError, finding } from '../findings.js';
+import { FileLocks } from '../locks.js';
+import type { LockHandle } from '../locks.js';
 
 import {
   FEEDBACK_FILE_NAME,
@@ -149,13 +151,13 @@ function serverRejectedError(action: string, error: unknown): CutroomError {
 async function readSyncEvents<EventType>(
   filePath: string,
   schema: z.ZodType<EventType>,
-): Promise<EventType[]> {
+): Promise<{ events: EventType[]; rawById: Map<string, Record<string, unknown>> }> {
   let text: string;
   try {
     text = await readFile(filePath, 'utf8');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return [];
+      return { events: [], rawById: new Map() };
     }
     throw new CutroomError(
       finding(SYNC_FILE_CORRUPT_CODE, {
@@ -165,6 +167,12 @@ async function readSyncEvents<EventType>(
     );
   }
   const events: EventType[] = [];
+  // Raw lines by event id: normalization for the wire must not rewrite
+  // the file in wire shape, or the standalone stores (which read the
+  // original `edit`/`at` fields) would reject their own file after a
+  // push. The rewrite in `writeSyncEvents` replays these raw lines and
+  // changes only `pushedAt`.
+  const rawById = new Map<string, Record<string, unknown>>();
   const lines = text.split('\n');
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index] ?? '';
@@ -187,8 +195,44 @@ async function readSyncEvents<EventType>(
       throw corruptSyncFileError(filePath, lineNumber, detail);
     }
     events.push(parsed.data);
+    if (
+      typeof parsedJson === 'object' &&
+      parsedJson !== null &&
+      typeof (parsedJson as Record<string, unknown>).id === 'string'
+    ) {
+      rawById.set((parsedJson as Record<string, unknown>).id as string, {
+        ...(parsedJson as Record<string, unknown>),
+      });
+    }
   }
-  return events;
+  return { events, rawById };
+}
+
+/**
+ * Serializes one event for the rewrite: the raw line it was read from
+ * with only `pushedAt` updated, so a normalized wire event never
+ * overwrites the standalone shape on disk (audit B1/B2). Events with
+ * no raw line (minted by this process) serialize as themselves.
+ *
+ * @param event - The normalized event, carrying any new `pushedAt`.
+ * @param rawById - Raw lines by event id from the latest read.
+ * @returns The JSON value to write.
+ */
+function serializeSyncEvent(
+  event: MarkableEvent,
+  rawById: ReadonlyMap<string, Record<string, unknown>>,
+): unknown {
+  const rawLine = rawById.get(event.id);
+  if (rawLine === undefined) {
+    return event;
+  }
+  const line: Record<string, unknown> = { ...rawLine };
+  if (event.pushedAt === undefined) {
+    delete line.pushedAt;
+  } else {
+    line.pushedAt = event.pushedAt;
+  }
+  return line;
 }
 
 /**
@@ -278,19 +322,46 @@ async function writeSyncEvents<EventType extends MarkableEvent>(
   filePath: string,
   events: readonly EventType[],
   schema: z.ZodType<EventType>,
+  rawById: ReadonlyMap<string, Record<string, unknown>>,
+  lockPath: string,
+  signal?: AbortSignal,
 ): Promise<void> {
   const temporaryPath = `${filePath}.tmp`;
+  let lockHandle: LockHandle | undefined;
   try {
+    // Audit M2: hold the same store lock the appenders use
+    // (`.cutroom/issues.lock` / `feedback.lock` through `FileLocks`)
+    // around the re-read, merge and rename. Without it an append that
+    // lands after the re-read but before the rename is overwritten by
+    // the rename and its line is lost unsent. The lock is taken only
+    // here, never during a post, so a transport that appends through
+    // a store cannot deadlock against this rewrite.
+    const locks = new FileLocks({ heavyLockPath: lockPath });
+    lockHandle = await locks.acquireHeavy(signal ?? new AbortController().signal);
     await mkdir(dirname(filePath), { recursive: true });
     let eventsToWrite: EventType[] = [...events];
+    let rawByIdToWrite = new Map(rawById);
     let tempIsCurrent = false;
     // A few re-reads at most: each pass rewrites the temp file from the
     // merged list, so an active appender converges instead of looping
     // this push forever. The rename follows the last check immediately.
     for (let attempt = 0; attempt < 3 && !tempIsCurrent; attempt += 1) {
-      await writeSyncTempFile(temporaryPath, eventsToWrite);
-      const onDisk = await readSyncEvents<EventType>(filePath, schema);
-      const merged = mergeAppendedEvents(onDisk, eventsToWrite);
+      await writeSyncTempFile(
+        temporaryPath,
+        eventsToWrite.map((event) => serializeSyncEvent(event, rawByIdToWrite)),
+      );
+      const onDiskRead = await readSyncEvents<EventType>(filePath, schema);
+      const merged = mergeAppendedEvents(onDiskRead.events, eventsToWrite);
+      // Prefer the freshest raw line per event (an appended line exists
+      // only in the re-read); snapshot raw lines stay as fallback.
+      const mergedRawById = new Map<string, Record<string, unknown>>();
+      for (const event of merged) {
+        const rawLine = onDiskRead.rawById.get(event.id) ?? rawByIdToWrite.get(event.id);
+        if (rawLine !== undefined) {
+          mergedRawById.set(event.id, rawLine);
+        }
+      }
+      rawByIdToWrite = mergedRawById;
       if (hasSameIdsAndStamps(merged, eventsToWrite)) {
         tempIsCurrent = true;
       } else {
@@ -298,7 +369,10 @@ async function writeSyncEvents<EventType extends MarkableEvent>(
       }
     }
     if (!tempIsCurrent) {
-      await writeSyncTempFile(temporaryPath, eventsToWrite);
+      await writeSyncTempFile(
+        temporaryPath,
+        eventsToWrite.map((event) => serializeSyncEvent(event, rawByIdToWrite)),
+      );
     }
     await rename(temporaryPath, filePath);
   } catch (error) {
@@ -314,6 +388,8 @@ async function writeSyncEvents<EventType extends MarkableEvent>(
         location: { file: filePath },
       }),
     );
+  } finally {
+    await lockHandle?.release().catch(() => undefined);
   }
 }
 
@@ -343,7 +419,9 @@ interface MarkableEvent {
  */
 async function pushBatches<EventType extends MarkableEvent>(args: {
   filePath: string;
+  lockPath: string;
   events: EventType[];
+  rawById: ReadonlyMap<string, Record<string, unknown>>;
   schema: z.ZodType<EventType>;
   action: string;
   batchSize: number;
@@ -371,7 +449,14 @@ async function pushBatches<EventType extends MarkableEvent>(args: {
     for (const event of batch) {
       event.pushedAt = args.nowIso;
     }
-    await writeSyncEvents(args.filePath, args.events, args.schema);
+    await writeSyncEvents(
+      args.filePath,
+      args.events,
+      args.schema,
+      args.rawById,
+      args.lockPath,
+      args.signal,
+    );
     pushed += batch.length;
     batches += 1;
   }
@@ -403,10 +488,12 @@ export async function pushSyncEvents(options: SyncPushOptions): Promise<SyncPush
   const signalPart = options.signal !== undefined ? { signal: options.signal } : {};
 
   const issuesPath = syncFilePath(options.workspaceDir, ISSUES_FILE_NAME);
-  const issues = await readSyncEvents<IssueSyncEvent>(issuesPath, IssueSyncEventSchema);
+  const issuesRead = await readSyncEvents<IssueSyncEvent>(issuesPath, IssueSyncEventSchema);
   const issuesResult = await pushBatches<IssueSyncEvent>({
     filePath: issuesPath,
-    events: issues,
+    lockPath: syncFilePath(options.workspaceDir, 'issues.lock'),
+    events: issuesRead.events,
+    rawById: issuesRead.rawById,
     schema: IssueSyncEventSchema,
     action: 'issue events',
     batchSize,
@@ -416,10 +503,15 @@ export async function pushSyncEvents(options: SyncPushOptions): Promise<SyncPush
   });
 
   const feedbackPath = syncFilePath(options.workspaceDir, FEEDBACK_FILE_NAME);
-  const feedback = await readSyncEvents<FeedbackSyncEvent>(feedbackPath, FeedbackSyncEventSchema);
+  const feedbackRead = await readSyncEvents<FeedbackSyncEvent>(
+    feedbackPath,
+    FeedbackSyncEventSchema,
+  );
   const feedbackResult = await pushBatches<FeedbackSyncEvent>({
     filePath: feedbackPath,
-    events: feedback,
+    lockPath: syncFilePath(options.workspaceDir, 'feedback.lock'),
+    events: feedbackRead.events,
+    rawById: feedbackRead.rawById,
     schema: FeedbackSyncEventSchema,
     action: 'feedback events',
     batchSize,

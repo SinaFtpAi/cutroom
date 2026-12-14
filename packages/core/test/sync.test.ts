@@ -9,6 +9,10 @@ import {
   SYNC_FILE_CORRUPT_CODE,
   SYNC_SERVER_REJECTED_CODE,
   CutroomError,
+  FeedbackStore,
+  IssueStore,
+  makeFeedbackEvent,
+  makeIssueEvent,
   pullSyncFormats,
   pushSyncEvents,
 } from '../src/index.js';
@@ -421,6 +425,136 @@ describe('sync push (P9.12)', () => {
       now: () => new Date(NOW_ISO),
     });
     expect(secondTransport.issues.map((event) => event.id)).toEqual([appended.id]);
+  });
+
+  it('pushes real FeedbackStore lines: edit/at/range/free topic and text-less redo and approve (B1)', async () => {
+    const workspaceDir = await tempWorkspace();
+    const editPath = join(workspaceDir, 'edits', 'one');
+    const store = new FeedbackStore(workspaceDir);
+    // Exactly what the standalone writers put in feedback.jsonl through
+    // FeedbackStore.append: `edit` and `at` field names, a
+    // {startFrame, endFrame} range, a free-string topic, and no text at
+    // all on a redo or an approve (audit B1).
+    const note = makeFeedbackEvent(
+      {
+        kind: 'note',
+        text: 'The caption reads backwards here.',
+        edit: editPath,
+        topic: 'colour-grade-again',
+        authorId: 'sina-laptop',
+        range: { startFrame: 10, endFrame: 20 },
+      },
+      { id: '10000000-0000-4000-8000-000000000011', at: '2026-12-14T00:00:00.000Z' },
+    );
+    const redo = makeFeedbackEvent(
+      { kind: 'redo', edit: editPath, range: { startFrame: 5, endFrame: 5 } },
+      { id: '10000000-0000-4000-8000-000000000012', at: '2026-12-14T01:00:00.000Z' },
+    );
+    const approve = makeFeedbackEvent(
+      { kind: 'approve' },
+      { id: '10000000-0000-4000-8000-000000000013', at: '2026-12-14T02:00:00.000Z' },
+    );
+    await store.append(note);
+    await store.append(redo);
+    await store.append(approve);
+    const transport = new RecordingTransport();
+
+    const report = await pushSyncEvents({
+      workspaceDir,
+      transport,
+      now: () => new Date(NOW_ISO),
+    });
+
+    // Every real line pushed cleanly instead of failing with CR-E9514.
+    expect(report).toMatchObject({ issuesPushed: 0, feedbackPushed: 3 });
+    expect(transport.feedback).toHaveLength(3);
+    const [postedNote, postedRedo, postedApprove] = transport.feedback;
+    expect(postedNote).toMatchObject({
+      id: note.id,
+      editId: editPath,
+      createdAt: '2026-12-14T00:00:00.000Z',
+      topic: 'colour-grade-again',
+      range: { start: 10, end: 20 },
+      text: 'The caption reads backwards here.',
+    });
+    expect(postedRedo).toMatchObject({ id: redo.id, editId: editPath });
+    expect(postedRedo?.text).toBeUndefined();
+    // A zero-width standalone range has no wire form; the raw line keeps it.
+    expect(postedRedo?.range).toBeUndefined();
+    expect(postedApprove?.text).toBeUndefined();
+
+    // The rewrite keeps the standalone shape on disk, changing only
+    // pushedAt, so the store still reads its own file back.
+    const feedbackPath = join(workspaceDir, '.cutroom', 'feedback.jsonl');
+    const after = await readJsonl(feedbackPath);
+    expect(after[0]).toMatchObject({
+      edit: editPath,
+      at: '2026-12-14T00:00:00.000Z',
+      range: { startFrame: 10, endFrame: 20 },
+      pushedAt: NOW_ISO,
+    });
+    expect(after[0]?.editId).toBeUndefined();
+    expect(after[0]?.createdAt).toBeUndefined();
+    expect(after[1]?.range).toEqual({ startFrame: 5, endFrame: 5 });
+    expect(await store.readAll()).toHaveLength(3);
+
+    // A second push sends nothing.
+    const secondTransport = new RecordingTransport();
+    await pushSyncEvents({
+      workspaceDir,
+      transport: secondTransport,
+      now: () => new Date(NOW_ISO),
+    });
+    expect(secondTransport.postsAttempted).toBe(0);
+  });
+
+  it('keeps a line appended through IssueStore during a post, under the store lock (M2)', async () => {
+    const workspaceDir = await tempWorkspace();
+    const original = issueEvent(1);
+    const issuesPath = await writeJsonl(workspaceDir, 'issues.jsonl', [original]);
+    const appendedEvent = makeIssueEvent(
+      {
+        source: 'agent',
+        kind: 'wrong',
+        text: 'Appended through the store mid-push.',
+        edit: join(workspaceDir, 'edits', 'one'),
+        data: {},
+      },
+      { id: '00000000-0000-4000-8000-000000000099', at: '2026-12-14T00:05:00.000Z' },
+    );
+    const posted: IssueSyncEvent[] = [];
+    // Appending through IssueStore takes the same issues.lock the push
+    // rewrite now holds, so this also proves the rewrite lock is taken
+    // only around the rewrite, never during a post (no deadlock).
+    const transport: SyncTransport = {
+      async postIssueEvent(event: IssueSyncEvent): Promise<void> {
+        posted.push(event);
+        await new IssueStore(workspaceDir).append(appendedEvent);
+      },
+      postFeedbackEvent(): Promise<void> {
+        return Promise.resolve();
+      },
+      listFormats(): Promise<unknown> {
+        return Promise.resolve([]);
+      },
+    };
+
+    const report = await pushSyncEvents({
+      workspaceDir,
+      transport,
+      now: () => new Date(NOW_ISO),
+    });
+
+    expect(posted.map((event) => event.id)).toEqual([original.id]);
+    expect(report).toMatchObject({ issuesPushed: 1, feedbackPushed: 0 });
+    const after = await readJsonl(issuesPath);
+    expect(after.map((line) => line.id)).toEqual([original.id, appendedEvent.id]);
+    expect(after[0]).toMatchObject({ id: original.id, pushedAt: NOW_ISO });
+    // The store-appended line survives the rewrite unmarked, with its
+    // edit folder path intact in the standalone shape.
+    expect(after[1]?.pushedAt).toBeUndefined();
+    expect(after[1]).toMatchObject({ edit: appendedEvent.edit, text: appendedEvent.text });
+    expect(await new IssueStore(workspaceDir).readAll()).toHaveLength(2);
   });
 
   it('stops before posting when the signal is already aborted', async () => {

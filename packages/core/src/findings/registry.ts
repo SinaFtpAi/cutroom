@@ -997,6 +997,11 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Sync file is unreadable or corrupt',
     hint: 'Fix the line named in the message in the sync file, or remove that line, then run the sync again.',
   },
+  'CR-E9515': {
+    severity: 'error',
+    title: 'Sync event id already belongs to another author',
+    hint: 'Push the event with the account that first sent it, or fix the event id in the sync file and push again.',
+  },
   'CR-E9601': {
     severity: 'error',
     title: 'Job failed after 3 attempts',

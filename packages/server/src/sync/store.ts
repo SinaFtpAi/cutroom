@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
+import { CutroomError, finding } from '@cutroom/core';
+
+/** Finding code for a sync event id already stored under another author (audit m2). */
+export const SYNC_EVENT_CONFLICT_CODE = 'CR-E9515' as const;
+
 /**
  * Where the two sync POST handlers keep accepted events (P9.12 until the
  * database queries of P13 own `issue_events` / `feedback_events`): an
@@ -98,8 +103,11 @@ export type InsertFeedbackEventInput = Omit<
 > & {
   /** Client event id to dedupe on; minted by the store when absent. */
   id?: string;
-  /** The feedback text itself. */
-  text: string;
+  /**
+   * The feedback text itself. Optional because a `redo` or `approve`
+   * event legitimately carries none; stored as an empty string.
+   */
+  text?: string;
   /**
    * Author account id claimed in the body, when sent. Unverified: it is
    * stored only as `claimedAuthorId`, never as the verified author.
@@ -176,9 +184,21 @@ export class InMemorySyncEventStore implements SyncEventStore {
    * @returns The stored (client or minted) event id.
    */
   insertIssueEvent(input: InsertIssueEventInput): Promise<string> {
-    const existingId = input.id !== undefined ? this.#issuesById.get(input.id)?.id : undefined;
-    if (existingId !== undefined) {
-      return Promise.resolve(existingId);
+    const existing = input.id !== undefined ? this.#issuesById.get(input.id) : undefined;
+    if (existing !== undefined) {
+      // Dedupe is per (author, id): the same author resending after a
+      // lost acknowledgement is idempotent, but another author reusing
+      // the id is a conflict the caller must surface as 409 (audit m2),
+      // never a silent merge into the first author's record.
+      if (existing.authorId !== input.authorId) {
+        throw new CutroomError(
+          finding(SYNC_EVENT_CONFLICT_CODE, {
+            message: `Issue event ${existing.id} was already sent by another author.`,
+            data: { id: existing.id },
+          }),
+        );
+      }
+      return Promise.resolve(existing.id);
     }
     const { id: clientId, at, ...rest } = input;
     const id = clientId ?? randomUUID();
@@ -193,14 +213,23 @@ export class InMemorySyncEventStore implements SyncEventStore {
    * @returns The stored (client or minted) event id.
    */
   insertFeedbackEvent(input: InsertFeedbackEventInput): Promise<string> {
-    const existingId = input.id !== undefined ? this.#feedbackById.get(input.id)?.id : undefined;
-    if (existingId !== undefined) {
-      return Promise.resolve(existingId);
+    const existing = input.id !== undefined ? this.#feedbackById.get(input.id) : undefined;
+    if (existing !== undefined) {
+      if (existing.authorId !== input.sessionAuthorId) {
+        throw new CutroomError(
+          finding(SYNC_EVENT_CONFLICT_CODE, {
+            message: `Feedback event ${existing.id} was already sent by another author.`,
+            data: { id: existing.id },
+          }),
+        );
+      }
+      return Promise.resolve(existing.id);
     }
-    const { id: clientId, sessionAuthorId, claimedAuthorId, createdAt, ...rest } = input;
+    const { id: clientId, sessionAuthorId, claimedAuthorId, createdAt, text, ...rest } = input;
     const id = clientId ?? randomUUID();
     this.#feedbackById.set(id, {
       ...rest,
+      text: text ?? '',
       id,
       // The session is the only verified author identity; a claimed body
       // author is preserved separately and can never override it.

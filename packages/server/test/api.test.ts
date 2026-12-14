@@ -302,6 +302,46 @@ describe('login rate limit', () => {
     expect(recovered.statusCode).toBe(200);
     await app.close();
   });
+
+  it('keys the lockout on X-Forwarded-For only when trustProxy is set (m3)', async () => {
+    const wrongFrom = (app: ReturnType<typeof createServerApp>, forwardedFor: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        headers: { 'x-forwarded-for': forwardedFor },
+        payload: { name: 'nadia', password: 'wrong-password-here' },
+      });
+    const correctFrom = (app: ReturnType<typeof createServerApp>, forwardedFor: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        headers: { 'x-forwarded-for': forwardedFor },
+        payload: { name: 'nadia', password: SEED_PASSWORD },
+      });
+
+    // Behind a proxy with trustProxy on: failures from one forwarded
+    // client address do not lock out a different forwarded address.
+    const proxied = createServerApp(
+      clockedOptions({ loginMaxAttempts: 2, loginWindowSeconds: 900, trustProxy: true }).options,
+    );
+    await seedUser(proxied, 'nadia', 'viewer');
+    expect((await wrongFrom(proxied, '203.0.113.10')).statusCode).toBe(401);
+    expect((await wrongFrom(proxied, '203.0.113.10')).statusCode).toBe(401);
+    expect((await correctFrom(proxied, '203.0.113.10')).statusCode).toBe(429);
+    expect((await correctFrom(proxied, '203.0.113.11')).statusCode, 'other client').toBe(200);
+    await proxied.close();
+
+    // The default refuses to trust the header, so every proxied user
+    // shares the proxy address lockout bucket (the pre-m3 behaviour).
+    const direct = createServerApp(
+      clockedOptions({ loginMaxAttempts: 2, loginWindowSeconds: 900 }).options,
+    );
+    await seedUser(direct, 'nadia', 'viewer');
+    expect((await wrongFrom(direct, '203.0.113.10')).statusCode).toBe(401);
+    expect((await wrongFrom(direct, '203.0.113.10')).statusCode).toBe(401);
+    expect((await correctFrom(direct, '203.0.113.11')).statusCode).toBe(429);
+    await direct.close();
+  });
 });
 
 /** One operation of the served OpenAPI document, as the test reads it. */

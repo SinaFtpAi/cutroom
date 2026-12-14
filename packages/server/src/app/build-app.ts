@@ -51,9 +51,17 @@ import type { StationRecord } from '../stations/index.js';
 import { ROUTES } from '../routes/route-table.js';
 import type { RouteDefinition } from '../routes/route-table.js';
 import { InMemoryUploadStore, UploadService } from '../uploads/index.js';
-import type { ChunkChecksum } from '../uploads/index.js';
+import type { ChunkChecksum, UploadRecord, UploadStore } from '../uploads/index.js';
 import { InMemorySyncEventStore } from '../sync/index.js';
 import type { SyncEventStore } from '../sync/index.js';
+import { SYNC_EVENT_CONFLICT_CODE } from '../sync/store.js';
+import {
+  INTAKE_REFUSED_CODE,
+  InMemoryIntakeStore,
+  IntakeService,
+  IntakeUploadStore,
+} from '../intake/index.js';
+import type { IntakeStore } from '../intake/index.js';
 
 /**
  * Options for {@link createServerApp}; every field has a safe default,
@@ -105,6 +113,24 @@ export interface ServerAppOptions {
   syncEventStore?: SyncEventStore;
   /** Pre-built station service (P9.09); in-memory over the event hub when unset. */
   stationService?: StationService;
+  /**
+   * Intake service a completed upload runs through; built from
+   * `intakeStore` when unset. Takes precedence over `intakeStore`.
+   */
+  intake?: IntakeService;
+  /**
+   * Intake persistence (plans, jobs, stations); in-memory when unset.
+   * Seed it with `InMemoryIntakeStore.seedEdit` in tests and dev.
+   */
+  intakeStore?: IntakeStore;
+  /**
+   * Trust `X-Forwarded-For` for the client address (Fastify
+   * `trustProxy`). Default false: enable only behind a reverse proxy
+   * that sets the header, so sign-in lockout keys on the real client
+   * address instead of collapsing every proxied user into the proxy
+   * address (audit m3).
+   */
+  trustProxy?: boolean;
 }
 
 /**
@@ -132,6 +158,14 @@ export type ServerApp = FastifyInstance & {
   syncStore: SyncEventStore;
   /** Stations, holds, notes and direct changes (P9.09). */
   stationService: StationService;
+  /** Intake service a completed upload runs through (audit M1). */
+  intakeService: IntakeService;
+  /**
+   * Intake persistence behind `intakeService`, when the app built it
+   * from `intakeStore` (or the in-memory default). Undefined when a
+   * pre-built `intake` service was injected without its store.
+   */
+  intakeStore: IntakeStore | undefined;
 };
 
 /** The tus protocol version this server speaks (tus 1.0.0). */
@@ -340,16 +374,45 @@ async function handleIssueEventCreate(
   reply: FastifyReply,
   startedAtMs: number,
 ): Promise<FastifyReply> {
-  const { id: clientId, edit, run, ...fields } = body;
-  const id = await store.insertIssueEvent({
-    ...fields,
-    // Section 16 wire names map to the stored column names here, after
-    // the boundary, so a core-shaped push is accepted verbatim.
-    ...(edit !== undefined ? { editId: edit } : {}),
-    ...(run !== undefined ? { runId: run } : {}),
-    authorId,
-    ...(clientId !== undefined ? { id: clientId } : {}),
-  });
+  const { id: clientId, edit, run, data, ...fields } = body;
+  // Audit B2: a non-UUID edit/run (an edit folder path from
+  // `cutroom report --edit <dir>`) is preserved in `data` and omitted
+  // from the id columns, so one such line cannot fail the push.
+  const preservedData: Record<string, unknown> = { ...(data ?? {}) };
+  let editId: string | undefined;
+  let runId: string | undefined;
+  if (edit !== undefined) {
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(edit)) {
+      editId = edit;
+    } else {
+      preservedData.editPath ??= edit;
+    }
+  }
+  if (run !== undefined) {
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(run)) {
+      runId = run;
+    } else {
+      preservedData.runRef ??= run;
+    }
+  }
+  let id: string;
+  try {
+    id = await store.insertIssueEvent({
+      ...fields,
+      ...(Object.keys(preservedData).length > 0 ? { data: preservedData } : {}),
+      // Section 16 wire names map to the stored column names here, after
+      // the boundary, so a core-shaped push is accepted verbatim.
+      ...(editId !== undefined ? { editId } : {}),
+      ...(runId !== undefined ? { runId } : {}),
+      authorId,
+      ...(clientId !== undefined ? { id: clientId } : {}),
+    });
+  } catch (error) {
+    if (error instanceof CutroomError && error.finding.code === SYNC_EVENT_CONFLICT_CODE) {
+      return sendEnvelope(reply, 409, route.id, undefined, [error.finding], startedAtMs);
+    }
+    throw error;
+  }
   return sendEnvelope(reply, 200, route.id, { id }, [], startedAtMs);
 }
 
@@ -378,13 +441,53 @@ async function handleFeedbackEventCreate(
   startedAtMs: number,
 ): Promise<FastifyReply> {
   const { id: clientId, authorId: claimedAuthorId, ...fields } = body;
-  const id = await store.insertFeedbackEvent({
-    ...fields,
-    sessionAuthorId,
-    ...(claimedAuthorId !== undefined ? { claimedAuthorId } : {}),
-    ...(clientId !== undefined ? { id: clientId } : {}),
-  });
+  let id: string;
+  try {
+    id = await store.insertFeedbackEvent({
+      ...fields,
+      sessionAuthorId,
+      ...(claimedAuthorId !== undefined ? { claimedAuthorId } : {}),
+      ...(clientId !== undefined ? { id: clientId } : {}),
+    });
+  } catch (error) {
+    if (error instanceof CutroomError && error.finding.code === SYNC_EVENT_CONFLICT_CODE) {
+      return sendEnvelope(reply, 409, route.id, undefined, [error.finding], startedAtMs);
+    }
+    throw error;
+  }
   return sendEnvelope(reply, 200, route.id, { id }, [], startedAtMs);
+}
+
+/**
+ * The upload store of a dev app with no intake configuration: a
+ * completed upload whose edit has no intake plan (`CR-E9505`) stays
+ * complete instead of failing the tus finalize, because the dev
+ * server has no plan source to queue from. Any other intake failure
+ * (a failed station write) still propagates, and an explicitly
+ * injected intake service or store is never wrapped this way.
+ */
+class DefaultIntakeUploadStore extends IntakeUploadStore {
+  /**
+   * Applies one patch, running intake on completion unless the edit
+   * simply has no plan in the default store.
+   *
+   * @param tusId - The session id the patch belongs to.
+   * @param patch - Bytes, hash or state to apply.
+   * @returns The updated record.
+   */
+  override async update(
+    tusId: string,
+    patch: Partial<Pick<UploadRecord, 'bytesReceived' | 'mediaSha256' | 'state'>>,
+  ): Promise<UploadRecord | undefined> {
+    try {
+      return await super.update(tusId, patch);
+    } catch (error) {
+      if (error instanceof CutroomError && error.finding.code === INTAKE_REFUSED_CODE) {
+        return this.getByTusId(tusId);
+      }
+      throw error;
+    }
+  }
 }
 
 /**
@@ -412,13 +515,17 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
       : {}),
     ...(options.now !== undefined ? { now: options.now } : {}),
   });
-  const app = Fastify({ logger: false }) as unknown as ServerApp;
+  const app = Fastify({
+    logger: false,
+    trustProxy: options.trustProxy ?? false,
+  }) as unknown as ServerApp;
   app.serverService = service;
+  const memberships = options.memberships ?? new StaticProjectMemberships();
   const eventHub =
     options.eventHub ??
     new EventHub({
       log: options.eventLog ?? new BoundedEventLog(),
-      memberships: options.memberships ?? new StaticProjectMemberships(),
+      memberships,
       pollIntervalMs: options.pollIntervalMs ?? EVENT_POLL_INTERVAL_MS,
       ...(options.listenClient !== undefined ? { listenClient: options.listenClient } : {}),
     });
@@ -453,7 +560,28 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     options.mediaRoot === undefined
       ? new InMemoryMediaStore()
       : new LocalDiskMediaStore(options.mediaRoot);
-  const uploadService = new UploadService(mediaStore, new InMemoryUploadStore(), {
+  // Audit M1: a completed upload runs intake through the wrapped
+  // store, so finishing a tus upload queues the edit's intake jobs
+  // with no second call. An injected intake service or store is used
+  // strictly (a missing plan fails the finalize); the bare default
+  // keeps dev uploads working when no plan source is configured.
+  const intakeStore: IntakeStore | undefined =
+    options.intakeStore ?? (options.intake === undefined ? new InMemoryIntakeStore() : undefined);
+  const intakeService =
+    options.intake ?? new IntakeService(intakeStore ?? new InMemoryIntakeStore());
+  const uploadStore: UploadStore =
+    options.intake === undefined && options.intakeStore === undefined
+      ? new DefaultIntakeUploadStore(new InMemoryUploadStore(), intakeService)
+      : new IntakeUploadStore(new InMemoryUploadStore(), intakeService);
+  app.intakeService = intakeService;
+  app.intakeStore = intakeStore;
+  // Edit each completed upload's media belongs to, by content hash:
+  // the media record itself carries no ownership, so `media.get`
+  // resolves the project through the upload that stored the bytes
+  // (audit m1). Objects stored outside an upload have no entry and
+  // stay readable by any signed-in viewer, as before.
+  const editIdByMediaSha256 = new Map<string, string>();
+  const uploadService = new UploadService(mediaStore, uploadStore, {
     stagingDir:
       options.uploadStagingDir ?? join(tmpdir(), `cutroom-upload-staging-${String(process.pid)}`),
     ...(options.mediaRoot !== undefined ? { mediaRoot: options.mediaRoot } : {}),
@@ -654,6 +782,8 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
         return 409;
       case 'CR-E9618':
         return 500;
+      case FORBIDDEN_CODE:
+        return 403;
       default:
         return 400;
     }
@@ -899,6 +1029,9 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
         body ?? Buffer.alloc(0),
         checksum,
       );
+      if (updated.state === 'complete' && updated.mediaSha256 !== null) {
+        editIdByMediaSha256.set(updated.mediaSha256, updated.editId);
+      }
       reply.header('upload-offset', String(updated.bytesReceived));
       if (method === 'POST') {
         reply.header('location', `/api/uploads/tus/${tusId}`);
@@ -1154,6 +1287,26 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
             }),
           );
         }
+        // Audit m1: when the upload that stored this object recorded
+        // project ownership (an intake plan for its edit), only
+        // members of that project, or an instance admin, may read it.
+        // Media with no recorded ownership keeps the signed-in viewer
+        // rule, so objects stored outside an upload stay readable.
+        const ownerEditId = editIdByMediaSha256.get(sha256);
+        if (ownerEditId !== undefined && intakeStore !== undefined && !session.user.isAdmin) {
+          const plan = await intakeStore.loadPlan(ownerEditId);
+          if (plan !== undefined) {
+            const viewerProjects = await memberships.projectsOf(session.user.id);
+            if (!viewerProjects.has(plan.projectId)) {
+              throw new CutroomError(
+                finding(FORBIDDEN_CODE, {
+                  message: `Media ${sha256} belongs to a project this account cannot read.`,
+                  data: { sha256, editId: ownerEditId, projectId: plan.projectId },
+                }),
+              );
+            }
+          }
+        }
         const rangeHeader = request.headers.range;
         const range =
           rangeHeader === undefined
@@ -1161,6 +1314,9 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
             : parseRangeHeader(rangeHeader, record.bytes);
         const stream = await mediaStore.openRange(sha256, range.start, range.endExclusive);
         reply.header('accept-ranges', 'bytes');
+        // Sniffing a stored object as HTML or script would let an
+        // upload execute in the app origin (audit m1).
+        reply.header('x-content-type-options', 'nosniff');
         reply.header('content-type', record.mime);
         reply.header('content-length', String(range.endExclusive - range.start));
         if (rangeHeader !== undefined) {

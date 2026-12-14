@@ -7,6 +7,14 @@ import type { Finding } from '@cutroom/core';
 import { JOB_LEASE_RENEW_SECONDS } from '@cutroom/db';
 import type { DatabaseConnection, FailJobResult, JobPool, JobRow } from '@cutroom/db';
 
+import {
+  ALIGN_AFTER_PICKS,
+  INTAKE_JOB_KINDS,
+  INTAKE_JOB_POOLS,
+  type IntakeJob,
+  type IntakeService,
+} from '../intake/index.js';
+
 import { createDatabaseJobReleaser, createDatabaseRunMirror, fallbackPlanHash } from './mirror.js';
 import type { JobReleaser, RunMirrorPort, WorkerNodeOutcome } from './mirror.js';
 import { ProgressThrottle } from './progress.js';
@@ -214,6 +222,14 @@ export interface WorkerOptions {
   now?: () => Date;
   /** Run id factory; defaults to random UUIDs. */
   idFactory?: () => string;
+  /**
+   * Intake service to notify when an intake job (ingest, proxy or
+   * transcribe) fails for good through the scheduler (audit M1): the
+   * worker converts the job row to the intake job shape and forwards
+   * the terminal finding, so the uploader is notified from the same
+   * settle path that fails the job. Unset workers report nothing.
+   */
+  intake?: IntakeService;
 }
 
 /** One node as progress reports have described it so far. */
@@ -301,6 +317,52 @@ function streamStateFor(outcome: WorkerJobOutcomeKind): WorkerJobStreamEvent['st
 }
 
 /**
+ * Converts one claimed job row to the intake job shape
+ * {@link IntakeService.jobFailed} consumes, or undefined when the row
+ * is not an intake job: run jobs (kind `run`, an `editDir` payload)
+ * and intake rows missing their upload facts have nothing to notify
+ * (audit M1). The uploader, upload id and media hash ride the payload
+ * intake queued them with; the pool is the intake pool for the kind.
+ *
+ * @param job - The claimed job row that terminally failed.
+ * @returns The intake job, or undefined for a non-intake row.
+ */
+function intakeJobFromRow(job: JobRow): IntakeJob | undefined {
+  if (job.edit_id === null || !(INTAKE_JOB_KINDS as readonly string[]).includes(job.kind)) {
+    return undefined;
+  }
+  const kind = job.kind as IntakeJob['kind'];
+  const payload: Record<string, unknown> = job.payload;
+  const { uploadId, uploaderId, mediaSha256 } = payload;
+  if (
+    typeof uploadId !== 'string' ||
+    uploadId === '' ||
+    typeof uploaderId !== 'string' ||
+    uploaderId === '' ||
+    typeof mediaSha256 !== 'string' ||
+    mediaSha256 === ''
+  ) {
+    return undefined;
+  }
+  return {
+    id: job.id,
+    editId: job.edit_id,
+    projectId: job.project_id ?? '',
+    pool: INTAKE_JOB_POOLS[kind],
+    kind,
+    priorityRank: job.priority,
+    deadline: job.deadline instanceof Date ? job.deadline : null,
+    state: 'failed',
+    payload: {
+      uploadId,
+      uploaderId,
+      mediaSha256,
+      ...(payload.align === ALIGN_AFTER_PICKS ? { align: ALIGN_AFTER_PICKS } : {}),
+    },
+  };
+}
+
+/**
  * A pool worker: one process claiming jobs from one pool and running
  * them through the injected executor under lease renewals, progress
  * throttling and run-state mirroring. {@link Worker.run} loops until
@@ -326,6 +388,7 @@ export class Worker {
   readonly #progressIntervalMs: number;
   readonly #now: () => Date;
   readonly #idFactory: () => string;
+  readonly #intake: IntakeService | undefined;
 
   /**
    * @param options - Pool, scheduler, executor and sinks.
@@ -359,6 +422,7 @@ export class Worker {
     this.#progressIntervalMs = options.progressIntervalMs ?? 500;
     this.#now = options.now ?? ((): Date => new Date());
     this.#idFactory = options.idFactory ?? ((): string => randomUUID());
+    this.#intake = options.intake;
   }
 
   /**
@@ -452,10 +516,7 @@ export class Worker {
         `job "${job.id}" payload is invalid: ${problems.join('; ')}.`,
         { job: job.id, pool: job.pool, kind: job.kind },
       );
-      const failResult: FailJobResult = await this.#scheduler
-        .failJob(job.id, this.#owner, `${payloadFinding.code}: ${payloadFinding.message}`)
-        .catch(() => ({ outcome: 'not-owned', jobId: job.id }));
-      const outcomeKind = outcomeFromFailure(failResult);
+      const outcomeKind = await this.#failJob(job, payloadFinding);
       this.#emitJobEvent(job.id, outcomeKind);
       record({ jobId: job.id, outcome: outcomeKind, findings: [payloadFinding] });
       return;
@@ -589,10 +650,7 @@ export class Worker {
       }
       const errorFinding = resultFindings.find((item) => item.severity === 'error');
       if (errorFinding !== undefined) {
-        const outcomeKind = await this.#failJob(
-          job.id,
-          `${errorFinding.code}: ${errorFinding.message}`,
-        );
+        const outcomeKind = await this.#failJob(job, errorFinding);
         this.#emitJobEvent(job.id, outcomeKind);
         record({ jobId: job.id, outcome: outcomeKind, findings, ...runIdField });
         return;
@@ -641,7 +699,7 @@ export class Worker {
         record({ jobId: job.id, outcome: outcomeKind, findings });
         return;
       }
-      const outcomeKind = await this.#failJob(job.id, `${jobFinding.code}: ${jobFinding.message}`);
+      const outcomeKind = await this.#failJob(job, jobFinding);
       this.#emitJobEvent(job.id, outcomeKind);
       record({ jobId: job.id, outcome: outcomeKind, findings });
     } finally {
@@ -681,17 +739,51 @@ export class Worker {
   /**
    * Fails a job through the scheduler, mapping a throwing scheduler
    * (database down) onto lease-lost so the new owner's claim, not
-   * this worker's, decides the job next.
+   * this worker's, decides the job next. A terminal `failed` outcome
+   * also reports to intake (audit M1), so a failed intake job stops
+   * its siblings and notifies its uploader from this settle path; a
+   * `retry` outcome changes nothing in intake, exactly as the
+   * scheduler intends for a job that will run again.
    *
-   * @param jobId - The leased job.
-   * @param reason - Finding code and message for the issue record.
+   * @param job - The leased job row.
+   * @param failureFinding - The finding that failed the job.
    * @returns The settled outcome kind.
    */
-  async #failJob(jobId: string, reason: string): Promise<WorkerJobOutcomeKind> {
+  async #failJob(job: JobRow, failureFinding: Finding): Promise<WorkerJobOutcomeKind> {
+    const reason = `${failureFinding.code}: ${failureFinding.message}`;
     const result: FailJobResult = await this.#scheduler
-      .failJob(jobId, this.#owner, reason)
-      .catch(() => ({ outcome: 'not-owned', jobId }));
+      .failJob(job.id, this.#owner, reason)
+      .catch(() => ({ outcome: 'not-owned', jobId: job.id }));
+    if (result.outcome === 'failed') {
+      await this.#reportIntakeFailure(job, failureFinding);
+    }
     return outcomeFromFailure(result);
+  }
+
+  /**
+   * Forwards one terminally failed job to intake, when this worker
+   * carries an intake service and the row is an intake job. A
+   * notification failure (for example an unregistered finding code)
+   * is swallowed: the job already settled through the scheduler, and
+   * failing the worker loop over a secondary report would lose the
+   * settled outcome the caller still has to record (audit M1).
+   *
+   * @param job - The job row the scheduler just failed for good.
+   * @param failureFinding - The finding that failed the job.
+   */
+  async #reportIntakeFailure(job: JobRow, failureFinding: Finding): Promise<void> {
+    if (this.#intake === undefined) {
+      return;
+    }
+    const intakeJob = intakeJobFromRow(job);
+    if (intakeJob === undefined) {
+      return;
+    }
+    try {
+      await this.#intake.jobFailed(intakeJob, { outcome: 'failed', finding: failureFinding });
+    } catch {
+      // Intake reporting is secondary to the settled job outcome.
+    }
   }
 
   /**
