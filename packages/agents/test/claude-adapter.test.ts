@@ -136,10 +136,7 @@ describe('claude adapter (P12.02)', () => {
     await mkdir(join(homeDir, '.claude-work'), { recursive: true });
     const { runner, calls } = fakeRunner(() => ({ stdout: RECORDED_RUN }));
     const adapter = createClaudeAdapter({ runner, homeDir, stateDir });
-    await adapter.run(
-      captionJob(sandboxDir, { account: 'work' }),
-      new AbortController().signal,
-    );
+    await adapter.run(captionJob(sandboxDir, { account: 'work' }), new AbortController().signal);
     expect(calls[0]?.env.CLAUDE_CONFIG_DIR).toBe(join(homeDir, '.claude-work'));
   });
 
@@ -155,10 +152,7 @@ describe('claude adapter (P12.02)', () => {
     ].join('\n');
     const { runner } = fakeRunner(() => ({ stdout: errorRun }));
     const adapter = createClaudeAdapter({ runner, homeDir, stateDir });
-    const result = await adapter.run(
-      captionJob(sandboxDir),
-      new AbortController().signal,
-    );
+    const result = await adapter.run(captionJob(sandboxDir), new AbortController().signal);
     expect(result.outcome).toBe('failed');
     expect(result.summary).toContain('reported an error');
     expect(result.summary).not.toContain('SECRETVALUE');

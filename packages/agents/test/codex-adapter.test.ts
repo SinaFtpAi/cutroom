@@ -75,7 +75,11 @@ async function writeRollout(
     }),
     ...extraTailLines,
   ];
-  await writeFile(join(dayDir, 'rollout-2029-12-31T01-00-00-recorded.jsonl'), `${lines.join('\n')}\n`, 'utf8');
+  await writeFile(
+    join(dayDir, 'rollout-2029-12-31T01-00-00-recorded.jsonl'),
+    `${lines.join('\n')}\n`,
+    'utf8',
+  );
 }
 
 describe('codex adapter (P12.02)', () => {
@@ -139,10 +143,7 @@ describe('codex adapter (P12.02)', () => {
     await mkdir(join(homeDir, '.codex-work'), { recursive: true });
     const { runner, calls } = fakeRunner(() => ({ stdout: RECORDED_RUN }));
     const adapter = createCodexAdapter({ runner, homeDir });
-    await adapter.run(
-      captionJob(sandboxDir, { account: 'work' }),
-      new AbortController().signal,
-    );
+    await adapter.run(captionJob(sandboxDir, { account: 'work' }), new AbortController().signal);
     expect(calls[0]?.env.CODEX_HOME).toBe(join(homeDir, '.codex-work'));
   });
 
@@ -153,10 +154,7 @@ describe('codex adapter (P12.02)', () => {
       return { stdout: RECORDED_RUN };
     });
     const adapter = createCodexAdapter({ runner, homeDir });
-    const result = await adapter.run(
-      captionJob(sandboxDir),
-      new AbortController().signal,
-    );
+    const result = await adapter.run(captionJob(sandboxDir), new AbortController().signal);
     expect(result.outcome).toBe('changed');
     expect(result.changedFiles).toEqual(['edit.yaml']);
   });
@@ -166,10 +164,7 @@ describe('codex adapter (P12.02)', () => {
       stdout: JSON.stringify({ type: 'error', message: 'usage limit reached for sk-SECRET' }),
     }));
     const adapter = createCodexAdapter({ runner, homeDir });
-    const result = await adapter.run(
-      captionJob(sandboxDir),
-      new AbortController().signal,
-    );
+    const result = await adapter.run(captionJob(sandboxDir), new AbortController().signal);
     expect(result.outcome).toBe('failed');
     expect(result.summary).toContain('without a readable final message');
     expect(result.summary).not.toContain('SECRET');
@@ -225,7 +220,10 @@ describe('codex adapter (P12.02)', () => {
         type: 'event_msg',
         payload: {
           type: 'error',
-          error: { message: 'You have hit your usage limit.', codex_error_info: 'usage_limit_exceeded' },
+          error: {
+            message: 'You have hit your usage limit.',
+            codex_error_info: 'usage_limit_exceeded',
+          },
         },
       }),
     ]);

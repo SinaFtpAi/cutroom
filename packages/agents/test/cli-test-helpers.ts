@@ -48,10 +48,7 @@ export async function removeDir(dir: string): Promise<void> {
  * @param overrides - Job fields a test changes (model, account, limits).
  * @returns A minimal station job ready for any adapter.
  */
-export function captionJob(
-  sandboxDir: string,
-  overrides: Partial<AgentJob> = {},
-): AgentJob {
+export function captionJob(sandboxDir: string, overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'job-1',
     role: 'station',

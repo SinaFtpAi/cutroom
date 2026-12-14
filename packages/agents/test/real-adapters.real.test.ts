@@ -9,6 +9,7 @@ import {
   captionJob,
   makeCaptionSandbox,
   NEW_CAPTION_WORDING,
+  OLD_CAPTION_WORDING,
   readSandboxFile,
   removeDir,
 } from './cli-test-helpers.js';
@@ -52,15 +53,25 @@ describe('real CLI adapters (@real, P12.02)', () => {
   async function smokeEdit(adapter: AgentAdapter, model: string): Promise<void> {
     const available = await adapter.available();
     expect(available.ok, available.reason ?? `${adapter.name} unavailable`).toBe(true);
-    const result = await adapter.run(
-      captionJob(sandboxDir, { model, account: 'main', maxSeconds: 300 }),
-      new AbortController().signal,
-    );
+    // The note names the exact replacement wording: without it the agent
+    // is free to pick any better wording and the smoke could not assert.
+    const job = captionJob(sandboxDir, { model, account: 'main', maxSeconds: 300 });
+    job.bundle.notes = [
+      {
+        id: 'note-1',
+        stationId: 'captions',
+        authorId: 'person-1',
+        scope: 'caption',
+        ref: 'L01',
+        text: `In edit.yaml, replace the L01 caption wording "${OLD_CAPTION_WORDING}" with "${NEW_CAPTION_WORDING}".`,
+        resolvedByVersionId: null,
+        createdAt: '2026-12-14T00:00:00+03:30',
+      },
+    ];
+    const result = await adapter.run(job, new AbortController().signal);
     expect(result.outcome, result.summary).toBe('changed');
     expect(result.changedFiles).toContain('edit.yaml');
-    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toContain(
-      NEW_CAPTION_WORDING,
-    );
+    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toContain(NEW_CAPTION_WORDING);
   }
 
   const opencodeModel = smokeModel('opencode');

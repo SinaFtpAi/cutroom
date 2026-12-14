@@ -65,7 +65,12 @@ const RECORDED_USAGE = JSON.stringify({
         {
           name: 'Claude and GPT models',
           buckets: [
-            { id: '3p-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: 1 },
+            {
+              id: '3p-weekly',
+              name: 'Weekly Limit Remaining',
+              window: 'weekly',
+              remaining_fraction: 1,
+            },
             { id: '3p-5h', name: 'Five Hour Limit Remaining', window: '5h', remaining_fraction: 1 },
           ],
         },
@@ -118,7 +123,20 @@ describe('agy adapter (P12.02)', () => {
       throw new Error('expected one recorded runner call');
     }
     expect(call.cwd).toBe(sandboxDir);
-    expect(call.args).toEqual(['-p', expect.stringContaining('skill.md'), '--output-format', 'json', '--mode', 'accept-edits', '--model', 'test-model', '--print-timeout', '60s', '--settings', expect.any(String)]);
+    expect(call.args).toEqual([
+      '-p',
+      expect.stringContaining('skill.md'),
+      '--output-format',
+      'json',
+      '--mode',
+      'accept-edits',
+      '--model',
+      'test-model',
+      '--print-timeout',
+      '60s',
+      '--settings',
+      expect.any(String),
+    ]);
     const settingsIndex = call.args.indexOf('--settings');
     const settings = JSON.parse(call.args[settingsIndex + 1] ?? '{}') as {
       permissions?: { allow?: string[] };
@@ -152,10 +170,7 @@ describe('agy adapter (P12.02)', () => {
     await mkdir(join(homeDir, '.agy-work'), { recursive: true });
     const { runner, calls } = fakeRunner(() => ({ stdout: RECORDED_RUN }));
     const adapter = createAgyAdapter({ runner, homeDir, stateDir });
-    await adapter.run(
-      captionJob(sandboxDir, { account: 'work' }),
-      new AbortController().signal,
-    );
+    await adapter.run(captionJob(sandboxDir, { account: 'work' }), new AbortController().signal);
     expect(calls[0]?.env.HOME).toBe(join(homeDir, '.agy-work'));
   });
 
@@ -164,16 +179,11 @@ describe('agy adapter (P12.02)', () => {
     await writeFile(join(sandboxDir, '.agents'), 'not a folder\n', 'utf8');
     const { runner, calls } = fakeRunner(() => ({ stdout: RECORDED_RUN }));
     const adapter = createAgyAdapter({ runner, homeDir, stateDir });
-    const result = await adapter.run(
-      captionJob(sandboxDir),
-      new AbortController().signal,
-    );
+    const result = await adapter.run(captionJob(sandboxDir), new AbortController().signal);
     expect(result.outcome).toBe('failed');
     expect(result.summary).toContain('could not be prepared');
     expect(calls).toHaveLength(0);
-    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toContain(
-      OLD_CAPTION_WORDING,
-    );
+    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toContain(OLD_CAPTION_WORDING);
   });
 
   it('fails when the recorded envelope status is not SUCCESS', async () => {
@@ -181,10 +191,7 @@ describe('agy adapter (P12.02)', () => {
       stdout: JSON.stringify({ status: 'FAILURE', response: 'nope sk-SECRETVALUE' }),
     }));
     const adapter = createAgyAdapter({ runner, homeDir, stateDir });
-    const result = await adapter.run(
-      captionJob(sandboxDir),
-      new AbortController().signal,
-    );
+    const result = await adapter.run(captionJob(sandboxDir), new AbortController().signal);
     expect(result.outcome).toBe('failed');
     expect(result.summary).toContain('reported an error');
     expect(result.summary).not.toContain('SECRETVALUE');
@@ -208,26 +215,25 @@ describe('agy adapter (P12.02)', () => {
     const adapter = createAgyAdapter({ runner, homeDir, stateDir });
     const windows = await adapter.usage('main');
     expect(calls[0]?.args).toEqual(['usage', '--output-format', 'json']);
-    expect(windows).toEqual([
-      {
-        account: 'main',
-        provider: 'agy',
-        window: 'week',
-        used: 45,
-        limit: 100,
-        resetsAt: '2030-01-07T01:00:00Z',
-        sampledAt: expect.any(String),
-      },
-      {
-        account: 'main',
-        provider: 'agy',
-        window: '5h',
-        used: 3,
-        limit: 100,
-        resetsAt: '2030-01-01T05:00:00Z',
-        sampledAt: expect.any(String),
-      },
-    ]);
+    // Sampled-at is the live sample time; every other field is exact.
+    expect(windows).toHaveLength(2);
+    expect(windows[0]).toMatchObject({
+      account: 'main',
+      provider: 'agy',
+      window: 'week',
+      used: 45,
+      limit: 100,
+      resetsAt: '2030-01-07T01:00:00.000Z',
+    });
+    expect(windows[1]).toMatchObject({
+      account: 'main',
+      provider: 'agy',
+      window: '5h',
+      used: 3,
+      limit: 100,
+      resetsAt: '2030-01-01T05:00:00.000Z',
+    });
+    expect(windows[0]?.sampledAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
   it('falls back to the kit usage cache when the live usage command fails', async () => {

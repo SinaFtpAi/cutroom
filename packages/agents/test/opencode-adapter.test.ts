@@ -134,15 +134,10 @@ describe('opencode adapter (P12.02)', () => {
   it('reports no-change when the recorded run edits nothing', async () => {
     const { runner } = fakeRunner(() => ({ stdout: RECORDED_RUN }));
     const adapter = createOpencodeAdapter({ runner });
-    const result = await adapter.run(
-      captionJob(sandboxDir),
-      new AbortController().signal,
-    );
+    const result = await adapter.run(captionJob(sandboxDir), new AbortController().signal);
     expect(result.outcome).toBe('no-change');
     expect(result.changedFiles).toEqual([]);
-    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toContain(
-      OLD_CAPTION_WORDING,
-    );
+    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toContain(OLD_CAPTION_WORDING);
   });
 
   it('fails without echoing stderr when the CLI exits nonzero, even if files changed', async () => {
@@ -151,10 +146,7 @@ describe('opencode adapter (P12.02)', () => {
       return { exitCode: 2, stdout: '', stderr: 'boom with key sk-SECRETVALUE123' };
     });
     const adapter = createOpencodeAdapter({ runner });
-    const result = await adapter.run(
-      captionJob(sandboxDir),
-      new AbortController().signal,
-    );
+    const result = await adapter.run(captionJob(sandboxDir), new AbortController().signal);
     expect(result.outcome).toBe('failed');
     expect(result.changedFiles).toEqual([]);
     expect(result.summary).toContain('exited with code 2');
@@ -164,10 +156,7 @@ describe('opencode adapter (P12.02)', () => {
   it('fails when the CLI output has no readable final message', async () => {
     const { runner } = fakeRunner(() => ({ stdout: 'plain text, not events\n' }));
     const adapter = createOpencodeAdapter({ runner });
-    const result = await adapter.run(
-      captionJob(sandboxDir),
-      new AbortController().signal,
-    );
+    const result = await adapter.run(captionJob(sandboxDir), new AbortController().signal);
     expect(result.outcome).toBe('failed');
     expect(result.summary).toContain('without a readable final message');
   });
@@ -180,10 +169,7 @@ describe('opencode adapter (P12.02)', () => {
       spawnError: 'ENOENT',
     }));
     const adapter = createOpencodeAdapter({ runner });
-    const result = await adapter.run(
-      captionJob(sandboxDir),
-      new AbortController().signal,
-    );
+    const result = await adapter.run(captionJob(sandboxDir), new AbortController().signal);
     expect(result.outcome).toBe('failed');
     expect(result.summary).toContain('could not start');
     expect(result.summary).toContain('ENOENT');
@@ -198,9 +184,7 @@ describe('opencode adapter (P12.02)', () => {
     expect(result.outcome).toBe('failed');
     expect(result.summary).toContain('Aborted');
     expect(calls).toHaveLength(0);
-    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toContain(
-      OLD_CAPTION_WORDING,
-    );
+    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toContain(OLD_CAPTION_WORDING);
   });
 
   it('is available only when auth list shows a stored credential', async () => {
