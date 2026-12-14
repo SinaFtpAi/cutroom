@@ -841,7 +841,11 @@ export function planTightenedReel(input: TightenPlanInput): TightenPlan {
           last.outFrame - last.inFrame,
           last.outEndFrame - last.outStartFrame,
         );
-      return Math.max(mapped, last.speechOutEndFrame);
+      // Clamp to the last piece end as the before-first branch clamps
+      // to its speech start and the between-pieces branch clamps on
+      // both sides: a fallback word over the trailing silence must
+      // never extrapolate past the segment (and total) output end.
+      return Math.min(last.outEndFrame, Math.max(mapped, last.speechOutEndFrame));
     }
     return first.speechOutStartFrame;
   };

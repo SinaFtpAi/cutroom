@@ -382,6 +382,22 @@ describe('tighten planner (task P4.04)', () => {
     expect(thrownCode(() => planTightenedReel(silentSecond))).toBe('CR-E3003');
     expect(planTightenedReel(silent).words).toHaveLength(3);
   });
+
+  it('clamps a fallback word after the last speech to the total duration', () => {
+    // A fallback word over the trailing silence of the final segment
+    // (no measured speech inside it) maps through the last piece:
+    // its end must never extrapolate past the last piece end, or a
+    // caption would be timed after the tightened voice track ends.
+    const input = threeSegmentInput();
+    input.words = [...input.words, plannerWord('ghost', 28.0, 29.0)];
+    const plan = planTightenedReel(input);
+    const ghost = plan.words.find((word) => word.text === 'ghost');
+    expect(ghost?.seg).toBe('L03');
+    expect(ghost?.endSeconds).toBeLessThanOrEqual(plan.totalSeconds);
+    for (const word of plan.words) {
+      expect(word.endSeconds).toBeLessThanOrEqual(plan.totalSeconds);
+    }
+  });
 });
 
 describe('tighten burst check (CR-W3302)', () => {
@@ -464,6 +480,173 @@ describe('tighten ffmpeg argument builders', () => {
   });
 });
 
+/** One audio piece of a synthetic assembled reel, as a lavfi source. */
+interface SyntheticPiece {
+  /** lavfi source or filter chain for the piece. */
+  source: string;
+  /** Piece length in seconds. */
+  seconds: number;
+}
+
+/** One planned segment span of a synthetic reel, in reel frames. */
+interface SyntheticSegmentSpec {
+  /** Segment id written into the measured timeline. */
+  id: string;
+  /** First reel frame of the segment. */
+  inFrame: number;
+  /** End reel frame (exclusive) of the segment. */
+  outFrame: number;
+}
+
+/** One source word of a synthetic reel, in source seconds. */
+interface SyntheticWordSpec {
+  /** Word text. */
+  text: string;
+  /** Word start in source seconds. */
+  start: number;
+  /** Word end in source seconds. */
+  end: number;
+}
+
+/** Paths of the synthetic reel fixture written by {@link buildSyntheticReel}. */
+interface SyntheticReel {
+  /** Assembled reel video path. */
+  reelPath: string;
+  /** Measured timeline JSON path. */
+  timelinePath: string;
+  /** Words JSON path. */
+  wordsPath: string;
+}
+
+/**
+ * Builds one synthetic assembled reel: the given lavfi pieces joined
+ * under a testsrc picture, a measured timeline tiling the given
+ * spans, and a words document. Shared by the executor cases so the
+ * marker and blueprint wiring and the burst warning all run against
+ * a really measured reel instead of planner-shaped inputs.
+ *
+ * @param dir - Scratch folder for the generated pieces and documents.
+ * @param pieces - Audio pieces in reel order; lengths tile the reel.
+ * @param segments - Measured segment spans tiling the reel frames.
+ * @param words - Source words for the words document.
+ * @returns The reel, timeline and words paths.
+ */
+function buildSyntheticReel(
+  dir: string,
+  pieces: SyntheticPiece[],
+  segments: SyntheticSegmentSpec[],
+  words: SyntheticWordSpec[],
+): SyntheticReel {
+  const piecePaths: string[] = [];
+  for (const [index, piece] of pieces.entries()) {
+    const piecePath = join(dir, `tone-${String(index)}.wav`);
+    const made = spawnSync(
+      'ffmpeg',
+      [
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        piece.source,
+        '-t',
+        String(piece.seconds),
+        '-c:a',
+        'pcm_s16le',
+        piecePath,
+      ],
+      { encoding: 'utf8', timeout: 120_000 },
+    );
+    expect(made.status, `piece generation failed: ${made.stderr}`).toBe(0);
+    piecePaths.push(piecePath);
+  }
+  const listPath = join(dir, 'audio-list.txt');
+  writeFileSync(listPath, `${piecePaths.map((path) => `file '${path}'`).join('\n')}\n`, 'utf8');
+  const voicePath = join(dir, 'assembled-voice.wav');
+  const joined = spawnSync(
+    'ffmpeg',
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'concat',
+      '-safe',
+      '0',
+      '-i',
+      listPath,
+      '-c:a',
+      'pcm_s16le',
+      voicePath,
+    ],
+    { encoding: 'utf8', timeout: 120_000 },
+  );
+  expect(joined.status, `audio join failed: ${joined.stderr}`).toBe(0);
+  const durationSeconds = pieces.reduce((total, piece) => total + piece.seconds, 0);
+  const reelPath = join(dir, 'reel.mp4');
+  const muxed = spawnSync(
+    'ffmpeg',
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      `testsrc=size=320x240:rate=30:duration=${String(durationSeconds)}`,
+      '-i',
+      voicePath,
+      '-map',
+      '0:v',
+      '-map',
+      '1:a',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      reelPath,
+    ],
+    { encoding: 'utf8', timeout: 120_000 },
+  );
+  expect(muxed.status, `reel mux failed: ${muxed.stderr}`).toBe(0);
+
+  const planned = (spec: SyntheticSegmentSpec): PlannedSegment => ({
+    id: spec.id,
+    source: 'A',
+    sourcePath: reelPath,
+    inFrame: spec.inFrame,
+    outFrame: spec.outFrame,
+    inSeconds: spec.inFrame / 30,
+    outSeconds: spec.outFrame / 30,
+    inPinned: false,
+    outPinned: false,
+    firstOnsetSeconds: spec.inFrame / 30,
+    lastOffsetSeconds: spec.outFrame / 30,
+    windowStartFrame: spec.inFrame,
+    windowEndFrame: spec.outFrame,
+    skipBeforeFrames: 0,
+    skipAfterFrames: 0,
+  });
+  const timelinePath = join(dir, 'measured-timeline.json');
+  writeFileSync(
+    timelinePath,
+    `${JSON.stringify(buildCutTimeline(segments.map(planned), { num: 30, den: 1 }))}\n`,
+    'utf8',
+  );
+  const wordsPath = join(dir, 'words.json');
+  writeFileSync(wordsPath, `${JSON.stringify({ words })}\n`, 'utf8');
+  return { reelPath, timelinePath, wordsPath };
+}
+
 describe('tighten node (task P4.04)', () => {
   it('declares the voice, words and timeline outputs at the planned 512 MB', () => {
     expect(tightenNode.kind).toBe('tighten');
@@ -495,135 +678,48 @@ describe('tighten node (task P4.04)', () => {
     // Assembled reel audio: silence, tone, silence, tone, a long
     // silence, tone, silence (4.0 s at 30 fps = 120 frames), muxed
     // under a small testsrc picture like the cut-reel fixtures.
-    const piecePaths: string[] = [];
-    const pieces: { source: string; seconds: number }[] = [
-      { source: 'anullsrc=channel_layout=mono:sample_rate=48000', seconds: 0.5 },
-      { source: 'sine=frequency=440:sample_rate=48000', seconds: 0.4 },
-      { source: 'anullsrc=channel_layout=mono:sample_rate=48000', seconds: 0.4 },
-      { source: 'sine=frequency=440:sample_rate=48000', seconds: 0.4 },
-      { source: 'anullsrc=channel_layout=mono:sample_rate=48000', seconds: 0.9 },
-      { source: 'sine=frequency=440:sample_rate=48000', seconds: 0.5 },
-      { source: 'anullsrc=channel_layout=mono:sample_rate=48000', seconds: 0.9 },
-    ];
-    for (const [index, piece] of pieces.entries()) {
-      const piecePath = join(dir, `tone-${String(index)}.wav`);
-      const made = spawnSync(
-        'ffmpeg',
-        [
-          '-nostdin',
-          '-hide_banner',
-          '-loglevel',
-          'error',
-          '-y',
-          '-f',
-          'lavfi',
-          '-i',
-          piece.source,
-          '-t',
-          String(piece.seconds),
-          '-c:a',
-          'pcm_s16le',
-          piecePath,
-        ],
-        { encoding: 'utf8', timeout: 120_000 },
-      );
-      expect(made.status, `piece generation failed: ${made.stderr}`).toBe(0);
-      piecePaths.push(piecePath);
-    }
-    const listPath = join(dir, 'audio-list.txt');
-    writeFileSync(listPath, `${piecePaths.map((path) => `file '${path}'`).join('\n')}\n`, 'utf8');
-    const voicePath = join(dir, 'assembled-voice.wav');
-    const joined = spawnSync(
-      'ffmpeg',
+    const { reelPath, timelinePath, wordsPath } = buildSyntheticReel(
+      dir,
       [
-        '-nostdin',
-        '-hide_banner',
-        '-loglevel',
-        'error',
-        '-y',
-        '-f',
-        'concat',
-        '-safe',
-        '0',
-        '-i',
-        listPath,
-        '-c:a',
-        'pcm_s16le',
-        voicePath,
+        { source: 'anullsrc=channel_layout=mono:sample_rate=48000', seconds: 0.5 },
+        { source: 'sine=frequency=440:sample_rate=48000', seconds: 0.4 },
+        { source: 'anullsrc=channel_layout=mono:sample_rate=48000', seconds: 0.4 },
+        { source: 'sine=frequency=440:sample_rate=48000', seconds: 0.4 },
+        { source: 'anullsrc=channel_layout=mono:sample_rate=48000', seconds: 0.9 },
+        { source: 'sine=frequency=440:sample_rate=48000', seconds: 0.5 },
+        { source: 'anullsrc=channel_layout=mono:sample_rate=48000', seconds: 0.9 },
       ],
-      { encoding: 'utf8', timeout: 120_000 },
-    );
-    expect(joined.status, `audio join failed: ${joined.stderr}`).toBe(0);
-    const reelPath = join(dir, 'reel.mp4');
-    const muxed = spawnSync(
-      'ffmpeg',
       [
-        '-nostdin',
-        '-hide_banner',
-        '-loglevel',
-        'error',
-        '-y',
-        '-f',
-        'lavfi',
-        '-i',
-        'testsrc=size=320x240:rate=30:duration=4',
-        '-i',
-        voicePath,
-        '-map',
-        '0:v',
-        '-map',
-        '1:a',
-        '-c:v',
-        'libx264',
-        '-pix_fmt',
-        'yuv420p',
-        '-c:a',
-        'aac',
-        reelPath,
+        { id: 'L01', inFrame: 0, outFrame: 75 },
+        { id: 'L02', inFrame: 75, outFrame: 120 },
       ],
-      { encoding: 'utf8', timeout: 120_000 },
+      [
+        { text: 'one', start: 0.55, end: 0.85 },
+        { text: 'two', start: 1.35, end: 1.65 },
+        { text: 'three', start: 2.65, end: 3.05 },
+      ],
     );
-    expect(muxed.status, `reel mux failed: ${muxed.stderr}`).toBe(0);
 
-    const planned = (id: string, inFrame: number, outFrame: number): PlannedSegment => ({
-      id,
-      source: 'A',
-      sourcePath: reelPath,
-      inFrame,
-      outFrame,
-      inSeconds: inFrame / 30,
-      outSeconds: outFrame / 30,
-      inPinned: false,
-      outPinned: false,
-      firstOnsetSeconds: inFrame / 30,
-      lastOffsetSeconds: outFrame / 30,
-      windowStartFrame: inFrame,
-      windowEndFrame: outFrame,
-      skipBeforeFrames: 0,
-      skipAfterFrames: 0,
-    });
-    const timelinePath = join(dir, 'measured-timeline.json');
-    writeFileSync(
-      timelinePath,
-      `${JSON.stringify(buildCutTimeline([planned('L01', 0, 75), planned('L02', 75, 120)], { num: 30, den: 1 }))}\n`,
-      'utf8',
-    );
-    const wordsPath = join(dir, 'words.json');
-    writeFileSync(
-      wordsPath,
-      `${JSON.stringify({
-        words: [
-          { text: 'one', start: 0.55, end: 0.85 },
-          { text: 'two', start: 1.35, end: 1.65 },
-          { text: 'three', start: 2.65, end: 3.05 },
-        ],
-      })}\n`,
-      'utf8',
-    );
+    // The marker at 2.6 s sits inside L02's source span (2.5 to
+    // 4.0 s) and the blueprint declares L02 a sped-up setup with
+    // two shots: both must reach the planner through the executor,
+    // with no explicit chapterBreakBefore to fall back on.
     const params = TightenParamsSchema.parse({
       rate: { num: 30, den: 1 },
       gapFrames: { minFrames: 4, maxFrames: 5 },
       chapterGapFrames: { minFrames: 9, maxFrames: 12 },
+      markers: [{ name: 'Chapter 2', atSeconds: 2.6 }],
+      segments: [
+        {
+          id: 'L02',
+          setup: true,
+          atempo: 1.25,
+          shots: [
+            { startFrame: 75, layout: 'S', zoom: 1 },
+            { startFrame: 90, layout: 'S', zoom: 1.08 },
+          ],
+        },
+      ],
     });
     const { ctx } = makeContext(params, {
       video: fileAsset(reelPath, 'video'),
@@ -645,16 +741,83 @@ describe('tighten node (task P4.04)', () => {
     };
     expect(wordsOut.words.map((word) => word.text)).toEqual(['one', 'two', 'three']);
     expect(wordsOut.words.map((word) => word.seg)).toEqual(['L01', 'L01', 'L02']);
-    // Timeline rows carry f0/f1/src_in and preset-range gaps.
+    // Timeline rows carry f0/f1/src_in and preset-range gaps. The
+    // marker inside L02's source span opens a chapter, so the gap
+    // after L01 is the chapter minimum, not the act minimum.
     const timelineOut = JSON.parse(readFileSync(result.timeline.path, 'utf8')) as {
       frames: number;
-      segments: { id: string; f0: number; f1: number; src_in: number; gap: number | null }[];
+      segments: {
+        id: string;
+        f0: number;
+        f1: number;
+        src_in: number;
+        gap: number | null;
+        gap_kind: 'act' | 'chapter' | null;
+        atempo: number;
+        setup: boolean;
+        shots: { f0: number; f1: number; layout: string | null; zoom: number | null }[];
+      }[];
     };
     expect(timelineOut.segments.map((segment) => segment.id)).toEqual(['L01', 'L02']);
     expect(timelineOut.segments[0]?.f0).toBe(0);
-    expect(timelineOut.segments[0]?.gap).toBe(4);
+    expect(timelineOut.segments[0]?.gap).toBe(9);
+    expect(timelineOut.segments[0]?.gap_kind).toBe('chapter');
+    expect(timelineOut.segments[1]?.gap).toBeNull();
+    expect(timelineOut.segments[1]?.gap_kind).toBeNull();
     expect(timelineOut.segments[1]?.f1).toBe(timelineOut.frames);
     expect(timelineOut.segments[0]?.src_in).toBe(0);
     expect(timelineOut.segments[1]?.src_in).toBe(2.5);
+    // The blueprint reaches the timeline: L02 runs at its declared
+    // tempo as a setup segment, and its two shots map onto the
+    // segment span inside the tightened output.
+    expect(timelineOut.segments[0]?.atempo).toBe(1);
+    expect(timelineOut.segments[0]?.setup).toBe(false);
+    expect(timelineOut.segments[1]?.atempo).toBe(1.25);
+    expect(timelineOut.segments[1]?.setup).toBe(true);
+    const mappedShots = timelineOut.segments[1]?.shots ?? [];
+    expect(mappedShots).toHaveLength(2);
+    expect(mappedShots[0]?.f0).toBe(timelineOut.segments[1]?.f0);
+    expect(mappedShots[0]?.layout).toBe('S');
+    expect(mappedShots[0]?.zoom).toBe(1);
+    expect(mappedShots[1]?.f0).toBeGreaterThan(mappedShots[0]?.f0 ?? 0);
+    expect(mappedShots[1]?.f1).toBe(timelineOut.segments[1]?.f1);
+    expect(mappedShots[1]?.layout).toBe('S');
+    expect(mappedShots[1]?.zoom).toBe(1.08);
+  }, 180_000);
+
+  it('warns CR-W3302 through the executor when a cut inside a word has an unclaimed burst', async () => {
+    const dir = scratchDir();
+    // Silence, a quiet burst below the silence-detection line, then
+    // the loud tone: the burst sits inside measured silence (so no
+    // speech span claims it) yet above the level floor, and the
+    // first piece's in-cut lands inside the ASR word around it.
+    const { reelPath, timelinePath, wordsPath } = buildSyntheticReel(
+      dir,
+      [
+        { source: 'anullsrc=channel_layout=mono:sample_rate=48000', seconds: 0.5 },
+        { source: 'sine=frequency=440:sample_rate=48000,volume=0.01', seconds: 0.1 },
+        { source: 'sine=frequency=440:sample_rate=48000', seconds: 0.5 },
+        { source: 'anullsrc=channel_layout=mono:sample_rate=48000', seconds: 0.9 },
+      ],
+      [{ id: 'L01', inFrame: 0, outFrame: 60 }],
+      [{ text: 'burstword', start: 0.45, end: 0.95 }],
+    );
+    const params = TightenParamsSchema.parse({ rate: { num: 30, den: 1 } });
+    const { ctx, findings } = makeContext(params, {
+      video: fileAsset(reelPath, 'video'),
+      timeline: fileAsset(timelinePath, 'timeline'),
+      words: fileAsset(wordsPath, 'words'),
+    });
+    const result = await createTightenNode().execute(ctx);
+    // Tightening still proceeds; the burst is a warning, not a refusal.
+    expect(existsSync(result.voice.path)).toBe(true);
+    const bursts = findings.filter((findingItem) => findingItem.code === 'CR-W3302');
+    expect(bursts).toHaveLength(1);
+    expect(bursts[0]?.data).toMatchObject({
+      segment: 'L01',
+      side: 'in',
+      wordText: 'burstword',
+      reason: 'unclaimed-burst',
+    });
   }, 180_000);
 });
