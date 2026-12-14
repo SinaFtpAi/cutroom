@@ -20,7 +20,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 // `@cutroom/render` declares no workspace dependencies, so the corpus
 // YAML parser and the DOM helpers are reached through `@cutroom/text`
 // by relative path, exactly as `story-captions.test.ts` does.
-import { captionLineToHtml } from '../../text/src/index.js';
+import { captionLineToHtml, captionLinesToHtml } from '../../text/src/index.js';
 import { parse as parseYaml } from '../../text/node_modules/yaml/dist/index.js';
 
 /**
@@ -41,7 +41,12 @@ import { parse as parseYaml } from '../../text/node_modules/yaml/dist/index.js';
  * capture instant) and compared at PSNR at least 45 dB
  * (`plan/testing.md` section 3, browser path). Regenerate the goldens
  * with `CUTROOM_UPDATE_GOLDEN=1` on the test command, and say why in
- * the ledger.
+ * the ledger. One mounted still per style additionally captures the
+ * shipped block unmodified through a host mount whose
+ * `data-variable-values` carries `captionLinesToHtml` output plus
+ * `words_json`, at an instant past the authored 2 second preview
+ * duration, so the production mount path (not only the spliced batch
+ * clips) is pinned by a golden.
  */
 
 /**
@@ -100,6 +105,21 @@ const MIN_GOLDEN_PSNR_DB = 45;
  * Golden still ceiling from `plan/testing.md` section 3.
  */
 const MAX_GOLDEN_BYTES = 200_000;
+
+/**
+ * Host duration of the mounted-lines still, in seconds: past the
+ * authored 2 second preview duration of every style block, while every
+ * mounted word timing still falls inside the host window.
+ */
+const MOUNTED_DURATION_SECONDS = 4.5;
+
+/**
+ * Capture instant of the mounted still, in seconds: past the authored
+ * 2 seconds and inside the `Docker` word with its Persian suffix (one
+ * logical word split across bidi runs), whose fragments must carry
+ * that word's timing together.
+ */
+const MOUNTED_CAPTURE_SECONDS = 2.5;
 
 /**
  * The one upstream lint warning a static caption block cannot avoid
@@ -438,6 +458,96 @@ function captureStyleStills(
 }
 
 /**
+ * Captures one still per style through the production mount path: a
+ * copy of the shipped block, byte for byte (no marker splice and no
+ * authored-duration patch), mounted by a host page whose clip runs
+ * past the authored 2 second preview duration and whose native
+ * `data-variable-values` carries `captionLinesToHtml` output as
+ * `lines_html` plus `words_json`, exactly as the composition
+ * generator mounts a cue. The capture instant sits past 2 seconds
+ * inside the Latin word with a Persian suffix, so deleting the
+ * `lines_html` mount renders the demo line instead, an authored clip
+ * window on the lines container renders nothing, and splitting the
+ * suffixed word into two timed fragments styles it with the wrong
+ * word's timing: each regression mismatches the golden.
+ *
+ * @param slug - Style slug.
+ * @param compositionId - Composition id declared by the block.
+ * @param scratchRoot - Scratch folder to build the project in.
+ * @returns The rendered still path.
+ * @throws When the font is missing or HyperFrames fails to capture.
+ */
+function captureMountedStill(slug: string, compositionId: string, scratchRoot: string): string {
+  const blockDir = blockDirOf(slug);
+  const fontFile = join(blockDir, 'assets', 'fonts', 'Vazirmatn-ExtraBold.ttf');
+  if (!existsSync(fontFile)) {
+    throw new Error(
+      `Vazirmatn-ExtraBold.ttf is missing from blocks/captions/${slug}/assets/fonts; ` +
+        'restore the pinned file from scripts/fonts.json before making caption goldens.',
+    );
+  }
+  const tatweelWord = 'Docker\u0640ه';
+  const linesHtml = captionLinesToHtml([
+    { text: 'سلام دنیا' },
+    { text: `من ${tatweelWord} را دارم`, highlights: [{ text: tatweelWord, tone: 'blue' }] },
+  ]);
+  const words = [
+    { text: 'سلام', start: 0, end: 0.7 },
+    { text: 'دنیا', start: 0.7, end: 1.4 },
+    { text: 'من', start: 1.4, end: 2.1 },
+    { text: tatweelWord, start: 2.1, end: 2.8 },
+    { text: 'را', start: 2.8, end: 3.5 },
+    { text: 'دارم', start: 3.5, end: 4.2 },
+  ];
+  const variableValues = JSON.stringify({
+    lines_html: linesHtml,
+    words_json: JSON.stringify(words),
+  }).replaceAll("'", '&#39;');
+
+  const projectDir = join(scratchRoot, `${slug}-mounted-project`);
+  const projectBlockDir = join(projectDir, 'blocks', 'captions', slug);
+  mkdirSync(projectBlockDir, { recursive: true });
+  symlinkSync(join(blockDir, 'assets'), join(projectBlockDir, 'assets'), 'dir');
+  copyFileSync(join(blockDir, 'index.html'), join(projectBlockDir, 'index.html'));
+  copyFileSync(join(blockDir, 'style.css'), join(projectBlockDir, 'style.css'));
+  const rootHtml =
+    '<!doctype html>\n<html lang="fa">\n<head><meta charset="UTF-8" /></head>\n<body>\n' +
+    `<div id="mount-root" data-composition-id="mount-root" data-start="0" data-duration="${String(MOUNTED_DURATION_SECONDS)}" data-width="1080" data-height="1920" data-no-timeline>\n` +
+    `<div id="captions-host" class="clip" data-start="0" data-duration="${String(MOUNTED_DURATION_SECONDS)}" data-track-index="0" ` +
+    `data-composition-id="${compositionId}" data-composition-src="blocks/captions/${slug}/index.html" ` +
+    `data-variable-values='${variableValues}'></div>\n` +
+    '</div>\n</body>\n</html>\n';
+  writeFileSync(join(projectDir, 'index.html'), rootHtml);
+
+  const outDir = join(scratchRoot, `${slug}-mounted-stills`);
+  const run = runHyperframes(
+    [
+      'snapshot',
+      projectDir,
+      '--at',
+      String(MOUNTED_CAPTURE_SECONDS),
+      '--no-end',
+      '--keep',
+      '-o',
+      outDir,
+      '--no-browser-gpu',
+      '--json',
+    ],
+    600_000,
+  );
+  if (run.status !== 0) {
+    throw new Error(
+      `hyperframes mounted snapshot for ${slug} failed (exit ${String(run.status)}):\n${run.stdout}\n${run.stderr}`,
+    );
+  }
+  const stillPath = join(outDir, `at-${String(MOUNTED_CAPTURE_SECONDS)}s.png`);
+  if (!existsSync(stillPath)) {
+    throw new Error(`hyperframes snapshot did not write ${stillPath}.`);
+  }
+  return stillPath;
+}
+
+/**
  * Asserts one rendered still matches its golden still at the browser
  * PSNR floor, regenerating the golden first when update mode is on.
  *
@@ -475,19 +585,27 @@ function updateGoldensRequested(): boolean {
 const scratchHolder: { root: string | undefined } = { root: undefined };
 
 /**
+ * Returns the shared scratch folder, creating it on first use so the
+ * batch captures and the mounted captures can run in any order.
+ *
+ * @returns The scratch folder path.
+ */
+function ensureScratchRoot(): string {
+  scratchHolder.root ??= mkdtempSync(join(tmpdir(), 'cutroom-caption-styles-'));
+  return scratchHolder.root;
+}
+
+/**
  * Captures every style batch into the scratch folder.
  *
  * @param cases - Valid corpus cases in order.
  * @returns Rendered stills keyed by `${slug}/${caseId}`.
  */
 function captureAllStyleStills(cases: readonly GoldenCase[]): Map<string, Map<string, string>> {
-  scratchHolder.root = mkdtempSync(join(tmpdir(), 'cutroom-caption-styles-'));
+  const scratchRoot = ensureScratchRoot();
   const all = new Map<string, Map<string, string>>();
   for (const style of CAPTION_STYLES) {
-    all.set(
-      style.slug,
-      captureStyleStills(style.slug, style.compositionId, cases, scratchHolder.root),
-    );
+    all.set(style.slug, captureStyleStills(style.slug, style.compositionId, cases, scratchRoot));
   }
   return all;
 }
@@ -509,6 +627,31 @@ describe('caption style blocks (P5.05)', () => {
   function renderedStillsByStyle(): Map<string, Map<string, string>> {
     renderedByStyle ??= captureAllStyleStills(cases);
     return renderedByStyle;
+  }
+
+  /**
+   * Rendered mounted still per style slug, filled lazily by the
+   * mounted-lines test (one shared capture across the suite).
+   */
+  let mountedByStyle: Map<string, string> | undefined;
+
+  /**
+   * Returns the shared mounted captures, building them on first use.
+   *
+   * @returns Rendered mounted still per style slug.
+   */
+  function mountedStillsByStyle(): Map<string, string> {
+    if (mountedByStyle === undefined) {
+      mountedByStyle = new Map();
+      const scratchRoot = ensureScratchRoot();
+      for (const style of CAPTION_STYLES) {
+        mountedByStyle.set(
+          style.slug,
+          captureMountedStill(style.slug, style.compositionId, scratchRoot),
+        );
+      }
+    }
+    return mountedByStyle;
   }
 
   afterAll(() => {
@@ -599,6 +742,29 @@ describe('caption style blocks (P5.05)', () => {
     }
   });
 
+  it('keeps one logical word index across a bidi split and settles pop at 1', () => {
+    // Cheap pins beside the goldens, which regenerate under
+    // CUTROOM_UPDATE_GOLDEN=1: the tokenizer must carry its in-word
+    // state across text nodes inside one line (so a Latin word with a
+    // Persian suffix is one logical word for words_json), seek must
+    // resolve timings through that stamped index, the lines container
+    // must not carry an authored clip window that cuts a mounted cue
+    // off at the preview duration, and the pop curve must settle to
+    // exactly 1 instead of resting at its overshoot.
+    for (const style of CAPTION_STYLES) {
+      const indexHtml = readFileSync(join(blockDirOf(style.slug), 'index.html'), 'utf8');
+      expect(indexHtml, style.slug).toContain('inWord');
+      expect(indexHtml, style.slug).toContain('wordSpan.dataset.wordIndex = String(wordIndex)');
+      expect(indexHtml, style.slug).toContain('wordTimings[timingIndex]');
+      expect(indexHtml, style.slug).not.toContain('class="clip caption-lines"');
+      expect(indexHtml, style.slug).not.toMatch(/id="caption-lines"[^>]*data-duration/);
+    }
+    const popHtml = readFileSync(join(blockDirOf('pop'), 'index.html'), 'utf8');
+    expect(popHtml).not.toContain('0.55 + 0.63 * easeOutCubic(popProgress)');
+    expect(popHtml).toContain('function popScaleAt');
+    expect(popHtml).toContain('return 1 + 0.18 * (1 - smooth);');
+  });
+
   it('passes hyperframes lint with no errors for every style', () => {
     for (const style of CAPTION_STYLES) {
       const run = runHyperframes(['lint', '--json', blockDirOf(style.slug)], 180_000);
@@ -643,6 +809,18 @@ describe('caption style blocks (P5.05)', () => {
       }
     }
   }, 1_800_000);
+
+  it('mounts lines_html past the authored 2s duration in every style', () => {
+    const update = updateGoldensRequested();
+    const byStyle = mountedStillsByStyle();
+    for (const style of CAPTION_STYLES) {
+      const rendered = byStyle.get(style.slug);
+      if (rendered === undefined) {
+        throw new Error(`No mounted still for style ${style.slug}.`);
+      }
+      expectStillMatchesGolden(join(GOLDEN_DIR, style.slug, 'mounted.png'), rendered, update);
+    }
+  }, 600_000);
 
   it('renders styles that differ from each other on the same corpus line', () => {
     // A style that accidentally ships another style's stylesheet would

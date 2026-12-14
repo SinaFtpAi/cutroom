@@ -21,14 +21,7 @@
       dir="rtl"
     >
       <div id="caption-host">
-        <div
-          id="caption-lines"
-          class="clip caption-lines"
-          data-start="0"
-          data-duration="2"
-          data-track-index="1"
-          dir="rtl"
-        >
+        <div id="caption-lines" class="caption-lines" dir="rtl">
           <!--
             Standalone preview content. The composition generator mounts this
             block per cue and replaces these lines with its lines_html variable;
@@ -50,6 +43,10 @@
       // cue start) in data-variable-values, read back with
       // getVariables(); preview and lint have no host mount, so they keep
       // the authored demo line and every word stays in its base state.
+      // The lines container is deliberately not a HyperFrames clip: the
+      // host mount duration drives how long the cue stays on screen, so
+      // an authored clip window would cut a mounted cue off at the
+      // 2 second preview length.
       // The timeline is a pure function of seek time in seconds (no
       // clock, no randomness, no network), so rendered frames stay
       // deterministic. It registers before any DOM write, so a missing
@@ -112,41 +109,62 @@
       // the spoken word. Text nodes are walked in document (logical)
       // order, including inside bdi runs and highlight spans, which keep
       // their isolation and tone because the word span inherits from its
-      // parent. ZWNJ joins stay inside one token because only an ASCII
-      // space separates words in caption text.
+      // parent. One logical word can span several text nodes when a bidi
+      // run break falls inside it (a Latin word with a Persian suffix,
+      // trailing punctuation after a Latin run): every fragment of that
+      // word gets the same word index, so the index still counts logical
+      // (space-separated) words in line order and matches words_json.
+      // Whitespace in one text node ends the current word, a following
+      // text node with no leading whitespace continues it, and a new
+      // caption line always starts a new word even though line elements
+      // sit side by side with no space between them. ZWNJ joins stay
+      // inside one token because only whitespace separates words.
       function tokenizeWords(hostElement) {
-        const textNodes = [];
-        const walker = document.createTreeWalker(hostElement, NodeFilter.SHOW_TEXT);
-        let node = walker.nextNode();
-        while (node !== null) {
-          textNodes.push(node);
-          node = walker.nextNode();
-        }
-        let wordIndex = 0;
-        for (const textNode of textNodes) {
-          const parts = String(textNode.textContent ?? '').split(/(\s+)/);
-          if (parts.length <= 1 || parts.every((part) => part === '' || /^\s+$/.test(part))) {
-            continue;
+        const lineElements = hostElement.querySelectorAll('.caption-line');
+        const scopes = lineElements.length > 0 ? Array.from(lineElements) : [hostElement];
+        let wordIndex = -1;
+        for (const scopeElement of scopes) {
+          const textNodes = [];
+          const walker = document.createTreeWalker(scopeElement, NodeFilter.SHOW_TEXT);
+          let node = walker.nextNode();
+          while (node !== null) {
+            textNodes.push(node);
+            node = walker.nextNode();
           }
-          const fragment = document.createDocumentFragment();
-          for (const part of parts) {
-            if (part === '') {
+          let inWord = false;
+          for (const textNode of textNodes) {
+            const parts = String(textNode.textContent ?? '').split(/(\s+)/);
+            const hasWordPart = parts.some((part) => part !== '' && !/^\s+$/.test(part));
+            if (!hasWordPart) {
+              if (parts.some((part) => /^\s+$/.test(part))) {
+                inWord = false;
+              }
               continue;
             }
-            if (/^\s+$/.test(part)) {
-              fragment.appendChild(document.createTextNode(part));
-            } else {
-              const wordSpan = document.createElement('span');
-              wordSpan.className = 'caption-word';
-              wordSpan.dataset.wordIndex = String(wordIndex);
-              wordIndex += 1;
-              wordSpan.textContent = part;
-              fragment.appendChild(wordSpan);
+            const fragment = document.createDocumentFragment();
+            for (const part of parts) {
+              if (part === '') {
+                continue;
+              }
+              if (/^\s+$/.test(part)) {
+                fragment.appendChild(document.createTextNode(part));
+                inWord = false;
+              } else {
+                if (!inWord) {
+                  wordIndex += 1;
+                  inWord = true;
+                }
+                const wordSpan = document.createElement('span');
+                wordSpan.className = 'caption-word';
+                wordSpan.dataset.wordIndex = String(wordIndex);
+                wordSpan.textContent = part;
+                fragment.appendChild(wordSpan);
+              }
             }
+            textNode.replaceWith(fragment);
           }
-          textNode.replaceWith(fragment);
         }
-        return document.querySelectorAll('#caption-lines .caption-word');
+        return hostElement.querySelectorAll('.caption-word');
       }
       function clamp01(value) {
         return Math.max(0, Math.min(1, value));
@@ -155,13 +173,32 @@
         const inverted = 1 - clamp01(value);
         return 1 - inverted * inverted * inverted;
       }
+      // Pop scale curve: the word grows from 0.55, overshoots to 1.18 at
+      // 55% of the pop, then settles back to exactly 1 by the end, so a
+      // word that finished speaking rests at its natural size. Both
+      // phases are flat at the overshoot peak (easeOutCubic ends flat
+      // and smoothstep starts flat), which keeps the peak round.
+      function popScaleAt(progress) {
+        const peakAt = 0.55;
+        const clamped = clamp01(progress);
+        if (clamped < peakAt) {
+          return 0.55 + 0.63 * easeOutCubic(clamped / peakAt);
+        }
+        const settleProgress = (clamped - peakAt) / (1 - peakAt);
+        const smooth = settleProgress * settleProgress * (3 - 2 * settleProgress);
+        return 1 + 0.18 * (1 - smooth);
+      }
       // Pure per-word state from seek time: before its start a word is
-      // upcoming, inside its span it is active, after it is done. Index
-      // order is the logical word order tokenizeWords assigned.
+      // upcoming, inside its span it is active, after it is done. The
+      // timing lookup uses the logical word index tokenizeWords stamped
+      // on the span, not the span position, because one logical word can
+      // own several fragment spans across a bidi run break.
       function applySeek(timeSeconds) {
         const seekSeconds = Number.isFinite(timeSeconds) ? timeSeconds : 0;
         wordSpans.forEach((wordSpan, index) => {
-          const timing = wordTimings[index];
+          const parsedIndex = Number(wordSpan.dataset.wordIndex);
+          const timingIndex = Number.isInteger(parsedIndex) ? parsedIndex : index;
+          const timing = wordTimings[timingIndex];
           wordSpan.classList.remove('is-before', 'is-active', 'is-done');
           if (timing === undefined) {
             wordSpan.style.transform = '';
@@ -178,7 +215,7 @@
           // (never a CSS transition): the word springs from 0.55 through
           // an 1.18 overshoot to 1 over its first 0.22 seconds.
           const popProgress = clamp01((seekSeconds - timing.start) / 0.22);
-          const popScale = 0.55 + 0.63 * easeOutCubic(popProgress);
+          const popScale = popScaleAt(popProgress);
           wordSpan.style.transform =
             'scale(' + String(seekSeconds < timing.start ? 0.55 : popScale) + ')';
         });
