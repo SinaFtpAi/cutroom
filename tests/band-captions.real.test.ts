@@ -21,15 +21,17 @@ import { captionLineToHtml } from '../packages/text/src/index.js';
  * `@real`): the eight reel 15 caption groups at frames 16, 48, 100, 152,
  * 186, 215, 244, and 2888 render through the shipped band block, are
  * composited over the matching frames of the old variant B final, and
- * the caption region must match the old final within PSNR 35 dB. The old
+ * the caption region must match the old final within PSNR 35 dB at every
+ * one of the eight frames (the task done-when, asserted per frame with
+ * the per-frame values published in the failure messages). The old
  * caption already sits in those frames at the same place, so compositing
  * ours over it keeps every background pixel identical by construction;
  * the comparison therefore measures caption placement, size, colour, and
- * shape fidelity, which is exactly what the port must preserve. The old
- * final is H.264-compressed, so its glyph edges carry codec noise a crisp
- * browser render cannot reproduce pixel for pixel; the done-when floor is
- * therefore asserted on the mean PSNR across the eight frames, with a
- * hard per-frame floor so one broken frame cannot hide inside the mean.
+ * shape fidelity, which is exactly what the port must preserve. That
+ * compositing cannot see a missing caption at all (a transparent render
+ * reproduces the old frame exactly), so each rendered still must first
+ * prove real ink inside the caption crop, centred near (520, 1385),
+ * before its PSNR is read.
  * Fixtures
  * live under `$CUTROOM_FIXTURES` (default `/home/sina/projects/studio`);
  * a missing fixture skips the suite like the other `@real` suites.
@@ -62,10 +64,39 @@ const HYPERFRAMES_BIN = join(
 const PARITY_FRAMES = [16, 48, 100, 152, 186, 215, 244, 2888] as const;
 /** Caption region crop: `x:y:w:h` region of the 1080x1920 frame. */
 const CAPTION_CROP = { x: 60, y: 1185, w: 960, h: 400 };
-/** Done-when PSNR floor for the caption region (`plan/tasks/P5.md`). */
-const MIN_MEAN_PSNR_DB = 35;
-/** Hard per-frame floor under the mean: one broken frame must fail. */
-const MIN_FRAME_PSNR_DB = 32;
+/** Done-when PSNR floor for the caption region, per frame (`plan/tasks/P5.md`). */
+const MIN_PSNR_DB = 35;
+/** Rendered still width in pixels. */
+const FRAME_WIDTH = 1080;
+/** Rendered still height in pixels. */
+const FRAME_HEIGHT = 1920;
+/** Centre the rendered caption ink must sit near: the block's (520, 1385) anchor. */
+const CAPTION_CENTRE = { x: 520, y: 1385 };
+/** Allowed ink bounding-box centre offset from the anchor, in pixels. */
+const CENTRE_TOLERANCE_PX = 120;
+/**
+ * Minimum ink pixels (alpha above the threshold) inside the caption
+ * crop. The smallest reel 15 group carries over 12,000 such pixels in
+ * its golden still; 2,000 leaves a wide margin under every real group
+ * while a blank or clipped render (zero ink here) still fails.
+ */
+const MIN_INK_PIXELS = 2000;
+/** Alpha value above which a rendered pixel counts as caption ink. */
+const INK_ALPHA_THRESHOLD = 32;
+
+/**
+ * Ink coverage of one rendered still inside the caption crop: how
+ * many pixels carry caption ink (alpha above the threshold) and where
+ * their bounding box centres. Centres are NaN when nothing was found.
+ */
+interface RenderedInkStats {
+  /** Ink pixel count inside the caption crop. */
+  count: number;
+  /** Bounding-box centre x in frame pixels, or NaN when empty. */
+  centreX: number;
+  /** Bounding-box centre y in frame pixels, or NaN when empty. */
+  centreY: number;
+}
 
 /**
  * One reel 15 caption group as stored in the stage `data.js`.
@@ -239,6 +270,74 @@ function extractOldFrame(frame: number, outPath: string): void {
 }
 
 /**
+ * Measures the rendered ink inside the caption crop of one still by
+ * decoding its alpha channel through ffmpeg rawvideo (the band and
+ * ASS suites decode stills the same way, so no PNG decoder is needed).
+ * The crop is the same region the PSNR check reads, so ink outside it
+ * (for example a wrapper anchored at double the caption centre) never
+ * counts. A transparent or empty render reports zero ink here even
+ * though compositing it over the old final would reproduce that frame
+ * exactly, which is why the parity test asserts these stats first.
+ *
+ * @param rendered - Our transparent 1080x1920 caption still.
+ * @returns Ink count and bounding-box centre inside the caption crop.
+ * @throws When ffmpeg cannot decode the still at the expected size.
+ */
+function renderedInkInCaptionCrop(rendered: string): RenderedInkStats {
+  const result = spawnSync(
+    'ffmpeg',
+    [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-i',
+      rendered,
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'rgba',
+      '-',
+    ],
+    { maxBuffer: 32 * 1024 * 1024 },
+  );
+  if (result.status !== 0) {
+    throw new Error(`ffmpeg raw decode failed for ${rendered}:\n${result.stderr.toString()}`);
+  }
+  const pixels: Buffer = result.stdout;
+  const expectedBytes = FRAME_WIDTH * FRAME_HEIGHT * 4;
+  if (pixels.length !== expectedBytes) {
+    throw new Error(
+      `expected ${rendered} to decode to ${String(FRAME_WIDTH)}x${String(FRAME_HEIGHT)} rgba ` +
+        `(${String(expectedBytes)} bytes), got ${String(pixels.length)} bytes`,
+    );
+  }
+  let count = 0;
+  let minX = Number.POSITIVE_INFINITY;
+  let maxX = -1;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxY = -1;
+  const cropRight = CAPTION_CROP.x + CAPTION_CROP.w;
+  const cropBottom = CAPTION_CROP.y + CAPTION_CROP.h;
+  for (let y = CAPTION_CROP.y; y < cropBottom; y += 1) {
+    for (let x = CAPTION_CROP.x; x < cropRight; x += 1) {
+      const alpha = pixels[(y * FRAME_WIDTH + x) * 4 + 3] ?? 0;
+      if (alpha <= INK_ALPHA_THRESHOLD) {
+        continue;
+      }
+      count += 1;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+  }
+  if (count === 0) {
+    return { count, centreX: Number.NaN, centreY: Number.NaN };
+  }
+  return { count, centreX: (minX + maxX) / 2, centreY: (minY + maxY) / 2 };
+}
+
+/**
  * Composites our transparent caption still over the old still and
  * returns the PSNR of the caption region against the old still.
  *
@@ -372,18 +471,38 @@ describe('band captions parity with the reel 15 old final (@real)', () => {
           if (renderedStill === undefined) {
             throw new Error(`no rendered still for frame ${String(frame)}`);
           }
+          // Ink first: compositing a transparent or off-frame render
+          // over the old final reproduces the old caption exactly and
+          // would pass any PSNR floor, so the render itself must prove
+          // ink centred at the caption anchor before PSNR is read.
+          const ink = renderedInkInCaptionCrop(renderedStill);
+          expect(
+            ink.count,
+            `frame ${String(frame)} rendered ink pixels in caption crop (centre ${String(ink.centreX)},${String(ink.centreY)})`,
+          ).toBeGreaterThanOrEqual(MIN_INK_PIXELS);
+          expect(
+            Math.abs(ink.centreX - CAPTION_CENTRE.x),
+            `frame ${String(frame)} ink centre x ${String(ink.centreX)} near ${String(CAPTION_CENTRE.x)}`,
+          ).toBeLessThanOrEqual(CENTRE_TOLERANCE_PX);
+          expect(
+            Math.abs(ink.centreY - CAPTION_CENTRE.y),
+            `frame ${String(frame)} ink centre y ${String(ink.centreY)} near ${String(CAPTION_CENTRE.y)}`,
+          ).toBeLessThanOrEqual(CENTRE_TOLERANCE_PX);
           const psnr = regionPsnrDb(renderedStill, oldStill);
           psnrByFrame.push(psnr);
-          expect(
-            psnr,
-            `frame ${String(frame)} caption region PSNR vs old final (all frames: ${psnrByFrame.map((value) => value.toFixed(2)).join(', ')})`,
-          ).toBeGreaterThanOrEqual(MIN_FRAME_PSNR_DB);
         }
-        const meanPsnr = psnrByFrame.reduce((sum, value) => sum + value, 0) / psnrByFrame.length;
-        expect(
-          meanPsnr,
-          `mean caption region PSNR across 8 frames vs old final (frames: ${psnrByFrame.map((value) => value.toFixed(2)).join(', ')})`,
-        ).toBeGreaterThanOrEqual(MIN_MEAN_PSNR_DB);
+        // Every frame must clear the done-when floor on its own; the
+        // full per-frame list rides on each assertion so a failure
+        // publishes all eight values, not only those before it.
+        const publishedPsnr = psnrByFrame
+          .map((value, index) => `${String(PARITY_FRAMES[index])}:${value.toFixed(2)}`)
+          .join(', ');
+        for (const [index, frame] of PARITY_FRAMES.entries()) {
+          expect(
+            psnrByFrame[index],
+            `frame ${String(frame)} caption region PSNR vs old final (per-frame PSNR dB by frame: ${publishedPsnr})`,
+          ).toBeGreaterThanOrEqual(MIN_PSNR_DB);
+        }
       } finally {
         rmSync(scratchRoot, { recursive: true, force: true });
       }

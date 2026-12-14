@@ -256,16 +256,54 @@
     ctx.restore();
   }
 
+  // ---- coded lookup failures (CR-E6104) ----
+  // Quality §3 item 5: every error path raises a registered finding
+  // code with a message and a hint. This plain-JavaScript library has
+  // no imports (it runs alone in a block page), so it carries the
+  // finding shape itself, exactly like the @cutroom/graphics runtime
+  // bundle: an Error with `code` and a `finding` record (severity,
+  // message, hint, docs page) a host can render without this file.
+  function lookupFailedError(message, hint) {
+    const error = new Error(message);
+    error.name = 'CutroomRuntimeError';
+    error.code = 'CR-E6104';
+    error.finding = {
+      code: 'CR-E6104',
+      severity: 'error',
+      message,
+      hint,
+      docs: 'docs/findings/CR-E6104.md',
+    };
+    return error;
+  }
+
   // ---- lookups over timeline data passed in by the caller ----
+  // The shapes are the generator/runtime ones a mounted block actually
+  // receives (LayerDataDocument in packages/graphics/src/generate.ts,
+  // CutroomWord/CutroomSegment in the runtime): segments carry
+  // {id, startFrame, endFrame} in frames and words carry
+  // {segmentId, text, startFrame, endFrame} in frames, never the old
+  // Studio {f0, f1, line} / {seg, start, end} seconds shapes.
   const segAt = (segments, f) =>
-    segments.find((s) => f >= s.f0 && f < s.f1) || segments[segments.length - 1];
-  const camAt = (camera, f) => camera[clamp(Math.round(f), 0, camera.length - 1)];
+    segments.find((s) => f >= s.startFrame && f < s.endFrame) || segments[segments.length - 1];
+  // Fractional frames floor to the frame they fall in, like the
+  // runtime cameraAtFrame; rounding picked the next frame early.
+  const camAt = (camera, f) => camera[clamp(Math.floor(f), 0, camera.length - 1)];
   const segById = (segments, id) => segments.find((s) => s.id === id);
-  // frame of the n-th word `w` in segment `seg` (start, or end with end=true); throws when missing
-  function W(words, seg, w, n = 0, end = false, fps = FPS) {
-    const hits = words.filter((x) => x.seg === seg && x.text === w);
-    if (!hits[n]) throw new Error(`word ${w} #${n} not in ${seg}`);
-    return Math.round((end ? hits[n].end : hits[n].start) * fps);
+  // Frame of the n-th word `w` in segment `seg` (startFrame, or
+  // endFrame with end=true); throws a coded CR-E6104 lookup failure
+  // when the segment holds no such occurrence. Words already carry
+  // frames, so no fps conversion happens here; a trailing fps argument
+  // from an old Studio call site is ignored by JavaScript.
+  function W(words, seg, w, n = 0, end = false) {
+    const hits = words.filter((x) => x.segmentId === seg && x.text === w);
+    if (!hits[n]) {
+      throw lookupFailedError(
+        `Word '${w}' occurrence ${n} was not found in segment '${seg}' (${hits.length} matching word(s) there).`,
+        `Check the segment id and word text against the words in the installed layer data; segment '${seg}' holds ${hits.length} matching word(s).`,
+      );
+    }
+    return end ? hits[n].endFrame : hits[n].startFrame;
   }
 
   // ---- effects over caller-supplied reel cue lists ----
@@ -435,17 +473,23 @@
     ctx.restore();
   }
 
+  // Line identity for the push run: the runtime segment shape groups
+  // jump-cut pieces of one spoken line under one lineId. Generator
+  // LayerDataDocument segments carry no lineId, so there each segment
+  // is its own line and the push restarts at its startFrame unless a
+  // caller augments the segments with lineId.
+  const lineIdentity = (segment) => segment.lineId ?? segment.id;
   // the band push runs per line: from the first frame of the run of back to back segments of the same line, so a
   // punch on the face or a jump cut inside a line does not snap the band back (reel 08 v2)
   function lineStart(segments, f) {
     let i = segments.indexOf(segAt(segments, f));
     while (
       i > 0 &&
-      segments[i - 1].line === segments[i].line &&
-      segments[i - 1].f1 === segments[i].f0
+      lineIdentity(segments[i - 1]) === lineIdentity(segments[i]) &&
+      segments[i - 1].endFrame === segments[i].startFrame
     )
       i--;
-    return segments[i].f0;
+    return segments[i].startFrame;
   }
   function pushAt(segments, f, fps = FPS) {
     return 1 + Math.min(PUSH_MAX, (PUSH_STEP * (f - lineStart(segments, f))) / fps);

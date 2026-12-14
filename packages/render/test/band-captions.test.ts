@@ -17,7 +17,7 @@ import vm from 'node:vm';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { captionLineToHtml } from '../../text/src/index.js';
+import { captionLineToHtml, captionLinesToHtml } from '../../text/src/index.js';
 import { parse as parseYaml } from '../../text/node_modules/yaml/dist/index.js';
 
 /**
@@ -26,10 +26,12 @@ import { parse as parseYaml } from '../../text/node_modules/yaml/dist/index.js';
  * `hyperframes lint` with no errors, its eight reel-15 caption groups
  * must render to the golden stills in `tests/golden/band-captions/` at
  * PSNR at least 45 dB (browser path, `plan/testing.md` section 3), the
- * shipped mount script must apply the `on_paper` ink mode through
- * native variables, and `blocks/series/_lib/engine.js` must keep the
- * exact series palette and deterministic helper values ported from the
- * Studio stage engine. The `@real` parity suite against the reel 15
+ * shipped mount script must apply the `on_paper` ink mode and the
+ * wrapper `captionLinesToHtml` markup at hook size through native
+ * variables, and `blocks/series/_lib/engine.js` must keep the exact
+ * series palette and deterministic helper values ported from the
+ * Studio stage engine, reading generator-shaped timeline data and
+ * throwing coded `CR-E6104` lookup failures. The `@real` parity suite against the reel 15
  * variant B final lives in `tests/band-captions.real.test.ts`.
  * Regenerate goldens with `CUTROOM_UPDATE_GOLDEN=1` on the test command.
  */
@@ -44,6 +46,13 @@ const LIB_FILE = join(REPO_ROOT, 'blocks', 'series', '_lib', 'engine.js');
 const GOLDEN_DIR = join(REPO_ROOT, 'tests', 'golden', 'band-captions');
 /** Golden id of the ink-on-paper still captured through the mount script. */
 const PAPER_GOLDEN_ID = 'paper-mount';
+/**
+ * Golden id of the two-line mount still: `captionLinesToHtml` output
+ * plus `hook: true` through the mount script, the wrapper shape a
+ * mounted cue actually receives (the unwrapped clips cannot see the
+ * wrapper-offset regression this golden pins).
+ */
+const MULTILINE_HOOK_GOLDEN_ID = 'multiline-hook-mount';
 /** The pinned HyperFrames CLI entry point inside `@cutroom/render`. */
 const HYPERFRAMES_BIN = join(
   REPO_ROOT,
@@ -321,7 +330,77 @@ function captureGoldenStills(): Map<string, string> {
     stills.set(goldenCase.id, stillPath);
   }
   stills.set(PAPER_GOLDEN_ID, capturePaperStill());
+  stills.set(MULTILINE_HOOK_GOLDEN_ID, captureMultilineHookStill());
   return stills;
+}
+
+/**
+ * Captures the two-line hook golden through the shipped mount path: a
+ * copy of the block composition whose native variables carry two
+ * `captionLinesToHtml` lines (the brand-highlighted reel 15 line split
+ * into its two spoken lines) with `hook: true`, served by a
+ * `getVariables()` stub installed before the block's own mount script
+ * runs. The shipped script itself must insert the wrapper markup and
+ * switch the root to hook size; without the static-wrapper CSS the
+ * wrapper anchors at double the caption centre and the still is blank.
+ *
+ * @returns The rendered still path.
+ * @throws When the scratch project or the snapshot fails.
+ */
+function captureMultilineHookStill(): string {
+  if (scratchRoot === undefined) {
+    throw new Error('Multiline hook capture ran before the scratch folder was created.');
+  }
+  const linesHtml = captionLinesToHtml([
+    { text: 'داخل سایتم نوشتم' },
+    { text: 'کلمه‌ی speed', highlights: [{ text: 'speed', tone: 'brand' }] },
+  ]);
+  const shipped = readFileSync(join(BLOCK_DIR, 'index.html'), 'utf8');
+  const mainClose = shipped.indexOf('</main>');
+  if (mainClose < 0) {
+    throw new Error('blocks/captions/band/index.html has no </main> for the variables script.');
+  }
+  const varsScript =
+    `<script>window.__hyperframes = Object.assign(window.__hyperframes || {}, { ` +
+    `getVariables: () => ({ lines_html: ${JSON.stringify(linesHtml).replaceAll('<', String.raw`\u003c`)}` +
+    `, hook: true, on_paper: false }) });</script>\n`;
+  const patched =
+    shipped.slice(0, mainClose + '</main>'.length) +
+    varsScript +
+    shipped.slice(mainClose + '</main>'.length);
+
+  const projectDir = join(scratchRoot, 'multiline-hook-project');
+  mkdirSync(join(projectDir, 'assets'), { recursive: true });
+  symlinkSync(join(BLOCK_DIR, 'assets', 'fonts'), join(projectDir, 'assets', 'fonts'), 'dir');
+  writeFileSync(join(projectDir, 'index.html'), patched);
+  copyFileSync(join(BLOCK_DIR, 'style.css'), join(projectDir, 'style.css'));
+
+  const outDir = join(scratchRoot, 'multiline-hook-stills');
+  const run = runHyperframes(
+    [
+      'snapshot',
+      projectDir,
+      '--at',
+      '0.5',
+      '--no-end',
+      '--keep',
+      '-o',
+      outDir,
+      '--no-browser-gpu',
+      '--json',
+    ],
+    600_000,
+  );
+  if (run.status !== 0) {
+    throw new Error(
+      `hyperframes multiline hook snapshot failed (exit ${String(run.status)}):\n${run.stdout}\n${run.stderr}`,
+    );
+  }
+  const stillPath = join(outDir, 'at-0.5s.png');
+  if (!existsSync(stillPath)) {
+    throw new Error(`hyperframes snapshot did not write ${stillPath}.`);
+  }
+  return stillPath;
 }
 
 /**
@@ -426,17 +505,57 @@ function updateGoldensRequested(): boolean {
 }
 
 /**
- * One series engine segment in the shape the library lookups read.
+ * One series engine segment in the generator shape the library
+ * lookups read (`LayerDataDocument` segments, plus the runtime
+ * segment's optional `lineId` grouping jump-cut pieces of one line).
  */
 interface LibSegment {
-  /** Segment id as in the Studio timeline. */
+  /** Segment id referenced by words and cues, such as `L04`. */
   id: string;
-  /** Line id the segment belongs to (jump cuts carry a line plus letter). */
-  line: string;
-  /** First reel frame of the segment, inclusive. */
-  f0: number;
+  /** First frame of the segment, inclusive. */
+  startFrame: number;
   /** First frame after the segment, exclusive. */
-  f1: number;
+  endFrame: number;
+  /** Spoken line the segment belongs to, when the caller tracks lines. */
+  lineId?: string;
+}
+
+/**
+ * One aligned word in the generator/runtime shape (`CutroomWord`):
+ * frames, not seconds.
+ */
+interface LibWord {
+  /** Segment the word was spoken in, such as `L01`. */
+  segmentId: string;
+  /** Word text exactly as aligned. */
+  text: string;
+  /** First frame of the word, inclusive. */
+  startFrame: number;
+  /** First frame after the word, exclusive. */
+  endFrame: number;
+}
+
+/**
+ * The coded error a failed library lookup throws: a plain `Error`
+ * carrying the registered `CR-E6104` finding shape, the same record
+ * the `@cutroom/graphics` runtime bundle throws (no imports needed).
+ */
+interface CodedLookupError extends Error {
+  /** Registered finding code, always `CR-E6104` for a failed lookup. */
+  code: string;
+  /** Finding-shaped record a host can render like any finding. */
+  finding: {
+    /** Registered finding code. */
+    code: string;
+    /** Always `error`: a thrown lookup stops the draw. */
+    severity: string;
+    /** What was looked up and not found. */
+    message: string;
+    /** The exact fix. */
+    hint: string;
+    /** Generated docs page for the code. */
+    docs: string;
+  };
 }
 
 /**
@@ -476,15 +595,10 @@ interface SeriesLib {
   kick: (f: number, kicks: readonly (readonly [number, number])[]) => number;
   /** Finds the segment holding a frame (the last segment past the end). */
   segAt: (segments: readonly LibSegment[], f: number) => LibSegment;
+  /** Camera state at a frame: fractional frames floor, range clamps. */
+  camAt: (camera: readonly { layout?: string }[], f: number) => { layout?: string };
   /** Word frame lookup: start frame of the n-th word, throws when absent. */
-  W: (
-    words: readonly { seg: string; text: string; start: number; end: number }[],
-    seg: string,
-    w: string,
-    n?: number,
-    end?: boolean,
-    fps?: number,
-  ) => number;
+  W: (words: readonly LibWord[], seg: string, w: string, n?: number, end?: boolean) => number;
   /** Band push scale at a frame: grows per line run, capped. */
   pushAt: (segments: readonly LibSegment[], f: number, fps?: number) => number;
 }
@@ -556,6 +670,11 @@ describe('series band caption block', () => {
       throw new Error('No captured paper still.');
     }
     expectStillMatchesGolden(PAPER_GOLDEN_ID, paperRendered, update);
+    const multilineHookRendered = renderedStills.get(MULTILINE_HOOK_GOLDEN_ID);
+    if (multilineHookRendered === undefined) {
+      throw new Error('No captured multiline hook still.');
+    }
+    expectStillMatchesGolden(MULTILINE_HOOK_GOLDEN_ID, multilineHookRendered, update);
   }, 300_000);
 });
 
@@ -627,10 +746,14 @@ describe('series engine library (blocks/series/_lib)', () => {
     expect(lib.kick(200, kicks)).toBe(0);
     expect(lib.kick(103, kicks)).toBeLessThan(1);
 
+    // Generator-shaped segments (`LayerDataDocument`): frames under
+    // startFrame/endFrame. The runtime lineId groups the L01 jump-cut
+    // pieces, so the push run starts at frame 0 for both; L02 carries
+    // no lineId and is its own line, restarting the push.
     const segments: LibSegment[] = [
-      { id: 'L01', line: 'L01', f0: 0, f1: 100 },
-      { id: 'L01b', line: 'L01', f0: 100, f1: 200 },
-      { id: 'L02', line: 'L02', f0: 200, f1: 300 },
+      { id: 'L01', startFrame: 0, endFrame: 100, lineId: 'L01' },
+      { id: 'L01b', startFrame: 100, endFrame: 200, lineId: 'L01' },
+      { id: 'L02', startFrame: 200, endFrame: 300 },
     ];
     expect(lib.segAt(segments, 150).id).toBe('L01b');
     expect(lib.segAt(segments, 999).id).toBe('L02');
@@ -640,13 +763,53 @@ describe('series engine library (blocks/series/_lib)', () => {
     expect(lib.pushAt(segments, 150)).toBeGreaterThan(1);
     expect(lib.pushAt(segments, 200)).toBe(1);
     expect(lib.pushAt(segments, 10_000)).toBeLessThanOrEqual(1.04);
+    // Bare LayerDataDocument segments (no lineId anywhere) each form
+    // their own line: back-to-back L02 at frame 150 pushes from 100.
+    const bareSegments: LibSegment[] = [
+      { id: 'L01', startFrame: 0, endFrame: 100 },
+      { id: 'L02', startFrame: 100, endFrame: 200 },
+    ];
+    expect(lib.pushAt(bareSegments, 150)).toBeCloseTo(1.0167, 4);
 
-    const words = [
-      { seg: 'L01', text: 'سلام', start: 0.5, end: 0.8 },
-      { seg: 'L01', text: 'سلام', start: 1.5, end: 1.9 },
+    // Camera lookups floor fractional frames like the runtime
+    // cameraAtFrame (1.9 is frame 1, never rounded up to frame 2).
+    const camera = [{ layout: 'F' }, { layout: 'S' }, { layout: 'P' }];
+    expect(lib.camAt(camera, 0).layout).toBe('F');
+    expect(lib.camAt(camera, 1.9).layout).toBe('S');
+    expect(lib.camAt(camera, 500).layout).toBe('P');
+    expect(lib.camAt(camera, -4).layout).toBe('F');
+
+    // Generator-shaped words (`CutroomWord`): frames already, under
+    // segmentId/startFrame/endFrame, so no seconds conversion happens.
+    const words: LibWord[] = [
+      { segmentId: 'L01', text: 'سلام', startFrame: 15, endFrame: 24 },
+      { segmentId: 'L01', text: 'سلام', startFrame: 45, endFrame: 57 },
     ];
     expect(lib.W(words, 'L01', 'سلام')).toBe(15);
     expect(lib.W(words, 'L01', 'سلام', 1, true)).toBe(57);
-    expect(() => lib.W(words, 'L01', 'غایب')).toThrow(/not in L01/);
+    // A missing word throws the coded CR-E6104 finding shape (quality
+    // section 3 item 5), never a bare Error.
+    let thrown: unknown;
+    try {
+      lib.W(words, 'L01', 'غایب');
+    } catch (error) {
+      thrown = error;
+    }
+    // The library ran in a vm realm, so its Error is that realm's:
+    // pin the name and message instead of a host-realm instanceof.
+    expect(thrown).toBeTypeOf('object');
+    const coded = thrown as CodedLookupError;
+    expect(coded.name).toBe('CutroomRuntimeError');
+    expect(coded.message).toBeTypeOf('string');
+    expect(coded.code).toBe('CR-E6104');
+    expect(coded.finding).toMatchObject({
+      code: 'CR-E6104',
+      severity: 'error',
+      docs: 'docs/findings/CR-E6104.md',
+    });
+    expect(coded.message).toContain('غایب');
+    expect(coded.message).toContain('L01');
+    expect(coded.finding.message).toBe(coded.message);
+    expect(coded.finding.hint).toContain('L01');
   });
 });

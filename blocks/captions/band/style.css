@@ -61,17 +61,32 @@ body {
 /*
  * The caption box sits with its centre at (520, 1385): 20 px left of the
  * frame centre, as in the Studio stage, clear of the platform buttons on
- * the right edge. The mounted lines_html replaces this host's contents
- * with the captionLinesToHtml wrapper (span.caption-lines), so the wrapper
- * itself must be the flex stack or inserted lines lose their centring.
+ * the right edge. The host keeps that absolute anchor. The mount script
+ * replaces the host's contents with the captionLinesToHtml wrapper
+ * (span.caption-lines) or with unwrapped captionLineToHtml lines, so the
+ * wrapper must stay in flow as a full-width flex stack: the old shared
+ * rule also positioned the wrapper absolutely at 1385 px inside the
+ * already-anchored host, landing it near 2770 px where the root clips it.
+ * The host carries both the id and the class; the id rule wins over the
+ * class rule for the anchored properties, so only the nested wrapper
+ * becomes static.
  */
-#caption-lines,
-.caption-lines {
+#caption-lines {
   position: absolute;
   left: 100px;
   top: 1385px;
   width: 840px;
   transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  direction: rtl;
+  unicode-bidi: isolate;
+}
+
+.caption-lines {
+  position: static;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
