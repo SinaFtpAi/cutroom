@@ -1,7 +1,6 @@
 import type { NoteInput } from '@cutroom/schema';
 import { describe, expect, it } from 'vitest';
 
-import { ApiError } from '../src/api/client.js';
 import {
   buildFinalReopenNoteInput,
   finalQaStatus,
@@ -353,7 +352,7 @@ describe('final station API client', () => {
     });
   });
 
-  it('turns failures after approval into ApiError findings', async () => {
+  it('keeps approval success when the edit read-back fails and reports its findings', async () => {
     const makeClient = (
       editReply:
         (() => Promise<{ ok: boolean; status: number; json?: () => Promise<unknown> }>) | undefined,
@@ -367,19 +366,34 @@ describe('final station API client', () => {
           if (url === '/api/edits/edit-1') {
             return editReply === undefined ? Promise.reject(new Error('offline')) : editReply();
           }
-          return Promise.resolve(jsonResponse(successEnvelope({ versions: [] })));
+          return Promise.resolve(jsonResponse(successEnvelope({ versions: BASE_VERSIONS })));
         },
       });
 
-    await expect(
-      makeClient(undefined).approveFinal('station-final', 'edit-1'),
-    ).rejects.toMatchObject({ findings: [{ code: 'CR-E9701', data: { failureKind: 'network' } }] });
+    const network = await makeClient(undefined).approveFinal('station-final', 'edit-1');
+    expect(network).toMatchObject({
+      stationId: 'station-final',
+      state: 'approved',
+      finalVersion: BASE_VERSIONS[1],
+      readBackFindings: [
+        {
+          code: 'CR-E9701',
+          severity: 'error',
+          data: { failureKind: 'network' },
+        },
+      ],
+    });
+    expect(network.editState).toBeUndefined();
+    expect(network.readBackFindings?.[0]?.message).toBeTruthy();
+    expect(network.readBackFindings?.[0]?.hint).toBeTruthy();
     await expect(
       makeClient(() => Promise.resolve({ ok: true, status: 200 })).approveFinal(
         'station-final',
         'edit-1',
       ),
-    ).rejects.toMatchObject({ findings: [{ data: { failureKind: 'unreadable' } }] });
+    ).resolves.toMatchObject({
+      readBackFindings: [{ data: { failureKind: 'unreadable' } }],
+    });
     await expect(
       makeClient(() =>
         Promise.resolve({
@@ -388,7 +402,9 @@ describe('final station API client', () => {
           json: () => Promise.resolve({ nope: true }),
         }),
       ).approveFinal('station-final', 'edit-1'),
-    ).rejects.toMatchObject({ findings: [{ data: { failureKind: 'malformed' } }] });
+    ).resolves.toMatchObject({
+      readBackFindings: [{ data: { failureKind: 'malformed' } }],
+    });
     await expect(
       makeClient(() =>
         Promise.resolve({
@@ -404,7 +420,9 @@ describe('final station API client', () => {
             }),
         }),
       ).approveFinal('station-final', 'edit-1'),
-    ).rejects.toMatchObject({ findings: [{ data: { failureKind: 'noResult' } }] });
+    ).resolves.toMatchObject({
+      readBackFindings: [{ data: { failureKind: 'noResult' } }],
+    });
     await expect(
       makeClient(() =>
         Promise.resolve({
@@ -421,7 +439,9 @@ describe('final station API client', () => {
             }),
         }),
       ).approveFinal('station-final', 'edit-1'),
-    ).rejects.toMatchObject({ findings: [{ data: { failureKind: 'malformed' } }] });
+    ).resolves.toMatchObject({
+      readBackFindings: [{ data: { failureKind: 'malformed' } }],
+    });
     await expect(
       makeClient(() =>
         Promise.resolve({
@@ -439,6 +459,46 @@ describe('final station API client', () => {
             }),
         }),
       ).approveFinal('station-final', 'edit-1'),
-    ).rejects.toBeInstanceOf(ApiError);
+    ).resolves.toMatchObject({
+      readBackFindings: [
+        { code: 'CR-E9621', severity: 'error', message: 'Not allowed.', hint: 'Retry.' },
+      ],
+    });
+  });
+
+  it('keeps approval success when the versions read-back fails', async () => {
+    const client = createFinalStationApiClient({
+      baseUrl: '',
+      fetchFn: (url) => {
+        if (url.endsWith('/approve')) {
+          return Promise.resolve(jsonResponse(successEnvelope({ state: 'approved' })));
+        }
+        if (url === '/api/edits/edit-1') {
+          return Promise.resolve(jsonResponse(successEnvelope({ id: 'edit-1', state: 'done' })));
+        }
+        if (url === '/api/edits/edit-1/versions') {
+          return Promise.reject(new Error('offline'));
+        }
+        return Promise.reject(new Error(`Unexpected route ${url}`));
+      },
+    });
+    const outcome = await client.approveFinal('station-final', 'edit-1');
+    expect(outcome).toMatchObject({
+      stationId: 'station-final',
+      state: 'approved',
+      editState: 'done',
+      readBackFindings: [{ code: 'CR-E9701', data: { failureKind: 'network' } }],
+    });
+    expect(outcome.finalVersion).toBeUndefined();
+  });
+
+  it('still rejects when the approval itself fails', async () => {
+    const client = createFinalStationApiClient({
+      baseUrl: '',
+      fetchFn: () => Promise.reject(new Error('offline')),
+    });
+    await expect(client.approveFinal('station-final', 'edit-1')).rejects.toMatchObject({
+      findings: [{ code: 'CR-E9701', data: { failureKind: 'network' } }],
+    });
   });
 });

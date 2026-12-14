@@ -58,12 +58,17 @@ export interface FinalEditVersionView {
 /**
  * What final approval leaves behind: the approved station state,
  * the edit marked done, and its newest version (the final version).
+ * Read-back fields stay empty and read-back failures ride in
+ * `readBackFindings` when the server approved the station but a
+ * follow-up read failed, because the approval itself already happened.
  */
 export interface FinalApprovalOutcome extends ApproveResult {
   /** The edit's state after approval, from `GET /api/edits/:id`. */
   editState?: FinalEditState | undefined;
   /** The newest edit version, the final version, when one exists. */
   finalVersion?: FinalEditVersionView | undefined;
+  /** Findings from a failed post-approval read-back, when any. */
+  readBackFindings?: ApiFinding[] | undefined;
 }
 
 /**
@@ -268,18 +273,43 @@ export function createFinalStationApiClient(
     return Array.isArray(result) ? result : result.versions;
   }
 
+  /**
+   * Runs one post-approval read and converts its failure to findings
+   * instead of throwing, so a read that fails after the server
+   * already approved cannot make the caller think approval failed
+   * and retry into a conflict.
+   *
+   * @param read - Read-back call to attempt.
+   * @returns The read value, or undefined on failure, plus findings.
+   */
+  async function tryReadBack<T>(
+    read: () => Promise<T>,
+  ): Promise<{ value: T | undefined; findings: ApiFinding[] }> {
+    try {
+      return { value: await read(), findings: [] };
+    } catch (error) {
+      // call() always throws ApiError; the fallback only guards an
+      // unexpected non-ApiError so approval still reports as done.
+      const findings =
+        error instanceof ApiError ? [...error.findings] : [clientFinding('requestFailed')];
+      return { value: undefined, findings };
+    }
+  }
+
   return {
     ...stationApi,
     async approveFinal(stationId, editId) {
       const approved = await stationApi.approve(stationId);
-      const edit = await loadEdit(editId);
-      const versions = await loadVersions(editId);
-      const finalVersion = versions.at(-1);
+      const editRead = await tryReadBack(() => loadEdit(editId));
+      const versionsRead = await tryReadBack(() => loadVersions(editId));
+      const finalVersion = versionsRead.value?.at(-1);
+      const readBackFindings = [...editRead.findings, ...versionsRead.findings];
       return {
         ...approved,
         stationId: approved.stationId ?? stationId,
-        editState: edit.state,
+        ...(editRead.value === undefined ? {} : { editState: editRead.value.state }),
         ...(finalVersion === undefined ? {} : { finalVersion }),
+        ...(readBackFindings.length === 0 ? {} : { readBackFindings }),
       };
     },
   };
