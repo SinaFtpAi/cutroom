@@ -121,6 +121,9 @@ export function Player(props: PlayerProps) {
     (input) => createPlayerState(input),
   );
   const videoRef = useRef<HTMLVideoElement>(null);
+  const startInputRef = useRef<HTMLInputElement>(null);
+  const endInputRef = useRef<HTMLInputElement>(null);
+  const [rangeSecondsInvalid, setRangeSecondsInvalid] = useState(false);
   const [surfaceReady, setSurfaceReady] = useState(0);
   const [startDraft, setStartDraft] = useState(() =>
     state.selection === undefined ? '' : secondsInputText(state.selection.start, rate),
@@ -192,12 +195,14 @@ export function Player(props: PlayerProps) {
   }, [props.playing]);
 
   // Keep the typed range drafts mirroring the selection, so a drag
-  // on the timeline is visible in seconds at the edge.
+  // on the timeline is visible in seconds at the edge. A selection
+  // set elsewhere also replaces refused drafts, so its error goes.
   useEffect(() => {
     setStartDraft(
       state.selection === undefined ? '' : secondsInputText(state.selection.start, rate),
     );
     setEndDraft(state.selection === undefined ? '' : secondsInputText(state.selection.end, rate));
+    setRangeSecondsInvalid(false);
   }, [state.selection?.start, state.selection?.end, rate]);
 
   // Sync the video clock to the playhead frame. Half a frame of
@@ -245,19 +250,43 @@ export function Player(props: PlayerProps) {
 
   /**
    * Commits the typed seconds range, converting at the edge with a
-   * floor start and a ceil end. An invalid draft leaves the current
-   * selection untouched (the sync effect restores the draft text).
+   * floor start and a ceil end. A blur moving focus to the other
+   * seconds field is not a commit: the pair is still being typed,
+   * and refusing it there would wipe the just-typed first field.
+   * Any other refused commit (empty, one field only, reversed or
+   * equal) leaves the selection untouched, restores both drafts
+   * from it here (the sync effect cannot: nothing it depends on
+   * changed), and shows the catalogue message and hint. Passing
+   * through two empty fields with no selection is not a typed
+   * range, so it stays silent.
+   *
+   * @param event - The blur event, whose related target is the
+   *   field gaining focus, if any.
    */
-  function commitSecondsRange(): void {
-    const startSeconds = Number(startDraft);
-    const endSeconds = Number(endDraft);
-    if (startDraft.trim() === '' || endDraft.trim() === '') {
+  function commitSecondsRange(event: React.FocusEvent<HTMLInputElement>): void {
+    if (
+      event.relatedTarget === startInputRef.current ||
+      event.relatedTarget === endInputRef.current
+    ) {
       return;
     }
-    const selection = rangeFromSeconds(startSeconds, endSeconds, rate, totalFrames);
+    const startSeconds = Number(startDraft);
+    const endSeconds = Number(endDraft);
+    const selection =
+      startDraft.trim() === '' || endDraft.trim() === ''
+        ? undefined
+        : rangeFromSeconds(startSeconds, endSeconds, rate, totalFrames);
     if (selection !== undefined) {
+      setRangeSecondsInvalid(false);
       commit({ type: 'setSelection', selection });
+      return;
     }
+    const typedSomething = startDraft.trim() !== '' || endDraft.trim() !== '';
+    setStartDraft(
+      state.selection === undefined ? '' : secondsInputText(state.selection.start, rate),
+    );
+    setEndDraft(state.selection === undefined ? '' : secondsInputText(state.selection.end, rate));
+    setRangeSecondsInvalid(typedSomething || state.selection !== undefined);
   }
 
   /**
@@ -487,6 +516,7 @@ export function Player(props: PlayerProps) {
         <label>
           {t('player.rangeStartSeconds')}{' '}
           <input
+            ref={startInputRef}
             type="number"
             min="0"
             step="0.001"
@@ -494,6 +524,7 @@ export function Player(props: PlayerProps) {
             value={startDraft}
             onChange={(event) => {
               setStartDraft(event.target.value);
+              setRangeSecondsInvalid(false);
             }}
             onBlur={commitSecondsRange}
           />
@@ -501,6 +532,7 @@ export function Player(props: PlayerProps) {
         <label>
           {t('player.rangeEndSeconds')}{' '}
           <input
+            ref={endInputRef}
             type="number"
             min="0"
             step="0.001"
@@ -508,10 +540,17 @@ export function Player(props: PlayerProps) {
             value={endDraft}
             onChange={(event) => {
               setEndDraft(event.target.value);
+              setRangeSecondsInvalid(false);
             }}
             onBlur={commitSecondsRange}
           />
         </label>
+        {rangeSecondsInvalid ? (
+          <div role="alert" data-testid="player-range-error">
+            <p>{t('player.rangeSecondsInvalid')}</p>
+            <p>{t('player.rangeSecondsInvalidHint')}</p>
+          </div>
+        ) : null}
         <p data-testid="player-range">{selectionText}</p>
       </div>
 

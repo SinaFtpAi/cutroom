@@ -14,9 +14,11 @@ import { buildRangeNoteInput } from './timeline.js';
  * The range note form (task P10.04, split c): the selected frame
  * range, a topic and free text in Persian or English become one
  * validated range note (`buildRangeNoteInput` through the frozen
- * note schema). Submitting is disabled until a range is selected
- * and text is written; the caller owns the API call and reports
- * success, and a saved note clears the text for the next one.
+ * note schema). Submitting is disabled until that input builds;
+ * the caller owns the API call and reports the outcome through
+ * its `Promise<boolean>` (false, or a throw, means not saved),
+ * the form shows the catalogue failure itself and keeps the
+ * text, and a saved note clears the text for the next one.
  */
 
 /**
@@ -52,13 +54,16 @@ export function RangeNoteForm(props: RangeNoteFormProps) {
   const [text, setText] = useState('');
   const [topic, setTopic] = useState<NoteTopic>('other');
   const [busy, setBusy] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
 
   const t = (key: TimelineMessageKey, slots?: Readonly<Record<string, string>>): string =>
     translateTimeline(language, key, slots);
 
   /**
    * Submits the built range note, clearing the text only when the
-   * caller stored it, so a refused note is never lost silently.
+   * caller stored it. A false result or a throw sets the failure
+   * state the catalogue alert renders, so a refused note is
+   * neither lost nor silent. A new attempt clears a past failure.
    */
   async function submitNote(): Promise<void> {
     const input = buildRangeNoteInput(selection, topic, text);
@@ -66,19 +71,24 @@ export function RangeNoteForm(props: RangeNoteFormProps) {
       return;
     }
     setBusy(true);
+    setSaveFailed(false);
     try {
       const saved = await onSubmitNote(input);
       if (saved) {
         setText('');
+      } else {
+        setSaveFailed(true);
       }
     } catch {
-      // The caller surfaces the failure; the typed text stays put.
+      setSaveFailed(true);
     } finally {
       setBusy(false);
     }
   }
 
-  const canSubmit = selection !== undefined && text.trim() !== '' && !busy;
+  // Submit only when the input the schema accepts can be built:
+  // a selected, non-empty range with non-blank text.
+  const canSubmit = buildRangeNoteInput(selection, topic, text) !== undefined && !busy;
 
   return (
     <form
@@ -131,6 +141,12 @@ export function RangeNoteForm(props: RangeNoteFormProps) {
       <button type="submit" data-testid="range-note-submit" disabled={!canSubmit}>
         {t('timeline.noteAdd')}
       </button>
+      {saveFailed ? (
+        <div role="alert" data-testid="range-note-error">
+          <p>{t('timeline.noteSaveFailedTitle')}</p>
+          <p>{t('timeline.noteSaveFailedHint')}</p>
+        </div>
+      ) : null}
     </form>
   );
 }

@@ -256,7 +256,11 @@ function selectionMatches(
  * at `frame`: inside the span it keeps playing; at the exclusive
  * end it loops to the start when looping, else stops on the last
  * selected frame; with no span it stops on the last timeline frame.
- * Paused playback is left alone.
+ * Paused playback is left alone. A span ending at the timeline end
+ * resolves at the last frame: clamping hides arrival at the
+ * exclusive end (frame `totalFrames` reads as the last frame), so
+ * that case loops or stops there instead of falling through to the
+ * last-frame stop and never looping.
  *
  * @param state - The player state, including its playing flag.
  * @param frame - The frame the clock reached.
@@ -270,10 +274,18 @@ export function resolvePlaybackFrame(
   if (!state.playing || state.totalFrames <= 0) {
     return { frame: clamped, playing: false };
   }
-  if (state.selection !== undefined && clamped >= state.selection.end) {
-    return state.loopSelection
-      ? { frame: state.selection.start, playing: true }
-      : { frame: Math.max(state.selection.start, state.selection.end - 1), playing: false };
+  if (state.selection !== undefined) {
+    const { selection } = state;
+    // A selection ending at the timeline end reaches its exclusive
+    // end on the clamped last frame, before the last-frame stop.
+    const reachedSelectionEnd =
+      clamped >= selection.end ||
+      (selection.end === state.totalFrames && clamped >= state.totalFrames - 1);
+    if (reachedSelectionEnd) {
+      return state.loopSelection
+        ? { frame: selection.start, playing: true }
+        : { frame: Math.max(selection.start, selection.end - 1), playing: false };
+    }
   }
   if (clamped >= state.totalFrames - 1) {
     return { frame: state.totalFrames - 1, playing: false };

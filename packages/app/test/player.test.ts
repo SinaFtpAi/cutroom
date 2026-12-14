@@ -159,6 +159,28 @@ describe('range playback', () => {
     expect(resolvePlaybackFrame(state, 200)).toEqual({ frame: 200, playing: true });
   });
 
+  it('loops when the selection ends at the timeline end, where clamping hides arrival at the exclusive end', () => {
+    // Arrival at frame 480 clamps to 479, so the plain end branch
+    // never fires; the timeline-end selection must still loop.
+    const looping = createPlayerState({
+      rate: RATE_30,
+      totalFrames: 480,
+      currentFrame: 479,
+      selection: { start: 120, end: 480 },
+      loopSelection: true,
+      playing: true,
+    });
+    expect(resolvePlaybackFrame(looping, 480)).toEqual({ frame: 120, playing: true });
+    const stopping = createPlayerState({
+      rate: RATE_30,
+      totalFrames: 480,
+      currentFrame: 479,
+      selection: { start: 120, end: 480 },
+      playing: true,
+    });
+    expect(resolvePlaybackFrame(stopping, 480)).toEqual({ frame: 479, playing: false });
+  });
+
   it('stops on the last range frame when loop is off', () => {
     const state = createPlayerState({
       rate: RATE_30,
@@ -210,6 +232,18 @@ describe('player message catalogues', () => {
       expect(text).not.toContain('–');
     }
     expect(translatePlayer('fa', 'player.play')).toBe('پخش');
+    expect(translatePlayer('en', 'player.rangeSecondsInvalid')).toBe(
+      'Range start must be before range end.',
+    );
+    expect(translatePlayer('en', 'player.rangeSecondsInvalidHint')).toBe(
+      'Enter both times in seconds.',
+    );
+    expect(translatePlayer('fa', 'player.rangeSecondsInvalid')).toBe(
+      'آغاز بازه باید پیش از پایان بازه باشد.',
+    );
+    expect(translatePlayer('fa', 'player.rangeSecondsInvalidHint')).toBe(
+      'هر دو زمان را بر حسب ثانیه وارد کنید.',
+    );
   });
 });
 

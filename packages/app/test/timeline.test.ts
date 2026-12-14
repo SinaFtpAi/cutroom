@@ -219,5 +219,13 @@ describe('timeline message catalogues', () => {
       expect(text).not.toContain('–');
     }
     expect(translateTimeline('fa', 'timeline.lane.captions')).toBe('زیرنویس‌ها');
+    expect(translateTimeline('en', 'timeline.noteSaveFailedTitle')).toBe('That did not work.');
+    expect(translateTimeline('en', 'timeline.noteSaveFailedHint')).toBe(
+      'Your note was not saved. Check the connection and try again.',
+    );
+    expect(translateTimeline('fa', 'timeline.noteSaveFailedTitle')).toBe('انجام نشد.');
+    expect(translateTimeline('fa', 'timeline.noteSaveFailedHint')).toBe(
+      'یادداشت شما ذخیره نشد. اتصال را بررسی کنید و دوباره تلاش کنید.',
+    );
   });
 });

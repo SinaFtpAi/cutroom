@@ -38,6 +38,8 @@ function envelope(result: unknown): string {
  */
 interface FakeBackend {
   notes: Record<string, unknown>[];
+  /** When true, note posts fail so the harness save resolves false. */
+  failPosts?: boolean;
 }
 
 /**
@@ -50,6 +52,10 @@ async function installFakeApi(page: Page, backend: FakeBackend): Promise<void> {
   await page.route('**/api/stations/*/notes', async (route) => {
     const stationId = route.request().url().split('/').at(-2) ?? 'station-captions';
     if (route.request().method() === 'POST') {
+      if (backend.failPosts === true) {
+        await route.fulfill({ status: 500, contentType: 'text/plain', body: 'boom' });
+        return;
+      }
       const input = route.request().postDataJSON() as {
         scope: string;
         startFrame?: number;
@@ -158,6 +164,55 @@ test('selecting 4.0 to 8.0 seconds stores frames 120 to 240, and the note surviv
   await reloadedMark.click();
   await expect(page.getByTestId('player-frame')).toHaveText('Frame 120');
   await expect(page.getByTestId('harness-frame')).toHaveText('frame:120');
+});
+
+test('a reversed seconds range on blur shows the error, restores the drafts and keeps the selection', async ({
+  page,
+}) => {
+  const backend: FakeBackend = { notes: [] };
+  await installFakeApi(page, backend);
+  await openHarness(page);
+
+  // A valid 4.0 to 8.0 second range first, so there is a selection to keep.
+  await page.getByTestId('range-start-seconds').fill('4.0');
+  await page.getByTestId('range-end-seconds').fill('8.0');
+  await page.getByTestId('range-end-seconds').blur();
+  await expect(page.getByTestId('harness-selection')).toHaveText('range:120-240');
+
+  // The reversed pair is refused on blur, with the message and hint shown.
+  await page.getByTestId('range-start-seconds').fill('8.0');
+  await page.getByTestId('range-end-seconds').fill('4.0');
+  await page.getByTestId('range-end-seconds').blur();
+  const error = page.getByTestId('player-range-error');
+  await expect(error).toBeVisible();
+  await expect(error).toContainText('Range start must be before range end.');
+  await expect(error).toContainText('Enter both times in seconds.');
+  await expect(page.getByTestId('harness-selection')).toHaveText('range:120-240');
+  await expect(page.getByTestId('player-range')).toHaveText('Frames 120 to 240');
+  await expect(page.getByTestId('range-start-seconds')).toHaveValue('4.000');
+  await expect(page.getByTestId('range-end-seconds')).toHaveValue('8.000');
+});
+
+test('a note save resolving false shows the failure and keeps the typed text', async ({ page }) => {
+  // Failing posts make the harness onSubmitNote resolve false, exactly
+  // the caller contract the form must answer with a visible failure.
+  const backend: FakeBackend = { notes: [], failPosts: true };
+  await installFakeApi(page, backend);
+  await openHarness(page);
+  await page.getByTestId('range-start-seconds').fill('4.0');
+  await page.getByTestId('range-end-seconds').fill('8.0');
+  await page.getByTestId('range-end-seconds').blur();
+  await expect(page.getByTestId('harness-selection')).toHaveText('range:120-240');
+
+  await page.getByTestId('range-note-text').fill('Tighten this line later.');
+  await page.getByTestId('range-note-submit').click();
+  const error = page.getByTestId('range-note-error');
+  await expect(error).toBeVisible();
+  await expect(error).toContainText('That did not work.');
+  await expect(error).toContainText('Your note was not saved. Check the connection and try again.');
+  await expect(page.getByTestId('range-note-text')).toHaveValue('Tighten this line later.');
+  await expect(page.getByTestId('note-mark')).toHaveCount(0);
+  expect(backend.notes).toHaveLength(0);
 });
 
 test('dragging the timeline selects frames, and stepping plus safe zones work from the transport', async ({
