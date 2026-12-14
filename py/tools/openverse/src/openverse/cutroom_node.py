@@ -341,7 +341,7 @@ def _hit_from_saved_record(record: dict[str, object]) -> AudioHit:
             attribution=str(record.get("credit") or ""),
             filetype=str(record.get("filetype") or "").lower(),
         )
-    return AudioHit.from_api(record)  # type: ignore[arg-type]
+    return AudioHit.from_api(record)
 
 
 def _hit_for_fetch(client: AudioClient, hit_id: str, request: BridgeRequest) -> AudioHit:
