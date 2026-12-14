@@ -3,13 +3,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Note } from '@cutroom/schema';
 
+import * as stationModule from '../src/station/index.js';
 import { StationFrame } from '../src/station/StationFrame.js';
 import type { StationApi } from '../src/station/api.js';
-import type {
-  DraftFindingView,
-  JudgeProblemView,
-  StationSummary,
-} from '../src/station/types.js';
+import type { DraftFindingView, JudgeProblemView, StationSummary } from '../src/station/types.js';
 
 /**
  * Server-rendered station frame (task P10.03): the head, hold and
@@ -42,8 +39,7 @@ const FINAL_STATION: StationSummary = {
 const UNUSED_API: StationApi = {
   listStations: () => Promise.resolve([]),
   notes: () => Promise.resolve([]),
-  addNote: () =>
-    Promise.reject(new Error('A static render must not add a note.')),
+  addNote: () => Promise.reject(new Error('A static render must not add a note.')),
   hold: () => Promise.reject(new Error('A static render must not take a hold.')),
   release: () => Promise.resolve(),
   approve: () => Promise.resolve({}),
@@ -73,12 +69,27 @@ const RESOLVED_NOTE: Note = {
 };
 
 const FINDINGS: DraftFindingView[] = [
-  { code: 'CR-E0101', message: 'Caption overlaps the card.', hint: 'Move the card.', startFrame: 96, endFrame: 192 },
+  {
+    code: 'CR-E0101',
+    message: 'Caption overlaps the card.',
+    hint: 'Move the card.',
+    startFrame: 96,
+    endFrame: 192,
+  },
 ];
 
 const JUDGE_PROBLEMS: JudgeProblemView[] = [
   { message: 'The caption is hard to read here.', startFrame: 96, endFrame: 192 },
 ];
+
+describe('station module barrel', () => {
+  it('exports the frame, the API client factory and the pure helpers', () => {
+    expect(stationModule.StationFrame).toBe(StationFrame);
+    expect(typeof stationModule.createStationApiClient).toBe('function');
+    expect(typeof stationModule.createStationFrameState).toBe('function');
+    expect(typeof stationModule.parseStationStreamText).toBe('function');
+  });
+});
 
 describe('StationFrame render', () => {
   it('shows the head, presence, changed ranges, notes with resolve state and author, findings, judge, rounds and actions', () => {

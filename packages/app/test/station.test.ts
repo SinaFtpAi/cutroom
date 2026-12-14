@@ -125,7 +125,10 @@ function makeHold(overrides: Partial<StationHoldView> = {}): StationHoldView {
 describe('station message catalogues', () => {
   it('have the same keys in English and Persian, with no em or en dash', () => {
     expect(findMissingKeys(stationEnglishMessages, stationPersianMessages)).toEqual([]);
-    for (const text of [...Object.values(stationEnglishMessages), ...Object.values(stationPersianMessages)]) {
+    for (const text of [
+      ...Object.values(stationEnglishMessages),
+      ...Object.values(stationPersianMessages),
+    ]) {
       expect(text).not.toContain('—');
       expect(text).not.toContain('–');
     }
@@ -140,7 +143,7 @@ describe('station message catalogues', () => {
 });
 
 describe('hold derivation and presence', () => {
-  it('shows no hold, my hold, and another person\'s live hold', () => {
+  it("shows no hold, my hold, and another person's live hold", () => {
     const free = createStationFrameState({ viewerId: 'user-omar', station: STATION });
     expect(deriveHold(free, new Date('2026-12-14T10:06:00.000Z'))).toEqual({ kind: 'none' });
     expect(canTakeHold(free, new Date('2026-12-14T10:06:00.000Z'))).toBe(true);
@@ -256,7 +259,11 @@ describe('station frame reducer', () => {
       versionId: 'version-2',
     });
     expect(resolved.notes[0]?.resolvedByVersionId).toBe('version-2');
-    expect(isNoteResolved(resolved.notes[0] as Note)).toBe(true);
+    const resolvedNote: Note | undefined = resolved.notes[0];
+    expect(resolvedNote).toBeDefined();
+    if (resolvedNote !== undefined) {
+      expect(isNoteResolved(resolvedNote)).toBe(true);
+    }
     expect(isNoteResolved(makeNote())).toBe(false);
   });
 
@@ -402,8 +409,9 @@ describe('notes, findings, judge problems and rounds', () => {
   });
 
   it('sorts findings and judge problems by their first frame, frameless last', () => {
+    const laterFinding: DraftFindingView = { code: 'CR-E0002', message: 'Later.', frame: 300 };
     const findings: DraftFindingView[] = [
-      { code: 'CR-E0002', message: 'Later.', frame: 300 },
+      laterFinding,
       { code: 'CR-E0001', message: 'No frame.' },
       { code: 'CR-E0003', message: 'Range.', startFrame: 96, endFrame: 192 },
     ];
@@ -412,16 +420,17 @@ describe('notes, findings, judge problems and rounds', () => {
       'CR-E0002',
       'CR-E0001',
     ]);
+    const firstProblem: JudgeProblemView = { message: 'First problem.', frame: 10 };
     const problems: JudgeProblemView[] = [
       { message: 'Later problem.', startFrame: 300 },
-      { message: 'First problem.', frame: 10 },
+      firstProblem,
     ];
     expect(sortJudgeProblems(problems).map((problem) => problem.message)).toEqual([
       'First problem.',
       'Later problem.',
     ]);
-    expect(seekFrameForFinding(findings[0] as DraftFindingView)).toBe(300);
-    expect(seekFrameForJudgeProblem(problems[1] as JudgeProblemView)).toBe(10);
+    expect(seekFrameForFinding(laterFinding)).toBe(300);
+    expect(seekFrameForJudgeProblem(firstProblem)).toBe(10);
   });
 
   it('formats the round count in the language digits', () => {
@@ -449,7 +458,11 @@ describe('approve confirmation and redo reason', () => {
 });
 
 describe('keyboard shortcuts', () => {
-  const awaiting = { stationName: 'captions' as const, stationState: 'awaiting-approval' as const, hasNextStation: true };
+  const awaiting = {
+    stationName: 'captions' as const,
+    stationState: 'awaiting-approval' as const,
+    hasNextStation: true,
+  };
 
   it('maps A to approve, R to request changes and N to a new note outside fields', () => {
     expect(stationShortcutForKey({ key: 'a' }, awaiting)).toBe('approve');
@@ -471,7 +484,9 @@ describe('keyboard shortcuts', () => {
     expect(stationShortcutForKey({ key: 'Enter', ctrlKey: true }, awaiting)).toBeUndefined();
 
     const approved = { ...awaiting, stationState: 'approved' as const };
-    expect(stationShortcutForKey({ key: 'ArrowRight', altKey: true }, approved)).toBe('nextStation');
+    expect(stationShortcutForKey({ key: 'ArrowRight', altKey: true }, approved)).toBe(
+      'nextStation',
+    );
     expect(stationShortcutForKey({ key: 'ArrowRight', altKey: true }, awaiting)).toBeUndefined();
     expect(stationShortcutForKey({ key: 'a' }, approved)).toBeUndefined();
   });
@@ -525,7 +540,11 @@ class FakeStationApi implements StationApi {
 
   approve(): Promise<ApproveResult> {
     this.record('approve');
-    return Promise.resolve({ stationId: STATION.id, state: 'approved', nextStationId: FINAL_STATION.id });
+    return Promise.resolve({
+      stationId: STATION.id,
+      state: 'approved',
+      nextStationId: FINAL_STATION.id,
+    });
   }
 
   requestChanges(): Promise<void> {
@@ -550,7 +569,11 @@ describe('station actions through the API', () => {
     expect(actions).toContainEqual({ type: 'holdAcquired', hold: makeHold() });
     actions.length = 0;
     await expect(releaseStationHold(api, STATION.id, 'user-sara', dispatch)).resolves.toBe(true);
-    expect(actions).toContainEqual({ type: 'holdReleased', stationId: STATION.id, userId: 'user-sara' });
+    expect(actions).toContainEqual({
+      type: 'holdReleased',
+      stationId: STATION.id,
+      userId: 'user-sara',
+    });
   });
 
   it('approves in one call and returns the next station the server names', async () => {
