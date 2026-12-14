@@ -326,3 +326,33 @@ export type {
   MatteHeadDocument,
   MatteHeadRow,
 } from './head-track.js';
+export {
+  REFRAME_DEFAULT_BUTTON_COLUMN_SHARE,
+  REFRAME_DEFAULT_SMOOTHING_RADIUS_FRAMES,
+  REFRAME_IMPOSSIBLE_CODE,
+  REFRAME_INVALID_CODE,
+  REFRAME_MEMORY_MB,
+  REFRAME_SAFE_BOTTOM_SHARE,
+  REFRAME_SAFE_LEFT_SHARE,
+  REFRAME_SAFE_TOP_SHARE,
+  ReframeParamsSchema,
+  ReframePresetSchema,
+  ReframePresetWindowsSchema,
+  ReframeWindowFrameSchema,
+  ReframeWindowsDocumentSchema,
+  createReframeNode,
+  denseSmoothedFacePoints,
+  planReframeWindows,
+  reframeNode,
+} from './reframe.js';
+export type {
+  PlanReframeWindowsOptions,
+  ReframeFacePoint,
+  ReframeImpossibleReason,
+  ReframeParams,
+  ReframePlan,
+  ReframePreset,
+  ReframePresetWindows,
+  ReframeWindowFrame,
+  ReframeWindowsDocument,
+} from './reframe.js';

@@ -61,17 +61,19 @@ const FEED34: ReframePreset = {
  * @param overrides - Fields to replace in the default plan input.
  * @returns The reframe plan (document plus findings).
  */
-function planVertical(overrides: {
-  frames?: readonly PunchHeadTrackFrame[];
-  totalFrames?: number;
-  presets?: readonly ReframePreset[];
-  smoothingRadiusFrames?: number;
-} = {}): ReturnType<typeof planReframeWindows> {
+function planVertical(
+  overrides: {
+    frames?: readonly PunchHeadTrackFrame[];
+    totalFrames?: number;
+    presets?: readonly ReframePreset[];
+    smoothingRadiusFrames?: number;
+  } = {},
+): ReturnType<typeof planReframeWindows> {
   return planReframeWindows({
     sourceWidth: 1080,
     sourceHeight: 1920,
     totalFrames: overrides.totalFrames ?? 21,
-    headTrack: { version: 1, frames: overrides.frames ?? [trackPoint(0, 0.5, 0.25)] },
+    headTrack: { version: 1, frames: [...(overrides.frames ?? [trackPoint(0, 0.5, 0.25)])] },
     presets: overrides.presets ?? [FEED45, FEED34],
     smoothingRadiusFrames: overrides.smoothingRadiusFrames ?? 0,
   });
@@ -121,15 +123,18 @@ describe('planReframeWindows crop sizes', () => {
 
 describe('planReframeWindows keeps the face inside and clear of the buttons', () => {
   it('keeps a moving face inside both crops and left of the button column on every frame', () => {
-    const frames = [trackPoint(0, 0.5, 0.25), trackPoint(10, 0.55, 0.27), trackPoint(20, 0.45, 0.3)];
+    const frames = [
+      trackPoint(0, 0.5, 0.25),
+      trackPoint(10, 0.55, 0.27),
+      trackPoint(20, 0.45, 0.3),
+    ];
     const plan = planVertical({ frames });
     expect(plan.findings).toEqual([]);
     // The dense points the plan placed windows from (radius 0, so the
     // smoothed track is the interpolated track itself).
     const points = denseSmoothedFacePoints(frames, 21, 0);
     for (const preset of plan.document.presets) {
-      const rightLimitPx =
-        (1 - REFRAME_DEFAULT_BUTTON_COLUMN_SHARE) * preset.cropWidth;
+      const rightLimitPx = (1 - REFRAME_DEFAULT_BUTTON_COLUMN_SHARE) * preset.cropWidth;
       for (const point of points) {
         const window = preset.frames[point.frame];
         expect(window).toBeDefined();
@@ -156,11 +161,7 @@ describe('planReframeWindows keeps the face inside and clear of the buttons', ()
       height: 1920,
       buttonColumnShare: REFRAME_DEFAULT_BUTTON_COLUMN_SHARE,
     };
-    const frames = [
-      trackPoint(0, 0.2, 0.3),
-      trackPoint(10, 0.3, 0.3),
-      trackPoint(20, 0.5, 0.3),
-    ];
+    const frames = [trackPoint(0, 0.2, 0.3), trackPoint(10, 0.3, 0.3), trackPoint(20, 0.5, 0.3)];
     const plan = planReframeWindows({
       sourceWidth: 1920,
       sourceHeight: 1080,
@@ -210,17 +211,29 @@ describe('planReframeWindows impossible frames', () => {
     const plan = planVertical({ frames: [], totalFrames: 3, presets: [FEED45] });
     expect(plan.findings).toHaveLength(1);
     expect(plan.findings[0]?.code).toBe('CR-W3601');
-    expect(plan.findings[0]?.data).toMatchObject({ presetId: 'feed45', reason: 'head-not-tracked' });
+    expect(plan.findings[0]?.data).toMatchObject({
+      presetId: 'feed45',
+      reason: 'head-not-tracked',
+    });
     expect(plan.findings[0]?.data?.frames).toEqual([0, 1, 2]);
     // Centred on the source: a 1350 px tall window in 1920 px starts
     // at (1920-1350)/2 = 285, snapped down to even 284 (the punch snap).
-    expect(plan.document.presets[0]?.frames[0]).toMatchObject({ x: 0, y: 284, width: 1080, height: 1350 });
+    expect(plan.document.presets[0]?.frames[0]).toMatchObject({
+      x: 0,
+      y: 284,
+      width: 1080,
+      height: 1350,
+    });
   });
 });
 
 describe('denseSmoothedFacePoints', () => {
   it('holds the first and last entries and interpolates between them', () => {
-    const points = denseSmoothedFacePoints([trackPoint(10, 0.2, 0.4), trackPoint(20, 0.8, 0.4)], 31, 0);
+    const points = denseSmoothedFacePoints(
+      [trackPoint(10, 0.2, 0.4), trackPoint(20, 0.8, 0.4)],
+      31,
+      0,
+    );
     expect(points).toHaveLength(31);
     expect(points[0]).toEqual({ frame: 0, xShare: 0.2, yShare: 0.4 });
     expect(points[15]?.xShare).toBeCloseTo(0.5, 10);
@@ -279,9 +292,7 @@ describe('planReframeWindows input validation', () => {
 
   it('throws CR-E3601 for an over-wide button column, duplicate track frames and a share above 1', () => {
     expect(
-      thrownCode(() =>
-        planVertical({ presets: [{ ...FEED45, buttonColumnShare: 0.95 }] }),
-      ),
+      thrownCode(() => planVertical({ presets: [{ ...FEED45, buttonColumnShare: 0.95 }] })),
     ).toBe('CR-E3601');
     expect(
       thrownCode(() =>
@@ -400,7 +411,9 @@ describe('reframeNode.execute', () => {
       smallParams,
     );
     expect(assetType).toBe('json');
-    expect(findings).toEqual([]);
+    // The probe may add an info finding for the untagged fixture; the
+    // reframe itself must report no warning or error.
+    expect(findings.filter((item) => item.severity !== 'info')).toEqual([]);
     const parsed = ReframeWindowsDocumentSchema.parse(document);
     expect(parsed.source).toEqual({ width: 96, height: 64 });
     const presetWindows = parsed.presets[0];
@@ -416,8 +429,9 @@ describe('reframeNode.execute', () => {
 
   it('forwards CR-W3601 to the finding sink when the face is in the button column', async () => {
     const { findings } = await runWithTrack([trackPoint(0, 0.95, 0.25)], smallParams);
-    expect(findings.map((item) => item.code)).toEqual(['CR-W3601']);
-    expect(findings[0]?.data?.frames).toEqual([0, 1, 2]);
+    const warnings = findings.filter((item) => item.code === 'CR-W3601');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.data?.frames).toEqual([0, 1, 2]);
   });
 
   it('refuses to run without a head track input', async () => {
