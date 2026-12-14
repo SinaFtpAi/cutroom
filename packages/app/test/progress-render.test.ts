@@ -2,7 +2,13 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { EditProgressBar, LayerProgressPanel, ProgressBar, StationProgressBar, UploadProgressBar } from '../src/progress/index.js';
+import {
+  EditProgressBar,
+  LayerProgressPanel,
+  ProgressBar,
+  StationProgressBar,
+  UploadProgressBar,
+} from '../src/progress/index.js';
 import type { ProgressSnapshot } from '../src/progress/index.js';
 
 /**
@@ -50,7 +56,9 @@ describe('ProgressBar render', () => {
     expect(html).toContain('120 of 480 frames');
     expect(html).toContain('about 2 minutes left');
     expect(html).toContain('Running');
-    expect(html).toContain('aria-label="Captions: Running, 25%, 120 of 480 frames, about 2 minutes left"');
+    expect(html).toContain(
+      'aria-label="Captions: Running, 25%, 120 of 480 frames, about 2 minutes left"',
+    );
     expect(html).toContain('aria-valuenow="120"');
     expect(html).toContain('aria-valuemax="480"');
   });
@@ -61,7 +69,7 @@ describe('ProgressBar render', () => {
         label: 'Matte',
         language: 'en',
         state: 'running',
-        elapsedSeconds: 125,
+        elapsedSeconds: 120,
       }),
     );
     expect(html).not.toContain('value=');
@@ -109,7 +117,13 @@ describe('ProgressBar render', () => {
 
 describe('LayerProgressPanel render', () => {
   it('shows one bar per layer in draft order from initial snapshots', () => {
-    const base: ProgressSnapshot = { ...RUNNING, key: 'job-1:base', layer: 'base', node: 'base', done: 480 };
+    const base: ProgressSnapshot = {
+      ...RUNNING,
+      key: 'job-1:base',
+      layer: 'base',
+      node: 'base',
+      done: 480,
+    };
     const html = renderToStaticMarkup(
       createElement(LayerProgressPanel, {
         language: 'en',

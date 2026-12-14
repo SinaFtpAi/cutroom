@@ -53,9 +53,10 @@ const LEASED_HEAVY: QueueJob = {
   etaSeconds: null,
 };
 
-function envelope(result: unknown): { ok: boolean; json: () => Promise<unknown> } {
+function envelope(result: unknown): { ok: boolean; status: number; json: () => Promise<unknown> } {
   return {
     ok: true,
+    status: 200,
     json: () =>
       Promise.resolve({
         ok: true,
@@ -116,19 +117,25 @@ describe('queue text and actions', () => {
   });
 
   it('reflects a cancellation event on the job list at once', () => {
-    const jobs = applyJobStreamEvent(
-      [QUEUED_RENDER],
-      { type: 'job.cancelled', jobId: 'job-render-1', pool: 'render', kind: 'render-layer' },
-    );
+    const jobs = applyJobStreamEvent([QUEUED_RENDER], {
+      type: 'job.cancelled',
+      jobId: 'job-render-1',
+      pool: 'render',
+      kind: 'render-layer',
+    });
     expect(jobs[0]?.state).toBe('cancelled');
   });
 
   it('reflects a job end event and ignores other jobs and families', () => {
-    const jobs = applyJobStreamEvent([QUEUED_RENDER], { type: 'job', job: 'job-render-1', state: 'done' });
+    const jobs = applyJobStreamEvent([QUEUED_RENDER], {
+      type: 'job',
+      job: 'job-render-1',
+      state: 'done',
+    });
     expect(jobs[0]?.state).toBe('done');
-    expect(applyJobStreamEvent([QUEUED_RENDER], { type: 'job', job: 'other', state: 'done' })).toEqual([
-      QUEUED_RENDER,
-    ]);
+    expect(
+      applyJobStreamEvent([QUEUED_RENDER], { type: 'job', job: 'other', state: 'done' }),
+    ).toEqual([QUEUED_RENDER]);
     expect(
       applyJobStreamEvent([QUEUED_RENDER], {
         type: 'progress',
@@ -142,22 +149,25 @@ describe('queue text and actions', () => {
 
 describe('queue API client', () => {
   it('lists jobs from the frozen route and fills missing queue fields with null', async () => {
-    const fetchFn = vi.fn<FetchLike>(async () =>
-      envelope({
-        jobs: [
-          {
-            id: 'job-1',
-            pool: 'render',
-            kind: 'render-layer',
-            state: 'queued',
-            attempts: 1,
-          },
-        ],
-      }),
+    const fetchFn = vi.fn<FetchLike>(() =>
+      Promise.resolve(
+        envelope({
+          jobs: [
+            {
+              id: 'job-1',
+              pool: 'render',
+              kind: 'render-layer',
+              state: 'queued',
+              attempts: 1,
+            },
+          ],
+        }),
+      ),
     );
     const api = createQueueApiClient({ baseUrl: '', fetchFn });
     const jobs = await api.listJobs();
-    expect(fetchFn).toHaveBeenCalledWith('/api/jobs', expect.objectContaining({ method: undefined }));
+    expect(fetchFn.mock.calls[0]?.[0]).toBe('/api/jobs');
+    expect(fetchFn.mock.calls[0]?.[1]?.method).toBeUndefined();
     expect(jobs).toEqual([
       {
         id: 'job-1',
@@ -179,21 +189,23 @@ describe('queue API client', () => {
   });
 
   it('asks for one edit jobs with the edit query', async () => {
-    const fetchFn = vi.fn<FetchLike>(async () => envelope({ jobs: [] }));
+    const fetchFn = vi.fn<FetchLike>(() => Promise.resolve(envelope({ jobs: [] })));
     const api = createQueueApiClient({ baseUrl: 'http://server', fetchFn });
     await api.listJobs('edit-1');
     expect(fetchFn).toHaveBeenCalledWith('http://server/api/jobs?edit=edit-1', expect.anything());
   });
 
   it('cancels through the frozen route with the written reason', async () => {
-    const fetchFn = vi.fn<FetchLike>(async () =>
-      envelope({
-        id: 'job-1',
-        pool: 'render',
-        kind: 'render-layer',
-        state: 'cancelled',
-        attempts: 0,
-      }),
+    const fetchFn = vi.fn<FetchLike>(() =>
+      Promise.resolve(
+        envelope({
+          id: 'job-1',
+          pool: 'render',
+          kind: 'render-layer',
+          state: 'cancelled',
+          attempts: 0,
+        }),
+      ),
     );
     const api = createQueueApiClient({ baseUrl: '', fetchFn });
     const job = await api.cancelJob('job-1', 'No longer needed.');
@@ -205,33 +217,32 @@ describe('queue API client', () => {
   });
 
   it('turns a network failure into findings, never a stack trace', async () => {
-    const fetchFn = vi.fn<FetchLike>(async () => {
-      throw new Error('socket gone');
-    });
+    const fetchFn = vi.fn<FetchLike>(() => Promise.reject(new Error('socket gone')));
     const api = createQueueApiClient({ baseUrl: '', fetchFn });
     await expect(api.listJobs()).rejects.toBeInstanceOf(ApiError);
   });
 
   it('turns an error envelope into its findings', async () => {
-    const fetchFn: FetchLike = async () => ({
-      ok: true,
-      status: 200,
-      json: () =>
-        Promise.resolve({
-          ok: false,
-          command: 'test',
-          version: '0.1.0',
-          durationMs: 1,
-          findings: [
-            {
-              code: 'CR-E9601',
-              severity: 'error',
-              message: 'Only operators can cancel a job.',
-              hint: 'Ask an operator.',
-            },
-          ],
-        }),
-    });
+    const fetchFn: FetchLike = () =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () =>
+          Promise.resolve({
+            ok: false,
+            command: 'test',
+            version: '0.1.0',
+            durationMs: 1,
+            findings: [
+              {
+                code: 'CR-E9601',
+                severity: 'error',
+                message: 'Only operators can cancel a job.',
+                hint: 'Ask an operator.',
+              },
+            ],
+          }),
+      });
     const api = createQueueApiClient({ baseUrl: '', fetchFn });
     await expect(api.cancelJob('job-1')).rejects.toMatchObject({
       findings: [{ code: 'CR-E9601' }],

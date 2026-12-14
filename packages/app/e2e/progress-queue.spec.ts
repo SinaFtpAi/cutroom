@@ -177,8 +177,11 @@ test('a draft layer bar advances live without a reload', async ({ page }) => {
     unit: 'frames',
     etaSeconds: 12,
   });
-  const captionsBar = page.locator('[data-layer="captions"] progress');
-  await expect(captionsBar).toHaveValue('120');
+  const captionsBarValue = (): Promise<string | null> =>
+    page
+      .locator('[data-layer="captions"] progress')
+      .evaluate((element) => element.getAttribute('value'));
+  await expect.poll(captionsBarValue).toBe('120');
   await expect(page.getByTestId('draft-progress')).toContainText('120 of 480 frames');
 
   broadcast(backend, {
@@ -194,7 +197,7 @@ test('a draft layer bar advances live without a reload', async ({ page }) => {
     unit: 'frames',
     etaSeconds: 4,
   });
-  await expect(captionsBar).toHaveValue('360');
+  await expect.poll(captionsBarValue).toBe('360');
   await expect(page.getByTestId('draft-progress')).toContainText('360 of 480 frames');
 
   broadcast(backend, { type: 'job', job: 'job-render-1', state: 'done' });

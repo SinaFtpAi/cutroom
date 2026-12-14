@@ -96,7 +96,12 @@ describe('progress stream parsing', () => {
       state: 'done',
     });
     expect(
-      parseProgressStreamEvent({ type: 'job.cancelled', jobId: 'job-1', pool: 'render', kind: 'render-layer' }),
+      parseProgressStreamEvent({
+        type: 'job.cancelled',
+        jobId: 'job-1',
+        pool: 'render',
+        kind: 'render-layer',
+      }),
     ).toEqual({ type: 'job.cancelled', jobId: 'job-1', pool: 'render', kind: 'render-layer' });
   });
 });
@@ -148,10 +153,7 @@ describe('progress snapshots', () => {
   it('marks every snapshot of a job at its end event and ignores later progress', () => {
     const snapshots = applyProgressStreamEvents(
       emptyProgressSnapshots(),
-      [
-        PROGRESS_EVENT,
-        { ...PROGRESS_EVENT, layer: 'base', node: 'base' },
-      ],
+      [PROGRESS_EVENT, { ...PROGRESS_EVENT, layer: 'base', node: 'base' }],
       1_000,
     );
     const ended = applyProgressStreamEvent(
@@ -161,7 +163,12 @@ describe('progress snapshots', () => {
     );
     expect(ended.get('job-1:captions')?.state).toBe('done');
     expect(ended.get('job-1:base')?.state).toBe('done');
-    const late = applyProgressStreamEvent(ended, parseProgressStreamEvent(PROGRESS_EVENT) ?? PROGRESS_EVENT, 3_000);
+    const lateEvent = parseProgressStreamEvent(PROGRESS_EVENT);
+    expect(lateEvent).toBeDefined();
+    if (lateEvent === undefined) {
+      return;
+    }
+    const late = applyProgressStreamEvent(ended, lateEvent, 3_000);
     expect(late.get('job-1:captions')?.state).toBe('done');
     expect(late.get('job-1:captions')?.done).toBe(120);
   });
@@ -344,9 +351,17 @@ describe('ordering and aggregation', () => {
 
   it('reports failed over running and done only when every snapshot finished', () => {
     const running = applyProgressStreamEvents(emptyProgressSnapshots(), [PROGRESS_EVENT], 1_000);
-    const failed = applyProgressStreamEvent(running, { type: 'job', job: 'job-1', state: 'failed' }, 2_000);
+    const failed = applyProgressStreamEvent(
+      running,
+      { type: 'job', job: 'job-1', state: 'failed' },
+      2_000,
+    );
     expect(aggregateProgress(failed.values())?.state).toBe('failed');
-    const done = applyProgressStreamEvent(running, { type: 'job', job: 'job-1', state: 'done' }, 2_000);
+    const done = applyProgressStreamEvent(
+      running,
+      { type: 'job', job: 'job-1', state: 'done' },
+      2_000,
+    );
     expect(aggregateProgress(done.values())).toMatchObject({ state: 'done', percent: 25 });
   });
 });
