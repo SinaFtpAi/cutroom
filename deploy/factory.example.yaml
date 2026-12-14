@@ -1,12 +1,15 @@
 # Example factory server configuration (task P9.10, plan/architecture.md
 # sections 17 and 18). Copy to /etc/cutroom/factory.yaml on the server and
 # edit the values for that instance. This file is not the live config and
-# holds no secret: every credential is named by the environment variable
-# that carries its value in /etc/cutroom/env (mode 0600, set by hand).
+# holds no secret: credentials are named by the environment variable that
+# carries each value. The app role value lives in /etc/cutroom/env (mode
+# 0600, set by hand); the migrator role value lives only in the root-only
+# /etc/cutroom/migrator.env, never in the file the services load.
 version: 1
 instance: { name: demo, language: en, theme: default }
 database:
-  # Environment variable names only; the values live in /etc/cutroom/env.
+  # Environment variable names only; url_env's value lives in
+  # /etc/cutroom/env, migrator_url_env's only in /etc/cutroom/migrator.env.
   # url_env is the app role (data access only); migrator_url_env is the
   # migration role and is used only by an explicit, owner-requested
   # `cutroom db migrate` run (C16).

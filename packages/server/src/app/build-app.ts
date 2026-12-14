@@ -32,8 +32,8 @@ import {
   parseLastEventId,
 } from '../events/index.js';
 import type { ListenClient, ProjectMembershipProvider } from '../events/index.js';
-import { collectHealthReport } from '../health.js';
-import type { HealthProbes } from '../health.js';
+import { collectHealthReport, shareProbe } from '../health.js';
+import type { HealthBackupMode, HealthProbes } from '../health.js';
 import {
   InMemoryMediaStore,
   LocalDiskMediaStore,
@@ -48,7 +48,7 @@ import { accountMeetsMinimum } from '../roles/roles.js';
 import { buildOpenApiDocument } from '../routes/openapi.js';
 import { ROUTES } from '../routes/route-table.js';
 import type { RouteDefinition } from '../routes/route-table.js';
-import { InMemoryUploadStore, UploadService } from '../uploads/index.js';
+import { FileUploadStore, InMemoryUploadStore, UploadService } from '../uploads/index.js';
 import type { ChunkChecksum } from '../uploads/index.js';
 
 /**
@@ -101,6 +101,12 @@ export interface ServerAppOptions {
    * an explicit provider here always wins over that default.
    */
   healthProvider?: HealthProbes;
+  /**
+   * Who produces the database backup (`backup.mode`). `external`
+   * marks the health backup section `unverified` instead of missing
+   * or stale; production passes the factory.yaml value.
+   */
+  backupMode?: HealthBackupMode;
 }
 
 /**
@@ -305,6 +311,16 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   app.addHook('onClose', () => {
     eventHub.close();
   });
+  // Live SSE closers, ended at preClose so SIGTERM shutdown does not
+  // wait on open streams (fix round): Fastify awaits open responses
+  // before onClose, and a stream that never ends hangs close().
+  const activeEventStreams = new Set<() => void>();
+  app.addHook('preClose', () => {
+    for (const closeStream of [...activeEventStreams]) {
+      closeStream();
+    }
+    activeEventStreams.clear();
+  });
 
   // P9.06: the media store and upload service every deployment carries,
   // disk-backed when a media root is configured, in-memory otherwise.
@@ -312,18 +328,35 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     options.mediaRoot === undefined
       ? new InMemoryMediaStore()
       : new LocalDiskMediaStore(options.mediaRoot);
-  const uploadService = new UploadService(mediaStore, new InMemoryUploadStore(), {
-    stagingDir:
-      options.uploadStagingDir ?? join(tmpdir(), `cutroom-upload-staging-${String(process.pid)}`),
-    ...(options.mediaRoot !== undefined ? { mediaRoot: options.mediaRoot } : {}),
-    ...(options.diskSpaceProvider !== undefined ? { diskSpace: options.diskSpaceProvider } : {}),
-    ...(options.diskReserveBytes !== undefined
-      ? { diskReserveBytes: options.diskReserveBytes }
-      : {}),
-    ...(options.queuedOutputBytes !== undefined
-      ? { queuedOutputBytes: options.queuedOutputBytes }
-      : {}),
-  });
+  // A disk media root gets durable upload sessions too (fix round):
+  // records persist beside the staging files under the media root, so
+  // a restart resumes in-flight tus uploads instead of stranding
+  // staged bytes. The per-process temp staging default remains for
+  // the in-memory dev store only.
+  const uploadStagingDir =
+    options.uploadStagingDir ??
+    (options.mediaRoot !== undefined
+      ? join(options.mediaRoot, '.staging')
+      : join(tmpdir(), `cutroom-upload-staging-${String(process.pid)}`));
+  const uploadService = new UploadService(
+    mediaStore,
+    options.mediaRoot === undefined
+      ? new InMemoryUploadStore()
+      : new FileUploadStore(join(options.mediaRoot, '.uploads', 'uploads.json'), {
+          stagingDir: uploadStagingDir,
+        }),
+    {
+      stagingDir: uploadStagingDir,
+      ...(options.mediaRoot !== undefined ? { mediaRoot: options.mediaRoot } : {}),
+      ...(options.diskSpaceProvider !== undefined ? { diskSpace: options.diskSpaceProvider } : {}),
+      ...(options.diskReserveBytes !== undefined
+        ? { diskReserveBytes: options.diskReserveBytes }
+        : {}),
+      ...(options.queuedOutputBytes !== undefined
+        ? { queuedOutputBytes: options.queuedOutputBytes }
+        : {}),
+    },
+  );
   app.mediaStore = mediaStore;
   app.uploadService = uploadService;
 
@@ -344,6 +377,14 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
         }
       : {}),
     ...options.healthProvider,
+    // One shared database probe for every health request: during an
+    // outage each request used to queue fresh pool work that neither
+    // the probe timeout nor the finished HTTP response could cancel,
+    // so a burst built an unbounded queue (fix round). Sharing bounds
+    // in-flight database work to one probe plus its cached answer.
+    ...(options.healthProvider?.database !== undefined
+      ? { database: shareProbe(options.healthProvider.database) }
+      : {}),
   };
   const healthNow = options.now ?? ((): Date => new Date());
 
@@ -775,7 +816,9 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     if (route.id === 'health') {
       // Collecting never throws (health.ts), so a down database still
       // answers here with its section marked down instead of a 500.
-      const healthReport = await collectHealthReport(healthProbes, healthNow());
+      const healthReport = await collectHealthReport(healthProbes, healthNow(), {
+        ...(options.backupMode !== undefined ? { backupMode: options.backupMode } : {}),
+      });
       return sendEnvelope(reply, 200, route.id, healthReport, [], startedAtMs);
     }
     if (route.id === 'auth.login') {
@@ -861,7 +904,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
         }
         throw error;
       }
-      await attachEventStream(
+      const closeStream = await attachEventStream(
         reply.raw,
         eventHub,
         { userId: session.user.id, isAdmin: session.user.isAdmin },
@@ -874,6 +917,16 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
           },
         },
       );
+      // Tracked until the client disconnects (the closer runs then,
+      // via the raw response hook inside attachEventStream) or
+      // preClose ends it at shutdown; the wrapped closer removes
+      // itself either way, so the set cannot grow without bound.
+      const trackedClose = (): void => {
+        activeEventStreams.delete(trackedClose);
+        closeStream();
+      };
+      activeEventStreams.add(trackedClose);
+      reply.raw.on('close', trackedClose);
       return reply;
     }
     if (route.id === 'auth.logout') {

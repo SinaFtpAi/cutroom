@@ -109,7 +109,7 @@ const HealthResultSchema = z.strictObject({
     configured: z.number().int().nonnegative(),
   }),
   lastBackup: z.strictObject({
-    status: z.enum(['ok', 'missing', 'stale']),
+    status: z.enum(['ok', 'missing', 'stale', 'unverified']),
     lastBackupAt: z.string().nullable(),
   }),
 });

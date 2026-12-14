@@ -10,4 +10,5 @@ WorkingDirectory=/srv/cutroom/app/current
 EnvironmentFile=-/etc/cutroom/env
 ExecStart=/srv/cutroom/app/current/deploy/backup.sh --config /etc/cutroom/factory.yaml
 NoNewPrivileges=true
+UMask=0077
 Slice=cutroom.slice

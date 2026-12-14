@@ -15,6 +15,7 @@ import {
   blocksNewCommand,
   blocksSearchCommand,
 } from './commands/blocks.js';
+import { dbMigrateCommand, dbStatusCommand } from './commands/db.js';
 import { doctorCommand } from './commands/doctor.js';
 import { initCommand } from './commands/init.js';
 import { issuesListCommand, issuesShowCommand } from './commands/issues.js';
@@ -212,7 +213,11 @@ function commandNameFromArgs(args: readonly string[]): string {
   }
   const [first, second] = positional;
   if (
-    (first === 'preset' || first === 'blocks' || first === 'sound' || first === 'user') &&
+    (first === 'preset' ||
+      first === 'blocks' ||
+      first === 'sound' ||
+      first === 'user' ||
+      first === 'db') &&
     second !== undefined
   ) {
     return `${first} ${second}`;
@@ -1034,6 +1039,42 @@ function buildProgram(io: CliIO, state: RunState): Command {
     );
   });
   program.addCommand(serveCmd);
+
+  const dbCmd = new Command('db').description('Database migration helpers');
+  const dbMigrateCmd = new Command('migrate')
+    .description('Apply pending database migrations with the migrator role')
+    .option('--config <file>', 'Factory config file');
+  addGlobalOptions(dbMigrateCmd);
+  dbMigrateCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const configValue = globals.values.config;
+    recordOutcome(
+      command,
+      await dbMigrateCommand(
+        { ...(typeof configValue === 'string' ? { config: configValue } : {}) },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  dbCmd.addCommand(dbMigrateCmd);
+
+  const dbStatusCmd = new Command('status')
+    .description('Report applied and pending database migrations')
+    .option('--config <file>', 'Factory config file');
+  addGlobalOptions(dbStatusCmd);
+  dbStatusCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const configValue = globals.values.config;
+    recordOutcome(
+      command,
+      await dbStatusCommand(
+        { ...(typeof configValue === 'string' ? { config: configValue } : {}) },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  dbCmd.addCommand(dbStatusCmd);
+  program.addCommand(dbCmd);
 
   const userCmd = new Command('user').description('User account helpers');
   const userAddCmd = new Command('add')

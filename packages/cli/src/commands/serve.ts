@@ -55,6 +55,8 @@ interface FactoryServeConfig {
   diskReserveBytes: number;
   /** Nightly backup directory (`backup.dir`). */
   backupDir: string;
+  /** Who produces the database backup (`backup.mode`); health reads it. */
+  backupMode: 'pg_dump' | 'external';
   /** Configured pool slots from the `pools` block. */
   pools: HealthPoolReport[];
 }
@@ -138,6 +140,7 @@ function parseFactoryServeConfig(data: unknown): FactoryServeConfig | string {
     diskReserveBytes = rawReserveGb * BYTES_PER_GB;
   }
   let backupDir = DEFAULT_BACKUP_DIR;
+  let backupMode: 'pg_dump' | 'external' = 'pg_dump';
   const backup = recordAt(root.backup);
   if (backup?.dir !== undefined) {
     const configuredDir = stringAt(backup, 'dir');
@@ -145,6 +148,13 @@ function parseFactoryServeConfig(data: unknown): FactoryServeConfig | string {
       return 'Factory config backup.dir must be a non-empty string.';
     }
     backupDir = configuredDir;
+  }
+  if (backup?.mode !== undefined) {
+    const configuredMode = stringAt(backup, 'mode');
+    if (configuredMode !== 'pg_dump' && configuredMode !== 'external') {
+      return 'Factory config backup.mode must be pg_dump or external.';
+    }
+    backupMode = configuredMode;
   }
   const pools: HealthPoolReport[] = [];
   const poolsRecord = recordAt(root.pools);
@@ -161,7 +171,7 @@ function parseFactoryServeConfig(data: unknown): FactoryServeConfig | string {
       pools.push({ pool, slots });
     }
   }
-  return { databaseUrlEnv, poolSize, mediaRoot, diskReserveBytes, backupDir, pools };
+  return { databaseUrlEnv, poolSize, mediaRoot, diskReserveBytes, backupDir, backupMode, pools };
 }
 
 /** Builds the refusal outcome for a production configuration problem. */
@@ -227,6 +237,7 @@ async function buildProductionApp(
     store: new FileAccountStore(accountsFileFor(context)),
     mediaRoot: parsed.mediaRoot,
     diskReserveBytes: parsed.diskReserveBytes,
+    backupMode: parsed.backupMode,
     healthProvider: {
       database: async () => {
         // One literal round-trip proves the pool can reach PostgreSQL;

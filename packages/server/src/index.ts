@@ -114,6 +114,7 @@ export {
   UPLOAD_NOT_FOUND_CODE,
   UPLOAD_NOT_RECEIVING_CODE,
   UPLOAD_OFFSET_MISMATCH_CODE,
+  FileUploadStore,
   InMemoryUploadStore,
   UploadService,
 } from './uploads/index.js';
@@ -219,14 +220,17 @@ export {
 } from './contracts/index.js';
 export {
   HEALTH_BACKUP_STALE_MS,
+  HEALTH_PROBE_CACHE_MS,
   HEALTH_PROBE_TIMEOUT_MS,
   backupDirectoryProbe,
   collectHealthReport,
+  shareProbe,
 } from './health.js';
 export type {
   HealthAgentsProbe,
   HealthAgentsReport,
   HealthAgentsStatus,
+  HealthBackupMode,
   HealthBackupReport,
   HealthBackupStatus,
   HealthDatabaseProbe,

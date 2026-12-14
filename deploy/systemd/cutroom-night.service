@@ -4,5 +4,8 @@ Description=Apply the Cutroom night slice size
 [Service]
 Type=oneshot
 Environment=CUTROOM_SLICE_ENV=/etc/cutroom/slice.env
-ExecStart=/srv/cutroom/app/current/deploy/systemd/cutroom-night.sh night
+# Root-run helper: the installer places this copy root-owned in
+# /etc/cutroom, never through the app/current symlink, so root never
+# executes service-account-writable code.
+ExecStart=/etc/cutroom/cutroom-night.sh night
 Slice=cutroom.slice

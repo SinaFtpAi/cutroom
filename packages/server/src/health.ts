@@ -1,4 +1,4 @@
-import { readdir, stat } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { JobPoolKind } from './agents/pause.js';
@@ -27,10 +27,28 @@ export const HEALTH_BACKUP_STALE_MS = 36 * 60 * 60 * 1000;
  */
 export const HEALTH_PROBE_TIMEOUT_MS = 2000;
 
+/**
+ * How long one shared probe answer (success or failure) is reused
+ * before the next health request starts fresh work: during a
+ * database outage, public health requests must not each queue new
+ * database work behind a pool that cannot answer (fix round).
+ */
+export const HEALTH_PROBE_CACHE_MS = 5000;
+
+/** How the nightly database backup is produced (`backup.mode` in factory.yaml). */
+export type HealthBackupMode = 'pg_dump' | 'external';
+
 /** Options for {@link collectHealthReport}. */
 export interface HealthReportOptions {
   /** Per-probe time bound in ms; defaults to {@link HEALTH_PROBE_TIMEOUT_MS}. */
   probeTimeoutMs?: number;
+  /**
+   * Who produces the database backup. `external` means the database
+   * instance runs its own backups this host cannot see, so the
+   * backup section reads `unverified` instead of hunting for local
+   * dumps that will never appear.
+   */
+  backupMode?: HealthBackupMode;
 }
 
 /** The database section word: reachable, unreachable, or unwired. */
@@ -42,8 +60,12 @@ export type HealthDiskStatus = 'ok' | 'low' | 'unknown';
 /** The agents section word: a ladder step can run, none can, or none is configured. */
 export type HealthAgentsStatus = 'ok' | 'degraded' | 'not-configured';
 
-/** The backup section word: a fresh dump exists, none exists, or the newest is too old. */
-export type HealthBackupStatus = 'ok' | 'missing' | 'stale';
+/**
+ * The backup section word: a fresh completed backup exists, none
+ * exists, the newest is too old, or backups are external so this
+ * host cannot verify their freshness at all.
+ */
+export type HealthBackupStatus = 'ok' | 'missing' | 'stale' | 'unverified';
 
 /** The database section of the health report. */
 export interface HealthDatabaseReport {
@@ -81,9 +103,9 @@ export interface HealthAgentsReport {
   configured: number;
 }
 
-/** The backup section: when the newest database dump finished. */
+/** The backup section: when the newest completed backup finished. */
 export interface HealthBackupReport {
-  /** Fresh, missing, or older than {@link HEALTH_BACKUP_STALE_MS}. */
+  /** Fresh, missing, too old, or external (unverified here). */
   status: HealthBackupStatus;
   /** ISO time of the newest dump, or null when none exists. */
   lastBackupAt: string | null;
@@ -92,10 +114,12 @@ export interface HealthBackupReport {
 /** The full `GET /api/health` result. */
 export interface HealthReport {
   /**
-   * Overall word: `ok` only when the database, disk and backup sections
-   * are all `ok`. Agents stay out of the overall word because manual
-   * stations (P9.09) keep the factory running with no adapter at all;
-   * their section still shows the outage.
+   * Overall word: `ok` only when the database and disk sections are
+   * `ok` and the backup section is `ok` or `unverified` (externally
+   * managed backups, whose freshness this host cannot judge; the
+   * section still says so out loud). Agents stay out of the overall
+   * word because manual stations (P9.09) keep the factory running
+   * with no adapter at all; their section still shows the outage.
    */
   status: 'ok' | 'degraded';
   /** Database reachability and pool size. */
@@ -193,6 +217,66 @@ async function callProbe<T>(
 }
 
 /**
+ * Shares one probe across concurrent callers and reuses its answer
+ * (success or failure) for a short window: the database probe during
+ * an outage is exactly the work that must not multiply per public
+ * health request, because each fresh checkout queues behind a pool
+ * that cannot answer and the HTTP response finishing does not cancel
+ * the queued work. With sharing, at most one probe runs at a time
+ * and a settled answer (including a failure) is reused for
+ * `ttlMs`, so a request burst costs one probe. The per-call abort
+ * signal is deliberately not forwarded: the shared work belongs to
+ * every caller, and abandoning it for one caller would defeat the
+ * bound; {@link callProbe} still times each caller out honestly.
+ *
+ * @param probe - The probe to share.
+ * @param options - Reuse window in ms and an injectable clock (tests).
+ * @returns A probe with the same signature, safe to call per request.
+ */
+export function shareProbe<T>(
+  probe: (signal: AbortSignal) => Promise<T>,
+  options: { ttlMs?: number; now?: () => number } = {},
+): (signal: AbortSignal) => Promise<T> {
+  const ttlMs = options.ttlMs ?? HEALTH_PROBE_CACHE_MS;
+  const now = options.now ?? ((): number => Date.now());
+  let inFlight: Promise<T> | undefined;
+  let cached: { settledAtMs: number; promise: Promise<T> } | undefined;
+  // The returned probe takes no signal: a caller's abort signal is
+  // deliberately not forwarded to the shared work (see above).
+  return (): Promise<T> => {
+    const currentMs = now();
+    if (cached !== undefined && currentMs - cached.settledAtMs < ttlMs) {
+      return cached.promise;
+    }
+    if (inFlight !== undefined) {
+      return inFlight;
+    }
+    // One private controller: the shared work is never aborted by a
+    // single caller's timeout, only bounded by the probe itself and
+    // the pool checkout bound behind it.
+    const started = probe(new AbortController().signal);
+    inFlight = started.then(
+      (value) => {
+        cached = { settledAtMs: now(), promise: Promise.resolve(value) };
+        inFlight = undefined;
+        return value;
+      },
+      (error: unknown) => {
+        const cachedError = error instanceof Error ? error : new Error(String(error));
+        cached = { settledAtMs: now(), promise: Promise.reject(cachedError) };
+        // The cached rejection is handed to later callers inside
+        // their own race; keep Node from calling it unhandled in
+        // the window before the next caller arrives.
+        cached.promise.catch(() => undefined);
+        inFlight = undefined;
+        throw error;
+      },
+    );
+    return inFlight;
+  };
+}
+
+/**
  * Collects one health report from its probes. A probe that throws (or
  * runs past its time bound) is reported in its own section (database
  * `down`, disk `unknown`, agents `degraded`, backup `missing`, pools
@@ -216,13 +300,17 @@ export async function collectHealthReport(
     readPoolSection(probes.pools, timeoutMs),
     readDiskSection(probes.disk, timeoutMs),
     readAgentsSection(probes.agents, timeoutMs),
-    readBackupSection(probes.lastBackup, now, timeoutMs),
+    readBackupSection(probes.lastBackup, now, timeoutMs, options.backupMode),
   ]);
 
   // Agents are deliberately absent here: with every ladder exhausted the
   // factory still drafts and renders, so the server is not degraded.
+  // An unverified (external) backup also stays out: this host cannot
+  // judge it, and degrading forever would hide real outages.
   const overallStatus =
-    database.status === 'ok' && disk.status === 'ok' && lastBackup.status === 'ok'
+    database.status === 'ok' &&
+    disk.status === 'ok' &&
+    (lastBackup.status === 'ok' || lastBackup.status === 'unverified')
       ? 'ok'
       : 'degraded';
 
@@ -230,16 +318,36 @@ export async function collectHealthReport(
 }
 
 /**
- * Builds the backup probe for one backup directory: the newest
- * `db-<stamp>.dump` file `deploy/backup.sh` wrote, by modification
- * time. A missing or unreadable directory answers null (no backup yet)
- * rather than throwing, matching the never-throws rule of the report.
+ * Builds the backup probe for one backup directory. The completed
+ * backup record (`backup-complete.json`, written by
+ * `deploy/backup.sh` only after the dump, the matching media
+ * inventory and the accounts copy all succeeded) is the freshness
+ * authority when present, so a run that died after renaming a dump
+ * but before finishing the inventory cannot look fresh. Directories
+ * from before the record existed fall back to the newest
+ * `db-<stamp>.dump` by modification time. A missing or unreadable
+ * directory answers null (no backup yet) rather than throwing,
+ * matching the never-throws rule of the report.
  *
  * @param directory - The backup directory (`backup.dir` in factory.yaml).
- * @returns A probe resolving to the newest dump time in ISO, or null.
+ * @returns A probe resolving to the newest completed backup time in ISO, or null.
  */
 export function backupDirectoryProbe(directory: string): () => Promise<string | null> {
   return async () => {
+    try {
+      const recordText = await readFile(join(directory, 'backup-complete.json'), 'utf8');
+      const record = JSON.parse(recordText) as { finishedAt?: unknown };
+      return typeof record.finishedAt === 'string' && Number.isFinite(Date.parse(record.finishedAt))
+        ? new Date(record.finishedAt).toISOString()
+        : null;
+    } catch (error) {
+      // A present-but-corrupt record means no backup ever completed
+      // under the record contract; only a genuinely absent record
+      // (ENOENT) falls through to the legacy dump scan.
+      if ((error as { code?: unknown }).code !== 'ENOENT') {
+        return null;
+      }
+    }
     let fileNames: string[];
     try {
       fileNames = await readdir(directory);
@@ -342,12 +450,22 @@ async function readAgentsSection(
   }
 }
 
-/** Reads the backup section; an unparseable time counts as missing because health must never call a corrupt record fresh. */
+/**
+ * Reads the backup section; an unparseable time counts as missing
+ * because health must never call a corrupt record fresh. External
+ * backups (the database instance's own) never produce local dumps,
+ * so their freshness is unverified here by construction, never
+ * missing or stale.
+ */
 async function readBackupSection(
   probe: HealthProbes['lastBackup'],
   now: Date,
   timeoutMs: number,
+  backupMode: HealthBackupMode | undefined,
 ): Promise<HealthBackupReport> {
+  if (backupMode === 'external') {
+    return { status: 'unverified', lastBackupAt: null };
+  }
   if (probe === undefined) {
     return { status: 'missing', lastBackupAt: null };
   }

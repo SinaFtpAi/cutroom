@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,7 +7,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { CutroomError } from '@cutroom/core';
 
-import { InMemoryUploadStore, LocalDiskMediaStore, UploadService } from '../src/index.js';
+import {
+  FileUploadStore,
+  InMemoryUploadStore,
+  LocalDiskMediaStore,
+  UploadService,
+} from '../src/index.js';
 import type { DiskSpaceProvider, MediaMirror } from '../src/index.js';
 
 /** One edit id; the service trusts the declared edit until P9.11 owns projects. */
@@ -637,5 +642,91 @@ describe('UploadService', () => {
     if (object !== undefined) {
       expect((await readFile(join(root, object.path))).equals(content)).toBe(true);
     }
+  });
+});
+
+describe('FileUploadStore across a restart', () => {
+  it('resumes an in-flight tus session from the persisted record and sweeps orphans', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-upload-restart-'));
+    const stagingDir = join(directory, 'staging');
+    const filesPath = join(directory, 'uploads.json');
+    const media = new LocalDiskMediaStore(join(directory, 'media'));
+    const disk = new FakeDiskSpace();
+    const makeService = (): UploadService =>
+      new UploadService(media, new FileUploadStore(filesPath, { stagingDir }), {
+        stagingDir,
+        diskSpace: disk,
+      });
+
+    const chunkA = patternBytes(400);
+    const chunkB = patternBytes(600, 41);
+    const whole = Buffer.concat([chunkA, chunkB]);
+    const first = makeService();
+    const upload = await first.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: whole.length,
+    });
+    await first.appendChunk(upload.tusId, 0, chunkA);
+    // Debris from an older crashed process: an orphan staged file and
+    // a receiving record whose staged file is gone.
+    await writeFile(join(stagingDir, 'orphan-session.part'), 'leftover');
+    const lostStore = new FileUploadStore(filesPath, { stagingDir });
+    const lost = await lostStore.create({
+      id: randomUUID(),
+      editId: EDIT_ID,
+      userId: USER_ID,
+      tusId: randomUUID(),
+      bytesExpected: 10,
+      bytesReceived: 0,
+      mediaSha256: null,
+      state: 'receiving',
+      createdAt: new Date(),
+    });
+    expect(lost.state).toBe('receiving');
+
+    // Restart: a fresh service over the same files sees the session,
+    // removes the orphan, and fails the record with no staged bytes.
+    const restarted = makeService();
+    expect(await restarted.getOffset(upload.tusId)).toBe(chunkA.length);
+    await expect(stat(join(stagingDir, 'orphan-session.part'))).rejects.toThrow();
+    const lostAfter = await new FileUploadStore(filesPath, { stagingDir }).getByTusId(lost.tusId);
+    expect(lostAfter?.state).toBe('failed');
+
+    const finished = await restarted.appendChunk(upload.tusId, chunkA.length, chunkB);
+    expect(finished.state).toBe('complete');
+    expect(finished.mediaSha256).toBe(sha256Of(whole));
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it('persists every record when creates land in parallel', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-upload-parallel-'));
+    const filesPath = join(directory, 'uploads.json');
+    const store = new FileUploadStore(filesPath, { stagingDir: join(directory, 'staging') });
+    const tusIds = Array.from({ length: 12 }, () => randomUUID());
+    // Parallel creates race their record-file writes; serialized
+    // persists mean the file a restart reads holds all twelve.
+    await Promise.all(
+      tusIds.map((tusId) =>
+        store.create({
+          id: randomUUID(),
+          editId: EDIT_ID,
+          userId: USER_ID,
+          tusId,
+          bytesExpected: 10,
+          bytesReceived: 0,
+          mediaSha256: null,
+          state: 'receiving',
+          createdAt: new Date(),
+        }),
+      ),
+    );
+    const restarted = new FileUploadStore(filesPath, {
+      stagingDir: join(directory, 'staging'),
+    });
+    for (const tusId of tusIds) {
+      expect(await restarted.getByTusId(tusId)).toBeDefined();
+    }
+    await rm(directory, { recursive: true, force: true });
   });
 });

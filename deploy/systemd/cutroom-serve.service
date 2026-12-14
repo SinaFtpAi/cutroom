@@ -8,6 +8,7 @@ User=cutroom
 Group=cutroom
 WorkingDirectory=/srv/cutroom/app/current
 EnvironmentFile=-/etc/cutroom/env
+Environment=CUTROOM_STATE_DIR=/srv/cutroom/state
 ExecStart=/srv/cutroom/app/current/packages/cli/bin/cutroom serve --config /etc/cutroom/factory.yaml
 Restart=on-failure
 RestartSec=5s

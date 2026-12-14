@@ -155,12 +155,16 @@ else
   note_step "system user cutroom already exists; keeping it"
 fi
 
-# 2. The section 18 layout: app releases, export, media, cache, backups.
-# The cutroom user must own these directories: every service runs as
-# User=cutroom, so root-owned folders would deny writes to media,
-# cache, backups and export.
-step mkdir -p "$PREFIX/app" "$PREFIX/export" "$PREFIX/media" "$PREFIX/cache" "$PREFIX/backups" "$ETC_CUTROOM_DIR"
-step chown cutroom:cutroom "$PREFIX/app" "$PREFIX/export" "$PREFIX/media" "$PREFIX/cache" "$PREFIX/backups"
+# 2. The section 18 layout: app releases, export, media, cache,
+# backups and state. Ownership splits by trust (fix round): the
+# service account must never own code that services execute, so the
+# app directory, every release folder and the `current` symlink stay
+# root-owned, while the data directories the services write stay
+# cutroom-owned. Backups and state hold secrets and dumps, so they
+# are additionally mode 0700.
+step mkdir -p "$PREFIX/app" "$PREFIX/export" "$PREFIX/media" "$PREFIX/cache" "$PREFIX/backups" "$PREFIX/state" "$ETC_CUTROOM_DIR"
+step chown cutroom:cutroom "$PREFIX/export" "$PREFIX/media" "$PREFIX/cache" "$PREFIX/backups" "$PREFIX/state"
+step chmod 0700 "$PREFIX/backups" "$PREFIX/state"
 
 # 3. Config and the secrets file exist after the install; neither is ever
 # overwritten, because both carry operator-owned instance state.
@@ -177,6 +181,21 @@ else
     note_step "create empty secrets file $ENV_FILE with mode 0600; the operator adds values such as CUTROOM_DATABASE_URL by hand"
   else
     step install -m 0600 /dev/null "$ENV_FILE"
+  fi
+fi
+# The migrator credential never shares the service env file (fix
+# round): every unprivileged service loads $ENV_FILE, so a DDL
+# credential there would be handed to all of them. It lives in its
+# own root-only file, read only by an owner-requested migration run
+# and by root during a restore.
+MIGRATOR_ENV_FILE="$ETC_CUTROOM_DIR/migrator.env"
+if [ -f "$MIGRATOR_ENV_FILE" ]; then
+  note_step "keep existing migrator file $MIGRATOR_ENV_FILE (root-only, values by env var name only, never printed)"
+else
+  if [ "$DRY_RUN" -eq 1 ]; then
+    note_step "create empty migrator file $MIGRATOR_ENV_FILE with mode 0600 root-only; the operator adds CUTROOM_MIGRATOR_URL by hand; the service env file never carries it"
+  else
+    step install -m 0600 /dev/null "$MIGRATOR_ENV_FILE"
   fi
 fi
 
@@ -224,10 +243,12 @@ step mkdir -p "$RELEASE_DIR"
 if [ "$DRY_RUN" -eq 1 ]; then
   note_step "copy source tree $SOURCE_DIR into release folder $RELEASE_DIR"
   note_step "(cd $RELEASE_DIR && pnpm install --frozen-lockfile)"
+  note_step "chown -R root:root $RELEASE_DIR (release code stays root-owned; the service account can execute it but never alter it)"
 else
   step cp -a "$SOURCE_DIR/." "$RELEASE_DIR/"
   step rm -rf "$RELEASE_DIR/.git"
   (cd "$RELEASE_DIR" && step pnpm install --frozen-lockfile)
+  step chown -R root:root "$RELEASE_DIR"
 fi
 if [ "$DRY_RUN" -eq 1 ]; then
   note_step "point $CURRENT_LINK at release $RELEASE_ID (temporary symlink then atomic rename)"
@@ -269,16 +290,24 @@ if [ "$DRY_RUN" -eq 0 ]; then
   } >"$SLICE_ENV_FILE"
 fi
 
-# 6. Units. The backup and export timers run every night; the night and
-# day timers exist only with a night size, rendered from its window.
+# 6. Units. The backup timer runs every night; the night and day
+# timers exist only with a night size, rendered from its window. The
+# export and agents units are deliberately not installed yet: their
+# CLI commands land with P9.13 (export) and P12 (agents), and a unit
+# pointing at a missing command fails at launch. Their unit files
+# return with those tasks.
+#
+# The slice-size helper is a privileged (root-run) script, so the
+# installer places a root-owned copy in /etc/cutroom and the day and
+# night units execute that copy, never a path through `current`
+# (fix round: root must never execute service-account-writable code).
+step cp "$SOURCE_DIR/deploy/systemd/cutroom-night.sh" "$ETC_CUTROOM_DIR/cutroom-night.sh"
+step chmod 0755 "$ETC_CUTROOM_DIR/cutroom-night.sh"
 for unit_name in \
   cutroom-serve.service \
   cutroom-worker@.service \
-  cutroom-agents.service \
   cutroom-backup.service \
   cutroom-backup.timer \
-  cutroom-export.service \
-  cutroom-export.timer \
   cutroom-night.service \
   cutroom-day.service; do
   step cp "$SOURCE_DIR/deploy/systemd/$unit_name" "$SYSTEMD_DIR/$unit_name"
@@ -310,8 +339,8 @@ if [ "$MIGRATE" -eq 1 ]; then
   else
     printf '+ %s db migrate --config %s\n' "$CUTROOM_BIN" "$CONFIG_PATH"
     set -a
-    # shellcheck disable=SC1090 # operator-owned file, root-installed at 0600
-    [ -f "$ENV_FILE" ] && . "$ENV_FILE"
+    # shellcheck disable=SC1090 # root-owned migrator file at 0600; the service env file never carries this credential
+    [ -f "$MIGRATOR_ENV_FILE" ] && . "$MIGRATOR_ENV_FILE"
     set +a
     "$CUTROOM_BIN" db migrate --config "$CONFIG_PATH"
   fi
@@ -319,15 +348,19 @@ else
   note_step "skip database migration (pass --migrate only when the instance owner asks)"
 fi
 
-# 8. Hand the host the new units and enable them; starting is the
-# operator's next command after reading the health section (runbook).
+# 8. Hand the host the new units and enable them. Timers are started
+# right away with enable --now (fix round): `enable` alone only marks
+# them for boot, so a documented first start that never starts the
+# timers would silently skip every nightly job until a reboot.
+# Starting the long-running services stays the operator's next
+# command after reading the health section (runbook).
 step systemctl daemon-reload
 if [ -n "$NIGHT_FROM" ] && [ -n "$NIGHT_TO" ]; then
-  step systemctl enable cutroom-night.timer cutroom-day.timer cutroom-backup.timer cutroom-export.timer
+  step systemctl enable --now cutroom-night.timer cutroom-day.timer cutroom-backup.timer
 else
-  step systemctl enable cutroom-backup.timer cutroom-export.timer
+  step systemctl enable --now cutroom-backup.timer
 fi
-step systemctl enable cutroom-serve.service cutroom-worker@heavy.service cutroom-worker@render.service cutroom-worker@light.service cutroom-agents.service
-note_step "next: systemctl start cutroom.slice cutroom-serve.service, then check GET /api/health (docs/runbook-server.md)"
+step systemctl enable cutroom-serve.service cutroom-worker@heavy.service cutroom-worker@render.service cutroom-worker@light.service
+note_step "next: systemctl start cutroom.slice cutroom-serve.service, then check GET /api/health (docs/runbook-server.md); the timers above are already started"
 
 printf 'install plan complete%s\n' "$([ "$DRY_RUN" -eq 1 ] && echo ' (dry run: nothing was changed)')"

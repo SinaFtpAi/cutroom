@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ROUTES, createServerApp } from '../src/index.js';
 import type { HealthProbes } from '../src/health.js';
-import { backupDirectoryProbe, collectHealthReport } from '../src/health.js';
+import { backupDirectoryProbe, collectHealthReport, shareProbe } from '../src/health.js';
 
 /** Fixed clock so backup staleness arithmetic is pinned to the hour. */
 const NOW = new Date('2026-12-14T12:00:00.000Z');
@@ -160,6 +160,44 @@ describe('collectHealthReport', () => {
     expect(report.lastBackup).toEqual({ status: 'missing', lastBackupAt: null });
   });
 
+  it('marks externally managed backups unverified instead of missing, without degrading the server', async () => {
+    const report = await collectHealthReport(healthyProbes({ lastBackup: resolved(null) }), NOW, {
+      backupMode: 'external',
+    });
+    expect(report.lastBackup).toEqual({ status: 'unverified', lastBackupAt: null });
+    expect(report.status).toBe('ok');
+  });
+
+  it('shares one database probe across concurrent health collections and reuses its answer briefly', async () => {
+    let calls = 0;
+    let releaseProbe: ((value: { status: 'ok'; poolSize: number }) => void) | undefined;
+    const shared = shareProbe(
+      () => {
+        calls += 1;
+        return new Promise<{ status: 'ok'; poolSize: number }>((resolvePromise) => {
+          releaseProbe = resolvePromise;
+        });
+      },
+      { ttlMs: 60_000 },
+    );
+    const probes = healthyProbes({ database: shared });
+    // Three public health requests land while the probe is still in
+    // flight: exactly one underlying probe may run (fix round).
+    const pending = [
+      collectHealthReport(probes, NOW),
+      collectHealthReport(probes, NOW),
+      collectHealthReport(probes, NOW),
+    ];
+    expect(calls).toBe(1);
+    releaseProbe?.({ status: 'ok', poolSize: 8 });
+    const reports = await Promise.all(pending);
+    expect(reports.every((report) => report.database.status === 'ok')).toBe(true);
+    // A settled answer is reused inside the window, still one call.
+    const again = await collectHealthReport(probes, NOW);
+    expect(again.database.status).toBe('ok');
+    expect(calls).toBe(1);
+  });
+
   it('shows exhausted agents as degraded in their section without degrading the server', async () => {
     // Manual stations work until P12 agents land, so an exhausted ladder
     // must be visible but must not flip the whole server to degraded.
@@ -214,6 +252,27 @@ describe('backupDirectoryProbe', () => {
 
     expect(await backupDirectoryProbe(directory)()).toBe('2026-12-14T03:00:00.000Z');
   });
+
+  it('prefers the completion record over a newer-looking dump, and a corrupt record reads as no backup', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backups-'));
+    const dumpPath = join(directory, 'db-20261214T030000Z.dump');
+    await writeFile(dumpPath, 'dump');
+    await utimes(
+      dumpPath,
+      new Date('2026-12-14T03:00:00.000Z'),
+      new Date('2026-12-14T03:00:00.000Z'),
+    );
+    // The record is older than the dump's mtime on purpose: a run
+    // that renamed a dump but never completed must not look fresh.
+    await writeFile(
+      join(directory, 'backup-complete.json'),
+      JSON.stringify({ stamp: '20261213T030000Z', finishedAt: '2026-12-13T03:05:00.000Z' }),
+    );
+    expect(await backupDirectoryProbe(directory)()).toBe('2026-12-13T03:05:00.000Z');
+
+    await writeFile(join(directory, 'backup-complete.json'), 'not json');
+    expect(await backupDirectoryProbe(directory)()).toBeNull();
+  });
 });
 
 describe('GET /api/health', () => {
@@ -255,6 +314,28 @@ describe('GET /api/health', () => {
     expect(body.result.disk.status).toBe('ok');
     expect(body.result.disk.reserveBytes).toBe(12345);
     expect(body.result.disk.freeBytes).toBeGreaterThan(12345);
+    await app.close();
+  });
+
+  it('runs the database probe once for concurrent health requests (bounded queue)', async () => {
+    let calls = 0;
+    const app = createServerApp({
+      now: () => NOW,
+      healthProvider: {
+        database: async () => {
+          calls += 1;
+          await new Promise((resolvePromise) => setTimeout(resolvePromise, 30));
+          return { status: 'ok' as const, poolSize: 8 };
+        },
+      },
+    });
+    const responses = await Promise.all([
+      app.inject({ method: 'GET', url: '/api/health' }),
+      app.inject({ method: 'GET', url: '/api/health' }),
+      app.inject({ method: 'GET', url: '/api/health' }),
+    ]);
+    expect(responses.every((response) => response.statusCode === 200)).toBe(true);
+    expect(calls).toBe(1);
     await app.close();
   });
 

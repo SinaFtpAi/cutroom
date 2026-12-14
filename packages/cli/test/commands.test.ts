@@ -73,6 +73,8 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
       'issues list',
       'issues show',
       'bench',
+      'db migrate',
+      'db status',
       'serve',
       'user add',
       'user list',

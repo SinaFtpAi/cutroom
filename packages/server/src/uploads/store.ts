@@ -1,3 +1,7 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+
 /**
  * One declared upload (the `uploads` row of `plan/architecture.md`
  * section 11): the edit it belongs to, who declared it, its tus session
@@ -115,4 +119,251 @@ export class InMemoryUploadStore implements UploadStore {
     this.#byTusId.set(tusId, updated);
     return Promise.resolve(updated);
   }
+}
+
+/** Upload record states the file store accepts from its own JSON file. */
+const UPLOAD_STATES: ReadonlySet<string> = new Set([
+  'receiving',
+  'complete',
+  'failed',
+  'cancelled',
+]);
+
+/**
+ * File-backed upload store for a disk media root (fix round): records
+ * persist in one JSON file beside the staging files, rewritten
+ * atomically on every create and update, so a server restart keeps
+ * in-flight tus sessions resumable instead of stranding their staged
+ * `.part` files with no record. On first load, a `receiving` record
+ * whose staged file is gone is marked `failed` (its bytes can never
+ * be resumed), and staged files no record claims are removed, so
+ * restarts sweep what older processes left behind.
+ */
+export class FileUploadStore implements UploadStore {
+  /** Absolute path of the JSON records file. */
+  readonly #filePath: string;
+
+  /** Staging directory holding `<tusId>.part` files, when known. */
+  readonly #stagingDir: string | undefined;
+
+  /** Records by tus session id, in declaration order. */
+  readonly #byTusId = new Map<string, UploadRecord>();
+
+  /** Lazy load, shared by every first use after construction. */
+  #loaded: Promise<void> | undefined;
+
+  /** Serializes record-file writes, so two persists cannot rename out of order. */
+  #persistChain: Promise<void> = Promise.resolve();
+
+  /**
+   * @param filePath - JSON file holding the records (created on first write).
+   * @param options - Staging directory for the orphan sweep on load.
+   */
+  constructor(filePath: string, options: { stagingDir?: string } = {}) {
+    this.#filePath = filePath;
+    this.#stagingDir = options.stagingDir;
+  }
+
+  /** Loads the records file once, then sweeps orphaned staged files. */
+  async #ensureLoaded(): Promise<void> {
+    this.#loaded ??= this.#load();
+    await this.#loaded;
+  }
+
+  /** Reads the records file; a missing or unreadable file starts empty. */
+  async #load(): Promise<void> {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(await readFile(this.#filePath, 'utf8')) as unknown;
+    } catch {
+      parsed = undefined;
+    }
+    const records = Array.isArray(parsed) ? parsed : [];
+    for (const candidate of records) {
+      const record = reviveUploadRecord(candidate);
+      if (record !== undefined) {
+        this.#byTusId.set(record.tusId, record);
+      }
+    }
+    await this.#sweepStagingDir();
+  }
+
+  /**
+   * Reconciles records with the staging files after a restart: a
+   * receiving upload whose `.part` file vanished can never resume,
+   * so it is marked failed; a `.part` file no record claims is
+   * deleted. Both run before the first serve read, while no upload
+   * is in flight in this process.
+   */
+  async #sweepStagingDir(): Promise<void> {
+    if (this.#stagingDir === undefined) {
+      return;
+    }
+    let entries: string[];
+    try {
+      entries = await readdir(this.#stagingDir);
+    } catch {
+      return;
+    }
+    const present = new Set(
+      entries.filter((entry) => entry.endsWith('.part')).map((entry) => entry.slice(0, -5)),
+    );
+    let changed = false;
+    for (const [tusId, record] of this.#byTusId) {
+      if (record.state === 'receiving' && !present.has(tusId)) {
+        this.#byTusId.set(tusId, { ...record, state: 'failed' });
+        changed = true;
+      }
+    }
+    for (const tusId of present) {
+      if (!this.#byTusId.has(tusId)) {
+        await unlink(join(this.#stagingDir, `${tusId}.part`)).catch(() => undefined);
+      }
+    }
+    if (changed) {
+      await this.#persist();
+    }
+  }
+
+  /**
+   * Queues one atomic rewrite of the records file (temp sibling, then
+   * rename) behind every earlier write: parallel uploads must not
+   * finish their renames in the opposite order, or the older snapshot
+   * would land last and resurrect stale offsets after a restart.
+   * The snapshot is taken when the queued write runs, so it always
+   * carries the newest map state.
+   */
+  #persist(): Promise<void> {
+    const run = this.#persistChain.then(() => this.#writeRecordsFile());
+    this.#persistChain = run.catch(() => undefined);
+    return run;
+  }
+
+  /** Writes the current records snapshot to the temp sibling and renames it in. */
+  async #writeRecordsFile(): Promise<void> {
+    const records = [...this.#byTusId.values()].map((record) => ({
+      ...record,
+      createdAt: record.createdAt.toISOString(),
+    }));
+    const tempPath = `${this.#filePath}.${randomUUID()}.tmp`;
+    try {
+      await mkdir(dirname(this.#filePath), { recursive: true });
+      await writeFile(tempPath, `${JSON.stringify(records, null, 2)}\n`, 'utf8');
+      await rename(tempPath, this.#filePath);
+    } catch (error) {
+      await unlink(tempPath).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /** Stores one record and persists it before returning. */
+  async create(record: UploadRecord): Promise<UploadRecord> {
+    await this.#ensureLoaded();
+    this.#byTusId.set(record.tusId, record);
+    await this.#persist();
+    return record;
+  }
+
+  /** Finds one record by tus session id. */
+  async getByTusId(tusId: string): Promise<UploadRecord | undefined> {
+    await this.#ensureLoaded();
+    return this.#byTusId.get(tusId);
+  }
+
+  /** Finds one record by id, scanning because ids are the rare lookup. */
+  async getById(id: string): Promise<UploadRecord | undefined> {
+    await this.#ensureLoaded();
+    for (const record of this.#byTusId.values()) {
+      if (record.id === id) {
+        return record;
+      }
+    }
+    return undefined;
+  }
+
+  /** Lists one edit's records in declaration order. */
+  async listForEdit(editId: string): Promise<UploadRecord[]> {
+    await this.#ensureLoaded();
+    return [...this.#byTusId.values()].filter((record) => record.editId === editId);
+  }
+
+  /** Lists every record still receiving, in declaration order. */
+  async listReceiving(): Promise<UploadRecord[]> {
+    await this.#ensureLoaded();
+    return [...this.#byTusId.values()].filter((record) => record.state === 'receiving');
+  }
+
+  /** Applies one patch, persists it, and returns the updated record. */
+  async update(
+    tusId: string,
+    patch: Partial<Pick<UploadRecord, 'bytesReceived' | 'mediaSha256' | 'state'>>,
+  ): Promise<UploadRecord | undefined> {
+    await this.#ensureLoaded();
+    const existing = this.#byTusId.get(tusId);
+    if (existing === undefined) {
+      return undefined;
+    }
+    const updated = { ...existing, ...patch };
+    this.#byTusId.set(tusId, updated);
+    await this.#persist();
+    return updated;
+  }
+}
+
+/**
+ * Validates one parsed JSON row back into an upload record, reviving
+ * `createdAt` into a Date. A malformed row is dropped rather than
+ * trusted, because every field here steers file paths and admission.
+ *
+ * @param candidate - One parsed row from the records file.
+ * @returns The record, or undefined when the row is not one.
+ */
+function reviveUploadRecord(candidate: unknown): UploadRecord | undefined {
+  if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
+    return undefined;
+  }
+  const row = candidate as Record<string, unknown>;
+  const { id, editId, userId, tusId, state } = row;
+  if (
+    typeof id !== 'string' ||
+    id === '' ||
+    typeof editId !== 'string' ||
+    editId === '' ||
+    typeof userId !== 'string' ||
+    userId === '' ||
+    typeof tusId !== 'string' ||
+    tusId === '' ||
+    typeof state !== 'string' ||
+    !UPLOAD_STATES.has(state)
+  ) {
+    return undefined;
+  }
+  const bytesExpected = row.bytesExpected;
+  const bytesReceived = row.bytesReceived;
+  if (
+    typeof bytesExpected !== 'number' ||
+    !Number.isInteger(bytesExpected) ||
+    bytesExpected < 0 ||
+    typeof bytesReceived !== 'number' ||
+    !Number.isInteger(bytesReceived) ||
+    bytesReceived < 0
+  ) {
+    return undefined;
+  }
+  const mediaSha256 = row.mediaSha256;
+  if (mediaSha256 !== null && typeof mediaSha256 !== 'string') {
+    return undefined;
+  }
+  const createdAt = typeof row.createdAt === 'string' ? new Date(row.createdAt) : new Date();
+  return {
+    id,
+    editId,
+    userId,
+    tusId,
+    bytesExpected,
+    bytesReceived,
+    mediaSha256: mediaSha256 ?? null,
+    state: state as UploadRecord['state'],
+    createdAt: Number.isNaN(createdAt.getTime()) ? new Date() : createdAt,
+  };
 }

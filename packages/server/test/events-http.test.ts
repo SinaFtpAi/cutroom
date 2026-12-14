@@ -209,6 +209,29 @@ describe('GET /api/events', () => {
     expect(body.findings[0]?.code).toBe('CR-E9512');
   });
 
+  it('ends an open event stream at shutdown so app.close() finishes', async () => {
+    const store = new InMemoryAccountStore();
+    const memberships = new StaticProjectMemberships({});
+    const { app, baseUrl } = await startServer({ store, memberships, pollIntervalMs: 0 });
+    await seedAccount(store, 'alice');
+    const client = await openStream(baseUrl, await login(baseUrl, 'alice'));
+    expect(client.status).toBe(200);
+
+    // The client stays connected on purpose: graceful shutdown must
+    // end the stream itself instead of waiting (fix round).
+    const closed = await Promise.race([
+      app.close().then(() => 'closed' as const),
+      new Promise<'timeout'>((resolvePromise) => {
+        setTimeout(() => {
+          resolvePromise('timeout');
+        }, 3000);
+      }),
+    ]);
+    expect(closed).toBe('closed');
+    // Already closed by the test; keep afterEach from closing again.
+    running.splice(running.indexOf(app), 1);
+  });
+
   it('delivers a station change to a subscribed client within a second', async () => {
     const store = new InMemoryAccountStore();
     const memberships = new StaticProjectMemberships(new Map());

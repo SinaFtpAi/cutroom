@@ -4,7 +4,7 @@ import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { TABLE_COLUMNS, readMigrations } from '../src/index.js';
+import { TABLE_COLUMNS, applyMigrations, migrationStatus, readMigrations } from '../src/index.js';
 import type { Database } from '../src/index.js';
 
 /**
@@ -179,6 +179,61 @@ describe.skipIf(databaseUrl === undefined)(
           })
           .execute(),
       ).rejects.toMatchObject({ code: '23514' });
+    });
+  },
+);
+
+describe.skipIf(databaseUrl === undefined)(
+  'migration runner on a live PostgreSQL (skipped unless CUTROOM_TEST_DATABASE_URL is set)',
+  () => {
+    const schema = `test_${randomBytes(6).toString('hex')}`;
+    let client: pg.Client;
+    let database: Kysely<Database>;
+
+    beforeAll(async () => {
+      client = new pg.Client({ connectionString: databaseUrl });
+      await client.connect();
+      await client.query(`CREATE SCHEMA "${schema}"`);
+      await client.query(`SET search_path TO "${schema}"`);
+      // The runner must apply into this schema, which a default
+      // search_path would miss: pin it the way the suite above does.
+      database = new Kysely<Database>({
+        dialect: new PostgresDialect({
+          pool: new pg.Pool({
+            connectionString: databaseUrl,
+            max: 1,
+            options: `-c search_path=${schema}`,
+          }),
+        }),
+      });
+    });
+
+    afterAll(async () => {
+      await database.destroy();
+      await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await client.end();
+    });
+
+    it('applies every migration once, records checksums, and reports status', async () => {
+      const before = await migrationStatus(database);
+      expect(before.applied).toEqual([]);
+      expect(before.pending.map((migration) => migration.version)).toEqual([1, 2, 3]);
+
+      const first = await applyMigrations(database);
+      expect(first.newlyApplied.map((row) => row.version)).toEqual([1, 2, 3]);
+      expect(first.status.pending).toEqual([]);
+      expect(first.status.applied.map((row) => row.version)).toEqual([1, 2, 3]);
+
+      // A second run is a no-op: the shipped `db migrate` must be safe
+      // to re-run after an install.
+      const second = await applyMigrations(database);
+      expect(second.newlyApplied).toEqual([]);
+
+      // Editing an applied file afterwards is caught by checksum.
+      await client.query('UPDATE schema_migrations SET checksum = $1 WHERE version = 1', [
+        '0'.repeat(64),
+      ]);
+      await expect(migrationStatus(database)).rejects.toThrow(/checksum/);
     });
   },
 );

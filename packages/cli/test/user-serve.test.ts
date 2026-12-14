@@ -75,6 +75,27 @@ describe('cutroom user (P9.03)', () => {
     expect(listCapture.stdoutText()).not.toContain('a-password-that-is-long-enough');
   });
 
+  it('keeps accounts in CUTROOM_STATE_DIR when set, outside any release folder', async () => {
+    const directory = tempDir();
+    const stateDir = join(directory, 'state');
+    const env = {
+      CUTROOM_STATE_DIR: stateDir,
+      CUTROOM_USER_PASSWORD: 'a-password-that-is-long-enough',
+    };
+    const add = captureCli({ cwd: directory, env });
+    expect(await runCli(['user', 'add', 'nadia', '--json'], add.io)).toBe(0);
+    // The store landed in the state directory, not under the cwd
+    // release-style `.cutroom` folder (fix round).
+    const { existsSync } = await import('node:fs');
+    expect(existsSync(join(stateDir, 'accounts.json'))).toBe(true);
+    expect(existsSync(join(directory, '.cutroom', 'accounts.json'))).toBe(false);
+
+    const list = captureCli({ cwd: directory, env: { CUTROOM_STATE_DIR: stateDir } });
+    expect(await runCli(['user', 'list', '--json'], list.io)).toBe(0);
+    const users = parseEnvelopeJson(list.stdoutText()).result as { name: string }[];
+    expect(users.map((user) => user.name)).toEqual(['nadia']);
+  });
+
   it('refuses a duplicate user name with CR-E9508', async () => {
     const directory = tempDir();
     const env = { CUTROOM_USER_PASSWORD: 'a-password-that-is-long-enough' };
