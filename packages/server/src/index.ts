@@ -43,6 +43,44 @@ export type {
   SessionRecord,
   UserRecord,
 } from './auth/index.js';
+export {
+  DISK_RESERVE_CODE,
+  INVALID_MEDIA_REQUEST_CODE,
+  MEDIA_NOT_FOUND_CODE,
+  MEDIA_STORAGE_FAILED_CODE,
+  RANGE_NOT_SATISFIABLE_CODE,
+  UPLOAD_SIZE_MISMATCH_CODE,
+  InMemoryMediaStore,
+  LocalDiskMediaStore,
+  assertDiskAdmission,
+  isSha256Hex,
+  mediaPathFor,
+  parseRangeHeader,
+  systemDiskSpace,
+} from './media/index.js';
+export type {
+  ByteRange,
+  DiskAdmissionInput,
+  DiskSpaceProvider,
+  MediaMirror,
+  MediaObjectRecord,
+  MediaStore,
+} from './media/index.js';
+export {
+  CHUNK_CHECKSUM_MISMATCH_CODE,
+  UPLOAD_NOT_FOUND_CODE,
+  UPLOAD_NOT_RECEIVING_CODE,
+  UPLOAD_OFFSET_MISMATCH_CODE,
+  InMemoryUploadStore,
+  UploadService,
+} from './uploads/index.js';
+export type {
+  ChunkChecksum,
+  CreateUploadInput,
+  UploadRecord,
+  UploadServiceOptions,
+  UploadStore,
+} from './uploads/index.js';
 export { accountMeetsMinimum, roleAtLeast } from './roles/index.js';
 export type { RouteMinimumRole } from './roles/index.js';
 export { ROUTES, buildOpenApiDocument } from './routes/index.js';

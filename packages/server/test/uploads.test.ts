@@ -7,11 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { CutroomError } from '@cutroom/core';
 
-import {
-  InMemoryUploadStore,
-  LocalDiskMediaStore,
-  UploadService,
-} from '../src/index.js';
+import { InMemoryUploadStore, LocalDiskMediaStore, UploadService } from '../src/index.js';
 import type { DiskSpaceProvider } from '../src/index.js';
 
 /** One edit id; the service trusts the declared edit until P9.11 owns projects. */
@@ -48,7 +44,7 @@ async function thrownFinding(action: () => Promise<unknown>): Promise<{
     await action();
   } catch (error) {
     if (error instanceof CutroomError) {
-      return { code: error.finding.code, data: error.finding.data as Record<string, unknown> | undefined };
+      return { code: error.finding.code, data: error.finding.data };
     }
     throw error;
   }
@@ -133,18 +129,18 @@ describe('UploadService', () => {
 
     // The middle chunk arrives as a stream of two writes, as a socket sends it.
     async function* chunkBStream(): AsyncGenerator<Uint8Array> {
+      // A later tick per piece, as a socket delivers them (no `await`
+      // would make the generator a sync one the service cannot take).
+      await Promise.resolve();
       yield chunkB.subarray(0, 700);
+      await Promise.resolve();
       yield chunkB.subarray(700);
     }
     const afterB = await service.appendChunk(upload.tusId, chunkA.length, chunkBStream());
     expect(afterB.bytesReceived).toBe(chunkA.length + chunkB.length);
     expect(afterB.state).toBe('receiving');
 
-    const finished = await service.appendChunk(
-      upload.tusId,
-      chunkA.length + chunkB.length,
-      chunkC,
-    );
+    const finished = await service.appendChunk(upload.tusId, chunkA.length + chunkB.length, chunkC);
     expect(finished.state).toBe('complete');
     expect(finished.bytesReceived).toBe(whole.length);
     expect(finished.mediaSha256).toBe(sha256Of(whole));
@@ -153,7 +149,9 @@ describe('UploadService', () => {
     expect(object?.bytes).toBe(whole.length);
     expect(object?.mime).toBe('video/quicktime');
     expect(object?.refCount).toBe(1);
-    expect(Buffer.from(await media.readRange(sha256Of(whole), 0, whole.length)).equals(whole)).toBe(true);
+    expect(Buffer.from(await media.readRange(sha256Of(whole), 0, whole.length)).equals(whole)).toBe(
+      true,
+    );
     // The staging file was promoted, not left behind.
     await expect(stat(join(stagingDir, `${upload.tusId}.part`))).rejects.toThrow();
   });

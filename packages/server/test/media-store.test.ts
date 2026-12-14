@@ -36,6 +36,19 @@ async function collect(stream: AsyncIterable<Uint8Array>): Promise<Buffer> {
   return Buffer.concat(parts);
 }
 
+/** Runs a synchronous `action` and returns the finding code it throws. */
+function thrownCodeSync(action: () => unknown): string {
+  try {
+    action();
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      return error.finding.code;
+    }
+    throw error;
+  }
+  throw new Error('Expected the action to throw, but it returned.');
+}
+
 /** Runs `action` and returns the finding code of the error it throws. */
 async function thrownCode(action: () => Promise<unknown>): Promise<string> {
   try {
@@ -87,53 +100,56 @@ describe('Range header parsing', () => {
     expect(parseRangeHeader('bytes=9-100', 10)).toEqual({ start: 9, endExclusive: 10 });
   });
 
-  it('refuses ranges that start at or past the end as CR-E9611', async () => {
-    expect(await thrownCode(async () => parseRangeHeader('bytes=10-', 10))).toBe('CR-E9611');
-    expect(await thrownCode(async () => parseRangeHeader('bytes=10-20', 10))).toBe('CR-E9611');
-    expect(await thrownCode(async () => parseRangeHeader('bytes=-0', 10))).toBe('CR-E9611');
-    expect(await thrownCode(async () => parseRangeHeader('bytes=0-', 0))).toBe('CR-E9611');
+  it('refuses ranges that start at or past the end as CR-E9611', () => {
+    expect(thrownCodeSync(() => parseRangeHeader('bytes=10-', 10))).toBe('CR-E9611');
+    expect(thrownCodeSync(() => parseRangeHeader('bytes=10-20', 10))).toBe('CR-E9611');
+    expect(thrownCodeSync(() => parseRangeHeader('bytes=-0', 10))).toBe('CR-E9611');
+    expect(thrownCodeSync(() => parseRangeHeader('bytes=0-', 0))).toBe('CR-E9611');
   });
 
-  it('refuses malformed and multi-range headers as CR-E9612', async () => {
+  it('refuses malformed and multi-range headers as CR-E9612', () => {
     for (const header of ['bytes=abc', 'items=0-1', 'bytes=0-1,3-4', 'bytes=5-2', 'bytes=-', '']) {
-      expect(await thrownCode(async () => parseRangeHeader(header, 10)), header).toBe('CR-E9612');
+      expect(
+        thrownCodeSync(() => parseRangeHeader(header, 10)),
+        header,
+      ).toBe('CR-E9612');
     }
   });
 });
 
 describe('disk admission', () => {
   it('admits an upload that lands exactly on the reserve line', () => {
-    expect(() =>
+    expect(() => {
       assertDiskAdmission({
         freeBytes: 1000,
         reserveBytes: 100,
         incomingBytes: 600,
         queuedOutputBytes: 300,
-      }),
-    ).not.toThrow();
+      });
+    }).not.toThrow();
   });
 
-  it('refuses one byte past the reserve line as CR-E9613', async () => {
-    const code = await thrownCode(async () =>
+  it('refuses one byte past the reserve line as CR-E9613', () => {
+    const code = thrownCodeSync(() => {
       assertDiskAdmission({
         freeBytes: 1000,
         reserveBytes: 100,
         incomingBytes: 601,
         queuedOutputBytes: 300,
-      }),
-    );
+      });
+    });
     expect(code).toBe('CR-E9613');
   });
 
-  it('counts queued jobs output estimates against the reserve', async () => {
-    const code = await thrownCode(async () =>
+  it('counts queued jobs output estimates against the reserve', () => {
+    const code = thrownCodeSync(() => {
       assertDiskAdmission({
         freeBytes: 1000,
         reserveBytes: 100,
         incomingBytes: 100,
         queuedOutputBytes: 801,
-      }),
-    );
+      });
+    });
     expect(code).toBe('CR-E9613');
   });
 });
@@ -176,7 +192,9 @@ describe('LocalDiskMediaStore', () => {
     expect(second.refCount).toBe(2);
     expect(await store.totalBytes()).toBe(content.length);
     // Exactly one object file exists under the root.
-    const shard = await readdir(join(root, 'sha256', first.sha256.slice(0, 2), first.sha256.slice(2, 4)));
+    const shard = await readdir(
+      join(root, 'sha256', first.sha256.slice(0, 2), first.sha256.slice(2, 4)),
+    );
     expect(shard).toEqual([first.sha256]);
   });
 
@@ -208,9 +226,9 @@ describe('LocalDiskMediaStore', () => {
 
     const badPath = join(root, 'bad.part');
     await writeFile(badPath, content);
-    expect(await thrownCode(async () => store.putFile(badPath, content.length + 1, 'video/quicktime'))).toBe(
-      'CR-E9617',
-    );
+    expect(
+      await thrownCode(async () => store.putFile(badPath, content.length + 1, 'video/quicktime')),
+    ).toBe('CR-E9617');
   });
 
   it('reads byte-exact ranges, whole and sliced', async () => {
@@ -218,15 +236,19 @@ describe('LocalDiskMediaStore', () => {
     const content = patternBytes(1000);
     const record = await store.putBytes(content, 'application/octet-stream');
 
-    expect(Buffer.from(await store.readRange(record.sha256, 0, content.length)).equals(content)).toBe(true);
-    expect(Buffer.from(await store.readRange(record.sha256, 10, 20)).equals(content.subarray(10, 20))).toBe(
-      true,
-    );
-    expect(Buffer.from(await store.readRange(record.sha256, 990, 1000)).equals(content.subarray(990))).toBe(
-      true,
-    );
     expect(
-      (await collect(await store.openRange(record.sha256, 100, 200))).equals(content.subarray(100, 200)),
+      Buffer.from(await store.readRange(record.sha256, 0, content.length)).equals(content),
+    ).toBe(true);
+    expect(
+      Buffer.from(await store.readRange(record.sha256, 10, 20)).equals(content.subarray(10, 20)),
+    ).toBe(true);
+    expect(
+      Buffer.from(await store.readRange(record.sha256, 990, 1000)).equals(content.subarray(990)),
+    ).toBe(true);
+    expect(
+      (await collect(await store.openRange(record.sha256, 100, 200))).equals(
+        content.subarray(100, 200),
+      ),
     ).toBe(true);
     expect(await thrownCode(async () => store.readRange(record.sha256, 0, 1001))).toBe('CR-E9611');
     expect(await thrownCode(async () => store.readRange('0'.repeat(64), 0, 1))).toBe('CR-E9610');
@@ -252,13 +274,13 @@ describe('LocalDiskMediaStore', () => {
   it('surfaces a mirror failure as CR-E9618 without losing the original', async () => {
     const mirror: MediaMirror = {
       name: 'full-backup-drive',
-      mirror: async () => {
-        throw new Error('no space left on device');
-      },
+      mirror: () => Promise.reject(new Error('no space left on device')),
     };
     const store = new LocalDiskMediaStore(root, { mirrors: [mirror] });
     const content = patternBytes(128);
-    expect(await thrownCode(async () => store.putBytes(content, 'video/quicktime'))).toBe('CR-E9618');
+    expect(await thrownCode(async () => store.putBytes(content, 'video/quicktime'))).toBe(
+      'CR-E9618',
+    );
     // The primary copy landed; only the mirror failed.
     expect(await store.get(sha256Of(content))).toBeDefined();
   });

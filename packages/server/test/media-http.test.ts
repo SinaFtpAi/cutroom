@@ -37,11 +37,7 @@ function patternBytes(length: number, seed = 7): Buffer {
 }
 
 /** Seeds one user with a role through the app's auth service. */
-async function seedUser(
-  app: ServerApp,
-  name: string,
-  role: 'viewer' | 'operator',
-): Promise<void> {
+async function seedUser(app: ServerApp, name: string, role: 'viewer' | 'operator'): Promise<void> {
   await app.serverService.createUser({
     name,
     displayName: name,
@@ -58,10 +54,7 @@ async function seedUser(
  * @param name - The seeded account name.
  * @returns The session cookie and its CSRF secret.
  */
-async function login(
-  app: ServerApp,
-  name: string,
-): Promise<{ cookie: string; csrfToken: string }> {
+async function login(app: ServerApp, name: string): Promise<{ cookie: string; csrfToken: string }> {
   const response = await app.inject({
     method: 'POST',
     url: '/api/auth/login',
@@ -246,7 +239,7 @@ describe('media uploads over HTTP (P9.06)', () => {
       headers: { cookie: viewer.cookie, range: 'bytes=1000-1999' },
     });
     expect(middle.statusCode).toBe(206);
-    expect(middle.headers['content-range']).toBe(`bytes 1000-1999/${whole.length}`);
+    expect(middle.headers['content-range']).toBe(`bytes 1000-1999/${String(whole.length)}`);
     expect(Buffer.from(middle.rawPayload).equals(whole.subarray(1000, 2000))).toBe(true);
 
     const tail = await app.inject({
@@ -256,18 +249,18 @@ describe('media uploads over HTTP (P9.06)', () => {
     });
     expect(tail.statusCode).toBe(206);
     expect(tail.headers['content-range']).toBe(
-      `bytes ${whole.length - 128}-${whole.length - 1}/${whole.length}`,
+      `bytes ${String(whole.length - 128)}-${String(whole.length - 1)}/${String(whole.length)}`,
     );
     expect(Buffer.from(tail.rawPayload).equals(whole.subarray(whole.length - 128))).toBe(true);
 
     const unsatisfiable = await app.inject({
       method: 'GET',
       url: `/api/media/${sha256}`,
-      headers: { cookie: viewer.cookie, range: `bytes=${whole.length}-` },
+      headers: { cookie: viewer.cookie, range: `bytes=${String(whole.length)}-` },
     });
     expect(unsatisfiable.statusCode).toBe(416);
     expect(findingCodes(unsatisfiable.body)).toContain('CR-E9611');
-    expect(unsatisfiable.headers['content-range']).toBe(`bytes */${whole.length}`);
+    expect(unsatisfiable.headers['content-range']).toBe(`bytes */${String(whole.length)}`);
 
     const malformed = await app.inject({
       method: 'GET',

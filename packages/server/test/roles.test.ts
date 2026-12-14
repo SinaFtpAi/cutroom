@@ -365,6 +365,22 @@ describe('role matrix: every route times every caller kind', () => {
             }
           } else if (route.id === 'health') {
             expect(response.statusCode, label).toBe(200);
+          } else if (route.id === 'uploads.create') {
+            // Built by P9.06: a valid declaration is admitted (the
+            // matrix app reads the real filesystem with no reserve).
+            expect(response.statusCode, label).toBe(200);
+            const body = JSON.parse(response.body) as { result: { tusId?: string } };
+            expect(typeof body.result.tusId, label).toBe('string');
+          } else if (route.id === 'uploads.tus') {
+            // Built by P9.06: the matrix tus id was never declared.
+            expect(response.statusCode, label).toBe(404);
+            const body = JSON.parse(response.body) as { findings: { code: string }[] };
+            expect(body.findings[0]?.code, label).toBe('CR-E9614');
+          } else if (route.id === 'media.get') {
+            // Built by P9.06: the matrix hash is well-formed but unstored.
+            expect(response.statusCode, label).toBe(404);
+            const body = JSON.parse(response.body) as { findings: { code: string }[] };
+            expect(body.findings[0]?.code, label).toBe('CR-E9610');
           } else {
             // Every other handler belongs to a later P9 task and answers
             // the not-implemented finding once the role gate passes.
