@@ -894,6 +894,16 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Scheduler configuration is invalid',
     hint: 'Fix the named scheduler setting (pool slots, pressure thresholds or bench estimate), then restart cutroom serve.',
   },
+  'CR-E9603': {
+    severity: 'error',
+    title: 'Worker job or configuration is invalid',
+    hint: 'Fix the named job payload field or worker setting (pool, slots, edit id, or the database URL environment variable), then requeue the job.',
+  },
+  'CR-E9604': {
+    severity: 'error',
+    title: 'Worker could not mirror run state',
+    hint: 'Check the database connection and retry the mirror from the run record; the job outcome itself was still recorded.',
+  },
   // <<< P9 end.
 
   // >>> P10 begin: the factory web app.

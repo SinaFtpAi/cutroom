@@ -77,6 +77,7 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
       'user add',
       'user list',
       'user password',
+      'worker',
     ];
     expect(names).toEqual(expected);
   });
@@ -140,6 +141,12 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
       'edl',
       'fcpxml',
     ]);
+  });
+
+  it('records the worker pool choices and slot count', () => {
+    const worker = commandNamed('worker');
+    expect(flagNamed(worker, '--pool').choices).toEqual(['heavy', 'render', 'light', 'agent']);
+    expect(flagNamed(worker, '--slots').valueName).toBe('N');
   });
 
   it('records the frozen global flags', () => {

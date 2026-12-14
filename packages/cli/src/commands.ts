@@ -439,6 +439,25 @@ export const COMMANDS: readonly CliCommand[] = [
     args: '<name>',
     flags: [],
   },
+  {
+    name: 'worker',
+    description: 'Run jobs from a pool until interrupted',
+    flags: [
+      {
+        name: '--pool',
+        description: 'Job pool to claim from',
+        takesValue: true,
+        valueName: '<name>',
+        choices: ['heavy', 'render', 'light', 'agent'],
+      },
+      {
+        name: '--slots',
+        description: 'How many jobs this worker runs at once',
+        takesValue: true,
+        valueName: 'N',
+      },
+    ],
+  },
   // <<< P9 end.
 
   // >>> P10 begin: app.

@@ -156,6 +156,8 @@ prefixes:
 - [`CR-E9511`](CR-E9511.md): Accounts file lock timed out (error)
 - [`CR-E9601`](CR-E9601.md): Job failed after 3 attempts (error)
 - [`CR-E9602`](CR-E9602.md): Scheduler configuration is invalid (error)
+- [`CR-E9603`](CR-E9603.md): Worker job or configuration is invalid (error)
+- [`CR-E9604`](CR-E9604.md): Worker could not mirror run state (error)
 - [`CR-E9701`](CR-E9701.md): The app could not complete the request (error)
 - [`CR-I2110`](CR-I2110.md): Tool ran on the CPU (info)
 - [`CR-I3001`](CR-I3001.md): Apple Log colour detection is unknown (info)
