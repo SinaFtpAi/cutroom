@@ -466,6 +466,44 @@ describe('built-in base presets', () => {
     });
   }
 
+  it('resolves the YouTube base preset with its publish section', () => {
+    const resolved = resolvePreset([
+      { name: 'base/youtube', data: loadRepoPreset('presets/base/youtube.yaml') },
+    ]);
+    expect(resolved.value.format).toEqual({
+      width: 1920,
+      height: 1080,
+      fps: 30,
+      export: 'youtube',
+    });
+    expect(resolved.value.graphics?.safe_zone).toBe('youtube');
+    expect(resolved.value.youtube).toEqual({
+      chapters_enabled: true,
+      thumbnail_width: 1280,
+      thumbnail_height: 720,
+      thumbnail_at_s: 0,
+    });
+    expect(resolved.origin['youtube.thumbnail_at_s']).toBe('base/youtube');
+  });
+
+  it('merges a creator YouTube layer over the base publish section', () => {
+    const resolved = resolvePreset([
+      { name: 'base/youtube', data: loadRepoPreset('presets/base/youtube.yaml') },
+      {
+        name: 'sina/youtube',
+        data: { version: 1, extends: 'base/youtube', youtube: { thumbnail_at_s: 5 } },
+      },
+    ]);
+    expect(resolved.value.youtube).toEqual({
+      chapters_enabled: true,
+      thumbnail_width: 1280,
+      thumbnail_height: 720,
+      thumbnail_at_s: 5,
+    });
+    expect(resolved.origin['youtube.thumbnail_at_s']).toBe('sina/youtube');
+    expect(resolved.origin['youtube.thumbnail_width']).toBe('base/youtube');
+  });
+
   it('enables the matte for reels and disables it for stories', () => {
     const reel = resolvePreset([
       { name: 'base/reel', data: loadRepoPreset('presets/base/reel.yaml') },

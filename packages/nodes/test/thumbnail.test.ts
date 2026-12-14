@@ -28,8 +28,10 @@ import type { ThumbnailParams } from '../src/thumbnail.js';
 
 /** Scratch folder holding generated clips, removed after the suite. */
 let scratchDir = '';
-/** 64x36 clip: 60 frames at 30 fps, so thumbnails must upscale and pad. */
+/** 64x36 16:9 clip: 60 frames at 30 fps, so thumbnails must upscale. */
 let tinyClip = '';
+/** 64x48 4:3 red clip, so a thumbnail must pad instead of crop. */
+let tallClip = '';
 
 /** Timeline rate of the generated clip. */
 const TEST_RATE: Rate = { num: 30, den: 1 };
@@ -74,6 +76,39 @@ function videoSize(path: string): { width: number; height: number } {
   const stream = document.streams?.[0];
   expect(stream, `no video stream in ${path}`).toBeDefined();
   return { width: stream?.width ?? 0, height: stream?.height ?? 0 };
+}
+
+/**
+ * Reads one RGB pixel of an image file with ffmpeg.
+ *
+ * @param path - Image file to inspect.
+ * @param x - Pixel column from the left.
+ * @param y - Pixel row from the top.
+ * @returns The red, green and blue channels.
+ */
+function pixelAt(path: string, x: number, y: number): [number, number, number] {
+  const run = spawnSync(
+    'ffmpeg',
+    [
+      '-v',
+      'error',
+      '-i',
+      path,
+      '-vf',
+      `crop=1:1:${String(x)}:${String(y)}`,
+      '-frames:v',
+      '1',
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'rgb24',
+      '-',
+    ],
+    { timeout: 120_000, maxBuffer: 1024 },
+  );
+  expect(run.status, `ffmpeg pixel read failed: ${run.stderr.toString().slice(-1000)}`).toBe(0);
+  expect(run.stdout.length).toBe(3);
+  return [run.stdout.readUInt8(0), run.stdout.readUInt8(1), run.stdout.readUInt8(2)];
 }
 
 /**
@@ -171,6 +206,28 @@ beforeAll(() => {
     ],
     'tiny clip',
   );
+  tallClip = join(scratchDir, 'tall.mp4');
+  generateClip(
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=red:size=64x48:rate=30:duration=2',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-pix_fmt',
+      'yuv420p',
+      tallClip,
+    ],
+    'tall clip',
+  );
 }, 120_000);
 
 afterAll(() => {
@@ -194,6 +251,22 @@ describe('buildThumbnailArgs', () => {
     expect(args.join(' ')).toContain('scale=1280:720:force_original_aspect_ratio=decrease');
     expect(args.join(' ')).toContain('pad=1280:720:(ow-iw)/2:(oh-ih)/2');
     expect(args.at(-1)).toBe('/thumb.png');
+  });
+
+  it('caps the decoder threads on a 4K source', () => {
+    const args = buildThumbnailArgs({
+      inputPath: '/in.mp4',
+      outputPath: '/thumb.png',
+      width: 1280,
+      height: 720,
+      atFrame: 0,
+      frameRate: TEST_RATE,
+      inputWidth: 3840,
+      inputHeight: 2160,
+    });
+    const threadsIndex = args.indexOf('-threads');
+    expect(threadsIndex).toBeGreaterThanOrEqual(0);
+    expect(args[threadsIndex + 1]).toBe('2');
   });
 
   it('rejects a non-positive size', () => {
@@ -259,6 +332,22 @@ describe('thumbnail node', () => {
     expect(assets.thumbnail.path.endsWith('.png')).toBe(true);
     expect(videoSize(assets.thumbnail.path)).toEqual({ width: 1280, height: 720 });
     expect(assets.thumbnail.producedBy.kind).toBe('thumbnail');
+  }, 180_000);
+
+  it('pads a 4:3 source to 16:9 without cropping it', async () => {
+    const params = ThumbnailParamsSchema.parse({ width: 1280, height: 720, atFrame: 0 });
+    const { ctx } = makeContext(params, { video: fileAsset(tallClip) });
+    const assets = await thumbnailNode.execute(ctx);
+    expect(videoSize(assets.thumbnail.path)).toEqual({ width: 1280, height: 720 });
+    // The picture is centred with black bars, so the left edge stays
+    // black while the centre keeps the source red: a crop would lose
+    // one edge and a stretch would fill both.
+    const corner = pixelAt(assets.thumbnail.path, 0, 360);
+    const centre = pixelAt(assets.thumbnail.path, 640, 360);
+    expect(corner.every((channel) => channel <= 16)).toBe(true);
+    expect(centre[0]).toBeGreaterThan(200);
+    expect(centre[1]).toBeLessThan(60);
+    expect(centre[2]).toBeLessThan(60);
   }, 180_000);
 
   it('throws CR-E2001 when the video input asset is missing', async () => {
