@@ -171,7 +171,9 @@ describe('agent sandbox (P12.03)', () => {
   });
 
   it('omits the transcript path when the edit has no transcript', async () => {
-    const sandbox = await makeSandbox(bundleContents({ transcriptText: undefined }));
+    const contents = bundleContents();
+    delete contents.transcriptText;
+    const sandbox = await makeSandbox(contents);
     expect(sandbox.bundle.transcript).toBeUndefined();
     expect(existsSync(join(sandbox.dir, '.bundle', 'transcript.txt'))).toBe(false);
   });

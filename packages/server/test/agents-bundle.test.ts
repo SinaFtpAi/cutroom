@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { CutroomError } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
 import { STATION_NAMES } from '@cutroom/schema';
 import type { Note, StationName } from '@cutroom/schema';
@@ -13,6 +14,7 @@ import {
   playbookSectionFor,
   readStationSkillText,
 } from '../src/agents/bundle.js';
+import type { StationSkillManifest } from '../src/agents/bundle.js';
 
 /** Fixture skills folder beside the repository root. */
 const fixturesDir = join(
@@ -64,6 +66,25 @@ function sampleNote(overrides: Partial<Note> = {}): Note {
     createdAt: '2026-12-01T10:00:00.000Z',
     ...overrides,
   };
+}
+
+/**
+ * Runs one call and returns the finding code of the CutroomError it
+ * threw, so rejection tests can pin the exact code.
+ *
+ * @param run - Call expected to throw.
+ * @returns The thrown finding code.
+ */
+function thrownFindingCode(run: () => unknown): string {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      return error.finding.code;
+    }
+    throw error;
+  }
+  throw new Error('expected the call to throw');
 }
 
 /** One current finding the bundle carries unchanged. */
@@ -195,8 +216,8 @@ describe('station bundle (P12.03)', () => {
   });
 
   it('rejects a manifest with an unknown station key', () => {
-    expect(() => parseStationSkillManifest('bogus: bogus.md\n')).toThrowError(
-      expect.objectContaining({ finding: expect.objectContaining({ code: 'CR-E1101' }) }),
+    expect(thrownFindingCode(() => parseStationSkillManifest('bogus: bogus.md\n'))).toBe(
+      'CR-E1101',
     );
   });
 
@@ -204,9 +225,7 @@ describe('station bundle (P12.03)', () => {
     const partial = STATION_NAMES.filter((station) => station !== 'final')
       .map((station) => `${station}: ${station}.md`)
       .join('\n');
-    expect(() => parseStationSkillManifest(partial)).toThrowError(
-      expect.objectContaining({ finding: expect.objectContaining({ code: 'CR-E1103' }) }),
-    );
+    expect(thrownFindingCode(() => parseStationSkillManifest(partial))).toBe('CR-E1103');
   });
 
   it('rejects a manifest entry that escapes the skills folder', async () => {
@@ -222,18 +241,81 @@ describe('station bundle (P12.03)', () => {
     });
   });
 
-  it('rejects a still whose end is not after its start', () => {
-    expect(() =>
-      buildStationBundleContents({
-        station: 'captions',
-        skillText: 'skill\n',
-        playbookText: '# Playbook\n',
-        preset: {},
-        findings: [],
-        stills: [{ name: 'bad.png', data: 'bytes', startFrame: 240, endFrame: 240 }],
-      }),
-    ).toThrowError(
-      expect.objectContaining({ finding: expect.objectContaining({ code: 'CR-E1104' }) }),
+  it('rejects a manifest with broken YAML and a non-object manifest', () => {
+    expect(thrownFindingCode(() => parseStationSkillManifest('script: [1,\n'))).toBe('CR-E1105');
+    expect(thrownFindingCode(() => parseStationSkillManifest('- script.md\n'))).toBe('CR-E1102');
+    expect(thrownFindingCode(() => parseStationSkillManifest('script: 3\n'))).toBe('CR-E1102');
+  });
+
+  it('rejects reading a skill the manifest does not name', async () => {
+    const partialManifest = { script: 'script.md' } as StationSkillManifest;
+    await expect(readStationSkillText(partialManifest, 'final', skillsDir)).rejects.toMatchObject({
+      finding: { code: 'CR-E1103' },
+    });
+  });
+
+  it('rejects a skill file that does not exist', async () => {
+    const manifest = parseStationSkillManifest(
+      STATION_NAMES.map((station) =>
+        station === 'look' ? 'look: missing.md' : `${station}: ${station}.md`,
+      ).join('\n'),
     );
+    await expect(readStationSkillText(manifest, 'look', skillsDir)).rejects.toMatchObject({
+      finding: { code: 'CR-E1103' },
+    });
+  });
+
+  it('rejects an empty skill text and duplicate example names', () => {
+    const base = {
+      station: 'captions' as StationName,
+      playbookText: '# Playbook\n',
+      preset: {},
+      findings: [],
+    };
+    expect(thrownFindingCode(() => buildStationBundleContents({ ...base, skillText: ' ' }))).toBe(
+      'CR-E1103',
+    );
+    expect(
+      thrownFindingCode(() =>
+        buildStationBundleContents({
+          ...base,
+          skillText: 'skill\n',
+          examples: [
+            { name: 'a.yaml', text: 'one\n' },
+            { name: 'a.yaml', text: 'two\n' },
+          ],
+        }),
+      ),
+    ).toBe('CR-E1104');
+  });
+
+  it('does not pull a still for a caption note and adds a trailing newline at EOF', () => {
+    const captionNote = sampleNote({ id: 'note-caption', scope: 'caption', ref: 'L01' });
+    const contents = buildStationBundleContents({
+      station: 'captions',
+      skillText: 'skill\n',
+      playbookText: '# Playbook\n',
+      preset: {},
+      notes: [captionNote],
+      stills: [{ name: 'frame.png', data: 'bytes', startFrame: 120, endFrame: 240 }],
+      findings: [],
+    });
+    expect(contents.stills).toEqual([]);
+    expect(playbookSectionFor('## look\n\nWarm.', 'look')).toBe('## look\n\nWarm.\n');
+  });
+
+  it('rejects a still whose end is not after its start', () => {
+    expect(
+      thrownFindingCode(() =>
+        buildStationBundleContents({
+          station: 'captions',
+          skillText: 'skill\n',
+          playbookText: '# Playbook\n',
+          preset: {},
+          findings: [],
+          stills: [{ name: 'bad.png', data: 'bytes', startFrame: 240, endFrame: 240 }],
+        }),
+      ),
+    ).toBe('CR-E1104');
   });
 });

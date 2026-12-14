@@ -47,3 +47,25 @@ export type {
 } from './job.js';
 export { createFakeAdapter, loadFakeScenario, parseFakeScenario } from './adapters/fake.js';
 export type { FakeAdapterOptions, FakeScenario, FakeScenarioChange } from './adapters/fake.js';
+export {
+  AGENT_STATION_ALLOWED_FILES,
+  SANDBOX_BUNDLE_DIR,
+  SANDBOX_TEXT_EXTENSIONS,
+  checkAgentOutput,
+  createSandbox,
+  disposeSandbox,
+  isStationAllowedFile,
+  listSandboxChangedFiles,
+  scanSandboxFiles,
+} from './sandbox/index.js';
+export type {
+  AgentOutputCheckOptions,
+  AgentOutputVerdict,
+  AgentSandbox,
+  CreateSandboxOptions,
+  EditVersionRecord,
+  SandboxBundleContents,
+  SandboxBundleExample,
+  SandboxBundleStill,
+  ScannedFile,
+} from './sandbox/index.js';

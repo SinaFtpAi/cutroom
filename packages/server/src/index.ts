@@ -42,3 +42,16 @@ export type {
   StationState,
   StationStreamEvent,
 } from './contracts/index.js';
+export {
+  buildStationBundleContents,
+  parseStationSkillManifest,
+  playbookSectionFor,
+  readStationSkillText,
+} from './agents/bundle.js';
+export type {
+  BuildStationBundleInput,
+  StationBundleContents,
+  StationBundleExampleInput,
+  StationBundleStillInput,
+  StationSkillManifest,
+} from './agents/bundle.js';
