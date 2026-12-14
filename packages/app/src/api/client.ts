@@ -171,8 +171,11 @@ const InboxItemSchema = z.strictObject({
   stationId: z.string().min(1).optional(),
   stationName: z.enum(STATION_NAMES).optional(),
   priority: z.enum(['urgent', 'high', 'normal', 'low']).optional(),
-  deadline: z.string().min(1).nullable().optional(),
-  waitingSince: z.string().min(1).nullable().optional(),
+  // Deadlines are checked as ISO 8601 here, at the boundary: a value
+  // that does not parse becomes a malformed-reply ApiError instead
+  // of reaching `formatDate` in the pages, where it would throw.
+  deadline: z.iso.datetime({ offset: true }).nullable().optional(),
+  waitingSince: z.iso.datetime({ offset: true }).nullable().optional(),
   reviewEstimateSeconds: z.number().nonnegative().nullable().optional(),
 });
 
@@ -295,7 +298,9 @@ const EditSummarySchema = z.strictObject({
   projectId: z.string().min(1),
   formatId: z.string().min(1),
   title: z.string().min(1),
-  deadline: z.string().min(1).nullable().optional(),
+  // Same boundary rule as the inbox deadline: only readable ISO 8601
+  // reaches the pages that format it.
+  deadline: z.iso.datetime({ offset: true }).nullable().optional(),
   state: z.enum(['intake', 'in-line', 'done', 'archived']),
 });
 

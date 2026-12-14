@@ -5,8 +5,9 @@ import type { ProjectPriority, ProjectRole } from '@cutroom/schema';
 import type { ApiClient, ProjectDetail, ProjectSummary } from '../api/client.js';
 import { FindingList, displayFindingsForError } from '../app/findings-view.js';
 import type { DisplayFinding } from '../api/findings.js';
-import { formatDate, translate } from '../i18n/messages.js';
+import { translate } from '../i18n/messages.js';
 import type { AppLanguage } from '../i18n/messages.js';
+import { formatDeadlineText } from '../inbox/inbox.js';
 
 import {
   canAddMembers,
@@ -239,6 +240,10 @@ export function ProjectPage(props: ProjectPageProps) {
   const [draftPriority, setDraftPriority] = useState<ProjectPriority>('normal');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  // The add-member form has its own error state: the edit form's
+  // error renders inside that form only, so sharing it would make
+  // an empty user ID a silent no-op in the member form.
+  const [memberFormError, setMemberFormError] = useState<string | null>(null);
   const [memberUserId, setMemberUserId] = useState('');
   const [memberRole, setMemberRole] = useState<ProjectRole>('operator');
   const nowMs = Date.now();
@@ -352,10 +357,10 @@ export function ProjectPage(props: ProjectPageProps) {
     event.preventDefault();
     const inputError = memberInputError(memberUserId);
     if (inputError !== null) {
-      setFormError(t(inputError));
+      setMemberFormError(t(inputError));
       return;
     }
-    setFormError(null);
+    setMemberFormError(null);
     void api
       .addProjectMember(loadedProject.id, { userId: memberUserId.trim(), role: memberRole })
       .then((member) => {
@@ -438,6 +443,11 @@ export function ProjectPage(props: ProjectPageProps) {
       {ownerCanEdit ? (
         <form onSubmit={onAddMember}>
           <h3>{t('projects.addMemberTitle')}</h3>
+          {memberFormError !== null ? (
+            <p role="alert" data-testid="project-member-form-error">
+              {memberFormError}
+            </p>
+          ) : null}
           <label>
             {t('projects.memberUserId')}{' '}
             <input
@@ -471,27 +481,30 @@ export function ProjectPage(props: ProjectPageProps) {
       ) : null}
       <h2>{t('projects.editsTitle')}</h2>
       <ul data-testid="project-edits">
-        {project.edits.map((edit) => (
-          <li key={edit.id}>
-            <a
-              href={`/edits/${encodeURIComponent(edit.id)}`}
-              onClick={(event) => {
-                event.preventDefault();
-                navigate(`/edits/${encodeURIComponent(edit.id)}`);
-              }}
-            >
-              {edit.title}
-            </a>{' '}
-            {edit.deadline === null ? (
-              <span>{t('projects.noDeadline')}</span>
-            ) : (
-              <span data-testid="project-edit-deadline">
-                {t('projects.deadline')}: {formatDate(new Date(edit.deadline), language)}
-                {isDeadlineOverdue(edit.deadline, nowMs) ? ` (${t('projects.overdue')})` : ''}
-              </span>
-            )}
-          </li>
-        ))}
+        {project.edits.map((edit) => {
+          const deadlineText = formatDeadlineText(edit.deadline, language);
+          return (
+            <li key={edit.id}>
+              <a
+                href={`/edits/${encodeURIComponent(edit.id)}`}
+                onClick={(event) => {
+                  event.preventDefault();
+                  navigate(`/edits/${encodeURIComponent(edit.id)}`);
+                }}
+              >
+                {edit.title}
+              </a>{' '}
+              {deadlineText === null ? (
+                <span>{t('projects.noDeadline')}</span>
+              ) : (
+                <span data-testid="project-edit-deadline">
+                  {t('projects.deadline')}: {deadlineText}
+                  {isDeadlineOverdue(edit.deadline, nowMs) ? ` (${t('projects.overdue')})` : ''}
+                </span>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

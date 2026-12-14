@@ -9,8 +9,9 @@ import type {
 } from '../api/client.js';
 import { FindingList, displayFindingsForError } from '../app/findings-view.js';
 import type { DisplayFinding } from '../api/findings.js';
-import { formatDate, translate } from '../i18n/messages.js';
+import { translate } from '../i18n/messages.js';
 import type { AppLanguage } from '../i18n/messages.js';
+import { formatDeadlineText } from '../inbox/inbox.js';
 
 import {
   currentStation,
@@ -117,15 +118,16 @@ export function EditPage(props: EditPageProps) {
   }
 
   const current = currentStation(stations);
+  const deadlineText = formatDeadlineText(edit.deadline, language);
   const uploadPath = `/edits/${encodeURIComponent(edit.id)}/upload`;
 
   return (
     <section>
       <h1>{edit.title}</h1>
       <p data-testid="edit-state">{t(editStateLabelKey(edit.state))}</p>
-      {edit.deadline !== null ? (
+      {deadlineText !== null ? (
         <p data-testid="edit-deadline">
-          {t('projects.deadline')}: {formatDate(new Date(edit.deadline), language)}
+          {t('projects.deadline')}: {deadlineText}
         </p>
       ) : null}
       <p>

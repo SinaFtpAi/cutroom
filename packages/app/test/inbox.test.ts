@@ -1,7 +1,11 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import type { InboxItem } from '../src/api/client.js';
+import { InboxList } from '../src/inbox/Inbox.js';
 import {
+  formatDeadlineText,
   formatDurationSeconds,
   orderInboxItems,
   priorityRank,
@@ -118,6 +122,45 @@ describe('formatDurationSeconds', () => {
   it('formats zero and negative values as zero minutes', () => {
     expect(formatDurationSeconds(0, 'en')).toBe('0 minutes');
     expect(formatDurationSeconds(-30, 'en')).toBe('0 minutes');
+  });
+});
+
+describe('formatDeadlineText', () => {
+  it('formats a readable deadline and shows nothing for an unreadable one', () => {
+    expect(formatDeadlineText('2026-12-20T00:00:00.000Z', 'en')).not.toBeNull();
+    expect(formatDeadlineText('not-a-date', 'en')).toBeNull();
+    expect(formatDeadlineText(null, 'en')).toBeNull();
+  });
+
+  it('renders an item with an unreadable deadline without throwing', () => {
+    const item = inboxItem({ id: 'bad-deadline', deadline: 'not-a-date' });
+    let html = '';
+    expect(() => {
+      html = renderToStaticMarkup(
+        createElement(InboxList, {
+          items: [item],
+          language: 'en',
+          nowMs: NOW_MS,
+          navigate: () => undefined,
+        }),
+      );
+    }).not.toThrow();
+    expect(html).toContain('Reel 16');
+    expect(html).not.toContain('inbox-deadline');
+  });
+
+  it('renders the formatted deadline of a readable item', () => {
+    const item = inboxItem({ id: 'dated', deadline: '2026-12-20T00:00:00.000Z' });
+    const html = renderToStaticMarkup(
+      createElement(InboxList, {
+        items: [item],
+        language: 'en',
+        nowMs: NOW_MS,
+        navigate: () => undefined,
+      }),
+    );
+    expect(html).toContain('inbox-deadline');
+    expect(html).toContain('Deadline');
   });
 });
 

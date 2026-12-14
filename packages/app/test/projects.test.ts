@@ -6,6 +6,7 @@ import {
   canAddMembers,
   canEditProject,
   isDeadlineOverdue,
+  memberInputError,
   priorityLabelKey,
   projectInputError,
   roleLabelKey,
@@ -101,5 +102,13 @@ describe('projectInputError', () => {
     expect(projectInputError('  ')).toBe('projects.nameRequired');
     expect(projectInputError('')).toBe('projects.nameRequired');
     expect(projectInputError('Launch series')).toBeNull();
+  });
+});
+
+describe('memberInputError', () => {
+  it('requires a non-blank user ID for the add-member form', () => {
+    expect(memberInputError('  ')).toBe('projects.memberRequired');
+    expect(memberInputError('')).toBe('projects.memberRequired');
+    expect(memberInputError('u-9')).toBeNull();
   });
 });

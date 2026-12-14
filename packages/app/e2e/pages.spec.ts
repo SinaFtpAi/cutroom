@@ -37,8 +37,17 @@ function envelope(result: unknown): string {
  */
 interface FakeApiProbe {
   patchesReceived: () => number;
+  tusCreates: () => number;
   createEditBody: () => unknown;
   serverOffset: () => number;
+}
+
+/**
+ * Options of {@link installFakeApi}.
+ */
+interface FakeApiOptions {
+  /** The signed-in user's role in project p-1; owner by default. */
+  projectRole?: string | undefined;
 }
 
 /**
@@ -47,13 +56,19 @@ interface FakeApiProbe {
  * its reply, which is the interruption the journey pauses and
  * resumes; later PATCH requests answer at once. The inbox stays
  * empty until the finished upload is registered, then holds the new
- * edit waiting at the takes station.
+ * edit waiting at the takes station. The upload journey reloads
+ * the page mid-upload, so only the stored resume record can resume
+ * it. Later journeys check the owner-only project controls from
+ * both sides: the owner editing, and an approver seeing none.
  *
  * @param page - The page to intercept.
+ * @param options - The signed-in user's project role (owner by default).
  * @returns The probe of what the fake server received.
  */
-async function installFakeApi(page: Page): Promise<FakeApiProbe> {
+async function installFakeApi(page: Page, options?: FakeApiOptions): Promise<FakeApiProbe> {
+  const projectRole = options?.projectRole ?? 'owner';
   let patchesReceived = 0;
+  let tusCreates = 0;
   let serverOffset = 0;
   let stationReady = false;
   let editBody: unknown = undefined;
@@ -127,7 +142,7 @@ async function installFakeApi(page: Page): Promise<FakeApiProbe> {
       contentType: 'application/json',
       body: envelope({
         projects: [
-          { id: 'p-1', name: 'Launch series', priority: 'high', role: 'owner', memberCount: 2 },
+          { id: 'p-1', name: 'Launch series', priority: 'high', role: projectRole, memberCount: 2 },
         ],
       }),
     });
@@ -146,7 +161,7 @@ async function installFakeApi(page: Page): Promise<FakeApiProbe> {
           id: 'p-1',
           name: 'Launch series',
           priority: 'high',
-          role: 'owner',
+          role: projectRole,
           memberCount: 2,
           members: [
             { userId: 'u-1', name: 'Sara', role: 'owner' },
@@ -206,6 +221,7 @@ async function installFakeApi(page: Page): Promise<FakeApiProbe> {
     });
   });
   await page.route('**/api/uploads/tus', async (route) => {
+    tusCreates += 1;
     await route.fulfill({
       status: 201,
       headers: { Location: '/api/uploads/tus/tus-1' },
@@ -259,6 +275,7 @@ async function installFakeApi(page: Page): Promise<FakeApiProbe> {
   });
   return {
     patchesReceived: () => patchesReceived,
+    tusCreates: () => tusCreates,
     createEditBody: () => editBody,
     serverOffset: () => serverOffset,
   };
@@ -274,6 +291,33 @@ async function signIn(page: Page): Promise<void> {
   await page.getByLabel('Name or email').fill('sara');
   await page.getByLabel('Password').fill('secret');
   await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+/**
+ * Picks the shoot file through the real input with a fixed
+ * modification time, so picking the same file again after a reload
+ * gives the same upload fingerprint and finds the stored resume
+ * record, exactly as re-picking one unchanged file on a phone does.
+ * A network-assigned pick would stamp a fresh modification time on
+ * every pick and could never resume.
+ *
+ * @param page - The page showing the upload page.
+ */
+async function pickShootFile(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const input = document.querySelector<HTMLInputElement>('[data-testid="upload-input"]');
+    if (input === null) {
+      throw new Error('The upload input is not on the page.');
+    }
+    const file = new File([new Uint8Array(9 * 1024 * 1024).fill(7)], 'shoot.mov', {
+      type: 'video/quicktime',
+      lastModified: 1_700_000_000_000,
+    });
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
 }
 
 test('an operator uploads to a new edit on a phone, interrupts and resumes, and the edit reaches the inbox', async ({
@@ -295,24 +339,40 @@ test('an operator uploads to a new edit on a phone, interrupts and resumes, and 
     'Queue position 3, about 12 minutes',
   );
 
-  // Upload footage larger than one chunk, interrupt, then resume.
+  // Upload footage larger than one chunk, interrupt, reload the
+  // page, re-pick the same file and resume from the stored record.
   await page.getByTestId('edit-upload-link').click();
-  await page.getByTestId('upload-input').setInputFiles({
-    name: 'shoot.mov',
-    mimeType: 'video/quicktime',
-    buffer: Buffer.alloc(9 * 1024 * 1024, 7),
-  });
+  await pickShootFile(page);
   await expect(page.getByTestId('upload-file-name')).toContainText('shoot.mov');
   await page.getByTestId('upload-start').click();
   await expect.poll(() => probe.patchesReceived()).toBeGreaterThanOrEqual(1);
   await page.getByTestId('upload-pause').click();
   await expect(page.getByTestId('upload-paused')).toBeVisible();
   expect(probe.serverOffset()).toBeGreaterThan(0);
+  expect(probe.tusCreates()).toBe(1);
+
+  // The reload drops all in-memory state: only the stored resume
+  // record can bring this file back as paused and resumable. The
+  // shell opens on the inbox after a reload, so open the upload
+  // page again as a user returning to the edit would.
+  await page.reload();
+  await expect(page.getByTestId('inbox-empty')).toBeVisible();
+  await page.getByRole('link', { name: 'Projects' }).first().click();
+  await page.getByRole('link', { name: 'Launch series' }).click();
+  await page.getByRole('link', { name: 'Reel 16' }).click();
+  await page.getByTestId('edit-upload-link').click();
+  await expect(page.getByTestId('upload-input')).toBeVisible();
+  await pickShootFile(page);
+  await expect(page.getByTestId('upload-file-name')).toContainText('shoot.mov');
+  await expect(page.getByTestId('upload-paused')).toBeVisible();
 
   await page.getByTestId('upload-start').click();
   await expect(page.getByTestId('upload-done')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('upload-percent')).toContainText('100%');
   expect(probe.serverOffset()).toBe(9 * 1024 * 1024);
+  // The resume asked the server for its offset instead of creating
+  // a new tus upload.
+  expect(probe.tusCreates()).toBe(1);
 
   // Station 1 is ready for the approver: the edit is in the inbox.
   await page.getByTestId('upload-open-edit').click();
@@ -335,7 +395,28 @@ test('the project owner edits the project and adds a member; the form is absent 
   await page.getByRole('link', { name: 'Launch series' }).click();
   await expect(page.getByTestId('project-members')).toContainText('Omid');
   await expect(page.getByTestId('project-save')).toBeVisible();
+  // An empty user ID is answered inside the add-member form itself,
+  // not silently dropped or shown only in the edit form.
+  await page.getByTestId('project-add-member').click();
+  await expect(page.getByTestId('project-member-form-error')).toContainText('Write a user ID.');
   await page.getByLabel(/User ID/u).fill('u-9');
   await page.getByTestId('project-add-member').click();
   await expect(page.getByTestId('project-members')).toContainText('Neda');
+});
+
+test('a non-owner sees no project edit or add-member controls, only the owner hint', async ({
+  page,
+}) => {
+  await installFakeApi(page, { projectRole: 'approver' });
+  await signIn(page);
+  await expect(page.getByTestId('inbox-empty')).toBeVisible();
+  await page.getByRole('link', { name: 'Projects' }).first().click();
+  await expect(page.getByTestId('projects-list')).toContainText('Launch series');
+  await page.getByRole('link', { name: 'Launch series' }).click();
+  await expect(page.getByTestId('project-members')).toContainText('Omid');
+  await expect(page.getByTestId('project-owner-hint')).toContainText(
+    'Only the project owner can edit this project.',
+  );
+  await expect(page.getByTestId('project-save')).toHaveCount(0);
+  await expect(page.getByTestId('project-add-member')).toHaveCount(0);
 });

@@ -1,7 +1,7 @@
 import type { ProjectPriority } from '@cutroom/schema';
 
 import type { InboxItem } from '../api/client.js';
-import { formatNumber, translate } from '../i18n/messages.js';
+import { formatDate, formatNumber, translate } from '../i18n/messages.js';
 import type { AppLanguage } from '../i18n/messages.js';
 
 /**
@@ -48,6 +48,26 @@ function parseTimeMs(value: string | null): number | null {
   }
   const timeMs = Date.parse(value);
   return Number.isNaN(timeMs) ? null : timeMs;
+}
+
+/**
+ * A deadline value as display text in the user's language, or null
+ * when there is none or it does not parse. The API boundary already
+ * rejects unreadable deadlines, but a page must never crash on one
+ * that reaches it another way: `formatDate` throws a `RangeError`
+ * for an invalid date, and there is no error boundary above these
+ * pages. Callers show nothing (or the no-deadline words) for null.
+ *
+ * @param value - An ISO 8601 deadline, or null.
+ * @param language - The language to write in.
+ * @returns The formatted date, or null.
+ */
+export function formatDeadlineText(value: string | null, language: AppLanguage): string | null {
+  const timeMs = parseTimeMs(value);
+  if (timeMs === null) {
+    return null;
+  }
+  return formatDate(new Date(timeMs), language);
 }
 
 /**

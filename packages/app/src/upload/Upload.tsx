@@ -12,7 +12,7 @@ import {
   browserUploadTransport,
   clearUploadRecord,
   formatUploadSpeed,
-  loadUploadRecord,
+  resumeRecordForEdit,
   saveUploadRecord,
   uploadFileResumable,
   uploadFingerprint,
@@ -97,7 +97,14 @@ export function UploadPage(props: UploadPageProps) {
   function addFiles(picked: readonly File[]): void {
     setEntries((current) => {
       const added = picked.map((file) => {
-        const record = loadUploadRecord(storage, uploadStorageKey(uploadFingerprint(file)));
+        // A stored record only resumes an upload of this same edit:
+        // resuming another edit's tus upload would attach this
+        // file's footage to the wrong edit when it registers.
+        const record = resumeRecordForEdit(
+          storage,
+          uploadStorageKey(uploadFingerprint(file)),
+          editId,
+        );
         const entry: UploadEntry = {
           id: nextIdRef.current,
           file,

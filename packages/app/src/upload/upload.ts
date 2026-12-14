@@ -166,6 +166,56 @@ export function clearUploadRecord(storage: KeyValueStorage, key: string): void {
 }
 
 /**
+ * The stored resume record usable for one edit: the record only when
+ * it belongs to this edit. A record saved for a different edit is
+ * cleared and ignored, so the same file picked on another edit page
+ * starts its own tus upload instead of resuming the first edit's
+ * upload and then being registered to the second edit.
+ *
+ * @param storage - The page storage.
+ * @param key - Output of {@link uploadStorageKey}.
+ * @param editId - The edit the file is about to be uploaded to.
+ * @returns The record for this edit, or undefined.
+ */
+export function resumeRecordForEdit(
+  storage: KeyValueStorage,
+  key: string,
+  editId: string,
+): UploadRecord | undefined {
+  const record = loadUploadRecord(storage, key);
+  if (record === undefined) {
+    return undefined;
+  }
+  if (record.editId !== editId) {
+    clearUploadRecord(storage, key);
+    return undefined;
+  }
+  return record;
+}
+
+/**
+ * Encodes one metadata value as base64 over its UTF-8 bytes. The
+ * plain `btoa` only accepts Latin-1 input: it throws for any
+ * character outside that range (a Persian or emoji file name from a
+ * phone) and silently mojibakes Latin-1 letters such as `é`. The
+ * tus server decodes the base64 back to the original UTF-8 text, so
+ * the bytes must be UTF-8 first. Encoding is chunked so a long
+ * value never hits the argument limit of a spread call.
+ *
+ * @param value - The plain metadata value.
+ * @returns The base64 text.
+ */
+export function base64EncodeUtf8(value: string): string {
+  const bytes = new TextEncoder().encode(value);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
+}
+
+/**
  * A transfer speed in readable words, with the number in the
  * language's digits.
  *
@@ -426,28 +476,33 @@ export function browserUploadTransport(baseUrl: string, fetchFn?: TusFetchLike):
   const createUrl = `${baseUrl}/api/uploads/tus`;
 
   /**
-   * Reads the numeric `Upload-Offset` header of one reply.
+   * Reads the numeric `Upload-Offset` header of one reply. A missing,
+   * unparseable or negative header throws instead of falling back to
+   * an assumed offset: an assumed value would defeat the loop's
+   * offset-mismatch check and send resume into a retry loop against
+   * a server that never confirmed those bytes.
    *
    * @param headers - The reply headers.
-   * @param fallback - The offset to assume when the header is absent.
    * @returns The offset in bytes.
+   * @throws {Error} When the header is missing, not a plain
+   *   non-negative integer, or too large to represent exactly.
    */
-  function offsetFromHeaders(
-    headers: { get: (name: string) => string | null },
-    fallback: number,
-  ): number {
+  function offsetFromHeaders(headers: { get: (name: string) => string | null }): number {
     const rawOffset = headers.get('Upload-Offset');
-    if (rawOffset === null) {
-      return fallback;
+    if (rawOffset === null || !/^\d+$/u.test(rawOffset.trim())) {
+      throw new Error('The server reply had no readable Upload-Offset header.');
     }
-    const offset = Number.parseInt(rawOffset, 10);
-    return Number.isNaN(offset) ? fallback : offset;
+    const offset = Number(rawOffset.trim());
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+      throw new Error('The server reply had no readable Upload-Offset header.');
+    }
+    return offset;
   }
 
   return {
     async create(metadata, totalBytes) {
       const metadataText = Object.entries(metadata)
-        .map(([key, value]) => `${key} ${btoa(value)}`)
+        .map(([key, value]) => `${key} ${base64EncodeUtf8(value)}`)
         .join(',');
       const reply = await doFetch(createUrl, {
         method: 'POST',
@@ -473,7 +528,7 @@ export function browserUploadTransport(baseUrl: string, fetchFn?: TusFetchLike):
       if (reply.status !== 200) {
         throw new Error(`Asking the upload offset failed with status ${String(reply.status)}.`);
       }
-      return offsetFromHeaders(reply.headers, 0);
+      return offsetFromHeaders(reply.headers);
     },
     async patch(uploadUrl, offset, chunk, signal) {
       const reply = await doFetch(uploadUrl, {
@@ -488,7 +543,7 @@ export function browserUploadTransport(baseUrl: string, fetchFn?: TusFetchLike):
       if (reply.status !== 200 && reply.status !== 204) {
         throw new Error(`Sending one upload chunk failed with status ${String(reply.status)}.`);
       }
-      return offsetFromHeaders(reply.headers, offset + chunk.length);
+      return offsetFromHeaders(reply.headers);
     },
   };
 }

@@ -4,10 +4,13 @@ import type { KeyValueStorage } from '../src/session/session.js';
 import {
   UPLOAD_CHUNK_BYTES,
   UploadAbortedError,
+  base64EncodeUtf8,
+  browserUploadTransport,
   clearUploadRecord,
   formatUploadSpeed,
   loadUploadRecord,
   planChunkRanges,
+  resumeRecordForEdit,
   saveUploadRecord,
   uploadFileResumable,
   uploadFingerprint,
@@ -159,6 +162,37 @@ describe('uploadFingerprint and storage records', () => {
     store.setItem(key, JSON.stringify({ uploadUrl: 3 }));
     expect(loadUploadRecord(store, key)).toBeUndefined();
   });
+
+  it('keeps the resume record for its own edit', () => {
+    const store = storage();
+    const key = uploadStorageKey(uploadFingerprint(FILE));
+    saveUploadRecord(store, key, {
+      uploadUrl: 'https://factory.example.test/api/uploads/tus/tus-1',
+      editId: 'edit-1',
+    });
+    expect(resumeRecordForEdit(store, key, 'edit-1')).toEqual({
+      uploadUrl: 'https://factory.example.test/api/uploads/tus/tus-1',
+      editId: 'edit-1',
+    });
+    expect(loadUploadRecord(store, key)?.editId).toBe('edit-1');
+  });
+
+  it('clears and ignores a resume record saved for a different edit', () => {
+    const store = storage();
+    const key = uploadStorageKey(uploadFingerprint(FILE));
+    saveUploadRecord(store, key, {
+      uploadUrl: 'https://factory.example.test/api/uploads/tus/tus-1',
+      editId: 'edit-1',
+    });
+    expect(resumeRecordForEdit(store, key, 'edit-2')).toBeUndefined();
+    expect(loadUploadRecord(store, key)).toBeUndefined();
+  });
+
+  it('finds no resume record when none is stored', () => {
+    const store = storage();
+    const key = uploadStorageKey(uploadFingerprint(FILE));
+    expect(resumeRecordForEdit(store, key, 'edit-1')).toBeUndefined();
+  });
 });
 
 describe('formatUploadSpeed', () => {
@@ -291,5 +325,176 @@ describe('uploadFileResumable', () => {
     });
     expect(result.bytesSent).toBe(0);
     expect(calls.map((call) => call.kind)).toEqual(['create']);
+  });
+});
+
+/**
+ * Builds one fake tus reply. Header lookup in the transport is by
+ * the exact `Upload-Offset` / `Location` names, as a browser
+ * `Headers.get` answers them case-insensitively.
+ *
+ * @param status - The HTTP status.
+ * @param headers - The reply headers.
+ * @returns The reply in the transport's shape.
+ */
+function tusReply(
+  status: number,
+  headers: Record<string, string>,
+): {
+  status: number;
+  headers: { get: (name: string) => string | null };
+} {
+  const map = new Map(Object.entries(headers));
+  return { status, headers: { get: (name) => map.get(name) ?? null } };
+}
+
+/**
+ * A fake fetch for {@link browserUploadTransport} that records every
+ * call and answers through the given handler.
+ *
+ * @param handler - Answers one recorded call with a fake reply.
+ * @returns The fetch function and the calls it received.
+ */
+function fakeTusFetch(
+  handler: (call: {
+    url: string;
+    method: string;
+    headers: Record<string, string>;
+    body: Uint8Array | undefined;
+  }) => { status: number; headers: { get: (name: string) => string | null } },
+): {
+  fetchFn: Parameters<typeof browserUploadTransport>[1];
+  calls: { url: string; method: string; headers: Record<string, string> }[];
+} {
+  const calls: { url: string; method: string; headers: Record<string, string> }[] = [];
+  const fetchFn: Parameters<typeof browserUploadTransport>[1] = (url, init) => {
+    const call = {
+      url,
+      method: init?.method ?? 'GET',
+      headers: init?.headers ?? {},
+      body: init?.body,
+    };
+    calls.push({ url: call.url, method: call.method, headers: call.headers });
+    return Promise.resolve(handler(call));
+  };
+  return { fetchFn, calls };
+}
+
+/**
+ * Decodes one base64 metadata value back to its UTF-8 text, as the
+ * tus server does.
+ *
+ * @param encoded - The base64 text from the `Upload-Metadata` header.
+ * @returns The plain value.
+ */
+function decodeMetadataValue(encoded: string): string {
+  const binary = atob(encoded);
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+/**
+ * Parses an `Upload-Metadata` header into plain values.
+ *
+ * @param header - The header text (`key base64,key base64`).
+ * @returns The decoded metadata the server would store.
+ */
+function decodeMetadata(header: string): Record<string, string> {
+  const metadata: Record<string, string> = {};
+  for (const entry of header.split(',')) {
+    const separator = entry.indexOf(' ');
+    metadata[entry.slice(0, separator)] = decodeMetadataValue(entry.slice(separator + 1));
+  }
+  return metadata;
+}
+
+describe('base64EncodeUtf8', () => {
+  it('round-trips Persian, emoji and Latin-1 letters', () => {
+    for (const value of ['فیلم من 🎬.mov', 'café.mov', 'shoot.mov', '']) {
+      expect(decodeMetadataValue(base64EncodeUtf8(value)), value).toBe(value);
+    }
+  });
+});
+
+describe('browserUploadTransport', () => {
+  it('creates an upload whose metadata decodes back to a Persian filename', async () => {
+    const { fetchFn, calls } = fakeTusFetch(() =>
+      tusReply(201, { Location: '/api/uploads/tus/tus-9' }),
+    );
+    const transport = browserUploadTransport('', fetchFn);
+    const url = await transport.create({ editId: 'edit-1', filename: 'فیلم من 🎬.mov' }, 1234);
+    expect(url).toBe('/api/uploads/tus/tus-9');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('/api/uploads/tus');
+    expect(calls[0]?.headers['Upload-Length']).toBe('1234');
+    expect(decodeMetadata(calls[0]?.headers['Upload-Metadata'] ?? '')).toEqual({
+      editId: 'edit-1',
+      filename: 'فیلم من 🎬.mov',
+    });
+  });
+
+  it('reads a valid Upload-Offset from HEAD and PATCH replies', async () => {
+    const { fetchFn } = fakeTusFetch((call) =>
+      call.method === 'HEAD'
+        ? tusReply(200, { 'Upload-Offset': '100' })
+        : tusReply(204, { 'Upload-Offset': '250' }),
+    );
+    const transport = browserUploadTransport('', fetchFn);
+    await expect(transport.head('/api/uploads/tus/tus-1')).resolves.toBe(100);
+    await expect(transport.patch('/api/uploads/tus/tus-1', 100, new Uint8Array(150))).resolves.toBe(
+      250,
+    );
+  });
+
+  it('throws when HEAD has no Upload-Offset header', async () => {
+    const { fetchFn } = fakeTusFetch(() => tusReply(200, {}));
+    const transport = browserUploadTransport('', fetchFn);
+    await expect(transport.head('/api/uploads/tus/tus-1')).rejects.toThrow(/Upload-Offset/u);
+  });
+
+  it('throws when PATCH has no Upload-Offset header', async () => {
+    const { fetchFn } = fakeTusFetch(() => tusReply(204, {}));
+    const transport = browserUploadTransport('', fetchFn);
+    await expect(transport.patch('/api/uploads/tus/tus-1', 0, new Uint8Array(10))).rejects.toThrow(
+      /Upload-Offset/u,
+    );
+  });
+
+  it('throws on an unparseable or negative Upload-Offset', async () => {
+    for (const badOffset of ['abc', '-5', '1.5', '']) {
+      const headFetch = fakeTusFetch(() => tusReply(200, { 'Upload-Offset': badOffset }));
+      await expect(
+        browserUploadTransport('', headFetch.fetchFn).head('/api/uploads/tus/tus-1'),
+        badOffset,
+      ).rejects.toThrow(/Upload-Offset/u);
+      const patchFetch = fakeTusFetch(() => tusReply(200, { 'Upload-Offset': badOffset }));
+      await expect(
+        browserUploadTransport('', patchFetch.fetchFn).patch(
+          '/api/uploads/tus/tus-1',
+          0,
+          new Uint8Array(10),
+        ),
+        badOffset,
+      ).rejects.toThrow(/Upload-Offset/u);
+    }
+  });
+
+  it('still throws on a failed create, HEAD or PATCH status', async () => {
+    const createFetch = fakeTusFetch(() => tusReply(500, {}));
+    await expect(
+      browserUploadTransport('', createFetch.fetchFn).create({ filename: 'x.mov' }, 1),
+    ).rejects.toThrow(/500/u);
+    const headFetch = fakeTusFetch(() => tusReply(404, {}));
+    await expect(
+      browserUploadTransport('', headFetch.fetchFn).head('/api/uploads/tus/tus-1'),
+    ).rejects.toThrow(/404/u);
+    const patchFetch = fakeTusFetch(() => tusReply(500, {}));
+    await expect(
+      browserUploadTransport('', patchFetch.fetchFn).patch(
+        '/api/uploads/tus/tus-1',
+        0,
+        new Uint8Array(1),
+      ),
+    ).rejects.toThrow(/500/u);
   });
 });

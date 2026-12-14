@@ -91,6 +91,34 @@ describe('inbox with ordering fields', () => {
     ]);
   });
 
+  it('rejects an inbox item whose deadline is not ISO 8601 at the boundary', async () => {
+    const { fetchFn } = fakeFetch(
+      envelopeJson(true, {
+        items: [{ id: 'st-1', title: 'Reel 16', deadline: 'not-a-date' }],
+      }),
+    );
+    const client = createApiClient({ baseUrl: '', fetchFn });
+    const failure: unknown = await client.inbox().then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+    expect(failure).toBeInstanceOf(ApiError);
+  });
+
+  it('rejects an inbox item whose waiting time is not ISO 8601 at the boundary', async () => {
+    const { fetchFn } = fakeFetch(
+      envelopeJson(true, {
+        items: [{ id: 'st-1', title: 'Reel 16', waitingSince: 'not-a-date' }],
+      }),
+    );
+    const client = createApiClient({ baseUrl: '', fetchFn });
+    const failure: unknown = await client.inbox().then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+    expect(failure).toBeInstanceOf(ApiError);
+  });
+
   it('fills defaults for an old-format item with only id and title', async () => {
     const { fetchFn } = fakeFetch(
       envelopeJson(true, { items: [{ id: 'st-1', title: 'Reel 16' }] }),
@@ -312,6 +340,27 @@ describe('projects, formats, edits and stations', () => {
       editId: 'edit-1',
       tusUrl: '/api/uploads/tus/tus-1',
     });
+  });
+
+  it('rejects an edit whose deadline is not ISO 8601 at the boundary', async () => {
+    const { fetchFn } = fakeFetch(
+      envelopeJson(true, {
+        edit: {
+          id: 'edit-1',
+          projectId: 'p-1',
+          formatId: 'f-1',
+          title: 'Reel 16',
+          deadline: 'not-a-date',
+          state: 'in-line',
+        },
+      }),
+    );
+    const client = createApiClient({ baseUrl: '', fetchFn });
+    const failure: unknown = await client.edit('edit-1').then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+    expect(failure).toBeInstanceOf(ApiError);
   });
 
   it('rejects a malformed project reply at the boundary', async () => {

@@ -1,9 +1,9 @@
 import type { InboxItem } from '../api/client.js';
-import { formatDate, translate } from '../i18n/messages.js';
+import { translate } from '../i18n/messages.js';
 import type { AppLanguage } from '../i18n/messages.js';
 import { priorityLabelKey } from '../projects/projects.js';
 
-import { orderInboxItems, reviewEstimateText, waitingText } from './inbox.js';
+import { formatDeadlineText, orderInboxItems, reviewEstimateText, waitingText } from './inbox.js';
 
 /**
  * The inbox list (task P10.02): every station waiting for this person
@@ -47,6 +47,7 @@ export function InboxList(props: InboxListProps) {
       {ordered.map((item) => {
         const estimateText = reviewEstimateText(item, language);
         const waitedText = waitingText(item, language, nowMs);
+        const deadlineText = formatDeadlineText(item.deadline, language);
         return (
           <li key={item.id} data-testid="inbox-item">
             <a
@@ -60,10 +61,10 @@ export function InboxList(props: InboxListProps) {
             </a>{' '}
             <span data-testid="inbox-priority">{t(priorityLabelKey(item.priority))}</span>
             {item.projectName !== null ? <span> ({item.projectName})</span> : null}
-            {item.deadline !== null ? (
+            {deadlineText !== null ? (
               <span data-testid="inbox-deadline">
                 {' '}
-                {t('inbox.deadline')}: {formatDate(new Date(item.deadline), language)}
+                {t('inbox.deadline')}: {deadlineText}
               </span>
             ) : null}
             {waitedText !== null ? (
