@@ -27,8 +27,10 @@ import { renderCommand } from './commands/render.js';
 import { reportCommand } from './commands/report.js';
 import { runCommand } from './commands/run.js';
 import { schemaCommand } from './commands/schema.js';
+import { serveCommand } from './commands/serve.js';
 import { soundFetchCommand, soundSearchCommand } from './commands/sound.js';
 import { stillsCommand } from './commands/stills.js';
+import { userAddCommand, userListCommand, userPasswordCommand } from './commands/user.js';
 import { EXIT_CODES } from './commands.js';
 import { exitCodeForFindings } from './exit.js';
 import { renderOutcome } from './render.js';
@@ -207,7 +209,10 @@ function commandNameFromArgs(args: readonly string[]): string {
     }
   }
   const [first, second] = positional;
-  if ((first === 'preset' || first === 'blocks' || first === 'sound') && second !== undefined) {
+  if (
+    (first === 'preset' || first === 'blocks' || first === 'sound' || first === 'user') &&
+    second !== undefined
+  ) {
     return `${first} ${second}`;
   }
   if (first === 'issues' && second !== undefined) {
@@ -953,6 +958,66 @@ function buildProgram(io: CliIO, state: RunState): Command {
     );
   });
   program.addCommand(benchCmd);
+
+  const serveCmd = new Command('serve')
+    .description('Run the factory HTTP API server')
+    .option('--config <file>', 'Factory config file')
+    .option('--dev', 'Serve with the dev file account store');
+  addGlobalOptions(serveCmd);
+  serveCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const configValue = globals.values.config;
+    recordOutcome(
+      command,
+      await serveCommand(
+        {
+          dev: globals.values.dev === true,
+          ...(typeof configValue === 'string' ? { config: configValue } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(serveCmd);
+
+  const userCmd = new Command('user').description('User account helpers');
+  const userAddCmd = new Command('add')
+    .description('Create a user account')
+    .argument('<name>', 'Sign-in name for the new account');
+  addGlobalOptions(userAddCmd);
+  userAddCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await userAddCommand(typeof nameArg === 'string' ? nameArg : '', buildContext(io, globals)),
+    );
+  });
+  userCmd.addCommand(userAddCmd);
+
+  const userListCmd = new Command('list').description('List user accounts');
+  addGlobalOptions(userListCmd);
+  userListCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(command, await userListCommand(buildContext(io, globals)));
+  });
+  userCmd.addCommand(userListCmd);
+
+  const userPasswordCmd = new Command('password')
+    .description('Change a user password')
+    .argument('<name>', 'Sign-in name to update');
+  addGlobalOptions(userPasswordCmd);
+  userPasswordCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await userPasswordCommand(
+        typeof nameArg === 'string' ? nameArg : '',
+        buildContext(io, globals),
+      ),
+    );
+  });
+  userCmd.addCommand(userPasswordCmd);
+  program.addCommand(userCmd);
 
   return program;
 }

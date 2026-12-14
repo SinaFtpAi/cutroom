@@ -37,9 +37,12 @@ __all__ = [
     "VDA_REPO",
     "DepthReport",
     "DepthSetupError",
+    "extract_still",
+    "probe_fps",
     "probe_frame_count",
     "run_depth",
     "sha256_file",
+    "trim_clip",
 ]
 
 MODELS_DIR: Path = Path.home() / ".cache" / "cutroom" / "models" / "depth"
@@ -146,6 +149,139 @@ def probe_frame_count(source: Path) -> int:
     if fps.denominator == 0:
         fps = Fraction(30, 1)
     return round(float(str(stream.get("duration", "0"))) * float(fps))
+
+
+def probe_fps(source: Path) -> float:
+    """Read the frame rate of the first video stream with ffprobe.
+
+    Cue ranges arrive in frames (task P8.06's planner works in source
+    frames), so a beat warning needs the rate to turn frames into the
+    seconds its 4 s threshold is stated in.
+
+    Args:
+        source: Video file to probe.
+
+    Returns:
+        The frame rate as a float, such as 30.0.
+
+    Raises:
+        RuntimeError: When ffprobe cannot read the file or the rate.
+    """
+    command = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=r_frame_rate",
+        "-of",
+        "json",
+        str(source),
+    ]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        msg = f"ffprobe failed to read {source}: {result.stderr.strip()}"
+        raise RuntimeError(msg)
+    streams: list[dict[str, object]] = json.loads(result.stdout)["streams"]
+    if not streams:
+        msg = f"no video stream found in {source}"
+        raise RuntimeError(msg)
+    rate = Fraction(str(streams[0].get("r_frame_rate", "30/1")))
+    if rate.denominator == 0 or rate.numerator == 0:
+        return 30.0
+    return float(rate)
+
+
+def trim_clip(
+    source: Path, out: Path, *, start_frame: int, frame_count: int, fps: float
+) -> Path:
+    """Cut one cue range out of a clip into its own small file.
+
+    Depth runs per beat (task P8.10): only the frames a cue needs are
+    inferred, so the handler trims each planned range first and runs
+    the engine on the trim. Seeking to ``start_frame / fps`` seconds
+    and capping the frame count keeps the trim frame-exact at the
+    planned boundaries.
+
+    Args:
+        source: Input video.
+        out: Trimmed clip path to write.
+        start_frame: First source frame of the range.
+        frame_count: Frames to keep in the trim.
+        fps: Clip frame rate, turning frames into seek seconds.
+
+    Returns:
+        The trimmed clip path it wrote.
+
+    Raises:
+        RuntimeError: When ffmpeg fails to write the trim.
+    """
+    out.parent.mkdir(parents=True, exist_ok=True)
+    command = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-ss",
+        f"{start_frame / fps:.6f}",
+        "-i",
+        str(source),
+        "-frames:v",
+        str(frame_count),
+        "-an",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        str(out),
+    ]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        msg = f"trimming {source} at frame {start_frame} failed: {result.stderr.strip()[-2000:]}"
+        raise RuntimeError(msg)
+    return out
+
+
+def extract_still(source: Path, frame: int, fps: float, out: Path) -> Path:
+    """Grab one frame of a clip as a PNG still.
+
+    The dav2-small-onnx engine infers depth per still (task P8.10), so
+    the handler grabs the midpoint frame of each beat with this helper.
+
+    Args:
+        source: Input video.
+        frame: Source frame index to grab.
+        fps: Clip frame rate, turning the frame into seek seconds.
+        out: PNG path to write.
+
+    Returns:
+        The still path it wrote.
+
+    Raises:
+        RuntimeError: When ffmpeg fails to grab the frame.
+    """
+    out.parent.mkdir(parents=True, exist_ok=True)
+    command = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-ss",
+        f"{frame / fps:.6f}",
+        "-i",
+        str(source),
+        "-frames:v",
+        "1",
+        str(out),
+    ]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        msg = f"grabbing frame {frame} of {source} failed: {result.stderr.strip()[-2000:]}"
+        raise RuntimeError(msg)
+    return out
 
 
 def run_depth(

@@ -196,6 +196,21 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Optional ML stack is not installed',
     hint: 'Install the ml extra for this tool with uv sync --extra ml, then run again.',
   },
+  'CR-E2114': {
+    severity: 'error',
+    title: 'Track prompt frame is not inside every cue range',
+    hint: 'Move the prompt frame so every cue range holds it, or drop the cue ranges to track the whole clip.',
+  },
+  'CR-W2110': {
+    severity: 'warning',
+    title: 'Depth beat is longer than 4 seconds',
+    hint: 'Split the beat into ranges under 4 seconds, or accept the estimated time and run on the CPU.',
+  },
+  'CR-W2111': {
+    severity: 'warning',
+    title: 'Segment beat is longer than 4 seconds',
+    hint: 'Split the beat into ranges under 4 seconds, or accept the estimated time and run on the CPU.',
+  },
   // Music beat-grid codes (E212x, registered by P6.02).
   'CR-E2121': {
     severity: 'error',
@@ -814,6 +829,61 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   //   CR-E96xx scheduler, workers, uploads, media store, intake and stations. Route handlers that
   //   are not built yet raise CR-E0001 (NOT_IMPLEMENTED_CODE), not CR-E9001, which is the doctor's
   //   missing-tool code.
+  'CR-E9501': {
+    severity: 'error',
+    title: 'Sign-in required',
+    hint: 'Sign in at POST /api/auth/login, then send the session cookie with the request.',
+  },
+  'CR-E9502': {
+    severity: 'error',
+    title: 'Role too low for this route',
+    hint: 'Ask a project owner or admin to raise your role, or use a route your role allows.',
+  },
+  'CR-E9503': {
+    severity: 'error',
+    title: 'Sign-in failed.',
+    hint: 'Check the account name and password, then sign in again.',
+  },
+  'CR-E9504': {
+    severity: 'error',
+    title: 'Too many failed sign-in attempts',
+    hint: 'Wait for the lockout window to pass, then sign in again.',
+  },
+  'CR-E9505': {
+    severity: 'error',
+    title: 'Invalid request',
+    hint: 'Fix the request field named in the message and send the request again.',
+  },
+  'CR-E9506': {
+    severity: 'error',
+    title: 'CSRF token missing or wrong',
+    hint: 'Send the csrfToken from sign-in in the x-csrf-token header with mutating requests.',
+  },
+  'CR-E9507': {
+    severity: 'error',
+    title: 'User not found',
+    hint: 'Run cutroom user list to see the account names that exist.',
+  },
+  'CR-E9508': {
+    severity: 'error',
+    title: 'User already exists',
+    hint: 'Pick another name, or change the password with cutroom user password <name>.',
+  },
+  'CR-E9509': {
+    severity: 'error',
+    title: 'Route not found',
+    hint: 'Check the path against GET /api/openapi.json.',
+  },
+  'CR-E9510': {
+    severity: 'error',
+    title: 'Accounts file is unreadable or corrupt',
+    hint: 'Fix the accounts file named in the message or remove it, then recreate accounts with cutroom user add.',
+  },
+  'CR-E9511': {
+    severity: 'error',
+    title: 'Accounts file lock timed out',
+    hint: 'Stop the process holding the accounts lock named in the message, or remove that lock file if the process is gone, then run again.',
+  },
   'CR-E9601': {
     severity: 'error',
     title: 'Job failed after 3 attempts',

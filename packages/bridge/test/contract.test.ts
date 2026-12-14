@@ -240,6 +240,16 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
         frame: z.number().int().min(0).default(0),
         device: z.enum(['auto', 'cuda', 'cpu']).default('auto'),
         allowCpuFallback: z.boolean().default(true),
+        engine: z.enum(['sam21-tiny', 'sam2.1-large']).default('sam21-tiny'),
+        cueRanges: z
+          .array(
+            z.strictObject({
+              startFrame: z.number().int().min(0),
+              endFrame: z.number().int().positive(),
+            }),
+          )
+          .default([]),
+        fps: z.number().positive().nullable().default(null),
       }),
       response: z.strictObject({
         outputs: z.record(z.string(), z.string()),
@@ -267,10 +277,20 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
   depth: {
     depth: {
       request: z.strictObject({
+        engine: z.enum(['vda-small', 'dav2-small-onnx']).default('vda-small'),
         device: z.enum(['auto', 'cuda', 'cpu']).default('auto'),
         allowCpuFallback: z.boolean().default(true),
         maxRes: z.number().int().positive().default(1280),
         grayscale: z.boolean().default(false),
+        cueRanges: z
+          .array(
+            z.strictObject({
+              startFrame: z.number().int().min(0),
+              endFrame: z.number().int().positive(),
+            }),
+          )
+          .default([]),
+        fps: z.number().positive().nullable().default(null),
       }),
       response: z.strictObject({
         outputs: z.record(z.string(), z.string()),

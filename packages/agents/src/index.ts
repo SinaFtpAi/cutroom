@@ -32,6 +32,36 @@ export type {
 } from './adapter.js';
 export { sandboxPathProblem, validateAgentResult } from './result.js';
 export {
+  isLadderStepExhausted,
+  ladderStepResetAt,
+  parseAgentLadders,
+  parseFactoryAgents,
+  resolveLadderStep,
+} from './ladder.js';
+export type { FactoryAgentsConfig, LadderResolution } from './ladder.js';
+export {
+  isUsageWindowExhausted,
+  latestUsageWindows,
+  sampleUsage,
+  summarizeUsageByAccount,
+  usageSourcesForLadders,
+  validateUsageWindow,
+} from './usage.js';
+export type {
+  AccountUsageSummary,
+  AgentUsageStore,
+  UsageSampleFailure,
+  UsageSampleResult,
+  UsageSampleSource,
+} from './usage.js';
+export {
+  agentRunDayKey,
+  checkAgentBudgets,
+  nextAgentRunDayStart,
+  parseAgentBudgets,
+} from './budget.js';
+export type { AgentRunCounts, BudgetCheck } from './budget.js';
+export {
   AGENT_LEASE_RENEW_MS,
   buildAgentJob,
   claimAndRunOneAgentJob,

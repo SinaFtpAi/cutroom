@@ -8,6 +8,45 @@
  */
 export const packageName = '@cutroom/server' as const;
 
+export { createServerApp } from './app/index.js';
+export type { ServerApp, ServerAppOptions } from './app/index.js';
+export {
+  ACCOUNT_STORE_CORRUPT_CODE,
+  ACCOUNT_STORE_LOCK_TIMEOUT_CODE,
+  CSRF_FAILED_CODE,
+  CSRF_HEADER_NAME,
+  FORBIDDEN_CODE,
+  INVALID_REQUEST_CODE,
+  LOGIN_FAILED_CODE,
+  LOGIN_RATE_LIMITED_CODE,
+  ROUTE_NOT_FOUND_CODE,
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_SECONDS,
+  UNAUTHENTICATED_CODE,
+  USER_EXISTS_CODE,
+  USER_NOT_FOUND_CODE,
+  AuthService,
+  FileAccountStore,
+  InMemoryAccountStore,
+  hashPassword,
+  sha256Hex,
+  toPublicUser,
+  verifyPassword,
+} from './auth/index.js';
+export type {
+  AccountStore,
+  AuthServiceOptions,
+  AuthenticatedSession,
+  CreateUserInput,
+  LoginResult,
+  PublicUser,
+  SessionRecord,
+  UserRecord,
+} from './auth/index.js';
+export { accountMeetsMinimum, roleAtLeast } from './roles/index.js';
+export type { RouteMinimumRole } from './roles/index.js';
+export { ROUTES, buildOpenApiDocument } from './routes/index.js';
+export type { OpenApiDocument, RouteDefinition } from './routes/index.js';
 export {
   DEFAULT_PRESSURE_THRESHOLDS,
   PressureGate,
@@ -62,6 +101,17 @@ export {
   directChangeTarget,
   nextStationState,
 } from './contracts/index.js';
+export { notifyAgentPauses, pauseReasonText, planAgentPauses } from './agents/pause.js';
+export type {
+  AgentJobPauseReason,
+  AgentPause,
+  AgentPauseNotifier,
+  AgentPausePlan,
+  JobPoolKind,
+  PausableJob,
+  PauseNotification,
+  PausedJob,
+} from './agents/pause.js';
 export type {
   Actor,
   DirectChange,

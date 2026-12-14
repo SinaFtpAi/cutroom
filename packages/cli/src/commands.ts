@@ -413,6 +413,32 @@ export const COMMANDS: readonly CliCommand[] = [
   // >>> P9 begin: server and database.
   //   Commands: db migrate, db status, serve, user, worker, station, project, sync push, sync pull,
   //   pull, push, export.
+  {
+    name: 'serve',
+    description: 'Run the factory HTTP API server',
+    flags: [
+      {
+        name: '--config',
+        description: 'Factory config file',
+        takesValue: true,
+        valueName: '<file>',
+      },
+      { name: '--dev', description: 'Serve with the dev file account store', takesValue: false },
+    ],
+  },
+  {
+    name: 'user add',
+    description: 'Create a user account',
+    args: '<name>',
+    flags: [],
+  },
+  { name: 'user list', description: 'List user accounts', flags: [] },
+  {
+    name: 'user password',
+    description: 'Change a user password',
+    args: '<name>',
+    flags: [],
+  },
   // <<< P9 end.
 
   // >>> P10 begin: app.
