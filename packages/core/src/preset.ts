@@ -18,6 +18,7 @@ import {
   RenderPresetSchema,
   ReviewPresetSchema,
   SoundPresetSchema,
+  StationListSchema,
   TranscribePresetSchema,
   VersionSchema,
   YoutubePresetSchema,
@@ -99,6 +100,9 @@ export const CompletePresetSchema = z
     // settings, so it stays optional here beside `nodes` instead of
     // failing every reel and story preset whole.
     youtube: YoutubePresetSchema.optional(),
+    // Additive P9.09 key, same rule: older presets carry no `stations`
+    // list and the format-kind default line applies.
+    stations: StationListSchema.optional(),
   })
   .describe('A complete resolved preset: every section present and complete.');
 

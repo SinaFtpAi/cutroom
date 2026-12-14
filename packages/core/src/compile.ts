@@ -1196,6 +1196,11 @@ function validateAnchor(
 function validateAnchors(edit: Edit, segmentIds: ReadonlySet<string>): void {
   const markerNames = new Set((edit.markers ?? []).map((marker) => marker.name));
   (edit.cues ?? []).forEach((cue, cueIndex) => {
+    // A disabled cue renders nothing, so its anchor is not validated:
+    // toggling a cue off must not keep a stale anchor failing the compile.
+    if (cue.enabled === false) {
+      return;
+    }
     validateAnchor(cue.at, `cues[${String(cueIndex)}].at`, segmentIds, markerNames);
   });
   (edit.sound?.sfx ?? []).forEach((effect, effectIndex) => {
@@ -1909,12 +1914,14 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       return { rate: rateParam };
     case 'cues':
       return {
-        cues: (edit.cues ?? []).map((cue) => ({
-          block: cue.block,
-          at: compileAnchor(cue.at, rate),
-          layer: cue.layer,
-          ...(cue.vars === undefined ? {} : { vars: cue.vars }),
-        })),
+        cues: (edit.cues ?? [])
+          .filter((cue) => cue.enabled !== false)
+          .map((cue) => ({
+            block: cue.block,
+            at: compileAnchor(cue.at, rate),
+            layer: cue.layer,
+            ...(cue.vars === undefined ? {} : { vars: cue.vars }),
+          })),
         markers: (edit.markers ?? []).map((marker) => ({
           name: marker.name,
           frame: secondsToFrame(marker.at, rate, 'nearest'),

@@ -110,8 +110,12 @@ const EditCreateBodySchema = z.strictObject({
  * `DirectChange` union from `contracts/stations.ts`, one strict
  * variant per kind, so `{kind: 'take'}` without its line and take is
  * refused at the boundary instead of reaching the stations handler.
+ * The additive `confirm` flag (P9.09) answers a `CR-E9623` conflict:
+ * the second person resends with `confirm: true` to keep their change
+ * after seeing the first one's result (factory section 4a).
  */
 const DirectChangeBodySchema = z.strictObject({
+  confirm: z.boolean().optional(),
   change: z.discriminatedUnion('kind', [
     z.strictObject({
       kind: z.literal('take'),
@@ -126,7 +130,10 @@ const DirectChangeBodySchema = z.strictObject({
     z.strictObject({
       kind: z.literal('cut-nudge'),
       cut: z.string().min(1).max(200),
-      frames: z.number().int(),
+      frames: z
+        .number()
+        .int()
+        .refine((frames) => frames !== 0, { error: 'A cut nudge needs at least one frame.' }),
     }),
     z.strictObject({
       kind: z.literal('cue-toggle'),

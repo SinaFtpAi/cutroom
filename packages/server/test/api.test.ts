@@ -541,8 +541,11 @@ describe('direct-change and format-version bodies', () => {
         headers: { cookie, [CSRF_HEADER_NAME]: csrfToken },
         payload,
       });
-      // 501 is the P9.09 stub: the body passed validation and roles.
-      expect(response.statusCode, JSON.stringify(payload)).toBe(501);
+      // P9.09 built the handler: the body passed validation and roles,
+      // then the unknown station id answers with its finding.
+      expect(response.statusCode, JSON.stringify(payload)).toBe(404);
+      const body = JSON.parse(response.body) as { findings: { code: string }[] };
+      expect(body.findings[0]?.code, JSON.stringify(payload)).toBe('CR-E9620');
     }
     await app.close();
   });

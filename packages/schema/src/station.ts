@@ -243,3 +243,100 @@ export const NoteSchema = z
  * Inferred stored note type.
  */
 export type Note = z.infer<typeof NoteSchema>;
+
+/**
+ * Ordinal of every station name in the default line order, used to check
+ * that a format's station list keeps the line order without duplicates.
+ */
+const STATION_ORDINALS: ReadonlyMap<StationName, number> = new Map(
+  STATION_NAMES.map((name, ordinal) => [name, ordinal]),
+);
+
+/**
+ * Adds an issue when a station list repeats a name or breaks the line
+ * order of {@link STATION_NAMES}: the server numbers stations by list
+ * position, so a repeated or reordered name would corrupt the line.
+ *
+ * @param stations - The parsed station list.
+ * @param context - zod refinement context that collects the issues.
+ */
+function checkStationListOrder(stations: StationName[], context: z.RefinementCtx): void {
+  let previousOrdinal = -1;
+  stations.forEach((name, index) => {
+    const ordinal = STATION_ORDINALS.get(name) ?? -1;
+    if (ordinal <= previousOrdinal) {
+      context.addIssue({
+        code: 'custom',
+        path: [index],
+        message: `Station ${name} repeats a station or breaks the line order (${STATION_NAMES.join(', ')}).`,
+      });
+    }
+    previousOrdinal = ordinal;
+  });
+}
+
+/**
+ * The station list of one format (`stations:` key of a preset, task
+ * P9.09): the stations this format uses, in line order. Additive like
+ * `nodes` and `render`: older presets carry no `stations` key and the
+ * format-kind defaults ({@link defaultStationNames}) apply.
+ */
+export const StationListSchema = z
+  .array(StationNameSchema)
+  .min(1)
+  .superRefine(checkStationListOrder)
+  .describe('The stations this format uses, in line order, without repeats.');
+
+/**
+ * Inferred station list type.
+ */
+export type StationList = z.infer<typeof StationListSchema>;
+
+/**
+ * The edit kinds that pick a default station line (the `formats.kind`
+ * column of architecture section 11).
+ */
+export const STATION_KINDS = ['reel', 'story', 'youtube'] as const;
+
+/**
+ * Inferred station-kind union.
+ */
+export type StationKind = (typeof STATION_KINDS)[number];
+
+/**
+ * The default station line per kind (`plan/factory.md` section 3):
+ * stories skip `takes` and `look`; reels and YouTube videos run all seven.
+ */
+const DEFAULT_STATIONS_BY_KIND: Readonly<Record<StationKind, readonly StationName[]>> = {
+  reel: STATION_NAMES,
+  youtube: STATION_NAMES,
+  story: ['script', 'rough-cut', 'captions', 'graphics-sound', 'final'],
+};
+
+/**
+ * The default station line for one edit kind, as a fresh array the caller
+ * may sort or splice without touching the frozen default.
+ *
+ * @param kind - The edit kind (`reel`, `story` or `youtube`).
+ * @returns The default station names in line order.
+ */
+export function defaultStationNames(kind: StationKind): StationName[] {
+  return [...DEFAULT_STATIONS_BY_KIND[kind]];
+}
+
+/**
+ * The station line of one format: the preset's own `stations:` list when
+ * the preset sets one, otherwise the kind default. The server creates one
+ * station row per returned name, in this order, when an edit enters the
+ * line (`plan/factory.md` section 3).
+ *
+ * @param presetStations - The preset `stations:` list, when set.
+ * @param kind - The edit kind, for the default when the preset sets none.
+ * @returns The station names in line order, as a fresh array.
+ */
+export function resolveStationNames(
+  presetStations: readonly StationName[] | undefined,
+  kind: StationKind,
+): StationName[] {
+  return presetStations === undefined ? defaultStationNames(kind) : [...presetStations];
+}

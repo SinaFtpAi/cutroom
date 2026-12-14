@@ -786,6 +786,16 @@
       },
       "additionalProperties": false,
       "description": "Draft and final render profile settings of a preset."
+    },
+    "stations": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["script", "takes", "rough-cut", "look", "captions", "graphics-sound", "final"],
+        "description": "One station of the line."
+      },
+      "description": "The stations this format uses, in line order, without repeats."
     }
   },
   "required": ["version"],

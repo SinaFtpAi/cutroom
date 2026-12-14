@@ -401,6 +401,10 @@
             },
             "additionalProperties": {},
             "description": "Block variable values; each key must be a variable of the block manifest."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether this cue renders; false excludes it from the compiled cues."
           }
         },
         "required": ["block", "at", "layer"],

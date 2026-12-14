@@ -41,8 +41,13 @@ import {
 import type { DiskSpaceProvider, MediaStore } from '../media/index.js';
 import { InMemoryNotificationStore, NotificationService } from '../notifications/index.js';
 import type { NotificationStore } from '../notifications/index.js';
+import type { NoteInput } from '@cutroom/schema';
+
+import type { DirectChange } from '../contracts/stations.js';
 import { accountMeetsMinimum } from '../roles/roles.js';
 import { buildOpenApiDocument } from '../routes/openapi.js';
+import { StationService } from '../stations/index.js';
+import type { StationRecord } from '../stations/index.js';
 import { ROUTES } from '../routes/route-table.js';
 import type { RouteDefinition } from '../routes/route-table.js';
 import { InMemoryUploadStore, UploadService } from '../uploads/index.js';
@@ -98,6 +103,8 @@ export interface ServerAppOptions {
    * The database store replaces it when P13 wires the event queries.
    */
   syncEventStore?: SyncEventStore;
+  /** Pre-built station service (P9.09); in-memory over the event hub when unset. */
+  stationService?: StationService;
 }
 
 /**
@@ -123,6 +130,8 @@ export type ServerApp = FastifyInstance & {
   uploadService: UploadService;
   /** Accepted sync events, for tests and the P13 database-store seam. */
   syncStore: SyncEventStore;
+  /** Stations, holds, notes and direct changes (P9.09). */
+  stationService: StationService;
 };
 
 /** The tus protocol version this server speaks (tus 1.0.0). */
@@ -430,7 +439,11 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   app.addHook('onReady', async () => {
     await fanoutReady;
   });
+  // Filled once the station service exists below; the close hook stops
+  // its hold-expiry sweep next to the hub.
+  const stationHoldSweep: { stop?: (() => void) | undefined } = {};
   app.addHook('onClose', () => {
+    stationHoldSweep.stop?.();
     eventHub.close();
   });
 
@@ -454,6 +467,20 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   });
   app.mediaStore = mediaStore;
   app.uploadService = uploadService;
+
+  // P9.09: the station line every deployment carries, publishing its
+  // state, hold and note events to the same hub jobs and notifications
+  // use. Intake (P9.07) and the app (P10) drive it from here.
+  const stationService =
+    options.stationService ??
+    new StationService({
+      eventHub,
+      ...(options.now !== undefined ? { now: options.now } : {}),
+    });
+  app.stationService = stationService;
+  // Idle holds expire on their own (10 idle minutes), not only when the
+  // next acquire or release happens to look; the sweep stops on close.
+  stationHoldSweep.stop = stationService.startHoldSweep();
 
   // tus chunks arrive as raw bytes under `application/offset+octet-stream`:
   // hand that payload stream to `appendChunk` so the service's per-piece
@@ -659,6 +686,76 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
       [error.finding],
       startedAtMs,
     );
+  }
+
+  /**
+   * Maps a station finding code to its HTTP status: unknown stations
+   * and edits are 404, a refused transition, hold or direct-change
+   * conflict is a 409 the client resolves from the finding, and every
+   * other station refusal is a plain 400.
+   *
+   * @param code - The finding code to map.
+   * @returns The HTTP status.
+   */
+  function stationErrorStatus(code: string): number {
+    switch (code) {
+      case 'CR-E9620':
+      case 'CR-E9624':
+        return 404;
+      case 'CR-E9621':
+      case 'CR-E9622':
+      case 'CR-E9623':
+        return 409;
+      default:
+        return 400;
+    }
+  }
+
+  /**
+   * Sends one thrown station finding as an envelope error at its mapped
+   * status, keeping the code the client must act on.
+   *
+   * @param reply - The reply to send through.
+   * @param command - Envelope command name (the route id).
+   * @param error - The caught error; rethrown when it is no finding.
+   * @param startedAtMs - Handler entry reading.
+   * @returns The reply, for chaining.
+   */
+  function sendStationError(
+    reply: FastifyReply,
+    command: string,
+    error: unknown,
+    startedAtMs: number,
+  ): FastifyReply {
+    if (!(error instanceof CutroomError)) {
+      throw error;
+    }
+    return sendEnvelope(
+      reply,
+      stationErrorStatus(error.finding.code),
+      command,
+      undefined,
+      [error.finding],
+      startedAtMs,
+    );
+  }
+
+  /**
+   * Projects one station record onto the frozen station result shape of
+   * the route table (section 11 fields the API exposes).
+   *
+   * @param station - The station record to project.
+   * @returns The route result object.
+   */
+  function stationView(station: StationRecord): Record<string, unknown> {
+    return {
+      id: station.id,
+      editId: station.editId,
+      name: station.name,
+      state: station.state,
+      assigneeId: station.assigneeId,
+      rounds: station.rounds,
+    };
   }
 
   /**
@@ -1106,6 +1203,80 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
         reply,
         startedAtMs,
       );
+    }
+    if (route.id === 'edits.stations.list' || route.id.startsWith('stations.')) {
+      const params = request.params as Record<string, string>;
+      const stationId = params.id ?? '';
+      const userId = session.user.id;
+      try {
+        if (route.id === 'edits.stations.list') {
+          const stations = await stationService.listStationsForEdit(stationId);
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            { stations: stations.map((station) => stationView(station)) },
+            [],
+            startedAtMs,
+          );
+        }
+        if (route.id === 'stations.hold') {
+          const hold = await stationService.acquireHold(stationId, userId);
+          return await sendEnvelope(reply, 200, route.id, { ...hold }, [], startedAtMs);
+        }
+        if (route.id === 'stations.release') {
+          const station = await stationService.releaseHold(stationId, userId);
+          return await sendEnvelope(reply, 200, route.id, stationView(station), [], startedAtMs);
+        }
+        if (route.id === 'stations.approve') {
+          const body = request.body as { reason?: string };
+          const station = await stationService.approveStation(stationId, userId, body.reason);
+          return await sendEnvelope(reply, 200, route.id, stationView(station), [], startedAtMs);
+        }
+        if (route.id === 'stations.request-changes') {
+          const body = request.body as { reason?: string };
+          const station = await stationService.requestChangesStation(
+            stationId,
+            userId,
+            body.reason,
+          );
+          return await sendEnvelope(reply, 200, route.id, stationView(station), [], startedAtMs);
+        }
+        if (route.id === 'stations.redo') {
+          const body = request.body as { reason?: string };
+          const station = await stationService.redoStation(stationId, userId, body.reason ?? '');
+          return await sendEnvelope(reply, 200, route.id, stationView(station), [], startedAtMs);
+        }
+        if (route.id === 'stations.direct-change') {
+          const body = request.body as { change: DirectChange; confirm?: boolean };
+          const outcome = await stationService.applyDirectChange(stationId, userId, body.change, {
+            confirm: body.confirm === true,
+          });
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            { station: stationView(outcome.station), versionId: outcome.versionId },
+            [],
+            startedAtMs,
+          );
+        }
+        if (route.id === 'stations.notes.create') {
+          const note = await stationService.addNote(stationId, userId, request.body as NoteInput);
+          return await sendEnvelope(reply, 200, route.id, { ...note }, [], startedAtMs);
+        }
+        const notes = await stationService.listNotes(stationId);
+        return await sendEnvelope(
+          reply,
+          200,
+          route.id,
+          { notes: notes.map((note) => ({ ...note })) },
+          [],
+          startedAtMs,
+        );
+      } catch (error) {
+        return sendStationError(reply, route.id, error, startedAtMs);
+      }
     }
     return sendEnvelope(reply, 501, route.id, undefined, [notImplemented(route.id)], startedAtMs);
   }
