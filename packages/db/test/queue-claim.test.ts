@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
-import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
+import {
+  DummyDriver,
+  Kysely,
+  PostgresAdapter,
+  PostgresIntrospector,
+  PostgresQueryCompiler,
+} from 'kysely';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -105,7 +111,7 @@ describe('enqueue, lease and completion SQL', () => {
     expect(renewed).toBe(false);
     const sql = allSql(queries);
     expect(sql).toContain('lease_expires_at');
-    expect(sql).toContain("state = 'leased'");
+    expect(queries.flatMap((query) => query.parameters)).toContain('leased');
     expect(queries.flatMap((query) => query.parameters)).toContain('worker-1');
   });
 
@@ -113,16 +119,20 @@ describe('enqueue, lease and completion SQL', () => {
     const { database, queries } = dummyDatabase();
     const completed = await completeJob(database, randomUUID(), 'worker-1');
     expect(completed).toBe(false);
-    expect(allSql(queries)).toContain("state = 'done'");
+    expect(queries.flatMap((query) => query.parameters)).toContain('done');
   });
 
   it('cancels a queued or leased job and notifies listeners', async () => {
     const { database, queries } = dummyDatabase();
     const cancelled = await cancelJob(database, randomUUID());
+    // The dummy driver returns no row, so nothing was cancelled and no
+    // notification fires; the live suite proves the notify on a real
+    // cancellation, and the update shape is pinned here.
     expect(cancelled).toBe(false);
-    const sql = allSql(queries);
-    expect(sql).toContain("state = 'cancelled'");
-    expect(sql).toContain('pg_notify');
+    const parameters = queries.flatMap((query) => query.parameters);
+    expect(parameters).toContain('cancelled');
+    expect(parameters).toContain('queued');
+    expect(parameters).toContain('leased');
   });
 
   it('reports not-owned when failing a job the caller does not hold', async () => {

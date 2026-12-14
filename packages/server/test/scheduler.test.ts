@@ -1,11 +1,10 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 import { describe, expect, it } from 'vitest';
 
-import type { Database } from '@cutroom/db';
+import type { DatabaseConnection } from '@cutroom/db';
 
 import {
   PressureGate,
@@ -14,6 +13,7 @@ import {
   selectNextQueuedJob,
 } from '../src/index.js';
 import type { QueueJobView } from '../src/index.js';
+import { makeJobView as makeJob } from './fixtures.js';
 
 /**
  * Scheduler simulation tests (P9.04): an hour of equal-priority work for
@@ -21,46 +21,17 @@ import type { QueueJobView } from '../src/index.js';
  * background work waits for foreground work; pressure stops heavy and
  * background claims while already-running jobs are left alone.
  */
-let jobCounter = 0;
 
 /**
- * Builds one queued job view.
+ * A database handle that must never be called: the pressure and
+ * validation tests stop before any queue query runs. The cast is sound
+ * for those paths only; a test that reaches a query needs a real
+ * database (see `queue-live.test.ts` in `@cutroom/db`).
  *
- * @param overrides - Fields to replace.
- * @returns The job view.
+ * @returns An unreachable database handle.
  */
-function makeJob(overrides: Partial<QueueJobView> = {}): QueueJobView {
-  jobCounter += 1;
-  return {
-    id: `job-${String(jobCounter)}`,
-    pool: 'light',
-    kind: 'transcribe',
-    state: 'queued',
-    background: false,
-    priority: 1,
-    deadline: null,
-    projectId: 'project-a',
-    notBefore: new Date('2026-01-01T00:00:00.000Z'),
-    createdAt: new Date('2026-01-01T00:00:00.000Z'),
-    ...overrides,
-  };
-}
-
-/**
- * Builds a dummy database that returns no rows, for Scheduler tests that
- * must stop before touching the database (pressure-blocked claims).
- *
- * @returns A Kysely instance over the dummy driver.
- */
-function dummyDatabase(): Kysely<Database> {
-  return new Kysely<Database>({
-    dialect: {
-      createAdapter: () => new PostgresAdapter(),
-      createDriver: () => new DummyDriver(),
-      createIntrospector: (instance) => new PostgresIntrospector(instance),
-      createQueryCompiler: () => new PostgresQueryCompiler(),
-    },
-  });
+function dummyDatabase(): DatabaseConnection {
+  return {} as unknown as DatabaseConnection;
 }
 
 describe('simulated hour: fair share between two equal-priority projects', () => {
@@ -160,9 +131,15 @@ describe('Scheduler with pressure', () => {
     const pressureRoot = await mkdtemp(join(tmpdir(), 'cutroom-scheduler-pressure-'));
     try {
       const pressureBody = 'some avg10=95.00 avg60=1 total=1\nfull avg10=0 total=0\n';
-      await writeFile(join(pressureRoot, 'cpu'), pressureBody, 'utf8');
-      await writeFile(join(pressureRoot, 'memory'), pressureBody.replace('95.00', '0.00'), 'utf8');
-      await writeFile(join(pressureRoot, 'io'), pressureBody.replace('95.00', '0.00'), 'utf8');
+      const pressureDirectory = join(pressureRoot, 'pressure');
+      await mkdir(pressureDirectory, { recursive: true });
+      await writeFile(join(pressureDirectory, 'cpu'), pressureBody, 'utf8');
+      await writeFile(
+        join(pressureDirectory, 'memory'),
+        pressureBody.replace('95.00', '0.00'),
+        'utf8',
+      );
+      await writeFile(join(pressureDirectory, 'io'), pressureBody.replace('95.00', '0.00'), 'utf8');
       const gate = new PressureGate({ root: pressureRoot });
       const scheduler = new Scheduler({ database: dummyDatabase(), pressureGate: gate });
       await expect(scheduler.claimNext('heavy', 'worker-1')).resolves.toBeNull();

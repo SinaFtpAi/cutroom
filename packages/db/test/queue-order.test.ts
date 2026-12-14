@@ -260,9 +260,9 @@ describe('selectNextQueuedJob eligibility', () => {
     expect(
       selectNextQueuedJob([background], { pool: 'light', now, pressureBlocked: true }),
     ).toBeUndefined();
-    expect(
-      selectNextQueuedJob([light], { pool: 'light', now, pressureBlocked: true })?.id,
-    ).toBe(light.id);
+    expect(selectNextQueuedJob([light], { pool: 'light', now, pressureBlocked: true })?.id).toBe(
+      light.id,
+    );
   });
 });
 

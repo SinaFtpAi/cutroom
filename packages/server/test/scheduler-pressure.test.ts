@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -38,14 +38,17 @@ async function writePressureFile(name: string, someAvg10: number): Promise<void>
   const content =
     `some avg10=${someAvg10.toFixed(2)} avg60=1.00 avg300=1.00 total=1000\n` +
     'full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n';
-  await writeFile(join(pressureRoot, name), content, 'utf8');
+  // The reader joins the root with `pressure/`, mirroring `/proc/pressure`.
+  const pressureDirectory = join(pressureRoot, 'pressure');
+  await mkdir(pressureDirectory, { recursive: true });
+  await writeFile(join(pressureDirectory, name), content, 'utf8');
 }
 
 describe('parsePressureSomeAvg10', () => {
   it('reads the some avg10 value and ignores the full line', () => {
-    expect(parsePressureSomeAvg10('some avg10=12.50 avg60=1 total=9\nfull avg10=99 total=9\n')).toBe(
-      12.5,
-    );
+    expect(
+      parsePressureSomeAvg10('some avg10=12.50 avg60=1 total=9\nfull avg10=99 total=9\n'),
+    ).toBe(12.5);
     expect(parsePressureSomeAvg10('full avg10=99 total=9\n')).toBe(0);
     expect(parsePressureSomeAvg10('')).toBe(0);
   });
