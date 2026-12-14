@@ -103,6 +103,9 @@ describe('agent sandbox output check (P12.03)', () => {
         issueEvents.push(event);
         return Promise.resolve();
       },
+      // Manifest validation defaults to accepting the canonical shape;
+      // tests that pin manifest disagreements pass their own port.
+      validateChoices: () => [],
     });
   }
 
@@ -593,5 +596,75 @@ describe('agent sandbox output check (P12.03)', () => {
     await mkdir(join(sandbox.dir, '.hidden'), { recursive: true });
     await writeFile(join(sandbox.dir, '.hidden', 'new.yaml'), 'new: true\n', 'utf8');
     await expect(listSandboxChangedFiles(sandbox)).resolves.toContain('.hidden/new.yaml');
+  });
+
+  it('rejects a root .bundle that was replaced by a symlink instead of skipped', async () => {
+    await rm(join(sandbox.dir, '.bundle'), { recursive: true, force: true });
+    await symlink(sourceDir, join(sandbox.dir, '.bundle'));
+    const verdict = await runCheck(changedResult({ changedFiles: ['edit.yaml'] }));
+    expect(verdict.status).toBe('rejected');
+    if (verdict.status !== 'rejected') {
+      throw new Error('expected a rejection verdict');
+    }
+    expect(verdict.offendingFiles).toContain('.bundle');
+    expect(storedVersions).toEqual([]);
+  });
+
+  it('rejects an oversized unreported forbidden file even when the agent failed', async () => {
+    await mkdir(join(sandbox.dir, 'refs'), { recursive: true });
+    await writeFile(join(sandbox.dir, 'refs', 'big.yaml'), 'x'.repeat(5 * 1024 * 1024 + 1), 'utf8');
+    const verdict = await runCheck(
+      changedResult({ outcome: 'failed', changedFiles: [], summary: 'The agent failed.' }),
+    );
+    expect(verdict.status).toBe('rejected');
+    if (verdict.status !== 'rejected') {
+      throw new Error('expected a rejection verdict');
+    }
+    expect(verdict.finding.code).toBe('CR-E9301');
+    expect(verdict.offendingFiles).toEqual(['refs/big.yaml']);
+    expect(issueEvents).toEqual([verdict.issueEvent]);
+    expect(storedVersions).toEqual([]);
+  });
+
+  it('refuses to store choices without the manifest-aware validator', async () => {
+    await mkdir(join(sandbox.dir, 'edit'), { recursive: true });
+    await writeFile(
+      join(sandbox.dir, 'edit', 'choices.json'),
+      `${JSON.stringify({ lines: {}, answers: {} })}\n`,
+      'utf8',
+    );
+    const verdict = await checkAgentOutput({
+      sandbox,
+      result: changedResult({ changedFiles: ['edit/choices.json'] }),
+      station: 'takes',
+      runId: 'run-1',
+      editId: 'edit-1',
+      lintSandbox: () => Promise.resolve([]),
+      storeEditVersion: (record: EditVersionRecord) => {
+        storedVersions.push(record);
+        return Promise.resolve('version-1');
+      },
+    });
+    expect(verdict.status).toBe('lint-failed');
+    if (verdict.status !== 'lint-failed') {
+      throw new Error('expected a lint-failed verdict');
+    }
+    expect(verdict.findings.map((item) => item.code)).toContain('CR-E1104');
+    expect(storedVersions).toEqual([]);
+  });
+
+  it('validates the choices file at the path edit.yaml names, not only the default path', async () => {
+    await writeFile(
+      join(sandbox.dir, 'edit.yaml'),
+      'version: 1\ntitle: Demo\nchoices: script.yaml\n',
+      'utf8',
+    );
+    const verdict = await runCheck(changedResult());
+    expect(verdict.status).toBe('lint-failed');
+    if (verdict.status !== 'lint-failed') {
+      throw new Error('expected a lint-failed verdict');
+    }
+    expect(verdict.findings.map((item) => item.code)).toContain('CR-E1105');
+    expect(storedVersions).toEqual([]);
   });
 });

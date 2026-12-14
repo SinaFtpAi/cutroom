@@ -55,12 +55,17 @@ describe('@cutroom/mcp spawn runner', () => {
     expect(
       agentChildEnvironment({
         PATH: '/usr/bin',
+        CUTROOM_FIXTURES: '/srv/fixtures',
         CUTROOM_TEST_SECRET: 'do-not-leak',
         AWS_SECRET_ACCESS_KEY: 'do-not-leak-either',
         LANG: 'en_US.UTF-8',
         UNSET_NAME: undefined,
       }),
-    ).toEqual({ PATH: '/usr/bin', LANG: 'en_US.UTF-8' });
+    ).toEqual({
+      PATH: '/usr/bin',
+      CUTROOM_FIXTURES: '/srv/fixtures',
+      LANG: 'en_US.UTF-8',
+    });
   });
 
   it('never passes an inherited secret value to the CLI child', async () => {
@@ -75,6 +80,7 @@ describe('@cutroom/mcp spawn runner', () => {
           '  ok: true, command: "schema", version: "0.1.0", durationMs: 0,',
           '  result: {',
           '    secretPresent: typeof process.env.CUTROOM_TEST_SECRET,',
+          '    fixturesPresent: typeof process.env.CUTROOM_FIXTURES,',
           '    pathPresent: typeof process.env.PATH,',
           '  },',
           '  findings: [],',
@@ -84,10 +90,18 @@ describe('@cutroom/mcp spawn runner', () => {
       );
       const runner = createSpawnRunner({
         repoRoot: scratchDir,
-        env: { CUTROOM_TEST_SECRET: 's3cr3t-value', PATH: '/usr/bin' },
+        env: {
+          CUTROOM_TEST_SECRET: 's3cr3t-value',
+          CUTROOM_FIXTURES: '/srv/fixtures',
+          PATH: '/usr/bin',
+        },
       });
       const result = await runner(['schema', 'edit'], { cwd: scratchDir });
-      expect(result.result).toEqual({ secretPresent: 'undefined', pathPresent: 'string' });
+      expect(result.result).toEqual({
+        secretPresent: 'undefined',
+        fixturesPresent: 'string',
+        pathPresent: 'string',
+      });
     } finally {
       rmSync(scratchDir, { recursive: true, force: true });
     }

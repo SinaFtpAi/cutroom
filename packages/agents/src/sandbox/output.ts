@@ -469,18 +469,17 @@ function choicesStructureFindings(value: unknown, relativePath: string): Finding
 }
 
 /**
- * Parses the optional `edit/choices.json` from the snapshot bytes and
+ * Parses the optional choices JSON from the snapshot bytes and
  * validates its canonical structure. A missing file reads as `null`;
- * invalid JSON, a non-object document, or a structurally wrong
- * choices body is a lint-level finding, so a choices file its
- * consumer would reject is never stored. When the caller supplies
- * the manifest-aware consumer validator, it runs on the canonical
- * value too, so manifest disagreements (unknown line, take or
- * option) fail here instead of at picks time.
+ * invalid JSON, a non-object document, a structurally wrong choices
+ * body, or a file the manifest-aware picks validator refuses is a
+ * lint-level finding, so a choices file its consumer would reject is
+ * never stored. The caller's `validateChoices` port is required when
+ * the file is present.
  *
  * @param bytesByPath - Snapshot bytes keyed by relative path.
  * @param relativePath - Sandbox-relative JSON path.
- * @param validateChoices - Optional manifest-aware consumer check.
+ * @param validateChoices - Manifest-aware consumer check.
  * @returns The parsed object or `null`, plus any findings.
  */
 function parseSandboxChoices(
@@ -511,9 +510,24 @@ function parseSandboxChoices(
   if (structureFindings.length > 0 || !isPlainRecordValue(parsed)) {
     return { value: null, findings: structureFindings };
   }
+  // Choices are never stored on the shape check alone: the caller must
+  // supply the manifest-aware picks validator, so a structurally valid
+  // file that disagrees with takes.yaml cannot slip into edit_versions.
+  if (validateChoices === undefined) {
+    return {
+      value: null,
+      findings: [
+        finding('CR-E1104', {
+          message: `${relativePath} was not validated against the picks manifest.`,
+          hint: 'Pass the server validateChoices port to checkAgentOutput before storing choices.',
+          location: { file: relativePath },
+        }),
+      ],
+    };
+  }
   // The manifest-aware consumer check only ever sees a canonical
   // value, so its findings name manifest disagreements only.
-  const consumerFindings = validateChoices === undefined ? [] : validateChoices(parsed);
+  const consumerFindings = validateChoices(parsed);
   if (consumerFindings.length > 0) {
     return { value: null, findings: consumerFindings };
   }
@@ -551,6 +565,38 @@ function parseSandboxSegments(
 }
 
 /**
+ * Normalises one `edit.yaml` file reference to a clean sandbox-relative
+ * path, or returns undefined when it is empty, absolute, uses
+ * backslashes, or climbs past the sandbox root.
+ *
+ * @param value - Reference value read from the spec.
+ * @returns Clean relative path, or undefined when unsafe.
+ */
+function cleanEditReference(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.trim() === '') {
+    return undefined;
+  }
+  if (isAbsolute(value) || value.includes('\\')) {
+    return undefined;
+  }
+  const segments: string[] = [];
+  for (const segment of value.split('/')) {
+    if (segment === '' || segment === '.') {
+      continue;
+    }
+    if (segment === '..') {
+      if (segments.length === 0) {
+        return undefined;
+      }
+      segments.pop();
+    } else {
+      segments.push(segment);
+    }
+  }
+  return segments.length === 0 ? undefined : segments.join('/');
+}
+
+/**
  * The `edit.yaml` references (`script`, `choices`, a string
  * `segments`) whose value resolves outside the sandbox: absolute
  * paths, backslash paths, and `..` climbs past the root. Lint follows
@@ -579,27 +625,7 @@ function escapingEditReferences(bytesByPath: ReadonlyMap<string, Buffer>): strin
     if (typeof value !== 'string' || value.trim() === '') {
       continue;
     }
-    if (isAbsolute(value) || value.includes('\\')) {
-      escaping.push(value);
-      continue;
-    }
-    let depth = 0;
-    let escapes = false;
-    for (const segment of value.split('/')) {
-      if (segment === '' || segment === '.') {
-        continue;
-      }
-      if (segment === '..') {
-        depth -= 1;
-        if (depth < 0) {
-          escapes = true;
-          break;
-        }
-      } else {
-        depth += 1;
-      }
-    }
-    if (escapes) {
+    if (cleanEditReference(value) === undefined) {
       escaping.push(value);
     }
   }
@@ -688,6 +714,14 @@ export async function checkAgentOutput(
       offending.add(reported);
     }
   }
+  // A regular file outside the station list is offending even when
+  // reading the snapshot refuses it (for example an oversized file) or
+  // the agent reported failure: the path scan already names it.
+  for (const scanned of scan.files) {
+    if (!isStationAllowedFile(scanned.relativePath)) {
+      offending.add(scanned.relativePath);
+    }
+  }
 
   let snapshot: SandboxSnapshot;
   try {
@@ -753,13 +787,28 @@ export async function checkAgentOutput(
     }
 
     const specRead = parseSandboxYamlObject(snapshot.bytesByPath, 'edit.yaml', true);
-    const scriptRead = parseSandboxYamlObject(snapshot.bytesByPath, 'script.yaml', false);
+    // Follow the consumer's paths: compile and picks read `edit.yaml`'s
+    // `script` and `choices` references when present, otherwise their
+    // default authored paths.
+    const scriptRelativePath =
+      specRead.value !== null && typeof specRead.value.script === 'string'
+        ? (cleanEditReference(specRead.value.script) ?? 'script.yaml')
+        : 'script.yaml';
+    const scriptRead = parseSandboxYamlObject(snapshot.bytesByPath, scriptRelativePath, false);
+    const choicesRelativePath =
+      specRead.value === null
+        ? undefined
+        : (cleanEditReference(specRead.value.choices) ?? 'edit/choices.json');
     const choicesRead = parseSandboxChoices(
       snapshot.bytesByPath,
-      'edit/choices.json',
+      choicesRelativePath ?? 'edit/choices.json',
       options.validateChoices,
     );
-    const segmentsRead = parseSandboxSegments(snapshot.bytesByPath, 'edit/segments.yaml');
+    const segmentsRelativePath =
+      specRead.value !== null && typeof specRead.value.segments === 'string'
+        ? (cleanEditReference(specRead.value.segments) ?? 'edit/segments.yaml')
+        : 'edit/segments.yaml';
+    const segmentsRead = parseSandboxSegments(snapshot.bytesByPath, segmentsRelativePath);
     const parseFindings = [
       ...specRead.findings,
       ...scriptRead.findings,

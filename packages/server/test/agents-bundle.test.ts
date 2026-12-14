@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BUNDLE_MAX_FINDINGS,
   BUNDLE_MAX_PART_BYTES,
+  BUNDLE_MAX_TOTAL_BYTES,
   buildStationBundleContents,
   parseStationSkillManifest,
   playbookSectionFor,
@@ -138,7 +139,7 @@ describe('station bundle (P12.03)', () => {
         station,
         skillText,
         playbookText: fullPlaybook(),
-        preset: { format: { marker: `PRESET-${station}` } },
+        preset: { format: { export: `PRESET-${station}` } },
         examples: [
           { name: 'golden-b.yaml', text: 'title: B\n' },
           { name: 'golden-a.yaml', text: 'title: A\n' },
@@ -322,12 +323,15 @@ describe('station bundle (P12.03)', () => {
     ).toBe('CR-E1104');
   });
 
-  it('drops non-preset keys and finding data from the agent bundle', () => {
+  it('drops non-preset keys at every nesting level and finding data from the agent bundle', () => {
     const contents = buildStationBundleContents({
       station: 'captions',
       skillText: 'skill\n',
       playbookText: '# Playbook\n',
-      preset: { format: { profile: 'reel' }, apiSecret: 'do-not-leak' },
+      preset: {
+        format: { export: 'reel', nestedSecret: 'do-not-leak' },
+        apiSecret: 'do-not-leak',
+      },
       findings: [
         {
           code: 'CR-W2103',
@@ -338,9 +342,10 @@ describe('station bundle (P12.03)', () => {
         },
       ],
     });
-    expect(contents.presetText).toContain('profile');
+    expect(contents.presetText).toContain('reel');
     expect(contents.presetText).not.toContain('do-not-leak');
     expect(contents.presetText).not.toContain('apiSecret');
+    expect(contents.presetText).not.toContain('nestedSecret');
     expect(contents.findings).toEqual([
       {
         code: 'CR-W2103',
@@ -349,6 +354,27 @@ describe('station bundle (P12.03)', () => {
         hint: 'Split it.',
       },
     ]);
+  });
+
+  it('refuses a bundle whose parts exceed the aggregate byte cap even when each part fits', () => {
+    const partText = 'x'.repeat(4 * 1024 * 1024);
+    const examples = Array.from({ length: 17 }, (_item, index) => ({
+      name: `example-${String(index)}.md`,
+      text: partText,
+    }));
+    expect(examples.length * partText.length).toBeGreaterThan(BUNDLE_MAX_TOTAL_BYTES);
+    expect(
+      thrownFindingCode(() =>
+        buildStationBundleContents({
+          station: 'captions',
+          skillText: 'skill\n',
+          playbookText: '# Playbook\n',
+          preset: {},
+          examples,
+          findings: [],
+        }),
+      ),
+    ).toBe('CR-E1104');
   });
 
   it('refuses a skill symlink that points outside the skills folder', async () => {

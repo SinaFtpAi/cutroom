@@ -1,6 +1,19 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, mkdtemp, open, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  open,
+  readdir,
+  readlink,
+  realpath,
+  rename,
+  rmdir,
+  rm,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, sep } from 'node:path';
@@ -59,20 +72,21 @@ export const SANDBOX_MAX_FILE_BYTES = 5 * 1024 * 1024;
  */
 export const SANDBOX_MAX_FILES = 500;
 
-/** Most combined bytes one sandbox source copy or output snapshot may hold. */
+/** Most combined bytes one sandbox source copy, bundle or output snapshot may hold. */
 export const SANDBOX_MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 
 /**
  * The edit files the sandbox copies by name (architecture sections 3.3
  * and 8): the spec, its script, and the human-facing files under
  * `edit/` the stations read or write. Copying is by this explicit list
- * plus the files `edit.yaml` itself references inside the edit (see
+ * plus role-named files `edit.yaml` references inside the edit (see
  * `referencedAuthoredPaths`), never by extension alone, so a
- * credential export that happens to end in `.yaml` stays outside.
+ * credential export or arbitrary text file stays outside.
  */
 export const SANDBOX_AUTHORED_FILES = [
   'edit.yaml',
   'script.yaml',
+  'segments.yaml',
   'edit/choices.json',
   'edit/segments.yaml',
   'edit/takes.yaml',
@@ -88,6 +102,30 @@ export const SANDBOX_AUTHORED_FILES = [
  */
 const SENSITIVE_BASENAME_PATTERN =
   /(^|[._-])(secrets?|credentials?|tokens?|passwords?|passwd|api[_-]?keys?|private[_-]?keys?|access[_-]?keys?)([._-]|$)|^\.env($|\.)/i;
+
+/**
+ * Basenames each edit reference key may select. Only the authored file
+ * roles of architecture section 3.3 enter a sandbox; any other text
+ * file an edit names stays behind even when its name passes the
+ * credential denylist.
+ */
+const REFERENCED_AUTHORED_BASENAMES: Readonly<Record<string, readonly string[]>> = {
+  script: ['script.yaml'],
+  choices: ['choices.json'],
+  segments: ['segments.yaml', 'segments.yml'],
+};
+
+/**
+ * Module-private identity records of sandboxes `createSandbox` made in
+ * this process. Disposal reads the recorded device and inode from here
+ * instead of trusting fields on a caller-supplied record, so a forged
+ * `dirIdentity` can never authorize deleting a folder this module did
+ * not create.
+ */
+const sandboxIdentityRecords = new Map<
+  string,
+  { dev: string; ino: string; prefix: string; disposed: boolean }
+>();
 
 /**
  * Directories never copied or scanned: VCS and Cutroom state plus
@@ -218,13 +256,13 @@ export interface ScannedFile {
 export interface ScanSandboxFilesOptions {
   /**
    * When true, hidden entries and `node_modules` are walked like any
-   * other entry (the root `.bundle` folder excepted): the output check
-   * uses this so an agent cannot hide a change where the scan never
-   * looks. The default skips them, which is right for reading a source
-   * edit and for hashing the bundle folder.
+   * other entry (a real root `.bundle` directory excepted): the output
+   * check uses this so an agent cannot hide a change where the scan
+   * never looks. The default skips them, which is right for reading a
+   * source edit and for hashing the bundle folder.
    */
   includeHidden?: boolean;
-  /** Most regular files to return before the scan refuses with `CR-E1104`. */
+  /** Most tree entries (files, folders, links, special files) before `CR-E1104`. */
   maxFiles?: number;
 }
 
@@ -266,23 +304,36 @@ export async function scanSandboxFiles(
   const files: ScannedFile[] = [];
   const symlinkPaths: string[] = [];
   const unsupportedPaths: string[] = [];
+  let entryCount = 0;
   async function walk(relativeDir: string): Promise<void> {
     const absoluteDir = relativeDir === '' ? rootDir : join(rootDir, ...relativeDir.split('/'));
     const entries = await readdir(absoluteDir, { withFileTypes: true });
     entries.sort((left, right) => left.name.localeCompare(right.name));
     for (const entry of entries) {
-      // The bundle folder is the sandbox's own area at the root; the
-      // output check never reads it as a change. In the default scan
-      // every hidden entry and `node_modules` is skipped as well, but
-      // the strict output scan walks them so nothing hides there.
-      if (relativeDir === '' && entry.name === SANDBOX_BUNDLE_DIR) {
-        continue;
-      }
-      if (
+      const isRootBundle = relativeDir === '' && entry.name === SANDBOX_BUNDLE_DIR;
+      // A real root `.bundle` directory is the sandbox's own server
+      // area, not an agent change. Any other entry type at that name
+      // (a symlink or FIFO replacing the folder) is still classified
+      // below so the output check rejects it. The default scan also
+      // skips hidden entries and `node_modules`; the strict scan walks
+      // them so nothing hides there.
+      if (isRootBundle) {
+        if (!includeHidden || entry.isDirectory()) {
+          continue;
+        }
+      } else if (
         !includeHidden &&
         (entry.name.startsWith('.') || SKIPPED_DIRECTORY_NAMES.has(entry.name))
       ) {
         continue;
+      }
+      entryCount += 1;
+      if (entryCount > maxFiles) {
+        throw sandboxError(
+          'CR-E1104',
+          `The folder ${rootDir} holds more than ${String(maxFiles)} entries.`,
+          'Remove generated files from the edit folder, or raise the sandbox file limit deliberately.',
+        );
       }
       const relativePath = relativeDir === '' ? entry.name : `${relativeDir}/${entry.name}`;
       if (entry.isSymbolicLink()) {
@@ -291,13 +342,6 @@ export async function scanSandboxFiles(
         await walk(relativePath);
       } else if (entry.isFile()) {
         files.push({ relativePath, absolutePath: join(rootDir, ...relativePath.split('/')) });
-        if (files.length > maxFiles) {
-          throw sandboxError(
-            'CR-E1104',
-            `The folder ${rootDir} holds more than ${String(maxFiles)} files.`,
-            'Remove generated files from the edit folder, or raise the sandbox file limit deliberately.',
-          );
-        }
       } else {
         unsupportedPaths.push(relativePath);
       }
@@ -387,12 +431,37 @@ async function readHandleBounded(
 }
 
 /**
+ * Returns the canonical path of an already-open handle, using the
+ * kernel's `/proc/self/fd` view on Linux so the check describes the
+ * opened object rather than a path lookup that an ancestor swap could
+ * change. Falls back to `realpath` on systems without procfs; a deleted
+ * file reads as an empty path so it fails containment.
+ *
+ * @param handle - Open handle whose identity is being checked.
+ * @param pathHint - Original path for the fallback lookup.
+ * @returns The canonical path, or an empty string when unknown.
+ */
+async function openedFilePath(handle: FileHandle, pathHint: string): Promise<string> {
+  try {
+    const linked = await readlink(`/proc/self/fd/${String(handle.fd)}`);
+    return linked.endsWith(' (deleted)') ? '' : linked;
+  } catch {
+    try {
+      return await realpath(pathHint);
+    } catch {
+      return '';
+    }
+  }
+}
+
+/**
  * Reads one regular file that must stay inside `rootDir`, enforcing
- * containment at open time: the path is `lstat`-ed fresh (never a
- * symlink), its `realpath` must sit inside the canonical root, and the
- * open uses `O_NOFOLLOW` with an inode match against the `lstat`, so
- * a concurrent replacement by a symlink or a file elsewhere is refused
- * instead of followed. The read is byte-bounded per file.
+ * containment at open time: `O_NOFOLLOW` refuses a final symlink,
+ * `O_NONBLOCK` keeps a FIFO from blocking the open, the `fstat` refuses
+ * any non-regular object, and the opened handle's own path must sit
+ * inside the canonical root, so replacing an ancestor directory after
+ * the path check cannot redirect the read outside. The read is
+ * byte-bounded per file.
  *
  * @param rootDir - Folder the file must stay inside.
  * @param absolutePath - File to read.
@@ -414,25 +483,39 @@ export async function readContainedSandboxFile(
       'Replace the entry with a regular authored file.',
     );
   }
-  const [canonicalRoot, canonicalFile] = await Promise.all([
-    realpath(rootDir),
-    realpath(absolutePath),
-  ]);
-  if (!isContainedIn(canonicalRoot, canonicalFile)) {
+  const canonicalRoot = await realpath(rootDir);
+  let handle: FileHandle;
+  try {
+    handle = await open(
+      absolutePath,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') {
+      throw error;
+    }
     throw sandboxError(
       'CR-E1104',
-      `Refusing to read ${absolutePath} because it resolves outside ${rootDir}.`,
-      'Point the reference at a file inside the edit folder.',
+      `Refusing to read ${absolutePath} because it could not be opened as a regular file inside ${rootDir}.`,
+      'Replace the entry with a regular authored file.',
     );
   }
-  const handle = await open(absolutePath, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const opened = await handle.stat();
     if (!opened.isFile() || opened.dev !== stated.dev || opened.ino !== stated.ino) {
       throw sandboxError(
         'CR-E1104',
-        `Refusing to read ${absolutePath} because it changed while it was opened.`,
+        `Refusing to read ${absolutePath} because it is not a regular file inside the folder or changed while it was opened.`,
         'Run the station again so the file is stable.',
+      );
+    }
+    const openedPath = await openedFilePath(handle, absolutePath);
+    if (openedPath === '' || !isContainedIn(canonicalRoot, openedPath)) {
+      throw sandboxError(
+        'CR-E1104',
+        `Refusing to read ${absolutePath} because it resolves outside ${rootDir}.`,
+        'Point the reference at a file inside the edit folder.',
       );
     }
     return await readHandleBounded(handle, maxBytes, absolutePath);
@@ -486,7 +569,12 @@ function referencedAuthoredPaths(editText: string): string[] {
       continue;
     }
     const relativePath = segments.join('/');
-    if (!isTextFile(relativePath) || isSensitiveFileName(relativePath)) {
+    const allowedBasenames = REFERENCED_AUTHORED_BASENAMES[key] ?? [];
+    if (
+      !allowedBasenames.includes(basename(relativePath)) ||
+      !isTextFile(relativePath) ||
+      isSensitiveFileName(relativePath)
+    ) {
       continue;
     }
     paths.add(relativePath);
@@ -649,23 +737,36 @@ export async function createSandbox(options: CreateSandboxOptions): Promise<Agen
     checkBundlePartName('still', stillNames, still.name);
   }
   // Resource limits land before any file is copied or written: a
-  // bundle part past the per-file limit, or a part list past the file
-  // limit, refuses here instead of filling a temp folder.
-  checkBundlePartSize('skill text', Buffer.byteLength(contents.skillText, 'utf8'));
-  checkBundlePartSize('playbook text', Buffer.byteLength(contents.playbookText, 'utf8'));
-  checkBundlePartSize('preset text', Buffer.byteLength(contents.presetText, 'utf8'));
+  // bundle part past the per-file limit, the bundle as a whole past the
+  // aggregate byte cap, or a part list past the count limit refuses
+  // here instead of filling a temp folder.
+  let totalBundleBytes = 0;
+  const countBundlePart = (label: string, byteLength: number): void => {
+    checkBundlePartSize(label, byteLength);
+    totalBundleBytes += byteLength;
+    if (totalBundleBytes > SANDBOX_MAX_TOTAL_BYTES) {
+      throw sandboxError(
+        'CR-E1104',
+        `The station bundle is larger than ${String(SANDBOX_MAX_TOTAL_BYTES)} bytes in total.`,
+        'Trim the bundle parts, stills or examples to what this station needs.',
+      );
+    }
+  };
+  countBundlePart('skill text', Buffer.byteLength(contents.skillText, 'utf8'));
+  countBundlePart('playbook text', Buffer.byteLength(contents.playbookText, 'utf8'));
+  countBundlePart('preset text', Buffer.byteLength(contents.presetText, 'utf8'));
   if (contents.transcriptText !== undefined) {
-    checkBundlePartSize('transcript text', Buffer.byteLength(contents.transcriptText, 'utf8'));
+    countBundlePart('transcript text', Buffer.byteLength(contents.transcriptText, 'utf8'));
   }
   for (const example of contents.examples) {
-    checkBundlePartSize(`example '${example.name}'`, Buffer.byteLength(example.text, 'utf8'));
+    countBundlePart(`example '${example.name}'`, Buffer.byteLength(example.text, 'utf8'));
   }
   for (const still of contents.stills) {
     const stillBytes =
       typeof still.data === 'string'
         ? Buffer.byteLength(still.data, 'utf8')
         : still.data.byteLength;
-    checkBundlePartSize(`still '${still.name}'`, stillBytes);
+    countBundlePart(`still '${still.name}'`, stillBytes);
   }
   const bundleFileCount = 5 + contents.examples.length + contents.stills.length;
   if (
@@ -682,8 +783,8 @@ export async function createSandbox(options: CreateSandboxOptions): Promise<Agen
   const agentFindings = contents.findings.map(agentFacingFinding);
   const notesText = `${JSON.stringify(contents.notes, null, 2)}\n`;
   const findingsText = `${JSON.stringify(agentFindings, null, 2)}\n`;
-  checkBundlePartSize('notes file', Buffer.byteLength(notesText, 'utf8'));
-  checkBundlePartSize('findings file', Buffer.byteLength(findingsText, 'utf8'));
+  countBundlePart('notes file', Buffer.byteLength(notesText, 'utf8'));
+  countBundlePart('findings file', Buffer.byteLength(findingsText, 'utf8'));
 
   let sourceBytes: ReadonlyMap<string, Buffer>;
   let copiedFiles: string[];
@@ -844,6 +945,15 @@ export async function createSandbox(options: CreateSandboxOptions): Promise<Agen
       bundleHash.update(`${SANDBOX_BUNDLE_DIR}/${emitted.relativePath}\n${emitted.hash}\n`);
     }
 
+    // Record the authoritative identity privately before returning the
+    // handle, so disposal never trusts caller-supplied device/inode
+    // fields to authorize a recursive delete.
+    sandboxIdentityRecords.set(sandboxDir, {
+      dev: String(dirStat.dev),
+      ino: String(dirStat.ino),
+      prefix,
+      disposed: false,
+    });
     return {
       dir: sandboxDir,
       prefix,
@@ -878,45 +988,140 @@ export async function createSandbox(options: CreateSandboxOptions): Promise<Agen
 }
 
 /**
- * Deletes one sandbox folder created by {@link createSandbox}. Refuses
- * any folder whose name does not start with the sandbox prefix, so a
- * caller bug (a wrong path, a forged record) can never recursively
- * delete a real folder.
+ * Removes every entry inside one opened directory handle through its
+ * `/proc/self/fd` path, so deletion follows the directory inode that
+ * was opened and verified rather than re-resolving the sandbox
+ * pathname after a check.
+ *
+ * @param directoryHandle - Open directory handle being emptied.
+ */
+async function removeDirectoryContents(directoryHandle: FileHandle): Promise<void> {
+  const directoryPath = `/proc/self/fd/${String(directoryHandle.fd)}`;
+  const entries = await readdir(directoryPath, { withFileTypes: true });
+  for (const entry of entries) {
+    const entryPath = `${directoryPath}/${entry.name}`;
+    if (entry.isDirectory()) {
+      const childHandle = await open(
+        entryPath,
+        constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
+      );
+      try {
+        await removeDirectoryContents(childHandle);
+      } finally {
+        await childHandle.close();
+      }
+      await rmdir(entryPath);
+    } else {
+      await unlink(entryPath);
+    }
+  }
+}
+
+/**
+ * Deletes one sandbox folder created by {@link createSandbox}. The
+ * recorded folder identity is read from a module-private map, not
+ * trusted from the caller's record, and the folder is opened with
+ * `O_DIRECTORY | O_NOFOLLOW` before its contents are removed through
+ * the opened handle. The folder is renamed to an unpredictable
+ * tombstone inside its parent before the final `rmdir`, so a
+ * replacement directory at the old pathname is never deleted. Repeating
+ * a successful disposal is a no-op.
  *
  * @param sandbox - Sandbox record from {@link createSandbox}.
- * @throws {CutroomError} `CR-E1104` when the folder name is not a
- *   sandbox folder name.
+ * @throws {CutroomError} `CR-E1104` when the record does not match a
+ *   sandbox this module created, or the folder was replaced.
  */
 export async function disposeSandbox(sandbox: AgentSandbox): Promise<void> {
-  // The prefix guard alone is not proof: a wrong record can carry a
-  // matching basename, and an empty prefix would match anything. The
-  // recorded dev:ino identity must match the folder now at `dir`.
   const refuse = (): CutroomError =>
     sandboxError(
       'CR-E1104',
       `Refusing to delete ${sandbox.dir} because it is not the sandbox folder this record created.`,
       'Dispose only sandboxes that createSandbox returned.',
     );
+  const record = sandboxIdentityRecords.get(sandbox.dir);
+  const expectedIdentity = `${record?.dev ?? ''}:${record?.ino ?? ''}`;
   if (
+    record === undefined ||
     sandbox.prefix.trim() === '' ||
+    sandbox.prefix !== record.prefix ||
     !basename(sandbox.dir).startsWith(sandbox.prefix) ||
-    typeof sandbox.dirIdentity !== 'string' ||
-    sandbox.dirIdentity.trim() === ''
+    sandbox.dirIdentity !== expectedIdentity
   ) {
     throw refuse();
   }
-  let currentStat: Awaited<ReturnType<typeof lstat>>;
+  if (record.disposed) {
+    try {
+      await lstat(sandbox.dir);
+    } catch {
+      return;
+    }
+    throw refuse();
+  }
+  let directoryHandle: FileHandle;
   try {
-    currentStat = await lstat(sandbox.dir);
+    directoryHandle = await open(
+      sandbox.dir,
+      constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
+    );
   } catch {
     throw refuse();
   }
-  if (
-    currentStat.isSymbolicLink() ||
-    !currentStat.isDirectory() ||
-    `${String(currentStat.dev)}:${String(currentStat.ino)}` !== sandbox.dirIdentity
-  ) {
-    throw refuse();
+  try {
+    const opened = await directoryHandle.stat();
+    if (
+      !opened.isDirectory() ||
+      String(opened.dev) !== record.dev ||
+      String(opened.ino) !== record.ino
+    ) {
+      throw refuse();
+    }
+    await removeDirectoryContents(directoryHandle);
+  } finally {
+    await directoryHandle.close();
   }
-  await rm(sandbox.dir, { recursive: true, force: true });
+  // Move the now-empty verified folder to a random tombstone through
+  // its parent handle, confirm the moved entry is still that same
+  // inode, and remove only that tombstone. A replacement directory that
+  // appeared at the old name is left untouched (and moved back when
+  // possible).
+  let parentHandle: FileHandle | undefined;
+  try {
+    parentHandle = await open(
+      dirname(sandbox.dir),
+      constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
+    );
+    const parentPath = `/proc/self/fd/${String(parentHandle.fd)}`;
+    const oldPath = `${parentPath}/${basename(sandbox.dir)}`;
+    const tombstonePath = `${parentPath}/.cutroom-dispose-${randomUUID()}`;
+    try {
+      await rename(oldPath, tombstonePath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        // The old path vanished after its contents were removed; there
+        // is no replacement directory to touch.
+        record.disposed = true;
+        return;
+      }
+      throw refuse();
+    }
+    let moved: Awaited<ReturnType<typeof lstat>>;
+    try {
+      moved = await lstat(tombstonePath);
+    } catch {
+      throw refuse();
+    }
+    if (String(moved.dev) !== record.dev || String(moved.ino) !== record.ino) {
+      await rename(tombstonePath, oldPath).catch(() => undefined);
+      throw refuse();
+    }
+    await rmdir(tombstonePath);
+    record.disposed = true;
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      throw error;
+    }
+    throw refuse();
+  } finally {
+    await parentHandle?.close().catch(() => undefined);
+  }
 }

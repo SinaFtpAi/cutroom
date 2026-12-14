@@ -23,12 +23,14 @@ export type CommandRunner = (
 /**
  * Environment names an agent-facing CLI child may inherit: program
  * lookup, locale, home and temp folders, and the Windows system
- * roots a child process needs to start at all. Everything else —
- * credentials, tokens, host-specific configuration — stays in the
- * server process. Workspace env expansion (`${VAR}` under `paths`
- * and `fixtures`) therefore resolves only from this list inside a
- * scoped server, never from an inherited secret value, and a tool
- * result can never echo such a value back to the agent.
+ * roots a child process needs to start at all, plus the documented
+ * non-secret fixtures root that workspace files expand (`${CUTROOM_FIXTURES}`,
+ * architecture section 3.1). Everything else — credentials, tokens,
+ * host-specific configuration — stays in the server process. Workspace
+ * env expansion (`${VAR}` under `paths` and `fixtures`) therefore
+ * resolves only from this list inside a scoped server, never from an
+ * inherited secret value, and a tool result can never echo such a
+ * value back to the agent.
  */
 export const MCP_CHILD_ENV_KEYS = [
   'PATH',
@@ -42,6 +44,7 @@ export const MCP_CHILD_ENV_KEYS = [
   'TMPDIR',
   'TEMP',
   'TMP',
+  'CUTROOM_FIXTURES',
   'SystemRoot',
   'WINDIR',
   'PATHEXT',

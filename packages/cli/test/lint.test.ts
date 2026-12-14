@@ -410,6 +410,32 @@ describe('cutroom lint: every finding at once', () => {
     }
   });
 
+  it('refuses a workspace presets folder outside the workspace boundary', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        workspaceYaml: [
+          'version: 1',
+          'name: cli-fixture',
+          'creators:',
+          '  - sina',
+          'paths:',
+          '  presets: ../outside-presets',
+          '  blocks: blocks',
+          '',
+        ].join('\n'),
+      });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      const finding = envelope.findings.find(
+        (item) => item.code === 'CR-E1104' && item.location?.keyPath === 'paths.presets',
+      );
+      expect(finding).toBeDefined();
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
   it('refuses a script symlink that resolves outside the edit folder', async () => {
     const fixtureDir = makeTempDir();
     const outsideFile = join(

@@ -346,11 +346,10 @@ describe('agent job runner (P12.01)', () => {
     expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1 });
   });
 
-  it('fails a job past maxSeconds even when the adapter ignores its abort signal', async () => {
-    // An adapter that never looks at its signal and never settles. The
-    // limit must still end the run: without a real timeout race the
-    // runner would hang here forever and the lease would be renewed
-    // for a job that is never coming back.
+  it('fails a job past maxSeconds once a slow adapter that ignores its abort settles', async () => {
+    // The adapter ignores its signal but still settles after its own
+    // work; the limit trips first and the runner waits for the settle
+    // before failing the job.
     const queue = new InMemoryAgentQueue();
     queue.enqueue('job-stuck-1', sandboxDir);
     const signals: AbortSignal[] = [];
@@ -360,7 +359,16 @@ describe('agent job runner (P12.01)', () => {
       usage: () => Promise.resolve([]),
       run: (_job: AgentJob, signal: AbortSignal) => {
         signals.push(signal);
-        return new Promise<AgentResult>(() => undefined);
+        return new Promise<AgentResult>((resolve) => {
+          setTimeout(() => {
+            resolve({
+              outcome: 'failed',
+              changedFiles: [],
+              summary: 'Stopped late.',
+              reportEvents: [],
+            });
+          }, 150);
+        });
       },
     };
     const summary = await runAgentJobs({
@@ -387,7 +395,8 @@ describe('agent job runner (P12.01)', () => {
   it('waits for a timed-out adapter to settle before reporting the failure', async () => {
     // The adapter ignores the abort at first, finishes its write
     // late, then settles. The runner must not report the job (and so
-    // release the sandbox to the output check) before that settle.
+    // release the sandbox to the output check or a retry) before that
+    // settle, even when the adapter takes longer than any fixed grace.
     const queue = new InMemoryAgentQueue();
     queue.enqueue('job-late-settle-1', sandboxDir);
     const order: string[] = [];
@@ -408,7 +417,7 @@ describe('agent job runner (P12.01)', () => {
                   summary: 'Stopped late.',
                   reportEvents: [],
                 });
-              }, 120);
+              }, 400);
             },
             { once: true },
           );
@@ -431,7 +440,6 @@ describe('agent job runner (P12.01)', () => {
         },
       } satisfies AgentJobQueue,
       adapter: lateAdapter,
-      timeoutGraceMs: 2_000,
     });
     expect(order).toEqual(['adapter-settled', 'queue-fail']);
     expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1 });

@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { lstat, open, realpath } from 'node:fs/promises';
+import { lstat, open, readlink, realpath } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 
@@ -38,6 +38,13 @@ export type StationSkillManifest = Readonly<Record<StationName, string>>;
  * before it is serialized or copied anywhere.
  */
 export const BUNDLE_MAX_PART_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Most combined bytes all bundle parts may carry, including skill,
+ * playbook, preset, examples, stills and transcript (64 MiB, matching
+ * the sandbox aggregate cap).
+ */
+export const BUNDLE_MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 
 /** Most worked examples one bundle may carry. */
 export const BUNDLE_MAX_EXAMPLES = 100;
@@ -87,24 +94,150 @@ function agentFacingBundleFinding(item: Finding): Finding {
   };
 }
 
+/** Structural view of the zod schema nodes `PresetSchema` nests. */
+interface SchemaNodeLike {
+  shape?: Record<string, unknown>;
+  element?: unknown;
+  valueType?: unknown;
+  options?: unknown[];
+  unwrap?: () => unknown;
+}
+
 /**
- * Projects a resolved preset to its top-level schema sections. Only
- * keys `PresetSchema` names may enter a bundle; any other key (a
- * stray credential-shaped field merged over the preset, a host path
- * a layer happened to carry) is dropped instead of serialized
+ * Narrows an unknown schema value to a structural node.
+ *
+ * @param schema - Candidate schema node.
+ * @returns The node view, or undefined for a non-object value.
+ */
+function asSchemaNode(schema: unknown): SchemaNodeLike | undefined {
+  return typeof schema === 'object' && schema !== null ? (schema as SchemaNodeLike) : undefined;
+}
+
+/**
+ * Collects the concrete schema nodes below optional, nullable,
+ * default and union wrappers, so key lookup sees the object shapes
+ * the preset schema allows at every nesting level.
+ *
+ * @param schema - Schema node to expand.
+ * @returns Concrete schema nodes.
+ */
+function concreteSchemaNodes(schema: unknown): unknown[] {
+  const node = asSchemaNode(schema);
+  if (node === undefined) {
+    return [];
+  }
+  if (typeof node.unwrap === 'function') {
+    return concreteSchemaNodes(node.unwrap());
+  }
+  if (Array.isArray(node.options)) {
+    return node.options.flatMap((option) => concreteSchemaNodes(option));
+  }
+  return [schema];
+}
+
+/**
+ * Merges the object shapes of every concrete schema branch at one
+ * path.
+ *
+ * @param concrete - Concrete schema nodes at the current path.
+ * @returns Allowed keys and their schemas, or undefined for a non-object.
+ */
+function mergedSchemaShape(concrete: readonly unknown[]): Record<string, unknown> | undefined {
+  let merged: Record<string, unknown> | undefined;
+  for (const item of concrete) {
+    const shape = asSchemaNode(item)?.shape;
+    if (shape !== undefined) {
+      merged = { ...(merged ?? {}), ...shape };
+    }
+  }
+  return merged;
+}
+
+/**
+ * Projects one resolved preset value to the keys the schema allows at
+ * every level: unknown nested keys (a stray credential-shaped field
+ * merged into a section) are dropped instead of serialized for an
+ * agent, while values under open records and arrays keep their shape.
+ *
+ * @param value - Preset value to project.
+ * @param schema - Schema node describing the value.
+ * @returns The projected value.
+ */
+function projectPresetValue(value: unknown, schema: unknown): unknown {
+  const concrete = concreteSchemaNodes(schema);
+  const shape = mergedSchemaShape(concrete);
+  if (shape !== undefined) {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      return value;
+    }
+    const record = value as Record<string, unknown>;
+    const projected: Record<string, unknown> = {};
+    for (const [key, childSchema] of Object.entries(shape)) {
+      if (Object.hasOwn(record, key)) {
+        projected[key] = projectPresetValue(record[key], childSchema);
+      }
+    }
+    return projected;
+  }
+  const arrayNode = concrete.map(asSchemaNode).find((node) => node?.element !== undefined);
+  if (arrayNode !== undefined && Array.isArray(value)) {
+    return value.map((item) => projectPresetValue(item, arrayNode.element));
+  }
+  const recordNode = concrete.map(asSchemaNode).find((node) => node?.valueType !== undefined);
+  if (
+    recordNode !== undefined &&
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value)
+  ) {
+    const record = value as Record<string, unknown>;
+    const projected: Record<string, unknown> = {};
+    for (const [key, childValue] of Object.entries(record)) {
+      projected[key] = projectPresetValue(childValue, recordNode.valueType);
+    }
+    return projected;
+  }
+  return value;
+}
+
+/**
+ * Projects a resolved preset to the keys `PresetSchema` allows at
+ * every nesting level. Only schema keys may enter a bundle; any other
+ * key (a stray credential-shaped field merged over the preset, a host
+ * path a layer happened to carry) is dropped instead of serialized
  * verbatim for an agent.
  *
  * @param preset - Resolved preset object.
- * @returns The projected preset with only schema sections.
+ * @returns The deeply projected preset with only schema keys.
  */
 function agentFacingPreset(preset: Record<string, unknown>): Record<string, unknown> {
-  const projected: Record<string, unknown> = {};
-  for (const key of Object.keys(PresetSchema.shape)) {
-    if (Object.hasOwn(preset, key)) {
-      projected[key] = preset[key];
+  const projected = projectPresetValue(preset, PresetSchema);
+  return typeof projected === 'object' && projected !== null && !Array.isArray(projected)
+    ? (projected as Record<string, unknown>)
+    : {};
+}
+
+/**
+ * Returns the canonical path of an already-open skill handle, using
+ * `/proc/self/fd` on Linux so the check names the opened object rather
+ * than a path lookup; falls back to `realpath` elsewhere. A deleted
+ * file reads as an empty path and fails containment.
+ *
+ * @param handle - Open handle whose identity is being checked.
+ * @param pathHint - Original path for the fallback lookup.
+ * @returns The canonical path, or an empty string when unknown.
+ */
+async function openedSkillPath(handle: FileHandle, pathHint: string): Promise<string> {
+  try {
+    const linked = await readlink(`/proc/self/fd/${String(handle.fd)}`);
+    return linked.endsWith(' (deleted)') ? '' : linked;
+  } catch {
+    try {
+      return await realpath(pathHint);
+    } catch {
+      return '';
     }
   }
-  return projected;
 }
 
 /**
@@ -259,32 +392,38 @@ export async function readStationSkillText(
     );
   }
   try {
-    // Containment is enforced at open time, not only lexically: a
-    // symlink under the skills folder can point outside it, so the
-    // canonical path must stay inside the canonical root, the open
-    // refuses to follow a final symlink (`O_NOFOLLOW`), and the
-    // opened inode must match the `lstat`. The checks run in order
-    // (`lstat`, then canonical paths, then open) so a replacement
-    // between steps is caught by the next step instead of slipping
-    // between parallel checks.
+    // Containment is enforced at open time: `O_NOFOLLOW` refuses a
+    // final symlink, `O_NONBLOCK` keeps a substituted FIFO from
+    // blocking the open, `fstat` refuses a non-regular object, and
+    // the opened handle's own `/proc/self/fd` path must sit inside the
+    // canonical skills root, so replacing an ancestor directory after
+    // the path check cannot redirect the read outside.
     const stated = await lstat(skillPath);
-    const canonicalRoot = await realpath(skillsRoot);
-    const canonicalFile = await realpath(skillPath);
-    if (canonicalFile !== canonicalRoot && !canonicalFile.startsWith(`${canonicalRoot}${sep}`)) {
-      throw bundleError(
-        'CR-E1104',
-        `Station skill '${skillFile}' for station '${station}' escapes the skills folder.`,
-        'Name skill files inside the skills folder.',
-      );
-    }
     if (stated.isSymbolicLink() || !stated.isFile()) {
       throw bundleError(
         'CR-E1104',
-        `Station skill '${skillFile}' for station '${station}' is not a regular file.`,
+        `Station skill '${skillFile}' for station '${station}' is not a regular file inside the skills folder.`,
         'Replace the skill entry with a regular file inside the skills folder.',
       );
     }
-    const handle = await open(skillPath, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const canonicalRoot = await realpath(skillsRoot);
+    let handle: FileHandle;
+    try {
+      handle = await open(
+        skillPath,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      );
+    } catch (openError) {
+      const code = (openError as NodeJS.ErrnoException).code;
+      if (code === 'ELOOP' || code === 'EISDIR' || code === 'ENOTDIR') {
+        throw bundleError(
+          'CR-E1104',
+          `Station skill '${skillFile}' for station '${station}' is not a regular file inside the skills folder.`,
+          'Replace the skill entry with a regular file inside the skills folder.',
+        );
+      }
+      throw openError;
+    }
     try {
       const opened = await handle.stat();
       if (!opened.isFile() || opened.dev !== stated.dev || opened.ino !== stated.ino) {
@@ -292,6 +431,17 @@ export async function readStationSkillText(
           'CR-E1104',
           `Station skill '${skillFile}' for station '${station}' changed while it was opened.`,
           'Run bundle building again so the skill file is stable.',
+        );
+      }
+      const openedPath = await openedSkillPath(handle, skillPath);
+      if (
+        openedPath === '' ||
+        (openedPath !== canonicalRoot && !openedPath.startsWith(`${canonicalRoot}${sep}`))
+      ) {
+        throw bundleError(
+          'CR-E1104',
+          `Station skill '${skillFile}' for station '${station}' escapes the skills folder.`,
+          'Name skill files inside the skills folder.',
         );
       }
       return await readHandleTextBounded(handle, BUNDLE_MAX_PART_BYTES, skillPath);
@@ -555,9 +705,31 @@ export function buildStationBundleContents(input: BuildStationBundleInput): Stat
   }
   const presetText = stringifyYamlValue(agentFacingPreset(input.preset));
   checkBundlePartSize('preset text', Buffer.byteLength(presetText, 'utf8'));
+  const playbookSection = playbookSectionFor(input.playbookText, input.station);
+  let totalBundleBytes =
+    Buffer.byteLength(input.skillText, 'utf8') +
+    Buffer.byteLength(playbookSection, 'utf8') +
+    Buffer.byteLength(presetText, 'utf8') +
+    (input.transcriptText === undefined ? 0 : Buffer.byteLength(input.transcriptText, 'utf8'));
+  for (const example of examples) {
+    totalBundleBytes += Buffer.byteLength(example.text, 'utf8');
+  }
+  for (const still of stills) {
+    totalBundleBytes +=
+      typeof still.data === 'string'
+        ? Buffer.byteLength(still.data, 'utf8')
+        : still.data.byteLength;
+  }
+  if (totalBundleBytes > BUNDLE_MAX_TOTAL_BYTES) {
+    throw bundleError(
+      'CR-E1104',
+      `The bundle for station '${input.station}' is ${String(totalBundleBytes)} bytes, over the ${String(BUNDLE_MAX_TOTAL_BYTES)} byte aggregate limit.`,
+      'Trim the bundle parts, stills or examples to what this station needs.',
+    );
+  }
   return {
     skillText: input.skillText,
-    playbookText: playbookSectionFor(input.playbookText, input.station),
+    playbookText: playbookSection,
     presetText,
     examples: examples.map((example) => ({ name: example.name, text: example.text })),
     stills,

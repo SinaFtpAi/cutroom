@@ -1,5 +1,5 @@
 import { constants, existsSync, lstatSync, realpathSync } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { open, readlink } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
@@ -246,9 +246,26 @@ async function readScopedEditYaml(editDir: string): Promise<string | undefined> 
     if (!stated.isFile() || stated.size > 5 * 1024 * 1024) {
       return undefined;
     }
-    handle = await open(editFile, constants.O_RDONLY | constants.O_NOFOLLOW);
+    handle = await open(editFile, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const opened = await handle.stat();
     if (!opened.isFile() || opened.dev !== stated.dev || opened.ino !== stated.ino) {
+      return undefined;
+    }
+    // Verify the opened object's own path, not the pathname checked
+    // before the open: replacing an ancestor directory after that
+    // check must not make this guard read content outside the edit.
+    let openedPath = '';
+    try {
+      const linked = await readlink(`/proc/self/fd/${String(handle.fd)}`);
+      openedPath = linked.endsWith(' (deleted)') ? '' : linked;
+    } catch {
+      try {
+        openedPath = realpathSync(editFile);
+      } catch {
+        openedPath = '';
+      }
+    }
+    if (openedPath !== editDir && !openedPath.startsWith(`${editDir}${sep}`)) {
       return undefined;
     }
     const chunks: Buffer[] = [];

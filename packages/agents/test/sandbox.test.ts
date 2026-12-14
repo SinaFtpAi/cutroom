@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { buildAgentJob, createFakeAdapter } from '../src/index.js';
 import type { AgentSandbox, SandboxBundleContents } from '../src/sandbox/index.js';
-import { createSandbox, disposeSandbox } from '../src/sandbox/index.js';
+import { createSandbox, disposeSandbox, scanSandboxFiles } from '../src/sandbox/index.js';
 
 /** The wrong caption wording the `fix-caption` scenario repairs. */
 const OLD_CAPTION_WORDING = 'نسخه‌ی قدیمی';
@@ -409,5 +409,78 @@ describe('agent sandbox (P12.03)', () => {
     const sandbox = await makeSandbox();
     expect(sandbox.copiedFiles).not.toContain('edit/words.json');
     expect(existsSync(join(sandbox.dir, 'edit', 'words.json'))).toBe(false);
+  });
+
+  it('does not copy an arbitrary text file named by an edit reference', async () => {
+    const referencedSource = await mkdtemp(join(tmpdir(), 'cutroom-sandbox-arbitrary-ref-'));
+    sandboxes.push({ dir: referencedSource } as AgentSandbox);
+    try {
+      await writeFile(
+        join(referencedSource, 'edit.yaml'),
+        'version: 1\ntitle: Demo\nscript: notes.yaml\n',
+        'utf8',
+      );
+      await writeFile(join(referencedSource, 'notes.yaml'), '- not the script\n', 'utf8');
+      const sandbox = await createSandbox({
+        sourceEditDir: referencedSource,
+        contents: bundleContents(),
+      });
+      sandboxes.push(sandbox);
+      expect(sandbox.copiedFiles).toEqual(['edit.yaml']);
+      expect(existsSync(join(sandbox.dir, 'notes.yaml'))).toBe(false);
+    } finally {
+      await rm(referencedSource, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a bundle whose parts exceed the aggregate byte cap', async () => {
+    const partText = 'x'.repeat(4 * 1024 * 1024);
+    const examples = Array.from({ length: 17 }, (_item, index) => ({
+      name: `example-${String(index)}.md`,
+      text: partText,
+    }));
+    await expect(
+      createSandbox({
+        sourceEditDir: sourceDir,
+        contents: bundleContents({ examples }),
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E1104' } });
+  });
+
+  it('counts folders, symlinks and special entries against the tree limit', async () => {
+    const tree = await mkdtemp(join(tmpdir(), 'cutroom-sandbox-tree-limit-'));
+    try {
+      await mkdir(join(tree, 'folder-a'));
+      await symlink(join(outsideDir, 'secret.yaml'), join(tree, 'link-a.yaml'));
+      await symlink(join(outsideDir, 'secret.yaml'), join(tree, 'link-b.yaml'));
+      await expect(scanSandboxFiles(tree, { maxFiles: 2 })).rejects.toMatchObject({
+        finding: { code: 'CR-E1104' },
+      });
+    } finally {
+      await rm(tree, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a forged dev:ino record for a folder createSandbox did not create', async () => {
+    const sandbox = await makeSandbox();
+    const forgedDir = await mkdtemp(join(tmpdir(), 'cutroom-sandbox-forged-'));
+    sandboxes.push({ dir: forgedDir } as AgentSandbox);
+    await writeFile(join(forgedDir, 'keep.txt'), 'keep\n', 'utf8');
+    const forgedStat = await lstat(forgedDir);
+    await expect(
+      disposeSandbox({
+        ...sandbox,
+        dir: forgedDir,
+        dirIdentity: `${String(forgedStat.dev)}:${String(forgedStat.ino)}`,
+      }),
+    ).rejects.toBeInstanceOf(CutroomError);
+    expect(existsSync(join(forgedDir, 'keep.txt'))).toBe(true);
+  });
+
+  it('ignores repeated disposal of the same sandbox', async () => {
+    const sandbox = await makeSandbox();
+    await disposeSandbox(sandbox);
+    expect(existsSync(sandbox.dir)).toBe(false);
+    await expect(disposeSandbox(sandbox)).resolves.toBeUndefined();
   });
 });

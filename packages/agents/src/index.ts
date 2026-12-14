@@ -33,7 +33,6 @@ export type {
 export { sandboxPathProblem, validateAgentResult } from './result.js';
 export {
   AGENT_LEASE_RENEW_MS,
-  AGENT_TIMEOUT_GRACE_MS,
   buildAgentJob,
   claimAndRunOneAgentJob,
   runAgentJobs,

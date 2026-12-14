@@ -1,4 +1,17 @@
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  readSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 
 import {
@@ -193,6 +206,137 @@ function containedEditReference(
 }
 
 /**
+ * Reads one edit-owned text file with containment enforced at open
+ * time: `O_NOFOLLOW` refuses a final symlink, `O_NONBLOCK` prevents a
+ * substituted FIFO from blocking the open, `fstat` proves a regular
+ * file matching the `lstat`, and the opened handle's own
+ * `/proc/self/fd` path must sit inside the canonical edit folder, so
+ * an ancestor swap between the path check and the read cannot escape
+ * the edit. Reads stay bounded at 5 MiB.
+ *
+ * @param editDir - Absolute edit folder the file must stay inside.
+ * @param file - Absolute file to read.
+ * @param keyPath - Edit key naming the reference, when it is one.
+ * @param editFile - Absolute `edit.yaml` path for finding locations.
+ * @returns The file text, or the finding that stopped the read.
+ */
+function readContainedEditText(
+  editDir: string,
+  file: string,
+  keyPath: string | undefined,
+  editFile: string,
+): { ok: true; text: string } | { ok: false; findings: Finding[] } {
+  const location = {
+    file: editFile,
+    ...(keyPath === undefined ? {} : { keyPath }),
+  };
+  const refuseEscape = (message: string): { ok: false; findings: Finding[] } => ({
+    ok: false,
+    findings: [
+      finding(INVALID_VALUE_CODE, {
+        message,
+        hint: 'Point the reference at a regular file inside the edit folder.',
+        location,
+        data: { path: file },
+      }),
+    ],
+  });
+  let stated: ReturnType<typeof lstatSync>;
+  try {
+    stated = lstatSync(file);
+  } catch {
+    return readTextFileOrFinding(file);
+  }
+  if (stated.isSymbolicLink() || !stated.isFile()) {
+    return refuseEscape(
+      `The ${keyPath ?? 'edit'} file '${basename(file)}' is not a regular file inside the edit folder.`,
+    );
+  }
+  const canonicalDir = existsSync(editDir) ? realpathSync(editDir) : resolve(editDir);
+  let fd: number | undefined;
+  try {
+    try {
+      fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') {
+        return readTextFileOrFinding(file);
+      }
+      return refuseEscape(
+        `The ${keyPath ?? 'edit'} file '${basename(file)}' is not a regular file inside the edit folder.`,
+      );
+    }
+    const opened = fstatSync(fd);
+    if (!opened.isFile() || opened.dev !== stated.dev || opened.ino !== stated.ino) {
+      return refuseEscape(
+        `The ${keyPath ?? 'edit'} file '${basename(file)}' is not a regular file inside the edit folder or changed while it was opened.`,
+      );
+    }
+    let openedPath = '';
+    try {
+      const linked = readlinkSync(`/proc/self/fd/${String(fd)}`);
+      openedPath = linked.endsWith(' (deleted)') ? '' : linked;
+    } catch {
+      try {
+        openedPath = realpathSync(file);
+      } catch {
+        openedPath = '';
+      }
+    }
+    if (
+      openedPath === '' ||
+      (openedPath !== canonicalDir && !openedPath.startsWith(`${canonicalDir}${sep}`))
+    ) {
+      return refuseEscape(
+        `The ${keyPath ?? 'edit'} file '${basename(file)}' resolves outside the edit folder.`,
+      );
+    }
+    const chunks: Buffer[] = [];
+    const scratch = Buffer.alloc(64 * 1024);
+    let totalBytes = 0;
+    for (;;) {
+      const bytesRead = readSync(fd, scratch, 0, scratch.length, null);
+      if (bytesRead === 0) {
+        break;
+      }
+      totalBytes += bytesRead;
+      if (totalBytes > 5 * 1024 * 1024) {
+        return {
+          ok: false,
+          findings: [
+            finding(INVALID_VALUE_CODE, {
+              message: `The ${keyPath ?? 'edit'} file '${basename(file)}' is larger than the 5 MiB edit text limit.`,
+              hint: 'Shrink the file or split the edit data.',
+              location,
+              data: { path: file },
+            }),
+          ],
+        };
+      }
+      chunks.push(Buffer.from(scratch.subarray(0, bytesRead)));
+    }
+    return { ok: true, text: Buffer.concat(chunks).toString('utf8') };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'unknown filesystem error';
+    return {
+      ok: false,
+      findings: [
+        finding(INVALID_VALUE_CODE, {
+          message: `The ${keyPath ?? 'edit'} file '${basename(file)}' cannot be read: ${reason}.`,
+          hint: 'Point the reference at a readable regular file inside the edit folder.',
+          location,
+          data: { path: file },
+        }),
+      ],
+    };
+  } finally {
+    if (fd !== undefined) {
+      closeSync(fd);
+    }
+  }
+}
+
+/**
  * Result of loading one edit with any external segments file merged in:
  * the compile-ready edit, or every finding that stopped the load.
  */
@@ -223,7 +367,7 @@ export function loadEditWithSegments(
   env: Readonly<Record<string, string | undefined>>,
 ): EditLoad {
   const editDir = dirname(editFile);
-  const readResult = readTextFileOrFinding(editFile);
+  const readResult = readContainedEditText(editDir, editFile, undefined, editFile);
   if (!readResult.ok) {
     return { ok: false, findings: readResult.findings, editFile, editDir };
   }
@@ -236,20 +380,36 @@ export function loadEditWithSegments(
     return { ok: false, findings: toCoreFindings(loaded.findings), editFile, editDir };
   }
   const edit = loaded.data;
+  // Validate every file reference the same way lint and plan will load
+  // it, so an escaping script, choices or segments path fails before
+  // any command follows it.
+  const referenceFindings: Finding[] = [];
+  let segmentsFile: string | undefined;
+  for (const key of ['script', 'choices', 'segments'] as const) {
+    const reference = edit[key];
+    if (typeof reference !== 'string' || reference.trim() === '') {
+      continue;
+    }
+    const contained = containedEditReference(editDir, reference, key, editFile);
+    if (contained.finding !== undefined) {
+      referenceFindings.push(contained.finding);
+    } else if (key === 'segments') {
+      segmentsFile = contained.path;
+    }
+  }
+  if (referenceFindings.length > 0) {
+    return {
+      ok: false,
+      findings: referenceFindings,
+      editFile,
+      editDir,
+      ...(segmentsFile === undefined ? {} : { segmentsFile }),
+    };
+  }
   if (typeof edit.segments !== 'string') {
     return { ok: true, edit, editFile, editDir, locations: loaded.locations };
   }
-  const containedSegments = containedEditReference(editDir, edit.segments, 'segments', editFile);
-  const segmentsFile = containedSegments.path;
-  if (containedSegments.finding !== undefined) {
-    return {
-      ok: false,
-      findings: [containedSegments.finding],
-      editFile,
-      editDir,
-      segmentsFile,
-    };
-  }
+  segmentsFile ??= resolve(editDir, edit.segments);
   if (!existsSync(segmentsFile)) {
     return {
       ok: false,
@@ -266,7 +426,7 @@ export function loadEditWithSegments(
       segmentsFile,
     };
   }
-  const segmentsRead = readTextFileOrFinding(segmentsFile);
+  const segmentsRead = readContainedEditText(editDir, segmentsFile, 'segments', editFile);
   if (!segmentsRead.ok) {
     return { ok: false, findings: segmentsRead.findings, editFile, editDir, segmentsFile };
   }
@@ -385,9 +545,17 @@ function persianTextLocation(
  * @param context - Run context (environment for the loader).
  * @param state - Accumulator to fill.
  */
-function lintScriptFile(scriptFile: string, context: CommandContext, state: LintState): void {
+function lintScriptFile(
+  scriptFile: string,
+  context: CommandContext,
+  state: LintState,
+  containedIn?: { editDir: string; editFile: string },
+): void {
   state.filesChecked.add(scriptFile);
-  const readResult = readTextFileOrFinding(scriptFile);
+  const readResult =
+    containedIn === undefined
+      ? readTextFileOrFinding(scriptFile)
+      : readContainedEditText(containedIn.editDir, scriptFile, 'script', containedIn.editFile);
   if (!readResult.ok) {
     state.findings.push(...readResult.findings);
     return;
@@ -659,7 +827,7 @@ function lintEditFile(editFile: string, context: CommandContext, state: LintStat
         }),
       );
     } else {
-      lintScriptFile(scriptFile, context, state);
+      lintScriptFile(scriptFile, context, state, { editDir, editFile });
     }
   }
   // Authored caption overrides are linted before preset resolution so a
