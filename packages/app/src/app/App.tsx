@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 
-import { ApiError, CLIENT_FAILURE_CODE, createApiClient } from '../api/client.js';
+import { createApiClient } from '../api/client.js';
 import type { ApiClient, InboxItem } from '../api/client.js';
-import { displayFindings } from '../api/findings.js';
 import type { DisplayFinding } from '../api/findings.js';
 import { createConnectionStore } from '../connection/connection.js';
 import type { ConnectionState } from '../connection/connection.js';
+import { EditPage, NewEditPage } from '../edits/Edits.js';
 import { createEventStreamClient } from '../events/stream.js';
 import { languageDirection, resolveLanguage, translate } from '../i18n/messages.js';
-import type { AppLanguage, MessageKey } from '../i18n/messages.js';
+import type { AppLanguage } from '../i18n/messages.js';
+import { InboxList } from '../inbox/Inbox.js';
+import { ProjectPage, ProjectsPage } from '../projects/Projects.js';
+import { UploadPage } from '../upload/Upload.js';
+
+import { FindingList, displayFindingsForError } from './findings-view.js';
 import { parsePathname, resolveRoute } from '../router/router.js';
 import { clearSession, loadSession, saveSession, sessionReducer } from '../session/session.js';
 import type { KeyValueStorage, SessionState } from '../session/session.js';
@@ -38,59 +43,6 @@ export interface AppProps {
 }
 
 /**
- * Shows findings the way a user may see them: code, message and hint,
- * in an alert region. Nothing else about a finding is rendered.
- *
- * @param props - The findings to show.
- * @returns The alert list, or nothing when there are none.
- */
-function FindingList(props: { findings: readonly DisplayFinding[] }) {
-  if (props.findings.length === 0) {
-    return null;
-  }
-  return (
-    <div role="alert" data-testid="findings">
-      {props.findings.map((finding) => (
-        <p key={`${finding.code}-${finding.message}`}>
-          <strong>{finding.code}:</strong> {finding.message} {finding.hint}
-        </p>
-      ))}
-    </div>
-  );
-}
-
-/**
- * The display findings for one caught failure. An {@link ApiError}
- * keeps its findings, re-localised into the current language; any
- * other throwable becomes one localised finding whose message and
- * hint are the distinct catalogue pair the caller names. No failure
- * is swallowed by this helper, and no stack text reaches the screen.
- *
- * @param caught - The caught value.
- * @param language - The language to show.
- * @param messageKey - Fallback message key for a non-API failure.
- * @param hintKey - Fallback hint key for a non-API failure.
- * @returns Display findings for the alert region.
- */
-function displayFindingsForError(
-  caught: unknown,
-  language: AppLanguage,
-  messageKey: MessageKey,
-  hintKey: MessageKey,
-): DisplayFinding[] {
-  if (caught instanceof ApiError) {
-    return displayFindings(caught.findings, language);
-  }
-  return [
-    {
-      code: CLIENT_FAILURE_CODE,
-      message: translate(language, messageKey),
-      hint: translate(language, hintKey),
-    },
-  ];
-}
-
-/**
  * The app shell component.
  *
  * @param props - API client and storage.
@@ -116,6 +68,14 @@ export function App(props: AppProps) {
   // through this ref, so they localise into the language on screen
   // without re-running the event-stream effect on every switch.
   const languageRef = useRef(language);
+
+  // Page links navigate inside the app: push the path and let the
+  // router state follow, so a phone never reloads the bundle to move
+  // between the inbox, projects, edits and upload (task P10.02).
+  const navigate = useCallback((path: string) => {
+    window.history.pushState(null, '', path);
+    setPathname(parsePathname(path));
+  }, []);
 
   const signedIn = session.status === 'signedIn';
   const resolvedRoute = resolveRoute(pathname, signedIn);
@@ -211,6 +171,15 @@ export function App(props: AppProps) {
         );
       });
   }, [api]);
+
+  // Entering the inbox refreshes it, so coming back from an edit or
+  // an upload shows the stations that became ready meanwhile; the
+  // event stream below keeps it fresh while it stays open.
+  useEffect(() => {
+    if (signedIn && resolvedRoute.name === 'inbox') {
+      refreshInbox();
+    }
+  }, [refreshInbox, resolvedRoute.name, signedIn]);
 
   // The event stream runs while signed in; its state is the global
   // connection state, and a station change refreshes the inbox.
@@ -357,9 +326,40 @@ export function App(props: AppProps) {
           {t('language.fa')}
         </button>
         {signedIn ? (
-          <button type="button" onClick={onSignOut} disabled={signingOut}>
-            {t('auth.signOut')}
-          </button>
+          <>
+            <nav data-testid="app-nav">
+              <a
+                href="/"
+                onClick={(event) => {
+                  event.preventDefault();
+                  navigate('/');
+                }}
+              >
+                {t('nav.inbox')}
+              </a>{' '}
+              <a
+                href="/projects"
+                onClick={(event) => {
+                  event.preventDefault();
+                  navigate('/projects');
+                }}
+              >
+                {t('nav.projects')}
+              </a>{' '}
+              <a
+                href="/edits/new"
+                onClick={(event) => {
+                  event.preventDefault();
+                  navigate('/edits/new');
+                }}
+              >
+                {t('nav.newEdit')}
+              </a>
+            </nav>
+            <button type="button" onClick={onSignOut} disabled={signingOut}>
+              {t('auth.signOut')}
+            </button>
+          </>
         ) : null}
       </header>
       <main>
@@ -415,6 +415,32 @@ export function App(props: AppProps) {
               {session.status === 'signingIn' ? t('common.loading') : t('auth.submit')}
             </button>
           </form>
+        ) : resolvedRoute.name === 'projects' ? (
+          <ProjectsPage api={api} language={language} navigate={navigate} />
+        ) : resolvedRoute.name === 'project' ? (
+          <ProjectPage
+            api={api}
+            language={language}
+            projectId={resolvedRoute.projectId}
+            navigate={navigate}
+          />
+        ) : resolvedRoute.name === 'newEdit' ? (
+          <NewEditPage api={api} language={language} navigate={navigate} />
+        ) : resolvedRoute.name === 'edit' ? (
+          <EditPage
+            api={api}
+            language={language}
+            editId={resolvedRoute.editId}
+            navigate={navigate}
+          />
+        ) : resolvedRoute.name === 'upload' ? (
+          <UploadPage
+            api={api}
+            language={language}
+            editId={resolvedRoute.editId}
+            storage={storage}
+            navigate={navigate}
+          />
         ) : (
           <section>
             <h1>{t('inbox.title')}</h1>
@@ -438,11 +464,12 @@ export function App(props: AppProps) {
                 <p>{t('inbox.emptyBody')}</p>
               </div>
             ) : (
-              <ul>
-                {inboxItems.map((item) => (
-                  <li key={item.id}>{item.title}</li>
-                ))}
-              </ul>
+              <InboxList
+                items={inboxItems}
+                language={language}
+                nowMs={Date.now()}
+                navigate={navigate}
+              />
             )}
           </section>
         )}

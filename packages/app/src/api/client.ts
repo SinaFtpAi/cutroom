@@ -1,3 +1,5 @@
+import { STATION_NAMES, STATION_STATES } from '@cutroom/schema';
+import type { ProjectPriority, ProjectRole, StationName, StationState } from '@cutroom/schema';
 import { z } from 'zod';
 
 import { isAppLanguage, translate } from '../i18n/messages.js';
@@ -131,25 +133,360 @@ const SessionUserResultSchema = z.strictObject({
 });
 
 /**
- * One inbox row: an edit waiting for this user.
+ * One inbox row: a station waiting for this user (task P10.02). The
+ * ordering fields follow `plan/factory.md` section 4a: the server
+ * sends the project priority, the edit deadline, when the station
+ * started waiting, and an estimate of the review time from past
+ * holds. An older server that sends only `id` and `title` still
+ * parses: the missing fields become null (priority `normal`), so the
+ * row stays visible instead of failing the whole inbox.
  */
 export interface InboxItem {
   id: string;
   title: string;
+  editId: string;
+  projectId: string | null;
+  projectName: string | null;
+  stationId: string;
+  stationName: StationName | null;
+  priority: ProjectPriority;
+  /** ISO 8601 deadline of the edit, or null when it has none. */
+  deadline: string | null;
+  /** ISO 8601 time the station began waiting, or null. */
+  waitingSince: string | null;
+  /** Estimated review seconds from past holds, or null. */
+  reviewEstimateSeconds: number | null;
 }
 
 /**
- * Schema for one inbox row.
+ * Schema for one raw inbox row, before defaults fill the fields an
+ * older server does not send.
  */
 const InboxItemSchema = z.strictObject({
   id: z.string().min(1),
   title: z.string().min(1),
+  editId: z.string().min(1).optional(),
+  projectId: z.string().min(1).nullable().optional(),
+  projectName: z.string().min(1).nullable().optional(),
+  stationId: z.string().min(1).optional(),
+  stationName: z.enum(STATION_NAMES).optional(),
+  priority: z.enum(['urgent', 'high', 'normal', 'low']).optional(),
+  // Deadlines are checked as ISO 8601 here, at the boundary: a value
+  // that does not parse becomes a malformed-reply ApiError instead
+  // of reaching `formatDate` in the pages, where it would throw.
+  deadline: z.iso.datetime({ offset: true }).nullable().optional(),
+  waitingSince: z.iso.datetime({ offset: true }).nullable().optional(),
+  reviewEstimateSeconds: z.number().nonnegative().nullable().optional(),
 });
+
+/** Inferred raw inbox row. */
+type RawInboxItem = z.infer<typeof InboxItemSchema>;
+
+/**
+ * Fills the defaults of one raw inbox row.
+ *
+ * @param raw - The row as the server sent it.
+ * @returns The row the pages render.
+ */
+function toInboxItem(raw: RawInboxItem): InboxItem {
+  return {
+    id: raw.id,
+    title: raw.title,
+    editId: raw.editId ?? raw.id,
+    projectId: raw.projectId ?? null,
+    projectName: raw.projectName ?? null,
+    stationId: raw.stationId ?? raw.id,
+    stationName: raw.stationName ?? null,
+    priority: raw.priority ?? 'normal',
+    deadline: raw.deadline ?? null,
+    waitingSince: raw.waitingSince ?? null,
+    reviewEstimateSeconds: raw.reviewEstimateSeconds ?? null,
+  };
+}
 
 /**
  * Schema for the inbox result.
  */
 const InboxResultSchema = z.strictObject({ items: z.array(InboxItemSchema) });
+
+/**
+ * One project as the list and the detail page show it (task P10.02):
+ * its priority, the signed-in user's role in it, and how many members
+ * it has. The role defaults to `viewer`, the least power, when a
+ * server does not send it, so edit controls stay hidden.
+ */
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  priority: ProjectPriority;
+  role: ProjectRole;
+  memberCount: number;
+}
+
+/**
+ * Schema for one raw project summary.
+ */
+const ProjectSummarySchema = z.strictObject({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  priority: z.enum(['urgent', 'high', 'normal', 'low']),
+  role: z.enum(['owner', 'approver', 'operator', 'viewer']).optional(),
+  memberCount: z.number().int().nonnegative().optional(),
+});
+
+/** Inferred raw project summary. */
+type RawProjectSummary = z.infer<typeof ProjectSummarySchema>;
+
+/**
+ * Fills the defaults of one raw project summary.
+ *
+ * @param raw - The summary as the server sent it.
+ * @returns The summary the pages render.
+ */
+function toProjectSummary(raw: RawProjectSummary): ProjectSummary {
+  return {
+    id: raw.id,
+    name: raw.name,
+    priority: raw.priority,
+    role: raw.role ?? 'viewer',
+    memberCount: raw.memberCount ?? 0,
+  };
+}
+
+/**
+ * One member of a project, with their role in it.
+ */
+export interface ProjectMember {
+  userId: string;
+  name: string;
+  role: ProjectRole;
+}
+
+/**
+ * Schema for one project member.
+ */
+const ProjectMemberSchema = z.strictObject({
+  userId: z.string().min(1),
+  name: z.string().min(1),
+  role: z.enum(['owner', 'approver', 'operator', 'viewer']),
+});
+
+/**
+ * The state of one edit (`edits.state` in `plan/architecture.md`
+ * section 11).
+ */
+export type EditState = 'intake' | 'in-line' | 'done' | 'archived';
+
+/**
+ * One edit in a project, with its deadline.
+ */
+export interface EditSummary {
+  id: string;
+  projectId: string;
+  formatId: string;
+  title: string;
+  /** ISO 8601 deadline, or null when the edit has none. */
+  deadline: string | null;
+  state: EditState;
+}
+
+/**
+ * Schema for one raw edit summary.
+ */
+const EditSummarySchema = z.strictObject({
+  id: z.string().min(1),
+  projectId: z.string().min(1),
+  formatId: z.string().min(1),
+  title: z.string().min(1),
+  // Same boundary rule as the inbox deadline: only readable ISO 8601
+  // reaches the pages that format it.
+  deadline: z.iso.datetime({ offset: true }).nullable().optional(),
+  state: z.enum(['intake', 'in-line', 'done', 'archived']),
+});
+
+/** Inferred raw edit summary. */
+type RawEditSummary = z.infer<typeof EditSummarySchema>;
+
+/**
+ * Fills the defaults of one raw edit summary.
+ *
+ * @param raw - The summary as the server sent it.
+ * @returns The summary the pages render.
+ */
+function toEditSummary(raw: RawEditSummary): EditSummary {
+  return {
+    id: raw.id,
+    projectId: raw.projectId,
+    formatId: raw.formatId,
+    title: raw.title,
+    deadline: raw.deadline ?? null,
+    state: raw.state,
+  };
+}
+
+/**
+ * One project in full: its summary, its members and its edits.
+ */
+export interface ProjectDetail extends ProjectSummary {
+  members: ProjectMember[];
+  edits: EditSummary[];
+}
+
+/**
+ * Schema for the project detail result.
+ */
+const ProjectDetailSchema = ProjectSummarySchema.extend({
+  members: z.array(ProjectMemberSchema),
+  edits: z.array(EditSummarySchema),
+});
+
+/**
+ * What a person writes to create a project.
+ */
+export interface CreateProjectInput {
+  name: string;
+  priority: ProjectPriority;
+}
+
+/**
+ * What an owner writes to change a project. An absent field keeps
+ * its current value on the server.
+ */
+export interface UpdateProjectInput {
+  name?: string | undefined;
+  priority?: ProjectPriority | undefined;
+}
+
+/**
+ * What an owner writes to add a member to a project.
+ */
+export interface AddProjectMemberInput {
+  userId: string;
+  role: ProjectRole;
+}
+
+/**
+ * The kind of a format (`formats.kind`): reel, story or YouTube.
+ */
+export type FormatKind = 'reel' | 'story' | 'youtube';
+
+/**
+ * One format a new edit can start from (task P10.02).
+ */
+export interface FormatSummary {
+  id: string;
+  kind: FormatKind;
+  creatorSlug: string | null;
+  displayName: string | null;
+}
+
+/**
+ * Schema for one raw format summary.
+ */
+const FormatSummarySchema = z.strictObject({
+  id: z.string().min(1),
+  kind: z.enum(['reel', 'story', 'youtube']),
+  creatorSlug: z.string().min(1).nullable().optional(),
+  displayName: z.string().min(1).nullable().optional(),
+});
+
+/** Inferred raw format summary. */
+type RawFormatSummary = z.infer<typeof FormatSummarySchema>;
+
+/**
+ * Fills the defaults of one raw format summary.
+ *
+ * @param raw - The summary as the server sent it.
+ * @returns The summary the pages render.
+ */
+function toFormatSummary(raw: RawFormatSummary): FormatSummary {
+  return {
+    id: raw.id,
+    kind: raw.kind,
+    creatorSlug: raw.creatorSlug ?? null,
+    displayName: raw.displayName ?? null,
+  };
+}
+
+/**
+ * What a person writes to create an edit from a format.
+ */
+export interface CreateEditInput {
+  projectId: string;
+  formatId: string;
+  title: string;
+  /** ISO 8601 deadline, absent for no deadline. */
+  deadline?: string | undefined;
+}
+
+/**
+ * One station of an edit, for the station strip on the edit page:
+ * its line order, its state, and, while it waits in a queue, the
+ * queue position and ETA the scheduler computed.
+ */
+export interface StationSummary {
+  id: string;
+  name: StationName;
+  ordinal: number;
+  state: StationState;
+  assigneeId: string | null;
+  /** Position in the pool queue (1 is next), or null when not queued. */
+  queuePosition: number | null;
+  /** Estimated seconds until the draft runs, or null. */
+  etaSeconds: number | null;
+}
+
+/**
+ * Schema for one raw station summary.
+ */
+const StationSummarySchema = z.strictObject({
+  id: z.string().min(1),
+  name: z.enum(STATION_NAMES),
+  ordinal: z.number().int().nonnegative(),
+  state: z.enum(STATION_STATES),
+  assigneeId: z.string().min(1).nullable().optional(),
+  queuePosition: z.number().int().positive().nullable().optional(),
+  etaSeconds: z.number().nonnegative().nullable().optional(),
+});
+
+/** Inferred raw station summary. */
+type RawStationSummary = z.infer<typeof StationSummarySchema>;
+
+/**
+ * Fills the defaults of one raw station summary.
+ *
+ * @param raw - The summary as the server sent it.
+ * @returns The summary the pages render.
+ */
+function toStationSummary(raw: RawStationSummary): StationSummary {
+  return {
+    id: raw.id,
+    name: raw.name,
+    ordinal: raw.ordinal,
+    state: raw.state,
+    assigneeId: raw.assigneeId ?? null,
+    queuePosition: raw.queuePosition ?? null,
+    etaSeconds: raw.etaSeconds ?? null,
+  };
+}
+
+/**
+ * What the app sends after a tus upload completes, to attach the
+ * finished upload to its edit (the server then queues intake).
+ */
+export interface RegisterUploadInput {
+  editId: string;
+  tusUrl: string;
+}
+
+/**
+ * One finished upload registration (`uploads` row).
+ */
+export interface RegisteredUpload {
+  id: string;
+  state: string;
+  mediaSha256: string | null;
+}
 
 /**
  * The instance configuration P10.01 reads: its name, its default
@@ -199,6 +536,16 @@ export interface ApiClient {
   inbox(): Promise<InboxItem[]>;
   health(): Promise<boolean>;
   instance(): Promise<InstanceConfig>;
+  projects(): Promise<ProjectSummary[]>;
+  project(projectId: string): Promise<ProjectDetail>;
+  createProject(input: CreateProjectInput): Promise<ProjectSummary>;
+  updateProject(projectId: string, input: UpdateProjectInput): Promise<ProjectSummary>;
+  addProjectMember(projectId: string, input: AddProjectMemberInput): Promise<ProjectMember>;
+  formats(): Promise<FormatSummary[]>;
+  createEdit(input: CreateEditInput): Promise<EditSummary>;
+  edit(editId: string): Promise<EditSummary>;
+  editStations(editId: string): Promise<StationSummary[]>;
+  registerUpload(input: RegisterUploadInput): Promise<RegisteredUpload>;
 }
 
 /**
@@ -309,7 +656,106 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     },
     async inbox() {
       const result = await call('/api/me/inbox', InboxResultSchema);
-      return result.items;
+      return result.items.map(toInboxItem);
+    },
+    async projects() {
+      const result = await call(
+        '/api/projects',
+        z.strictObject({ projects: z.array(ProjectSummarySchema) }),
+      );
+      return result.projects.map(toProjectSummary);
+    },
+    async project(projectId) {
+      const result = await call(
+        `/api/projects/${encodeURIComponent(projectId)}`,
+        z.strictObject({ project: ProjectDetailSchema }),
+      );
+      const { members, edits, ...summary } = result.project;
+      return {
+        ...toProjectSummary(summary),
+        members,
+        edits: edits.map(toEditSummary),
+      };
+    },
+    async createProject(input) {
+      const result = await call(
+        '/api/projects',
+        z.strictObject({ project: ProjectSummarySchema }),
+        { method: 'POST', body: input },
+      );
+      return toProjectSummary(result.project);
+    },
+    async updateProject(projectId, input) {
+      const body: { name?: string; priority?: ProjectPriority } = {
+        ...(input.name === undefined ? {} : { name: input.name }),
+        ...(input.priority === undefined ? {} : { priority: input.priority }),
+      };
+      const result = await call(
+        `/api/projects/${encodeURIComponent(projectId)}`,
+        z.strictObject({ project: ProjectSummarySchema }),
+        { method: 'PATCH', body },
+      );
+      return toProjectSummary(result.project);
+    },
+    async addProjectMember(projectId, input) {
+      const result = await call(
+        `/api/projects/${encodeURIComponent(projectId)}/members`,
+        z.strictObject({ member: ProjectMemberSchema }),
+        { method: 'POST', body: input },
+      );
+      return result.member;
+    },
+    async formats() {
+      const result = await call(
+        '/api/formats',
+        z.strictObject({ formats: z.array(FormatSummarySchema) }),
+      );
+      return result.formats.map(toFormatSummary);
+    },
+    async createEdit(input) {
+      const body = {
+        projectId: input.projectId,
+        formatId: input.formatId,
+        title: input.title,
+        ...(input.deadline === undefined ? {} : { deadline: input.deadline }),
+      };
+      const result = await call('/api/edits', z.strictObject({ edit: EditSummarySchema }), {
+        method: 'POST',
+        body,
+      });
+      return toEditSummary(result.edit);
+    },
+    async edit(editId) {
+      const result = await call(
+        `/api/edits/${encodeURIComponent(editId)}`,
+        z.strictObject({ edit: EditSummarySchema }),
+      );
+      return toEditSummary(result.edit);
+    },
+    async editStations(editId) {
+      const result = await call(
+        `/api/edits/${encodeURIComponent(editId)}/stations`,
+        z.strictObject({ stations: z.array(StationSummarySchema) }),
+      );
+      return result.stations.map(toStationSummary);
+    },
+    async registerUpload(input) {
+      const result = await call(
+        '/api/uploads',
+        z.strictObject({
+          upload: z.strictObject({
+            id: z.string().min(1),
+            state: z.string().min(1),
+            mediaSha256: z.string().min(1).nullable().optional(),
+          }),
+        }),
+        { method: 'POST', body: input },
+      );
+      return {
+        id: result.upload.id,
+        state: result.upload.state,
+        mediaSha256: result.upload.mediaSha256 ?? null,
+      };
     },
     async health() {
       await call('/api/health', healthResultSchema);
