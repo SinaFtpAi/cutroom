@@ -33,6 +33,24 @@ function envelope(result: unknown): string {
 }
 
 /**
+ * One refusal envelope as the server returns it.
+ *
+ * @param findings - The findings explaining the refusal.
+ * @returns The JSON text.
+ */
+function refusedEnvelope(
+  findings: { code: string; severity: string; message: string; hint: string }[],
+): string {
+  return JSON.stringify({
+    ok: false,
+    command: 'test',
+    version: '0.1.0',
+    durationMs: 1,
+    findings,
+  });
+}
+
+/**
  * The shared fake backend one journey runs against.
  */
 interface FakeBackend {
@@ -46,6 +64,10 @@ interface FakeBackend {
   }[];
   notes: Record<string, unknown>[];
   directChanges: { stationId: string; body: unknown }[];
+  /** When set, the next direct-change reply waits for this promise. */
+  directChangeGate?: Promise<void> | undefined;
+  /** When true, the next direct-change reply refuses the change. */
+  refuseNextDirectChange: boolean;
   /** Every broadcast payload in order; the page drains its own cursor. */
   events: string[];
   waiters: (() => void)[];
@@ -72,6 +94,7 @@ function makeBackend(stationName: string): FakeBackend {
     ],
     notes: [],
     directChanges: [],
+    refuseNextDirectChange: false,
     events: [],
     waiters: [],
     eventSeq: 0,
@@ -177,12 +200,33 @@ async function installFakeApi(page: Page, backend: FakeBackend): Promise<void> {
     const stationId = route.request().url().split('/').at(-2) ?? 'station-rough-cut';
     const body = route.request().postDataJSON() as { kind: string; frames?: number };
     backend.directChanges.push({ stationId, body });
-    // A one frame cut nudge re-renders the two frames around the
-    // boundary, exactly the range the server reports to the station.
+    // A journey may hold the reply to inspect the optimistic state
+    // before the server answers.
+    const gate = backend.directChangeGate;
+    backend.directChangeGate = undefined;
+    if (gate !== undefined) {
+      await gate;
+    }
+    if (backend.refuseNextDirectChange) {
+      backend.refuseNextDirectChange = false;
+      await route.fulfill({
+        contentType: 'application/json',
+        body: refusedEnvelope([
+          {
+            code: 'CR-E9701',
+            severity: 'error',
+            message: 'The server refused the change.',
+            hint: 'Try again.',
+          },
+        ]),
+      });
+      return;
+    }
+    // A one frame cut nudge moves the boundary from 240 to 241 and
+    // re-renders the frames on both sides: the end-exclusive range
+    // [239, 242) the server reports to the station.
     const changedRanges =
-      body.kind === 'cut-nudge'
-        ? [{ start: 240, end: 240 + Math.max(1, Math.abs(body.frames ?? 1)) }]
-        : [{ start: 96, end: 192 }];
+      body.kind === 'cut-nudge' ? [{ start: 239, end: 242 }] : [{ start: 96, end: 192 }];
     await route.fulfill({
       contentType: 'application/json',
       body: envelope({ changedRanges, versionId: 'v2' }),
@@ -263,6 +307,37 @@ test('requesting a change on a cue range shows the revised draft with the range 
   await expect(page.getByTestId('cue-item-cue-lower')).toHaveAttribute('data-changed', 'false');
   await expect(page.getByTestId('changed-range')).toContainText('Frames 96 to 192');
   await expect(page.getByTestId('station-work')).toHaveAttribute('data-changed-range-count', '1');
+});
+
+test('toggling a cue sends the frozen cue-toggle change and restores it on a refusal', async ({
+  page,
+}) => {
+  const backend = makeBackend('graphics-sound');
+  await installFakeApi(page, backend);
+  await openHarness(page, 'graphics-sound');
+  const cue = page.getByTestId('cue-item-cue-title');
+  await expect(cue).toHaveAttribute('data-enabled', 'true');
+
+  // Hold the reply so the optimistic hide is observable, and refuse
+  // the change: the cue must come back and the finding must show.
+  const gate = { release: (): void => undefined };
+  backend.directChangeGate = new Promise<void>((resolve) => {
+    gate.release = resolve;
+  });
+  backend.refuseNextDirectChange = true;
+  await page.getByTestId('cue-toggle-cue-title').click();
+  await expect.poll(() => backend.directChanges.length).toBe(1);
+  expect(backend.directChanges[0]).toMatchObject({
+    stationId: 'station-graphics-sound',
+    body: { kind: 'cue-toggle', cue: 'cue-title', enabled: false },
+  });
+  await expect(cue).toHaveAttribute('data-enabled', 'false');
+  await expect(page.getByTestId('cue-toggle-cue-title')).toHaveAttribute('aria-pressed', 'false');
+
+  gate.release();
+  await expect(cue).toHaveAttribute('data-enabled', 'true');
+  await expect(page.getByTestId('cue-toggle-cue-title')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('gs-toggle-error')).toContainText('CR-E9701');
 });
 
 test('nudging a cut moves the boundary and sends the frozen cut-nudge change', async ({ page }) => {

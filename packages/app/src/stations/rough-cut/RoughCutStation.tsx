@@ -212,10 +212,10 @@ export function RoughCutStation(props: RoughCutStationProps) {
    * @returns True when a changed range covers the cut.
    */
   function cutChanged(frame: number): boolean {
-    // A cut at either edge of a changed range is the moved
-    // boundary: the server reports the frames it re-rendered, and
-    // the new cut frame sits at that range's end.
-    return changedRanges.some((range) => frame >= range.start && frame <= range.end);
+    // Ranges are end-exclusive (FrameRange in core `time.ts`): the
+    // frames they name run from start up to the frame before end, so
+    // a cut exactly at the end is outside the re-rendered range.
+    return changedRanges.some((range) => frame >= range.start && frame < range.end);
   }
 
   return (

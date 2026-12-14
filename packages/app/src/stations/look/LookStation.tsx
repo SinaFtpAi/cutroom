@@ -183,32 +183,30 @@ export function LookStation(props: LookStationProps) {
           <p>{t('look.noStills')}</p>
         ) : (
           <ol>
-            {stills.map((still) => (
-              <li key={still.id}>
-                <button
-                  type="button"
-                  data-testid={`look-still-${still.id}`}
-                  data-frame={still.frame}
-                  aria-pressed={still.id === selectedStill?.id}
-                  onClick={() => {
-                    onSelectStill(still);
-                  }}
-                >
-                  {stillImageSrc(still, gradeView) === undefined ? (
+            {stills.map((still) => {
+              const imageSrc = stillImageSrc(still, gradeView);
+              return (
+                <li key={still.id}>
+                  <button
+                    type="button"
+                    data-testid={`look-still-${still.id}`}
+                    data-frame={still.frame}
+                    aria-pressed={still.id === selectedStill?.id}
+                    onClick={() => {
+                      onSelectStill(still);
+                    }}
+                  >
+                    {/* Derived stills carry no image; the one label below
+                        names the still for both the image and text paths. */}
+                    {imageSrc === undefined ? null : <img src={imageSrc} alt="" />}
                     <span>
                       {still.label ??
                         t('look.stillFrame', { frame: formatNumber(still.frame, language) })}
                     </span>
-                  ) : (
-                    <img src={stillImageSrc(still, gradeView)} alt="" />
-                  )}
-                  <span>
-                    {still.label ??
-                      t('look.stillFrame', { frame: formatNumber(still.frame, language) })}
-                  </span>
-                </button>
-              </li>
-            ))}
+                  </button>
+                </li>
+              );
+            })}
           </ol>
         )}
       </section>

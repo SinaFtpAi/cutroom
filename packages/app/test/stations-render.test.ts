@@ -35,6 +35,24 @@ const CUES = [
   { id: 'cue-lower', label: 'Name lower', startFrame: 240, endFrame: 300, enabled: false },
 ];
 
+/**
+ * The markup inside one look still tile button.
+ *
+ * @param html - The rendered station markup.
+ * @param stillId - The still whose tile to read.
+ * @returns The button's inner markup, or an empty string when absent.
+ */
+function stillTileMarkup(html: string, stillId: string): string {
+  const marker = `data-testid="look-still-${stillId}"`;
+  const markerStart = html.indexOf(marker);
+  if (markerStart === -1) {
+    return '';
+  }
+  const contentStart = html.indexOf('>', markerStart);
+  const contentEnd = html.indexOf('</button>', contentStart);
+  return contentStart === -1 || contentEnd === -1 ? '' : html.slice(contentStart + 1, contentEnd);
+}
+
 describe('station module barrels', () => {
   it('export the components and the pure helpers', () => {
     expect(roughCutModule.RoughCutStation).toBe(RoughCutStation);
@@ -89,6 +107,23 @@ describe('RoughCutStation render', () => {
       }),
     );
     expect(html).toContain('data-changed="true"');
+  });
+
+  it('does not mark a cut at the exclusive end of a changed range', () => {
+    const html = renderToStaticMarkup(
+      createElement(RoughCutStation, {
+        language: 'en',
+        rate: RATE_30,
+        totalFrames: TOTAL,
+        segments: SEGMENTS,
+        shots: SHOTS,
+        changedRanges: [{ start: 200, end: 240 }],
+      }),
+    );
+    // The cut sits at frame 240, the range ends there; the range's
+    // last covered frame is 239, so the cut is outside it.
+    expect(html).toContain('data-testid="rough-cut-row-shot-close" data-changed="false"');
+    expect(html).not.toContain('data-changed="true"');
   });
 
   it('renders labels in Persian', () => {
@@ -147,6 +182,10 @@ describe('LookStation render', () => {
     );
     expect(html).toContain('data-testid="look-still-still-shot-wide"');
     expect(html).toContain('data-testid="look-still-still-shot-close"');
+    // A derived still has no image, and its tile still shows its one
+    // label only once.
+    expect(stillTileMarkup(html, 'still-shot-wide')).toBe('<span>Frame 0</span>');
+    expect(stillTileMarkup(html, 'still-shot-close')).toBe('<span>Frame 240</span>');
   });
 
   it('renders labels in Persian', () => {
