@@ -459,7 +459,7 @@ export function createRealDoctorProbes(options: {
       // The GPU lock directory follows the same CUTROOM_GPU_LOCK_PATH
       // config as the locks themselves (task P14.08), so doctor probes
       // the folder the runs will actually contend on.
-      const gpuDirectory = dirname(resolveGpuLockPath(options.env ?? process.env));
+      const gpuDirectory = dirname(resolveGpuLockPath(env));
       const heavyWritable = await probeLockDirWritable(heavyDirectory);
       const gpuWritable = await probeLockDirWritable(gpuDirectory);
       return heavyWritable && gpuWritable;

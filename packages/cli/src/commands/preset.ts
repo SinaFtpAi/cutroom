@@ -297,10 +297,10 @@ export function findWorkspace(
  * Parses a preset name `<creator>/<kind>`: exactly two non-empty segments,
  * neither a dot segment (so a name can never escape the presets folder).
  * The kind segment is not restricted to `reel`/`story` here: a name like
- * `sina/nope` is well-shaped but matches no preset file, which is a
+ * `demo/nope` is well-shaped but matches no preset file, which is a
  * not-found finding (`CR-E1202`), not a usage error.
  *
- * @param presetName - Name as given, for example `sina/reel`.
+ * @param presetName - Name as given, for example `demo/reel`.
  * @returns The creator and kind, or undefined when the shape is wrong.
  */
 export function parsePresetName(presetName: string): { creator: string; kind: string } | undefined {
@@ -323,7 +323,7 @@ export function parsePresetName(presetName: string): { creator: string; kind: st
  * "did you mean" suggestions when a name matches nothing.
  *
  * @param workspace - Loaded workspace, when one was found.
- * @returns Sorted preset names such as `base/reel` and `sina/reel`.
+ * @returns Sorted preset names such as `base/reel` and `demo/reel`.
  */
 function availablePresetNames(workspace: LoadedWorkspace | undefined): string[] {
   const names = new Set<string>(['base/reel', 'base/story']);
@@ -383,7 +383,7 @@ function collectPresetLayers(
         findings: [
           finding(INVALID_EXTENDS_CODE, {
             message: `Preset name '${currentName}' is not a <creator>/<kind> name.`,
-            hint: 'Name presets as <creator>/<kind>, for example sina/reel or base/reel.',
+            hint: 'Name presets as <creator>/<kind>, for example demo/reel or base/reel.',
             data: { preset: currentName },
           }),
         ],
@@ -482,7 +482,7 @@ function collectPresetLayers(
  * are shared by those three commands; splitting them would let the paths
  * drift apart.
  *
- * @param presetName - Preset name such as `sina/reel` or `base/reel`.
+ * @param presetName - Preset name such as `demo/reel` or `base/reel`.
  * @param options - Workspace search folders, checkout root and overrides.
  * @returns The resolved preset, or every finding that stopped resolution.
  */
@@ -497,7 +497,7 @@ export function resolveNamedPreset(
       findings: [
         finding(USAGE_FINDING_CODE, {
           message: `Preset name '${presetName}' must look like <creator>/<kind>.`,
-          hint: 'Use a name such as sina/reel, siavash/story or base/reel.',
+          hint: 'Use a name such as demo/reel, demo/story or base/reel.',
           data: { preset: presetName },
         }),
       ],

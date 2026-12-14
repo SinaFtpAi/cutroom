@@ -525,7 +525,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   const presetCmd = new Command('preset').description('Preset helpers');
   const explainCmd = new Command('explain')
     .description('Show each effective preset key and its origin layer')
-    .argument('<creator>/<kind>', 'Preset name, for example sina/reel')
+    .argument('<creator>/<kind>', 'Preset name, for example demo/reel')
     .option('--key <keyPath>', 'Show only this key path');
   addGlobalOptions(explainCmd);
   explainCmd.action((presetArg: unknown, _options: unknown, command: Command) => {
@@ -611,7 +611,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   const newCmd = new Command('new')
     .description('Start a new reel or story edit')
     .argument('<kind>', 'Edit kind: reel or story')
-    .argument('<creator>', 'Creator id, such as sina')
+    .argument('<creator>', 'Creator id, such as demo')
     .argument('<slug>', 'Folder slug, such as first-story');
   addGlobalOptions(newCmd);
   newCmd.action(

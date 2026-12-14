@@ -8,6 +8,7 @@ import {
   finding,
   lintPresetEngines,
   loadBenchReportFromDir,
+  resolveFontsDir,
   textBanDashes,
 } from '@cutroom/core';
 import type { Finding, Location } from '@cutroom/core';
@@ -633,8 +634,10 @@ function lintEditFile(editFile: string, context: CommandContext, state: LintStat
   const workspaceLoad = findWorkspace(editDir, explicitDir, context.env);
   // A libass preset burns with the install fonts; an unfetched
   // assets/fonts must refuse here instead of passing blindly into a
-  // silent system-font fallback (finding 7, round 2).
-  const fontsDir = join(context.repoRoot, 'assets', 'fonts');
+  // silent system-font fallback (finding 7, round 2). The folder is
+  // configuration (task P14.08): CUTROOM_FONTS_DIR wins over the
+  // install checkout's assets/fonts.
+  const fontsDir = resolveFontsDir(context.repoRoot, context.env);
   if (resolution.resolved.value.captions?.engine === 'libass') {
     const fontsFinding = installFontsFinding(fontsDir);
     if (fontsFinding !== undefined) {
@@ -645,9 +648,8 @@ function lintEditFile(editFile: string, context: CommandContext, state: LintStat
   try {
     compile(edit, resolution.resolved, {
       editDir,
-      // The install fonts folder (task P3.08 review, finding 4): a
-      // libass preset needs it to compile at all, and lint runs from
-      // the install checkout, so the folder is repoRoot/assets/fonts.
+      // The configured install fonts folder (task P3.08 review,
+      // finding 4): a libass preset needs it to compile at all.
       fontsDir,
       ...(workspaceLoad.ok ? { workspace: { paths: workspaceLoad.workspace.data.paths } } : {}),
     });

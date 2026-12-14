@@ -208,7 +208,7 @@ describe('cutroom lint: valid workspaces', () => {
           'version: 1',
           'extends: base/story',
           'creator:',
-          '  id: demo',
+          '  id: sina',
           'captions:',
           '  engine: libass',
           '  style: band',
@@ -222,7 +222,7 @@ describe('cutroom lint: valid workspaces', () => {
         editYaml: [
           'version: 1',
           'kind: story',
-          'preset: demo/reel',
+          'preset: sina/reel',
           'title: Libass story lint with configured fonts',
           'sources:',
           '  - id: A',

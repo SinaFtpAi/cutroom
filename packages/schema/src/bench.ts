@@ -41,6 +41,28 @@ export const BenchFixtureSchema = z
     path: PathSchema.describe(
       'Media path under the fixtures root for a manifest fixture, resolved by cutroom bench.',
     ).optional(),
+    manifest_file: z
+      .string()
+      .trim()
+      .min(1)
+      .regex(/^[^/\\]+$/, 'A manifest media file name, not a path.')
+      .describe(
+        'Media file name recorded in the manifest fixture named by manifest_fixture, such as ' +
+          'source.mov. Task P14.08: the shipped bench list names files this way so the ' +
+          'private fixture paths behind the manifest stay out of the public repo; the full ' +
+          'path is looked up in fixtures.manifest.yaml. Use instead of path.',
+      )
+      .optional(),
+    manifest_transcript_file: z
+      .string()
+      .trim()
+      .min(1)
+      .regex(/^[^/\\]+$/, 'A manifest transcript file name, not a path.')
+      .describe(
+        'Reference transcript file name recorded under transcripts in the manifest fixture, ' +
+          'matched by file name like manifest_file.',
+      )
+      .optional(),
     start_s: SecondsSchema.describe(
       'Seconds into the source file where this fixture slice starts; zero when omitted.',
     ).optional(),
@@ -61,11 +83,28 @@ export const BenchFixtureSchema = z
   })
   .describe('One fixed bench fixture: a media slice every engine run measures against.')
   .superRefine((fixture, context) => {
-    if (fixture.kind === 'manifest' && fixture.path === undefined) {
+    if (fixture.kind === 'manifest' && fixture.path === undefined && fixture.manifest_file === undefined) {
       context.addIssue({
         code: 'custom',
         path: ['path'],
-        message: 'A manifest fixture needs path.',
+        message: 'A manifest fixture needs path or manifest_file.',
+      });
+    }
+    if (fixture.manifest_file !== undefined && fixture.manifest_fixture === undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: ['manifest_fixture'],
+        message: 'manifest_file needs manifest_fixture to look the file up.',
+      });
+    }
+    if (
+      fixture.manifest_transcript_file !== undefined &&
+      fixture.manifest_fixture === undefined
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['manifest_fixture'],
+        message: 'manifest_transcript_file needs manifest_fixture to look the file up.',
       });
     }
     if (fixture.applicable_nodes !== undefined) {
