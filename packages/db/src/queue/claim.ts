@@ -92,7 +92,9 @@ export interface ClaimOptions {
 
 /**
  * Claims the next job in a pool in one atomic statement: the winning
- * row is picked with `FOR UPDATE SKIP LOCKED` (two workers can never
+ * row is picked with `LIMIT 1 FOR UPDATE SKIP LOCKED` (PostgreSQL
+ * places the locking clause after `LIMIT`, so only the ordered winner
+ * is locked and locked winners are skipped; two workers can never
  * take the same job), ordered by the frozen order of section 13, then
  * marked `leased` with its expiry in the same update.
  *
@@ -115,6 +117,9 @@ export async function claimNextJob(
   );
   const backgroundGuard =
     options.excludeBackground === true ? sql`and cand.background = false` : sql``;
+  // The `::timestamptz` casts matter: an untyped parameter next to an
+  // interval is inferred as an interval, and the comparison then fails
+  // with "operator does not exist: timestamptz >= interval" (live suite).
   const result = await sql<JobRow>`
     update jobs as j
     set state = 'leased',
@@ -147,12 +152,11 @@ export async function claimNextJob(
           join jobs as done_job on done_job.id = r.job_id
           where done_job.pool = cand.pool
             and done_job.project_id = cand.project_id
-            and r.started_at >= ${now} - interval '1 hour'
+            and r.started_at >= ${now}::timestamptz - interval '1 hour'
         ), 0) asc,
         cand.created_at asc,
         cand.id asc
-      for update skip locked
-      limit 1
+      limit 1 for update skip locked
     )
     returning j.id, j.pool, j.kind, j.edit_id, j.project_id, j.priority,
               j.deadline, j.background, j.payload, j.state, j.attempts,
@@ -315,7 +319,7 @@ export async function projectSlotSeconds(
     join jobs as j on j.id = r.job_id
     where j.pool = ${options.pool}
       and j.project_id is not null
-      and r.started_at >= ${now} - (${windowSeconds} * interval '1 second')
+      and r.started_at >= ${now}::timestamptz - (${windowSeconds} * interval '1 second')
     group by j.project_id
   `.execute(database);
   const slotSeconds = new Map<string, number>();

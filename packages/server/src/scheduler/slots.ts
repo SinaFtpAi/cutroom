@@ -84,8 +84,23 @@ function assertValidConfiguredSlots(pool: string, configuredSlots: number): void
  *
  * @param capacity - The machine facts to derive from.
  * @returns The heavy slot count (at least 1 when a node fits in memory).
+ * @throws {CutroomError} CR-E9602 when cores or a memory fact is
+ *   negative or non-finite, or configured slots are invalid.
  */
 export function deriveHeavySlots(capacity: MachineCapacity): number {
+  // NaN and Infinity would flow through the floor/min/max arithmetic
+  // below and surface as a NaN slot count, so reject them (and
+  // negatives) up front with the configuration error.
+  for (const [name, value] of [
+    ['cores', capacity.cores],
+    ['totalMemoryMb', capacity.totalMemoryMb],
+    ['maxNodeMemoryMb', capacity.maxNodeMemoryMb],
+    ['sliceMemoryMb', capacity.sliceMemoryMb],
+  ] as const) {
+    if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
+      throwSchedulerConfigError(`${name} must be finite and non-negative, got ${String(value)}.`);
+    }
+  }
   if (capacity.configuredSlots !== undefined) {
     assertValidConfiguredSlots('heavy', capacity.configuredSlots);
   }

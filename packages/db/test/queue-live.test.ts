@@ -10,6 +10,7 @@ import {
   completeJob,
   enqueueJob,
   failJob,
+  projectSlotSeconds,
   readMigrations,
   reclaimExpiredLeases,
   renewLease,
@@ -42,6 +43,8 @@ describe.skipIf(databaseUrl === undefined)(
     let client: pg.Client;
     let database: Kysely<Database>;
     let projectId: string;
+    let userId: string;
+    let workspaceId: string;
 
     beforeAll(async () => {
       client = new pg.Client({ connectionString: databaseUrl });
@@ -60,8 +63,8 @@ describe.skipIf(databaseUrl === undefined)(
           }),
         }),
       });
-      const userId = randomUUID();
-      const workspaceId = randomUUID();
+      userId = randomUUID();
+      workspaceId = randomUUID();
       projectId = randomUUID();
       await database
         .insertInto('users')
@@ -111,11 +114,23 @@ describe.skipIf(databaseUrl === undefined)(
       const allClaimed = claimedIds.flat();
       expect(new Set(allClaimed).size).toBe(1000);
       expect(new Set(allClaimed)).toEqual(new Set(jobIds));
-    });
+      // Seeding and claiming 1,000 rows one statement at a time needs
+      // more than the 5s default test timeout on a throwaway database.
+    }, 120_000);
 
     it('reclaims an expired lease and loses the old owner', async () => {
       const jobId = randomUUID();
-      await enqueueJob(database, { id: jobId, pool: 'light', kind: 'ingest', projectId });
+      // Already due: the database default `now()` has microsecond
+      // precision while a JavaScript claim time has millisecond
+      // precision, so an immediately-claimed job can read as not yet
+      // due when both land in the same millisecond.
+      await enqueueJob(database, {
+        id: jobId,
+        pool: 'light',
+        kind: 'ingest',
+        projectId,
+        notBefore: new Date(Date.now() - 60_000),
+      });
       const claimed = await claimNextJob(database, {
         pool: 'light',
         owner: 'worker-dead',
@@ -139,7 +154,13 @@ describe.skipIf(databaseUrl === undefined)(
 
     it('fails a job after 3 failures and writes one grouped issue event', async () => {
       const jobId = randomUUID();
-      await enqueueJob(database, { id: jobId, pool: 'light', kind: 'transcribe', projectId });
+      await enqueueJob(database, {
+        id: jobId,
+        pool: 'light',
+        kind: 'transcribe',
+        projectId,
+        notBefore: new Date(Date.now() - 60_000),
+      });
       let now = new Date();
       for (let failure = 0; failure < 3; failure += 1) {
         const claimed = await claimNextJob(database, { pool: 'light', owner: 'worker-1', now });
@@ -198,9 +219,146 @@ describe.skipIf(databaseUrl === undefined)(
       expect(second?.id).toBe(backgroundId);
     });
 
+    it('claims the less-indebted same-priority project first (fair share)', async () => {
+      const otherProjectId = randomUUID();
+      await database
+        .insertInto('projects')
+        .values({
+          id: otherProjectId,
+          name: 'other-series',
+          workspace_id: workspaceId,
+          created_by: userId,
+        })
+        .execute();
+
+      // `runs.edit_id` is required, so each project gets a creator,
+      // format and edit to hang its history runs on.
+      async function seedEditId(forProjectId: string, title: string): Promise<string> {
+        const creatorId = randomUUID();
+        const formatId = randomUUID();
+        const editId = randomUUID();
+        await database
+          .insertInto('creators')
+          .values({
+            id: creatorId,
+            workspace_id: workspaceId,
+            slug: `creator-${title}`,
+            display_name: title,
+            handle: null,
+          })
+          .execute();
+        await database
+          .insertInto('formats')
+          .values({
+            id: formatId,
+            workspace_id: workspaceId,
+            creator_id: creatorId,
+            kind: 'reel',
+            current_version_id: null,
+          })
+          .execute();
+        await database
+          .insertInto('edits')
+          .values({
+            id: editId,
+            project_id: forProjectId,
+            format_id: formatId,
+            title,
+            created_by: userId,
+          })
+          .execute();
+        return editId;
+      }
+
+      const seededAt = new Date();
+      // History in the last hour: the first project burned 600
+      // slot-seconds in `heavy`, the second only 10, so under equal
+      // priority the second project's job must be claimed first even
+      // though the first project's candidate was enqueued earlier.
+      async function seedHistory(
+        historyProjectId: string,
+        editId: string,
+        durationSeconds: number,
+      ): Promise<string> {
+        const historyJobId = randomUUID();
+        await enqueueJob(database, {
+          id: historyJobId,
+          pool: 'heavy',
+          kind: 'encode',
+          projectId: historyProjectId,
+          priority: 1,
+        });
+        await database
+          .updateTable('jobs')
+          .set({ state: 'done' })
+          .where('id', '=', historyJobId)
+          .execute();
+        const startedAt = new Date(seededAt.getTime() - 10 * 60_000);
+        await database
+          .insertInto('runs')
+          .values({
+            id: randomUUID(),
+            edit_id: editId,
+            edit_version_id: null,
+            job_id: historyJobId,
+            plan_hash: 'a'.repeat(64),
+            started_at: startedAt,
+            ended_at: new Date(startedAt.getTime() + durationSeconds * 1000),
+          })
+          .execute();
+        return historyJobId;
+      }
+
+      await seedHistory(projectId, await seedEditId(projectId, 'indebted'), 600);
+      await seedHistory(otherProjectId, await seedEditId(otherProjectId, 'fresh'), 10);
+
+      const indebtedJobId = randomUUID();
+      const freshJobId = randomUUID();
+      await enqueueJob(database, {
+        id: indebtedJobId,
+        pool: 'heavy',
+        kind: 'encode',
+        projectId,
+        priority: 1,
+        notBefore: new Date(Date.now() - 60_000),
+      });
+      await enqueueJob(database, {
+        id: freshJobId,
+        pool: 'heavy',
+        kind: 'encode',
+        projectId: otherProjectId,
+        priority: 1,
+        notBefore: new Date(Date.now() - 60_000),
+      });
+
+      const claimNow = new Date();
+      const slotSeconds = await projectSlotSeconds(database, { pool: 'heavy', now: claimNow });
+      expect(slotSeconds.get(projectId)).toBeCloseTo(600, 0);
+      expect(slotSeconds.get(otherProjectId)).toBeCloseTo(10, 0);
+
+      const first = await claimNextJob(database, {
+        pool: 'heavy',
+        owner: 'worker-1',
+        now: claimNow,
+      });
+      expect(first?.id).toBe(freshJobId);
+      const second = await claimNextJob(database, {
+        pool: 'heavy',
+        owner: 'worker-1',
+        now: claimNow,
+      });
+      expect(second?.id).toBe(indebtedJobId);
+    });
+
     it('cancels a leased job so its worker loses the lease', async () => {
       const jobId = randomUUID();
-      await enqueueJob(database, { id: jobId, pool: 'agent', kind: 'judge', projectId });
+      await enqueueJob(database, {
+        id: jobId,
+        pool: 'agent',
+        kind: 'judge',
+        projectId,
+        notBefore: new Date(Date.now() - 60_000),
+      });
       const claimed = await claimNextJob(database, { pool: 'agent', owner: 'worker-1' });
       expect(claimed?.id).toBe(jobId);
       expect(await cancelJob(database, jobId)).toBe(true);

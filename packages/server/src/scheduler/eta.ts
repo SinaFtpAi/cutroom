@@ -78,20 +78,41 @@ export function estimateCorrectionFactor(samples: readonly EstimateSample[]): nu
  *
  * @param input - Bench facts and this job's input duration.
  * @returns The estimated run time in seconds.
- * @throws {Error} With CR-E9602 in the message when the bench input
- *   duration is not positive (a bench file the scheduler cannot scale).
+ * @throws {Error} With CR-E9602 in the message when any bench fact is
+ *   negative or non-finite, or the bench input duration is not
+ *   positive (a bench file the scheduler cannot scale). NaN fails the
+ *   finite check where a plain `<= 0` comparison would let it through
+ *   and silently produce a NaN estimate.
  */
 export function estimateJobSeconds(input: BenchEstimateInput): number {
-  if (input.benchInputDurationSeconds <= 0) {
+  if (!Number.isFinite(input.benchInputDurationSeconds) || input.benchInputDurationSeconds <= 0) {
     throwSchedulerConfigError(
       `bench input duration must be positive, got ${String(input.benchInputDurationSeconds)}.`,
     );
   }
+  if (!Number.isFinite(input.benchSeconds) || input.benchSeconds < 0) {
+    throwSchedulerConfigError(
+      `bench seconds must be finite and non-negative, got ${String(input.benchSeconds)}.`,
+    );
+  }
+  if (!Number.isFinite(input.inputDurationSeconds) || input.inputDurationSeconds < 0) {
+    throwSchedulerConfigError(
+      `input duration must be finite and non-negative, got ${String(input.inputDurationSeconds)}.`,
+    );
+  }
   const correctionFactor = input.correctionFactor ?? 1;
+  if (!Number.isFinite(correctionFactor) || correctionFactor < 0) {
+    throwSchedulerConfigError(
+      `correction factor must be finite and non-negative, got ${String(correctionFactor)}.`,
+    );
+  }
   const scaled =
     input.benchSeconds *
     (input.inputDurationSeconds / input.benchInputDurationSeconds) *
     correctionFactor;
+  if (!Number.isFinite(scaled)) {
+    throwSchedulerConfigError(`estimated job seconds must be finite, got ${String(scaled)}.`);
+  }
   return Math.max(Math.round(scaled), 0);
 }
 

@@ -74,12 +74,7 @@ describe('claimNextJob SQL (section 13)', () => {
     const claimed = await claimNextJob(database, { pool: 'heavy', owner: 'worker-1' });
     expect(claimed).toBeNull();
     const sql = allSql(queries);
-    expect(sql).toContain('for update skip locked');
-    expect(sql).toMatch(/order by/i);
-    expect(sql).toMatch(/background asc/i);
-    expect(sql).toMatch(/priority desc/i);
-    expect(sql).toMatch(/deadline asc nulls last/i);
-    expect(sql).toMatch(/created_at asc/i);
+    const normalised = sql.replace(/\s+/gu, ' ').toLowerCase();
     expect(sql).toContain("state = 'queued'");
     expect(sql).toContain('not_before');
     expect(sql).toContain("state = 'leased'");
@@ -88,6 +83,39 @@ describe('claimNextJob SQL (section 13)', () => {
     expect(queries.flatMap((query) => query.parameters)).toContain('worker-1');
     // A background job loses to any waiting non-background job in the pool.
     expect(sql).toMatch(/not exists/i);
+
+    // The full frozen order of section 13, in sequence: background,
+    // priority, deadline, the fair-share slot-seconds expression over
+    // the last hour, then age, with the job id as the final tiebreak.
+    // A substring check per term cannot catch a swapped clause, so
+    // pin the index order of every term instead.
+    const orderTerms = [
+      'order by',
+      'cand.background asc',
+      'cand.priority desc',
+      'cand.deadline asc nulls last',
+      'coalesce(( select sum(extract(epoch from (coalesce(r.ended_at,',
+      ') - r.started_at)))',
+      'from runs as r',
+      'join jobs as done_job on done_job.id = r.job_id',
+      'where done_job.pool = cand.pool',
+      'done_job.project_id = cand.project_id',
+      'r.started_at >=',
+      "- interval '1 hour'",
+      '), 0) asc',
+      'cand.created_at asc',
+      'cand.id asc',
+      // PostgreSQL places the locking clause after LIMIT: only the
+      // ordered winner is locked, and a locked winner is skipped.
+      'limit 1 for update skip locked',
+    ];
+    let previousIndex = -1;
+    for (const term of orderTerms) {
+      const index = normalised.indexOf(term);
+      expect(index, term).toBeGreaterThan(previousIndex);
+      previousIndex = index;
+    }
+    expect(normalised).not.toContain('for update skip locked limit 1');
   });
 
   it('excludes background jobs when the scheduler asks it to (pressure)', async () => {

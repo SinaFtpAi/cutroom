@@ -66,6 +66,34 @@ describe('estimateJobSeconds', () => {
       }),
     ).toThrowError(/CR-E9602|Scheduler configuration/);
   });
+
+  it('rejects negative or non-finite bench seconds, durations and correction with CR-E9602', () => {
+    const valid = {
+      benchSeconds: 20,
+      benchInputDurationSeconds: 60,
+      inputDurationSeconds: 180,
+      correctionFactor: 1.2,
+    } as const;
+    for (const invalid of [
+      { ...valid, benchSeconds: -1 },
+      { ...valid, benchSeconds: Number.NaN },
+      { ...valid, benchSeconds: Number.POSITIVE_INFINITY },
+      { ...valid, benchInputDurationSeconds: -60 },
+      { ...valid, benchInputDurationSeconds: Number.NaN },
+      { ...valid, benchInputDurationSeconds: Number.POSITIVE_INFINITY },
+      { ...valid, inputDurationSeconds: -1 },
+      { ...valid, inputDurationSeconds: Number.NaN },
+      { ...valid, inputDurationSeconds: Number.POSITIVE_INFINITY },
+      { ...valid, correctionFactor: -0.5 },
+      { ...valid, correctionFactor: Number.NaN },
+      { ...valid, correctionFactor: Number.POSITIVE_INFINITY },
+    ]) {
+      expect(() => estimateJobSeconds(invalid)).toThrowError(/CR-E9602|Scheduler configuration/);
+    }
+    // Zero is a valid duration and bench reading: the estimate is 0.
+    expect(estimateJobSeconds({ ...valid, benchSeconds: 0 })).toBe(0);
+    expect(estimateJobSeconds({ ...valid, inputDurationSeconds: 0 })).toBe(0);
+  });
 });
 
 describe('queue ETA', () => {

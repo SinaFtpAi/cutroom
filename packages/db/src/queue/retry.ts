@@ -42,18 +42,39 @@ export interface ReclaimResult {
 
 /**
  * Normalises an issue message the way section 16 fingerprints do:
- * lowercased, with numbers replaced, so the same failure at different
- * sizes groups into one issue.
+ * lowercased, with times, hashes, paths and numbers replaced by
+ * placeholders, so the same failure from a different worker, at a
+ * different time, in a different directory, or at a different size
+ * groups into one issue.
  *
  * @param message - The raw failure text.
  * @returns The normalised text.
  */
 function normaliseJobMessage(message: string): string {
-  return message
-    .toLowerCase()
-    .replace(/\d+(?:\.\d+)?/gu, '#')
-    .replace(/\s+/gu, ' ')
-    .trim();
+  return (
+    message
+      .toLowerCase()
+      // Times and hashes first, while their digits are still intact:
+      // after the number pass both would be indistinguishable.
+      .replace(
+        /\b\d{4}-\d{2}-\d{2}(?:[t ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:z|[+-]\d{2}:?\d{2})?)?\b/gu,
+        '<time>',
+      )
+      .replace(/\b\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\b/gu, '<time>')
+      .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gu, '<hash>')
+      .replace(/\b0x[0-9a-f]+\b/gu, '<hash>')
+      .replace(/\b(?=[0-9a-z]*\d)(?=[0-9a-z]*[a-z])[0-9a-f]{16,}\b/gu, '<hash>')
+      .replace(/\b(?=[0-9a-z]*\d)(?=[0-9a-z]*[a-z])[0-9a-z]{32,}\b/gu, '<hash>')
+      // Paths next, before the number pass can fragment them: Windows
+      // and UNC forms, then any slash-bearing token (absolute, `./`,
+      // `../` or a relative path such as `footage/clip.mov`).
+      .replace(/\b[a-z]:[\\/][^\s"'<>()[\]{}|,;]+/gu, '<path>')
+      .replace(/\\\\[^\s"'<>()[\]{}|,;]+/gu, '<path>')
+      .replace(/[^\s"'<>()[\]{}|,;]*\/[^\s"'<>()[\]{}|,;]+/gu, '<path>')
+      .replace(/\d+(?:\.\d+)?/gu, '#')
+      .replace(/\s+/gu, ' ')
+      .trim()
+  );
 }
 
 /**
@@ -255,7 +276,10 @@ export async function reclaimExpiredLeases(
       .execute();
     const result: ReclaimResult = { requeuedJobIds: [], failedJobIds: [] };
     for (const job of expired) {
-      const reason = `lease expired for worker ${job.lease_owner ?? 'unknown'}`;
+      // Stable reason text, with no worker name: the reason is the
+      // fingerprint input, so naming the owner would split one dead
+      // worker's failure into one issue per worker (section 16).
+      const reason = 'lease expired';
       const outcome = await applyFailure(trx, job, now, reason);
       if (outcome.outcome === 'retry') {
         result.requeuedJobIds.push(job.id);

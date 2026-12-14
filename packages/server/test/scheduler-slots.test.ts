@@ -31,6 +31,29 @@ describe('deriveHeavySlots', () => {
     ).toBe(4);
   });
 
+  it('rejects negative or non-finite cores and memory facts with CR-E9602', () => {
+    const valid = { cores: 16, totalMemoryMb: 65_536, maxNodeMemoryMb: 1024 } as const;
+    for (const invalid of [
+      { ...valid, cores: -1 },
+      { ...valid, cores: Number.NaN },
+      { ...valid, cores: Number.POSITIVE_INFINITY },
+      { ...valid, totalMemoryMb: -1 },
+      { ...valid, totalMemoryMb: Number.NaN },
+      { ...valid, totalMemoryMb: Number.POSITIVE_INFINITY },
+      { ...valid, maxNodeMemoryMb: -1 },
+      { ...valid, maxNodeMemoryMb: Number.NaN },
+      { ...valid, maxNodeMemoryMb: Number.POSITIVE_INFINITY },
+      { ...valid, sliceMemoryMb: -1 },
+      { ...valid, sliceMemoryMb: Number.NaN },
+      { ...valid, sliceMemoryMb: Number.POSITIVE_INFINITY },
+    ]) {
+      expect(() => deriveHeavySlots(invalid)).toThrowError(/CR-E9602|Scheduler configuration/);
+    }
+    expect(() => derivePoolSlots('heavy', { ...valid, cores: Number.NaN })).toThrowError(
+      /CR-E9602|Scheduler configuration/,
+    );
+  });
+
   it('honours configured slots but never above the safety caps', () => {
     expect(
       deriveHeavySlots({

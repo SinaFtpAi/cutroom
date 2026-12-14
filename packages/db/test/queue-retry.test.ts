@@ -316,6 +316,32 @@ describe('jobFailureFingerprint', () => {
     expect(first).toBe(second);
     expect(jobFailureFingerprint('encode', 'job failed at 12.5s in /tmp/a')).not.toBe(first);
   });
+
+  it('groups one failure across paths, times, hashes and numbers (section 16)', () => {
+    const sha256A = 'a1'.repeat(32);
+    const sha256B = 'f0'.repeat(32);
+    const uuid = '123e4567-e89b-12d3-a456-426614174000';
+    const first = jobFailureFingerprint(
+      'transcribe',
+      `failed at 2026-01-01T10:15:30Z on /srv/one/a.mov with hash ${sha256A} after 12.5s`,
+    );
+    const second = jobFailureFingerprint(
+      'transcribe',
+      `failed at 2027-12-31 23:59:01 on footage/b.mov with hash ${sha256B} after 99s`,
+    );
+    const third = jobFailureFingerprint(
+      'transcribe',
+      `failed at 09:15 on C:\\media\\c.mov with hash ${uuid} after 7s`,
+    );
+    expect(second).toBe(first);
+    expect(third).toBe(first);
+  });
+
+  it('still distinguishes a different failure word', () => {
+    const first = jobFailureFingerprint('transcribe', 'read failed on /srv/one/a.mov at 10:15');
+    const second = jobFailureFingerprint('transcribe', 'write failed on /srv/two/b.mov at 11:15');
+    expect(second).not.toBe(first);
+  });
 });
 
 describe('failJob', () => {
@@ -396,6 +422,33 @@ describe('reclaimExpiredLeases', () => {
     expect(failingJob.state).toBe('failed');
     expect(state.issues).toHaveLength(1);
     expect(state.events).toHaveLength(1);
+  });
+
+  it('groups expired leases from different workers into one issue', async () => {
+    const expired = new Date('2026-01-01T00:00:00.000Z');
+    const firstJob = makeJobRow({
+      attempts: 2,
+      lease_expires_at: expired,
+      lease_owner: 'worker-alpha',
+    });
+    const secondJob = makeJobRow({
+      attempts: 2,
+      lease_expires_at: expired,
+      lease_owner: 'worker-beta-99',
+    });
+    const state: FakeState = { jobs: [firstJob, secondJob], issues: [], events: [] };
+    const result = await reclaimExpiredLeases(fakeDatabase(state), {
+      now: new Date('2026-01-01T00:05:00.000Z'),
+    });
+    expect(new Set(result.failedJobIds)).toEqual(new Set([firstJob.id, secondJob.id]));
+    // The reclaim reason carries no worker name, so both failures
+    // fingerprint identically and merge into a single grouped issue.
+    expect(state.issues).toHaveLength(1);
+    expect(state.issues[0]).toMatchObject({
+      fingerprint: jobFailureFingerprint('transcribe', 'lease expired'),
+    });
+    expect(state.events).toHaveLength(2);
+    expect(state.events.map((event) => event.text)).toEqual(['lease expired', 'lease expired']);
   });
 });
 
