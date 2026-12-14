@@ -54,7 +54,7 @@ describe('cutroom migrate against real reels 10 to 15 (@real)', () => {
           const context: CommandContext = { cwd: target, env: {}, repoRoot };
           const outcome = await migrateCommand({ path: 'edit', preset: 'sina/reel' }, context);
           expect(outcome.findings, reel).toEqual([]);
-          const loaded = loadYaml(readTextFile(join(target, 'edit', 'edit.yaml')), {
+          const loaded = loadYaml(readTextFile(join(target, 'edit.yaml')), {
             file: 'edit.yaml',
             envAllowedKeyPaths: [],
           });
@@ -63,7 +63,7 @@ describe('cutroom migrate against real reels 10 to 15 (@real)', () => {
           expect(generated.success, reel).toBe(true);
           const result = asRecord(outcome.result, 'result');
           expect(Number(result.segments), reel).toBeGreaterThan(0);
-          const lint = lintCommand({ path: join(target, 'edit', 'edit.yaml') }, context);
+          const lint = lintCommand({ path: target }, context);
           expect(lint.findings, reel).toEqual([]);
         } finally {
           removeTempDir(target);

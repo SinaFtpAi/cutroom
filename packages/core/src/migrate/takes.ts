@@ -3,10 +3,11 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
-import { loadYaml } from '@cutroom/schema';
+import { loadYaml, loadYamlWithSchema } from '@cutroom/schema';
 
 import { finding } from '../findings.js';
 import type { Finding } from '../findings.js';
+import { toCoreFindings } from './cut.js';
 import type { MigrationReportEntry } from './cut.js';
 
 /**
@@ -100,8 +101,8 @@ export type TakesMigrationResult =
 
 /** Finding code for a file that cannot be read. */
 const FILE_IO_CODE = 'CR-E8004';
-/** Finding code for a YAML syntax error or shape mismatch. */
-const INVALID_YAML_CODE = 'CR-E1105';
+/** Finding code for a choices file that is not valid JSON or has the wrong shape. */
+const CHOICES_INPUT_CODE = 'CR-E3701';
 
 /** Seconds a saved pick may sit outside its take's range and still match. */
 const PICK_TOLERANCE_S = 0.15;
@@ -119,30 +120,40 @@ export async function readOldTakes(oldDir: string): Promise<TakesMigrationResult
   if (!takesText.ok) {
     return takesText;
   }
-  if (takesText.text === undefined) {
-    return invalidYaml('takes.yaml', []);
-  }
-  const takesTextValue = takesText.text;
-  const loadedTakes = loadYaml(takesTextValue, {
+  const loadedTakes = loadYamlWithSchema(takesText.text, OldTakesSchema, {
     file: 'takes.yaml',
     env: {},
     envAllowedKeyPaths: [],
   });
-  if (loadedTakes.findings.length > 0) {
-    return invalidYaml('takes.yaml', loadedTakes.findings);
+  if (!loadedTakes.ok) {
+    return { ok: false, findings: toCoreFindings(loadedTakes.findings) };
   }
-  const takesValidation = OldTakesSchema.safeParse(loadedTakes.data);
-  if (!takesValidation.success) {
-    return invalidYaml('takes.yaml', takesValidation.error.issues);
-  }
-  const takes = takesValidation.data;
+  const takes = loadedTakes.data;
+  // The raw document is parsed again only to report keys the schema
+  // strips; loadYamlWithSchema already proved the syntax is valid.
+  const rawParsed = loadYaml(takesText.text, {
+    file: 'takes.yaml',
+    env: {},
+    envAllowedKeyPaths: [],
+  });
+  const raw = isRecord(rawParsed.data) ? rawParsed.data : {};
   const report: MigrationReportEntry[] = [];
-  for (const key of ['key', 'port', 'proxy', 'handles', 'region_pad', 'intro']) {
+  reportUnknownTakesKeys(raw, report);
+  for (const key of [
+    'key',
+    'port',
+    'proxy',
+    'handles',
+    'region_pad',
+    'intro',
+    'source',
+    'transcript',
+  ]) {
     if ((takes as Record<string, unknown>)[key] !== undefined) {
       report.push({
         file: 'takes.yaml',
         key,
-        reason: 'Old picks-page setting has no edit spec field; the picks page reads the preset.',
+        reason: 'Old takes-file setting has no edit spec field; the edit reads it from the preset.',
       });
     }
   }
@@ -160,10 +171,11 @@ export async function readOldTakes(oldDir: string): Promise<TakesMigrationResult
   }
   const savedPicks = choicesText.text === undefined ? undefined : parseChoices(choicesText.text);
   if (savedPicks !== undefined && !savedPicks.ok) {
-    return invalidYaml('choices.json', savedPicks.issues);
+    return { ok: false, findings: savedPicks.findings };
   }
   const choices = savedPicks?.ok === true ? savedPicks.choices : undefined;
   const assignments = mapAssignments(takes, choices, report);
+  reportDroppedLines(takes, report);
   return {
     ok: true,
     migration: {
@@ -172,6 +184,77 @@ export async function readOldTakes(oldDir: string): Promise<TakesMigrationResult
       ...(takes.title === undefined ? {} : { title: takes.title }),
     },
   };
+}
+
+/**
+ * Reports the takes.yaml line data the edit has no home for: the spoken
+ * script text and the optional-line flag. Reporting them keeps the
+ * migration lossless on paper instead of dropping them silently.
+ *
+ * @param takes - Parsed takes document.
+ * @param report - Report list to append dropped line data to.
+ */
+function reportDroppedLines(takes: OldTakes, report: MigrationReportEntry[]): void {
+  for (const line of takes.lines) {
+    report.push({
+      file: 'takes.yaml',
+      key: `lines.${line.id}.script`,
+      reason:
+        'Old script text has no edit spec field yet; add it to script.yaml when that migration lands.',
+    });
+    if (line.optional !== undefined) {
+      report.push({
+        file: 'takes.yaml',
+        key: `lines.${line.id}.optional`,
+        reason: 'Old optional-line flag has no edit spec field; carry it in the script notes.',
+      });
+    }
+  }
+}
+
+/**
+ * Reports top-level takes.yaml keys the schema does not declare, such as
+ * the old picker `questions` block, so a key with no edit home is never
+ * dropped without a trace.
+ *
+ * @param raw - Parsed takes document, before schema stripping.
+ * @param report - Report list to append unknown keys to.
+ */
+function reportUnknownTakesKeys(
+  raw: Record<string, unknown>,
+  report: MigrationReportEntry[],
+): void {
+  const known = new Set([
+    'title',
+    'key',
+    'port',
+    'source',
+    'proxy',
+    'transcript',
+    'handles',
+    'region_pad',
+    'intro',
+    'lines',
+  ]);
+  for (const key of Object.keys(raw)) {
+    if (!known.has(key)) {
+      report.push({
+        file: 'takes.yaml',
+        key,
+        reason: 'Old key has no edit spec field; carry it in the preset or the reel notes.',
+      });
+    }
+  }
+}
+
+/**
+ * Narrows a value to a string-keyed record.
+ *
+ * @param value - Value to narrow.
+ * @returns True for plain objects.
+ */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -276,47 +359,48 @@ function withinTolerance(left: number, right: number): boolean {
 }
 
 /**
- * Parses choices.json, turning a malformed shape into findings.
+ * Parses choices.json, turning invalid JSON or a wrong shape into a
+ * registered choices-input finding, the same code and wording family
+ * `cutroom picks` uses for the same file.
  *
  * @param text - choices.json text.
- * @returns The parsed choices or schema issues.
+ * @returns The parsed choices, or the finding that stopped the read.
  */
 function parseChoices(
   text: string,
 ):
   | { ok: true; choices: z.infer<typeof OldChoicesSchema>['lines'] }
-  | { ok: false; issues: unknown[] } {
+  | { ok: false; findings: Finding[] } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { ok: false, issues: [] };
+    return {
+      ok: false,
+      findings: [
+        finding(CHOICES_INPUT_CODE, {
+          message: 'The saved choices in choices.json are not valid JSON.',
+          hint: 'Save the choices again on the picks page, or fix the JSON, then run cutroom migrate again.',
+          location: { file: 'choices.json' },
+        }),
+      ],
+    };
   }
   const validation = OldChoicesSchema.safeParse(parsed);
-  return validation.success
-    ? { ok: true, choices: validation.data.lines }
-    : { ok: false, issues: validation.error.issues };
-}
-
-/**
- * Builds the invalid-YAML findings for one old file.
- *
- * @param file - File name reported in the finding.
- * @param issues - Schema issues to carry as data.
- * @returns The stopped result.
- */
-function invalidYaml(file: string, issues: unknown): { ok: false; findings: Finding[] } {
-  return {
-    ok: false,
-    findings: [
-      finding(INVALID_YAML_CODE, {
-        message: `Old file ${file} does not have the expected shape.`,
-        hint: 'Fix the file, or report the reel so the migration learns its shape.',
-        location: { file },
-        data: { issues },
-      }),
-    ],
-  };
+  if (!validation.success) {
+    return {
+      ok: false,
+      findings: [
+        finding(CHOICES_INPUT_CODE, {
+          message: 'The saved choices in choices.json do not have the expected shape.',
+          hint: 'Save the choices again on the picks page, or report the reel so the migration learns its shape.',
+          location: { file: 'choices.json' },
+          data: { issues: validation.error.issues },
+        }),
+      ],
+    };
+  }
+  return { ok: true, choices: validation.data.lines };
 }
 
 /**
@@ -335,12 +419,25 @@ async function resolveEditDir(oldDir: string): Promise<string> {
 }
 
 /**
- * Reads one text file, optionally accepting absence.
+ * Reads one text file that must exist.
  *
  * @param path - Absolute path.
- * @param options - `optional` returns undefined instead of a finding.
- * @returns The text, undefined when optional and absent, or a finding.
+ * @returns The text, or a finding.
  */
+async function readText(
+  path: string,
+): Promise<{ ok: true; text: string } | { ok: false; findings: Finding[] }>;
+/**
+ * Reads one optional text file; absence returns undefined, not a finding.
+ *
+ * @param path - Absolute path.
+ * @param options - `optional: true` accepts a missing file.
+ * @returns The text, undefined when absent, or a finding.
+ */
+async function readText(
+  path: string,
+  options: { optional: true },
+): Promise<{ ok: true; text: string | undefined } | { ok: false; findings: Finding[] }>;
 async function readText(
   path: string,
   options: { optional?: boolean } = {},

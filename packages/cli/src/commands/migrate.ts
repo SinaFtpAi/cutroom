@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { access, mkdir, rename, writeFile } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 import { finding, readOldCut, readOldTakes } from '@cutroom/core';
 import { stringifyYamlValue } from '@cutroom/schema';
@@ -73,16 +73,19 @@ export async function migrateCommand(
   }
   const { migration: cutMigration } = cutResult;
   const { migration: takesMigration } = takesResult;
-  const editDir = resolveEditDirPath(oldDir);
-  const title = takesMigration.title ?? basename(oldDir);
-  const choicesPath = join(editDir, 'choices.json');
+  // Architecture section 3.3 freezes edit.yaml at the edit root and the
+  // generated files under edit/: an old reel whose cut lives in edit/
+  // still migrates to <reel>/edit.yaml, never <reel>/edit/edit.yaml.
+  const editRoot = resolveEditRoot(cutMigration.sourceDir);
+  const title = takesMigration.title ?? basename(editRoot);
+  const choicesPath = join(editRoot, 'edit', 'choices.json');
   const edit = {
     version: 1 as const,
     kind: 'reel' as const,
     preset: args.preset ?? 'base/reel',
     title,
     sources: cutMigration.edit.sources,
-    ...(existsSync(choicesPath) ? { choices: 'choices.json' } : {}),
+    ...(existsSync(choicesPath) ? { choices: 'edit/choices.json' } : {}),
     ...(takesMigration.assignments.length > 0
       ? { takes: { from: takesMigration.assignments } }
       : {}),
@@ -92,10 +95,10 @@ export async function migrateCommand(
       : { overrides: cutMigration.edit.overrides }),
   };
   const report = [...cutMigration.report, ...takesMigration.report];
-  const editPath = join(editDir, 'edit.yaml');
-  const reportPath = join(editDir, 'migration-report.json');
+  const editPath = join(editRoot, 'edit.yaml');
+  const reportPath = join(editRoot, 'edit', 'migration-report.json');
   try {
-    await mkdir(editDir, { recursive: true });
+    await mkdir(join(editRoot, 'edit'), { recursive: true });
     await writeAtomic(editPath, stringifyYamlValue(edit));
     await writeAtomic(
       reportPath,
@@ -106,9 +109,9 @@ export async function migrateCommand(
       command,
       findings: [
         finding(FILE_IO_CODE, {
-          message: `Cannot write the migrated edit in ${editDir}.`,
+          message: `Cannot write the migrated edit in ${editRoot}.`,
           hint: 'Check the folder permissions and free space, then run cutroom migrate again.',
-          location: { file: editDir },
+          location: { file: editRoot },
           data: { error: error instanceof Error ? error.message : String(error) },
         }),
       ],
@@ -132,16 +135,15 @@ export async function migrateCommand(
 }
 
 /**
- * Resolves the folder holding the old take files: the `edit` subfolder
- * when the path names a reel folder.
+ * Resolves the edit root from the folder holding the old cut files: the
+ * parent when those files sit in an `edit/` folder, otherwise the folder
+ * itself.
  *
- * @param oldDir - Reel folder or edit folder.
- * @returns The edit folder path.
+ * @param sourceDir - Absolute folder the chosen old cut file was read from.
+ * @returns The folder that holds `edit.yaml`.
  */
-function resolveEditDirPath(oldDir: string): string {
-  return existsSync(join(oldDir, 'takes.yaml')) || existsSync(join(oldDir, 'cut.yaml'))
-    ? oldDir
-    : join(oldDir, 'edit');
+function resolveEditRoot(sourceDir: string): string {
+  return basename(sourceDir) === 'edit' ? dirname(sourceDir) : sourceDir;
 }
 
 /**

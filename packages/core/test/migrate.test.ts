@@ -93,6 +93,84 @@ describe('readOldCut (P4.10)', () => {
     if (!result.ok) return;
     expect(result.migration.chosenFile).toBe('cut-b.yaml');
     expect(result.migration.report.some((entry) => entry.file === 'cut-a.yaml')).toBe(true);
+    // Every dropped key names the file actually read, never cut.yaml.
+    expect(result.migration.report.filter((entry) => entry.key === 'voice')).toEqual([
+      expect.objectContaining({ file: 'cut-b.yaml' }),
+    ]);
+    expect(result.migration.report.filter((entry) => entry.key === 'fps')).toEqual([
+      expect.objectContaining({ file: 'cut-b.yaml' }),
+    ]);
+  });
+
+  it('reports an ignored variant when cut.yaml is the chosen file', async () => {
+    const reel = makeReel();
+    writeFileSync(join(reel, 'edit', 'cut.yaml'), CUT_YAML);
+    writeFileSync(join(reel, 'edit', 'cut-a.yaml'), CUT_YAML);
+
+    const result = await readOldCut(reel);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.migration.chosenFile).toBe('cut.yaml');
+    expect(result.migration.report).toEqual(
+      expect.arrayContaining([expect.objectContaining({ file: 'cut-a.yaml', key: 'variant' })]),
+    );
+  });
+
+  it('ignores base-equal matte defaults instead of reporting them unmapped', async () => {
+    const reel = makeReel();
+    writeFileSync(
+      join(reel, 'edit', 'cut.yaml'),
+      [
+        'source: footage/EVQK9845.MOV',
+        'matte:',
+        '  erode_px: 2',
+        '  feather_px: 1.5',
+        'segments:',
+        '  - {id: L01, in: 1, out: 2}',
+        '',
+      ].join('\n'),
+    );
+
+    const result = await readOldCut(reel);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const matteKeys = result.migration.report
+      .map((entry) => entry.key)
+      .filter((key) => key.startsWith('matte.'));
+    expect(matteKeys).toEqual([]);
+    expect(result.migration.edit.overrides).toBeUndefined();
+  });
+
+  it('reports a wrong-typed segments value as CR-E1102 with its line', async () => {
+    const reel = makeReel();
+    writeFileSync(
+      join(reel, 'edit', 'cut.yaml'),
+      ['source: footage/EVQK9845.MOV', 'segments: not-a-list', ''].join('\n'),
+    );
+
+    const result = await readOldCut(reel);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.findings[0]?.code).toBe('CR-E1102');
+    expect(result.findings[0]?.location?.line).toBe(2);
+  });
+
+  it('passes the YAML syntax finding through with its line', async () => {
+    const reel = makeReel();
+    writeFileSync(
+      join(reel, 'edit', 'cut.yaml'),
+      ['source: footage/EVQK9845.MOV', 'segments: [', ''].join('\n'),
+    );
+
+    const result = await readOldCut(reel);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.findings[0]?.code).toBe('CR-E1105');
+    expect(result.findings[0]?.location?.line).toBeGreaterThan(1);
   });
 
   it('returns a path finding when no old cut file exists', async () => {
@@ -150,6 +228,64 @@ describe('readOldTakes (P4.10)', () => {
     expect(result.migration.report.map((entry) => entry.key)).toEqual(
       expect.arrayContaining(['port', 'handles']),
     );
+  });
+
+  it('reports dropped script text, source, transcript and the optional flag', async () => {
+    const reel = makeReel();
+    writeFileSync(
+      join(reel, 'edit', 'takes.yaml'),
+      [
+        'source: footage/EVQK9845.MOV',
+        'transcript: transcripts/EVQK9845-aligned.json',
+        'questions:',
+        '  - {id: landing, text: keep both}',
+        'lines:',
+        '  - id: "1"',
+        '    script: first line',
+        '    optional: true',
+        '    takes:',
+        '      - {start: 17.08, end: 22.26, pick: true}',
+        '',
+      ].join('\n'),
+    );
+
+    const result = await readOldTakes(reel);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const keys = result.migration.report.map((entry) => entry.key);
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        'source',
+        'transcript',
+        'questions',
+        'lines.1.script',
+        'lines.1.optional',
+        'lines',
+      ]),
+    );
+  });
+
+  it('reports malformed choices.json as a CR-E3701 input finding', async () => {
+    const reel = makeReel();
+    writeFileSync(
+      join(reel, 'edit', 'takes.yaml'),
+      [
+        'lines:',
+        '  - id: "1"',
+        '    script: first',
+        '    takes:',
+        '      - {start: 17.08, end: 22.26, pick: true}',
+        '',
+      ].join('\n'),
+    );
+    writeFileSync(join(reel, 'edit', 'choices.json'), '{ not json');
+
+    const result = await readOldTakes(reel);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.findings.map((item) => item.code)).toEqual(['CR-E3701']);
   });
 
   it('falls back to the pick flag and reports a choice outside every take', async () => {
