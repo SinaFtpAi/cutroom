@@ -6,10 +6,13 @@ import {
   asRecord,
   buildAgentPrompt,
   defaultCliRunner,
+  deniedCommandPrefixes,
   executeCliJob,
   existingProfileDir,
   invokeCli,
+  isDefaultAccount,
   jsonRecordsFromLines,
+  missingNamedProfile,
   numberField,
   parseJsonObject,
   resolveCliBinary,
@@ -80,8 +83,10 @@ export function parseClaudeOutput(stdout: string): CliOutputParse {
  * with `--mcp-config` plus `--strict-mcp-config`, so no other MCP
  * server from user settings loads. Permissions never prompt
  * (`dontAsk` with an explicit tool allow-list), mirroring the kit
- * dispatch write mode. A named account runs under its
- * `CLAUDE_CONFIG_DIR` profile folder when that folder exists.
+ * dispatch write mode, with the kit Bash deny list and the file
+ * tools scoped to the sandbox. A named account runs under its
+ * `CLAUDE_CONFIG_DIR` profile folder, and the run fails before
+ * spawning when that folder is missing.
  *
  * @param options - Binary, runner, home and state overrides.
  * @returns The Claude Code adapter, ready for the agent runner.
@@ -116,18 +121,55 @@ export function createClaudeAdapter(options: ClaudeAdapterOptions = {}): AgentAd
     // Usage windows come from the kit usage cache `scripts/usage.py`
     // writes from Claude's status-line `rate_limits`, the same source
     // the kit popup reads. No cache yet means no windows, not an error.
+    // The kit writes `claude-default.json` for the default profile, so
+    // `''`, `main` and `default` all read that one file; a named
+    // account with no profile folder samples nothing rather than the
+    // default account's windows.
     usage: async (account: string) => {
-      const cacheAccount = account === '' ? 'default' : account;
+      if ((await missingNamedProfile(homeDir, account, '.claude-')) !== undefined) {
+        return [];
+      }
+      const cacheAccount = isDefaultAccount(account) ? 'default' : account;
       const path = join(usageCacheDir(options.stateDir, homeDir), `claude-${cacheAccount}.json`);
       return usageWindowsFromCacheFile(path, account === '' ? 'default' : account, 'claude');
     },
     run: async (job: AgentJob, signal: AbortSignal): Promise<AgentResult> => {
+      // A named account with no profile folder must never fall back to
+      // the default sign-in: that would burn the wrong account's quota.
+      const missingProfile = await missingNamedProfile(homeDir, job.account, '.claude-');
+      if (missingProfile !== undefined) {
+        return {
+          outcome: 'failed',
+          changedFiles: [],
+          summary: `The ${LABEL} run failed because the '${job.account}' account profile folder (${missingProfile}) does not exist.`,
+          reportEvents: [],
+        };
+      }
       const prompt = buildAgentPrompt(job);
       const mcpConfig = JSON.stringify({
         mcpServers: {
           cutroom: { command: job.mcp.command, args: job.mcp.args },
         },
       });
+      // File tools are scoped to the sandbox (`//` anchors the pattern
+      // at the filesystem root, as in the kit write mode) and Bash
+      // carries the kit deny list, because `dontAsk` alone suppresses
+      // prompts but does not bound shell writes. There is no
+      // `--permission-prompts` flag in the kit dispatch argv, and
+      // `dontAsk` already denies anything not allowed.
+      const sandboxPattern = `/${job.sandboxDir}/**`;
+      const allowedTools = [
+        'Read',
+        'Grep',
+        'Glob',
+        `Edit(${sandboxPattern})`,
+        `Write(${sandboxPattern})`,
+        'Bash',
+        'mcp__cutroom__*',
+      ].join(',');
+      const disallowedTools = deniedCommandPrefixes(job.sandboxDir)
+        .map((command) => `Bash(${command}:*)`)
+        .join(',');
       return executeCliJob(job, signal, LABEL, runner, {
         binary,
         args: [
@@ -139,10 +181,10 @@ export function createClaudeAdapter(options: ClaudeAdapterOptions = {}): AgentAd
           job.model,
           '--permission-mode',
           'dontAsk',
-          '--permission-prompts',
-          'none',
           '--allowedTools',
-          'Read,Grep,Glob,Edit,Write,Bash,mcp__cutroom__*',
+          allowedTools,
+          '--disallowedTools',
+          disallowedTools,
           '--mcp-config',
           mcpConfig,
           '--strict-mcp-config',

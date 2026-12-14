@@ -139,11 +139,22 @@ describe('agy adapter (P12.02)', () => {
     ]);
     const settingsIndex = call.args.indexOf('--settings');
     const settings = JSON.parse(call.args[settingsIndex + 1] ?? '{}') as {
-      permissions?: { allow?: string[] };
+      permissions?: { allow?: string[]; deny?: string[] };
       trustedWorkspaces?: string[];
     };
     expect(settings.permissions?.allow).toContain(`write_file(${sandboxDir})`);
     expect(settings.permissions?.allow).toContain(`read_file(${sandboxDir})`);
+    // Bounded read-only commands only: `command(*)` would let shell
+    // commands write anywhere on the server.
+    expect(settings.permissions?.allow).not.toContain('command(*)');
+    expect(settings.permissions?.allow).toContain('command(git status*)');
+    expect(settings.permissions?.allow).toContain('command(cat *)');
+    // The kit deny list, plain and `git -C <sandbox>` forms.
+    expect(settings.permissions?.deny).toContain('command(git commit)');
+    expect(settings.permissions?.deny).toContain('command(git push)');
+    expect(settings.permissions?.deny).toContain('command(sudo)');
+    expect(settings.permissions?.deny).toContain('command(ssh)');
+    expect(settings.permissions?.deny).toContain(`command(git -C ${sandboxDir} push)`);
     expect(settings.trustedWorkspaces).toEqual([sandboxDir]);
     const prompt = call.args[1] ?? '';
     expect(prompt).toContain('Fix the wording of L01.');
@@ -172,6 +183,24 @@ describe('agy adapter (P12.02)', () => {
     const adapter = createAgyAdapter({ runner, homeDir, stateDir });
     await adapter.run(captionJob(sandboxDir, { account: 'work' }), new AbortController().signal);
     expect(calls[0]?.env.HOME).toBe(join(homeDir, '.agy-work'));
+  });
+
+  it('fails a named account with no profile folder before spawning, naming the missing profile', async () => {
+    const { runner, calls } = fakeRunner(() => ({ stdout: RECORDED_RUN }));
+    const adapter = createAgyAdapter({ runner, homeDir, stateDir });
+    const result = await adapter.run(
+      captionJob(sandboxDir, { account: 'work' }),
+      new AbortController().signal,
+    );
+    expect(result.outcome).toBe('failed');
+    expect(result.changedFiles).toEqual([]);
+    expect(result.summary).toContain("'work'");
+    expect(result.summary).toContain(join(homeDir, '.agy-work'));
+    expect(calls).toHaveLength(0);
+    // Usage for the same misconfigured account never invokes the CLI
+    // under the default home.
+    await expect(adapter.usage('work')).resolves.toEqual([]);
+    expect(calls).toHaveLength(0);
   });
 
   it('fails without spawning when the workspace MCP config cannot be written', async () => {

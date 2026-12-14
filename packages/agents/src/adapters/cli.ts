@@ -178,11 +178,16 @@ export const defaultCliRunner: CliRunner = (request) =>
     }
     let child: ReturnType<typeof spawn>;
     try {
+      // `detached` puts the child in its own process group, so a kill
+      // reaches grandchildren (MCP servers, backgrounded shell jobs)
+      // too; killing only the leader would let them write past the
+      // post-run sandbox snapshot.
       child = spawn(request.binary, request.args, {
         cwd: request.cwd,
         env,
         stdio: ['pipe', 'pipe', 'pipe'],
         shell: false,
+        detached: true,
       });
     } catch {
       resolve({ exitCode: null, stdout: '', stderr: '', spawnError: 'spawn failed' });
@@ -198,15 +203,35 @@ export const defaultCliRunner: CliRunner = (request) =>
       }
       settled = true;
       clearTimeout(timeoutTimer);
-      clearTimeout(killTimer);
+      // The kill timer is deliberately not cleared here: the leader can
+      // die on SIGTERM while a grandchild that ignores SIGTERM is still
+      // in the group, and the scheduled SIGKILL must still reach it.
       request.signal.removeEventListener('abort', onAbort);
       resolve(outcome);
     };
-    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    const signalGroup = (signal: NodeJS.Signals): void => {
+      // Negative pid targets the whole detached process group; fall
+      // back to the leader alone when the group is already gone.
+      if (child.pid !== undefined) {
+        try {
+          process.kill(-child.pid, signal);
+          return;
+        } catch {
+          // Group already exited; the leader-only kill below is a no-op.
+        }
+      }
+      try {
+        child.kill(signal);
+      } catch {
+        // The process is gone; nothing left to signal.
+      }
+    };
     const killChild = (): void => {
-      child.kill('SIGTERM');
-      killTimer = setTimeout(() => {
-        child.kill('SIGKILL');
+      signalGroup('SIGTERM');
+      // Not stored or cleared on finish: the leader may already be
+      // gone while a SIGTERM-ignoring grandchild still needs SIGKILL.
+      setTimeout(() => {
+        signalGroup('SIGKILL');
       }, KILL_GRACE_MS);
     };
     const onAbort = (): void => {
@@ -228,7 +253,7 @@ export const defaultCliRunner: CliRunner = (request) =>
     const stdinStream = child.stdin;
     if (stdoutStream === null || stderrStream === null || stdinStream === null) {
       child.on('error', () => undefined);
-      child.kill('SIGKILL');
+      signalGroup('SIGKILL');
       finish({ exitCode: null, stdout: '', stderr: '', spawnError: 'spawn failed' });
       return;
     }
@@ -755,6 +780,20 @@ export function usageCacheDir(stateDir: string | undefined, homeDir: string): st
 const DEFAULT_ACCOUNTS: ReadonlySet<string> = new Set(['', 'default', 'main']);
 
 /**
+ * Whether an account name means the CLI's own signed-in default
+ * profile (`''`, `default` or `main`), so no profile folder applies.
+ * The kit writes the default Claude usage cache as `claude-default.json`
+ * and this package treats `main` as default for runs, so all three
+ * names must resolve the same way everywhere.
+ *
+ * @param account - Account name from the ladder step.
+ * @returns Whether the account is the default profile.
+ */
+export function isDefaultAccount(account: string): boolean {
+  return DEFAULT_ACCOUNTS.has(account);
+}
+
+/**
  * Finds the existing profile folder for a named account, for example
  * `~/.claude-work` for account `work`. Returns `undefined` for the
  * default profile and when the folder does not exist, so the CLI keeps
@@ -780,6 +819,108 @@ export async function existingProfileDir(
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The expected profile folder of a named account when it does not
+ * exist, for example `~/.claude-work` for account `work`. A named
+ * ladder account with no folder must fail the run (and sample no
+ * usage) instead of silently falling back to the default sign-in,
+ * which would burn and meter the wrong account. Returns `undefined`
+ * for the default profile, which needs no folder.
+ *
+ * @param homeDir - User home folder.
+ * @param account - Account name from the ladder step.
+ * @param prefix - Profile folder prefix including the dot, for example `.claude-`.
+ * @returns The missing profile folder path, or `undefined` when the account may run.
+ */
+export async function missingNamedProfile(
+  homeDir: string,
+  account: string,
+  prefix: string,
+): Promise<string | undefined> {
+  if (DEFAULT_ACCOUNTS.has(account)) {
+    return undefined;
+  }
+  const existing = await existingProfileDir(homeDir, account, prefix);
+  return existing === undefined ? join(homeDir, `${prefix}${account}`) : undefined;
+}
+
+/**
+ * Command prefixes no sandbox agent may run, copied from the kit's
+ * write-mode deny list (`scripts/worker_access.py` `DENIED_COMMANDS`):
+ * history-rewriting and publishing git verbs plus privilege and remote
+ * tools. Deny beats allow on every CLI that takes these rules.
+ */
+export const KIT_DENIED_COMMANDS: readonly string[] = [
+  'git commit',
+  'git push',
+  'git reset',
+  'git checkout',
+  'git switch',
+  'git stash',
+  'git clean',
+  'git rebase',
+  'git merge',
+  'git branch -D',
+  'git worktree',
+  'git tag',
+  'sudo',
+  'su',
+  'ssh',
+  'scp',
+  'rsync',
+  'docker',
+  'kubectl',
+  'gh',
+  'glab',
+];
+
+/** Git verbs denied in `git -C <sandbox> <verb>` form, mirroring the kit list. */
+const KIT_DENIED_GIT_VERBS: readonly string[] = [
+  'commit',
+  'push',
+  'reset',
+  'checkout',
+  'switch',
+  'stash',
+  'clean',
+  'rebase',
+  'merge',
+  'branch -D',
+  'worktree',
+  'tag',
+];
+
+/**
+ * Every denied command prefix for one sandbox: the kit list plus each
+ * denied verb addressed at the sandbox with `git -C`, which the plain
+ * prefixes do not cover. Claude and agy both take prefix rules, so
+ * this one list feeds `--disallowedTools` and agy `permissions.deny`.
+ *
+ * @param sandboxDir - Job sandbox folder.
+ * @returns Denied command prefixes, in kit order.
+ */
+export function deniedCommandPrefixes(sandboxDir: string): string[] {
+  return [
+    ...KIT_DENIED_COMMANDS,
+    ...KIT_DENIED_GIT_VERBS.map((verb) => `git -C ${sandboxDir} ${verb}`),
+  ];
+}
+
+/**
+ * The kit accounts state folder (`agent-kit/accounts` under the state
+ * home), holding `codex-accounts.json`, the map from Codex
+ * `creator_account_id` values to account names that
+ * `scripts/accounts.py` maintains.
+ *
+ * @param stateDir - State home override from adapter options, when given.
+ * @param homeDir - User home used when no state home is known.
+ * @returns The accounts state folder path.
+ */
+export function kitAccountsDir(stateDir: string | undefined, homeDir: string): string {
+  const base = stateDir ?? process.env.XDG_STATE_HOME ?? join(homeDir, '.local', 'state');
+  return join(base, 'agent-kit', 'accounts');
 }
 
 /**

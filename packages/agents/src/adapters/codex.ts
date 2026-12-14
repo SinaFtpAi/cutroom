@@ -1,6 +1,8 @@
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { open, readFile, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 
 import type { AgentAdapter, AgentJob, AgentResult, UsageWindowKind } from '../adapter.js';
 import {
@@ -10,7 +12,10 @@ import {
   executeCliJob,
   existingProfileDir,
   invokeCli,
+  isDefaultAccount,
   jsonRecordsFromLines,
+  kitAccountsDir,
+  missingNamedProfile,
   numberField,
   parseJsonObject,
   resolveCliBinary,
@@ -30,6 +35,8 @@ export interface CodexAdapterOptions {
   runner?: CliRunner;
   /** User home folder for profile and session lookup. */
   homeDir?: string;
+  /** State home holding `agent-kit/accounts`; defaults to XDG state. */
+  stateDir?: string;
 }
 
 /** Human CLI name used in result summaries. */
@@ -202,6 +209,66 @@ async function newestRollouts(
 }
 
 /**
+ * Reads `creator_account_id` from a rollout's first (`session_meta`)
+ * line, streaming only until that line, like the kit reader. The id
+ * groups rollouts by account; the kit names it through
+ * `codex-accounts.json`.
+ *
+ * @param path - Rollout JSONL path.
+ * @returns The creator account id, or `undefined` when unreadable.
+ */
+async function rolloutAccountId(path: string): Promise<string | undefined> {
+  const stream = createReadStream(path);
+  const lines = createInterface({ input: stream, crlfDelay: Infinity });
+  try {
+    for await (const line of lines) {
+      const meta = parseJsonObject(line);
+      const payload = meta === undefined ? undefined : asRecord(meta.payload);
+      return payload === undefined ? undefined : stringField(payload, 'creator_account_id');
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  } finally {
+    lines.close();
+    stream.destroy();
+  }
+}
+
+/**
+ * Reads the last {@link ROLLOUT_TAIL_BYTES} bytes of one rollout by
+ * seeking to the offset, never by loading the whole file: rollouts
+ * grow unbounded on a shared server, and the quota snapshot sits in
+ * the tail (C9).
+ *
+ * @param path - Rollout JSONL path.
+ * @returns The tail text, or `undefined` when unreadable.
+ */
+async function rolloutTail(path: string): Promise<string | undefined> {
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    handle = await open(path, 'r');
+    const info = await handle.stat();
+    const start = Math.max(0, info.size - ROLLOUT_TAIL_BYTES);
+    const length = info.size - start;
+    const buffer = Buffer.alloc(length);
+    let offset = 0;
+    while (offset < length) {
+      const { bytesRead } = await handle.read(buffer, offset, length - offset, start + offset);
+      if (bytesRead === 0) {
+        break;
+      }
+      offset += bytesRead;
+    }
+    return buffer.subarray(0, offset).toString('utf8');
+  } catch {
+    return undefined;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
+
+/**
  * Reads one rollout's newest quota snapshot and usage-limit error from
  * its tail, without trusting any line shape (rolls cross a file
  * boundary, so every line is parsed defensively).
@@ -215,17 +282,16 @@ async function rolloutSnapshot(
   modifiedEpoch: number,
 ): Promise<
   | {
+      accountId?: string;
+      hasQuota: boolean;
       quotaEpoch: number;
       windows: RolloutWindow[];
       limit?: { epoch: number; message: string };
     }
   | undefined
 > {
-  let tail: string;
-  try {
-    const content = await readFile(path);
-    tail = content.subarray(Math.max(0, content.length - ROLLOUT_TAIL_BYTES)).toString('utf8');
-  } catch {
+  const tail = await rolloutTail(path);
+  if (tail === undefined) {
     return undefined;
   }
   let quota: { epoch: number; windows: RolloutWindow[] } | undefined;
@@ -268,7 +334,10 @@ async function rolloutSnapshot(
   if (quota === undefined && limit === undefined) {
     return undefined;
   }
+  const accountId = await rolloutAccountId(path);
   return {
+    ...(accountId === undefined ? {} : { accountId }),
+    hasQuota: quota !== undefined,
     quotaEpoch: quota?.epoch ?? limit?.epoch ?? modifiedEpoch,
     windows: quota?.windows ?? [],
     ...(limit === undefined ? {} : { limit }),
@@ -310,13 +379,51 @@ function applyUsageLimit(
 }
 
 /**
+ * Reads the kit map from Codex `creator_account_id` values to account
+ * names (`codex-accounts.json`, maintained by `scripts/accounts.py`).
+ * An absent or malformed map names nothing, so named accounts then
+ * match only by raw account id and never borrow another account's
+ * windows.
+ *
+ * @param stateDir - State home override from adapter options, when given.
+ * @param homeDir - User home used when no state home is known.
+ * @returns Map from creator account id to account name.
+ */
+async function codexAccountNames(
+  stateDir: string | undefined,
+  homeDir: string,
+): Promise<Readonly<Record<string, string>>> {
+  try {
+    const text = await readFile(
+      join(kitAccountsDir(stateDir, homeDir), 'codex-accounts.json'),
+      'utf8',
+    );
+    const root = parseJsonObject(text);
+    if (root === undefined) {
+      return {};
+    }
+    const names: Record<string, string> = {};
+    for (const [accountId, name] of Object.entries(root)) {
+      if (typeof name === 'string') {
+        names[accountId] = name;
+      }
+    }
+    return names;
+  } catch {
+    return {};
+  }
+}
+
+/**
  * Creates the Codex adapter: `codex exec` headless in the job sandbox
  * with the OS `workspace-write` sandbox (writes stay in the sandbox),
  * approvals off, the `--json` event stream parsed for the final agent
  * message and token usage. The scoped MCP server is configured through
  * `-c mcp_servers.cutroom.*` config overrides. A named account runs
- * under its `CODEX_HOME` profile folder when it exists. Usage windows
- * are read from Codex session rollouts the way the kit `usage.py` does.
+ * under its `CODEX_HOME` profile folder, and the run fails before
+ * spawning when that folder is missing. Usage windows are read from
+ * Codex session rollouts grouped by `creator_account_id` the way the
+ * kit `usage.py` does.
  *
  * @param options - Binary, runner and home overrides.
  * @returns The Codex adapter, ready for the agent runner.
@@ -356,40 +463,108 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): AgentAdap
         ? { ok: true }
         : { ok: false, reason: `${LABEL} is not signed in.` };
     },
-    // The newest rollout's windows answer for the requested account.
-    // Rollouts carry a provider account id the ladder does not know, so
-    // per-account selection waits for the kit account map to become a
-    // Cutroom-owned config (P12.04); until then the sample is stamped
-    // with the requested account name.
+    // Rollouts are grouped by `creator_account_id`, named through the
+    // kit `codex-accounts.json` map, exactly like `scripts/usage.py`:
+    // the newest usable snapshot per account wins (an empty snapshot
+    // never beats usable windows, however new it is), and only the
+    // requested account's group is sampled, stamped with its name.
+    // A named account with no profile folder samples nothing.
     usage: async (account: string) => {
+      if ((await missingNamedProfile(homeDir, account, '.codex-')) !== undefined) {
+        return [];
+      }
       const sessionsDir = join(await codexHomeFor(account), 'sessions');
       const effectiveAccount = account === '' ? 'default' : account;
+      const names = await codexAccountNames(options.stateDir, homeDir);
+      const newest = new Map<string, { epoch: number; windows: RolloutWindow[] }>();
+      const limits = new Map<string, { epoch: number; message: string }>();
       for (const rollout of await newestRollouts(sessionsDir)) {
         const snapshot = await rolloutSnapshot(rollout.path, rollout.modifiedEpoch);
         if (snapshot === undefined) {
           continue;
         }
-        const windows = snapshot.windows.map((window) => ({ ...window }));
+        const accountId = snapshot.accountId ?? 'unknown';
+        if (snapshot.hasQuota) {
+          // A usable snapshot beats an empty one at any timestamp;
+          // between two of the same kind the newer epoch wins.
+          const previous = newest.get(accountId);
+          const usable = snapshot.windows.length > 0;
+          const previousUsable = (previous?.windows.length ?? 0) > 0;
+          if (
+            previous === undefined ||
+            (usable && !previousUsable) ||
+            (usable === previousUsable && snapshot.quotaEpoch > previous.epoch)
+          ) {
+            newest.set(accountId, { epoch: snapshot.quotaEpoch, windows: snapshot.windows });
+          }
+        }
         if (
           snapshot.limit !== undefined &&
-          (windows.length === 0 || snapshot.limit.epoch >= snapshot.quotaEpoch)
+          (limits.get(accountId) === undefined ||
+            snapshot.limit.epoch > (limits.get(accountId)?.epoch ?? -1))
         ) {
-          applyUsageLimit(windows, snapshot.limit, snapshot.quotaEpoch);
+          limits.set(accountId, snapshot.limit);
         }
-        const sampledAt = new Date(snapshot.quotaEpoch * 1000).toISOString();
-        return windows.map((window) => ({
-          account: effectiveAccount,
-          provider: 'codex',
-          window: window.window,
-          used: window.used,
-          limit: 100,
-          resetsAt: new Date(window.resetsAtEpoch * 1000).toISOString(),
-          sampledAt,
-        }));
       }
-      return [];
+      const matches = (accountId: string): boolean => {
+        const name = names[accountId];
+        if (isDefaultAccount(account)) {
+          // The default home holds the default sign-in's rollouts; an
+          // unmapped id there belongs to it, a named id does not.
+          return (
+            name === undefined || name === 'main' || name === 'default' || name === effectiveAccount
+          );
+        }
+        return name === account || accountId === account;
+      };
+      const candidates = [...new Set([...newest.keys(), ...limits.keys()])].filter(matches);
+      if (candidates.length === 0) {
+        return [];
+      }
+      let bestId = candidates[0] ?? 'unknown';
+      let bestUsable = false;
+      let bestEpoch = -1;
+      for (const accountId of candidates) {
+        const quota = newest.get(accountId);
+        const limit = limits.get(accountId);
+        const usable = (quota?.windows.length ?? 0) > 0;
+        const epoch = quota?.epoch ?? limit?.epoch ?? -1;
+        if (usable !== bestUsable ? usable : epoch > bestEpoch) {
+          bestId = accountId;
+          bestUsable = usable;
+          bestEpoch = epoch;
+        }
+      }
+      const quota = newest.get(bestId);
+      const limit = limits.get(bestId);
+      const windows = (quota?.windows ?? []).map((window) => ({ ...window }));
+      const quotaEpoch = quota?.epoch ?? limit?.epoch ?? 0;
+      if (limit !== undefined && (windows.length === 0 || limit.epoch >= quotaEpoch)) {
+        applyUsageLimit(windows, limit, quotaEpoch);
+      }
+      const sampledAt = new Date(quotaEpoch * 1000).toISOString();
+      return windows.map((window) => ({
+        account: effectiveAccount,
+        provider: 'codex',
+        window: window.window,
+        used: window.used,
+        limit: 100,
+        resetsAt: new Date(window.resetsAtEpoch * 1000).toISOString(),
+        sampledAt,
+      }));
     },
     run: async (job: AgentJob, signal: AbortSignal): Promise<AgentResult> => {
+      // A named account with no profile folder must never fall back to
+      // the default sign-in: that would burn the wrong account's quota.
+      const missingProfile = await missingNamedProfile(homeDir, job.account, '.codex-');
+      if (missingProfile !== undefined) {
+        return {
+          outcome: 'failed',
+          changedFiles: [],
+          summary: `The ${LABEL} run failed because the '${job.account}' account profile folder (${missingProfile}) does not exist.`,
+          reportEvents: [],
+        };
+      }
       const prompt = buildAgentPrompt(job);
       const mcpArgs = JSON.stringify(job.mcp.args);
       const mcpCommand = JSON.stringify(job.mcp.command);

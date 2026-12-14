@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -82,6 +82,83 @@ async function writeRollout(
   );
 }
 
+/**
+ * Writes one named rollout fixture with a chosen creator account,
+ * quota percents (or an empty snapshot) and file mtime, for the
+ * per-account grouping tests. `padBytes` inserts filler lines between
+ * the header and the snapshot so the snapshot sits past one tail
+ * window from the start of the file.
+ *
+ * @param sessionsDir - Sessions folder to write under.
+ * @param options - File name, creator id, percents, mtime and padding.
+ */
+async function writeNamedRollout(
+  sessionsDir: string,
+  options: {
+    fileName: string;
+    creatorId: string;
+    used5h: number;
+    usedWeek: number;
+    quotaTimestamp?: string;
+    modifiedEpoch: number;
+    empty?: boolean;
+    padBytes?: number;
+  },
+): Promise<void> {
+  const dayDir = join(sessionsDir, '2029', '12', '31');
+  await mkdir(dayDir, { recursive: true });
+  const lines = [
+    JSON.stringify({
+      timestamp: '2029-12-31T00:00:00.000Z',
+      type: 'session_meta',
+      payload: { creator_account_id: options.creatorId },
+    }),
+  ];
+  if (options.padBytes !== undefined && options.padBytes > 0) {
+    const filler = `${JSON.stringify({ type: 'noise', data: 'x'.repeat(100) })}\n`;
+    lines.push(filler.repeat(Math.ceil(options.padBytes / filler.length)));
+  }
+  const primary =
+    options.empty === true
+      ? { used_percent: null, window_minutes: 300, resets_at: null }
+      : { used_percent: options.used5h, window_minutes: 300, resets_at: 1893456000 };
+  const secondary =
+    options.empty === true
+      ? { used_percent: null, window_minutes: 10080, resets_at: null }
+      : { used_percent: options.usedWeek, window_minutes: 10080, resets_at: 1894060800 };
+  lines.push(
+    JSON.stringify({
+      timestamp: options.quotaTimestamp ?? '2029-12-31T01:00:00.000Z',
+      type: 'event_msg',
+      payload: {
+        type: 'token_count',
+        rate_limits: { primary, secondary },
+      },
+    }),
+  );
+  const path = join(dayDir, options.fileName);
+  await writeFile(path, lines.join('\n'), 'utf8');
+  const modified = new Date(options.modifiedEpoch * 1000);
+  await utimes(path, modified, modified);
+}
+
+/**
+ * Writes the kit `codex-accounts.json` map (creator id to account
+ * name) under a state folder, in the shape `scripts/accounts.py`
+ * maintains.
+ *
+ * @param stateDir - State folder holding `agent-kit/accounts`.
+ * @param names - Map from creator account id to account name.
+ */
+async function writeCodexAccountNames(
+  stateDir: string,
+  names: Record<string, string>,
+): Promise<void> {
+  const accountsDir = join(stateDir, 'agent-kit', 'accounts');
+  await mkdir(accountsDir, { recursive: true });
+  await writeFile(join(accountsDir, 'codex-accounts.json'), JSON.stringify(names), 'utf8');
+}
+
 describe('codex adapter (P12.02)', () => {
   let sandboxDir: string;
   let homeDir: string;
@@ -145,6 +222,25 @@ describe('codex adapter (P12.02)', () => {
     const adapter = createCodexAdapter({ runner, homeDir });
     await adapter.run(captionJob(sandboxDir, { account: 'work' }), new AbortController().signal);
     expect(calls[0]?.env.CODEX_HOME).toBe(join(homeDir, '.codex-work'));
+  });
+
+  it('fails a named account with no profile folder before spawning, naming the missing profile', async () => {
+    const { runner, calls } = fakeRunner(() => ({ stdout: RECORDED_RUN }));
+    const adapter = createCodexAdapter({ runner, homeDir });
+    const result = await adapter.run(
+      captionJob(sandboxDir, { account: 'work' }),
+      new AbortController().signal,
+    );
+    expect(result.outcome).toBe('failed');
+    expect(result.changedFiles).toEqual([]);
+    expect(result.summary).toContain("'work'");
+    expect(result.summary).toContain(join(homeDir, '.codex-work'));
+    expect(calls).toHaveLength(0);
+    // Usage for the same misconfigured account samples nothing rather
+    // than the default home's rollouts.
+    await writeRollout(join(homeDir, '.codex', 'sessions'));
+    await expect(adapter.usage('work')).resolves.toEqual([]);
+    expect(calls).toHaveLength(0);
   });
 
   it('reports a deleted sandbox file as changed', async () => {
@@ -232,6 +328,133 @@ describe('codex adapter (P12.02)', () => {
     const fiveHour = windows.find((window) => window.window === '5h');
     expect(fiveHour?.used).toBe(100);
     expect(fiveHour?.limit).toBe(100);
+  });
+
+  it('groups rollouts by creator account and samples only the requested account', async () => {
+    const stateDir = await mkdtemp(join(tmpdir(), 'cutroom-codex-state-'));
+    try {
+      await writeCodexAccountNames(stateDir, {
+        'creator-main': 'main',
+        'creator-other': 'other',
+      });
+      const sessionsDir = join(homeDir, '.codex', 'sessions');
+      const now = Math.floor(Date.now() / 1000);
+      // The other account's rollout is newer overall; the requested
+      // (default) account must still get its own older windows, never
+      // the newest rollout stamped with its name.
+      await writeNamedRollout(sessionsDir, {
+        fileName: 'rollout-other-newer.jsonl',
+        creatorId: 'creator-other',
+        used5h: 90,
+        usedWeek: 80,
+        quotaTimestamp: '2029-12-31T03:00:00.000Z',
+        modifiedEpoch: now - 60,
+      });
+      await writeNamedRollout(sessionsDir, {
+        fileName: 'rollout-main-older.jsonl',
+        creatorId: 'creator-main',
+        used5h: 42,
+        usedWeek: 17,
+        quotaTimestamp: '2029-12-31T01:00:00.000Z',
+        modifiedEpoch: now - 3600,
+      });
+      const adapter = createCodexAdapter({
+        runner: fakeRunner(() => ({})).runner,
+        homeDir,
+        stateDir,
+      });
+      const windows = await adapter.usage('main');
+      expect(windows.map((window) => [window.account, window.window, window.used])).toEqual([
+        ['main', '5h', 42],
+        ['main', 'week', 17],
+      ]);
+      expect(windows[0]?.sampledAt).toBe('2029-12-31T01:00:00.000Z');
+    } finally {
+      const { rm } = await import('node:fs/promises');
+      await rm(stateDir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps scanning past empty snapshots and other accounts for a named account', async () => {
+    const stateDir = await mkdtemp(join(tmpdir(), 'cutroom-codex-state-'));
+    try {
+      await writeCodexAccountNames(stateDir, {
+        'creator-work': 'work',
+        'creator-other': 'other',
+      });
+      // The named profile folder exists, so the run may proceed; its
+      // sessions hold a newer empty snapshot for work, a newer usable
+      // snapshot for another account, and work's older usable windows.
+      const sessionsDir = join(homeDir, '.codex-work', 'sessions');
+      const now = Math.floor(Date.now() / 1000);
+      await writeNamedRollout(sessionsDir, {
+        fileName: 'rollout-work-empty-newest.jsonl',
+        creatorId: 'creator-work',
+        used5h: 0,
+        usedWeek: 0,
+        empty: true,
+        quotaTimestamp: '2029-12-31T05:00:00.000Z',
+        modifiedEpoch: now - 30,
+      });
+      await writeNamedRollout(sessionsDir, {
+        fileName: 'rollout-other-newer.jsonl',
+        creatorId: 'creator-other',
+        used5h: 91,
+        usedWeek: 81,
+        quotaTimestamp: '2029-12-31T04:00:00.000Z',
+        modifiedEpoch: now - 120,
+      });
+      await writeNamedRollout(sessionsDir, {
+        fileName: 'rollout-work-older-usable.jsonl',
+        creatorId: 'creator-work',
+        used5h: 33,
+        usedWeek: 11,
+        quotaTimestamp: '2029-12-31T01:00:00.000Z',
+        modifiedEpoch: now - 7200,
+      });
+      const adapter = createCodexAdapter({
+        runner: fakeRunner(() => ({})).runner,
+        homeDir,
+        stateDir,
+      });
+      const windows = await adapter.usage('work');
+      expect(windows.map((window) => [window.account, window.window, window.used])).toEqual([
+        ['work', '5h', 33],
+        ['work', 'week', 11],
+      ]);
+      // The other mapped account samples its own windows from the
+      // same folder only when its profile folder exists.
+      await mkdir(join(homeDir, '.codex-other'), { recursive: true });
+      const otherHome = createCodexAdapter({
+        runner: fakeRunner(() => ({})).runner,
+        homeDir,
+        stateDir,
+      });
+      // `.codex-other/sessions` is empty, so `other` has no sample here:
+      // windows from work's folder are never borrowed.
+      await expect(otherHome.usage('other')).resolves.toEqual([]);
+    } finally {
+      const { rm } = await import('node:fs/promises');
+      await rm(stateDir, { recursive: true, force: true });
+    }
+  });
+
+  it('reads the quota snapshot from the tail of a rollout larger than the tail window', async () => {
+    const sessionsDir = join(homeDir, '.codex', 'sessions');
+    await writeNamedRollout(sessionsDir, {
+      fileName: 'rollout-huge.jsonl',
+      creatorId: 'recorded-account-id',
+      used5h: 55,
+      usedWeek: 22,
+      modifiedEpoch: Math.floor(Date.now() / 1000),
+      padBytes: 700 * 1024,
+    });
+    const adapter = createCodexAdapter({ runner: fakeRunner(() => ({})).runner, homeDir });
+    const windows = await adapter.usage('main');
+    expect(windows.map((window) => [window.window, window.used])).toEqual([
+      ['5h', 55],
+      ['week', 22],
+    ]);
   });
 
   it('reports no windows when no rollout exists yet', async () => {

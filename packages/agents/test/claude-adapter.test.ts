@@ -113,6 +113,72 @@ describe('claude adapter (P12.02)', () => {
     expect(call.args).toContain('dontAsk');
     expect(call.args).toContain('--model');
     expect(call.args).toContain('test-model');
+    // The exact argv is pinned: `--permission-prompts` is not a flag
+    // the kit dispatch passes (`dontAsk` already suppresses prompts),
+    // file tools are scoped to the sandbox, and Bash carries the kit
+    // deny list (plain verbs plus `git -C <sandbox>` forms).
+    expect(call.args).not.toContain('--permission-prompts');
+    const sandboxPattern = `/${sandboxDir}/**`;
+    const denied = [
+      'git commit',
+      'git push',
+      'git reset',
+      'git checkout',
+      'git switch',
+      'git stash',
+      'git clean',
+      'git rebase',
+      'git merge',
+      'git branch -D',
+      'git worktree',
+      'git tag',
+      'sudo',
+      'su',
+      'ssh',
+      'scp',
+      'rsync',
+      'docker',
+      'kubectl',
+      'gh',
+      'glab',
+    ];
+    const deniedGitVerbs = [
+      'commit',
+      'push',
+      'reset',
+      'checkout',
+      'switch',
+      'stash',
+      'clean',
+      'rebase',
+      'merge',
+      'branch -D',
+      'worktree',
+      'tag',
+    ];
+    expect(call.args).toEqual([
+      '-p',
+      '--output-format',
+      'stream-json',
+      '--verbose',
+      '--model',
+      'test-model',
+      '--permission-mode',
+      'dontAsk',
+      '--allowedTools',
+      `Read,Grep,Glob,Edit(${sandboxPattern}),Write(${sandboxPattern}),Bash,mcp__cutroom__*`,
+      '--disallowedTools',
+      [
+        ...denied.map((command) => `Bash(${command}:*)`),
+        ...deniedGitVerbs.map((verb) => `Bash(git -C ${sandboxDir} ${verb}:*)`),
+      ].join(','),
+      '--mcp-config',
+      expect.any(String),
+      '--strict-mcp-config',
+      '--no-session-persistence',
+      '--add-dir',
+      sandboxDir,
+    ]);
     const mcpIndex = call.args.indexOf('--mcp-config');
     const mcpJson = call.args[mcpIndex + 1] ?? '';
     const mcpConfig = JSON.parse(mcpJson) as {
@@ -138,6 +204,25 @@ describe('claude adapter (P12.02)', () => {
     const adapter = createClaudeAdapter({ runner, homeDir, stateDir });
     await adapter.run(captionJob(sandboxDir, { account: 'work' }), new AbortController().signal);
     expect(calls[0]?.env.CLAUDE_CONFIG_DIR).toBe(join(homeDir, '.claude-work'));
+  });
+
+  it('fails a named account with no profile folder before spawning, naming the missing profile', async () => {
+    const { runner, calls } = fakeRunner(() => ({ stdout: RECORDED_RUN }));
+    const adapter = createClaudeAdapter({ runner, homeDir, stateDir });
+    const result = await adapter.run(
+      captionJob(sandboxDir, { account: 'work' }),
+      new AbortController().signal,
+    );
+    expect(result.outcome).toBe('failed');
+    expect(result.changedFiles).toEqual([]);
+    expect(result.summary).toContain("'work'");
+    expect(result.summary).toContain(join(homeDir, '.claude-work'));
+    expect(calls).toHaveLength(0);
+    // Usage for the same misconfigured account samples nothing, and
+    // never borrows the default account's cache file.
+    await writeUsageCache(stateDir, 'default');
+    await expect(adapter.usage('work')).resolves.toEqual([]);
+    expect(calls).toHaveLength(0);
   });
 
   it('fails when the result event reports an error, without echoing its text', async () => {
@@ -183,7 +268,10 @@ describe('claude adapter (P12.02)', () => {
   });
 
   it('reads usage windows from the kit usage cache for the account', async () => {
-    await writeUsageCache(stateDir, 'main');
+    // The kit writes `claude-default.json` for the default profile, so
+    // `''`, `main` and `default` all read that one file (the fixture
+    // used to invent `claude-main.json`, which never exists live).
+    await writeUsageCache(stateDir, 'default');
     const { runner, calls } = fakeRunner(() => ({ stdout: '' }));
     const adapter = createClaudeAdapter({ runner, homeDir, stateDir });
     const windows = await adapter.usage('main');
@@ -208,6 +296,11 @@ describe('claude adapter (P12.02)', () => {
         sampledAt: new Date(1893456000 * 1000).toISOString(),
       },
     ]);
+    const emptyAccount = await adapter.usage('');
+    expect(emptyAccount.map((window) => window.account)).toEqual(['default', 'default']);
+    const defaultAccount = await adapter.usage('default');
+    expect(defaultAccount.map((window) => window.account)).toEqual(['default', 'default']);
+    expect(defaultAccount).toEqual(emptyAccount);
   });
 
   it('reports no windows when the account has no usage cache yet', async () => {

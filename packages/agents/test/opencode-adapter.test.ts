@@ -109,6 +109,11 @@ describe('opencode adapter (P12.02)', () => {
     expect(call.args).toContain('-m');
     expect(call.args).toContain('opencode/test-model');
     expect(call.args).toContain('--standalone');
+    expect(call.args).toContain('--agent');
+    expect(call.args).toContain('build');
+    // `--auto` is the kit's full-access mode; the staged permission
+    // rules below bound the build agent to the sandbox instead.
+    expect(call.args).not.toContain('--auto');
     // The prompt is the message argument and names the bundle, the notes
     // and the sandbox write limit.
     const prompt = call.args[call.args.length - 1] ?? '';
@@ -116,10 +121,15 @@ describe('opencode adapter (P12.02)', () => {
     expect(prompt).toContain('Fix the wording of L01.');
     expect(prompt).toContain(sandboxDir);
     expect(mcpConfigDuringRun).toBeDefined();
+    // OpenCode puts servers directly under `mcp` (`mcp.cutroom`); a
+    // nested `mcp.servers.cutroom` key is ignored and never loads.
     const config = JSON.parse(mcpConfigDuringRun ?? '{}') as {
-      mcp?: { servers?: Record<string, { command?: string[] }> };
+      mcp?: Record<string, { type?: string; command?: string[]; enabled?: boolean } | undefined>;
+      permission?: Record<string, Record<string, string>>;
     };
-    expect(config.mcp?.servers?.cutroom?.command).toEqual([
+    expect(config.mcp?.cutroom?.type).toBe('local');
+    expect(config.mcp?.cutroom?.enabled).toBe(true);
+    expect(config.mcp?.cutroom?.command).toEqual([
       'cutroom',
       'mcp',
       '--edit',
@@ -127,6 +137,14 @@ describe('opencode adapter (P12.02)', () => {
       '--scope',
       'captions',
     ]);
+    // Edit and bash are allowed only inside the sandbox.
+    expect(config.permission?.edit?.['*']).toBe('deny');
+    expect(config.permission?.edit?.[sandboxDir]).toBe('allow');
+    expect(config.permission?.edit?.[`${sandboxDir}/*`]).toBe('allow');
+    expect(config.permission?.bash?.['*']).toBe('deny');
+    expect(config.permission?.bash?.[`${sandboxDir}/*`]).toBe('allow');
+    expect(config.permission?.external_directory?.['*']).toBe('deny');
+    expect(config.permission?.external_directory?.[`${sandboxDir}/*`]).toBe('allow');
     // The adapter removes its MCP config file after the run.
     await expect(readFile(join(sandboxDir, 'opencode.json'), 'utf8')).rejects.toThrow();
   });

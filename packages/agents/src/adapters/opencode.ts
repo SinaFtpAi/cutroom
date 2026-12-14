@@ -78,11 +78,15 @@ export function parseOpencodeOutput(stdout: string): CliOutputParse {
 
 /**
  * Creates the OpenCode adapter: `opencode run` headless in the job
- * sandbox (`--standalone --auto`), the job model from the ladder, and
- * the scoped MCP server configured through a project `opencode.json`
- * staged into the sandbox for the run and removed afterwards. The
- * signed-in check mirrors the kit dispatch: `auth list` lines ending in
- * `stored` mean a credential exists, and the listing is never echoed.
+ * sandbox (`--standalone --agent build`, never `--auto`, which is the
+ * kit's full-access mode), the job model from the ladder, and the
+ * scoped MCP server configured through a project `opencode.json`
+ * staged into the sandbox for the run and removed afterwards, with
+ * permission rules that allow edit and bash only inside the sandbox.
+ * OpenCode puts MCP servers directly under `mcp` (`mcp.cutroom`), not
+ * under a nested `servers` key. The signed-in check mirrors the kit
+ * dispatch: `auth list` lines ending in `stored` mean a credential
+ * exists, and the listing is never echoed.
  *
  * @param options - Binary and runner overrides (tests inject a fake).
  * @returns The OpenCode adapter, ready for the agent runner.
@@ -120,14 +124,32 @@ export function createOpencodeAdapter(options: OpencodeAdapterOptions = {}): Age
     usage: (): Promise<UsageWindow[]> => Promise.resolve([]),
     run: async (job: AgentJob, signal: AbortSignal): Promise<AgentResult> => {
       const prompt = buildAgentPrompt(job);
+      // Servers sit directly under `mcp`; a nested `servers` key is
+      // ignored by OpenCode and the MCP server would never load.
+      // Permissions deny everything outside the sandbox, so the build
+      // agent needs no `--auto` full-access approval to work here.
       const mcpConfig = {
         mcp: {
-          servers: {
-            cutroom: {
-              type: 'local',
-              command: [job.mcp.command, ...job.mcp.args],
-              enabled: true,
-            },
+          cutroom: {
+            type: 'local',
+            command: [job.mcp.command, ...job.mcp.args],
+            enabled: true,
+          },
+        },
+        permission: {
+          edit: {
+            '*': 'deny',
+            [job.sandboxDir]: 'allow',
+            [`${job.sandboxDir}/*`]: 'allow',
+          },
+          bash: {
+            '*': 'deny',
+            [`${job.sandboxDir}/*`]: 'allow',
+          },
+          external_directory: {
+            '*': 'deny',
+            [job.sandboxDir]: 'allow',
+            [`${job.sandboxDir}/*`]: 'allow',
           },
         },
       };
@@ -136,7 +158,6 @@ export function createOpencodeAdapter(options: OpencodeAdapterOptions = {}): Age
         args: [
           'run',
           '--standalone',
-          '--auto',
           '--format',
           'json',
           '--agent',

@@ -12,9 +12,11 @@ import {
   asRecord,
   buildAgentPrompt,
   defaultCliRunner,
+  deniedCommandPrefixes,
   executeCliJob,
   existingProfileDir,
   invokeCli,
+  missingNamedProfile,
   numberField,
   parseJsonObject,
   resolveCliBinary,
@@ -149,7 +151,8 @@ function agyUsageWindows(
  * Creates the Antigravity (`agy`) adapter: `agy -p` print mode in the
  * job sandbox with `--mode accept-edits`, the ladder model, the CLI's
  * own `--print-timeout` from the job limit, and permissions limited by
- * inline `--settings` to reading and writing the sandbox. The scoped
+ * inline `--settings` to reading and writing the sandbox, a bounded
+ * read-only command allow-list, and the kit command deny list. The scoped
  * MCP server is configured through a workspace `.agents/mcp_config.json`
  * staged into the sandbox for the run and removed afterwards, because
  * agy has no per-invocation MCP flag. A named account runs with its own
@@ -190,6 +193,12 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): AgentAdapter 
     // kit usage cache `scripts/usage.py` writes from agy status lines
     // is the fallback sample, the same source the kit popup reads.
     usage: async (account: string) => {
+      // A named account with no profile folder samples nothing: the
+      // live command would run under the default home and meter the
+      // wrong account.
+      if ((await missingNamedProfile(homeDir, account, '.agy-')) !== undefined) {
+        return [];
+      }
       const effectiveAccount = account === '' ? 'main' : account;
       const envelope = await invokeUsage(account);
       if (envelope?.status === 'SUCCESS') {
@@ -202,16 +211,39 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): AgentAdapter 
       return usageWindowsFromCacheFile(path, effectiveAccount, 'agy');
     },
     run: async (job: AgentJob, signal: AbortSignal): Promise<AgentResult> => {
+      // A named account with no profile folder must never fall back to
+      // the default home: that would burn the wrong account's quota.
+      const missingProfile = await missingNamedProfile(homeDir, job.account, '.agy-');
+      if (missingProfile !== undefined) {
+        return {
+          outcome: 'failed',
+          changedFiles: [],
+          summary: `The ${LABEL} run failed because the '${job.account}' account profile folder (${missingProfile}) does not exist.`,
+          reportEvents: [],
+        };
+      }
       const prompt = buildAgentPrompt(job);
+      // Bounded command allow-list (read/inspect inside the sandbox)
+      // plus the kit deny list; `command(*)` would let shell commands
+      // write anywhere on the server.
       const settings = JSON.stringify({
         permissions: {
           allow: [
             `read_file(${job.sandboxDir})`,
             `write_file(${job.sandboxDir})`,
-            'command(*)',
+            'command(ls *)',
+            'command(cat *)',
+            'command(head *)',
+            'command(tail *)',
+            'command(wc *)',
+            'command(grep *)',
+            'command(pwd)',
+            'command(git status*)',
+            'command(git diff*)',
+            'command(git log*)',
             'mcp(cutroom/*)',
           ],
-          deny: [],
+          deny: deniedCommandPrefixes(job.sandboxDir).map((command) => `command(${command})`),
         },
         trustedWorkspaces: [job.sandboxDir],
       });
