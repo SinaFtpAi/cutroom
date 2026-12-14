@@ -1,0 +1,290 @@
+# Built-in delivery export presets (task P6.05). Each profile carries
+# its delivery size, frame rate, codec settings, loudness gate and safe
+# zones; the encode node crops non-9:16 profiles from reframe windows.
+# Codec settings come from Studio's kit/export_ig.sh and
+# EDITING_PLAYBOOK section 4: H.264 High, preset slow, two-pass 14 Mbps
+# (maxrate 14M, bufsize 28M), yuv420p, BT.709 TV range, AAC 48 kHz
+# 320 kbps stereo with the fast coder, +faststart, metadata stripped.
+# The loudness gate is Studio export_qa.py's default (-14 LUFS within
+# 1 LU and true peak at most -1 dBTP; the mix master lands at -1.5
+# dBTP before AAC adds its small overshoot).
+version: 1
+presets:
+  reel:
+    # Instagram Reel 9:16, the Studio delivery profile (1080x1920, 30).
+    width: 1080
+    height: 1920
+    fps: 30
+    codec:
+      video: h264
+      encoder: libx264
+      profile: high
+      preset: slow
+      pixel_format: yuv420p
+      bitrate_kbps: 14000
+      maxrate_kbps: 14000
+      bufsize_kbps: 28000
+      passes: 2
+      audio: aac
+      audio_bitrate_kbps: 320
+      audio_sample_rate_hz: 48000
+      audio_channels: 2
+      audio_coder: fast
+      faststart: true
+      color_primaries: bt709
+      color_trc: bt709
+      colorspace: bt709
+      color_range: tv
+    loudness:
+      lufs: -14
+      tolerance_lu: 1
+      true_peak_max_db: -1
+    safe_zones:
+      # Normalized [0, 1] rectangles reserved by the platform UI; content
+      # must stay out of them. The 9:16 values come from Studio cues.py
+      # (DEFAULT_SAFE_AREA: top status bar y < 240, bottom captions
+      # y > 1620, right action rail) with the right rail widened to the
+      # 0.15 button-column share P4.09's reframe default uses.
+      caption_zone:
+        x: 0
+        y: 0.84375
+        width: 1
+        height: 0.15625
+      button_column:
+        x: 0.85
+        y: 0
+        width: 0.15
+        height: 1
+      top_bar:
+        x: 0
+        y: 0
+        width: 1
+        height: 0.125
+  story:
+    # Instagram Story 9:16, same Studio delivery profile as a reel.
+    width: 1080
+    height: 1920
+    fps: 30
+    codec:
+      video: h264
+      encoder: libx264
+      profile: high
+      preset: slow
+      pixel_format: yuv420p
+      bitrate_kbps: 14000
+      maxrate_kbps: 14000
+      bufsize_kbps: 28000
+      passes: 2
+      audio: aac
+      audio_bitrate_kbps: 320
+      audio_sample_rate_hz: 48000
+      audio_channels: 2
+      audio_coder: fast
+      faststart: true
+      color_primaries: bt709
+      color_trc: bt709
+      colorspace: bt709
+      color_range: tv
+    loudness:
+      lufs: -14
+      tolerance_lu: 1
+      true_peak_max_db: -1
+    safe_zones:
+      caption_zone:
+        x: 0
+        y: 0.84375
+        width: 1
+        height: 0.15625
+      button_column:
+        x: 0.85
+        y: 0
+        width: 0.15
+        height: 1
+      top_bar:
+        x: 0
+        y: 0
+        width: 1
+        height: 0.125
+  feed45:
+    # Instagram feed 4:5 (1080x1350); cropped from the reframe windows.
+    width: 1080
+    height: 1350
+    fps: 30
+    codec:
+      video: h264
+      encoder: libx264
+      profile: high
+      preset: slow
+      pixel_format: yuv420p
+      bitrate_kbps: 14000
+      maxrate_kbps: 14000
+      bufsize_kbps: 28000
+      passes: 2
+      audio: aac
+      audio_bitrate_kbps: 320
+      audio_sample_rate_hz: 48000
+      audio_channels: 2
+      audio_coder: fast
+      faststart: true
+      color_primaries: bt709
+      color_trc: bt709
+      colorspace: bt709
+      color_range: tv
+    loudness:
+      lufs: -14
+      tolerance_lu: 1
+      true_peak_max_db: -1
+    safe_zones:
+      # The 9:16 UI fractions scale to the 4:5 canvas: the caption band
+      # stays at the foot, the button column at the right edge, the top
+      # bar at the head.
+      caption_zone:
+        x: 0
+        y: 0.84375
+        width: 1
+        height: 0.15625
+      button_column:
+        x: 0.85
+        y: 0
+        width: 0.15
+        height: 1
+      top_bar:
+        x: 0
+        y: 0
+        width: 1
+        height: 0.125
+  square:
+    # Instagram feed 1:1 (1080x1080); cropped from the reframe windows.
+    width: 1080
+    height: 1080
+    fps: 30
+    codec:
+      video: h264
+      encoder: libx264
+      profile: high
+      preset: slow
+      pixel_format: yuv420p
+      bitrate_kbps: 14000
+      maxrate_kbps: 14000
+      bufsize_kbps: 28000
+      passes: 2
+      audio: aac
+      audio_bitrate_kbps: 320
+      audio_sample_rate_hz: 48000
+      audio_channels: 2
+      audio_coder: fast
+      faststart: true
+      color_primaries: bt709
+      color_trc: bt709
+      colorspace: bt709
+      color_range: tv
+    loudness:
+      lufs: -14
+      tolerance_lu: 1
+      true_peak_max_db: -1
+    safe_zones:
+      caption_zone:
+        x: 0
+        y: 0.84375
+        width: 1
+        height: 0.15625
+      button_column:
+        x: 0.85
+        y: 0
+        width: 0.15
+        height: 1
+      top_bar:
+        x: 0
+        y: 0
+        width: 1
+        height: 0.125
+  shorts:
+    # Short-form vertical 9:16 for YouTube Shorts and similar surfaces.
+    width: 1080
+    height: 1920
+    fps: 30
+    codec:
+      video: h264
+      encoder: libx264
+      profile: high
+      preset: slow
+      pixel_format: yuv420p
+      bitrate_kbps: 14000
+      maxrate_kbps: 14000
+      bufsize_kbps: 28000
+      passes: 2
+      audio: aac
+      audio_bitrate_kbps: 320
+      audio_sample_rate_hz: 48000
+      audio_channels: 2
+      audio_coder: fast
+      faststart: true
+      color_primaries: bt709
+      color_trc: bt709
+      colorspace: bt709
+      color_range: tv
+    loudness:
+      lufs: -14
+      tolerance_lu: 1
+      true_peak_max_db: -1
+    safe_zones:
+      caption_zone:
+        x: 0
+        y: 0.84375
+        width: 1
+        height: 0.15625
+      button_column:
+        x: 0.85
+        y: 0
+        width: 0.15
+        height: 1
+      top_bar:
+        x: 0
+        y: 0
+        width: 1
+        height: 0.125
+  wide:
+    # 16:9 landscape (1920x1080); cropped from the reframe windows.
+    width: 1920
+    height: 1080
+    fps: 30
+    codec:
+      video: h264
+      encoder: libx264
+      profile: high
+      preset: slow
+      pixel_format: yuv420p
+      bitrate_kbps: 14000
+      maxrate_kbps: 14000
+      bufsize_kbps: 28000
+      passes: 2
+      audio: aac
+      audio_bitrate_kbps: 320
+      audio_sample_rate_hz: 48000
+      audio_channels: 2
+      audio_coder: fast
+      faststart: true
+      color_primaries: bt709
+      color_trc: bt709
+      colorspace: bt709
+      color_range: tv
+    loudness:
+      lufs: -14
+      tolerance_lu: 1
+      true_peak_max_db: -1
+    safe_zones:
+      caption_zone:
+        x: 0
+        y: 0.84375
+        width: 1
+        height: 0.15625
+      button_column:
+        x: 0.85
+        y: 0
+        width: 0.15
+        height: 1
+      top_bar:
+        x: 0
+        y: 0
+        width: 1
+        height: 0.125

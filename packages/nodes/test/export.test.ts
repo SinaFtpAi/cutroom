@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { ExportQaParamsSchema, createExportQaNode } from '../src/export-qa.js';
 import {
+  DEFAULT_EXPORT_PRESETS_FILE,
   EXPORT_MEMORY_MB,
   ExportParamsSchema,
   ExportPresetSchema,
@@ -126,9 +127,7 @@ function scratchDirFor(label: string): string {
 }
 
 /** Silent log sink used by test node contexts. */
-function silent(): void {
-  undefined;
-}
+const silent = (): void => undefined;
 
 /** Immediate lock handle used by test node contexts. */
 function lock(): Promise<{ path: string; release: () => Promise<void> }> {
@@ -756,6 +755,25 @@ describe('buildExportArgs and exportCropCommands', () => {
     expect(filter).toContain('crop=1080:1350:0:10');
     expect(filter).toContain('scale=1080:1350:flags=lanczos');
     expect(filter.endsWith('setsar=1')).toBe(true);
+    const stillFrames: ExportReframeWindowFrame[] = [
+      { frame: 0, x: 0, y: 10, width: 1080, height: 1350 },
+      { frame: 1, x: 0, y: 10, width: 1080, height: 1350 },
+    ];
+    const stillArgs = buildExportArgs(
+      await exportArgsOptions({
+        preset,
+        pass: 2,
+        crop: {
+          cropWidth: 1080,
+          cropHeight: 1350,
+          frames: stillFrames,
+          commandFilePath: '/media/still.sendcmd',
+        },
+      }),
+    );
+    const stillFilter = stillArgs[stillArgs.indexOf('-vf') + 1] ?? '';
+    expect(stillFilter).toContain('setpts=PTS-STARTPTS,crop=1080:1350:0:10,');
+    expect(stillFilter).not.toContain('sendcmd');
   });
 
   it('emits sendcmd crop commands at frame midpoints only when an origin changes', () => {
@@ -819,7 +837,7 @@ describe('assertExportOutput', () => {
       probeFor(preset, { width: 640 }),
       probeFor(preset, { pixelFormat: 'yuv444p' }),
       probeFor(preset, { primaries: 'bt2020' }),
-      probeFor(preset, { transfer: 'bt709' }),
+      probeFor(preset, { transfer: 'smpte2084' }),
       probeFor(preset, { space: 'bt601' }),
       probeFor(preset, { range: 'pc' }),
       probeFor(preset, { sampleAspectRatio: { num: 4, den: 3 } }),
@@ -958,6 +976,98 @@ describe('encode node (export.ts)', () => {
     await expect(exportNode.execute(wrongSource.ctx)).rejects.toMatchObject({
       finding: { code: 'CR-E3003' },
     });
+
+    const malformedPath = join(dir, 'malformed.json');
+    writeFileSync(malformedPath, JSON.stringify({ version: 1, source: {}, presets: [] }));
+    const malformed = makeContext(
+      { format: 'feed45', exports: ['feed45'], slug: 'demo' },
+      {
+        video: fileAsset(fixtureVideo, 'video'),
+        windows: fileAsset(malformedPath, 'json'),
+      },
+    );
+    await expect(exportNode.execute(malformed.ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3003' },
+    });
+
+    const wrongSizePath = join(dir, 'wrong-size.json');
+    const wrongSizeDoc = windowsDocument(FIXTURE_WIDTH, FIXTURE_HEIGHT, FIXTURE_FRAME_COUNT);
+    const feedWindow = wrongSizeDoc.presets[0];
+    if (feedWindow !== undefined) {
+      feedWindow.height = 1340;
+    }
+    writeFileSync(wrongSizePath, JSON.stringify(wrongSizeDoc));
+    const wrongSize = makeContext(
+      { format: 'feed45', exports: ['feed45'], slug: 'demo' },
+      {
+        video: fileAsset(fixtureVideo, 'video'),
+        windows: fileAsset(wrongSizePath, 'json'),
+      },
+    );
+    await expect(exportNode.execute(wrongSize.ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3003' },
+    });
+
+    const outOfOrderPath = join(dir, 'out-of-order.json');
+    const outOfOrderDoc = windowsDocument(FIXTURE_WIDTH, FIXTURE_HEIGHT, FIXTURE_FRAME_COUNT);
+    const secondFrame = outOfOrderDoc.presets[0]?.frames[1];
+    if (secondFrame !== undefined) {
+      secondFrame.frame = 99;
+    }
+    writeFileSync(outOfOrderPath, JSON.stringify(outOfOrderDoc));
+    const outOfOrder = makeContext(
+      { format: 'feed45', exports: ['feed45'], slug: 'demo' },
+      {
+        video: fileAsset(fixtureVideo, 'video'),
+        windows: fileAsset(outOfOrderPath, 'json'),
+      },
+    );
+    await expect(exportNode.execute(outOfOrder.ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3003' },
+    });
+
+    const outsidePath = join(dir, 'outside.json');
+    const outsideDoc = windowsDocument(FIXTURE_WIDTH, FIXTURE_HEIGHT, FIXTURE_FRAME_COUNT);
+    const outsideFirst = outsideDoc.presets[0]?.frames[0];
+    if (outsideFirst !== undefined) {
+      outsideFirst.y = 1000;
+    }
+    writeFileSync(outsidePath, JSON.stringify(outsideDoc));
+    const outside = makeContext(
+      { format: 'feed45', exports: ['feed45'], slug: 'demo' },
+      {
+        video: fileAsset(fixtureVideo, 'video'),
+        windows: fileAsset(outsidePath, 'json'),
+      },
+    );
+    await expect(exportNode.execute(outside.ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3003' },
+    });
+
+    const missingPath = makeContext(
+      { format: 'feed45', exports: ['feed45'], slug: 'demo' },
+      {
+        video: fileAsset(fixtureVideo, 'video'),
+        windows: fileAsset(join(dir, 'missing.json'), 'json'),
+      },
+    );
+    await expect(exportNode.execute(missingPath.ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E4303' },
+    });
+  }, 120_000);
+
+  it('refuses an input rate that differs from the export profile rate', async () => {
+    const dir = scratchDirFor('rate');
+    const presetsPath = join(dir, 'exports.yaml');
+    const defaultYaml = readFileSync(DEFAULT_EXPORT_PRESETS_FILE, 'utf8');
+    writeFileSync(presetsPath, defaultYaml.replaceAll('fps: 30', 'fps: 25'));
+    const { ctx } = makeContext(
+      { format: 'reel', exports: ['reel'], slug: 'demo', presetsFile: presetsPath },
+      { video: fileAsset(fixtureVideo, 'video') },
+    );
+    await expect(exportNode.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3002' },
+    });
   }, 120_000);
 
   it('crops each frame from its reframe window (red left, blue right)', async () => {
@@ -1033,6 +1143,43 @@ describe('encode node (export.ts)', () => {
     expect(second.blue).toBeGreaterThan(150);
     expect(second.red).toBeLessThan(100);
   }, 180_000);
+
+  it('refuses an unwritable renders folder with CR-E4303', async () => {
+    const dir = scratchDirFor('renders-failure');
+    const windowsPath = join(dir, 'windows.json');
+    writeFileSync(
+      windowsPath,
+      JSON.stringify({
+        version: 1,
+        source: { width: 320, height: 240 },
+        presets: [
+          {
+            id: 'feed45',
+            width: 1080,
+            height: 1350,
+            cropWidth: 192,
+            cropHeight: 240,
+            frames: [
+              { frame: 0, x: 0, y: 0, width: 192, height: 240 },
+              { frame: 1, x: 128, y: 0, width: 192, height: 240 },
+            ],
+          },
+        ],
+      }),
+    );
+    const rendersFile = join(dir, 'renders');
+    writeFileSync(rendersFile, 'not a folder');
+    const { ctx } = makeContext(
+      { format: 'feed45', exports: ['feed45'], slug: 'demo', rendersDir: rendersFile },
+      {
+        video: fileAsset(cropFixture, 'video'),
+        windows: fileAsset(windowsPath, 'json'),
+      },
+    );
+    await expect(exportNode.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E4303' },
+    });
+  }, 120_000);
 
   it('exports every preset to <slug>-<export>.mp4 in renders/ and passes export QA', async () => {
     const presets = await loadExportPresets();
