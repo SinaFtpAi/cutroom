@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  createStationDirectChangeClient,
-} from '../src/stations/rough-cut/api.js';
+import { createStationDirectChangeClient } from '../src/stations/rough-cut/api.js';
 import {
   findMissingRoughCutKeys,
   roughCutCatalogues,
@@ -139,13 +137,8 @@ describe('graphics and sound cues and lanes', () => {
   ];
 
   it('normalizes cues, defaulting a missing enabled flag to shown', () => {
-    const normalized = normalizeCues(
-      [{ id: 'cue-x', startFrame: 10, endFrame: 20 }],
-      TOTAL,
-    );
-    expect(normalized).toEqual([
-      { id: 'cue-x', startFrame: 10, endFrame: 20, enabled: true },
-    ]);
+    const normalized = normalizeCues([{ id: 'cue-x', startFrame: 10, endFrame: 20 }], TOTAL);
+    expect(normalized).toEqual([{ id: 'cue-x', startFrame: 10, endFrame: 20, enabled: true }]);
   });
 
   it('builds the frozen cue-toggle direct change', () => {
@@ -157,9 +150,10 @@ describe('graphics and sound cues and lanes', () => {
   });
 
   it('finds the cues overlapping the changed ranges only', () => {
-    expect(
-      cuesInRanges(CUES, [{ start: 180, end: 250 }]).map((cue) => cue.id),
-    ).toEqual(['cue-title', 'cue-lower']);
+    expect(cuesInRanges(CUES, [{ start: 180, end: 250 }]).map((cue) => cue.id)).toEqual([
+      'cue-title',
+      'cue-lower',
+    ]);
     expect(cuesInRanges(CUES, [])).toEqual([]);
     // End-exclusive: a range starting exactly at a cue end misses it.
     expect(cuesInRanges(CUES, [{ start: 192, end: 240 }])).toEqual([]);
@@ -194,18 +188,21 @@ describe('station direct-change API client', () => {
     const calls: { url?: string; body?: unknown }[] = [];
     const client = createStationDirectChangeClient({
       baseUrl: '',
-      fetchFn: async (url, init) => {
+      fetchFn: (url, init) => {
         calls.push({ url, body: init?.body === undefined ? undefined : JSON.parse(init.body) });
-        return {
-          json: async () => ({
-            ok: true,
-            command: 'test',
-            version: '0.1.0',
-            durationMs: 1,
-            result: { changedRanges: [{ start: 240, end: 241 }], versionId: 'v2' },
-            findings: [],
-          }),
-        };
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            Promise.resolve({
+              ok: true,
+              command: 'test',
+              version: '0.1.0',
+              durationMs: 1,
+              result: { changedRanges: [{ start: 240, end: 241 }], versionId: 'v2' },
+              findings: [],
+            }),
+        });
       },
     });
     const result = await client.directChange('station-rough-cut', {
@@ -225,20 +222,24 @@ describe('station direct-change API client', () => {
   it('reads startFrame and endFrame range spellings from a tolerant reply', async () => {
     const client = createStationDirectChangeClient({
       baseUrl: '',
-      fetchFn: async () => ({
-        json: async () => ({
+      fetchFn: () =>
+        Promise.resolve({
           ok: true,
-          command: 'test',
-          version: '0.1.0',
-          durationMs: 1,
-          result: {
-            change: {
-              changedRanges: [{ startFrame: 96, endFrame: 192 }],
-            },
-          },
-          findings: [],
+          status: 200,
+          json: () =>
+            Promise.resolve({
+              ok: true,
+              command: 'test',
+              version: '0.1.0',
+              durationMs: 1,
+              result: {
+                change: {
+                  changedRanges: [{ startFrame: 96, endFrame: 192 }],
+                },
+              },
+              findings: [],
+            }),
         }),
-      }),
     });
     const result = await client.directChange('station-graphics-sound', {
       kind: 'cue-toggle',
@@ -251,9 +252,7 @@ describe('station direct-change API client', () => {
   it('turns a network failure into an ApiError with the client finding code', async () => {
     const client = createStationDirectChangeClient({
       baseUrl: '',
-      fetchFn: async () => {
-        throw new Error('offline');
-      },
+      fetchFn: () => Promise.reject(new Error('offline')),
     });
     await expect(
       client.directChange('station-rough-cut', { kind: 'cut-nudge', cut: 'shot-close', frames: 1 }),
@@ -263,12 +262,8 @@ describe('station direct-change API client', () => {
 
 describe('station message catalogues', () => {
   it('rough cut has the same keys in English and Persian, with no dashes', () => {
-    expect(findMissingRoughCutKeys(roughCutEnglishMessages, roughCutPersianMessages)).toEqual(
-      [],
-    );
-    expect(findMissingRoughCutKeys(roughCutPersianMessages, roughCutEnglishMessages)).toEqual(
-      [],
-    );
+    expect(findMissingRoughCutKeys(roughCutEnglishMessages, roughCutPersianMessages)).toEqual([]);
+    expect(findMissingRoughCutKeys(roughCutPersianMessages, roughCutEnglishMessages)).toEqual([]);
     expect(roughCutCatalogues.en).toBe(roughCutEnglishMessages);
     expect(roughCutCatalogues.fa).toBe(roughCutPersianMessages);
     for (const text of Object.values(roughCutPersianMessages)) {
