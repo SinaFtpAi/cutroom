@@ -69,7 +69,13 @@ class VideoProbe:
         ]
         result = subprocess.run(command, capture_output=True, text=True, check=True)
         stream: dict[str, object] = json.loads(result.stdout)["streams"][0]
-        width, height = int(stream["width"]), int(stream["height"])  # type: ignore[arg-type]
+        # Narrowed locals: ffprobe JSON numbers arrive as untyped objects.
+        width_value = stream["width"]
+        height_value = stream["height"]
+        if not isinstance(width_value, int) or not isinstance(height_value, int):
+            msg = f"ffprobe reported a non-integer size for {source}"
+            raise RuntimeError(msg)
+        width, height = width_value, height_value
         rotation = _rotation(stream)
         if rotation % HALF_TURN_DEGREES != 0:
             width, height = height, width
@@ -81,11 +87,16 @@ def _rotation(stream: dict[str, object]) -> int:
     side_data = stream.get("side_data_list")
     if isinstance(side_data, list):
         for item in side_data:
-            if isinstance(item, dict) and isinstance(item.get("rotation"), (int, float)):
-                return int(item["rotation"])
-    raw = stream.get("tags")
-    if isinstance(raw, dict) and isinstance(raw.get("rotate"), str):
-        return int(raw["rotate"])
+            if not isinstance(item, dict):
+                continue
+            rotation = item.get("rotation")
+            if isinstance(rotation, (int, float)):
+                return int(rotation)
+    raw_tags = stream.get("tags")
+    if isinstance(raw_tags, dict):
+        rotate = raw_tags.get("rotate")
+        if isinstance(rotate, str):
+            return int(rotate)
     return 0
 
 
@@ -117,13 +128,23 @@ class FrameReader:
         self.width, self.height = proxy_size(info.width, info.height, proxy_height)
 
     def frames(self) -> Iterator[NDArray[np.uint8]]:
-        """Yields one BGR frame at a time; ffmpeg closes on exhaustion."""
+        """Yields one BGR frame at a time; a decode error raises after the last good frame.
+
+        Mirrors the matte tool's reader (`py/tools/matte/src/matte/video.py`):
+        ffmpeg gets ``-nostdin`` and an explicit ``-map 0:v:0``, its stderr
+        stays attached so failures stay diagnosable, and a nonzero exit
+        after a complete read raises instead of silently truncating the
+        track. An early consumer exit kills ffmpeg and waits for it.
+        """
         command = [
             _tool("ffmpeg"),
+            "-nostdin",
             "-v",
             "error",
             "-i",
             str(self._source),
+            "-map",
+            "0:v:0",
             "-vf",
             f"scale={self.width}:{self.height}",
             "-pix_fmt",
@@ -133,15 +154,25 @@ class FrameReader:
             "-",
         ]
         frame_bytes = self.width * self.height * BGR_CHANNELS
-        with subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
-        ) as process:
-            if process.stdout is None:
-                return
+        process = subprocess.Popen(command, stdout=subprocess.PIPE)
+        if process.stdout is None:
+            msg = "ffmpeg did not open a pipe"
+            raise RuntimeError(msg)
+        completed = False
+        try:
             while True:
                 buffer = process.stdout.read(frame_bytes)
                 if len(buffer) < frame_bytes:
+                    completed = True
                     break
                 yield np.frombuffer(buffer, dtype=np.uint8).reshape(
                     self.height, self.width, BGR_CHANNELS
                 )
+        finally:
+            process.stdout.close()
+            if not completed:
+                process.kill()
+            code = process.wait()
+        if completed and code != 0:
+            msg = f"ffmpeg failed to decode {self._source} (exit {code})"
+            raise RuntimeError(msg)

@@ -18,11 +18,11 @@ import sys
 from pathlib import Path
 from typing import Final
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from cutroom_py.node import node, run
 from cutroom_py.protocol import BridgeRequest, Finding, Severity, log_stderr
-from headtrack.detect import MediaPipeFaceDetector
+from headtrack.detect import FaceLandmarkerWeightsError, MediaPipeFaceDetector
 from headtrack.track import (
     DEFAULT_SAMPLE_EVERY,
     DEFAULT_SMOOTHING_WINDOW,
@@ -33,6 +33,7 @@ from headtrack.video import DEFAULT_PROXY_HEIGHT
 __all__ = [
     "MISSING_INPUT_CODE",
     "TOOL_VERSION",
+    "WEIGHTS_CODE",
     "TrackRequest",
     "TrackResponse",
     "main",
@@ -44,6 +45,9 @@ TOOL_VERSION: Final = "0.1.0"
 
 MISSING_INPUT_CODE: Final = "CR-E2110"
 """Finding code for a request without the declared ``video`` input."""
+
+WEIGHTS_CODE: Final = "CR-E2111"
+"""Finding code for weights or ML setup that fail before tracking starts."""
 
 HEAD_FILE_NAME: Final = "head.json"
 """Name of the head JSON file written into ``out_dir``."""
@@ -63,6 +67,28 @@ class TrackRequest(BaseModel):
     sample_every: int = Field(default=DEFAULT_SAMPLE_EVERY, ge=1, le=10)
     smoothing_window: int = Field(default=DEFAULT_SMOOTHING_WINDOW, ge=1, le=15)
     proxy_height: int = Field(default=DEFAULT_PROXY_HEIGHT, ge=240, le=1080)
+
+    @field_validator("smoothing_window")
+    @classmethod
+    def _smoothing_window_must_be_odd(cls, value: int) -> int:
+        """Rejects an even window here, mirroring the TS schema's odd rule.
+
+        Without this check an even window crossed the bridge and failed
+        late as a generic tool error inside the smoothing pass.
+
+        Args:
+            value: The requested smoothing window in frames.
+
+        Returns:
+            The value unchanged when it is odd.
+
+        Raises:
+            ValueError: When the window is even and has no centre frame.
+        """
+        if value % 2 == 0:
+            msg = "smoothing_window must be an odd whole number"
+            raise ValueError(msg)
+        return value
 
 
 class TrackResponse(BaseModel):
@@ -93,7 +119,8 @@ def track_handler(params: TrackRequest, request: BridgeRequest) -> TrackResponse
 
     Returns:
         A response whose ``head`` path is the finished head JSON, or one
-        error finding (and no outputs) when the video input is missing.
+        error finding (and no outputs) when the video input is missing or
+        the model weights and ML setup fail verification.
     """
     video_path_value = request.inputs.get("video")
     if video_path_value is None:
@@ -109,7 +136,27 @@ def track_handler(params: TrackRequest, request: BridgeRequest) -> TrackResponse
             ],
         )
     log_stderr("info", "Head track running.", operation="track", engine="mediapipe-face")
-    detector = MediaPipeFaceDetector()
+    try:
+        detector = MediaPipeFaceDetector()
+    except (FaceLandmarkerWeightsError, ImportError, OSError):
+        # Weights and setup failures name the registered CR-E2111 code with
+        # its delete-cache/setup hint, instead of surfacing as the generic
+        # dispatcher failure.
+        return TrackResponse(
+            outputs={},
+            findings=[
+                Finding(
+                    code=WEIGHTS_CODE,
+                    severity=Severity.ERROR,
+                    message="The face landmarker model weights are missing or failed verification.",
+                    hint=(
+                        "Delete the cached weights under "
+                        "~/.cache/cutroom/models/face_landmarker.task and run again "
+                        "to re-download them, or run the tool setup script for this node."
+                    ),
+                )
+            ],
+        )
     try:
         document = track_video(
             Path(video_path_value),

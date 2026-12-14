@@ -59,7 +59,7 @@ def test_track_frames_samples_every_second_frame_and_scales_to_input() -> None:
     """Detector calls halve and the rows land in input pixels."""
     detector = FakeDetector(HeadSample(top_y=100.0, center_x=200.0, shoulder_w=None))
     info = VideoInfo(width=960, height=540, fps=25)
-    document = track_frames(_frames(6), FPS, info, detector, smoothing_window=1)
+    document = track_frames(iter(_frames(6)), FPS, info, detector, smoothing_window=1)
 
     assert detector.calls == 3
     assert document["width"] == 960
@@ -70,5 +70,19 @@ def test_track_frames_samples_every_second_frame_and_scales_to_input() -> None:
 
 def test_track_frames_leaves_an_empty_row_when_no_face_is_found() -> None:
     """A detector returning None writes the null row, never a guessed head."""
-    document = track_frames(_frames(4), FPS, VideoInfo(960, 540, 25), FakeDetector(None))
+    document = track_frames(iter(_frames(4)), FPS, VideoInfo(960, 540, 25), FakeDetector(None))
     assert document["frames"] == [[None, None, None]] * 4
+
+
+def test_track_frames_consumes_a_one_shot_generator() -> None:
+    """Streaming works: a generator with no len or indexing still tracks.
+
+    The frames are produced lazily and the detector sees each sampled one
+    inside the iteration, so `track_video` never holds the whole video.
+    """
+    detector = FakeDetector(HeadSample(top_y=100.0, center_x=200.0, shoulder_w=None))
+    one_shot = (frame for frame in _frames(5))
+    document = track_frames(one_shot, FPS, VideoInfo(960, 540, 25), detector, smoothing_window=1)
+
+    assert detector.calls == 3
+    assert document["frames"] == [[200.0, 400.0, 0.0]] * 5

@@ -42,6 +42,27 @@ def test_fill_gaps_holds_one_edge_sample_and_leaves_the_rest_empty() -> None:
     assert rows[4] is None
 
 
+def test_fill_gaps_holds_the_tail_one_step_then_leaves_the_rest_empty() -> None:
+    """Frames past the last sample hold one step only, never forever.
+
+    Regression: the tail offset was recomputed from the growing list, so it
+    stayed 0 and every trailing frame repeated the last detection.
+    """
+    rows = fill_gaps([(10.0, 20.0, 30.0)], sample_every=2, frame_count=6)
+    assert rows[0] == (10.0, 20.0, 30.0)
+    assert rows[1] == (10.0, 20.0, 30.0)
+    assert rows[2] == (10.0, 20.0, 30.0)
+    assert rows[3] is None and rows[4] is None and rows[5] is None
+    assert len(rows) == 6
+
+
+def test_fill_gaps_holds_the_tail_one_step_with_a_wider_step() -> None:
+    """A three-frame step holds exactly three trailing frames."""
+    rows = fill_gaps([(10.0, 20.0, 30.0)], sample_every=3, frame_count=8)
+    assert rows[1] == rows[2] == rows[3] == (10.0, 20.0, 30.0)
+    assert rows[4] is None and rows[7] is None
+
+
 def test_fill_gaps_rejects_a_zero_step() -> None:
     """A step below one frame cannot produce a frame list."""
     with pytest.raises(ValueError, match="sample_every"):

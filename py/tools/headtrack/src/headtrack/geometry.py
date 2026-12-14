@@ -98,15 +98,18 @@ def fill_gaps(
     if previous_index is None:
         return _pad_tail(rows, detected, sample_every, frame_count)
     _hold_edge(rows, detected, previous_index, sample_every, forward=False)
+    previous_row = detected[previous_index]
     for sample_index in range(previous_index + 1, len(detected)):
         row = detected[sample_index]
         if row is None:
             continue
         start = previous_index * sample_every
         end = sample_index * sample_every
-        if end - start <= max_gap_frames:
-            _interpolate(rows, detected[previous_index], row, start, end)
+        # Narrowed local: a generator next() cannot prove the row present.
+        if previous_row is not None and end - start <= max_gap_frames:
+            _interpolate(rows, previous_row, row, start, end)
         previous_index = sample_index
+        previous_row = row
     _hold_edge(rows, detected, previous_index, sample_every, forward=True)
     return _pad_tail(rows, detected, sample_every, frame_count)
 
@@ -121,11 +124,14 @@ def _pad_tail(
     if frame_count is None or frame_count <= len(rows):
         return rows
     last_row = next((row for row in reversed(detected) if row is not None), None)
-    for frame in range(len(rows), frame_count):
-        offset = frame - len(rows)
+    # Capture the starting length before appending: the offset of each
+    # trailing frame is measured from here, so the last detection is held
+    # for one sample step only and later frames stay empty.
+    start_length = len(rows)
+    for frame in range(start_length, frame_count):
+        offset = frame - start_length
         rows.append(last_row if last_row is not None and offset < sample_every else None)
     return rows
-
 
 
 def _hold_edge(
@@ -158,8 +164,11 @@ def _interpolate(
     span = end_frame - start_frame
     for frame in range(start_frame + 1, end_frame):
         share = (frame - start_frame) / span
-        rows[frame] = tuple(
-            start + (end - start) * share for start, end in zip(start_row, end_row, strict=True)
+        # An explicit three-tuple: a generator would lose the HeadRow shape.
+        rows[frame] = (
+            start_row[0] + (end_row[0] - start_row[0]) * share,
+            start_row[1] + (end_row[1] - start_row[1]) * share,
+            start_row[2] + (end_row[2] - start_row[2]) * share,
         )
 
 
@@ -173,6 +182,15 @@ def smooth_rows(
     moving the crop for one frame. ``window`` must be odd; 1 keeps the rows
     unchanged. An empty row stays empty, and a row with no detected
     neighbour in the window stays empty too.
+
+    This smoothing is a deviation from the matte-based track, which
+    measures every frame raw and applies no smoothing at all
+    (``py/tools/matte/src/matte/head.py``). It is needed here only because
+    the face detector samples every second frame, so interpolated rows
+    would otherwise follow one-frame landmark jumps exactly. The deviation
+    is proved by the ``@real`` reel 15 acceptance test, which requires the
+    head centre within 12 px at 1080 wide of the unsmoothed matte track on
+    every frame where both tracks exist.
 
     Args:
         rows: One row or None per video frame.
@@ -223,7 +241,14 @@ def scale_rows(rows: Iterable[HeadRow | None], factor: float) -> list[HeadRow | 
         if row is None:
             scaled.append(None)
             continue
-        scaled.append(tuple(round(value * factor, ROW_DECIMALS) for value in row))  # type: ignore[arg-type]
+        # An explicit three-tuple keeps the HeadRow shape without a cast.
+        scaled.append(
+            (
+                round(row[0] * factor, ROW_DECIMALS),
+                round(row[1] * factor, ROW_DECIMALS),
+                round(row[2] * factor, ROW_DECIMALS),
+            )
+        )
     return scaled
 
 

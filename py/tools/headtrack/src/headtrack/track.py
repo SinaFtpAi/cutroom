@@ -21,6 +21,7 @@ from headtrack.video import DEFAULT_PROXY_HEIGHT, FrameReader, VideoProbe
 from headtrack.video import VideoInfo as ProbedVideo
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from pathlib import Path
 
     import numpy as np
@@ -28,9 +29,11 @@ if TYPE_CHECKING:
 
     from headtrack.geometry import HeadSample
 
-# Default median window of the smoothing pass, in frames: five frames at
-# 25 fps is 200 ms, short enough to follow a turn and long enough to hide
-# a one-frame landmark jump.
+# Default centred moving-average window of the smoothing pass, in frames:
+# five frames at 25 fps is 200 ms, short enough to follow a turn and long
+# enough to hide a one-frame landmark jump. It is a mean, not a median:
+# see `smooth_rows` for why this track smooths where the matte track does
+# not.
 DEFAULT_SMOOTHING_WINDOW = 5
 
 # The matte-based head track samples every frame; the face track samples
@@ -50,7 +53,7 @@ class HeadDetector(Protocol):
 
 
 def track_frames(
-    frames: list[NDArray[np.uint8]],
+    frames: Iterable[NDArray[np.uint8]],
     fps: float,
     info: ProbedVideo,
     detector: HeadDetector,
@@ -61,7 +64,9 @@ def track_frames(
     """Runs the detector on a decoded video and returns the head document.
 
     Args:
-        frames: BGR frames at the proxy size, in order.
+        frames: BGR frames at the proxy size, in order. Consumed one at a
+            time, so a streaming reader never materializes the whole video;
+            only the sparse detected rows are held.
         fps: Frame rate of the input video.
         info: Input video size, which the rows are scaled back to.
         detector: Face detector in video mode.
@@ -73,12 +78,17 @@ def track_frames(
         The head JSON document in the matte-based track's shape.
     """
     sparse: list[tuple[float, float, float] | None] = []
-    proxy_width = frames[0].shape[1] if frames else info.width
-    for index in range(0, len(frames), sample_every):
-        sample = detector.detect(frames[index], round(index / fps * MS_PER_SECOND))
-        sparse.append(None if sample is None else sample.as_row())
+    proxy_width = info.width
+    frame_count = 0
+    for index, frame in enumerate(frames):
+        if index == 0:
+            proxy_width = int(frame.shape[1])
+        frame_count = index + 1
+        if index % sample_every == 0:
+            sample = detector.detect(frame, round(index / fps * MS_PER_SECOND))
+            sparse.append(None if sample is None else sample.as_row())
     rows = smooth_rows(
-        fill_gaps(sparse, sample_every, max_gap_frames, len(frames)), smoothing_window
+        fill_gaps(sparse, sample_every, max_gap_frames, frame_count), smoothing_window
     )
     factor = info.width / proxy_width if proxy_width else 1.0
     return build_document(fps, info.width, info.height, scale_rows(rows, factor))
@@ -107,9 +117,11 @@ def track_video(
     """
     info = VideoProbe().read(source)
     reader = FrameReader(source, info, proxy_height)
-    frames = list(reader.frames())
+    # Stream the decode: the detector runs inside the iteration and only
+    # sparse rows are collected, so a multi-minute reel fits the node's
+    # memory cap instead of holding every proxy frame in RAM.
     return track_frames(
-        frames,
+        reader.frames(),
         float(info.fps),
         info,
         detector,
