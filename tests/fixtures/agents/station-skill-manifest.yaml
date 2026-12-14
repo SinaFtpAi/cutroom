@@ -1,0 +1,10 @@
+# Fixture station skill manifest (P12.03): one skill file per station for
+# the bundle tests. The real station skills are P11.18; these stand in so
+# the bundle shape is pinned before they land (R-22).
+script: script.md
+takes: takes.md
+rough-cut: rough-cut.md
+look: look.md
+captions: captions.md
+graphics-sound: graphics-sound.md
+final: final.md
