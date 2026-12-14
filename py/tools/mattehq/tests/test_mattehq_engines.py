@@ -4,6 +4,8 @@ import hashlib
 import shutil
 import subprocess
 import types
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,7 +20,13 @@ from mattehq.cutroom_node import (
 )
 from mattehq.guided import guided_filter_refine
 from mattehq.keying import normalize_color, run_chroma_key
-from mattehq.mattehq import MatteWeightsError, ensure_lite_model_weights, run_matte_lite
+from mattehq.mattehq import (
+    MatteRunReport,
+    MatteWeightsError,
+    ensure_lite_model_weights,
+    resolve_engine_choice,
+    run_matte_lite,
+)
 
 from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest  # type: ignore[import-untyped]
 
@@ -295,6 +303,115 @@ def test_matte_request_rejects_unknown_key_color() -> None:
         MatteRequest(key_color="purple")
 
 
+@pytest.mark.parametrize(
+    (
+        "engine",
+        "device",
+        "has_gpu",
+        "allow_cpu_fallback",
+        "expected_engine",
+        "expected_device",
+        "expected_error",
+    ),
+    [
+        # Explicit lite always runs on the CPU, whatever was requested.
+        ("birefnet-lite-onnx", "auto", True, True, "birefnet-lite-onnx", "cpu", None),
+        ("birefnet-lite-onnx", "auto", True, False, "birefnet-lite-onnx", "cpu", None),
+        ("birefnet-lite-onnx", "auto", False, True, "birefnet-lite-onnx", "cpu", None),
+        ("birefnet-lite-onnx", "auto", False, False, "birefnet-lite-onnx", "cpu", None),
+        ("birefnet-lite-onnx", "cuda", True, True, "birefnet-lite-onnx", "cpu", None),
+        ("birefnet-lite-onnx", "cuda", True, False, "birefnet-lite-onnx", "cpu", None),
+        ("birefnet-lite-onnx", "cuda", False, True, "birefnet-lite-onnx", "cpu", None),
+        ("birefnet-lite-onnx", "cuda", False, False, "birefnet-lite-onnx", "cpu", None),
+        ("birefnet-lite-onnx", "cpu", True, True, "birefnet-lite-onnx", "cpu", None),
+        ("birefnet-lite-onnx", "cpu", True, False, "birefnet-lite-onnx", "cpu", None),
+        ("birefnet-lite-onnx", "cpu", False, True, "birefnet-lite-onnx", "cpu", None),
+        ("birefnet-lite-onnx", "cpu", False, False, "birefnet-lite-onnx", "cpu", None),
+        # Explicit key always runs on the CPU, whatever was requested.
+        ("key", "auto", True, True, "key", "cpu", None),
+        ("key", "auto", True, False, "key", "cpu", None),
+        ("key", "auto", False, True, "key", "cpu", None),
+        ("key", "auto", False, False, "key", "cpu", None),
+        ("key", "cuda", True, True, "key", "cpu", None),
+        ("key", "cuda", True, False, "key", "cpu", None),
+        ("key", "cuda", False, True, "key", "cpu", None),
+        ("key", "cuda", False, False, "key", "cpu", None),
+        ("key", "cpu", True, True, "key", "cpu", None),
+        ("key", "cpu", True, False, "key", "cpu", None),
+        ("key", "cpu", False, True, "key", "cpu", None),
+        ("key", "cpu", False, False, "key", "cpu", None),
+        # Explicit birefnet (the torch quality engine) follows device rules.
+        ("birefnet", "cpu", True, True, "birefnet", "cpu", None),
+        ("birefnet", "cpu", True, False, "birefnet", "cpu", None),
+        ("birefnet", "cpu", False, True, "birefnet", "cpu", None),
+        ("birefnet", "cpu", False, False, "birefnet", "cpu", None),
+        ("birefnet", "cuda", True, True, "birefnet", "cuda", None),
+        ("birefnet", "cuda", True, False, "birefnet", "cuda", None),
+        ("birefnet", "cuda", False, True, "birefnet", "cpu", None),
+        (
+            "birefnet",
+            "cuda",
+            False,
+            False,
+            "birefnet",
+            "cuda",
+            "CUDA was requested but no GPU is available on this machine.",
+        ),
+        ("birefnet", "auto", True, True, "birefnet", "cuda", None),
+        ("birefnet", "auto", True, False, "birefnet", "cuda", None),
+        ("birefnet", "auto", False, True, "birefnet", "cpu", None),
+        ("birefnet", "auto", False, False, "birefnet", "cpu", None),
+        # Engine auto: GPU keeps the quality engine, CPU takes the lite default.
+        ("auto", "cpu", True, True, "birefnet-lite-onnx", "cpu", None),
+        ("auto", "cpu", True, False, "birefnet-lite-onnx", "cpu", None),
+        ("auto", "cpu", False, True, "birefnet-lite-onnx", "cpu", None),
+        ("auto", "cpu", False, False, "birefnet-lite-onnx", "cpu", None),
+        ("auto", "cuda", True, True, "birefnet", "cuda", None),
+        ("auto", "cuda", True, False, "birefnet", "cuda", None),
+        ("auto", "cuda", False, True, "birefnet-lite-onnx", "cpu", None),
+        (
+            "auto",
+            "cuda",
+            False,
+            False,
+            "birefnet",
+            "cuda",
+            "CUDA was requested but no GPU is available on this machine.",
+        ),
+        ("auto", "auto", True, True, "birefnet", "cuda", None),
+        ("auto", "auto", True, False, "birefnet", "cuda", None),
+        ("auto", "auto", False, True, "birefnet-lite-onnx", "cpu", None),
+        ("auto", "auto", False, False, "birefnet-lite-onnx", "cpu", None),
+    ],
+)
+def test_resolve_engine_choice_matrix(
+    engine: str,
+    device: str,
+    has_gpu: bool,
+    allow_cpu_fallback: bool,
+    expected_engine: str,
+    expected_device: str,
+    expected_error: str | None,
+) -> None:
+    """Resolve every engine x device x has_gpu x fallback combination.
+
+    Args:
+        engine: Requested engine under test.
+        device: Requested device under test.
+        has_gpu: Whether the pure resolver is told a GPU answers.
+        allow_cpu_fallback: Whether a refused cuda request may fall back.
+        expected_engine: Engine that must run.
+        expected_device: Device that must run (or the refused device).
+        expected_error: Error sentence, or None when the run may proceed.
+    """
+    assert resolve_engine_choice(
+        engine,
+        device,
+        has_gpu=has_gpu,
+        allow_cpu_fallback=allow_cpu_fallback,
+    ) == (expected_engine, expected_device, expected_error)
+
+
 def test_handler_cpu_default_routes_to_lite_onnx(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -402,14 +519,436 @@ def test_handler_key_engine_routes_to_chroma_key_without_gpu_lock(
         output.write_bytes(b"key-alpha")
         return MatteRunReport(frames=10, seconds=0.1, device="cpu", engine="key")
 
+    held: list[str] = []
+    probe_calls: list[str] = []
+
+    @contextmanager
+    def exploding_lock() -> Iterator[None]:
+        """Fail if entered: the key engine must never take the GPU lock.
+
+        Yields:
+            Never yields; entering the lock is the failure under test.
+        """
+        held.append("enter")
+        msg = "the key engine must never take the GPU lock"
+        raise AssertionError(msg)
+        yield
+
+    def counting_probe() -> bool:
+        """Record a GPU probe and report no GPU, without importing torch.
+
+        Returns:
+            False, as on a GPU-less machine.
+        """
+        probe_calls.append("probe")
+        return False
+
     monkeypatch.setattr("mattehq.cutroom_node._run_chroma_key", fake_key)
-    monkeypatch.setattr("mattehq.cutroom_node._gpu_available", lambda: True)
+    monkeypatch.setattr("mattehq.cutroom_node._gpu_available", counting_probe)
+    monkeypatch.setattr("mattehq.cutroom_node.gpu_lock", exploding_lock)
 
     result = matte_handler(MatteRequest(engine="key", device="cuda"), _request(tmp_path))
 
+    # Mirroring the CUDA lock test: assert the lock was never entered, and
+    # (finding 1) that resolution never probed the GPU for the key engine.
+    assert held == []
+    assert probe_calls == []
     assert Path(result.outputs["alpha"]).read_bytes() == b"key-alpha"
     assert result.findings[0].data is not None
     assert result.findings[0].data["engine"] == "key"
+
+
+def _install_fake_handler_runners(
+    monkeypatch: pytest.MonkeyPatch, routed: list[str], lock_events: list[str]
+) -> None:
+    """Install fake handler runners plus a recording GPU lock.
+
+    Args:
+        monkeypatch: Pytest fixture for patching the handler runners.
+        routed: List that receives the engine name of each fake run.
+        lock_events: List that receives ``enter``/``exit`` lock events.
+    """
+    from mattehq.mattehq import MatteRunReport as Report
+
+    @contextmanager
+    def recording_lock() -> Iterator[None]:
+        """Record lock entry and exit instead of touching the shared lock file.
+
+        Yields:
+            Nothing; the handler body runs inside the lock.
+        """
+        lock_events.append("enter")
+        yield
+        lock_events.append("exit")
+
+    def fake_key(
+        source: Path,
+        output: Path,
+        *,
+        color: str,
+        similarity: float,
+        blend: float,
+        start_seconds: float,
+        duration_seconds: float | None,
+    ) -> Report:
+        """Write a placeholder alpha and report the CPU key run.
+
+        Args:
+            source: Input video path (unused).
+            output: Alpha path to write.
+            color: Key color (unused by the fake).
+            similarity: Key similarity (unused by the fake).
+            blend: Key blend (unused by the fake).
+            start_seconds: Clip start offset (unused).
+            duration_seconds: Clip duration limit (unused).
+
+        Returns:
+            A fake key report.
+        """
+        routed.append("key")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"fake-alpha")
+        return Report(frames=10, seconds=0.1, device="cpu", engine="key")
+
+    def fake_lite(
+        source: Path,
+        output: Path,
+        *,
+        keyframe_every: int,
+        input_size: int,
+        refine: bool,
+        start_seconds: float,
+        duration_seconds: float | None,
+        models_dir: Path,
+    ) -> Report:
+        """Write a placeholder alpha and report the CPU lite run.
+
+        Args:
+            source: Input video path (unused).
+            output: Alpha path to write.
+            keyframe_every: Lite stride (unused by the fake).
+            input_size: Lite model input (unused by the fake).
+            refine: Guided-refine switch (unused by the fake).
+            start_seconds: Clip start offset (unused).
+            duration_seconds: Clip duration limit (unused).
+            models_dir: Model cache folder (unused).
+
+        Returns:
+            A fake lite report.
+        """
+        routed.append("birefnet-lite-onnx")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"fake-alpha")
+        return Report(
+            frames=10, seconds=0.1, device="cpu", engine="birefnet-lite-onnx", keyframes=4
+        )
+
+    def fake_birefnet(
+        source: Path,
+        output: Path,
+        *,
+        device: str,
+        start_seconds: float,
+        duration_seconds: float | None,
+        models_dir: Path,
+    ) -> Report:
+        """Write a placeholder alpha and report the torch run on ``device``.
+
+        Args:
+            source: Input video path (unused).
+            output: Alpha path to write.
+            device: Resolved device the handler chose.
+            start_seconds: Clip start offset (unused).
+            duration_seconds: Clip duration limit (unused).
+            models_dir: Model cache folder (unused).
+
+        Returns:
+            A fake birefnet report on the resolved device.
+        """
+        routed.append("birefnet")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"fake-alpha")
+        return Report(frames=10, seconds=0.1, device=device, engine="birefnet")
+
+    monkeypatch.setattr("mattehq.cutroom_node._run_chroma_key", fake_key)
+    monkeypatch.setattr("mattehq.cutroom_node._run_matte_lite", fake_lite)
+    monkeypatch.setattr("mattehq.cutroom_node._run_matte", fake_birefnet)
+    monkeypatch.setattr("mattehq.cutroom_node.gpu_lock", recording_lock)
+
+
+@pytest.mark.parametrize(
+    ("engine", "device", "expected_engine"),
+    [
+        ("key", "auto", "key"),
+        ("key", "cuda", "key"),
+        ("key", "cpu", "key"),
+        ("birefnet-lite-onnx", "auto", "birefnet-lite-onnx"),
+        ("birefnet-lite-onnx", "cuda", "birefnet-lite-onnx"),
+        ("birefnet-lite-onnx", "cpu", "birefnet-lite-onnx"),
+        ("auto", "cpu", "birefnet-lite-onnx"),
+        ("birefnet", "cpu", "birefnet"),
+    ],
+)
+def test_handler_never_probes_gpu_for_key_lite_or_explicit_cpu(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    engine: str,
+    device: str,
+    expected_engine: str,
+) -> None:
+    """Key/lite engines and explicit cpu never probe the GPU (no torch import).
+
+    Args:
+        tmp_path: Pytest temp directory for the out and tmp folders.
+        monkeypatch: Pytest fixture for patching runners, lock, and probe.
+        engine: Requested engine under test.
+        device: Requested device under test.
+        expected_engine: Engine that must run without any GPU probe.
+    """
+    routed: list[str] = []
+    lock_events: list[str] = []
+    probe_calls: list[str] = []
+
+    def counting_probe() -> bool:
+        """Record a GPU probe and report a GPU, so a probe would show.
+
+        Returns:
+            True, as on a machine with a GPU.
+        """
+        probe_calls.append("probe")
+        return True
+
+    _install_fake_handler_runners(monkeypatch, routed, lock_events)
+    monkeypatch.setattr("mattehq.cutroom_node._gpu_available", counting_probe)
+
+    result = matte_handler(MatteRequest(engine=engine, device=device), _request(tmp_path))
+
+    assert probe_calls == []
+    assert routed == [expected_engine]
+    assert lock_events == []
+    assert Path(result.outputs["alpha"]).is_file()
+
+
+@pytest.mark.parametrize(
+    ("engine", "device", "has_gpu", "expected_engine", "expected_device"),
+    [
+        ("auto", "auto", False, "birefnet-lite-onnx", "cpu"),
+        ("auto", "auto", True, "birefnet", "cuda"),
+        ("auto", "cuda", False, "birefnet-lite-onnx", "cpu"),
+        ("auto", "cuda", True, "birefnet", "cuda"),
+        ("birefnet", "auto", False, "birefnet", "cpu"),
+        ("birefnet", "auto", True, "birefnet", "cuda"),
+        ("birefnet", "cuda", False, "birefnet", "cpu"),
+        ("birefnet", "cuda", True, "birefnet", "cuda"),
+    ],
+)
+def test_handler_probes_gpu_once_when_resolution_needs_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    engine: str,
+    device: str,
+    has_gpu: bool,
+    expected_engine: str,
+    expected_device: str,
+) -> None:
+    """Auto/birefnet with auto/cuda probe exactly once and route by the answer.
+
+    Args:
+        tmp_path: Pytest temp directory for the out and tmp folders.
+        monkeypatch: Pytest fixture for patching runners, lock, and probe.
+        engine: Requested engine under test.
+        device: Requested device under test.
+        has_gpu: Whether the counting probe reports a GPU.
+        expected_engine: Engine that must run.
+        expected_device: Device that must run.
+    """
+    routed: list[str] = []
+    lock_events: list[str] = []
+    probe_calls: list[str] = []
+
+    def counting_probe() -> bool:
+        """Record a GPU probe and report the parametrized GPU answer.
+
+        Returns:
+            The ``has_gpu`` value for this case.
+        """
+        probe_calls.append("probe")
+        return has_gpu
+
+    _install_fake_handler_runners(monkeypatch, routed, lock_events)
+    monkeypatch.setattr("mattehq.cutroom_node._gpu_available", counting_probe)
+
+    result = matte_handler(MatteRequest(engine=engine, device=device), _request(tmp_path))
+
+    assert probe_calls == ["probe"]
+    assert routed == [expected_engine]
+    assert lock_events == (["enter", "exit"] if expected_device == "cuda" else [])
+    assert Path(result.outputs["alpha"]).is_file()
+
+
+@pytest.mark.parametrize(
+    (
+        "extra_args",
+        "has_gpu",
+        "expected_probe_calls",
+        "expected_runner",
+        "expected_device",
+    ),
+    [
+        (("--engine", "key"), True, 0, "key", None),
+        (("--engine", "key", "--device", "cuda"), True, 0, "key", None),
+        (("--engine", "birefnet-lite-onnx"), True, 0, "birefnet-lite-onnx", None),
+        (
+            ("--engine", "birefnet-lite-onnx", "--device", "cuda"),
+            True,
+            0,
+            "birefnet-lite-onnx",
+            None,
+        ),
+        (("--engine", "birefnet", "--device", "cpu"), True, 0, "birefnet", "cpu"),
+        (("--engine", "auto", "--device", "cpu"), True, 0, "birefnet-lite-onnx", None),
+        (("--device", "cpu"), True, 0, "birefnet-lite-onnx", None),
+        (("--engine", "auto", "--device", "auto"), False, 1, "birefnet-lite-onnx", None),
+        (
+            ("--engine", "auto", "--device", "cuda", "--allow-cpu-fallback"),
+            False,
+            1,
+            "birefnet-lite-onnx",
+            None,
+        ),
+        (("--engine", "birefnet", "--device", "auto"), False, 1, "birefnet", "cpu"),
+        (("--engine", "birefnet", "--device", "auto"), True, 1, "birefnet", "cuda"),
+        (("--engine", "birefnet", "--device", "cuda"), True, 1, "birefnet", "cuda"),
+    ],
+)
+def test_cli_probes_gpu_only_when_resolution_needs_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    extra_args: tuple[str, ...],
+    has_gpu: bool,
+    expected_probe_calls: int,
+    expected_runner: str,
+    expected_device: str | None,
+) -> None:
+    """CLI main probes the GPU only for auto/birefnet with auto/cuda device.
+
+    Args:
+        tmp_path: Pytest temp directory for the CLI input and output paths.
+        monkeypatch: Pytest fixture for patching runners and the GPU probe.
+        extra_args: CLI engine/device flags for this case.
+        has_gpu: Whether the counting probe reports a GPU.
+        expected_probe_calls: How many times the probe must run.
+        expected_runner: Engine runner that must run.
+        expected_device: Device seen by the torch runner, or None for CPU engines.
+    """
+    from mattehq.mattehq import main as cli_main
+
+    routed: list[str] = []
+    devices: list[str] = []
+    probe_calls: list[str] = []
+
+    def counting_probe() -> bool:
+        """Record a GPU probe and report the parametrized GPU answer.
+
+        Returns:
+            The ``has_gpu`` value for this case.
+        """
+        probe_calls.append("probe")
+        return has_gpu
+
+    def fake_key(
+        source: Path,
+        output: Path,
+        *,
+        color: str,
+        similarity: float,
+        blend: float,
+        start_seconds: float,
+        duration_seconds: float | None,
+    ) -> MatteRunReport:
+        """Record the key run chosen by the CLI.
+
+        Args:
+            source: Input video path (unused).
+            output: Alpha path (unused; the fake writes nothing).
+            color: Key color (unused by the fake).
+            similarity: Key similarity (unused by the fake).
+            blend: Key blend (unused by the fake).
+            start_seconds: Clip start offset (unused).
+            duration_seconds: Clip duration limit (unused).
+
+        Returns:
+            A fake key report.
+        """
+        routed.append("key")
+        return MatteRunReport(frames=10, seconds=0.1, device="cpu", engine="key")
+
+    def fake_lite(
+        source: Path,
+        output: Path,
+        *,
+        keyframe_every: int,
+        input_size: int,
+        refine: bool,
+        start_seconds: float,
+        duration_seconds: float | None,
+    ) -> MatteRunReport:
+        """Record the lite run chosen by the CLI.
+
+        Args:
+            source: Input video path (unused).
+            output: Alpha path (unused; the fake writes nothing).
+            keyframe_every: Lite stride (unused by the fake).
+            input_size: Lite model input (unused by the fake).
+            refine: Guided-refine switch (unused by the fake).
+            start_seconds: Clip start offset (unused).
+            duration_seconds: Clip duration limit (unused).
+
+        Returns:
+            A fake lite report.
+        """
+        routed.append("birefnet-lite-onnx")
+        return MatteRunReport(
+            frames=10, seconds=0.1, device="cpu", engine="birefnet-lite-onnx", keyframes=4
+        )
+
+    def fake_birefnet(
+        source: Path,
+        output: Path,
+        *,
+        device: str,
+        start_seconds: float,
+        duration_seconds: float | None,
+    ) -> MatteRunReport:
+        """Record the torch run and the device the CLI resolved.
+
+        Args:
+            source: Input video path (unused).
+            output: Alpha path (unused; the fake writes nothing).
+            device: Resolved device from the CLI.
+            start_seconds: Clip start offset (unused).
+            duration_seconds: Clip duration limit (unused).
+
+        Returns:
+            A fake birefnet report on the resolved device.
+        """
+        routed.append("birefnet")
+        devices.append(device)
+        return MatteRunReport(frames=10, seconds=0.1, device=device, engine="birefnet")
+
+    monkeypatch.setattr("mattehq.mattehq.gpu_available", counting_probe)
+    monkeypatch.setattr("mattehq.mattehq.run_matte", fake_birefnet)
+    monkeypatch.setattr("mattehq.mattehq.run_matte_lite", fake_lite)
+    monkeypatch.setattr("mattehq.keying.run_chroma_key", fake_key)
+
+    code = cli_main(
+        [str(tmp_path / "in.mp4"), str(tmp_path / "alpha.mp4"), *extra_args]
+    )
+
+    assert code == 0
+    assert len(probe_calls) == expected_probe_calls
+    assert routed == [expected_runner]
+    assert devices == ([] if expected_device is None else [expected_device])
 
 
 class _FakeLiteSession:

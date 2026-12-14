@@ -44,6 +44,7 @@ __all__ = [
     "ensure_model_weights",
     "gpu_available",
     "main",
+    "needs_gpu_probe",
     "probe",
     "resolve_cli_device",
     "resolve_engine_choice",
@@ -445,8 +446,10 @@ def gpu_available() -> bool:
 
     Returns:
         True when at least one CUDA device is usable, False when torch is
-        missing or no GPU answers. The lite and key engines never call this
-        for their own run; only engine auto-resolution probes the GPU.
+        missing or no GPU answers. Callers must not call this when
+        ``needs_gpu_probe`` is false: the lite and key engines and explicit
+        ``cpu`` runs never probe the GPU, because importing torch is heavy
+        and the key engine needs only ffmpeg.
     """
     try:
         import torch
@@ -454,6 +457,26 @@ def gpu_available() -> bool:
         return bool(torch.cuda.is_available())
     except (ImportError, OSError, RuntimeError):
         return False
+
+
+def needs_gpu_probe(engine: str, device: str) -> bool:
+    """Say whether resolving an engine and device needs a GPU probe.
+
+    Probing imports torch (see ``gpu_available``), so it may run only when
+    ``resolve_engine_choice`` will actually read the ``has_gpu`` answer:
+    engine ``auto`` or ``birefnet`` with a device other than ``cpu``. The
+    lite and key engines always run on the CPU, and an explicit ``cpu``
+    device always runs on the CPU, whatever GPU the machine has.
+
+    Args:
+        engine: ``auto``, ``birefnet-lite-onnx``, ``birefnet``, or ``key``.
+        device: ``auto``, ``cuda``, or ``cpu``.
+
+    Returns:
+        True when the caller must probe the GPU before resolving, else
+        False (and may pass ``has_gpu=False``, which resolution ignores).
+    """
+    return engine not in ("birefnet-lite-onnx", "key") and device != "cpu"
 
 
 def resolve_engine_choice(
@@ -476,7 +499,9 @@ def resolve_engine_choice(
     Args:
         engine: ``auto``, ``birefnet-lite-onnx``, ``birefnet``, or ``key``.
         device: ``auto``, ``cuda``, or ``cpu``.
-        has_gpu: Whether a CUDA GPU answers on this machine.
+        has_gpu: Whether a CUDA GPU answers on this machine. Callers pass
+            False without probing when ``needs_gpu_probe`` is false; the
+            branches taken then never read this value.
         allow_cpu_fallback: Run on the CPU when CUDA was requested but no
             GPU is available.
 
@@ -1049,10 +1074,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     try:
+        # Probe the GPU (which imports torch) only when resolution reads
+        # the answer; lite/key engines and explicit cpu never probe.
+        has_gpu = gpu_available() if needs_gpu_probe(args.engine, args.device) else False
         engine, device, error = resolve_engine_choice(
             args.engine,
             args.device,
-            has_gpu=gpu_available(),
+            has_gpu=has_gpu,
             allow_cpu_fallback=args.allow_cpu_fallback,
         )
         if error is not None:

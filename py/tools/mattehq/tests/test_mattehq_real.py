@@ -129,12 +129,18 @@ def test_300_frame_matte_matches_the_stored_alpha(tmp_path: Path) -> None:
     request = BridgeRequest(
         protocol=PROTOCOL_VERSION,
         operation="matte",
-        params={"device": "auto", "durationSeconds": 10.0},
+        params={"engine": "birefnet", "device": "auto", "durationSeconds": 10.0},
         inputs={"video": str(source)},
         out_dir=str(tmp_path / "out"),
         tmp_dir=str(tmp_path / "tmp"),
     )
-    result = matte_handler(MatteRequest(device="auto", duration_seconds=10.0), request)
+    # The stored alpha was produced by the full BiRefNet engine, so name
+    # that engine explicitly: engine auto on a CPU-only machine would route
+    # to the lite engine and silently change the reference PSNR >= 40 dB
+    # is measured against.
+    result = matte_handler(
+        MatteRequest(engine="birefnet", device="auto", duration_seconds=10.0), request
+    )
     assert result.outputs, f"matte failed: {[f.code for f in result.findings]}"
     fresh_alpha = Path(result.outputs["alpha"])
 

@@ -36,6 +36,7 @@ from mattehq.mattehq import (
     MatteRunReport,
     MatteWeightsError,
     gpu_available,
+    needs_gpu_probe,
     resolve_engine_choice,
     run_matte,
     run_matte_lite,
@@ -211,6 +212,10 @@ class MatteResponse(BaseModel):
 def _gpu_available() -> bool:
     """Report whether torch sees a CUDA GPU, importing torch only there.
 
+    Callers gate this with ``needs_gpu_probe``: the lite and key engines
+    and explicit ``cpu`` runs must never probe, because the probe imports
+    torch and those runs need no ML stack probe (key needs only ffmpeg).
+
     Returns:
         True when at least one CUDA device is usable, False when torch is
         missing or no GPU answers.
@@ -236,6 +241,12 @@ def _error_finding(code: str, message: str, hint: str) -> Finding:
 def _resolve_engine(params: MatteRequest) -> tuple[str, str, Finding | None]:
     """Resolve the requested engine and device to the pair that will run.
 
+    The GPU is probed (which imports torch) only when resolution will
+    read the answer, per ``needs_gpu_probe``: engine ``auto`` or
+    ``birefnet`` with a device other than ``cpu``. Lite/key engines and
+    explicit ``cpu`` never probe; they pass ``has_gpu=False``, which the
+    branches they take ignore.
+
     Args:
         params: Validated matte params.
 
@@ -244,10 +255,13 @@ def _resolve_engine(params: MatteRequest) -> tuple[str, str, Finding | None]:
         stop because no GPU answers and the fallback is refused, the error
         finding (``None`` to continue).
     """
+    has_gpu = (
+        _gpu_available() if needs_gpu_probe(params.engine, params.device) else False
+    )
     engine, device, error = resolve_engine_choice(
         params.engine,
         params.device,
-        has_gpu=_gpu_available(),
+        has_gpu=has_gpu,
         allow_cpu_fallback=params.allow_cpu_fallback,
     )
     if error is not None:
