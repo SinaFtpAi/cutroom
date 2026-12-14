@@ -59,13 +59,13 @@ const EXPECTED_TRANSITION_BLOCKS = [
  * (PSNR >= 45 dB) lands in this repo, shared with the P5.05/P5.07 suites.
  */
 const GOLDEN_SHA256_BY_BLOCK = new Map<string, string>([
-  ['transitions/blur', 'FILL_AFTER_RENDER'],
-  ['transitions/cut', 'FILL_AFTER_RENDER'],
-  ['transitions/fade', 'FILL_AFTER_RENDER'],
-  ['transitions/shader-wipe', 'FILL_AFTER_RENDER'],
-  ['transitions/slide', 'FILL_AFTER_RENDER'],
-  ['transitions/wipe', 'FILL_AFTER_RENDER'],
-  ['transitions/zoom', 'FILL_AFTER_RENDER'],
+  ['transitions/blur', 'c4a2da6cf2fc9ff4d57158c34160e63d7554249213fc27428a1a30780293ee12'],
+  ['transitions/cut', 'def5cfc0a5f3a0290cb476b12387dd68a09eb13dd0ce03b300795b2381374977'],
+  ['transitions/fade', 'f92be8972cd78c3df12ff51076e8007811537ce803875faebdc8e49204fd6a38'],
+  ['transitions/shader-wipe', '106d18e6e865178b57a8eddd0241a7728f485f64c124c1bccccbdae98975b5b8'],
+  ['transitions/slide', '341f70d7b82acb8cdf9aa16583e0f87a2d774a4e3d9f1a684d317d631607502c'],
+  ['transitions/wipe', '52d066d99673e1117f58a72fc44c6d258d5ad367f9e3fcbe06f92ef2d3704fa7'],
+  ['transitions/zoom', '58e0a724b7b5e0aa21565108087fba0e0d169973ea3dd06e9ea488a459750ebf'],
 ]);
 
 /** PNG file signature bytes every golden still must start with. */
@@ -95,10 +95,7 @@ function transformArgument(transform: string, functionName: string): number {
  * @param property - Style property name to read.
  * @returns The written value, or empty when never written.
  */
-function extraStyleValue(
-  style: Record<string, unknown>,
-  property: 'clipPath' | 'filter',
-): string {
+function extraStyleValue(style: Record<string, unknown>, property: 'clipPath' | 'filter'): string {
   const value = style[property];
   return typeof value === 'string' ? value : '';
 }
@@ -203,12 +200,13 @@ describe('transition catalog and frame state', () => {
 
 describe('transition windows on segment joins', () => {
   it('straddles the join symmetrically for timed transitions', () => {
+    expect(transitionWindowFrames({ kind: 'fade', joinFrame: 100, durationFrames: 20 })).toEqual({
+      startFrame: 90,
+      endFrame: 110,
+    });
     expect(
-      transitionWindowFrames({ kind: 'fade', joinFrame: 100, durationFrames: 20 }),
-    ).toEqual({ startFrame: 90, endFrame: 110 });
-    expect(transitionProgressAtFrame({ kind: 'fade', joinFrame: 100, durationFrames: 20 }, 90)).toBe(
-      0,
-    );
+      transitionProgressAtFrame({ kind: 'fade', joinFrame: 100, durationFrames: 20 }, 90),
+    ).toBe(0);
     expect(
       transitionProgressAtFrame({ kind: 'fade', joinFrame: 100, durationFrames: 20 }, 100),
     ).toBe(0.5);
@@ -250,14 +248,20 @@ describe('transition windows on segment joins', () => {
 
 describe('ffmpeg xfade mapping', () => {
   it('builds fade, slide, wipe and zoom filters at the join offset', () => {
+    expect(buildXfadeFilter({ kind: 'fade', joinFrame: 90, durationFrames: 30 }, RATE_30)).toBe(
+      'xfade=transition=fade:duration=1:offset=2.5',
+    );
     expect(
-      buildXfadeFilter({ kind: 'fade', joinFrame: 90, durationFrames: 30 }, RATE_30),
-    ).toBe('xfade=transition=fade:duration=1:offset=2.5');
-    expect(
-      buildXfadeFilter({ kind: 'slide', joinFrame: 90, durationFrames: 30, direction: 'left' }, RATE_30),
+      buildXfadeFilter(
+        { kind: 'slide', joinFrame: 90, durationFrames: 30, direction: 'left' },
+        RATE_30,
+      ),
     ).toBe('xfade=transition=slideleft:duration=1:offset=2.5');
     expect(
-      buildXfadeFilter({ kind: 'wipe', joinFrame: 90, durationFrames: 30, direction: 'up' }, RATE_30),
+      buildXfadeFilter(
+        { kind: 'wipe', joinFrame: 90, durationFrames: 30, direction: 'up' },
+        RATE_30,
+      ),
     ).toBe('xfade=transition=wipeup:duration=1:offset=2.5');
     expect(buildXfadeFilter({ kind: 'zoom', joinFrame: 90, durationFrames: 30 }, RATE_30)).toBe(
       'xfade=transition=zoomin:duration=1:offset=2.5',
@@ -266,9 +270,9 @@ describe('ffmpeg xfade mapping', () => {
 
   it('returns no filter for a hard cut and refuses blur in xfade', () => {
     expect(buildXfadeFilter({ kind: 'cut', joinFrame: 90, durationFrames: 0 }, RATE_30)).toBeNull();
-    expect(() => buildXfadeFilter({ kind: 'blur', joinFrame: 90, durationFrames: 30 }, RATE_30)).toThrow(
-      CutroomError,
-    );
+    expect(() =>
+      buildXfadeFilter({ kind: 'blur', joinFrame: 90, durationFrames: 30 }, RATE_30),
+    ).toThrow(CutroomError);
   });
 
   it('rejects an invalid rate', () => {
@@ -418,8 +422,7 @@ describe('transition blocks', () => {
     const harness = loadTransitionTimeline('blur');
     const outgoing = harness.elementsById.get('outgoing-panel');
     const incoming = harness.elementsById.get('incoming-panel');
-    const styleOf = (element: typeof outgoing): Record<string, unknown> =>
-      (element?.style ?? {}) as unknown as Record<string, unknown>;
+    const styleOf = (element: typeof outgoing): Record<string, unknown> => element?.style ?? {};
     harness.timeline.seek(0.5);
     expect(extraStyleValue(styleOf(outgoing), 'filter')).toContain('blur(');
     expect(extraStyleValue(styleOf(incoming), 'filter')).toContain('blur(');

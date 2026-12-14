@@ -1,0 +1,159 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[{"id": "outgoing_color", "type": "color", "label": "Outgoing panel colour shown before the join.", "default": "#334155"}, {"id": "incoming_color", "type": "color", "label": "Incoming panel colour shown after the join.", "default": "#db2777"}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      /* Transition block (task P5.10, feature F-48): two full-frame
+         panels whose seek script implements the same numbers as the
+         pure evaluator in packages/render/src/transitions, so the
+         golden still at the midpoint proves both paths agree. The
+         pale marks are pseudo-elements, so they travel and blur with
+         their panel without nested markup. No text, so no font is
+         fetched and rendering stays offline (constitution C3). */
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      .panel {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #outgoing-panel {
+        background: #334155;
+        background: var(--outgoing_color, #334155);
+      }
+      #incoming-panel {
+        background: #db2777;
+        background: var(--incoming_color, #db2777);
+      }
+      /* Marks are pseudo-elements, not nested divs: HyperFrames lint
+         warns when a timeline element contains a nested div, and a
+         pseudo-element needs no markup while still travelling,
+         clipping and blurring with its panel. */
+      .panel::before {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 520px;
+        height: 520px;
+        transform: translate(-50%, -50%);
+        background: rgba(255, 255, 255, 0.92);
+      }
+      #outgoing-panel::before {
+        border-radius: 50%;
+      }
+      #incoming-panel::before {
+        border-radius: 48px;
+      }
+      .shader-canvas {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        width: 1080px;
+        height: 1920px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="transitions-blur"
+      data-start="0"
+      data-duration="1"
+      data-width="1080"
+      data-height="1920"
+    >
+      <div
+        id="outgoing-panel"
+        class="clip panel"
+        data-start="0"
+        data-duration="1"
+        data-track-index="1"
+      ></div>
+      <div
+        id="incoming-panel"
+        class="clip panel"
+        data-start="0"
+        data-duration="1"
+        data-track-index="2"
+      ></div>
+    </div>
+    <script>
+      // Authored transition block (task P5.10): a Cutroom original, not
+      // a HyperFrames registry install. Its timeline is a pure function
+      // of seek time in seconds over a one-second join (no clock, no
+      // randomness, no network), matching the render evaluator.
+      const DURATION_SECONDS = 1;
+      window.__timelines = window.__timelines || {};
+      let currentTimeSeconds = 0;
+      const timeline = {
+        duration: () => DURATION_SECONDS,
+        seek: (timeSeconds) => {
+          currentTimeSeconds = timeSeconds;
+          applySeek(timeSeconds);
+        },
+        totalTime: (timeSeconds) => {
+          if (typeof timeSeconds === 'number') {
+            currentTimeSeconds = timeSeconds;
+            applySeek(timeSeconds);
+            return timeSeconds;
+          }
+          return currentTimeSeconds;
+        },
+        paused: () => true,
+        pause: () => undefined,
+        play: () => undefined,
+        timeScale: () => 1,
+      };
+      window.__timelines['transitions-blur'] = timeline;
+      function clamp01(value) {
+        return Math.max(0, Math.min(1, value));
+      }
+      function progressAt(timeSeconds) {
+        return clamp01(timeSeconds / DURATION_SECONDS);
+      }
+      function applySeek(timeSeconds) {
+        const progress = progressAt(timeSeconds);
+        const outgoingElement = document.getElementById('outgoing-panel');
+        const incomingElement = document.getElementById('incoming-panel');
+        // Peak blur sits at the midpoint, where both panels are half
+        // visible; each panel sharpens toward its own endpoint. The
+        // 12 px peak matches MAX_BLUR_PX in the render evaluator.
+        if (outgoingElement) {
+          outgoingElement.style.filter = 'blur(' + String(12 * progress) + 'px)';
+        }
+        if (incomingElement) {
+          incomingElement.style.filter = 'blur(' + String(12 * (1 - progress)) + 'px)';
+        }
+      }
+      applySeek(0);
+    </script>
+  </body>
+</html>

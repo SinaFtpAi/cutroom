@@ -1,0 +1,10 @@
+version: 1
+name: transitions/fade
+description: 'Fade transition for a segment join: the outgoing panel crossfades into the incoming panel over the cue duration.'
+layer: [full]
+duration: { min_s: 0.2, default: 1 }
+variables:
+  - { id: outgoing_color, type: color, default: '#1f3a5f', description: 'Outgoing panel colour shown before the join.' }
+  - { id: incoming_color, type: color, default: '#ff5a36', description: 'Incoming panel colour shown after the join.' }
+safe_zone: false
+composition: index.html

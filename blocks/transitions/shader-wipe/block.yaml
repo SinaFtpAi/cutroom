@@ -1,0 +1,10 @@
+version: 1
+name: transitions/shader-wipe
+description: 'HyperFrames shader wipe transition for a segment join: a WebGL diagonal wipe reveals the incoming panel, with a panel crossfade fallback when WebGL is unavailable.'
+layer: [full]
+duration: { min_s: 0.2, default: 1 }
+variables:
+  - { id: outgoing_color, type: color, default: '#172554', description: 'Outgoing panel colour shown before the join.' }
+  - { id: incoming_color, type: color, default: '#f59e0b', description: 'Incoming panel colour shown after the join.' }
+safe_zone: false
+composition: index.html
