@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { packageName } from '../src/index.js';
+import { MCP_TOOLS, STATION_WRITABLE_FILES } from '../src/index.js';
 
 /**
- * Skeleton test for the `@cutroom/mcp` package.
+ * Smoke test for the `@cutroom/mcp` package surface: the package exposes
+ * the tool table and the station file list every consumer reads.
  */
 describe('@cutroom/mcp', () => {
-  it('exports its package name', () => {
-    expect(packageName).toBe('@cutroom/mcp');
+  it('exports the tool table and the station files', () => {
+    expect(MCP_TOOLS.map((tool) => tool.name)).toContain('plan');
+    expect(STATION_WRITABLE_FILES).toContain('edit.yaml');
   });
 });

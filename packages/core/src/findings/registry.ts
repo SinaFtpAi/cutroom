@@ -780,6 +780,27 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Invalid feedback event',
     hint: 'Fix the named field so the event matches the feedback event schema, then run the command again.',
   },
+  // MCP server and scoped tools (E81xx, registered by P7.04).
+  'CR-E8101': {
+    severity: 'error',
+    title: 'Path is outside the scoped edit',
+    hint: 'Pass a path inside the edit folder given to cutroom mcp --edit, or start the server without --edit.',
+  },
+  'CR-E8102': {
+    severity: 'error',
+    title: 'Write is outside the station files',
+    hint: 'A station may change only edit.yaml, script.yaml, edit/choices.json, edit/segments.yaml and caption overrides.',
+  },
+  'CR-E8103': {
+    severity: 'error',
+    title: 'Mutating tool needs confirm',
+    hint: 'Call the tool again with confirm: true after checking what it writes.',
+  },
+  'CR-E8104': {
+    severity: 'error',
+    title: 'The command behind the tool failed',
+    hint: 'Read the finding in the envelope, fix the edit, then call the tool again.',
+  },
   // <<< P7 end.
 
   // >>> P8 begin: engines, bench, CPU runtimes, render profiles, chunked render.
