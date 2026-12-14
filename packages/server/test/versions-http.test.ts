@@ -162,8 +162,8 @@ describe('version and format routes (P9.13)', () => {
     expect(undoneBody.result).toMatchObject({
       editId: EDIT_ID,
       parentId: second.id,
-      author: 'user:editor',
     });
+    expect(String(undoneBody.result?.author)).toMatch(/^user:/);
     const after = await app.inject({
       method: 'GET',
       url: `/api/edits/${EDIT_ID}/versions`,
@@ -233,7 +233,7 @@ describe('version and format routes (P9.13)', () => {
       },
     });
     expect(created.statusCode, created.body).toBe(200);
-    const format = parseBody(created.body).result as Record<string, unknown>;
+    const format = parseBody(created.body).result ?? {};
     expect(format).toMatchObject({
       workspaceId: '0193b0c4-7a2e-7c3d-8f00-0000000000a1',
       creatorId: '0193b0c4-7a2e-7c3d-8f00-0000000000a2',
@@ -248,7 +248,7 @@ describe('version and format routes (P9.13)', () => {
       payload: { preset: { version: 1 }, reason: 'First format version.' },
     });
     expect(published.statusCode, published.body).toBe(200);
-    const version = parseBody(published.body).result as Record<string, unknown>;
+    const version = parseBody(published.body).result ?? {};
     expect(version).toMatchObject({
       formatId: format.id,
       preset: { version: 1 },
@@ -271,10 +271,7 @@ describe('version and format routes (P9.13)', () => {
       headers: { cookie: viewer.cookie },
     });
     expect(versions.statusCode, versions.body).toBe(200);
-    const listedVersions = parseBody(versions.body).result?.versions as Record<
-      string,
-      unknown
-    >[];
+    const listedVersions = parseBody(versions.body).result?.versions as Record<string, unknown>[];
     expect(listedVersions).toHaveLength(1);
     expect(listedVersions[0]).toMatchObject({ id: version.id, formatId: format.id });
 

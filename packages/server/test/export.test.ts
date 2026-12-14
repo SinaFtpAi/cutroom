@@ -57,7 +57,10 @@ function tempDir(prefix = 'cutroom-export-'): string {
  * @param expectedCode - Expected finding code.
  * @returns The CutroomError.
  */
-async function expectFinding(promise: Promise<unknown>, expectedCode: string): Promise<CutroomError> {
+async function expectFinding(
+  promise: Promise<unknown>,
+  expectedCode: string,
+): Promise<CutroomError> {
   try {
     await promise;
   } catch (error) {
@@ -176,14 +179,17 @@ async function seedCatalog(service: VersionService): Promise<Record<string, stri
  */
 function listFiles(directory: string): string[] {
   const files: string[] = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const entryPath = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...listFiles(entryPath));
-    } else if (entry.isFile()) {
-      files.push(relative(directory, entryPath).split('\\').join('/'));
+  const walk = (current: string): void => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const entryPath = join(current, entry.name);
+      if (entry.isDirectory()) {
+        walk(entryPath);
+      } else if (entry.isFile()) {
+        files.push(relative(directory, entryPath).split('\\').join('/'));
+      }
     }
-  }
+  };
+  walk(directory);
   return files.sort();
 }
 
@@ -269,7 +275,9 @@ describe('plain-file export (P9.13)', () => {
       expect(readFileSync(join(secondDir, file), 'utf8'), file).toBe(firstBytes.get(file));
     }
 
-    const importedFormat = (await target.listFormats()).find((format) => format.creatorSlug === 'sina');
+    const importedFormat = (await target.listFormats()).find(
+      (format) => format.creatorSlug === 'sina',
+    );
     expect(importedFormat).toBeDefined();
     const formats = await target.listFormats();
     const sina = formats.find((format) => format.creatorSlug === 'sina');
@@ -290,7 +298,7 @@ describe('plain-file export (P9.13)', () => {
     const mirror = join(root, 'mirror');
     const bare = join(root, 'bare.git');
     mkdirSync(mirror, { recursive: true });
-    execFileSync('git', ['init', '-q', '--bare', bare]);
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
     execFileSync('git', ['init', '-q', '-b', 'main', mirror]);
     execFileSync('git', ['-C', mirror, 'remote', 'add', 'origin', bare]);
 
@@ -304,10 +312,16 @@ describe('plain-file export (P9.13)', () => {
       ['--git-dir', bare, 'show', 'HEAD:creators/sina/reels/15-launch-reel/edit.yaml'],
       { encoding: 'utf8' },
     );
-    expect(treeFile).toBe(readFileSync(join(out, 'creators/sina/reels/15-launch-reel/edit.yaml'), 'utf8'));
-    const tracked = execFileSync('git', ['--git-dir', bare, 'ls-tree', '-r', '--name-only', 'HEAD'], {
-      encoding: 'utf8',
-    })
+    expect(treeFile).toBe(
+      readFileSync(join(out, 'creators/sina/reels/15-launch-reel/edit.yaml'), 'utf8'),
+    );
+    const tracked = execFileSync(
+      'git',
+      ['--git-dir', bare, 'ls-tree', '-r', '--name-only', 'HEAD'],
+      {
+        encoding: 'utf8',
+      },
+    )
       .trim()
       .split('\n')
       .sort();
@@ -326,7 +340,10 @@ describe('plain-file export (P9.13)', () => {
     const empty = tempDir();
     await expectFinding(readExportDirectory(empty), EXPORT_IO_CODE);
     const broken = tempDir();
-    writeFileSync(join(broken, 'cutroom.workspace.yaml'), 'version: 1\nname: demo\ncreators: []\npaths: {presets: presets, blocks: blocks}\n');
+    writeFileSync(
+      join(broken, 'cutroom.workspace.yaml'),
+      'version: 1\nname: demo\ncreators: []\npaths: {presets: presets, blocks: blocks}\n',
+    );
     mkdirSync(join(broken, 'creators/sina/reels/01-bad'), { recursive: true });
     writeFileSync(
       join(broken, 'creators/sina/reels/01-bad/edit.yaml'),
@@ -354,7 +371,10 @@ describe('pull and push (P9.13)', () => {
     expect(existsSync(join(directory, 'presets/sina/reel.yaml'))).toBe(true);
     expect(existsSync(join(directory, 'cutroom.workspace.yaml'))).toBe(true);
 
-    writeFileSync(editFile, readFileSync(editFile, 'utf8').replace('title: Launch reel', 'title: Launch reel v2'));
+    writeFileSync(
+      editFile,
+      readFileSync(editFile, 'utf8').replace('title: Launch reel', 'title: Launch reel v2'),
+    );
     const pushed = await pushEdit(service, directory, { actor: 'user:editor-1' });
     expect(pushed.version.parentId).toBe(pulled.versionId);
     expect(pushed.version.author).toBe('user:editor-1');
@@ -367,7 +387,10 @@ describe('pull and push (P9.13)', () => {
     expect(updatedMeta.versionId).toBe(pushed.version.id);
 
     // Editing again from the synced folder pushes on top of the new head.
-    writeFileSync(editFile, readFileSync(editFile, 'utf8').replace('Launch reel v2', 'Launch reel v3'));
+    writeFileSync(
+      editFile,
+      readFileSync(editFile, 'utf8').replace('Launch reel v2', 'Launch reel v3'),
+    );
     const pushedAgain = await pushEdit(service, editFile.replace(/\/edit\.yaml$/, ''), {
       actor: 'user:editor-1',
       reason: 'Third title.',

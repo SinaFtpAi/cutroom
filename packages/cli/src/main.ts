@@ -16,6 +16,7 @@ import {
   blocksSearchCommand,
 } from './commands/blocks.js';
 import { doctorCommand } from './commands/doctor.js';
+import { exportCommand } from './commands/export.js';
 import { initCommand } from './commands/init.js';
 import { issuesListCommand, issuesShowCommand } from './commands/issues.js';
 import { lintCommand } from './commands/lint.js';
@@ -24,6 +25,8 @@ import { newCommand } from './commands/new.js';
 import { picksCommand } from './commands/picks.js';
 import { planCommand } from './commands/plan.js';
 import { presetExplainCommand } from './commands/preset.js';
+import { pullCommand } from './commands/pull.js';
+import { pushCommand } from './commands/push.js';
 import { renderCommand } from './commands/render.js';
 import { reportCommand } from './commands/report.js';
 import { runCommand } from './commands/run.js';
@@ -1170,6 +1173,62 @@ function buildProgram(io: CliIO, state: RunState): Command {
   );
   stationCmd.addCommand(stationNoteCmd);
   program.addCommand(stationCmd);
+
+  const pullCmd = new Command('pull')
+    .description('Pull one edit and its format from the database into a folder')
+    .argument('<edit-id>', 'Edit id to pull')
+    .argument('[dir]', 'Destination workspace folder (default: the current folder)');
+  addGlobalOptions(pullCmd);
+  pullCmd.action(
+    async (editIdArg: unknown, dirArg: unknown, _options: unknown, command: Command) => {
+      const globals = mergedOptions(command);
+      recordOutcome(
+        command,
+        await pullCommand(
+          {
+            editId: typeof editIdArg === 'string' ? editIdArg : '',
+            ...(typeof dirArg === 'string' ? { dir: dirArg } : {}),
+          },
+          buildContext(io, globals),
+        ),
+      );
+    },
+  );
+  program.addCommand(pullCmd);
+
+  const pushCmd = new Command('push')
+    .description('Push a changed edit spec back as a new version')
+    .argument('[dir]', 'Pulled edit folder or workspace folder (default: the current folder)');
+  addGlobalOptions(pushCmd);
+  pushCmd.action(async (dirArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await pushCommand(
+        { ...(typeof dirArg === 'string' ? { dir: dirArg } : {}) },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(pushCmd);
+
+  const exportCmd = new Command('export')
+    .description('Write every format and edit as plain files, never media')
+    .option('--dir <path>', 'Export folder (default ./export)');
+  addGlobalOptions(exportCmd);
+  exportCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await exportCommand(
+        {
+          ...(typeof globals.values.dir === 'string' ? { dir: globals.values.dir } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(exportCmd);
 
   return program;
 }

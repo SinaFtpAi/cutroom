@@ -581,8 +581,11 @@ describe('direct-change and format-version bodies', () => {
       headers: { cookie, [CSRF_HEADER_NAME]: csrfToken },
       payload: { preset: { version: 1 }, reason: 'Test version.' },
     });
-    // 501 is the P9.13 stub: the preset passed the shared schema.
-    expect(valid.statusCode).toBe(501);
+    // P9.13 built the handler: the preset passed the shared schema, then
+    // the unknown format id answers with its not-found finding.
+    expect(valid.statusCode).toBe(404);
+    const validBody = JSON.parse(valid.body) as { findings: { code: string }[] };
+    expect(validBody.findings[0]?.code).toBe('CR-E9633');
     await app.close();
   });
 });

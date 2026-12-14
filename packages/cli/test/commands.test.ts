@@ -81,6 +81,9 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
       'station approve',
       'station note',
       'worker',
+      'pull',
+      'push',
+      'export',
     ];
     expect(names).toEqual(expected);
   });

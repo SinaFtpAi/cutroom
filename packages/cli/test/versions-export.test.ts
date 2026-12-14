@@ -171,7 +171,9 @@ describe('cutroom pull, push and export (P9.13)', () => {
     expect(result.edits).toBe(1);
     expect(existsSync(join(outDir, 'creators/siavash/stories/01-cli-story/edit.yaml'))).toBe(true);
     expect(existsSync(join(outDir, 'presets/siavash/story.yaml'))).toBe(true);
-    expect(readFileSync(join(outDir, 'presets/siavash/story.yaml'), 'utf8')).toContain('version: 1');
+    expect(readFileSync(join(outDir, 'presets/siavash/story.yaml'), 'utf8')).toContain(
+      'version: 1',
+    );
   });
 
   it('reports a missing edit as a finding', async () => {
@@ -179,7 +181,10 @@ describe('cutroom pull, push and export (P9.13)', () => {
     const dataFile = join(root, 'datastore.json');
     await seedStore(dataFile);
     const capture = captureCli({ cwd: root, env: { CUTROOM_DATA_FILE: dataFile } });
-    const exit = await runCli(['pull', '0193b0c4-7a2e-7c3d-8f00-000000000099', root, '--json'], capture.io);
+    const exit = await runCli(
+      ['pull', '0193b0c4-7a2e-7c3d-8f00-000000000099', root, '--json'],
+      capture.io,
+    );
     expect(exit).toBe(1);
     expect(parseEnvelopeJson(capture.stdoutText()).findings[0]?.code).toBe('CR-E9624');
   });

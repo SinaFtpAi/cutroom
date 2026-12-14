@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CutroomError, canonicalJson } from '@cutroom/core';
-import type { Actor, StationKind } from '@cutroom/schema';
+import type { Actor } from '@cutroom/schema';
 
 import {
   EDIT_NOT_FOUND_CODE,
@@ -49,7 +49,10 @@ function storySpec(title = 'Minimal story example'): Record<string, unknown> {
  * @param expectedCode - Finding code the rejection must carry.
  * @returns The thrown CutroomError.
  */
-async function expectFinding(promise: Promise<unknown>, expectedCode: string): Promise<CutroomError> {
+async function expectFinding(
+  promise: Promise<unknown>,
+  expectedCode: string,
+): Promise<CutroomError> {
   try {
     await promise;
   } catch (error) {
@@ -121,10 +124,7 @@ describe('format versions (P9.13)', () => {
 
   it('refuses invalid format requests with typed findings', async () => {
     const { service } = makeVersions();
-    await expectFinding(
-      service.getFormat('missing-format'),
-      FORMAT_NOT_FOUND_CODE,
-    );
+    await expectFinding(service.getFormat('missing-format'), FORMAT_NOT_FOUND_CODE);
     await expectFinding(
       service.publishFormatVersion('missing-format', {
         preset: { version: 1 },
@@ -133,10 +133,7 @@ describe('format versions (P9.13)', () => {
       }),
       FORMAT_NOT_FOUND_CODE,
     );
-    await expectFinding(
-      service.listFormatVersions('missing-format'),
-      FORMAT_NOT_FOUND_CODE,
-    );
+    await expectFinding(service.listFormatVersions('missing-format'), FORMAT_NOT_FOUND_CODE);
     const format = await service.createFormat({
       workspaceId: 'ws-1',
       creatorId: 'creator-1',
@@ -164,7 +161,13 @@ describe('format versions (P9.13)', () => {
       reason: 'Story default stations.',
       actor: 'user:alice',
     });
-    expect(version.stations).toEqual(['script', 'rough-cut', 'captions', 'graphics-sound', 'final']);
+    expect(version.stations).toEqual([
+      'script',
+      'rough-cut',
+      'captions',
+      'graphics-sound',
+      'final',
+    ]);
   });
 
   it('undo on a format version appends the parent without deleting history', async () => {
@@ -185,10 +188,7 @@ describe('format versions (P9.13)', () => {
       reason: 'Second.',
       actor: 'user:alice',
     });
-    await expectFinding(
-      service.undoFormatVersion(first.id, 'user:bob'),
-      VERSION_INVALID_CODE,
-    );
+    await expectFinding(service.undoFormatVersion(first.id, 'user:bob'), VERSION_INVALID_CODE);
     const undone = await service.undoFormatVersion(second.id, 'user:bob');
     expect(undone.parentId).toBe(second.id);
     expect(undone.preset).toEqual(first.preset);
@@ -378,18 +378,12 @@ describe('edit versions, diff and undo (P9.13)', () => {
       redone.id,
     ]);
 
-    await expectFinding(
-      service.undoEditVersion(first.id, 'user:reviewer'),
-      VERSION_INVALID_CODE,
-    );
+    await expectFinding(service.undoEditVersion(first.id, 'user:reviewer'), VERSION_INVALID_CODE);
     await expectFinding(
       service.undoEditVersion('missing-version', 'user:reviewer'),
       VERSION_NOT_FOUND_CODE,
     );
-    await expectFinding(
-      service.undoEditVersion(redone.id, 'bad' as Actor),
-      VERSION_INVALID_CODE,
-    );
+    await expectFinding(service.undoEditVersion(redone.id, 'bad' as Actor), VERSION_INVALID_CODE);
   });
 
   it('diffs any two versions of one edit with deterministic paths', async () => {
@@ -482,7 +476,7 @@ describe('edit versions, diff and undo (P9.13)', () => {
       editId: EDIT_ID,
       projectId: PROJECT_ID,
       title: 'My Reel',
-      kind: 'reel' as StationKind,
+      kind: 'reel',
       spec: storySpec(),
       author: 'user:creator-1',
       reason: 'Seeded.',
