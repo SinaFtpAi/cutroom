@@ -80,7 +80,24 @@ const StoredTimelineSchema = z.looseObject({
 const StoredCameraSchema = z.looseObject({
   fps: z.number().positive(),
   frames: z.number().int().positive(),
-  rows: z.array(z.looseObject({ f: z.number().int().nonnegative() })),
+  rows: z.array(
+    z.looseObject({
+      f: z.number().int().nonnegative(),
+      seg: z.string().min(1),
+      line: z.string().min(1),
+      layout: z.enum(['F', 'S', 'P']),
+      shot: z.number().int().nonnegative(),
+      shot_f0: z.number().int().nonnegative(),
+      zoom: z.number(),
+      x0: z.number(),
+      y0: z.number(),
+      scale: z.number(),
+      eye: z.tuple([z.number(), z.number()]),
+      head_top: z.number().nullable(),
+      head_cx: z.number().nullable(),
+      shoulder: z.number().nullable(),
+    }),
+  ),
 });
 
 /** Stored matte takes index shape read from reel 15 `tmp/matte/takes.json`. */
@@ -104,8 +121,8 @@ const StoredTakesSchema = z.looseObject({
  */
 function runTool(program: string, args: readonly string[], timeoutMs: number): string {
   const run = spawnSync(program, [...args], { encoding: 'utf8', timeout: timeoutMs });
-  expect(run.status, `${program} failed: ${(run.stderr ?? '').slice(-800)}`).toBe(0);
-  return run.stdout ?? '';
+  expect(run.status, `${program} failed: ${run.stderr.slice(-800)}`).toBe(0);
+  return run.stdout;
 }
 
 /**
@@ -120,11 +137,18 @@ function extractFrame(sourcePath: string, frame: number, outPath: string): void 
   runTool(
     'ffmpeg',
     [
-      '-hide_banner', '-loglevel', 'error', '-y',
-      '-i', sourcePath,
-      '-vf', `select='eq(n,${String(frame)})'`,
-      '-fps_mode', 'vfr',
-      '-frames:v', '1',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-i',
+      sourcePath,
+      '-vf',
+      `select='eq(n,${String(frame)})'`,
+      '-fps_mode',
+      'vfr',
+      '-frames:v',
+      '1',
       outPath,
     ],
     300_000,
@@ -141,7 +165,18 @@ function extractFrame(sourcePath: string, frame: number, outPath: string): void 
 function framePsnrDb(firstPath: string, secondPath: string): number {
   const text = runTool(
     'ffmpeg',
-    ['-hide_banner', '-i', firstPath, '-i', secondPath, '-filter_complex', 'psnr', '-f', 'null', '-'],
+    [
+      '-hide_banner',
+      '-i',
+      firstPath,
+      '-i',
+      secondPath,
+      '-filter_complex',
+      'psnr',
+      '-f',
+      'null',
+      '-',
+    ],
     120_000,
   );
   const match = /average:([0-9.]+|inf)/.exec(text);
@@ -159,8 +194,16 @@ function countFrames(path: string): number {
   const out = runTool(
     'ffprobe',
     [
-      '-v', 'error', '-count_frames', '-select_streams', 'v:0',
-      '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', path,
+      '-v',
+      'error',
+      '-count_frames',
+      '-select_streams',
+      'v:0',
+      '-show_entries',
+      'stream=nb_read_frames',
+      '-of',
+      'csv=p=0',
+      path,
     ],
     300_000,
   );
@@ -186,7 +229,28 @@ describe('base node on reel 15 (@real)', () => {
         const camera = StoredCameraSchema.parse(
           JSON.parse(readFileSync(reel15CameraPath, 'utf8')) as unknown,
         );
-        const rows = camera.rows.slice(segment.f0, segment.f1);
+        // Map kit rows into the P4.06 camera shape the base node
+        // parses strictly: kit rows carry no `personFree` (derived
+        // here as P4.06 derives it: layout P or no measured head),
+        // and the trimmed clip starts at frame 0, so rows are
+        // reindexed to the clip instead of the reel.
+        const rows = camera.rows.slice(segment.f0, segment.f1).map((row, index) => ({
+          f: index,
+          seg: row.seg,
+          line: row.line,
+          layout: row.layout,
+          shot: row.shot,
+          shot_f0: row.shot_f0,
+          zoom: row.zoom,
+          x0: row.x0,
+          y0: row.y0,
+          scale: row.scale,
+          eye: row.eye,
+          head_top: row.head_top,
+          head_cx: row.head_cx,
+          shoulder: row.shoulder,
+          personFree: row.layout === 'P' || row.head_top === null || row.head_cx === null,
+        }));
         expect(rows).toHaveLength(frameCount);
         const takes = StoredTakesSchema.parse(
           JSON.parse(readFileSync(reel15TakesPath, 'utf8')) as unknown,
@@ -198,7 +262,8 @@ describe('base node on reel 15 (@real)', () => {
         }
         // Kit alpha_index for the segment start (clamped into the take).
         const alphaStartFrame =
-          take.frame0 + Math.max(0, Math.min(take.frames - 1, Math.round((segment.src_in - take.src0) * 30)));
+          take.frame0 +
+          Math.max(0, Math.min(take.frames - 1, Math.round((segment.src_in - take.src0) * 30)));
 
         // Trim the reel-timeline clips the node contract reads, with
         // the kit decode seeks, near-losslessly.
@@ -206,13 +271,28 @@ describe('base node on reel 15 (@real)', () => {
         runTool(
           'ffmpeg',
           [
-            '-hide_banner', '-loglevel', 'error', '-y', '-threads', '2',
-            '-ss', segment.src_in.toFixed(4),
-            '-i', reel15Source,
-            '-frames:v', String(frameCount),
-            '-c:v', 'libx264', '-preset', 'medium', '-crf', '12',
-            '-pix_fmt', 'yuv420p',
-            '-an', clipPath,
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-y',
+            '-threads',
+            '2',
+            '-ss',
+            segment.src_in.toFixed(4),
+            '-i',
+            reel15Source,
+            '-frames:v',
+            String(frameCount),
+            '-c:v',
+            'libx264',
+            '-preset',
+            'medium',
+            '-crf',
+            '12',
+            '-pix_fmt',
+            'yuv420p',
+            '-an',
+            clipPath,
           ],
           600_000,
         );
@@ -220,13 +300,26 @@ describe('base node on reel 15 (@real)', () => {
         runTool(
           'ffmpeg',
           [
-            '-hide_banner', '-loglevel', 'error', '-y',
-            '-ss', (alphaStartFrame / 30).toFixed(4),
-            '-i', reel15AlphaPath,
-            '-frames:v', String(frameCount),
-            '-c:v', 'libx264', '-preset', 'medium', '-crf', '6',
-            '-pix_fmt', 'gray',
-            '-an', alphaClipPath,
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-y',
+            '-ss',
+            (alphaStartFrame / 30).toFixed(4),
+            '-i',
+            reel15AlphaPath,
+            '-frames:v',
+            String(frameCount),
+            '-c:v',
+            'libx264',
+            '-preset',
+            'medium',
+            '-crf',
+            '6',
+            '-pix_fmt',
+            'gray',
+            '-an',
+            alphaClipPath,
           ],
           600_000,
         );

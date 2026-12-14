@@ -73,7 +73,9 @@ async function ffmpeg(args: readonly string[]): Promise<void> {
  * @param overrides - Row fields to replace.
  * @returns The row.
  */
-function cameraRow(overrides: Partial<CameraDocument['rows'][number]> = {}): CameraDocument['rows'][number] {
+function cameraRow(
+  overrides: Partial<CameraDocument['rows'][number]> = {},
+): CameraDocument['rows'][number] {
   return {
     f: 0,
     seg: 'L01',
@@ -280,7 +282,9 @@ describe('validateBaseCameraRows', () => {
       frames: 2,
       rows: [cameraRow({ f: 0 }), cameraRow({ f: 1 })],
     };
-    expect(() => validateBaseCameraRows(document)).not.toThrow();
+    expect(() => {
+      validateBaseCameraRows(document);
+    }).not.toThrow();
   });
 
   it('refuses a frames field that disagrees with the rows (CR-E3503)', () => {
@@ -301,9 +305,14 @@ describe('validateBaseCameraRows', () => {
       frames: 2,
       rows: [cameraRow({ f: 0 }), cameraRow({ f: 2 })],
     };
-    expect(() => validateBaseCameraRows(document)).toThrow(
-      expect.objectContaining({ finding: expect.objectContaining({ code: 'CR-E3503' }) }),
-    );
+    let caught: unknown;
+    try {
+      validateBaseCameraRows(document);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(CutroomError);
+    expect((caught as CutroomError).finding.code).toBe('CR-E3503');
   });
 
   it('refuses an unknown layout and a non-positive scale (CR-E3503)', () => {
@@ -312,13 +321,23 @@ describe('validateBaseCameraRows', () => {
       frames: 1,
       rows: [cameraRow({ layout: 'X' as CameraDocument['rows'][number]['layout'] })],
     };
-    expect(() => validateBaseCameraRows(badLayout)).toThrow(
-      expect.objectContaining({ finding: expect.objectContaining({ code: 'CR-E3503' }) }),
-    );
+    let caughtLayout: unknown;
+    try {
+      validateBaseCameraRows(badLayout);
+    } catch (error) {
+      caughtLayout = error;
+    }
+    expect(caughtLayout).toBeInstanceOf(CutroomError);
+    expect((caughtLayout as CutroomError).finding.code).toBe('CR-E3503');
     const badScale = { fps: 30, frames: 1, rows: [cameraRow({ scale: 0 })] };
-    expect(() => validateBaseCameraRows(badScale)).toThrow(
-      expect.objectContaining({ finding: expect.objectContaining({ code: 'CR-E3503' }) }),
-    );
+    let caughtScale: unknown;
+    try {
+      validateBaseCameraRows(badScale);
+    } catch (error) {
+      caughtScale = error;
+    }
+    expect(caughtScale).toBeInstanceOf(CutroomError);
+    expect((caughtScale as CutroomError).finding.code).toBe('CR-E3503');
   });
 });
 
@@ -409,9 +428,7 @@ describe('warpRgbFrame', () => {
     // Work frame is the source at half size (2x2 from a 4x4 logical
     // source). A row with x0 = 2 (source px) at scale 1 must sample
     // the work frame at x = 1, i.e. the second work pixel.
-    const source = new Uint8Array([
-      0, 0, 0, 100, 100, 100, 0, 0, 0, 100, 100, 100,
-    ]);
+    const source = new Uint8Array([0, 0, 0, 100, 100, 100, 0, 0, 0, 100, 100, 100]);
     const out = warpRgbFrame({
       source,
       sourceWidth: 2,
@@ -602,7 +619,11 @@ describe('base node execute (synthetic)', () => {
       outputHeight: 48,
     });
     const cameraPath = join(scratchDir, 'bad-camera.json');
-    writeFileSync(cameraPath, JSON.stringify({ fps: 30, frames: 1, rows: [{ nope: true }] }), 'utf8');
+    writeFileSync(
+      cameraPath,
+      JSON.stringify({ fps: 30, frames: 1, rows: [{ nope: true }] }),
+      'utf8',
+    );
     const dir = mkdtempSync(join(scratchDir, 'bad-'));
     await expect(executeBase({ videoPath, cameraPath, dir })).rejects.toMatchObject({
       finding: { code: 'CR-E3503' },

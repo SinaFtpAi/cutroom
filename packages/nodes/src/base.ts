@@ -5,17 +5,12 @@ import { dirname, join } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
 import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
-import {
-  buildCappedCommand,
-  detectMemoryCapKind,
-  isFourKInput,
-  probeMedia,
-} from '@cutroom/media';
+import { buildCappedCommand, detectMemoryCapKind, isFourKInput, probeMedia } from '@cutroom/media';
 import type { Readable } from 'node:stream';
 import { z } from 'zod';
 
 import { CameraDocumentSchema } from './camera.js';
-import type { CameraDocument, CameraRow } from './camera.js';
+import type { CameraDocument } from './camera.js';
 import { processFailure } from './internal/bridge-helpers.js';
 import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
 
@@ -266,11 +261,7 @@ export function buildBaseEncodeArgs(options: BuildBaseEncodeArgsOptions): string
  * @param data - Machine-readable details attached to the finding.
  * @returns The error to throw.
  */
-function baseFailure(
-  message: string,
-  hint: string,
-  data: Record<string, unknown>,
-): CutroomError {
+function baseFailure(message: string, hint: string, data: Record<string, unknown>): CutroomError {
   return new CutroomError(finding('CR-E3503', { message, hint, data }));
 }
 
@@ -839,6 +830,26 @@ interface ChildOutcome {
 }
 
 /**
+ * Reads the stdout pipe of one spawned ffmpeg child.
+ *
+ * @param child - Spawned child with piped stdio.
+ * @param label - Child role for the failure message, such as `decoder`.
+ * @returns The stdout readable stream.
+ * @throws {CutroomError} CR-E2001 when the child has no stdout pipe.
+ */
+function pipeStdout(child: ChildProcess, label: string): Readable {
+  const stdout = child.stdout;
+  if (stdout === null) {
+    throw processFailure(
+      `The base ${label} process has no stdout pipe.`,
+      'Re-run the base node; if it repeats, check the ffmpeg installation with cutroom doctor.',
+      { reason: 'stdout-missing', process: label },
+    );
+  }
+  return stdout;
+}
+
+/**
  * Spawns one capped ffmpeg child with piped stdio and collects its
  * stderr tail (bounded, last 200 lines like the media runner).
  *
@@ -858,7 +869,7 @@ function spawnCapped(
   const child = spawn(capped.executable, capped.args, { stdio: ['pipe', 'pipe', 'pipe'] });
   const stderrTail: string[] = [];
   let buffer = '';
-  child.stderr?.on('data', (chunk: Buffer) => {
+  child.stderr.on('data', (chunk: Buffer) => {
     buffer += chunk.toString('utf8');
     let newline = buffer.indexOf('\n');
     while (newline >= 0) {
@@ -1057,30 +1068,34 @@ export function createBaseNode(): NodeKind<BaseParams, { base: 'video' }> {
           ? undefined
           : spawnCapped(
               'ffmpeg',
-              buildBaseAlphaDecodeArgs(
-                alphaInput.path,
-                alphaWidth,
-                alphaHeight,
-                document.frames,
-              ),
+              buildBaseAlphaDecodeArgs(alphaInput.path, alphaWidth, alphaHeight, document.frames),
               BASE_MEMORY_MB,
               capKind,
             );
       const encoder = spawnCapped(
         'ffmpeg',
-        buildBaseEncodeArgs({ outputPath: tempPath, width: outputWidth, height: outputHeight, rate, fourK }),
+        buildBaseEncodeArgs({
+          outputPath: tempPath,
+          width: outputWidth,
+          height: outputHeight,
+          rate,
+          fourK,
+        }),
         BASE_MEMORY_MB,
         capKind,
       );
 
       const pictureReader = new FramePipeReader(
-        decoder.child.stdout as Readable,
+        pipeStdout(decoder.child, 'decoder'),
         workWidth * workHeight * 3,
       );
       const alphaReader =
         alphaDecoder === undefined
           ? undefined
-          : new FramePipeReader(alphaDecoder.child.stdout as Readable, alphaWidth * alphaHeight);
+          : new FramePipeReader(
+              pipeStdout(alphaDecoder.child, 'alpha decoder'),
+              alphaWidth * alphaHeight,
+            );
 
       const children: ChildProcess[] = [decoder.child, encoder.child];
       if (alphaDecoder !== undefined) {
@@ -1200,9 +1215,7 @@ export function createBaseNode(): NodeKind<BaseParams, { base: 'video' }> {
               `Base: segment ${row.seg} (frames ${String(row.f)} of ${String(document.frames)}).`,
             );
           } else if (written % 300 === 0) {
-            ctx.log.info(
-              `Base: ${String(written)} of ${String(document.frames)} frames warped.`,
-            );
+            ctx.log.info(`Base: ${String(written)} of ${String(document.frames)} frames warped.`);
           }
         }
       } catch (error) {
@@ -1219,7 +1232,17 @@ export function createBaseNode(): NodeKind<BaseParams, { base: 'video' }> {
           encoder.outcome,
           ...(alphaDecoder === undefined ? [] : [alphaDecoder.outcome]),
         ]);
-        throw failure;
+        if (failure instanceof CutroomError) {
+          throw failure;
+        }
+        throw new CutroomError(
+          finding('CR-E3503', {
+            message: 'The base render failed unexpectedly.',
+            hint: 'Re-run the base node; if it repeats, run with --debug and report what you ran.',
+            data: { reason: 'unexpected-failure' },
+          }),
+          { cause: failure },
+        );
       }
 
       encoder.child.stdin?.end();
