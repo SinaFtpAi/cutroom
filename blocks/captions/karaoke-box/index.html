@@ -1,0 +1,214 @@
+<!doctype html>
+<html
+  lang="fa"
+  dir="rtl"
+  data-composition-variables='[{"id":"lines_html","type":"string","label":"Caption lines HTML from captionLinesToHtml (caption groups as Persian-safe line markup)","default":""},{"id":"words_json","type":"string","label":"Word timings as JSON: [{text,start,end}] in seconds relative to the cue start, in line order","default":""},{"id":"highlight_bad","type":"color","label":"Preset highlight colour for the bad tone","default":"#ff7a7a"},{"id":"highlight_safe","type":"color","label":"Preset highlight colour for the safe tone","default":"#71e39b"},{"id":"highlight_blue","type":"color","label":"Preset highlight colour for the blue tone","default":"#7ec8ff"},{"id":"highlight_brand","type":"color","label":"Preset highlight colour for the brand tone","default":"#ffd166"}]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Karaoke box captions</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main
+      id="caption-root"
+      data-composition-id="captions-karaoke-box"
+      data-start="0"
+      data-duration="2"
+      data-width="1080"
+      data-height="1920"
+      dir="rtl"
+    >
+      <div id="caption-host">
+        <div id="caption-lines" class="caption-lines" dir="rtl">
+          <!--
+            Standalone preview content. The composition generator mounts this
+            block per cue and replaces these lines with its lines_html variable;
+            the golden harness swaps this marker block for one clip per corpus
+            line so every line gets its own still.
+          -->
+          <!-- caption-clips:start -->
+          <span id="caption-demo" class="caption-line" dir="rtl">این یک داستان کوتاه است</span>
+          <!-- caption-clips:end -->
+        </div>
+      </div>
+    </main>
+    <script>
+      // Caption style block (task P5.05): Cutroom original. Lines arrive
+      // through HyperFrames native variables (task P5.14): the host mount
+      // carries lines_html (caption groups rendered by @cutroom/text, so
+      // Persian runs, bidi isolation and highlight phrases come from
+      // dom.ts) and words_json (word timings in seconds relative to the
+      // cue start) in data-variable-values, read back with
+      // getVariables(); preview and lint have no host mount, so they keep
+      // the authored demo line and every word stays in its base state.
+      // The lines container is deliberately not a HyperFrames clip: the
+      // host mount duration drives how long the cue stays on screen, so
+      // an authored clip window would cut a mounted cue off at the
+      // 2 second preview length.
+      // The timeline is a pure function of seek time in seconds (no
+      // clock, no randomness, no network), so rendered frames stay
+      // deterministic. It registers before any DOM write, so a missing
+      // element can never skip registration.
+      const SCOPE_VARS = window.__hyperframes?.getVariables?.() ?? {};
+      const rootElement = document.querySelector('[data-composition-id="captions-karaoke-box"]');
+      const DURATION_SECONDS =
+        Number(rootElement?.dataset?.duration) > 0 ? Number(rootElement?.dataset?.duration) : 2;
+      let wordSpans = [];
+      let wordTimings = [];
+      window.__timelines = window.__timelines || {};
+      let currentTimeSeconds = 0;
+      const timeline = {
+        duration: () => DURATION_SECONDS,
+        seek: (timeSeconds) => {
+          currentTimeSeconds = timeSeconds;
+          applySeek(timeSeconds);
+        },
+        totalTime: (timeSeconds) => {
+          if (typeof timeSeconds === 'number') {
+            currentTimeSeconds = timeSeconds;
+            applySeek(timeSeconds);
+            return timeSeconds;
+          }
+          return currentTimeSeconds;
+        },
+        paused: () => true,
+        pause: () => undefined,
+        play: () => undefined,
+        timeScale: () => 1,
+      };
+      window.__timelines['captions-karaoke-box'] = timeline;
+      // Parses the words_json variable defensively: a malformed value
+      // leaves every word in its base state instead of breaking the
+      // render, because caption text must never vanish over timing data.
+      function parseWordTimings(rawValue) {
+        if (typeof rawValue !== 'string' || rawValue === '') {
+          return [];
+        }
+        let parsed;
+        try {
+          parsed = JSON.parse(rawValue);
+        } catch {
+          return [];
+        }
+        if (!Array.isArray(parsed)) {
+          return [];
+        }
+        return parsed.filter(
+          (entry) =>
+            entry !== null &&
+            typeof entry === 'object' &&
+            typeof entry.text === 'string' &&
+            Number.isFinite(entry.start) &&
+            Number.isFinite(entry.end) &&
+            entry.end > entry.start,
+        );
+      }
+      // Wraps one span per space-separated word token so seek can style
+      // the spoken word. Text nodes are walked in document (logical)
+      // order, including inside bdi runs and highlight spans, which keep
+      // their isolation and tone because the word span inherits from its
+      // parent. One logical word can span several text nodes when a bidi
+      // run break falls inside it (a Latin word with a Persian suffix,
+      // trailing punctuation after a Latin run): every fragment of that
+      // word gets the same word index, so the index still counts logical
+      // (space-separated) words in line order and matches words_json.
+      // Whitespace in one text node ends the current word, a following
+      // text node with no leading whitespace continues it, and a new
+      // caption line always starts a new word even though line elements
+      // sit side by side with no space between them. ZWNJ joins stay
+      // inside one token because only whitespace separates words.
+      function tokenizeWords(hostElement) {
+        const lineElements = hostElement.querySelectorAll('.caption-line');
+        const scopes = lineElements.length > 0 ? Array.from(lineElements) : [hostElement];
+        let wordIndex = -1;
+        for (const scopeElement of scopes) {
+          const textNodes = [];
+          const walker = document.createTreeWalker(scopeElement, NodeFilter.SHOW_TEXT);
+          let node = walker.nextNode();
+          while (node !== null) {
+            textNodes.push(node);
+            node = walker.nextNode();
+          }
+          let inWord = false;
+          for (const textNode of textNodes) {
+            const parts = String(textNode.textContent ?? '').split(/(\s+)/);
+            const hasWordPart = parts.some((part) => part !== '' && !/^\s+$/.test(part));
+            if (!hasWordPart) {
+              if (parts.some((part) => /^\s+$/.test(part))) {
+                inWord = false;
+              }
+              continue;
+            }
+            const fragment = document.createDocumentFragment();
+            for (const part of parts) {
+              if (part === '') {
+                continue;
+              }
+              if (/^\s+$/.test(part)) {
+                fragment.appendChild(document.createTextNode(part));
+                inWord = false;
+              } else {
+                if (!inWord) {
+                  wordIndex += 1;
+                  inWord = true;
+                }
+                const wordSpan = document.createElement('span');
+                wordSpan.className = 'caption-word';
+                wordSpan.dataset.wordIndex = String(wordIndex);
+                wordSpan.textContent = part;
+                fragment.appendChild(wordSpan);
+              }
+            }
+            textNode.replaceWith(fragment);
+          }
+        }
+        return hostElement.querySelectorAll('.caption-word');
+      }
+      function clamp01(value) {
+        return Math.max(0, Math.min(1, value));
+      }
+      function easeOutCubic(value) {
+        const inverted = 1 - clamp01(value);
+        return 1 - inverted * inverted * inverted;
+      }
+      // Pure per-word state from seek time: before its start a word is
+      // upcoming, inside its span it is active, after it is done. The
+      // timing lookup uses the logical word index tokenizeWords stamped
+      // on the span, not the span position, because one logical word can
+      // own several fragment spans across a bidi run break.
+      function applySeek(timeSeconds) {
+        const seekSeconds = Number.isFinite(timeSeconds) ? timeSeconds : 0;
+        wordSpans.forEach((wordSpan, index) => {
+          const parsedIndex = Number(wordSpan.dataset.wordIndex);
+          const timingIndex = Number.isInteger(parsedIndex) ? parsedIndex : index;
+          const timing = wordTimings[timingIndex];
+          wordSpan.classList.remove('is-before', 'is-active', 'is-done');
+          if (timing === undefined) {
+            // No per-word transform in this style.
+            return;
+          }
+          if (seekSeconds < timing.start) {
+            wordSpan.classList.add('is-before');
+          } else if (seekSeconds < timing.end) {
+            wordSpan.classList.add('is-active');
+          } else {
+            wordSpan.classList.add('is-done');
+          }
+          // No per-word transform in this style.
+        });
+      }
+      const linesHost = document.getElementById('caption-lines');
+      const linesHtml = SCOPE_VARS.lines_html;
+      if (linesHost !== null && typeof linesHtml === 'string' && linesHtml !== '') {
+        linesHost.innerHTML = linesHtml;
+      }
+      wordTimings = parseWordTimings(SCOPE_VARS.words_json);
+      if (linesHost !== null) {
+        wordSpans = Array.from(tokenizeWords(linesHost));
+      }
+      applySeek(0);
+    </script>
+  </body>
+</html>
