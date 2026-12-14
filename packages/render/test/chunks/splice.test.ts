@@ -160,7 +160,9 @@ function renderWholeBaseline(outputPath: string): void {
     '0:v:0',
     '-an',
     '-vf',
-    'scale=360:640:flags=lanczos,setsar=1',
+    // Match the delivery color metadata so PSNR compares the same sample space.
+    'scale=360:640:flags=lanczos,setsar=1,' +
+      'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
     '-c:v',
     'libx264',
     '-preset',
