@@ -260,10 +260,17 @@ describe('compositeParamsSchema', () => {
 });
 
 describe('composite node kind', () => {
-  it('declares heavy resources with optional back and matte inputs', () => {
+  it('declares heavy resources with optional layer, matte and occluder inputs', () => {
     expect(compositeNode.kind).toBe('composite');
     expect(compositeNode.inputs).toEqual({ video: 'video' });
-    expect(compositeNode.optionalInputs).toEqual({ back: 'video', matte: 'matte' });
+    expect(compositeNode.optionalInputs).toEqual({
+      back: 'video',
+      matte: 'matte',
+      wall: 'video',
+      occluder: 'matte',
+      front: 'video',
+      full: 'video',
+    });
     expect(compositeNode.outputs).toEqual({ video: 'video' });
     expect(compositeNode.resources.heavy).toBe(true);
     // One ffmpeg pass decodes back, person and matte together
@@ -495,4 +502,256 @@ describe('composite node kind', () => {
     expect(readFileSync(result.video.path, 'utf8')).toBe('person-bytes');
     expect(result.video.bytes).toBe(12);
   });
+});
+
+/**
+ * Runs one ffmpeg command expected to succeed.
+ *
+ * @param args - ffmpeg arguments, never a shell string.
+ */
+function ffmpegOrFail(args: readonly string[]): void {
+  const made = spawnSync('ffmpeg', [...args], { encoding: 'utf8', timeout: 120_000 });
+  expect(made.status, made.stderr.slice(-1000)).toBe(0);
+}
+
+/**
+ * Builds one 64x64 grayscale mask clip from a luma expression.
+ *
+ * @param name - File name in the temp folder.
+ * @param expression - ffmpeg geq expression for the luma plane.
+ * @param frames - Frame count at 10 fps.
+ * @returns The mask path.
+ */
+function syntheticMask(name: string, expression: string, frames: number): string {
+  const path = join(tempDirectory, name);
+  ffmpegOrFail([
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    `color=c=black:s=64x64:r=10:d=${String(frames / 10)}`,
+    '-vf',
+    `format=gray,geq=lum='${expression}'`,
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    '-frames:v',
+    String(frames),
+    path,
+  ]);
+  return path;
+}
+
+/**
+ * Builds one 64x64 ProRes 4444 layer with a red picture and the given
+ * alpha expression, so the alpha channel and blend arithmetic are real.
+ *
+ * @param name - File name in the temp folder.
+ * @param alphaExpression - ffmpeg geq expression for the alpha plane.
+ * @param frames - Frame count at 10 fps.
+ * @returns The layer path.
+ */
+function syntheticAlphaLayer(name: string, alphaExpression: string, frames: number): string {
+  const path = join(tempDirectory, name);
+  ffmpegOrFail([
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    `color=c=black:s=64x64:r=10:d=${String(frames / 10)}`,
+    '-vf',
+    `format=rgba,geq=r='255':g='0':b='0':a='${alphaExpression}'`,
+    '-c:v',
+    'prores_ks',
+    '-profile:v',
+    '4444',
+    '-pix_fmt',
+    'yuva444p10le',
+    '-frames:v',
+    String(frames),
+    path,
+  ]);
+  return path;
+}
+
+/**
+ * Reads one RGB pixel from one frame of a composited video.
+ *
+ * @param videoPath - Video to sample.
+ * @param frame - Zero-based frame index.
+ * @param x - Pixel column.
+ * @param y - Pixel row.
+ * @returns The [red, green, blue] bytes.
+ */
+function pixelAt(videoPath: string, frame: number, x: number, y: number): [number, number, number] {
+  const extracted = spawnSync(
+    'ffmpeg',
+    [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-i',
+      videoPath,
+      '-vf',
+      `select=eq(n\\,${String(frame)}),format=rgb24`,
+      '-frames:v',
+      '1',
+      '-f',
+      'rawvideo',
+      '-',
+    ],
+    { timeout: 60_000, maxBuffer: 16 * 1024 * 1024 },
+  );
+  expect(extracted.status).toBe(0);
+  const offset = (y * 64 + x) * 3;
+  return [
+    extracted.stdout[offset] ?? -1,
+    extracted.stdout[offset + 1] ?? -1,
+    extracted.stdout[offset + 2] ?? -1,
+  ];
+}
+
+describe('P6.01 compositor layer stack', () => {
+  it('stacks wall, back, full and front in float order with setpts on every input', () => {
+    const args = buildCompositeArgs({
+      basePath: '/media/base.mp4',
+      mattePath: '/media/alpha.mp4',
+      occluderPath: '/media/occluder.mp4',
+      wallPath: '/media/wall.mov',
+      backPath: '/media/back.mov',
+      fullPath: '/media/full.png',
+      frontPath: '/media/front.mov',
+      outputPath: '/media/composite.mp4',
+      matteRanges: [{ startFrame: 10, endFrame: 20 }],
+      fullRanges: [{ startFrame: 30, endFrame: 40 }],
+      frameCount: 50,
+      frameRate: { num: 10, den: 1 },
+    });
+    const filter = args.join(' ');
+    expect(filter).toContain('gbrpf32le');
+    expect(filter).toContain('grayf32le');
+    expect(filter).toContain("blend=all_expr='A*(1-B)'");
+    expect(filter).toContain('alphamerge');
+    expect(filter).toContain('overlay=x=0:y=0');
+    // Full ranges drop the person: the gate returns 0 before the matte term.
+    expect(filter).toContain('if(gt(between(N\\,30\\,39)\\,0)\\,0\\,');
+    // Every input is re-timed (P8.06/P6.01 contract).
+    expect(filter.match(/setpts=PTS-STARTPTS/gu)?.length).toBe(7);
+    const wallAt = filter.indexOf('[wallRgb]');
+    const backAt = filter.indexOf('[backRgb]');
+    const fullAt = filter.indexOf('[fullRgb]');
+    const frontAt = filter.indexOf('[frontRgb]');
+    expect(wallAt).toBeGreaterThan(-1);
+    expect(wallAt).toBeLessThan(backAt);
+    expect(backAt).toBeLessThan(fullAt);
+    expect(fullAt).toBeLessThan(frontAt);
+    expect(args[args.indexOf('-crf') + 1]).toBe('12');
+    expect(args).toContain('-loop');
+    expect(args).toContain('-map');
+    expect(args[args.length - 1]).toBe('/media/composite.mp4');
+  });
+
+  it('refuses a missing base path and a behind layer without the person matte', () => {
+    expect(() =>
+      buildCompositeArgs({
+        outputPath: '/media/out.mp4',
+        matteRanges: [],
+      }),
+    ).toThrow('base video path');
+    expect(() =>
+      buildCompositeArgs({
+        basePath: '/media/base.mp4',
+        backPath: '/media/back.mov',
+        outputPath: '/media/out.mp4',
+        matteRanges: [{ startFrame: 0, endFrame: 1 }],
+      }),
+    ).toThrow('person matte');
+  });
+
+  it('composites wall under back under front with person and occluder masks', async () => {
+    const basePath = syntheticClip('base.mp4', 'blue', 10, 4);
+    const mattePath = syntheticMask('person.mp4', 'if(lt(X\\,32)\\,255\\,0)', 4);
+    const occluderPath = syntheticMask('occluder.mp4', 'if(lt(X\\,32)\\,255\\,0)', 4);
+    const wallPath = syntheticClip('wall.mp4', 'green', 10, 4);
+    const backPath = syntheticAlphaLayer('back.mov', 'if(gte(X\\,48)\\,255\\,0)', 4);
+    const frontPath = syntheticAlphaLayer('front.mov', 'if(lt(X\\,8)\\,255\\,0)', 4);
+    mkdirSync(join(tempDirectory, 'tmp'), { recursive: true });
+    const params = CompositeParamsSchema.parse({
+      rate: { num: 10, den: 1 },
+      matteRanges: [{ startFrame: 0, endFrame: 4 }],
+    });
+    const result = await compositeNode.execute(
+      fakeContext(params, {
+        video: assetForPath(basePath, 'video'),
+        matte: assetForPath(mattePath, 'matte'),
+        occluder: assetForPath(occluderPath, 'matte'),
+        wall: assetForPath(wallPath, 'video'),
+        back: assetForPath(backPath, 'video'),
+        front: assetForPath(frontPath, 'video'),
+      }),
+    );
+    // Front over everything, person intact, wall where neither person nor
+    // occluder hides it, and back over the wall in its alpha window.
+    expect(pixelAt(result.video.path, 0, 4, 32)[0]).toBeGreaterThan(150);
+    expect(pixelAt(result.video.path, 0, 20, 32)[2]).toBeGreaterThan(150);
+    // ffmpeg's named green is (0, 128, 0) in RGB.
+    expect(pixelAt(result.video.path, 0, 40, 32)[1]).toBeGreaterThan(80);
+    expect(pixelAt(result.video.path, 0, 52, 32)[0]).toBeGreaterThan(150);
+  }, 120_000);
+
+  it('drops the person on full ranges so a behind layer shows through', async () => {
+    const basePath = syntheticClip('base.mp4', 'blue', 10, 4);
+    const mattePath = syntheticMask('person.mp4', '255', 4);
+    const backPath = syntheticClip('back.mp4', 'red', 10, 4);
+    mkdirSync(join(tempDirectory, 'tmp'), { recursive: true });
+    const params = CompositeParamsSchema.parse({
+      rate: { num: 10, den: 1 },
+      matteRanges: [],
+      fullRanges: [{ startFrame: 0, endFrame: 2 }],
+    });
+    const result = await compositeNode.execute(
+      fakeContext(params, {
+        video: assetForPath(basePath, 'video'),
+        matte: assetForPath(mattePath, 'matte'),
+        back: assetForPath(backPath, 'video'),
+      }),
+    );
+    expect(pixelAt(result.video.path, 0, 32, 32)[0]).toBeGreaterThan(200);
+    expect(pixelAt(result.video.path, 2, 32, 32)[2]).toBeGreaterThan(200);
+  }, 120_000);
+
+  it('treats a 3-channel PNG layer as opaque', async () => {
+    const basePath = syntheticClip('base.mp4', 'blue', 10, 4);
+    const pngPath = join(tempDirectory, 'front.png');
+    ffmpegOrFail([
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=red:s=64x64',
+      '-frames:v',
+      '1',
+      pngPath,
+    ]);
+    mkdirSync(join(tempDirectory, 'tmp'), { recursive: true });
+    const params = CompositeParamsSchema.parse({ rate: { num: 10, den: 1 } });
+    const result = await compositeNode.execute(
+      fakeContext(params, {
+        video: assetForPath(basePath, 'video'),
+        front: assetForPath(pngPath, 'video'),
+      }),
+    );
+    expect(pixelAt(result.video.path, 0, 32, 32)[0]).toBeGreaterThan(200);
+    expect(pixelAt(result.video.path, 0, 32, 32)[2]).toBeLessThan(50);
+  }, 120_000);
 });
