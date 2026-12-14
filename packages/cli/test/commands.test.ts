@@ -73,6 +73,10 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
       'issues list',
       'issues show',
       'bench',
+      'serve',
+      'user add',
+      'user list',
+      'user password',
     ];
     expect(names).toEqual(expected);
   });
