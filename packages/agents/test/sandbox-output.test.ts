@@ -146,9 +146,59 @@ describe('agent sandbox output check (P12.03)', () => {
     expect(stored?.reason).toBe('Fixed the caption wording for segment L01.');
     expect(stored?.spec).toMatchObject({ title: 'Demo' });
     expect(stored?.script).toEqual({ lines: ['L01'] });
+    // No choices or segments file exists in this source edit, so the
+    // record carries null for both rather than dropping the fields.
+    expect(stored?.choices).toBeNull();
+    expect(stored?.segments).toBeNull();
     const editBytes = await readFile(join(sandbox.dir, 'edit.yaml'));
     expect(stored?.specSha256).toBe(createHash('sha256').update(editBytes).digest('hex'));
     expect(issueEvents).toEqual([]);
+  });
+
+  it('stores a choices-only change with the new choices contents', async () => {
+    await mkdir(join(sandbox.dir, 'edit'), { recursive: true });
+    await writeFile(join(sandbox.dir, 'edit', 'choices.json'), '{"L01":"take-2"}\n', 'utf8');
+    const verdict = await runCheck(changedResult({ changedFiles: ['edit/choices.json'] }));
+    expect(verdict).toMatchObject({
+      status: 'accepted',
+      changedFiles: ['edit/choices.json'],
+      versionId: 'version-1',
+    });
+    expect(storedVersions).toHaveLength(1);
+    expect(storedVersions[0]?.choices).toEqual({ L01: 'take-2' });
+    expect(storedVersions[0]?.segments).toBeNull();
+    expect(storedVersions[0]?.spec).toMatchObject({ title: 'Demo' });
+  });
+
+  it('stores a segments-only change with the new segments contents', async () => {
+    await mkdir(join(sandbox.dir, 'edit'), { recursive: true });
+    await writeFile(
+      join(sandbox.dir, 'edit', 'segments.yaml'),
+      '- id: L01\n  source: A\n  in: 0\n  out: 1.5\n',
+      'utf8',
+    );
+    const verdict = await runCheck(changedResult({ changedFiles: ['edit/segments.yaml'] }));
+    expect(verdict).toMatchObject({
+      status: 'accepted',
+      changedFiles: ['edit/segments.yaml'],
+      versionId: 'version-1',
+    });
+    expect(storedVersions).toHaveLength(1);
+    expect(storedVersions[0]?.segments).toEqual([{ id: 'L01', source: 'A', in: 0, out: 1.5 }]);
+    expect(storedVersions[0]?.choices).toBeNull();
+    expect(storedVersions[0]?.spec).toMatchObject({ title: 'Demo' });
+  });
+
+  it('reports invalid choices JSON as a lint failure instead of storing it', async () => {
+    await mkdir(join(sandbox.dir, 'edit'), { recursive: true });
+    await writeFile(join(sandbox.dir, 'edit', 'choices.json'), 'not json\n', 'utf8');
+    const verdict = await runCheck(changedResult({ changedFiles: ['edit/choices.json'] }));
+    expect(verdict.status).toBe('lint-failed');
+    if (verdict.status !== 'lint-failed') {
+      throw new Error('expected a lint-failed verdict');
+    }
+    expect(verdict.findings.map((item) => item.code)).toContain('CR-E1105');
+    expect(storedVersions).toEqual([]);
   });
 
   it('rejects a scripted agent writing outside its station files', async () => {
@@ -335,6 +385,14 @@ describe('agent sandbox output check (P12.03)', () => {
         storeEditVersion: () => Promise.resolve('version-1'),
       }),
     ).rejects.toMatchObject({ finding: { code: 'CR-E1104' } });
+  });
+
+  it('rejects a removed sandbox folder with CR-E1104 instead of a raw filesystem error', async () => {
+    await rm(sandbox.dir, { recursive: true, force: true });
+    await expect(runCheck(changedResult())).rejects.toMatchObject({
+      finding: { code: 'CR-E1104' },
+    });
+    expect(storedVersions).toEqual([]);
   });
 
   it('passes a failed agent result through without linting or storing', async () => {

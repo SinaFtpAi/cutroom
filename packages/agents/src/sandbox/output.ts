@@ -57,8 +57,12 @@ export function isStationAllowedFile(relativePath: string): boolean {
 
 /**
  * The record the version store persists as one `edit_versions` row
- * (section 11): the parsed spec and script from the sandbox after the
- * run, the spec file hash, and the `agent:<run id>` author.
+ * (section 11): the parsed spec, script, choices and segments from
+ * the sandbox after the run, the spec file hash, and the
+ * `agent:<run id>` author. Choices and segments ride along because a
+ * station may change only those files (section 14); without them a
+ * choices-only or segments-only run would store a stale spec and the
+ * change would be lost when the sandbox is disposed.
  */
 export interface EditVersionRecord {
   /** Edit the new version belongs to (`edit_versions.edit_id`). */
@@ -69,6 +73,13 @@ export interface EditVersionRecord {
   spec: Record<string, unknown>;
   /** Parsed `script.yaml` object, or `null` when the edit has none. */
   script: Record<string, unknown> | null;
+  /** Parsed `edit/choices.json` object, or `null` when the edit has none. */
+  choices: Record<string, unknown> | null;
+  /**
+   * Parsed `edit/segments.yaml` document (a list of segment rows in
+   * the shape `edit.yaml` references), or `null` when absent.
+   */
+  segments: unknown;
   /** SHA-256 hex of the sandbox `edit.yaml` bytes (`spec_sha256`). */
   specSha256: string;
   /** `agent:<run id>` (`edit_versions.author`). */
@@ -184,6 +195,33 @@ async function changedPathsInScan(
 }
 
 /**
+ * Scans one sandbox folder, turning a raw filesystem failure (folder
+ * deleted by the agent, unreadable entry) into the registered
+ * `CR-E1104` error callers of this module already handle.
+ *
+ * @param sandboxDir - Sandbox folder to scan.
+ * @returns Regular files and symlink paths from {@link scanSandboxFiles}.
+ * @throws {CutroomError} `CR-E1104` when the folder cannot be scanned.
+ */
+async function scanSandboxOrThrow(
+  sandboxDir: string,
+): Promise<Awaited<ReturnType<typeof scanSandboxFiles>>> {
+  try {
+    return await scanSandboxFiles(sandboxDir);
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      throw error;
+    }
+    throw new CutroomError(
+      finding('CR-E1104', {
+        message: `The sandbox folder ${sandboxDir} cannot be read: ${error instanceof Error ? error.message : 'unknown filesystem error'}.`,
+        hint: 'Recreate the sandbox and run the station again; the agent result cannot be checked without it.',
+      }),
+    );
+  }
+}
+
+/**
  * Lists the files whose bytes differ from the creation snapshot:
  * modified, new and deleted files, bundle folder excluded. Symlinks
  * are excluded here and reported by the check separately, because a
@@ -191,9 +229,10 @@ async function changedPathsInScan(
  *
  * @param sandbox - Sandbox with its creation snapshot.
  * @returns Sorted sandbox-relative paths that actually changed.
+ * @throws {CutroomError} `CR-E1104` when the sandbox folder cannot be scanned.
  */
 export async function listSandboxChangedFiles(sandbox: AgentSandbox): Promise<string[]> {
-  const { files } = await scanSandboxFiles(sandbox.dir);
+  const { files } = await scanSandboxOrThrow(sandbox.dir);
   const changed = await changedPathsInScan(
     sandbox,
     files.map((file) => file.relativePath),
@@ -256,6 +295,86 @@ async function readSandboxYamlObject(
 }
 
 /**
+ * Reads the optional `edit/choices.json` from the sandbox and parses
+ * it as a plain JSON object for the version record. A missing file
+ * reads as `null`; invalid JSON or a non-object document is a
+ * lint-level finding, so a broken picks file is never stored.
+ *
+ * @param sandboxDir - Sandbox folder.
+ * @param relativePath - Sandbox-relative JSON path.
+ * @returns The parsed object or `null`, plus any findings.
+ */
+async function readSandboxJsonObject(
+  sandboxDir: string,
+  relativePath: string,
+): Promise<{ value: Record<string, unknown> | null; findings: Finding[] }> {
+  let text: string;
+  try {
+    text = await readFile(join(sandboxDir, ...relativePath.split('/')), 'utf8');
+  } catch {
+    return { value: null, findings: [] };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    return {
+      value: null,
+      findings: [
+        finding('CR-E1105', {
+          message: `${relativePath} is not valid JSON.`,
+          hint: 'Write the choices as one JSON object keyed by segment id.',
+          location: { file: relativePath },
+        }),
+      ],
+    };
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return {
+      value: null,
+      findings: [
+        finding('CR-E1102', {
+          message: `${relativePath} must hold one JSON object at its top level.`,
+          hint: 'Write the choices as one JSON object keyed by segment id.',
+          location: { file: relativePath },
+        }),
+      ],
+    };
+  }
+  return { value: parsed as Record<string, unknown>, findings: [] };
+}
+
+/**
+ * Reads the optional `edit/segments.yaml` from the sandbox and parses
+ * it as a YAML document for the version record. Unlike the spec, the
+ * segments document is a list of segment rows, so any parsed document
+ * passes through untouched. A missing or empty file reads as `null`;
+ * a parse failure is a lint-level finding, so a broken segments file
+ * is never stored.
+ *
+ * @param sandboxDir - Sandbox folder.
+ * @param relativePath - Sandbox-relative YAML path.
+ * @returns The parsed document or `null`, plus any findings.
+ */
+async function readSandboxYamlDocument(
+  sandboxDir: string,
+  relativePath: string,
+): Promise<{ value: unknown; findings: Finding[] }> {
+  let text: string;
+  try {
+    text = await readFile(join(sandboxDir, ...relativePath.split('/')), 'utf8');
+  } catch {
+    return { value: null, findings: [] };
+  }
+  const loaded = loadYaml(text, { file: relativePath, env: {}, envAllowedKeyPaths: [] });
+  const errorFindings = loaded.findings.filter((item) => item.severity === 'error');
+  if (errorFindings.length > 0) {
+    return { value: null, findings: errorFindings };
+  }
+  return { value: loaded.data ?? null, findings: [] };
+}
+
+/**
  * Checks one finished agent run and, when it is accepted, stores the
  * new edit version. The check trusts neither half of the result: the
  * reported `changedFiles` and the actual sandbox diff (against the
@@ -269,7 +388,9 @@ async function readSandboxYamlObject(
  *
  * @param options - Sandbox, result, run identity and effect ports.
  * @returns The verdict described above.
- * @throws {CutroomError} `CR-E1104` when `runId` or `editId` is empty.
+ * @throws {CutroomError} `CR-E1104` when `runId` or `editId` is empty,
+ *   or when the sandbox folder cannot be scanned (for example, the
+ *   agent deleted it).
  */
 export async function checkAgentOutput(
   options: AgentOutputCheckOptions,
@@ -287,7 +408,7 @@ export async function checkAgentOutput(
     return { status: 'agent-failed', summary: result.summary };
   }
 
-  const { files, symlinkPaths } = await scanSandboxFiles(options.sandbox.dir);
+  const { files, symlinkPaths } = await scanSandboxOrThrow(options.sandbox.dir);
   const actualChanged = await changedPathsInScan(
     options.sandbox,
     files.map((file) => file.relativePath),
@@ -345,7 +466,14 @@ export async function checkAgentOutput(
 
   const specRead = await readSandboxYamlObject(options.sandbox.dir, 'edit.yaml', true);
   const scriptRead = await readSandboxYamlObject(options.sandbox.dir, 'script.yaml', false);
-  const parseFindings = [...specRead.findings, ...scriptRead.findings];
+  const choicesRead = await readSandboxJsonObject(options.sandbox.dir, 'edit/choices.json');
+  const segmentsRead = await readSandboxYamlDocument(options.sandbox.dir, 'edit/segments.yaml');
+  const parseFindings = [
+    ...specRead.findings,
+    ...scriptRead.findings,
+    ...choicesRead.findings,
+    ...segmentsRead.findings,
+  ];
   if (parseFindings.length > 0 || specRead.value === null) {
     return {
       status: 'lint-failed',
@@ -358,6 +486,8 @@ export async function checkAgentOutput(
     parentVersionId: options.parentVersionId ?? null,
     spec: specRead.value,
     script: scriptRead.value,
+    choices: choicesRead.value,
+    segments: segmentsRead.value,
     specSha256: await sha256OfSandboxFile(options.sandbox.dir, 'edit.yaml'),
     author: `agent:${options.runId}`,
     reason: options.reason ?? result.summary,

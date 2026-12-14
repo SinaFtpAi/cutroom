@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -303,6 +303,38 @@ describe('agent sandbox (P12.03)', () => {
         contents: bundleContents({ presetText: '' }),
       }),
     ).rejects.toMatchObject({ finding: { code: 'CR-E1103' } });
+  });
+
+  it('refuses a bad temp root with CR-E1104 instead of a raw filesystem error', async () => {
+    await expect(
+      createSandbox({
+        sourceEditDir: sourceDir,
+        contents: bundleContents(),
+        tempRoot: join(sourceDir, 'no-such-temp-root'),
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E1104' } });
+  });
+
+  it('refuses prefix-colliding bundle names early and leaves no temp sandbox behind', async () => {
+    const customTempRoot = await mkdtemp(join(tmpdir(), 'cutroom-sandbox-temp-root-'));
+    try {
+      await expect(
+        createSandbox({
+          sourceEditDir: sourceDir,
+          contents: bundleContents({
+            examples: [
+              { name: 'a', text: 'one\n' },
+              { name: 'a/b', text: 'two\n' },
+            ],
+          }),
+          tempRoot: customTempRoot,
+        }),
+      ).rejects.toMatchObject({ finding: { code: 'CR-E1104' } });
+      const remainingEntries = await readdir(customTempRoot);
+      expect(remainingEntries.filter((entry) => entry.startsWith('cutroom-sandbox-'))).toEqual([]);
+    } finally {
+      await rm(customTempRoot, { recursive: true, force: true });
+    }
   });
 
   it('deletes the sandbox on dispose and refuses a folder it did not create', async () => {

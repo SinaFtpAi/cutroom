@@ -263,6 +263,18 @@ function checkBundlePartName(partKind: string, names: Set<string>, name: string)
       'Give every bundle file a unique name.',
     );
   }
+  // A file and a folder can never share one path prefix (`a` beside
+  // `a/b`): reject the pair here, before any temp folder exists,
+  // instead of failing halfway through writing the bundle.
+  for (const seenName of names) {
+    if (name.startsWith(`${seenName}/`) || seenName.startsWith(`${name}/`)) {
+      throw sandboxError(
+        'CR-E1104',
+        `Sandbox ${partKind} names '${seenName}' and '${name}' collide as a file and a folder.`,
+        'Give every bundle file a unique name that is not a folder of another bundle file.',
+      );
+    }
+  }
   names.add(name);
 }
 
@@ -295,7 +307,8 @@ async function writeBundleText(
  * @returns The created sandbox, ready for `buildAgentJob`.
  * @throws {CutroomError} `CR-E1103` when the source folder holds no
  *   `edit.yaml` or a required bundle text is empty; `CR-E1104` for an
- *   unclean or duplicate bundle file name.
+ *   unclean, duplicate or prefix-colliding bundle file name, a temp
+ *   folder that cannot be created, or a sandbox build failure.
  */
 export async function createSandbox(options: CreateSandboxOptions): Promise<AgentSandbox> {
   const { contents } = options;
@@ -363,7 +376,19 @@ export async function createSandbox(options: CreateSandboxOptions): Promise<Agen
   }
 
   const prefix = options.prefix ?? DEFAULT_SANDBOX_PREFIX;
-  const sandboxDir = await mkdtemp(join(options.tempRoot ?? tmpdir(), prefix));
+  const tempRoot = options.tempRoot ?? tmpdir();
+  let sandboxDir: string;
+  try {
+    sandboxDir = await mkdtemp(join(tempRoot, prefix));
+  } catch (error) {
+    // A bad temp root must surface in the same typed shape as every
+    // other sandbox failure, never as a raw filesystem error.
+    throw sandboxError(
+      'CR-E1104',
+      `The sandbox temp folder could not be created in ${tempRoot}: ${filesystemErrorReason(error)}.`,
+      'Check that the temp folder exists and can be written to, or pass a temp folder that does.',
+    );
+  }
   try {
     for (const file of sourceFiles) {
       const destination = join(sandboxDir, ...file.relativePath.split('/'));
