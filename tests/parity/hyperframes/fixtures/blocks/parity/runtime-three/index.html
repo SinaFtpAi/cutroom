@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 640px;
+        height: 360px;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 640px;
+        height: 360px;
+        background: #101828;
+        overflow: hidden;
+      }
+      #scene {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 640px;
+        height: 360px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="runtime-three"
+      data-start="0"
+      data-duration="1"
+      data-width="640"
+      data-height="360"
+      data-no-timeline
+    >
+      <canvas id="scene" width="640" height="360" data-layout-allow-overflow></canvas>
+    </div>
+    <script>
+      window.THREE = {
+        DefaultLoadingManager: { itemsLoaded: 0, itemsTotal: 0, onStart: null, onLoad: null },
+      };
+      const canvas = document.getElementById('scene');
+      const gl = canvas && canvas.getContext ? canvas.getContext('webgl') : null;
+      function draw(timeSeconds) {
+        if (!gl) {
+          return;
+        }
+        gl.viewport(0, 0, 640, 360);
+        gl.clearColor(0.1, 0.2 + 0.5 * timeSeconds, 0.7, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      }
+      window.addEventListener('hf-seek', (event) => {
+        draw(event.detail.time);
+      });
+      draw(0);
+    </script>
+  </body>
+</html>

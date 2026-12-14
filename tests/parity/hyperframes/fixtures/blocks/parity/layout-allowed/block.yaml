@@ -1,0 +1,7 @@
+version: 1
+name: parity/layout-allowed
+description: 'Intentional overflow marked with layout allow attributes.'
+layer: [front]
+duration: { min_s: 0.2, default: 1 }
+variables: []
+composition: index.html

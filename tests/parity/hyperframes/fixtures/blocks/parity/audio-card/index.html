@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 640px;
+        height: 360px;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 640px;
+        height: 360px;
+        background: #101828;
+        overflow: hidden;
+      }
+      #badge {
+        position: absolute;
+        left: 200px;
+        top: 120px;
+        width: 240px;
+        height: 120px;
+        background: #ffdd44;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="parity-audio"
+      data-start="0"
+      data-duration="1"
+      data-width="640"
+      data-height="360"
+    >
+      <div id="badge" class="clip" data-start="0" data-duration="1" data-track-index="1"></div>
+      <audio id="whoosh" src="whoosh.wav" data-start="0" data-duration="1"></audio>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines['parity-audio'] = {
+        duration: () => 1,
+        seek: (timeSeconds) => {
+          const badge = document.getElementById('badge');
+          if (badge) {
+            badge.style.opacity = String(0.4 + timeSeconds * 0.6);
+          }
+        },
+      };
+    </script>
+  </body>
+</html>

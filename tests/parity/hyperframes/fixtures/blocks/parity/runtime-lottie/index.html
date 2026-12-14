@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 640px;
+        height: 360px;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 640px;
+        height: 360px;
+        background: #101828;
+        overflow: hidden;
+      }
+      #box {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 640px;
+        height: 360px;
+        background: #bb44aa;
+        opacity: 0.25;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="runtime-lottie"
+      data-start="0"
+      data-duration="1"
+      data-width="640"
+      data-height="360"
+      data-no-timeline
+    >
+      <div
+        id="stage"
+        class="clip"
+        data-start="0"
+        data-duration="1"
+        data-track-index="1"
+        style="position: absolute; inset: 0"
+      >
+        <span id="box" style="display: block; width: 100%; height: 100%"></span>
+      </div>
+    </div>
+    <script>
+      const box = document.getElementById('box');
+      const animation = {
+        totalFrames: 30,
+        frameRate: 30,
+        loop: false,
+        goToAndStop(value, isFrame) {
+          const frame = isFrame ? value : value / 1000;
+          if (box) {
+            box.style.opacity = String(Math.max(0.25, Math.min(1, frame / 30)));
+          }
+        },
+      };
+      window.lottie = { getRegisteredAnimations: () => [animation] };
+      window.__hfLottie = [animation];
+    </script>
+  </body>
+</html>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 640px;
+        height: 360px;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 640px;
+        height: 360px;
+        overflow: hidden;
+        background: #101828;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="parity-media-treatment"
+      data-start="0"
+      data-duration="1"
+      data-width="640"
+      data-height="360"
+    >
+      <div
+        id="frame"
+        class="clip"
+        data-start="0"
+        data-duration="1"
+        data-track-index="1"
+        style="
+          position: absolute;
+          inset: 0;
+          border: 8px solid #44ffaa;
+          background: rgba(10, 20, 30, 0.9);
+        "
+      >
+        <span
+          id="scan"
+          style="
+            display: block;
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 12px;
+            background: #44ffaa;
+          "
+        ></span>
+      </div>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines['parity-media-treatment'] = {
+        duration: () => 1,
+        seek: (timeSeconds) => {
+          const scan = document.getElementById('scan');
+          if (scan) {
+            scan.style.transform = 'translateY(' + String(timeSeconds * 300) + 'px)';
+          }
+        },
+      };
+    </script>
+  </body>
+</html>

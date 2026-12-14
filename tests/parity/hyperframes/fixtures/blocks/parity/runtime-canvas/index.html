@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 640px;
+        height: 360px;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 640px;
+        height: 360px;
+        background: #101828;
+        overflow: hidden;
+      }
+      #canvas {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 640px;
+        height: 360px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="runtime-canvas"
+      data-start="0"
+      data-duration="1"
+      data-width="640"
+      data-height="360"
+      data-no-timeline
+    >
+      <canvas id="canvas" width="640" height="360" data-layout-allow-overflow></canvas>
+    </div>
+    <script>
+      const canvas = document.getElementById('canvas');
+      const ctx = canvas && canvas.getContext ? canvas.getContext('2d') : null;
+      function draw(timeSeconds) {
+        if (!ctx) {
+          return;
+        }
+        ctx.fillStyle = '#101828';
+        ctx.fillRect(0, 0, 640, 360);
+        ctx.fillStyle = '#33aaff';
+        ctx.fillRect(40 + timeSeconds * 200, 80, 240, 200);
+      }
+      window.addEventListener('hf-seek', (event) => {
+        draw(event.detail.time);
+      });
+      draw(0);
+    </script>
+  </body>
+</html>

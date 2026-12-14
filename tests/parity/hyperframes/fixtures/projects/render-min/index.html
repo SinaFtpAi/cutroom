@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 160px;
+        height: 90px;
+        overflow: hidden;
+        background: #101828;
+      }
+      #root {
+        position: relative;
+        width: 160px;
+        height: 90px;
+        background: #101828;
+        overflow: hidden;
+      }
+      #box {
+        position: absolute;
+        left: 20px;
+        top: 20px;
+        width: 60px;
+        height: 50px;
+        background: #33dd88;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="render-min"
+      data-start="0"
+      data-duration="0.2"
+      data-width="160"
+      data-height="90"
+    >
+      <div
+        class="clip"
+        data-start="0"
+        data-duration="0.2"
+        data-track-index="1"
+        style="position: absolute; inset: 0"
+      >
+        <div id="box"></div>
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines['render-min'] = {
+        duration: () => 0.2,
+        seek: (timeSeconds) => {
+          const box = document.getElementById('box');
+          if (box) {
+            box.style.opacity = String(0.3 + timeSeconds * 3);
+          }
+        },
+      };
+    </script>
+  </body>
+</html>

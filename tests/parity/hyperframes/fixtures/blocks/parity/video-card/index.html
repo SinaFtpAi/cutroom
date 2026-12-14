@@ -1,0 +1,64 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[{"id":"clipMedia","type":"string","label":"Clip asset","default":"assets/sample.mp4"}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 640px;
+        height: 360px;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 640px;
+        height: 360px;
+        background: #101828;
+        overflow: hidden;
+      }
+      #broll {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 640px;
+        height: 360px;
+        object-fit: cover;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="parity-video"
+      data-start="0"
+      data-duration="1"
+      data-width="640"
+      data-height="360"
+    >
+      <video
+        id="broll"
+        class="clip"
+        data-start="0"
+        data-duration="1"
+        data-track-index="1"
+        src="assets/sample.mp4"
+        data-var-src="clipMedia"
+        muted
+        playsinline
+      ></video>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines['parity-video'] = { duration: () => 1, seek: () => {} };
+    </script>
+  </body>
+</html>
