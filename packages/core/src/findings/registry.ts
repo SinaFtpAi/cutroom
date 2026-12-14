@@ -576,6 +576,12 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Cut-plan segment edge is outside the expected range',
     hint: 'Review the reported silence boundaries and adjust skip_before_s, skip_after_s, or the expect range in edit.yaml.',
   },
+  // Reel cut edges (E33xx, registered by P4.03).
+  'CR-E3301': {
+    severity: 'error',
+    title: 'Cut edge does not sit in measured silence',
+    hint: 'Move the segment edge into the silence before the first word or after the last word decay, so no clipped word, breath, click or verdict word crosses the join.',
+  },
   'CR-E5201': {
     severity: 'error',
     title: 'Thousands separator inside a Persian number',

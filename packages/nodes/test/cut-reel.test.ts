@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
 import { probeMedia } from '@cutroom/media';
+import type { EdgeSourceMeasurement } from '@cutroom/media';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -14,6 +15,9 @@ import {
   buildCutReelConcatArgs,
   buildCutReelFinalMuxArgs,
   createCutReelNode,
+  cutReelNode,
+  planSegmentsFromChoices,
+  renderSegmentsYaml,
 } from '../src/cut-reel.js';
 import type { CutReelParams } from '../src/cut-reel.js';
 import { buildCutTimeline } from '../src/cut-plan.js';
@@ -426,4 +430,281 @@ describe('cut-reel node (fix round, finding 1)', () => {
       finding: { code: 'CR-E3003', data: { reason: 'segments-timeline-mismatch' } },
     });
   });
+});
+
+/**
+ * Generates one source whose only sound is a tone burst from 0.50 s
+ * to 1.40 s, so silence spans and word times are known exactly.
+ *
+ * @param path - Output path.
+ */
+function generateEdgeSource(path: string): void {
+  const result = spawnSync(
+    'ffmpeg',
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc=size=320x240:rate=30:duration=3',
+      '-f',
+      'lavfi',
+      '-i',
+      "aevalsrc='0.5*sin(2*PI*440*t)*between(t\\,0.5\\,1.4)':sample_rate=48000:duration=3:channel_layout=mono",
+      '-map',
+      '0:v',
+      '-map',
+      '1:a',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      path,
+    ],
+    { encoding: 'utf8', timeout: 120_000 },
+  );
+  expect(result.status, `edge source generation failed: ${result.stderr}`).toBe(0);
+}
+
+describe('cut-reel measured edges and join fades (task P4.03)', () => {
+  it('declares the words path as a cache-keyed param file', () => {
+    // The aligned words live only inside params, so their content
+    // hash must join the cache key: re-aligned words at the same path
+    // must miss the cache and re-run the edge proof, not reuse a
+    // reel proved against the old words.
+    expect(cutReelNode.paramFilePaths?.({ wordsPath: '/media/words.json' })).toEqual([
+      '/media/words.json',
+    ]);
+    expect(cutReelNode.paramFilePaths?.({})).toEqual([]);
+    expect(cutReelNode.paramFilePaths?.({ wordsPath: '' })).toEqual([]);
+  });
+
+  it('refuses a generated segments file when a segment has no named source', async () => {
+    // A multi-source edit names each segment's source in
+    // `segmentSources`; silently defaulting a missing entry to `A`
+    // would write segments.yaml pointing at the wrong footage.
+    const dir = scratchDir();
+    const timelinePath = join(dir, 'timeline.json');
+    const timeline = buildCutTimeline([plannedSegment('L01', 'a.mp4', 13, 45)], {
+      num: 30,
+      den: 1,
+    });
+    writeFileSync(timelinePath, `${JSON.stringify(timeline)}\n`, 'utf8');
+    const params = CutReelParamsSchema.parse({
+      rate: { num: 30, den: 1 },
+      segments: ['L01'],
+      segmentsPath: join(dir, 'edit', 'segments.yaml'),
+    });
+    const { ctx } = makeContext(params, { timeline: fileAsset(timelinePath, 'timeline') });
+    await expect(createCutReelNode().execute(ctx)).rejects.toMatchObject({
+      finding: {
+        code: 'CR-E3003',
+        data: { segment: 'L01', reason: 'segment-source-missing' },
+      },
+    });
+  });
+
+  it('refuses the edge proof for a timeline cutting from two sources', async () => {
+    // One words file times one source; proving the second source
+    // against the first source's words would pass or fail edges on
+    // words that never sounded in that file, so the node refuses.
+    const dir = scratchDir();
+    const sourceA = join(dir, 'a.mp4');
+    const sourceB = join(dir, 'b.mp4');
+    generateEdgeSource(sourceA);
+    generateEdgeSource(sourceB);
+    const wordsPath = join(dir, 'words.json');
+    writeFileSync(
+      wordsPath,
+      `${JSON.stringify({ words: [{ text: 'hello', start: 0.5, end: 1.2 }] })}\n`,
+      'utf8',
+    );
+    const timelinePath = join(dir, 'timeline.json');
+    const timeline = buildCutTimeline(
+      [plannedSegment('L01', sourceA, 13, 45), plannedSegment('L02', sourceB, 13, 45)],
+      { num: 30, den: 1 },
+    );
+    writeFileSync(timelinePath, `${JSON.stringify(timeline)}\n`, 'utf8');
+    const params = CutReelParamsSchema.parse({
+      rate: { num: 30, den: 1 },
+      segments: ['L01', 'L02'],
+      wordsPath,
+    });
+    const { ctx } = makeContext(params, { timeline: fileAsset(timelinePath, 'timeline') });
+    await expect(createCutReelNode().execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3003', data: { reason: 'edge-proof-multiple-sources' } },
+    });
+  }, 300_000);
+
+  it('fades every audio clip 8 ms at both joins by default', () => {
+    const audioArgs = buildCutReelAudioArgs({
+      clip: { sourcePath: 'b.mp4', startFrame: 15, endFrame: 35 },
+      rate: { num: 30, den: 1 },
+      outputPath: 'clip.wav',
+    });
+    expect(audioArgs.join(' ')).toContain('afade=t=in:d=0.008');
+    expect(audioArgs.join(' ')).toContain('afade=t=out:st=0.658667:d=0.008');
+  });
+
+  it('renders segments.yaml as the segment list edit.yaml references', () => {
+    const text = renderSegmentsYaml([
+      { id: 'L01', source: 'A', inSeconds: 79.2, outSeconds: 83.64 },
+      { id: 'L02', source: 'A', inSeconds: 0.433333, outSeconds: 1.5 },
+    ]);
+    expect(text).toBe(
+      '- id: L01\n  source: A\n  in: 79.2\n  out: 83.64\n- id: L02\n  source: A\n  in: 0.433333\n  out: 1.5\n',
+    );
+  });
+
+  it('plans segments from choices, skips left-out lines and passes clean edges', () => {
+    const measurement: EdgeSourceMeasurement = {
+      silences: [
+        { startSeconds: 0, endSeconds: 1.86 },
+        { startSeconds: 2.9, endSeconds: 3.3 },
+        { startSeconds: 4.2, endSeconds: 6 },
+      ],
+      words: [{ text: 'hello', startSeconds: 2.0, endSeconds: 2.5 }],
+      durationSeconds: 6,
+    };
+    const planned = planSegmentsFromChoices(
+      [
+        { id: 'L01', source: 'A', choice: 'take', startSeconds: 2.0, endSeconds: 2.5 },
+        { id: 'L02', source: 'A', choice: 'skip' },
+      ],
+      new Map([['A', measurement]]),
+    );
+    expect(planned.segments).toHaveLength(1);
+    expect(planned.segments[0]?.id).toBe('L01');
+    expect(planned.segments[0]?.inSeconds).toBeCloseTo(1.8, 6);
+    expect(planned.segments[0]?.outSeconds).toBeCloseTo(2.94, 6);
+    expect(planned.violations).toEqual([]);
+  });
+
+  it('forwards measured level windows so a stretched aligner tail plans from the decay', () => {
+    // Regression (fix round): the coarse silences claim speech
+    // until 2.90 s, but the 20 ms levels decay at 2.40 s while the
+    // aligner stretches the word to 2.50 s. Planning from choices
+    // must forward the levels so the out edge lands at 2.44 s.
+    const levelWindowsDb: (number | null)[] = Array.from({ length: 300 }, () => -70);
+    for (let index = 93; index < 120; index += 1) {
+      levelWindowsDb[index] = -30;
+    }
+    const measurement: EdgeSourceMeasurement = {
+      silences: [
+        { startSeconds: 0, endSeconds: 1.86 },
+        { startSeconds: 2.9, endSeconds: 6 },
+      ],
+      words: [{ text: 'hello', startSeconds: 2.0, endSeconds: 2.5 }],
+      durationSeconds: 6,
+      levelWindowsDb,
+    };
+    const planned = planSegmentsFromChoices(
+      [{ id: 'L01', source: 'A', choice: 'take', startSeconds: 2.0, endSeconds: 2.5 }],
+      new Map([['A', measurement]]),
+    );
+    expect(planned.segments[0]?.outSeconds).toBeCloseTo(2.44, 6);
+    expect(planned.violations).toEqual([]);
+  });
+
+  it('flags a verdict running into the picked tail when planning from choices', () => {
+    const measurement: EdgeSourceMeasurement = {
+      silences: [
+        { startSeconds: 0, endSeconds: 1.86 },
+        { startSeconds: 2.9, endSeconds: 6 },
+      ],
+      words: [
+        { text: 'hello', startSeconds: 2.0, endSeconds: 2.5 },
+        { text: 'no', startSeconds: 2.6, endSeconds: 2.8 },
+      ],
+      durationSeconds: 6,
+    };
+    const planned = planSegmentsFromChoices(
+      [{ id: 'L01', source: 'A', choice: 'other', startSeconds: 2.0, endSeconds: 2.5 }],
+      new Map([['A', measurement]]),
+    );
+    expect(planned.violations).toContainEqual(
+      expect.objectContaining({ segmentId: 'L01', side: 'out', reason: 'clipped-tail' }),
+    );
+  });
+
+  it('catches a clipped onset fixture with CR-E3301 and the edge trace', async () => {
+    const dir = scratchDir();
+    const sourcePath = join(dir, 'a.mp4');
+    generateEdgeSource(sourcePath);
+    const wordsPath = join(dir, 'words.json');
+    writeFileSync(
+      wordsPath,
+      `${JSON.stringify({ words: [{ text: 'hello', start: 0.5, end: 1.2 }] })}\n`,
+      'utf8',
+    );
+    const timelinePath = join(dir, 'timeline.json');
+    // Frame 24 at 30 fps is 0.80 s: inside the word 0.50-1.20, so
+    // the onset is clipped and the node must refuse before assembly.
+    const timeline = buildCutTimeline([plannedSegment('L01', sourcePath, 24, 45)], {
+      num: 30,
+      den: 1,
+    });
+    writeFileSync(timelinePath, `${JSON.stringify(timeline)}\n`, 'utf8');
+    const params = CutReelParamsSchema.parse({
+      rate: { num: 30, den: 1 },
+      segments: ['L01'],
+      wordsPath,
+    });
+    const { ctx } = makeContext(params, { timeline: fileAsset(timelinePath, 'timeline') });
+    let failure: unknown;
+    try {
+      await createCutReelNode().execute(ctx);
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toMatchObject({
+      finding: {
+        code: 'CR-E3301',
+        data: { segment: 'L01', side: 'in', reason: 'word-across-join', wordText: 'hello' },
+      },
+    });
+    const trace = (failure as { finding: { data: { trace: unknown } } }).finding.data.trace;
+    expect(typeof trace).toBe('string');
+    expect(String(trace).split(' ')).toHaveLength(9);
+  }, 300_000);
+
+  it('assembles clean edges and writes the generated segments file', async () => {
+    const dir = scratchDir();
+    const sourcePath = join(dir, 'a.mp4');
+    generateEdgeSource(sourcePath);
+    const wordsPath = join(dir, 'words.json');
+    writeFileSync(
+      wordsPath,
+      `${JSON.stringify({ words: [{ text: 'hello', start: 0.5, end: 1.2 }] })}\n`,
+      'utf8',
+    );
+    const timelinePath = join(dir, 'timeline.json');
+    // Frames 13-45 at 30 fps: in at 0.433333 s sits before the
+    // 0.50 s onset in silence; out at 1.50 s sits after the decay.
+    const timeline = buildCutTimeline([plannedSegment('L01', sourcePath, 13, 45)], {
+      num: 30,
+      den: 1,
+    });
+    writeFileSync(timelinePath, `${JSON.stringify(timeline)}\n`, 'utf8');
+    const segmentsPath = join(dir, 'edit', 'segments.yaml');
+    const params = CutReelParamsSchema.parse({
+      rate: { num: 30, den: 1 },
+      segments: ['L01'],
+      wordsPath,
+      segmentsPath,
+      segmentSources: { L01: 'A' },
+    });
+    const { ctx } = makeContext(params, { timeline: fileAsset(timelinePath, 'timeline') });
+    const result = await createCutReelNode().execute(ctx);
+    expect(existsSync(result.video.path)).toBe(true);
+    expect(readFileSync(segmentsPath, 'utf8')).toBe(
+      '- id: L01\n  source: A\n  in: 0.433333\n  out: 1.5\n',
+    );
+  }, 300_000);
 });

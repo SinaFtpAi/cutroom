@@ -62,6 +62,7 @@ prefixes:
 - [`CR-E3003`](CR-E3003.md): Invalid ffmpeg filter argument (error)
 - [`CR-E3101`](CR-E3101.md): Encoded frame count mismatch (error)
 - [`CR-E3201`](CR-E3201.md): Cut-plan segment edge is outside the expected range (error)
+- [`CR-E3301`](CR-E3301.md): Cut edge does not sit in measured silence (error)
 - [`CR-E3401`](CR-E3401.md): Grade input colour could not be determined (error)
 - [`CR-E3402`](CR-E3402.md): Preset LUT file does not exist (error)
 - [`CR-E3403`](CR-E3403.md): Unknown named look (error)

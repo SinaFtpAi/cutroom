@@ -71,12 +71,19 @@ export {
   buildCutReelConcatArgs,
   createCutReelNode,
   cutReelNode,
+  planSegmentsFromChoices,
+  renderSegmentsYaml,
 } from './cut-reel.js';
 export type {
+  BuildCutReelAudioArgsOptions,
   BuildCutReelClipArgsOptions,
   BuildCutReelConcatArgsOptions,
+  BuildCutReelFinalMuxArgsOptions,
+  CutReelChoiceInput,
   CutReelClip,
   CutReelParams,
+  CutReelSegmentRow,
+  PlanSegmentsFromChoicesResult,
 } from './cut-reel.js';
 export {
   CUT_PLAN_MEMORY_MB,

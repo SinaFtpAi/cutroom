@@ -133,6 +133,39 @@ export type {
   SilenceSpan,
 } from './silence.js';
 
+export {
+  EDGE_FLOOR_PERCENTILE,
+  EDGE_IN_GUARD_SECONDS,
+  EDGE_LEAD_SECONDS,
+  EDGE_LEVEL_SAMPLE_RATE_HZ,
+  EDGE_LEVEL_WINDOW_SECONDS,
+  EDGE_OUT_GUARD_SECONDS,
+  EDGE_QUIET_ABOVE_FLOOR_DB,
+  EDGE_SILENCE_CODE,
+  EDGE_TAIL_HOLD_SECONDS,
+  JOIN_FADE_SECONDS,
+  buildJoinFadeFilter,
+  buildLevelWindowsMeasureArgs,
+  checkEdgeSilence,
+  formatEdgeTrace,
+  measureEdgeTrace,
+  measureLevelWindowsDb,
+  planChoiceEdges,
+} from './edges.js';
+export type {
+  BuildLevelWindowsMeasureArgsOptions,
+  ChoiceRange,
+  EdgeCheckSegment,
+  EdgeSourceMeasurement,
+  EdgeViolation,
+  EdgeViolationReason,
+  EdgeWord,
+  MeasureEdgeTraceOptions,
+  MeasureLevelWindowsOptions,
+  PlanChoiceEdgesOptions,
+  PlannedChoiceEdge,
+} from './edges.js';
+
 export { parseProbeOutput, probeMedia, probeMediaDurationSeconds } from './probe.js';
 export type {
   AppleLogDetection,
