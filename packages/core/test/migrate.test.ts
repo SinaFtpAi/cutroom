@@ -46,6 +46,21 @@ const CUT_YAML = [
   '',
 ].join('\n');
 
+/** Two-line takes.yaml with take 2 picked on line 1 and take 1 on line 2. */
+const TAKES_TWO_LINES = [
+  'lines:',
+  '  - id: "1"',
+  '    script: first',
+  '    takes:',
+  '      - {start: 17.08, end: 22.26}',
+  '      - {start: 47.13, end: 52.60, pick: true}',
+  '  - id: "2"',
+  '    script: second',
+  '    takes:',
+  '      - {start: 57.16, end: 62.43, pick: true}',
+  '',
+].join('\n');
+
 describe('readOldCut (P4.10)', () => {
   it('maps cut segments, shots and only differing preset values', async () => {
     const reel = makeReel();
@@ -181,6 +196,78 @@ describe('readOldCut (P4.10)', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.findings[0]?.code).toBe('CR-E8002');
+  });
+
+  it('returns a file-IO finding when the chosen cut file cannot be read', async () => {
+    const reel = makeReel();
+    // A folder named cut.yaml exists but reading it as a file fails.
+    mkdirSync(join(reel, 'edit', 'cut.yaml'));
+
+    const result = await readOldCut(reel);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.findings.map((item) => item.code)).toEqual(['CR-E8004']);
+    expect(result.findings[0]?.location?.file).toBe(join(reel, 'edit', 'cut.yaml'));
+  });
+
+  it('keeps the start zoom of a five-value shot and reports its zoom end and move', async () => {
+    const reel = makeReel();
+    writeFileSync(
+      join(reel, 'edit', 'cut.yaml'),
+      [
+        'source: footage/EVQK9845.MOV',
+        'segments:',
+        '  - {id: L01, in: 1, out: 4, shots: [[1, F, 1.00], [2.5, S, 1.00, 1.12, push]]}',
+        '',
+      ].join('\n'),
+    );
+
+    const result = await readOldCut(reel);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.migration.edit.segments[0]?.shots).toEqual([
+      { at: 1, layout: 'F', zoom: 1 },
+      { at: 2.5, layout: 'S', zoom: 1 },
+    ]);
+    const shotEntries = result.migration.report.filter((entry) => entry.key.includes('.shots['));
+    expect(shotEntries).toEqual([
+      expect.objectContaining({ file: 'cut.yaml', key: 'segments[0].shots[1]' }),
+    ]);
+    expect(shotEntries[0]?.reason).toContain("'push'");
+  });
+
+  it('overrides a differing drift cap and feather, and reports an unknown matte key', async () => {
+    const reel = makeReel();
+    writeFileSync(
+      join(reel, 'edit', 'cut.yaml'),
+      [
+        'source: footage/EVQK9845.MOV',
+        'camera:',
+        '  drift_rate: 0.005',
+        '  drift_cap: 0.05',
+        'matte:',
+        '  erode_px: 2',
+        '  feather_px: 2.5',
+        '  model: rvm',
+        'segments:',
+        '  - {id: L01, in: 1, out: 2}',
+        '',
+      ].join('\n'),
+    );
+
+    const result = await readOldCut(reel);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.migration.edit.overrides).toEqual({
+      camera: { drift: { cap: 0.05 } },
+      matte: { feather_px: 2.5 },
+    });
+    const keys = result.migration.report.map((entry) => entry.key);
+    expect(keys.filter((key) => key.startsWith('matte.'))).toEqual(['matte.model']);
+    expect(keys.filter((key) => key.startsWith('camera.'))).toEqual([]);
   });
 });
 
@@ -320,5 +407,119 @@ describe('readOldTakes (P4.10)', () => {
       { line: '1', take: 1, start: 17.08, end: 22.26 },
     ]);
     expect(result.migration.report.some((entry) => entry.key === 'lines.2')).toBe(true);
+  });
+
+  it('reads takes.yaml from the given folder when it has no edit folder copy', async () => {
+    const reel = makeReel();
+    writeFileSync(join(reel, 'takes.yaml'), TAKES_TWO_LINES);
+
+    const result = await readOldTakes(reel);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.migration.assignments).toEqual([
+      { line: '1', take: 2, start: 47.13, end: 52.6 },
+      { line: '2', take: 1, start: 57.16, end: 62.43 },
+    ]);
+  });
+
+  it('returns a file-IO finding when takes.yaml is missing', async () => {
+    const reel = makeReel();
+
+    const result = await readOldTakes(reel);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.findings.map((item) => item.code)).toEqual(['CR-E8004']);
+    expect(result.findings[0]?.location?.file).toBe(join(reel, 'takes.yaml'));
+  });
+
+  it('returns the schema finding when takes.yaml has no lines', async () => {
+    const reel = makeReel();
+    writeFileSync(join(reel, 'edit', 'takes.yaml'), ['title: Reel 10', ''].join('\n'));
+
+    const result = await readOldTakes(reel);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.findings.length).toBeGreaterThan(0);
+    expect(result.findings[0]?.location?.file).toBe('takes.yaml');
+  });
+
+  it('returns a file-IO finding when choices.json exists but cannot be read', async () => {
+    const reel = makeReel();
+    writeFileSync(join(reel, 'edit', 'takes.yaml'), TAKES_TWO_LINES);
+    // A folder named choices.json is present, so it is not "missing".
+    mkdirSync(join(reel, 'edit', 'choices.json'));
+
+    const result = await readOldTakes(reel);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.findings.map((item) => item.code)).toEqual(['CR-E8004']);
+  });
+
+  it('reports choices.json with the wrong shape as a CR-E3701 input finding', async () => {
+    const reel = makeReel();
+    writeFileSync(join(reel, 'edit', 'takes.yaml'), TAKES_TWO_LINES);
+    writeFileSync(join(reel, 'edit', 'choices.json'), JSON.stringify({ lines: ['take'] }));
+
+    const result = await readOldTakes(reel);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.findings.map((item) => item.code)).toEqual(['CR-E3701']);
+    expect(result.findings[0]?.data).toHaveProperty('issues');
+  });
+
+  it('matches a saved pick by range when its take number points at another take', async () => {
+    const reel = makeReel();
+    writeFileSync(join(reel, 'edit', 'takes.yaml'), TAKES_TWO_LINES);
+    writeFileSync(
+      join(reel, 'edit', 'choices.json'),
+      JSON.stringify({
+        lines: {
+          // Take 1 of line 1 is 17.08-22.26; the range names take 2.
+          '1': { choice: 'take', take: 1, start: 47.1, end: 52.65 },
+          // No take number at all: the range alone decides.
+          '2': { choice: 'take', start: 57.2, end: 62.4 },
+        },
+      }),
+    );
+
+    const result = await readOldTakes(reel);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.migration.assignments).toEqual([
+      { line: '1', take: 2, start: 47.1, end: 52.65 },
+      { line: '2', take: 1, start: 57.2, end: 62.4 },
+    ]);
+  });
+
+  it('reports a saved pick with no range and a non-take choice, leaving both lines out', async () => {
+    const reel = makeReel();
+    writeFileSync(join(reel, 'edit', 'takes.yaml'), TAKES_TWO_LINES);
+    writeFileSync(
+      join(reel, 'edit', 'choices.json'),
+      JSON.stringify({
+        lines: {
+          '1': { choice: 'take', take: 2 },
+          '2': { choice: 'skip', note: 'cut this line' },
+        },
+      }),
+    );
+
+    const result = await readOldTakes(reel);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.migration.assignments).toEqual([]);
+    const lineEntries = result.migration.report.filter(
+      (entry) => entry.file === 'choices.json' && entry.key.startsWith('lines.'),
+    );
+    expect(lineEntries.map((entry) => entry.key)).toEqual(['lines.1', 'lines.2']);
+    expect(lineEntries[0]?.reason).toContain('no time range');
+    expect(lineEntries[1]?.reason).toContain("'skip'");
   });
 });
