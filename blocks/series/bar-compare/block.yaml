@@ -1,0 +1,48 @@
+version: 1
+name: series/bar-compare
+description: 'Series bar comparison: an old value bar struck out as the new value bar explodes to full width (reel 15 barTrack scenes).'
+layer: [back, front]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: old_value
+    type: number
+    default: 70
+    description: Old value on the scale_max scale.
+  - id: old_unit
+    type: string
+    default: '/s'
+    description: Unit of the old value.
+  - id: old_tone
+    type: enum
+    default: 'bad'
+    description: Colour of the old bar and stat.
+    values: [bad, ok, blue, brand, dim]
+  - id: new_value
+    type: number
+    default: 1400
+    description: New value on the scale_max scale.
+  - id: new_unit
+    type: string
+    default: '/s'
+    description: Unit of the new value.
+  - id: new_tone
+    type: enum
+    default: 'ok'
+    description: Colour of the new bar and stat.
+    values: [bad, ok, blue, brand, dim]
+  - id: scale_max
+    type: number
+    default: 1400
+    description: Full-width value of the 888 px track.
+  - id: x
+    type: number
+    default: 540
+    description: Centre x of the two stats and the sparks in scene pixels; the tracks stay full band width.
+  - id: y
+    type: number
+    default: 400
+    description: Baseline y of the old-value stat in scene pixels; the new row sits 240 px below.
+safe_zone: true
+composition: index.html

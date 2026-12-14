@@ -51,6 +51,7 @@ export {
   CACHE_IO_CODE,
   ContentStore,
   cacheKey,
+  frameRangeDigest,
   normalizeRate,
 } from './cache.js';
 export type {
@@ -97,6 +98,70 @@ export type {
 } from './graph.js';
 export { NodeKindRegistry } from './registry.js';
 export {
+  ENGINE_NODES,
+  ENGINE_REGISTRY,
+  benchHostKey,
+  defaultDeviceForEngine,
+  defaultEngineForNode,
+  enginesForNode,
+  findEngine,
+  listEngineChoices,
+  loadBenchReportFromDir,
+  parseBenchReport,
+  resolveEngineChoice,
+} from './engines.js';
+export type {
+  BenchEngineEntry,
+  BenchReport,
+  EngineChoice,
+  EngineChoiceSource,
+  EngineDevice,
+  EngineQualitySpec,
+  EngineRuntime,
+  EngineSpec,
+  ResolveEngineChoiceInput,
+} from './engines.js';
+export {
+  BENCH_DATA_CODE,
+  BENCH_IO_CODE,
+  aggregateBenchRuns,
+  benchReportFileName,
+  extractTranscriptWords,
+  mergeBenchReports,
+  metricIsLowerBetter,
+  qualityPasses,
+  renderBenchMarkdown,
+  runBench,
+  validateBenchReport,
+  wordErrorRate,
+  wordsWithinRatio,
+  writeBenchMarkdownFile,
+  writeBenchReportFile,
+} from './bench/index.js';
+export type {
+  BenchEngineRunner,
+  BenchRunOutcome,
+  BenchRunReport,
+  BenchRunRequest,
+  BenchRunResult,
+  ResolvedBenchFixture,
+  RunBenchOptions,
+  TranscriptWord,
+} from './bench/index.js';
+export {
+  ENGINE_BENCH_FAILED_CODE,
+  ENGINE_DEVICE_CODE,
+  ENGINE_LICENCE_CODE,
+  UNKNOWN_ENGINE_CODE,
+  UNKNOWN_NODE_ENGINE_CODE,
+  lintPresetEngines,
+} from './lint/engines.js';
+export type {
+  EngineLintLocations,
+  LintPresetEnginesOptions,
+  NodeEngineSelection,
+} from './lint/engines.js';
+export {
   AUDIO_CHAIN_MAX_LUFS,
   AUDIO_CHAIN_MAX_LIMITER,
   AUDIO_CHAIN_MAX_TRUE_PEAK_DB,
@@ -105,6 +170,10 @@ export {
   AUDIO_CHAIN_MIN_TRUE_PEAK_DB,
   COMPILE_ERROR_CODE,
   HEAD_TRACK_ASSET_KEY,
+  MIX_MAX_HIGHPASS_HZ,
+  MIX_MAX_UNDER_VOICE_LU,
+  MIX_MIN_UNDER_VOICE_LU,
+  MUSIC_BED_ASSET_KEY,
   compile,
   compileReelShape,
   compileStoryShape,
@@ -133,11 +202,79 @@ export {
   FileLocks,
 } from './locks.js';
 export type { FileLocksOptions, LockHandle, Locks } from './locks.js';
+export { fingerprintIssue, normaliseIssueMessage } from './issues/fingerprint.js';
+export type { IssueFingerprintInput } from './issues/fingerprint.js';
+export {
+  ISSUES_ARGUMENT_CODE,
+  ISSUE_NEAR_DUPLICATE_THRESHOLD,
+  IssueGroupSchema,
+  groupIssueEvents,
+  issueEventInputForFinding,
+  issueEventInputsForFindings,
+  issueTitleSimilarity,
+  makeIssueEvent,
+} from './issues/events.js';
+export type {
+  IssueEventSink,
+  IssueFindingContext,
+  IssueGroup,
+  IssueRecordInput,
+} from './issues/events.js';
+export { ISSUES_CORRUPT_CODE, ISSUES_IO_CODE, IssueStore } from './issues/store.js';
+export type { IssueStoreOptions } from './issues/store.js';
+export { FEEDBACK_ARGUMENT_CODE, makeFeedbackEvent } from './feedback/events.js';
+export type { FeedbackEventInput } from './feedback/events.js';
+export { FEEDBACK_CORRUPT_CODE, FEEDBACK_IO_CODE, FeedbackStore } from './feedback/store.js';
+export type { FeedbackStoreOptions } from './feedback/store.js';
 export { RUNSTATE_CORRUPT_CODE, RUNSTATE_IO_CODE, loadRunState, saveRunState } from './runstate.js';
 export type { NodeRunRecord, NodeStatus, RunState } from './runstate.js';
 export type { ProgressEvent, ProgressSink } from './progress.js';
+export {
+  FEEDBACK_FILE_NAME,
+  FORMATS_FILE_NAME,
+  FeedbackRangeSchema,
+  FeedbackSyncEventSchema,
+  ISSUES_FILE_NAME,
+  IssueSyncEventSchema,
+  PulledFormatSchema,
+  SYNC_BATCH_SIZE,
+  SYNC_FILE_CORRUPT_CODE,
+  SYNC_SERVER_REJECTED_CODE,
+  pullSyncFormats,
+  pushSyncEvents,
+} from './sync/index.js';
+export type {
+  FeedbackSyncEvent,
+  IssueSyncEvent,
+  PulledFormat,
+  SyncPullOptions,
+  SyncPullReport,
+  SyncPushOptions,
+  SyncPushReport,
+  SyncTransport,
+} from './sync/index.js';
 export { CompletePresetSchema, explainPreset, resolvePreset } from './preset.js';
 export type { PresetExplanation, PresetExplanationEntry, Resolved } from './preset.js';
+export { OldCutSchema, readOldCut } from './migrate/cut.js';
+export type {
+  CutMigration,
+  CutMigrationResult,
+  MigrationReportEntry,
+  OldCut,
+} from './migrate/cut.js';
+export {
+  OldChoicesSchema,
+  OldTakesLineSchema,
+  OldTakesSchema,
+  OldTakeSchema,
+  readOldTakes,
+} from './migrate/takes.js';
+export type {
+  MigratedTakeAssignment,
+  OldTakes,
+  TakesMigration,
+  TakesMigrationResult,
+} from './migrate/takes.js';
 export {
   TIMELINE_INVALID_CODE,
   TIMELINE_OPERATION_CODE,
@@ -182,3 +319,71 @@ export type {
   TrackKind,
   Transition,
 } from './timeline/index.js';
+export {
+  AGENT_ADAPTER_NAMES,
+  AGENT_OUTPUT_REJECTED_CODE,
+  AGENT_ROLES,
+  EXTENSION_API_VERSION,
+  EXTENSION_CONFIG_INVALID_CODE,
+  EXTENSION_POINTS,
+  EXTENSION_REGISTRATION_CODE,
+  REQUIRED_THEME_TOKENS,
+  RTL_THEME_LANGUAGES,
+  STORAGE_OPERATION_CODE,
+  THEME_INVALID_CODE,
+  USAGE_WINDOW_KINDS,
+  contrastRatio,
+  ExtensionConfigEntrySchema,
+  ExtensionRegistry,
+  extensionFromModule,
+  isExtensionPoint,
+  listBlockPackManifests,
+  loadExtensions,
+  parseExtensionConfig,
+  parseExtensionConfigEntries,
+  registerExtension,
+  resolveExtensionSpecifier,
+  validateTheme,
+} from './extensions/index.js';
+export type {
+  ExtensionConfigEntry,
+  ExtensionRegistration,
+  LoadExtensionsOptions,
+} from './extensions/index.js';
+export type {
+  AgentAdapter,
+  AgentAdapterName,
+  AgentJob,
+  AgentJobBundle,
+  AgentMcpServer,
+  AgentResult,
+  AgentRole,
+  AuthFailureReason,
+  AuthIdentity,
+  AuthProvider,
+  AuthRoleGrant,
+  AuthVerifyResult,
+  BlockPack,
+  CutroomExtension,
+  ExtensionApi,
+  ExtensionContext,
+  ExtensionPoint,
+  ExtensionPointInterfaces,
+  ImportActionWriter,
+  ImportPlan,
+  ImportPlanRow,
+  ImportResult,
+  Importer,
+  IssueEventInput,
+  PublishTarget,
+  RenderBackend,
+  RenderRangeRequest,
+  StorageBackend,
+  StorageGetOptions,
+  StorageObjectInfo,
+  StoragePutOptions,
+  Theme,
+  ThemeFont,
+  UsageWindow,
+  UsageWindowKind,
+} from './extensions/index.js';

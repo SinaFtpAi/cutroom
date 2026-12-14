@@ -1,3 +1,5 @@
+import { STATION_NAMES } from '@cutroom/schema';
+
 /**
  * One command-line flag as data: its spelling, whether it takes a value,
  * the value placeholder shown in help, any fixed choices, and whether it
@@ -225,11 +227,46 @@ export const COMMANDS: readonly CliCommand[] = [
   { name: 'blocks lint', description: 'Check block manifests and compositions', flags: [] },
   {
     name: 'blocks add',
-    description: 'Add a registry block to the workspace',
+    description: 'Add a registry block or component to the workspace',
     args: '<registry-name>',
     flags: [],
   },
   { name: 'blocks new', description: 'Scaffold a new block', args: '<name>', flags: [] },
+  {
+    name: 'blocks search',
+    description: 'Search the HyperFrames registry catalog (offline words tier by default)',
+    args: '"<query>"',
+    flags: [
+      {
+        name: '--on-device',
+        description: 'Use the on-device meaning search (one-time model download)',
+        takesValue: false,
+      },
+    ],
+  },
+  {
+    name: 'blocks check',
+    description: 'Run hyperframes check on blocks, findings mapped with their Fix lines',
+    args: '[name]',
+    flags: [],
+  },
+  {
+    name: 'blocks dev',
+    description: 'Preview one block with sample variables, or capture it',
+    args: '<name>',
+    flags: [
+      {
+        name: '--snapshot',
+        description: 'Capture snapshot stills instead of starting the preview',
+        takesValue: false,
+      },
+      {
+        name: '--keyframes',
+        description: 'List the block keyframes instead of starting the preview',
+        takesValue: false,
+      },
+    ],
+  },
   { name: 'cache stats', description: 'Show cache size and counts', flags: [] },
   {
     name: 'cache prune',
@@ -266,5 +303,371 @@ export const COMMANDS: readonly CliCommand[] = [
     args: '<old-edit-dir>',
     flags: [],
   },
-  { name: 'mcp', description: 'Start the MCP server on stdio', flags: [] },
+  {
+    name: 'mcp',
+    description: 'Start the MCP server on stdio',
+    flags: [
+      {
+        name: '--edit',
+        description: 'Edit folder every tool path must stay inside',
+        takesValue: true,
+        valueName: '<path>',
+      },
+      {
+        name: '--scope',
+        description: 'Station whose files a mutating tool may write',
+        takesValue: true,
+        valueName: '<station>',
+        choices: STATION_NAMES,
+      },
+      {
+        name: '--server',
+        description: 'Factory server base URL for the read and note tools',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
+
+  // Phase anchors (contract freeze, R-21). Parallel lanes add their command entries inside their
+  // own phase block below, between its begin and end lines, so two lanes never edit the same lines
+  // of this table. Keep the blank line between blocks.
+
+  // >>> P4 begin: takes and cut.
+  //   Commands: picks and migrate follow-ups (the picks and migrate entries are above).
+  // <<< P4 end.
+
+  // >>> P5 begin: graphics.
+  //   Commands: blocks follow-ups (the blocks entries are above).
+  // <<< P5 end.
+
+  // >>> P6 begin: finishing.
+  //   Commands: qa and stills follow-ups (the qa and stills entries are above).
+  {
+    name: 'sound search',
+    description: 'Search openly licensed sound on Openverse',
+    args: '<query>',
+    flags: [
+      {
+        name: '--licence',
+        description: 'Licence codes to keep, comma separated',
+        takesValue: true,
+        valueName: 'cc0,by',
+      },
+    ],
+  },
+  {
+    name: 'sound fetch',
+    description: 'Download one Openverse recording into the workspace sound library',
+    args: '<id>',
+    flags: [
+      {
+        name: '--licence',
+        description: 'Licence codes a download may carry, comma separated',
+        takesValue: true,
+        valueName: 'cc0,by',
+      },
+      {
+        name: '--from',
+        description: 'Saved search results file to take the recording from',
+        takesValue: true,
+        valueName: '<file>',
+      },
+    ],
+  },
+  // <<< P6 end.
+
+  // >>> P7 begin: agent surfaces.
+  //   Commands: report, issues list, issues show, cache follow-ups, structure; mcp --edit and
+  //   --scope flags go on the mcp entry above.
+  {
+    name: 'reference fetch',
+    description: 'Download one reference video for pacing study, outside any edit',
+    args: '<url>',
+    flags: [
+      {
+        name: '--name',
+        description: 'File stem for the downloaded reference',
+        takesValue: true,
+        valueName: '<stem>',
+      },
+      {
+        name: '--max-height',
+        description: 'Largest video height to download',
+        takesValue: true,
+        valueName: '<pixels>',
+      },
+    ],
+  },
+  {
+    name: 'reference measure',
+    description: 'Measure cut timing, motion energy and audio onsets of a reference',
+    args: '<file>',
+    flags: [
+      {
+        name: '--labels',
+        description: 'Labels file to compare measured events against',
+        takesValue: true,
+        valueName: '<file>',
+      },
+      {
+        name: '--crop',
+        description: 'Crop for motion measurement, as x,y,w,h',
+        takesValue: true,
+        valueName: 'x,y,w,h',
+      },
+      {
+        name: '--scene-threshold',
+        description: 'Scene-change threshold for cut detection',
+        takesValue: true,
+        valueName: '<n>',
+      },
+      {
+        name: '--onset-db',
+        description: 'Audio onset threshold in decibels',
+        takesValue: true,
+        valueName: '<db>',
+      },
+      {
+        name: '--window',
+        description: 'Label match window in seconds',
+        takesValue: true,
+        valueName: '<seconds>',
+      },
+      {
+        name: '--previews',
+        description: 'Folder to write one preview still per cut',
+        takesValue: true,
+        valueName: '<dir>',
+      },
+    ],
+  },
+  {
+    name: 'broll index',
+    description: 'Index rights-cleared B-roll folders into the workspace',
+    args: '<folders>',
+    flags: [],
+  },
+  {
+    name: 'broll search',
+    description: 'Search the B-roll library for rights-cleared candidates',
+    args: '<query>',
+    flags: [
+      {
+        name: '--folder',
+        description: 'Folder to search instead of the saved index',
+        takesValue: true,
+        valueName: '<dir>',
+        multiple: true,
+      },
+      {
+        name: '--top',
+        description: 'Most candidates to return',
+        takesValue: true,
+        valueName: '<n>',
+      },
+      {
+        name: '--duration',
+        description: 'Trim length wanted per candidate, in seconds',
+        takesValue: true,
+        valueName: '<seconds>',
+      },
+    ],
+  },
+  {
+    name: 'report',
+    description: 'Add an issue event to the workspace issues file',
+    args: '<kind> "<text>"',
+    flags: [
+      {
+        name: '--edit',
+        description: 'Edit folder this report belongs to',
+        takesValue: true,
+        valueName: '<path>',
+      },
+      {
+        name: '--at',
+        description: 'Timeline frame or time in seconds',
+        takesValue: true,
+        valueName: '<value>',
+      },
+    ],
+  },
+  { name: 'issues list', description: 'List issue groups by fingerprint', flags: [] },
+  {
+    name: 'issues show',
+    description: 'Show the events of one issue group',
+    args: '<id>',
+    flags: [],
+  },
+  // <<< P7 end.
+
+  // >>> P8 begin: CPU engines.
+  //   Commands: bench.
+  {
+    name: 'bench',
+    description: 'Run registry engines on fixed fixtures and write the host bench report',
+    flags: [
+      {
+        name: '--node',
+        description: 'Bench only this node kind',
+        takesValue: true,
+        valueName: '<kind>',
+      },
+      {
+        name: '--engine',
+        description: 'Bench only this engine name',
+        takesValue: true,
+        valueName: '<name>',
+      },
+      {
+        name: '--fixture',
+        description: 'Bench only this fixture id from bench/fixtures.yaml',
+        takesValue: true,
+        valueName: '<id>',
+      },
+    ],
+  },
+  // <<< P8 end.
+
+  // >>> P9 begin: server and database.
+  //   Commands: db migrate, db status, serve, user, worker, station, project, sync push, sync pull,
+  //   pull, push, export.
+  {
+    name: 'serve',
+    description: 'Run the factory HTTP API server',
+    flags: [
+      {
+        name: '--config',
+        description: 'Factory config file',
+        takesValue: true,
+        valueName: '<file>',
+      },
+      { name: '--dev', description: 'Serve with the dev file account store', takesValue: false },
+    ],
+  },
+  {
+    name: 'user add',
+    description: 'Create a user account',
+    args: '<name>',
+    flags: [],
+  },
+  { name: 'user list', description: 'List user accounts', flags: [] },
+  {
+    name: 'user password',
+    description: 'Change a user password',
+    args: '<name>',
+    flags: [],
+  },
+  {
+    name: 'station status',
+    description: 'Show the stations of one edit on a server',
+    args: '<edit>',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
+  {
+    name: 'station approve',
+    description: 'Approve one awaiting station on a server',
+    args: '<edit> <station>',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
+  {
+    name: 'station note',
+    description: 'Add a note to one station on a server',
+    args: '<edit> <station> "<text>"',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        takesValue: true,
+        valueName: '<url>',
+      },
+      {
+        name: '--range',
+        description: 'Frame range the note points at, such as 120-240',
+        takesValue: true,
+        valueName: 'a-b',
+      },
+      {
+        name: '--frame',
+        description: 'Single frame the note points at',
+        takesValue: true,
+        valueName: 'n',
+      },
+    ],
+  },
+  {
+    name: 'worker',
+    description: 'Run jobs from a pool until interrupted',
+    flags: [
+      {
+        name: '--pool',
+        description: 'Job pool to claim from',
+        takesValue: true,
+        valueName: '<name>',
+        choices: ['heavy', 'render', 'light', 'agent'],
+      },
+      {
+        name: '--slots',
+        description: 'How many jobs this worker runs at once',
+        takesValue: true,
+        valueName: 'N',
+      },
+    ],
+  },
+  {
+    name: 'sync push',
+    description: 'Push unsent issue and feedback events to the server',
+    flags: [
+      {
+        name: '--server',
+        description: 'Base URL of the factory server',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
+  {
+    name: 'sync pull',
+    description: 'Fetch formats into the workspace read-only',
+    flags: [
+      {
+        name: '--server',
+        description: 'Base URL of the factory server',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
+  // <<< P9 end.
+
+  // >>> P10 begin: app.
+  //   Commands: none planned; the app is served by serve.
+  // <<< P10 end.
+
+  // >>> P12 begin: agents.
+  //   Commands: agents.
+  // <<< P12 end.
+
+  // >>> P13 begin: learning.
+  //   Commands: learn and judge commands, as P13 names them.
+  // <<< P13 end.
+
+  // >>> P14 begin: self-hosting and extensions.
+  //   Commands: import --formats and the extension commands, as P14 names them.
+  // <<< P14 end.
 ];

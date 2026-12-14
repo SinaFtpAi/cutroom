@@ -254,6 +254,8 @@ export type TightenedAction =
       segmentId: string;
       inFrame: number;
       outFrame: number;
+      /** Planned output length in frames; a tempo piece is cut to it exactly. */
+      outFrames: number;
       tempo: number;
     }
   | { kind: 'silence'; segmentId: string; frames: number };
@@ -752,6 +754,7 @@ export function planTightenedReel(input: TightenPlanInput): TightenPlan {
       segmentId: piece.segment.id,
       inFrame,
       outFrame,
+      outFrames,
       tempo: piece.tempo,
     });
     cursorFrames = outStartFrame + outFrames;
@@ -1218,6 +1221,13 @@ export interface BuildTightenPieceArgsOptions {
   inFrame: number;
   /** End frame of the piece (exclusive). */
   outFrame: number;
+  /**
+   * Planned output length in timeline frames. A tempo piece is padded
+   * or trimmed to exactly this many samples after `atempo`, because
+   * the planner floors the shrunk length and `atempo` rounds its own
+   * output, so either would drift the voice against the timeline.
+   */
+  outFrames: number;
   /** Tempo factor for this piece; 1 keeps the original speed. */
   tempo: number;
   /** Join fade at both piece ends in seconds; 0 fades nothing. */
@@ -1230,7 +1240,8 @@ export interface BuildTightenPieceArgsOptions {
  * Builds the ffmpeg arguments trimming one tightened piece as a WAV
  * intermediate: resampled to the shared 48 kHz mono first, then
  * trimmed on exact sample boundaries derived from the frame span,
- * tempo shifted, and join-faded, so the concat later splices whole
+ * tempo shifted and cut to the planned output length to the sample,
+ * and join-faded, so the concat later splices whole
  * samples (the cut-reel audio form). Pure string building, so the
  * graph shape is testable without spawning ffmpeg.
  *
@@ -1244,15 +1255,28 @@ export function buildTightenPieceArgs(options: BuildTightenPieceArgsOptions): st
   const endSample = Math.round(
     (options.outFrame * TIGHTEN_SAMPLE_RATE_HZ * options.rate.den) / options.rate.num,
   );
-  const inputSeconds = (endSample - startSample) / TIGHTEN_SAMPLE_RATE_HZ;
-  const outputSeconds = options.tempo === 1 ? inputSeconds : inputSeconds / options.tempo;
   const tempoChain = buildTightenAtempoChain(options.tempo);
-  const fadeFilter = buildJoinFadeFilter(outputSeconds, options.fadeSeconds);
+  // A tempo-1 piece is a straight sample trim, so its length is the
+  // trimmed span. A tempo piece is forced to its planned sample count
+  // (apad fills a short atempo tail with silence, atrim drops a long
+  // one), so every later piece keeps its planned timeline position.
+  const outputSamples =
+    tempoChain === ''
+      ? endSample - startSample
+      : Math.round(
+          (options.outFrames * TIGHTEN_SAMPLE_RATE_HZ * options.rate.den) / options.rate.num,
+        );
+  const lengthFilter =
+    tempoChain === '' ? [] : [tempoChain, `apad,atrim=end_sample=${String(outputSamples)}`];
+  const fadeFilter = buildJoinFadeFilter(
+    outputSamples / TIGHTEN_SAMPLE_RATE_HZ,
+    options.fadeSeconds,
+  );
   const audioFilter = [
     `aresample=${String(TIGHTEN_SAMPLE_RATE_HZ)}`,
     `atrim=start_sample=${String(startSample)}:end_sample=${String(endSample)}`,
     'asetpts=N/SR/TB',
-    ...(tempoChain === '' ? [] : [tempoChain]),
+    ...lengthFilter,
     ...(fadeFilter === '' ? [] : [fadeFilter]),
   ].join(',');
   return [
@@ -1707,6 +1731,7 @@ export function createTightenNode(): NodeKind<
                 outputPath: piecePath,
                 inFrame: action.inFrame,
                 outFrame: action.outFrame,
+                outFrames: action.outFrames,
                 tempo: action.tempo,
                 fadeSeconds,
                 rate,

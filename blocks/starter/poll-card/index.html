@@ -58,6 +58,8 @@
       }
       .opt-row {
         display: flex;
+        /* RTL row (HyperFrames 0.10.33 lint): label at the right, percent at the left. */
+        direction: rtl;
         align-items: baseline;
         justify-content: space-between;
         margin-top: 30px;
@@ -197,29 +199,14 @@
       function finitePercent(rawValue) {
         return Number.isFinite(rawValue) ? Math.max(0, Math.min(100, rawValue)) : undefined;
       }
-      // Precedence: an explicit per-mount HyperFrames override wins,
-      // then an explicit Cutroom cue value, then the declared
-      // default. HyperFrames 0.10.27 returns the declared defaults
-      // from getVariables() even with no mount override, so a scoped
-      // value equal to the declared default defers to the cue value
-      // instead of silently replacing it (Codex R2 finding 2).
+      // Native HyperFrames variables only (task P5.14): the host mount
+      // carries the cue value in data-variable-values, layered over the
+      // declared default, so getVariables() already returns the cue
+      // value when one is set and the declared default otherwise.
       const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
-      function cueAwareValue(scopedValue, cueValue, declaredDefault) {
-        return scopedValue !== undefined && scopedValue !== null && scopedValue !== declaredDefault
-          ? scopedValue
-          : (cueValue ?? scopedValue ?? declaredDefault);
-      }
-      const percent1RawValue = cueAwareValue(
-        scopedVars.percent1,
-        window.__CUTROOM__?.vars?.percent1,
-        65,
-      );
+      const percent1RawValue = scopedVars.percent1 ?? 65;
       const percent1Target = finitePercent(percent1RawValue) ?? 65;
-      const percent2RawValue = cueAwareValue(
-        scopedVars.percent2,
-        window.__CUTROOM__?.vars?.percent2,
-        35,
-      );
+      const percent2RawValue = scopedVars.percent2 ?? 35;
       const percent2Target = finitePercent(percent2RawValue) ?? 35;
       // Bidi isolation for embedded Latin runs (Codex R2 finding 6):
       // isolating the whole bound element is not enough when mixed

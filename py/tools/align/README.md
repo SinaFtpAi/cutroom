@@ -17,8 +17,14 @@ clean; the `@real` reel-15 test pins its times to the whisperx-written file with
 ## The pieces
 
 1. **Load.** transformers loads the wav2vec2 CTC model named in `config/align.yaml` (for Persian,
-   `jonatasgrosman/wav2vec2-large-xlsr-53-persian`, the default whisperx picks for `fa`).
-   The audio is decoded to 16 kHz mono by FFmpeg (`align/audio.py`).
+   `jonatasgrosman/wav2vec2-large-xlsr-53-persian`, the default whisperx picks for `fa`) in
+   float32. The file's length is probed, not decoded; each segment window is decoded to
+   16 kHz mono by FFmpeg when its turn comes (`align/audio.py`). The bridge envelope check
+   (`CR-W5101`) is windowed the same way: it decodes only a short span ending at each word
+   (a `LONG_PAUSE_SECONDS` pre-roll plus a 2 s onset search, `align/envelope.py`), so a
+   transcript holding only the chosen takes never decodes the rest of a long take. Audio
+   between words further apart than that search is not decoded for the envelope check, and
+   an onset more than 2 s before a word is not flagged for that word.
 2. **Clean.** Zero-width characters (ZWNJ, ZWJ, tatweel) and punctuation are removed from each word
    before it goes to the model. The output keeps the original word text.
 3. **Vocabulary check.** The model only has its own character set. A word that holds a character
@@ -49,9 +55,11 @@ Every value lives in [`config/align.yaml`](config/align.yaml).
 
 ## Setup (inside WSL, once)
 
-Needs `ffmpeg` on PATH, a working NVIDIA driver (`nvidia-smi` must work), and
-[uv](https://docs.astral.sh/uv/). In the Cutroom workspace the tool syncs with every other Python
-tool (torch >= 2.11.0 from the CUDA 12.6 index, numpy >= 1.26):
+Needs `ffmpeg` on PATH and [uv](https://docs.astral.sh/uv/). The default device is the CPU
+(float32, per segment window); a GPU is used only when `device: cuda` is set in
+`config/align.yaml` or asked for through the bridge, and then a working NVIDIA driver
+(`nvidia-smi` must work) is needed too. In the Cutroom workspace the tool syncs with every
+other Python tool (torch >= 2.11.0 from the CUDA 12.6 index, numpy >= 1.26):
 
 ```bash
 UV_CACHE_DIR=/home/sina/.cache/cutroom/uv-cache uv --project py sync --all-packages
@@ -88,6 +96,24 @@ model card). It is a wav2vec2 CTC model fine-tuned for Persian, and it places ch
 words, so Persian word text is aligned directly. The weights load only through Hugging Face
 transformers, from the cache directory in the config.
 
+## CPU, and the ONNX trial (P8.05)
+
+The CPU engine is the same wav2vec2 CTC model in float32, run once per segment window. On
+this machine (12 threads available to the OS, torch using 6) one 5 s window took 1.18 s on
+the CPU against 0.01 s on CUDA in a scratch run; per-segment windows keep the total work
+proportional to the speech being aligned. The full reel-15 @real run (1006 s of audio,
+1430 aligned words, CPU) reproduced the stored word times at the LB-2 rate (at least 99%
+within 20 ms) in 131 s wall.
+
+An ONNX export was tried and is **not** kept. Exporting the model with `torch.onnx.export`
+(legacy exporter, opset 17) produced a 1.26 GB graph whose logits matched torch to a maximum
+absolute difference of 0.0004, and ONNX Runtime ran the same 5 s synthetic window warm in
+0.81 s against torch's 2.16 s under parallel load. Keeping it as a second engine still needs
+what this task's files cannot land: the P8.02 bench record proving the win at word times
+identical within 5 ms on real speech, an `onnxruntime` entry in the workspace lock and
+licence allow list, and a registry entry in `packages/core/src/engines.ts`. Revisit when the
+bench lands; the export itself needs no code change in this tool.
+
 ## Development
 
 ```bash
@@ -104,3 +130,9 @@ This tool's code is written for this repository. The trellis/backtrack follows t
 forced-alignment tutorial (PyTorch tutorial code, BSD-3-Clause family notices apply upstream);
 no whisperx code is copied. The model weights are Apache-2.0 (see above). Alignment output is data
 derived from Sina's own audio.
+
+## On CPU
+
+Forced alignment runs on the CPU by default: `torch` comes from the PyTorch CPU
+index, so `uv sync` pulls no CUDA wheels, and the model runs in float32 (P8.03).
+`device: auto` uses the CPU; pass `cuda` only on a machine with a GPU.

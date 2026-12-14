@@ -58,6 +58,8 @@
       }
       .bar-row {
         display: flex;
+        /* RTL row (HyperFrames 0.10.33 lint): label, bar and value read right to left. */
+        direction: rtl;
         align-items: center;
         gap: 18px;
         margin-top: 26px;
@@ -203,27 +205,16 @@
       function finitePercent(rawValue) {
         return Number.isFinite(rawValue) ? Math.max(0, Math.min(100, rawValue)) : undefined;
       }
-      // Precedence: an explicit per-mount HyperFrames override wins,
-      // then an explicit Cutroom cue value, then the declared
-      // default. HyperFrames 0.10.27 returns the declared defaults
-      // from getVariables() even with no mount override, so a scoped
-      // value equal to the declared default defers to the cue value
-      // instead of silently replacing it (Codex R2 finding 2).
+      // Native HyperFrames variables only (task P5.14): the host mount
+      // carries the cue value in data-variable-values, layered over the
+      // declared default, so getVariables() already returns the cue
+      // value when one is set and the declared default otherwise.
       const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
-      function cueAwareValue(scopedValue, cueValue, declaredDefault) {
-        return scopedValue !== undefined && scopedValue !== null && scopedValue !== declaredDefault
-          ? scopedValue
-          : (cueValue ?? scopedValue ?? declaredDefault);
-      }
-      const value1RawValue = cueAwareValue(scopedVars.value1, window.__CUTROOM__?.vars?.value1, 40);
+      const value1RawValue = scopedVars.value1 ?? 40;
       const value1Target = finitePercent(value1RawValue) ?? 40;
-      const value2RawValue = cueAwareValue(scopedVars.value2, window.__CUTROOM__?.vars?.value2, 75);
+      const value2RawValue = scopedVars.value2 ?? 75;
       const value2Target = finitePercent(value2RawValue) ?? 75;
-      const value3RawValue = cueAwareValue(
-        scopedVars.value3,
-        window.__CUTROOM__?.vars?.value3,
-        100,
-      );
+      const value3RawValue = scopedVars.value3 ?? 100;
       const value3Target = finitePercent(value3RawValue) ?? 100;
       // Bidi isolation for embedded Latin runs (Codex R2 finding 6):
       // isolating the whole bound element is not enough when mixed

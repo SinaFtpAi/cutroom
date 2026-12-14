@@ -466,6 +466,44 @@ describe('built-in base presets', () => {
     });
   }
 
+  it('resolves the YouTube base preset with its publish section', () => {
+    const resolved = resolvePreset([
+      { name: 'base/youtube', data: loadRepoPreset('presets/base/youtube.yaml') },
+    ]);
+    expect(resolved.value.format).toEqual({
+      width: 1920,
+      height: 1080,
+      fps: 30,
+      export: 'youtube',
+    });
+    expect(resolved.value.graphics?.safe_zone).toBe('youtube');
+    expect(resolved.value.youtube).toEqual({
+      chapters_enabled: true,
+      thumbnail_width: 1280,
+      thumbnail_height: 720,
+      thumbnail_at_s: 0,
+    });
+    expect(resolved.origin['youtube.thumbnail_at_s']).toBe('base/youtube');
+  });
+
+  it('merges a creator YouTube layer over the base publish section', () => {
+    const resolved = resolvePreset([
+      { name: 'base/youtube', data: loadRepoPreset('presets/base/youtube.yaml') },
+      {
+        name: 'sina/youtube',
+        data: { version: 1, extends: 'base/youtube', youtube: { thumbnail_at_s: 5 } },
+      },
+    ]);
+    expect(resolved.value.youtube).toEqual({
+      chapters_enabled: true,
+      thumbnail_width: 1280,
+      thumbnail_height: 720,
+      thumbnail_at_s: 5,
+    });
+    expect(resolved.origin['youtube.thumbnail_at_s']).toBe('sina/youtube');
+    expect(resolved.origin['youtube.thumbnail_width']).toBe('base/youtube');
+  });
+
   it('enables the matte for reels and disables it for stories', () => {
     const reel = resolvePreset([
       { name: 'base/reel', data: loadRepoPreset('presets/base/reel.yaml') },
@@ -503,5 +541,93 @@ describe('built-in base presets', () => {
     expect(resolved.origin['transcribe.model']).toBe('siavash/story');
     expect(resolved.value.format?.export).toBe('story');
     expect(resolved.origin['format.export']).toBe('base/story');
+  });
+});
+
+describe('nodes preset key (task P8.01)', () => {
+  it('deep-merges nodes.<kind> like every other preset key, keeping engine params', () => {
+    const base = completePresetData();
+    base.nodes = {
+      transcribe: { engine: 'taraneh', device: 'auto' },
+      matte: { engine: 'mattehq', device: 'auto', keyframe_every: 3 },
+    };
+    const resolved = resolvePreset([
+      { name: 'base/reel', data: base },
+      {
+        name: 'sina/reel',
+        data: {
+          nodes: { transcribe: { device: 'cpu' }, align: { engine: 'wav2vec2-persian-ctc' } },
+        },
+      },
+    ]);
+
+    // The creator layer changes only the device; the base engine survives.
+    expect(resolved.value.nodes?.transcribe).toEqual({ engine: 'taraneh', device: 'cpu' });
+    expect(resolved.origin['nodes.transcribe.device']).toBe('sina/reel');
+    expect(resolved.origin['nodes.transcribe.engine']).toBe('base/reel');
+    // Engine-specific params ride along untouched.
+    expect(resolved.value.nodes?.matte?.keyframe_every).toBe(3);
+    expect(resolved.origin['nodes.matte.keyframe_every']).toBe('base/reel');
+    // A node set only by the creator layer resolves whole.
+    expect(resolved.value.nodes?.align?.engine).toBe('wav2vec2-persian-ctc');
+    expect(resolved.origin['nodes.align.engine']).toBe('sina/reel');
+  });
+
+  it('accepts a preset layer without a nodes key, as older presets carry none', () => {
+    const resolved = resolvePreset([baseLayer()]);
+    expect(resolved.value.nodes).toBeUndefined();
+    expect(CompletePresetSchema.safeParse(resolved.value).success).toBe(true);
+  });
+
+  it('validates the nodes key at the schema boundary and rejects a bad device', () => {
+    const parsed = PresetSchema.parse({
+      version: 1,
+      nodes: { matte: { engine: 'mattehq', device: 'auto', keyframe_every: 3 } },
+    });
+    expect(parsed.nodes?.matte?.engine).toBe('mattehq');
+    expect(() =>
+      PresetSchema.parse({ version: 1, nodes: { matte: { engine: 'mattehq', device: 'gpu' } } }),
+    ).toThrow();
+  });
+});
+
+describe('render preset key (task P8.08)', () => {
+  it('deep-merges render.draft and render.final like every other preset key', () => {
+    const base = completePresetData();
+    base.render = { draft: { height: 720, encode: 'veryfast' }, final: { encode: 'slow' } };
+    const resolved = resolvePreset([
+      { name: 'base/reel', data: base },
+      { name: 'sina/reel', data: { render: { draft: { height: 540 } } } },
+    ]);
+
+    // The creator layer changes only the draft height; the base encode
+    // presets survive the merge.
+    expect(resolved.value.render?.draft).toEqual({ height: 540, encode: 'veryfast' });
+    expect(resolved.value.render?.final).toEqual({ encode: 'slow' });
+    expect(resolved.origin['render.draft.height']).toBe('sina/reel');
+    expect(resolved.origin['render.draft.encode']).toBe('base/reel');
+    expect(resolved.origin['render.final.encode']).toBe('base/reel');
+  });
+
+  it('accepts a preset layer without a render key, as older presets carry none', () => {
+    const resolved = resolvePreset([baseLayer()]);
+    expect(resolved.value.render).toBeUndefined();
+    expect(CompletePresetSchema.safeParse(resolved.value).success).toBe(true);
+  });
+
+  it('validates the render key at the schema boundary and rejects bad values', () => {
+    const parsed = PresetSchema.parse({
+      version: 1,
+      render: { draft: { height: 720, encode: 'veryfast' }, final: { encode: 'slow' } },
+    });
+    expect(parsed.render?.draft?.height).toBe(720);
+    expect(parsed.render?.final?.encode).toBe('slow');
+    // A non-positive draft height and an unknown x264 preset are refused.
+    expect(() => PresetSchema.parse({ version: 1, render: { draft: { height: 0 } } })).toThrow();
+    expect(() =>
+      PresetSchema.parse({ version: 1, render: { final: { encode: 'ludicrous-speed' } } }),
+    ).toThrow();
+    // Unknown keys inside a profile stay refused: the section is strict.
+    expect(() => PresetSchema.parse({ version: 1, render: { draft: { width: 720 } } })).toThrow();
   });
 });

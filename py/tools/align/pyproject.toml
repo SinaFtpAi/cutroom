@@ -30,17 +30,19 @@ align = "align.cli:main"
 [dependency-groups]
 dev = ["ruff", "mypy", "pytest", "types-PyYAML"]
 
-# CUDA 12.6 wheels. torch 2.11 has its cu126 build on this index. explicit = true keeps every other
-# package on PyPI.
+# CPU wheels (P8.03): this is the default, so a machine without CUDA pulls no CUDA
+# libraries. CUDA opt-in: `CUTROOM_TORCH=cu126 bash setup.sh`, which relocks these
+# sources against https://download.pytorch.org/whl/cu126. explicit = true keeps every
+# other package on PyPI.
 [[tool.uv.index]]
-name = "pytorch-cu126"
-url = "https://download.pytorch.org/whl/cu126"
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.uv.sources]
 cutroom-py = { workspace = true }
-torch = { index = "pytorch-cu126" }
-torchaudio = { index = "pytorch-cu126" }
+torch = { index = "pytorch-cpu" }
+torchaudio = { index = "pytorch-cpu" }
 
 [build-system]
 requires = ["hatchling"]

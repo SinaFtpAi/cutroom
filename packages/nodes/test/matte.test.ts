@@ -1,29 +1,245 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { BridgeResponse } from '@cutroom/bridge';
-import type { Asset, Locks, NodeContext } from '@cutroom/core';
+import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
+import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
 import { CutroomError } from '@cutroom/core';
-import type { MediaProbe } from '@cutroom/media';
+import type { MediaProbe, run } from '@cutroom/media';
 import { MattePresetSchema } from '@cutroom/schema';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { MatteParams } from '../src/matte.js';
+import type { MatteBridgeRunner, MatteParams } from '../src/matte.js';
 import {
+  MATTE_MEMORY_MB,
   MatteParamsSchema,
   assertMatteFrameCount,
   buildMatteFinishArgs,
-  buildMatteRetimeArgs,
   createMatteNode,
+  matteNode,
 } from '../src/matte.js';
 
 /**
- * Tests for the `matte` node kind (task P4.08): preset params, the
- * exact-frame retime, the erode-then-feather finish, and the CR-E3501
- * frame-parity guard.
+ * Tests for the range-limited `matte` node kind (tasks P4.08 and
+ * P8.06): params bounds, the frame-to-seconds bridge mapping for one
+ * planned range, the erode-then-feather finish, the empty matte for a
+ * disabled preset, the CR-E3501 frame-parity guard, finding forwarding
+ * and failure mapping, all with a fake runner.
  */
+
+let tempDirectory = '';
+
+beforeEach(() => {
+  tempDirectory = mkdtempSync(join(tmpdir(), 'cutroom-matte-'));
+});
+
+afterEach(() => {
+  rmSync(tempDirectory, { recursive: true, force: true });
+});
+
+/** Fake locks that resolve immediately, for node contexts in tests. */
+const fakeLocks: Locks = {
+  acquireHeavy: () => Promise.resolve({ path: 'heavy.lock', release: () => Promise.resolve() }),
+  acquireGpu: () => Promise.resolve({ path: 'gpu.lock', release: () => Promise.resolve() }),
+  acquireRunLock: () => Promise.resolve({ path: 'run.lock', release: () => Promise.resolve() }),
+};
+
+/**
+ * Makes one small solid-colour clip with ffmpeg's lavfi source at an
+ * exact frame count, so the node's probes see a real rate and a real
+ * frame count instead of placeholder bytes.
+ *
+ * @param path - Clip file path to write.
+ * @param fps - Frame rate spelling for lavfi, such as `30` or `30000/1001`.
+ * @param frames - Exact frame count of the clip.
+ * @param color - lavfi colour name, so two clips can differ in bytes.
+ * @returns The clip path.
+ */
+function syntheticClip(path: string, fps: string, frames: number, color = 'white'): string {
+  const made = spawnSync(
+    'ffmpeg',
+    [
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      `color=c=${color}:s=64x64:r=${fps}`,
+      '-frames:v',
+      String(frames),
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      path,
+    ],
+    { encoding: 'utf8', timeout: 60_000 },
+  );
+  expect(made.status).toBe(0);
+  return path;
+}
+
+/**
+ * Builds one asset pointing at an existing media file.
+ *
+ * @param path - Media file path.
+ * @param type - Port type stamped on the asset.
+ * @returns The fake asset.
+ */
+function assetForPath(path: string, type: Asset['type']): Asset {
+  return {
+    key: `key-${path}`,
+    type,
+    path,
+    sha256: 'a'.repeat(64),
+    bytes: statSync(path).size,
+    producedBy: { node: 'test', kind: 'test', kindVersion: '1', inputs: [] },
+  };
+}
+
+/**
+ * Builds one input video asset backed by a real synthetic clip in the
+ * temp folder.
+ *
+ * @param fps - Frame rate spelling for the clip, such as `30`.
+ * @param frames - Exact frame count of the clip.
+ * @returns The fake input asset.
+ */
+function fakeInputAsset(fps = '30', frames = 180): Asset {
+  return assetForPath(syntheticClip(join(tempDirectory, 'take.mp4'), fps, frames), 'video');
+}
+
+/**
+ * Runs one matte execution expected to fail and returns the error.
+ *
+ * @param run - The execution promise expected to reject.
+ * @returns The rejection as a CutroomError, asserted by the caller.
+ */
+async function matteFailure(run: Promise<unknown>): Promise<CutroomError> {
+  let caughtError: unknown = null;
+  try {
+    await run;
+  } catch (error) {
+    caughtError = error;
+  }
+  expect(caughtError).toBeInstanceOf(CutroomError);
+  return caughtError as CutroomError;
+}
+
+/**
+ * Builds a node context with captured findings.
+ *
+ * @param params - Validated matte params for the context.
+ * @param inputs - Input assets keyed by port name.
+ * @returns The context plus the findings array its sink fills.
+ */
+function fakeContext(
+  params: MatteParams,
+  inputs: Record<string, Asset>,
+): { context: NodeContext<MatteParams>; findings: Finding[] } {
+  const findings: Finding[] = [];
+  const log: Logger = {
+    debug: () => undefined,
+    info: () => undefined,
+    warn: () => undefined,
+    error: () => undefined,
+  };
+  const context: NodeContext<MatteParams> = {
+    params,
+    inputs,
+    tmpDir: join(tempDirectory, 'tmp'),
+    outDir: join(tempDirectory, 'out'),
+    rate: { num: 30, den: 1 },
+    log,
+    signal: new AbortController().signal,
+    findings: {
+      add: (findingToAdd: Finding): void => {
+        findings.push(findingToAdd);
+      },
+    },
+    locks: fakeLocks,
+  };
+  return { context, findings };
+}
+
+/** The planned range every valid-params test mattes: 60 frames at 30 fps. */
+const RANGE = { rate: { num: 30, den: 1 }, sourceId: 'take-a', startFrame: 85, endFrame: 145 };
+
+/**
+ * Valid matte params for one 60-frame range at 30 fps.
+ *
+ * @param overrides - Preset fields to set on top of the range.
+ * @returns The parsed params.
+ */
+function validParams(overrides: Record<string, unknown> = {}): MatteParams {
+  return MatteParamsSchema.parse({ ...RANGE, ...overrides });
+}
+
+/**
+ * Builds a bridge runner that writes one alpha clip of the given frame
+ * count into its out folder and records every call.
+ *
+ * @param frames - Frame count of the alpha the fake tool writes.
+ * @param fps - Rate spelling of that alpha.
+ * @returns The runner and the calls it saw.
+ */
+function alphaRunner(
+  frames: number,
+  fps = '30',
+): { runner: MatteBridgeRunner; calls: RunBridgeOptions[] } {
+  const calls: RunBridgeOptions[] = [];
+  const runner: MatteBridgeRunner = (options) => {
+    calls.push(options);
+    mkdirSync(options.outDir, { recursive: true });
+    const alphaPath = syntheticClip(join(options.outDir, 'alpha.mp4'), fps, frames, 'black');
+    return Promise.resolve({
+      protocol: 1,
+      tool_version: 'test',
+      ok: true,
+      outputs: { alpha: alphaPath },
+      findings: [],
+    });
+  };
+  return { runner, calls };
+}
+
+/**
+ * Builds a media runner that copies one fixture to the final argument
+ * of every ffmpeg call and records the argument lists. A fixture with
+ * other bytes than the raw bridge alpha keeps a deleted finish pass
+ * from passing the test.
+ *
+ * @param outputSource - Fixture copied in place of every ffmpeg output.
+ * @returns The fake media runner and the argument lists it saw.
+ */
+function fakeMedia(outputSource: string): { calls: string[][]; mediaRun: typeof run } {
+  const calls: string[][] = [];
+  const mediaRun = ((_command: string, args: readonly string[]) => {
+    calls.push([...args]);
+    const output = args[args.length - 1];
+    if (output !== undefined) {
+      copyFileSync(outputSource, output);
+    }
+    return Promise.resolve({
+      exitCode: 0,
+      signal: null,
+      stdout: '',
+      stdoutTruncated: false,
+      stderrTail: [],
+      argv: [],
+    });
+  }) as unknown as typeof run;
+  return { calls, mediaRun };
+}
 
 /**
  * Minimal probe stub carrying only the fields the frame guard reads.
@@ -32,15 +248,16 @@ import {
  * @returns A probe object cast to the public probe type.
  */
 function probeWithFrames(frames: number): MediaProbe {
-  return { durationFrames: frames } as MediaProbe;
+  return { durationFrames: frames } as unknown as MediaProbe;
 }
 
 describe('MatteParamsSchema', () => {
-  it('defaults to an enabled mattehq matte with no edge work', () => {
-    expect(MatteParamsSchema.parse({})).toEqual({
+  it('defaults to an enabled mattehq matte on auto with the CPU fallback and no edge work', () => {
+    expect(validParams()).toMatchObject({
       enabled: true,
       engine: 'mattehq',
       device: 'auto',
+      allowCpuFallback: true,
       erodePx: 0,
       featherPx: 0,
     });
@@ -54,27 +271,32 @@ describe('MatteParamsSchema', () => {
       erode_px: 1.5,
       feather_px: 0,
     });
-    expect(MatteParamsSchema.parse({ erodePx: preset.erode_px }).erodePx).toBe(2);
-    expect(MatteParamsSchema.parse({ erodePx: 1.4 }).erodePx).toBe(1);
+    expect(validParams({ erodePx: preset.erode_px }).erodePx).toBe(2);
+    expect(validParams({ erodePx: 1.4 }).erodePx).toBe(1);
   });
 
   it('rejects an unknown device', () => {
-    expect(() => MatteParamsSchema.parse({ device: 'metal' })).toThrow();
+    expect(() => validParams({ device: 'metal' })).toThrow();
   });
-});
 
-describe('buildMatteRetimeArgs', () => {
-  it('rewrites timestamps with the rate expression and pins the frame count', () => {
-    const args = buildMatteRetimeArgs({
-      inputPath: 'take.mp4',
-      outputPath: 'retimed.mp4',
-      frameRate: { num: 30000, den: 1001 },
-      frameCount: 42,
-    });
-    expect(args).toContain('setpts=N/((30000/1001)*TB)');
-    expect(args[args.indexOf('-r') + 1]).toBe('30000/1001');
-    expect(args[args.indexOf('-frames:v') + 1]).toBe('42');
-    expect(args).toContain('-an');
+  it('rejects an empty or inverted range and unknown keys', () => {
+    expect(() =>
+      MatteParamsSchema.parse({
+        rate: { num: 30, den: 1 },
+        sourceId: 'take-a',
+        startFrame: 145,
+        endFrame: 145,
+      }),
+    ).toThrow();
+    expect(() =>
+      MatteParamsSchema.parse({
+        rate: { num: 30, den: 1 },
+        sourceId: 'take-a',
+        startFrame: 200,
+        endFrame: 145,
+      }),
+    ).toThrow();
+    expect(() => MatteParamsSchema.parse({ ...validParams(), ranges: [] })).toThrow();
   });
 });
 
@@ -101,16 +323,10 @@ describe('buildMatteFinishArgs', () => {
     expect(args[args.indexOf('-vf') + 1]).toBe('format=gray');
   });
 
-  it('shrinks a mask by the preset width on every side when ffmpeg runs the arguments', ({
-    onTestFinished,
-  }) => {
-    const directory = mkdtempSync(join(tmpdir(), 'cutroom-matte-erode-'));
-    onTestFinished(() => {
-      rmSync(directory, { recursive: true, force: true });
-    });
-    const inputPath = join(directory, 'mask.png');
-    const outputPath = join(directory, 'eroded.mp4');
-    const rawPath = join(directory, 'eroded.gray');
+  it('shrinks a mask by the preset width on every side when ffmpeg runs the arguments', () => {
+    const inputPath = join(tempDirectory, 'mask.png');
+    const outputPath = join(tempDirectory, 'eroded.mp4');
+    const rawPath = join(tempDirectory, 'eroded.gray');
     const made = spawnSync(
       'ffmpeg',
       [
@@ -158,12 +374,13 @@ describe('buildMatteFinishArgs', () => {
 });
 
 describe('assertMatteFrameCount', () => {
-  it('accepts an alpha with the source frame count', () => {
+  it('accepts an alpha with the planned range length', () => {
     expect(() => {
       assertMatteFrameCount({
         sourcePath: 'take.mp4',
         alphaPath: 'alpha.mp4',
-        sourceFrames: 42,
+        startFrame: 10,
+        endFrame: 52,
         alphaProbe: probeWithFrames(42),
       });
     }).not.toThrow();
@@ -175,7 +392,8 @@ describe('assertMatteFrameCount', () => {
       assertMatteFrameCount({
         sourcePath: 'take.mp4',
         alphaPath: 'alpha.mp4',
-        sourceFrames: 42,
+        startFrame: 10,
+        endFrame: 52,
         alphaProbe: probeWithFrames(29),
       });
     } catch (error) {
@@ -184,318 +402,225 @@ describe('assertMatteFrameCount', () => {
     expect(caught).toBeInstanceOf(CutroomError);
     expect((caught as CutroomError).finding.code).toBe('CR-E3501');
     expect((caught as CutroomError).finding.data).toMatchObject({
+      startFrame: 10,
+      endFrame: 52,
       expectedFrames: 42,
       actualFrames: 29,
     });
   });
 });
 
-/** Fake locks that never block a unit test. */
-const fakeLocks: Locks = {
-  acquireHeavy: () => Promise.resolve({ path: 'heavy.lock', release: () => Promise.resolve() }),
-  acquireGpu: () => Promise.resolve({ path: 'gpu.lock', release: () => Promise.resolve() }),
-  acquireRunLock: () => Promise.resolve({ path: 'run.lock', release: () => Promise.resolve() }),
-};
-
-/**
- * Encodes one short synthetic clip with ffmpeg.
- *
- * @param path - Destination file.
- * @param frames - Exact frame count.
- * @param color - lavfi colour name.
- */
-function makeClip(path: string, frames: number, color = 'black'): void {
-  const result = spawnSync(
-    'ffmpeg',
-    [
-      '-y',
-      '-v',
-      'error',
-      '-f',
-      'lavfi',
-      '-i',
-      `color=${color}:size=96x64:rate=30`,
-      '-frames:v',
-      String(frames),
-      '-c:v',
-      'libx264',
-      '-pix_fmt',
-      'yuv420p',
-      path,
-    ],
-    { encoding: 'utf8' },
-  );
-  if (result.status !== 0) {
-    throw new Error(`ffmpeg could not make the fixture: ${result.stderr}`);
-  }
-}
-
-describe('matteNode.execute', () => {
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-matte-node-'));
-  const takePath = join(root, 'take.mp4');
-  const shortAlpha = join(root, 'short-alpha.mp4');
-  const fiveFrameAlpha = join(root, 'alpha-5.mp4');
-  const finishedAlpha = join(root, 'alpha-finished.mp4');
-  const invalidAlpha = join(root, 'alpha-invalid.mp4');
-
-  beforeAll(() => {
-    makeClip(takePath, 5, 'white');
-    makeClip(fiveFrameAlpha, 5, 'black');
-    makeClip(finishedAlpha, 5, 'red');
-    makeClip(shortAlpha, 4, 'black');
-    writeFileSync(invalidAlpha, 'not a media file', 'utf8');
+describe('matte node kind', () => {
+  it('declares the planned matte resources and a matte output port', () => {
+    expect(matteNode.kind).toBe('matte');
+    expect(matteNode.inputs).toEqual({ video: 'video' });
+    expect(matteNode.outputs).toEqual({ matte: 'matte' });
+    expect(matteNode.resources).toEqual({
+      heavy: true,
+      memoryMb: MATTE_MEMORY_MB,
+      // The Python tool decodes the source itself (constitution C9):
+      // the node holds the one 4K decoder slot while it runs.
+      decoders4k: 1,
+    });
+    expect(matteNode.deterministic).toBe(true);
   });
 
-  afterAll(() => {
-    rmSync(root, { recursive: true, force: true });
+  it('leaves the GPU lock to mattehq so the executor never takes the same flock', () => {
+    // The mattehq tool takes the shared GPU flock itself on cuda runs;
+    // an executor GPU lock on the same non-reentrant flock would wait
+    // on itself until the timeout.
+    expect(createMatteNode().resources).not.toHaveProperty('gpu');
   });
 
-  it('leaves the GPU lock to mattehq and reserves one decoder under the heavy lock', () => {
-    const { resources } = createMatteNode();
-    expect(resources).toMatchObject({ heavy: true, decoders4k: 1 });
-    expect(resources).not.toHaveProperty('gpu');
-  });
+  it('mattes only the param range: bridge start and duration come from frames at the rate', async () => {
+    const { runner, calls } = alphaRunner(60);
+    const node = createMatteNode(runner);
+    const { context } = fakeContext(validParams(), { video: fakeInputAsset() });
+    const result = await node.execute(context);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.tool).toBe('mattehq');
+    expect(calls[0]?.operation).toBe('matte');
+    expect(calls[0]?.params).toEqual({
+      device: 'auto',
+      allowCpuFallback: true,
+      startSeconds: 85 / 30,
+      durationSeconds: 2,
+    });
+    expect(result.matte.type).toBe('matte');
+    expect(result.matte.bytes).toBe(statSync(result.matte.path).size);
+    expect(result.matte.bytes).toBeGreaterThan(0);
+    expect(existsSync(result.matte.path)).toBe(true);
+    // No edge work: the tool's alpha is stamped in place.
+    expect(result.matte.path).toBe(join(tempDirectory, 'tmp', 'out', 'alpha.mp4'));
+  }, 60_000);
 
-  /**
-   * Builds a node context with the take input wired.
-   *
-   * @param params - Parsed matte params.
-   * @param frameDirectory - Fresh tmp folder for this run.
-   * @returns The node context.
-   */
-  function context(params: MatteParams, frameDirectory: string): NodeContext<MatteParams> {
-    const input: Asset = {
-      key: 'take-key',
-      type: 'video',
-      path: takePath,
-      sha256: 'a'.repeat(64),
-      bytes: 1,
-      producedBy: { node: 'ingest', kind: 'ingest', kindVersion: '1', inputs: [] },
-    };
-    return {
-      params,
-      inputs: { video: input },
-      tmpDir: frameDirectory,
-      outDir: join(frameDirectory, 'out'),
-      rate: { num: 30, den: 1 },
-      log: {
-        debug: () => undefined,
-        info: () => undefined,
-        warn: () => undefined,
-        error: () => undefined,
-      },
-      signal: new AbortController().signal,
-      findings: { add: () => undefined },
-      locks: fakeLocks,
-    };
-  }
+  it('converts NTSC frames without drifting to a rounded fps', async () => {
+    const { runner, calls } = alphaRunner(30, '30000/1001');
+    const node = createMatteNode(runner);
+    const params = MatteParamsSchema.parse({
+      rate: { num: 30000, den: 1001 },
+      sourceId: 'take-a',
+      startFrame: 30000,
+      endFrame: 30030,
+    });
+    const { context } = fakeContext(params, {
+      video: fakeInputAsset('30000/1001', 60),
+    });
+    await node.execute(context);
+    // Frame 30000 at 30000/1001 fps is exactly 1001 seconds (not the
+    // 1000 s a rounded 30 fps would give); 30 frames are 1.001 s.
+    expect(calls[0]?.params).toMatchObject({ startSeconds: 1001, durationSeconds: 1001 / 1000 });
+  }, 60_000);
 
-  /**
-   * Builds a media runner that copies a distinct fixture to the final
-   * argument of every ffmpeg call: the retimed source for `retimed.mp4`
-   * and the finished source for every other output. Distinct files keep
-   * a deleted retime or finish pass from passing the test, because the
-   * stamped alpha then has different bytes.
-   *
-   * @param finalAlphaSource - Fixture copied in place of the finished alpha.
-   * @param retimedSource - Fixture copied in place of the retimed clip; defaults to the final one.
-   * @returns The fake media runner and the argument lists it saw.
-   */
-  function fakeMedia(
-    finalAlphaSource: string,
-    retimedSource: string = finalAlphaSource,
-  ): {
-    calls: string[][];
-    mediaRun: typeof import('@cutroom/media').run;
-  } {
-    const calls: string[][] = [];
-    const mediaRun = ((_cmd: string, args: readonly string[]) => {
-      calls.push([...args]);
-      const output = args[args.length - 1];
-      if (output !== undefined) {
-        copyFileSync(output.endsWith('retimed.mp4') ? retimedSource : finalAlphaSource, output);
-      }
-      return Promise.resolve({
-        exitCode: 0,
-        signal: null,
-        stdout: '',
-        stdoutTruncated: false,
-        stderrTail: [],
-        argv: [],
-      });
-    }) as unknown as typeof import('@cutroom/media').run;
-    return { calls, mediaRun };
-  }
-
-  it('produces an all-black alpha and never calls the bridge when the matte is disabled', async () => {
-    const directory = mkdtempSync(join(root, 'disabled-'));
-    mkdirSync(join(directory, 'out'), { recursive: true });
-    let runnerCalls = 0;
-    const runner = (): Promise<BridgeResponse> => {
-      runnerCalls += 1;
-      return Promise.reject(new Error('the disabled matte must not start the bridge'));
-    };
-    const { calls, mediaRun } = fakeMedia(fiveFrameAlpha);
+  it('erodes and feathers the raw alpha before stamping it', async () => {
+    const { runner, calls: bridgeCalls } = alphaRunner(60);
+    const finishedAlpha = syntheticClip(join(tempDirectory, 'finished.mp4'), '30', 60, 'red');
+    const { calls, mediaRun } = fakeMedia(finishedAlpha);
     const node = createMatteNode(runner, mediaRun);
-    const result = await node.execute(
-      context(MatteParamsSchema.parse({ enabled: false }), directory),
-    );
-    expect(runnerCalls).toBe(0);
-    expect(calls[0]).toContain('color=black:s=96x64:r=30/1');
-    expect(result.alpha.type).toBe('matte');
-    expect(result.alpha.bytes).toBeGreaterThan(0);
-  });
-
-  it('retimes, mattes, erodes and feathers before stamping the alpha', async () => {
-    const directory = mkdtempSync(join(root, 'enabled-'));
-    mkdirSync(join(directory, 'out'), { recursive: true });
-    const { calls, mediaRun } = fakeMedia(finishedAlpha, takePath);
-    const seen: string[][] = [];
-    const runner = (options: {
-      outDir: string;
-      inputs: Record<string, string>;
-    }): Promise<BridgeResponse> => {
-      const retimedPath = options.inputs.video ?? '';
-      seen.push([retimedPath, options.outDir]);
-      expect(calls).toHaveLength(1);
-      expect(retimedPath).toBe(join(directory, 'retimed.mp4'));
-      expect(readFileSync(retimedPath)).toEqual(readFileSync(takePath));
-      mkdirSync(options.outDir, { recursive: true });
-      copyFileSync(fiveFrameAlpha, join(options.outDir, 'alpha.mp4'));
-      return Promise.resolve({
-        protocol: 1,
-        ok: true,
-        outputs: { alpha: join(options.outDir, 'alpha.mp4') },
-        findings: [],
-        tool_version: '0.1.0',
-      });
-    };
-    const node = createMatteNode(runner, mediaRun);
-    const contextValue = context(
-      MatteParamsSchema.parse({ erodePx: 2, featherPx: 1.5 }),
-      directory,
-    );
-    const result = await node.execute(contextValue);
-    expect(seen).toHaveLength(1);
-    expect(seen[0]?.[0]?.endsWith('retimed.mp4')).toBe(true);
-    expect(seen[0]?.[1]).toContain('bridge-out');
-    expect(calls).toHaveLength(2);
-    const retime = calls[0] ?? [];
-    const finish = calls[1] ?? [];
-    expect(retime).toContain('setpts=N/(30*TB)');
-    expect(retime[retime.indexOf('-frames:v') + 1]).toBe('5');
-    expect(retime.at(-1)).toBe(join(directory, 'retimed.mp4'));
+    const { context } = fakeContext(validParams({ erodePx: 2, featherPx: 1.5 }), {
+      video: fakeInputAsset(),
+    });
+    const result = await node.execute(context);
+    expect(bridgeCalls).toHaveLength(1);
+    expect(calls).toHaveLength(1);
+    const finish = calls[0] ?? [];
     expect(finish[finish.indexOf('-vf') + 1]).toBe(
       'format=gray,erosion=coordinates=255,erosion=coordinates=255,gblur=sigma=1.5',
     );
-    expect(finish[finish.indexOf('-i') + 1]).toBe(join(directory, 'bridge-out', 'alpha.mp4'));
-    expect(finish.at(-1)).toBe(join(directory, 'alpha.mp4'));
-    expect(result.alpha.path).toBe(join(directory, 'alpha.mp4'));
+    expect(finish[finish.indexOf('-i') + 1]).toBe(join(tempDirectory, 'tmp', 'out', 'alpha.mp4'));
+    expect(finish.at(-1)).toBe(join(tempDirectory, 'tmp', 'matte.mp4'));
+    expect(result.matte.path).toBe(join(tempDirectory, 'tmp', 'matte.mp4'));
     // The finish pass wrote a different clip than the raw bridge alpha,
     // so a deleted finish pass cannot leave the same bytes behind.
-    expect(readFileSync(result.alpha.path).equals(readFileSync(finishedAlpha))).toBe(true);
-  });
+    expect(readFileSync(result.matte.path).equals(readFileSync(finishedAlpha))).toBe(true);
+  }, 60_000);
+
+  it('writes a black alpha of the range length and never calls the bridge when disabled', async () => {
+    let runnerCalls = 0;
+    const runner: MatteBridgeRunner = () => {
+      runnerCalls += 1;
+      return Promise.reject(new Error('the disabled matte must not start the bridge'));
+    };
+    const emptyAlpha = syntheticClip(join(tempDirectory, 'empty.mp4'), '30', 60, 'black');
+    const { calls, mediaRun } = fakeMedia(emptyAlpha);
+    const node = createMatteNode(runner, mediaRun);
+    const { context } = fakeContext(validParams({ enabled: false }), { video: fakeInputAsset() });
+    const result = await node.execute(context);
+    expect(runnerCalls).toBe(0);
+    expect(calls).toHaveLength(1);
+    const empty = calls[0] ?? [];
+    expect(empty).toContain('color=black:s=64x64:r=30/1');
+    expect(empty[empty.indexOf('-frames:v') + 1]).toBe('60');
+    expect(result.matte.type).toBe('matte');
+    expect(result.matte.bytes).toBeGreaterThan(0);
+  }, 60_000);
 
   it('refuses an engine the node does not implement before any work starts', async () => {
-    const directory = mkdtempSync(join(root, 'engine-'));
-    mkdirSync(join(directory, 'out'), { recursive: true });
     let runnerCalls = 0;
-    const runner = (): Promise<BridgeResponse> => {
+    const runner: MatteBridgeRunner = () => {
       runnerCalls += 1;
       return Promise.reject(new Error('an unsupported engine must not start the bridge'));
     };
-    const { calls, mediaRun } = fakeMedia(finishedAlpha);
+    const { calls, mediaRun } = fakeMedia(join(tempDirectory, 'unused.mp4'));
     const node = createMatteNode(runner, mediaRun);
-    let caught: unknown = null;
-    try {
-      await node.execute(context(MatteParamsSchema.parse({ engine: 'other' }), directory));
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toBeInstanceOf(CutroomError);
-    expect((caught as CutroomError).finding.code).toBe('CR-E2001');
-    expect((caught as CutroomError).finding.data).toMatchObject({
-      reason: 'unsupported-engine',
-      engine: 'other',
+    const { context } = fakeContext(validParams({ engine: 'other' }), {
+      video: fakeInputAsset(),
     });
+    const error = await matteFailure(node.execute(context));
+    expect(error.finding.code).toBe('CR-E2001');
+    expect(error.finding.data).toMatchObject({ reason: 'unsupported-engine', engine: 'other' });
     expect(runnerCalls).toBe(0);
     expect(calls).toHaveLength(0);
-  });
+  }, 60_000);
 
-  it('refuses a bridge response without an alpha output', async () => {
-    const directory = mkdtempSync(join(root, 'missing-output-'));
-    mkdirSync(join(directory, 'out'), { recursive: true });
-    const runner = (): Promise<BridgeResponse> =>
+  it('throws the tool first error finding on failure', async () => {
+    const runner: MatteBridgeRunner = () =>
       Promise.resolve({
         protocol: 1,
+        tool_version: 'test',
+        ok: false,
+        outputs: {},
+        findings: [
+          {
+            code: 'CR-E2113',
+            severity: 'error',
+            message: 'The matte ML stack is not installed.',
+            hint: 'Install the ml extra.',
+          },
+        ],
+      });
+    const node = createMatteNode(runner);
+    const { context, findings } = fakeContext(validParams(), { video: fakeInputAsset() });
+    await expect(node.execute(context)).rejects.toBeInstanceOf(CutroomError);
+    // The source probe finding (CR-I3001) forwards first; the tool's
+    // own error finding must still reach the sink among them.
+    expect(findings.map((item) => item.code)).toContain('CR-E2113');
+  }, 60_000);
+
+  it('refuses a bridge response without an alpha output', async () => {
+    const runner: MatteBridgeRunner = () =>
+      Promise.resolve({
+        protocol: 1,
+        tool_version: 'test',
         ok: true,
         outputs: {},
         findings: [],
-        tool_version: '0.1.0',
-      });
-    const { mediaRun } = fakeMedia(finishedAlpha, fiveFrameAlpha);
-    const node = createMatteNode(runner, mediaRun);
-    let caught: unknown = null;
-    try {
-      await node.execute(context(MatteParamsSchema.parse({}), directory));
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toBeInstanceOf(CutroomError);
-    expect((caught as CutroomError).finding.code).toBe('CR-E2001');
-    expect((caught as CutroomError).finding.message).toContain('no "alpha" output');
-  });
+      } satisfies BridgeResponse);
+    const node = createMatteNode(runner);
+    const { context } = fakeContext(validParams(), { video: fakeInputAsset() });
+    const error = await matteFailure(node.execute(context));
+    expect(error.finding.code).toBe('CR-E2001');
+    expect(error.finding.message).toContain('no "alpha" output');
+  }, 60_000);
 
   it('refuses an alpha output that is not readable media', async () => {
-    const directory = mkdtempSync(join(root, 'invalid-output-'));
-    mkdirSync(join(directory, 'out'), { recursive: true });
-    const runner = (options: { outDir: string }): Promise<BridgeResponse> => {
+    const runner: MatteBridgeRunner = (options) => {
       mkdirSync(options.outDir, { recursive: true });
       const alphaPath = join(options.outDir, 'alpha.mp4');
-      copyFileSync(invalidAlpha, alphaPath);
+      writeFileSync(alphaPath, 'not a media file', 'utf8');
       return Promise.resolve({
         protocol: 1,
+        tool_version: 'test',
         ok: true,
         outputs: { alpha: alphaPath },
         findings: [],
-        tool_version: '0.1.0',
       });
     };
-    const { mediaRun } = fakeMedia(invalidAlpha, fiveFrameAlpha);
-    const node = createMatteNode(runner, mediaRun);
-    let caught: unknown = null;
-    try {
-      await node.execute(context(MatteParamsSchema.parse({}), directory));
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toBeInstanceOf(CutroomError);
-    expect((caught as CutroomError).finding.code).toBe('CR-E3002');
-  });
+    const node = createMatteNode(runner);
+    const { context } = fakeContext(validParams(), { video: fakeInputAsset() });
+    const error = await matteFailure(node.execute(context));
+    expect(error.finding.code).toBe('CR-E3002');
+  }, 60_000);
 
-  it('refuses an alpha whose frame count left the take count', async () => {
-    const directory = mkdtempSync(join(root, 'short-'));
-    mkdirSync(join(directory, 'out'), { recursive: true });
-    const runner = (options: { outDir: string }): Promise<BridgeResponse> => {
-      mkdirSync(options.outDir, { recursive: true });
-      copyFileSync(shortAlpha, join(options.outDir, 'alpha.mp4'));
-      return Promise.resolve({
-        protocol: 1,
-        ok: true,
-        outputs: { alpha: join(options.outDir, 'alpha.mp4') },
-        findings: [],
-        tool_version: '0.1.0',
-      });
-    };
-    const { mediaRun } = fakeMedia(shortAlpha);
-    const node = createMatteNode(runner, mediaRun);
-    let caught: unknown = null;
-    try {
-      await node.execute(context(MatteParamsSchema.parse({}), directory));
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toBeInstanceOf(CutroomError);
-    expect((caught as CutroomError).finding.code).toBe('CR-E3501');
+  it('refuses a source video at a different rate than the planned range rate', async () => {
+    // The bridge tool seeks in seconds converted at the params rate,
+    // so a source at another rate would matte the wrong frames while
+    // still stamping an alpha clip. Refuse before the tool runs.
+    const { runner, calls } = alphaRunner(60);
+    const node = createMatteNode(runner);
+    const { context } = fakeContext(validParams(), { video: fakeInputAsset('20', 180) });
+    const error = await matteFailure(node.execute(context));
+    expect(error.finding.code).toBe('CR-E2001');
+    expect(error.finding.message).toContain('rate');
+    expect(calls).toHaveLength(0);
+  }, 60_000);
+
+  it('refuses an alpha clip whose frame count does not cover the planned range', async () => {
+    // The tool returned only 30 frames for the 60-frame range: the
+    // short alpha would matte the first half of the range and leave
+    // the rest silently wrong. Refuse instead of stamping it.
+    const { runner } = alphaRunner(30);
+    const node = createMatteNode(runner);
+    const { context } = fakeContext(validParams(), { video: fakeInputAsset() });
+    const error = await matteFailure(node.execute(context));
+    expect(error.finding.code).toBe('CR-E3501');
+    expect(error.finding.message).toContain('frames');
+    expect(error.finding.data).toMatchObject({ expectedFrames: 60, actualFrames: 30 });
+  }, 60_000);
+
+  it('refuses to run without a video input', async () => {
+    const node = createMatteNode(() => Promise.reject(new Error('runner must not be called')));
+    const { context } = fakeContext(validParams(), {});
+    await expect(node.execute(context)).rejects.toBeInstanceOf(CutroomError);
   });
 });

@@ -1,0 +1,13 @@
+{
+  "name": "@cutroom/sample-blocks",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "description": "Sample block pack extension: a pack folder with minimal blocks behind the section 19 BlockPack contract.",
+  "dependencies": {
+    "@cutroom/extension-api": "workspace:*"
+  }
+}

@@ -10,9 +10,10 @@ import { probeMedia } from '@cutroom/media';
 import { describe, expect, it } from 'vitest';
 
 import {
-  HeadTrackDocumentSchema,
+  HeadTrackParamsSchema,
   MatteHeadDocumentSchema,
   createHeadTrackNode,
+  headTrackDocumentFromMatteHead,
 } from '../src/head-track.js';
 import type { HeadTrackParams } from '../src/head-track.js';
 import { MatteParamsSchema, createMatteNode } from '../src/matte.js';
@@ -135,16 +136,23 @@ describe('matte and head track on reel 15 (@real)', () => {
           bytes: 1,
           producedBy: { node: 'studio', kind: 'studio', kindVersion: '1', inputs: [] },
         };
-        const { alpha } = await createMatteNode().execute(
+        // One planned range covering the whole take: the node mattes
+        // exactly the range and refuses an alpha of any other length.
+        const { matte } = await createMatteNode().execute(
           nodeContext<MatteParams>(
             directory,
             { video: takeAsset },
             frameRate,
-            MatteParamsSchema.parse({}),
+            MatteParamsSchema.parse({
+              rate: frameRate,
+              sourceId: 'reel15-take',
+              startFrame: 0,
+              endFrame: takeFrames,
+            }),
             signal,
           ),
         );
-        const alphaProbe = await probeMedia(alpha.path, { signal });
+        const alphaProbe = await probeMedia(matte.path, { signal });
         expect(Number(alphaProbe.durationFrames)).toBe(takeFrames);
       }),
     jobTimeoutMs + 10_000,
@@ -166,18 +174,19 @@ describe('matte and head track on reel 15 (@real)', () => {
         }
         const alphaAsset: Asset = {
           key: 'reel15-alpha',
-          type: 'matte',
+          type: 'video',
           path: studioAlphaPath,
           sha256: 'b'.repeat(64),
           bytes: 1,
           producedBy: { node: 'matte', kind: 'matte', kindVersion: '1', inputs: [] },
         };
-        const { headTrack } = await createHeadTrackNode().execute(
+        // The matte-head engine measures the alpha wired to the video port.
+        const { head } = await createHeadTrackNode().execute(
           nodeContext<HeadTrackParams>(
             directory,
-            { alpha: alphaAsset },
+            { video: alphaAsset },
             frameRate,
-            { anchor: 'head', maxJumpPx: 40, cutFrames: [] },
+            HeadTrackParamsSchema.parse({ engine: 'matte-head', maxJumpPx: 40 }),
             signal,
           ),
         );
@@ -185,9 +194,15 @@ describe('matte and head track on reel 15 (@real)', () => {
           JSON.parse(readFileSync(join(directory, 'bridge-out', 'head.json'), 'utf8')) as unknown,
         );
         expect(measured.frames.length).toBe(takeFrames);
-        const track = HeadTrackDocumentSchema.parse(
-          JSON.parse(readFileSync(headTrack.path, 'utf8')),
+        const limited = MatteHeadDocumentSchema.parse(
+          JSON.parse(readFileSync(head.path, 'utf8')) as unknown,
         );
+        expect(limited.frames.length).toBe(takeFrames);
+        const track = headTrackDocumentFromMatteHead({
+          document: limited,
+          maxJumpPx: 40,
+          cutFrames: [],
+        });
         expect(track.frames.length).toBeGreaterThan(0);
         const trackedFrameIndices = measured.frames.flatMap(([topY, centerX], index) =>
           topY === null || centerX === null ? [] : [index],

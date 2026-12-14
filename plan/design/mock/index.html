@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cutroom app: design mock (P10.00)</title>
+    <!--
+      P10.00 clickable mock. Static HTML, CSS and JS, no build step.
+      Open this file in a browser, or serve the repo root, then use
+      hash routes: #/inbox, #/station pages, #/queue and so on.
+      What is simulated here (routing, theme and language toggles,
+      frame stepping, note and approval demos, live progress) versus
+      what the real app wires to the API is listed in
+      plan/design/studio-design.md section 15.
+    -->
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main" aria-label="skip to content">Skip to content</a>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <a class="brand" href="#/inbox">
+          <span class="brand-mark" aria-hidden="true">C</span>
+          <span class="brand-text">Cutroom</span>
+        </a>
+        <nav aria-label="Primary">
+          <ul class="nav-list">
+            <li><a class="nav-link" href="#/inbox"><span class="nav-glyph" aria-hidden="true" dir="ltr">In</span><span class="nav-label" data-i18n="nav-inbox">Inbox</span><span class="nav-badge numeric">4</span></a></li>
+            <li><a class="nav-link" href="#/projects"><span class="nav-glyph" aria-hidden="true" dir="ltr">Pr</span><span class="nav-label" data-i18n="nav-projects">Projects</span></a></li>
+            <li><a class="nav-link" href="#/queue"><span class="nav-glyph" aria-hidden="true" dir="ltr">Qu</span><span class="nav-label" data-i18n="nav-queue">Queue</span></a></li>
+            <li><a class="nav-link" href="#/creators"><span class="nav-glyph" aria-hidden="true" dir="ltr">Cr</span><span class="nav-label" data-i18n="nav-creators">Creators</span></a></li>
+            <li><a class="nav-link" href="#/formats"><span class="nav-glyph" aria-hidden="true" dir="ltr">Fo</span><span class="nav-label" data-i18n="nav-formats">Formats</span></a></li>
+            <li><a class="nav-link" href="#/dashboard"><span class="nav-glyph" aria-hidden="true" dir="ltr">Da</span><span class="nav-label" data-i18n="nav-dashboard">Dashboard</span></a></li>
+            <li><a class="nav-link" href="#/proposals"><span class="nav-glyph" aria-hidden="true" dir="ltr">Pp</span><span class="nav-label" data-i18n="nav-proposals">Proposals</span></a></li>
+            <li><a class="nav-link" href="#/issues"><span class="nav-glyph" aria-hidden="true" dir="ltr">Is</span><span class="nav-label" data-i18n="nav-issues">Issues</span></a></li>
+          </ul>
+        </nav>
+        <div class="sidebar-foot">
+          <span class="sidebar-user">Demo operator (owner)</span>
+          <a class="btn btn-quiet btn-small" href="#/sign-in"><span class="nav-glyph" aria-hidden="true" dir="ltr">Si</span><span class="nav-label" data-i18n="nav-sign-in">Sign in page</span></a>
+        </div>
+      </aside>
+
+      <div class="main-column">
+        <header class="topbar">
+          <form class="command-box" id="command-form">
+            <label class="visually-hidden" for="command-box" data-i18n="command-label">Command box</label>
+            <input id="command-box" type="text" autocomplete="off" data-i18n-placeholder="command-placeholder" placeholder="Ask for a change on this page, in English or Persian" />
+            <kbd aria-hidden="true" dir="ltr">Ctrl K</kbd>
+          </form>
+          <div class="shell-tools">
+            <span class="conn" id="conn-state"><span class="conn-dot" aria-hidden="true"></span><span data-i18n="conn-live">Live</span></span>
+            <button class="btn btn-quiet btn-small" type="button" id="theme-toggle" data-i18n="theme-dark">Dark</button>
+            <button class="btn btn-quiet btn-small" type="button" id="lang-toggle" dir="ltr">FA</button>
+          </div>
+        </header>
+
+        <main class="content" id="main" tabindex="-1">
+          <!-- Sign in (P10.01) -->
+          <section class="page" data-page="sign-in" aria-labelledby="sign-in-heading">
+            <div class="card" style="max-inline-size: 26rem; margin-inline: auto">
+              <h1 id="sign-in-heading" tabindex="-1" data-i18n="sign-in-title">Sign in</h1>
+              <p data-i18n="sign-in-subtitle">One account for every project on this instance.</p>
+              <form class="stack" id="sign-in-form">
+                <div class="field">
+                  <label for="sign-in-email" data-i18n="email-label">Email</label>
+                  <input class="input" id="sign-in-email" type="email" dir="ltr" autocomplete="username" />
+                </div>
+                <div class="field">
+                  <label for="sign-in-password" data-i18n="password-label">Password</label>
+                  <input class="input" id="sign-in-password" type="password" dir="ltr" autocomplete="current-password" aria-invalid="true" aria-describedby="sign-in-error" />
+                  <p class="error-text" id="sign-in-error" data-i18n="sign-in-error">Sign in failed. Check the email and password, then try again.</p>
+                </div>
+                <button class="btn btn-primary" type="submit" data-i18n="sign-in-btn">Sign in</button>
+                <p class="hint" data-i18n="sign-in-hint">The first account on an instance is owner everywhere.</p>
+              </form>
+            </div>
+          </section>
+
+          <!-- Inbox (P10.02, factory section 4a ordering) -->
+          <section class="page" data-page="inbox" aria-labelledby="inbox-heading">
+            <div class="page-head">
+              <div>
+                <h1 id="inbox-heading" tabindex="-1" data-i18n="inbox-title">Inbox</h1>
+                <p class="subtitle" data-i18n="inbox-subtitle">Stations waiting for you, by priority, deadline, then waiting time.</p>
+              </div>
+              <div class="actions">
+                <a class="btn btn-primary" href="#/upload" data-i18n="new-edit">New edit</a>
+              </div>
+            </div>
+            <div class="card">
+              <ul class="row-list">
+                <li class="row-item">
+                  <span class="chip chip-danger" data-i18n="priority-urgent">Urgent</span>
+                  <div class="row-main"><p class="row-title">Map series, episode 4</p><p class="row-meta">Project North · Captions station · round 2</p></div>
+                  <span class="numeric" dir="ltr">~4 min</span><span class="chip chip-warning" data-i18n="waiting">waiting</span>
+                  <a class="btn btn-quiet btn-small" href="#/captions" data-i18n="open">Open</a>
+                </li>
+                <li class="row-item">
+                  <span class="chip chip-warning" data-i18n="priority-high">High</span>
+                  <div class="row-main"><p class="row-title">Story 12, market morning</p><p class="row-meta">Project Stories · Rough cut station</p></div>
+                  <span class="numeric" dir="ltr">~6 min</span><span class="chip chip-info" data-i18n="ready">ready</span>
+                  <a class="btn btn-quiet btn-small" href="#/rough-cut" data-i18n="open">Open</a>
+                </li>
+                <li class="row-item">
+                  <span class="chip" data-i18n="priority-normal">Normal</span>
+                  <div class="row-main"><p class="row-title">Reel 21, studio tour</p><p class="row-meta">Project North · Takes station</p></div>
+                  <span class="numeric" dir="ltr">~3 min</span><span class="chip chip-warning" data-i18n="waiting">waiting</span>
+                  <a class="btn btn-quiet btn-small" href="#/takes" data-i18n="open">Open</a>
+                </li>
+                <li class="row-item">
+                  <span class="chip" data-i18n="priority-low">Low</span>
+                  <div class="row-main"><p class="row-title">YouTube chapter cut, part 2</p><p class="row-meta">Project Long form · Final station</p></div>
+                  <span class="numeric" dir="ltr">~8 min</span><span class="chip chip-info" data-i18n="ready">ready</span>
+                  <a class="btn btn-quiet btn-small" href="#/final" data-i18n="open">Open</a>
+                </li>
+              </ul>
+            </div>
+          </section>
+
+          <!-- Projects (P10.02) -->
+          <section class="page" data-page="projects" aria-labelledby="projects-heading">
+            <div class="page-head">
+              <div><h1 id="projects-heading" tabindex="-1" data-i18n="projects-title">Projects</h1><p class="subtitle" data-i18n="projects-subtitle">Every edit belongs to one project, with an owner, members and a priority.</p></div>
+              <div class="actions"><button class="btn btn-primary" type="button" data-i18n="new-project">New project</button></div>
+            </div>
+            <div class="card"><ul class="row-list">
+              <li class="row-item"><span class="chip chip-danger" data-i18n="priority-urgent">Urgent</span><div class="row-main"><p class="row-title">Project North</p><p class="row-meta">12 edits · deadline <span dir="ltr">2026-12-20</span></p></div><a class="btn btn-quiet btn-small" href="#/project" data-i18n="open">Open</a></li>
+              <li class="row-item"><span class="chip" data-i18n="priority-normal">Normal</span><div class="row-main"><p class="row-title">Project Stories</p><p class="row-meta">5 edits · no deadline</p></div><a class="btn btn-quiet btn-small" href="#/project" data-i18n="open">Open</a></li>
+              <li class="row-item"><span class="chip" data-i18n="priority-low">Low</span><div class="row-main"><p class="row-title">Project Long form</p><p class="row-meta">3 edits · archive candidate</p></div><a class="btn btn-quiet btn-small" href="#/project" data-i18n="open">Open</a></li>
+            </ul></div>
+          </section>
+
+          <!-- Project detail (P10.02) -->
+          <section class="page" data-page="project" aria-labelledby="project-heading">
+            <div class="page-head">
+              <div><h1 id="project-heading" tabindex="-1">Project North</h1><p class="subtitle" data-i18n="project-subtitle">Members, roles, edits and the daily slot limit. Only the owner edits these.</p></div>
+              <div class="actions"><a class="btn btn-primary" href="#/upload" data-i18n="new-edit">New edit</a></div>
+            </div>
+            <div class="grid-2">
+              <div class="card"><h2 data-i18n="members-title">Members</h2><ul class="row-list">
+                <li class="row-item"><div class="row-main"><p class="row-title">Demo operator</p><p class="row-meta" data-i18n="role-owner">owner</p></div></li>
+                <li class="row-item"><div class="row-main"><p class="row-title">Demo approver</p><p class="row-meta" data-i18n="role-approver">approver</p></div></li>
+                <li class="row-item"><div class="row-main"><p class="row-title">Demo operator two</p><p class="row-meta" data-i18n="role-operator">operator</p></div></li>
+                <li class="row-item"><div class="row-main"><p class="row-title">Demo viewer</p><p class="row-meta" data-i18n="role-viewer">viewer</p></div></li>
+              </ul></div>
+              <div class="card"><h2 data-i18n="edits-title">Edits</h2><ul class="row-list">
+                <li class="row-item"><div class="row-main"><p class="row-title">Map series, episode 4</p><p class="row-meta">Captions station</p></div><a class="btn btn-quiet btn-small" href="#/edit" data-i18n="open">Open</a></li>
+                <li class="row-item"><div class="row-main"><p class="row-title">Reel 21, studio tour</p><p class="row-meta">Takes station</p></div><a class="btn btn-quiet btn-small" href="#/edit" data-i18n="open">Open</a></li>
+              </ul></div>
+            </div>
+          </section>
+
+          <!-- Edit page (P10.02): station strip, queue, ETA -->
+          <section class="page" data-page="edit" aria-labelledby="edit-heading">
+            <div class="page-head">
+              <div><h1 id="edit-heading" tabindex="-1">Map series, episode 4</h1><p class="subtitle"><span data-i18n="edit-subtitle">Reel format · Project North · deadline</span> <span dir="ltr">2026-12-20</span></p></div>
+              <div class="actions"><a class="btn btn-quiet" href="#/upload" data-i18n="upload-more">Add media</a></div>
+            </div>
+            <ol class="station-strip">
+              <li><a class="station-step is-approved" href="#/script"><span class="numeric" dir="ltr">1</span> <span data-i18n="script-title">Script</span></a></li>
+              <li><a class="station-step is-approved" href="#/takes"><span class="numeric" dir="ltr">2</span> <span data-i18n="takes-title">Takes</span></a></li>
+              <li><a class="station-step is-approved" href="#/rough-cut"><span class="numeric" dir="ltr">3</span> <span data-i18n="rough-title">Rough cut</span></a></li>
+              <li><a class="station-step is-approved" href="#/look"><span class="numeric" dir="ltr">4</span> <span data-i18n="look-title">Look</span></a></li>
+              <li><a class="station-step is-current" href="#/captions"><span class="numeric" dir="ltr">5</span> <span data-i18n="captions-title">Captions</span></a></li>
+              <li><a class="station-step" href="#/graphics-sound"><span class="numeric" dir="ltr">6</span> <span data-i18n="graphics-title">Graphics and sound</span></a></li>
+              <li><a class="station-step" href="#/final"><span class="numeric" dir="ltr">7</span> <span data-i18n="final-title">Final</span></a></li>
+            </ol>
+            <div class="grid-2">
+              <div class="card"><h2 data-i18n="line-progress-title">Line progress</h2>
+                <div class="progress is-done" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="62" aria-label="Line progress" data-i18n-aria="line-progress-title" style="--fill: 0.62"><span class="progress-track"><span class="progress-fill" style="display:block"></span></span><span class="progress-label numeric" dir="ltr">5 of 7 stations</span></div>
+                <p data-i18n="edit-note">Stations 1 to 4 approved. Captions is waiting for approval.</p>
+              </div>
+              <div class="card"><h2 data-i18n="queue-position-title">Queue position</h2>
+                <p><span data-i18n="queue-position-label">Graphics and sound draft</span>: <strong class="numeric" dir="ltr">2</strong> <span data-i18n="jobs-ahead">jobs ahead</span> · <span data-i18n="eta-label">ETA</span> <strong class="numeric" dir="ltr">6 min</strong></p>
+                <a class="btn btn-quiet btn-small" href="#/queue" data-i18n="open-queue">Open queue</a>
+              </div>
+            </div>
+          </section>
+
+          <!-- Upload and new edit (P10.02) -->
+          <section class="page" data-page="upload" aria-labelledby="upload-heading">
+            <div class="page-head"><div><h1 id="upload-heading" tabindex="-1" data-i18n="upload-title">New edit and upload</h1><p class="subtitle" data-i18n="upload-subtitle">Resumable upload from phone or desktop. The server checks disk space before intake starts.</p></div></div>
+            <div class="stack">
+              <div class="dropzone"><p data-i18n="dropzone">Drop footage here, or choose files</p><button class="btn btn-quiet" type="button" data-i18n="choose-files">Choose files</button></div>
+              <div class="card"><ul class="row-list">
+                <li class="row-item"><div class="row-main"><p class="row-title" dir="ltr">IMG_4021.mp4</p><p class="row-meta"><span data-i18n="upload-resume">resume state: paused at 62 percent, will continue</span></p>
+                  <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="62" data-i18n-aria="upload-progress" style="--fill: 0.62"><span class="progress-track"><span class="progress-fill" style="display:block"></span></span><span class="progress-label numeric" dir="ltr">62%</span></div></div>
+                  <button class="btn btn-quiet btn-small" type="button" data-i18n="resume">Resume</button></li>
+                <li class="row-item"><div class="row-main"><p class="row-title" dir="ltr">IMG_4022.mp4</p><p class="row-meta" data-i18n="upload-speed">uploading at 18 MB per second</p>
+                  <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="31" data-i18n-aria="upload-progress" style="--fill: 0.31"><span class="progress-track"><span class="progress-fill" style="display:block"></span></span><span class="progress-label numeric" dir="ltr">31%</span></div></div>
+                  <button class="btn btn-quiet btn-small" type="button" data-i18n="pause">Pause</button></li>
+              </ul></div>
+              <form class="card stack" id="new-edit-form">
+                <div class="field"><label for="new-edit-title" data-i18n="title-label">Edit title</label><input class="input" id="new-edit-title" type="text" /></div>
+                <div class="field"><label for="new-edit-format" data-i18n="format-label">Format</label><select class="select" id="new-edit-format"><option>Reel</option><option>Story</option><option>YouTube</option></select><p class="hint" data-i18n="format-hint">The format decides the station line for this edit.</p></div>
+                <button class="btn btn-primary" type="submit" data-i18n="create-edit">Create edit</button>
+              </form>
+            </div>
+          </section>
+
+          <!-- Station: Script (P10.05) -->
+          <section class="page" data-page="script" aria-labelledby="script-heading">
+            <ol class="station-strip"><li><a class="station-step is-current" href="#/script"><span class="numeric" dir="ltr">1</span> <span data-i18n="script-title">Script</span></a></li><li><a class="station-step" href="#/takes"><span class="numeric" dir="ltr">2</span> <span data-i18n="takes-title">Takes</span></a></li><li><a class="station-step" href="#/rough-cut"><span class="numeric" dir="ltr">3</span> <span data-i18n="rough-title">Rough cut</span></a></li><li><a class="station-step" href="#/look"><span class="numeric" dir="ltr">4</span> <span data-i18n="look-title">Look</span></a></li><li><a class="station-step" href="#/captions"><span class="numeric" dir="ltr">5</span> <span data-i18n="captions-title">Captions</span></a></li><li><a class="station-step" href="#/graphics-sound"><span class="numeric" dir="ltr">6</span> <span data-i18n="graphics-title">Graphics and sound</span></a></li><li><a class="station-step" href="#/final"><span class="numeric" dir="ltr">7</span> <span data-i18n="final-title">Final</span></a></li></ol>
+            <div class="page-head"><div><h1 id="script-heading" tabindex="-1" data-i18n="script-title">Script</h1><p class="subtitle"><span class="chip chip-info" data-i18n="state-awaiting">awaiting approval</span> <span data-i18n="round-label">round</span> <span class="numeric">1</span></p></div></div>
+            <div class="station-layout">
+              <div class="stack">
+                <div class="card"><h2 data-i18n="script-lines-title">Lines</h2>
+                  <div class="script-line"><span class="num">1</span><span>Open on the map, then name the three places.</span></div>
+                  <div class="script-line"><span class="num">2</span><span lang="fa" dir="rtl" style="text-align: start">نسخه‌ی کوتاه را برای هر بخش بخوانید.</span></div>
+                  <div class="script-line"><span class="num">3</span><span>Close with the one sentence to remember.</span></div>
+                </div>
+                <div class="card"><h2 data-i18n="read-sheet-title">Read sheet</h2><p class="read-sheet-line">Open on the map, then name the three places.</p><p class="hint" data-i18n="read-sheet-hint">One line per screen. Space or swipe advances. Works offline once loaded.</p></div>
+                <div class="card"><h2 data-i18n="transcript-title">Transcript against script</h2>
+                  <p>Open on the <del class="mismatch">map</del> <ins class="match">chart</ins>, then name the three places.</p>
+                  <p class="hint" data-i18n="transcript-hint">Mismatched words are marked. Fix them here or ask for changes.</p>
+                </div>
+              </div>
+              <div class="rail">
+                <div class="card"><h2 data-i18n="notes-title">Notes</h2><p class="hint" data-i18n="no-notes">No notes yet.</p></div>
+                <div class="card stack">
+                  <button class="btn btn-primary js-approve" type="button" data-i18n="approve">Approve</button>
+                  <button class="btn btn-quiet" type="button" data-i18n="request-changes">Request changes</button>
+                  <a class="btn btn-ghost" href="#/takes" data-i18n="next-station">Next station</a>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Station: Takes (P10.06) -->
+          <section class="page" data-page="takes" aria-labelledby="takes-heading">
+            <ol class="station-strip"><li><a class="station-step is-approved" href="#/script"><span class="numeric" dir="ltr">1</span> <span data-i18n="script-title">Script</span></a></li><li><a class="station-step is-current" href="#/takes"><span class="numeric" dir="ltr">2</span> <span data-i18n="takes-title">Takes</span></a></li><li><a class="station-step" href="#/rough-cut"><span class="numeric" dir="ltr">3</span> <span data-i18n="rough-title">Rough cut</span></a></li><li><a class="station-step" href="#/look"><span class="numeric" dir="ltr">4</span> <span data-i18n="look-title">Look</span></a></li><li><a class="station-step" href="#/captions"><span class="numeric" dir="ltr">5</span> <span data-i18n="captions-title">Captions</span></a></li><li><a class="station-step" href="#/graphics-sound"><span class="numeric" dir="ltr">6</span> <span data-i18n="graphics-title">Graphics and sound</span></a></li><li><a class="station-step" href="#/final"><span class="numeric" dir="ltr">7</span> <span data-i18n="final-title">Final</span></a></li></ol>
+            <div class="page-head"><div><h1 id="takes-heading" tabindex="-1" data-i18n="takes-title">Takes</h1><p class="subtitle"><span data-i18n="takes-subtitle">The agent pick is marked with its reason. Click another take to change it directly.</span></p></div></div>
+            <div class="station-layout">
+              <div class="stack">
+                <div class="card"><h2>Line 1</h2><div class="take-grid">
+                  <button class="take-card is-picked js-take" type="button" aria-pressed="true"><span class="take-thumb">Take 1</span><strong>Agent pick</strong><br /><span>Script match, calm delivery.</span></button>
+                  <button class="take-card js-take" type="button" aria-pressed="false"><span class="take-thumb">Take 2</span><strong>Take 2</strong><br /><span>More energy, small pause late.</span></button>
+                  <button class="take-card js-take" type="button" aria-pressed="false"><span class="take-thumb">Take 3</span><strong>Take 3</strong><br /><span>Picture moves at the end.</span></button>
+                </div></div>
+                <div class="card"><h2>Line 2</h2><div class="take-grid">
+                  <button class="take-card js-take" type="button" aria-pressed="false"><span class="take-thumb">Take 1</span><strong>Take 1</strong><br /><span>One word differs from script.</span></button>
+                  <button class="take-card is-picked js-take" type="button" aria-pressed="true"><span class="take-thumb">Take 2</span><strong>Agent pick</strong><br /><span>Best delivery of the line.</span></button>
+                </div></div>
+              </div>
+              <div class="rail">
+                <div class="card"><h2 data-i18n="notes-title">Notes</h2><div class="note"><p class="meta">Line 1 · <span data-i18n="topic-other">other</span></p><p>Take 2 has more energy here.</p></div></div>
+                <div class="card stack"><button class="btn btn-primary js-approve" type="button" data-i18n="approve">Approve</button><button class="btn btn-quiet" type="button" data-i18n="request-changes">Request changes</button><a class="btn btn-ghost" href="#/rough-cut" data-i18n="next-station">Next station</a></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Station: Rough cut (P10.08a, player and timeline P10.04) -->
+          <section class="page" data-page="rough-cut" aria-labelledby="rough-heading">
+            <ol class="station-strip"><li><a class="station-step is-approved" href="#/script"><span class="numeric" dir="ltr">1</span> <span data-i18n="script-title">Script</span></a></li><li><a class="station-step is-approved" href="#/takes"><span class="numeric" dir="ltr">2</span> <span data-i18n="takes-title">Takes</span></a></li><li><a class="station-step is-current" href="#/rough-cut"><span class="numeric" dir="ltr">3</span> <span data-i18n="rough-title">Rough cut</span></a></li><li><a class="station-step" href="#/look"><span class="numeric" dir="ltr">4</span> <span data-i18n="look-title">Look</span></a></li><li><a class="station-step" href="#/captions"><span class="numeric" dir="ltr">5</span> <span data-i18n="captions-title">Captions</span></a></li><li><a class="station-step" href="#/graphics-sound"><span class="numeric" dir="ltr">6</span> <span data-i18n="graphics-title">Graphics and sound</span></a></li><li><a class="station-step" href="#/final"><span class="numeric" dir="ltr">7</span> <span data-i18n="final-title">Final</span></a></li></ol>
+            <div class="page-head"><div><h1 id="rough-heading" tabindex="-1" data-i18n="rough-title">Rough cut</h1><p class="subtitle"><span class="chip chip-info" data-i18n="state-awaiting">awaiting approval</span> <span data-i18n="round-label">round</span> <span class="numeric">2</span> · <span data-i18n="presence">Demo approver is reviewing</span></p></div>
+            <div class="actions"><button class="btn btn-quiet btn-small" type="button" data-i18n="release-hold">Release hold</button></div></div>
+            <div class="station-layout">
+              <div class="stack">
+                <div class="player" data-player>
+                  <div class="player-screen">Proxy draft, 720p</div>
+                  <div class="player-bar">
+                    <button class="btn btn-small js-play" type="button" data-i18n="play">Play</button>
+                    <button class="btn btn-small js-step" type="button" data-frame-delta="-1" data-i18n="step-back">Back 1 frame</button>
+                    <button class="btn btn-small js-step" type="button" data-frame-delta="1" data-i18n="step-forward">Forward 1 frame</button>
+                    <span class="frame-readout numeric js-frame-readout" dir="ltr">Frame 120 / 900</span>
+                  </div>
+                </div>
+                <div class="timeline" dir="ltr" data-timeline>
+                  <div class="timeline-lane"><span class="seg" style="inset-inline-start: 2%; inline-size: 30%"></span><span class="seg is-changed" style="inset-inline-start: 34%; inline-size: 18%"></span><span class="seg" style="inset-inline-start: 54%; inline-size: 44%"></span><span class="mark is-changed" style="inset-inline-start: 40%" title="Changed range"></span></div>
+                  <p class="timeline-range"><span data-i18n="selected-range">Selected range</span>: <span class="numeric js-range-readout">frames 96 to 192</span> · <span dir="ltr">4.0 to 8.0 s</span></p>
+                </div>
+                <div class="card"><h2 data-i18n="cuts-title">Cuts</h2><ul class="row-list">
+                  <li class="row-item"><div class="row-main"><p class="row-title">Cut at frame 96</p><p class="row-meta" data-i18n="cut-tighten">Segment 2 drags. Tighten it.</p></div><button class="btn btn-quiet btn-small js-step" type="button" data-frame-delta="-1" data-i18n="nudge-back">Nudge back 1 frame</button><button class="btn btn-quiet btn-small js-step" type="button" data-frame-delta="1" data-i18n="nudge-forward">Nudge forward 1 frame</button></li>
+                </ul></div>
+              </div>
+              <div class="rail">
+                <div class="card"><h2 data-i18n="progress-title">Draft progress</h2>
+                  <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="70" data-i18n-aria="layer-base" style="--fill: 0.7"><span class="progress-track"><span class="progress-fill" style="display:block"></span></span><span class="progress-label"><span data-i18n="layer-base">Base</span> <span class="numeric" dir="ltr">630/900</span></span></div>
+                  <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40" data-i18n-aria="layer-matte" style="--fill: 0.4"><span class="progress-track"><span class="progress-fill" style="display:block"></span></span><span class="progress-label"><span data-i18n="layer-matte">Matte ranges</span> <span class="numeric" dir="ltr">36/90</span></span></div>
+                </div>
+                <div class="card notes-panel"><h2 data-i18n="notes-title">Notes</h2>
+                  <div class="note"><p class="meta"><span class="numeric" dir="ltr">frames 96 to 192</span> · <span data-i18n="topic-cut">cut</span></p><p>4 to 8 s drags, tighten it.</p></div>
+                  <form class="js-note-form"><div class="field"><label for="rough-note" data-i18n="note-add-label">New note on the selected range</label><input class="input js-note-input" id="rough-note" type="text" /></div><button class="btn btn-quiet btn-small" type="submit" data-i18n="note-add-btn" style="margin-block-start: var(--space-2)">Add note</button></form>
+                </div>
+                <div class="card"><h2 data-i18n="findings-title">Findings and judge</h2><ul class="finding-list"><li><a href="#/rough-cut"><span class="numeric" dir="ltr">CR-E0000</span> · <span data-i18n="finding-range">changed range needs review</span></a></li></ul></div>
+                <div class="card stack"><button class="btn btn-primary js-approve" type="button" data-i18n="approve">Approve</button><button class="btn btn-quiet" type="button" data-i18n="request-changes">Request changes</button>
+                  <div class="field"><label for="rough-redo" data-i18n="redo-reason-label">Redo reason</label><input class="input" id="rough-redo" type="text" /></div>
+                  <button class="btn btn-quiet" type="button" data-i18n="redo">Redo with reason</button></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Station: Look (P10.08b) -->
+          <section class="page" data-page="look" aria-labelledby="look-heading">
+            <ol class="station-strip"><li><a class="station-step is-approved" href="#/script"><span class="numeric" dir="ltr">1</span> <span data-i18n="script-title">Script</span></a></li><li><a class="station-step is-approved" href="#/takes"><span class="numeric" dir="ltr">2</span> <span data-i18n="takes-title">Takes</span></a></li><li><a class="station-step is-approved" href="#/rough-cut"><span class="numeric" dir="ltr">3</span> <span data-i18n="rough-title">Rough cut</span></a></li><li><a class="station-step is-current" href="#/look"><span class="numeric" dir="ltr">4</span> <span data-i18n="look-title">Look</span></a></li><li><a class="station-step" href="#/captions"><span class="numeric" dir="ltr">5</span> <span data-i18n="captions-title">Captions</span></a></li><li><a class="station-step" href="#/graphics-sound"><span class="numeric" dir="ltr">6</span> <span data-i18n="graphics-title">Graphics and sound</span></a></li><li><a class="station-step" href="#/final"><span class="numeric" dir="ltr">7</span> <span data-i18n="final-title">Final</span></a></li></ol>
+            <div class="page-head"><div><h1 id="look-heading" tabindex="-1" data-i18n="look-title">Look</h1><p class="subtitle" data-i18n="look-subtitle">Stills at every cut, before and after the grade.</p></div></div>
+            <div class="station-layout">
+              <div class="stack">
+                <div class="player" data-player><div class="player-screen">Proxy draft, graded</div><div class="player-bar"><button class="btn btn-small js-play" type="button" data-i18n="play">Play</button><button class="btn btn-small js-step" type="button" data-frame-delta="-1" data-i18n="step-back">Back 1 frame</button><button class="btn btn-small js-step" type="button" data-frame-delta="1" data-i18n="step-forward">Forward 1 frame</button><span class="frame-readout numeric js-frame-readout" dir="ltr">Frame 120 / 900</span></div></div>
+                <div class="card"><h2 data-i18n="stills-title">Stills at cuts</h2><div class="still-strip">
+                  <div class="still">Before · <span dir="ltr">f 0</span></div><div class="still">After · <span dir="ltr">f 0</span></div><div class="still">Before · <span dir="ltr">f 300</span></div><div class="still is-changed">After · <span dir="ltr">f 300</span></div>
+                </div><p class="hint" data-i18n="look-hint">Too dark at frame 300. Face too low in the wide shots.</p></div>
+                <div class="card"><h2 data-i18n="grade-title">Grade</h2><div class="field"><label for="look-preset" data-i18n="look-preset-label">Preset look</label><select class="select" id="look-preset"><option>Preset look A</option><option>Preset look B</option></select><p class="hint" data-i18n="look-preset-hint">Only the preset looks are offered.</p></div></div>
+              </div>
+              <div class="rail">
+                <div class="card notes-panel"><h2 data-i18n="notes-title">Notes</h2><div class="note"><p class="meta"><span class="numeric" dir="ltr">frame 300</span> · <span data-i18n="topic-look">look</span></p><p>Too dark here.</p></div></div>
+                <div class="card stack"><button class="btn btn-primary js-approve" type="button" data-i18n="approve">Approve</button><button class="btn btn-quiet" type="button" data-i18n="request-changes">Request changes</button><a class="btn btn-ghost" href="#/captions" data-i18n="next-station">Next station</a></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Station: Captions (P10.07) -->
+          <section class="page" data-page="captions" aria-labelledby="captions-heading">
+            <ol class="station-strip"><li><a class="station-step is-approved" href="#/script"><span class="numeric" dir="ltr">1</span> <span data-i18n="script-title">Script</span></a></li><li><a class="station-step is-approved" href="#/takes"><span class="numeric" dir="ltr">2</span> <span data-i18n="takes-title">Takes</span></a></li><li><a class="station-step is-approved" href="#/rough-cut"><span class="numeric" dir="ltr">3</span> <span data-i18n="rough-title">Rough cut</span></a></li><li><a class="station-step is-approved" href="#/look"><span class="numeric" dir="ltr">4</span> <span data-i18n="look-title">Look</span></a></li><li><a class="station-step is-current" href="#/captions"><span class="numeric" dir="ltr">5</span> <span data-i18n="captions-title">Captions</span></a></li><li><a class="station-step" href="#/graphics-sound"><span class="numeric" dir="ltr">6</span> <span data-i18n="graphics-title">Graphics and sound</span></a></li><li><a class="station-step" href="#/final"><span class="numeric" dir="ltr">7</span> <span data-i18n="final-title">Final</span></a></li></ol>
+            <div class="page-head"><div><h1 id="captions-heading" tabindex="-1" data-i18n="captions-title">Captions</h1><p class="subtitle"><span class="chip chip-warning" data-i18n="state-changed">changed ranges highlighted</span></p></div></div>
+            <div class="station-layout">
+              <div class="stack">
+                <div class="player" data-player><div class="player-screen"><span lang="fa" dir="rtl">این جمله زیرنویس است</span></div><div class="player-bar"><button class="btn btn-small js-play" type="button" data-i18n="play">Play</button><button class="btn btn-small js-step" type="button" data-frame-delta="-1" data-i18n="step-back">Back 1 frame</button><button class="btn btn-small js-step" type="button" data-frame-delta="1" data-i18n="step-forward">Forward 1 frame</button><span class="frame-readout numeric js-frame-readout" dir="ltr">Frame 120 / 900</span></div></div>
+                <div class="card"><h2 data-i18n="caption-list-title">Caption list</h2>
+                  <div class="caption-row"><span class="caption-time numeric" dir="ltr">f 0 to 90</span><span>First caption line.</span><button class="btn btn-quiet btn-small" type="button" data-i18n="edit-caption">Edit</button></div>
+                  <div class="caption-row is-changed"><span class="caption-time numeric" dir="ltr">f 96 to 192</span><span lang="fa" dir="rtl" style="text-align: start">عدد <bdi>۷۰</bdi> را برجسته کنید</span><button class="btn btn-quiet btn-small" type="button" data-i18n="edit-caption">Edit</button></div>
+                  <div class="caption-row"><span class="caption-time numeric" dir="ltr">f 230 to 330</span><span>Third caption line.</span><button class="btn btn-quiet btn-small" type="button" data-i18n="split-merge">Split or merge</button></div>
+                  <p class="hint" data-i18n="caption-hint">Fixing one word re-renders only that range.</p>
+                </div>
+                <div class="card"><div class="field"><label for="caption-style" data-i18n="caption-style-label">Caption style</label><select class="select" id="caption-style"><option>Preset style A</option><option>Preset style B</option></select><p class="hint" data-i18n="caption-style-hint">Limited to this preset styles.</p></div></div>
+              </div>
+              <div class="rail">
+                <div class="card"><h2 data-i18n="findings-title">Findings and judge</h2><ul class="finding-list"><li><a href="#/captions"><span class="numeric" dir="ltr">frames 96 to 192</span> · <span data-i18n="finding-caption">highlight needs review</span></a></li></ul></div>
+                <div class="card notes-panel"><h2 data-i18n="notes-title">Notes</h2><div class="note"><p class="meta"><span data-i18n="topic-captions">captions</span></p><p lang="fa" dir="rtl" style="text-align: start">عدد را برجسته کنید و بقیه دست نخورد.</p></div></div>
+                <div class="card stack"><button class="btn btn-primary js-approve" type="button" data-i18n="approve">Approve</button><button class="btn btn-quiet" type="button" data-i18n="request-changes">Request changes</button><a class="btn btn-ghost" href="#/graphics-sound" data-i18n="next-station">Next station</a></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Station: Graphics and sound (P10.08c) -->
+          <section class="page" data-page="graphics-sound" aria-labelledby="graphics-heading">
+            <ol class="station-strip"><li><a class="station-step is-approved" href="#/script"><span class="numeric" dir="ltr">1</span> <span data-i18n="script-title">Script</span></a></li><li><a class="station-step is-approved" href="#/takes"><span class="numeric" dir="ltr">2</span> <span data-i18n="takes-title">Takes</span></a></li><li><a class="station-step is-approved" href="#/rough-cut"><span class="numeric" dir="ltr">3</span> <span data-i18n="rough-title">Rough cut</span></a></li><li><a class="station-step is-approved" href="#/look"><span class="numeric" dir="ltr">4</span> <span data-i18n="look-title">Look</span></a></li><li><a class="station-step is-approved" href="#/captions"><span class="numeric" dir="ltr">5</span> <span data-i18n="captions-title">Captions</span></a></li><li><a class="station-step is-current" href="#/graphics-sound"><span class="numeric" dir="ltr">6</span> <span data-i18n="graphics-title">Graphics and sound</span></a></li><li><a class="station-step" href="#/final"><span class="numeric" dir="ltr">7</span> <span data-i18n="final-title">Final</span></a></li></ol>
+            <div class="page-head"><div><h1 id="graphics-heading" tabindex="-1" data-i18n="graphics-title">Graphics and sound</h1><p class="subtitle" data-i18n="graphics-subtitle">Every layer on the proxy. Toggle layers, mute or solo a lane, drop a cue.</p></div></div>
+            <div class="station-layout">
+              <div class="stack">
+                <div class="player" data-player><div class="player-screen">Proxy draft, all layers</div><div class="player-bar"><button class="btn btn-small js-play" type="button" data-i18n="play">Play</button><button class="btn btn-small js-step" type="button" data-frame-delta="-1" data-i18n="step-back">Back 1 frame</button><button class="btn btn-small js-step" type="button" data-frame-delta="1" data-i18n="step-forward">Forward 1 frame</button><span class="frame-readout numeric js-frame-readout" dir="ltr">Frame 120 / 900</span></div></div>
+                <div class="card"><h2 data-i18n="cue-list-title">Cues</h2><ul class="row-list">
+                  <li class="row-item"><div class="row-main"><p class="row-title">Opening card</p><p class="row-meta numeric" dir="ltr">frames 0 to 72</p></div><button class="btn btn-quiet btn-small" type="button" data-i18n="toggle-layer">Toggle layer</button><button class="btn btn-quiet btn-small" type="button" data-i18n="drop-cue">Drop cue</button></li>
+                  <li class="row-item"><div class="row-main"><p class="row-title">Music bed</p><p class="row-meta"><span class="numeric" dir="ltr">-14.0 LUFS</span> · <span data-i18n="music-loud">music too loud under line 2</span></p></div><button class="btn btn-quiet btn-small" type="button" data-i18n="mute">Mute</button><button class="btn btn-quiet btn-small" type="button" data-i18n="solo">Solo</button></li>
+                </ul></div>
+              </div>
+              <div class="rail">
+                <div class="card"><h2 data-i18n="progress-title">Draft progress</h2><div class="progress is-indeterminate" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-i18n-aria="layer-composite"><span class="progress-track"><span class="progress-fill"></span></span><span class="progress-label"><span data-i18n="layer-composite">Composite</span> · <span data-i18n="running-elapsed">running, elapsed</span> <span class="numeric" dir="ltr">0:42</span></span></div></div>
+                <div class="card notes-panel"><h2 data-i18n="notes-title">Notes</h2><div class="note"><p class="meta"><span class="numeric" dir="ltr">frames 480 to 552</span> · <span data-i18n="topic-graphics">graphics</span></p><p>Drop the card at 20 to 23 s.</p></div></div>
+                <div class="card stack"><button class="btn btn-primary js-approve" type="button" data-i18n="approve">Approve</button><button class="btn btn-quiet" type="button" data-i18n="request-changes">Request changes</button><a class="btn btn-ghost" href="#/final" data-i18n="next-station">Next station</a></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Station: Final (P10.09) -->
+          <section class="page" data-page="final" aria-labelledby="final-heading">
+            <ol class="station-strip"><li><a class="station-step is-approved" href="#/script"><span class="numeric" dir="ltr">1</span> <span data-i18n="script-title">Script</span></a></li><li><a class="station-step is-approved" href="#/takes"><span class="numeric" dir="ltr">2</span> <span data-i18n="takes-title">Takes</span></a></li><li><a class="station-step is-approved" href="#/rough-cut"><span class="numeric" dir="ltr">3</span> <span data-i18n="rough-title">Rough cut</span></a></li><li><a class="station-step is-approved" href="#/look"><span class="numeric" dir="ltr">4</span> <span data-i18n="look-title">Look</span></a></li><li><a class="station-step is-approved" href="#/captions"><span class="numeric" dir="ltr">5</span> <span data-i18n="captions-title">Captions</span></a></li><li><a class="station-step is-approved" href="#/graphics-sound"><span class="numeric" dir="ltr">6</span> <span data-i18n="graphics-title">Graphics and sound</span></a></li><li><a class="station-step is-current" href="#/final"><span class="numeric" dir="ltr">7</span> <span data-i18n="final-title">Final</span></a></li></ol>
+            <div class="page-head"><div><h1 id="final-heading" tabindex="-1" data-i18n="final-title">Final</h1><p class="subtitle" data-i18n="final-subtitle">Full resolution player, QA and judge results, cover. Approving final is the one confirmation.</p></div></div>
+            <div class="station-layout">
+              <div class="stack">
+                <div class="player" data-player><div class="player-screen">Full resolution render</div><div class="player-bar"><button class="btn btn-small js-play" type="button" data-i18n="play">Play</button><button class="btn btn-small js-step" type="button" data-frame-delta="-1" data-i18n="step-back">Back 1 frame</button><button class="btn btn-small js-step" type="button" data-frame-delta="1" data-i18n="step-forward">Forward 1 frame</button><span class="frame-readout numeric js-frame-readout" dir="ltr">Frame 120 / 2700</span></div></div>
+                <div class="card"><h2 data-i18n="stills-title">Stills at cuts</h2><div class="still-strip"><div class="still"><span dir="ltr">f 0</span></div><div class="still"><span dir="ltr">f 900</span></div><div class="still"><span dir="ltr">f 1800</span></div></div></div>
+                <div class="card"><h2 data-i18n="qa-title">Checks</h2><ul class="finding-list">
+                  <li><span class="chip chip-success" data-i18n="qa-pass">pass</span> <span data-i18n="qa-export">export QA</span></li>
+                  <li><span class="chip chip-success" data-i18n="qa-pass">pass</span> <span data-i18n="qa-cue">cue QA</span> · <span class="numeric" dir="ltr">-14.0 LUFS</span></li>
+                  <li><a href="#/final"><span class="numeric" dir="ltr">frames 1200 to 1290</span> · <span data-i18n="judge-problem">judge: card covers the face</span></a></li>
+                </ul></div>
+              </div>
+              <div class="rail">
+                <div class="card notes-panel"><h2 data-i18n="notes-title">Notes</h2><p class="hint" data-i18n="final-note-hint">A note at final names the station it reopens.</p></div>
+                <div class="card stack">
+                  <button class="btn btn-primary" type="button" id="final-approve-open" data-i18n="approve-final">Approve final</button>
+                  <button class="btn btn-quiet" type="button" data-i18n="request-changes">Request changes</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Queue (P10.11) -->
+          <section class="page" data-page="queue" aria-labelledby="queue-heading">
+            <div class="page-head"><div><h1 id="queue-heading" tabindex="-1" data-i18n="queue-title">Queue</h1><p class="subtitle" data-i18n="queue-subtitle">Every running and waiting job, by pool, with position and ETA. Owners can cancel or pause a project.</p></div></div>
+            <div class="card" role="status"><span class="chip chip-warning" data-i18n="pressure-chip">host pressure</span> <span data-i18n="pressure-text">Host pressure is above threshold, so heavy and background claims are paused. Running jobs continue.</span></div>
+            <div class="pool-head"><h2>heavy</h2><span class="chip" data-i18n="pool-heavy">matte, depth, final renders</span></div>
+            <div class="card"><ul class="row-list">
+              <li class="row-item"><div class="row-main"><p class="row-title">Final render, episode 4</p><p class="row-meta">Project North · <span data-i18n="position-label">position</span> <span class="numeric" dir="ltr">1</span> · ETA <span class="numeric" dir="ltr">9 min</span></p>
+                <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="45" data-i18n-aria="layer-encode" style="--fill: 0.45"><span class="progress-track"><span class="progress-fill" style="display:block"></span></span><span class="progress-label numeric" dir="ltr">1215/2700 frames</span></div></div><button class="btn btn-quiet btn-small" type="button" data-i18n="cancel-job">Cancel</button></li>
+            </ul></div>
+            <div class="pool-head"><h2>render</h2><span class="chip" data-i18n="pool-render">proxy drafts and encodes</span></div>
+            <div class="card"><ul class="row-list">
+              <li class="row-item"><div class="row-main"><p class="row-title">Captions draft, episode 4</p><p class="row-meta">Project North · <span data-i18n="position-label">position</span> <span class="numeric" dir="ltr">2</span> · ETA <span class="numeric" dir="ltr">2 min</span></p>
+                <div class="progress is-done" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" data-i18n-aria="layer-captions" style="--fill: 1"><span class="progress-track"><span class="progress-fill" style="display:block"></span></span><span class="progress-label" data-i18n="state-done">done</span></div></div></li>
+            </ul></div>
+            <div class="pool-head"><h2>light</h2><span class="chip" data-i18n="pool-light">probes, lint, stills, QA</span></div>
+            <div class="card"><p class="hint" data-i18n="pool-light-note">Short jobs never wait behind long ones.</p></div>
+            <div class="pool-head"><h2>agent</h2><span class="chip" data-i18n="pool-agent">station agents and judge</span></div>
+            <div class="card"><p class="hint" data-i18n="agent-paused-note">Agent jobs pause with a visible reason when every account is exhausted. Render jobs never pause for this.</p></div>
+          </section>
+
+          <!-- Creators (P10.14) -->
+          <section class="page" data-page="creators" aria-labelledby="creators-heading">
+            <div class="page-head"><div><h1 id="creators-heading" tabindex="-1" data-i18n="creators-title">Creators</h1><p class="subtitle" data-i18n="creators-subtitle">Creator pages hold the profile and its formats. Sample names only in this mock.</p></div></div>
+            <div class="grid-2">
+              <div class="card"><h2>Creator one</h2><p class="row-meta"><span dir="ltr">@creator-one</span> · 3 formats</p><a class="btn btn-quiet btn-small" href="#/formats" data-i18n="open-formats">Open formats</a></div>
+              <div class="card"><h2>Creator two</h2><p class="row-meta"><span dir="ltr">@creator-two</span> · 1 format</p><a class="btn btn-quiet btn-small" href="#/formats" data-i18n="open-formats">Open formats</a></div>
+            </div>
+          </section>
+
+          <!-- Formats (P10.14) -->
+          <section class="page" data-page="formats" aria-labelledby="formats-heading">
+            <div class="page-head"><div><h1 id="formats-heading" tabindex="-1" data-i18n="formats-title">Format: reel</h1><p class="subtitle" data-i18n="formats-subtitle">Preset, playbook, rubric, stations and golden set, each with its version history.</p></div>
+            <div class="actions"><button class="btn btn-quiet" type="button" data-i18n="propose-change">Ask agent to propose</button></div></div>
+            <div class="stack">
+              <div class="card"><h2 data-i18n="format-preset-title">Preset and stations</h2><p>Reel preset, loudness <span class="numeric" dir="ltr">-14 LUFS</span>. Stations: 1 Script, 2 Takes, 3 Rough cut, 4 Look, 5 Captions, 6 Graphics and sound, 7 Final.</p></div>
+              <div class="card"><h2 data-i18n="versions-title">Versions</h2><ul class="row-list">
+                <li class="row-item"><div class="row-main"><p class="row-title"><span dir="ltr">v12</span> · <span data-i18n="version-v12-reason">caption highlight size from review</span></p><p class="row-meta">owner · <span dir="ltr">2026-12-10</span></p></div><button class="btn btn-quiet btn-small" type="button" data-i18n="view-diff">View diff</button><button class="btn btn-quiet btn-small" type="button" data-i18n="undo-version">Undo</button></li>
+                <li class="row-item"><div class="row-main"><p class="row-title"><span dir="ltr">v11</span> · <span data-i18n="version-v11-reason">gap rule from golden set</span></p><p class="row-meta">agent proposal 8 · <span dir="ltr">2026-12-03</span></p></div><button class="btn btn-quiet btn-small" type="button" data-i18n="view-diff">View diff</button></li>
+              </ul><p class="hint" data-i18n="undo-note">Undo writes a new version that restores the earlier values. History is never rewritten.</p></div>
+            </div>
+          </section>
+
+          <!-- Dashboard (factory section 10) -->
+          <section class="page" data-page="dashboard" aria-labelledby="dashboard-heading">
+            <div class="page-head"><div><h1 id="dashboard-heading" tabindex="-1" data-i18n="dashboard-title">Dashboard</h1><p class="subtitle" data-i18n="dashboard-subtitle">What the owner measures. Approver minutes is lower is better.</p></div></div>
+            <div class="metric-grid">
+              <div class="card"><p class="metric-value numeric" dir="ltr">11 min</p><p class="metric-label" data-i18n="metric-minutes">approver minutes per edit</p></div>
+              <div class="card"><p class="metric-value numeric" dir="ltr">68%</p><p class="metric-label" data-i18n="metric-first-pass">first pass approval rate</p></div>
+              <div class="card"><p class="metric-value numeric" dir="ltr">1.4</p><p class="metric-label" data-i18n="metric-revision-rounds">revision rounds per station</p></div>
+              <div class="card"><p class="metric-value numeric" dir="ltr">9</p><p class="metric-label" data-i18n="metric-reels-week">reels per week</p></div>
+              <div class="card"><p class="metric-value numeric" dir="ltr">3</p><p class="metric-label" data-i18n="metric-open-issues">open issues</p></div>
+              <div class="card"><p class="metric-value numeric" dir="ltr">82%</p><p class="metric-label" data-i18n="metric-judge">judge agreement</p></div>
+            </div>
+          </section>
+
+          <!-- Proposals (factory section 6) -->
+          <section class="page" data-page="proposals" aria-labelledby="proposals-heading">
+            <div class="page-head"><div><h1 id="proposals-heading" tabindex="-1" data-i18n="proposals-title">Proposals</h1><p class="subtitle" data-i18n="proposals-subtitle">Only the owner decides. Nothing changes a format without a yes here.</p></div></div>
+            <div class="card stack">
+              <h2 data-i18n="proposal-title">Caption highlight size, reel format</h2>
+              <p><span data-i18n="proposal-evidence">Evidence</span>: <span class="numeric" dir="ltr">23</span> <span data-i18n="proposal-events">feedback events</span></p>
+              <div class="card" style="box-shadow: none"><h3 data-i18n="replay-title">Replay test on the last 5 approved edits</h3><ul class="row-list">
+                <li class="row-item"><span>Cut points</span><span class="numeric" dir="ltr">12 frames off to 3 frames off</span></li>
+                <li class="row-item"><span>Caption text</span><span class="numeric" dir="ltr">edit distance 4 to 1</span></li>
+                <li class="row-item"><span>Judge preference</span><span class="numeric" dir="ltr">4 of 5 for candidate</span></li>
+              </ul></div>
+              <div class="actions" style="display: flex; gap: var(--space-2); flex-wrap: wrap">
+                <button class="btn btn-primary js-approve" type="button" data-i18n="proposal-approve">Approve proposal</button>
+                <button class="btn btn-quiet" type="button" data-i18n="proposal-reject">Reject with reason</button>
+                <button class="btn btn-ghost" type="button" data-i18n="proposal-change">Ask for a change</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Issues (factory section 7) -->
+          <section class="page" data-page="issues" aria-labelledby="issues-heading">
+            <div class="page-head"><div><h1 id="issues-heading" tabindex="-1" data-i18n="issues-title">Issues</h1><p class="subtitle" data-i18n="issues-subtitle">Grouped by fingerprint. Each issue gets one verdict.</p></div></div>
+            <div class="card"><ul class="row-list">
+              <li class="row-item"><span class="chip chip-danger" data-i18n="issue-regressed">regressed</span><div class="row-main"><p class="row-title">Matte range missed at night scenes</p><p class="row-meta"><span dir="ltr">fingerprint 9f31</span> · 14 events · 3 edits</p></div><button class="btn btn-quiet btn-small" type="button" data-i18n="verdict-fix">Verdict: fix</button></li>
+              <li class="row-item"><span class="chip chip-info" data-i18n="issue-open">open</span><div class="row-main"><p class="row-title">Judge flagged card over face twice</p><p class="row-meta"><span dir="ltr">fingerprint 41ac</span> · 2 events · 1 edit</p></div><button class="btn btn-quiet btn-small" type="button" data-i18n="verdict-needs-info">Verdict: needs info</button></li>
+              <li class="row-item"><span class="chip chip-success" data-i18n="state-done">done</span><div class="row-main"><p class="row-title">Caption chunk seam click</p><p class="row-meta"><span dir="ltr">fingerprint 77b0</span> · fixed with regression test</p></div></div></li>
+            </ul></div>
+            <div class="card state-box" style="margin-block-start: var(--space-4)"><h2 data-i18n="empty-issues-title">No open issues in this filter</h2><p data-i18n="empty-issues-text">Fixed and closed issues stay in the list under another filter.</p><button class="btn btn-quiet" type="button" data-i18n="clear-filter">Clear filter</button></div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <!-- Final approve confirmation: the only approve dialog (C13). -->
+    <div class="dialog-backdrop" id="final-dialog-backdrop">
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="final-dialog-title">
+        <h2 id="final-dialog-title" data-i18n="final-confirm-title">Approve final?</h2>
+        <p data-i18n="final-confirm-text">This marks the edit done and writes its final version. A later note reopens the station it names.</p>
+        <div style="display: flex; gap: var(--space-2); justify-content: flex-end; flex-wrap: wrap">
+          <button class="btn btn-quiet" type="button" id="final-dialog-cancel" data-i18n="cancel">Cancel</button>
+          <button class="btn btn-primary" type="button" id="final-dialog-confirm" data-i18n="confirm-approve">Approve final</button>
+        </div>
+      </div>
+    </div>
+    <div class="toast-region" id="toast-region" aria-live="polite"></div>
+    <script src="app.js"></script>
+  </body>
+</html>

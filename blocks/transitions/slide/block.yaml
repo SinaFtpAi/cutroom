@@ -1,0 +1,20 @@
+version: 1
+name: transitions/slide
+description: 'Slide transition for a segment join: both panels travel left together, the incoming panel entering from the right edge.'
+layer: [full]
+duration: { min_s: 0.2, default: 1 }
+variables:
+  - {
+      id: outgoing_color,
+      type: color,
+      default: '#111827',
+      description: 'Outgoing panel colour shown before the join.',
+    }
+  - {
+      id: incoming_color,
+      type: color,
+      default: '#2563eb',
+      description: 'Incoming panel colour shown after the join.',
+    }
+safe_zone: false
+composition: index.html

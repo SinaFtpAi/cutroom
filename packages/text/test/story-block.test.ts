@@ -9,8 +9,8 @@ import { parse } from 'yaml';
  * Contract test for the built-in story caption block manifest (task
  * P3.06): `blocks/captions/story/block.yaml` must validate against
  * `BlockManifestSchema`, and the composition it names must be the
- * HyperFrames page that reads `window.__CUTROOM__` and mounts its lines
- * in an rtl container.
+ * HyperFrames page that reads its variables natively (task P5.14)
+ * and mounts its lines in an rtl container.
  */
 
 /**
@@ -68,12 +68,16 @@ describe('story caption block manifest', () => {
     expect(existsSync(new URL('assets/fonts/OFL.txt', BLOCK_DIR))).toBe(true);
   });
 
-  it('mounts rtl caption lines and reads window.__CUTROOM__ vars', () => {
+  it('mounts rtl caption lines and reads native HyperFrames variables', () => {
+    // Task P5.14: lines_html arrives through the host mount's
+    // data-variable-values and is read back with getVariables(); the
+    // removed Cutroom vars path must not appear anywhere in the block.
     const indexHtml = readBlockFile('index.html');
     expect(indexHtml).toContain('id="caption-root"');
     expect(indexHtml).toContain('dir="rtl"');
-    expect(indexHtml).toContain('window.__CUTROOM__');
+    expect(indexHtml).toContain('getVariables');
     expect(indexHtml).toContain('lines_html');
+    expect(indexHtml).not.toContain('__CUTROOM__.vars');
   });
 
   it('styles caption lines, bdi runs and highlight tones', () => {

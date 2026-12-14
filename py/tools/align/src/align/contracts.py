@@ -27,7 +27,7 @@ class AlignmentBackend(Protocol):
         ...
 
     def load_audio(self, path: Path) -> float:
-        """Loads the audio the next `align_words` calls read from. Returns its length in seconds."""
+        """Prepares for the `align_words` calls against `path`. Returns its length in seconds."""
         ...
 
     def align_words(

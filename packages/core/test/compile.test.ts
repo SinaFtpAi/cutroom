@@ -13,6 +13,7 @@ import type { ExternalAsset, Finding, Plan } from '../src/index.js';
 import {
   HEAD_TRACK_ASSET_KEY,
   CutroomError,
+  MUSIC_BED_ASSET_KEY,
   NodeKindRegistry,
   buildPlan,
   compile,
@@ -146,6 +147,38 @@ function planNode(plan: Plan, nodeId: string): Plan['nodes'][number] {
 }
 
 /**
+ * Collects the kinds of every node one node depends on, directly or
+ * through another edge (walking the plan edges backwards).
+ *
+ * @param plan - Compiled plan with its resolved edges.
+ * @param nodeId - Node whose ancestry to collect.
+ * @returns The ancestor kinds, without duplicates, in discovery order.
+ */
+function ancestorKinds(plan: Plan, nodeId: string): string[] {
+  const kindById = new Map(plan.nodes.map((node) => [node.id, node.kind]));
+  const parents = new Map<string, string[]>();
+  for (const [from, to] of plan.edges) {
+    parents.set(to, [...(parents.get(to) ?? []), from]);
+  }
+  const seen = new Set<string>();
+  const kinds: string[] = [];
+  const pending = [...(parents.get(nodeId) ?? [])];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (current === undefined || seen.has(current)) {
+      continue;
+    }
+    seen.add(current);
+    const kind = kindById.get(current);
+    if (kind !== undefined) {
+      kinds.push(kind);
+    }
+    pending.push(...(parents.get(current) ?? []));
+  }
+  return kinds;
+}
+
+/**
  * The external assets one compiled plan needs: every wired input asset
  * no plan node produces (source footage, per-source audio, the punch
  * head-track dummy), typed by the planned port that consumes it, so
@@ -268,6 +301,77 @@ describe('compile filesystem-safe node ids (codex P3.09)', () => {
   });
 });
 
+describe('compile YouTube edits', () => {
+  const base = loadRepoYaml('presets/base/youtube.yaml', PresetSchema);
+  const chapters = [
+    { title: 'Intro', at: 0 },
+    { title: 'Second', at: 1.25 },
+  ];
+
+  function compileYoutube(editFields: Record<string, unknown>, chaptersEnabled = true): Plan {
+    const edit = EditSchema.parse({ ...storyEditData(), kind: 'youtube', ...editFields });
+    const preset = resolvePreset([
+      { name: 'base/youtube', data: base },
+      {
+        name: 'siavash/youtube',
+        data: {
+          version: 1,
+          creator: { id: 'siavash' },
+          youtube: { chapters_enabled: chaptersEnabled, thumbnail_at_s: 0.5 },
+        },
+      },
+    ]);
+    return compile(edit, preset, { editDir: exampleEditDir('examples/story-min') });
+  }
+
+  it('plans the chaptered video, thumbnail and export QA in order', () => {
+    const plan = compileYoutube({ chapters });
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(
+      nodeIds.slice(nodeIds.indexOf('encode-final'), nodeIds.indexOf('export-qa') + 1),
+    ).toEqual(['encode-final', 'chapters', 'thumbnail', 'export-qa']);
+    expect(nodeIds).not.toContain('matte');
+    expect(nodeIds).not.toContain('head-track');
+    expect(planNode(plan, 'chapters')).toMatchObject({
+      inputs: { video: 'encode-final:video' },
+      params: {
+        chapters: [
+          { title: 'Intro', startFrame: 0 },
+          { title: 'Second', startFrame: 38 },
+        ],
+      },
+    });
+    expect(planNode(plan, 'thumbnail')).toMatchObject({
+      inputs: { video: 'chapters:video' },
+      params: { width: 1280, height: 720, atFrame: 15 },
+    });
+    expect(planNode(plan, 'export-qa').inputs).toEqual({ video: 'chapters:video' });
+    expect(plan.edges).toContainEqual(['thumbnail', 'export-qa']);
+  });
+
+  it('uses the encoded video for thumbnail and QA when chapters are disabled', () => {
+    const plan = compileYoutube({}, false);
+    expect(plan.nodes.map((node) => node.id)).not.toContain('chapters');
+    expect(planNode(plan, 'thumbnail').inputs).toEqual({ video: 'encode-final:video' });
+    expect(planNode(plan, 'export-qa').inputs).toEqual({ video: 'encode-final:video' });
+    expect(plan.edges).toContainEqual(['thumbnail', 'export-qa']);
+  });
+
+  it.each([
+    { label: 'missing', chapterList: undefined },
+    {
+      label: 'overlapping',
+      chapterList: [
+        { title: 'Intro', at: 0 },
+        { title: 'Too close', at: 0.01 },
+      ],
+    },
+  ])('refuses $label chapter starts', ({ chapterList }) => {
+    const finding = expectFindingCode(() => compileYoutube({ chapters: chapterList }), 'CR-E4601');
+    expect(finding.location?.keyPath).toBe('chapters');
+  });
+});
+
 describe('compile examples', () => {
   it('compiles examples/story-min to the declared story node list', () => {
     const plan = compileExample('examples/story-min');
@@ -284,10 +388,10 @@ describe('compile examples', () => {
       'cut-reel',
       'punch',
       'voice-clean',
-      'voice-enhance',
       'tighten',
       'grade',
       'base',
+      'head-track',
       'camera',
       'reframe',
       'overlay',
@@ -306,17 +410,20 @@ describe('compile examples', () => {
       'cover',
       'review-pack',
     ]);
-    // A story skips match-takes, picks, matte and head-track unless the
-    // preset turns them on (architecture section 5); the story-min
-    // preset keeps matte off and has no takes choice beyond auto.
+    // A story skips match-takes, picks and matte unless the preset
+    // turns them on (architecture section 5); the story-min preset
+    // keeps matte off and has no takes choice beyond auto. The head
+    // track is planned either way (task P8.09 finding 2).
     expect(plan.nodes.map((node) => node.kind)).not.toContain('match-takes');
     expect(plan.nodes.map((node) => node.kind)).not.toContain('picks');
     expect(plan.nodes.map((node) => node.kind)).not.toContain('matte');
-    expect(plan.nodes.map((node) => node.kind)).not.toContain('head-track');
+    expect(plan.nodes.map((node) => node.kind)).toContain('head-track');
     // Per-source ingest feeds the cut plan directly (task P3.09 multi-
     // input wiring): transcription and alignment run on the declared
     // per-source audio external, and their words reach the captions
     // node, not the cut plan.
+    expect(plan.edges).toContainEqual(['base', 'head-track']);
+    expect(plan.edges).toContainEqual(['head-track', 'camera']);
     expect(plan.edges).toContainEqual(['transcribe:source-A', 'align:source-A']);
     expect(plan.edges).toContainEqual(['ingest:source-A', 'cut-plan']);
     expect(plan.edges).toContainEqual(['align:source-A', 'cut-plan']);
@@ -341,7 +448,6 @@ describe('compile examples', () => {
       'cut-reel',
       'punch',
       'voice-clean',
-      'voice-enhance',
       'tighten',
       'grade',
       'base',
@@ -884,6 +990,7 @@ describe('planned node kinds', () => {
       'voice-enhance',
       'tighten',
       'grade',
+      'finish',
       'base',
       'matte',
       'head-track',
@@ -902,6 +1009,8 @@ describe('planned node kinds', () => {
       'encode',
       'audio-chain',
       'encode-final',
+      'chapters',
+      'thumbnail',
       'export-qa',
       'cue-qa',
       'stills',
@@ -1105,7 +1214,7 @@ describe('compile declared shape choices', () => {
     });
   });
 
-  it('drops the matte chain from a reel whose preset disables the matte', () => {
+  it('plans the head track without a matte for camera and reframe when matte is off', () => {
     const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
       'examples/reel-min/edit.yaml',
       EditSchema,
@@ -1122,8 +1231,47 @@ describe('compile declared shape choices', () => {
     const plan = compile(edit, preset, { editDir: exampleEditDir('examples/reel-min') });
     const nodeKinds: readonly string[] = plan.nodes.map((node) => node.kind);
     expect(nodeKinds).not.toContain('matte');
-    expect(nodeKinds).not.toContain('head-track');
-    expect(plan.edges).toContainEqual(['base', 'camera']);
+    expect(nodeKinds).toContain('head-track');
+    // The picture chain runs base to head track to camera; the removed
+    // matte is not an ancestor of either consumer (task P8.09 finding 2).
+    expect(plan.edges).toContainEqual(['base', 'head-track']);
+    expect(plan.edges).toContainEqual(['head-track', 'camera']);
+    for (const consumer of ['camera', 'reframe'] as const) {
+      const ancestors = ancestorKinds(plan, consumer);
+      expect(ancestors).toContain('head-track');
+      expect(ancestors).not.toContain('matte');
+    }
+  });
+
+  it('keeps the matte ahead of the head track for the matte-head engine', () => {
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      'examples/reel-min/edit.yaml',
+      EditSchema,
+    );
+    const resolved = resolveExamplePreset('examples/reel-min');
+    const preset = {
+      ...resolved,
+      value: {
+        ...resolved.value,
+        nodes: {
+          ...resolved.value.nodes,
+          'head-track': {
+            engine: 'matte-head',
+            sample_every: 3,
+            smoothing_window: 7,
+          },
+        },
+      },
+    };
+    const plan = compile(edit, preset, { editDir: exampleEditDir('examples/reel-min') });
+    expect(planNode(plan, 'head-track').params).toEqual({
+      engine: 'matte-head',
+      sampleEvery: 3,
+      smoothingWindow: 7,
+    });
+    expect(plan.edges).toContainEqual(['base', 'matte']);
+    expect(plan.edges).toContainEqual(['matte', 'head-track']);
+    expect(plan.edges).toContainEqual(['head-track', 'camera']);
   });
 
   it('wires the story audio chain and final encode with preset values', () => {
@@ -1549,6 +1697,42 @@ describe('compile declared shape choices', () => {
     expect(findingError.location?.keyPath).toBe('format.export');
   });
 
+  it('accepts the youtube export profile the base YouTube preset ships (P14.01)', () => {
+    // Resolve the shipped base preset itself, not a mutated story
+    // preset: the regression was that presets/base/youtube.yaml sets
+    // format.export: youtube while compile and the final encode only
+    // accepted story and reel, so no YouTube edit could compile.
+    const data = storyEditData();
+    data.kind = 'youtube';
+    data.chapters = [
+      { title: 'Intro', at: 0 },
+      { title: 'Middle', at: 60 },
+    ];
+    const edit = EditSchema.parse(data);
+    const resolved = resolvePreset([
+      {
+        name: 'base/youtube',
+        data: loadRepoYaml('presets/base/youtube.yaml', PresetSchema),
+      },
+      // Compile requires a creator identity, which a creator layer
+      // supplies over the base preset (the base has none on purpose).
+      {
+        name: 'demo/youtube',
+        data: PresetSchema.parse({
+          version: 1,
+          extends: 'base/youtube',
+          creator: { id: 'demo' },
+        }),
+      },
+    ]);
+    const plan = compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' });
+    expect(planNode(plan, 'encode-final').params).toMatchObject({
+      profile: 'youtube',
+      width: 1920,
+      height: 1080,
+    });
+  });
+
   it('drops the align node from a story whose preset turns alignment off', () => {
     const edit = EditSchema.parse(storyEditData());
     const resolved = resolveExamplePreset('examples/story-min');
@@ -1570,6 +1754,219 @@ describe('compile declared shape choices', () => {
     // With alignment off, transcription feeds the captions words port
     // directly (task P3.09 wiring).
     expect(planNode(plan, 'captions').inputs.words).toBe('transcribe:source-A:transcript');
+  });
+
+  it('runs voice-clean on the cut audio after cut-reel and drops voice-enhance by default (P8.11)', () => {
+    // Task P8.11: both voice tools work on the cut audio after picks,
+    // never on raw takes, and voice-enhance is off unless the preset
+    // turns it on. The story-min preset names no enhancement engine,
+    // so the compiled story carries voice-clean only, placed after
+    // cut-reel on the picture chain (its input is the punched cut,
+    // whose audio is the cut audio).
+    const edit = EditSchema.parse(storyEditData());
+    const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
+      editDir: '/tmp/cutroom-compile-test',
+    });
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(nodeIds).toContain('voice-clean');
+    expect(nodeIds).not.toContain('voice-enhance');
+    expect(nodeIds.indexOf('voice-clean')).toBeGreaterThan(nodeIds.indexOf('cut-reel'));
+    expect(plan.edges).toContainEqual(['punch', 'voice-clean']);
+    expect(plan.edges).toContainEqual(['voice-clean', 'tighten']);
+  });
+
+  it('adds voice-enhance after voice-clean when the preset names an enhancement engine (P8.11)', () => {
+    // Turning enhancement on is a preset engine choice (task P8.01
+    // `nodes` key): naming `mossformer2` for voice-enhance adds the
+    // node right after voice-clean, still on the cut audio after
+    // cut-reel, and the chosen engine reaches its params.
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const preset = {
+      ...resolved,
+      value: {
+        ...resolved.value,
+        nodes: { 'voice-enhance': { engine: 'mossformer2' } },
+      },
+    };
+    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(nodeIds).toContain('voice-clean');
+    expect(nodeIds).toContain('voice-enhance');
+    expect(nodeIds.indexOf('voice-clean')).toBeGreaterThan(nodeIds.indexOf('cut-reel'));
+    expect(nodeIds.indexOf('voice-enhance')).toBe(nodeIds.indexOf('voice-clean') + 1);
+    expect(plan.edges).toContainEqual(['voice-clean', 'voice-enhance']);
+    expect(plan.edges).toContainEqual(['voice-enhance', 'tighten']);
+    // The engine maps to the ClearVoice model the node's strict
+    // params take (audit #1, major 1), never the raw engine name.
+    expect(planNode(plan, 'voice-enhance').params).toEqual({ model: 'MossFormer2_SE_48K' });
+  });
+
+  it.each([
+    [{ engine: 'no-such-enhancer' }, 'nodes.voice-enhance.engine', 'voice-enhance-engine-unknown'],
+    [
+      { engine: 'mossformer2', device: 'cpu' },
+      'nodes.voice-enhance.device',
+      'voice-enhance-device-unsupported',
+    ],
+    [
+      { engine: 'mossformer2', strength: 0.5 },
+      'nodes.voice-enhance.strength',
+      'voice-enhance-params-unsupported',
+    ],
+  ] as const)(
+    'refuses a voice-enhance choice the node cannot honour: %o (audit #1, major 1)',
+    (enhanceChoice, keyPath, reason) => {
+      // Each of these used to reach the node as params its strict
+      // schema rejects (CR-E4307 after the upstream work), or would
+      // be silently dropped; compile refuses them with the key path.
+      const edit = EditSchema.parse(storyEditData());
+      const resolved = resolveExamplePreset('examples/story-min');
+      const findingError = expectFindingCode(
+        () =>
+          compile(
+            edit,
+            {
+              ...resolved,
+              value: { ...resolved.value, nodes: { 'voice-enhance': enhanceChoice } },
+            },
+            { editDir: '/tmp/cutroom-compile-test' },
+          ),
+        'CR-E4601',
+      );
+      expect(findingError.location?.keyPath).toBe(keyPath);
+      expect(findingError.data).toMatchObject({ reason });
+    },
+  );
+
+  it('accepts the auto and cuda devices for voice-enhance (audit #1, major 1)', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    for (const device of ['auto', 'cuda'] as const) {
+      const plan = compile(
+        edit,
+        {
+          ...resolved,
+          value: {
+            ...resolved.value,
+            nodes: { 'voice-enhance': { engine: 'mossformer2', device } },
+          },
+        },
+        { editDir: '/tmp/cutroom-compile-test' },
+      );
+      expect(planNode(plan, 'voice-enhance').params).toEqual({ model: 'MossFormer2_SE_48K' });
+    }
+  });
+
+  it('plans finish after grade with only the look.finish keys the preset sets (audit #2 M2)', () => {
+    // A look.finish block must never be dropped silently (task P6.11):
+    // any set key plans the finish node right after the grade, and
+    // only the set keys reach its params (snake_case to camelCase),
+    // so the node's own defaults cover the rest.
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const plan = compile(
+      edit,
+      {
+        ...resolved,
+        value: {
+          ...resolved.value,
+          look: {
+            finish: {
+              grain_strength: 0.3,
+              grain_seed: 7,
+              blur_region: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
+            },
+          },
+        },
+        origin: { ...resolved.origin, 'look.finish.grain_strength': 'sina/story' },
+      },
+      { editDir: '/tmp/cutroom-compile-test' },
+    );
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(nodeIds.indexOf('finish')).toBe(nodeIds.indexOf('grade') + 1);
+    expect(plan.edges).toContainEqual(['grade', 'finish']);
+    expect(plan.edges).toContainEqual(['finish', 'base']);
+    expect(planNode(plan, 'finish').params).toEqual({
+      grainStrength: 0.3,
+      grainSeed: 7,
+      blurRegion: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
+    });
+  });
+
+  it('keeps finish out of the plan when the preset sets no look.finish key (audit #2 M2)', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const withoutLook = compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' });
+    expect(withoutLook.nodes.map((node) => node.id)).not.toContain('finish');
+    expect(withoutLook.edges).toContainEqual(['grade', 'base']);
+    const emptyFinish = compile(
+      edit,
+      { ...resolved, value: { ...resolved.value, look: { finish: {} } } },
+      { editDir: '/tmp/cutroom-compile-test' },
+    );
+    expect(emptyFinish.nodes.map((node) => node.id)).not.toContain('finish');
+  });
+
+  it('plans finish in a reel too when the preset sets a look.finish key (audit #2 M2)', () => {
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      'examples/reel-min/edit.yaml',
+      EditSchema,
+    );
+    const resolved = resolveExamplePreset('examples/reel-min');
+    const plan = compile(
+      edit,
+      {
+        ...resolved,
+        value: { ...resolved.value, look: { finish: { vignette_strength: 0.4 } } },
+      },
+      { editDir: exampleEditDir('examples/reel-min') },
+    );
+    expect(plan.edges).toContainEqual(['grade', 'finish']);
+    expect(planNode(plan, 'finish').params).toEqual({ vignetteStrength: 0.4 });
+  });
+
+  it('requires a named engine, not only a device, to turn voice-enhance on in a reel (P8.11)', () => {
+    // A device-only `nodes` entry chooses where an engine would run,
+    // not whether enhancement runs: the reel-min preset names no
+    // enhancement engine, so a device-only entry keeps the node out,
+    // while naming the engine adds it after cut-reel (and therefore
+    // after the picks gate) exactly as in a story.
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      'examples/reel-min/edit.yaml',
+      EditSchema,
+    );
+    const resolved = resolveExamplePreset('examples/reel-min');
+    const deviceOnlyPlan = compile(
+      edit,
+      {
+        ...resolved,
+        value: {
+          ...resolved.value,
+          nodes: { 'voice-enhance': { device: 'cpu' } },
+        },
+      },
+      { editDir: exampleEditDir('examples/reel-min') },
+    );
+    expect(deviceOnlyPlan.nodes.map((node) => node.id)).not.toContain('voice-enhance');
+    const enabledPlan = compile(
+      edit,
+      {
+        ...resolved,
+        value: {
+          ...resolved.value,
+          nodes: { 'voice-enhance': { engine: 'mossformer2', device: 'cuda' } },
+        },
+      },
+      { editDir: exampleEditDir('examples/reel-min') },
+    );
+    const enabledNodeIds = enabledPlan.nodes.map((node) => node.id);
+    expect(enabledNodeIds).toContain('voice-enhance');
+    expect(enabledNodeIds.indexOf('voice-enhance')).toBe(enabledNodeIds.indexOf('voice-clean') + 1);
+    expect(enabledNodeIds.indexOf('voice-clean')).toBeGreaterThan(enabledNodeIds.indexOf('picks'));
+    expect(enabledNodeIds.indexOf('voice-clean')).toBeGreaterThan(
+      enabledNodeIds.indexOf('cut-reel'),
+    );
   });
 
   it('keeps the align node in a reel whose preset turns alignment off', () => {
@@ -1801,6 +2198,22 @@ describe('compile params carry frames for anchors, bed and skips', () => {
     });
     expect(planNode(plan, 'sfx').params).toMatchObject({
       sfx: [{ at: { segment: 'L01' }, sound: 'click-soft', gainDb: -18 }],
+    });
+  });
+
+  it('excludes a disabled cue from the compiled cues (P9.09 fix round)', () => {
+    const data = storyEditData();
+    data.cues = [
+      { block: 'series/counter', at: { seconds: 1.5 }, layer: 'back', enabled: false },
+      { block: 'series/counter', at: { seconds: 3 }, layer: 'back', vars: { from: 2 } },
+    ];
+    const edit = EditSchema.parse(data);
+    expect(edit.cues?.[0]?.enabled).toBe(false);
+    const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
+      editDir: '/tmp/cutroom-compile-test',
+    });
+    expect(planNode(plan, 'cues').params).toMatchObject({
+      cues: [{ block: 'series/counter', at: { frame: 90 }, layer: 'back', vars: { from: 2 } }],
     });
   });
 });
@@ -2080,5 +2493,67 @@ describe('compile multi-input wiring (P3.09)', () => {
       loudnessTolerance: 1,
       truePeakMaxDb: -1,
     });
+  });
+});
+
+describe('compile reel mix (audit #1, major 2)', () => {
+  it('emits the real mix params from the preset bed and wires the bed port', () => {
+    // The planned mix used to compile `{rate}`, which the real mix
+    // node's strict schema rejects; it now carries the preset bed
+    // placement and mirrors the node's `bed` audio port.
+    const plan = compileExample('examples/reel-min');
+    const resolved = resolveExamplePreset('examples/reel-min');
+    const mix = planNode(plan, 'mix');
+    expect(mix.params).toEqual({
+      underVoiceLu: resolved.value.sound?.bed?.under_voice_lu,
+      highpassHz: resolved.value.sound?.bed?.highpass_hz,
+      eqBands: [],
+      dips: [],
+    });
+    expect(mix.inputs).toEqual({ video: 'sfx:video', bed: MUSIC_BED_ASSET_KEY });
+    expect(plannedRegistry.get('mix')).toMatchObject({
+      inputs: { video: 'video', bed: 'audio' },
+      outputs: { video: 'video' },
+      resources: { heavy: true, memoryMb: 1024 },
+    });
+    expect(plannedRegistry.get('loudness')).toMatchObject({
+      inputs: { video: 'video' },
+      outputs: { video: 'video', report: 'json' },
+      resources: { heavy: true, memoryMb: 1024 },
+    });
+    expect(planNode(plan, 'loudness').inputs).toEqual({ video: 'mix:video' });
+    expect(planNode(plan, 'encode').inputs).toEqual({ video: 'loudness:video' });
+  });
+
+  it.each([
+    ['under_voice_lu', -1],
+    ['under_voice_lu', 61],
+    ['highpass_hz', 20_001],
+  ] as const)('refuses a preset bed %s of %d outside the mix range', (bedKey, value) => {
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      'examples/reel-min/edit.yaml',
+      EditSchema,
+    );
+    const resolved = resolveExamplePreset('examples/reel-min');
+    const sound = resolved.value.sound;
+    if (sound?.bed === undefined) {
+      throw new Error('examples/reel-min resolves without a sound.bed block');
+    }
+    const findingError = expectFindingCode(
+      () =>
+        compile(
+          edit,
+          {
+            ...resolved,
+            value: {
+              ...resolved.value,
+              sound: { ...sound, bed: { ...sound.bed, [bedKey]: value } },
+            },
+          },
+          { editDir: exampleEditDir('examples/reel-min') },
+        ),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe(`sound.bed.${bedKey}`);
   });
 });

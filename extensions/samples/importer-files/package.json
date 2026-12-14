@@ -1,0 +1,13 @@
+{
+  "name": "@cutroom/sample-importer-files",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "description": "Sample importer extension: scans a folder of .format.yaml files behind the section 19 Importer contract.",
+  "dependencies": {
+    "@cutroom/extension-api": "workspace:*"
+  }
+}

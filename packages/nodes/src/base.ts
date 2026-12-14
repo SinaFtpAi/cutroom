@@ -18,6 +18,8 @@ import { z } from 'zod';
 
 import { CameraDocumentSchema } from './camera.js';
 import type { CameraDocument } from './camera.js';
+import { X264_PRESET_NAMES, executeProfileEncode, resolveProfileTargetSize } from './encode.js';
+import type { X264PresetName } from './encode.js';
 import { processFailure } from './internal/bridge-helpers.js';
 import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
 
@@ -50,6 +52,14 @@ import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
  * warped bilinearly with a black border like the kit, blurred to
  * the feather width, and only then blended. Without an alpha the
  * warp is a plain resample of the (already graded) input.
+ *
+ * The render profile (task P8.08) sizes the output picture: draft
+ * derives the 720p proxy size from the format, final keeps the
+ * explicit width and height pair or the format size. Without a
+ * wired format or camera the kind performs the profile encode of
+ * its wired video directly (draft `veryfast` CRF 23, final `medium`
+ * CRF 12, dense keyframes), which is the profile-sized base the
+ * matte and camera nodes read.
  */
 
 /**
@@ -93,6 +103,20 @@ export const BASE_MEMORY_MB =
 /** Version of this node kind; bumped when its output can change. */
 const BASE_NODE_VERSION = '1' as const;
 
+/**
+ * x264 CRF of a final base encode: the media master preset's
+ * near-lossless quality (`packages/media/src/encode.ts`), because
+ * matte and camera steps read this picture before the delivery
+ * encode.
+ */
+const BASE_FINAL_CRF = 12;
+
+/**
+ * x264 CRF of a draft base encode: the profile draft CRF, legible
+ * at proxy scale for previews (see `packages/nodes/src/encode.ts`).
+ */
+const BASE_DRAFT_CRF = 23;
+
 /** even output dimension check (yuv420p subsampling needs even sizes). */
 const EvenPositiveIntSchema = z
   .number()
@@ -110,27 +134,59 @@ const EvenPositiveIntSchema = z
  * identity by default so a plain warp of graded footage needs no
  * split numbers. The split exposure uses the kit exponent
  * (stops / 2.2); the feather is the kit `bg_feather_px` blur width
- * in output pixels (the kit blurs with sigma = feather / 2).
+ * in output pixels (the kit blurs with sigma = feather / 2). The
+ * render profile fields (`profile`, `width`, `height`,
+ * `encodePreset`) size the output and choose the x264 speed; a
+ * target size pair is refused half-given, since one side alone
+ * would stretch the base picture.
  */
-export const BaseParamsSchema = z.strictObject({
-  format: z.strictObject({
-    width: EvenPositiveIntSchema,
-    height: EvenPositiveIntSchema,
-    fps: z.number().positive(),
-  }),
-  work: z.number().positive().max(1).default(0.6),
-  alphaScale: z.number().positive().default(0.5),
-  cameraOutputWidth: z.number().int().positive().default(1080),
-  personContrast: z.number().positive().default(1),
-  bgSaturation: z.number().nonnegative().default(1),
-  bgExposureStops: z.number().default(0),
-  bgFeatherPx: z.number().nonnegative().default(0),
-});
+const BaseParamsSchemaRaw = z
+  .strictObject({
+    format: z
+      .strictObject({
+        width: EvenPositiveIntSchema,
+        height: EvenPositiveIntSchema,
+        fps: z.number().positive(),
+      })
+      .optional()
+      .describe('Timeline format; omit for a profile-only encode of the wired video.'),
+    profile: z
+      .enum(['draft', 'final'])
+      .default('final')
+      .describe('Render profile: draft at proxy scale, or final at the preset size.'),
+    width: z.number().int().positive().optional().describe('Target width in pixels.'),
+    height: z.number().int().positive().optional().describe('Target height in pixels.'),
+    encodePreset: z
+      .enum(X264_PRESET_NAMES)
+      .optional()
+      .describe('x264 encode preset overriding the profile default.'),
+    work: z.number().positive().max(1).default(0.6),
+    alphaScale: z.number().positive().default(0.5),
+    cameraOutputWidth: z.number().int().positive().default(1080),
+    personContrast: z.number().positive().default(1),
+    bgSaturation: z.number().nonnegative().default(1),
+    bgExposureStops: z.number().default(0),
+    bgFeatherPx: z.number().nonnegative().default(0),
+  })
+  .refine((params) => (params.width === undefined) === (params.height === undefined), {
+    error: 'Profile target size needs both width and height, or neither; pass both or omit both.',
+    path: ['width'],
+  });
 
 /**
- * Parsed params of the `base` node kind.
+ * Parsed params of the `base` node kind. The camera-row form carries
+ * its timeline `format`; a profile-only encode omits it at runtime
+ * (the schema accepts both forms), while callers that read the
+ * camera format keep the non-optional field type.
  */
-export type BaseParams = z.infer<typeof BaseParamsSchema>;
+export type BaseParams = z.infer<typeof BaseParamsSchemaRaw> & {
+  format: NonNullable<z.infer<typeof BaseParamsSchemaRaw>['format']>;
+};
+
+/**
+ * Params of the `base` node kind.
+ */
+export const BaseParamsSchema = BaseParamsSchemaRaw as unknown as z.ZodType<BaseParams>;
 
 /**
  * Options for {@link buildBaseDecodeArgs}.
@@ -244,16 +300,21 @@ export interface BuildBaseEncodeArgsOptions {
   rate: Rate;
   /** True for a 4K-class output: caps encoder threads at 2 (C9). */
   fourK?: boolean | undefined;
+  /** x264 encode preset; defaults to `medium` (the master encode habit). */
+  encodePreset?: X264PresetName | undefined;
+  /** x264 constant rate factor; defaults to 12 (near-lossless master). */
+  crf?: number | undefined;
 }
 
 /**
  * Builds the ffmpeg arguments for the master encode: raw rgb24 on
- * stdin becomes libx264 CRF 12 yuv420p with dense keyframes (one
- * GOP per second of timeline, the media master preset), bt709 tv
+ * stdin becomes libx264 (CRF 12 and `medium` by default, the media
+ * master preset; the render profile overrides them for draft) yuv420p
+ * with dense keyframes (one GOP per second of timeline), bt709 tv
  * tags and faststart, mirroring the kit encoder at the timeline
  * rate instead of its hard-coded 30.
  *
- * @param options - Output path, size, rate and 4K flag.
+ * @param options - Output path, size, rate, 4K flag and encode overrides.
  * @returns ffmpeg arguments in spawn order.
  */
 export function buildBaseEncodeArgs(options: BuildBaseEncodeArgsOptions): string[] {
@@ -283,9 +344,9 @@ export function buildBaseEncodeArgs(options: BuildBaseEncodeArgsOptions): string
     '-c:v',
     'libx264',
     '-preset',
-    'medium',
+    options.encodePreset ?? 'medium',
     '-crf',
-    '12',
+    String(options.crf ?? BASE_FINAL_CRF),
     '-g',
     gop,
     '-color_primaries',
@@ -1134,17 +1195,39 @@ export interface CreateBaseNodeOptions {
 }
 
 /**
- * Creates the `base` node kind: decode the graded cut picture once
- * at the work share, warp every frame with its camera row, apply
- * the matte-split grade when an alpha is wired, and master-encode
- * exactly the camera row count of frames.
+ * The finished base node result: the published base asset and the
+ * same asset on the profile video port name (task P8.08).
+ */
+export interface BaseNodeResult {
+  /** Index signature keeps the result assignable to `Record<string, Asset>`. */
+  [port: string]: Asset;
+  /** The published base video asset. */
+  base: Asset;
+  /** The same video asset under the profile encode port name. */
+  video: Asset;
+}
+
+/**
+ * The `base` node kind with its two port names: runtime outputs keep
+ * the P4.07 `base` contract while direct profile-mode callers read
+ * `video` (task P8.08).
+ */
+export type BaseNodeKind = Omit<NodeKind<BaseParams, { base: 'video' }>, 'execute'> & {
+  execute(ctx: NodeContext<BaseParams>): Promise<BaseNodeResult>;
+};
+
+/**
+ * Creates the `base` node kind. Without a `format` it runs the
+ * profile encode of the wired video (draft or final size); with a
+ * format it decodes the graded cut picture once at the work share,
+ * warps every frame with its camera row, applies the matte-split
+ * grade when an alpha is wired, and master-encodes exactly the
+ * camera row count of frames at the profile size.
  *
  * @param options - Optional seams; none uses the real cap detection.
  * @returns The base node kind.
  */
-export function createBaseNode(
-  options: CreateBaseNodeOptions = {},
-): NodeKind<BaseParams, { base: 'video' }> {
+export function createBaseNode(options: CreateBaseNodeOptions = {}): BaseNodeKind {
   const detectCap =
     options.detectMemoryCap ?? ((): Promise<MemoryCapKind> => detectMemoryCapKind());
   return {
@@ -1161,7 +1244,7 @@ export function createBaseNode(
     // full-reel decode and per-frame warp is shared-machine work.
     resources: { heavy: true, memoryMb: BASE_MEMORY_MB, decoders4k: 1 },
     deterministic: true,
-    async execute(ctx: NodeContext<BaseParams>): Promise<{ base: Asset }> {
+    async execute(ctx: NodeContext<BaseParams>): Promise<BaseNodeResult> {
       const video = ctx.inputs.video;
       if (video === undefined) {
         throw processFailure(
@@ -1169,6 +1252,37 @@ export function createBaseNode(
           'Connect the graded cut video asset to the video input of the base node.',
           { reason: 'missing-input', input: 'video' },
         );
+      }
+      const params = ctx.params;
+      const rate: Rate = ctx.rate;
+      const isDraft = params.profile === 'draft';
+      const encodePreset: X264PresetName = params.encodePreset ?? (isDraft ? 'veryfast' : 'medium');
+      const crf = isDraft ? BASE_DRAFT_CRF : BASE_FINAL_CRF;
+      // Read through the raw parsed shape so the profile-only form
+      // (no timeline format at runtime) stays visible to the type checker.
+      const rawParams: z.infer<typeof BaseParamsSchemaRaw> = params;
+      const format = rawParams.format;
+      if (format === undefined) {
+        // Profile-only base (task P8.08): encode the wired video at
+        // the profile size when no camera rows or format are wired.
+        const encoded = await executeProfileEncode({
+          source: video,
+          profile: params.profile,
+          width: params.width,
+          height: params.height,
+          encodePreset,
+          crf,
+          denseKeyframes: true,
+          memoryMb: BASE_MEMORY_MB,
+          tmpDir: ctx.tmpDir,
+          signal: ctx.signal,
+          findings: ctx.findings,
+          log: ctx.log,
+          kind: 'base',
+          kindVersion: BASE_NODE_VERSION,
+          outputName: 'base.mp4',
+        });
+        return { base: encoded, video: encoded };
       }
       const cameraInput = ctx.inputs.camera;
       if (cameraInput === undefined) {
@@ -1179,14 +1293,12 @@ export function createBaseNode(
         );
       }
       const alphaInput: Asset | undefined = ctx.inputs.alpha;
-      const params = ctx.params;
-      const rate: Rate = ctx.rate;
       const fpsFloat = rate.num / rate.den;
-      if (Math.abs(params.format.fps - fpsFloat) > 1e-6) {
+      if (Math.abs(format.fps - fpsFloat) > 1e-6) {
         throw baseFailure(
-          `Base format fps ${String(params.format.fps)} does not match the run rate ${String(rate.num)}/${String(rate.den)}.`,
+          `Base format fps ${String(format.fps)} does not match the run rate ${String(rate.num)}/${String(rate.den)}.`,
           'Set the base format fps to the timeline frame rate, or fix the run rate to the format fps.',
-          { formatFps: params.format.fps, rate, reason: 'format-fps-mismatch' },
+          { formatFps: format.fps, rate, reason: 'format-fps-mismatch' },
         );
       }
       const cameraResult = CameraDocumentSchema.safeParse(
@@ -1268,8 +1380,15 @@ export function createBaseNode(
       const quarterTurn = Math.abs(probe.rotation % 180) > 1;
       const sourceWidth = quarterTurn ? probe.height : probe.width;
       const sourceHeight = quarterTurn ? probe.width : probe.height;
-      const outputWidth = params.format.width;
-      const outputHeight = params.format.height;
+      const target = resolveProfileTargetSize({
+        inputWidth: format.width,
+        inputHeight: format.height,
+        profile: params.profile,
+        width: params.width,
+        height: params.height,
+      });
+      const outputWidth = target.width;
+      const outputHeight = target.height;
       // Every row window must fit the source picture, origin
       // included (1 px slack for the camera node's 2-decimal
       // rounding): a landscape or wrong-size input would warp the
@@ -1432,6 +1551,8 @@ export function createBaseNode(
           height: outputHeight,
           rate,
           fourK: outputFourK,
+          encodePreset,
+          crf,
         }),
         BASE_ENCODER_MEMORY_MB,
         capKind,
@@ -1785,7 +1906,7 @@ export function createBaseNode(
       ctx.log.info(
         `Base: ${String(written)} frames at ${String(outputWidth)}x${String(outputHeight)} (sha ${sha256.slice(0, 12)}).`,
       );
-      return { base };
+      return { base, video: base };
     },
   };
 }
@@ -1794,4 +1915,4 @@ export function createBaseNode(
  * The `base` node kind with the real capped media spawns: the
  * shared instance planners and executors register.
  */
-export const baseNode: NodeKind<BaseParams, { base: 'video' }> = createBaseNode();
+export const baseNode: BaseNodeKind = createBaseNode();

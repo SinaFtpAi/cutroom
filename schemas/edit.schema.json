@@ -9,8 +9,8 @@
     },
     "kind": {
       "type": "string",
-      "enum": ["reel", "story"],
-      "description": "Edit kind: reel or story."
+      "enum": ["reel", "story", "youtube"],
+      "description": "Edit kind: reel, story or youtube (long-form 16:9 with chapters and a thumbnail)."
     },
     "preset": {
       "type": "string",
@@ -43,6 +43,53 @@
         "description": "One footage source: id and file path."
       },
       "description": "Footage sources this edit cuts from."
+    },
+    "asset_sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Asset file path or library name as the edit uses it, such as sound/sfx/click-soft.mp3."
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["music", "sfx", "b-roll", "image", "font", "registry", "other"],
+            "description": "Asset kind: music, sfx, b-roll, image, font, registry item or other."
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Page the asset was downloaded from; omit only for own work."
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Creator credited for the asset; omit only for own work."
+          },
+          "licence": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Licence code or spelled-out licence, such as cc0, CC BY 4.0 or own."
+          },
+          "credit": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Credit line written to credits.txt, exactly as the author asks for it."
+          },
+          "licence_url": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Licence text URL for the asset licence, when the source gives one."
+          }
+        },
+        "required": ["path", "kind"],
+        "additionalProperties": false,
+        "description": "One asset source record: path, kind, licence and credit."
+      },
+      "description": "Source records for every non-footage asset this edit uses (music, SFX, b-roll, images, fonts, registry items); export QA fails an asset with no record or a licence the preset does not allow."
     },
     "script": {
       "type": "string",
@@ -354,6 +401,10 @@
             },
             "additionalProperties": {},
             "description": "Block variable values; each key must be a variable of the block manifest."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether this cue renders; false excludes it from the compiled cues."
           }
         },
         "required": ["block", "at", "layer"],
@@ -465,6 +516,29 @@
       "additionalProperties": false,
       "description": "Music bed and anchored sound effects."
     },
+    "chapters": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Chapter title shown on the rough cut and in the export metadata."
+          },
+          "at": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Chapter start in seconds on the output timeline; the first chapter starts at 0."
+          }
+        },
+        "required": ["title", "at"],
+        "additionalProperties": false,
+        "description": "One YouTube chapter: title and output-timeline start."
+      },
+      "description": "Chapters are only allowed on YouTube edits. Starts are output-timeline seconds, beginning at 0 and strictly increasing."
+    },
     "export": {
       "type": "array",
       "items": {
@@ -503,5 +577,14 @@
   },
   "required": ["version", "kind", "preset", "title", "sources"],
   "additionalProperties": false,
-  "description": "Edit spec (edit.yaml); times are source seconds at the edge and the compiler converts them to frames once."
+  "description": "Edit spec (edit.yaml); times are source seconds at the edge and the compiler converts them to frames once.",
+  "dependentSchemas": {
+    "chapters": {
+      "properties": {
+        "kind": {
+          "const": "youtube"
+        }
+      }
+    }
+  }
 }

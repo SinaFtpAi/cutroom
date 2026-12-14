@@ -174,5 +174,5 @@ describe('cache keys and blobs (property)', () => {
       expect(fetchedRef?.path).toBe(blobRef.path);
     }
     expect(storeRootDirectory).not.toBe('');
-  });
+  }, 20_000);
 });

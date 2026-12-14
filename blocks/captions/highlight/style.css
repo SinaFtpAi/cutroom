@@ -1,0 +1,108 @@
+/*
+ * Highlight caption style (task P5.05, preset captions.style: highlight).
+ *
+ * No box and no band: ExtraBold white words carry a hard shadow for legibility over footage, preset highlight tones colour their phrases, and the spoken word is underlined in the brand tone while words_json timing is on screen. The underline is the style's one motion, because this style is the quiet default other styles react against.
+ */
+
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('assets/fonts/Vazirmatn-ExtraBold.ttf') format('truetype');
+  font-weight: 800;
+  font-style: normal;
+  font-display: block;
+}
+
+html,
+body {
+  width: 1080px;
+  height: 1920px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+body {
+  font-family: 'Vazirmatn', sans-serif;
+}
+
+#caption-root {
+  position: absolute;
+  inset: 0;
+  width: 1080px;
+  height: 1920px;
+  overflow: hidden;
+  direction: rtl;
+}
+
+#caption-lines,
+.caption-lines {
+  position: absolute;
+  right: 72px;
+  bottom: 300px;
+  left: 72px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  direction: rtl;
+}
+
+.caption-line bdi {
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  white-space: nowrap;
+}
+
+.caption-highlight {
+  font-weight: inherit;
+}
+
+.caption-line {
+  display: block;
+  max-width: 936px;
+  padding: 6px 10px;
+  color: #ffffff;
+  font-family: 'Vazirmatn', sans-serif;
+  font-size: 78px;
+  font-weight: 800;
+  line-height: 1.45;
+  text-align: center;
+  overflow-wrap: break-word;
+  text-shadow: 0 4px 0 rgba(9, 12, 17, 0.9);
+}
+
+.caption-word.is-active {
+  text-decoration: underline;
+  text-decoration-color: var(--highlight_brand, #ffd166);
+  text-decoration-thickness: 8px;
+  text-underline-offset: 14px;
+}
+
+.caption-highlight[data-tone='bad'] {
+  color: var(--highlight_bad, #ff7a7a);
+}
+
+.caption-highlight[data-tone='safe'] {
+  color: var(--highlight_safe, #71e39b);
+}
+
+.caption-highlight[data-tone='blue'] {
+  color: var(--highlight_blue, #7ec8ff);
+}
+
+.caption-highlight[data-tone='brand'] {
+  color: var(--highlight_brand, #ffd166);
+}
+
+.caption-clip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}

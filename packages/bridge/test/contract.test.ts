@@ -60,6 +60,12 @@ const FindingMirrorSchema = z.strictObject({
   data: z.record(z.string(), z.unknown()).optional(),
 });
 
+/** The common output-file and findings response from the reference and B-roll tools. */
+const ToolResponseMirrorSchema = z.strictObject({
+  outputs: z.record(z.string(), z.string()),
+  findings: z.array(FindingMirrorSchema).default([]),
+});
+
 /**
  * The zod schemas of the echo node kind: the request the runner sends
  * and the response payload the tool returns, before the bridge envelope
@@ -183,11 +189,46 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
       }),
     },
   },
+  clips: {
+    find: {
+      request: z.strictObject({
+        minDurationSeconds: z.number().positive().default(25),
+        maxDurationSeconds: z.number().positive().default(50),
+        topN: z.number().int().min(1).max(100).default(3),
+        minScore: z.number().min(0).max(1).default(0.5),
+        fps: z.number().positive().default(30),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
+  headtrack: {
+    track: {
+      request: z.strictObject({
+        sample_every: z.number().int().min(1).max(10).default(2),
+        smoothing_window: z.number().int().min(1).max(15).default(5),
+        proxy_height: z.number().int().min(240).max(1080).default(480),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
   mattehq: {
     matte: {
       request: z.strictObject({
+        engine: z.enum(['auto', 'birefnet-lite-onnx', 'birefnet', 'key']).default('auto'),
         device: z.enum(['auto', 'cuda', 'cpu']).default('auto'),
         allowCpuFallback: z.boolean().default(true),
+        keyframeEvery: z.number().int().min(1).max(600).default(3),
+        inputSize: z.number().int().min(64).max(2048).default(512),
+        refine: z.boolean().default(true),
+        keyColor: z.string().default('green'),
+        keySimilarity: z.number().positive().max(1).default(0.3),
+        keyBlend: z.number().min(0).max(1).default(0.1),
         startSeconds: z.number().min(0).default(0),
         durationSeconds: z.number().positive().nullable().optional(),
       }),
@@ -220,6 +261,16 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
         frame: z.number().int().min(0).default(0),
         device: z.enum(['auto', 'cuda', 'cpu']).default('auto'),
         allowCpuFallback: z.boolean().default(true),
+        engine: z.enum(['sam21-tiny', 'sam2.1-large']).default('sam21-tiny'),
+        cueRanges: z
+          .array(
+            z.strictObject({
+              startFrame: z.number().int().min(0),
+              endFrame: z.number().int().positive(),
+            }),
+          )
+          .default([]),
+        fps: z.number().positive().nullable().default(null),
       }),
       response: z.strictObject({
         outputs: z.record(z.string(), z.string()),
@@ -247,10 +298,20 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
   depth: {
     depth: {
       request: z.strictObject({
+        engine: z.enum(['vda-small', 'dav2-small-onnx']).default('vda-small'),
         device: z.enum(['auto', 'cuda', 'cpu']).default('auto'),
         allowCpuFallback: z.boolean().default(true),
         maxRes: z.number().int().positive().default(1280),
         grayscale: z.boolean().default(false),
+        cueRanges: z
+          .array(
+            z.strictObject({
+              startFrame: z.number().int().min(0),
+              endFrame: z.number().int().positive(),
+            }),
+          )
+          .default([]),
+        fps: z.number().positive().nullable().default(null),
       }),
       response: z.strictObject({
         outputs: z.record(z.string(), z.string()),
@@ -308,6 +369,73 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
         outputs: z.record(z.string(), z.string()),
         findings: z.array(FindingMirrorSchema).default([]),
       }),
+    },
+  },
+  openverse: {
+    search: {
+      request: z.strictObject({
+        query: z.string().min(1),
+        licences: z.array(z.string()).default(['cc0', 'by']),
+        limit: z.number().int().min(1).max(20).default(10),
+        minDurationSeconds: z.number().min(0).nullable().optional(),
+        maxDurationSeconds: z.number().min(0).nullable().optional(),
+        tags: z.array(z.string()).default([]),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+    fetch: {
+      request: z.strictObject({
+        id: z.string().min(1),
+        licences: z.array(z.string()).default(['cc0', 'by']),
+        allowAnyLicence: z.boolean().default(false),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
+  broll: {
+    index: {
+      request: z.strictObject({
+        roots: z.array(z.string()).min(1),
+      }),
+      response: ToolResponseMirrorSchema,
+    },
+    search: {
+      request: z.strictObject({
+        query: z.string().min(1),
+        roots: z.array(z.string()).default([]),
+        topK: z.number().int().min(1).max(20).default(3),
+        desiredDurationSeconds: z.number().positive().nullable().optional(),
+      }),
+      response: ToolResponseMirrorSchema,
+    },
+  },
+  reference: {
+    fetch: {
+      request: z.strictObject({
+        url: z.string().min(1),
+        name: z
+          .union([z.string(), z.null().describe('Derive the file stem from the URL.')])
+          .optional(),
+        maxHeight: z.number().int().min(1).default(1080),
+      }),
+      response: ToolResponseMirrorSchema,
+    },
+    measure: {
+      request: z.strictObject({
+        // Python's runtime validator checks the four-item crop after parsing.
+        crop: z.array(z.number().int()).nullable().optional(),
+        sceneThreshold: z.number().min(0).max(1).default(0.3),
+        onsetDb: z.number().default(-40),
+        windowSeconds: z.number().positive().default(0.06),
+        previews: z.boolean().default(false),
+      }),
+      response: ToolResponseMirrorSchema,
     },
   },
 };

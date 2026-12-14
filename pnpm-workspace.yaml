@@ -3,4 +3,4 @@ packages:
 allowBuilds:
   esbuild: true
 minimumReleaseAgeExclude:
-  - hyperframes@0.10.27
+  - hyperframes@0.10.27 || 0.10.42

@@ -10,7 +10,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# torch/transformers and the BiRefNet runtime are heavy (several GB with the
+# torch/transformers and the BiRefNet runtime are heavy (about 2 GB on CPU;
 # CUDA wheels) and only needed when a matte actually runs; importing the
 # bridge schemas must stay light, so every ML import is lazy (task P2.10).
 # Install with `uv sync --extra ml` in this tool's project.
@@ -25,6 +25,10 @@ ml = [
     "safetensors",
     "pillow",
     "opencv-python",
+    # BiRefNet_lite ONNX engine (task P8.07): MIT, CPU provider. The >=1.20
+    # floor is the first release with the native ONNX DeformConv op the
+    # dynamic lite export uses; older builds cannot load that graph.
+    "onnxruntime>=1.20",
 ]
 
 [project.scripts]
@@ -40,14 +44,14 @@ packages = ["src/mattehq"]
 # CUDA 12.6 wheels, as in the Studio matte tool. explicit = true keeps every
 # other package on PyPI.
 [[tool.uv.index]]
-name = "pytorch-cu126"
-url = "https://download.pytorch.org/whl/cu126"
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.uv.sources]
 cutroom-py = { workspace = true }
-torch = { index = "pytorch-cu126" }
-torchvision = { index = "pytorch-cu126" }
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

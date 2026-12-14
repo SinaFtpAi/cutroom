@@ -1,0 +1,31 @@
+version: 1
+name: series/spark
+description: 'Series spark burst: seeded sparks rising from a centre column behind a slammed stat (reel 15 scenes sparks).'
+layer: [back]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: value
+    type: string
+    default: '20×'
+    description: Big number the sparks celebrate.
+  - id: tone
+    type: enum
+    default: 'ok'
+    description: Colour of the number and the sparks.
+    values: [bad, ok, blue, brand, dim]
+  - id: count
+    type: number
+    default: 12
+    description: How many sparks rise.
+  - id: x
+    type: number
+    default: 540
+    description: Centre x of the big number and its sparks in scene pixels.
+  - id: y
+    type: number
+    default: 545
+    description: Baseline y of the big number in scene pixels; sparks rise 75 to 315 px above it.
+safe_zone: true
+composition: index.html

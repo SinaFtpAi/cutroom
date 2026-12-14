@@ -8,6 +8,7 @@ export const packageName = '@cutroom/graphics' as const;
 export {
   compositionDeclaredVariables,
   extractCompositionVariables,
+  findCutroomVarsUses,
   findNondeterministicCompositionUses,
   invalidBlockNameFinding,
   lintManifestSemantics,
@@ -19,11 +20,40 @@ export {
 export type {
   CompositionVariableExtraction,
   CompositionVariableUse,
+  CutroomVarsUse,
   LoadBlockManifestResult,
   NondeterministicApi,
   NondeterministicCompositionUse,
   ParsedBlockName,
 } from './manifest.js';
+export {
+  buildBlockMount,
+  compositionIdOf,
+  manifestDurationSeconds,
+  sampleVariableValues,
+} from './generator.js';
+export type { BlockMountOptions } from './generator.js';
+export {
+  buildLayerData,
+  buildLayerPage,
+  bundleLayerProject,
+  discoverLayerFonts,
+  generateLayerPage,
+  layerDataText,
+  listFolderFiles,
+  materializeLayerProject,
+  runtimeBundlePath,
+} from './generate.js';
+export type {
+  BuildLayerPageOptions,
+  GenerateLayerOptions,
+  GeneratedLayer,
+  GeneratedLayerCue,
+  LayerBlockSource,
+  LayerCueInput,
+  LayerDataDocument,
+  LayerFont,
+} from './generate.js';
 export {
   CUE_ANCHOR_CODE,
   CUE_DURATION_CODE,
@@ -47,24 +77,41 @@ export type {
 export {
   addRegistryBlock,
   buildRegistryManifest,
+  checkBlock,
   discoverBlocks,
   findInstalledComposition,
   lintBlock,
   lintBlocks,
+  prepareDevPreviewStaging,
+  runBlockDev,
   scaffoldBlock,
+  searchCatalog,
   summarizeBlocks,
 } from './registry.js';
 export type {
   AddRegistryBlockResult,
+  BlockDevMode,
+  BlockDevOutcome,
+  BlockDevRunner,
   BlockDiscovery,
   BlockDiscoveryRoots,
   BlockSource,
   BlockSummary,
+  CatalogItem,
+  CatalogOutcome,
+  CatalogRunner,
+  CatalogSearchOptions,
+  DevPreviewStaging,
+  HyperframesCheckFinding,
+  HyperframesCheckOutcome,
+  HyperframesCheckRunner,
   HyperframesLintFinding,
   HyperframesLintOutcome,
   HyperframesLintRunner,
   LoadedBlock,
   RegistryAddOutcome,
   RegistryAdder,
+  RunBlockDevResult,
   ScaffoldBlockResult,
+  SearchCatalogResult,
 } from './registry.js';

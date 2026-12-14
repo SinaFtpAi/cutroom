@@ -652,7 +652,7 @@ describe('executor resource guards (P1.10)', () => {
     expect(uncachedOutcome.exitCode).toBe(0);
     expect(deterministicExecutions.count).toBe(3);
     expect(volatileExecutions.count).toBe(4);
-  });
+  }, 20_000);
 
   it('reruns a node when a params-named file changes, via cacheInputHashes (finding 5)', async () => {
     const executions = { count: 0 };

@@ -8,19 +8,24 @@ import {
   alignNode,
   audioChainNode,
   captionsNode,
+  chaptersNode,
   cutPlanNode,
   cutReelNode,
   encodeFinalNode,
   exportQaNode,
+  finishNode,
   hashFileSha256,
+  headTrackNode,
   ingestNode,
   punchNode,
+  thumbnailNode,
   transcribeNode,
 } from '@cutroom/nodes';
 import {
   ContentStore,
   CutroomError,
   FileLocks,
+  IssueStore,
   HEAD_TRACK_ASSET_KEY,
   NodeKindRegistry,
   cacheKey,
@@ -216,9 +221,17 @@ const RUN_REAL_KINDS = [
   cutPlanNode,
   cutReelNode,
   punchNode,
+  // The real finish kind (task P6.11): compile plans it only when the
+  // preset sets a look.finish key, so registering it here makes that
+  // look reach the picture instead of stopping at a planned placeholder
+  // or passing through untouched (audit #2 M2).
+  finishNode,
+  headTrackNode,
   captionsNode,
   audioChainNode,
   encodeFinalNode,
+  chaptersNode,
+  thumbnailNode,
   exportQaNode,
 ];
 
@@ -232,8 +245,8 @@ export const RUN_IMPLEMENTED_KIND_NAMES: ReadonlySet<string> = new Set(
  * from `@cutroom/nodes` over the planned placeholders for the kinds
  * whose tasks have not landed. A planned kind stops the run with
  * CR-E4401 naming it, instead of fabricating output - except on
- * stories, where single-port planned kinds pass through unchanged
- * so the P3 story finish (audio-chain to export QA) can complete
+ * stories and YouTube edits, where single-port planned kinds pass through
+ * unchanged so the finish (audio-chain to export QA) can complete
  * (fix round, findings 1-2). Reels keep the honest stop: their
  * planned kinds (matte, grade, base) change the picture.
  *
@@ -243,41 +256,26 @@ export const RUN_IMPLEMENTED_KIND_NAMES: ReadonlySet<string> = new Set(
 export function buildRunRegistry(editKind?: string): NodeKindRegistry {
   const realKinds = RUN_REAL_KINDS;
   const realKindNames = new Set(realKinds.map((kind) => kind.kind));
-  const plannedKinds = plannedRegistry.list().filter((kind) => {
-    if (realKindNames.has(kind.kind)) {
-      return false;
-    }
-    if (editKind !== 'story' || kind.humanGate === true) {
-      return true;
-    }
-    const inputTypes = Object.values(kind.inputs);
-    const outputTypes = Object.values(kind.outputs);
-    const passable =
-      inputTypes.length === 1 && outputTypes.length === 1 && inputTypes[0] === outputTypes[0];
-    return !passable;
-  });
+  const plannedKinds = plannedRegistry.list().filter((kind) => !realKindNames.has(kind.kind));
   const effectivePlanned =
-    editKind === 'story'
-      ? plannedRegistry
-          .list()
-          .filter((kind) => !realKindNames.has(kind.kind))
-          .map((kind) => {
-            const inputTypes = Object.values(kind.inputs);
-            const outputTypes = Object.values(kind.outputs);
-            const passable =
-              kind.humanGate !== true &&
-              inputTypes.length === 1 &&
-              outputTypes.length === 1 &&
-              inputTypes[0] === outputTypes[0];
-            return passable ? storyPassThroughKind(kind) : kind;
-          })
+    editKind === 'story' || editKind === 'youtube'
+      ? plannedKinds.map((kind) => {
+          const inputTypes = Object.values(kind.inputs);
+          const outputTypes = Object.values(kind.outputs);
+          const passable =
+            kind.humanGate !== true &&
+            inputTypes.length === 1 &&
+            outputTypes.length === 1 &&
+            inputTypes[0] === outputTypes[0];
+          return passable ? storyPassThroughKind(kind) : kind;
+        })
       : plannedKinds;
   return new NodeKindRegistry([...realKinds, ...effectivePlanned]);
 }
 
 /**
- * Tests whether one kind in a run registry is a story pass-through: a
- * planned kind (version `0` in {@link plannedRegistry}) that the story
+ * Tests whether one kind in a run registry is a pass-through: a
+ * planned kind (version `0` in {@link plannedRegistry}) that the run
  * registry lifts to a copying kind, excluding the implemented kinds.
  * Reels never pass through, so their planned kinds stay version `0`.
  *
@@ -369,7 +367,6 @@ function passThroughProcessingRequested(
         presetKeySetBeyondBase(origin, 'camera.drift.cap')
       );
     case 'matte':
-    case 'head-track':
       return presetValue.matte?.enabled === true;
     case 'music':
       return editSound?.bed !== undefined;
@@ -390,13 +387,22 @@ function passThroughProcessingRequested(
         presetKeySetBeyondBase(origin, 'captions.engine')
       );
     case 'voice-enhance':
+      // The preset `nodes.voice-enhance.engine` key (task P8.01) turns
+      // enhancement on, and the compiler only plans the node when it
+      // is set (audit #1, major 1). Base presets name no enhancement
+      // engine, so the beyond-base test mirrors the other kinds: a
+      // creator or edit layer naming the engine asked for the work,
+      // and a pass-through would silently drop it.
+      return (
+        presetValue.nodes?.['voice-enhance']?.engine !== undefined &&
+        presetKeySetBeyondBase(origin, 'nodes.voice-enhance.engine')
+      );
     case 'tighten':
     case 'base':
     case 'reframe':
     case 'overlay':
       // Decided (round 3, finding 2): no preset or edit schema key
-      // requests these kinds. There is no voice-enhance engine key
-      // (only `sound.voice.clean`), no tighten/base/reframe switch
+      // requests these kinds. There is no tighten/base/reframe switch
       // (`cut.*` is honoured by the real cut-plan, the format by
       // punch/encode-final), and the compiler emits no overlay card
       // or timing (the real overlay node needs a card input the
@@ -699,13 +705,13 @@ export async function runCommand(
         }
       }
 
-      // A story run finishes at export QA (fix round, findings 1-2): the
-      // review tail kinds are planned placeholders, so the default story
-      // target is the last implemented finish node. Explicit `--until`
+      // Story and YouTube runs finish at export QA because the review
+      // tail kinds are planned placeholders. Explicit `--until`
       // always wins; reels keep the full-plan target.
       const effectiveUntil =
         args.until ??
-        (edit.kind === 'story' && compiledPlan.nodes.some((node) => node.id === 'export-qa')
+        ((edit.kind === 'story' || edit.kind === 'youtube') &&
+        compiledPlan.nodes.some((node) => node.id === 'export-qa')
           ? 'export-qa'
           : undefined);
       // Asset-key targets resolve to their producing node before
@@ -733,12 +739,12 @@ export async function runCommand(
       const selectedPlan = selection.plan;
       const registry = buildRunRegistry(edit.kind);
 
-      // Story pass-through kinds copy their input unchanged (fix round,
+      // Pass-through kinds copy their input unchanged (fix round,
       // finding 3): warn once per skipped kind from the run command itself,
       // computed from the selected plan on every invocation, so the warning
       // survives node caching and reuse. When the preset or edit actually
       // requests a skipped kind's processing, refuse with CR-E4401 before
-      // any work starts instead of delivering an unprocessed story as if
+      // any work starts instead of delivering an unprocessed video as if
       // it were finished.
       const passThroughWarnings: Finding[] = [];
       const requestedPassThroughFindings: Finding[] = [];
@@ -1327,6 +1333,20 @@ export async function runCommand(
         locks: executorLocks,
         ...(context.signal !== undefined ? { signal: context.signal } : {}),
         ...(args.noCache === true ? { noCache: true } : {}),
+        // Issue capture (task P7.09 step 4): the executor records its
+        // failure events into the workspace issues file through this
+        // sink, fingerprinted with the edit's preset family. Without
+        // a workspace the run records nothing (the edit-only folder
+        // has no issues file to append to).
+        ...(workspaceLoad.ok
+          ? {
+              issueSink: {
+                record: (event: Parameters<IssueStore['append']>[0]): Promise<void> =>
+                  new IssueStore(workspaceLoad.workspace.dir).append(event),
+              },
+              presetFamily: edit.preset,
+            }
+          : {}),
         ...(previousStateOption === undefined
           ? {}
           : { previousState: previousStateOption, preservePreviousRecords: true }),
@@ -1401,30 +1421,30 @@ export async function runCommand(
         };
       }
 
-      // Stage the encode video and the measured timeline together in
+      // Stage the finished video and the measured timeline together in
       // one new generation folder, then publish them through the single
       // atomic pointer flip (finding 5): readers resolve
       // `renders/current.json` once and always pair one run's video with
       // that same run's timeline. A staging failure anywhere before the
       // flip removes the new generation folder and leaves the previous
-      // pointer — the last good pair — untouched. The encode asset
-      // publishes whenever an encode node is in the selected plan and
-      // the outcome is error-free (findings 1 and 2): the default story
-      // target is export-qa, behind encode-final, while a partial
-      // `--until ingest` slice carries no encode node and publishes
-      // nothing. An outcome with error findings publishes no final.
+      // pointer — the last good pair — untouched. Prefer the chaptered
+      // video when the selected plan includes chapters. An explicit
+      // `--until encode-final` still publishes that encode. A slice
+      // without a final video node or with error findings publishes nothing.
       let finalPath: string | undefined;
       const findings: Finding[] = [...outcomeFindings];
-      const encodeNode = selectedPlanWithHashes.nodes.find(
-        (node) => node.kind === 'encode-final' || node.kind === 'encode',
-      );
-      const encodeVideo =
-        encodeNode !== undefined && outcomeErrorFree
+      const finalVideoNode =
+        selectedPlanWithHashes.nodes.find((node) => node.kind === 'chapters') ??
+        selectedPlanWithHashes.nodes.find(
+          (node) => node.kind === 'encode-final' || node.kind === 'encode',
+        );
+      const finalVideo =
+        finalVideoNode !== undefined && outcomeErrorFree
           ? Object.values(outcome.assets).find(
-              (asset) => asset.producedBy.node === encodeNode.id && asset.type === 'video',
+              (asset) => asset.producedBy.node === finalVideoNode.id && asset.type === 'video',
             )
           : undefined;
-      if (encodeVideo !== undefined) {
+      if (finalVideo !== undefined) {
         const generationId = randomUUID();
         const generationDir = join(editDir, 'renders', 'generations', generationId);
         const generationFinalPath = join(generationDir, 'final.mp4');
@@ -1434,7 +1454,7 @@ export async function runCommand(
         try {
           await mkdir(generationDir, { recursive: true });
           const stagedFinalPath = join(generationDir, '.final.mp4.tmp');
-          await copyFile(encodeVideo.path, stagedFinalPath);
+          await copyFile(finalVideo.path, stagedFinalPath);
           await rename(stagedFinalPath, generationFinalPath);
           if (timelineAsset !== undefined) {
             const stagedTimelinePath = join(generationDir, '.timeline.json.tmp');

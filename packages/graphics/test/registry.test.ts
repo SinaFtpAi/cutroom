@@ -312,7 +312,7 @@ describe('lintBlock', () => {
     });
   });
 
-  it('does not flag declared variables when the composition reads vars dynamically', async () => {
+  it('rejects reads of the removed Cutroom vars path at lint (P5.14)', async () => {
     await withTempDir(async (directory) => {
       const workspaceDir = join(directory, 'ws-blocks');
       const manifest = {
@@ -325,14 +325,18 @@ describe('lintBlock', () => {
       if (block === undefined) {
         throw new Error('expected one discovered block');
       }
-      // Dynamic reads may use any declared variable, so the unused check
-      // stays silent; the composition still uses no undeclared name by
-      // direct extraction.
-      expect(await lintBlock(block)).toEqual([]);
+      // Task P5.14 removed the vars path one way only: even a dynamic
+      // read now fails lint with a finding that names the native fix.
+      // The dynamic read still silences the unused-variable check, so
+      // this refusal is the only finding.
+      const findings = await lintBlock(block);
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain('__CUTROOM__.vars');
+      expect(findings[0]?.hint).toContain('data-variable-values');
     });
   });
 
-  it('does not flag variables read through a bare vars object beside a direct read', async () => {
+  it('rejects a bare removed-vars object beside a direct read at lint (P5.14)', async () => {
     await withTempDir(async (directory) => {
       const workspaceDir = join(directory, 'ws-blocks');
       const manifest = {
@@ -343,7 +347,10 @@ describe('lintBlock', () => {
         ],
       };
       // `other` is read only through the bare vars object; the direct
-      // `title` read beside it must not mask that dynamic path.
+      // `title` read beside it must not mask that dynamic path. Both
+      // removed-path reads are refused (task P5.14), one finding per
+      // read, and no other finding fires: `title` is declared and used,
+      // and the dynamic path silences the unused check for `other`.
       const composition = [
         '<script>',
         'const title = window.__CUTROOM__.vars.title;',
@@ -357,7 +364,9 @@ describe('lintBlock', () => {
       if (block === undefined) {
         throw new Error('expected one discovered block');
       }
-      expect(await lintBlock(block)).toEqual([]);
+      const findings = await lintBlock(block);
+      expect(findings).toHaveLength(2);
+      expect(findings.every((item) => item.message.includes('__CUTROOM__.vars'))).toBe(true);
     });
   });
 

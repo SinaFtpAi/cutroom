@@ -1,0 +1,10 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "paths": {
+      "@cutroom/extension-api": ["../../../packages/extension-api/src/index.ts"]
+    }
+  },
+  "include": ["src"]
+}

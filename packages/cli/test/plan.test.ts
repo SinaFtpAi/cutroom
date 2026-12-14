@@ -1,6 +1,19 @@
-import { mkdirSync, symlinkSync } from 'node:fs';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { Asset, Finding, Locks, Logger, NodeContext } from '@cutroom/core';
+import { plannedRegistry } from '@cutroom/core';
+import type { MediaProbe } from '@cutroom/media';
+import type { HeadTrackBridgeRunner, HeadTrackProbe } from '@cutroom/nodes';
+import {
+  HeadTrackParamsSchema,
+  LoudnessParamsSchema,
+  MixParamsSchema,
+  VoiceEnhanceParamsSchema,
+  createHeadTrackNode,
+  loudnessNode,
+  mixNode,
+} from '@cutroom/nodes';
 import { describe, expect, it } from 'vitest';
 
 import { RUN_IMPLEMENTED_KIND_NAMES, buildRunRegistry } from '../src/commands/run.js';
@@ -82,7 +95,9 @@ describe('cutroom plan', () => {
     expect(exitCode).toBe(0);
     const nodeIds = planNodes(result).map((node) => String(node.id));
     expect(nodeIds.some((nodeId) => nodeId.startsWith('matte'))).toBe(false);
-    expect(nodeIds.some((nodeId) => nodeId.startsWith('head-track'))).toBe(false);
+    // The head track runs for a story too: camera and reframe read its
+    // centre without a matte ancestor (task P8.09 finding 2).
+    expect(nodeIds).toContain('head-track');
     expect(nodeIds).toContain('cut-plan');
   });
 
@@ -105,6 +120,144 @@ describe('cutroom plan', () => {
       return parsed.success ? [] : [`${String(node.id)}: ${parsed.error.message}`];
     });
     expect(rejected).toEqual([]);
+  });
+
+  it('compiles mix, loudness and voice-enhance params their real node schemas accept (audit #1)', async () => {
+    // These kinds are not in the run registry yet, so the check above
+    // skips them; their compiled params used to fail the real strict
+    // schemas (`{rate}` for mix, `{engine, device}` for voice-enhance)
+    // and would stop the first real run at CR-E4307. The fixture reel
+    // names the enhancement engine so all three kinds are planned.
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        presetYaml: [
+          'version: 1',
+          'extends: base/reel',
+          'creator:',
+          '  id: sina',
+          'nodes:',
+          '  voice-enhance:',
+          '    engine: mossformer2',
+          '    device: cuda',
+          '',
+        ].join('\n'),
+      });
+      const { exitCode, envelope, result } = await planJson([fixtureDir], fixtureDir);
+      expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
+      const nodesByKind = new Map(planNodes(result).map((node) => [String(node.kind), node]));
+      const contractSchemas = [
+        ['mix', MixParamsSchema],
+        ['loudness', LoudnessParamsSchema],
+        ['voice-enhance', VoiceEnhanceParamsSchema],
+      ] as const;
+      for (const [kindName, paramsSchema] of contractSchemas) {
+        const node = nodesByKind.get(kindName);
+        expect(node, kindName).toBeDefined();
+        const parsed = paramsSchema.safeParse(node?.params);
+        expect(parsed.success, `${kindName}: ${parsed.error?.message ?? ''}`).toBe(true);
+      }
+      expect(MixParamsSchema.parse(nodesByKind.get('mix')?.params)).toMatchObject({
+        underVoiceLu: 13,
+        highpassHz: 40,
+      });
+      expect(VoiceEnhanceParamsSchema.parse(nodesByKind.get('voice-enhance')?.params)).toEqual({
+        model: 'MossFormer2_SE_48K',
+      });
+      // The planned mix and loudness entries mirror the real kinds'
+      // ports and heavy flag, so the compiled wiring holds once the
+      // real kinds replace the planned ones.
+      for (const realKind of [mixNode, loudnessNode]) {
+        const plannedKind = plannedRegistry.require(realKind.kind);
+        expect(plannedKind.inputs, realKind.kind).toEqual(realKind.inputs);
+        expect(plannedKind.outputs, realKind.kind).toEqual(realKind.outputs);
+        expect(plannedKind.resources.heavy, realKind.kind).toBe(realKind.resources.heavy);
+        expect(plannedKind.resources.memoryMb, realKind.kind).toBe(realKind.resources.memoryMb);
+      }
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('executes the compiled head-track slice through the run registry contract', async () => {
+    // Task P8.09 finding 3: the compiled params must parse against the
+    // strict kind the run registry registers, and that kind must produce
+    // the head asset the plan promises. A compile-only check would miss
+    // both the strict schema and the missing registry entry.
+    const { exitCode, result } = await planJson(['examples/reel-min'], repoRoot);
+    expect(exitCode).toBe(0);
+    expect(RUN_IMPLEMENTED_KIND_NAMES.has('head-track')).toBe(true);
+    const compiled = planNodes(result).find((node) => node.kind === 'head-track');
+    expect(compiled).toBeDefined();
+    if (compiled === undefined) {
+      throw new Error('compiled reel-min plan must carry a head-track node');
+    }
+    const registered = buildRunRegistry('reel').require('head-track');
+    expect(registered.outputs).toEqual({ video: 'video', head: 'json' });
+    const params = HeadTrackParamsSchema.parse(registered.params.parse(compiled.params));
+
+    const runDir = makeTempDir('cutroom-plan-head-track-');
+    try {
+      const videoPath = join(runDir, 'base.mp4');
+      writeFileSync(videoPath, 'base-video-bytes');
+      const input: Asset = {
+        key: 'compiled-base-key',
+        type: 'video',
+        path: videoPath,
+        sha256: 'a'.repeat(64),
+        bytes: 16,
+        producedBy: { node: 'base', kind: 'base', kindVersion: '1', inputs: [] },
+      };
+      const log: Logger = {
+        debug: () => undefined,
+        info: () => undefined,
+        warn: () => undefined,
+        error: () => undefined,
+      };
+      const lock = (): Promise<{ path: string; release: () => Promise<void> }> =>
+        Promise.resolve({ path: 'lock', release: () => Promise.resolve() });
+      const locks: Locks = { acquireHeavy: lock, acquireGpu: lock, acquireRunLock: lock };
+      const findings: Finding[] = [];
+      const runner: HeadTrackBridgeRunner = (options) => {
+        const headPath = join(options.outDir, 'head.json');
+        mkdirSync(options.outDir, { recursive: true });
+        writeFileSync(headPath, '{"fps":30,"width":64,"height":64,"frames":[]}');
+        return Promise.resolve({
+          protocol: 1,
+          ok: true,
+          outputs: { head: headPath },
+          findings: [],
+          tool_version: '0.1.0',
+        });
+      };
+      const context: NodeContext<typeof params> = {
+        params,
+        inputs: { video: input },
+        tmpDir: join(runDir, 'tmp'),
+        outDir: join(runDir, 'out'),
+        rate: { num: 30, den: 1 },
+        log,
+        signal: new AbortController().signal,
+        findings: {
+          add: (finding: Finding): void => {
+            findings.push(finding);
+          },
+        },
+        locks,
+      };
+
+      // The base video is placeholder bytes, so a probe stub reports the
+      // zero frames the fake head document measured.
+      const probe: HeadTrackProbe = () =>
+        Promise.resolve({ durationFrames: 0, findings: [] } as unknown as MediaProbe);
+      const assets = await createHeadTrackNode(runner, probe).execute(context);
+
+      expect(findings).toEqual([]);
+      expect(assets.video).toBe(input);
+      expect(assets.head.type).toBe('json');
+    } finally {
+      removeTempDir(runDir);
+    }
   });
 
   it('plans a libass story with the install fonts directory', async () => {

@@ -33,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -52,6 +53,11 @@ __all__ = [
     "SAM2_COMMIT",
     "SAM2_DIR",
     "SAM2_REPO",
+    "SAM_ENGINES",
+    "TINY_CHECKPOINT_PATH",
+    "TINY_CHECKPOINT_SHA256",
+    "TINY_CONFIG",
+    "SamEngine",
     "TrackReport",
     "extract_frames",
     "main",
@@ -60,6 +66,7 @@ __all__ = [
     "probe",
     "sha256_file",
     "track_clip",
+    "trim_clip",
     "write_mask_video",
 ]
 
@@ -83,6 +90,57 @@ CHECKPOINT_SHA256: str = "2647878d5dfa5098f2f8649825738a9345572bae2d4350a2468587
 
 CONFIG: str = "configs/sam2.1/sam2.1_hiera_l.yaml"
 """SAM 2 video predictor config inside the clone, resolved by the package."""
+
+TINY_CONFIG: str = "configs/sam2.1/sam2.1_hiera_t.yaml"
+"""SAM 2 tiny video predictor config inside the clone (the CPU engine, P8.10)."""
+
+TINY_CHECKPOINT_PATH: Path = MODELS_DIR / "checkpoints" / "sam2.1_hiera_tiny.pt"
+"""SAM 2.1 hiera-tiny checkpoint downloaded by setup.sh (about 156 MB)."""
+
+TINY_CHECKPOINT_SHA256: str = "7402e0d864fa82708a20fbd15bc84245c2f26dff0eb43a4b5b93452deb34be69"
+"""SHA-256 of sam2.1_hiera_tiny.pt, verified against the official download."""
+
+
+@dataclass(frozen=True)
+class SamEngine:
+    """One SAM 2.1 engine: its predictor config and pinned checkpoint.
+
+    Attributes:
+        name: Engine name presets and bridge params use.
+        config: Predictor config path inside the SAM 2 clone.
+        checkpoint_path: Checkpoint file setup.sh downloads.
+        checkpoint_sha256: SHA-256 the checkpoint must match.
+        cpu_seconds_per_frame: Planning CPU seconds per tracked frame.
+            Not a measurement: P8.12's bench replaces it, and the
+            finding that quotes it says "estimated".
+    """
+
+    name: str
+    config: str
+    checkpoint_path: Path
+    checkpoint_sha256: str
+    cpu_seconds_per_frame: float
+
+
+SAM_ENGINES: dict[str, SamEngine] = {
+    # The tiny engine is the CPU default (task P8.10): far smaller than
+    # hiera-large, so a 3 s beat tracks inside the CPU time budget.
+    "sam21-tiny": SamEngine(
+        name="sam21-tiny",
+        config=TINY_CONFIG,
+        checkpoint_path=TINY_CHECKPOINT_PATH,
+        checkpoint_sha256=TINY_CHECKPOINT_SHA256,
+        cpu_seconds_per_frame=2.5,
+    ),
+    "sam2.1-large": SamEngine(
+        name="sam2.1-large",
+        config=CONFIG,
+        checkpoint_path=CHECKPOINT_PATH,
+        checkpoint_sha256=CHECKPOINT_SHA256,
+        cpu_seconds_per_frame=4.0,
+    ),
+}
+"""Every SAM 2.1 engine this tool runs, by engine name."""
 
 MIB: int = 2**20
 
@@ -280,6 +338,56 @@ def parse_box(text: str) -> NDArray[Any]:
     return np.array([float(v) for v in parts], dtype=np.float32)
 
 
+def trim_clip(
+    source: Path, out: Path, *, start_frame: int, frame_count: int, fps: float
+) -> Path:
+    """Cut one cue range out of a clip into its own small file.
+
+    Tracking runs per beat (task P8.10): only the frames a cue needs
+    are tracked, so the handler trims each planned range first and
+    tracks the trim. Seeking to ``start_frame / fps`` seconds keeps
+    the trim frame-exact at the planned boundary.
+
+    Args:
+        source: Input video.
+        out: Trimmed clip path to write.
+        start_frame: First source frame of the range.
+        frame_count: Frames to keep in the trim.
+        fps: Clip frame rate, turning frames into seek seconds.
+
+    Returns:
+        The trimmed clip path it wrote.
+
+    Raises:
+        RuntimeError: When ffmpeg fails to write the trim.
+    """
+    out.parent.mkdir(parents=True, exist_ok=True)
+    command = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-ss",
+        f"{start_frame / fps:.6f}",
+        "-i",
+        str(source),
+        "-frames:v",
+        str(frame_count),
+        "-an",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        str(out),
+    ]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        msg = f"trimming {source} at frame {start_frame} failed: {result.stderr.strip()[-2000:]}"
+        raise RuntimeError(msg)
+    return out
+
+
 def track_clip(
     clip: Path,
     out: Path,
@@ -290,6 +398,7 @@ def track_clip(
     device: str,
     checkpoint_path: Path = CHECKPOINT_PATH,
     sam2_dir: Path = SAM2_DIR,
+    config: str = CONFIG,
     log: Callable[[str], None] | None = None,
 ) -> TrackReport:
     """Track one object through ``clip`` and write its mask video to ``out``.
@@ -307,6 +416,7 @@ def track_clip(
         device: ``cuda`` or ``cpu``.
         checkpoint_path: SAM 2.1 checkpoint to load.
         sam2_dir: Pinned SAM 2 clone folder.
+        config: SAM 2 predictor config inside the clone (the engine's).
         log: Progress sink for human lines. Defaults to ``print``.
 
     Returns:
@@ -323,7 +433,7 @@ def track_clip(
     from sam2.build_sam import build_sam2_video_predictor  # type: ignore[import-not-found]
 
     width, height, fps = probe(clip)
-    predictor: Any = build_sam2_video_predictor(CONFIG, str(checkpoint_path), device=device)
+    predictor: Any = build_sam2_video_predictor(config, str(checkpoint_path), device=device)
     if device == "cuda":
         torch.cuda.reset_peak_memory_stats()
 
@@ -341,7 +451,9 @@ def track_clip(
         if device == "cuda":
             context = torch.autocast("cuda", dtype=torch.bfloat16)
         else:
-            context = torch.autocast("cpu", dtype=torch.bfloat16)
+            # No autocast on the CPU: plain float32 keeps the precision the
+            # README promises (P8.03), instead of silent bfloat16 rounding.
+            context = nullcontext()
         with torch.inference_mode(), context:
             # offload_video_to_cpu keeps the 1024 px frame tensors in RAM, not VRAM.
             state = predictor.init_state(
@@ -414,6 +526,12 @@ def main(argv: list[str] | None = None) -> int:
         default="auto",
         help="device to run on (default auto)",
     )
+    parser.add_argument(
+        "--engine",
+        choices=sorted(SAM_ENGINES),
+        default="sam21-tiny",
+        help="SAM 2.1 engine to run (default sam21-tiny, the CPU engine)",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -435,6 +553,7 @@ def main(argv: list[str] | None = None) -> int:
         except (ImportError, OSError, RuntimeError):
             device = "cpu"
 
+    engine = SAM_ENGINES[args.engine]
     try:
         report = track_clip(
             args.clip,
@@ -443,6 +562,8 @@ def main(argv: list[str] | None = None) -> int:
             box=box,
             frame=args.frame,
             device=device,
+            checkpoint_path=engine.checkpoint_path,
+            config=engine.config,
         )
     except (ImportError, RuntimeError) as error:
         print(f"segment: {error}", file=sys.stderr)

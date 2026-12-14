@@ -449,6 +449,7 @@ describe('tighten ffmpeg argument builders', () => {
       outputPath: 'piece.wav',
       inFrame: 15,
       outFrame: 35,
+      outFrames: 20,
       tempo: 1,
       fadeSeconds: 0.008,
       rate: { num: 30, den: 1 },
@@ -461,6 +462,7 @@ describe('tighten ffmpeg argument builders', () => {
       outputPath: 'piece.wav',
       inFrame: 15,
       outFrame: 35,
+      outFrames: 6,
       tempo: 3,
       fadeSeconds: 0.008,
       rate: { num: 30, den: 1 },
@@ -469,6 +471,8 @@ describe('tighten ffmpeg argument builders', () => {
     // 3.0 travels as the chain 2.0 then 1.5.
     expect(fast.join(' ')).toContain('atempo=2');
     expect(fast.join(' ')).toContain('atempo=1.5');
+    // A tempo-1 piece is a plain trim: no length forcing.
+    expect(plain.join(' ')).not.toContain('apad');
     const silence = buildTightenSilenceArgs({
       outputPath: 'gap.wav',
       frames: 4,
@@ -477,6 +481,92 @@ describe('tighten ffmpeg argument builders', () => {
     expect(silence.join(' ')).toContain('anullsrc');
     // 4 frames at 30 fps and 48 kHz is 6400 samples.
     expect(silence.join(' ')).toContain('atrim=end_sample=6400');
+  });
+
+  it('forces a sped-up piece to its planned output length after atempo, before the fade', () => {
+    // 37 input frames at tempo 1.3 plan floor(37 / 1.3) = 28 output
+    // frames, while atempo alone would emit about 28.46 frames.
+    const args = buildTightenPieceArgs({
+      inputPath: 'reel.mp4',
+      outputPath: 'piece.wav',
+      inFrame: 0,
+      outFrame: 37,
+      outFrames: 28,
+      tempo: 1.3,
+      fadeSeconds: 0.008,
+      rate: { num: 30, den: 1 },
+    });
+    const filter = args[args.indexOf('-af') + 1] ?? '';
+    // 28 frames at 30 fps and 48 kHz is 44800 samples.
+    expect(filter).toContain('atempo=1.3,apad,atrim=end_sample=44800,afade=');
+    // The fade-out ends on the forced length (44800 / 48000 s), not
+    // on the unforced atempo length (59200 / 1.3 / 48000 s).
+    expect(filter).toContain('afade=t=out:st=0.925333:d=0.008');
+    // A fractional rate rounds the planned length to whole samples:
+    // 28 frames at 30000/1001 is 44844.8, so 44845 samples.
+    const ntsc = buildTightenPieceArgs({
+      inputPath: 'reel.mp4',
+      outputPath: 'piece.wav',
+      inFrame: 0,
+      outFrame: 37,
+      outFrames: 28,
+      tempo: 1.3,
+      fadeSeconds: 0,
+      rate: { num: 30_000, den: 1001 },
+    });
+    expect(ntsc.join(' ')).toContain('apad,atrim=end_sample=44845');
+  });
+
+  it('renders a sped-up piece to exactly its planned sample count', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cutroom-tighten-length-'));
+    scratchDirs.push(dir);
+    const sourcePath = join(dir, 'source.wav');
+    const made = spawnSync(
+      'ffmpeg',
+      [
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:sample_rate=48000',
+        '-t',
+        '2',
+        '-c:a',
+        'pcm_s16le',
+        '-ac',
+        '1',
+        sourcePath,
+      ],
+      { encoding: 'utf8', timeout: 120_000 },
+    );
+    expect(made.status, `source generation failed: ${made.stderr}`).toBe(0);
+    const piecePath = join(dir, 'piece.wav');
+    const ran = spawnSync(
+      'ffmpeg',
+      buildTightenPieceArgs({
+        inputPath: sourcePath,
+        outputPath: piecePath,
+        inFrame: 3,
+        outFrame: 40,
+        outFrames: 28,
+        tempo: 1.3,
+        fadeSeconds: 0.008,
+        rate: { num: 30, den: 1 },
+      }),
+      { encoding: 'utf8', timeout: 120_000 },
+    );
+    expect(ran.status, `piece render failed: ${ran.stderr}`).toBe(0);
+    // A canonical 44-byte WAV header precedes 16-bit mono samples, so
+    // the data length gives the exact sample count.
+    const wav = readFileSync(piecePath);
+    const dataOffset = wav.indexOf('data', 12, 'latin1');
+    expect(dataOffset).toBeGreaterThan(0);
+    const dataBytes = wav.readUInt32LE(dataOffset + 4);
+    expect(dataBytes / 2).toBe(44_800);
   });
 });
 

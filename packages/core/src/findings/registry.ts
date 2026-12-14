@@ -117,6 +117,33 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Invalid preset extends value',
     hint: 'Set extends to a built-in preset or a workspace preset path.',
   },
+  // Preset engine choices (E121x, registered by P8.01 for the
+  // `nodes.<kind>.{engine,device}` lint in core/src/lint/engines.ts).
+  'CR-E1210': {
+    severity: 'error',
+    title: 'Unknown engine for node',
+    hint: 'Set the engine to a name registered for that node kind.',
+  },
+  'CR-E1211': {
+    severity: 'error',
+    title: 'Engine licence is not allowed',
+    hint: 'Pick an engine with an allowed licence, or record the licence ruling in scripts/licences.allow.json.',
+  },
+  'CR-E1212': {
+    severity: 'error',
+    title: 'Engine failed its bench quality check on this host',
+    hint: 'Pick another engine for this node, or rerun cutroom bench and fix the engine quality first.',
+  },
+  'CR-E1213': {
+    severity: 'error',
+    title: 'Unknown node kind in preset nodes key',
+    hint: 'Fix the node kind name to one that has an engine registry entry.',
+  },
+  'CR-E1214': {
+    severity: 'error',
+    title: 'Engine does not support the preset device',
+    hint: 'Use device auto, or a device the chosen engine supports.',
+  },
   // Bridge and process errors (E2xxx).
   'CR-E2001': {
     severity: 'error',
@@ -169,6 +196,21 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Optional ML stack is not installed',
     hint: 'Install the ml extra for this tool with uv sync --extra ml, then run again.',
   },
+  'CR-E2114': {
+    severity: 'error',
+    title: 'Track prompt frame is not inside every cue range',
+    hint: 'Move the prompt frame so every cue range holds it, or drop the cue ranges to track the whole clip.',
+  },
+  'CR-W2110': {
+    severity: 'warning',
+    title: 'Depth beat is longer than 4 seconds',
+    hint: 'Split the beat into ranges under 4 seconds, or accept the estimated time and run on the CPU.',
+  },
+  'CR-W2111': {
+    severity: 'warning',
+    title: 'Segment beat is longer than 4 seconds',
+    hint: 'Split the beat into ranges under 4 seconds, or accept the estimated time and run on the CPU.',
+  },
   // Music beat-grid codes (E212x, registered by P6.02).
   'CR-E2121': {
     severity: 'error',
@@ -184,6 +226,44 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     severity: 'error',
     title: 'Music audio could not be decoded or rendered',
     hint: 'Check the audio file exists and ffmpeg can read it, then run again.',
+  },
+  // Openverse sound sourcing codes (E213x, registered by P6.10).
+  'CR-E2130': {
+    severity: 'error',
+    title: 'Openverse request failed',
+    hint: 'Check the network connection and try again; if the record endpoint stays down, save a search result and fetch from it with --from.',
+  },
+  'CR-E2131': {
+    severity: 'error',
+    title: 'Openverse licence is not allowed',
+    hint: 'Choose a CC0 or CC BY recording, or pass --licence with a licence the preset allows.',
+  },
+  'CR-E2132': {
+    severity: 'error',
+    title: 'Openverse recording was not found',
+    hint: 'Run cutroom sound search again and fetch an id it printed, or save the search results and pass --from.',
+  },
+  // Reference study codes (E214x, registered by P7.12).
+  'CR-E2140': {
+    severity: 'error',
+    title: 'Reference fetch failed',
+    hint: 'Check the link is reachable and yt-dlp is installed with uv tool install yt-dlp, then run again.',
+  },
+  'CR-E2141': {
+    severity: 'error',
+    title: 'Reference measure failed',
+    hint: 'Check the video file and any labels file, then run cutroom reference measure again.',
+  },
+  // B-roll library codes (E215x, registered by P7.12).
+  'CR-E2150': {
+    severity: 'error',
+    title: 'B-roll index failed',
+    hint: 'Run cutroom broll index with folders that exist, then run again.',
+  },
+  'CR-E2151': {
+    severity: 'error',
+    title: 'B-roll search has nothing to search',
+    hint: 'Run cutroom broll index <folders> first, or pass --folder <dir> to this search.',
   },
   'CR-I2110': {
     severity: 'info',
@@ -480,6 +560,18 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'OPENROUTER_API_KEY is not set',
     hint: 'Set OPENROUTER_API_KEY in the environment or in the repo .env file; local transcription engines need no key.',
   },
+  // Bench data and report errors (E92xx, registered by P8.02 for
+  // `cutroom bench` in core/src/bench).
+  'CR-E9220': {
+    severity: 'error',
+    title: 'Bench fixture or report data is invalid',
+    hint: 'Fix bench/fixtures.yaml or delete the invalid bench report, then run cutroom bench again.',
+  },
+  'CR-E9221': {
+    severity: 'error',
+    title: 'Bench report could not be written',
+    hint: 'Check the bench folder path and its permissions, then run cutroom bench again.',
+  },
   // Text and caption codes (5xxx, registered by the P2 gate).
   'CR-W5101': {
     severity: 'warning',
@@ -548,8 +640,19 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   // Matte and head-track frame parity (E35xx, registered by P4.08).
   'CR-E3501': {
     severity: 'error',
-    title: 'Matte or head track frame count does not match the take',
-    hint: 'Re-run the matte so the retimed clip, its alpha and head.json all hold the take frame count.',
+    title: 'Matte or head track frame count does not match its source',
+    hint: 'Re-run the matte or head track so the alpha holds the planned range length and head.json holds one row per input frame.',
+  },
+  // Reframe input and placement codes (36xx, registered by P4.09).
+  'CR-E3601': {
+    severity: 'error',
+    title: 'Reframe input is invalid',
+    hint: 'Fix the reframe input named in the message, then run the node again.',
+  },
+  'CR-W3601': {
+    severity: 'warning',
+    title: 'Reframe cannot keep the face in the safe area on the flagged frames',
+    hint: 'Move the speaker toward the centre of the frame or accept the flagged frames, as named in the message.',
   },
   // Camera planning (E35xx, registered by P4.06).
   'CR-E3502': {
@@ -641,6 +744,38 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Cue layer not allowed by its block',
     hint: 'Place the cue on a layer its block manifest allows.',
   },
+  // Layer render codes (E62xx, registered by P5.09; the W6201
+  // transition flash code registered by P5.10).
+  'CR-E6201': {
+    severity: 'error',
+    title: 'Layer render failed',
+    hint: 'Read the HyperFrames diagnostic named in the finding, fix the layer composition, then run again.',
+  },
+  'CR-E6202': {
+    severity: 'error',
+    title: 'Layer check failed before render',
+    hint: 'Fix the problem hyperframes check named for this layer composition, then run again.',
+  },
+  'CR-E6203': {
+    severity: 'error',
+    title: 'Render spool limit exceeded',
+    hint: 'Free disk space or raise the spool limit for this render, then run again.',
+  },
+  'CR-E6204': {
+    severity: 'error',
+    title: 'Invalid layer render argument',
+    hint: 'Fix the argument named in the message to a valid frame range, worker count, or folder, then run again.',
+  },
+  'CR-W6202': {
+    severity: 'warning',
+    title: 'Render cache cleanup is incomplete',
+    hint: 'Delete the cache folder named in the finding by hand; it is a temp cache and holds no project files.',
+  },
+  'CR-W6201': {
+    severity: 'warning',
+    title: 'Transition flashes too fast',
+    hint: 'Lengthen the transition to at least 4 frames, or spread timed transitions so at most 3 start in any second.',
+  },
   // Take matching codes (E37xx, registered by P4.01).
   'CR-E3701': {
     severity: 'error',
@@ -684,4 +819,344 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Export QA loudness check failed',
     hint: 'Re-master the audio to the preset loudness and true-peak ceiling, then re-encode.',
   },
+
+  // Phase anchors (contract freeze, R-21). Parallel lanes register their codes inside their own
+  // phase block below, between its begin and end lines, so two lanes never edit the same lines of
+  // this table. Keep the blank line between blocks; prettier keeps at most one. The ranges are
+  // reservations: register a code before using it, and never reuse a code (R-18).
+
+  // >>> P4 begin: takes, cut edges, tighten, matte, head track, reframe, base video, migrate part 1.
+  //   Reserved: CR-E33xx cut edges and tighten, CR-E35xx matte and head track, CR-E36xx camera rows
+  //   and reframe, CR-E38xx base video and migrate part 1 (grade CR-E34xx and take matching
+  //   CR-E37xx are above).
+  // <<< P4 end.
+
+  // >>> P5 begin: blocks, cues, composition generator, caption styles, series ports, layer render, transitions.
+  //   Reserved: CR-E62xx transitions and flash rules, CR-E63xx composition generator, caption
+  //   styles and layer render, CR-E64xx series ports and the parity suite, CR-E65xx HyperFrames-
+  //   native blocks and block media (block manifests, runtime and cues CR-E61xx are above).
+  // <<< P5 end.
+
+  // >>> P6 begin: compositor, SFX, mix and loudness, final encode, stills, review pack, asset sources.
+  //   Reserved: CR-E71xx compositor and finishing treatments, CR-E72xx SFX, mix and loudness,
+  //   CR-E73xx final encode and export presets, CR-E74xx stills, contact sheets, cover, review pack
+  //   and credits (export QA CR-E70xx and music CR-E212x are above).
+  // Asset source and licence QA codes (E7006 to E7007, registered by P6.10).
+  'CR-E7006': {
+    severity: 'error',
+    title: 'Asset has no source record',
+    hint: 'Add an asset_sources entry in edit.yaml with url, author, licence and credit, or fetch the asset with cutroom sound fetch.',
+  },
+  'CR-E7007': {
+    severity: 'error',
+    title: 'Asset licence is not allowed by the preset',
+    hint: 'Replace the asset with a CC0, CC BY or own-work asset, or add its licence to the allowedLicences list passed to the credits check.',
+  },
+  // <<< P6 end.
+
+  // >>> P7 begin: check, MCP, interchange, migrate part 2, cache commands, issue and feedback events.
+  //   Reserved: CR-E75xx to CR-E77xx check audits, CR-E81xx MCP server and scoped tools, CR-E82xx
+  //   migrate part 2, CR-E83xx interchange, CR-E84xx issue and feedback events (cache commands
+  //   reuse CR-E45xx).
+  // Issue store errors (E47xx, registered by P7.09).
+  'CR-E4701': {
+    severity: 'error',
+    title: 'Issue store is corrupt',
+    hint: 'Open the issues file at the reported line, fix or remove the unreadable line, then run the command again.',
+  },
+  'CR-E4702': {
+    severity: 'error',
+    title: 'Issue store operation failed',
+    hint: 'Check the .cutroom folder in the workspace is writable and has enough free space, then run again.',
+  },
+  'CR-E4703': {
+    severity: 'error',
+    title: 'Invalid issue event',
+    hint: 'Fix the named field so the event matches the issue event schema, then run the command again.',
+  },
+  // Feedback store errors (E47xx, registered by P7.10).
+  'CR-E4704': {
+    severity: 'error',
+    title: 'Feedback store is corrupt',
+    hint: 'Open the feedback file at the reported line, fix or remove the unreadable line, then run the command again.',
+  },
+  'CR-E4705': {
+    severity: 'error',
+    title: 'Feedback store operation failed',
+    hint: 'Check the .cutroom folder in the workspace is writable and has enough free space, then run again.',
+  },
+  'CR-E4706': {
+    severity: 'error',
+    title: 'Invalid feedback event',
+    hint: 'Fix the named field so the event matches the feedback event schema, then run the command again.',
+  },
+  // MCP server and scoped tools (E81xx, registered by P7.04).
+  'CR-E8101': {
+    severity: 'error',
+    title: 'Path is outside the scoped edit',
+    hint: 'Pass a path inside the edit folder given to cutroom mcp --edit, or start the server without --edit.',
+  },
+  'CR-E8102': {
+    severity: 'error',
+    title: 'Write is outside the station files',
+    hint: 'A station may change only edit.yaml, script.yaml, edit/choices.json, edit/segments.yaml and caption overrides.',
+  },
+  'CR-E8103': {
+    severity: 'error',
+    title: 'Mutating tool needs confirm',
+    hint: 'Call the tool again with confirm: true after checking what it writes.',
+  },
+  'CR-E8104': {
+    severity: 'error',
+    title: 'The command behind the tool failed',
+    hint: 'Read the finding in the envelope, fix the edit, then call the tool again.',
+  },
+  // <<< P7 end.
+
+  // >>> P8 begin: engines, bench, CPU runtimes, render profiles, chunked render.
+  //   Reserved: CR-E92xx engine registry, bench and CPU runtimes, CR-E66xx render profiles and
+  //   chunked render.
+  'CR-E6601': {
+    severity: 'error',
+    title: 'Invalid render profile settings',
+    hint: 'Pass the profile target width and height together, or pass neither and let the profile derive the size.',
+  },
+  'CR-E6602': {
+    severity: 'error',
+    title: 'Render profile output does not match the plan',
+    hint: 'Re-run the render so it is encoded again at the profile size with the exact planned frame count.',
+  },
+  // <<< P8 end.
+
+  // >>> P9 begin: database, server API, accounts, scheduler, workers, media store, stations.
+  //   Reserved: CR-E94xx database and migrations, CR-E95xx server API, accounts, roles and events,
+  //   CR-E96xx scheduler, workers, uploads, media store, intake and stations. Route handlers that
+  //   are not built yet raise CR-E0001 (NOT_IMPLEMENTED_CODE), not CR-E9001, which is the doctor's
+  //   missing-tool code.
+  'CR-E9501': {
+    severity: 'error',
+    title: 'Sign-in required',
+    hint: 'Sign in at POST /api/auth/login, then send the session cookie with the request.',
+  },
+  'CR-E9502': {
+    severity: 'error',
+    title: 'Role too low for this route',
+    hint: 'Ask a project owner or admin to raise your role, or use a route your role allows.',
+  },
+  'CR-E9503': {
+    severity: 'error',
+    title: 'Sign-in failed.',
+    hint: 'Check the account name and password, then sign in again.',
+  },
+  'CR-E9504': {
+    severity: 'error',
+    title: 'Too many failed sign-in attempts',
+    hint: 'Wait for the lockout window to pass, then sign in again.',
+  },
+  'CR-E9505': {
+    severity: 'error',
+    title: 'Invalid request',
+    hint: 'Fix the request field named in the message and send the request again.',
+  },
+  'CR-E9506': {
+    severity: 'error',
+    title: 'CSRF token missing or wrong',
+    hint: 'Send the csrfToken from sign-in in the x-csrf-token header with mutating requests.',
+  },
+  'CR-E9507': {
+    severity: 'error',
+    title: 'User not found',
+    hint: 'Run cutroom user list to see the account names that exist.',
+  },
+  'CR-E9508': {
+    severity: 'error',
+    title: 'User already exists',
+    hint: 'Pick another name, or change the password with cutroom user password <name>.',
+  },
+  'CR-E9509': {
+    severity: 'error',
+    title: 'Route not found',
+    hint: 'Check the path against GET /api/openapi.json.',
+  },
+  'CR-E9510': {
+    severity: 'error',
+    title: 'Accounts file is unreadable or corrupt',
+    hint: 'Fix the accounts file named in the message or remove it, then recreate accounts with cutroom user add.',
+  },
+  'CR-E9511': {
+    severity: 'error',
+    title: 'Accounts file lock timed out',
+    hint: 'Stop the process holding the accounts lock named in the message, or remove that lock file if the process is gone, then run again.',
+  },
+  'CR-E9512': {
+    severity: 'error',
+    title: 'Invalid Last-Event-ID',
+    hint: 'Send the numeric id of the last event received in the Last-Event-ID header, or omit the header to start live.',
+  },
+  'CR-E9513': {
+    severity: 'error',
+    title: 'Sync server did not accept the data',
+    hint: 'Check the server address and CUTROOM_TOKEN, then run the sync again; unacknowledged events stay unsent.',
+  },
+  'CR-E9514': {
+    severity: 'error',
+    title: 'Sync file is unreadable or corrupt',
+    hint: 'Fix the line named in the message in the sync file, or remove that line, then run the sync again.',
+  },
+  'CR-E9515': {
+    severity: 'error',
+    title: 'Sync event id already belongs to another author',
+    hint: 'Push the event with the account that first sent it, or fix the event id in the sync file and push again.',
+  },
+  'CR-E9601': {
+    severity: 'error',
+    title: 'Job failed after 3 attempts',
+    hint: 'Open the issue event named in the finding, fix the cause, then requeue the job from the Queue page if it is still needed.',
+  },
+  'CR-E9602': {
+    severity: 'error',
+    title: 'Scheduler configuration is invalid',
+    hint: 'Fix the named scheduler setting (pool slots, pressure thresholds or bench estimate), then restart cutroom serve.',
+  },
+  'CR-E9603': {
+    severity: 'error',
+    title: 'Worker job or configuration is invalid',
+    hint: 'Fix the named job payload field or worker setting (pool, slots, edit id, or the database URL environment variable), then requeue the job.',
+  },
+  'CR-E9604': {
+    severity: 'error',
+    title: 'Worker could not mirror run state',
+    hint: 'Check the database connection and retry the mirror from the run record; the job outcome itself was still recorded.',
+  },
+  // P9.06 media store and uploads.
+  'CR-E9610': {
+    severity: 'error',
+    title: 'Media object not found',
+    hint: 'Check the SHA-256 against the completed upload that stored the object, then read the media again.',
+  },
+  'CR-E9611': {
+    severity: 'error',
+    title: 'Range not satisfiable',
+    hint: 'Ask for a byte range inside the object, for example bytes=0-999 for a 1000 byte object.',
+  },
+  'CR-E9612': {
+    severity: 'error',
+    title: 'Invalid media request',
+    hint: 'Send one bytes range such as bytes=100-199 and a 64 character lowercase SHA-256.',
+  },
+  'CR-E9613': {
+    severity: 'error',
+    title: 'Not enough free disk above the reserve',
+    hint: 'Free disk space or lower disk_reserve_gb in factory.yaml, then declare the upload or job again.',
+  },
+  'CR-E9614': {
+    severity: 'error',
+    title: 'Upload session not found',
+    hint: 'Declare the upload again with POST /api/uploads and use the tusId it returns.',
+  },
+  'CR-E9615': {
+    severity: 'error',
+    title: 'Upload offset mismatch',
+    hint: 'Send HEAD to the tus URL to learn the confirmed offset, then resume the chunk at that offset.',
+  },
+  'CR-E9616': {
+    severity: 'error',
+    title: 'Chunk checksum mismatch',
+    hint: 'Resend the chunk unchanged with its sha1 or sha256 Upload-Checksum header; a bad chunk is never written.',
+  },
+  'CR-E9617': {
+    severity: 'error',
+    title: 'Upload size does not match the declared length',
+    hint: 'Declare the exact byte length with POST /api/uploads and send no more bytes than that length.',
+  },
+  'CR-E9618': {
+    severity: 'error',
+    title: 'Media storage failed',
+    hint: 'Check the media disk named in the message for space and permission errors, then retry.',
+  },
+  'CR-E9619': {
+    severity: 'error',
+    title: 'Upload is not receiving chunks',
+    hint: 'Head the tus URL to see its offset, or declare a new upload if this one finished or was cancelled.',
+  },
+  // P9.09 stations, holds, notes and invalidation.
+  'CR-E9620': {
+    severity: 'error',
+    title: 'Station not found',
+    hint: 'Run cutroom station status <edit> --server <url> to list the station ids of the edit, then retry.',
+  },
+  'CR-E9621': {
+    severity: 'error',
+    title: 'Station state does not allow this change',
+    hint: 'Read the station state named in the message, then send only the change that state allows (for example approve only a station awaiting approval).',
+  },
+  'CR-E9622': {
+    severity: 'error',
+    title: 'Another person holds this station',
+    hint: 'Wait for the holder named in the message to release the station, or take the hold over from the app once it expires after 10 idle minutes.',
+  },
+  'CR-E9623': {
+    severity: 'error',
+    title: 'Direct change conflicts with an earlier change',
+    hint: 'Read the earlier change named in the message, then send the change again with confirm set to true to keep yours.',
+  },
+  'CR-E9624': {
+    severity: 'error',
+    title: 'Edit not found',
+    hint: 'Check the edit id against the edit list, then retry with a known edit id.',
+  },
+  'CR-E9625': {
+    severity: 'error',
+    title: 'Invalid station request',
+    hint: 'Fix the field named in the message (a note scope field, a direct-change target, or the station line) and send the request again.',
+  },
+  // <<< P9 end.
+
+  // >>> P10 begin: the factory web app.
+  //   Reserved: CR-E97xx app-side checks the server reports (the app itself shows server findings).
+  'CR-E9701': {
+    severity: 'error',
+    title: 'The app could not complete the request',
+    hint: 'Check the connection, then try again.',
+  },
+  // <<< P10 end.
+
+  // >>> P12 begin: agents on the server.
+  //   Reserved: CR-E93xx agent runner, adapters, sandbox, ladder and budgets.
+  'CR-E9301': {
+    severity: 'error',
+    title: 'Agent changed a file outside its station',
+    hint: "Change only the station's allowed files (edit.yaml, script.yaml, edit/choices.json, edit/segments.yaml, caption overrides).",
+  },
+  // <<< P12 end.
+
+  // >>> P13 begin: feedback, judge, issues audit, learning pass, proposals, metrics.
+  //   Reserved: CR-E98xx feedback events on the server, judge, issues audit, learning pass, replay
+  //   and proposals.
+  // <<< P13 end.
+
+  // >>> P14 begin: YouTube kind, self-hosting, extensions, genericity check, clip finder.
+  //   Reserved: CR-E99xx extensions, genericity check, self-host and soak; YouTube and clips reuse
+  //   their node ranges.
+  'CR-E9901': {
+    severity: 'error',
+    title: 'Extension configuration or module is invalid',
+    hint: 'Fix the extensions entry in factory.yaml to name a package that exports an extension with a name, declared points and a register function.',
+  },
+  'CR-E9902': {
+    severity: 'error',
+    title: 'Extension registration was refused',
+    hint: 'Register only the extension points the extension declared, once per point, at an API version this Cutroom supports.',
+  },
+  'CR-E9903': {
+    severity: 'error',
+    title: 'Storage backend operation failed',
+    hint: 'Check the storage endpoint, bucket and credentials named in the finding, then retry.',
+  },
+  'CR-E9904': {
+    severity: 'error',
+    title: 'Theme is invalid',
+    hint: 'Fix the theme token, font or language named in the finding; color tokens need hex values with enough contrast.',
+  },
+  // <<< P14 end.
 };

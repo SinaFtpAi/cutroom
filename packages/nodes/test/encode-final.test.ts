@@ -24,6 +24,7 @@ import {
   buildCaptionBurnArgs as indexBuildCaptionBurnArgs,
   createEncodeFinalNode as indexCreateEncodeFinalNode,
   encodeFinalNode as indexEncodeFinalNode,
+  videoFrameHashes as indexVideoFrameHashes,
 } from '../src/index.js';
 import {
   ENCODE_FINAL_MEMORY_MB,
@@ -35,6 +36,7 @@ import {
   encodeFinalNode,
   encodeFinalParamFilePaths,
   fontFileFamilies,
+  videoFrameHashes,
 } from '../src/encode-final.js';
 import type {
   AssertEncodeFinalOutputOptions,
@@ -422,6 +424,26 @@ describe('encode-final params and node contract', () => {
     expect(() => EncodeFinalParamsSchema.parse({ profile: 'feed45' })).toThrow();
     expect(() => EncodeFinalParamsSchema.parse({ profile: 'reel' })).not.toThrow();
     expect(() => EncodeFinalParamsSchema.parse({ profile: 'story' })).not.toThrow();
+    // The base YouTube preset (P14.01) ships format.export: youtube, so
+    // the final encode must accept that profile instead of refusing a
+    // preset the repo itself ships.
+    expect(() => EncodeFinalParamsSchema.parse({ profile: 'youtube' })).not.toThrow();
+  });
+
+  it('keeps chunked encoding off unless the params turn it on', () => {
+    // Production wiring (task P8.13 fix round): compiled plans carry
+    // no chunked keys, so they keep today's whole delivery encode.
+    // An opted-in plan must name the persistent chunk cache directory
+    // the reused chunks live in, and its quality knobs stay in range.
+    expect(EncodeFinalParamsSchema.parse({}).chunked).toBeUndefined();
+    expect(() => EncodeFinalParamsSchema.parse({ chunked: true })).toThrow();
+    expect(() =>
+      EncodeFinalParamsSchema.parse({ chunked: true, chunkCacheDir: '/cache' }),
+    ).not.toThrow();
+    expect(() =>
+      EncodeFinalParamsSchema.parse({ chunked: true, chunkCacheDir: '/cache', chunkCrf: 99 }),
+    ).toThrow();
+    expect(indexVideoFrameHashes).toBe(videoFrameHashes);
   });
 
   it('refuses a width without a height at parse time', () => {
@@ -723,6 +745,254 @@ describe('encodeFinalNode.execute', () => {
       finding: { code: 'CR-E2001' },
     });
   });
+
+  it('encodes chunked through the render engine and reports rebuilt chunks', async () => {
+    // Production wiring (task P8.13 fix round): chunked params route
+    // the node through @cutroom/render renderChunked instead of the
+    // media whole-file delivery encode, and the log line reports the
+    // cache outcome a rerun can audit.
+    const logs: string[] = [];
+    const { ctx } = makeContext(
+      EncodeFinalParamsSchema.parse({
+        width: VIDEO_WIDTH,
+        height: VIDEO_HEIGHT,
+        chunked: true,
+        chunkCacheDir: join(scratchDir, 'chunk-cache-main'),
+        chunkCrf: 12,
+      }),
+      {
+        video: fileAsset(toneVideo, 'video'),
+        captionsAss: fileAsset(toneVideo, 'captions'),
+      },
+    );
+    ctx.log = {
+      debug: (message: string): void => {
+        logs.push(message);
+      },
+      info: (message: string): void => {
+        logs.push(message);
+      },
+      warn: (message: string): void => {
+        logs.push(message);
+      },
+      error: (message: string): void => {
+        logs.push(message);
+      },
+    };
+    const assets = await encodeFinalNode.execute(ctx);
+    const probe = await probeMedia(assets.video.path);
+    expect(Number(probe.durationFrames)).toBe(VIDEO_FRAME_COUNT);
+    expect(probe.video?.codecName).toBe('h264');
+    expect(probe.audio?.codecName).toBe('aac');
+    expect(probe.width).toBe(VIDEO_WIDTH);
+    expect(probe.height).toBe(VIDEO_HEIGHT);
+    expect(logs.some((line) => line.includes('rebuilt 1 chunk(s)'))).toBe(true);
+    expect(logs.some((line) => line.includes('reused 0 chunk(s)'))).toBe(true);
+  }, 180_000);
+
+  it('rebuilds only the chunk whose decoded frames changed on a fix rerun', async () => {
+    // A three second source plans two chunks (60 + 30 frames). The
+    // fixed variant changes decoded pixels only from frame 60 on
+    // (a lossless drawbox re-encode keeps earlier decoded frames
+    // byte-identical), so the warm cache must reuse chunk 0 and
+    // rebuild only chunk 1: the caption-fix behaviour of F-97.
+    const longTone = join(scratchDir, 'long-tone.mp4');
+    generateMedia(
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        `color=c=blue:size=${String(VIDEO_WIDTH)}x${String(VIDEO_HEIGHT)}:rate=${String(VIDEO_FPS)}:duration=3`,
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:sample_rate=48000:duration=3',
+        '-map',
+        '0:v',
+        '-map',
+        '1:a',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '28',
+        '-c:a',
+        'pcm_s16le',
+        '-shortest',
+        longTone,
+      ],
+      'long tone video',
+    );
+    const fixedTone = join(scratchDir, 'long-tone-fixed.mp4');
+    generateMedia(
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-i',
+        longTone,
+        '-vf',
+        "drawbox=x=10:y=10:w=60:h=40:color=white:t=fill:enable='gte(n,60)'",
+        '-map',
+        '0:v',
+        '-map',
+        '0:a',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '0',
+        '-c:a',
+        'copy',
+        fixedTone,
+      ],
+      'fixed long tone video',
+    );
+    const cacheDir = join(scratchDir, 'chunk-cache-fix');
+    const runChunked = async (inputPath: string): Promise<string[]> => {
+      const logs: string[] = [];
+      const { ctx } = makeContext(
+        EncodeFinalParamsSchema.parse({
+          width: VIDEO_WIDTH,
+          height: VIDEO_HEIGHT,
+          chunked: true,
+          chunkCacheDir: cacheDir,
+          chunkCrf: 12,
+        }),
+        {
+          video: fileAsset(inputPath, 'video'),
+          captionsAss: fileAsset(toneVideo, 'captions'),
+        },
+      );
+      ctx.log = {
+        debug: (message: string): void => {
+          logs.push(message);
+        },
+        info: (message: string): void => {
+          logs.push(message);
+        },
+        warn: (message: string): void => {
+          logs.push(message);
+        },
+        error: (message: string): void => {
+          logs.push(message);
+        },
+      };
+      const assets = await encodeFinalNode.execute(ctx);
+      const probe = await probeMedia(assets.video.path);
+      expect(Number(probe.durationFrames)).toBe(90);
+      return logs;
+    };
+    const firstLogs = await runChunked(longTone);
+    expect(firstLogs.some((line) => line.includes('rebuilt 2 chunk(s)'))).toBe(true);
+    expect(firstLogs.some((line) => line.includes('reused 0 chunk(s)'))).toBe(true);
+    const secondLogs = await runChunked(fixedTone);
+    expect(secondLogs.some((line) => line.includes('rebuilt 1 chunk(s)'))).toBe(true);
+    expect(secondLogs.some((line) => line.includes('reused 1 chunk(s)'))).toBe(true);
+  }, 300_000);
+
+  it('refuses chunked encoding of a video with no audio to mux', async () => {
+    // The splice encodes the mixed audio once and muxes it; a silent
+    // input has nothing to mux, so chunked mode refuses (CR-E3003)
+    // instead of silently falling back to a different encode shape.
+    const silentVideo = join(scratchDir, 'silent.mp4');
+    generateMedia(
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        `color=c=blue:size=${String(VIDEO_WIDTH)}x${String(VIDEO_HEIGHT)}:rate=${String(VIDEO_FPS)}:duration=2`,
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '28',
+        silentVideo,
+      ],
+      'silent video',
+    );
+    const { ctx } = makeContext(
+      EncodeFinalParamsSchema.parse({
+        width: VIDEO_WIDTH,
+        height: VIDEO_HEIGHT,
+        chunked: true,
+        chunkCacheDir: join(scratchDir, 'chunk-cache-silent'),
+      }),
+      {
+        video: fileAsset(silentVideo, 'video'),
+        captionsAss: fileAsset(toneVideo, 'captions'),
+      },
+    );
+    await expect(encodeFinalNode.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3003', data: { reason: 'chunked-needs-audio' } },
+    });
+  }, 180_000);
+
+  it('hashes decoded frames so only the changed frames differ', async () => {
+    // videoFrameHashes is the layer-hash seam of the chunked node:
+    // a lossless drawbox variant from frame 30 must hash identically
+    // before frame 30 and differently from frame 30 on.
+    const variant = join(scratchDir, 'tone-variant.mp4');
+    generateMedia(
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-i',
+        toneVideo,
+        '-vf',
+        "drawbox=x=10:y=10:w=60:h=40:color=white:t=fill:enable='gte(n,30)'",
+        '-map',
+        '0:v',
+        '-map',
+        '0:a',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '0',
+        '-c:a',
+        'copy',
+        variant,
+      ],
+      'tone variant',
+    );
+    const options = { memoryMb: ENCODE_FINAL_MEMORY_MB };
+    const original = await videoFrameHashes(toneVideo, VIDEO_FRAME_COUNT, options);
+    const repeated = await videoFrameHashes(toneVideo, VIDEO_FRAME_COUNT, options);
+    const changed = await videoFrameHashes(variant, VIDEO_FRAME_COUNT, options);
+    expect(original).toHaveLength(VIDEO_FRAME_COUNT);
+    for (const hash of original) {
+      expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    }
+    expect(repeated).toEqual(original);
+    expect(changed.slice(0, 30)).toEqual(original.slice(0, 30));
+    for (let frame = 30; frame < VIDEO_FRAME_COUNT; frame += 1) {
+      expect(changed[frame]).not.toBe(original[frame]);
+    }
+  }, 180_000);
 });
 
 /**

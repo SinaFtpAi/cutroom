@@ -12,7 +12,11 @@
     "format:check": "prettier --check .",
     "test": "vitest run"
   },
-  "devDependencies": {
-    "hyperframes": "0.10.27"
+  "dependencies": {
+    "@cutroom/core": "workspace:*",
+    "@cutroom/media": "workspace:*",
+    "@cutroom/schema": "workspace:*",
+    "hyperframes": "0.10.42",
+    "zod": "^4.6.7"
   }
 }

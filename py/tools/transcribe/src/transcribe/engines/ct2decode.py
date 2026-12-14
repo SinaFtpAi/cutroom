@@ -26,8 +26,27 @@ class Ct2WhisperDecoder:
     SAMPLE_RATE = 16_000
     MAX_TOKENS = 225
 
-    def __init__(self, model_dir: Path, device: str, compute_type: str, batch_size: int) -> None:
-        """Loads the model and its processor from the converted folder."""
+    def __init__(
+        self,
+        model_dir: Path,
+        device: str,
+        compute_type: str,
+        batch_size: int,
+        threads: int = 0,
+    ) -> None:
+        """Loads the model and its processor from the converted folder.
+
+        Args:
+            model_dir: Converted CTranslate2 checkpoint folder.
+            device: ``auto``, ``cpu`` or ``cuda`` (optionally ``cuda:N``).
+            compute_type: CTranslate2 compute type, such as ``int8``;
+                see ``_effective_compute_type`` for the CPU float16
+                adjustment.
+            batch_size: Clips decoded per batch.
+            threads: OpenMP threads per worker (``intra_threads``);
+                0 lets CTranslate2 pick its default. The caller passes
+                the node's configured share here.
+        """
         import ctranslate2  # noqa: PLC0415 optional dependency
         from transformers import WhisperProcessor  # noqa: PLC0415 heavy import
 
@@ -39,9 +58,30 @@ class Ct2WhisperDecoder:
             str(model_dir),
             device=kind,
             device_index=index,
-            compute_type=compute_type if kind == "cuda" else "float32",
+            compute_type=self._effective_compute_type(kind, compute_type),
+            intra_threads=max(threads, 0),
         )
         self._batch = batch_size
+
+    @staticmethod
+    def _effective_compute_type(kind: str, requested: str) -> str:
+        """Maps a requested compute type to the one the device should run.
+
+        ``int8`` passes through on every device: it is the point of the
+        CPU engine. Float16 is upcast to float32 on the CPU, where it
+        runs far slower than float32, matching the decoder's behavior
+        before the int8 engine existed.
+
+        Args:
+            kind: Resolved device kind, ``cpu`` or ``cuda``.
+            requested: Compute type the caller asked for.
+
+        Returns:
+            The compute type to hand to CTranslate2.
+        """
+        if kind == "cpu" and requested == "float16":
+            return "float32"
+        return requested
 
     @staticmethod
     def _resolve(device: str, cuda_count: int) -> tuple[str, int]:

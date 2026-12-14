@@ -16,14 +16,22 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@cutroom/bridge": "workspace:*",
     "@cutroom/core": "workspace:*",
+    "@cutroom/db": "workspace:*",
     "@cutroom/graphics": "workspace:*",
     "@cutroom/media": "workspace:*",
     "@cutroom/nodes": "workspace:*",
     "@cutroom/schema": "workspace:*",
-    "@cutroom/text": "workspace:*",
+    "@cutroom/server": "workspace:*",
     "@cutroom/takes": "workspace:*",
+    "@cutroom/text": "workspace:*",
     "commander": "^15.1.0",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "kysely": "^0.29.9",
+    "pg": "^8.23.1"
   }
 }

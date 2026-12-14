@@ -5,23 +5,44 @@ import { Command, CommanderError } from 'commander';
 
 import { CutroomError, ENVELOPE_VERSION, finding } from '@cutroom/core';
 
+import { benchCommand } from './commands/bench.js';
 import {
   blocksAddCommand,
+  blocksCheckCommand,
+  blocksDevCommand,
   blocksLintCommand,
   blocksListCommand,
   blocksNewCommand,
+  blocksSearchCommand,
 } from './commands/blocks.js';
+import { brollIndexCommand, brollSearchCommand } from './commands/broll.js';
 import { doctorCommand } from './commands/doctor.js';
 import { initCommand } from './commands/init.js';
+import { issuesListCommand, issuesShowCommand } from './commands/issues.js';
 import { lintCommand } from './commands/lint.js';
+import { mcpCommand } from './commands/mcp.js';
+import { migrateCommand } from './commands/migrate.js';
 import { newCommand } from './commands/new.js';
 import { picksCommand } from './commands/picks.js';
 import { planCommand } from './commands/plan.js';
 import { presetExplainCommand } from './commands/preset.js';
+import { referenceFetchCommand, referenceMeasureCommand } from './commands/reference.js';
 import { renderCommand } from './commands/render.js';
+import { reportCommand } from './commands/report.js';
 import { runCommand } from './commands/run.js';
 import { schemaCommand } from './commands/schema.js';
+import { serveCommand } from './commands/serve.js';
+import {
+  stationApproveCommand,
+  stationNoteCommand,
+  stationStatusCommand,
+} from './commands/station.js';
+import { soundFetchCommand, soundSearchCommand } from './commands/sound.js';
 import { stillsCommand } from './commands/stills.js';
+import { syncPullCommand, syncPushCommand } from './commands/sync.js';
+import type { SyncArgs } from './commands/sync.js';
+import { userAddCommand, userListCommand, userPasswordCommand } from './commands/user.js';
+import { workerCommand } from './commands/worker.js';
 import { EXIT_CODES } from './commands.js';
 import { exitCodeForFindings } from './exit.js';
 import { renderOutcome } from './render.js';
@@ -169,6 +190,9 @@ function buildContext(io: CliIO, globals: MergedGlobals): CommandContext {
     ...(io.doctorFixRunner !== undefined ? { doctorFixRunner: io.doctorFixRunner } : {}),
     ...(io.signal !== undefined ? { signal: io.signal } : {}),
     ...(io.runExecutor !== undefined ? { runExecutor: io.runExecutor } : {}),
+    ...(io.soundRunner !== undefined ? { soundRunner: io.soundRunner } : {}),
+    ...(io.syncFetch !== undefined ? { syncFetch: io.syncFetch } : {}),
+    ...(io.toolRunner !== undefined ? { toolRunner: io.toolRunner } : {}),
     writeErr: io.writeErr,
     json: globals.json,
   };
@@ -199,8 +223,20 @@ function commandNameFromArgs(args: readonly string[]): string {
     }
   }
   const [first, second] = positional;
-  if ((first === 'preset' || first === 'blocks') && second !== undefined) {
+  if (
+    (first === 'preset' ||
+      first === 'blocks' ||
+      first === 'sound' ||
+      first === 'user' ||
+      first === 'reference' ||
+      first === 'broll' ||
+      first === 'station') &&
+    second !== undefined
+  ) {
     return `${first} ${second}`;
+  }
+  if (first === 'issues' && second !== undefined) {
+    return `issues ${second}`;
   }
   return first ?? 'cutroom';
 }
@@ -652,6 +688,43 @@ function buildProgram(io: CliIO, state: RunState): Command {
   });
   program.addCommand(runCmd);
 
+  const workerCmd = new Command('worker')
+    .description('Run jobs from a pool until interrupted')
+    .option('--pool <name>', 'Job pool to claim from: heavy, render, light or agent')
+    .option('--slots <N>', 'How many jobs this worker runs at once');
+  addGlobalOptions(workerCmd);
+  workerCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const slotsValue = globals.values.slots;
+    // A malformed `--slots` token is a usage error refused here,
+    // before any database work starts (the run --jobs precedent).
+    if (slotsValue !== undefined && parseJobsToken(slotsValue) === undefined) {
+      recordOutcome(command, {
+        command: 'worker',
+        findings: [
+          finding('CR-E8001', {
+            message: `Worker slots must be a positive whole number; got '${typeof slotsValue === 'string' ? slotsValue : 'non-text value'}'.`,
+            hint: 'Pass --slots with a whole number such as 1 or 2.',
+            data: { slots: typeof slotsValue === 'string' ? slotsValue : null },
+          }),
+        ],
+      });
+      return;
+    }
+    const poolValue = globals.values.pool;
+    recordOutcome(
+      command,
+      await workerCommand(
+        {
+          ...(typeof poolValue === 'string' ? { pool: poolValue } : {}),
+          ...(typeof slotsValue === 'string' ? { slots: Number(slotsValue) } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(workerCmd);
+
   const renderCmd = new Command('render')
     .description('Render one layer or frame range of the final')
     .argument('[path]', 'Edit folder or edit.yaml to render from')
@@ -680,7 +753,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
     .option(
       '--at <value>',
       'Time, frame, cut or anchor to capture (repeatable)',
-      collectAtValues,
+      collectValues,
       [],
     );
   addGlobalOptions(stillsCmd);
@@ -720,7 +793,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   blocksCmd.addCommand(blocksLintCmd);
 
   const blocksAddCmd = new Command('add')
-    .description('Add a registry block to the workspace')
+    .description('Add a registry block or component to the workspace')
     .argument('<name>', 'Registry item name, for example lt-clean-bar');
   addGlobalOptions(blocksAddCmd);
   blocksAddCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
@@ -750,20 +823,550 @@ function buildProgram(io: CliIO, state: RunState): Command {
     );
   });
   blocksCmd.addCommand(blocksNewCmd);
+
+  const blocksSearchCmd = new Command('search')
+    .description('Search the HyperFrames registry catalog (offline words tier by default)')
+    .argument('<query...>', 'Catalog search words, for example "lower third"')
+    .option(
+      '--on-device',
+      'Use the on-device meaning search (one-time model download; off by default)',
+      false,
+    );
+  addGlobalOptions(blocksSearchCmd);
+  blocksSearchCmd.action(async (queryArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const queryParts = Array.isArray(queryArg)
+      ? queryArg.filter((item): item is string => typeof item === 'string')
+      : typeof queryArg === 'string'
+        ? [queryArg]
+        : [];
+    recordOutcome(
+      command,
+      await blocksSearchCommand(
+        {
+          query: queryParts.join(' '),
+          onDevice: globals.values.onDevice === true,
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  blocksCmd.addCommand(blocksSearchCmd);
+
+  const blocksCheckCmd = new Command('check')
+    .description('Run hyperframes check on blocks, findings mapped with their Fix lines')
+    .argument('[name]', 'Block name to check (default: every block)');
+  addGlobalOptions(blocksCheckCmd);
+  blocksCheckCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await blocksCheckCommand(
+        { ...(typeof nameArg === 'string' ? { name: nameArg } : {}) },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  blocksCmd.addCommand(blocksCheckCmd);
+
+  const blocksDevCmd = new Command('dev')
+    .description('Preview one block with sample variables, or capture it')
+    .argument('<name>', 'Block name, for example starter/progress-bar')
+    .option('--snapshot', 'Capture snapshot stills instead of starting the preview', false)
+    .option('--keyframes', 'List the block keyframes instead of starting the preview', false);
+  addGlobalOptions(blocksDevCmd);
+  blocksDevCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await blocksDevCommand(
+        {
+          name: typeof nameArg === 'string' ? nameArg : '',
+          snapshot: globals.values.snapshot === true,
+          keyframes: globals.values.keyframes === true,
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  blocksCmd.addCommand(blocksDevCmd);
   program.addCommand(blocksCmd);
+
+  const migrateCmd = new Command('migrate')
+    .description('Turn an old Studio edit folder into an edit spec')
+    .argument('<old-edit-dir>', 'Old reel folder or its edit folder');
+  addGlobalOptions(migrateCmd);
+  migrateCmd.action(async (oldDirArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await migrateCommand(
+        { path: typeof oldDirArg === 'string' ? oldDirArg : '' },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(migrateCmd);
+
+  const reportCmd = new Command('report')
+    .description('Add an issue event to the workspace issues file')
+    .argument('<kind>', 'Report kind: slowed, wrong, missing, conflict, dead-weight, idea or crash')
+    .argument('<text>', 'What happened, in plain words')
+    .option('--edit <path>', 'Edit folder this report belongs to')
+    .option('--at <value>', 'Timeline frame (whole number) or time in seconds');
+  addGlobalOptions(reportCmd);
+  reportCmd.action(
+    async (kindArg: unknown, textArg: unknown, _options: unknown, command: Command) => {
+      const globals = mergedOptions(command);
+      recordOutcome(
+        command,
+        await reportCommand(
+          {
+            kind: typeof kindArg === 'string' ? kindArg : '',
+            text: typeof textArg === 'string' ? textArg : '',
+            ...(typeof globals.values.edit === 'string' ? { edit: globals.values.edit } : {}),
+            ...(typeof globals.values.at === 'string' ? { at: globals.values.at } : {}),
+          },
+          buildContext(io, globals),
+        ),
+      );
+    },
+  );
+  program.addCommand(reportCmd);
+
+  const issuesCmd = new Command('issues').description('Inspect recorded issue events');
+  const issuesListCmd = new Command('list').description('List issue groups by fingerprint');
+  addGlobalOptions(issuesListCmd);
+  issuesListCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(command, await issuesListCommand(buildContext(io, globals)));
+  });
+  issuesCmd.addCommand(issuesListCmd);
+  const issuesShowCmd = new Command('show')
+    .description('Show the events of one issue group')
+    .argument('<id>', 'Issue fingerprint (or its first 8+ characters) or event id');
+  addGlobalOptions(issuesShowCmd);
+  issuesShowCmd.action(async (idArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await issuesShowCommand(
+        { id: typeof idArg === 'string' ? idArg : '' },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  issuesCmd.addCommand(issuesShowCmd);
+  program.addCommand(issuesCmd);
+
+  const mcpCmd = new Command('mcp')
+    .description('Start the MCP server on stdio')
+    .option('--edit <path>', 'Edit folder every tool path must stay inside')
+    .option('--scope <station>', 'Station whose files a mutating tool may write')
+    .option('--server <url>', 'Factory server base URL for the read and note tools');
+  addGlobalOptions(mcpCmd);
+  mcpCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await mcpCommand(
+        {
+          ...(typeof globals.values.edit === 'string' ? { edit: globals.values.edit } : {}),
+          ...(typeof globals.values.scope === 'string' ? { scope: globals.values.scope } : {}),
+          ...(typeof globals.values.server === 'string' ? { server: globals.values.server } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(mcpCmd);
+
+  const soundCmd = new Command('sound').description('Search and download openly licensed sound');
+  const soundSearchCmd = new Command('search')
+    .description('Search openly licensed sound on Openverse')
+    .argument('<query>', 'Words to search for')
+    .option('--licence <codes>', 'Licence codes to keep, comma separated (default cc0,by)');
+  addGlobalOptions(soundSearchCmd);
+  soundSearchCmd.action(async (queryArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const licenceValue = globals.values.licence;
+    recordOutcome(
+      command,
+      await soundSearchCommand(
+        {
+          query: typeof queryArg === 'string' ? queryArg : '',
+          ...(typeof licenceValue === 'string' ? { licence: licenceValue } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  soundCmd.addCommand(soundSearchCmd);
+  const soundFetchCmd = new Command('fetch')
+    .description('Download one Openverse recording into the workspace sound library')
+    .argument('<id>', 'Recording id from a sound search')
+    .option(
+      '--licence <codes>',
+      'Licence codes a download may carry, comma separated (default cc0,by)',
+    )
+    .option('--from <file>', 'Saved search results file to take the recording from');
+  addGlobalOptions(soundFetchCmd);
+  soundFetchCmd.action(async (idArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const licenceValue = globals.values.licence;
+    const fromValue = globals.values.from;
+    recordOutcome(
+      command,
+      await soundFetchCommand(
+        {
+          id: typeof idArg === 'string' ? idArg : '',
+          ...(typeof licenceValue === 'string' ? { licence: licenceValue } : {}),
+          ...(typeof fromValue === 'string' ? { from: fromValue } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  soundCmd.addCommand(soundFetchCmd);
+  program.addCommand(soundCmd);
+
+  const benchCmd = new Command('bench')
+    .description('Run registry engines on fixed fixtures and write bench/<host>.json')
+    .option('--node <kind>', 'Bench only this node kind')
+    .option('--engine <name>', 'Bench only this engine name')
+    .option('--fixture <id>', 'Bench only this fixture id from bench/fixtures.yaml');
+  addGlobalOptions(benchCmd);
+  benchCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await benchCommand(
+        {
+          ...(typeof globals.values.node === 'string' ? { node: globals.values.node } : {}),
+          ...(typeof globals.values.engine === 'string' ? { engine: globals.values.engine } : {}),
+          ...(typeof globals.values.fixture === 'string'
+            ? { fixture: globals.values.fixture }
+            : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(benchCmd);
+
+  const serveCmd = new Command('serve')
+    .description('Run the factory HTTP API server')
+    .option('--config <file>', 'Factory config file')
+    .option('--dev', 'Serve with the dev file account store');
+  addGlobalOptions(serveCmd);
+  serveCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const configValue = globals.values.config;
+    recordOutcome(
+      command,
+      await serveCommand(
+        {
+          dev: globals.values.dev === true,
+          ...(typeof configValue === 'string' ? { config: configValue } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(serveCmd);
+
+  const userCmd = new Command('user').description('User account helpers');
+  const userAddCmd = new Command('add')
+    .description('Create a user account')
+    .argument('<name>', 'Sign-in name for the new account');
+  addGlobalOptions(userAddCmd);
+  userAddCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await userAddCommand(typeof nameArg === 'string' ? nameArg : '', buildContext(io, globals)),
+    );
+  });
+  userCmd.addCommand(userAddCmd);
+
+  const userListCmd = new Command('list').description('List user accounts');
+  addGlobalOptions(userListCmd);
+  userListCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(command, await userListCommand(buildContext(io, globals)));
+  });
+  userCmd.addCommand(userListCmd);
+
+  const userPasswordCmd = new Command('password')
+    .description('Change a user password')
+    .argument('<name>', 'Sign-in name to update');
+  addGlobalOptions(userPasswordCmd);
+  userPasswordCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await userPasswordCommand(
+        typeof nameArg === 'string' ? nameArg : '',
+        buildContext(io, globals),
+      ),
+    );
+  });
+  userCmd.addCommand(userPasswordCmd);
+  program.addCommand(userCmd);
+
+  // `sync push` and `sync pull` share `--server`; the token comes from
+  // CUTROOM_TOKEN so it never sits in argv or shell history (P9.12).
+  const syncCmd = new Command('sync').description(
+    'Sync events and formats with the factory server',
+  );
+  const syncPushCmd = new Command('push').description(
+    'Push unsent issue and feedback events to the server',
+  );
+  syncPushCmd.option('--server <url>', 'Base URL of the factory server');
+  addGlobalOptions(syncPushCmd);
+  syncPushCmd.action(async (options: SyncArgs, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await syncPushCommand(
+        { ...(typeof options.server === 'string' ? { server: options.server } : {}) },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  syncCmd.addCommand(syncPushCmd);
+
+  const syncPullCmd = new Command('pull').description('Fetch formats into the workspace read-only');
+  syncPullCmd.option('--server <url>', 'Base URL of the factory server');
+  addGlobalOptions(syncPullCmd);
+  syncPullCmd.action(async (options: SyncArgs, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await syncPullCommand(
+        { ...(typeof options.server === 'string' ? { server: options.server } : {}) },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  syncCmd.addCommand(syncPullCmd);
+  program.addCommand(syncCmd);
+
+  const referenceCmd = new Command('reference').description(
+    'Fetch and measure reference videos for pacing study',
+  );
+  const referenceFetchCmd = new Command('fetch')
+    .description('Download one reference video for pacing study, outside any edit')
+    .argument('<url>', 'Absolute http or https link to the video')
+    .option('--name <stem>', 'File stem for the downloaded reference')
+    .option('--max-height <pixels>', 'Largest video height to download');
+  addGlobalOptions(referenceFetchCmd);
+  referenceFetchCmd.action(async (urlArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const nameValue = globals.values.name;
+    const maxHeightValue = globals.values.maxHeight;
+    recordOutcome(
+      command,
+      await referenceFetchCommand(
+        {
+          url: typeof urlArg === 'string' ? urlArg : '',
+          ...(typeof nameValue === 'string' ? { name: nameValue } : {}),
+          ...(typeof maxHeightValue === 'string' ? { maxHeight: maxHeightValue } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  referenceCmd.addCommand(referenceFetchCmd);
+  const referenceMeasureCmd = new Command('measure')
+    .description('Measure cut timing, motion energy and audio onsets of a reference')
+    .argument('<file>', 'Video file to measure')
+    .option('--labels <file>', 'Labels file to compare measured events against')
+    .option('--crop <x,y,w,h>', 'Crop for motion measurement, as x,y,w,h')
+    .option('--scene-threshold <n>', 'Scene-change threshold for cut detection')
+    .option('--onset-db <db>', 'Audio onset threshold in decibels')
+    .option('--window <seconds>', 'Label match window in seconds')
+    .option('--previews <dir>', 'Folder to write one preview still per cut');
+  addGlobalOptions(referenceMeasureCmd);
+  referenceMeasureCmd.action(async (fileArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const labelsValue = globals.values.labels;
+    const cropValue = globals.values.crop;
+    const sceneThresholdValue = globals.values.sceneThreshold;
+    const onsetDbValue = globals.values.onsetDb;
+    const windowValue = globals.values.window;
+    const previewsValue = globals.values.previews;
+    recordOutcome(
+      command,
+      await referenceMeasureCommand(
+        {
+          file: typeof fileArg === 'string' ? fileArg : '',
+          ...(typeof labelsValue === 'string' ? { labels: labelsValue } : {}),
+          ...(typeof cropValue === 'string' ? { crop: cropValue } : {}),
+          ...(typeof sceneThresholdValue === 'string'
+            ? { sceneThreshold: sceneThresholdValue }
+            : {}),
+          ...(typeof onsetDbValue === 'string' ? { onsetDb: onsetDbValue } : {}),
+          ...(typeof windowValue === 'string' ? { windowSeconds: windowValue } : {}),
+          ...(typeof previewsValue === 'string' ? { previews: previewsValue } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  referenceCmd.addCommand(referenceMeasureCmd);
+  program.addCommand(referenceCmd);
+
+  const brollCmd = new Command('broll').description(
+    'Index and search rights-cleared B-roll folders',
+  );
+  const brollIndexCmd = new Command('index')
+    .description('Index rights-cleared B-roll folders into the workspace')
+    .argument('<folders...>', 'Folders to scan read-only');
+  addGlobalOptions(brollIndexCmd);
+  brollIndexCmd.action(async (foldersArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const folders = Array.isArray(foldersArg)
+      ? foldersArg.filter((item): item is string => typeof item === 'string')
+      : [];
+    recordOutcome(command, await brollIndexCommand({ folders }, buildContext(io, globals)));
+  });
+  brollCmd.addCommand(brollIndexCmd);
+  const brollSearchCmd = new Command('search')
+    .description('Search the B-roll library for rights-cleared candidates')
+    .argument('<query>', 'Words to search for')
+    .option(
+      '--folder <dir>',
+      'Folder to search instead of the saved index (repeatable)',
+      collectValues,
+      [],
+    )
+    .option('--top <n>', 'Most candidates to return')
+    .option('--duration <seconds>', 'Trim length wanted per candidate, in seconds');
+  addGlobalOptions(brollSearchCmd);
+  brollSearchCmd.action(async (queryArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const foldersValue = globals.values.folder;
+    const topValue = globals.values.top;
+    const durationValue = globals.values.duration;
+    recordOutcome(
+      command,
+      await brollSearchCommand(
+        {
+          query: typeof queryArg === 'string' ? queryArg : '',
+          ...(Array.isArray(foldersValue)
+            ? { folders: foldersValue.filter((item): item is string => typeof item === 'string') }
+            : {}),
+          ...(typeof topValue === 'string' ? { top: topValue } : {}),
+          ...(typeof durationValue === 'string' ? { duration: durationValue } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  brollCmd.addCommand(brollSearchCmd);
+  program.addCommand(brollCmd);
+
+  const stationCmd = new Command('station').description('Stations of one edit on a server');
+  const stationStatusCmd = new Command('status')
+    .description('Show the stations of one edit')
+    .argument('<edit>', 'Edit id on the server')
+    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)');
+  addGlobalOptions(stationStatusCmd);
+  stationStatusCmd.action(async (editArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await stationStatusCommand(
+        typeof editArg === 'string' ? editArg : '',
+        {
+          ...(typeof globals.values.server === 'string'
+            ? { serverUrl: globals.values.server }
+            : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  stationCmd.addCommand(stationStatusCmd);
+
+  const stationApproveCmd = new Command('approve')
+    .description('Approve one awaiting station')
+    .argument('<edit>', 'Edit id on the server')
+    .argument('<station>', 'Station name, such as captions')
+    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)');
+  addGlobalOptions(stationApproveCmd);
+  stationApproveCmd.action(
+    async (editArg: unknown, stationArg: unknown, _options: unknown, command: Command) => {
+      const globals = mergedOptions(command);
+      recordOutcome(
+        command,
+        await stationApproveCommand(
+          typeof editArg === 'string' ? editArg : '',
+          typeof stationArg === 'string' ? stationArg : '',
+          {
+            ...(typeof globals.values.server === 'string'
+              ? { serverUrl: globals.values.server }
+              : {}),
+          },
+          buildContext(io, globals),
+        ),
+      );
+    },
+  );
+  stationCmd.addCommand(stationApproveCmd);
+
+  const stationNoteCmd = new Command('note')
+    .description('Add a note to one station')
+    .argument('<edit>', 'Edit id on the server')
+    .argument('<station>', 'Station name, such as captions')
+    .argument('<text>', 'Note text in Persian or English')
+    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)')
+    .option('--range <a-b>', 'Frame range the note points at, such as 120-240')
+    .option('--frame <n>', 'Single frame the note points at');
+  addGlobalOptions(stationNoteCmd);
+  stationNoteCmd.action(
+    async (
+      editArg: unknown,
+      stationArg: unknown,
+      textArg: unknown,
+      _options: unknown,
+      command: Command,
+    ) => {
+      const globals = mergedOptions(command);
+      recordOutcome(
+        command,
+        await stationNoteCommand(
+          typeof editArg === 'string' ? editArg : '',
+          typeof stationArg === 'string' ? stationArg : '',
+          typeof textArg === 'string' ? textArg : '',
+          {
+            ...(typeof globals.values.server === 'string'
+              ? { serverUrl: globals.values.server }
+              : {}),
+            ...(typeof globals.values.range === 'string' ? { range: globals.values.range } : {}),
+            ...(typeof globals.values.frame === 'string' ? { frame: globals.values.frame } : {}),
+          },
+          buildContext(io, globals),
+        ),
+      );
+    },
+  );
+  stationCmd.addCommand(stationNoteCmd);
+  program.addCommand(stationCmd);
 
   return program;
 }
 
 /**
- * Commander option collector for repeatable `--at` values: each use
- * appends one value to the list gathered so far.
+ * Commander option collector for repeatable flags (`--at`, `--folder`):
+ * each use appends one value to the list gathered so far.
  *
- * @param value - One `--at` value as given.
- * @param previous - Values collected from earlier `--at` uses.
+ * @param value - One flag value as given.
+ * @param previous - Values collected from earlier uses.
  * @returns The extended list.
  */
-function collectAtValues(value: string, previous: string[]): string[] {
+function collectValues(value: string, previous: string[]): string[] {
   return [...previous, value];
 }
 

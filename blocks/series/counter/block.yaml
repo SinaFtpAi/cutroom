@@ -1,0 +1,35 @@
+version: 1
+name: series/counter
+description: 'Series counter: a big condensed stat with its unit and a Persian label under it, slammed in on the band (scenes stat).'
+layer: [back, front]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: value
+    type: string
+    default: '1400'
+    description: Big number.
+  - id: unit
+    type: string
+    default: '/s'
+    description: Unit after the number, in the smaller size.
+  - id: fa_label
+    type: string
+    default: 'صفحه در ثانیه'
+    description: Persian label under the number.
+  - id: tone
+    type: enum
+    default: 'ok'
+    description: Colour of the number.
+    values: [bad, ok, blue, brand, dim]
+  - id: x
+    type: number
+    default: 540
+    description: Centre x of the big number in scene pixels.
+  - id: y
+    type: number
+    default: 525
+    description: Baseline y of the big number in scene pixels; the Persian label sits 100 px below.
+safe_zone: true
+composition: index.html

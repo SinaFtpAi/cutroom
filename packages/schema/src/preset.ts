@@ -8,6 +8,7 @@ import {
   SecondsSchema,
   VersionSchema,
 } from './common.js';
+import { StationListSchema } from './station.js';
 
 /**
  * `creator:` identity block of a preset (architecture section 3.2).
@@ -321,6 +322,152 @@ export const GradePresetSchema = GradePresetObjectSchema.refine(gradeSkinRangeIn
 export type GradePreset = z.infer<typeof GradePresetSchema>;
 
 /**
+ * Normalized blur rectangle inside the frame, as frame fractions, for
+ * the preset `look.finish.blur_region` key: the region regional blur
+ * softens. The corners must stay inside the frame, exactly as the
+ * finish node's `blurRegion` param requires.
+ *
+ * Keep in step with `FinishRegionSchema` in
+ * `packages/nodes/src/finish.ts`, which spells the same geometry,
+ * bounds and inside-frame refine for the node param. The two copies
+ * stay separate because `@cutroom/nodes` does not depend on
+ * `@cutroom/schema` (review P4.05 finding 8); change the bounds or
+ * the refine in both places or neither.
+ */
+export const FinishBlurRegionPresetSchema = z
+  .strictObject({
+    x: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe('Left edge of the blur rectangle as a frame fraction, 0 to 1.'),
+    y: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe('Top edge of the blur rectangle as a frame fraction, 0 to 1.'),
+    width: z
+      .number()
+      .gt(0)
+      .max(1)
+      .describe('Width of the blur rectangle as a frame fraction, 0 to 1.'),
+    height: z
+      .number()
+      .gt(0)
+      .max(1)
+      .describe('Height of the blur rectangle as a frame fraction, 0 to 1.'),
+  })
+  .refine((region) => region.x + region.width <= 1 && region.y + region.height <= 1, {
+    error: 'blur_region must lie within the frame',
+  })
+  .describe('Normalized blur rectangle inside the frame, as frame fractions.');
+
+/**
+ * Inferred finish blur region preset type.
+ */
+export type FinishBlurRegionPreset = z.infer<typeof FinishBlurRegionPresetSchema>;
+
+/**
+ * `look.finish:` finishing treatments of a preset (task P6.11):
+ * seeded film grain, vignette, regional blur, sharpen and halation on
+ * the base video, after the grade and before the compositor.
+ *
+ * Every key is optional so preset layers that predate this section
+ * stay valid: a layer that omits a key inherits the finish node's
+ * default for it (every treatment off, grain seed fixed), and the
+ * compiler passes through only the keys the resolved preset actually
+ * sets. Strengths are 0 to 1 (0 is off). The look station changes
+ * these keys per range; per-range values reach the node as separate
+ * whole-file finish executions (one setting per execution, the same
+ * shape as the grade node's per-shot exposure), so the keys stay
+ * plain scalars here. `grain_seed` is capped two below ffmpeg's
+ * signed 32-bit seed maximum because the node derives the chroma
+ * seeds by adding 1 and 2 to it. The halation radius, blur sigma and
+ * blur feather share a 150 px cap, mirrored by the finish node
+ * params in `packages/nodes/src/finish.ts` (that package does not
+ * depend on this one, so change the caps in both places or neither);
+ * the cap keeps a schema-valid radius from passing ffmpeg's `gblur`
+ * sigma ceiling of 1024 and failing inside ffmpeg.
+ */
+export const FinishPresetSchema = z
+  .strictObject({
+    grain_strength: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe('Seeded film grain strength, 0 to 1; 0 is off.')
+      .optional(),
+    grain_seed: z
+      .number()
+      .int()
+      .min(0)
+      .max(2147483645)
+      .describe('Seed of the deterministic grain pattern; the same seed gives the same grain.')
+      .optional(),
+    vignette_strength: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe('Vignette darkening toward the corners, 0 to 1; 0 is off.')
+      .optional(),
+    sharpen_amount: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe('Edge sharpening amount, 0 to 1; 0 is off.')
+      .optional(),
+    halation_strength: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe('Highlight bloom (halation) strength, 0 to 1; 0 is off.')
+      .optional(),
+    halation_radius_px: z
+      .number()
+      .min(0)
+      .max(150)
+      .describe('Halation glow radius in pixels (px), 0 to 150; larger spreads the bloom further.')
+      .optional(),
+    blur_region: FinishBlurRegionPresetSchema.describe(
+      'Normalized rectangle regional blur softens; absent means no regional blur.',
+    ).optional(),
+    blur_sigma_px: z
+      .number()
+      .positive()
+      .max(150)
+      .describe('Regional blur strength as a Gaussian sigma in pixels (px).')
+      .optional(),
+    blur_feather_px: z
+      .number()
+      .min(0)
+      .max(150)
+      .describe('Soft edge width of the blur rectangle in pixels (px), 0 to 150; 0 is a hard edge.')
+      .optional(),
+  })
+  .describe('Finishing treatments applied to the base video after the grade.');
+
+/**
+ * Inferred finish preset type.
+ */
+export type FinishPreset = z.infer<typeof FinishPresetSchema>;
+
+/**
+ * `look:` look-station settings of a preset, holding the finishing
+ * treatments. Only `finish` exists today; the section is a strict
+ * object so a mistyped key fails lint instead of being ignored.
+ */
+export const LookPresetSchema = z
+  .strictObject({
+    finish: FinishPresetSchema.optional(),
+  })
+  .describe('Look settings of a preset, including the finishing treatments.');
+
+/**
+ * Inferred look preset type.
+ */
+export type LookPreset = z.infer<typeof LookPresetSchema>;
+
+/**
  * `matte:` person-matte settings of a preset; sizes are pixels at the edge.
  */
 export const MattePresetSchema = z
@@ -573,6 +720,193 @@ export const ReviewPresetSchema = z
 export type ReviewPreset = z.infer<typeof ReviewPresetSchema>;
 
 /**
+ * `youtube:` publish settings of a long-form preset (task P14.01,
+ * feature F-140): whether chapters are written, and the thumbnail
+ * size in pixels plus the output-timeline second its frame is taken
+ * at. The section stays optional in {@link PresetSchema} and in the
+ * completeness schema in core, so reel and story presets carry no
+ * `youtube` key and resolve unchanged; only a YouTube preset sets it.
+ * Thumbnail defaults spell the platform size (1280x720) the base
+ * YouTube preset ships: a creator layer may override one key and the
+ * deep merge fills the rest from the base.
+ */
+export const YoutubePresetSchema = z
+  .strictObject({
+    chapters_enabled: z
+      .boolean()
+      .describe('Whether chapter metadata is written for this preset.')
+      .meta({ default: true }),
+    thumbnail_width: PositiveIntSchema.describe(
+      'Thumbnail width in pixels; 1280 is the platform thumbnail width.',
+    ).meta({ default: 1280 }),
+    thumbnail_height: PositiveIntSchema.describe(
+      'Thumbnail height in pixels; 720 pairs with the 1280 width for 16:9.',
+    ).meta({ default: 720 }),
+    thumbnail_at_s: SecondsSchema.describe(
+      'Output-timeline second whose frame becomes the thumbnail; 0 is the opening frame.',
+    ).meta({ default: 0 }),
+  })
+  .describe('YouTube publish settings: chapter toggle and thumbnail size and time.');
+
+/**
+ * Inferred YouTube preset type.
+ */
+export type YoutubePreset = z.infer<typeof YoutubePresetSchema>;
+
+/**
+ * `nodes.<kind>.device:` compute device an engine choice asks for. `auto`
+ * means the engine registry decides for this host (a passing bench result
+ * when one exists, otherwise the registry default device, task P8.01).
+ */
+export const EngineDeviceChoiceSchema = z
+  .enum(['auto', 'cpu', 'cuda', 'openvino'])
+  .describe(
+    'Compute device for a node engine: auto (registry decides for this host), cpu, cuda, or openvino.',
+  );
+
+/**
+ * Inferred engine device choice type.
+ */
+export type EngineDeviceChoice = z.infer<typeof EngineDeviceChoiceSchema>;
+
+/**
+ * `nodes.<kind>:` engine choice of one node kind (task P8.01, architecture
+ * sections 3.2 and 15). Every field is optional because a preset layer may
+ * set only the device, or only one engine parameter: the deep merge in
+ * core fills the rest from the parent layer. Extra keys beyond `engine`
+ * and `device` are that engine's own parameters (for example
+ * `keyframe_every` on the matte engine), so the object stays loose rather
+ * than strict: new engines bring new parameter names without a schema
+ * change here, and the engine lint checks the names that matter.
+ */
+export const NodeEnginePresetSchema = z
+  .looseObject({
+    engine: IdSchema.describe(
+      'Engine name for this node kind from the engine registry, such as taraneh or mattehq.',
+    ).optional(),
+    device: EngineDeviceChoiceSchema.describe(
+      'Compute device for the chosen engine: auto, cpu, cuda, or openvino.',
+    ).optional(),
+  })
+  .describe(
+    'Engine choice for one node kind: an engine name, a device, and that engine own parameters.',
+  );
+
+/**
+ * Inferred per-node engine preset type.
+ */
+export type NodeEnginePreset = z.infer<typeof NodeEnginePresetSchema>;
+
+/**
+ * `nodes:` per-node-kind engine choices of a preset, keyed by node kind
+ * (architecture section 5). Deep-merged like every other preset key:
+ * a creator layer may override one node's device and keep the base
+ * preset's engine and engine parameters.
+ */
+export const NodesPresetSchema = z
+  .record(z.string(), NodeEnginePresetSchema)
+  .describe(
+    'Per-node engine choices keyed by node kind, each with an engine, a device, and engine parameters.',
+  );
+
+/**
+ * Inferred nodes preset type.
+ */
+export type NodesPreset = z.infer<typeof NodesPresetSchema>;
+
+/**
+ * x264 encode preset names a render profile may name (task P8.08,
+ * architecture section 3.2 `render` example): the ffmpeg `-preset`
+ * values, fastest first. Keep in step with `X264_PRESET_NAMES` in
+ * `packages/render/src/profile.ts` and `packages/nodes/src/encode.ts`,
+ * which spell the same list for the resolver and the node params
+ * (those packages do not import this schema); change the list in all
+ * three places or neither.
+ */
+export const X264PresetNameSchema = z
+  .enum([
+    'ultrafast',
+    'superfast',
+    'veryfast',
+    'faster',
+    'fast',
+    'medium',
+    'slow',
+    'slower',
+    'veryslow',
+  ])
+  .describe('x264 encode preset speed and quality tradeoff, such as veryfast for draft renders.');
+
+/**
+ * Inferred x264 preset name type.
+ */
+export type X264PresetName = z.infer<typeof X264PresetNameSchema>;
+
+/**
+ * `render.draft:` draft render profile settings of a preset (task
+ * P8.08): the draft height in pixels (720 when unset, never upscaled
+ * past the preset format) and the x264 encode preset (veryfast when
+ * unset). Every key is optional because a preset layer may set only
+ * one of them; the profile resolver in
+ * `packages/render/src/profile.ts` fills the rest from the defaults.
+ */
+export const DraftRenderPresetSchema = z
+  .strictObject({
+    height: PositiveIntSchema.describe(
+      'Draft render height in pixels; the draft picture never grows past the preset format height.',
+    ).optional(),
+    encode: X264PresetNameSchema.describe(
+      'x264 encode preset for draft renders, such as veryfast.',
+    ).optional(),
+  })
+  .describe('Draft render profile settings: height in pixels and the x264 encode preset.');
+
+/**
+ * Inferred draft render preset type.
+ */
+export type DraftRenderPreset = z.infer<typeof DraftRenderPresetSchema>;
+
+/**
+ * `render.final:` final render profile settings of a preset (task
+ * P8.08): only the x264 encode preset, because the final picture
+ * always keeps the preset format size. The preset is slow when unset
+ * (architecture section 3.2 example).
+ */
+export const FinalRenderPresetSchema = z
+  .strictObject({
+    encode: X264PresetNameSchema.describe(
+      'x264 encode preset for final renders, such as slow.',
+    ).optional(),
+  })
+  .describe('Final render profile settings: the x264 encode preset.');
+
+/**
+ * Inferred final render preset type.
+ */
+export type FinalRenderPreset = z.infer<typeof FinalRenderPresetSchema>;
+
+/**
+ * `render:` draft and final render profile settings of a preset
+ * (task P8.08, additive key of architecture section 3.2 like `nodes`:
+ * older preset layers carry no `render` key and resolve unchanged, so
+ * it stays optional here and in the completeness schema). Both
+ * profiles share the preset frame timing; they differ only in
+ * picture size, encode preset and whether night-quality engines may
+ * run, so a draft preview shows the final cut at proxy scale.
+ */
+export const RenderPresetSchema = z
+  .strictObject({
+    draft: DraftRenderPresetSchema.optional(),
+    final: FinalRenderPresetSchema.optional(),
+  })
+  .describe('Draft and final render profile settings of a preset.');
+
+/**
+ * Inferred render preset type.
+ */
+export type RenderPreset = z.infer<typeof RenderPresetSchema>;
+
+/**
  * Recursive-partial variants of the sections that nest objects
  * (`camera.drift`, `captions.highlights`, `sound.*`): built level by
  * level with `.partial()` and explicit descriptions, because
@@ -656,6 +990,9 @@ export const PresetSchema = z
       .optional(),
     camera: PartialCameraPresetSchema.describe('Camera layouts, drift and anchor.').optional(),
     grade: PartialGradePresetSchema.describe('Colour input, LUT, look and skin check.').optional(),
+    look: LookPresetSchema.describe(
+      'Look finishing treatments applied to the base video after the grade.',
+    ).optional(),
     matte: z
       .deepPartial(MattePresetSchema)
       .describe('Person-matte settings; sizes in pixels.')
@@ -678,9 +1015,27 @@ export const PresetSchema = z
       .deepPartial(ReviewPresetSchema)
       .describe('Review stills and critic toggle.')
       .optional(),
+    // Additive key of task P14.01 (minor schema version bump): older
+    // presets carry no `youtube` section and resolve unchanged, so it
+    // stays optional here and in the completeness schema.
+    youtube: z
+      .deepPartial(YoutubePresetSchema)
+      .describe('YouTube publish settings: chapters and thumbnail.')
+      .optional(),
+    // Additive key of task P8.01 (minor schema version bump, architecture
+    // section 3.2): older preset layers carry no `nodes` key and resolve
+    // unchanged, so it stays optional here and in the completeness schema.
+    nodes: NodesPresetSchema.optional(),
+    // Additive key of task P8.08, same rule as `nodes` above: older
+    // layers carry no `render` key and the resolver defaults apply.
+    render: RenderPresetSchema.optional(),
+    // Additive key of task P9.09, same rule as `nodes` above: older
+    // layers carry no `stations` key and the format-kind default line
+    // applies (`defaultStationNames` in station.ts).
+    stations: StationListSchema.optional(),
   })
   .describe(
-    'Preset file for one creator and kind (reel or story); a layer may set only the sections it changes.',
+    'Preset file for one creator and kind (reel, story or youtube); a layer may set only the sections it changes.',
   );
 
 /**

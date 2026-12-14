@@ -1,0 +1,43 @@
+version: 1
+name: series/flow
+description: 'Series flow link: a dashed line with dots travelling between two points (props.flow).'
+layer: [back, front]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: x
+    type: number
+    default: 215
+    description: Start x of the link in scene pixels.
+  - id: y
+    type: number
+    default: 435
+    description: Start y of the link in scene pixels.
+  - id: x2
+    type: number
+    default: 865
+    description: End x of the link in scene pixels.
+  - id: y2
+    type: number
+    default: 435
+    description: End y of the link in scene pixels.
+  - id: tone
+    type: enum
+    default: 'ok'
+    description: Line and dot colour.
+    values: [bad, ok, blue, brand, dim]
+  - id: speed_pct
+    type: number
+    default: 100
+    description: Stream speed, percent of the base launch period.
+  - id: travel
+    type: number
+    default: 18
+    description: Dots launched per period window.
+  - id: dot_radius
+    type: number
+    default: 7
+    description: Travelling dot radius in scene pixels.
+safe_zone: true
+composition: index.html

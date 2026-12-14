@@ -51,6 +51,9 @@ _GPU_UNAVAILABLE_CODE: Final = "CR-E2103"
 _GPU_FALLBACK_CODE: Final = "CR-W2103"
 """Warning code for a ``cuda`` request that fell back to the CPU."""
 
+_CHECKPOINT_MISSING_CODE: Final = "CR-E2111"
+"""Error code for a missing or corrupt ML checkpoint (registered CR-E2111)."""
+
 
 class TranscribeRequest(BaseModel):
     """Params for the transcribe operation.
@@ -61,9 +64,10 @@ class TranscribeRequest(BaseModel):
             ``local``.
         model: OpenRouter model id override; only the ``gemini`` engine
             accepts one. Unset means the config file's model.
-        device: ``auto`` lets the local engine pick, ``cuda`` requires a
-            GPU and ``cpu`` forces the CPU. Only the ``local`` engine
-            accepts a device other than ``auto``. Defaults to ``auto``.
+        device: ``auto`` picks CUDA when a GPU is visible and the CPU
+            otherwise, ``cuda`` requires a GPU and ``cpu`` forces the CPU.
+            Only the ``local`` engine accepts a device other than
+            ``auto``. Defaults to ``auto``.
         allow_cpu_fallback: When a ``cuda`` request finds no GPU, run on
             the CPU instead of failing. Serialized on the wire as
             ``allowCpuFallback``. Defaults to True.
@@ -162,7 +166,10 @@ def _effective_device(
 ) -> tuple[str, Finding | None]:
     """Resolve the device the local engine should run with.
 
-    A ``cuda`` request with no GPU either falls back to the CPU with a
+    ``auto`` resolves like depth/segment: CUDA when a GPU is visible and
+    the CPU when none is (P8.03), so the default CPU install never hands
+    an unresolved ``auto`` to an engine built without CUDA wheels. A
+    ``cuda`` request with no GPU either falls back to the CPU with a
     warning (when the caller allowed it) or stops the run with an error,
     so a preset never silently runs somewhere else than it asked.
 
@@ -175,8 +182,12 @@ def _effective_device(
         The device to configure and, when the run must stop, the error
         finding (``None`` to continue).
     """
-    if params.engine != "local" or params.device != "cuda" or _gpu_available():
+    if params.engine != "local" or params.device == "cpu":
         return params.device, None
+    if _gpu_available():
+        return "cuda", None
+    if params.device == "auto":
+        return "cpu", None
     if not params.allow_cpu_fallback:
         return params.device, _error_finding(
             _GPU_UNAVAILABLE_CODE,
@@ -196,6 +207,37 @@ def _effective_device(
     return "cpu", None
 
 
+def _local_engine_name(params: TranscribeRequest) -> str:
+    """Maps bridge params to the app engine name for this run.
+
+    The bridge contract stays ``local``/``gemini`` (unchanged by task
+    P8.04). The ``taraneh-ct2-int8`` CPU engine is NOT the bridge CPU
+    default yet: task P8.04 acceptance is unmeasured, because no
+    ``@real`` run on reel 15 and the story fixture has shown the int8
+    word error rate within 1 point of the float output, a decode and
+    end-to-end speed of at least 2x the float CPU path on the same
+    fixtures, or a passing bench quality entry for the engine. Until
+    that measured ``@real`` test passes (see
+    ``tests/test_taraneh_ct2_int8_real.py``), every local run keeps
+    the float taraneh engine on whatever device was resolved, so a
+    CPU run never silently changes engines. The int8 engine stays
+    available explicitly through the CLI (`--engine
+    taraneh-ct2-int8`); re-enabling this routing is a one-line change
+    once the measurement passes.
+
+    Args:
+        params: Validated params; while int8 is gated, ``device`` does
+            not affect the engine name (device resolution for the run
+            itself still happens in ``_effective_device``).
+
+    Returns:
+        The app engine name: ``gemini`` or ``taraneh``.
+    """
+    if params.engine == "gemini":
+        return "gemini"
+    return "taraneh"
+
+
 @node("transcribe", TranscribeRequest, TranscribeResponse, tool_version=TOOL_VERSION)
 def transcribe_handler(params: TranscribeRequest, request: BridgeRequest) -> TranscribeResponse:
     """Transcribe the ``audio`` input and move ``transcript.json`` to ``out_dir``.
@@ -203,9 +245,13 @@ def transcribe_handler(params: TranscribeRequest, request: BridgeRequest) -> Tra
     The transcript is written to ``tmp_dir`` first and moved at the end,
     so a killed run never leaves a half-written file in ``out_dir``
     (architecture section 6). The ``local`` engine maps to the tool's
-    taraneh engine; ``gemini`` goes through the app's cloud path, whose
-    key comes from the ``OPENROUTER_API_KEY`` environment variable or
-    ``py/tools/openrouter/.env`` by name and is never printed.
+    taraneh engine (task P8.04 leaves ``taraneh-ct2-int8`` explicit-only
+    until its ``@real`` acceptance passes, see ``_local_engine_name``);
+    ``gemini`` goes through the app's cloud path, whose key comes from
+    the ``OPENROUTER_API_KEY`` environment variable or
+    ``py/tools/openrouter/.env`` by name and is never printed. A
+    missing int8 checkpoint surfaces as the typed engine error mapped
+    to CR-E2111 below, never the generic CR-E2001.
 
     Args:
         params: Validated transcribe params.
@@ -214,7 +260,8 @@ def transcribe_handler(params: TranscribeRequest, request: BridgeRequest) -> Tra
     Returns:
         A response whose ``transcript`` output is the finished file, or
         an error finding (and no outputs) for a missing input, an invalid
-        engine combination, or a refused ``cuda`` request.
+        engine combination, a refused ``cuda`` request, or a missing
+        ML checkpoint (CR-E2111).
     """
     log_stderr(
         "info",
@@ -247,16 +294,33 @@ def transcribe_handler(params: TranscribeRequest, request: BridgeRequest) -> Tra
     # machinery, which schema generation must never trigger.
     from transcribe.cli import App  # noqa: PLC0415
     from transcribe.config import SettingsLoader  # noqa: PLC0415
+    from transcribe.engines.taraneh_ct2_int8 import Int8CheckpointMissingError  # noqa: PLC0415
 
     settings = SettingsLoader().load().model_copy(update={"device": device})
     app = App(settings)
-    engine_name = "gemini" if params.engine == "gemini" else "taraneh"
+    engine_name = _local_engine_name(params)
     model = params.model if params.engine == "gemini" else None
     tmp_path = Path(request.tmp_dir) / "transcript.json"
     out_path = Path(request.out_dir) / "transcript.json"
     tmp_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    app.run(Path(audio), tmp_path, engine_name, model=model)
+    try:
+        app.run(Path(audio), tmp_path, engine_name, model=model)
+    except Int8CheckpointMissingError as exc:
+        # The typed checkpoint error names its own remedy; report it
+        # under the registered CR-E2111 so the exact convert hint
+        # reaches the caller instead of the generic CR-E2001.
+        return TranscribeResponse(
+            outputs={},
+            findings=[
+                _error_finding(
+                    _CHECKPOINT_MISSING_CODE,
+                    exc.message,
+                    exc.hint,
+                    {"reason": "int8-checkpoint-missing", "engine": engine_name},
+                )
+            ],
+        )
     shutil.move(str(tmp_path), str(out_path))
     return TranscribeResponse(outputs={"transcript": str(out_path)}, findings=findings)
 
