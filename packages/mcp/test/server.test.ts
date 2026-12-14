@@ -205,6 +205,121 @@ describe('@cutroom/mcp server', () => {
     }
   });
 
+  it('injects the scoped edit as the path when a scoped call omits it', async () => {
+    const calls: string[][] = [];
+    const runner = vi.fn((argv: readonly string[]) => {
+      calls.push([...argv]);
+      return Promise.resolve(okEnvelope(argv[0] ?? 'run'));
+    });
+    const { client, close } = await connectClient({
+      cwd: repoRoot,
+      scope: { editDir },
+      runner,
+    });
+    try {
+      // No path: the CLI would otherwise default to the server cwd
+      // (the workspace or caller folder), outside the scoped edit.
+      const runResult = await client.callTool({ name: 'run', arguments: { confirm: true } });
+      expect(runResult.isError).toBe(false);
+      const planResult = await client.callTool({ name: 'plan', arguments: {} });
+      expect(planResult.isError).toBe(false);
+      expect(calls).toEqual([
+        ['run', editDir],
+        ['plan', editDir],
+      ]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('refuses a mutating tool while station-scoped, even inside the edit', async () => {
+    const calls: string[][] = [];
+    const runner = vi.fn((argv: readonly string[]) => {
+      calls.push([...argv]);
+      return Promise.resolve(okEnvelope(argv[0] ?? 'run'));
+    });
+    const { client, close } = await connectClient({
+      cwd: repoRoot,
+      scope: { editDir, station: 'captions' },
+      runner,
+    });
+    try {
+      const runResult = await client.callTool({
+        name: 'run',
+        arguments: { path: editDir, confirm: true },
+      });
+      expect(runResult.isError).toBe(true);
+      expect(envelopeOf(runResult).findings.map((finding) => finding.code)).toEqual(['CR-E8102']);
+      const checkResult = await client.callTool({
+        name: 'check',
+        arguments: { path: editDir, snapshots: true, confirm: true },
+      });
+      expect(checkResult.isError).toBe(true);
+      expect(envelopeOf(checkResult).findings.map((finding) => finding.code)).toEqual(['CR-E8102']);
+      expect(calls).toEqual([]);
+      // Read tools still run inside the edit while station-scoped.
+      const lintResult = await client.callTool({ name: 'lint', arguments: { path: editDir } });
+      expect(lintResult.isError).toBe(false);
+      expect(calls).toEqual([['lint', editDir]]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('builds the remaining tool commands from their inputs', async () => {
+    const calls: string[][] = [];
+    const runner = vi.fn((argv: readonly string[]) => {
+      calls.push([...argv]);
+      return Promise.resolve(okEnvelope(argv[0] ?? 'run'));
+    });
+    const { client, close } = await connectClient({ cwd: repoRoot, runner });
+    try {
+      await client.callTool({
+        name: 'preset_explain',
+        arguments: { preset: 'sina/reel', key: 'format.width' },
+      });
+      await client.callTool({ name: 'blocks_list', arguments: {} });
+      await client.callTool({ name: 'cache_stats', arguments: {} });
+      await client.callTool({
+        name: 'stills',
+        arguments: { path: editDir, at: ['1', '2'], confirm: true },
+      });
+      await client.callTool({
+        name: 'check',
+        arguments: { path: editDir, at: ['1'], snapshots: true, confirm: true },
+      });
+      await client.callTool({
+        name: 'report',
+        arguments: { kind: 'wrong', text: 'slow thing', edit: editDir, at: '12', confirm: true },
+      });
+      expect(calls).toEqual([
+        ['preset', 'explain', 'sina/reel', '--key', 'format.width'],
+        ['blocks', 'list'],
+        ['cache', 'stats'],
+        ['stills', editDir, '--at', '1', '--at', '2'],
+        ['check', editDir, '--at', '1', '--snapshots'],
+        ['report', 'wrong', 'slow thing', '--edit', editDir, '--at', '12'],
+      ]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('lets a non-cutroom runner failure propagate as a tool error', async () => {
+    const runner = vi.fn((): Promise<never> => Promise.reject(new Error('boom')));
+    const { client, close } = await connectClient({ cwd: repoRoot, runner });
+    try {
+      // The SDK turns a handler throw into an error tool result rather
+      // than a refusal envelope, so the client sees the failure text.
+      const result = await client.callTool({ name: 'schema', arguments: { kind: 'edit' } });
+      expect(result.isError).toBe(true);
+      const first: unknown = Array.isArray(result.content) ? result.content[0] : undefined;
+      expect(JSON.stringify(first)).toContain('boom');
+    } finally {
+      await close();
+    }
+  });
+
   it('requires confirm: true on a mutating tool and forwards the command once confirmed', async () => {
     const calls: string[][] = [];
     const runner = vi.fn((argv: readonly string[]) => {

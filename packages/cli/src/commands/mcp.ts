@@ -92,7 +92,8 @@ export async function mcpCommand(
   if (exitCode !== 0) {
     // The child already wrote its finding (for example CR-E8002) to stderr,
     // so the parent only carries the exit code and never repeats the text.
-    return { command, findings: [], exitCode };
+    // suppressStdout keeps the parent's own render off the protocol pipe.
+    return { command, findings: [], exitCode, suppressStdout: true };
   }
-  return { command, result: { closed: true }, findings: [] };
+  return { command, result: { closed: true }, findings: [], suppressStdout: true };
 }

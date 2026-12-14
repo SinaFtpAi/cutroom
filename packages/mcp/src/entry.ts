@@ -69,9 +69,22 @@ export function parseMcpArgs(argv: readonly string[]): McpArgs {
  * @param args - Parsed server arguments.
  * @param cwd - Folder relative paths resolve against.
  * @returns The scope; empty when neither flag was given.
- * @throws CutroomError when the edit or station is not valid.
+ * @throws CutroomError with `CR-E8001` for a `--scope` without `--edit`,
+ *   and with the edit or station refusal when either one is not valid.
  */
 export function scopeFromArgs(args: McpArgs, cwd: string): EditScope {
+  if (args.scope !== undefined && args.edit === undefined) {
+    // A station only means anything inside one edit: without --edit the
+    // station file list has no folder to bind to, so refuse at entry
+    // instead of starting a server whose --scope changes nothing.
+    throw new CutroomError(
+      finding('CR-E8001', {
+        message: 'The --scope flag needs --edit <path> as well.',
+        hint: 'Pass the edit folder that holds edit.yaml together with --scope <station>, or neither flag.',
+        data: { scope: args.scope },
+      }),
+    );
+  }
   const scope: EditScope = {};
   if (args.edit !== undefined) {
     const editDir = resolve(cwd, args.edit);

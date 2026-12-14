@@ -267,9 +267,6 @@ importers:
       '@cutroom/graphics':
         specifier: workspace:*
         version: link:../graphics
-      '@cutroom/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@cutroom/media':
         specifier: workspace:*
         version: link:../media

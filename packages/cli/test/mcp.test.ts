@@ -34,6 +34,9 @@ describe('cutroom mcp command', () => {
 
     expect(outcome.findings).toEqual([]);
     expect(outcome.result).toEqual({ closed: true });
+    // The session owns stdout as a protocol pipe: the parent render
+    // must stay off it (stderr only) after the child exits.
+    expect(outcome.suppressStdout).toBe(true);
     expect(requests).toHaveLength(1);
     expect(requests[0]?.entry).toBe(join('/work', 'packages', 'mcp', 'src', 'stdio.ts'));
     expect(requests[0]?.args).toEqual(['--edit', resolve('/work/edit'), '--scope', 'captions']);
@@ -70,6 +73,7 @@ describe('cutroom mcp command', () => {
 
     expect(outcome.findings).toEqual([]);
     expect(outcome.exitCode).toBe(1);
+    expect(outcome.suppressStdout).toBe(true);
   });
 
   it('registers --edit and --scope on the command line', async () => {
@@ -94,6 +98,16 @@ describe('cutroom mcp command', () => {
       ],
       { cwd: repoRoot, stdio: ['ignore', 'pipe', 'pipe'] },
     );
+    let stdoutText = '';
+    let stderrText = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      stdoutText += chunk;
+    });
+    child.stderr.on('data', (chunk: string) => {
+      stderrText += chunk;
+    });
     const exitCode = await new Promise<number>((resolvePromise) => {
       child.on('close', (code: number | null) => {
         resolvePromise(code ?? -1);
@@ -101,5 +115,9 @@ describe('cutroom mcp command', () => {
     });
 
     expect(exitCode).toBe(0);
+    // Stdout is the MCP client's protocol pipe: the parent CLI must
+    // render its session outcome to stderr only, never to stdout.
+    expect(stdoutText).toBe('');
+    expect(stderrText).toContain('mcp: ok');
   }, 60_000);
 });

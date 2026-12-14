@@ -14,6 +14,7 @@ export {
   editFolderFinding,
   parseStationScope,
   resolveScopedPath,
+  stationToolWriteFinding,
   stationWriteFinding,
 } from './scope.js';
 export type { EditScope } from './scope.js';
