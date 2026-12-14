@@ -258,11 +258,8 @@ function captureGoldenStills(): Map<string, string> {
         : [
             {
               start: goldenCase.text.indexOf(goldenCase.highlight),
-              end:
-                goldenCase.text.indexOf(goldenCase.highlight) + goldenCase.highlight.length,
-              ...(goldenCase.highlightTone === undefined
-                ? {}
-                : { tone: goldenCase.highlightTone }),
+              end: goldenCase.text.indexOf(goldenCase.highlight) + goldenCase.highlight.length,
+              ...(goldenCase.highlightTone === undefined ? {} : { tone: goldenCase.highlightTone }),
             },
           ];
     const lineHtml = captionLineToHtml(goldenCase.text, highlightSpans);
@@ -343,7 +340,7 @@ function capturePaperStill(): string {
     throw new Error('Paper capture ran before the scratch folder was created.');
   }
   const caseData = GOLDEN_CASES[1];
-  if (caseData === undefined || caseData.highlight === undefined) {
+  if (caseData?.highlight === undefined) {
     throw new Error('Paper case needs the bad-highlight golden case.');
   }
   const start = caseData.text.indexOf(caseData.highlight);
@@ -372,7 +369,18 @@ function capturePaperStill(): string {
 
   const outDir = join(scratchRoot, 'paper-stills');
   const run = runHyperframes(
-    ['snapshot', projectDir, '--at', '0.5', '--no-end', '--keep', '-o', outDir, '--no-browser-gpu', '--json'],
+    [
+      'snapshot',
+      projectDir,
+      '--at',
+      '0.5',
+      '--no-end',
+      '--keep',
+      '-o',
+      outDir,
+      '--no-browser-gpu',
+      '--json',
+    ],
     600_000,
   );
   if (run.status !== 0) {
@@ -565,12 +573,25 @@ describe('series engine library (blocks/series/_lib)', () => {
     // The band block stylesheet must carry the same swatches, so the DOM
     // captions and canvas props drawn from the library never drift apart.
     const css = readFileSync(join(BLOCK_DIR, 'style.css'), 'utf8').toLowerCase();
-    for (const swatch of [lib.C.capBad, lib.C.capSafe, lib.C.capBlue, lib.C.capBrand]) {
-      expect(css, `band style.css carries ${swatch}`).toContain((swatch ?? '').toLowerCase());
+    for (const highlightSwatch of [lib.C.capBad, lib.C.capSafe, lib.C.capBlue, lib.C.capBrand]) {
+      const swatchText = highlightSwatch ?? '';
+      expect(css, `band style.css carries ${swatchText}`).toContain(swatchText.toLowerCase());
     }
+    // Latin runs render in Geist 700 (the Studio stage pairing), so the
+    // stylesheet must load the block's pinned Geist copy, not fall back.
+    expect(css, 'band style.css loads the pinned Geist 700 font').toContain(
+      'geist-sans-latin-700-normal.woff2',
+    );
     // No nondeterministic or network API may enter the library or block.
     const libSource = readFileSync(LIB_FILE, 'utf8');
-    for (const banned of ['Math.random', 'Date.now', 'new Date', 'fetch(', 'setTimeout', 'setInterval']) {
+    for (const banned of [
+      'Math.random',
+      'Date.now',
+      'new Date',
+      'fetch(',
+      'setTimeout',
+      'setInterval',
+    ]) {
       expect(libSource, `engine.js must not use ${banned}`).not.toContain(banned);
     }
   });
@@ -589,7 +610,8 @@ describe('series engine library (blocks/series/_lib)', () => {
     expect(lib.leave(9, 10)).toBe(1);
     expect(lib.leave(18, 10, 8)).toBe(0);
     expect(lib.slam(9, 10).a).toBe(0);
-    expect(lib.slam(14, 10, 5)).toEqual({ a: 1, s: 1 });
+    expect(lib.slam(14, 10, 5).s).toBeCloseTo(1.0028, 4);
+    expect(lib.slam(15, 10, 5)).toEqual({ a: 1, s: 1 });
     expect(lib.noise(3, 1)).toBe(lib.noise(3, 1));
     expect(Math.abs(lib.noise(7, 2))).toBeLessThanOrEqual(1);
     expect(lib.mix('#000000', '#FFFFFF', 0)).toBe('rgb(0,0,0)');

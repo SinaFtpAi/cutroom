@@ -1,0 +1,62 @@
+<!doctype html>
+<html
+  lang="fa"
+  dir="rtl"
+  data-composition-variables='[{"id":"lines_html","type":"string","label":"Caption lines HTML","default":""},{"id":"hook","type":"boolean","label":"Hook size","default":false},{"id":"on_paper","type":"boolean","label":"Ink on paper","default":false}]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Band captions</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main
+      id="caption-root"
+      data-composition-id="captions-band"
+      data-width="1080"
+      data-height="1920"
+      data-duration="2"
+      data-no-timeline
+      dir="rtl"
+    >
+      <div id="caption-lines" class="caption-lines" dir="rtl">
+        <!--
+          Standalone preview content. The composition generator mounts this
+          block per cue and replaces these lines with its lines_html variable;
+          the golden harness swaps this marker block for one clip per reel 15
+          caption group so every group gets its own still.
+        -->
+        <!-- caption-clips:start -->
+        <span id="caption-demo" class="caption-line" dir="rtl">این یک زیرنویس سریالی است</span>
+        <!-- caption-clips:end -->
+      </div>
+    </main>
+    <script>
+      // Cutroom mounts one instance of this block per caption cue and passes
+      // its lines through HyperFrames native variables (task P5.14): the
+      // host mount carries lines_html, hook, and on_paper in
+      // data-variable-values, and this script reads them back through the
+      // getVariables call. Preview and lint have no host mount, so they keep
+      // the authored demo line at plain size on the dark band mode.
+      (() => {
+        const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
+        const linesHtml = scopedVars.lines_html;
+        const hook = scopedVars.hook;
+        const onPaper = scopedVars.on_paper;
+        const root = document.getElementById('caption-root');
+        if (root !== null) {
+          root.classList.toggle('band-hook', hook === true);
+          root.classList.toggle('band-on-paper', onPaper === true);
+        }
+        if (typeof linesHtml !== 'string' || linesHtml === '') {
+          return;
+        }
+        const host = document.getElementById('caption-lines');
+        if (host !== null) {
+          host.innerHTML = linesHtml;
+        }
+      })();
+    </script>
+  </body>
+</html>
