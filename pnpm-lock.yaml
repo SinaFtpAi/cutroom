@@ -303,6 +303,9 @@ importers:
       '@cutroom/media':
         specifier: workspace:*
         version: link:../media
+      '@cutroom/render':
+        specifier: workspace:*
+        version: link:../render
       '@cutroom/schema':
         specifier: workspace:*
         version: link:../schema

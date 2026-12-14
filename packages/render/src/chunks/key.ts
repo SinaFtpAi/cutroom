@@ -1,9 +1,7 @@
-import { createHash } from 'node:crypto';
-
-import { cacheKey } from '@cutroom/core';
+import { cacheKey, frameRangeDigest } from '@cutroom/core';
 import type { Rate } from '@cutroom/core';
 
-import { invalidCacheKeyError, malformedTimelineError } from './errors.js';
+import { malformedTimelineError } from './errors.js';
 import type { ChunkEncodeSettings } from './encode.js';
 import type { ChunkRange } from './plan.js';
 
@@ -23,11 +21,13 @@ import type { ChunkRange } from './plan.js';
 /** Kind name a chunk key hashes under; changing it invalidates chunks. */
 const CHUNK_KEY_KIND = 'render-chunk';
 
-/** Version of the chunk key shape, part of every key like a node version. */
-const CHUNK_KEY_VERSION = '1';
-
-/** Lowercase hex SHA-256 shape every frame hash has. */
-const FRAME_HASH_PATTERN = /^[0-9a-f]{64}$/;
+/**
+ * Version of the chunk key shape, part of every key like a node version.
+ * Bumped to `2` when chunk encodes started stamping the BT.709
+ * delivery tags (task P8.13 fix round), so pre-tag chunks are never
+ * reused for a tagged splice.
+ */
+const CHUNK_KEY_VERSION = '2';
 
 /**
  * Versions of the tools that produce a chunk. They are part of the key
@@ -70,31 +70,11 @@ export function chunkRangeDigest(
       { startFrame: range.startFrame, endFrame: range.endFrame },
     );
   }
-  if (range.endFrame > frameHashes.length) {
-    throw invalidCacheKeyError(
-      `Chunk range ${String(range.startFrame)}-${String(range.endFrame)} needs ${String(range.endFrame)} frame hashes, got ${String(frameHashes.length)}.`,
-      {
-        startFrame: range.startFrame,
-        endFrame: range.endFrame,
-        frameHashCount: frameHashes.length,
-      },
-    );
-  }
-  const hash = createHash('sha256');
-  // Frame numbers bound the slice; each hash is fixed-width hex, so
-  // simple concatenation has no field ambiguity.
-  hash.update(`${String(range.startFrame)}:${String(range.endFrame)}:`);
-  for (let frame = range.startFrame; frame < range.endFrame; frame += 1) {
-    const frameHash = frameHashes[frame] ?? '';
-    if (!FRAME_HASH_PATTERN.test(frameHash)) {
-      throw invalidCacheKeyError(
-        `Layer frame ${String(frame)} must be a 64 character lowercase hex SHA-256 hash; got "${frameHash}".`,
-        { frame, frameHash },
-      );
-    }
-    hash.update(frameHash);
-  }
-  return hash.digest('hex');
+  // The digest loop itself lives in the core cache (F-04 range keys,
+  // task P8.13 fix round) and raises CR-E4504 for a short layer or a
+  // malformed hash; the range-span check above stays CR-E4102 here
+  // because a bad span is a malformed timeline, not a cache argument.
+  return frameRangeDigest(frameHashes, range.startFrame, range.endFrame);
 }
 
 /** Options for {@link chunkCacheKey}. */

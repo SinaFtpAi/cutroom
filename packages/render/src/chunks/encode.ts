@@ -1,5 +1,6 @@
 import { frameToSeconds, toFrame } from '@cutroom/core';
 import type { Rate } from '@cutroom/core';
+import { setparams } from '@cutroom/media';
 
 import { malformedTimelineError } from './errors.js';
 import type { ChunkRange } from './plan.js';
@@ -8,7 +9,12 @@ import type { ChunkRange } from './plan.js';
  * Closed-GOP chunk encoding (task P8.13, F-97): every chunk starts with
  * an IDR frame, has no scene-cut keyframes and no open GOP, so the
  * concat demuxer can join chunks by stream copy and every seam decodes
- * cleanly without referencing frames from another file.
+ * cleanly without referencing frames from another file. Chunks carry
+ * the delivery colour tags (BT.709 primaries, transfer and space, TV
+ * range, stamped with the media `setparams` filter plus output flags,
+ * exactly as the media delivery preset stamps them): the spliced
+ * final is a delivery file, and export QA fails any file whose tags
+ * are missing, so a tag-less chunk could never pass QA after splicing.
  */
 
 /** Encoder settings one render profile fixes for every chunk it encodes. */
@@ -144,9 +150,16 @@ export function buildChunkEncodeArgs(options: BuildChunkEncodeArgsOptions): stri
     '-an',
     // The scale pins the chunk to the profile canvas even when the
     // intermediate was rendered at another size, so the cache key's
-    // width and height always describe the encoded picture.
+    // width and height always describe the encoded picture. The
+    // setparams stamp forces the delivery colour tags onto the frames
+    // (ffmpeg takes the tags from frames), after the scale.
     '-vf',
-    `scale=${String(settings.width)}:${String(settings.height)}:flags=lanczos,setsar=1`,
+    `scale=${String(settings.width)}:${String(settings.height)}:flags=lanczos,setsar=1,${setparams({
+      colorPrimaries: 'bt709',
+      colorTrc: 'bt709',
+      colorspace: 'bt709',
+      range: 'tv',
+    })}`,
   ];
   if (settings.width * settings.height >= FOUR_K_PIXELS) {
     // Constitution C9: never let one 4K encode fan out to every core.
@@ -155,12 +168,24 @@ export function buildChunkEncodeArgs(options: BuildChunkEncodeArgsOptions): stri
   args.push(
     '-c:v',
     'libx264',
+    '-profile:v',
+    'high',
     '-preset',
     settings.preset,
     '-crf',
     String(settings.crf),
     '-pix_fmt',
     settings.pixelFormat,
+    // Output colour flags mirror the delivery preset; the stream-copy
+    // splice keeps chunk tags, so they must be written at encode time.
+    '-color_primaries',
+    'bt709',
+    '-color_trc',
+    'bt709',
+    '-colorspace',
+    'bt709',
+    '-color_range',
+    'tv',
     '-g',
     gop,
     '-keyint_min',

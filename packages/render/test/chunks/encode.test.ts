@@ -77,6 +77,21 @@ describe('buildChunkEncodeArgs', () => {
     expect(valueAfter(draft, '-vf')).toContain('scale=540:960');
   });
 
+  it('stamps the BT.709 delivery colour tags export QA checks', () => {
+    // The spliced final must pass the export QA colour checks
+    // (bt709 primaries/transfer/space, tv range): the media delivery
+    // preset stamps them with setparams plus output colour flags, so
+    // chunked encodes stamp the same pair or QA fails on every chunk.
+    expect(valueAfter(argv, '-vf')).toContain(
+      'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
+    );
+    expect(valueAfter(argv, '-color_primaries')).toBe('bt709');
+    expect(valueAfter(argv, '-color_trc')).toBe('bt709');
+    expect(valueAfter(argv, '-colorspace')).toBe('bt709');
+    expect(valueAfter(argv, '-color_range')).toBe('tv');
+    expect(valueAfter(argv, '-profile:v')).toBe('high');
+  });
+
   it('caps a 4K chunk at two threads', () => {
     const fourK = buildChunkEncodeArgs({
       inputPath: '/tmp/source.mp4',

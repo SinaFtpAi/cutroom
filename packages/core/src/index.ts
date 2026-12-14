@@ -51,6 +51,7 @@ export {
   CACHE_IO_CODE,
   ContentStore,
   cacheKey,
+  frameRangeDigest,
   normalizeRate,
 } from './cache.js';
 export type {
