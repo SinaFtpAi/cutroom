@@ -2,8 +2,9 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { runBridgeNode } from '@cutroom/bridge';
-import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
+import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
 import { frameToSeconds, toFrame } from '@cutroom/core';
+import { probeMedia } from '@cutroom/media';
 import { z } from 'zod';
 
 import type { BridgeRunner } from './internal/bridge-helpers.js';
@@ -21,7 +22,13 @@ import { runSingleOutputBridgeOperation } from './internal/single-output.js';
  * which hashes these params with the input, reuses every range that
  * already has an output when a new cue adds a range. The bridge tool
  * seeks with `startSeconds` and stops after `durationSeconds`, so
- * frames outside the range are never decoded by the matte.
+ * frames outside the range are never decoded by the matte. Before
+ * the tool runs, the node probes the source and refuses a rate
+ * other than the params rate (the seconds conversion would seek
+ * the wrong frames); after it returns, the node probes the alpha
+ * and refuses a frame count other than the planned range length,
+ * so a mislabelled or truncated per-range asset is never stamped
+ * as the range's matte.
  *
  * The preset engine key is deliberately not a param here: which
  * Python tool runs is the compiler's registry choice (P8.01), and
@@ -125,18 +132,39 @@ export function matteBridgeParams(params: MatteParams): Record<string, unknown> 
 }
 
 /**
+ * Tells whether two rational rates name the same speed.
+ *
+ * @param first - First rate.
+ * @param second - Second rate.
+ * @returns True when the rates are equal as speeds.
+ */
+function ratesMatch(first: Rate, second: Rate): boolean {
+  // Cross-multiplication compares speeds without reducing either
+  // spelling, so 30000/1001 and 60000/2002 match (the composite
+  // node's rate check does the same).
+  return first.num * second.den === second.num * first.den;
+}
+
+/**
  * Creates the `matte` node kind around one bridge runner.
  *
- * Execution runs the Python `mattehq` tool over the `video` input
- * restricted to the param range, forwards its log lines and
- * findings, throws its first error on failure, and stamps the
- * finished alpha file as the `matte` asset. The alpha clip starts at
- * `startFrame`: consumers read frame `f` of the source as frame
+ * Execution probes the `video` input and refuses a source rate
+ * other than the params rate, because the bridge tool seeks in
+ * seconds converted at that rate: a source at another rate would
+ * matte the wrong frames and still stamp an alpha clip. It then
+ * runs the Python `mattehq` tool over the input restricted to the
+ * param range, forwards its log lines and findings, throws its
+ * first error on failure, probes the returned alpha and refuses a
+ * frame count other than the planned range length, and stamps the
+ * finished alpha file as the `matte` asset. The alpha clip starts
+ * at `startFrame`: consumers read frame `f` of the source as frame
  * `f - startFrame` of the clip, and the compositor only reads it for
  * frames inside the range.
  *
  * @param runner - Bridge runner to invoke; defaults to the real runner.
  * @returns The `matte` node kind.
+ * @throws {CutroomError} `CR-E2001` when the source rate or the
+ *   returned alpha frame count does not match the planned range.
  */
 export function createMatteNode(
   runner: MatteBridgeRunner = runBridgeNode,
@@ -164,6 +192,21 @@ export function createMatteNode(
           { reason: 'missing-input', input: 'video' },
         );
       }
+      // Probe before the bridge runs: the tool seeks in seconds
+      // converted at the params rate, so a source at another rate
+      // would matte the wrong frames and still stamp an alpha clip
+      // that looks like this range's matte.
+      const sourceProbe = await probeMedia(video.path, { signal: ctx.signal });
+      for (const item of sourceProbe.findings) {
+        ctx.findings.add(item);
+      }
+      if (sourceProbe.frameRate === null || !ratesMatch(sourceProbe.frameRate, ctx.params.rate)) {
+        throw processFailure(
+          `The source video frame rate does not match the planned matte range rate of ${String(ctx.params.rate.num)}/${String(ctx.params.rate.den)}.`,
+          'Render the source video at the timeline rate the matte ranges were planned at.',
+          { reason: 'source-rate-mismatch', path: video.path },
+        );
+      }
       // The bridge output folder is a staging folder inside tmpDir,
       // never ctx.outDir: the executor publishes only files returned
       // from inside tmpDir (the same reason grade stages its output).
@@ -188,6 +231,29 @@ export function createMatteNode(
         kind: 'matte',
         kindVersion: MATTE_NODE_VERSION,
       });
+      // Probe the returned alpha before stamping it: a short or
+      // mislabelled per-range clip would matte only part of the
+      // planned range and pass as this range's matte, because the
+      // compositing stitch reads the range from these params, not
+      // from the clip itself.
+      const alphaProbe = await probeMedia(matte.path, { signal: ctx.signal });
+      for (const item of alphaProbe.findings) {
+        ctx.findings.add(item);
+      }
+      const expectedFrames = ctx.params.endFrame - ctx.params.startFrame;
+      const actualFrames = Number(alphaProbe.durationFrames);
+      if (actualFrames !== expectedFrames) {
+        throw processFailure(
+          `The matte alpha clip covers ${String(actualFrames)} frames but the planned range ${String(ctx.params.startFrame)}-${String(ctx.params.endFrame)} needs ${String(expectedFrames)} frames.`,
+          'Check that the matte tool wrote one alpha frame for every frame of the planned range, then run the node again.',
+          {
+            reason: 'alpha-frame-count-mismatch',
+            expectedFrames,
+            actualFrames,
+            path: matte.path,
+          },
+        );
+      }
       return { matte };
     },
   };

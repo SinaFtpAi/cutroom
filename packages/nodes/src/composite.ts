@@ -30,11 +30,17 @@ import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
  * the person stream itself. A back layer with ranges but no matte
  * is refused instead: the ranges declare the back must show, and a
  * person-only copy would look like a successful composite. Before
- * encoding, the node probes all three inputs and refuses a rate,
- * size, or frame-count mismatch, because the gate counts matte
- * frames by index: a matte at another rate, or a short per-range
- * matte that was never stitched to full length, would open the
- * back at the wrong frames or end the picture early, silently.
+ * encoding, the node probes all three inputs and refuses a rate or
+ * size mismatch on any of them, a matte covering different frames
+ * than the person, and a back layer at another rate or ending
+ * before a matte range ends, because the gate counts matte frames
+ * by index and the overlay pairs back frames by index too: a matte
+ * at another rate, or a short per-range matte that was never
+ * stitched to full length, would open the back at the wrong frames
+ * or end the picture early, silently, and a back that ends early
+ * would pass the person through opaque for the rest of the range
+ * (`eofAction: 'pass'`) while the person-driven output frame count
+ * still looked right.
  * The full behind-the-person composite (back layer, wall occluder,
  * front layer) is task P6.01; this node is the P8.06 range gate in
  * front of it.
@@ -341,13 +347,18 @@ interface AssertCompositeInputsAlignedOptions {
 
 /**
  * Probes the three composite inputs and refuses every mismatch the
- * gate cannot survive: a person or matte rate other than the planned
- * rate (the gate counts matte frames by index, so another rate opens
- * ranges at the wrong timeline frames), a matte covering different
- * frames than the person, a matte or back size other than the person
- * size (the overlay would crop), and a planned range running past
- * the person stream. Probe failures propagate as their own
- * `CR-E3001`/`CR-E3002` findings.
+ * gate cannot survive: a person, matte, or back rate other than the
+ * planned rate (the gate counts matte frames by index and the
+ * overlay pairs back frames by index, so another rate opens ranges
+ * at the wrong timeline frames and shows the wrong back frames), a
+ * matte covering different frames than the person, a matte or back
+ * size other than the person size (the overlay would crop), a
+ * planned range running past the person stream, and a back layer
+ * ending before a planned range ends (the overlay's
+ * `eofAction: 'pass'` would then pass the person through opaque
+ * for the rest of the range while the output frame count, driven
+ * by the person stream, still looked right). Probe failures
+ * propagate as their own `CR-E3001`/`CR-E3002` findings.
  *
  * @param options - Input assets, params, signal, and finding sink.
  * @returns The person frame count the ranges were checked against.
@@ -396,6 +407,13 @@ async function assertCompositeInputsAligned(
       { reason: 'matte-rate-mismatch', path: options.matte.path },
     );
   }
+  if (probes.back.frameRate === null || !ratesMatch(probes.back.frameRate, plannedRate)) {
+    throw processFailure(
+      `The back layer frame rate does not match the planned matte range rate of ${String(plannedRate.num)}/${String(plannedRate.den)}.`,
+      'Render the back layer at the timeline rate the matte ranges were planned at.',
+      { reason: 'back-rate-mismatch', path: options.back.path },
+    );
+  }
   const matteFrames = Number(probes.matte.durationFrames);
   if (matteFrames !== personFrames) {
     throw processFailure(
@@ -428,6 +446,27 @@ async function assertCompositeInputsAligned(
           startFrame: range.startFrame,
           endFrame: range.endFrame,
           personFrames,
+        },
+      );
+    }
+  }
+  // The back layer must cover every range, not just exist: the
+  // overlay runs with eofAction 'pass', so a back ending mid-range
+  // would silently show the opaque person for the rest of the
+  // range, and the person-driven output frame count would still
+  // match, hiding the truncation.
+  const backFrames = Number(probes.back.durationFrames);
+  for (const range of options.params.matteRanges) {
+    if (range.endFrame > backFrames) {
+      throw processFailure(
+        `The back layer covers ${String(backFrames)} frames but matte range ${String(range.startFrame)}-${String(range.endFrame)} needs back frames up to ${String(range.endFrame)}.`,
+        'Render the back layer long enough to cover every matte range, then run the node again.',
+        {
+          reason: 'back-length-mismatch',
+          startFrame: range.startFrame,
+          endFrame: range.endFrame,
+          backFrames,
+          path: options.back.path,
         },
       );
     }
@@ -566,8 +605,10 @@ export function createCompositeNode(): NodeKind<CompositeParams, { video: 'video
           { memoryMb: COMPOSITE_MEMORY_MB, signal: ctx.signal },
         );
         // The encoded picture must cover the whole person stream:
-        // a short matte or back that ended the encode early would
-        // otherwise stamp a truncated composite as a success.
+        // a short matte that ended the encode early would otherwise
+        // stamp a truncated composite as a success. (A short back
+        // cannot truncate the output, since the person stream drives
+        // the frame count; the pre-encode probe refuses it instead.)
         const outputProbe = await probeMedia(tempPath, { signal: ctx.signal });
         for (const item of outputProbe.findings) {
           ctx.findings.add(item);

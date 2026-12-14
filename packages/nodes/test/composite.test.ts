@@ -430,6 +430,58 @@ describe('composite node kind', () => {
     expect(error.finding.message).toContain('rate');
   }, 60_000);
 
+  it('refuses a back layer that ends before a matte range ends', async () => {
+    // The overlay uses eofAction 'pass', so a short back would pass
+    // the person through opaque for the rest of the range instead of
+    // failing, and the person-driven output frame count would still
+    // look right. Refuse before encoding instead.
+    const backPath = syntheticClip('back.mp4', 'red', 10, 5);
+    const personPath = syntheticClip('person.mp4', 'blue', 10, 10);
+    const alphaPath = syntheticClip('alpha.mp4', 'black', 10, 10);
+    mkdirSync(join(tempDirectory, 'tmp'), { recursive: true });
+    const params = CompositeParamsSchema.parse({
+      rate: { num: 10, den: 1 },
+      matteRanges: [{ startFrame: 3, endFrame: 6 }],
+    });
+    const error = await compositeFailure(
+      compositeNode.execute(
+        fakeContext(params, {
+          video: assetForPath(personPath, 'video'),
+          back: assetForPath(backPath, 'video'),
+          matte: assetForPath(alphaPath, 'matte'),
+        }),
+      ),
+    );
+    expect(error.finding.code).toBe('CR-E2001');
+    expect(error.finding.message).toContain('back layer');
+  }, 60_000);
+
+  it('refuses a back layer at a different frame rate than the planned ranges', async () => {
+    // The overlay pairs back and person frames by index after
+    // setpts, so a back at another rate would show the wrong back
+    // frames inside (and after) the matte ranges.
+    const backPath = syntheticClip('back.mp4', 'red', 20, 10);
+    const personPath = syntheticClip('person.mp4', 'blue', 10, 10);
+    const alphaPath = syntheticClip('alpha.mp4', 'black', 10, 10);
+    mkdirSync(join(tempDirectory, 'tmp'), { recursive: true });
+    const params = CompositeParamsSchema.parse({
+      rate: { num: 10, den: 1 },
+      matteRanges: [{ startFrame: 3, endFrame: 6 }],
+    });
+    const error = await compositeFailure(
+      compositeNode.execute(
+        fakeContext(params, {
+          video: assetForPath(personPath, 'video'),
+          back: assetForPath(backPath, 'video'),
+          matte: assetForPath(alphaPath, 'matte'),
+        }),
+      ),
+    );
+    expect(error.finding.code).toBe('CR-E2001');
+    expect(error.finding.message).toContain('back layer');
+    expect(error.finding.message).toContain('rate');
+  }, 60_000);
+
   it('passes the person stream through unchanged when no back layer is wired', async () => {
     // With no back layer there is nothing behind the person to show,
     // so the composite is the person stream itself, matte or not.
