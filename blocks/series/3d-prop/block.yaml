@@ -1,0 +1,34 @@
+version: 1
+name: series/3d-prop
+description: 'Series 3D GLB prop: one lit three.js model loaded from the workspace at a cue-set height (Sculta prop).'
+layer: [back]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: glb
+    type: string
+    default: ''
+    description: Workspace-relative path to the .glb prop; empty renders nothing.
+  - id: height_px
+    type: number
+    default: 360
+    description: Rendered prop height in scene pixels at depth zero.
+  - id: rot_y_deg
+    type: number
+    default: 0
+    description: Rotation about the vertical axis in degrees.
+  - id: spin_deg
+    type: number
+    default: 0
+    description: Extra vertical rotation in degrees spread over the block duration.
+  - id: x
+    type: number
+    default: 540
+    description: Screen x of the prop bottom centre in scene pixels.
+  - id: y
+    type: number
+    default: 435
+    description: Screen y of the prop bottom centre in scene pixels.
+safe_zone: true
+composition: index.html

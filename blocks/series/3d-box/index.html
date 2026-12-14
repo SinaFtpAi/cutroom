@@ -1,0 +1,105 @@
+<!doctype html>
+<html
+  lang="fa"
+  dir="rtl"
+  data-composition-variables='[{"id":"width","type":"number","label":"Box width in scene pixels at depth zero.","default":280},{"id":"height","type":"number","label":"Box height in scene pixels at depth zero.","default":200},{"id":"depth","type":"number","label":"Box depth in scene pixels at depth zero.","default":180},{"id":"tone","type":"enum","label":"State colour of the box.","default":"brand","options":[{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]},{"id":"rot_y_deg","type":"number","label":"Rotation about the vertical axis in degrees.","default":0},{"id":"label","type":"string","label":"Optional word drawn on the front or top face; empty shows none.","default":""},{"id":"label_face","type":"enum","label":"Face the label is drawn on.","default":"front","options":[{"value":"front","label":"Front"},{"value":"top","label":"Top"}]},{"id":"x","type":"number","label":"Screen x of the box bottom centre in scene pixels.","default":540},{"id":"y","type":"number","label":"Screen y of the box bottom centre in scene pixels.","default":435}]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Series 3D box</title>
+    <style>
+      @font-face {
+        font-family: 'Geist Mono';
+        src: url('assets/fonts/geist-mono-latin-700-normal.woff2') format('woff2');
+        font-weight: 700;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+    <script src="props3d.js"></script>
+    <script type="importmap">
+      { "imports": { "three": "./assets/three/three.module.min.js" } }
+    </script>
+  </head>
+  <body>
+    <main
+      id="root"
+      data-composition-id="series-3d-box"
+      data-start="0"
+      data-duration="4"
+      data-width="1080"
+      data-height="1920"
+      data-no-timeline
+    >
+      <canvas
+        id="box-canvas"
+        class="clip"
+        data-start="0"
+        data-duration="4"
+        data-track-index="1"
+        width="1080"
+        height="1920"
+      ></canvas>
+    </main>
+    <script type="module">
+      // Series 3D box block (task P5.08): one lit three.js box ported from
+      // props3d.box. The shared kit (props3d.js beside this file, a
+      // byte-identical copy of blocks/series/3d-lib pinned by the series-3d
+      // suite) creates the renderer once and renders the frame seek sets;
+      // variables arrive natively from HyperFrames (task P5.14).
+      import * as THREE from 'three';
+
+      const kit = window.Series3dKit.create(THREE);
+      // Bare __hyperframes is this composition's own in a module (P5.14).
+      const activeHyperframes = typeof __hyperframes !== 'undefined' ? __hyperframes : undefined;
+      const scopedVars = activeHyperframes?.getVariables?.() ?? {};
+      const widthValue = kit.finiteNumber(scopedVars.width, 280, 1, 4000);
+      const heightValue = kit.finiteNumber(scopedVars.height, 200, 1, 4000);
+      const depthValue = kit.finiteNumber(scopedVars.depth, 180, 1, 4000);
+      const toneValue = kit.toneColor(scopedVars.tone, 'brand');
+      const rotYDeg = kit.finiteNumber(scopedVars.rot_y_deg, 0, -36000, 36000);
+      const labelText = kit.stringValue(scopedVars.label, '');
+      const labelFace = kit.stringValue(scopedVars.label_face, 'front') === 'top' ? 'top' : 'front';
+      const xValue = kit.finiteNumber(scopedVars.x, 540, -4000, 6000);
+      const yValue = kit.finiteNumber(scopedVars.y, 435, -4000, 6000);
+      const prop = kit.buildBox({
+        width: widthValue,
+        height: heightValue,
+        depth: depthValue,
+        color: toneValue,
+        label: labelText,
+        labelFace,
+        rotYDeg,
+        x: xValue,
+        y: yValue,
+      });
+      kit.mountProp({
+        compositionId: 'series-3d-box',
+        canvasId: 'box-canvas',
+        durationSeconds: 4,
+        prop,
+      });
+    </script>
+  </body>
+</html>

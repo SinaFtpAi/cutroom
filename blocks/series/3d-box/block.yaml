@@ -1,0 +1,48 @@
+version: 1
+name: series/3d-box
+description: 'Series 3D box prop: one lit three.js box with an optional face label (props3d.box).'
+layer: [back]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: width
+    type: number
+    default: 280
+    description: Box width in scene pixels at depth zero.
+  - id: height
+    type: number
+    default: 200
+    description: Box height in scene pixels at depth zero.
+  - id: depth
+    type: number
+    default: 180
+    description: Box depth in scene pixels at depth zero.
+  - id: tone
+    type: enum
+    default: 'brand'
+    description: State colour of the box.
+    values: [bad, ok, blue, brand, dim]
+  - id: rot_y_deg
+    type: number
+    default: 0
+    description: Rotation about the vertical axis in degrees.
+  - id: label
+    type: string
+    default: ''
+    description: Optional word drawn on the front or top face; empty shows none.
+  - id: label_face
+    type: enum
+    default: 'front'
+    description: Face the label is drawn on.
+    values: [front, top]
+  - id: x
+    type: number
+    default: 540
+    description: Screen x of the box bottom centre in scene pixels.
+  - id: y
+    type: number
+    default: 435
+    description: Screen y of the box bottom centre in scene pixels.
+safe_zone: true
+composition: index.html

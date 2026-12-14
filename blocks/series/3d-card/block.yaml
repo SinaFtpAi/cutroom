@@ -1,0 +1,43 @@
+version: 1
+name: series/3d-card
+description: 'Series 3D card prop: one thin lit panel with an accent edge and optional label (props3d.card).'
+layer: [back]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: width
+    type: number
+    default: 320
+    description: Card width in scene pixels at depth zero.
+  - id: height
+    type: number
+    default: 200
+    description: Card height in scene pixels at depth zero.
+  - id: tone
+    type: enum
+    default: 'blue'
+    description: Edge accent colour of the card.
+    values: [bad, ok, blue, brand, dim]
+  - id: rot_x_deg
+    type: number
+    default: 0
+    description: Rotation about the horizontal axis in degrees.
+  - id: rot_y_deg
+    type: number
+    default: 0
+    description: Rotation about the vertical axis in degrees.
+  - id: label
+    type: string
+    default: ''
+    description: Optional word centred on the card; empty shows none.
+  - id: x
+    type: number
+    default: 540
+    description: Screen x of the card centre in scene pixels.
+  - id: y
+    type: number
+    default: 435
+    description: Screen y of the card centre in scene pixels.
+safe_zone: true
+composition: index.html

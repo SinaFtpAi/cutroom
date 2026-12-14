@@ -1,0 +1,92 @@
+<!doctype html>
+<html
+  lang="fa"
+  dir="rtl"
+  data-composition-variables='[{"id":"radius","type":"number","label":"Cylinder radius in scene pixels at depth zero.","default":110},{"id":"height","type":"number","label":"Cylinder height in scene pixels at depth zero.","default":260},{"id":"sides","type":"number","label":"Number of radial sides.","default":28},{"id":"tone","type":"enum","label":"State colour of the cylinder.","default":"brand","options":[{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]},{"id":"x","type":"number","label":"Screen x of the cylinder bottom centre in scene pixels.","default":540},{"id":"y","type":"number","label":"Screen y of the cylinder bottom centre in scene pixels.","default":435}]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Series 3D cylinder</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+    <script src="props3d.js"></script>
+    <script type="importmap">
+      { "imports": { "three": "./assets/three/three.module.min.js" } }
+    </script>
+  </head>
+  <body>
+    <main
+      id="root"
+      data-composition-id="series-3d-cylinder"
+      data-start="0"
+      data-duration="4"
+      data-width="1080"
+      data-height="1920"
+      data-no-timeline
+    >
+      <canvas
+        id="cylinder-canvas"
+        class="clip"
+        data-start="0"
+        data-duration="4"
+        data-track-index="1"
+        width="1080"
+        height="1920"
+      ></canvas>
+    </main>
+    <script type="module">
+      // Series 3D cylinder block (task P5.08): one lit three.js cylinder
+      // ported from props3d.cylinder, anchored at its base. Shared kit and
+      // native HyperFrames variables only (task P5.14).
+      import * as THREE from 'three';
+
+      const kit = window.Series3dKit.create(THREE);
+      // Bare __hyperframes is this composition's own in a module (P5.14).
+      const activeHyperframes = typeof __hyperframes !== 'undefined' ? __hyperframes : undefined;
+      const scopedVars = activeHyperframes?.getVariables?.() ?? {};
+      const radiusValue = kit.finiteNumber(scopedVars.radius, 110, 1, 4000);
+      const heightValue = kit.finiteNumber(scopedVars.height, 260, 1, 4000);
+      const sidesValue = Math.round(kit.finiteNumber(scopedVars.sides, 28, 3, 128));
+      const toneValue = kit.toneColor(scopedVars.tone, 'brand');
+      const xValue = kit.finiteNumber(scopedVars.x, 540, -4000, 6000);
+      const yValue = kit.finiteNumber(scopedVars.y, 435, -4000, 6000);
+      const prop = kit.buildCylinder({
+        radius: radiusValue,
+        height: heightValue,
+        sides: sidesValue,
+        color: toneValue,
+        x: xValue,
+        y: yValue,
+      });
+      kit.mountProp({
+        compositionId: 'series-3d-cylinder',
+        canvasId: 'cylinder-canvas',
+        durationSeconds: 4,
+        prop,
+      });
+    </script>
+  </body>
+</html>
