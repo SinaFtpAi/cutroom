@@ -1,5 +1,5 @@
 import { CutroomError, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import type { Finding, IssueEventInput } from '@cutroom/core';
 import type { Note, StationName } from '@cutroom/schema';
 import { describe, expect, it } from 'vitest';
 
@@ -70,6 +70,8 @@ interface Harness {
   transitions: StationTransitionRecord[];
   /** Recorded agent runs, in order. */
   agentRuns: StationAgentRunRecord[];
+  /** Recorded issue events, in order. */
+  issueEvents: IssueEventInput[];
   /** Render calls, in order. */
   renderCalls: StationRenderInput[];
   /** Lint/check/QA calls, in order. */
@@ -99,6 +101,22 @@ function acceptedAttempt(versionId: string): StationAgentAttemptOutcome {
 }
 
 /**
+ * Builds one agent-failed attempt outcome that stored no draft.
+ *
+ * @param summary - Failure summary the fake agent reports.
+ * @returns The attempt outcome.
+ */
+function failedAttempt(summary = 'The agent failed.'): StationAgentAttemptOutcome {
+  return {
+    summary,
+    seconds: 2,
+    inputBundleSha256: 'd'.repeat(64),
+    reportEvents: [],
+    verdict: { status: 'agent-failed', summary },
+  };
+}
+
+/**
  * Wires scripted ports: agent attempts come from `attempts` in order,
  * lint/check/QA findings from `checks` in order (empty when the script
  * runs out), and judge findings from `judgeFindings` in order. Ids are
@@ -118,6 +136,7 @@ function makeHarness(
   const attemptRequests: StationAgentAttemptRequest[] = [];
   const transitions: StationTransitionRecord[] = [];
   const agentRuns: StationAgentRunRecord[] = [];
+  const issueEvents: IssueEventInput[] = [];
   const renderCalls: StationRenderInput[] = [];
   const checkCalls: StationChecksInput[] = [];
   const judgeCalls: StationJudgeInput[] = [];
@@ -160,6 +179,10 @@ function makeHarness(
         agentRuns.push(record);
         return Promise.resolve();
       },
+      recordIssueEvent: (event: IssueEventInput) => {
+        issueEvents.push(event);
+        return Promise.resolve();
+      },
     },
     render: {
       renderDraft: (input: StationRenderInput) => {
@@ -191,6 +214,7 @@ function makeHarness(
     attemptRequests,
     transitions,
     agentRuns,
+    issueEvents,
     renderCalls,
     checkCalls,
     judgeCalls,
@@ -472,15 +496,16 @@ describe('station draft loop (P12.05)', () => {
       throw new Error('expected awaiting-approval');
     }
     expect(result.versionId).toBe('version-2');
+    // The lint-failed attempt stored nothing, so it records no drafted
+    // or rendered transition: the pass stays in drafting until the
+    // stored second draft is written.
     expect(transitionEvents(harness)).toEqual([
       'start-draft',
       'drafted',
       'rendered',
-      'checks-failed',
-      'revised',
-      'rendered',
       'checks-passed',
     ]);
+    expect(harness.queuePayloads[1]).toMatchObject({ purpose: 'auto-fix', attemptNumber: 2 });
     // Only the stored second draft renders; the lint-failed round does not.
     expect(harness.renderCalls).toEqual([
       expect.objectContaining({ versionId: 'version-2', profile: 'draft' }),
@@ -490,7 +515,7 @@ describe('station draft loop (P12.05)', () => {
     expect(harness.agentRuns.map((run) => run.outcome)).toEqual(['failed', 'changed']);
   });
 
-  it('shows the previous draft with lint findings after the fix rounds run out', async () => {
+  it('stops resumably in drafting when lint failures run out the attempts', async () => {
     const lintAttempt: StationAgentAttemptOutcome = {
       summary: 'Drafted a broken spec.',
       seconds: 4,
@@ -500,40 +525,255 @@ describe('station draft loop (P12.05)', () => {
     };
     const harness = makeHarness([lintAttempt, lintAttempt, lintAttempt]);
     const result = await draftStation(draftInput(), harness.ports);
-    expect(result.status).toBe('awaiting-approval');
-    if (result.status !== 'awaiting-approval') {
-      throw new Error('expected awaiting-approval');
+    // No draft was ever stored, so nothing is shown at
+    // awaiting-approval bearing the unstored spec's findings. The
+    // previous draft still shows, in drafting, resumable.
+    expect(result.status).toBe('agent-failed');
+    if (result.status !== 'agent-failed') {
+      throw new Error('expected agent-failed');
     }
-    expect(result.showWithFindings).toBe(true);
-    expect(result.versionId).toBe('version-1');
+    expect(result.summary).toContain('failed lint');
+    expect(result.state).toBe('drafting');
     expect(result.agentRunIds).toEqual(['run-1', 'run-2', 'run-3']);
+    expect(transitionEvents(harness)).toEqual(['start-draft']);
     expect(harness.renderCalls).toEqual([]);
-    expect(harness.storedState.state).toBe('awaiting-approval');
+    expect(harness.checkCalls).toEqual([]);
+    expect(harness.storedState.state).toBe('drafting');
+    expect(harness.storedState.draftVersionId).toBe('version-1');
   });
 
-  it('stops without rendering when the agent itself fails', async () => {
-    const attempt: StationAgentAttemptOutcome = {
-      summary: 'The agent failed.',
-      seconds: 2,
-      inputBundleSha256: 'd'.repeat(64),
-      reportEvents: [{ kind: 'bug', text: 'The tool broke.' }],
-      verdict: { status: 'agent-failed', summary: 'The agent failed.' },
-    };
-    const harness = makeHarness([attempt]);
+  it('retries a failing agent in-pass and stops without rendering when attempts run out', async () => {
+    const firstAttempt = failedAttempt();
+    firstAttempt.reportEvents = [{ kind: 'bug', text: 'The tool broke.' }];
+    const harness = makeHarness([firstAttempt, failedAttempt(), failedAttempt()]);
     const result = await draftStation(draftInput(), harness.ports);
     expect(result.status).toBe('agent-failed');
     if (result.status !== 'agent-failed') {
       throw new Error('expected agent-failed');
     }
     expect(result.summary).toBe('The agent failed.');
+    // Every retry queues a new job and writes a run, staying in drafting.
+    expect(result.agentRunIds).toEqual(['run-1', 'run-2', 'run-3']);
+    expect(result.jobIds).toEqual(['job-1', 'job-2', 'job-3']);
+    expect(harness.queuePayloads.map((payload) => payload.purpose)).toEqual([
+      'draft',
+      'draft',
+      'draft',
+    ]);
+    expect(harness.queuePayloads.map((payload) => payload.attemptNumber)).toEqual([1, 2, 3]);
     expect(transitionEvents(harness)).toEqual(['start-draft']);
     expect(harness.renderCalls).toEqual([]);
     expect(harness.checkCalls).toEqual([]);
-    expect(harness.agentRuns).toEqual([
-      expect.objectContaining({ outcome: 'failed', outputVersionId: null }),
-    ]);
-    expect(harness.agentRuns[0]?.reportEvents).toEqual([{ kind: 'bug', text: 'The tool broke.' }]);
+    expect(harness.agentRuns).toHaveLength(3);
+    expect(harness.agentRuns[0]).toMatchObject({ outcome: 'failed', outputVersionId: null });
+    // The agent's issue report has no `agent_runs` column, so the loop
+    // stores it as an issue event instead of dropping it.
+    expect(harness.issueEvents).toEqual([{ kind: 'bug', text: 'The tool broke.' }]);
     expect(harness.storedState.state).toBe('drafting');
+  });
+
+  it('passes when an agent failure is retried in-pass with a new job', async () => {
+    const harness = makeHarness([failedAttempt(), acceptedAttempt('version-2')]);
+    const result = await draftStation(draftInput(), harness.ports);
+    expect(result.status).toBe('awaiting-approval');
+    if (result.status !== 'awaiting-approval') {
+      throw new Error('expected awaiting-approval');
+    }
+    expect(result.versionId).toBe('version-2');
+    expect(result.agentRunIds).toEqual(['run-1', 'run-2']);
+    expect(transitionEvents(harness)).toEqual([
+      'start-draft',
+      'drafted',
+      'rendered',
+      'checks-passed',
+    ]);
+    expect(harness.queuePayloads.map((payload) => payload.purpose)).toEqual(['draft', 'draft']);
+    expect(harness.agentRuns.map((run) => run.outcome)).toEqual(['failed', 'changed']);
+    expect(harness.storedState.state).toBe('awaiting-approval');
+  });
+
+  it('resumes from drafting after an agent-failed pass instead of stranding the station', async () => {
+    const harness = makeHarness([
+      failedAttempt(),
+      failedAttempt(),
+      failedAttempt(),
+      acceptedAttempt('version-2'),
+    ]);
+    const first = await draftStation(draftInput(), harness.ports);
+    expect(first.status).toBe('agent-failed');
+    expect(first.state).toBe('drafting');
+    expect(transitionEvents(harness)).toEqual(['start-draft']);
+
+    const resumed = await draftStation(draftInput({ state: 'drafting' }), harness.ports);
+    expect(resumed.status).toBe('awaiting-approval');
+    if (resumed.status !== 'awaiting-approval') {
+      throw new Error('expected awaiting-approval');
+    }
+    expect(resumed.versionId).toBe('version-2');
+    // The entry event is not replayed: the frozen table has no
+    // start-draft from drafting, and the first pass already recorded it.
+    expect(transitionEvents(harness)).toEqual([
+      'start-draft',
+      'drafted',
+      'rendered',
+      'checks-passed',
+    ]);
+    expect(harness.queuePayloads[3]).toMatchObject({ purpose: 'draft', attemptNumber: 1 });
+    expect(harness.agentRuns).toHaveLength(4);
+    expect(harness.storedState.state).toBe('awaiting-approval');
+  });
+
+  it('resumes from revising when a fix-round agent failure strands a draft pass', async () => {
+    const failure = errorFinding();
+    const harness = makeHarness(
+      [
+        acceptedAttempt('version-2'),
+        failedAttempt(),
+        failedAttempt(),
+        acceptedAttempt('version-3'),
+      ],
+      [[failure], []],
+    );
+    const first = await draftStation(draftInput(), harness.ports);
+    expect(first.status).toBe('agent-failed');
+    expect(first.state).toBe('revising');
+    expect(first.rounds).toBe(1);
+    expect(transitionEvents(harness)).toEqual([
+      'start-draft',
+      'drafted',
+      'rendered',
+      'checks-failed',
+    ]);
+    expect(harness.queuePayloads.map((payload) => payload.purpose)).toEqual([
+      'draft',
+      'auto-fix',
+      'auto-fix',
+    ]);
+
+    const resumed = await draftStation(
+      draftInput({
+        state: 'revising',
+        rounds: 1,
+        parentVersionId: 'version-2',
+        draftVersionId: 'version-2',
+      }),
+      harness.ports,
+    );
+    expect(resumed.status).toBe('awaiting-approval');
+    if (resumed.status !== 'awaiting-approval') {
+      throw new Error('expected awaiting-approval');
+    }
+    expect(resumed.versionId).toBe('version-3');
+    expect(resumed.rounds).toBe(1);
+    expect(transitionEvents(harness)).toEqual([
+      'start-draft',
+      'drafted',
+      'rendered',
+      'checks-failed',
+      'revised',
+      'rendered',
+      'checks-passed',
+    ]);
+    expect(harness.queuePayloads[3]).toMatchObject({ purpose: 'auto-fix', attemptNumber: 1 });
+    expect(harness.attemptRequests[3]?.parentVersionId).toBe('version-2');
+  });
+
+  it('stops retrying when the signal aborts mid-pass and can still resume', async () => {
+    const harness = makeHarness([failedAttempt(), acceptedAttempt('version-2')]);
+    const controller = new AbortController();
+    const scriptedRun = harness.ports.runAgentAttempt;
+    harness.ports.runAgentAttempt = (request: StationAgentAttemptRequest, signal?: AbortSignal) => {
+      const outcomePromise = scriptedRun(request, signal);
+      controller.abort();
+      return outcomePromise;
+    };
+    const first = await draftStation(draftInput(), harness.ports, controller.signal);
+    expect(first.status).toBe('agent-failed');
+    expect(first.agentRunIds).toEqual(['run-1']);
+    expect(first.jobIds).toEqual(['job-1']);
+    expect(harness.queuePayloads).toHaveLength(1);
+    expect(harness.storedState.state).toBe('drafting');
+
+    const resumed = await draftStation(draftInput({ state: 'drafting' }), harness.ports);
+    expect(resumed.status).toBe('awaiting-approval');
+    expect(transitionEvents(harness)).toEqual([
+      'start-draft',
+      'drafted',
+      'rendered',
+      'checks-passed',
+    ]);
+  });
+
+  it('retries runner throws in-pass and resumes from drafting when they run out', async () => {
+    const harness = makeHarness([acceptedAttempt('version-2')]);
+    let runnerCalls = 0;
+    // Every attempt of the first pass throws; the resumed pass succeeds.
+    const failingCalls = MAX_AUTO_FIX_ROUNDS + 1;
+    harness.ports.runAgentAttempt = (request: StationAgentAttemptRequest) => {
+      harness.attemptRequests.push(request);
+      runnerCalls += 1;
+      if (runnerCalls <= failingCalls) {
+        return Promise.reject(new Error('The adapter crashed.'));
+      }
+      return Promise.resolve(acceptedAttempt('version-2'));
+    };
+    const first = await draftStation(draftInput(), harness.ports);
+    expect(first.status).toBe('agent-failed');
+    if (first.status !== 'agent-failed') {
+      throw new Error('expected agent-failed');
+    }
+    expect(first.summary).toBe('The adapter crashed.');
+    expect(first.jobIds).toEqual(['job-1', 'job-2', 'job-3']);
+    expect(first.agentRunIds).toEqual([]);
+    // A threw attempt produced no outcome facts, so no run row is faked.
+    expect(harness.agentRuns).toEqual([]);
+    expect(harness.storedState.state).toBe('drafting');
+
+    const resumed = await draftStation(draftInput({ state: 'drafting' }), harness.ports);
+    expect(resumed.status).toBe('awaiting-approval');
+    expect(transitionEvents(harness)).toEqual([
+      'start-draft',
+      'drafted',
+      'rendered',
+      'checks-passed',
+    ]);
+    expect(harness.agentRuns).toHaveLength(1);
+  });
+
+  it('retries enqueue throws in-pass and resumes from drafting when they run out', async () => {
+    const harness = makeHarness([acceptedAttempt('version-2')]);
+    const scriptedEnqueue = harness.ports.queue.enqueueAgentJob.bind(harness.ports.queue);
+    let enqueueCalls = 0;
+    // Every attempt of the first pass fails to queue; the resumed pass queues.
+    const failingCalls = MAX_AUTO_FIX_ROUNDS + 1;
+    harness.ports.queue.enqueueAgentJob = (payload: StationAgentJobPayload) => {
+      enqueueCalls += 1;
+      if (enqueueCalls <= failingCalls) {
+        return Promise.reject(new Error('The queue is unavailable.'));
+      }
+      return scriptedEnqueue(payload);
+    };
+    const first = await draftStation(draftInput(), harness.ports);
+    expect(first.status).toBe('agent-failed');
+    if (first.status !== 'agent-failed') {
+      throw new Error('expected agent-failed');
+    }
+    expect(first.summary).toBe('The queue is unavailable.');
+    expect(first.jobIds).toEqual([]);
+    expect(first.agentRunIds).toEqual([]);
+    expect(harness.agentRuns).toEqual([]);
+    expect(harness.queuePayloads).toEqual([]);
+    expect(transitionEvents(harness)).toEqual(['start-draft']);
+    expect(harness.storedState.state).toBe('drafting');
+
+    const resumed = await draftStation(draftInput({ state: 'drafting' }), harness.ports);
+    expect(resumed.status).toBe('awaiting-approval');
+    expect(transitionEvents(harness)).toEqual([
+      'start-draft',
+      'drafted',
+      'rendered',
+      'checks-passed',
+    ]);
   });
 
   it('stops when the output check rejects files outside the station', async () => {
@@ -561,6 +801,16 @@ describe('station draft loop (P12.05)', () => {
     }
     expect(result.finding.code).toBe('CR-E9301');
     expect(result.offendingFiles).toEqual(['refs/evil.yaml']);
+    expect(result.issueEvent).toEqual({
+      kind: 'wrong',
+      code: 'CR-E9301',
+      text: rejection.message,
+    });
+    // The loop records the issue event through the store before returning,
+    // so it survives even if nobody reads it off the outcome.
+    expect(harness.issueEvents).toEqual([
+      { kind: 'wrong', code: 'CR-E9301', text: rejection.message },
+    ]);
     expect(harness.renderCalls).toEqual([]);
     expect(harness.agentRuns[0]).toMatchObject({ outcome: 'failed', outputVersionId: null });
   });
@@ -583,6 +833,23 @@ describe('station draft loop (P12.05)', () => {
     expect(harness.transitions[0]?.actor).toBe('server');
     expect(harness.transitions[0]?.reason).toContain('1');
     expect(harness.storedState.rounds).toBe(1);
+  });
+
+  it('refuses a revision with no open note before queueing a paid job', async () => {
+    const harness = makeHarness([acceptedAttempt('version-2')]);
+    const resolvedNote = sampleNote({ resolvedByVersionId: 'version-1' });
+    await expect(
+      reviseStation(draftInput({ state: 'changes-requested', notes: [] }), harness.ports),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E1103' } });
+    await expect(
+      reviseStation(
+        draftInput({ state: 'changes-requested', notes: [resolvedNote] }),
+        harness.ports,
+      ),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E1103' } });
+    expect(harness.transitions).toEqual([]);
+    expect(harness.queuePayloads).toEqual([]);
+    expect(harness.storedState.state).toBe('queued');
   });
 
   it('queues a fresh draft with the reason on redo', async () => {
@@ -616,6 +883,10 @@ describe('station draft loop (P12.05)', () => {
     await expect(
       redoStation({ ...draftInput({ state: 'awaiting-approval' }), reason: ' ' }, harness.ports),
     ).rejects.toMatchObject({ finding: { code: 'CR-E1103' } });
+    // Resume accepts only drafting and revising, not any mid-pass state.
+    await expect(
+      draftStation(draftInput({ state: 'checking' }), harness.ports),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E1104' } });
     expect(harness.transitions).toEqual([]);
     expect(harness.queuePayloads).toEqual([]);
   });
@@ -643,6 +914,46 @@ describe('station draft loop (P12.05)', () => {
     ).rejects.toMatchObject({ finding: { code: 'CR-E1104' } });
     expect(harness.queuePayloads).toEqual([]);
     expect(harness.transitions).toEqual([]);
+  });
+
+  it('allows a ladder step with no account for a single-account CLI', async () => {
+    // `LadderStep.account` is optional in `@cutroom/agents`; the loop
+    // queues and records an empty account instead of refusing.
+    const harness = makeHarness([acceptedAttempt('version-2')]);
+    const result = await draftStation(
+      draftInput({ agent: { adapter: 'fake', model: 'fake-model', maxSeconds: 600 } }),
+      harness.ports,
+    );
+    expect(result.status).toBe('awaiting-approval');
+    expect(harness.queuePayloads[0]).toMatchObject({ account: '' });
+    expect(harness.agentRuns[0]).toMatchObject({ account: '' });
+  });
+
+  it('threads the signal to render, checks and judge and stops when it aborts during checks', async () => {
+    const harness = makeHarness([acceptedAttempt('version-2')], [[]]);
+    const controller = new AbortController();
+    const seenSignals: unknown[] = [];
+    const scriptedRender = harness.ports.render.renderDraft.bind(harness.ports.render);
+    harness.ports.render.renderDraft = (input: StationRenderInput, signal?: AbortSignal) => {
+      seenSignals.push(signal);
+      return scriptedRender(input, signal);
+    };
+    harness.ports.runChecks = (input: StationChecksInput, signal?: AbortSignal) => {
+      seenSignals.push(signal);
+      controller.abort();
+      return Promise.resolve([]);
+    };
+    harness.ports.judge = (input: StationJudgeInput, signal?: AbortSignal) => {
+      seenSignals.push(signal);
+      return Promise.resolve([]);
+    };
+    const result = await draftStation(draftInput(), harness.ports, controller.signal);
+    expect(result.status).toBe('agent-failed');
+    // Render and checks received the pass signal; the pass stopped
+    // before recording any checks verdict after the abort.
+    expect(seenSignals).toEqual([controller.signal, controller.signal]);
+    expect(transitionEvents(harness)).toEqual(['start-draft', 'drafted', 'rendered']);
+    expect(harness.storedState.state).toBe('checking');
   });
 
   it('returns agent-failed without queueing when the signal is already aborted', async () => {

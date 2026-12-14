@@ -10,6 +10,7 @@ import { MAX_AUTO_FIX_ROUNDS, nextStationState } from '../contracts/stations.js'
 
 import { judgeAppliesTo, renderProfileForStation } from './ports.js';
 import type {
+  StationAgentAttemptOutcome,
   StationAgentPurpose,
   StationAgentRunRecord,
   StationDraftInput,
@@ -27,8 +28,19 @@ import type {
  * lint, check and QA and the judge hook, and send failures back to
  * the agent for at most {@link MAX_AUTO_FIX_ROUNDS} fix rounds before
  * showing the draft with its findings marked. The pass ends at
- * `awaiting-approval`; only a person approves (C13), and every attempt
- * writes its `agent_runs` row.
+ * `awaiting-approval`; only a person approves (C13), and every completed
+ * attempt writes its `agent_runs` row. An agent, queue or runner failure
+ * retries in-pass with a new job (bounded by the same attempt count)
+ * while staying in `drafting` or `revising`; when the attempts run out
+ * the pass returns `agent-failed` there, and the same entry point
+ * resumes it from that state without replaying the entry event. A pass
+ * stopped in `rendering` or `checking` (abort or a render/checks throw)
+ * resumes by re-running only that stage against its stored draft. A
+ * rejected output check records its `CR-E9301` issue event through the
+ * store port before the pass returns. A lint failure stored no draft,
+ * so it records no drafted or rendered transition: the pass stays in
+ * `drafting` or `revising` and sends the lint findings to the next
+ * attempt, stopping resumably there when the attempts run out.
  *
  * This module owns only the loop: queueing, the sandboxed run, the
  * store, rendering and checks are caller ports (see `ports.ts`), so
@@ -61,6 +73,26 @@ function drafterError(code: string, message: string, hint: string): CutroomError
  */
 function signalAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
+}
+
+/**
+ * Summarises a queue or runner throw for an `agent-failed` outcome. A
+ * typed error keeps its finding code, because the code is the part a
+ * person triaging the failure needs; any other throw keeps its message.
+ * The outcome is the only channel left once the attempts run out, so
+ * the summary must never be empty.
+ *
+ * @param error - Whatever the queue or runner threw.
+ * @returns A one-line failure summary for the outcome.
+ */
+function attemptFailureSummary(error: unknown): string {
+  if (error instanceof CutroomError) {
+    return `${error.finding.code}: ${error.finding.message}`;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return message.trim() === ''
+    ? 'The station agent attempt failed before it produced a draft.'
+    : message;
 }
 
 /**
@@ -114,11 +146,14 @@ function validateDraftInput(
       `Start it from state ${expectedStates.join(' or ')}.`,
     );
   }
-  if (input.agent.model.trim() === '' || input.agent.account.trim() === '') {
+  // A blank account is allowed: `LadderStep.account` is optional for
+  // CLIs with a single signed-in account, and the loop queues an empty
+  // account for that case. The model is never optional.
+  if (input.agent.model.trim() === '') {
     throw drafterError(
       'CR-E1104',
-      `The agent target for station '${input.station}' has no model or account.`,
-      'Resolve the ladder step model and account before queueing the job.',
+      `The agent target for station '${input.station}' has no model.`,
+      'Resolve the ladder step model before queueing the job.',
     );
   }
   if (!Number.isFinite(input.agent.maxSeconds) || input.agent.maxSeconds <= 0) {
@@ -209,8 +244,24 @@ async function runStationPass(
   entry: { kind: 'draft' } | { kind: 'revision' } | { kind: 'redo'; reason: string },
   signal?: AbortSignal,
 ): Promise<StationDraftOutcome> {
-  const expectedStates: readonly StationState[] =
-    entry.kind === 'draft'
+  // A pass that stopped mid-flight (agent failure, abort, queue or
+  // runner throw, or a rejected output check) recorded its entry event
+  // before it stopped, and the frozen table has no entry event from
+  // those states. Resuming therefore accepts drafting, revising,
+  // rendering and checking for every entry point and skips the entry
+  // transition below; a revising station can come from any entry
+  // point's fix round, so matching the resume state to the original
+  // entry would strand exactly those. A pass resumed in rendering or
+  // checking re-runs only the render/checks stage (see the prelude
+  // before the attempt loop), because its draft is already stored.
+  const resumed =
+    input.state === 'drafting' ||
+    input.state === 'revising' ||
+    input.state === 'rendering' ||
+    input.state === 'checking';
+  const expectedStates: readonly StationState[] = resumed
+    ? ['drafting', 'revising', 'rendering', 'checking']
+    : entry.kind === 'draft'
       ? ['queued']
       : entry.kind === 'revision'
         ? ['changes-requested']
@@ -271,7 +322,7 @@ async function runStationPass(
       draftVersionId,
       rounds,
     };
-    await ports.store.applyStationTransition(transition);
+    await ports.store.applyStationTransition(transition, signal);
     position.state = toState;
     position.rounds = rounds;
     position.draftVersionId = draftVersionId;
@@ -316,7 +367,10 @@ async function runStationPass(
     };
   }
 
-  if (entry.kind === 'draft') {
+  // A resumed pass recorded its entry event before it stopped, so it
+  // must not record it again: the frozen table has no such event from
+  // drafting or revising, and replaying one would strand the resume.
+  if (!resumed && entry.kind === 'draft') {
     await applyTransition(
       'start-draft',
       'server',
@@ -324,10 +378,20 @@ async function runStationPass(
       position.draftVersionId,
       position.rounds,
     );
-  } else if (entry.kind === 'revision') {
+  } else if (!resumed && entry.kind === 'revision') {
     const noteCount = (input.notes ?? []).filter(
       (note) => note.resolvedByVersionId === null,
     ).length;
+    if (noteCount === 0) {
+      // A revision with nothing to answer would queue a paid agent job
+      // for no person's request. Refuse before any transition, so the
+      // station stays in changes-requested for a real note to open.
+      throw drafterError(
+        'CR-E1103',
+        `Station '${input.station}' has no open note to revise for.`,
+        'Add an open note to the station, then start the revision.',
+      );
+    }
     await applyTransition(
       'start-revision',
       'server',
@@ -335,7 +399,7 @@ async function runStationPass(
       position.draftVersionId,
       position.rounds + 1,
     );
-  } else {
+  } else if (!resumed && entry.kind === 'redo') {
     await applyTransition(
       'redo',
       input.actor ?? 'server',
@@ -345,53 +409,228 @@ async function runStationPass(
     );
   }
 
-  const firstPurpose: StationAgentPurpose =
+  const entryPurpose: StationAgentPurpose =
     entry.kind === 'draft' ? 'draft' : entry.kind === 'revision' ? 'revision' : 'redo';
+  // A pass resumed in revising is continuing fix work the first pass
+  // already started, so its first new attempt is an auto-fix; a pass
+  // resumed in drafting continues its original entry purpose.
+  const firstPurpose: StationAgentPurpose =
+    resumed && position.state === 'revising' ? 'auto-fix' : entryPurpose;
   const maxAttempts = MAX_AUTO_FIX_ROUNDS + 1;
+  // The purpose of the next attempt. An agent, queue or runner failure
+  // retries the same purpose with a new job (the attempt produced no
+  // draft to fix); lint and check failures queue an auto-fix next.
+  let nextPurpose: StationAgentPurpose = firstPurpose;
+  let lastFailureSummary = '';
+
+  // Resume prelude for a pass that stopped while rendering or
+  // checking: its draft is already stored and recorded as drafted, so
+  // a fresh agent attempt would redo paid work. Re-run only the stage
+  // it stopped in (render, then checks and judge); a checks failure
+  // falls through to the attempt loop as the next auto-fix round.
+  if (resumed && (input.state === 'rendering' || input.state === 'checking')) {
+    let resumedOutputHashes: Readonly<Record<string, string>> | undefined;
+    if (input.state === 'rendering') {
+      try {
+        if (profile !== undefined) {
+          const rendered = await ports.render.renderDraft(
+            {
+              editId: input.editId,
+              stationId: input.stationId,
+              station: input.station,
+              versionId: position.draftVersionId,
+              profile,
+            },
+            signal,
+          );
+          resumedOutputHashes = rendered.outputHashes;
+        }
+      } catch (error: unknown) {
+        return {
+          ...baseOutcome(),
+          status: 'agent-failed',
+          summary: attemptFailureSummary(error),
+        };
+      }
+      if (signalAborted(signal)) {
+        return {
+          ...baseOutcome(),
+          status: 'agent-failed',
+          summary: 'Aborted while the station draft was rendering.',
+        };
+      }
+      await applyTransition(
+        'rendered',
+        'server',
+        profile === undefined
+          ? 'Script draft ready; no render needed.'
+          : `Rendered ${profile} draft.`,
+        position.draftVersionId,
+        position.rounds,
+      );
+    }
+    let resumedFindings: Finding[];
+    try {
+      const resumedCheckFindings = await ports.runChecks(
+        {
+          editId: input.editId,
+          stationId: input.stationId,
+          station: input.station,
+          versionId: position.draftVersionId,
+          ...(profile === undefined ? {} : { profile }),
+        },
+        signal,
+      );
+      if (signalAborted(signal)) {
+        return {
+          ...baseOutcome(),
+          status: 'agent-failed',
+          summary: 'Aborted while the station draft was being checked.',
+        };
+      }
+      const resumedJudgeFindings =
+        ports.judge !== undefined && judgeAppliesTo(input.station)
+          ? await ports.judge(
+              {
+                editId: input.editId,
+                stationId: input.stationId,
+                station: input.station,
+                versionId: position.draftVersionId,
+              },
+              signal,
+            )
+          : [];
+      resumedFindings = [...resumedCheckFindings, ...resumedJudgeFindings];
+    } catch (error: unknown) {
+      return {
+        ...baseOutcome(),
+        status: 'agent-failed',
+        summary: attemptFailureSummary(error),
+      };
+    }
+    if (signalAborted(signal)) {
+      return {
+        ...baseOutcome(),
+        status: 'agent-failed',
+        summary: 'Aborted while the station draft was being checked.',
+      };
+    }
+    if (!resumedFindings.some((item) => item.severity === 'error')) {
+      await applyTransition(
+        'checks-passed',
+        'server',
+        'Lint, check, QA and judge passed.',
+        position.draftVersionId,
+        position.rounds,
+      );
+      return {
+        ...baseOutcome(),
+        status: 'awaiting-approval',
+        versionId: position.draftVersionId,
+        findings: resumedFindings,
+        showWithFindings: false,
+        ...(resumedOutputHashes === undefined ? {} : { outputHashes: resumedOutputHashes }),
+      };
+    }
+    const firstResumedError = resumedFindings.find((item) => item.severity === 'error');
+    await applyTransition(
+      'checks-failed',
+      'server',
+      firstResumedError === undefined
+        ? 'Checks failed.'
+        : `Checks failed: ${firstResumedError.code} ${firstResumedError.message}`,
+      position.draftVersionId,
+      position.rounds + 1,
+    );
+    nextPurpose = 'auto-fix';
+    attemptFindings = resumedFindings;
+    currentBundle = buildAttemptBundle(input, attemptFindings);
+  }
 
   for (let attemptNumber = 1; attemptNumber <= maxAttempts; attemptNumber += 1) {
     if (signalAborted(signal)) {
       return {
         ...baseOutcome(),
         status: 'agent-failed',
-        summary: 'Aborted before the station agent attempt ran.',
+        summary:
+          lastFailureSummary === ''
+            ? 'Aborted before the station agent attempt ran.'
+            : lastFailureSummary,
       };
     }
-    const purpose: StationAgentPurpose = attemptNumber === 1 ? firstPurpose : 'auto-fix';
+    const purpose = nextPurpose;
     const runId = createId();
-    const { jobId } = await ports.queue.enqueueAgentJob({
-      pool: 'agent',
-      kind: 'station-agent',
-      runId,
-      editId: input.editId,
-      stationId: input.stationId,
-      station: input.station,
-      purpose,
-      attemptNumber,
-      adapter: input.agent.adapter,
-      model: input.agent.model,
-      account: input.agent.account,
-    });
+    let jobId: string;
+    try {
+      ({ jobId } = await ports.queue.enqueueAgentJob(
+        {
+          pool: 'agent',
+          kind: 'station-agent',
+          runId,
+          editId: input.editId,
+          stationId: input.stationId,
+          station: input.station,
+          purpose,
+          attemptNumber,
+          adapter: input.agent.adapter,
+          model: input.agent.model,
+          account: input.agent.account ?? '',
+        },
+        signal,
+      ));
+    } catch (error: unknown) {
+      // Queueing failed before any job existed. Retry in-pass with a
+      // new job while attempts remain, staying in drafting or
+      // revising; when they run out the pass stops resumably there
+      // instead of stranding the station in a state no entry accepts.
+      lastFailureSummary = attemptFailureSummary(error);
+      if (attemptNumber === maxAttempts || signalAborted(signal)) {
+        return {
+          ...baseOutcome(),
+          status: 'agent-failed',
+          summary: lastFailureSummary,
+        };
+      }
+      continue;
+    }
     jobIds.push(jobId);
-    const requestReason = entry.kind === 'redo' && attemptNumber === 1 ? entry.reason : undefined;
-    const outcome = await ports.runAgentAttempt(
-      {
-        jobId,
-        runId,
-        editId: input.editId,
-        stationId: input.stationId,
-        station: input.station,
-        purpose,
-        attemptNumber,
-        parentVersionId: position.parentVersionId,
-        sourceEditDir: input.sourceEditDir,
-        bundle: currentBundle,
-        agent: input.agent,
-        ...(requestReason === undefined ? {} : { reason: requestReason }),
-        ...(signal === undefined ? {} : { signal }),
-      },
-      signal,
-    );
+    const requestReason =
+      entry.kind === 'redo' && purpose === firstPurpose ? entry.reason : undefined;
+    let outcome: StationAgentAttemptOutcome;
+    try {
+      outcome = await ports.runAgentAttempt(
+        {
+          jobId,
+          runId,
+          editId: input.editId,
+          stationId: input.stationId,
+          station: input.station,
+          purpose,
+          attemptNumber,
+          parentVersionId: position.parentVersionId,
+          sourceEditDir: input.sourceEditDir,
+          bundle: currentBundle,
+          agent: input.agent,
+          ...(requestReason === undefined ? {} : { reason: requestReason }),
+          ...(signal === undefined ? {} : { signal }),
+        },
+        signal,
+      );
+    } catch (error: unknown) {
+      // The runner threw before any outcome facts existed, so no run
+      // row is faked for this attempt. Retry in-pass like a queue
+      // failure, and stop resumably in drafting or revising when the
+      // attempts (or the caller's patience) run out.
+      lastFailureSummary = attemptFailureSummary(error);
+      if (attemptNumber === maxAttempts || signalAborted(signal)) {
+        return {
+          ...baseOutcome(),
+          status: 'agent-failed',
+          summary: lastFailureSummary,
+        };
+      }
+      continue;
+    }
     agentRunIds.push(runId);
 
     const verdict = outcome.verdict;
@@ -403,40 +642,69 @@ async function runStationPass(
           ? 'no-change'
           : 'changed'
         : 'failed';
-    await ports.store.recordAgentRun({
-      id: runId,
-      jobId,
-      role: 'station',
-      adapter: input.agent.adapter,
-      model: input.agent.model,
-      account: input.agent.account,
-      stationId: input.stationId,
-      inputBundleSha256: outcome.inputBundleSha256,
-      outputVersionId: storedVersionId,
-      tokensIn: outcome.tokensIn ?? null,
-      tokensOut: outcome.tokensOut ?? null,
-      seconds: outcome.seconds,
-      outcome: runOutcome,
-      summary: outcome.summary,
-      reportEvents: outcome.reportEvents,
-    });
+    // Issue reports the agent made have no `agent_runs` column, so
+    // the loop stores each one as an issue event instead of dropping
+    // it with the run row.
+    for (const reportEvent of outcome.reportEvents) {
+      await ports.store.recordIssueEvent(reportEvent, signal);
+    }
+    await ports.store.recordAgentRun(
+      {
+        id: runId,
+        jobId,
+        role: 'station',
+        adapter: input.agent.adapter,
+        model: input.agent.model,
+        account: input.agent.account ?? '',
+        stationId: input.stationId,
+        inputBundleSha256: outcome.inputBundleSha256,
+        outputVersionId: storedVersionId,
+        tokensIn: outcome.tokensIn ?? null,
+        tokensOut: outcome.tokensOut ?? null,
+        seconds: outcome.seconds,
+        outcome: runOutcome,
+      },
+      signal,
+    );
 
     if (verdict.status === 'agent-failed') {
-      // The queue retries this job (architecture section 13); the pass
-      // stops where it stands instead of burning fix rounds on an
-      // adapter failure that produced no draft.
-      return {
-        ...baseOutcome(),
-        status: 'agent-failed',
-        summary: verdict.summary,
-      };
+      // The attempt produced no draft. Retry in-pass with a new job
+      // and the same purpose while attempts remain, staying in
+      // drafting or revising; when they run out the pass stops there
+      // and the same entry point resumes it from that state.
+      lastFailureSummary = verdict.summary;
+      if (attemptNumber === maxAttempts || signalAborted(signal)) {
+        return {
+          ...baseOutcome(),
+          status: 'agent-failed',
+          summary: verdict.summary,
+        };
+      }
+      continue;
     }
     if (verdict.status === 'rejected') {
+      // Record the CR-E9301 issue event through the store before
+      // returning: the verdict is the only place it exists, and
+      // dropping it would lose the rejection record. A rejection is
+      // never retried in-pass; the pass stops in drafting or
+      // revising, where the same entry point can resume it.
+      await ports.store.recordIssueEvent(verdict.issueEvent, signal);
       return {
         ...baseOutcome(),
         status: 'rejected',
         finding: verdict.finding,
+        issueEvent: verdict.issueEvent,
         offendingFiles: verdict.offendingFiles,
+      };
+    }
+    if (signalAborted(signal)) {
+      // The caller cancelled during the attempt. Stop before any
+      // drafted or rendered transition, in drafting or revising,
+      // where the same entry point resumes the pass.
+      return {
+        ...baseOutcome(),
+        status: 'agent-failed',
+        summary: 'Aborted before the station draft was rendered.',
       };
     }
 
@@ -447,28 +715,31 @@ async function runStationPass(
     let outputHashes: Readonly<Record<string, string>> | undefined;
 
     if (verdict.status === 'lint-failed') {
-      // Nothing was stored, so the round shows the previous draft and
-      // goes straight to its (already failing) checks: an unlinted
-      // spec is never rendered (C4).
-      roundFindings = verdict.findings;
-      const firstFailure = roundFindings[0];
-      await applyTransition(
-        draftedEvent,
-        `agent:${runId}`,
+      // Nothing was stored, so no draft was written and no render
+      // started: recording drafted or rendered events here would
+      // corrupt the station history. Stay in drafting or revising,
+      // send the lint findings back to the agent, and retry. When
+      // the attempts run out the pass stops resumably there, with
+      // the previous draft still showing and no findings of the
+      // unstored spec attached to it.
+      const firstFailure = verdict.findings[0];
+      lastFailureSummary =
         firstFailure === undefined
           ? outcome.summary
-          : `Agent draft failed lint: ${firstFailure.message}`,
-        roundVersionId,
-        position.rounds,
-      );
-      await applyTransition(
-        'rendered',
-        'server',
-        'Render skipped: the draft failed lint.',
-        roundVersionId,
-        position.rounds,
-      );
-    } else {
+          : `Agent draft failed lint: ${firstFailure.message}`;
+      if (attemptNumber === maxAttempts) {
+        return {
+          ...baseOutcome(),
+          status: 'agent-failed',
+          summary: lastFailureSummary,
+        };
+      }
+      nextPurpose = 'auto-fix';
+      attemptFindings = verdict.findings;
+      currentBundle = buildAttemptBundle(input, attemptFindings);
+      continue;
+    }
+    {
       if (storedVersionId !== null) {
         roundVersionId = storedVersionId;
         position.parentVersionId = storedVersionId;
@@ -481,14 +752,38 @@ async function runStationPass(
         position.rounds,
       );
       if (profile !== undefined) {
-        const rendered = await ports.render.renderDraft({
-          editId: input.editId,
-          stationId: input.stationId,
-          station: input.station,
-          versionId: roundVersionId,
-          profile,
-        });
-        outputHashes = rendered.outputHashes;
+        try {
+          const rendered = await ports.render.renderDraft(
+            {
+              editId: input.editId,
+              stationId: input.stationId,
+              station: input.station,
+              versionId: roundVersionId,
+              profile,
+            },
+            signal,
+          );
+          outputHashes = rendered.outputHashes;
+        } catch (error: unknown) {
+          // The render threw with the draft already recorded as
+          // drafted. Stop in rendering, where the resume prelude
+          // re-runs the render stage, instead of propagating a bare
+          // throw that strands the station.
+          return {
+            ...baseOutcome(),
+            status: 'agent-failed',
+            summary: attemptFailureSummary(error),
+          };
+        }
+        if (signalAborted(signal)) {
+          // Cancelled during the render: stop before recording the
+          // rendered transition the caller no longer waits for.
+          return {
+            ...baseOutcome(),
+            status: 'agent-failed',
+            summary: 'Aborted while the station draft was rendering.',
+          };
+        }
       }
       await applyTransition(
         'rendered',
@@ -499,22 +794,68 @@ async function runStationPass(
         roundVersionId,
         position.rounds,
       );
-      const checkFindings = await ports.runChecks({
-        editId: input.editId,
-        stationId: input.stationId,
-        station: input.station,
-        versionId: roundVersionId,
-        ...(profile === undefined ? {} : { profile }),
-      });
-      const judgeFindings =
-        ports.judge !== undefined && judgeAppliesTo(input.station)
-          ? await ports.judge({
-              editId: input.editId,
-              stationId: input.stationId,
-              station: input.station,
-              versionId: roundVersionId,
-            })
-          : [];
+      let checkFindings: Finding[];
+      let judgeFindings: Finding[];
+      try {
+        checkFindings = await ports.runChecks(
+          {
+            editId: input.editId,
+            stationId: input.stationId,
+            station: input.station,
+            versionId: roundVersionId,
+            ...(profile === undefined ? {} : { profile }),
+          },
+          signal,
+        );
+      } catch (error: unknown) {
+        // Checks threw with the draft already rendered. Stop in
+        // checking, where the resume prelude re-runs the checks
+        // stage, instead of stranding the station on a bare throw.
+        return {
+          ...baseOutcome(),
+          status: 'agent-failed',
+          summary: attemptFailureSummary(error),
+        };
+      }
+      if (signalAborted(signal)) {
+        // Cancelled during checks: do not spend a judge run, and do
+        // not record a checks verdict nobody is waiting for.
+        return {
+          ...baseOutcome(),
+          status: 'agent-failed',
+          summary: 'Aborted while the station draft was being checked.',
+        };
+      }
+      try {
+        judgeFindings =
+          ports.judge !== undefined && judgeAppliesTo(input.station)
+            ? await ports.judge(
+                {
+                  editId: input.editId,
+                  stationId: input.stationId,
+                  station: input.station,
+                  versionId: roundVersionId,
+                },
+                signal,
+              )
+            : [];
+      } catch (error: unknown) {
+        return {
+          ...baseOutcome(),
+          status: 'agent-failed',
+          summary: attemptFailureSummary(error),
+        };
+      }
+      if (signalAborted(signal)) {
+        // Cancelled during checks or judging: the signal reached
+        // those ports above, and the pass stops here instead of
+        // recording a checks verdict nobody is waiting for.
+        return {
+          ...baseOutcome(),
+          status: 'agent-failed',
+          summary: 'Aborted while the station draft was being checked.',
+        };
+      }
       roundFindings = [...verdict.lintFindings, ...checkFindings, ...judgeFindings];
     }
 
@@ -547,6 +888,7 @@ async function runStationPass(
         roundVersionId,
         position.rounds + 1,
       );
+      nextPurpose = 'auto-fix';
       attemptFindings = roundFindings;
       currentBundle = buildAttemptBundle(input, attemptFindings);
       continue;
@@ -612,7 +954,9 @@ export function draftStation(
  * @param ports - Caller effects for queue, run, store, render, checks.
  * @param signal - Caller cancellation, forwarded to the attempt runs.
  * @returns The pass outcome; `awaiting-approval` waits for a person.
- * @throws {CutroomError} `CR-E1103` or `CR-E1104` for an unusable input.
+ * @throws {CutroomError} `CR-E1103` when the station has no open note
+ *   to revise for (a resumed pass in `revising` needs none: it already
+ *   recorded its entry event); `CR-E1104` for an unusable input.
  */
 export function reviseStation(
   input: StationDraftInput,

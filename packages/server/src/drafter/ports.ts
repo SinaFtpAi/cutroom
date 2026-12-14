@@ -22,7 +22,10 @@ import type {
  * depend on `@cutroom/agents` yet, so the verdict, run and payload
  * shapes below mirror its contract types on purpose and stay
  * assignable to them; the composition root that wires a real run maps
- * one to the other without changing this loop.
+ * one to the other without changing this loop. Every port takes the
+ * pass's optional `AbortSignal` as its last parameter, so cancelling
+ * a pass reaches work already queued, running, rendering or checking
+ * instead of only being noticed when the pass next looks.
  */
 
 /**
@@ -80,8 +83,13 @@ export interface StationAgentTarget {
   adapter: AgentAdapterName;
   /** Model id the adapter passes to its CLI. */
   model: string;
-  /** Account name; never a credential. */
-  account: string;
+  /**
+   * Account name; never a credential. Optional, as on
+   * `LadderStep` in `@cutroom/agents`: omitted (or blank) means the
+   * CLI's single signed-in account, and the loop queues the job and
+   * writes the run with an empty account in that case.
+   */
+  account?: string;
   /** Hard time limit in seconds for the attempt. */
   maxSeconds: number;
 }
@@ -133,9 +141,13 @@ export interface StationAgentQueuePort {
    * Queues one agent job and returns its `jobs` row id.
    *
    * @param payload - The job to queue.
+   * @param signal - Caller cancellation, when given.
    * @returns The queued job id, echoed into `agent_runs.job_id`.
    */
-  enqueueAgentJob(payload: StationAgentJobPayload): Promise<{ jobId: string }>;
+  enqueueAgentJob(
+    payload: StationAgentJobPayload,
+    signal?: AbortSignal,
+  ): Promise<{ jobId: string }>;
 }
 
 /**
@@ -143,7 +155,10 @@ export interface StationAgentQueuePort {
  * `AgentOutputVerdict` in `@cutroom/agents` (P12.03): an accepted
  * result stores a new edit version, a lint failure stores nothing so
  * its findings can go back to the agent, a rejection changed files
- * outside the station, and an agent failure produced no draft.
+ * outside the station, and an agent failure produced no draft. The
+ * loop, not the runner, records a rejected verdict's issue event
+ * through the store port, so wiring must not also record it through
+ * the output check's own callback or the event would be stored twice.
  */
 export type StationAgentOutputVerdict =
   | {
@@ -159,7 +174,7 @@ export type StationAgentOutputVerdict =
       status: 'rejected';
       /** The `CR-E9301` finding naming the offending files. */
       finding: Finding;
-      /** The issue event the rejection records (kind `wrong`). */
+      /** The issue event the loop records through the store port (kind `wrong`). */
       issueEvent: IssueEventInput;
       /** Files outside the station list, sorted. */
       offendingFiles: string[];
@@ -281,7 +296,12 @@ export interface StationTransitionRecord {
 /**
  * One `agent_runs` row the loop writes for every attempt, accepted or
  * not: which job and ladder step ran, the bundle it read, the version
- * it stored (if any), its token and time counts, and its outcome.
+ * it stored (if any), its token and time counts, and its outcome. The
+ * table has no columns for the agent's final summary or its issue
+ * reports, so the record carries neither: the loop records each issue
+ * report through the store port as an issue event, and the summary
+ * rides on the pass outcome and the transition reasons instead of
+ * being silently dropped.
  */
 export interface StationAgentRunRecord {
   /** Agent run id (`agent_runs.id`). */
@@ -290,8 +310,8 @@ export interface StationAgentRunRecord {
   jobId: string;
   /** Agent role; station attempts are always `station`. */
   role: 'station';
-  /** Adapter that ran. */
-  adapter: string;
+  /** Adapter that ran, as `agent_runs.adapter` stores it. */
+  adapter: AgentAdapterName;
   /** Model that ran. */
   model: string;
   /** Account name that ran; never a credential. */
@@ -310,16 +330,12 @@ export interface StationAgentRunRecord {
   seconds: number;
   /** Attempt outcome, as `agent_runs.outcome` stores it. */
   outcome: 'changed' | 'no-change' | 'failed';
-  /** The agent's final message, short. */
-  summary: string;
-  /** Issue reports the agent made; the wiring stores them as events. */
-  reportEvents: IssueEventInput[];
 }
 
 /**
  * The station store side of the loop. The server implements it over
- * `packages/db` (station transitions and `agent_runs` writes); tests
- * record both.
+ * `packages/db` (station transitions, `agent_runs` writes and issue
+ * events); tests record all three.
  */
 export interface StationStorePort {
   /**
@@ -327,14 +343,27 @@ export interface StationStorePort {
    * and sets the station's state, draft version and rounds together.
    *
    * @param transition - The transition to apply.
+   * @param signal - Caller cancellation, when given.
    */
-  applyStationTransition(transition: StationTransitionRecord): Promise<void>;
+  applyStationTransition(transition: StationTransitionRecord, signal?: AbortSignal): Promise<void>;
   /**
    * Writes one `agent_runs` row for a finished attempt.
    *
    * @param record - The finished attempt's run record.
+   * @param signal - Caller cancellation, when given.
    */
-  recordAgentRun(record: StationAgentRunRecord): Promise<void>;
+  recordAgentRun(record: StationAgentRunRecord, signal?: AbortSignal): Promise<void>;
+  /**
+   * Records one issue event the loop owns: the `CR-E9301` event of a
+   * rejected output check, and each issue report an agent made while
+   * it worked. The loop calls this for the rejection before returning
+   * the rejected outcome, because the verdict is the only place the
+   * event exists and dropping it would lose the rejection record.
+   *
+   * @param event - The issue event to record.
+   * @param signal - Caller cancellation, when given.
+   */
+  recordIssueEvent(event: IssueEventInput, signal?: AbortSignal): Promise<void>;
 }
 
 /**
@@ -372,9 +401,10 @@ export interface StationRenderPort {
    * Renders one draft version.
    *
    * @param input - Version and profile to render.
+   * @param signal - Caller cancellation, when given.
    * @returns The rendered draft's output hashes, when computed.
    */
-  renderDraft(input: StationRenderInput): Promise<StationRenderResult>;
+  renderDraft(input: StationRenderInput, signal?: AbortSignal): Promise<StationRenderResult>;
 }
 
 /**
@@ -400,9 +430,13 @@ export interface StationChecksInput {
  * Runs lint, check and QA over one rendered draft.
  *
  * @param input - The rendered draft to check.
+ * @param signal - Caller cancellation, when given.
  * @returns Every finding, errors and warnings together.
  */
-export type StationChecksRunner = (input: StationChecksInput) => Promise<Finding[]>;
+export type StationChecksRunner = (
+  input: StationChecksInput,
+  signal?: AbortSignal,
+) => Promise<Finding[]>;
 
 /**
  * One judge request for a rendered, checked draft. P13.02 fills the
@@ -425,9 +459,13 @@ export interface StationJudgeInput {
  * Error findings fail the round like any other check failure.
  *
  * @param input - The checked draft to judge.
+ * @param signal - Caller cancellation, when given.
  * @returns The judge's problem findings, empty for a clean draft.
  */
-export type StationJudgeRunner = (input: StationJudgeInput) => Promise<Finding[]>;
+export type StationJudgeRunner = (
+  input: StationJudgeInput,
+  signal?: AbortSignal,
+) => Promise<Finding[]>;
 
 /**
  * Everything outside the station agent loop that one pass needs. The
@@ -439,7 +477,7 @@ export interface StationDrafterPorts {
   queue: StationAgentQueuePort;
   /** Sandboxed attempt runner (adapter plus output check). */
   runAgentAttempt: StationAgentAttemptRunner;
-  /** Station transitions and `agent_runs` writes. */
+  /** Station transitions, `agent_runs` writes and issue events. */
   store: StationStorePort;
   /** Draft renderer for the station profiles. */
   render: StationRenderPort;
@@ -467,7 +505,10 @@ export interface StationDraftInput {
   editId: string;
   /** Station name. */
   station: StationName;
-  /** Stored state the pass must start from. */
+  /**
+   * Stored state the pass must start from. A resumed pass passes
+   * `drafting` or `revising` (see {@link StationDraftOutcome}).
+   */
   state: StationState;
   /** Revision rounds already recorded on the station. */
   rounds: number;
@@ -521,8 +562,9 @@ export interface StationDraftOutcomeBase {
  * What one drafting pass ended as. `awaiting-approval` is the only
  * success: the draft (with its findings marked when
  * `showWithFindings` is set) waits for a person, who alone approves
- * (C13). `agent-failed` and `rejected` stop the pass where it stands
- * for the scheduler to retry or a person to redo.
+ * (C13). `agent-failed` and `rejected` stop the pass in `drafting` or
+ * `revising`; the same entry point resumes it from there (skipping the
+ * already-recorded entry event) once the failure is dealt with.
  */
 export type StationDraftOutcome =
   | (StationDraftOutcomeBase & {
@@ -541,6 +583,8 @@ export type StationDraftOutcome =
       status: 'rejected';
       /** The `CR-E9301` output-check finding. */
       finding: Finding;
+      /** The `CR-E9301` issue event, already recorded through the store port. */
+      issueEvent: IssueEventInput;
       /** Files outside the station list, sorted. */
       offendingFiles: string[];
     });
