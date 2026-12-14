@@ -1,0 +1,188 @@
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { readOldCut, readOldTakes } from '../src/index.js';
+
+const tempDirs: string[] = [];
+
+/**
+ * Creates one temporary old reel folder.
+ *
+ * @returns The folder path.
+ */
+function makeReel(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'cutroom-migrate-'));
+  tempDirs.push(dir);
+  mkdirSync(join(dir, 'edit'), { recursive: true });
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const CUT_YAML = [
+  'source: footage/EVQK9845.MOV',
+  'voice: audio/EVQK9845-clean.wav',
+  'transcript: transcripts/EVQK9845-aligned.json',
+  'fps: 30',
+  'camera:',
+  '  drift_rate: 0.006',
+  '  drift_cap: 0.03',
+  '  eye_F: {1.00: 690}',
+  'grade:',
+  '  person_contrast: 1.06',
+  'matte:',
+  '  erode_px: 3',
+  '  feather_px: 1.5',
+  'segments:',
+  '  - {id: L01, in: 47.06, out: 52.80, gap: 2, shots: [[47.06, S, 1.00], [49.53, S, 1.08]]}',
+  '  - {id: L02, in: 57.08, out: 62.58, gap: 6}',
+  '',
+].join('\n');
+
+describe('readOldCut (P4.10)', () => {
+  it('maps cut segments, shots and only differing preset values', async () => {
+    const reel = makeReel();
+    writeFileSync(join(reel, 'edit', 'cut.yaml'), CUT_YAML);
+
+    const result = await readOldCut(reel);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.migration.edit.sources).toEqual([{ id: 'A', path: 'footage/EVQK9845.MOV' }]);
+    expect(result.migration.edit.segments).toEqual([
+      {
+        id: 'L01',
+        source: 'A',
+        in: 47.06,
+        out: 52.8,
+        shots: [
+          { at: 47.06, layout: 'S', zoom: 1 },
+          { at: 49.53, layout: 'S', zoom: 1.08 },
+        ],
+      },
+      { id: 'L02', source: 'A', in: 57.08, out: 62.58 },
+    ]);
+    expect(result.migration.edit.overrides).toEqual({
+      camera: { drift: { rate: 0.006 } },
+      matte: { erode_px: 3 },
+    });
+    const keys = result.migration.report.map((entry) => entry.key);
+    expect(keys).toContain('voice');
+    expect(keys).toContain('transcript');
+    expect(keys).toContain('fps');
+    expect(keys).toContain('camera.eye_F');
+    expect(keys).toContain('grade.person_contrast');
+    expect(keys).toContain('segments[0].gap');
+  });
+
+  it('reads cut-b.yaml when cut.yaml is absent and reports the other variant', async () => {
+    const reel = makeReel();
+    writeFileSync(join(reel, 'edit', 'cut-a.yaml'), CUT_YAML);
+    writeFileSync(join(reel, 'edit', 'cut-b.yaml'), CUT_YAML);
+
+    const result = await readOldCut(reel);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.migration.chosenFile).toBe('cut-b.yaml');
+    expect(result.migration.report.some((entry) => entry.file === 'cut-a.yaml')).toBe(true);
+  });
+
+  it('returns a path finding when no old cut file exists', async () => {
+    const reel = makeReel();
+
+    const result = await readOldCut(reel);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.findings[0]?.code).toBe('CR-E8002');
+  });
+});
+
+describe('readOldTakes (P4.10)', () => {
+  it('turns saved picks into explicit assignments and reports unmapped settings', async () => {
+    const reel = makeReel();
+    writeFileSync(
+      join(reel, 'edit', 'takes.yaml'),
+      [
+        'title: Reel 10',
+        'port: 8774',
+        'handles: 0.4',
+        'lines:',
+        '  - id: "1"',
+        '    script: first',
+        '    takes:',
+        '      - {start: 17.08, end: 22.26}',
+        '      - {start: 47.13, end: 52.60, pick: true}',
+        '  - id: "2"',
+        '    script: second',
+        '    takes:',
+        '      - {start: 57.16, end: 62.43, pick: true}',
+        '',
+      ].join('\n'),
+    );
+    writeFileSync(
+      join(reel, 'edit', 'choices.json'),
+      JSON.stringify({
+        lines: {
+          '1': { choice: 'take', take: 2, start: 47.14, end: 52.6, note: '' },
+          '2': { choice: 'take', take: 1, start: 57.16, end: 62.43, note: '' },
+        },
+      }),
+    );
+
+    const result = await readOldTakes(reel);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.migration.title).toBe('Reel 10');
+    expect(result.migration.assignments).toEqual([
+      { line: '1', take: 2, start: 47.14, end: 52.6 },
+      { line: '2', take: 1, start: 57.16, end: 62.43 },
+    ]);
+    expect(result.migration.report.map((entry) => entry.key)).toEqual(
+      expect.arrayContaining(['port', 'handles']),
+    );
+  });
+
+  it('falls back to the pick flag and reports a choice outside every take', async () => {
+    const reel = makeReel();
+    writeFileSync(
+      join(reel, 'edit', 'takes.yaml'),
+      [
+        'lines:',
+        '  - id: "1"',
+        '    script: first',
+        '    takes:',
+        '      - {start: 17.08, end: 22.26, pick: true}',
+        '  - id: "2"',
+        '    script: second',
+        '    takes:',
+        '      - {start: 57.16, end: 62.43}',
+        '',
+      ].join('\n'),
+    );
+    writeFileSync(
+      join(reel, 'edit', 'choices.json'),
+      JSON.stringify({
+        lines: { '2': { choice: 'take', take: 1, start: 80, end: 90, note: '' } },
+      }),
+    );
+
+    const result = await readOldTakes(reel);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.migration.assignments).toEqual([
+      { line: '1', take: 1, start: 17.08, end: 22.26 },
+    ]);
+    expect(result.migration.report.some((entry) => entry.key === 'lines.2')).toBe(true);
+  });
+});

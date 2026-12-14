@@ -14,6 +14,7 @@ import {
 import { doctorCommand } from './commands/doctor.js';
 import { initCommand } from './commands/init.js';
 import { lintCommand } from './commands/lint.js';
+import { migrateCommand } from './commands/migrate.js';
 import { newCommand } from './commands/new.js';
 import { picksCommand } from './commands/picks.js';
 import { planCommand } from './commands/plan.js';
@@ -751,6 +752,22 @@ function buildProgram(io: CliIO, state: RunState): Command {
   });
   blocksCmd.addCommand(blocksNewCmd);
   program.addCommand(blocksCmd);
+
+  const migrateCmd = new Command('migrate')
+    .description('Turn an old Studio edit folder into an edit spec')
+    .argument('<old-edit-dir>', 'Old reel folder or its edit folder');
+  addGlobalOptions(migrateCmd);
+  migrateCmd.action(async (oldDirArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await migrateCommand(
+        { path: typeof oldDirArg === 'string' ? oldDirArg : '' },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(migrateCmd);
 
   return program;
 }
