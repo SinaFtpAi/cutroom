@@ -125,7 +125,12 @@ describe('note marks', () => {
           endFrame: undefined,
           text: 'Check this frame.',
         }),
-        makeNote({ id: 'note-station', scope: 'station', startFrame: undefined, endFrame: undefined }),
+        makeNote({
+          id: 'note-station',
+          scope: 'station',
+          startFrame: undefined,
+          endFrame: undefined,
+        }),
         makeNote({
           id: 'note-resolved',
           startFrame: 300,
@@ -137,8 +142,20 @@ describe('note marks', () => {
       TOTAL,
     );
     expect(marks).toEqual([
-      { noteId: 'note-frame', startFrame: 60, endFrame: 61, resolved: false, text: 'Check this frame.' },
-      { noteId: 'note-1', startFrame: 120, endFrame: 240, resolved: false, text: 'Tighten this line.' },
+      {
+        noteId: 'note-frame',
+        startFrame: 60,
+        endFrame: 61,
+        resolved: false,
+        text: 'Check this frame.',
+      },
+      {
+        noteId: 'note-1',
+        startFrame: 120,
+        endFrame: 240,
+        resolved: false,
+        text: 'Tighten this line.',
+      },
       expect.objectContaining({ noteId: 'note-resolved', resolved: true }),
     ]);
   });
