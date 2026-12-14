@@ -192,24 +192,122 @@ async function readSyncEvents<EventType>(
 }
 
 /**
+ * Merges the events currently on disk with the push snapshot `known`.
+ * A report or picks writer can append a line while a post is in flight,
+ * after the snapshot was read: rewriting the snapshot alone would erase
+ * that line and it would never be sent. On-disk order wins (appenders
+ * only add at the end, so appended lines keep their place), `pushedAt`
+ * stamps already handed out by this push are applied to the on-disk
+ * copies by event id, and snapshot lines missing from disk are appended
+ * in snapshot order so nothing this push read is ever dropped.
+ *
+ * @param onDisk - Events re-read from the sync file just before rename.
+ * @param known - Events this push knows about, with their stamps.
+ * @returns The merged event list to write, in file order.
+ */
+function mergeAppendedEvents<EventType extends MarkableEvent>(
+  onDisk: readonly EventType[],
+  known: readonly EventType[],
+): EventType[] {
+  const knownById = new Map(known.map((event) => [event.id, event]));
+  const merged = onDisk.map((event) => {
+    const snapshot = knownById.get(event.id);
+    if (snapshot?.pushedAt !== undefined) {
+      event.pushedAt = snapshot.pushedAt;
+    }
+    return event;
+  });
+  const onDiskIds = new Set(onDisk.map((event) => event.id));
+  for (const event of known) {
+    if (!onDiskIds.has(event.id)) {
+      merged.push(event);
+    }
+  }
+  return merged;
+}
+
+/**
+ * Whether two event lists hold the same ids in the same order with the
+ * same `pushedAt` stamps. Content beyond id and stamp is not compared:
+ * an appending writer never edits an existing line, so a difference in
+ * ids or stamps is exactly the signal that the temp file is stale.
+ *
+ * @param left - First event list.
+ * @param right - Second event list.
+ * @returns True when ids and stamps match position for position.
+ */
+function hasSameIdsAndStamps<EventType extends MarkableEvent>(
+  left: readonly EventType[],
+  right: readonly EventType[],
+): boolean {
+  const signature = (events: readonly EventType[]): string =>
+    JSON.stringify(events.map((event) => [event.id, event.pushedAt ?? null]));
+  return signature(left) === signature(right);
+}
+
+/**
+ * Writes event lines to the temp path that a later rename moves over
+ * the destination. Split from the rename so the caller can re-read the
+ * destination and merge appended lines before that rename lands.
+ *
+ * @param temporaryPath - Temp file path next to the destination.
+ * @param events - Event lines to write, in file order.
+ */
+async function writeSyncTempFile(temporaryPath: string, events: readonly unknown[]): Promise<void> {
+  const text = events.map((event) => JSON.stringify(event)).join('\n') + '\n';
+  await writeFile(temporaryPath, text, 'utf8');
+}
+
+/**
  * Rewrites one sync file with every event (pushed and unsent) through a
  * temp file renamed over the destination, so a kill mid-write leaves
  * either the old file or the new one, never a truncated JSONL (the
- * run-state pattern of `saveRunState`).
+ * run-state pattern of `saveRunState`). The destination is re-read after
+ * the temp file is written and merged with the snapshot
+ * ({@link mergeAppendedEvents}) before the rename: a line appended by
+ * another writer while a post was in flight therefore survives the
+ * rewrite unmarked instead of being overwritten unsent.
  *
  * @param filePath - Destination sync file.
- * @param events - Every event line, in file order.
- * @throws {CutroomError} CR-E9512 when the rewrite cannot be written.
+ * @param events - Every event line the push read, with batch stamps set.
+ * @param schema - Boundary schema for one event line, for the re-read.
+ * @throws {CutroomError} CR-E9512 when the rewrite cannot be written, or
+ *   when the re-read finds a corrupt line (its own CR-E9512 detail wins).
  */
-async function writeSyncEvents(filePath: string, events: readonly unknown[]): Promise<void> {
+async function writeSyncEvents<EventType extends MarkableEvent>(
+  filePath: string,
+  events: readonly EventType[],
+  schema: z.ZodType<EventType>,
+): Promise<void> {
   const temporaryPath = `${filePath}.tmp`;
   try {
     await mkdir(dirname(filePath), { recursive: true });
-    const text = events.map((event) => JSON.stringify(event)).join('\n') + '\n';
-    await writeFile(temporaryPath, text, 'utf8');
+    let eventsToWrite: EventType[] = [...events];
+    let tempIsCurrent = false;
+    // A few re-reads at most: each pass rewrites the temp file from the
+    // merged list, so an active appender converges instead of looping
+    // this push forever. The rename follows the last check immediately.
+    for (let attempt = 0; attempt < 3 && !tempIsCurrent; attempt += 1) {
+      await writeSyncTempFile(temporaryPath, eventsToWrite);
+      const onDisk = await readSyncEvents<EventType>(filePath, schema);
+      const merged = mergeAppendedEvents(onDisk, eventsToWrite);
+      if (hasSameIdsAndStamps(merged, eventsToWrite)) {
+        tempIsCurrent = true;
+      } else {
+        eventsToWrite = merged;
+      }
+    }
+    if (!tempIsCurrent) {
+      await writeSyncTempFile(temporaryPath, eventsToWrite);
+    }
     await rename(temporaryPath, filePath);
-  } catch {
+  } catch (error) {
     await rm(temporaryPath, { force: true }).catch(() => undefined);
+    // A corrupt re-read already carries CR-E9512 with its line detail;
+    // keep it instead of masking it as a generic rewrite failure.
+    if (error instanceof CutroomError) {
+      throw error;
+    }
     throw new CutroomError(
       finding(SYNC_FILE_CORRUPT_CODE, {
         message: `The sync file at ${filePath} could not be rewritten after pushing.`,
@@ -219,8 +317,10 @@ async function writeSyncEvents(filePath: string, events: readonly unknown[]): Pr
   }
 }
 
-/** One event ready to mark: the sync shapes all carry an optional stamp. */
+/** One event ready to mark: the sync shapes all carry an id and a stamp. */
 interface MarkableEvent {
+  /** Event id the server dedupes on; the merge key for appended lines. */
+  id: string;
   /**
    * Receipt stamp set by the push after the server accepted the batch.
    * The `| undefined` is explicit so the parsed zod outputs (which carry
@@ -236,13 +336,15 @@ interface MarkableEvent {
  * the next push resends only from the unacknowledged batch onward; the
  * server dedupes the overlap by event id.
  *
- * @param args - File path, parsed events, batch size, poster and clock.
+ * @param args - File path, parsed events, its schema, batch size, poster
+ *   and clock.
  * @returns How many events this call marked and how many batches it closed.
  * @throws {CutroomError} CR-E9513 on the first refused or aborted post.
  */
 async function pushBatches<EventType extends MarkableEvent>(args: {
   filePath: string;
   events: EventType[];
+  schema: z.ZodType<EventType>;
   action: string;
   batchSize: number;
   nowIso: string;
@@ -269,7 +371,7 @@ async function pushBatches<EventType extends MarkableEvent>(args: {
     for (const event of batch) {
       event.pushedAt = args.nowIso;
     }
-    await writeSyncEvents(args.filePath, args.events);
+    await writeSyncEvents(args.filePath, args.events, args.schema);
     pushed += batch.length;
     batches += 1;
   }
@@ -305,6 +407,7 @@ export async function pushSyncEvents(options: SyncPushOptions): Promise<SyncPush
   const issuesResult = await pushBatches<IssueSyncEvent>({
     filePath: issuesPath,
     events: issues,
+    schema: IssueSyncEventSchema,
     action: 'issue events',
     batchSize,
     nowIso,
@@ -317,6 +420,7 @@ export async function pushSyncEvents(options: SyncPushOptions): Promise<SyncPush
   const feedbackResult = await pushBatches<FeedbackSyncEvent>({
     filePath: feedbackPath,
     events: feedback,
+    schema: FeedbackSyncEventSchema,
     action: 'feedback events',
     batchSize,
     nowIso,

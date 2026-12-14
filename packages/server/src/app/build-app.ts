@@ -167,7 +167,11 @@ interface LoginBody {
   password: string;
 }
 
-/** Parsed issue-event body after the route schema accepts it (P9.12). */
+/**
+ * Parsed issue-event body after the route schema accepts it (P9.12).
+ * `edit`/`run` keep the frozen section 16 wire names here; the handler
+ * maps them to the stored `editId`/`runId` column names.
+ */
 interface IssueEventBody {
   id?: string;
   source: 'run' | 'qa' | 'judge' | 'agent' | 'person' | 'sync';
@@ -176,14 +180,18 @@ interface IssueEventBody {
   fingerprint?: string;
   code?: string;
   nodeKind?: string;
-  editId?: string;
-  runId?: string;
+  edit?: string;
+  run?: string;
   frame?: number;
   data?: Record<string, unknown>;
   at?: string;
 }
 
-/** Parsed feedback-event body after the route schema accepts it (P9.12). */
+/**
+ * Parsed feedback-event body after the route schema accepts it (P9.12).
+ * Its `authorId`, when present, is the client's unverified claim; the
+ * handler never stores it as the verified author.
+ */
 interface FeedbackEventBody {
   id?: string;
   kind: 'note' | 'direct-change' | 'redo' | 'approve';
@@ -241,9 +249,13 @@ async function handleIssueEventCreate(
   reply: FastifyReply,
   startedAtMs: number,
 ): Promise<FastifyReply> {
-  const { id: clientId, ...fields } = body;
+  const { id: clientId, edit, run, ...fields } = body;
   const id = await store.insertIssueEvent({
     ...fields,
+    // Section 16 wire names map to the stored column names here, after
+    // the boundary, so a core-shaped push is accepted verbatim.
+    ...(edit !== undefined ? { editId: edit } : {}),
+    ...(run !== undefined ? { runId: run } : {}),
     authorId,
     ...(clientId !== undefined ? { id: clientId } : {}),
   });
@@ -253,8 +265,10 @@ async function handleIssueEventCreate(
 /**
  * Handles `POST /api/feedback-events` (architecture section 11) with the
  * same client-owned id contract as {@link handleIssueEventCreate}: a
- * resent feedback line is stored once. A line written without an author
- * falls back to the session user, because the push itself is the writer.
+ * resent feedback line is stored once. The session user is always the
+ * stored (verified) author: a body `authorId` is only the pushing
+ * client's claim, so it is kept separately as an unverified claim and
+ * can never attribute feedback to another account.
  *
  * @param route - The route being served (for the envelope command).
  * @param body - The validated request body.
@@ -272,10 +286,11 @@ async function handleFeedbackEventCreate(
   reply: FastifyReply,
   startedAtMs: number,
 ): Promise<FastifyReply> {
-  const { id: clientId, ...fields } = body;
+  const { id: clientId, authorId: claimedAuthorId, ...fields } = body;
   const id = await store.insertFeedbackEvent({
     ...fields,
     sessionAuthorId,
+    ...(claimedAuthorId !== undefined ? { claimedAuthorId } : {}),
     ...(clientId !== undefined ? { id: clientId } : {}),
   });
   return sendEnvelope(reply, 200, route.id, { id }, [], startedAtMs);

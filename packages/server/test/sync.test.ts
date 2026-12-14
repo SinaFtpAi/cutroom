@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { IssueSyncEventSchema } from '@cutroom/core';
+
 import { CSRF_HEADER_NAME, createServerApp } from '../src/index.js';
 import type { ServerApp } from '../src/index.js';
 
@@ -8,6 +10,15 @@ const SYNC_PASSWORD = 'correct horse battery';
 
 /** One client event id the sync client owns; the server must dedupe on it. */
 const CLIENT_EVENT_ID = '00000000-0000-4000-8000-0000000000aa';
+
+/** Edit id carried by a section 16 core-shaped issue event (`edit`). */
+const EDIT_ID = '00000000-0000-4000-8000-0000000000bb';
+
+/** Run id carried by a section 16 core-shaped issue event (`run`). */
+const RUN_ID = '00000000-0000-4000-8000-0000000000cc';
+
+/** Author id a feedback body claims; it is never the stored author. */
+const CLAIMED_AUTHOR_ID = '00000000-0000-4000-8000-0000000000dd';
 
 /** Builds an app whose clock is pinned, so stamps are deterministic. */
 function syncApp(): ServerApp {
@@ -28,12 +39,13 @@ function resultOf(body: string): unknown {
  * Seeds one operator account and signs it in.
  *
  * @param app - The app under test.
- * @returns The session cookie, CSRF token and plaintext session token.
+ * @returns The session cookie, CSRF token, plaintext session token and user id.
  */
 async function operatorSession(app: ServerApp): Promise<{
   cookie: string;
   csrfToken: string;
   sessionToken: string;
+  userId: string;
 }> {
   await app.serverService.createUser({
     name: 'sync-operator',
@@ -48,12 +60,14 @@ async function operatorSession(app: ServerApp): Promise<{
     payload: { name: 'sync-operator', password: SYNC_PASSWORD },
   });
   expect(login.statusCode, login.body).toBe(200);
-  const body = JSON.parse(login.body) as { result: { csrfToken: string } };
+  const body = JSON.parse(login.body) as {
+    result: { csrfToken: string; user: { id: string } };
+  };
   const setCookie = login.headers['set-cookie'];
   const cookieLine = String(Array.isArray(setCookie) ? setCookie[0] : setCookie);
   const cookie = cookieLine.split(';')[0] ?? '';
   const sessionToken = cookie.split('=')[1] ?? '';
-  return { cookie, csrfToken: body.result.csrfToken, sessionToken };
+  return { cookie, csrfToken: body.result.csrfToken, sessionToken, userId: body.result.user.id };
 }
 
 describe('issue-event sync handler (P9.12)', () => {
@@ -92,6 +106,46 @@ describe('issue-event sync handler (P9.12)', () => {
         id: CLIENT_EVENT_ID,
         text: 'The exporter crashed on a still.',
       });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('accepts a core-shaped payload verbatim, mapping edit and run to stored ids', async () => {
+    const app = syncApp();
+    try {
+      const { cookie, csrfToken, userId } = await operatorSession(app);
+      // The exact section 16 shape the core writes and the CLI posts
+      // verbatim: `edit` and `run`, never `editId`/`runId`.
+      const payload = IssueSyncEventSchema.parse({
+        id: CLIENT_EVENT_ID,
+        source: 'sync',
+        kind: 'crash',
+        text: 'The exporter crashed on a still.',
+        fingerprint: 'b'.repeat(64),
+        edit: EDIT_ID,
+        run: RUN_ID,
+        at: '2026-12-14T00:00:00.000Z',
+      });
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/issue-events',
+        headers: { cookie, [CSRF_HEADER_NAME]: csrfToken },
+        payload,
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(resultOf(response.body)).toEqual({ id: CLIENT_EVENT_ID });
+
+      const stored = app.syncStore.listIssueEvents()[0];
+      expect(stored).toMatchObject({
+        id: CLIENT_EVENT_ID,
+        editId: EDIT_ID,
+        runId: RUN_ID,
+        authorId: userId,
+      });
+      // The wire names stop at the boundary; storage keeps the column names.
+      expect(Object.hasOwn(stored ?? {}, 'edit')).toBe(false);
+      expect(Object.hasOwn(stored ?? {}, 'run')).toBe(false);
     } finally {
       await app.close();
     }
@@ -164,6 +218,34 @@ describe('feedback-event sync handler (P9.12)', () => {
       });
       expect(resent.statusCode, resent.body).toBe(200);
       expect(app.syncStore.listFeedbackEvents()).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('stores the session user as author, never a claimed body authorId', async () => {
+    const app = syncApp();
+    try {
+      const { cookie, csrfToken, userId } = await operatorSession(app);
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/feedback-events',
+        headers: { cookie, [CSRF_HEADER_NAME]: csrfToken },
+        payload: {
+          id: CLIENT_EVENT_ID,
+          kind: 'note',
+          text: 'Feedback attributed to someone else.',
+          authorId: CLAIMED_AUTHOR_ID,
+        },
+      });
+      expect(response.statusCode, response.body).toBe(200);
+
+      const stored = app.syncStore.listFeedbackEvents()[0];
+      // The authenticated session is the verified author; the body claim
+      // is kept only as a separate unverified field, never as authorId.
+      expect(stored?.authorId).toBe(userId);
+      expect(stored?.authorId).not.toBe(CLAIMED_AUTHOR_ID);
+      expect(stored?.claimedAuthorId).toBe(CLAIMED_AUTHOR_ID);
     } finally {
       await app.close();
     }

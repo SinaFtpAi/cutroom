@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat, writeFile, mkdir } from 'node:fs/promises';
+import { appendFile, mkdtemp, readFile, rm, stat, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -372,6 +372,55 @@ describe('sync push (P9.12)', () => {
       finding: { code: SYNC_SERVER_REJECTED_CODE },
     });
     expect(transport.postsAttempted).toBe(0);
+  });
+
+  it('keeps a line appended mid-push unmarked instead of overwriting it', async () => {
+    const workspaceDir = await tempWorkspace();
+    const original = issueEvent(1);
+    const appended = issueEvent(99);
+    const issuesPath = await writeJsonl(workspaceDir, 'issues.jsonl', [original]);
+    const posted: IssueSyncEvent[] = [];
+    // The transport stands in for a report or picks writer: while the
+    // post is in flight it appends a new line to the same file, after
+    // the push has read its snapshot.
+    const transport: SyncTransport = {
+      async postIssueEvent(event: IssueSyncEvent): Promise<void> {
+        posted.push(event);
+        await appendFile(issuesPath, `${JSON.stringify(appended)}\n`, 'utf8');
+      },
+      postFeedbackEvent(): Promise<void> {
+        return Promise.resolve();
+      },
+      listFormats(): Promise<unknown> {
+        return Promise.resolve([]);
+      },
+    };
+
+    const report = await pushSyncEvents({
+      workspaceDir,
+      transport,
+      now: () => new Date(NOW_ISO),
+    });
+
+    // Only the snapshot line was sent by this run.
+    expect(posted.map((event) => event.id)).toEqual([original.id]);
+    expect(report).toMatchObject({ issuesPushed: 1, feedbackPushed: 0 });
+
+    const after = await readJsonl(issuesPath);
+    expect(after.map((line) => line.id)).toEqual([original.id, appended.id]);
+    expect(after[0]).toMatchObject({ id: original.id, pushedAt: NOW_ISO });
+    // The appended line survives and stays unmarked for the next push.
+    expect(after[1]?.pushedAt).toBeUndefined();
+    expect(after[1]).toMatchObject({ id: appended.id, text: appended.text });
+
+    // A second push sends exactly the line appended during the first.
+    const secondTransport = new RecordingTransport();
+    await pushSyncEvents({
+      workspaceDir,
+      transport: secondTransport,
+      now: () => new Date(NOW_ISO),
+    });
+    expect(secondTransport.issues.map((event) => event.id)).toEqual([appended.id]);
   });
 
   it('stops before posting when the signal is already aborted', async () => {

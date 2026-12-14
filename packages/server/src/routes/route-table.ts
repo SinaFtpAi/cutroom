@@ -153,7 +153,10 @@ const IssueVerdictBodySchema = z.strictObject({
  * `id` is the client event id a sync push owns (P9.12): the handler
  * dedupes on it so a resent batch stores once; the flag button sends
  * none and the server mints one. The remaining optional fields are the
- * section 16 event fields a standalone line carries.
+ * section 16 event fields a standalone line carries, in the frozen
+ * wire shape the core writes (`edit`/`run`, not `editId`/`runId`): the
+ * CLI posts a sync line verbatim, so the handler maps those two names
+ * to the stored column names after this boundary.
  */
 const IssueEventCreateBodySchema = z.strictObject({
   id: z.uuid().optional(),
@@ -163,8 +166,8 @@ const IssueEventCreateBodySchema = z.strictObject({
   fingerprint: z.string().max(200).optional(),
   code: z.string().min(1).max(200).optional(),
   nodeKind: z.string().min(1).max(200).optional(),
-  editId: z.uuid().optional(),
-  runId: z.uuid().optional(),
+  edit: z.uuid().optional(),
+  run: z.uuid().optional(),
   frame: z.number().int().nonnegative().optional(),
   data: z.record(z.string(), z.unknown()).optional(),
   at: z.iso.datetime({ offset: true }).optional(),
@@ -174,7 +177,9 @@ const IssueEventCreateBodySchema = z.strictObject({
  * Feedback-event create body (the sync shape of section 11). As with
  * issue events, `id` is the client-owned event id the handler dedupes
  * on (P9.12); the rest mirrors the `feedback_events` columns a
- * standalone `feedback.jsonl` line carries.
+ * standalone `feedback.jsonl` line carries. A body `authorId` is only
+ * a claim by the pushing client: the handler stores the session user
+ * as the verified author and keeps any claim separately, unverified.
  */
 const FeedbackEventCreateBodySchema = z.strictObject({
   id: z.uuid().optional(),

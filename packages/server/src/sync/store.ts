@@ -53,8 +53,14 @@ export interface StoredFeedbackEvent {
   formatId?: string;
   /** Station the feedback is about, when station-bound. */
   station?: string;
-  /** Author account id as sent, falling back to the session user. */
+  /** Verified author account id: always the authenticated session user. */
   authorId: string;
+  /**
+   * Author account id claimed in the request body, when one was sent.
+   * Unverified by construction (any operator token can claim any id),
+   * so it is kept only for triage and never trusted as the author.
+   */
+  claimedAuthorId?: string;
   /** Frame range the feedback covers (`end` exclusive), when sent. */
   range?: { start: number; end: number };
   /** Note topic, when sent. */
@@ -88,15 +94,18 @@ export type InsertIssueEventInput = Omit<StoredIssueEvent, 'id' | 'at' | 'author
  */
 export type InsertFeedbackEventInput = Omit<
   StoredFeedbackEvent,
-  'id' | 'text' | 'authorId' | 'createdAt'
+  'id' | 'text' | 'authorId' | 'claimedAuthorId' | 'createdAt'
 > & {
   /** Client event id to dedupe on; minted by the store when absent. */
   id?: string;
   /** The feedback text itself. */
   text: string;
-  /** Author account id as sent; falls back to the session user. */
-  authorId?: string;
-  /** Session user id of the caller. */
+  /**
+   * Author account id claimed in the body, when sent. Unverified: it is
+   * stored only as `claimedAuthorId`, never as the verified author.
+   */
+  claimedAuthorId?: string;
+  /** Session user id of the caller; stored as the verified author. */
   sessionAuthorId: string;
   /** Record time (ISO 8601); stamped by the store when absent. */
   createdAt?: string;
@@ -188,12 +197,15 @@ export class InMemorySyncEventStore implements SyncEventStore {
     if (existingId !== undefined) {
       return Promise.resolve(existingId);
     }
-    const { id: clientId, sessionAuthorId, authorId, createdAt, ...rest } = input;
+    const { id: clientId, sessionAuthorId, claimedAuthorId, createdAt, ...rest } = input;
     const id = clientId ?? randomUUID();
     this.#feedbackById.set(id, {
       ...rest,
       id,
-      authorId: authorId ?? sessionAuthorId,
+      // The session is the only verified author identity; a claimed body
+      // author is preserved separately and can never override it.
+      authorId: sessionAuthorId,
+      ...(claimedAuthorId !== undefined ? { claimedAuthorId } : {}),
       createdAt: createdAt ?? this.#now().toISOString(),
     });
     return Promise.resolve(id);
