@@ -118,6 +118,27 @@ require_config_value() {
   fi
 }
 
+require_positive_number() {
+  # Non-numeric or non-positive sizes must fail here (C4): awk would
+  # silently render `abc` as a 0% quota systemd accepts but no job wants.
+  if ! awk -v value="$2" 'BEGIN { exit !(value ~ /^[0-9]+(\.[0-9]+)?$/ && value > 0) }'; then
+    echo "install.sh: $1 must be a positive number in $CONFIG_PATH, got: $2" >&2
+    exit 1
+  fi
+}
+
+require_time_of_day() {
+  # Night windows drive systemd timers, so only HH:MM in 24-hour form
+  # may pass; anything else renders a timer that never fires correctly.
+  case "$2" in
+    [0-1][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) ;;
+    *)
+      echo "install.sh: $1 must be a HH:MM time in $CONFIG_PATH, got: $2" >&2
+      exit 1
+      ;;
+  esac
+}
+
 RELEASE_ID=${CUTROOM_RELEASE:-$(git -C "$SOURCE_DIR" rev-parse --short HEAD 2>/dev/null || echo dev)}
 RELEASE_DIR="$PREFIX/app/$RELEASE_ID"
 CURRENT_LINK="$PREFIX/app/current"
@@ -135,7 +156,11 @@ else
 fi
 
 # 2. The section 18 layout: app releases, export, media, cache, backups.
+# The cutroom user must own these directories: every service runs as
+# User=cutroom, so root-owned folders would deny writes to media,
+# cache, backups and export.
 step mkdir -p "$PREFIX/app" "$PREFIX/export" "$PREFIX/media" "$PREFIX/cache" "$PREFIX/backups" "$ETC_CUTROOM_DIR"
+step chown cutroom:cutroom "$PREFIX/app" "$PREFIX/export" "$PREFIX/media" "$PREFIX/cache" "$PREFIX/backups"
 
 # 3. Config and the secrets file exist after the install; neither is ever
 # overwritten, because both carry operator-owned instance state.
@@ -166,10 +191,30 @@ require_config_value "slice.day.cpu" "$(slice_value day cpu)"
 require_config_value "slice.day.memory_gb" "$(slice_value day memory_gb)"
 DAY_CPU=$(slice_value day cpu)
 DAY_MEMORY_GB=$(slice_value day memory_gb)
+require_positive_number "slice.day.cpu" "$DAY_CPU"
+require_positive_number "slice.day.memory_gb" "$DAY_MEMORY_GB"
 NIGHT_CPU=$(slice_value night cpu)
 NIGHT_MEMORY_GB=$(slice_value night memory_gb)
 NIGHT_FROM=$(slice_value night from)
 NIGHT_TO=$(slice_value night to)
+# The night block is all-or-none: a size without its window (or a
+# window without its size) used to print a plan whose timers applied
+# nothing, so any partial block now fails the install loudly (C4).
+NIGHT_PARTS=0
+[ -n "$NIGHT_CPU" ] && NIGHT_PARTS=$((NIGHT_PARTS + 1))
+[ -n "$NIGHT_MEMORY_GB" ] && NIGHT_PARTS=$((NIGHT_PARTS + 1))
+[ -n "$NIGHT_FROM" ] && NIGHT_PARTS=$((NIGHT_PARTS + 1))
+[ -n "$NIGHT_TO" ] && NIGHT_PARTS=$((NIGHT_PARTS + 1))
+if [ "$NIGHT_PARTS" -ne 0 ] && [ "$NIGHT_PARTS" -ne 4 ]; then
+  echo "install.sh: slice.night is incomplete in $CONFIG_PATH (cpu, memory_gb, from and to must be set together, or night must be null)." >&2
+  exit 1
+fi
+if [ "$NIGHT_PARTS" -eq 4 ]; then
+  require_positive_number "slice.night.cpu" "$NIGHT_CPU"
+  require_positive_number "slice.night.memory_gb" "$NIGHT_MEMORY_GB"
+  require_time_of_day "slice.night.from" "$NIGHT_FROM"
+  require_time_of_day "slice.night.to" "$NIGHT_TO"
+fi
 DAY_CPU_QUOTA=$(awk -v cpu="$DAY_CPU" 'BEGIN { printf "%g%%", cpu * 100 }')
 DAY_MEMORY_MAX="${DAY_MEMORY_GB}G"
 

@@ -77,6 +77,46 @@ describe('collectHealthReport', () => {
     expect(report.status).toBe('degraded');
   });
 
+  it('degrades only the throwing section when a pools, disk, agents or backup probe fails', async () => {
+    const explodes = (): Promise<never> => Promise.reject(new Error('probe exploded'));
+
+    const poolsReport = await collectHealthReport(healthyProbes({ pools: explodes }), NOW);
+    expect(poolsReport.pools).toEqual([]);
+    expect(poolsReport.status).toBe('ok');
+
+    const diskReport = await collectHealthReport(healthyProbes({ disk: explodes }), NOW);
+    expect(diskReport.disk).toEqual({ status: 'unknown' });
+    expect(diskReport.status).toBe('degraded');
+
+    const agentsReport = await collectHealthReport(healthyProbes({ agents: explodes }), NOW);
+    expect(agentsReport.agents).toEqual({ status: 'degraded', available: 0, configured: 0 });
+    // Agents stay out of the overall word even when their probe fails.
+    expect(agentsReport.status).toBe('ok');
+
+    const backupReport = await collectHealthReport(healthyProbes({ lastBackup: explodes }), NOW);
+    expect(backupReport.lastBackup).toEqual({ status: 'missing', lastBackupAt: null });
+    expect(backupReport.status).toBe('degraded');
+  });
+
+  it('bounds a never-resolving probe: its section degrades, the signal aborts, others stay ok', async () => {
+    let seenSignal: AbortSignal | undefined;
+    const report = await collectHealthReport(
+      healthyProbes({
+        database: (signal) => {
+          seenSignal = signal;
+          return new Promise<never>(() => undefined);
+        },
+      }),
+      NOW,
+      { probeTimeoutMs: 10 },
+    );
+    expect(report.database.status).toBe('down');
+    expect(report.status).toBe('degraded');
+    expect(report.disk.status).toBe('ok');
+    expect(report.lastBackup.status).toBe('ok');
+    expect(seenSignal?.aborted).toBe(true);
+  });
+
   it('marks disk low at or below the reserve and ok above it', async () => {
     const atReserve = await collectHealthReport(
       healthyProbes({
@@ -201,6 +241,37 @@ describe('GET /api/health', () => {
     expect(response.statusCode).toBe(200);
     const body = JSON.parse(response.body) as { result: { status: string } };
     expect(body.result.status).toBe('degraded');
+    await app.close();
+  });
+
+  it('builds the disk section from mediaRoot with the configured reserve by default', async () => {
+    const mediaRoot = await mkdtemp(join(tmpdir(), 'cutroom-health-media-'));
+    const app = createServerApp({ now: () => NOW, mediaRoot, diskReserveBytes: 12345 });
+    const response = await app.inject({ method: 'GET', url: '/api/health' });
+    expect(response.statusCode).toBe(200);
+    const body = JSON.parse(response.body) as {
+      result: { disk: { status: string; freeBytes?: number; reserveBytes?: number } };
+    };
+    expect(body.result.disk.status).toBe('ok');
+    expect(body.result.disk.reserveBytes).toBe(12345);
+    expect(body.result.disk.freeBytes).toBeGreaterThan(12345);
+    await app.close();
+  });
+
+  it('lets an explicit disk probe win over the mediaRoot default', async () => {
+    const mediaRoot = await mkdtemp(join(tmpdir(), 'cutroom-health-media-'));
+    const app = createServerApp({
+      now: () => NOW,
+      mediaRoot,
+      diskReserveBytes: 12345,
+      healthProvider: { disk: resolved({ freeBytes: 7, reserveBytes: 3 }) },
+    });
+    const response = await app.inject({ method: 'GET', url: '/api/health' });
+    expect(response.statusCode).toBe(200);
+    const body = JSON.parse(response.body) as {
+      result: { disk: { status: string; freeBytes?: number; reserveBytes?: number } };
+    };
+    expect(body.result.disk).toEqual({ status: 'ok', freeBytes: 7, reserveBytes: 3 });
     await app.close();
   });
 });

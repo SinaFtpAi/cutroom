@@ -1,5 +1,14 @@
 import { execFile } from 'node:child_process';
-import { access, mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import {
+  access,
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,6 +78,24 @@ async function writeFactoryConfig(
   return configPath;
 }
 
+/**
+ * Writes one fake `pg_dump` executable into a temp bin directory, so a
+ * real-mode backup run can prove where the connection went (and that a
+ * failed dump leaves no backup) without a live PostgreSQL.
+ */
+async function writeFakePgDump(directory: string, body: string): Promise<string> {
+  const binDir = join(directory, 'bin');
+  await mkdir(binDir, { recursive: true });
+  const pgDumpPath = join(binDir, 'pg_dump');
+  await writeFile(pgDumpPath, `#!/usr/bin/env bash\n${body}\n`);
+  await chmod(pgDumpPath, 0o755);
+  return binDir;
+}
+
+/** The `--file=` argument one fake pg_dump body extracts from its argv. */
+const FAKE_PG_DUMP_FILE_ARG =
+  'for arg in "$@"; do case "$arg" in --file=*) file=${arg#--file=};; esac; done';
+
 describe('deploy/install.sh dry runs', () => {
   it('prints every step, sizes the slice from factory.yaml, creates nothing, and migrates only on request', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'cutroom-install-'));
@@ -95,6 +122,11 @@ describe('deploy/install.sh dry runs', () => {
     // Release handling, unit installation and the day and night timers.
     expect(withoutMigrate.output).toMatch(/app\/current/);
     expect(withoutMigrate.output).toContain('cutroom.slice');
+    // The root-run installer must hand the layout directories to the
+    // cutroom user, or every User=cutroom service is denied writes.
+    expect(withoutMigrate.output).toContain('chown cutroom:cutroom');
+    expect(withoutMigrate.output).toMatch(/chown cutroom:cutroom .*media/);
+    expect(withoutMigrate.output).toMatch(/chown cutroom:cutroom .*backups/);
     expect(withoutMigrate.output).toContain('cutroom-serve.service');
     expect(withoutMigrate.output).toContain('cutroom-worker@.service');
     expect(withoutMigrate.output).toContain('cutroom-backup.timer');
@@ -139,6 +171,120 @@ describe('deploy/install.sh dry runs', () => {
     expect(run.output).toMatch(/no night size/i);
     expect(run.output).not.toContain('OnCalendar=*-*-* 23:00:00');
     expect(run.output).not.toContain('cutroom db migrate');
+  });
+
+  it('fails loudly on a non-numeric slice cpu instead of rendering CPUQuota=0%', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-install-'));
+    const configPath = join(directory, 'factory.yaml');
+    await writeFile(
+      configPath,
+      [
+        'version: 1',
+        'slice:',
+        '  day:',
+        '    cpu: abc',
+        '    memory_gb: 16',
+        '  night: null',
+        '',
+      ].join('\n'),
+    );
+    const run = await runScript([
+      join(DEPLOY_DIR, 'install.sh'),
+      '--dry-run',
+      '--config',
+      configPath,
+      '--prefix',
+      join(directory, 'srv-cutroom'),
+    ]);
+    expect(run.exitCode).toBe(1);
+    expect(run.output).toMatch(/slice\.day\.cpu/);
+    expect(run.output).not.toContain('CPUQuota=0%');
+  });
+
+  it('fails loudly on a partial night block, with or without its window', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-install-'));
+    const sizeWithoutWindow = join(directory, 'size-only.yaml');
+    await writeFile(
+      sizeWithoutWindow,
+      [
+        'version: 1',
+        'slice:',
+        '  day:',
+        '    cpu: 8',
+        '    memory_gb: 16',
+        '  night:',
+        '    cpu: 16',
+        '    memory_gb: 32',
+        '',
+      ].join('\n'),
+    );
+    const sizeRun = await runScript([
+      join(DEPLOY_DIR, 'install.sh'),
+      '--dry-run',
+      '--config',
+      sizeWithoutWindow,
+      '--prefix',
+      join(directory, 'srv-cutroom'),
+    ]);
+    expect(sizeRun.exitCode).toBe(1);
+    expect(sizeRun.output).toMatch(/slice\.night/);
+
+    const windowWithoutSize = join(directory, 'window-only.yaml');
+    await writeFile(
+      windowWithoutSize,
+      [
+        'version: 1',
+        'slice:',
+        '  day:',
+        '    cpu: 8',
+        '    memory_gb: 16',
+        '  night:',
+        '    from: "23:00"',
+        '    to: "07:00"',
+        '',
+      ].join('\n'),
+    );
+    const windowRun = await runScript([
+      join(DEPLOY_DIR, 'install.sh'),
+      '--dry-run',
+      '--config',
+      windowWithoutSize,
+      '--prefix',
+      join(directory, 'srv-cutroom'),
+    ]);
+    expect(windowRun.exitCode).toBe(1);
+    expect(windowRun.output).toMatch(/slice\.night/);
+  });
+
+  it('fails loudly on a malformed night time', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-install-'));
+    const configPath = join(directory, 'factory.yaml');
+    await writeFile(
+      configPath,
+      [
+        'version: 1',
+        'slice:',
+        '  day:',
+        '    cpu: 8',
+        '    memory_gb: 16',
+        '  night:',
+        '    cpu: 16',
+        '    memory_gb: 32',
+        '    from: "25:00"',
+        '    to: "07:00"',
+        '',
+      ].join('\n'),
+    );
+    const run = await runScript([
+      join(DEPLOY_DIR, 'install.sh'),
+      '--dry-run',
+      '--config',
+      configPath,
+      '--prefix',
+      join(directory, 'srv-cutroom'),
+    ]);
+    expect(run.exitCode).toBe(1);
+    expect(run.output).toMatch(/slice\.night\.from/);
   });
 
   it('rejects unknown flags with a usage error and answers --help', async () => {
@@ -207,6 +353,115 @@ describe('deploy/backup.sh', () => {
     expect(run.exitCode).toBe(0);
     const log = await readFile(join(directory, 'backups', 'media-backup.log'), 'utf8');
     expect(log).toContain('sha256/aa/bb-object-hash');
+  });
+
+  it('real pg_dump run passes the connection by environment, never prints it, and renames the dump into place', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const configPath = await writeFactoryConfig(directory, {
+      night: 'null',
+      backupMode: 'pg_dump',
+    });
+    await mkdir(join(directory, 'media'), { recursive: true });
+    const envCapturePath = join(directory, 'pgdump-env.txt');
+    const binDir = await writeFakePgDump(
+      directory,
+      [
+        FAKE_PG_DUMP_FILE_ARG,
+        'printf %s "$PGDATABASE" > "$FAKE_PG_DUMP_ENV_FILE"',
+        'printf fake-dump > "$file"',
+      ].join('\n'),
+    );
+    const run = await runScript([join(DEPLOY_DIR, 'backup.sh'), '--config', configPath], {
+      PATH: `${binDir}:${process.env.PATH ?? ''}`,
+      CUTROOM_DATABASE_URL: SECRET_SENTINEL,
+      FAKE_PG_DUMP_ENV_FILE: envCapturePath,
+    });
+    expect(run.exitCode).toBe(0);
+    // The sentinel reaches pg_dump only through its environment: never
+    // in backup.sh output (the journal), and the dump lands under the
+    // final dated name with no temp file left behind.
+    expect(run.output).not.toContain(SECRET_SENTINEL);
+    await expect(readFile(envCapturePath, 'utf8')).resolves.toBe(SECRET_SENTINEL);
+    const backupEntries = await readdir(join(directory, 'backups'));
+    const dumps = backupEntries.filter((entry) => /^db-\d{8}T\d{6}Z\.dump$/u.test(entry));
+    expect(dumps).toHaveLength(1);
+    await expect(readFile(join(directory, 'backups', dumps[0] ?? ''), 'utf8')).resolves.toBe(
+      'fake-dump',
+    );
+    expect(backupEntries.some((entry) => entry.endsWith('.tmp'))).toBe(false);
+  });
+
+  it('a failing pg_dump leaves no db-*.dump behind', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const configPath = await writeFactoryConfig(directory, {
+      night: 'null',
+      backupMode: 'pg_dump',
+    });
+    await mkdir(join(directory, 'media'), { recursive: true });
+    const binDir = await writeFakePgDump(
+      directory,
+      [FAKE_PG_DUMP_FILE_ARG, 'printf partial-dump > "$file"', 'exit 1'].join('\n'),
+    );
+    const run = await runScript([join(DEPLOY_DIR, 'backup.sh'), '--config', configPath], {
+      PATH: `${binDir}:${process.env.PATH ?? ''}`,
+      CUTROOM_DATABASE_URL: SECRET_SENTINEL,
+    });
+    expect(run.exitCode).toBe(1);
+    expect(run.output).not.toContain(SECRET_SENTINEL);
+    const backupEntries = await readdir(join(directory, 'backups'));
+    expect(backupEntries.filter((entry) => /^db-\d{8}T\d{6}Z\.dump$/u.test(entry))).toEqual([]);
+    expect(backupEntries.some((entry) => entry.endsWith('.tmp'))).toBe(false);
+  });
+
+  it('fails loudly on flow-style backup config instead of running pg_dump to defaults', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const configPath = join(directory, 'factory.yaml');
+    await writeFile(
+      configPath,
+      [
+        'version: 1',
+        'database:',
+        '  url_env: CUTROOM_DATABASE_URL',
+        'backup: {mode: external, dir: /srv/cutroom/backups, retention_days: 7}',
+        `media_root: ${join(directory, 'media')}`,
+        '',
+      ].join('\n'),
+    );
+    const run = await runScript([
+      join(DEPLOY_DIR, 'backup.sh'),
+      '--dry-run',
+      '--config',
+      configPath,
+    ]);
+    expect(run.exitCode).toBe(1);
+    expect(run.output).toMatch(/backup:/);
+    expect(run.output).not.toContain('pg_dump --format=custom');
+  });
+
+  it('fails loudly when a backup key is typoed so mode does not parse', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const configPath = join(directory, 'factory.yaml');
+    await writeFile(
+      configPath,
+      [
+        'version: 1',
+        'database:',
+        '  url_env: CUTROOM_DATABASE_URL',
+        'backup:',
+        '  mod: external',
+        `  dir: ${join(directory, 'backups')}`,
+        `media_root: ${join(directory, 'media')}`,
+        '',
+      ].join('\n'),
+    );
+    const run = await runScript([
+      join(DEPLOY_DIR, 'backup.sh'),
+      '--dry-run',
+      '--config',
+      configPath,
+    ]);
+    expect(run.exitCode).toBe(1);
+    expect(run.output).toMatch(/backup\.mode/);
   });
 });
 

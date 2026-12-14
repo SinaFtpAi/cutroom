@@ -217,7 +217,12 @@ export {
   directChangeTarget,
   nextStationState,
 } from './contracts/index.js';
-export { HEALTH_BACKUP_STALE_MS, backupDirectoryProbe, collectHealthReport } from './health.js';
+export {
+  HEALTH_BACKUP_STALE_MS,
+  HEALTH_PROBE_TIMEOUT_MS,
+  backupDirectoryProbe,
+  collectHealthReport,
+} from './health.js';
 export type {
   HealthAgentsProbe,
   HealthAgentsReport,
@@ -233,6 +238,7 @@ export type {
   HealthPoolReport,
   HealthProbes,
   HealthReport,
+  HealthReportOptions,
 } from './health.js';
 export { notifyAgentPauses, pauseReasonText, planAgentPauses } from './agents/pause.js';
 export type {

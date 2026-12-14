@@ -20,6 +20,19 @@ import type { JobPoolKind } from './agents/pause.js';
 /** How long a nightly backup may age before health calls it stale: the nightly run plus a day of grace for a missed window. */
 export const HEALTH_BACKUP_STALE_MS = 36 * 60 * 60 * 1000;
 
+/**
+ * How long one health probe may run before its section degrades: a
+ * hanging probe (a TCP connect to a dead database host) must never hang
+ * `GET /api/health` itself, which exists to answer in exactly that case.
+ */
+export const HEALTH_PROBE_TIMEOUT_MS = 2000;
+
+/** Options for {@link collectHealthReport}. */
+export interface HealthReportOptions {
+  /** Per-probe time bound in ms; defaults to {@link HEALTH_PROBE_TIMEOUT_MS}. */
+  probeTimeoutMs?: number;
+}
+
 /** The database section word: reachable, unreachable, or unwired. */
 export type HealthDatabaseStatus = 'ok' | 'down' | 'not-configured';
 
@@ -128,37 +141,83 @@ export interface HealthAgentsProbe {
  * of pretending the section is healthy.
  */
 export interface HealthProbes {
-  /** Database reachability probe; the production server wiring supplies it. */
-  database?: () => Promise<HealthDatabaseProbe>;
+  /**
+   * Database reachability probe; the production server wiring supplies
+   * it. The signal aborts when the probe time bound expires, so a probe
+   * doing cancellable work can stop instead of running on.
+   */
+  database?: (signal: AbortSignal) => Promise<HealthDatabaseProbe>;
   /** Pool slot probe; slots come from `factory.yaml` pools through the scheduler. */
-  pools?: () => Promise<readonly HealthPoolReport[]>;
+  pools?: (signal: AbortSignal) => Promise<readonly HealthPoolReport[]>;
   /** Disk probe; production reads the media filesystem with the reserve applied. */
-  disk?: () => Promise<HealthDiskProbe>;
+  disk?: (signal: AbortSignal) => Promise<HealthDiskProbe>;
   /** Agent availability probe; counts adapters, never account secrets. */
-  agents?: () => Promise<HealthAgentsProbe>;
+  agents?: (signal: AbortSignal) => Promise<HealthAgentsProbe>;
   /** Newest backup time probe; production reads the backup directory. */
-  lastBackup?: () => Promise<string | null>;
+  lastBackup?: (signal: AbortSignal) => Promise<string | null>;
 }
 
 /**
- * Collects one health report from its probes. A probe that throws is
- * reported in its own section (database `down`, disk `unknown`, agents
- * `degraded`, backup `missing`, pools empty) and never escapes: the
- * health route must answer while the database is down.
+ * Runs one probe under the probe time bound: the probe receives an
+ * `AbortSignal` that fires when the bound expires, and a probe still
+ * pending then loses the race exactly like a probe that threw, so only
+ * its own section degrades. A probe settling late is harmless: the
+ * race already settled, and its rejection stays handled by the race.
+ *
+ * @param probe - The probe to run.
+ * @param timeoutMs - The time bound in milliseconds.
+ * @returns The probe answer.
+ * @throws Whatever the probe throws, or an error when the bound expires.
+ */
+async function callProbe<T>(
+  probe: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      probe(controller.signal),
+      new Promise<never>((_resolvePromise, rejectPromise) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          rejectPromise(new Error('health probe timed out'));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/**
+ * Collects one health report from its probes. A probe that throws (or
+ * runs past its time bound) is reported in its own section (database
+ * `down`, disk `unknown`, agents `degraded`, backup `missing`, pools
+ * empty) and never escapes: the health route must answer while the
+ * database is down. Probes run in parallel, each under its own bound,
+ * so one slow section cannot delay the others.
  *
  * @param probes - The wired probes; unwired sections read honestly.
  * @param now - Clock for backup staleness; injectable in tests.
+ * @param options - Probe time bound override (tests).
  * @returns The report the health route returns verbatim.
  */
 export async function collectHealthReport(
   probes: HealthProbes,
   now: Date = new Date(),
+  options: HealthReportOptions = {},
 ): Promise<HealthReport> {
-  const database = await readDatabaseSection(probes.database);
-  const pools = await readPoolSection(probes.pools);
-  const disk = await readDiskSection(probes.disk);
-  const agents = await readAgentsSection(probes.agents);
-  const lastBackup = await readBackupSection(probes.lastBackup, now);
+  const timeoutMs = options.probeTimeoutMs ?? HEALTH_PROBE_TIMEOUT_MS;
+  const [database, pools, disk, agents, lastBackup] = await Promise.all([
+    readDatabaseSection(probes.database, timeoutMs),
+    readPoolSection(probes.pools, timeoutMs),
+    readDiskSection(probes.disk, timeoutMs),
+    readAgentsSection(probes.agents, timeoutMs),
+    readBackupSection(probes.lastBackup, now, timeoutMs),
+  ]);
 
   // Agents are deliberately absent here: with every ladder exhausted the
   // factory still drafts and renders, so the server is not degraded.
@@ -204,12 +263,15 @@ export function backupDirectoryProbe(directory: string): () => Promise<string | 
 }
 
 /** Reads the database section; a failed probe is a down database, an absent one unwired. */
-async function readDatabaseSection(probe: HealthProbes['database']): Promise<HealthDatabaseReport> {
+async function readDatabaseSection(
+  probe: HealthProbes['database'],
+  timeoutMs: number,
+): Promise<HealthDatabaseReport> {
   if (probe === undefined) {
     return { status: 'not-configured' };
   }
   try {
-    const answer = await probe();
+    const answer = await callProbe(probe, timeoutMs);
     return answer.poolSize === undefined
       ? { status: answer.status }
       : { status: answer.status, poolSize: answer.poolSize };
@@ -219,12 +281,15 @@ async function readDatabaseSection(probe: HealthProbes['database']): Promise<Hea
 }
 
 /** Reads the pool section, dropping impossible slot counts and sorting by pool name for a stable answer. */
-async function readPoolSection(probe: HealthProbes['pools']): Promise<HealthPoolReport[]> {
+async function readPoolSection(
+  probe: HealthProbes['pools'],
+  timeoutMs: number,
+): Promise<HealthPoolReport[]> {
   if (probe === undefined) {
     return [];
   }
   try {
-    const pools = await probe();
+    const pools = await callProbe(probe, timeoutMs);
     return pools
       .filter((poolReport) => Number.isInteger(poolReport.slots) && poolReport.slots > 0)
       .map((poolReport) => ({ pool: poolReport.pool, slots: poolReport.slots }))
@@ -235,12 +300,15 @@ async function readPoolSection(probe: HealthProbes['pools']): Promise<HealthPool
 }
 
 /** Reads the disk section; at the reserve line there is no headroom left to write into, so the word is low. */
-async function readDiskSection(probe: HealthProbes['disk']): Promise<HealthDiskReport> {
+async function readDiskSection(
+  probe: HealthProbes['disk'],
+  timeoutMs: number,
+): Promise<HealthDiskReport> {
   if (probe === undefined) {
     return { status: 'unknown' };
   }
   try {
-    const answer = await probe();
+    const answer = await callProbe(probe, timeoutMs);
     return {
       status: answer.freeBytes > answer.reserveBytes ? 'ok' : 'low',
       freeBytes: answer.freeBytes,
@@ -252,12 +320,15 @@ async function readDiskSection(probe: HealthProbes['disk']): Promise<HealthDiskR
 }
 
 /** Reads the agents section; a failed probe degrades the section with zero counts rather than hiding it. */
-async function readAgentsSection(probe: HealthProbes['agents']): Promise<HealthAgentsReport> {
+async function readAgentsSection(
+  probe: HealthProbes['agents'],
+  timeoutMs: number,
+): Promise<HealthAgentsReport> {
   if (probe === undefined) {
     return { status: 'not-configured', available: 0, configured: 0 };
   }
   try {
-    const answer = await probe();
+    const answer = await callProbe(probe, timeoutMs);
     if (answer.configured <= 0) {
       return { status: 'not-configured', available: 0, configured: 0 };
     }
@@ -275,13 +346,14 @@ async function readAgentsSection(probe: HealthProbes['agents']): Promise<HealthA
 async function readBackupSection(
   probe: HealthProbes['lastBackup'],
   now: Date,
+  timeoutMs: number,
 ): Promise<HealthBackupReport> {
   if (probe === undefined) {
     return { status: 'missing', lastBackupAt: null };
   }
   let lastBackupAt: string | null;
   try {
-    lastBackupAt = await probe();
+    lastBackupAt = await callProbe(probe, timeoutMs);
   } catch {
     return { status: 'missing', lastBackupAt: null };
   }
