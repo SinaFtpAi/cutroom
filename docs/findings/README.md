@@ -146,6 +146,7 @@ prefixes:
 - [`CR-I9001`](CR-I9001.md): Optional tool is not available (info)
 - [`CR-I9002`](CR-I9002.md): Doctor repair is not run yet (info)
 - [`CR-W2103`](CR-W2103.md): Transcribe fell back to the CPU after a CUDA request (warning)
+- [`CR-W3302`](CR-W3302.md): Unclaimed burst at a tighten cut inside a word span (warning)
 - [`CR-W3401`](CR-W3401.md): Skin luma outside the preset range (warning)
 - [`CR-W3402`](CR-W3402.md): Region luma changed by more than the check maximum (warning)
 - [`CR-W3701`](CR-W3701.md): A script line has no candidate take (warning)

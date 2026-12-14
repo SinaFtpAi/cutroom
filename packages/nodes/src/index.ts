@@ -320,6 +320,38 @@ export {
 export type { VoiceEnhanceBridgeRunner, VoiceEnhanceParams } from './voice-enhance.js';
 export { hashFileSha256, secondsText } from './internal/media-helpers.js';
 export {
+  TIGHTEN_MEMORY_MB,
+  TightenParamsSchema,
+  buildTightenPieceArgs,
+  buildTightenSilenceArgs,
+  createTightenNode,
+  findUnclaimedBursts,
+  planTightenedReel,
+  tightenNode,
+  UNCLAIMED_BURST_CODE,
+} from './tighten.js';
+export type {
+  FindUnclaimedBurstsOptions,
+  TightenCutBoundary,
+  TightenGapRange,
+  TightenParams,
+  TightenPlan,
+  TightenPlanInput,
+  TightenSegmentBlueprint,
+  TightenSegmentInput,
+  TightenSpeechSpan,
+  TightenWordInput,
+  TightenedAction,
+  TightenedBurst,
+  TightenedGap,
+  TightenedPiece,
+  TightenedSegmentRow,
+  TightenedShotRow,
+  TightenedWord,
+  BuildTightenPieceArgsOptions,
+  BuildTightenSilenceArgsOptions,
+} from './tighten.js';
+export {
   GRADE_MEMORY_MB,
   GradeParamsSchema,
   SkinRegionSchema,
