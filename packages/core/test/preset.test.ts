@@ -552,3 +552,44 @@ describe('nodes preset key (task P8.01)', () => {
     ).toThrow();
   });
 });
+
+describe('render preset key (task P8.08)', () => {
+  it('deep-merges render.draft and render.final like every other preset key', () => {
+    const base = completePresetData();
+    base.render = { draft: { height: 720, encode: 'veryfast' }, final: { encode: 'slow' } };
+    const resolved = resolvePreset([
+      { name: 'base/reel', data: base },
+      { name: 'sina/reel', data: { render: { draft: { height: 540 } } } },
+    ]);
+
+    // The creator layer changes only the draft height; the base encode
+    // presets survive the merge.
+    expect(resolved.value.render?.draft).toEqual({ height: 540, encode: 'veryfast' });
+    expect(resolved.value.render?.final).toEqual({ encode: 'slow' });
+    expect(resolved.origin['render.draft.height']).toBe('sina/reel');
+    expect(resolved.origin['render.draft.encode']).toBe('base/reel');
+    expect(resolved.origin['render.final.encode']).toBe('base/reel');
+  });
+
+  it('accepts a preset layer without a render key, as older presets carry none', () => {
+    const resolved = resolvePreset([baseLayer()]);
+    expect(resolved.value.render).toBeUndefined();
+    expect(CompletePresetSchema.safeParse(resolved.value).success).toBe(true);
+  });
+
+  it('validates the render key at the schema boundary and rejects bad values', () => {
+    const parsed = PresetSchema.parse({
+      version: 1,
+      render: { draft: { height: 720, encode: 'veryfast' }, final: { encode: 'slow' } },
+    });
+    expect(parsed.render?.draft?.height).toBe(720);
+    expect(parsed.render?.final?.encode).toBe('slow');
+    // A non-positive draft height and an unknown x264 preset are refused.
+    expect(() => PresetSchema.parse({ version: 1, render: { draft: { height: 0 } } })).toThrow();
+    expect(() =>
+      PresetSchema.parse({ version: 1, render: { final: { encode: 'ludicrous-speed' } } }),
+    ).toThrow();
+    // Unknown keys inside a profile stay refused: the section is strict.
+    expect(() => PresetSchema.parse({ version: 1, render: { draft: { width: 720 } } })).toThrow();
+  });
+});

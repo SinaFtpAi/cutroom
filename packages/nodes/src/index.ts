@@ -434,6 +434,43 @@ export type {
 
 // >>> P8 begin: CPU engines.
 //   Engine selection per node (nodes.<kind>.engine and .device) and the chunked render helpers.
+export { BASE_MEMORY_MB, BaseParamsSchema, baseNode, createBaseNode } from './base.js';
+export type { BaseParams } from './base.js';
+export {
+  ENCODE_MEMORY_MB,
+  EncodeParamsSchema,
+  PROFILE_DRAFT_HEIGHT_PX,
+  X264_PRESET_NAMES,
+  assertProfileEncodeOutput,
+  buildProfileEncodeArgs,
+  createEncodeNode,
+  encodeNode,
+  executeProfileEncode,
+  resolveProfileTargetSize,
+} from './encode.js';
+export type {
+  AssertProfileEncodeOutputOptions,
+  BuildProfileEncodeArgsOptions,
+  EncodeParams,
+  ProfileEncodeRequest,
+  RenderProfileName,
+  ResolveProfileTargetSizeOptions,
+  X264PresetName,
+} from './encode.js';
+export {
+  RENDER_LAYER_MEMORY_MB,
+  RENDER_LAYER_NAMES,
+  RenderLayerParamsSchema,
+  assertRenderLayerOutput,
+  buildRenderLayerArgs,
+  createRenderLayerNode,
+  renderLayerNode,
+} from './render-layer.js';
+export type {
+  AssertRenderLayerOutputOptions,
+  BuildRenderLayerArgsOptions,
+  RenderLayerParams,
+} from './render-layer.js';
 // <<< P8 end.
 
 // >>> P9 begin: server.

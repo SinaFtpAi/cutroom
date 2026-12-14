@@ -15,6 +15,7 @@ import {
   PresetFormatSchema,
   PresetLanguageSchema,
   PresetSchema,
+  RenderPresetSchema,
   ReviewPresetSchema,
   SoundPresetSchema,
   TranscribePresetSchema,
@@ -90,6 +91,9 @@ export const CompletePresetSchema = z
     // optional; without it here a preset's look block failed this
     // strict check instead of reaching the compiler (audit #2 M2).
     look: LookPresetSchema.optional(),
+    // Additive P8.08 key, same rule: older presets carry no `render`
+    // choices and the draft/final profile defaults apply.
+    render: RenderPresetSchema.optional(),
   })
   .describe('A complete resolved preset: every section present and complete.');
 
