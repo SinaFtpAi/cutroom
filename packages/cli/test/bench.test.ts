@@ -858,6 +858,149 @@ describe('resolveBenchFixtures', () => {
     }
   });
 
+  it('resolves manifest file names through fixtures.manifest.yaml without private paths', async () => {
+    // Task P14.08 part c: the shipped bench/fixtures.yaml names its
+    // manifest media by file name only, because the full paths under
+    // the fixtures root are the maintainer's private layout. The
+    // resolver must find them through the manifest entry instead.
+    const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-manifest-'));
+    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-manifest-root-'));
+    const cacheDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-manifest-cache-'));
+    try {
+      const mediaPath = join(fixturesRoot, 'creators/demo/reels/example/footage/source.mov');
+      const transcriptPath = join(
+        fixturesRoot,
+        'creators/demo/reels/example/transcripts/reference.json',
+      );
+      mkdirSync(join(fixturesRoot, 'creators/demo/reels/example/footage'), { recursive: true });
+      mkdirSync(join(fixturesRoot, 'creators/demo/reels/example/transcripts'), {
+        recursive: true,
+      });
+      writeFileSync(mediaPath, 'media bytes');
+      writeFileSync(
+        transcriptPath,
+        JSON.stringify({
+          source: 'source.mov',
+          engine: 'taraneh',
+          model: 'large-v3',
+          duration: 120,
+          segments: [
+            {
+              start: 61,
+              end: 63,
+              text: 'inside window',
+              words: [{ text: 'inside', start: 61, end: 62 }],
+            },
+          ],
+          words: [{ text: 'inside', start: 61, end: 62 }],
+        }),
+      );
+      writeFileSync(
+        join(repoRoot, 'fixtures.manifest.yaml'),
+        [
+          'version: 1',
+          `fixtures_root_default: "${fixturesRoot}"`,
+          'fixtures:',
+          '  RW-9:',
+          '    path: "creators/demo/reels/example"',
+          '    present: true',
+          '    footage:',
+          '      - path: "creators/demo/reels/example/footage/source.mov"',
+          '        sha256: "abc"',
+          '        bytes: 3',
+          '    transcripts:',
+          '      - path: "creators/demo/reels/example/transcripts/reference.json"',
+          '        sha256: "def"',
+          '        bytes: 3',
+          '',
+        ].join('\n'),
+      );
+      const seededSlicePath = await benchMediaCachePath(
+        cacheDir,
+        'talking-head-10s',
+        mediaPath,
+        60,
+        10,
+      );
+      writeFileSync(seededSlicePath, 'sliced bytes');
+      const fixturesFile: BenchFixturesFile = {
+        version: 1,
+        fixtures: [
+          {
+            id: 'talking-head-10s',
+            kind: 'manifest',
+            description: 'Ten seconds of talking head with speech.',
+            duration_s: 10,
+            manifest_fixture: 'RW-9',
+            manifest_file: 'source.mov',
+            manifest_transcript_file: 'reference.json',
+            start_s: 60,
+          },
+        ],
+      };
+      const fixtures = await resolveBenchFixtures(repoRoot, fixturesFile, {
+        env: {},
+        cacheDir,
+        signal: new AbortController().signal,
+      });
+      expect(fixtures[0]?.unavailableReason).toBeUndefined();
+      expect(fixtures[0]?.path).toBe(seededSlicePath);
+      expect(fixtures[0]?.referenceTranscriptPath).toBeDefined();
+    } finally {
+      rmSync(repoRoot, { recursive: true, force: true });
+      rmSync(fixturesRoot, { recursive: true, force: true });
+      rmSync(cacheDir, { recursive: true, force: true });
+    }
+  });
+
+  it('records why a manifest file name matches no manifest entry', async () => {
+    const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-manifest-miss-'));
+    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-manifest-miss-root-'));
+    const cacheDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-manifest-miss-cache-'));
+    try {
+      writeFileSync(
+        join(repoRoot, 'fixtures.manifest.yaml'),
+        [
+          'version: 1',
+          `fixtures_root_default: "${fixturesRoot}"`,
+          'fixtures:',
+          '  RW-9:',
+          '    present: true',
+          '    footage:',
+          '      - path: "creators/demo/reels/example/footage/other.mov"',
+          '        sha256: "abc"',
+          '        bytes: 3',
+          '',
+        ].join('\n'),
+      );
+      const fixturesFile: BenchFixturesFile = {
+        version: 1,
+        fixtures: [
+          {
+            id: 'talking-head-10s',
+            kind: 'manifest',
+            description: 'Names a file the manifest does not hold.',
+            duration_s: 10,
+            manifest_fixture: 'RW-9',
+            manifest_file: 'source.mov',
+          },
+        ],
+      };
+      const fixtures = await resolveBenchFixtures(repoRoot, fixturesFile, {
+        env: {},
+        cacheDir,
+        signal: new AbortController().signal,
+      });
+      expect(fixtures[0]?.path).toBeUndefined();
+      expect(fixtures[0]?.unavailableReason).toContain('RW-9');
+      expect(fixtures[0]?.unavailableReason).toContain('source.mov');
+    } finally {
+      rmSync(repoRoot, { recursive: true, force: true });
+      rmSync(fixturesRoot, { recursive: true, force: true });
+      rmSync(cacheDir, { recursive: true, force: true });
+    }
+  });
+
   it('slices an uncached fixture and builds the synthetic media with their tools', async () => {
     const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-spawn-'));
     const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-spawn-root-'));

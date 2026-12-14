@@ -193,6 +193,68 @@ describe('cutroom lint: valid workspaces', () => {
     }
   });
 
+  it('reads the install fonts from CUTROOM_FONTS_DIR when the override is set', async () => {
+    // Part c of task P14.08: fonts are configuration. The fake install
+    // root holds an empty assets/fonts folder, so lint would refuse
+    // the libass story; pointing CUTROOM_FONTS_DIR at the real
+    // checkout fonts must let the same lint pass.
+    const fixtureDir = makeTempDir();
+    const fakeRoot = makeTempDir();
+    try {
+      symlinkSync(join(repoRoot, 'presets'), join(fakeRoot, 'presets'));
+      mkdirSync(join(fakeRoot, 'assets', 'fonts'), { recursive: true });
+      writeWorkspaceFixture(fixtureDir, {
+        presetYaml: [
+          'version: 1',
+          'extends: base/story',
+          'creator:',
+          '  id: demo',
+          'captions:',
+          '  engine: libass',
+          '  style: band',
+          '  font: Vazirmatn',
+          '  weight: 800',
+          '  words: [3, 5]',
+          '  position:',
+          '    marginV: 165',
+          '',
+        ].join('\n'),
+        editYaml: [
+          'version: 1',
+          'kind: story',
+          'preset: demo/reel',
+          'title: Libass story lint with configured fonts',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: script.yaml',
+          'takes:',
+          '  from: auto',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 3.6',
+          'export:',
+          '  - story',
+          '',
+        ].join('\n'),
+      });
+      const captured = captureCli({
+        cwd: fixtureDir,
+        repoRoot: fakeRoot,
+        env: { CUTROOM_FONTS_DIR: join(repoRoot, 'assets', 'fonts') },
+      });
+      const exitCode = await runCli(['lint', fixtureDir, '--json'], captured.io);
+      const envelope = parseEnvelopeJson(captured.stdoutText());
+      expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
+      expect(envelope.findings.map((item) => item.code)).not.toContain('CR-E4601');
+    } finally {
+      removeTempDir(fixtureDir);
+      removeTempDir(fakeRoot);
+    }
+  });
+
   it('lints the current directory when no path is given', async () => {
     const { exitCode, envelope } = await lintJson([], join(repoRoot, 'examples/reel-min'));
     expect(exitCode).toBe(0);

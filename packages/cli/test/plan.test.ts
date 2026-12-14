@@ -74,7 +74,7 @@ describe('cutroom plan', () => {
     expect(envelope.command).toBe('plan');
     expect(envelope.ok).toBe(true);
     expect(envelope.findings).toEqual([]);
-    expect(result.preset).toBe('sina/reel');
+    expect(result.preset).toBe('demo/reel');
     expect(typeof result.edit).toBe('string');
 
     const nodes = planNodes(result);
