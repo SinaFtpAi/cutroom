@@ -67,12 +67,29 @@ export {
 } from './export-qa.js';
 export type { ExportQaBridgeRunner, ExportQaParams } from './export-qa.js';
 export {
+  HEAD_TRACK_MAX_JUMP_PX,
   HEAD_TRACK_MEMORY_MB,
+  HeadTrackDocumentSchema,
   HeadTrackParamsSchema,
+  MatteHeadDocumentSchema,
+  MatteHeadRowSchema,
+  assertHeadFrameCount,
   createHeadTrackNode,
+  headTrackDocumentFromMatteHead,
   headTrackNode,
+  limitHeadJumps,
 } from './head-track.js';
-export type { HeadTrackBridgeRunner, HeadTrackParams, HeadTrackRunOptions } from './head-track.js';
+export type {
+  HeadTrackBridgeRunner,
+  HeadTrackDocument,
+  HeadTrackDocumentOptions,
+  HeadTrackParams,
+  HeadTrackProbe,
+  HeadTrackRunOptions,
+  LimitHeadJumpsOptions,
+  MatteHeadDocument,
+  MatteHeadRow,
+} from './head-track.js';
 export {
   CUT_REEL_MEMORY_MB,
   CutReelParamsSchema,
@@ -383,6 +400,20 @@ export type { GradeBridgeRunner, GradeParams, SkinRegion } from './grade.js';
 // >>> P4 begin: takes, cut, grade, camera, base, matte, reframe.
 //   Node kinds: match-takes and picks follow-ups, tighten, camera, base, matte, head-track, reframe
 //   (grade is above).
+export {
+  MATTE_MEMORY_MB,
+  MatteParamsSchema,
+  assertMatteFrameCount,
+  buildMatteFinishArgs,
+  createMatteNode,
+  matteNode,
+} from './matte.js';
+export type {
+  AssertMatteFrameCountOptions,
+  BuildMatteFinishArgsOptions,
+  MatteBridgeRunner,
+  MatteParams,
+} from './matte.js';
 // <<< P4 end.
 
 // >>> P5 begin: graphics.

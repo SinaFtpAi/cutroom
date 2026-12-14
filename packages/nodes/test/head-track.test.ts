@@ -1,20 +1,41 @@
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
 import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
 import { CutroomError } from '@cutroom/core';
+import type { MediaProbe } from '@cutroom/media';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { HeadTrackParams } from '../src/head-track.js';
+import type {
+  HeadTrackParams,
+  HeadTrackProbe,
+  MatteHeadDocument,
+  MatteHeadRow,
+} from '../src/head-track.js';
 import {
+  HEAD_TRACK_MAX_JUMP_PX,
   HEAD_TRACK_MEMORY_MB,
   HeadTrackParamsSchema,
+  MatteHeadDocumentSchema,
+  assertHeadFrameCount,
   createHeadTrackNode,
+  headTrackDocumentFromMatteHead,
   headTrackNode,
+  limitHeadJumps,
 } from '../src/head-track.js';
+
+/**
+ * Tests for the `head-track` node kind (tasks P4.08 and P8.09): both
+ * engines' bridge mapping, the producer row layout
+ * `[top_y, center_x, shoulder_w]`, the 40 px jump limit, the
+ * pixel-to-share conversion that punch and camera read, and the
+ * CR-E3501 frame-parity guard.
+ */
 
 /**
  * Fake locks that resolve immediately, for node contexts in tests.
@@ -36,7 +57,30 @@ afterEach(() => {
 });
 
 /**
- * Builds one video asset backed by a real file in the temp folder.
+ * Minimal measured document for conversion tests.
+ *
+ * @param frames - Rows to wrap.
+ * @param width - Picture width in pixels.
+ * @param height - Picture height in pixels.
+ * @returns The measured head document.
+ */
+function documentWith(frames: MatteHeadRow[], width = 1440, height = 2560): MatteHeadDocument {
+  return { fps: 30, width, height, frames };
+}
+
+/**
+ * A probe stub reporting a fixed frame count, for tests that wire
+ * placeholder bytes instead of a real clip.
+ *
+ * @param frames - Frame count the probe reports.
+ * @returns The probe seam the node factory takes.
+ */
+function probeReporting(frames: number): HeadTrackProbe {
+  return () => Promise.resolve({ durationFrames: frames, findings: [] } as unknown as MediaProbe);
+}
+
+/**
+ * Builds one video asset backed by placeholder bytes in the temp folder.
  *
  * @returns The fake input asset.
  */
@@ -54,11 +98,52 @@ function fakeVideoAsset(): Asset {
 }
 
 /**
- * Builds a node context with captured logs and findings.
+ * Builds one input asset backed by a real three-frame 96x64 clip, so the
+ * node's own probe reads a real frame count.
+ *
+ * @returns The input asset.
+ */
+function realClipAsset(): Asset {
+  const clipPath = join(tempDirectory, 'alpha.mp4');
+  const made = spawnSync(
+    'ffmpeg',
+    [
+      '-y',
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=white:size=96x64:rate=30',
+      '-frames:v',
+      '3',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      clipPath,
+    ],
+    { encoding: 'utf8', timeout: 60_000 },
+  );
+  if (made.status !== 0) {
+    throw new Error(`ffmpeg could not make the clip fixture: ${made.stderr}`);
+  }
+  return {
+    key: 'alpha-key',
+    type: 'video',
+    path: clipPath,
+    sha256: 'b'.repeat(64),
+    bytes: 1,
+    producedBy: { node: 'matte', kind: 'matte', kindVersion: '1', inputs: [] },
+  };
+}
+
+/**
+ * Builds a node context with captured findings.
  *
  * @param params - Validated head-track params.
  * @param inputs - Input assets keyed by port name.
- * @returns The context plus the arrays its log and finding sinks fill.
+ * @returns The context plus the array its finding sink fills.
  */
 function fakeContext(
   params: HeadTrackParams,
@@ -131,11 +216,13 @@ async function captureCutroomError(promise: Promise<unknown>): Promise<CutroomEr
 }
 
 describe('HeadTrackParamsSchema', () => {
-  it('defaults to MediaPipe every second frame with a five-frame window', () => {
+  it('defaults to MediaPipe every second frame with a five-frame window and a 40 px jump limit', () => {
     expect(HeadTrackParamsSchema.parse({})).toEqual({
       engine: 'mediapipe-face',
       sampleEvery: 2,
       smoothingWindow: 5,
+      maxJumpPx: HEAD_TRACK_MAX_JUMP_PX,
+      cutFrames: [],
     });
   });
 
@@ -146,6 +233,96 @@ describe('HeadTrackParamsSchema', () => {
   it('rejects an even smoothing window and unknown params', () => {
     expect(() => HeadTrackParamsSchema.parse({ smoothingWindow: 4 })).toThrow();
     expect(() => HeadTrackParamsSchema.parse({ engine: 'rvm' })).toThrow();
+    expect(() => HeadTrackParamsSchema.parse({ anchor: 'head' })).toThrow();
+  });
+});
+
+describe('limitHeadJumps', () => {
+  it('clamps a 100 px top and centre jump between neighbouring frames to 40 px', () => {
+    const rows: MatteHeadRow[] = [
+      [200, 400, 600],
+      [300, 500, 600],
+    ];
+    const limited = limitHeadJumps(rows, { maxJumpPx: 40, cutFrames: [] });
+    expect(limited[1]).toEqual([240, 440, 600]);
+    expect(rows[1]).toEqual([300, 500, 600]);
+  });
+
+  it('keeps a jump on a declared cut and starts fresh after a person-free row', () => {
+    const rows: MatteHeadRow[] = [
+      [200, 400, 600],
+      [300, 500, 600],
+      [null, null, null],
+      [600, 900, 600],
+    ];
+    const cut = limitHeadJumps(rows, { maxJumpPx: 40, cutFrames: [1] });
+    expect(cut[1]).toEqual([300, 500, 600]);
+    const reset = limitHeadJumps(rows, { maxJumpPx: 40, cutFrames: [] });
+    expect(reset[3]).toEqual([600, 900, 600]);
+  });
+});
+
+describe('headTrackDocumentFromMatteHead', () => {
+  it('converts pixels to frame shares and omits person-free rows', () => {
+    const document = headTrackDocumentFromMatteHead({
+      document: documentWith([
+        [256, 720, 600],
+        [null, null, null],
+        [1280, 360, 600],
+      ]),
+      maxJumpPx: 40,
+      cutFrames: [],
+    });
+    expect(document.version).toBe(1);
+    expect(document.frames).toEqual([
+      { frame: 0, x_share: 0.5, y_share: 0.1 },
+      { frame: 2, x_share: 0.25, y_share: 0.5 },
+    ]);
+  });
+
+  it('reads the producer layout [top_y, center_x, shoulder_w] from a real head.json', () => {
+    // Verbatim first rows of the matte tool's head.json for reel 15
+    // (creators/sina/reels/15-twenty-times-faster/tmp/matte/head.json):
+    // row 0 says the top of the head is y 494 and its centre is x 611,
+    // so the shares must divide 494 by the height and 611 by the width.
+    const measured = MatteHeadDocumentSchema.parse(
+      JSON.parse(
+        readFileSync(fileURLToPath(new URL('./fixtures/head.json', import.meta.url)), 'utf8'),
+      ) as unknown,
+    );
+    const track = headTrackDocumentFromMatteHead({
+      document: measured,
+      maxJumpPx: HEAD_TRACK_MAX_JUMP_PX,
+      cutFrames: [],
+    });
+    expect(track.frames).toEqual([
+      { frame: 0, x_share: 611 / 1080, y_share: 494 / 1920 },
+      { frame: 1, x_share: 611.6 / 1080, y_share: 494 / 1920 },
+      { frame: 2, x_share: 611.1 / 1080, y_share: 493 / 1920 },
+    ]);
+  });
+});
+
+describe('assertHeadFrameCount', () => {
+  it('accepts a head track with one row per input frame', () => {
+    expect(() => {
+      assertHeadFrameCount({ inputPath: 'alpha.mp4', inputFrames: 3, headFrames: 3 });
+    }).not.toThrow();
+  });
+
+  it('throws CR-E3501 when head.json is short', () => {
+    let caught: unknown = null;
+    try {
+      assertHeadFrameCount({ inputPath: 'alpha.mp4', inputFrames: 3, headFrames: 2 });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(CutroomError);
+    expect((caught as CutroomError).finding.code).toBe('CR-E3501');
+    expect((caught as CutroomError).finding.data).toMatchObject({
+      expectedFrames: 3,
+      actualFrames: 2,
+    });
   });
 });
 
@@ -155,9 +332,11 @@ describe('createHeadTrackNode', () => {
     const calls: RunBridgeOptions[] = [];
     const runner = (options: RunBridgeOptions): Promise<BridgeResponse> => {
       calls.push(options);
-      return Promise.resolve(headResponse(options, '{"version":1}'));
+      return Promise.resolve(
+        headResponse(options, JSON.stringify(documentWith([[10, 20, 30]], 96, 64))),
+      );
     };
-    const node = createHeadTrackNode(runner);
+    const node = createHeadTrackNode(runner, probeReporting(1));
     const { context } = fakeContext(HeadTrackParamsSchema.parse({}), { video: input });
 
     const result = await node.execute(context);
@@ -176,7 +355,7 @@ describe('createHeadTrackNode', () => {
     expect(result.head.producedBy).toEqual({
       node: 'head-track',
       kind: 'head-track',
-      kindVersion: '1',
+      kindVersion: '2',
       inputs: [input.key],
     });
   });
@@ -186,9 +365,9 @@ describe('createHeadTrackNode', () => {
     const calls: RunBridgeOptions[] = [];
     const runner = (options: RunBridgeOptions): Promise<BridgeResponse> => {
       calls.push(options);
-      return Promise.resolve(headResponse(options, '{"frames":[]}'));
+      return Promise.resolve(headResponse(options, JSON.stringify(documentWith([], 96, 64))));
     };
-    const node = createHeadTrackNode(runner);
+    const node = createHeadTrackNode(runner, probeReporting(0));
     const params = HeadTrackParamsSchema.parse({ engine: 'matte-head' });
     const { context } = fakeContext(params, { video: input });
 
@@ -198,6 +377,84 @@ describe('createHeadTrackNode', () => {
     expect(calls[0]?.operation).toBe('head');
     expect(calls[0]?.params).toEqual({});
     expect(calls[0]?.inputs).toEqual({ alpha: input.path });
+  });
+
+  it('writes the jump-limited rows in the tool document shape, one per input frame', async () => {
+    const input = realClipAsset();
+    const runner = (options: RunBridgeOptions): Promise<BridgeResponse> =>
+      Promise.resolve(
+        headResponse(
+          options,
+          JSON.stringify(
+            documentWith(
+              [
+                [16, 48, 40],
+                [116, 148, 40],
+                [null, null, null],
+              ],
+              96,
+              64,
+            ),
+          ),
+        ),
+      );
+    const node = createHeadTrackNode(runner);
+    const { context } = fakeContext(HeadTrackParamsSchema.parse({ engine: 'matte-head' }), {
+      video: input,
+    });
+
+    const result = await node.execute(context);
+
+    expect(JSON.parse(readFileSync(result.head.path, 'utf8'))).toEqual(
+      documentWith(
+        [
+          [16, 48, 40],
+          [56, 88, 40],
+          [null, null, null],
+        ],
+        96,
+        64,
+      ),
+    );
+  }, 60_000);
+
+  it('refuses a head track whose row count left the input frame count', async () => {
+    const input = realClipAsset();
+    const runner = (options: RunBridgeOptions): Promise<BridgeResponse> =>
+      Promise.resolve(
+        headResponse(
+          options,
+          JSON.stringify(
+            documentWith(
+              [
+                [16, 48, 40],
+                [16, 48, 40],
+              ],
+              96,
+              64,
+            ),
+          ),
+        ),
+      );
+    const node = createHeadTrackNode(runner);
+    const { context } = fakeContext(HeadTrackParamsSchema.parse({}), { video: input });
+
+    const error = await captureCutroomError(node.execute(context));
+
+    expect(error.finding.code).toBe('CR-E3501');
+  }, 60_000);
+
+  it('refuses a head JSON that is not in the producer layout', async () => {
+    const input = fakeVideoAsset();
+    const runner = (options: RunBridgeOptions): Promise<BridgeResponse> =>
+      Promise.resolve(headResponse(options, '{"version":1,"frames":[]}'));
+    const node = createHeadTrackNode(runner, probeReporting(0));
+    const { context } = fakeContext(HeadTrackParamsSchema.parse({}), { video: input });
+
+    const error = await captureCutroomError(node.execute(context));
+
+    expect(error.finding.code).toBe('CR-E2110');
+    expect(error.finding.data).toMatchObject({ reason: 'invalid-head-document' });
   });
 
   it('fails with CR-E2110 when no video is wired', async () => {
@@ -215,15 +472,17 @@ describe('createHeadTrackNode', () => {
       message: 'The model file is missing.',
       hint: 'Run cutroom doctor --fix.',
     };
-    const node = createHeadTrackNode(() =>
-      Promise.resolve({
-        protocol: 1,
-        ok: false,
-        outputs: {},
-        findings: [toolFinding],
-        tool_version: '0.1.0',
-        stderrTail: ['boom'],
-      }),
+    const node = createHeadTrackNode(
+      () =>
+        Promise.resolve({
+          protocol: 1,
+          ok: false,
+          outputs: {},
+          findings: [toolFinding],
+          tool_version: '0.1.0',
+          stderrTail: ['boom'],
+        }),
+      probeReporting(1),
     );
     const { context, findings } = fakeContext(HeadTrackParamsSchema.parse({}), { video: input });
 
@@ -238,5 +497,11 @@ describe('createHeadTrackNode', () => {
     expect(headTrackNode.inputs).toEqual({ video: 'video' });
     expect(headTrackNode.outputs).toEqual({ video: 'video', head: 'json' });
     expect(headTrackNode.resources.memoryMb).toBe(HEAD_TRACK_MEMORY_MB);
+  });
+
+  it('declares a heavy CPU decode without requesting a GPU lock', () => {
+    const { resources } = createHeadTrackNode();
+    expect(resources).toMatchObject({ heavy: true, decoders4k: 1 });
+    expect(resources).not.toHaveProperty('gpu');
   });
 });

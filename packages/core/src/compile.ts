@@ -436,8 +436,11 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     inputs: { video: 'video' },
     outputs: { video: 'video' },
     memoryMb: 4096,
-    gpu: 'optional',
     heavy: true,
+    decodes4k: true,
+    // The mattehq tool takes the shared GPU lock itself, so the
+    // planned entry must not add an executor GPU lock too: the executor
+    // lock is non-reentrant and would deadlock against the tool's.
   },
   'head-track': {
     inputs: { video: 'video' },
@@ -445,7 +448,10 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     // P8.09); the video pass-through keeps the declared chain wired.
     outputs: { video: 'video', head: 'json' },
     memoryMb: 1024,
-    gpu: 'optional',
+    heavy: true,
+    decodes4k: true,
+    // The matte tool's head operation is CPU-only and takes no GPU
+    // lock; declaring GPU here would serialize it with real GPU work.
   },
   camera: {
     inputs: { video: 'video' },

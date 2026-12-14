@@ -3,7 +3,8 @@ import { join } from 'node:path';
 
 import type { Asset, Finding, Locks, Logger, NodeContext } from '@cutroom/core';
 import { plannedRegistry } from '@cutroom/core';
-import type { HeadTrackBridgeRunner } from '@cutroom/nodes';
+import type { MediaProbe } from '@cutroom/media';
+import type { HeadTrackBridgeRunner, HeadTrackProbe } from '@cutroom/nodes';
 import {
   HeadTrackParamsSchema,
   LoudnessParamsSchema,
@@ -220,7 +221,7 @@ describe('cutroom plan', () => {
       const runner: HeadTrackBridgeRunner = (options) => {
         const headPath = join(options.outDir, 'head.json');
         mkdirSync(options.outDir, { recursive: true });
-        writeFileSync(headPath, '{"frames":[]}');
+        writeFileSync(headPath, '{"fps":30,"width":64,"height":64,"frames":[]}');
         return Promise.resolve({
           protocol: 1,
           ok: true,
@@ -245,7 +246,11 @@ describe('cutroom plan', () => {
         locks,
       };
 
-      const assets = await createHeadTrackNode(runner).execute(context);
+      // The base video is placeholder bytes, so a probe stub reports the
+      // zero frames the fake head document measured.
+      const probe: HeadTrackProbe = () =>
+        Promise.resolve({ durationFrames: 0, findings: [] } as unknown as MediaProbe);
+      const assets = await createHeadTrackNode(runner, probe).execute(context);
 
       expect(findings).toEqual([]);
       expect(assets.video).toBe(input);

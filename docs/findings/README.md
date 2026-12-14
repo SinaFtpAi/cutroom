@@ -67,6 +67,7 @@ prefixes:
 - [`CR-E3401`](CR-E3401.md): Grade input colour could not be determined (error)
 - [`CR-E3402`](CR-E3402.md): Preset LUT file does not exist (error)
 - [`CR-E3403`](CR-E3403.md): Unknown named look (error)
+- [`CR-E3501`](CR-E3501.md): Matte or head track frame count does not match its source (error)
 - [`CR-E3701`](CR-E3701.md): Take matching input is invalid (error)
 - [`CR-E4101`](CR-E4101.md): Timeline is invalid (error)
 - [`CR-E4102`](CR-E4102.md): Malformed timeline value (error)
