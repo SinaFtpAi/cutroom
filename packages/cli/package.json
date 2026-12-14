@@ -20,6 +20,7 @@
     "@cutroom/graphics": "workspace:*",
     "@cutroom/media": "workspace:*",
     "@cutroom/nodes": "workspace:*",
+    "@cutroom/qa": "workspace:*",
     "@cutroom/schema": "workspace:*",
     "@cutroom/text": "workspace:*",
     "@cutroom/takes": "workspace:*",

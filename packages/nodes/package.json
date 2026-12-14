@@ -17,6 +17,7 @@
     "@cutroom/core": "workspace:*",
     "@cutroom/graphics": "workspace:*",
     "@cutroom/media": "workspace:*",
+    "@cutroom/qa": "workspace:*",
     "@cutroom/schema": "workspace:*",
     "@cutroom/takes": "workspace:*",
     "@cutroom/text": "workspace:*",

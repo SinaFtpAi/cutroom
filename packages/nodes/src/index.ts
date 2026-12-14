@@ -63,7 +63,7 @@ export {
   createExportQaNode,
   exportQaNode,
 } from './export-qa.js';
-export type { ExportQaBridgeRunner, ExportQaParams } from './export-qa.js';
+export type { ExportQaChecker, ExportQaParams, ExportQaTargetOverrides } from './export-qa.js';
 export {
   CUT_REEL_MEMORY_MB,
   CutReelParamsSchema,

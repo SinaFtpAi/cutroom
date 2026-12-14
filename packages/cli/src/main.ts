@@ -18,6 +18,7 @@ import { newCommand } from './commands/new.js';
 import { picksCommand } from './commands/picks.js';
 import { planCommand } from './commands/plan.js';
 import { presetExplainCommand } from './commands/preset.js';
+import { qaCommand } from './commands/qa.js';
 import { renderCommand } from './commands/render.js';
 import { runCommand } from './commands/run.js';
 import { schemaCommand } from './commands/schema.js';
@@ -701,6 +702,22 @@ function buildProgram(io: CliIO, state: RunState): Command {
     );
   });
   program.addCommand(stillsCmd);
+
+  const qaCmd = new Command('qa')
+    .description('Run export QA and cue QA checks')
+    .argument('[path]', 'Edit folder, edit.yaml or rendered video file to check');
+  addGlobalOptions(qaCmd);
+  qaCmd.action(async (pathArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await qaCommand(
+        { ...(typeof pathArg === 'string' ? { path: pathArg } : {}) },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(qaCmd);
 
   const blocksCmd = new Command('blocks').description('Graphics block helpers');
   const blocksListCmd = new Command('list').description('List known graphics blocks');
