@@ -1,7 +1,21 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import type { ProjectRole } from '@cutroom/schema';
+
+/**
+ * Reads the `code` property of a Node filesystem error, when present.
+ *
+ * @param error - The caught error.
+ * @returns The error code such as `ENOENT`, or undefined.
+ */
+function filesystemErrorCode(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined;
+  }
+  const code: unknown = (error as { code?: unknown }).code;
+  return typeof code === 'string' ? code : undefined;
+}
 
 /**
  * One account as the store keeps it (the `users` row of
@@ -339,8 +353,14 @@ export class FileAccountStore implements AccountStore {
     let text: string;
     try {
       text = await readFile(this.#filePath, 'utf8');
-    } catch {
-      return { users: [], sessions: [] };
+    } catch (error) {
+      // Only a missing file means an empty store. Any other read failure
+      // (permissions, a directory, I/O) must surface: treating it as empty
+      // would let the next mutation replace accounts that still exist.
+      if (filesystemErrorCode(error) === 'ENOENT') {
+        return { users: [], sessions: [] };
+      }
+      throw error;
     }
     const shape = JSON.parse(text) as FileStoreShape;
     return {
@@ -362,7 +382,15 @@ export class FileAccountStore implements AccountStore {
     };
     await mkdir(dirname(this.#filePath), { recursive: true });
     const tempPath = `${this.#filePath}.tmp`;
-    await writeFile(tempPath, `${JSON.stringify(shape, null, 2)}\n`, 'utf8');
+    // 0600: the file holds password and session digests, so other local
+    // users must not read it whatever the process umask allows.
+    await writeFile(tempPath, `${JSON.stringify(shape, null, 2)}\n`, {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+    // The mode option applies only when the temp file is created; a retry
+    // after a crash may find one left by an earlier run with a looser mode.
+    await chmod(tempPath, 0o600);
     await rename(tempPath, this.#filePath);
   }
 
