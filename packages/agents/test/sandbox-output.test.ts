@@ -15,6 +15,7 @@ import {
   checkAgentOutput,
   createSandbox,
   isStationAllowedFile,
+  listSandboxChangedFiles,
 } from '../src/sandbox/index.js';
 
 /** The wrong caption wording the `fix-caption` scenario repairs. */
@@ -282,6 +283,58 @@ describe('agent sandbox output check (P12.03)', () => {
     expect(verdict).toEqual({ status: 'accepted', changedFiles: [], lintFindings: [] });
     expect(lintCalls).toEqual([]);
     expect(storedVersions).toEqual([]);
+  });
+
+  it('lists modified, new and deleted files against the snapshot, ignoring the bundle folder and symlinks', async () => {
+    await writeFile(join(sandbox.dir, 'edit.yaml'), 'version: 1\ntitle: Demo\n', 'utf8');
+    await mkdir(join(sandbox.dir, 'refs'), { recursive: true });
+    await writeFile(join(sandbox.dir, 'refs', 'new.yaml'), 'new: true\n', 'utf8');
+    await rm(join(sandbox.dir, 'script.yaml'));
+    // Bundle edits are the agent's reads, not edit changes, and a
+    // symlink is reported by the output check, never listed here.
+    await writeFile(join(sandbox.dir, '.bundle', 'skill.md'), 'tampered\n', 'utf8');
+    await symlink(join(sourceDir, 'edit.yaml'), join(sandbox.dir, 'link.yaml'));
+    await expect(listSandboxChangedFiles(sandbox)).resolves.toEqual([
+      'edit.yaml',
+      'refs/new.yaml',
+      'script.yaml',
+    ]);
+  });
+
+  it('reports a deleted edit spec as a lint failure instead of storing it', async () => {
+    await rm(join(sandbox.dir, 'edit.yaml'));
+    const verdict = await runCheck(changedResult());
+    expect(verdict.status).toBe('lint-failed');
+    if (verdict.status !== 'lint-failed') {
+      throw new Error('expected a lint-failed verdict');
+    }
+    expect(verdict.findings.map((item) => item.code)).toContain('CR-E1103');
+    expect(storedVersions).toEqual([]);
+  });
+
+  it('refuses an output check with no run id or edit id', async () => {
+    await expect(
+      checkAgentOutput({
+        sandbox,
+        result: changedResult(),
+        station: 'captions',
+        runId: '',
+        editId: 'edit-1',
+        lintSandbox: () => Promise.resolve([]),
+        storeEditVersion: () => Promise.resolve('version-1'),
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E1104' } });
+    await expect(
+      checkAgentOutput({
+        sandbox,
+        result: changedResult(),
+        station: 'captions',
+        runId: 'run-1',
+        editId: '  ',
+        lintSandbox: () => Promise.resolve([]),
+        storeEditVersion: () => Promise.resolve('version-1'),
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E1104' } });
   });
 
   it('passes a failed agent result through without linting or storing', async () => {

@@ -102,6 +102,9 @@ describe('agent sandbox (P12.03)', () => {
     await writeFile(join(sourceDir, 'edit', 'choices.json'), '{"L01":"take-2"}\n', 'utf8');
     await mkdir(join(sourceDir, 'refs'), { recursive: true });
     await writeFile(join(sourceDir, 'refs', 'guide.md'), '# Guide\n', 'utf8');
+    // A text file without an extension is not one of the sandbox text
+    // extensions, so it stays behind with the media.
+    await writeFile(join(sourceDir, 'LICENSE'), 'MIT\n', 'utf8');
     // Binary media and hidden state are not edit text files: the sandbox
     // must leave both behind.
     await writeFile(join(sourceDir, 'footage.mp4'), Buffer.from([0, 1, 2, 3]));
@@ -143,6 +146,7 @@ describe('agent sandbox (P12.03)', () => {
       'script.yaml',
     ]);
     expect(existsSync(join(sandbox.dir, 'footage.mp4'))).toBe(false);
+    expect(existsSync(join(sandbox.dir, 'LICENSE'))).toBe(false);
     expect(existsSync(join(sandbox.dir, '.cutroom', 'state.yaml'))).toBe(false);
     expect(existsSync(join(sandbox.dir, 'escape.yaml'))).toBe(false);
     expect(sandbox.bundle).toEqual({
@@ -254,11 +258,49 @@ describe('agent sandbox (P12.03)', () => {
     ).rejects.toBeInstanceOf(CutroomError);
   });
 
+  it('refuses a source that is a file or does not exist', async () => {
+    await expect(
+      createSandbox({ sourceEditDir: join(sourceDir, 'edit.yaml'), contents: bundleContents() }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E1103' } });
+    await expect(
+      createSandbox({
+        sourceEditDir: join(sourceDir, 'no-such-folder'),
+        contents: bundleContents(),
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E1103' } });
+  });
+
+  it('refuses duplicate bundle example names', async () => {
+    await expect(
+      createSandbox({
+        sourceEditDir: sourceDir,
+        contents: bundleContents({
+          examples: [
+            { name: 'golden-a.yaml', text: 'one\n' },
+            { name: 'golden-a.yaml', text: 'two\n' },
+          ],
+        }),
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E1104' } });
+  });
+
   it('refuses empty bundle texts', async () => {
     await expect(
       createSandbox({
         sourceEditDir: sourceDir,
         contents: bundleContents({ skillText: '' }),
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E1103' } });
+    await expect(
+      createSandbox({
+        sourceEditDir: sourceDir,
+        contents: bundleContents({ playbookText: '  \n' }),
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E1103' } });
+    await expect(
+      createSandbox({
+        sourceEditDir: sourceDir,
+        contents: bundleContents({ presetText: '' }),
       }),
     ).rejects.toMatchObject({ finding: { code: 'CR-E1103' } });
   });
