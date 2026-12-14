@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,16 +6,21 @@ import { join } from 'node:path';
 import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
 import { CutroomError } from '@cutroom/core';
-import { EditSchema } from '@cutroom/schema';
+import { STATION_NAMES, EditSchema } from '@cutroom/schema';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   CLIPS_ENTRY_STATION,
+  CLIPS_ENTRY_STATION_NAME,
   ClipsParamsSchema,
   buildClipReelEdits,
   createClipsNode,
 } from '../src/clips.js';
 import type { ClipCandidate, ClipsBridgeRunner, ClipsParams } from '../src/clips.js';
+import { CutReelParamsSchema, createCutReelNode } from '../src/cut-reel.js';
+import { buildCutTimeline } from '../src/cut-plan.js';
+import type { PlannedSegment } from '../src/cut-plan.js';
+import { ExportQaParamsSchema, createExportQaNode } from '../src/export-qa.js';
 
 /**
  * The `clips` node kind and the `make-clips` builder (task P14.10):
@@ -109,10 +115,10 @@ function fakeRunner(build: (options: RunBridgeOptions) => BridgeResponse): Clips
  * @param inputs - Input assets by port name.
  * @returns The context plus every finding the node added.
  */
-function makeContext(
-  params: ClipsParams,
+function makeContext<Params>(
+  params: Params,
   inputs: Record<string, Asset>,
-): { ctx: NodeContext<ClipsParams>; findings: Finding[] } {
+): { ctx: NodeContext<Params>; findings: Finding[] } {
   const dir = scratchDir();
   const tmpDir = join(dir, 'tmp');
   const outDir = join(dir, 'out');
@@ -335,6 +341,11 @@ describe('make-clips builder (P14.10)', () => {
     expect(built).toHaveLength(1);
     expect(built[0]?.entryStation).toBe(CLIPS_ENTRY_STATION);
     expect(CLIPS_ENTRY_STATION).toBe(2);
+    // The number and the factory name must stay the same station:
+    // factory.md section 3 numbers stations from 1 in the schema's
+    // STATION_NAMES order, so station 2 is the second name.
+    expect(built[0]?.entryStationName).toBe(CLIPS_ENTRY_STATION_NAME);
+    expect(STATION_NAMES[CLIPS_ENTRY_STATION - 1]).toBe(CLIPS_ENTRY_STATION_NAME);
     expect(built[0]?.candidateId).toBe('short-01');
     const edit = EditSchema.parse(built[0]?.edit);
     expect(edit.kind).toBe('reel');
@@ -388,6 +399,230 @@ describe('make-clips builder (P14.10)', () => {
     const failure = captureBuildError([]);
     expect(failure).toMatchObject({ finding: { code: 'CR-E4307' } });
   });
+
+  it('refuses a sentence whose end is not after its start', () => {
+    const failure = captureBuildError([
+      candidate({
+        sentences: [{ startSeconds: 13.0, endSeconds: 13.0, text: 'No span.' }],
+      }),
+    ]);
+    expect(failure).toMatchObject({ finding: { code: 'CR-E4307' } });
+  });
+
+  it('refuses overlapping sentences inside one candidate', () => {
+    const failure = captureBuildError([
+      candidate({
+        sentences: [
+          { startSeconds: 10.0, endSeconds: 14.0, text: 'First overlaps.' },
+          { startSeconds: 13.5, endSeconds: 40.0, text: 'Second starts inside it.' },
+        ],
+      }),
+    ]);
+    expect(failure).toMatchObject({ finding: { code: 'CR-E4307' } });
+  });
+});
+
+describe('clip reel end to end (done when)', () => {
+  it('renders one chosen candidate to a reel that passes export QA', async () => {
+    // The done-when story in one chain: the real finder proposes a
+    // candidate from a synthetic aligned transcript, the builder
+    // makes its reel edit, the cut-reel node renders that edit from
+    // a synthetic source, and the export-QA node passes the result.
+    // The tone recipe mirrors the chapters done-when test (task
+    // P14.01): a 1 kHz sine at volume 2.3 lands integrated loudness
+    // near the -14 LUFS master, and setparams tags bt709 television
+    // range so the colour checks see the delivery tags.
+    const dir = scratchDir();
+    const words: { text: string; start: number; end: number; score: number; aligned: boolean }[] =
+      [];
+    let cursor = 1.0;
+    const pushText = (text: string): void => {
+      for (const token of text.split(' ')) {
+        words.push({
+          text: token,
+          start: cursor,
+          end: cursor + 0.45,
+          score: 0.92,
+          aligned: true,
+        });
+        cursor += 0.5;
+      }
+    };
+    pushText(
+      'Why does your deploy fail at midnight? Here is the 3 step check that catches 90 percent of bad releases before production. This saves hours of debugging. You can verify it in 10 seconds. Every engineer runs into this exact problem when shipping fast. Measure the baseline first, change one variable at a time, and keep the proof.',
+    );
+    const sourceDurationSeconds = Math.ceil(cursor + 2);
+    const sourcePath = join(dir, 'long.mp4');
+    const generated = spawnSync(
+      'ffmpeg',
+      [
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        `testsrc=size=320x240:rate=30:duration=${String(sourceDurationSeconds)}`,
+        '-f',
+        'lavfi',
+        '-i',
+        `sine=frequency=1000:duration=${String(sourceDurationSeconds)}:sample_rate=48000`,
+        '-map',
+        '0:v',
+        '-map',
+        '1:a',
+        '-vf',
+        'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
+        '-filter:a',
+        'volume=2.3',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-crf',
+        '30',
+        '-pix_fmt',
+        'yuv420p',
+        '-color_primaries',
+        'bt709',
+        '-color_trc',
+        'bt709',
+        '-colorspace',
+        'bt709',
+        '-color_range',
+        'tv',
+        '-c:a',
+        'aac',
+        sourcePath,
+      ],
+      { encoding: 'utf8', timeout: 300_000 },
+    );
+    expect(generated.status, `source generation failed: ${generated.stderr}`).toBe(0);
+
+    const transcriptPath = join(dir, 'words.json');
+    writeFileSync(
+      transcriptPath,
+      `${JSON.stringify({
+        source: 'long.mp4',
+        duration: sourceDurationSeconds,
+        segments: [
+          { start: 1, end: cursor, text: words.map((word) => word.text).join(' '), words },
+        ],
+        words,
+      })}\n`,
+      'utf8',
+    );
+    const transcript: Asset = {
+      key: 'done-when-transcript-key',
+      type: 'words',
+      path: transcriptPath,
+      sha256: 'e'.repeat(64),
+      bytes: 10,
+      producedBy: { node: 'align', kind: 'align', kindVersion: '1', inputs: [] },
+    };
+    const clipsCtx = makeContext(ClipsParamsSchema.parse({}), { transcript });
+    const clipsResult = await createClipsNode().execute(clipsCtx.ctx);
+    const manifest = JSON.parse(readFileSync(clipsResult.candidates.path, 'utf8')) as {
+      candidates: ClipCandidate[];
+    };
+    const chosen = manifest.candidates[0];
+    expect(chosen).toBeDefined();
+    if (chosen === undefined) {
+      throw new Error('the finder proposed no candidate for the done-when chain');
+    }
+    const built = buildClipReelEdits([chosen], {
+      preset: 'sina/reel',
+      sourceId: 'A',
+      sourcePath,
+    });
+    const clipReel = built[0];
+    expect(clipReel?.candidateId).toBe(chosen.id);
+    expect(clipReel?.entryStation).toBe(CLIPS_ENTRY_STATION);
+    if (clipReel === undefined) {
+      throw new Error('the builder produced no reel edit');
+    }
+    // The edit schema also allows a segments file path in place of
+    // rows; the builder always writes rows, and the render below
+    // needs those rows, so refuse a path here instead of casting.
+    const editSegments = clipReel.edit.segments;
+    if (!Array.isArray(editSegments) || editSegments.length === 0) {
+      throw new Error('the builder produced no segment rows to render');
+    }
+    const rate = { num: 30, den: 1 };
+    const plannedSegments: PlannedSegment[] = editSegments.map((segment) => {
+      const inFrame = Math.round(segment.in * rate.num);
+      const outFrame = Math.round(segment.out * rate.num);
+      return {
+        id: segment.id,
+        source: segment.source,
+        sourcePath,
+        inFrame,
+        outFrame,
+        inSeconds: inFrame / rate.num,
+        outSeconds: outFrame / rate.num,
+        // The finder's sentence edges are the decided cut edges, so
+        // the planner rows are pinned, not silence-measured.
+        inPinned: true,
+        outPinned: true,
+        firstOnsetSeconds: null,
+        lastOffsetSeconds: null,
+        windowStartFrame: inFrame,
+        windowEndFrame: outFrame,
+        skipBeforeFrames: 0,
+        skipAfterFrames: 0,
+      };
+    });
+    const timelinePath = join(dir, 'timeline.json');
+    writeFileSync(
+      timelinePath,
+      `${JSON.stringify(buildCutTimeline(plannedSegments, rate))}\n`,
+      'utf8',
+    );
+    const timelineAsset: Asset = {
+      key: 'done-when-timeline-key',
+      type: 'timeline',
+      path: timelinePath,
+      sha256: 'f'.repeat(64),
+      bytes: 10,
+      producedBy: { node: 'cut-plan', kind: 'cut-plan', kindVersion: '1', inputs: [] },
+    };
+    const cutParams = CutReelParamsSchema.parse({
+      rate,
+      segments: editSegments.map((segment) => segment.id),
+    });
+    const cutCtx = makeContext(cutParams, { timeline: timelineAsset });
+    const cutResult = await createCutReelNode().execute(cutCtx.ctx);
+    expect(existsSync(cutResult.video.path)).toBe(true);
+
+    const expectedDurationSeconds = editSegments.reduce(
+      (total, segment) => total + (segment.out - segment.in),
+      0,
+    );
+    const probe = spawnSync(
+      'ffprobe',
+      ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', cutResult.video.path],
+      { encoding: 'utf8', timeout: 120_000 },
+    );
+    expect(probe.status, `ffprobe failed: ${probe.stderr}`).toBe(0);
+    const probed = JSON.parse(probe.stdout) as { format?: { duration?: string } };
+    const renderedDurationSeconds = Number(probed.format?.duration ?? '0');
+    expect(Math.abs(renderedDurationSeconds - expectedDurationSeconds)).toBeLessThan(0.75);
+
+    const qaParams = ExportQaParamsSchema.parse({
+      width: 320,
+      height: 240,
+      fps: 30,
+      loudness: -14,
+      loudnessTolerance: 1,
+    });
+    const qaCtx = makeContext(qaParams, { video: cutResult.video });
+    const qaResult = await createExportQaNode().execute(qaCtx.ctx);
+    const qaErrors = qaCtx.findings.filter((item) => item.severity === 'error');
+    expect(qaErrors, JSON.stringify(qaErrors)).toEqual([]);
+    expect(JSON.parse(readFileSync(qaResult.report.path, 'utf8'))).toMatchObject({ ok: true });
+  }, 600_000);
 });
 
 /**

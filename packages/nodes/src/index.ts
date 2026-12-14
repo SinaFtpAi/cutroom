@@ -566,6 +566,7 @@ export type {
 } from './thumbnail.js';
 export {
   CLIPS_ENTRY_STATION,
+  CLIPS_ENTRY_STATION_NAME,
   CLIPS_MEMORY_MB,
   ClipsParamsSchema,
   buildClipReelEdits,

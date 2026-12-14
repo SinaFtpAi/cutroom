@@ -39,8 +39,8 @@ DEFAULT_FPS: Final = 30.0
 _MIN_ALIGNMENT_SCORE: Final = 0.35
 """Lowest mean alignment support a window may carry into selection."""
 
-# Vertical delivery canvas and the bands Instagram keeps clear of its
-# own UI at 1080x1920 (carried over from Studio's shorts tool).
+# Vertical delivery canvas and the bands the platform UI keeps clear
+# at 1080x1920 (carried over from Studio's shorts tool).
 VERTICAL_WIDTH: Final = 1080
 """Width in pixels of the vertical delivery canvas."""
 

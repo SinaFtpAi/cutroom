@@ -2,7 +2,7 @@ import { runBridgeNode } from '@cutroom/bridge';
 import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
 import { CutroomError, finding } from '@cutroom/core';
 import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
-import type { Edit } from '@cutroom/schema';
+import type { Edit, StationName } from '@cutroom/schema';
 import { z } from 'zod';
 
 import { privateBridgeOutDir, processFailure } from './internal/bridge-helpers.js';
@@ -24,10 +24,10 @@ import { runSingleOutputBridgeOperation } from './internal/single-output.js';
  * {@link buildClipReelEdits} is the `make-clips` agent action's
  * builder (P12.08): it turns the candidates a person chose into one
  * schema-valid reel edit per candidate, cut from the same source
- * media, entering the line at station 2 (rough cut) because the
- * clip range, hook and crop were already decided upstream. The
- * builder is pure: it writes no files and registers no action, so
- * the action registry can call it inside its own versioned writes.
+ * media, entering the line at station 2 because the clip range, hook
+ * and crop were already decided upstream. The builder is pure: it
+ * writes no files and registers no action, so the action registry
+ * can call it inside its own versioned writes.
  */
 
 /**
@@ -52,12 +52,23 @@ const CLIPS_TIMEOUT_MS = 10 * 60_000;
 const CLIPS_NODE_VERSION = '1' as const;
 
 /**
- * Factory station a clip reel enters the line at: station 2 (rough
- * cut). The candidate already carries its decided range, rubric
- * reason and crop, so the reel skips ingest and assembly judgement
- * and goes straight to the rough-cut station with a person.
+ * Factory station a clip reel enters the line at, by the task's
+ * number: station 2. The candidate already carries its decided
+ * range, rubric reason and crop, so the reel skips the script step
+ * and enters with its range made; the single source leaves the
+ * station-2 pick one choice.
  */
 export const CLIPS_ENTRY_STATION = 2;
+
+/**
+ * Name of {@link CLIPS_ENTRY_STATION} in the factory vocabulary
+ * (`factory.md` section 3 numbers its stations from 1, and the
+ * schema's `STATION_NAMES` keeps that order): station 2 is
+ * `takes`. The name is written out here, not derived by indexing,
+ * so the pair stays readable; a test pins the two against
+ * `STATION_NAMES` so they cannot drift apart silently.
+ */
+export const CLIPS_ENTRY_STATION_NAME: StationName = 'takes';
 
 /**
  * Params of the `clips` node kind, validated at the boundary before
@@ -202,6 +213,8 @@ export interface ClipReelEdit {
   candidateId: string;
   /** Station the edit enters the line at; always {@link CLIPS_ENTRY_STATION}. */
   entryStation: typeof CLIPS_ENTRY_STATION;
+  /** Name of the entry station; always {@link CLIPS_ENTRY_STATION_NAME}. */
+  entryStationName: StationName;
   /** The reel edit spec, ready for the action registry to version and write. */
   edit: Edit;
 }
@@ -351,7 +364,8 @@ export const clipsNode: NodeKind<ClipsParams, { candidates: 'json' }> = createCl
  * @param options - Preset and the single source all clips cut from.
  * @returns One built edit per candidate, sorted by candidate start.
  * @throws {CutroomError} `CR-E4307` on an empty choice, a duplicate
- *   id, a non-positive range, or overlapping candidates.
+ *   id, a non-positive candidate or sentence range, or overlapping
+ *   candidates or sentences.
  */
 export function buildClipReelEdits(
   candidates: readonly ClipCandidate[],
@@ -384,6 +398,34 @@ export function buildClipReelEdits(
       );
     }
     seenIds.add(candidate.id);
+    // The builder cuts one segment per sentence, so a sentence with
+    // no positive range, or one overlapping its neighbour, would
+    // become a segment the edit schema or the cut cannot honour.
+    // The finder never emits those; a hand-edited manifest might.
+    const sentences = candidate.sentences ?? [];
+    for (let sentenceIndex = 0; sentenceIndex < sentences.length; sentenceIndex += 1) {
+      const sentence = sentences[sentenceIndex];
+      const previousSentence = sentenceIndex === 0 ? undefined : sentences[sentenceIndex - 1];
+      if (sentence === undefined) {
+        continue;
+      }
+      if (sentence.endSeconds <= sentence.startSeconds) {
+        throw clipsFailure(
+          'CR-E4307',
+          `Clip candidate ${candidate.id} has a sentence that ends at or before it starts (${String(sentence.startSeconds)}s to ${String(sentence.endSeconds)}s).`,
+          'Fix the sentence range in the clips manifest, then build the clip reels again.',
+          { candidateId: candidate.id, sentenceIndex },
+        );
+      }
+      if (previousSentence !== undefined && sentence.startSeconds < previousSentence.endSeconds) {
+        throw clipsFailure(
+          'CR-E4307',
+          `Clip candidate ${candidate.id} has overlapping sentences around ${String(sentence.startSeconds)}s.`,
+          'Fix the sentence ranges in the clips manifest so they do not overlap, then build the clip reels again.',
+          { candidateId: candidate.id, sentenceIndex },
+        );
+      }
+    }
   }
   // Sort a copy so the caller's manifest order is never mutated; the
   // overlap check then only compares neighbours.
@@ -407,6 +449,7 @@ export function buildClipReelEdits(
   return ordered.map((candidate) => ({
     candidateId: candidate.id,
     entryStation: CLIPS_ENTRY_STATION,
+    entryStationName: CLIPS_ENTRY_STATION_NAME,
     edit: reelEditForCandidate(candidate, options),
   }));
 }
