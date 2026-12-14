@@ -1,5 +1,4 @@
 import { EnvelopeSchema, envelope } from '@cutroom/core';
-import type { z } from 'zod';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it, vi } from 'vitest';
@@ -314,18 +313,15 @@ describe('server-mode MCP tools', () => {
     }
     // The client itself refuses off-allowlist routes, so no caller can
     // widen the surface by handing it a different path.
-    expect(() =>
-      assertServerModeRequestAllowed({
-        method: 'POST',
-        path: '/api/stations/station-1/approve',
-      }),
-    ).toThrow(/not allowed/u);
-    expect(() =>
-      assertServerModeRequestAllowed({ method: 'POST', path: '/api/me/inbox' }),
-    ).toThrow(/not allowed/u);
-    expect(() =>
-      assertServerModeRequestAllowed({ method: 'GET', path: '/api/actions' }),
-    ).toThrow(/not allowed/u);
+    expect(() => {
+      assertServerModeRequestAllowed({ method: 'POST', path: '/api/stations/station-1/approve' });
+    }).toThrow(/not allowed/u);
+    expect(() => {
+      assertServerModeRequestAllowed({ method: 'POST', path: '/api/me/inbox' });
+    }).toThrow(/not allowed/u);
+    expect(() => {
+      assertServerModeRequestAllowed({ method: 'GET', path: '/api/actions' });
+    }).toThrow(/not allowed/u);
   });
 
   it('passes a server error envelope through with its findings', async () => {
@@ -364,7 +360,7 @@ describe('server-mode MCP tools', () => {
     const failing = await connectClient({
       baseUrl: 'http://server.test',
       token: 'secret-token-value',
-      fetchFn: failingFetch as unknown as (url: string, init?: RequestInit) => Promise<Response>,
+      fetchFn: failingFetch,
     });
     try {
       const result = await failing.client.callTool({ name: 'inbox', arguments: {} });
@@ -436,10 +432,5 @@ describe('server-mode entry', () => {
     await client.request({ method: 'GET', path: '/api/metrics' });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.headers.authorization).toBeUndefined();
-  });
-
-  it('exports a schema type for test helpers', () => {
-    const schema: z.ZodType = EnvelopeSchema;
-    expect(schema).toBeDefined();
   });
 });

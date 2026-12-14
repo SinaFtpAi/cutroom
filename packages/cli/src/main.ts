@@ -948,7 +948,8 @@ function buildProgram(io: CliIO, state: RunState): Command {
   const mcpCmd = new Command('mcp')
     .description('Start the MCP server on stdio')
     .option('--edit <path>', 'Edit folder every tool path must stay inside')
-    .option('--scope <station>', 'Station whose files a mutating tool may write');
+    .option('--scope <station>', 'Station whose files a mutating tool may write')
+    .option('--server <url>', 'Factory server base URL for the read and note tools');
   addGlobalOptions(mcpCmd);
   mcpCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);
@@ -958,6 +959,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
         {
           ...(typeof globals.values.edit === 'string' ? { edit: globals.values.edit } : {}),
           ...(typeof globals.values.scope === 'string' ? { scope: globals.values.scope } : {}),
+          ...(typeof globals.values.server === 'string' ? { server: globals.values.server } : {}),
         },
         buildContext(io, globals),
       ),

@@ -320,6 +320,12 @@ export const COMMANDS: readonly CliCommand[] = [
         valueName: '<station>',
         choices: STATION_NAMES,
       },
+      {
+        name: '--server',
+        description: 'Factory server base URL for the read and note tools',
+        takesValue: true,
+        valueName: '<url>',
+      },
     ],
   },
 
