@@ -301,6 +301,77 @@ describe('compile filesystem-safe node ids (codex P3.09)', () => {
   });
 });
 
+describe('compile YouTube edits', () => {
+  const base = loadRepoYaml('presets/base/youtube.yaml', PresetSchema);
+  const chapters = [
+    { title: 'Intro', at: 0 },
+    { title: 'Second', at: 1.25 },
+  ];
+
+  function compileYoutube(editFields: Record<string, unknown>, chaptersEnabled = true): Plan {
+    const edit = EditSchema.parse({ ...storyEditData(), kind: 'youtube', ...editFields });
+    const preset = resolvePreset([
+      { name: 'base/youtube', data: base },
+      {
+        name: 'siavash/youtube',
+        data: {
+          version: 1,
+          creator: { id: 'siavash' },
+          youtube: { chapters_enabled: chaptersEnabled, thumbnail_at_s: 0.5 },
+        },
+      },
+    ]);
+    return compile(edit, preset, { editDir: exampleEditDir('examples/story-min') });
+  }
+
+  it('plans the chaptered video, thumbnail and export QA in order', () => {
+    const plan = compileYoutube({ chapters });
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(
+      nodeIds.slice(nodeIds.indexOf('encode-final'), nodeIds.indexOf('export-qa') + 1),
+    ).toEqual(['encode-final', 'chapters', 'thumbnail', 'export-qa']);
+    expect(nodeIds).not.toContain('matte');
+    expect(nodeIds).not.toContain('head-track');
+    expect(planNode(plan, 'chapters')).toMatchObject({
+      inputs: { video: 'encode-final:video' },
+      params: {
+        chapters: [
+          { title: 'Intro', startFrame: 0 },
+          { title: 'Second', startFrame: 38 },
+        ],
+      },
+    });
+    expect(planNode(plan, 'thumbnail')).toMatchObject({
+      inputs: { video: 'chapters:video' },
+      params: { width: 1280, height: 720, atFrame: 15 },
+    });
+    expect(planNode(plan, 'export-qa').inputs).toEqual({ video: 'chapters:video' });
+    expect(plan.edges).toContainEqual(['thumbnail', 'export-qa']);
+  });
+
+  it('uses the encoded video for thumbnail and QA when chapters are disabled', () => {
+    const plan = compileYoutube({}, false);
+    expect(plan.nodes.map((node) => node.id)).not.toContain('chapters');
+    expect(planNode(plan, 'thumbnail').inputs).toEqual({ video: 'encode-final:video' });
+    expect(planNode(plan, 'export-qa').inputs).toEqual({ video: 'encode-final:video' });
+    expect(plan.edges).toContainEqual(['thumbnail', 'export-qa']);
+  });
+
+  it.each([
+    { label: 'missing', chapterList: undefined },
+    {
+      label: 'overlapping',
+      chapterList: [
+        { title: 'Intro', at: 0 },
+        { title: 'Too close', at: 0.01 },
+      ],
+    },
+  ])('refuses $label chapter starts', ({ chapterList }) => {
+    const finding = expectFindingCode(() => compileYoutube({ chapters: chapterList }), 'CR-E4601');
+    expect(finding.location?.keyPath).toBe('chapters');
+  });
+});
+
 describe('compile examples', () => {
   it('compiles examples/story-min to the declared story node list', () => {
     const plan = compileExample('examples/story-min');
@@ -938,6 +1009,8 @@ describe('planned node kinds', () => {
       'encode',
       'audio-chain',
       'encode-final',
+      'chapters',
+      'thumbnail',
       'export-qa',
       'cue-qa',
       'stills',
@@ -1622,6 +1695,42 @@ describe('compile declared shape choices', () => {
       'CR-E4601',
     );
     expect(findingError.location?.keyPath).toBe('format.export');
+  });
+
+  it('accepts the youtube export profile the base YouTube preset ships (P14.01)', () => {
+    // Resolve the shipped base preset itself, not a mutated story
+    // preset: the regression was that presets/base/youtube.yaml sets
+    // format.export: youtube while compile and the final encode only
+    // accepted story and reel, so no YouTube edit could compile.
+    const data = storyEditData();
+    data.kind = 'youtube';
+    data.chapters = [
+      { title: 'Intro', at: 0 },
+      { title: 'Middle', at: 60 },
+    ];
+    const edit = EditSchema.parse(data);
+    const resolved = resolvePreset([
+      {
+        name: 'base/youtube',
+        data: loadRepoYaml('presets/base/youtube.yaml', PresetSchema),
+      },
+      // Compile requires a creator identity, which a creator layer
+      // supplies over the base preset (the base has none on purpose).
+      {
+        name: 'demo/youtube',
+        data: PresetSchema.parse({
+          version: 1,
+          extends: 'base/youtube',
+          creator: { id: 'demo' },
+        }),
+      },
+    ]);
+    const plan = compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' });
+    expect(planNode(plan, 'encode-final').params).toMatchObject({
+      profile: 'youtube',
+      width: 1920,
+      height: 1080,
+    });
   });
 
   it('drops the align node from a story whose preset turns alignment off', () => {

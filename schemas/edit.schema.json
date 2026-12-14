@@ -9,8 +9,8 @@
     },
     "kind": {
       "type": "string",
-      "enum": ["reel", "story"],
-      "description": "Edit kind: reel or story."
+      "enum": ["reel", "story", "youtube"],
+      "description": "Edit kind: reel, story or youtube (long-form 16:9 with chapters and a thumbnail)."
     },
     "preset": {
       "type": "string",
@@ -512,6 +512,29 @@
       "additionalProperties": false,
       "description": "Music bed and anchored sound effects."
     },
+    "chapters": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Chapter title shown on the rough cut and in the export metadata."
+          },
+          "at": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Chapter start in seconds on the output timeline; the first chapter starts at 0."
+          }
+        },
+        "required": ["title", "at"],
+        "additionalProperties": false,
+        "description": "One YouTube chapter: title and output-timeline start."
+      },
+      "description": "Chapters are only allowed on YouTube edits. Starts are output-timeline seconds, beginning at 0 and strictly increasing."
+    },
     "export": {
       "type": "array",
       "items": {
@@ -550,5 +573,14 @@
   },
   "required": ["version", "kind", "preset", "title", "sources"],
   "additionalProperties": false,
-  "description": "Edit spec (edit.yaml); times are source seconds at the edge and the compiler converts them to frames once."
+  "description": "Edit spec (edit.yaml); times are source seconds at the edge and the compiler converts them to frames once.",
+  "dependentSchemas": {
+    "chapters": {
+      "properties": {
+        "kind": {
+          "const": "youtube"
+        }
+      }
+    }
+  }
 }

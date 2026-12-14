@@ -719,6 +719,40 @@ export const ReviewPresetSchema = z
 export type ReviewPreset = z.infer<typeof ReviewPresetSchema>;
 
 /**
+ * `youtube:` publish settings of a long-form preset (task P14.01,
+ * feature F-140): whether chapters are written, and the thumbnail
+ * size in pixels plus the output-timeline second its frame is taken
+ * at. The section stays optional in {@link PresetSchema} and in the
+ * completeness schema in core, so reel and story presets carry no
+ * `youtube` key and resolve unchanged; only a YouTube preset sets it.
+ * Thumbnail defaults spell the platform size (1280x720) the base
+ * YouTube preset ships: a creator layer may override one key and the
+ * deep merge fills the rest from the base.
+ */
+export const YoutubePresetSchema = z
+  .strictObject({
+    chapters_enabled: z
+      .boolean()
+      .describe('Whether chapter metadata is written for this preset.')
+      .meta({ default: true }),
+    thumbnail_width: PositiveIntSchema.describe(
+      'Thumbnail width in pixels; 1280 is the platform thumbnail width.',
+    ).meta({ default: 1280 }),
+    thumbnail_height: PositiveIntSchema.describe(
+      'Thumbnail height in pixels; 720 pairs with the 1280 width for 16:9.',
+    ).meta({ default: 720 }),
+    thumbnail_at_s: SecondsSchema.describe(
+      'Output-timeline second whose frame becomes the thumbnail; 0 is the opening frame.',
+    ).meta({ default: 0 }),
+  })
+  .describe('YouTube publish settings: chapter toggle and thumbnail size and time.');
+
+/**
+ * Inferred YouTube preset type.
+ */
+export type YoutubePreset = z.infer<typeof YoutubePresetSchema>;
+
+/**
  * `nodes.<kind>.device:` compute device an engine choice asks for. `auto`
  * means the engine registry decides for this host (a passing bench result
  * when one exists, otherwise the registry default device, task P8.01).
@@ -980,6 +1014,13 @@ export const PresetSchema = z
       .deepPartial(ReviewPresetSchema)
       .describe('Review stills and critic toggle.')
       .optional(),
+    // Additive key of task P14.01 (minor schema version bump): older
+    // presets carry no `youtube` section and resolve unchanged, so it
+    // stays optional here and in the completeness schema.
+    youtube: z
+      .deepPartial(YoutubePresetSchema)
+      .describe('YouTube publish settings: chapters and thumbnail.')
+      .optional(),
     // Additive key of task P8.01 (minor schema version bump, architecture
     // section 3.2): older preset layers carry no `nodes` key and resolve
     // unchanged, so it stays optional here and in the completeness schema.
@@ -989,7 +1030,7 @@ export const PresetSchema = z
     render: RenderPresetSchema.optional(),
   })
   .describe(
-    'Preset file for one creator and kind (reel or story); a layer may set only the sections it changes.',
+    'Preset file for one creator and kind (reel, story or youtube); a layer may set only the sections it changes.',
   );
 
 /**

@@ -160,3 +160,7 @@ export type {
   UploadRecord,
   UploadTransport,
 } from './upload/upload.js';
+export { RoughCutChapters, formatChapterTimestamp } from './stations/rough-cut/chapters.js';
+export type { RoughCutChapter, RoughCutChaptersProps } from './stations/rough-cut/chapters.js';
+export { FinalThumbnail } from './stations/final/thumbnail.js';
+export type { FinalThumbnailProps } from './stations/final/thumbnail.js';

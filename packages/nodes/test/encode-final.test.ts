@@ -424,6 +424,10 @@ describe('encode-final params and node contract', () => {
     expect(() => EncodeFinalParamsSchema.parse({ profile: 'feed45' })).toThrow();
     expect(() => EncodeFinalParamsSchema.parse({ profile: 'reel' })).not.toThrow();
     expect(() => EncodeFinalParamsSchema.parse({ profile: 'story' })).not.toThrow();
+    // The base YouTube preset (P14.01) ships format.export: youtube, so
+    // the final encode must accept that profile instead of refusing a
+    // preset the repo itself ships.
+    expect(() => EncodeFinalParamsSchema.parse({ profile: 'youtube' })).not.toThrow();
   });
 
   it('keeps chunked encoding off unless the params turn it on', () => {

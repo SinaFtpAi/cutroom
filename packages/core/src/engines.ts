@@ -347,6 +347,8 @@ export const ENGINE_REGISTRY: readonly EngineSpec[] = [
   ffmpegEngine('encode', 'libx264'),
   ffmpegEngine('audio-chain'),
   ffmpegEngine('encode-final'),
+  ffmpegEngine('chapters'),
+  ffmpegEngine('thumbnail'),
   ffmpegEngine('export-qa', 'export-qa'),
   internalEngine('cue-qa'),
   ffmpegEngine('stills'),

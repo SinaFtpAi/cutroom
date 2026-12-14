@@ -20,6 +20,7 @@ import {
   SoundPresetSchema,
   TranscribePresetSchema,
   VersionSchema,
+  YoutubePresetSchema,
   suggest,
 } from '@cutroom/schema';
 
@@ -94,6 +95,10 @@ export const CompletePresetSchema = z
     // Additive P8.08 key, same rule: older presets carry no `render`
     // choices and the draft/final profile defaults apply.
     render: RenderPresetSchema.optional(),
+    // Additive P14.01 key: only YouTube presets carry publish
+    // settings, so it stays optional here beside `nodes` instead of
+    // failing every reel and story preset whole.
+    youtube: YoutubePresetSchema.optional(),
   })
   .describe('A complete resolved preset: every section present and complete.');
 

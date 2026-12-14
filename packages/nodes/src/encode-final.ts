@@ -100,7 +100,8 @@ const RateSchema = z.strictObject({
 /**
  * Params of the `encode-final` node kind. `profile` names one of the
  * delivery profiles this node implements (task P3.08 review, finding
- * 6): both base profiles currently share the media `delivery` encode,
+ * 6; `youtube` added by task P14.01 for the base YouTube preset):
+ * every base profile currently shares the media `delivery` encode,
  * so any other value is refused at parse time instead of silently
  * encoding the delivery preset anyway. `width` and `height` are the
  * story profile size the compiler emits from the preset format; they
@@ -116,7 +117,7 @@ const RateSchema = z.strictObject({
  */
 export const EncodeFinalParamsSchema = z
   .strictObject({
-    profile: z.enum(['story', 'reel']).default('story'),
+    profile: z.enum(['story', 'reel', 'youtube']).default('story'),
     width: z.number().int().positive().optional(),
     height: z.number().int().positive().optional(),
     rate: RateSchema.optional(),
@@ -1025,7 +1026,7 @@ export function createEncodeFinalNode(): NodeKind<EncodeFinalParams, { video: 'v
             `Chunked final encode rebuilt ${String(report.rebuiltChunks.length)} chunk(s), reused ${String(report.reusedChunks.length)} chunk(s): ${outputPath}.`,
           );
         } else {
-          // Both implemented profiles (`story`, `reel`) share the media
+          // All implemented profiles share the media
           // delivery encode today; the schema enum above refuses any
           // other profile before this point. `encodeMedia`
           // writes a temp sibling, verifies the exact frame count and
