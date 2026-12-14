@@ -1,0 +1,20 @@
+version: 1
+name: transitions/cut
+description: 'Cut transition for a segment join: the incoming panel replaces the outgoing panel in one frame, with no blend.'
+layer: [full]
+duration: { min_s: 0.2, default: 1 }
+variables:
+  - {
+      id: outgoing_color,
+      type: color,
+      default: '#14532d',
+      description: 'Outgoing panel colour shown before the join.',
+    }
+  - {
+      id: incoming_color,
+      type: color,
+      default: '#facc15',
+      description: 'Incoming panel colour shown after the join.',
+    }
+safe_zone: false
+composition: index.html

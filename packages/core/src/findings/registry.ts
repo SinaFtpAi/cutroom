@@ -611,6 +611,38 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Cue layer not allowed by its block',
     hint: 'Place the cue on a layer its block manifest allows.',
   },
+  // Layer render codes (E62xx, registered by P5.09; the W6201
+  // transition flash code registered by P5.10).
+  'CR-E6201': {
+    severity: 'error',
+    title: 'Layer render failed',
+    hint: 'Read the HyperFrames diagnostic named in the finding, fix the layer composition, then run again.',
+  },
+  'CR-E6202': {
+    severity: 'error',
+    title: 'Layer check failed before render',
+    hint: 'Fix the problem hyperframes check named for this layer composition, then run again.',
+  },
+  'CR-E6203': {
+    severity: 'error',
+    title: 'Render spool limit exceeded',
+    hint: 'Free disk space or raise the spool limit for this render, then run again.',
+  },
+  'CR-E6204': {
+    severity: 'error',
+    title: 'Invalid layer render argument',
+    hint: 'Fix the argument named in the message to a valid frame range, worker count, or folder, then run again.',
+  },
+  'CR-W6202': {
+    severity: 'warning',
+    title: 'Render cache cleanup is incomplete',
+    hint: 'Delete the cache folder named in the finding by hand; it is a temp cache and holds no project files.',
+  },
+  'CR-W6201': {
+    severity: 'warning',
+    title: 'Transition flashes too fast',
+    hint: 'Lengthen the transition to at least 4 frames, or spread timed transitions so at most 3 start in any second.',
+  },
   // Take matching codes (E37xx, registered by P4.01).
   'CR-E3701': {
     severity: 'error',
