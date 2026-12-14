@@ -1,13 +1,21 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+import { expectProjectViewport } from './viewport.js';
+
 /**
  * Script station journeys (task P10.05, F-111): editing a line and
- * seeing the read sheet update, on a phone viewport, with a seeded
- * transcript marking its mismatches beside the script; space and
- * swipe advance the read sheet; the read sheet still reads with the
- * network off (the offline cache); and a reload shows the saved
- * line from the server again.
+ * seeing the read sheet update, with a seeded transcript marking
+ * its mismatches beside the script; space and swipe advance the
+ * read sheet; the read sheet still reads with the network off (the
+ * offline cache); and a reload shows the saved line from the server
+ * again.
+ *
+ * No viewport is forced here (fix round P10.12): the journeys run
+ * in every Playwright project, desktop, both browser-pane widths
+ * and phone, and `openHarness` asserts the project's width first.
+ * The phone case is the `phone` project, not a `setViewportSize`
+ * pin that silently overrode the pane projects.
  *
  * The harness page mounts the real station; the API is intercepted
  * at the network layer with one fake backend, because the P9 server
@@ -95,12 +103,16 @@ async function installFakeApi(page: Page, backend: FakeBackend): Promise<void> {
 }
 
 /**
- * Opens the script station harness on a phone viewport.
+ * Opens the script station harness at its project's viewport. The
+ * width assertion runs first: a `setViewportSize` here used to force
+ * phone width in every project, so the pane projects never really
+ * ran this journey at pane width.
  *
  * @param page - The page to open.
+ * @param projectName - Name of the Playwright project running the test.
  */
-async function openHarness(page: Page): Promise<void> {
-  await page.setViewportSize({ width: 390, height: 844 });
+async function openHarness(page: Page, projectName: string): Promise<void> {
+  expectProjectViewport(page, projectName);
   await page.route(/^http:\/\/127\.0\.0\.1:5173\/script-harness\?/, async (route) => {
     await route.fulfill({
       contentType: 'text/html',
@@ -115,7 +127,7 @@ async function openHarness(page: Page): Promise<void> {
 
 test('disables the editor while the first script load is delayed, then enables it', async ({
   page,
-}) => {
+}, testInfo) => {
   const backend = makeBackend();
   let releaseLoad: () => void = () => undefined;
   const loadGate = new Promise<void>((resolve) => {
@@ -134,7 +146,7 @@ test('disables the editor while the first script load is delayed, then enables i
       body: envelope({ words: backend.words }),
     });
   });
-  await openHarness(page);
+  await openHarness(page, testInfo.project.name);
 
   // While the load is pending the station says so and nothing can be
   // edited, saved or opened in the read sheet over unknown lines.
@@ -155,7 +167,7 @@ test('disables the editor while the first script load is delayed, then enables i
 
 test('keeps the editor disabled after a failed first load so no partial script saves', async ({
   page,
-}) => {
+}, testInfo) => {
   await page.route('**/api/edits/edit-1/script', async (route) => {
     await route.fulfill({
       contentType: 'application/json',
@@ -174,7 +186,7 @@ test('keeps the editor disabled after a failed first load so no partial script s
       body: envelope({ words: [] }),
     });
   });
-  await openHarness(page);
+  await openHarness(page, testInfo.project.name);
 
   await expect(page.getByTestId('script-load-error')).toBeVisible();
   await expect(page.getByTestId('script-loading')).toHaveCount(0);
@@ -184,13 +196,10 @@ test('keeps the editor disabled after a failed first load so no partial script s
   await expect(page.getByTestId('script-retry')).toBeEnabled();
 });
 
-test('editing a line, saving, and reading it in the sheet on a phone', async ({
-  page,
-  context,
-}) => {
+test('editing a line, saving, and reading it in the sheet', async ({ page, context }, testInfo) => {
   const backend = makeBackend();
   await installFakeApi(page, backend);
-  await openHarness(page);
+  await openHarness(page, testInfo.project.name);
 
   // The seeded transcript marks its substitution beside the script.
   await expect(page.getByTestId('transcript-panel')).toBeVisible();

@@ -1,19 +1,21 @@
-import { CutroomError, envelope } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { CutroomError } from '@cutroom/core';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+
+import { connectStdioTransport, refusalResult } from '../transport.js';
+import type { McpToolResult } from '../transport.js';
 
 import type { ServerModeClient } from './client.js';
 import { createServerModeClient } from './client.js';
 import { SERVER_MODE_TOOLS } from './tools.js';
 import type { ServerModeToolSpec } from './tools.js';
 
-/** One tool call result the SDK serialises: envelope text plus error flag. */
-export interface ServerModeToolResult {
-  content: { type: 'text'; text: string }[];
-  isError: boolean;
-  [key: string]: unknown;
-}
+/**
+ * One tool call result the SDK serialises: envelope text plus error
+ * flag. Defined with the other shared transport helpers in
+ * `transport.ts` so both MCP servers return and refuse identically;
+ * aliased here under the name existing importers use.
+ */
+export type ServerModeToolResult = McpToolResult;
 
 /**
  * Everything the server-mode server needs from its host: the factory
@@ -30,22 +32,6 @@ export interface ServerModeMcpServerOptions {
   fetchFn?: (url: string, init: RequestInit) => Promise<Response>;
   /** Ready client to use instead of building one from the options above. */
   client?: ServerModeClient;
-}
-
-/**
- * Wraps findings that stopped a tool call in the same envelope shape a
- * successful call returns, so a client always parses one object and reads
- * the finding code from it.
- *
- * @param toolName - Tool the client called.
- * @param findings - Every refusal finding from the guard.
- * @returns The error tool result.
- */
-function refusalResult(toolName: string, findings: readonly Finding[]): ServerModeToolResult {
-  return {
-    content: [{ type: 'text', text: JSON.stringify(envelope(toolName, undefined, findings, 0)) }],
-    isError: true,
-  };
 }
 
 /**
@@ -115,29 +101,5 @@ export function createServerModeMcpServer(options: ServerModeMcpServerOptions): 
 export async function startServerModeStdioServer(
   options: ServerModeMcpServerOptions,
 ): Promise<void> {
-  const server = createServerModeMcpServer(options);
-  const transport = new StdioServerTransport();
-  // Resolve when the client closes the pipe, so the process lives for
-  // exactly one session and then exits cleanly. A client that just closes
-  // stdin (some spawn wrappers do) never fires the transport callback,
-  // so the stream end is a close signal too.
-  let markClosed = (): void => {
-    /* replaced synchronously inside the promise below */
-  };
-  const closed = new Promise<void>((resolveClose) => {
-    let settled = false;
-    markClosed = (): void => {
-      if (!settled) {
-        settled = true;
-        resolveClose();
-      }
-    };
-    transport.onclose = markClosed;
-    process.stdin.once('end', markClosed);
-    process.stdin.once('close', markClosed);
-  });
-  await server.connect(transport);
-  await closed;
-  process.stdin.off('end', markClosed);
-  process.stdin.off('close', markClosed);
+  await connectStdioTransport(createServerModeMcpServer(options));
 }

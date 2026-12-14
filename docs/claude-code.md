@@ -40,6 +40,38 @@ cutroom user add <name>
 unset CUTROOM_USER_PASSWORD
 ```
 
+`cutroom user add` always creates a **viewer** account; it has no
+role flag yet. That is enough for the app and for most server-mode
+reads, but two server-mode tools need an **operator** account or
+above: `metrics` and `note_add`. With a viewer token both are
+refused with HTTP 403 and finding `CR-E9502` (minimum role
+operator); the inbox, queue, progress, edit status, issues and
+notes-list reads accept a viewer token. Section 3 says which token
+to use.
+
+For local `--dev` only, promote your own account before you start
+(or while the server is stopped):
+
+1. Stop `cutroom serve --dev` with Ctrl-C if it is running.
+2. Open the accounts file `cutroom user add` wrote:
+   `.cutroom/accounts.json` in the folder you ran it from, or the
+   path in your `CUTROOM_ACCOUNTS_FILE` environment variable.
+3. In your user's JSON object, change `"role": "viewer"` to
+   `"role": "operator"`. Keep the JSON valid (quotes and commas
+   unchanged). Operator is the least role that passes both gates;
+   `"isAdmin": true` also passes every route minimum.
+4. Start `cutroom serve --dev` again and sign in again, so the
+   session token you copy in section 3 belongs to the operator
+   account.
+
+This file is dev-store data: it is gitignored, so never commit it.
+On a production server there is no file to edit: the instance owner
+seeds operator or admin accounts in the server's database, and an
+agent token must be a session token of such an account. Until
+`cutroom user add` grows a role flag, a viewer token taken from the
+account above cannot use `metrics` or `note_add`; that is a stated
+limitation of the dev path, not a server fault.
+
 ## 2. Open the app in the browser pane
 
 Serve the app itself with the Vite dev server, pointed at the dev API
@@ -60,11 +92,20 @@ Then:
    Persian with right-to-left layout.
 
 Every Playwright journey also runs at the pane's widths (800px and
-1024px) as the `browser-pane-800` and `browser-pane-1024` projects:
+1024px) as the `browser-pane-800` and `browser-pane-1024` projects,
+on the desktop viewport as the `desktop` project, and on a phone
+(390px) as the explicit `phone` project:
 
 ```bash
 pnpm --filter @cutroom/app run test:e2e
 ```
+
+No spec pins its own viewport: a spec-level pin silently overrides
+the project viewport, which is how two journeys once ran at phone
+width inside the pane projects while claiming pane coverage. The
+`viewport` journey pins each project's effective width, and the
+upload and script journeys assert their project's width before
+they start, so a new pin fails in the project it defeats.
 
 ## 3. Connect the server-mode MCP
 
@@ -93,6 +134,13 @@ for sync-style clients. Copy it from your own browser's cookie storage
 for the dev origin. Keep the token value out of git and out of chat
 text; set it only in the MCP config on your own machine or in the
 environment Claude Code inherits.
+
+The token's account role decides two tools: `metrics` and `note_add`
+require operator or above, so with the viewer account from step 1
+they answer 403 (`CR-E9502`). Promote the account first (step 1),
+then sign in again and use that account's token here. The other
+tools (inbox, queue, progress, edit status, issues, notes list)
+accept a viewer token.
 
 From a terminal, the same server starts with:
 
