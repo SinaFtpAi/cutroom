@@ -388,7 +388,14 @@ describe('station draft loop (P12.05)', () => {
     expect(harness.queuePayloads[1]).toMatchObject({ purpose: 'auto-fix', attemptNumber: 2 });
     // The fix round reads the findings that failed the first draft, and
     // its sandbox parents on the version the first round stored.
-    expect(harness.attemptRequests[1]?.bundle.findings).toEqual([failure]);
+    expect(harness.attemptRequests[1]?.bundle.findings).toEqual([
+      {
+        code: failure.code,
+        severity: failure.severity,
+        message: failure.message,
+        hint: failure.hint,
+      },
+    ]);
     expect(harness.attemptRequests[1]?.parentVersionId).toBe('version-2');
     expect(harness.storedState.rounds).toBe(1);
   });
@@ -434,7 +441,14 @@ describe('station draft loop (P12.05)', () => {
     const fixed = await draftStation(draftInput(), failing.ports);
     expect(fixed.status).toBe('awaiting-approval');
     expect(failing.judgeCalls).toHaveLength(2);
-    expect(failing.attemptRequests[1]?.bundle.findings).toEqual([judgeFailure]);
+    expect(failing.attemptRequests[1]?.bundle.findings).toEqual([
+      {
+        code: judgeFailure.code,
+        severity: judgeFailure.severity,
+        message: judgeFailure.message,
+        hint: judgeFailure.hint,
+      },
+    ]);
 
     const roughCut = makeHarness([acceptedAttempt('version-2')]);
     const roughResult = await draftStation(draftInput({ station: 'rough-cut' }), roughCut.ports);
@@ -511,7 +525,14 @@ describe('station draft loop (P12.05)', () => {
       expect.objectContaining({ versionId: 'version-2', profile: 'draft' }),
     ]);
     expect(harness.checkCalls).toHaveLength(1);
-    expect(harness.attemptRequests[1]?.bundle.findings).toEqual([lintFailure]);
+    expect(harness.attemptRequests[1]?.bundle.findings).toEqual([
+      {
+        code: lintFailure.code,
+        severity: lintFailure.severity,
+        message: lintFailure.message,
+        hint: lintFailure.hint,
+      },
+    ]);
     expect(harness.agentRuns.map((run) => run.outcome)).toEqual(['failed', 'changed']);
   });
 
