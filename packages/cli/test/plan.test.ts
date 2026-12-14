@@ -1,6 +1,14 @@
 import { mkdirSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { plannedRegistry } from '@cutroom/core';
+import {
+  LoudnessParamsSchema,
+  MixParamsSchema,
+  VoiceEnhanceParamsSchema,
+  loudnessNode,
+  mixNode,
+} from '@cutroom/nodes';
 import { describe, expect, it } from 'vitest';
 
 import { RUN_IMPLEMENTED_KIND_NAMES, buildRunRegistry } from '../src/commands/run.js';
@@ -105,6 +113,63 @@ describe('cutroom plan', () => {
       return parsed.success ? [] : [`${String(node.id)}: ${parsed.error.message}`];
     });
     expect(rejected).toEqual([]);
+  });
+
+  it('compiles mix, loudness and voice-enhance params their real node schemas accept (audit #1)', async () => {
+    // These kinds are not in the run registry yet, so the check above
+    // skips them; their compiled params used to fail the real strict
+    // schemas (`{rate}` for mix, `{engine, device}` for voice-enhance)
+    // and would stop the first real run at CR-E4307. The fixture reel
+    // names the enhancement engine so all three kinds are planned.
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        presetYaml: [
+          'version: 1',
+          'extends: base/reel',
+          'creator:',
+          '  id: sina',
+          'nodes:',
+          '  voice-enhance:',
+          '    engine: mossformer2',
+          '    device: cuda',
+          '',
+        ].join('\n'),
+      });
+      const { exitCode, envelope, result } = await planJson([fixtureDir], fixtureDir);
+      expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
+      const nodesByKind = new Map(planNodes(result).map((node) => [String(node.kind), node]));
+      const contractSchemas = [
+        ['mix', MixParamsSchema],
+        ['loudness', LoudnessParamsSchema],
+        ['voice-enhance', VoiceEnhanceParamsSchema],
+      ] as const;
+      for (const [kindName, paramsSchema] of contractSchemas) {
+        const node = nodesByKind.get(kindName);
+        expect(node, kindName).toBeDefined();
+        const parsed = paramsSchema.safeParse(node?.params);
+        expect(parsed.success, `${kindName}: ${parsed.error?.message ?? ''}`).toBe(true);
+      }
+      expect(MixParamsSchema.parse(nodesByKind.get('mix')?.params)).toMatchObject({
+        underVoiceLu: 13,
+        highpassHz: 40,
+      });
+      expect(VoiceEnhanceParamsSchema.parse(nodesByKind.get('voice-enhance')?.params)).toEqual({
+        model: 'MossFormer2_SE_48K',
+      });
+      // The planned mix and loudness entries mirror the real kinds'
+      // ports and heavy flag, so the compiled wiring holds once the
+      // real kinds replace the planned ones.
+      for (const realKind of [mixNode, loudnessNode]) {
+        const plannedKind = plannedRegistry.require(realKind.kind);
+        expect(plannedKind.inputs, realKind.kind).toEqual(realKind.inputs);
+        expect(plannedKind.outputs, realKind.kind).toEqual(realKind.outputs);
+        expect(plannedKind.resources.heavy, realKind.kind).toBe(realKind.resources.heavy);
+        expect(plannedKind.resources.memoryMb, realKind.kind).toBe(realKind.resources.memoryMb);
+      }
+    } finally {
+      removeTempDir(fixtureDir);
+    }
   });
 
   it('plans a libass story with the install fonts directory', async () => {

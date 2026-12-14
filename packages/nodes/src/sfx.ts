@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 
 import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
@@ -493,37 +493,120 @@ async function listLibraryAudioFiles(libraryDir: string, sound: string): Promise
 }
 
 /**
- * Resolves one cue sound to its library file. A sound carrying a path
- * separator resolves against the library and must stay inside it; any
- * other sound matches by stem against every audio file in the library
- * (recursively, so a bank subfolder works). An absolute path is used
- * as given. Exported as the test seam for the library rules.
+ * Tests whether a path is a folder or lies below it. Both paths must
+ * already be absolute and normalised (`resolve` or `realpath` output).
  *
- * @param sound - Cue sound name or library-relative path.
+ * @param candidate - Path to test.
+ * @param folder - Folder that must contain it.
+ * @returns True when `candidate` is `folder` or inside it.
+ */
+function isInsideFolder(candidate: string, folder: string): boolean {
+  return candidate === folder || candidate.startsWith(`${folder}${sep}`);
+}
+
+/**
+ * Refuses a sound path outside the library (audit #1, major 4). The
+ * written path must lie inside the library first; when the file
+ * exists, its real path must also lie inside the library's real path,
+ * so a symlink (to a file or through a symlinked folder) cannot reach
+ * outside. A missing file skips the real-path check: there is nothing
+ * to read, and the caller refuses it as not found.
+ *
+ * @param candidate - Absolute, normalised sound path.
+ * @param sound - Cue sound as the edit wrote it, for the message.
+ * @param libraryDir - Library folder as passed, for the message.
+ * @param libraryRoot - Absolute, normalised library folder.
+ * @throws {CutroomError} CR-E3003 when the path or its real path
+ *   escapes the library, or a link at the path does not resolve;
+ *   CR-E4303 when the library folder cannot be
+ *   resolved.
+ */
+async function assertInsideLibrary(
+  candidate: string,
+  sound: string,
+  libraryDir: string,
+  libraryRoot: string,
+): Promise<void> {
+  if (!isInsideFolder(candidate, libraryRoot)) {
+    throw sfxFailure(
+      'CR-E3003',
+      `SFX sound "${sound}" resolves outside the library folder ${libraryDir}.`,
+      'Name a sound inside the workspace sound/sfx library, such as click-soft.',
+      { sound, libraryDir, reason: 'escapes-library' },
+    );
+  }
+  let realCandidate: string;
+  try {
+    realCandidate = await realpath(candidate);
+  } catch {
+    // Nothing at the path: the caller refuses it as not found. An
+    // entry that exists but does not resolve (a dangling or looping
+    // symlink) refuses here, so it cannot start resolving later.
+    const entryExists = await lstat(candidate).then(
+      () => true,
+      () => false,
+    );
+    if (!entryExists) {
+      return;
+    }
+    throw sfxFailure(
+      'CR-E3003',
+      `SFX sound "${sound}" is a link that does not resolve inside the library folder ${libraryDir}.`,
+      'Copy the sound file into the workspace sound/sfx library instead of linking to it.',
+      { sound, libraryDir, reason: 'symlink-unresolved' },
+    );
+  }
+  let realLibraryRoot: string;
+  try {
+    realLibraryRoot = await realpath(libraryRoot);
+  } catch (error) {
+    throw new CutroomError(
+      finding('CR-E4303', {
+        message: `Could not read the sfx library folder: ${libraryDir}.`,
+        hint: 'Check that the workspace sound/sfx folder exists and is readable.',
+        data: { libraryDir, sound, reason: 'library-unreadable' },
+      }),
+      { cause: error },
+    );
+  }
+  if (!isInsideFolder(realCandidate, realLibraryRoot)) {
+    throw sfxFailure(
+      'CR-E3003',
+      `SFX sound "${sound}" links to ${realCandidate}, outside the library folder ${libraryDir}.`,
+      'Copy the sound file into the workspace sound/sfx library instead of linking to it.',
+      { sound, libraryDir, realPath: realCandidate, reason: 'symlink-escapes-library' },
+    );
+  }
+}
+
+/**
+ * Resolves one cue sound to its library file. A sound carrying a path
+ * separator (an absolute path included) resolves against the library
+ * and must stay inside it; any other sound matches by stem against
+ * every audio file in the library (recursively, so a bank subfolder
+ * works). Containment is checked twice (audit #1, major 4): on the
+ * written path, and on the real path once the file exists, so a
+ * symlink inside the library cannot point the decoder at a file
+ * outside it. Exported as the test seam for the library rules.
+ *
+ * @param sound - Cue sound name, library-relative path, or absolute
+ *   path inside the library.
  * @param libraryDir - Workspace library folder, such as `sound/sfx`.
  * @returns The one matching file and its stem.
  * @throws {CutroomError} CR-E3003 when no file or more than one file
- *   matches, or a relative path escapes the library; CR-E4303 when the
- *   library folder cannot be read.
+ *   matches, or a path or symlink escapes the library; CR-E4303 when
+ *   the library folder cannot be read.
  */
 export async function resolveSfxSoundFile(
   sound: string,
   libraryDir: string,
 ): Promise<ResolveSfxSoundFileResult> {
-  if (isAbsolute(sound)) {
-    return { filePath: sound, stem: basename(sound, extname(sound)) };
-  }
   const libraryRoot = resolve(libraryDir);
-  if (sound.includes('/') || sound.includes(sep)) {
+  if (isAbsolute(sound) || sound.includes('/') || sound.includes(sep)) {
+    // `resolve` keeps an absolute sound as written, so absolute and
+    // relative paths share the one containment check below.
     const candidate = resolve(libraryRoot, sound);
-    if (candidate !== libraryRoot && !candidate.startsWith(`${libraryRoot}${sep}`)) {
-      throw sfxFailure(
-        'CR-E3003',
-        `SFX sound "${sound}" resolves outside the library folder ${libraryDir}.`,
-        'Name a sound inside the workspace sound/sfx library, such as click-soft.',
-        { sound, libraryDir, reason: 'escapes-library' },
-      );
-    }
+    await assertInsideLibrary(candidate, sound, libraryDir, libraryRoot);
     try {
       await stat(candidate);
     } catch {
@@ -557,6 +640,9 @@ export async function resolveSfxSoundFile(
     );
   }
   const filePath = matches[0] ?? join(libraryRoot, sound);
+  // The walk lists symlinked files too (a symlink entry is not a
+  // directory), so the stem match gets the same real-path check.
+  await assertInsideLibrary(filePath, sound, libraryDir, libraryRoot);
   return { filePath, stem: wantedStem };
 }
 

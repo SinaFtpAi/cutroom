@@ -1047,6 +1047,28 @@ describe('cutroom run (P3.09)', () => {
       },
       expectedKinds: ['compose-layers', 'render-layer', 'composite'],
     },
+    {
+      // Audit #1, major 1: naming an enhancement engine plans the
+      // voice-enhance node, which a story only passes through, so
+      // the run used to ship an unenhanced story with a warning.
+      label: 'a creator voice-enhance engine refuses for voice-enhance',
+      options: {
+        presetExtraLines: ['nodes:', '  voice-enhance:', '    engine: mossformer2'],
+      },
+      expectedKinds: ['voice-enhance'],
+    },
+    {
+      label: 'an edit override naming the voice-enhance engine refuses for voice-enhance',
+      options: {
+        editExtraLines: [
+          'overrides:',
+          '  nodes:',
+          '    voice-enhance:',
+          '      engine: mossformer2',
+        ],
+      },
+      expectedKinds: ['voice-enhance'],
+    },
   ];
   for (const requestedCase of requestedProcessingCases) {
     it(`refuses requested pass-through processing: ${requestedCase.label} (round 3, finding 2)`, async () => {

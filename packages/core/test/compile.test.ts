@@ -13,6 +13,7 @@ import type { ExternalAsset, Finding, Plan } from '../src/index.js';
 import {
   HEAD_TRACK_ASSET_KEY,
   CutroomError,
+  MUSIC_BED_ASSET_KEY,
   NodeKindRegistry,
   buildPlan,
   compile,
@@ -1611,7 +1612,65 @@ describe('compile declared shape choices', () => {
     expect(nodeIds.indexOf('voice-enhance')).toBe(nodeIds.indexOf('voice-clean') + 1);
     expect(plan.edges).toContainEqual(['voice-clean', 'voice-enhance']);
     expect(plan.edges).toContainEqual(['voice-enhance', 'tighten']);
-    expect(planNode(plan, 'voice-enhance').params).toMatchObject({ engine: 'mossformer2' });
+    // The engine maps to the ClearVoice model the node's strict
+    // params take (audit #1, major 1), never the raw engine name.
+    expect(planNode(plan, 'voice-enhance').params).toEqual({ model: 'MossFormer2_SE_48K' });
+  });
+
+  it.each([
+    [{ engine: 'no-such-enhancer' }, 'nodes.voice-enhance.engine', 'voice-enhance-engine-unknown'],
+    [
+      { engine: 'mossformer2', device: 'cpu' },
+      'nodes.voice-enhance.device',
+      'voice-enhance-device-unsupported',
+    ],
+    [
+      { engine: 'mossformer2', strength: 0.5 },
+      'nodes.voice-enhance.strength',
+      'voice-enhance-params-unsupported',
+    ],
+  ] as const)(
+    'refuses a voice-enhance choice the node cannot honour: %o (audit #1, major 1)',
+    (enhanceChoice, keyPath, reason) => {
+      // Each of these used to reach the node as params its strict
+      // schema rejects (CR-E4307 after the upstream work), or would
+      // be silently dropped; compile refuses them with the key path.
+      const edit = EditSchema.parse(storyEditData());
+      const resolved = resolveExamplePreset('examples/story-min');
+      const findingError = expectFindingCode(
+        () =>
+          compile(
+            edit,
+            {
+              ...resolved,
+              value: { ...resolved.value, nodes: { 'voice-enhance': enhanceChoice } },
+            },
+            { editDir: '/tmp/cutroom-compile-test' },
+          ),
+        'CR-E4601',
+      );
+      expect(findingError.location?.keyPath).toBe(keyPath);
+      expect(findingError.data).toMatchObject({ reason });
+    },
+  );
+
+  it('accepts the auto and cuda devices for voice-enhance (audit #1, major 1)', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    for (const device of ['auto', 'cuda'] as const) {
+      const plan = compile(
+        edit,
+        {
+          ...resolved,
+          value: {
+            ...resolved.value,
+            nodes: { 'voice-enhance': { engine: 'mossformer2', device } },
+          },
+        },
+        { editDir: '/tmp/cutroom-compile-test' },
+      );
+      expect(planNode(plan, 'voice-enhance').params).toEqual({ model: 'MossFormer2_SE_48K' });
+    }
   });
 
   it('requires a named engine, not only a device, to turn voice-enhance on in a reel (P8.11)', () => {
@@ -1643,7 +1702,7 @@ describe('compile declared shape choices', () => {
         ...resolved,
         value: {
           ...resolved.value,
-          nodes: { 'voice-enhance': { engine: 'mossformer2', device: 'cpu' } },
+          nodes: { 'voice-enhance': { engine: 'mossformer2', device: 'cuda' } },
         },
       },
       { editDir: exampleEditDir('examples/reel-min') },
@@ -2165,5 +2224,67 @@ describe('compile multi-input wiring (P3.09)', () => {
       loudnessTolerance: 1,
       truePeakMaxDb: -1,
     });
+  });
+});
+
+describe('compile reel mix (audit #1, major 2)', () => {
+  it('emits the real mix params from the preset bed and wires the bed port', () => {
+    // The planned mix used to compile `{rate}`, which the real mix
+    // node's strict schema rejects; it now carries the preset bed
+    // placement and mirrors the node's `bed` audio port.
+    const plan = compileExample('examples/reel-min');
+    const resolved = resolveExamplePreset('examples/reel-min');
+    const mix = planNode(plan, 'mix');
+    expect(mix.params).toEqual({
+      underVoiceLu: resolved.value.sound?.bed?.under_voice_lu,
+      highpassHz: resolved.value.sound?.bed?.highpass_hz,
+      eqBands: [],
+      dips: [],
+    });
+    expect(mix.inputs).toEqual({ video: 'sfx:video', bed: MUSIC_BED_ASSET_KEY });
+    expect(plannedRegistry.get('mix')).toMatchObject({
+      inputs: { video: 'video', bed: 'audio' },
+      outputs: { video: 'video' },
+      resources: { heavy: true, memoryMb: 1024 },
+    });
+    expect(plannedRegistry.get('loudness')).toMatchObject({
+      inputs: { video: 'video' },
+      outputs: { video: 'video', report: 'json' },
+      resources: { heavy: true, memoryMb: 1024 },
+    });
+    expect(planNode(plan, 'loudness').inputs).toEqual({ video: 'mix:video' });
+    expect(planNode(plan, 'encode').inputs).toEqual({ video: 'loudness:video' });
+  });
+
+  it.each([
+    ['under_voice_lu', -1],
+    ['under_voice_lu', 61],
+    ['highpass_hz', 20_001],
+  ] as const)('refuses a preset bed %s of %d outside the mix range', (bedKey, value) => {
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      'examples/reel-min/edit.yaml',
+      EditSchema,
+    );
+    const resolved = resolveExamplePreset('examples/reel-min');
+    const sound = resolved.value.sound;
+    if (sound?.bed === undefined) {
+      throw new Error('examples/reel-min resolves without a sound.bed block');
+    }
+    const findingError = expectFindingCode(
+      () =>
+        compile(
+          edit,
+          {
+            ...resolved,
+            value: {
+              ...resolved.value,
+              sound: { ...sound, bed: { ...sound.bed, [bedKey]: value } },
+            },
+          },
+          { editDir: exampleEditDir('examples/reel-min') },
+        ),
+      'CR-E4601',
+    );
+    expect(findingError.location?.keyPath).toBe(`sound.bed.${bedKey}`);
   });
 });

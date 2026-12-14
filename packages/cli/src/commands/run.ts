@@ -390,13 +390,22 @@ function passThroughProcessingRequested(
         presetKeySetBeyondBase(origin, 'captions.engine')
       );
     case 'voice-enhance':
+      // The preset `nodes.voice-enhance.engine` key (task P8.01) turns
+      // enhancement on, and the compiler only plans the node when it
+      // is set (audit #1, major 1). Base presets name no enhancement
+      // engine, so the beyond-base test mirrors the other kinds: a
+      // creator or edit layer naming the engine asked for the work,
+      // and a pass-through would silently drop it.
+      return (
+        presetValue.nodes?.['voice-enhance']?.engine !== undefined &&
+        presetKeySetBeyondBase(origin, 'nodes.voice-enhance.engine')
+      );
     case 'tighten':
     case 'base':
     case 'reframe':
     case 'overlay':
       // Decided (round 3, finding 2): no preset or edit schema key
-      // requests these kinds. There is no voice-enhance engine key
-      // (only `sound.voice.clean`), no tighten/base/reframe switch
+      // requests these kinds. There is no tighten/base/reframe switch
       // (`cut.*` is honoured by the real cut-plan, the format by
       // punch/encode-final), and the compiler emits no overlay card
       // or timing (the real overlay node needs a card input the

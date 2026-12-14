@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -471,6 +471,89 @@ describe('sfx library and credits', () => {
     const error = await thrownError(() => resolveSfxSoundFile('../outside.wav', libraryDir));
     expect(error.finding.code).toBe('CR-E3003');
     expect(error.finding.message).toContain('outside');
+  });
+
+  it('refuses an absolute path outside the library and accepts one inside it', async () => {
+    // Audit #1, major 4: an absolute sound used to skip every library
+    // check, so an edit could decode any readable file on the machine.
+    const outsideSample = join(scratchDir, 'outside-absolute.wav');
+    writeFileSync(outsideSample, 'not audio');
+    try {
+      const error = await thrownError(() => resolveSfxSoundFile(outsideSample, libraryDir));
+      expect(error.finding.code).toBe('CR-E3003');
+      expect(error.finding.data).toMatchObject({ reason: 'escapes-library' });
+      expect((await resolveSfxSoundFile(clickSample, libraryDir)).filePath).toBe(clickSample);
+    } finally {
+      rmSync(outsideSample);
+    }
+  });
+
+  it('refuses a library symlink to a file outside the library', async () => {
+    // A link inside the library passes the written-path check, so the
+    // real path decides, for both the path form and the stem match.
+    const outsideSample = join(scratchDir, 'outside-linked.wav');
+    writeFileSync(outsideSample, 'not audio');
+    const linkPath = join(libraryDir, 'bank', 'linked-hit.wav');
+    symlinkSync(outsideSample, linkPath);
+    try {
+      for (const sound of ['bank/linked-hit.wav', linkPath, 'linked-hit']) {
+        const error = await thrownError(() => resolveSfxSoundFile(sound, libraryDir));
+        expect(error.finding.code).toBe('CR-E3003');
+        expect(error.finding.data).toMatchObject({ reason: 'symlink-escapes-library' });
+      }
+    } finally {
+      rmSync(linkPath);
+      rmSync(outsideSample);
+    }
+  });
+
+  it('refuses a sound reached through a symlinked folder outside the library', async () => {
+    const outsideFolder = join(scratchDir, 'outside-bank');
+    mkdirSync(outsideFolder, { recursive: true });
+    writeFileSync(join(outsideFolder, 'far-hit.wav'), 'not audio');
+    const linkFolder = join(libraryDir, 'linked-bank');
+    symlinkSync(outsideFolder, linkFolder);
+    try {
+      const error = await thrownError(() =>
+        resolveSfxSoundFile('linked-bank/far-hit.wav', libraryDir),
+      );
+      expect(error.finding.code).toBe('CR-E3003');
+      expect(error.finding.data).toMatchObject({ reason: 'symlink-escapes-library' });
+    } finally {
+      rmSync(linkFolder);
+      rmSync(outsideFolder, { recursive: true });
+    }
+  });
+
+  it('refuses a dangling library symlink and reports a missing path as not found', async () => {
+    const linkPath = join(libraryDir, 'bank', 'dangling-hit.wav');
+    symlinkSync(join(scratchDir, 'never-written.wav'), linkPath);
+    try {
+      const danglingError = await thrownError(() =>
+        resolveSfxSoundFile('bank/dangling-hit.wav', libraryDir),
+      );
+      expect(danglingError.finding.code).toBe('CR-E3003');
+      expect(danglingError.finding.data).toMatchObject({ reason: 'symlink-unresolved' });
+    } finally {
+      rmSync(linkPath);
+    }
+    const missingError = await thrownError(() =>
+      resolveSfxSoundFile('bank/missing-hit.wav', libraryDir),
+    );
+    expect(missingError.finding.data).toMatchObject({ reason: 'sound-not-found' });
+  });
+
+  it('accepts a sound when the library folder itself is reached through a symlink', async () => {
+    // Real paths are compared on both sides, so a linked workspace
+    // library still resolves its own sounds.
+    const linkedLibrary = join(scratchDir, 'linked-library');
+    symlinkSync(libraryDir, linkedLibrary);
+    try {
+      const resolved = await resolveSfxSoundFile('bank/click-soft.wav', linkedLibrary);
+      expect(resolved.filePath).toBe(join(linkedLibrary, 'bank', 'click-soft.wav'));
+    } finally {
+      rmSync(linkedLibrary);
+    }
   });
 });
 
