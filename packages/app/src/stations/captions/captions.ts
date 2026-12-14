@@ -349,14 +349,23 @@ function survivingHighlights(
   highlights: readonly CaptionHighlightView[],
 ): CaptionHighlightView[] {
   const kept: CaptionHighlightView[] = [];
-  let searchFrom = 0;
+  // Next search offset per exact phrase, exactly as
+  // `resolveCaptionHighlightSpans` resolves them: different phrases
+  // still resolve by first occurrence, so a highlight listed after a
+  // later phrase, or nested inside a wider phrase, survives too,
+  // while identical phrases consume successive occurrences.
+  const searchFromByPhrase = new Map<string, number>();
   for (const highlight of highlights) {
-    const foundAt = highlight.text.length === 0 ? -1 : text.indexOf(highlight.text, searchFrom);
+    if (highlight.text.length === 0) {
+      continue;
+    }
+    const searchFrom = searchFromByPhrase.get(highlight.text) ?? 0;
+    const foundAt = text.indexOf(highlight.text, searchFrom);
     if (foundAt < 0) {
       continue;
     }
     kept.push(highlight);
-    searchFrom = foundAt + highlight.text.length;
+    searchFromByPhrase.set(highlight.text, foundAt + highlight.text.length);
   }
   return kept;
 }

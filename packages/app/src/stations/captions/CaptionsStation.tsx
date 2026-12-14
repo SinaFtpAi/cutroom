@@ -92,7 +92,11 @@ function captionIdOfChange(change: CaptionDirectChange): string {
 /**
  * Renders one run's text with its highlight pieces marked. Plain
  * pieces stay plain; a highlight piece is a span carrying its tone,
- * so the list shows exactly what the block will colour.
+ * so the list shows exactly what the block will colour. Highlight
+ * pieces may overlap (a word highlighted inside a wider phrase):
+ * each piece is clipped to the part the cursor has not passed, and
+ * a piece already covered whole is skipped, so every character of
+ * the run renders exactly once.
  *
  * @param run - The bidi run to render.
  * @returns The run's pieces in order.
@@ -101,10 +105,14 @@ function renderRunPieces(run: ReturnType<typeof captionBidiRuns>[number]): React
   const pieces: ReactNode[] = [];
   let cursor = run.start;
   for (const [pieceIndex, piece] of run.highlights.entries()) {
-    if (piece.start > cursor) {
+    const clippedStart = Math.max(piece.start, cursor);
+    if (piece.end <= clippedStart) {
+      continue;
+    }
+    if (clippedStart > cursor) {
       pieces.push(
         <span key={`plain-${String(pieceIndex)}`}>
-          {run.text.slice(cursor - run.start, piece.start - run.start)}
+          {run.text.slice(cursor - run.start, clippedStart - run.start)}
         </span>,
       );
     }
@@ -115,7 +123,7 @@ function renderRunPieces(run: ReturnType<typeof captionBidiRuns>[number]): React
         {...(piece.tone === undefined ? {} : { 'data-tone': piece.tone })}
         style={{ fontWeight: 700 }}
       >
-        {piece.text}
+        {run.text.slice(clippedStart - run.start, piece.end - run.start)}
       </span>,
     );
     cursor = piece.end;

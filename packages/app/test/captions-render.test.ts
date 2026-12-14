@@ -182,6 +182,47 @@ describe('CaptionsStation render', () => {
     expect(html).toContain('سبک زیرنویس');
   });
 
+  it('renders a word highlighted inside a wider phrase exactly once', () => {
+    const chunkText = 'من skill Superpowers را دوست دارم';
+    const nestedChunks: CaptionChunkView[] = [
+      {
+        id: 'cap-nested',
+        segmentId: 'L01',
+        startFrame: 180,
+        endFrame: 240,
+        text: chunkText,
+        highlights: [
+          { text: 'skill Superpowers', tone: 'blue' },
+          { text: 'Superpowers', tone: 'safe' },
+        ],
+        style: 'band',
+      },
+    ];
+    const html = renderToStaticMarkup(
+      createElement(CaptionsStation, {
+        stationId: 'station-captions',
+        language: 'en',
+        chunks: nestedChunks,
+        styles: [],
+        api: UNUSED_API,
+        rate: RATE_30,
+        totalFrames: 480,
+      }),
+    );
+    const captionTextMarker = html.indexOf('data-testid="caption-text"');
+    expect(captionTextMarker).toBeGreaterThan(-1);
+    const captionTextContentStart = html.indexOf('>', captionTextMarker) + 1;
+    const editControlMarker = html.indexOf('data-testid="caption-edit"', captionTextContentStart);
+    const editControlStart = html.lastIndexOf('<', editControlMarker);
+    expect(editControlStart).toBeGreaterThan(captionTextContentStart);
+    const rowText = html.slice(captionTextContentStart, editControlStart).replace(/<[^>]*>/gu, '');
+    expect(rowText).toBe(chunkText);
+    expect(rowText.match(/Superpowers/gu)).toHaveLength(1);
+    // The fully nested piece is clipped away; only the wider phrase span remains.
+    expect(html.match(/data-testid="caption-highlight"/gu)).toHaveLength(1);
+    expect(html).toContain('>skill Superpowers<');
+  });
+
   it('shows the empty state and no style picker without preset styles', () => {
     const html = renderToStaticMarkup(
       createElement(CaptionsStation, {

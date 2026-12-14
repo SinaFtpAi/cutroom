@@ -171,6 +171,52 @@ describe('editCaptionText', () => {
     expect(editCaptionText(CHUNKS, 'cap-9', 'متن')).toBeUndefined();
     expect(editCaptionText(CHUNKS, 'cap-1', '   ')).toBeUndefined();
   });
+
+  it('keeps highlights listed out of text order when saving', () => {
+    const highlights = [
+      { text: 'Superpowers', tone: 'blue' },
+      { text: 'skill', tone: 'safe' },
+    ];
+    const outcome = editCaptionText(
+      CHUNKS,
+      'cap-2',
+      'من skill Superpowers را دوست دارم',
+      highlights,
+    );
+    expect(outcome?.chunks.find((chunk) => chunk.id === 'cap-2')?.highlights).toEqual(highlights);
+    expect(outcome?.change.kind === 'caption-text' ? outcome.change.highlights : undefined).toEqual(
+      highlights,
+    );
+  });
+
+  it('keeps a highlight nested inside a wider highlighted phrase when saving', () => {
+    const highlights = [
+      { text: 'skill Superpowers', tone: 'blue' },
+      { text: 'Superpowers', tone: 'safe' },
+    ];
+    const outcome = editCaptionText(
+      CHUNKS,
+      'cap-2',
+      'من skill Superpowers را دوست دارم',
+      highlights,
+    );
+    expect(outcome?.chunks.find((chunk) => chunk.id === 'cap-2')?.highlights).toEqual(highlights);
+    expect(outcome?.change.kind === 'caption-text' ? outcome.change.highlights : undefined).toEqual(
+      highlights,
+    );
+  });
+
+  it('keeps duplicate highlights only as long as successive occurrences remain', () => {
+    const outcome = editCaptionText(CHUNKS, 'cap-2', 'go go', [
+      { text: 'go' },
+      { text: 'go' },
+      { text: 'go' },
+    ]);
+    expect(outcome?.chunks.find((chunk) => chunk.id === 'cap-2')?.highlights).toEqual([
+      { text: 'go' },
+      { text: 'go' },
+    ]);
+  });
 });
 
 describe('setCaptionHighlights', () => {
@@ -211,6 +257,60 @@ describe('splitCaptionChunk', () => {
     expect(lastWordSplit?.chunks.find((chunk) => chunk.id === 'cap-2')?.text).toBe(
       'من skill Superpowers را دوست',
     );
+  });
+
+  it('keeps out-of-order highlights wholly inside the left half of a split', () => {
+    const splitChunks: CaptionChunkView[] = [
+      {
+        id: 'cap-split',
+        segmentId: 'L01',
+        startFrame: 180,
+        endFrame: 240,
+        text: 'من skill Superpowers را دوست دارم',
+        highlights: [
+          { text: 'Superpowers', tone: 'blue' },
+          { text: 'skill', tone: 'safe' },
+        ],
+        style: 'band',
+      },
+    ];
+    const outcome = splitCaptionChunk(splitChunks, 'cap-split', 3);
+    const left = outcome?.chunks.find((chunk) => chunk.id === 'cap-split');
+    const right = outcome?.chunks.find((chunk) => chunk.id !== 'cap-split');
+    expect(left?.text).toBe('من skill Superpowers');
+    expect(left?.highlights).toEqual([
+      { text: 'Superpowers', tone: 'blue' },
+      { text: 'skill', tone: 'safe' },
+    ]);
+    expect(right?.text).toBe('را دوست دارم');
+    expect(right?.highlights).toEqual([]);
+  });
+
+  it('keeps a nested highlight wholly inside the left half of a split', () => {
+    const splitChunks: CaptionChunkView[] = [
+      {
+        id: 'cap-split',
+        segmentId: 'L01',
+        startFrame: 180,
+        endFrame: 240,
+        text: 'من skill Superpowers را دوست دارم',
+        highlights: [
+          { text: 'skill Superpowers', tone: 'blue' },
+          { text: 'Superpowers', tone: 'safe' },
+        ],
+        style: 'band',
+      },
+    ];
+    const outcome = splitCaptionChunk(splitChunks, 'cap-split', 3);
+    const left = outcome?.chunks.find((chunk) => chunk.id === 'cap-split');
+    const right = outcome?.chunks.find((chunk) => chunk.id !== 'cap-split');
+    expect(left?.text).toBe('من skill Superpowers');
+    expect(left?.highlights).toEqual([
+      { text: 'skill Superpowers', tone: 'blue' },
+      { text: 'Superpowers', tone: 'safe' },
+    ]);
+    expect(right?.text).toBe('را دوست دارم');
+    expect(right?.highlights).toEqual([]);
   });
 
   it('refuses a split outside the words, on one word, or without a second frame', () => {
