@@ -17,3 +17,9 @@ fixtures.manifest.yaml
 
 # The plan is edited as prose by orchestrators, not formatted here
 plan/
+
+# The layer page template carries {{tokens}} the generator fills, and
+# the golden is its byte-exact generated output; Prettier would reflow
+# both and diverge from what the generator emits
+packages/graphics/templates/layer.html
+packages/graphics/test/golden/
