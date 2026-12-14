@@ -1,0 +1,154 @@
+import { join } from 'node:path';
+
+import { loadYaml } from '@cutroom/schema';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { migrateCommand } from '../src/commands/migrate.js';
+import { lintCommand } from '../src/commands/lint.js';
+import type { CommandContext } from '../src/render.js';
+import {
+  asArray,
+  asRecord,
+  makeTempDir,
+  pathExists,
+  readTextFile,
+  repoRoot,
+  removeTempDir,
+  writeTextFile,
+  writeWorkspaceFixture,
+} from './support.js';
+
+const tempDirs: string[] = [];
+
+/**
+ * Creates one workspace fixture with an old reel folder beside it.
+ *
+ * @returns The workspace folder.
+ */
+function makeFixture(): string {
+  const dir = makeTempDir('cutroom-migrate-cli-');
+  tempDirs.push(dir);
+  writeWorkspaceFixture(dir);
+  writeTextFile(
+    join(dir, 'edit', 'cut.yaml'),
+    [
+      'source: footage/EVQK9845.MOV',
+      'voice: audio/EVQK9845-clean.wav',
+      'fps: 30',
+      'camera:',
+      '  drift_rate: 0.005',
+      'segments:',
+      '  - {id: L01, in: 47.06, out: 52.80, shots: [[47.06, S, 1.00]]}',
+      '',
+    ].join('\n'),
+  );
+  writeTextFile(
+    join(dir, 'edit', 'takes.yaml'),
+    [
+      'title: Reel 10',
+      'lines:',
+      '  - id: "1"',
+      '    script: first',
+      '    takes:',
+      '      - {start: 47.06, end: 52.8, pick: true}',
+      '',
+    ].join('\n'),
+  );
+  writeTextFile(
+    join(dir, 'edit', 'choices.json'),
+    JSON.stringify({ lines: { '1': { choice: 'take', take: 1, start: 47.06, end: 52.8 } } }),
+  );
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    removeTempDir(dir);
+  }
+});
+
+describe('cutroom migrate (P4.10)', () => {
+  it('writes edit.yaml at the edit root and a migration report the lint gate accepts', async () => {
+    const dir = makeFixture();
+    const context: CommandContext = { cwd: dir, env: {}, repoRoot };
+
+    const outcome = await migrateCommand({ path: 'edit', preset: 'sina/reel' }, context);
+
+    expect(outcome.findings).toEqual([]);
+    const result = asRecord(outcome.result, 'result');
+    expect(result.segments).toBe(1);
+    // Architecture 3.3 freezes edit.yaml at the edit root and generated
+    // files, such as choices.json, under edit/.
+    expect(pathExists(join(dir, 'edit.yaml'))).toBe(true);
+    expect(pathExists(join(dir, 'edit', 'migration-report.json'))).toBe(true);
+    expect(pathExists(join(dir, 'edit', 'edit.yaml'))).toBe(false);
+    const editYaml = readTextFile(join(dir, 'edit.yaml'));
+    expect(editYaml).toContain('preset: sina/reel');
+    expect(editYaml).toContain('choices: edit/choices.json');
+
+    const lint = lintCommand({ path: dir }, context);
+    expect(lint.findings).toEqual([]);
+  });
+
+  it('migrates a reel folder beside its footage so sources resolve from edit.yaml', async () => {
+    const dir = makeTempDir('cutroom-migrate-cli-');
+    tempDirs.push(dir);
+    writeWorkspaceFixture(dir);
+    const reel = join(dir, 'reel');
+    writeTextFile(join(reel, 'footage', 'EVQK9845.MOV'), '');
+    writeTextFile(
+      join(reel, 'edit', 'cut.yaml'),
+      [
+        'source: footage/EVQK9845.MOV',
+        'camera:',
+        '  drift_rate: 0.005',
+        'segments:',
+        '  - {id: L01, in: 47.06, out: 52.80}',
+        '',
+      ].join('\n'),
+    );
+    writeTextFile(
+      join(reel, 'edit', 'takes.yaml'),
+      [
+        'title: Reel 10',
+        'lines:',
+        '  - id: "1"',
+        '    script: first',
+        '    takes:',
+        '      - {start: 47.06, end: 52.8, pick: true}',
+        '',
+      ].join('\n'),
+    );
+    const context: CommandContext = { cwd: dir, env: {}, repoRoot };
+
+    const outcome = await migrateCommand({ path: 'reel', preset: 'sina/reel' }, context);
+
+    expect(outcome.findings).toEqual([]);
+    expect(pathExists(join(reel, 'edit.yaml'))).toBe(true);
+    expect(pathExists(join(reel, 'edit', 'migration-report.json'))).toBe(true);
+    const loaded = loadYaml(readTextFile(join(reel, 'edit.yaml')), {
+      file: 'edit.yaml',
+      envAllowedKeyPaths: [],
+    });
+    expect(loaded.findings).toEqual([]);
+    const edit = asRecord(loaded.data, 'edit');
+    const sources = asArray(edit.sources, 'sources');
+    const sourcePath = asRecord(sources[0], 'source').path;
+    expect(sourcePath).toBe('footage/EVQK9845.MOV');
+    expect(pathExists(join(reel, String(sourcePath)))).toBe(true);
+    expect(edit.choices).toBeUndefined();
+    expect(edit.title).toBe('Reel 10');
+
+    const lint = lintCommand({ path: reel }, context);
+    expect(lint.findings).toEqual([]);
+  });
+
+  it('returns a path finding for a missing old folder', async () => {
+    const dir = makeTempDir('cutroom-migrate-cli-');
+    tempDirs.push(dir);
+
+    const outcome = await migrateCommand({ path: 'missing' }, { cwd: dir, env: {}, repoRoot });
+
+    expect(outcome.findings[0]?.code).toBe('CR-E8002');
+  });
+});

@@ -231,6 +231,26 @@ export type { NodeRunRecord, NodeStatus, RunState } from './runstate.js';
 export type { ProgressEvent, ProgressSink } from './progress.js';
 export { CompletePresetSchema, explainPreset, resolvePreset } from './preset.js';
 export type { PresetExplanation, PresetExplanationEntry, Resolved } from './preset.js';
+export { OldCutSchema, readOldCut } from './migrate/cut.js';
+export type {
+  CutMigration,
+  CutMigrationResult,
+  MigrationReportEntry,
+  OldCut,
+} from './migrate/cut.js';
+export {
+  OldChoicesSchema,
+  OldTakesLineSchema,
+  OldTakesSchema,
+  OldTakeSchema,
+  readOldTakes,
+} from './migrate/takes.js';
+export type {
+  MigratedTakeAssignment,
+  OldTakes,
+  TakesMigration,
+  TakesMigrationResult,
+} from './migrate/takes.js';
 export {
   TIMELINE_INVALID_CODE,
   TIMELINE_OPERATION_CODE,
