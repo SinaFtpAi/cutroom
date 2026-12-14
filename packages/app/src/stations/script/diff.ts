@@ -220,9 +220,13 @@ type AlignOp =
 
 /**
  * Aligns the script and transcript sub-token streams by longest
- * common subsequence. Ties break toward consuming a script token
- * (a missing word) before a transcript token (an extra word), so a
- * substituted word reads as missing-then-extra at the same place.
+ * common subsequence. Ties break toward consuming a transcript
+ * token (an extra word) before a script token (a missing word)
+ * while backtracking from the end. Backtracking visits steps in
+ * reverse order, so this yields missing-then-extra in forward
+ * order: a substituted word reads as missing-then-extra at the
+ * same place, and the extra lands on the missing word's line
+ * instead of the previous line.
  *
  * @param scriptKeys - The script sub-token keys in reading order.
  * @param transcriptKeys - The transcript sub-token keys in spoken order.
@@ -259,7 +263,7 @@ function alignTokenStreams(scriptKeys: string[], transcriptKeys: string[]): Alig
       reversed.push({ kind: 'match', scriptIndex: i - 1, transcriptIndex: j - 1 });
       i -= 1;
       j -= 1;
-    } else if (i > 0 && (j === 0 || (rows[i - 1]?.[j] ?? 0) >= (rows[i]?.[j - 1] ?? 0))) {
+    } else if (i > 0 && (j === 0 || (rows[i - 1]?.[j] ?? 0) > (rows[i]?.[j - 1] ?? 0))) {
       reversed.push({ kind: 'missing', scriptIndex: i - 1 });
       i -= 1;
     } else {

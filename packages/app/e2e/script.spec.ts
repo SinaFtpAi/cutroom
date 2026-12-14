@@ -113,6 +113,77 @@ async function openHarness(page: Page): Promise<void> {
   await expect(page.getByTestId('script-editor')).toBeVisible();
 }
 
+test('disables the editor while the first script load is delayed, then enables it', async ({
+  page,
+}) => {
+  const backend = makeBackend();
+  let releaseLoad: () => void = () => undefined;
+  const loadGate = new Promise<void>((resolve) => {
+    releaseLoad = resolve;
+  });
+  await page.route('**/api/edits/edit-1/script', async (route) => {
+    await loadGate;
+    await route.fulfill({
+      contentType: 'application/json',
+      body: envelope({ script: backend.lines }),
+    });
+  });
+  await page.route('**/api/edits/edit-1/transcript', async (route) => {
+    await route.fulfill({
+      contentType: 'application/json',
+      body: envelope({ words: backend.words }),
+    });
+  });
+  await openHarness(page);
+
+  // While the load is pending the station says so and nothing can be
+  // edited, saved or opened in the read sheet over unknown lines.
+  await expect(page.getByTestId('script-loading')).toBeVisible();
+  await expect(page.getByTestId('script-add-line')).toBeDisabled();
+  await expect(page.getByTestId('read-sheet-open')).toBeDisabled();
+  await expect(page.getByTestId('script-save')).toBeDisabled();
+  await expect(page.getByTestId('script-editor')).not.toContainText('No script lines yet.');
+
+  releaseLoad();
+  await expect(page.getByTestId('script-loading')).toHaveCount(0);
+  await expect(page.getByTestId('script-add-line')).toBeEnabled();
+  await expect(page.getByTestId('read-sheet-open')).toBeEnabled();
+  await expect(page.getByTestId('script-line-text').first()).toHaveValue(
+    'من سایت را با سرعت ساختم',
+  );
+});
+
+test('keeps the editor disabled after a failed first load so no partial script saves', async ({
+  page,
+}) => {
+  await page.route('**/api/edits/edit-1/script', async (route) => {
+    await route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ok: false,
+        command: 'test',
+        version: '0.1.0',
+        durationMs: 1,
+        findings: [],
+      }),
+    });
+  });
+  await page.route('**/api/edits/edit-1/transcript', async (route) => {
+    await route.fulfill({
+      contentType: 'application/json',
+      body: envelope({ words: [] }),
+    });
+  });
+  await openHarness(page);
+
+  await expect(page.getByTestId('script-load-error')).toBeVisible();
+  await expect(page.getByTestId('script-loading')).toHaveCount(0);
+  await expect(page.getByTestId('script-add-line')).toBeDisabled();
+  await expect(page.getByTestId('read-sheet-open')).toBeDisabled();
+  await expect(page.getByTestId('script-save')).toBeDisabled();
+  await expect(page.getByTestId('script-retry')).toBeEnabled();
+});
+
 test('editing a line, saving, and reading it in the sheet on a phone', async ({
   page,
   context,

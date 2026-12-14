@@ -30,6 +30,8 @@ import type { KeyValueStorage } from '../../session/session.js';
  * Props of {@link ReadSheet}.
  */
 export interface ReadSheetProps {
+  /** The edit whose lines this sheet reads; its cache key namespace. */
+  editId: string;
   /** The script lines to read (empty falls back to the cache). */
   lines: readonly ScriptLine[];
   /** The interface language. */
@@ -60,7 +62,7 @@ function isFieldTarget(target: EventTarget | null): boolean {
 /**
  * The read sheet component.
  *
- * @param props - Lines, language, optional storage and close callback.
+ * @param props - Edit, lines, language, optional storage and close callback.
  * @returns One line per screen with paging controls.
  */
 export function ReadSheet(props: ReadSheetProps) {
@@ -74,9 +76,10 @@ export function ReadSheet(props: ReadSheetProps) {
   // The cached lines are read once on mount: the sheet is opened
   // after the station loaded or saved the script, so the cache is
   // current by then, and a reload that lands here with no lines
-  // still reads offline.
+  // still reads offline. Only this edit's namespaced cache is read,
+  // so another edit's lines can never appear here.
   const [cachedLines] = useState<readonly ScriptLine[]>(() =>
-    props.storage === undefined ? [] : (loadReadSheetLines(props.storage) ?? []),
+    props.storage === undefined ? [] : (loadReadSheetLines(props.storage, props.editId) ?? []),
   );
   const effectiveLines = props.lines.length > 0 ? props.lines : cachedLines;
   const [state, setState] = useState<ReadSheetState>(() =>

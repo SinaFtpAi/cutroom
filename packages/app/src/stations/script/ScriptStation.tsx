@@ -115,6 +115,14 @@ export function ScriptStation(props: ScriptStationProps) {
   const [loadFindings, setLoadFindings] = useState<DisplayFinding[]>([]);
   const [saveFindings, setSaveFindings] = useState<DisplayFinding[]>([]);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  // First-load state: until this edit's script has loaded, its lines
+  // are unknown, so editing, saving and opening the read sheet stay
+  // disabled instead of acting on an empty placeholder. Seeded
+  // lines skip the load and are ready from the first render.
+  const [scriptLoadPending, setScriptLoadPending] = useState(props.initialLines === undefined);
+  const [loadedEditId, setLoadedEditId] = useState<string | undefined>(() =>
+    props.initialLines === undefined ? undefined : editId,
+  );
   const languageRef = useRef(language);
   languageRef.current = language;
 
@@ -153,16 +161,25 @@ export function ScriptStation(props: ScriptStationProps) {
   useEffect(() => {
     let cancelled = false;
     if (needsScriptLoad) {
+      // A (re)load makes the current lines unknown again until it
+      // settles: pending shows the loading status, and only a
+      // successful load re-enables editing, saving and the sheet.
+      setScriptLoadPending(true);
+      setLoadedEditId(undefined);
       void api
         .loadScript(editId)
         .then((loaded) => {
           if (!cancelled) {
             setLines(loaded);
+            setLoadedEditId(editId);
+            setScriptLoadPending(false);
             setLoadFindings([]);
           }
         })
         .catch((caught: unknown) => {
           if (!cancelled) {
+            setLoadedEditId(undefined);
+            setScriptLoadPending(false);
             setLoadFindings(findingsForError(caught));
           }
         });
@@ -190,11 +207,19 @@ export function ScriptStation(props: ScriptStationProps) {
 
   // Keep the read sheet cache current as lines change, so a sheet
   // opened offline on this device reads what was last on screen.
+  // Only lines loaded for this edit are cached, under this edit's
+  // key: lines still on screen from another edit, or a partial
+  // script after a failed load, must never enter this edit's cache.
   useEffect(() => {
-    if (lines.length > 0) {
-      saveReadSheetLines(storage, lines);
+    if (loadedEditId === editId && lines.length > 0) {
+      saveReadSheetLines(storage, editId, lines);
     }
-  }, [lines, storage]);
+  }, [editId, lines, loadedEditId, storage]);
+
+  /** Whether this edit's script is known and editable. */
+  const scriptReady = loadedEditId === editId && !scriptLoadPending;
+  /** Whether the editor must refuse edits (loading, unloaded or saving). */
+  const editorDisabled = busy || !scriptReady;
 
   /**
    * Marks the edited lines unsaved and clears stale save verdicts.
@@ -211,7 +236,7 @@ export function ScriptStation(props: ScriptStationProps) {
    * lines fail the script schema.
    */
   function onSave(): void {
-    if (busy) {
+    if (busy || !scriptReady) {
       return;
     }
     if (lines.length === 0 || hasBlockingIssue(lines) || !scriptLinesAreValid(lines)) {
@@ -227,7 +252,8 @@ export function ScriptStation(props: ScriptStationProps) {
       .then((stored) => {
         setLines(stored);
         setSaved(true);
-        saveReadSheetLines(storage, stored);
+        setLoadedEditId(editId);
+        saveReadSheetLines(storage, editId, stored);
         onLinesSaved?.(stored);
       })
       .catch((caught: unknown) => {
@@ -250,6 +276,7 @@ export function ScriptStation(props: ScriptStationProps) {
           <button
             type="button"
             data-testid="read-sheet-open"
+            disabled={!scriptReady}
             onClick={() => {
               setView('read');
             }}
@@ -269,6 +296,9 @@ export function ScriptStation(props: ScriptStationProps) {
             type="button"
             data-testid="script-retry"
             onClick={() => {
+              setScriptLoadPending(true);
+              setLoadedEditId(undefined);
+              setLoadFindings([]);
               setLoadAttempt((attempt) => attempt + 1);
             }}
           >
@@ -277,8 +307,15 @@ export function ScriptStation(props: ScriptStationProps) {
         </FindingsAlert>
       ) : null}
 
+      {scriptLoadPending ? (
+        <p data-testid="script-loading" role="status">
+          {t('script.editor.loading')}
+        </p>
+      ) : null}
+
       {view === 'read' ? (
         <ReadSheet
+          editId={editId}
           lines={lines}
           language={language}
           storage={storage}
@@ -291,7 +328,7 @@ export function ScriptStation(props: ScriptStationProps) {
           <ScriptEditor
             lines={lines}
             language={language}
-            disabled={busy}
+            disabled={editorDisabled}
             onTextChange={(index, text) => {
               markEdited();
               setLines((previous) => updateScriptLineText(previous, index, text));
@@ -313,7 +350,7 @@ export function ScriptStation(props: ScriptStationProps) {
             <button
               type="button"
               data-testid="script-save"
-              disabled={busy || lines.length === 0}
+              disabled={editorDisabled || lines.length === 0}
               onClick={onSave}
             >
               {t('script.editor.save')}

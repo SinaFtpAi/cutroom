@@ -16,14 +16,30 @@ import type { KeyValueStorage } from '../../session/session.js';
  * so a creator who opened the sheet on set can keep reading with
  * the network down. The cache key is versioned because the stored
  * shape follows the script schema; a bumped key reads as empty.
+ * The key is also namespaced by edit, so opening one edit can
+ * never show another edit's cached lines.
  * Paging clamps at both ends instead of wrapping: a reader who
  * reaches the last line is done, not back at the top.
  */
 
 /**
- * Storage key of the cached read-sheet lines.
+ * Storage key prefix of the cached read-sheet lines. The full key
+ * appends the edit id (see {@link readSheetCacheKey}), so caches
+ * stay per edit instead of one global value.
  */
 export const READ_SHEET_CACHE_KEY = 'cutroom.script.readSheet.v1';
+
+/**
+ * The full cache key for one edit's read-sheet lines. The edit id
+ * is URI-encoded so ids containing the separator cannot collide
+ * with another edit's key.
+ *
+ * @param editId - The edit whose cached lines are addressed.
+ * @returns The namespaced storage key.
+ */
+export function readSheetCacheKey(editId: string): string {
+  return `${READ_SHEET_CACHE_KEY}:${encodeURIComponent(editId)}`;
+}
 
 /**
  * How far a touch must travel, in CSS pixels, to count as a swipe
@@ -185,30 +201,42 @@ function parseCachedLines(value: string): ScriptLine[] | undefined {
 }
 
 /**
- * Writes the current script lines to the read-sheet cache, so the
+ * Writes one edit's script lines to its read-sheet cache, so the
  * sheet keeps working offline once loaded. An empty script clears
- * the cache instead of storing a value the schema would refuse.
+ * that edit's cache instead of storing a value the schema would
+ * refuse; other edits' caches are untouched.
  *
  * @param storage - Browser or in-memory storage.
+ * @param editId - The edit whose lines are cached.
  * @param lines - The lines to cache.
  */
-export function saveReadSheetLines(storage: KeyValueStorage, lines: readonly ScriptLine[]): void {
+export function saveReadSheetLines(
+  storage: KeyValueStorage,
+  editId: string,
+  lines: readonly ScriptLine[],
+): void {
+  const key = readSheetCacheKey(editId);
   if (lines.length === 0) {
-    storage.removeItem(READ_SHEET_CACHE_KEY);
+    storage.removeItem(key);
     return;
   }
-  storage.setItem(READ_SHEET_CACHE_KEY, JSON.stringify(lines));
+  storage.setItem(key, JSON.stringify(lines));
 }
 
 /**
- * Reads the cached read-sheet lines, or undefined when the cache
- * is empty, corrupt or from an older shape.
+ * Reads one edit's cached read-sheet lines, or undefined when that
+ * edit's cache is empty, corrupt or from an older shape. Another
+ * edit's cache is never returned.
  *
  * @param storage - Browser or in-memory storage.
+ * @param editId - The edit whose cached lines are read.
  * @returns The cached lines, if any.
  */
-export function loadReadSheetLines(storage: KeyValueStorage): ScriptLine[] | undefined {
-  const value = storage.getItem(READ_SHEET_CACHE_KEY);
+export function loadReadSheetLines(
+  storage: KeyValueStorage,
+  editId: string,
+): ScriptLine[] | undefined {
+  const value = storage.getItem(readSheetCacheKey(editId));
   if (value === null) {
     return undefined;
   }

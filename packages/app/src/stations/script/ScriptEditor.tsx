@@ -21,7 +21,7 @@ export interface ScriptEditorProps {
   lines: readonly ScriptLine[];
   /** The interface language. */
   language: AppLanguage;
-  /** Whether edits are disabled (a save is in flight). */
+  /** Whether edits are disabled (a save is in flight, or the first load is pending). */
   disabled?: boolean;
   /** Called with the new text of one line. */
   onTextChange: (index: number, text: string) => void;
@@ -49,7 +49,12 @@ export function ScriptEditor(props: ScriptEditorProps) {
   return (
     <section data-testid="script-editor" aria-label={t('script.editor.title')}>
       {lines.length === 0 ? (
-        <p>{t('script.editor.noLines')}</p>
+        // A disabled empty editor is waiting on a load or save, not
+        // known-empty: the station shows its loading status instead
+        // of claiming there are no lines yet.
+        disabled ? null : (
+          <p>{t('script.editor.noLines')}</p>
+        )
       ) : (
         <ol className="script-editor-lines">
           {lines.map((line, index) => {

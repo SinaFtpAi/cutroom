@@ -47,6 +47,7 @@ export {
   loadReadSheetLines,
   readSheetAdvanceForKey,
   readSheetAdvanceForSwipe,
+  readSheetCacheKey,
   readSheetGoTo,
   readSheetNext,
   readSheetPrevious,

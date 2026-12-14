@@ -6,6 +6,7 @@ import type { ScriptLine } from '@cutroom/schema';
 import type { ScriptApi } from '../src/stations/script/api.js';
 import { ReadSheet } from '../src/stations/script/ReadSheet.js';
 import { ScriptStation } from '../src/stations/script/ScriptStation.js';
+import { readSheetCacheKey } from '../src/stations/script/read-sheet.js';
 import type { TranscriptWordView } from '../src/stations/script/types.js';
 import type { KeyValueStorage } from '../src/session/session.js';
 
@@ -82,6 +83,37 @@ describe('ScriptStation render', () => {
     expect(html).toContain('data-testid="script-remove-line"');
     expect(html).toContain('data-testid="script-save"');
     expect(html).toContain('data-testid="read-sheet-open"');
+    // Lines seeded by the caller skip the first load, so no loading state.
+    expect(html).not.toContain('data-testid="script-loading"');
+  });
+
+  it('shows loading and disables the editor while the first load is pending', () => {
+    // A delayed fake API: the load promise has not resolved at render.
+    let resolveLoad: (loaded: ScriptLine[]) => void = () => undefined;
+    const delayedLoad = new Promise<ScriptLine[]>((resolve) => {
+      resolveLoad = resolve;
+    });
+    const delayedApi: ScriptApi = {
+      loadScript: () => delayedLoad,
+      saveScript: () => delayedLoad,
+      loadTranscript: () => Promise.resolve([]),
+    };
+    const html = renderToStaticMarkup(
+      createElement(ScriptStation, {
+        editId: 'edit-1',
+        language: 'en',
+        api: delayedApi,
+        storage: fakeStorage(),
+      }),
+    );
+    expect(html).toContain('data-testid="script-loading"');
+    expect(html).toContain('Loading script.');
+    // The pending script is unknown yet, so the empty note must not claim it.
+    expect(html).not.toContain('No script lines yet.');
+    expect(html).toMatch(/data-testid="script-add-line"[^>]*disabled=""/u);
+    expect(html).toMatch(/data-testid="read-sheet-open"[^>]*disabled=""/u);
+    expect(html).toMatch(/data-testid="script-save"[^>]*disabled=""/u);
+    resolveLoad(LINES);
   });
 
   it('renders in Persian right to left with Persian line numbers', () => {
@@ -163,7 +195,9 @@ describe('ScriptStation render', () => {
 
 describe('ReadSheet render', () => {
   it('shows one large line per screen with its position and paging', () => {
-    const html = renderToStaticMarkup(createElement(ReadSheet, { lines: LINES, language: 'en' }));
+    const html = renderToStaticMarkup(
+      createElement(ReadSheet, { lines: LINES, language: 'en', editId: 'edit-1' }),
+    );
     expect(html).toContain('data-testid="read-sheet"');
     expect(html).toContain('data-testid="read-sheet-line"');
     expect(html).toContain('من سایت را با سرعت ساختم');
@@ -175,23 +209,43 @@ describe('ReadSheet render', () => {
   });
 
   it('renders the position in Persian digits', () => {
-    const html = renderToStaticMarkup(createElement(ReadSheet, { lines: LINES, language: 'fa' }));
+    const html = renderToStaticMarkup(
+      createElement(ReadSheet, { lines: LINES, language: 'fa', editId: 'edit-1' }),
+    );
     expect(html).toContain('خط ۱ از ۲');
   });
 
   it('reads offline from the cache when no lines are passed', () => {
     const storage = fakeStorage({
-      'cutroom.script.readSheet.v1': JSON.stringify(LINES),
+      [readSheetCacheKey('edit-1')]: JSON.stringify(LINES),
     });
     const html = renderToStaticMarkup(
-      createElement(ReadSheet, { lines: [], language: 'en', storage }),
+      createElement(ReadSheet, { lines: [], language: 'en', editId: 'edit-1', storage }),
     );
     expect(html).toContain('من سایت را با سرعت ساختم');
     expect(html).not.toContain('No lines to read yet.');
   });
 
+  it('never reads another edit cache offline', () => {
+    const storage = fakeStorage({
+      [readSheetCacheKey('edit-a')]: JSON.stringify(LINES),
+    });
+    const otherEdit = renderToStaticMarkup(
+      createElement(ReadSheet, { lines: [], language: 'en', editId: 'edit-b', storage }),
+    );
+    expect(otherEdit).toContain('data-testid="read-sheet-empty"');
+    expect(otherEdit).not.toContain('من سایت را با سرعت ساختم');
+
+    const ownEdit = renderToStaticMarkup(
+      createElement(ReadSheet, { lines: [], language: 'en', editId: 'edit-a', storage }),
+    );
+    expect(ownEdit).toContain('من سایت را با سرعت ساختم');
+  });
+
   it('shows the empty note when there is nothing to read', () => {
-    const html = renderToStaticMarkup(createElement(ReadSheet, { lines: [], language: 'en' }));
+    const html = renderToStaticMarkup(
+      createElement(ReadSheet, { lines: [], language: 'en', editId: 'edit-1' }),
+    );
     expect(html).toContain('data-testid="read-sheet-empty"');
     expect(html).toContain('No lines to read yet.');
   });

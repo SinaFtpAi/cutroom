@@ -31,6 +31,7 @@ import {
   loadReadSheetLines,
   readSheetAdvanceForKey,
   readSheetAdvanceForSwipe,
+  readSheetCacheKey,
   readSheetGoTo,
   readSheetNext,
   readSheetPrevious,
@@ -241,6 +242,36 @@ describe('transcript beside the script', () => {
     expect(countMismatches(diffs)).toEqual({ missing: 1, extra: 1 });
   });
 
+  it('assigns a boundary substitution extra to the line whose word it replaces', () => {
+    const diffs = alignScriptTranscript(
+      [
+        { id: '1', text: 'الف ب' },
+        { id: '2', text: 'ج د' },
+      ],
+      [
+        { text: 'الف', start: 0, end: 0.4 },
+        { text: 'ب', start: 0.4, end: 0.8 },
+        { text: 'ه', start: 0.8, end: 1.1 },
+        { text: 'د', start: 1.1, end: 1.5 },
+      ],
+    );
+    expect(diffs[0]?.scriptWords).toEqual([
+      { text: 'الف', mark: 'said' },
+      { text: 'ب', mark: 'said' },
+    ]);
+    expect(diffs[1]?.scriptWords).toEqual([
+      { text: 'ج', mark: 'missing' },
+      { text: 'د', mark: 'said' },
+    ]);
+    // «ه» stands in for «ج», so it belongs to line 2, not to line 1.
+    expect(diffs[0]?.transcriptWords.map((word) => word.text)).toEqual(['الف', 'ب']);
+    expect(diffs[1]?.transcriptWords).toEqual([
+      { text: 'ه', mark: 'extra', start: 0.8, end: 1.1 },
+      { text: 'د', mark: 'said', start: 1.1, end: 1.5 },
+    ]);
+    expect(countMismatches(diffs)).toEqual({ missing: 1, extra: 1 });
+  });
+
   it('marks an unshot line missing and keeps its optional flag out of the way', () => {
     const diffs = alignScriptTranscript(
       [FIRST_LINE, { id: '3', text: 'این خط گفته نشد', optional: true }],
@@ -303,20 +334,45 @@ describe('read sheet paging', () => {
 });
 
 describe('read sheet offline cache', () => {
-  it('round-trips the lines through storage', () => {
+  it('round-trips the lines through storage under the edit key', () => {
     const { storage, entries } = fakeStorage();
-    saveReadSheetLines(storage, LINES);
-    expect(entries.get(READ_SHEET_CACHE_KEY)).toContain('ساختم');
-    expect(loadReadSheetLines(storage)).toEqual(LINES);
+    saveReadSheetLines(storage, 'edit-1', LINES);
+    expect(entries.get(readSheetCacheKey('edit-1'))).toContain('ساختم');
+    expect(loadReadSheetLines(storage, 'edit-1')).toEqual(LINES);
+  });
+
+  it('keeps each edit cache separate, so another edit never reads it', () => {
+    const { storage } = fakeStorage();
+    const otherLines: ScriptLine[] = [{ id: '1', text: 'متن ویرایش دوم' }];
+    saveReadSheetLines(storage, 'edit-a', LINES);
+    // Edit B has never loaded: it must not see edit A's cached lines.
+    expect(loadReadSheetLines(storage, 'edit-b')).toBeUndefined();
+
+    saveReadSheetLines(storage, 'edit-b', otherLines);
+    expect(loadReadSheetLines(storage, 'edit-a')).toEqual(LINES);
+    expect(loadReadSheetLines(storage, 'edit-b')).toEqual(otherLines);
+
+    // Clearing one edit's empty script leaves the other edit's cache alone.
+    saveReadSheetLines(storage, 'edit-b', []);
+    expect(loadReadSheetLines(storage, 'edit-b')).toBeUndefined();
+    expect(loadReadSheetLines(storage, 'edit-a')).toEqual(LINES);
   });
 
   it('reads nothing for empty, corrupt or wrong-shape cache entries', () => {
-    expect(loadReadSheetLines(fakeStorage().storage)).toBeUndefined();
+    const editKey = readSheetCacheKey('edit-1');
+    expect(loadReadSheetLines(fakeStorage().storage, 'edit-1')).toBeUndefined();
     expect(
-      loadReadSheetLines(fakeStorage({ [READ_SHEET_CACHE_KEY]: '{not json' }).storage),
+      loadReadSheetLines(fakeStorage({ [editKey]: '{not json' }).storage, 'edit-1'),
     ).toBeUndefined();
     expect(
-      loadReadSheetLines(fakeStorage({ [READ_SHEET_CACHE_KEY]: '{"lines":42}' }).storage),
+      loadReadSheetLines(fakeStorage({ [editKey]: '{"lines":42}' }).storage, 'edit-1'),
+    ).toBeUndefined();
+    // A value stored only under the old global key is never read per edit.
+    expect(
+      loadReadSheetLines(
+        fakeStorage({ [READ_SHEET_CACHE_KEY]: JSON.stringify(LINES) }).storage,
+        'edit-1',
+      ),
     ).toBeUndefined();
   });
 });
