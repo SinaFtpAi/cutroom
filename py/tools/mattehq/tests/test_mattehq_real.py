@@ -153,6 +153,67 @@ def test_300_frame_matte_matches_the_stored_alpha(tmp_path: Path) -> None:
     assert psnr >= PSNR_FLOOR_DB, f"300-frame matte PSNR {psnr:.2f} dB is below {PSNR_FLOOR_DB} dB"
 
 
+LITE_IOU_FLOOR: float = 0.95
+"""Minimum lite-vs-full alpha IoU (task P8.07 Done-when), mean over samples."""
+
+LITE_SAMPLES: int = 20
+"""Sampled frames of the lite-vs-full IoU check (task P8.07)."""
+
+
+def test_lite_alpha_matches_full_birefnet_on_20_sampled_frames(tmp_path: Path) -> None:
+    """Lite ONNX alpha agrees with full BiRefNet at IoU >= 0.95 (task P8.07).
+
+    Env-guarded like the stored-alpha check above: set
+    ``CUTROOM_REAL_MATTE_SOURCE`` to a reel 15 source clip and install the
+    ``ml`` extra. Both engines matte the same span (20 sampled frames,
+    evenly spread); the lite engine runs its real settings (512 px,
+    keyframe every 3, guided refine on) on the CPU, the full engine runs
+    per frame on the CPU as the reference.
+
+    Args:
+        tmp_path: Pytest temp directory for the two alpha outputs.
+    """
+    source_value = os.environ.get("CUTROOM_REAL_MATTE_SOURCE", "")
+    if not source_value:
+        pytest.skip(
+            "set CUTROOM_REAL_MATTE_SOURCE to the reel 15 source to run the lite IoU check"
+        )
+    pytest.importorskip("torch", reason="the ml extra is not installed in this venv")
+    pytest.importorskip("transformers", reason="the ml extra is not installed in this venv")
+    pytest.importorskip("onnxruntime", reason="the ml extra is not installed in this venv")
+    pytest.importorskip("cv2", reason="the ml extra is not installed in this venv")
+
+    from mattehq.alphablend import alpha_iou
+    from mattehq.mattehq import run_matte, run_matte_lite
+
+    source = Path(source_value)
+    info = probe(source)
+    span_seconds = LITE_SAMPLES / float(info.fps) + 1.0
+    full_alpha = tmp_path / "full-alpha.mp4"
+    lite_alpha = tmp_path / "lite-alpha.mp4"
+    def quiet(_message: str) -> None:
+        """Discard runner progress lines inside the real check.
+
+        Args:
+            _message: Progress line from the matte runner.
+        """
+
+    run_matte(source, full_alpha, device="cpu", duration_seconds=span_seconds, log=quiet)
+    run_matte_lite(source, lite_alpha, duration_seconds=span_seconds, log=quiet)
+
+    full_frames = _decode_gray(full_alpha, info.width, info.height, 10**9, scale=False)
+    lite_frames = _decode_gray(lite_alpha, info.width, info.height, 10**9, scale=False)
+    assert len(lite_frames) == len(full_frames) >= LITE_SAMPLES
+    # 20 evenly spread sample indices across the compared span.
+    last = len(full_frames) - 1
+    indices = [round(i * last / (LITE_SAMPLES - 1)) for i in range(LITE_SAMPLES)]
+    mean_iou = sum(alpha_iou(full_frames[i], lite_frames[i]) for i in indices) / LITE_SAMPLES
+    assert mean_iou >= LITE_IOU_FLOOR, (
+        f"lite-vs-full alpha IoU {mean_iou:.3f} is below {LITE_IOU_FLOOR} "
+        f"over {LITE_SAMPLES} sampled frames"
+    )
+
+
 def test_real_check_is_env_guarded() -> None:
     """Skip cleanly when the real-source env vars are unset.
 

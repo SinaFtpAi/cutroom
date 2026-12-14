@@ -25,6 +25,10 @@ ml = [
     "safetensors",
     "pillow",
     "opencv-python",
+    # BiRefNet_lite ONNX engine (task P8.07): MIT, CPU provider. The >=1.20
+    # floor is the first release with the native ONNX DeformConv op the
+    # dynamic lite export uses; older builds cannot load that graph.
+    "onnxruntime>=1.20",
 ]
 
 [project.scripts]

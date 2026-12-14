@@ -185,9 +185,29 @@ def test_guided_filter_refine_sharpens_alpha_along_guide_edge() -> None:
 
     assert refined.shape == step.shape
     assert refined.dtype == np.uint8
-    before = float(np.mean(np.abs(blurred.astype(np.int32) - step.astype(np.int32))))
-    after = float(np.mean(np.abs(refined.astype(np.int32) - step.astype(np.int32))))
-    assert after < before
+    # The guide edge is a step; the refined alpha must agree with that step
+    # better inside the edge band than the blurred alpha does, and its
+    # steepest gradient must grow (the edge snaps to the guide edge). The
+    # global mean can stay level because the local offsets move energy
+    # between the two flat sides, so the check stays in the band.
+    band = slice(width // 2 - 4, width // 2 + 4)
+
+    def band_error(candidate: np.ndarray) -> float:
+        """Mean absolute error against the step inside the edge band.
+
+        Args:
+            candidate: Alpha candidate to score.
+
+        Returns:
+            Band mean absolute error on the 0 to 255 scale.
+        """
+        diff = candidate[:, band].astype(np.int32) - step[:, band].astype(np.int32)
+        return float(np.mean(np.abs(diff)))
+
+    assert band_error(refined) < band_error(blurred)
+    blur_slope = int(np.max(np.abs(np.diff(blurred.astype(np.int32), axis=1))))
+    refined_slope = int(np.max(np.abs(np.diff(refined.astype(np.int32), axis=1))))
+    assert refined_slope > blur_slope
 
 
 def test_guided_filter_refine_keeps_flat_alpha_flat() -> None:
@@ -432,7 +452,7 @@ def test_run_matte_lite_computes_keyframes_and_holds_tail(tmp_path: Path) -> Non
         tmp_path: Pytest temp directory holding the clip and outputs.
     """
     pytest.importorskip("cv2")
-    clip = _synthetic_clip(tmp_path, frames=7)
+    clip = _synthetic_clip(tmp_path, frames=8)
     output = tmp_path / "alpha.mp4"
     session = _FakeLiteSession()
 
@@ -447,14 +467,16 @@ def test_run_matte_lite_computes_keyframes_and_holds_tail(tmp_path: Path) -> Non
 
     # Frames 0, 3, 6 are keyframes: exactly three model calls at 64 px.
     assert session.calls == [(64, 64), (64, 64), (64, 64)]
-    assert report.frames == 7
+    assert report.frames == 8
     assert report.keyframes == 3
     assert report.engine == "birefnet-lite-onnx"
     assert report.device == "cpu"
     alpha = _decode_gray_frames(output, 96, 64)
-    assert len(alpha) == 7
-    # Tail frames (no following keyframe) hold the last keyframe alpha.
-    assert np.array_equal(alpha[5], alpha[6])
+    assert len(alpha) == 8
+    # The tail frame after the last keyframe (index 7) holds its alpha,
+    # while frame 5 blends between the keyframes at 3 and 6.
+    assert np.array_equal(alpha[7], alpha[6])
+    assert not np.array_equal(alpha[5], alpha[6])
 
 
 def test_ensure_lite_model_weights_accepts_cache_and_rejects_corrupt(tmp_path: Path) -> None:

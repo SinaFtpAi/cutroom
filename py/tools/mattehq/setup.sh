@@ -13,7 +13,8 @@ ROOT="${HERE}/../../.."
 export UV_CACHE_DIR="${UV_CACHE_DIR:-/home/sina/.cache/cutroom/uv-cache}"
 uv sync --project "${ROOT}/py" --package mattehq --extra ml
 uv run --project "${ROOT}/py" --package mattehq --extra ml python -c "
-from mattehq.mattehq import DEFAULT_MODELS_DIR, ensure_model_weights
+from mattehq.mattehq import DEFAULT_MODELS_DIR, ensure_lite_model_weights, ensure_model_weights
 ensure_model_weights(DEFAULT_MODELS_DIR)
-print('mattehq model ready')
+ensure_lite_model_weights(DEFAULT_MODELS_DIR)
+print('mattehq models ready')
 "
