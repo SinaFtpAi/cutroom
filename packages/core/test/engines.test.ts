@@ -308,6 +308,23 @@ describe('parseBenchReport', () => {
     expect(parsed?.entries[0]?.qualityPass).toBe(true);
   });
 
+  it('reads the input frame count a per-frame cost estimate divides by', () => {
+    const parsed = parseBenchReport({
+      host: 'test-host',
+      entries: [
+        {
+          node: 'depth',
+          engine: 'vda-small',
+          device: 'cpu',
+          qualityPass: true,
+          inputFrames: 300,
+          wallTimeSeconds: 60,
+        },
+      ],
+    });
+    expect(parsed?.entries[0]?.inputFrames).toBe(300);
+  });
+
   it('accepts the passed alias and normalizes it to qualityPass', () => {
     const parsed = parseBenchReport({
       host: 'test-host',

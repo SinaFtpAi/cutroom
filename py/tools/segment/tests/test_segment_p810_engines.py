@@ -1,6 +1,7 @@
 """Tests for task P8.10: sam21-tiny CPU engine, cue ranges and long-beat warnings."""
 
 import hashlib
+import json
 from pathlib import Path
 
 import pytest
@@ -66,6 +67,11 @@ def _fake_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         "segment.cutroom_node.EXPECTED_CHECKPOINT_SHA256",
         hashlib.sha256(b"fake-checkpoint").hexdigest(),
     )
+    # Pin the bench away: handler estimates must read as planning rates
+    # on every machine, whatever bench/<host>.json exists here.
+    monkeypatch.setattr("segment.cutroom_node.find_bench_dir", lambda: None)
+    monkeypatch.delenv("CUTROOM_BENCH_DIR", raising=False)
+    monkeypatch.chdir(tmp_path)
 
 
 def _recording_run_track(calls: list[dict[str, object]]) -> object:
@@ -172,6 +178,111 @@ def test_beat_cost_estimate_uses_the_tiny_planning_rate() -> None:
     assert source == "planning-estimate"
 
 
+def _write_bench(bench_dir: Path, report: object) -> None:
+    """Write one bench report JSON into a bench folder.
+
+    Args:
+        bench_dir: Bench folder to write into.
+        report: Report document to serialize.
+    """
+    bench_dir.mkdir(parents=True, exist_ok=True)
+    (bench_dir / "host.json").write_text(json.dumps(report), encoding="utf-8")
+
+
+def test_beat_cost_estimate_reads_a_canonical_cpu_bench_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A canonical CPU bench entry for this host sets the per-frame cost."""
+    monkeypatch.setattr("segment.cutroom_node._bench_host_key", lambda: "test-host")
+    bench_dir = tmp_path / "bench"
+    _write_bench(
+        bench_dir,
+        {
+            "host": "test-host",
+            "results": [
+                {
+                    "node": "segment",
+                    "engine": "sam21-tiny",
+                    "device": "cpu",
+                    "qualityPass": True,
+                    "inputFrames": 300,
+                    "wallTimeSeconds": 30.0,
+                }
+            ],
+        },
+    )
+
+    seconds, source = beat_cost_estimate(90, "sam21-tiny", bench_dir)
+
+    assert seconds == pytest.approx(9.0)
+    assert source == "bench"
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"device": "cuda", "qualityPass": True, "inputFrames": 300, "wallTimeSeconds": 30.0},
+        {"device": "cpu", "qualityPass": False, "inputFrames": 300, "wallTimeSeconds": 30.0},
+        {"device": "cpu", "qualityPass": True, "frames": 300, "wallTimeSeconds": 30.0},
+        {"device": "cpu", "qualityPass": True, "inputFrames": 300, "wallTimeSeconds": True},
+        {"device": "cpu", "qualityPass": True, "inputFrames": -5, "wallTimeSeconds": 30.0},
+    ],
+)
+def test_beat_cost_estimate_rejects_unusable_bench_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: dict[str, object]
+) -> None:
+    """Every non-canonical bench entry falls back to the planning rate.
+
+    Args:
+        tmp_path: Pytest temp directory for the bench folder.
+        monkeypatch: Pytest fixture pinning this host's bench key.
+        entry: Bench entry fields under test.
+    """
+    monkeypatch.setattr("segment.cutroom_node._bench_host_key", lambda: "test-host")
+    bench_dir = tmp_path / "bench"
+    _write_bench(
+        bench_dir,
+        {
+            "host": "test-host",
+            "entries": [{"node": "segment", "engine": "sam21-tiny", **entry}],
+        },
+    )
+
+    seconds, source = beat_cost_estimate(90, "sam21-tiny", bench_dir)
+
+    assert seconds == pytest.approx(90 * 2.5)
+    assert source == "planning-estimate"
+
+
+def test_beat_cost_estimate_ignores_another_hosts_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A report measured on another host never prices this host's beats."""
+    monkeypatch.setattr("segment.cutroom_node._bench_host_key", lambda: "test-host")
+    bench_dir = tmp_path / "bench"
+    _write_bench(
+        bench_dir,
+        {
+            "host": "other-host",
+            "entries": [
+                {
+                    "node": "segment",
+                    "engine": "sam21-tiny",
+                    "device": "cpu",
+                    "qualityPass": True,
+                    "inputFrames": 300,
+                    "wallTimeSeconds": 30.0,
+                }
+            ],
+        },
+    )
+
+    seconds, source = beat_cost_estimate(90, "sam21-tiny", bench_dir)
+
+    assert seconds == pytest.approx(90 * 2.5)
+    assert source == "planning-estimate"
+
+
 def test_handler_tracks_only_inside_the_cue_range_with_a_shifted_prompt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -224,6 +335,115 @@ def test_handler_refuses_a_prompt_outside_every_cue_range(
 
     assert result.outputs == {}
     assert [finding.code for finding in result.findings] == [PROMPT_OUTSIDE_RANGES_CODE]
+
+
+def test_handler_refuses_a_prompt_missing_from_one_of_several_ranges(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A prompt inside only some ranges refuses; seeding is never clamped.
+
+    Args:
+        tmp_path: Pytest temp directory for the request and fake setup.
+        monkeypatch: Pytest fixture for patching the runner and setup paths.
+    """
+    _fake_setup(tmp_path, monkeypatch)
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr("segment.cutroom_node._run_track", _recording_run_track(calls))
+    monkeypatch.setattr("segment.cutroom_node._trim_clip", _fake_trim)
+    params = TrackRequest(
+        points=[ClickPoint(x=10, y=20)],
+        frame=30,
+        device="cpu",
+        fps=30.0,
+        cue_ranges=[
+            CueRange(start_frame=0, end_frame=90),
+            CueRange(start_frame=180, end_frame=270),
+        ],
+    )
+
+    result = track_handler(params, _request(tmp_path))  # type: ignore[arg-type]
+
+    assert result.outputs == {}
+    assert [finding.code for finding in result.findings] == [PROMPT_OUTSIDE_RANGES_CODE]
+    assert result.findings[0].data == {"frame": 30, "startFrame": 180, "endFrame": 270}
+    assert calls == []
+    out_dir = tmp_path / "out"
+    assert not out_dir.exists() or list(out_dir.iterdir()) == []
+
+
+def test_handler_failure_on_second_range_leaves_out_dir_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second-range failure stages no mask in out_dir (whole-run atomicity).
+
+    Args:
+        tmp_path: Pytest temp directory for the request and fake setup.
+        monkeypatch: Pytest fixture for patching the runner, trimmer and setup.
+    """
+    _fake_setup(tmp_path, monkeypatch)
+    calls: list[dict[str, object]] = []
+    recording = _recording_run_track(calls)
+
+    def flaky_run_track(
+        source: Path,
+        output: Path,
+        *,
+        points: list[ClickPoint],
+        box: object,
+        frame: int,
+        device: str,
+        checkpoint_path: Path,
+        sam2_dir: Path,
+        config: str,
+    ) -> TrackRunReport:
+        """Succeed once, then fail like a killed tracking run.
+
+        Args:
+            source: Clip to track.
+            output: Mask path to write.
+            points: Click points.
+            box: Optional prompt box.
+            frame: Prompt frame inside the clip.
+            device: Resolved device.
+            checkpoint_path: Engine checkpoint.
+            sam2_dir: SAM clone folder.
+            config: SAM config for the engine.
+
+        Returns:
+            A report for the first range only.
+        """
+        if calls:
+            raise RuntimeError("tracking died on range 2")
+        return recording(  # type: ignore[return-value]
+            source,
+            output,
+            points=points,
+            box=box,
+            frame=frame,
+            device=device,
+            checkpoint_path=checkpoint_path,
+            sam2_dir=sam2_dir,
+            config=config,
+        )
+
+    monkeypatch.setattr("segment.cutroom_node._run_track", flaky_run_track)
+    monkeypatch.setattr("segment.cutroom_node._trim_clip", _fake_trim)
+    # Overlapping ranges both hold the prompt, so only the failure stops it.
+    params = TrackRequest(
+        points=[ClickPoint(x=10, y=20)],
+        frame=30,
+        device="cpu",
+        fps=30.0,
+        cue_ranges=[
+            CueRange(start_frame=0, end_frame=90),
+            CueRange(start_frame=0, end_frame=120),
+        ],
+    )
+
+    with pytest.raises(RuntimeError, match="tracking died"):
+        track_handler(params, _request(tmp_path))  # type: ignore[arg-type]
+
+    assert list((tmp_path / "out").iterdir()) == []
 
 
 def test_long_beat_warns_with_the_cost_estimate(

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 __all__ = ["export_onnx"]
@@ -40,6 +41,7 @@ def export_onnx(dav2_dir: Path, checkpoint_path: Path, out_path: Path) -> Path:
     """
     sys.path.insert(0, str(dav2_dir))
     try:
+        import onnxruntime
         import torch
         from depth_anything_v2.dpt import DepthAnythingV2
     except ImportError as error:
@@ -53,18 +55,23 @@ def export_onnx(dav2_dir: Path, checkpoint_path: Path, out_path: Path) -> Path:
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     dummy = torch.zeros(1, 3, 518, 518)
-    torch.onnx.export(
-        model,
-        dummy,
-        str(out_path),
-        input_names=["image"],
-        output_names=["depth"],
-        opset_version=17,
-        do_constant_folding=True,
-        # The legacy TorchScript exporter: the dynamo exporter needs the
-        # extra onnxscript package, which the ml extra does not carry.
-        dynamo=False,
-    )
+    # Keep the prior model in place until the new file loads on the CPU.
+    # Staging on the same filesystem makes the final rename atomic.
+    with TemporaryDirectory(dir=out_path.parent, prefix=".dav2-export-") as staging:
+        part_path = Path(staging) / f"{out_path.name}.part"
+        torch.onnx.export(
+            model,
+            dummy,
+            str(part_path),
+            input_names=["image"],
+            output_names=["depth"],
+            opset_version=17,
+            do_constant_folding=True,
+            # The dynamo exporter needs onnxscript, which the ml extra lacks.
+            dynamo=False,
+        )
+        onnxruntime.InferenceSession(str(part_path), providers=["CPUExecutionProvider"])
+        part_path.replace(out_path)
     return out_path
 
 

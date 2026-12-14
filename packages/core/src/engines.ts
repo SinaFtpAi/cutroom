@@ -83,6 +83,12 @@ export interface BenchEngineEntry {
   device?: EngineDevice | undefined;
   /** True when the entry passed its engine quality check. */
   qualityPass?: boolean | undefined;
+  /**
+   * Frames (or stills) the bench run processed, when recorded: the
+   * unit-count a per-frame CPU cost estimate divides the wall time
+   * by, so a beat estimate never invents its own frame field.
+   */
+  inputFrames?: number | undefined;
   /** Name of the quality metric the bench measured. */
   qualityMetric?: string | undefined;
   /** Measured quality metric value. */
@@ -454,6 +460,9 @@ function parseBenchEntry(value: unknown): BenchEngineEntry | undefined {
     engine,
     ...(device === 'cpu' || device === 'cuda' || device === 'openvino' ? { device } : {}),
     ...(typeof qualityPassValue === 'boolean' ? { qualityPass: qualityPassValue } : {}),
+    ...(benchNumber(value, 'inputFrames') !== undefined
+      ? { inputFrames: benchNumber(value, 'inputFrames') }
+      : {}),
     ...(typeof value.qualityMetric === 'string' ? { qualityMetric: value.qualityMetric } : {}),
     ...(benchNumber(value, 'qualityValue') !== undefined
       ? { qualityValue: benchNumber(value, 'qualityValue') }

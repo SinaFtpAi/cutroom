@@ -17,8 +17,6 @@ subprocess started lazily by the depth runner (task P2.10 lead note).
 # mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
-import json
-import os
 import shutil
 import sys
 from dataclasses import dataclass
@@ -27,6 +25,8 @@ from typing import Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from cutroom_py.bench import bench_host_key as _bench_host_key
+from cutroom_py.bench import find_bench_dir, read_cpu_beat_cost
 from cutroom_py.gpu import GPU_LOCK_PATH, gpu_lock
 from cutroom_py.node import node, run
 from cutroom_py.protocol import BridgeRequest, Finding, Severity, log_stderr
@@ -103,11 +103,7 @@ EXPECTED_CHECKPOINT_SHA256: Final = CHECKPOINT_SHA256
 """SHA-256 the downloaded Small checkpoint must match before it is used."""
 
 LONG_BEAT_CODE: Final = "CR-W2110"
-"""Warning code for a beat (cue range for depth) longer than 4 seconds.
-
-Not yet in the TS findings registry: register CR-W2110 (warning,
-\"Depth beat is longer than 4 seconds\") with the Lane A registry owner.
-"""
+"""Warning code for a beat (cue range for depth) longer than 4 seconds."""
 
 BEAT_WARNING_SECONDS: Final = 4.0
 """Beat length in seconds above which a depth run earns a warning (task P8.10).
@@ -321,76 +317,16 @@ def _setup_error() -> Finding | None:
     return None
 
 
-def find_bench_dir() -> Path | None:
-    """Find this host's bench folder, when one has been measured.
-
-    The bench report (``bench/<host>.json``, task P8.02) may sit in
-    the repo or under ``CUTROOM_BENCH_DIR``. The nearest ``bench``
-    folder walking up from the working directory wins; no folder
-    reads as "no bench yet" and estimates fall back to the labelled
-    planning rates.
-
-    Returns:
-        The bench folder, or None when none is found.
-    """
-    override = os.environ.get("CUTROOM_BENCH_DIR", "")
-    if override:
-        candidate = Path(override)
-        return candidate if candidate.is_dir() else None
-    current = Path.cwd()
-    for _ in range(5):
-        bench = current / "bench"
-        if bench.is_dir():
-            return bench
-        if current.parent == current:
-            break
-        current = current.parent
-    return None
-
-
 def beat_cost_estimate(
     frames: int, engine: str, bench_dir: Path | None
 ) -> tuple[float, str]:
-    """Estimate one beat's CPU seconds from the bench, else the planning rate.
-
-    A bench entry that names this engine with both ``frames`` and
-    ``wallTimeSeconds`` measured on a CPU gives a measured per-frame
-    cost; anything else uses the engine's planning rate and says so,
-    so nobody mistakes an estimate for a bench record.
-
-    Args:
-        frames: Frames (vda-small) or stills (dav2-small-onnx) to price.
-        engine: Engine name the estimate is for.
-        bench_dir: Bench folder to read, or None for planning rates.
-
-    Returns:
-        The estimated seconds and their source: ``bench`` or
-        ``planning-estimate``.
-    """
+    """Estimate CPU seconds from the local bench or the engine's planning rate."""
     if bench_dir is not None:
-        for report_path in sorted(bench_dir.glob("*.json")):
-            try:
-                report: object = json.loads(report_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if not isinstance(report, dict):
-                continue
-            entries = report.get("entries", [])
-            if not isinstance(entries, list):
-                continue
-            for entry in entries:
-                if not isinstance(entry, dict):
-                    continue
-                if entry.get("node") != "depth" or entry.get("engine") != engine:
-                    continue
-                bench_frames = entry.get("frames", entry.get("inputFrames"))
-                wall = entry.get("wallTimeSeconds")
-                if (
-                    isinstance(bench_frames, (int, float))
-                    and bench_frames > 0
-                    and isinstance(wall, (int, float))
-                ):
-                    return frames * (float(wall) / float(bench_frames)), "bench"
+        estimate = read_cpu_beat_cost(
+            bench_dir, host=_bench_host_key(), node="depth", engine=engine, frames=frames
+        )
+        if estimate is not None:
+            return estimate, "bench"
     rate = CPU_SECONDS_PER_FRAME_BY_ENGINE.get(engine, CPU_SECONDS_PER_FRAME)
     return frames * rate, "planning-estimate"
 
@@ -401,7 +337,9 @@ def _dav2_setup_error() -> Finding | None:
     Returns:
         The error finding naming the fix, or None when ready.
     """
-    if not DAV2_ONNX_PATH.is_file():
+    if not DAV2_ONNX_PATH.is_file() or DAV2_ONNX_PATH.stat().st_size == 0:
+        # An empty file is a killed export that setup.sh never finished;
+        # naming it missing sends the user to the script that re-exports.
         return _error_finding(
             SETUP_MISSING_CODE,
             f"The dav2-small ONNX model is missing at {DAV2_ONNX_PATH}.",
@@ -621,12 +559,16 @@ def _run_dav2_stills(
     else:
         still_frames = [probe_frame_count(video_path) // 2]
     outputs: dict[str, str] = {}
+    staged_moves: list[tuple[Path, Path]] = []
     for index, frame in enumerate(still_frames):
         still_path = _extract_still(video_path, frame, fps, tmp_dir / f"still_{index}.png")
         depth_path = _run_dav2_still(still_path, tmp_dir / f"depth_{index}.png", DAV2_ONNX_PATH)
-        out_path = out_dir / depth_path.name
-        shutil.move(str(depth_path), str(out_path))
-        outputs[f"still_{index}"] = str(out_path)
+        # Stage every still in tmp_dir; outputs move only after the
+        # whole loop succeeds, so a later failure leaves out_dir empty.
+        staged_moves.append((depth_path, out_dir / depth_path.name))
+        outputs[f"still_{index}"] = str(out_dir / depth_path.name)
+    for staged_path, out_path in staged_moves:
+        shutil.move(str(staged_path), str(out_path))
     if device == "cpu":
         estimated, estimate_source = beat_cost_estimate(
             len(still_frames), "dav2-small-onnx", bench_dir
@@ -659,10 +601,11 @@ def depth_handler(params: DepthRequest, request: BridgeRequest) -> DepthResponse
     """Run depth on the ``video`` input and move both videos to ``out_dir``.
 
     Upstream writes ``<name>_src.mp4`` and ``<name>_vis.mp4`` into the
-    request tmp folder first; only the finished pair is moved into
-    ``out_dir``, so a killed run never leaves a half-written video under
-    its final name. GPU runs hold the shared GPU lock; CPU runs report
-    an info finding with the estimated run time.
+    request tmp folder first; every range's outputs are staged there
+    and moved into ``out_dir`` only after all ranges finish, so a
+    failure during inference leaves no published videos. GPU runs hold the
+    shared GPU lock; CPU runs report an info finding with the
+    estimated run time.
 
     Args:
         params: Validated depth params.
@@ -715,6 +658,7 @@ def depth_handler(params: DepthRequest, request: BridgeRequest) -> DepthResponse
     findings.extend(_long_beat_findings(params, fps, bench_dir))
     ranges: list[CueRange | None] = list(params.cue_ranges) or [None]
     outputs: dict[str, str] = {}
+    staged_moves: list[tuple[Path, Path]] = []
     total_frames = 0
     try:
         for index, cue_range in enumerate(ranges):
@@ -745,15 +689,19 @@ def depth_handler(params: DepthRequest, request: BridgeRequest) -> DepthResponse
             total_frames += (
                 cue_range.end_frame - cue_range.start_frame if cue_range else report.frames
             )
-            shutil.move(str(report.depth_path), str(out_dir / report.depth_path.name))
+            # Stage every range in tmp_dir and move nothing yet: a
+            # later range failure must leave out_dir with no outputs.
+            staged_moves.append((report.depth_path, out_dir / report.depth_path.name))
             if report.source_path.is_file():
-                shutil.move(str(report.source_path), str(out_dir / report.source_path.name))
+                staged_moves.append((report.source_path, out_dir / report.source_path.name))
             if cue_range is None:
                 outputs["depth"] = str(out_dir / report.depth_path.name)
                 outputs["source"] = str(out_dir / report.source_path.name)
             else:
                 outputs[f"depth_{index}"] = str(out_dir / report.depth_path.name)
                 outputs[f"source_{index}"] = str(out_dir / report.source_path.name)
+        for staged_path, out_path in staged_moves:
+            shutil.move(str(staged_path), str(out_path))
     except DepthSetupError:
         # Re-check setup so the finding names what vanished, if it still has.
         vanished = _setup_error() or _error_finding(

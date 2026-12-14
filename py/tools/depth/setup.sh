@@ -25,6 +25,8 @@ DAV2_REPO="https://github.com/DepthAnything/Depth-Anything-V2"
 DAV2_COMMIT="a561b849ebae10a6f5ef49e26c83cbbcd36c71bf"
 DAV2_MODEL="depth-anything/Depth-Anything-V2-Small"
 DAV2_FILE="depth_anything_v2_vits.pth"
+# SHA-256 published on the official checkpoint's Hugging Face file page.
+DAV2_CKPT_SHA256="715fade13be8f229f8a70cc02066f656f2423a59effd0579197bbf57860e1378"
 DAV2_ONNX="${CKPT}/depth_anything_v2_small.onnx"
 
 mkdir -p "${CACHE}" "${CKPT}"
@@ -56,12 +58,15 @@ if [ "${GOT}" != "${CKPT_SHA256}" ]; then
   exit 1
 fi
 
-# 3. Python env (the ml extra: CUDA 12.6 torch, as in the mattehq tool).
+# 3. Python env (the ml extra uses the pinned CPU torch index).
 export UV_CACHE_DIR="${UV_CACHE_DIR:-/home/sina/.cache/cutroom/uv-cache}"
 cd "${HERE}"
 uv sync --project "${ROOT}/py" --package depth --extra ml
 
 # 4. dav2-small-onnx stills model: pinned clone, Apache-2.0 checkpoint, ONNX export.
+# Serialize changes to the cached clone, checkpoint and export for this model.
+exec {DAV2_LOCK}>"${CACHE}/dav2-setup.lock"
+flock "${DAV2_LOCK}"
 DAV2="${CACHE}/dav2"
 if [ ! -d "${DAV2}/.git" ]; then
   git clone -q "${DAV2_REPO}" "${DAV2}"
@@ -75,12 +80,37 @@ if [ "${DAV2_LICENCE}" != "apache-2.0" ]; then
   exit 1
 fi
 DAV2_CKPT="${CKPT}/${DAV2_FILE}"
+DAV2_SOURCE="${DAV2_ONNX}.source"
+DAV2_EXPORT_ID="${DAV2_COMMIT} ${DAV2_CKPT_SHA256}"
+DAV2_STAGING="$(mktemp -d "${CKPT}/.dav2-setup.XXXXXX")"
+trap 'rm -rf -- "${DAV2_STAGING}"' EXIT
+
+verify_dav2_checkpoint() {
+  local digest
+  digest="$(sha256sum "$1" | cut -d' ' -f1)"
+  if [ "${digest}" != "${DAV2_CKPT_SHA256}" ]; then
+    echo "depth: SHA-256 mismatch for ${DAV2_FILE} (got ${digest}, want ${DAV2_CKPT_SHA256})." >&2
+    exit 1
+  fi
+}
+
 if [ ! -f "${DAV2_CKPT}" ]; then
-  curl -fL --retry 3 -o "${DAV2_CKPT}.part" "https://huggingface.co/${DAV2_MODEL}/resolve/main/${DAV2_FILE}"
-  mv "${DAV2_CKPT}.part" "${DAV2_CKPT}"
+  curl -fL --retry 3 -o "${DAV2_STAGING}/checkpoint.part" "https://huggingface.co/${DAV2_MODEL}/resolve/main/${DAV2_FILE}"
+  verify_dav2_checkpoint "${DAV2_STAGING}/checkpoint.part"
+  mv "${DAV2_STAGING}/checkpoint.part" "${DAV2_CKPT}"
+else
+  verify_dav2_checkpoint "${DAV2_CKPT}"
 fi
-if [ ! -f "${DAV2_ONNX}" ]; then
+
+# The digest and revision identify the source even if a checkpoint's timestamp
+# is preserved. An unmarked or unreadable ONNX export must be rebuilt.
+if [ ! -s "${DAV2_ONNX}" ] || [ ! -f "${DAV2_SOURCE}" ] ||
+    [ "$(<"${DAV2_SOURCE}")" != "${DAV2_EXPORT_ID}" ] ||
+    ! uv run --project "${ROOT}/py" --package depth --extra ml \
+      python -c 'import onnxruntime,sys; onnxruntime.InferenceSession(sys.argv[1], providers=["CPUExecutionProvider"])' "${DAV2_ONNX}" 2>/dev/null; then
   uv run --project "${ROOT}/py" --package depth --extra ml \
     python -m depth.export_onnx "${DAV2}" "${DAV2_CKPT}" "${DAV2_ONNX}"
+  printf '%s\n' "${DAV2_EXPORT_ID}" > "${DAV2_STAGING}/source.part"
+  mv "${DAV2_STAGING}/source.part" "${DAV2_SOURCE}"
 fi
 echo "depth: ready in ${CACHE} (vda at ${VDA_COMMIT:0:12}, licence ${LICENCE})"

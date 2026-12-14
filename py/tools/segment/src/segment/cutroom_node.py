@@ -17,8 +17,6 @@ lazily inside the tracking runner (task P2.10 lead note).
 # mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
-import json
-import os
 import shutil
 import sys
 from dataclasses import dataclass
@@ -27,6 +25,8 @@ from typing import Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from cutroom_py.bench import bench_host_key as _bench_host_key
+from cutroom_py.bench import find_bench_dir, read_cpu_beat_cost
 from cutroom_py.gpu import GPU_LOCK_PATH, gpu_lock
 from cutroom_py.node import node, run
 from cutroom_py.protocol import BridgeRequest, Finding, Severity, log_stderr
@@ -112,17 +112,14 @@ EXPECTED_TINY_CHECKPOINT_SHA256: Final = TINY_CHECKPOINT_SHA256
 """SHA-256 the downloaded tiny checkpoint must match before it is loaded."""
 
 LONG_BEAT_CODE: Final = "CR-W2111"
-"""Warning code for a beat (cue range for tracking) longer than 4 seconds.
-
-Not yet in the TS findings registry: register CR-W2111 (warning,
-\"Segment beat is longer than 4 seconds\") with the Lane A registry owner.
-"""
+"""Warning code for a beat (cue range for tracking) longer than 4 seconds."""
 
 PROMPT_OUTSIDE_RANGES_CODE: Final = "CR-E2114"
-"""Finding code for a prompt frame that sits in no planned cue range.
+"""Finding code for a prompt frame missing from some planned cue range.
 
-Not yet in the TS findings registry: register CR-E2114 (error,
-\"Track prompt frame is outside every cue range\") with the registry owner.
+Every tracked range is seeded from the one prompt, so a range that
+does not hold the prompt frame cannot be tracked from it: the handler
+refuses instead of clamping the prompt to a wrong edge frame.
 """
 
 BEAT_WARNING_SECONDS: Final = 4.0
@@ -399,66 +396,16 @@ def _setup_error(engine: str = "sam21-tiny") -> Finding | None:
     return None
 
 
-def find_bench_dir() -> Path | None:
-    """Find this host's bench folder, when one has been measured.
-
-    Returns:
-        The bench folder (``CUTROOM_BENCH_DIR`` or the nearest
-        ``bench`` walking up from the working directory), or None.
-    """
-    override = os.environ.get("CUTROOM_BENCH_DIR", "")
-    if override:
-        candidate = Path(override)
-        return candidate if candidate.is_dir() else None
-    current = Path.cwd()
-    for _ in range(5):
-        bench = current / "bench"
-        if bench.is_dir():
-            return bench
-        if current.parent == current:
-            break
-        current = current.parent
-    return None
-
-
 def beat_cost_estimate(
     frames: int, engine: str, bench_dir: Path | None
 ) -> tuple[float, str]:
-    """Estimate one beat's CPU seconds from the bench, else the planning rate.
-
-    Args:
-        frames: Frames to price.
-        engine: Engine name the estimate is for.
-        bench_dir: Bench folder to read, or None for planning rates.
-
-    Returns:
-        The estimated seconds and their source: ``bench`` or
-        ``planning-estimate``.
-    """
+    """Estimate CPU seconds from the local bench or the engine's planning rate."""
     if bench_dir is not None:
-        for report_path in sorted(bench_dir.glob("*.json")):
-            try:
-                report: object = json.loads(report_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if not isinstance(report, dict):
-                continue
-            entries = report.get("entries", [])
-            if not isinstance(entries, list):
-                continue
-            for entry in entries:
-                if not isinstance(entry, dict):
-                    continue
-                if entry.get("node") != "segment" or entry.get("engine") != engine:
-                    continue
-                bench_frames = entry.get("frames", entry.get("inputFrames"))
-                wall = entry.get("wallTimeSeconds")
-                if (
-                    isinstance(bench_frames, (int, float))
-                    and bench_frames > 0
-                    and isinstance(wall, (int, float))
-                ):
-                    return frames * (float(wall) / float(bench_frames)), "bench"
+        estimate = read_cpu_beat_cost(
+            bench_dir, host=_bench_host_key(), node="segment", engine=engine, frames=frames
+        )
+        if estimate is not None:
+            return estimate, "bench"
     rate = CPU_SECONDS_PER_FRAME_BY_ENGINE.get(engine, CPU_SECONDS_PER_FRAME)
     return frames * rate, "planning-estimate"
 
@@ -585,10 +532,10 @@ def _run_track(
 def track_handler(params: TrackRequest, request: BridgeRequest) -> TrackResponse:
     """Track the prompted object in the ``video`` input into ``out_dir/mask.mp4``.
 
-    The mask is written to ``tmp_dir`` first and moved at the end, so a
-    killed track never leaves a half-written file in ``out_dir``. GPU
-    runs hold the shared GPU lock; CPU runs report an info finding with
-    the estimated run time for the frame count.
+    Every range's mask is staged in ``tmp_dir`` until all ranges finish,
+    so a failure during tracking leaves no published masks. GPU runs
+    hold the shared GPU lock; CPU runs report an
+    info finding with the estimated run time for the frame count.
 
     Args:
         params: Validated track params.
@@ -615,24 +562,29 @@ def track_handler(params: TrackRequest, request: BridgeRequest) -> TrackResponse
     device, device_error = _effective_device(params)
     if device_error is not None:
         return TrackResponse(outputs={}, findings=[device_error])
+    # The clicks or box describe one source frame. Each trim must include it.
+    for cue_range in params.cue_ranges:
+        if not cue_range.start_frame <= params.frame < cue_range.end_frame:
+            return TrackResponse(
+                outputs={},
+                findings=[
+                    Finding(
+                        code=PROMPT_OUTSIDE_RANGES_CODE,
+                        severity=Severity.ERROR,
+                        message="The track prompt frame is not inside every cue range.",
+                        hint="Move the prompt frame so every cue range holds it, "
+                        "or drop the cue ranges to track the whole clip.",
+                        data={
+                            "frame": params.frame,
+                            "startFrame": cue_range.start_frame,
+                            "endFrame": cue_range.end_frame,
+                        },
+                    )
+                ],
+            )
     setup_error = _setup_error(params.engine)
     if setup_error is not None:
         return TrackResponse(outputs={}, findings=[setup_error])
-    if params.cue_ranges and not any(
-        cue_range.start_frame <= params.frame < cue_range.end_frame
-        for cue_range in params.cue_ranges
-    ):
-        return TrackResponse(
-            outputs={},
-            findings=[
-                _error_finding(
-                    PROMPT_OUTSIDE_RANGES_CODE,
-                    "The track prompt frame sits outside every cue range.",
-                    "Move the prompt frame into one of the cue ranges, "
-                    "or drop the cue ranges to track the whole clip.",
-                )
-            ],
-        )
 
     log_stderr("info", "Track operation running.", operation="track", device=device)
     tmp_dir = Path(request.tmp_dir)
@@ -646,6 +598,7 @@ def track_handler(params: TrackRequest, request: BridgeRequest) -> TrackResponse
     findings: list[Finding] = _long_beat_findings(params, fps, bench_dir)
     ranges: list[CueRange | None] = list(params.cue_ranges) or [None]
     outputs: dict[str, str] = {}
+    staged_moves: list[tuple[Path, Path]] = []
     total_frames = 0
     report_device = device
     try:
@@ -664,12 +617,9 @@ def track_handler(params: TrackRequest, request: BridgeRequest) -> TrackResponse
                     fps=fps,
                 )
                 stem = f"mask_{index}"
-                # The prompt shifts into the trim; a range that does not
-                # hold the prompt starts from its nearest edge frame.
-                clamped = min(
-                    max(params.frame, cue_range.start_frame), cue_range.end_frame - 1
-                )
-                prompt_frame = clamped - cue_range.start_frame
+                # The handler refused any range missing the prompt, so
+                # the prompt shifts into this trim exactly; no clamping.
+                prompt_frame = params.frame - cue_range.start_frame
             tmp_path = tmp_dir / f"{stem}.mp4"
             out_path = out_dir / f"{stem}.mp4"
             if device == "cuda":
@@ -701,8 +651,13 @@ def track_handler(params: TrackRequest, request: BridgeRequest) -> TrackResponse
             total_frames += (
                 cue_range.end_frame - cue_range.start_frame if cue_range else report.frames
             )
-            shutil.move(str(tmp_path), str(out_path))
+            # Stage every range in tmp_dir; move outputs only after
+            # the whole loop succeeds, so a later failure leaves
+            # out_dir empty instead of holding earlier ranges' masks.
+            staged_moves.append((tmp_path, out_path))
             outputs[stem] = str(out_path)
+        for staged_path, final_path in staged_moves:
+            shutil.move(str(staged_path), str(final_path))
     except ImportError:
         return TrackResponse(
             outputs={},

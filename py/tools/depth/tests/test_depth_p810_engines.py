@@ -58,6 +58,11 @@ def _fake_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         "depth.cutroom_node.EXPECTED_CHECKPOINT_SHA256",
         hashlib.sha256(b"fake-checkpoint").hexdigest(),
     )
+    # Pin the bench away: handler estimates must read as planning rates
+    # on every machine, whatever bench/<host>.json exists here.
+    monkeypatch.setattr("depth.cutroom_node.find_bench_dir", lambda: None)
+    monkeypatch.delenv("CUTROOM_BENCH_DIR", raising=False)
+    monkeypatch.chdir(tmp_path)
 
 
 def _fake_run_depth(
@@ -158,21 +163,109 @@ def test_dav2_preprocess_and_normalise_are_pure() -> None:
             return [FakeOutput()]
 
         def run(self, outputs: list[str], inputs: dict[str, object]) -> list[object]:
-            """Return a fixed (1,1,518,518) depth map.
+            """Return the real model's 3D (1,518,518) depth map.
+
+            Upstream ``DepthAnythingV2.forward`` ends ``depth.squeeze(1)``
+            on a (B,1,H,W) head, so the exported ONNX output is 3D; the
+            fake mirrors that shape exactly (a 4D fake masked the bug).
 
             Args:
                 outputs: Requested output names.
                 inputs: Fed input tensors.
 
             Returns:
-                The fixed depth map wrapped like ONNX Runtime.
+                The fixed depth ramp wrapped like ONNX Runtime.
             """
             assert outputs == ["depth"]
             assert list(inputs) == ["image"]
-            return [np.ones((1, 1, 518, 518), dtype=np.float32)]
+            ramp = np.linspace(0.0, 1.0, 518 * 518, dtype=np.float32).reshape(1, 518, 518)
+            return [ramp]
 
-    depth = predict_depth(image, Path("unused.onnx"), session_factory=lambda _p: FakeSession())
-    assert depth.shape == (20, 30)
+    full_size = np.zeros((518, 518, 3), dtype=np.uint8)
+    depth = predict_depth(full_size, Path("unused.onnx"), session_factory=lambda _p: FakeSession())
+    assert depth.shape == (518, 518)
+    np.testing.assert_array_equal(
+        depth.ravel(), np.linspace(0.0, 1.0, 518 * 518, dtype=np.float32)
+    )
+
+
+def test_predict_depth_accepts_legacy_4d_and_rejects_other_ranks() -> None:
+    """A (1,1,H,W) output still reads; any other rank or batch refuses."""
+    import numpy as np
+    from depth.dav2_onnx import predict_depth
+
+    image = np.zeros((20, 30, 3), dtype=np.uint8)
+
+    def make_session(output: np.ndarray) -> object:
+        """Build a fake session returning one fixed output array.
+
+        Args:
+            output: Array the fake session returns.
+
+        Returns:
+            The fake session.
+        """
+
+        class FakeInput:
+            """One fake ONNX input descriptor."""
+
+            name = "image"
+
+        class FakeOutput:
+            """One fake ONNX output descriptor."""
+
+            name = "depth"
+
+        class FakeSession:
+            """Fake ONNX session returning the fixed output."""
+
+            def get_inputs(self) -> list[FakeInput]:
+                """Return the one fake input.
+
+                Returns:
+                    The input descriptors.
+                """
+                return [FakeInput()]
+
+            def get_outputs(self) -> list[FakeOutput]:
+                """Return the one fake output.
+
+                Returns:
+                    The output descriptors.
+                """
+                return [FakeOutput()]
+
+            def run(self, outputs: list[str], inputs: dict[str, object]) -> list[object]:
+                """Return the fixed output.
+
+                Args:
+                    outputs: Requested output names.
+                    inputs: Fed input tensors.
+
+                Returns:
+                    The fixed output wrapped like ONNX Runtime.
+                """
+                return [output]
+
+        return FakeSession()
+
+    legacy = predict_depth(
+        image,
+        Path("unused.onnx"),
+        session_factory=lambda _p: make_session(np.ones((1, 1, 518, 518), dtype=np.float32)),
+    )
+    assert legacy.shape == (20, 30)
+
+    for bad in (
+        np.ones((518, 518), dtype=np.float32),
+        np.ones((2, 518, 518), dtype=np.float32),
+        np.ones((1, 2, 518, 518), dtype=np.float32),
+        np.ones((1, 1, 1, 518, 518), dtype=np.float32),
+    ):
+        with pytest.raises(ValueError, match="DAV2 ONNX output"):
+            predict_depth(
+                image, Path("unused.onnx"), session_factory=lambda _p, bad=bad: make_session(bad)
+            )
 
 
 def test_depth_request_defaults_to_vda_small_beats() -> None:
@@ -205,25 +298,146 @@ def test_beat_cost_estimate_falls_back_to_the_planning_rate(tmp_path: Path) -> N
     assert source == "planning-estimate"
 
 
-def test_beat_cost_estimate_reads_the_bench_file(tmp_path: Path) -> None:
-    """A bench entry with frames and wall time sets the per-frame cost."""
+def _write_bench(bench_dir: Path, report: object) -> None:
+    """Write one bench report JSON into a bench folder.
+
+    Args:
+        bench_dir: Bench folder to write into.
+        report: Report document to serialize.
+    """
+    bench_dir.mkdir(parents=True, exist_ok=True)
+    (bench_dir / "host.json").write_text(json.dumps(report), encoding="utf-8")
+
+
+def test_beat_cost_estimate_reads_the_bench_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A canonical CPU bench entry prices per input frame for this host."""
+    monkeypatch.setattr("depth.cutroom_node._bench_host_key", lambda: "test-host")
     bench_dir = tmp_path / "bench"
-    bench_dir.mkdir()
-    (bench_dir / "host.json").write_text(
-        json.dumps(
-            {
-                "host": "host",
-                "entries": [
-                    {
-                        "node": "depth",
-                        "engine": "vda-small",
-                        "frames": 300,
-                        "wallTimeSeconds": 60.0,
-                    }
-                ],
-            }
-        ),
-        encoding="utf-8",
+    _write_bench(
+        bench_dir,
+        {
+            "host": "test-host",
+            "entries": [
+                {
+                    "node": "depth",
+                    "engine": "vda-small",
+                    "device": "cpu",
+                    "qualityPass": True,
+                    "inputFrames": 300,
+                    "wallTimeSeconds": 60.0,
+                }
+            ],
+        },
+    )
+
+    seconds, source = beat_cost_estimate(90, "vda-small", bench_dir)
+
+    assert seconds == pytest.approx(18.0)
+    assert source == "bench"
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        # GPU timing must never price a CPU estimate.
+        {"device": "cuda", "qualityPass": True, "inputFrames": 300, "wallTimeSeconds": 60.0},
+        # A failed quality check never prices either.
+        {"device": "cpu", "qualityPass": False, "inputFrames": 300, "wallTimeSeconds": 60.0},
+        # The legacy invented field name does not exist in the schema.
+        {"device": "cpu", "qualityPass": True, "frames": 300, "wallTimeSeconds": 60.0},
+        # Booleans, zero and negative timings are not measurements.
+        {"device": "cpu", "qualityPass": True, "inputFrames": True, "wallTimeSeconds": 60.0},
+        {"device": "cpu", "qualityPass": True, "inputFrames": 300, "wallTimeSeconds": True},
+        {"device": "cpu", "qualityPass": True, "inputFrames": 0, "wallTimeSeconds": 60.0},
+        {"device": "cpu", "qualityPass": True, "inputFrames": 300, "wallTimeSeconds": -1.0},
+        {"device": "cpu", "qualityPass": True, "inputFrames": 300, "wallTimeSeconds": float("inf")},
+    ],
+)
+def test_beat_cost_estimate_rejects_unusable_bench_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: dict[str, object]
+) -> None:
+    """Every non-canonical bench entry falls back to the planning rate.
+
+    Args:
+        tmp_path: Pytest temp directory for the bench folder.
+        monkeypatch: Pytest fixture pinning this host's bench key.
+        entry: Bench entry fields under test.
+    """
+    monkeypatch.setattr("depth.cutroom_node._bench_host_key", lambda: "test-host")
+    bench_dir = tmp_path / "bench"
+    _write_bench(
+        bench_dir,
+        {
+            "host": "test-host",
+            "entries": [{"node": "depth", "engine": "vda-small", **entry}],
+        },
+    )
+
+    seconds, source = beat_cost_estimate(90, "vda-small", bench_dir)
+
+    assert seconds == pytest.approx(90 * 2.0)
+    assert source == "planning-estimate"
+
+
+def test_beat_cost_estimate_ignores_another_hosts_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A report measured on another host never prices this host's beats."""
+    monkeypatch.setattr("depth.cutroom_node._bench_host_key", lambda: "test-host")
+    bench_dir = tmp_path / "bench"
+    _write_bench(
+        bench_dir,
+        {
+            "host": "other-host",
+            "entries": [
+                {
+                    "node": "depth",
+                    "engine": "vda-small",
+                    "device": "cpu",
+                    "qualityPass": True,
+                    "inputFrames": 300,
+                    "wallTimeSeconds": 60.0,
+                }
+            ],
+        },
+    )
+
+    seconds, source = beat_cost_estimate(90, "vda-small", bench_dir)
+
+    assert seconds == pytest.approx(90 * 2.0)
+    assert source == "planning-estimate"
+
+
+@pytest.mark.parametrize("entries_key", ["entries", "results", "engines"])
+def test_beat_cost_estimate_accepts_the_bench_array_aliases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entries_key: str
+) -> None:
+    """The TS parser's entries/results/engines aliases all price beats.
+
+    Args:
+        tmp_path: Pytest temp directory for the bench folder.
+        monkeypatch: Pytest fixture pinning this host's bench key.
+        entries_key: Array key naming the entries in the report.
+    """
+    monkeypatch.setattr("depth.cutroom_node._bench_host_key", lambda: "test-host")
+    bench_dir = tmp_path / "bench"
+    _write_bench(
+        bench_dir,
+        {
+            "host": "test-host",
+            entries_key: [
+                {
+                    "node": "depth",
+                    "engine": "vda-small",
+                    "device": "cpu",
+                    "qualityPass": True,
+                    "inputFrames": 300,
+                    "wallTimeSeconds": 60.0,
+                }
+            ],
+        },
     )
 
     seconds, source = beat_cost_estimate(90, "vda-small", bench_dir)
@@ -362,6 +576,9 @@ def test_dav2_stills_engine_reports_missing_onnx(
     monkeypatch.setattr(
         "depth.cutroom_node.DAV2_ONNX_PATH", tmp_path / "missing.onnx"
     )
+    monkeypatch.setattr("depth.cutroom_node.find_bench_dir", lambda: None)
+    monkeypatch.delenv("CUTROOM_BENCH_DIR", raising=False)
+    monkeypatch.chdir(tmp_path)
     params = DepthRequest(engine="dav2-small-onnx", device="cpu")
 
     result = depth_handler(params, _request(tmp_path, params))  # type: ignore[arg-type]
@@ -369,3 +586,135 @@ def test_dav2_stills_engine_reports_missing_onnx(
     assert result.outputs == {}
     assert [finding.code for finding in result.findings] == [SETUP_MISSING_CODE]
     assert "depth/setup.sh" in result.findings[0].hint
+
+
+def test_depth_handler_failure_on_second_range_leaves_out_dir_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second-range failure stages nothing in out_dir (whole-run atomicity).
+
+    Args:
+        tmp_path: Pytest temp directory for the request and fake setup.
+        monkeypatch: Pytest fixture for patching the runner and trimmer.
+    """
+    _fake_setup(tmp_path, monkeypatch)
+    calls = {"count": 0}
+
+    def flaky_run(
+        source: Path,
+        output_dir: Path,
+        *,
+        max_res: int,
+        grayscale: bool,
+        device: str,
+        vda_dir: Path,
+        checkpoint_path: Path,
+    ) -> DepthRunReport:
+        """Succeed once, then fail like a killed upstream run.
+
+        Args:
+            source: Trimmed clip for this range.
+            output_dir: Folder to write the fake videos into.
+            max_res: Unused by the fake.
+            grayscale: Unused by the fake.
+            device: Unused by the fake.
+            vda_dir: Unused by the fake.
+            checkpoint_path: Unused by the fake.
+
+        Returns:
+            A report for the first range only.
+        """
+        calls["count"] += 1
+        if calls["count"] == 2:
+            raise RuntimeError("upstream died on range 2")
+        return _fake_run_depth(
+            source,
+            output_dir,
+            max_res=max_res,
+            grayscale=grayscale,
+            device=device,
+            vda_dir=vda_dir,
+            checkpoint_path=checkpoint_path,
+        )
+
+    monkeypatch.setattr("depth.cutroom_node._run_depth", flaky_run)
+    monkeypatch.setattr("depth.cutroom_node._trim_clip", _fake_trim)
+    params = DepthRequest(
+        device="cpu",
+        fps=30.0,
+        cue_ranges=[
+            CueRange(start_frame=0, end_frame=90),
+            CueRange(start_frame=90, end_frame=180),
+        ],
+    )
+
+    with pytest.raises(RuntimeError, match="upstream died"):
+        depth_handler(params, _request(tmp_path, params))  # type: ignore[arg-type]
+
+    assert list((tmp_path / "out").iterdir()) == []
+
+
+def test_dav2_stills_failure_on_second_range_leaves_out_dir_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second-still failure stages no depth PNG in out_dir.
+
+    Args:
+        tmp_path: Pytest temp directory for the request and fake setup.
+        monkeypatch: Pytest fixture for patching the ONNX runner and still grabber.
+    """
+    _fake_setup(tmp_path, monkeypatch)
+    onnx_path = tmp_path / "depth_anything_v2_small.onnx"
+    onnx_path.write_bytes(b"fake-onnx")
+    monkeypatch.setattr("depth.cutroom_node.DAV2_ONNX_PATH", onnx_path)
+    calls = {"count": 0}
+
+    def fake_still(source: Path, frame: int, fps: float, out: Path) -> Path:
+        """Write a placeholder still.
+
+        Args:
+            source: Input video (unused by the fake).
+            frame: Source frame to grab (unused by the fake).
+            fps: Clip frame rate (unused by the fake).
+            out: Still path to write.
+
+        Returns:
+            The still path it wrote.
+        """
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"still")
+        return out
+
+    def flaky_predict(still: Path, out: Path, onnx: Path) -> Path:
+        """Succeed once, then fail like a broken ONNX session.
+
+        Args:
+            still: Grabbed still (unused by the fake).
+            out: Depth PNG path to write.
+            onnx: ONNX model path (unused by the fake).
+
+        Returns:
+            The depth PNG path it wrote, on the first call only.
+        """
+        calls["count"] += 1
+        if calls["count"] == 2:
+            raise RuntimeError("onnx died on still 2")
+        out.write_bytes(b"depth-png")
+        return out
+
+    monkeypatch.setattr("depth.cutroom_node._extract_still", fake_still)
+    monkeypatch.setattr("depth.cutroom_node._run_dav2_still", flaky_predict)
+    params = DepthRequest(
+        engine="dav2-small-onnx",
+        device="cpu",
+        fps=30.0,
+        cue_ranges=[
+            CueRange(start_frame=0, end_frame=90),
+            CueRange(start_frame=90, end_frame=180),
+        ],
+    )
+
+    with pytest.raises(RuntimeError, match="onnx died"):
+        depth_handler(params, _request(tmp_path, params))  # type: ignore[arg-type]
+
+    assert list((tmp_path / "out").iterdir()) == []

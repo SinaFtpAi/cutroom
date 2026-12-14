@@ -148,6 +148,15 @@ def predict_depth(
     output_name = str(session.get_outputs()[0].name)
     tensor = preprocess_image(image)
     outputs = session.run([output_name], {input_name: tensor})
-    depth = np.asarray(outputs[0], dtype=np.float32)[0, 0]
+    raw_depth = np.asarray(outputs[0], dtype=np.float32)
+    # Upstream DepthAnythingV2.forward squeezes the channel before export.
+    # Remove only the leading axes so both forms keep the complete depth map.
+    if raw_depth.ndim == 3 and raw_depth.shape[0] == 1:
+        depth = raw_depth.squeeze(axis=0)
+    elif raw_depth.ndim == 4 and raw_depth.shape[0] == 1 and raw_depth.shape[1] == 1:
+        depth = raw_depth.squeeze(axis=(0, 1))
+    else:
+        msg = f"DAV2 ONNX output must be (1, H, W) or (1, 1, H, W), got shape {raw_depth.shape}"
+        raise ValueError(msg)
     resized = _resize(depth, width, height).astype(np.float32)
     return resized
