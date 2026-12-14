@@ -4,6 +4,7 @@ import { CutroomError, finding } from '@cutroom/core';
 import type { ProjectRole } from '@cutroom/schema';
 
 import { hashPassword, verifyPassword } from './password.js';
+import { USER_EXISTS_CODE } from './store.js';
 import type { AccountStore, UserRecord } from './store.js';
 
 /**
@@ -41,8 +42,9 @@ export const CSRF_FAILED_CODE = 'CR-E9506';
 /** Finding code for an account name or id that does not exist. */
 export const USER_NOT_FOUND_CODE = 'CR-E9507';
 
-/** Finding code for creating an account whose name is taken. */
-export const USER_EXISTS_CODE = 'CR-E9508';
+// The duplicate-name code lives in the store, which now enforces it at
+// insert time; re-exported here so existing importers keep one source.
+export { USER_EXISTS_CODE };
 
 /** Finding code for a path no route matches (404). */
 export const ROUTE_NOT_FOUND_CODE = 'CR-E9509';
@@ -210,6 +212,9 @@ export class AuthService {
    * @throws {CutroomError} `CR-E9508` when the name is taken.
    */
   async createUser(input: CreateUserInput): Promise<UserRecord> {
+    // Fast path only: hashing below awaits, and another process never
+    // sees this check, so the store re-checks the name atomically at
+    // insert time and throws the same CR-E9508 for a racing creation.
     const existing = await this.store.findUserByName(input.name);
     if (existing !== undefined) {
       throw new CutroomError(

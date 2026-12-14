@@ -101,6 +101,51 @@ describe('AuthService over an in-memory store', () => {
     expect(JSON.stringify(listed)).not.toContain('argon2id');
   });
 
+  it('lets one of ten parallel duplicate-name creations win over an in-memory store', async () => {
+    const service = new AuthService(new InMemoryAccountStore());
+    // Hashing awaits between the service pre-check and the store insert,
+    // so every call can pass the pre-check on an empty store. The store's
+    // atomic duplicate-name refusal is the only thing leaving one account.
+    const results = await Promise.allSettled(
+      Array.from({ length: 10 }, (_unused, index) =>
+        service.createUser({
+          name: 'nadia',
+          displayName: `Nadia ${String(index)}`,
+          password: 'a-password-that-is-long-enough',
+          role: 'viewer',
+          isAdmin: false,
+        }),
+      ),
+    );
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const codes = results.map((result) =>
+      result.status === 'rejected' && result.reason instanceof CutroomError
+        ? result.reason.finding.code
+        : 'not-a-duplicate-name-failure',
+    );
+    expect(codes.filter((code) => code === 'CR-E9508')).toHaveLength(9);
+    const listed = await service.listUsers();
+    expect(listed).toHaveLength(1);
+    expect(listed[0]?.name).toBe('nadia');
+  });
+
+  it('rejects parallel duplicate-name creations at the in-memory store', async () => {
+    const store = new InMemoryAccountStore();
+    const results = await Promise.allSettled(
+      Array.from({ length: 10 }, (_unused, index) =>
+        store.createUser({ ...makeUser(index), name: 'nadia' }),
+      ),
+    );
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const codes = results.map((result) =>
+      result.status === 'rejected' && result.reason instanceof CutroomError
+        ? result.reason.finding.code
+        : 'not-a-duplicate-name-failure',
+    );
+    expect(codes.filter((code) => code === 'CR-E9508')).toHaveLength(9);
+    expect(await store.listUsers()).toHaveLength(1);
+  });
+
   it('changes a password and signs in with only the new one', async () => {
     const service = new AuthService(new InMemoryAccountStore());
     const user = await service.createUser({
@@ -362,6 +407,36 @@ describe('FileAccountStore (cutroom serve --dev and cutroom user)', () => {
     }
     // No lock or temp file may survive a completed mutation.
     expect(readdirSync(directory)).toEqual(['accounts.json']);
+  });
+
+  it('stores one user when two file instances race on a duplicate name', async () => {
+    const filePath = join(tempDir(), 'accounts.json');
+    const first = new FileAccountStore(filePath);
+    const second = new FileAccountStore(filePath);
+    // Two store instances share one file, so neither the service pre-check
+    // nor any single instance can see the other's in-flight creation. The
+    // duplicate-name refusal inside the mutation lock must leave one user.
+    const racers = Array.from({ length: 10 }, (_unused, index) => ({
+      ...makeUser(index),
+      name: 'nadia',
+    }));
+    const results = await Promise.allSettled(
+      racers.map((user, index) => (index % 2 === 0 ? first : second).createUser(user)),
+    );
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const codes = results.map((result) =>
+      result.status === 'rejected' && result.reason instanceof CutroomError
+        ? result.reason.finding.code
+        : 'not-a-duplicate-name-failure',
+    );
+    expect(codes.filter((code) => code === 'CR-E9508')).toHaveLength(9);
+    const winner = results.find(
+      (result): result is PromiseFulfilledResult<UserRecord> => result.status === 'fulfilled',
+    );
+    const storedUsers = await new FileAccountStore(filePath).listUsers();
+    expect(storedUsers).toHaveLength(1);
+    expect(storedUsers[0]?.name).toBe('nadia');
+    expect(storedUsers[0]?.id).toBe(winner?.value.id);
   });
 
   it('keeps sessions valid under concurrent authenticate calls', async () => {

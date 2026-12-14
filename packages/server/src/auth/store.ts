@@ -23,6 +23,9 @@ function filesystemErrorCode(error: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
+/** Finding code for creating an account whose name is taken. */
+export const USER_EXISTS_CODE = 'CR-E9508';
+
 /** Finding code for an accounts file that cannot be read or fails validation. */
 export const ACCOUNT_STORE_CORRUPT_CODE = 'CR-E9510';
 
@@ -64,6 +67,25 @@ function accountsLockTimeoutError(lockPath: string, filePath: string): CutroomEr
       message: `Timed out waiting for the accounts file lock at ${lockPath} for the accounts file at ${filePath}; another process may be stuck.`,
       hint: `Stop the process holding the lock at ${lockPath}, or remove that lock file if the process is gone, then run again. The accounts file is ${filePath}.`,
       data: { filePath, lockPath },
+    }),
+  );
+}
+
+/**
+ * Builds the duplicate-name error both stores refuse a creation with.
+ * The service pre-check is only a fast path: password hashing awaits
+ * between it and the store insert (and a second process never sees the
+ * first one's pre-check at all), so the stores re-check the name where
+ * they can do so atomically and throw this same finding.
+ *
+ * @param name - Sign-in name that is already taken.
+ * @returns The error to throw at the store boundary.
+ */
+function userExistsError(name: string): CutroomError {
+  return new CutroomError(
+    finding(USER_EXISTS_CODE, {
+      message: `User ${name} already exists.`,
+      data: { name },
     }),
   );
 }
@@ -243,7 +265,13 @@ export interface SessionRecord {
  * `cutroom serve --dev` plus `cutroom user`.
  */
 export interface AccountStore {
-  /** Creates one account and returns the stored record. */
+  /**
+   * Creates one account and returns the stored record. Implementations
+   * refuse a duplicate sign-in name atomically, at the moment of the
+   * insert, rather than trusting a caller's earlier check.
+   *
+   * @throws {CutroomError} `CR-E9508` when the name is taken.
+   */
   createUser(user: UserRecord): Promise<UserRecord>;
   /** Finds one account by its unique sign-in name. */
   findUserByName(name: string): Promise<UserRecord | undefined>;
@@ -279,13 +307,21 @@ export class InMemoryAccountStore implements AccountStore {
   readonly #sessionsByTokenHash = new Map<string, SessionRecord>();
 
   /**
-   * Creates one account, replacing nothing: the service refuses a
-   * duplicate name before calling, and a repeated id overwrites.
+   * Creates one account, replacing nothing. The name check and the
+   * insert run in one synchronous block, before any promise settles,
+   * so parallel creations cannot both pass; a duplicate name instead
+   * returns a rejected promise, as this interface promises.
    *
    * @param user - The record to store.
-   * @returns The stored record.
+   * @returns The stored record, or a rejection for a duplicate name.
+   * @throws {CutroomError} `CR-E9508` when another account has the name.
    */
   createUser(user: UserRecord): Promise<UserRecord> {
+    for (const storedUser of this.#usersById.values()) {
+      if (storedUser.name === user.name) {
+        return Promise.reject(userExistsError(user.name));
+      }
+    }
     this.#usersById.set(user.id, user);
     return Promise.resolve(user);
   }
@@ -806,14 +842,22 @@ export class FileAccountStore implements AccountStore {
   }
 
   /**
-   * Creates one account and persists it.
+   * Creates one account and persists it. The duplicate-name check runs
+   * here, inside the mutation lock and after the read, because that is
+   * the only point where a competing process's finished creation is
+   * visible: a check before the lock could pass for two racing writers
+   * whose inserts then both land.
    *
    * @param user - The record to store.
    * @returns The stored record.
+   * @throws {CutroomError} `CR-E9508` when another account has the name.
    */
   async createUser(user: UserRecord): Promise<UserRecord> {
     return this.#withMutationLock(async () => {
       const state = await this.#readAll();
+      if (state.users.some((storedUser) => storedUser.name === user.name)) {
+        throw userExistsError(user.name);
+      }
       state.users.push(user);
       await this.#writeAll(state);
       return user;
