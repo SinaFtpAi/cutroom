@@ -225,10 +225,14 @@ export interface CreateSandboxOptions {
  * @param code - Registered finding code (`CR-E1103` or `CR-E1104` here).
  * @param message - One sentence naming the problem.
  * @param hint - The exact fix.
+ * @param cause - Underlying filesystem or adapter error, when any.
  * @returns The error to throw.
  */
-function sandboxError(code: string, message: string, hint: string): CutroomError {
-  return new CutroomError(finding(code, { message, hint }));
+function sandboxError(code: string, message: string, hint: string, cause?: unknown): CutroomError {
+  return new CutroomError(
+    finding(code, { message, hint }),
+    cause === undefined ? undefined : { cause },
+  );
 }
 
 /**
@@ -239,6 +243,20 @@ function sandboxError(code: string, message: string, hint: string): CutroomError
  */
 function filesystemErrorReason(error: unknown): string {
   return error instanceof Error ? error.message : 'unknown filesystem error';
+}
+
+/**
+ * Reads the `code` property of a caught filesystem error.
+ *
+ * @param error - Value caught from a filesystem call.
+ * @returns The error code when present, otherwise undefined.
+ */
+function filesystemErrorCode(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null || !('code' in error)) {
+    return undefined;
+  }
+  const code: unknown = (error as { code?: unknown }).code;
+  return typeof code === 'string' ? code : undefined;
 }
 
 /**
@@ -347,7 +365,19 @@ export async function scanSandboxFiles(
       }
     }
   }
-  await walk('');
+  try {
+    await walk('');
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      throw error;
+    }
+    throw sandboxError(
+      'CR-E1104',
+      `The folder ${rootDir} cannot be scanned: ${filesystemErrorReason(error)}.`,
+      'Check that the folder exists and can be read.',
+      error,
+    );
+  }
   files.sort((left, right) => left.relativePath.localeCompare(right.relativePath));
   symlinkPaths.sort();
   unsupportedPaths.sort();
@@ -475,52 +505,68 @@ export async function readContainedSandboxFile(
   absolutePath: string,
   maxBytes: number = SANDBOX_MAX_FILE_BYTES,
 ): Promise<Buffer> {
-  const stated = await lstat(absolutePath);
-  if (stated.isSymbolicLink() || !stated.isFile()) {
-    throw sandboxError(
-      'CR-E1104',
-      `Refusing to read ${absolutePath} because it is not a regular file inside the folder.`,
-      'Replace the entry with a regular authored file.',
-    );
-  }
-  const canonicalRoot = await realpath(rootDir);
-  let handle: FileHandle;
   try {
-    handle = await open(
-      absolutePath,
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    );
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') {
+    const stated = await lstat(absolutePath);
+    if (stated.isSymbolicLink() || !stated.isFile()) {
+      throw sandboxError(
+        'CR-E1104',
+        `Refusing to read ${absolutePath} because it is not a regular file inside the folder.`,
+        'Replace the entry with a regular authored file.',
+      );
+    }
+    const canonicalRoot = await realpath(rootDir);
+    let handle: FileHandle;
+    try {
+      handle = await open(
+        absolutePath,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      );
+    } catch (error) {
+      const code = filesystemErrorCode(error);
+      if (code === 'ELOOP' || code === 'EISDIR' || code === 'ENOTDIR') {
+        throw sandboxError(
+          'CR-E1104',
+          `Refusing to read ${absolutePath} because it could not be opened as a regular file inside ${rootDir}.`,
+          'Replace the entry with a regular authored file.',
+          error,
+        );
+      }
       throw error;
     }
+    try {
+      const opened = await handle.stat();
+      if (!opened.isFile() || opened.dev !== stated.dev || opened.ino !== stated.ino) {
+        throw sandboxError(
+          'CR-E1104',
+          `Refusing to read ${absolutePath} because it is not a regular file inside the folder or changed while it was opened.`,
+          'Run the station again so the file is stable.',
+        );
+      }
+      const openedPath = await openedFilePath(handle, absolutePath);
+      if (openedPath === '' || !isContainedIn(canonicalRoot, openedPath)) {
+        throw sandboxError(
+          'CR-E1104',
+          `Refusing to read ${absolutePath} because it resolves outside ${rootDir}.`,
+          'Point the reference at a file inside the edit folder.',
+        );
+      }
+      return await readHandleBounded(handle, maxBytes, absolutePath);
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      throw error;
+    }
+    // Every filesystem failure leaves this helper as a typed finding:
+    // a file can vanish or change between a scan and the read, and a
+    // raw ENOENT must never reach the caller as an unhandled error.
     throw sandboxError(
       'CR-E1104',
-      `Refusing to read ${absolutePath} because it could not be opened as a regular file inside ${rootDir}.`,
-      'Replace the entry with a regular authored file.',
+      `Refusing to read ${absolutePath} inside ${rootDir}: ${filesystemErrorReason(error)}.`,
+      'Replace the entry with a regular authored file inside the edit folder, or run the station again.',
+      error,
     );
-  }
-  try {
-    const opened = await handle.stat();
-    if (!opened.isFile() || opened.dev !== stated.dev || opened.ino !== stated.ino) {
-      throw sandboxError(
-        'CR-E1104',
-        `Refusing to read ${absolutePath} because it is not a regular file inside the folder or changed while it was opened.`,
-        'Run the station again so the file is stable.',
-      );
-    }
-    const openedPath = await openedFilePath(handle, absolutePath);
-    if (openedPath === '' || !isContainedIn(canonicalRoot, openedPath)) {
-      throw sandboxError(
-        'CR-E1104',
-        `Refusing to read ${absolutePath} because it resolves outside ${rootDir}.`,
-        'Point the reference at a file inside the edit folder.',
-      );
-    }
-    return await readHandleBounded(handle, maxBytes, absolutePath);
-  } finally {
-    await handle.close();
   }
 }
 
@@ -801,10 +847,27 @@ export async function createSandbox(options: CreateSandboxOptions): Promise<Agen
     // edit.yaml references inside the edit. Anything else in the
     // source folder (a credential export ending in .yaml, a stray
     // note) never enters the sandbox.
-    const editBytes = await readContainedSandboxFile(
-      options.sourceEditDir,
-      join(options.sourceEditDir, 'edit.yaml'),
-    );
+    let editBytes: Buffer;
+    try {
+      editBytes = await readContainedSandboxFile(
+        options.sourceEditDir,
+        join(options.sourceEditDir, 'edit.yaml'),
+      );
+    } catch (error) {
+      if (
+        error instanceof CutroomError &&
+        error.finding.code === 'CR-E1104' &&
+        filesystemErrorCode(error.cause) === 'ENOENT'
+      ) {
+        throw sandboxError(
+          'CR-E1103',
+          `Edit folder ${options.sourceEditDir} holds no edit.yaml text file.`,
+          'Pass the folder that holds edit.yaml as the sandbox source.',
+          error,
+        );
+      }
+      throw error;
+    }
     const wantedPaths = new Set<string>([
       ...SANDBOX_AUTHORED_FILES,
       ...referencedAuthoredPaths(editBytes.toString('utf8')),
@@ -1066,6 +1129,7 @@ export async function disposeSandbox(sandbox: AgentSandbox): Promise<void> {
   } catch {
     throw refuse();
   }
+  let removalFailure: unknown;
   try {
     const opened = await directoryHandle.stat();
     if (
@@ -1076,8 +1140,24 @@ export async function disposeSandbox(sandbox: AgentSandbox): Promise<void> {
       throw refuse();
     }
     await removeDirectoryContents(directoryHandle);
-  } finally {
+  } catch (error) {
+    removalFailure = error;
+  }
+  try {
     await directoryHandle.close();
+  } catch (error) {
+    removalFailure ??= error;
+  }
+  if (removalFailure !== undefined) {
+    if (removalFailure instanceof CutroomError) {
+      throw removalFailure;
+    }
+    throw sandboxError(
+      'CR-E1104',
+      `The sandbox folder ${sandbox.dir} could not be removed: ${filesystemErrorReason(removalFailure)}.`,
+      'Check the sandbox folder contents and permissions, then try disposing it again.',
+      removalFailure,
+    );
   }
   // Move the now-empty verified folder to a random tombstone through
   // its parent handle, confirm the moved entry is still that same

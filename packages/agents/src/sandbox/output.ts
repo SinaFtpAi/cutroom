@@ -714,11 +714,18 @@ export async function checkAgentOutput(
       offending.add(reported);
     }
   }
-  // A regular file outside the station list is offending even when
+  // A new regular file outside the station list is offending even when
   // reading the snapshot refuses it (for example an oversized file) or
   // the agent reported failure: the path scan already names it.
+  // Unchanged files copied into the sandbox at creation are not agent
+  // changes, so only a path absent from the creation snapshot is
+  // marked here; modified and deleted files are detected by the
+  // snapshot diff below.
   for (const scanned of scan.files) {
-    if (!isStationAllowedFile(scanned.relativePath)) {
+    if (
+      !isStationAllowedFile(scanned.relativePath) &&
+      !Object.hasOwn(options.sandbox.snapshotHashes, scanned.relativePath)
+    ) {
       offending.add(scanned.relativePath);
     }
   }

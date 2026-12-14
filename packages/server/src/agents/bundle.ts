@@ -110,7 +110,7 @@ interface SchemaNodeLike {
  * @returns The node view, or undefined for a non-object value.
  */
 function asSchemaNode(schema: unknown): SchemaNodeLike | undefined {
-  return typeof schema === 'object' && schema !== null ? (schema as SchemaNodeLike) : undefined;
+  return typeof schema === 'object' && schema !== null ? schema : undefined;
 }
 
 /**

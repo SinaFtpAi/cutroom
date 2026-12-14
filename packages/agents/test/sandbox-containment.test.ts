@@ -8,7 +8,12 @@ import { CutroomError } from '@cutroom/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentSandbox, SandboxBundleContents } from '../src/sandbox/index.js';
-import { createSandbox, disposeSandbox, readContainedSandboxFile } from '../src/sandbox/index.js';
+import {
+  checkAgentOutput,
+  createSandbox,
+  disposeSandbox,
+  readContainedSandboxFile,
+} from '../src/sandbox/index.js';
 
 const hooks = vi.hoisted(() => ({
   openPath: '',
@@ -16,6 +21,7 @@ const hooks = vi.hoisted(() => ({
   beforeOpen: undefined as (() => Promise<void>) | undefined,
   lstatPath: '',
   afterLstat: undefined as (() => Promise<void>) | undefined,
+  failUnlinkInDispose: false,
 }));
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -50,6 +56,18 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       }
       return actual.open(...args);
     },
+    unlink: async (...args: Parameters<typeof actual.unlink>) => {
+      const [targetPath] = args;
+      if (
+        hooks.failUnlinkInDispose &&
+        typeof targetPath === 'string' &&
+        targetPath.startsWith('/proc/self/fd/')
+      ) {
+        hooks.failUnlinkInDispose = false;
+        throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+      }
+      return actual.unlink(...args);
+    },
   };
 });
 
@@ -79,6 +97,7 @@ describe('sandbox containment at open time (P12.03)', () => {
     hooks.beforeOpen = undefined;
     hooks.lstatPath = '';
     hooks.afterLstat = undefined;
+    hooks.failUnlinkInDispose = false;
     for (const dir of scratchDirs.splice(0)) {
       await rm(dir, { recursive: true, force: true });
     }
@@ -139,6 +158,49 @@ describe('sandbox containment at open time (P12.03)', () => {
     hooks.beforeOpen = replace;
     await expect(disposeSandbox(sandbox)).rejects.toBeInstanceOf(CutroomError);
     expect(existsSync(join(sandbox.dir, 'marker.txt'))).toBe(true);
+  });
+
+  it('reports a file that disappears between the output-check scan and read as CR-E1104', async () => {
+    const source = await mkdtemp(join(tmpdir(), 'cutroom-contained-source-'));
+    scratchDirs.push(source);
+    await writeFile(join(source, 'edit.yaml'), 'version: 1\ntitle: Demo\n', 'utf8');
+    const sandbox = await createSandbox({ sourceEditDir: source, contents: bundleContents() });
+    scratchDirs.push(sandbox.dir);
+    await writeFile(join(sandbox.dir, 'edit.yaml'), 'version: 1\ntitle: Changed\n', 'utf8');
+    hooks.lstatPath = join(sandbox.dir, 'edit.yaml');
+    hooks.afterLstat = async () => {
+      await rm(join(sandbox.dir, 'edit.yaml'));
+    };
+    const verdict = await checkAgentOutput({
+      sandbox,
+      result: {
+        outcome: 'changed',
+        changedFiles: ['edit.yaml'],
+        summary: 'Changed the title.',
+        reportEvents: [],
+      },
+      runId: 'run-1',
+      editId: 'edit-1',
+      lintSandbox: () => Promise.resolve([]),
+      storeEditVersion: () => Promise.resolve('version-1'),
+    });
+    expect(verdict).toMatchObject({
+      status: 'lint-failed',
+      findings: [{ code: 'CR-E1104' }],
+    });
+  });
+
+  it('wraps a dispose filesystem failure in a CutroomError', async () => {
+    const source = await mkdtemp(join(tmpdir(), 'cutroom-contained-source-'));
+    scratchDirs.push(source);
+    await writeFile(join(source, 'edit.yaml'), 'version: 1\ntitle: Demo\n', 'utf8');
+    const sandbox = await createSandbox({ sourceEditDir: source, contents: bundleContents() });
+    scratchDirs.push(sandbox.dir);
+    hooks.failUnlinkInDispose = true;
+    await expect(disposeSandbox(sandbox)).rejects.toMatchObject({
+      finding: { code: 'CR-E1104' },
+    });
+    expect(existsSync(join(sandbox.dir, 'edit.yaml'))).toBe(true);
   });
 
   it('still disposes a normal sandbox through its opened directory handle', async () => {

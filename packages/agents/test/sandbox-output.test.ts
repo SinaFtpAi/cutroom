@@ -59,6 +59,12 @@ describe('agent sandbox output check (P12.03)', () => {
       'utf8',
     );
     await writeFile(join(sourceDir, 'script.yaml'), 'lines:\n  - L01\n', 'utf8');
+    // These authored files are copied into the sandbox but are not
+    // station files, so an untouched copy must never look like an
+    // agent write outside the station list.
+    await mkdir(join(sourceDir, 'edit'), { recursive: true });
+    await writeFile(join(sourceDir, 'edit', 'words.json'), '[]\n', 'utf8');
+    await writeFile(join(sourceDir, 'edit', 'takes.yaml'), 'takes: []\n', 'utf8');
     sandbox = await createSandbox({
       sourceEditDir: sourceDir,
       contents: {
@@ -245,6 +251,45 @@ describe('agent sandbox output check (P12.03)', () => {
     });
     expect(issueEvents).toEqual([verdict.issueEvent]);
     expect(lintCalls).toEqual([]);
+    expect(storedVersions).toEqual([]);
+  });
+
+  it('accepts a change to an allowed file when copied non-station files stay untouched', async () => {
+    await writeFile(join(sandbox.dir, 'edit.yaml'), 'version: 1\ntitle: Demo\n', 'utf8');
+    expect(sandbox.copiedFiles).toEqual(
+      expect.arrayContaining(['edit/words.json', 'edit/takes.yaml']),
+    );
+    const verdict = await runCheck(changedResult());
+    expect(verdict).toEqual({
+      status: 'accepted',
+      changedFiles: ['edit.yaml'],
+      versionId: 'version-1',
+      lintFindings: [],
+    });
+    expect(issueEvents).toEqual([]);
+    expect(storedVersions).toHaveLength(1);
+  });
+
+  it('rejects a modified copied non-station file', async () => {
+    await writeFile(join(sandbox.dir, 'edit.yaml'), 'version: 1\ntitle: Demo\n', 'utf8');
+    await writeFile(join(sandbox.dir, 'edit', 'words.json'), '["changed"]\n', 'utf8');
+    const verdict = await runCheck(changedResult());
+    expect(verdict.status).toBe('rejected');
+    if (verdict.status !== 'rejected') {
+      throw new Error('expected a rejection verdict');
+    }
+    expect(verdict.offendingFiles).toEqual(['edit/words.json']);
+    expect(storedVersions).toEqual([]);
+  });
+
+  it('rejects a deleted copied non-station file', async () => {
+    await rm(join(sandbox.dir, 'edit', 'takes.yaml'));
+    const verdict = await runCheck(changedResult());
+    expect(verdict.status).toBe('rejected');
+    if (verdict.status !== 'rejected') {
+      throw new Error('expected a rejection verdict');
+    }
+    expect(verdict.offendingFiles).toEqual(['edit/takes.yaml']);
     expect(storedVersions).toEqual([]);
   });
 
