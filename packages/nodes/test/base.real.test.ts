@@ -163,7 +163,9 @@ function extractFrame(sourcePath: string, frame: number, outPath: string): void 
  * @returns The average PSNR in decibels.
  */
 function framePsnrDb(firstPath: string, secondPath: string): number {
-  const text = runTool(
+  // ffmpeg writes the psnr summary to stderr, not stdout, so this
+  // capture reads both streams (the ass/story-captions harness pattern).
+  const run = spawnSync(
     'ffmpeg',
     [
       '-hide_banner',
@@ -177,11 +179,16 @@ function framePsnrDb(firstPath: string, secondPath: string): number {
       'null',
       '-',
     ],
-    120_000,
+    { encoding: 'utf8', timeout: 120_000 },
   );
-  const match = /average:([0-9.]+|inf)/.exec(text);
-  expect(match, `no PSNR in ffmpeg output: ${text.slice(-500)}`).not.toBeNull();
-  return match?.[1] === 'inf' ? 999 : Number(match?.[1] ?? '0');
+  const text = `${run.stdout}\n${run.stderr}`;
+  expect(run.status, `ffmpeg psnr failed: ${run.stderr.slice(-800)}`).toBe(0);
+  let average: string | undefined;
+  for (const match of text.matchAll(/average:([0-9.]+|inf)/g)) {
+    average = match[1];
+  }
+  expect(average, `no PSNR in ffmpeg output: ${text.slice(-500)}`).toBeDefined();
+  return average === 'inf' ? 999 : Number(average ?? '0');
 }
 
 /**
