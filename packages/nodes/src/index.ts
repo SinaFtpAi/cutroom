@@ -114,6 +114,13 @@ export {
   composeLayersNode,
 } from './compose-layers.js';
 export type { ComposeLayersParams } from './compose-layers.js';
+export {
+  RENDER_LAYER_MEMORY_MB,
+  RenderLayerParamsSchema,
+  createRenderLayerNode,
+  renderLayerNode,
+} from './render-layer.js';
+export type { RenderLayerNodeDeps, RenderLayerParams } from './render-layer.js';
 export type { AlignBridgeRunner, AlignParams } from './align.js';
 export {
   INGEST_MEMORY_MB,

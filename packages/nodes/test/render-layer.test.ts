@@ -19,6 +19,7 @@ import { stringifyYamlValue } from '@cutroom/schema';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { createComposeLayersNode } from '../src/compose-layers.js';
+import type { ComposeLayersParams } from '../src/compose-layers.js';
 import {
   RENDER_LAYER_MEMORY_MB,
   RenderLayerParamsSchema,
@@ -88,7 +89,7 @@ interface RecordedLog {
  * @returns The context plus recorded logs, findings, and folders.
  */
 function makeContext(
-  params: RenderLayerParams,
+  partial: Partial<RenderLayerParams>,
   inputs: Record<string, Asset>,
 ): {
   ctx: NodeContext<RenderLayerParams>;
@@ -111,6 +112,14 @@ function makeContext(
     };
   const lock = (): Promise<{ path: string; release: () => Promise<void> }> =>
     Promise.resolve({ path: 'lock', release: () => Promise.resolve() });
+  // The executor parses params through the schema, whose
+  // defaults fill format, hdr, and useKeyframes; mirror that.
+  const params: RenderLayerParams = {
+    format: 'prores4444',
+    hdr: false,
+    useKeyframes: true,
+    ...partial,
+  };
   const ctx: NodeContext<RenderLayerParams> = {
     params,
     inputs,
@@ -273,7 +282,7 @@ async function composedLayers(): Promise<Record<'back' | 'front' | 'wall' | 'ful
     signal: new AbortController().signal,
     findings: { add: silent },
     locks: { acquireHeavy: lock, acquireGpu: lock, acquireRunLock: lock },
-  } as unknown as NodeContext<Parameters<typeof createComposeLayersNode>[0] extends never ? never : import('../src/compose-layers.js').ComposeLayersParams>;
+  } as unknown as NodeContext<ComposeLayersParams>;
   return createComposeLayersNode().execute(ctx);
 }
 

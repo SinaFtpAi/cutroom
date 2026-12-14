@@ -4,3 +4,43 @@
  * Exported so workspace wiring and smoke tests can verify this package loaded.
  */
 export const packageName = '@cutroom/render' as const;
+
+export {
+  BoundedSpool,
+  SPOOL_MAX_BYTES,
+  cleanupDirectories,
+  measureDirectoryBytes,
+  renderCacheDirs,
+} from './cleanup.js';
+export type { CleanupDirectoryResult, CleanupReport, SpoolEntry } from './cleanup.js';
+export { holdRunsForKeyframes, keyframeForFrame, planFrontKeyframes } from './keyframes.js';
+export type { CaptionChangeRange, FrontHoldRun, FrontKeyframePlanOptions } from './keyframes.js';
+export {
+  HfDiagnosticLineSchema,
+  HfResultLineSchema,
+  buildFrontEncodeArgs,
+  buildFrontSnapshotArgs,
+  buildLayerCheckArgs,
+  buildLayerRenderArgs,
+  createSystemHyperframesRunner,
+  hyperframesBinPath,
+  hyperframesChildEnv,
+  parseHfLines,
+  planFrameRanges,
+  renderLayer,
+  resolveLayerWorkers,
+} from './layer.js';
+export type {
+  BuildFrontEncodeArgsOptions,
+  BuildFrontSnapshotArgsOptions,
+  BuildLayerRenderArgsOptions,
+  FrameRangePlan,
+  HfDiagnosticLine,
+  HfLines,
+  HfResultLine,
+  HyperframesRunOutcome,
+  HyperframesRunner,
+  LayerRenderFormat,
+  LayerRenderRequest,
+  LayerRenderResult,
+} from './layer.js';

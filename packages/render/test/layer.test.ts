@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { CutroomError } from '../../core/src/index.js';
-import type { HyperframesRunner } from '../src/layer.js';
+import type { HyperframesRunner, LayerRenderRequest } from '../src/layer.js';
 import {
   buildFrontEncodeArgs,
   buildFrontSnapshotArgs,
@@ -130,9 +130,8 @@ function fakeRunner(options: {
   renderExitCode?: number;
 }) {
   const calls: RecordedCall[] = [];
-  const runner: HyperframesRunner = (executable, args, runOptions) => {
+  const runner: HyperframesRunner = (_executable, args, runOptions) => {
     calls.push({ args, env: runOptions.env, cwd: runOptions.cwd });
-    void executable;
     const command = args[0];
     if (command === 'check') {
       const exitCode = options.checkExitCode ?? 0;
@@ -207,7 +206,11 @@ function fakeRunner(options: {
  * @param overrides - Request fields to replace.
  * @returns The request plus its folders.
  */
-function makeRequest(overrides: Record<string, unknown> = {}) {
+function makeRequest(overrides: Partial<LayerRenderRequest> = {}): {
+  root: string;
+  projectDir: string;
+  request: LayerRenderRequest;
+} {
   const root = scratchDir();
   const projectDir = join(root, 'project');
   mkdirSync(projectDir, { recursive: true });
@@ -217,13 +220,13 @@ function makeRequest(overrides: Record<string, unknown> = {}) {
     projectDir,
     request: {
       projectDir,
-      layer: 'back' as const,
+      layer: 'back',
       outputPath: join(root, 'layer.mov'),
       spoolDir: join(root, 'spool'),
       totalFrames: 30,
       rate: { num: 30, den: 1 },
       ...overrides,
-    },
+    } as LayerRenderRequest,
   };
 }
 

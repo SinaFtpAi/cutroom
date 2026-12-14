@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CutroomError } from '../../core/src/index.js';
-import {
-  holdRunsForKeyframes,
-  keyframeForFrame,
-  planFrontKeyframes,
-} from '../src/keyframes.js';
+import { holdRunsForKeyframes, keyframeForFrame, planFrontKeyframes } from '../src/keyframes.js';
 
 /**
  * Front-layer keyframe optimisation (task P5.09 part b): the front
