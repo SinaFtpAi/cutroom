@@ -10,6 +10,7 @@ duration:
 variables:
   - id: lines_html
     type: string
+    default: ''
     description: >-
       Caption lines as HTML from the text package: the output of
       captionLinesToHtml, or one captionLineToHtml element per line.

@@ -1,4 +1,5 @@
 import {
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -11,6 +12,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
@@ -19,9 +21,16 @@ import { stringifyYamlValue } from '@cutroom/schema';
 import type { BlockManifest, BlockVariable } from '@cutroom/schema';
 
 import {
+  buildBlockMount,
+  compositionIdOf,
+  manifestDurationSeconds,
+  sampleVariableValues,
+} from './generator.js';
+import {
   compositionDeclaredVariables,
   compositionExternalScripts,
   extractCompositionVariables,
+  findCutroomVarsUses,
   findNondeterministicCompositionUses,
   invalidBlockNameFinding,
   lintManifestSemantics,
@@ -32,14 +41,19 @@ import {
 } from './manifest.js';
 
 /**
- * Block discovery, lint, scaffold, and registry-add flows (task
- * P5.01): built-in blocks ship in the checkout `blocks/` folder,
- * workspace blocks live in the folder the workspace file names, and
- * registry blocks added with `cutroom blocks add` sit under
- * `blocks/registry/<name>/` with a generated manifest the agent
- * completes. HyperFrames itself is never spawned here; lint and add
- * take injected runners so the CLI owns processes (and tests stay
- * offline) while this package owns block semantics.
+ * Block discovery, lint, scaffold, registry-add, check, catalog
+ * search, and dev-preview flows (tasks P5.01 and P5.14): built-in
+ * blocks ship in the checkout `blocks/` folder, workspace blocks live
+ * in the folder the workspace file names, and registry blocks added
+ * with `cutroom blocks add` sit under `blocks/registry/<name>/` with a
+ * generated manifest the agent completes. HyperFrames itself is never
+ * spawned here; lint, add, check, catalog, and dev take injected
+ * runners so the CLI owns processes (and tests stay offline) while
+ * this package owns block semantics. Since task P5.14, cue variables
+ * reach blocks only through HyperFrames native bindings, so lint
+ * refuses the removed `window.__CUTROOM__.vars` path and add accepts
+ * registry components (`compositions/components/<name>.html`) as well
+ * as blocks.
  *
  * This file stays together because every flow shares the
  * `LoadedBlock` shape and the finding codes below; splitting discovery,
@@ -195,6 +209,178 @@ export type RegistryAdder = (
   registryName: string,
   targetDir: string,
 ) => Promise<RegistryAddOutcome>;
+
+/**
+ * One finding from a `hyperframes check --json` run, narrowed to the
+ * fields the block check maps into Cutroom findings. Real check
+ * reports group findings by pass (`lint`, `runtime`, `layout`,
+ * `motion`, `contrast`, `craft`); the CLI runner flattens them and
+ * records the pass name in `section`.
+ */
+export interface HyperframesCheckFinding {
+  /** HyperFrames severity word, such as `error` or `warning`. */
+  severity: string;
+  /** HyperFrames rule code, such as `layout_overflow`. */
+  code?: string;
+  /** Human-readable problem statement. */
+  message: string;
+  /** HyperFrames fix hint (its `Fix:` line), when it gave one. */
+  fixHint?: string;
+  /** Check pass that reported the finding, such as `layout`. */
+  section?: string;
+  /** File the finding points at, when known. */
+  file?: string;
+  /** 1-based line, when known. */
+  line?: number;
+  /** 1-based column, when known. */
+  column?: number;
+}
+
+/**
+ * Outcome of one `hyperframes check` run on a staged dev-preview
+ * project: either it ran (and reported findings, possibly none) or it
+ * could not run at all. Failure flags mirror the lint outcome so one
+ * mapping serves every HyperFrames process.
+ */
+export type HyperframesCheckOutcome =
+  | { status: 'ran'; ok: boolean; findings: readonly HyperframesCheckFinding[] }
+  | { status: 'failed'; detail: string; timedOut?: boolean; memoryExceeded?: boolean };
+
+/**
+ * Runs `hyperframes check` for one staged block project. The CLI
+ * supplies the real implementation; tests inject a canned one.
+ */
+export type HyperframesCheckRunner = (
+  stagedDir: string,
+  block: LoadedBlock,
+) => Promise<HyperframesCheckOutcome>;
+
+/**
+ * One item the HyperFrames catalog search returned, narrowed to what
+ * `cutroom blocks search` prints and an agent needs to pick an item
+ * for `blocks add`.
+ */
+export interface CatalogItem {
+  /** Registry item name, such as `lt-clean-bar`. */
+  name: string;
+  /** Item kind as reported, `block` or `component`. */
+  type?: string;
+  /** Display title, when the catalog carries one. */
+  title?: string;
+  /** One-line description of what the item does. */
+  description?: string;
+  /** Catalog tags, when carried. */
+  tags?: readonly string[];
+}
+
+/**
+ * Options for one catalog search: which search tier answers. The
+ * default `words` tier matches query words against the cached local
+ * manifest offline; the on-device tier ranks by meaning after a
+ * one-time model download, so it runs only when the user opts in.
+ */
+export interface CatalogSearchOptions {
+  /** True to use the on-device meaning search; false (default) for the offline words tier. */
+  onDevice?: boolean;
+}
+
+/**
+ * Outcome of one `hyperframes catalog` search by an injected runner:
+ * either it ran (with the tier that answered and the matching items)
+ * or it could not run at all.
+ */
+export type CatalogOutcome =
+  | {
+      status: 'ran';
+      tier: string;
+      total?: number;
+      items: readonly CatalogItem[];
+    }
+  | { status: 'failed'; detail: string; timedOut?: boolean; memoryExceeded?: boolean };
+
+/**
+ * Searches the HyperFrames catalog (`hyperframes catalog`). The CLI
+ * supplies the real implementation; tests inject a canned one.
+ */
+export type CatalogRunner = (
+  query: string,
+  options: { onDevice: boolean },
+) => Promise<CatalogOutcome>;
+
+/**
+ * Result of {@link searchCatalog}: the answered tier with its items,
+ * or the findings that stopped the search.
+ */
+export type SearchCatalogResult =
+  | { ok: true; query: string; tier: string; total: number; items: readonly CatalogItem[] }
+  | { ok: false; findings: Finding[] };
+
+/** How `blocks dev` shows one block: the live preview, stills, or its keyframes. */
+export type BlockDevMode = 'preview' | 'snapshot' | 'keyframes';
+
+/**
+ * Outcome of one dev run by an injected runner: it ran (with a detail
+ * line for the user) or it could not run at all. A preview run may
+ * carry the printed Studio `previewUrl` the user opens, and a
+ * keyframes run carries the parsed keyframes payload HyperFrames
+ * reported, so `blocks dev` surfaces the data it asked for instead
+ * of a bare confirmation line.
+ */
+export type BlockDevOutcome =
+  | { status: 'ran'; detail: string; previewUrl?: string; keyframes?: unknown }
+  | { status: 'failed'; detail: string; timedOut?: boolean; memoryExceeded?: boolean };
+
+/**
+ * Shows one staged block with HyperFrames (preview server, snapshot
+ * stills, or keyframes). The CLI supplies the real implementation;
+ * tests inject a canned one.
+ */
+export type BlockDevRunner = (
+  mode: BlockDevMode,
+  stagedDir: string,
+  block: LoadedBlock,
+) => Promise<BlockDevOutcome>;
+
+/**
+ * Result of {@link runBlockDev}. A preview keeps its staging folder
+ * (the server serves from it) and a snapshot keeps its own (the
+ * stills live under it), so the folder and host file ride along; a
+ * keyframes run answers with text only and cleans its folder up.
+ */
+export type RunBlockDevResult =
+  | {
+      ok: true;
+      mode: BlockDevMode;
+      detail: string;
+      stagingDir: string;
+      hostFile: string;
+      /** Printed Studio URL for a preview run, when the runner reported one. */
+      previewUrl?: string;
+      /** Parsed keyframes payload for a keyframes run, when reported. */
+      keyframes?: unknown;
+    }
+  | { ok: false; findings: Finding[] };
+
+/**
+ * What {@link prepareDevPreviewStaging} staged for one block: a
+ * previewable project folder whose host mounts the block composition
+ * with the manifest's sample (default) variable values carried
+ * natively, exactly the way a render mount carries cue values.
+ */
+export interface DevPreviewStaging {
+  /** Staging folder holding the previewable project. */
+  stagingDir: string;
+  /** Host page HyperFrames previews (the project `index.html`). */
+  hostFile: string;
+  /** Copied composition file inside the staging folder. */
+  compositionFile: string;
+  /** Sample variable values the host mount carries. */
+  sampleVariables: Record<string, unknown>;
+  /** Mount duration in seconds used by the preview host. */
+  durationSeconds: number;
+  /** Composition id the host mount carries. */
+  compositionId: string;
+}
 
 /**
  * Canonicalises one path through the filesystem: the nearest
@@ -501,16 +687,81 @@ function compositionPathInsideBlock(block: LoadedBlock): string | undefined {
 }
 
 /**
+ * Builds the finding that refuses one read of the removed Cutroom
+ * vars path (task P5.14), naming the HyperFrames-native fix: cue
+ * values arrive on the host mount (`data-variable-values`) and the
+ * block reads them with `getVariables()`, `data-var-*` bindings, or
+ * `var(--id)`, while `window.__CUTROOM__` keeps timing data only.
+ *
+ * @param block - Block being linted.
+ * @param file - File holding the read (composition or referenced script).
+ * @param line - 1-based line of the read.
+ * @returns The refusal finding for that read.
+ */
+function removedVarsFinding(block: LoadedBlock, file: string, line: number): Finding {
+  return finding(INVALID_VALUE_CODE, {
+    message: `Composition for block '${block.name}' reads window.__CUTROOM__.vars, which was removed in task P5.14 (one way only).`,
+    hint: 'Set the variable on the host mount with data-variable-values and read it natively with window.__hyperframes.getVariables() (or a data-var-* binding or var(--id)); window.__CUTROOM__ carries timing data only (frame, fps, size, words, segments, camera, palette, markers).',
+    location: { file, line },
+    data: { block: block.name },
+  });
+}
+
+/**
+ * Maps one failed HyperFrames process outcome onto its registered
+ * process finding: memory-cap kills, timeouts, and plain failures
+ * each keep their own code so `doctor` and hints stay actionable.
+ *
+ * @param action - Process label for messages, such as `hyperframes check`.
+ * @param subject - What ran, such as `for block 'series/counter'` or `searching the catalog`.
+ * @param outcome - Failed outcome carrying the detail and failure flags.
+ * @param retryHint - Hint for the plain-failure case.
+ * @param location - Finding location, when one file owns the run.
+ * @returns The process finding.
+ */
+function hyperframesProcessFinding(
+  action: string,
+  subject: string,
+  outcome: { detail: string; timedOut?: boolean; memoryExceeded?: boolean },
+  retryHint: string,
+  location?: { file: string },
+): Finding {
+  const timedOut = outcome.timedOut === true;
+  const memoryExceeded = outcome.memoryExceeded === true;
+  return finding(
+    memoryExceeded
+      ? PROCESS_MEMORY_LIMIT_CODE
+      : timedOut
+        ? PROCESS_TIMED_OUT_CODE
+        : PROCESS_FAILED_CODE,
+    {
+      message: memoryExceeded
+        ? `${action} exceeded its memory cap ${subject}: ${outcome.detail}`
+        : timedOut
+          ? `${action} timed out ${subject}: ${outcome.detail}`
+          : `${action} could not run ${subject}: ${outcome.detail}`,
+      hint: memoryExceeded
+        ? 'Split the step into smaller parts or raise the HyperFrames memory cap, then run the command again.'
+        : timedOut
+          ? 'Fix the slow composition or tool, then run the command again.'
+          : retryHint,
+      ...(location !== undefined ? { location } : {}),
+    },
+  );
+}
+
+/**
  * Lints one block end to end: its manifest findings, the composition
  * file's existence, the variables the composition uses against the
  * variables the manifest declares (both directions, unless the
  * composition reads variables dynamically), the composition's own
  * `data-composition-variables` declarations against the manifest ids
- * when it carries declarations, any nondeterministic API use (task
- * P5.02: no unseeded randomness, no wall clock), and
- * `hyperframes lint` when a runner is supplied. HyperFrames findings
- * of any severity fail the block, because the task gate is a clean
- * lint.
+ * when it carries declarations, any read of the removed Cutroom vars
+ * path (task P5.14: variables reach a block only through HyperFrames
+ * native bindings), any nondeterministic API use (task P5.02: no
+ * unseeded randomness, no wall clock), and `hyperframes lint` when a
+ * runner is supplied. HyperFrames findings of any severity fail the
+ * block, because the task gate is a clean lint.
  *
  * Size reason (quality section 1): this stays one function because its
  * steps are one ordered short-circuit flow over a single block: each
@@ -598,6 +849,15 @@ export async function lintBlock(
         }),
       );
     }
+  }
+  // Task P5.14 removed the Cutroom vars path one way only: every
+  // executable read of it is refused here, one finding per read, with
+  // the native fix named. The extractor above still recognises these
+  // reads as variable uses, so an undeclared id or a dynamic read is
+  // reported by the checks around this one exactly as before; this
+  // refusal is added on top, never instead of them.
+  for (const varsUse of findCutroomVarsUses(compositionText)) {
+    findings.push(removedVarsFinding(block, compositionFile, varsUse.line));
   }
   // Composition declarations are the HyperFrames interface of the
   // block: when the composition carries any, every id it declares must
@@ -748,6 +1008,14 @@ export async function lintBlock(
     } catch {
       // An unreadable referenced script surfaces through the runner.
       continue;
+    }
+  }
+  // The removed vars path is refused in referenced scripts too (task
+  // P5.14): a block must not smuggle the old read past the inline scan
+  // by moving it into a local script file.
+  for (const referencedScript of referencedScripts) {
+    for (const varsUse of findCutroomVarsUses(referencedScript.text)) {
+      findings.push(removedVarsFinding(block, referencedScript.file, varsUse.line));
     }
   }
   for (const nondeterministicUse of findNondeterministicCompositionUses(
@@ -1190,6 +1458,8 @@ export type AddRegistryBlockResult =
   | {
       ok: true;
       name: string;
+      /** Whether the installed item is a block or a component (task P5.14). */
+      kind: 'block' | 'component';
       directory: string;
       manifestFile: string;
       compositionFile: string;
@@ -1198,10 +1468,11 @@ export type AddRegistryBlockResult =
   | { ok: false; findings: Finding[] };
 
 /**
- * Adds one HyperFrames registry block into `blocks/registry/<name>/`:
- * the injected adder installs the item there, then this module finds
- * the installed composition and generates a `block.yaml` (variables
- * from the composition's declarations) for the agent to complete.
+ * Adds one HyperFrames registry block or component (task P5.14
+ * admits both kinds) into `blocks/registry/<name>/`: the injected
+ * adder installs the item there, then this module finds the installed
+ * composition and generates a `block.yaml` (variables from the
+ * composition's declarations) for the agent to complete.
  * Refusals are precise and leave nothing behind: an existing folder,
  * a failed install, no installed composition, or a tag install that
  * installed several items at once (add those by individual name).
@@ -1479,12 +1750,491 @@ export async function addRegistryBlock(
     return { ok: false, findings: [alreadyExistsFinding()] };
   }
 
+  // Components install under `compositions/components/` and blocks
+  // under `compositions/` (task P5.14): the path the adder chose is
+  // the kind, reported so callers never guess from the folder shape.
+  const kind: 'block' | 'component' = installed.relativePath.split('/').includes('components')
+    ? 'component'
+    : 'block';
   return {
     ok: true,
     name: `registry/${registryName}`,
+    kind,
     directory,
     manifestFile,
     compositionFile: join(directory, installed.relativePath),
     compositionRelativePath: installed.relativePath,
+  };
+}
+
+/**
+ * Searches the HyperFrames registry catalog for `cutroom blocks
+ * search` (task P5.14): the injected runner wraps
+ * `hyperframes catalog`, which answers offline from its cached
+ * manifest on the local `words` tier. The on-device meaning tier
+ * downloads a model once, so it runs only when the caller opts in
+ * with `onDevice: true`; the default never touches the network.
+ *
+ * @param query - Search words, such as `lower third`.
+ * @param runner - Catalog searcher; the CLI supplies the real one.
+ * @param options - Tier choice; `onDevice` defaults to false.
+ * @returns The answered tier with its items, or the findings that stopped the search.
+ */
+export async function searchCatalog(
+  query: string,
+  runner: CatalogRunner,
+  options: CatalogSearchOptions = {},
+): Promise<SearchCatalogResult> {
+  const onDevice = options.onDevice === true;
+  if (query.trim() === '') {
+    return {
+      ok: false,
+      findings: [
+        finding(INVALID_VALUE_CODE, {
+          message: 'Catalog search query is empty.',
+          hint: 'Pass search words in English, for example: cutroom blocks search "lower third".',
+          data: { query },
+        }),
+      ],
+    };
+  }
+  let outcome: CatalogOutcome;
+  try {
+    outcome = await runner(query, { onDevice });
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      return { ok: false, findings: [error.finding] };
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    outcome = { status: 'failed', detail };
+  }
+  if (outcome.status === 'failed') {
+    return {
+      ok: false,
+      findings: [
+        hyperframesProcessFinding(
+          'hyperframes catalog',
+          'for the catalog search',
+          outcome,
+          'Run cutroom blocks search again; the words tier works offline from the cached catalog manifest, so only the on-device tier needs the network.',
+        ),
+      ],
+    };
+  }
+  return {
+    ok: true,
+    query,
+    tier: outcome.tier,
+    total: outcome.total ?? outcome.items.length,
+    items: outcome.items,
+  };
+}
+
+/** Fallback preview host width in pixels: the reel format the scaffold uses. */
+const DEV_HOST_DEFAULT_WIDTH = 1080;
+/** Fallback preview host height in pixels: the reel format the scaffold uses. */
+const DEV_HOST_DEFAULT_HEIGHT = 1920;
+
+/**
+ * Reads the first `data-width` or `data-height` declaration in one
+ * composition text, so a preview host sizes itself to the block it
+ * mounts instead of forcing the reel format on every block.
+ *
+ * @param compositionText - Composition source text.
+ * @param attribute - Attribute name, `data-width` or `data-height`.
+ * @param fallback - Size when the composition declares none.
+ * @returns The declared size in pixels, or the fallback.
+ */
+function compositionSizeOf(
+  compositionText: string,
+  attribute: 'data-width' | 'data-height',
+  fallback: number,
+): number {
+  const match = new RegExp(`\\b${attribute}\\s*=\\s*["'](\\d+)["']`).exec(compositionText);
+  const parsed = match?.[1] === undefined ? Number.NaN : Number.parseInt(match[1], 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+/**
+ * Stages one block as a standalone previewable HyperFrames project
+ * (task P5.14): the whole block folder is copied into the staging
+ * folder, and — unless the composition already is the project root
+ * `index.html` — a host page is written beside it that mounts the
+ * composition with the manifest's sample (default) variable values
+ * carried natively in `data-variable-values`, exactly the way a
+ * render mount carries cue values. The host is the project root
+ * HyperFrames previews, snapshots, and keyframes.
+ *
+ * Size reason (quality section 1): this stays one function because
+ * the copy, the composition sizing, and the host write are one
+ * staging sequence over a single block; splitting them would thread
+ * the staged paths through several helpers for no clearer reading.
+ *
+ * @param block - Block to stage; it must carry a loaded manifest.
+ * @param stagingDir - Folder to stage into; created when missing.
+ * @returns The staged host and composition paths with the sample values used.
+ * @throws {CutroomError} When the block has no manifest, its
+ *   composition escapes the block folder or is missing, or the
+ *   staging copy cannot be read or written.
+ */
+export function prepareDevPreviewStaging(
+  block: LoadedBlock,
+  stagingDir: string,
+): DevPreviewStaging {
+  if (block.manifest === undefined) {
+    throw new CutroomError(
+      finding(INVALID_VALUE_CODE, {
+        message: `Block '${block.name}' has no valid manifest, so it cannot be staged for a dev preview.`,
+        hint: `Fix ${block.manifestFile} first (cutroom blocks lint names every problem), then run the command again.`,
+        location: { file: block.manifestFile },
+        data: { block: block.name },
+      }),
+    );
+  }
+  const manifest = block.manifest;
+  const compositionFileInside = compositionPathInsideBlock(block);
+  if (compositionFileInside === undefined) {
+    throw new CutroomError(
+      finding(INVALID_VALUE_CODE, {
+        message: `Composition '${manifest.composition}' for block '${block.name}' does not resolve inside its block folder.`,
+        hint: `Point composition in ${block.manifestFile} at a file inside ${block.directory}.`,
+        location: { file: block.manifestFile, keyPath: 'composition' },
+        data: { block: block.name, path: manifest.composition },
+      }),
+    );
+  }
+  if (!existsSync(compositionFileInside)) {
+    throw new CutroomError(
+      finding(PATH_NOT_FOUND_CODE, {
+        message: `Composition '${manifest.composition}' for block '${block.name}' was not found.`,
+        hint: `Create ${compositionFileInside}, or fix the composition key in ${block.manifestFile}.`,
+        location: { file: block.manifestFile, keyPath: 'composition' },
+        data: { block: block.name, path: compositionFileInside },
+      }),
+    );
+  }
+  try {
+    mkdirSync(stagingDir, { recursive: true });
+    cpSync(block.directory, stagingDir, { recursive: true });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new CutroomError(
+      finding(FILE_IO_CODE, {
+        message: `Cannot stage block '${block.name}' into ${stagingDir}: ${detail}`,
+        hint: 'Check the block folder path and its permissions, then run the command again.',
+        location: { file: stagingDir },
+        data: { block: block.name, path: stagingDir },
+      }),
+    );
+  }
+  const relativeSegments = manifest.composition
+    .split('/')
+    .filter((segment) => segment !== '' && segment !== '.');
+  const compositionRelativePath = relativeSegments.join('/');
+  const compositionFile = join(stagingDir, ...relativeSegments);
+  let compositionText: string;
+  try {
+    compositionText = readFileSync(compositionFile, 'utf8');
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new CutroomError(
+      finding(FILE_IO_CODE, {
+        message: `Cannot read staged composition ${compositionFile}: ${detail}`,
+        hint: 'Check the block folder and its permissions, then run the command again.',
+        location: { file: compositionFile },
+        data: { block: block.name, path: compositionFile },
+      }),
+    );
+  }
+  const compositionFileNameId =
+    relativeSegments
+      .at(-1)
+      ?.replace(/\.html$/i, '')
+      .replace(/[^A-Za-z0-9_-]+/g, '') ?? '';
+  const fallbackId =
+    compositionFileNameId !== ''
+      ? compositionFileNameId
+      : (block.expectedName.split('/').at(-1) ?? 'block');
+  const compositionId = compositionIdOf(compositionText) ?? fallbackId;
+  const sampleVariables = sampleVariableValues(manifest);
+  const durationSeconds = manifestDurationSeconds(manifest);
+  // A composition that already is the project root needs no host: it
+  // declares its own variables and defaults, which is exactly what a
+  // preview shows. Any other composition gets a host root that mounts
+  // it with the sample values carried natively.
+  if (compositionRelativePath === 'index.html') {
+    return {
+      stagingDir,
+      hostFile: compositionFile,
+      compositionFile,
+      sampleVariables,
+      durationSeconds,
+      compositionId,
+    };
+  }
+  const hostWidth = compositionSizeOf(compositionText, 'data-width', DEV_HOST_DEFAULT_WIDTH);
+  const hostHeight = compositionSizeOf(compositionText, 'data-height', DEV_HOST_DEFAULT_HEIGHT);
+  const mount = buildBlockMount({
+    compositionSrc: compositionRelativePath,
+    compositionId,
+    startSeconds: 0,
+    durationSeconds,
+    variables: sampleVariables,
+  });
+  const hostText = [
+    '<!doctype html>',
+    '<html lang="en">',
+    '<head><meta charset="utf-8"></head>',
+    '<body>',
+    `<div id="root" data-composition-id="cutroom-dev-root" data-start="0" data-duration="${String(durationSeconds)}" data-width="${String(hostWidth)}" data-height="${String(hostHeight)}" data-no-timeline>`,
+    `  ${mount}`,
+    '</div>',
+    '</body>',
+    '</html>',
+    '',
+  ].join('\n');
+  const hostFile = join(stagingDir, 'index.html');
+  writeFileAtomic(hostFile, hostText);
+  return {
+    stagingDir,
+    hostFile,
+    compositionFile,
+    sampleVariables,
+    durationSeconds,
+    compositionId,
+  };
+}
+
+/**
+ * Maps one HyperFrames check finding onto a Cutroom finding carrying
+ * its `Fix:` line (task P5.14): the severity passes through (unknown
+ * severities read as errors, so a check failure never downgrades to a
+ * note), the code and section ride along as data, and a file inside
+ * the staging project is reported at the same relative path inside
+ * the block folder, where the fix belongs. Relative reported paths
+ * (the shape check reports use, such as `index.html` for the staging
+ * host or `compositions/<name>.html` for the composition) rebase
+ * under the block folder the same way, and a finding on the generated
+ * staging host maps onto the composition it mounts, because the host
+ * is Cutroom's own scaffolding and the fix belongs in the block.
+ *
+ * @param block - Block being checked.
+ * @param item - One HyperFrames check finding.
+ * @param stagedDir - Staging folder the check ran against.
+ * @returns The mapped Cutroom finding.
+ */
+function hyperframesCheckFinding(
+  block: LoadedBlock,
+  item: HyperframesCheckFinding,
+  stagedDir: string,
+): Finding {
+  const severity =
+    item.severity === 'warning' ? 'warning' : item.severity === 'info' ? 'info' : 'error';
+  const rulePrefix = item.code !== undefined && item.code !== '' ? `[${item.code}] ` : '';
+  // The staged host (`index.html` at the staging root) is generated
+  // whenever the composition is not itself that root file; findings
+  // on it belong to the composition it mounts.
+  const compositionSegments = (block.manifest?.composition ?? 'index.html')
+    .split('/')
+    .filter((segment) => segment !== '' && segment !== '.');
+  const hasGeneratedHost = compositionSegments.join('/') !== 'index.html';
+  const compositionFileInBlock = join(block.directory, ...compositionSegments);
+  const rebaseStagedRelative = (stagedRelative: string): string =>
+    stagedRelative === 'index.html' && hasGeneratedHost
+      ? compositionFileInBlock
+      : join(block.directory, ...stagedRelative.split(sep));
+  let reportedFile = item.file ?? block.manifestFile;
+  if (reportedFile.startsWith(sep) || /^[A-Za-z]:[\\/]/.test(reportedFile)) {
+    const stagedRelative = relative(stagedDir, reportedFile);
+    if (
+      stagedRelative !== '' &&
+      stagedRelative !== '..' &&
+      !stagedRelative.startsWith(`..${sep}`)
+    ) {
+      reportedFile = rebaseStagedRelative(stagedRelative);
+    }
+  } else if (item.file !== undefined && item.file !== '') {
+    const relativeReported = item.file.replace(/^\.\//, '');
+    if (relativeReported === 'index.html' && hasGeneratedHost) {
+      reportedFile = compositionFileInBlock;
+    } else if (
+      relativeReported !== '..' &&
+      !relativeReported.startsWith('../') &&
+      !relativeReported.startsWith(sep)
+    ) {
+      reportedFile = join(block.directory, ...relativeReported.split('/'));
+    }
+  }
+  return finding(INVALID_VALUE_CODE, {
+    severity,
+    message: `${rulePrefix}${item.message}`,
+    hint:
+      item.fixHint !== undefined && item.fixHint !== ''
+        ? `Fix: ${item.fixHint}`
+        : `Fix this in ${reportedFile}, then run cutroom blocks check again.`,
+    location: {
+      file: reportedFile,
+      ...(item.line !== undefined ? { line: item.line } : {}),
+      ...(item.column !== undefined ? { column: item.column } : {}),
+    },
+    data: {
+      block: block.name,
+      hyperframesSeverity: item.severity,
+      ...(item.code !== undefined ? { hyperframesCode: item.code } : {}),
+      ...(item.section !== undefined ? { section: item.section } : {}),
+    },
+  });
+}
+
+/**
+ * Checks one block with `hyperframes check` (task P5.14): the block
+ * is staged as a preview project with sample variables, the injected
+ * runner runs the pinned CLI against it, and every finding it
+ * reports maps onto a Cutroom finding carrying the `Fix:` line. Only
+ * HyperFrames check findings come back; manifest and variable lint
+ * stay with {@link lintBlock}, exactly as `blocks lint` and
+ * `blocks check` are separate commands.
+ *
+ * @param block - Block to check; a block without a valid manifest has nothing to stage and yields no findings here.
+ * @param runner - HyperFrames check runner; the CLI supplies the real one.
+ * @returns The mapped check findings (empty when the check is clean).
+ */
+export async function checkBlock(
+  block: LoadedBlock,
+  runner: HyperframesCheckRunner,
+): Promise<Finding[]> {
+  if (block.manifest === undefined) {
+    return [];
+  }
+  const compositionFile = compositionPathInsideBlock(block) ?? block.manifestFile;
+  const stagedDir = mkdtempSync(join(tmpdir(), 'cutroom-blocks-check-'));
+  let outcome: HyperframesCheckOutcome;
+  try {
+    const staging = prepareDevPreviewStaging(block, stagedDir);
+    outcome = await runner(staging.stagingDir, block);
+  } catch (error) {
+    removeCreatedBlockDir(stagedDir);
+    if (error instanceof CutroomError) {
+      return [error.finding];
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    return [
+      hyperframesProcessFinding(
+        'hyperframes check',
+        `for block '${block.name}'`,
+        { detail },
+        'Run cutroom doctor to fix the local setup, then run cutroom blocks check again.',
+        { file: compositionFile },
+      ),
+    ];
+  }
+  removeCreatedBlockDir(stagedDir);
+  if (outcome.status === 'failed') {
+    return [
+      hyperframesProcessFinding(
+        'hyperframes check',
+        `for block '${block.name}'`,
+        outcome,
+        'Run cutroom doctor to fix the local setup, then run cutroom blocks check again.',
+        { file: compositionFile },
+      ),
+    ];
+  }
+  const findings = outcome.findings.map((item) => hyperframesCheckFinding(block, item, stagedDir));
+  if (!outcome.ok && findings.length === 0) {
+    findings.push(
+      finding(INVALID_VALUE_CODE, {
+        message: `hyperframes check failed for block '${block.name}' without reporting a finding.`,
+        hint: `Run cutroom blocks check ${block.name} yourself to see the failure, then fix the composition.`,
+        location: { file: compositionFile },
+        data: { block: block.name },
+      }),
+    );
+  }
+  return findings;
+}
+
+/**
+ * Shows one block through the dev runner (task P5.14): the block is
+ * staged as a preview project with sample variables, then the runner
+ * previews it, snapshots it, or lists its keyframes. Preview and
+ * snapshot keep their staging folder (the server serves from it; the
+ * stills live under it) and report it; a keyframes run answers with
+ * text only, so its staging folder is removed afterwards. A failed
+ * run always removes its staging folder.
+ *
+ * @param block - Block to show; it must carry a loaded manifest.
+ * @param mode - Preview, snapshot, or keyframes.
+ * @param runner - Dev runner; the CLI supplies the real one.
+ * @returns The run detail with the kept staging folder, or the findings that stopped it.
+ */
+export async function runBlockDev(
+  block: LoadedBlock,
+  mode: BlockDevMode,
+  runner: BlockDevRunner,
+): Promise<RunBlockDevResult> {
+  const compositionFile = compositionPathInsideBlock(block) ?? block.manifestFile;
+  const stagedDir = mkdtempSync(join(tmpdir(), 'cutroom-blocks-dev-'));
+  let staging: DevPreviewStaging;
+  try {
+    staging = prepareDevPreviewStaging(block, stagedDir);
+  } catch (error) {
+    removeCreatedBlockDir(stagedDir);
+    if (error instanceof CutroomError) {
+      return { ok: false, findings: [error.finding] };
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    return {
+      ok: false,
+      findings: [
+        hyperframesProcessFinding(
+          'hyperframes dev preview',
+          `for block '${block.name}'`,
+          { detail },
+          'Run cutroom doctor to fix the local setup, then run cutroom blocks dev again.',
+          { file: compositionFile },
+        ),
+      ],
+    };
+  }
+  let outcome: BlockDevOutcome;
+  try {
+    outcome = await runner(mode, staging.stagingDir, block);
+  } catch (error) {
+    removeCreatedBlockDir(stagedDir);
+    if (error instanceof CutroomError) {
+      return { ok: false, findings: [error.finding] };
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    outcome = { status: 'failed', detail };
+  }
+  if (outcome.status === 'failed') {
+    removeCreatedBlockDir(stagedDir);
+    return {
+      ok: false,
+      findings: [
+        hyperframesProcessFinding(
+          'hyperframes dev preview',
+          `for block '${block.name}'`,
+          outcome,
+          'Run cutroom doctor to fix the local setup, then run cutroom blocks dev again.',
+          { file: compositionFile },
+        ),
+      ],
+    };
+  }
+  if (mode === 'keyframes') {
+    removeCreatedBlockDir(stagedDir);
+  }
+  return {
+    ok: true,
+    mode,
+    detail: outcome.detail,
+    stagingDir: staging.stagingDir,
+    hostFile: staging.hostFile,
+    // The preview URL and keyframes payload ride along so the CLI
+    // surfaces exactly what the user asked `blocks dev` for.
+    ...(outcome.previewUrl !== undefined ? { previewUrl: outcome.previewUrl } : {}),
+    ...(outcome.keyframes !== undefined ? { keyframes: outcome.keyframes } : {}),
   };
 }

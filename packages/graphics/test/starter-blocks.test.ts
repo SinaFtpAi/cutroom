@@ -255,13 +255,14 @@ describe('starter set (P5.11)', () => {
         throw new Error(`expected starter block ${slug} to be discovered`);
       }
       const compositionText = compositionTextOf(block);
-      // `<var>RawValue = cueAwareValue(scopedVars.<id>,
-      // window.__CUTROOM__?.vars?.<id>, <declared default>)` next to
-      // `<var>Target = finitePercent(<var>RawValue) ?? <fallback>`:
-      // a non-default scoped override wins, then the cue value, then
-      // the declared default (Codex R2 finding 2).
+      // `<var>RawValue = scopedVars.<id> ?? <declared default>` next
+      // to `<var>Target = finitePercent(<var>RawValue) ?? <fallback>`:
+      // the native mount value wins, then the declared default (task
+      // P5.14: the removed Cutroom vars path is gone, so no starter
+      // script may mention it at all).
+      expect(compositionText, block.name).not.toContain('__CUTROOM__.vars');
       const fallbackPattern =
-        /const (\w+)RawValue = cueAwareValue\(\s*scopedVars\.(\w+),\s*window\.__CUTROOM__\?\.vars\?\.\2,\s*([\d.]+),?\s*\);\s*const \1Target = finitePercent\(\1RawValue\) \?\? ([\d.]+);/g;
+        /const (\w+)RawValue = scopedVars\.(\w+) \?\? ([\d.]+);\s*const \1Target = finitePercent\(\1RawValue\) \?\? ([\d.]+);/g;
       const matches = [...compositionText.matchAll(fallbackPattern)];
       // The cue-variable mapping and count are pinned in script order,
       // so a renamed or extra fallback line fails here instead of
@@ -277,7 +278,7 @@ describe('starter set (P5.11)', () => {
       for (const match of matches) {
         const variableId = match[2] ?? '';
         const manifestVariable = manifestVariableOf(block, variableId);
-        // Both the cueAwareValue declared default and the
+        // Both the scopedVars declared default and the
         // finitePercent fallback pin the manifest default.
         expect(Number(match[3]), `${block.name}:${variableId}`).toBe(
           Number(manifestVariable.default),
@@ -367,7 +368,6 @@ describe('starter set (P5.11)', () => {
       questionBlock,
       manifestDefaultVars(questionBlock),
       new Set(),
-      {},
       {
         question: 'نتیجه Q4 را کجا دیدی؟',
         hint: 'عدد Q4 و ۱۴۰۰',

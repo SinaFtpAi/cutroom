@@ -7,9 +7,12 @@ import { CutroomError, ENVELOPE_VERSION, finding } from '@cutroom/core';
 
 import {
   blocksAddCommand,
+  blocksCheckCommand,
+  blocksDevCommand,
   blocksLintCommand,
   blocksListCommand,
   blocksNewCommand,
+  blocksSearchCommand,
 } from './commands/blocks.js';
 import { doctorCommand } from './commands/doctor.js';
 import { initCommand } from './commands/init.js';
@@ -727,7 +730,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   blocksCmd.addCommand(blocksLintCmd);
 
   const blocksAddCmd = new Command('add')
-    .description('Add a registry block to the workspace')
+    .description('Add a registry block or component to the workspace')
     .argument('<name>', 'Registry item name, for example lt-clean-bar');
   addGlobalOptions(blocksAddCmd);
   blocksAddCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
@@ -757,6 +760,73 @@ function buildProgram(io: CliIO, state: RunState): Command {
     );
   });
   blocksCmd.addCommand(blocksNewCmd);
+
+  const blocksSearchCmd = new Command('search')
+    .description('Search the HyperFrames registry catalog (offline words tier by default)')
+    .argument('<query...>', 'Catalog search words, for example "lower third"')
+    .option(
+      '--on-device',
+      'Use the on-device meaning search (one-time model download; off by default)',
+      false,
+    );
+  addGlobalOptions(blocksSearchCmd);
+  blocksSearchCmd.action(async (queryArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const queryParts = Array.isArray(queryArg)
+      ? queryArg.filter((item): item is string => typeof item === 'string')
+      : typeof queryArg === 'string'
+        ? [queryArg]
+        : [];
+    recordOutcome(
+      command,
+      await blocksSearchCommand(
+        {
+          query: queryParts.join(' '),
+          onDevice: globals.values.onDevice === true,
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  blocksCmd.addCommand(blocksSearchCmd);
+
+  const blocksCheckCmd = new Command('check')
+    .description('Run hyperframes check on blocks, findings mapped with their Fix lines')
+    .argument('[name]', 'Block name to check (default: every block)');
+  addGlobalOptions(blocksCheckCmd);
+  blocksCheckCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await blocksCheckCommand(
+        { ...(typeof nameArg === 'string' ? { name: nameArg } : {}) },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  blocksCmd.addCommand(blocksCheckCmd);
+
+  const blocksDevCmd = new Command('dev')
+    .description('Preview one block with sample variables, or capture it')
+    .argument('<name>', 'Block name, for example starter/progress-bar')
+    .option('--snapshot', 'Capture snapshot stills instead of starting the preview', false)
+    .option('--keyframes', 'List the block keyframes instead of starting the preview', false);
+  addGlobalOptions(blocksDevCmd);
+  blocksDevCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await blocksDevCommand(
+        {
+          name: typeof nameArg === 'string' ? nameArg : '',
+          snapshot: globals.values.snapshot === true,
+          keyframes: globals.values.keyframes === true,
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  blocksCmd.addCommand(blocksDevCmd);
   program.addCommand(blocksCmd);
 
   const reportCmd = new Command('report')

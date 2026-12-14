@@ -1683,6 +1683,42 @@ export function findNondeterministicCompositionUses(
   return uses;
 }
 
+/**
+ * One read of the removed Cutroom vars path (`window.__CUTROOM__.vars`,
+ * task P5.14), with its 1-based line so `blocks lint` can point at the
+ * exact place to fix. Member reads, literal bracket reads, bare object
+ * reads, and optional-chaining forms all count: each is one read.
+ */
+export interface CutroomVarsUse {
+  /** 1-based line of the read in the composition text. */
+  line: number;
+}
+
+/**
+ * Finds every executable read of the removed Cutroom vars path in one
+ * composition (task P5.14, one way only): `__CUTROOM__.vars` member,
+ * literal bracket, bare-object, and optional-chaining reads in inline
+ * scripts. Inert text never flags, because only the masked executable
+ * regions are scanned (the same mask the nondeterminism scan uses), so
+ * mentions in comments, strings, and prose stay silent. A read through
+ * an alias (`const v = window.__CUTROOM__.vars`) still contains the
+ * `__CUTROOM__.vars` expression itself, so it flags at that line; a
+ * read through an alias of the whole context (`const c =
+ * window.__CUTROOM__; c.vars`) has no such expression and is not
+ * detected here.
+ *
+ * @param compositionText - Composition source text.
+ * @returns One entry per read, in document order.
+ */
+export function findCutroomVarsUses(compositionText: string): CutroomVarsUse[] {
+  const maskedText = maskExecutableCompositionText(compositionText);
+  const uses: CutroomVarsUse[] = [];
+  for (const match of maskedText.matchAll(CUTROOM_VARS_SOURCE_PATTERN)) {
+    uses.push({ line: lineAtOffset(compositionText, match.index) });
+  }
+  return uses;
+}
+
 /** Variable types a HyperFrames declaration may carry into a manifest. */
 const DECLARED_VARIABLE_TYPES: readonly string[] = ['string', 'number', 'boolean', 'enum', 'color'];
 
@@ -1841,9 +1877,10 @@ export function scaffoldBlockManifest(blockName: string): BlockManifest {
  * Builds the scaffold composition for a new block: a standalone
  * HyperFrames document (the shape `hyperframes lint` accepts for a
  * single file) that binds the manifest `title` variable and registers
- * a fixed-length timeline. The runtime hooks land with task P5.02, so
- * the script records the duration only; the bound fallback text is
- * what renders until then.
+ * a fixed-length timeline. HyperFrames binds `data-var-text` without
+ * script (task P5.14 removed the Cutroom vars path), so the script
+ * records the duration only; the bound fallback text is what renders
+ * until a host mount sets sample values.
  *
  * @param blockName - Validated block name, used for the composition id.
  * @param manifest - Scaffold manifest whose variables are declared.
@@ -1869,8 +1906,8 @@ export function scaffoldCompositionHtml(blockName: string, manifest: BlockManife
     `    <div id="${compositionId}-title" class="clip" data-start="0" data-duration="2" data-track-index="1" style="unicode-bidi:isolate" data-var-text="title">Hello</div>`,
     '  </div>',
     '  <script>',
-    `    // Cutroom blocks read cue variables at runtime (window.__CUTROOM__.vars, task P5.02).`,
     '    // HyperFrames binds data-var-text above without script, so only the duration is set here.',
+    '    // Cue variables reach a block only through HyperFrames native bindings (task P5.14).',
     '    window.__timelines = window.__timelines || {};',
     `    window.__timelines["${compositionId}"] = { duration: () => 2 };`,
     '  </script>',

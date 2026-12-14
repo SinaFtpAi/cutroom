@@ -232,9 +232,14 @@ export interface CutroomMarker {
 }
 
 /**
- * The `window.__CUTROOM__` context a layer page installs: everything
- * a composition needs to draw one frame from the frame number alone.
- * `seek` updates `frame`; every other field is fixed at install.
+ * The `window.__CUTROOM__` context a layer page installs: the timing
+ * data a composition needs to draw one frame from the frame number
+ * alone. `seek` updates `frame`; every other field is fixed at
+ * install. Cue variables are deliberately absent (task P5.14): they
+ * reach a block only through HyperFrames' native mechanism (host
+ * `data-variable-values`, `data-var-*` bindings, `var(--id)` reads,
+ * read back with `getVariables()`), so any registry block works
+ * unchanged and Cutroom's runtime helpers stay optional.
  */
 export interface CutroomContext {
   /** Current frame, set by `seek`. Starts at frame 0. */
@@ -245,8 +250,6 @@ export interface CutroomContext {
   width: number;
   /** Output frame height in pixels. */
   height: number;
-  /** Cue variables for the composition being drawn. */
-  vars: Readonly<Record<string, unknown>>;
   /** Aligned words on the reel timeline. */
   words: readonly CutroomWord[];
   /** Kept segments of the reel timeline. */
@@ -274,8 +277,6 @@ export interface CutroomContextInit {
   width?: number;
   /** Output height in pixels; defaults to 1920. Must be positive. */
   height?: number;
-  /** Cue variables; defaults to an empty record. */
-  vars?: Readonly<Record<string, unknown>>;
   /** Aligned words; defaults to none. */
   words?: readonly CutroomWord[];
   /** Kept segments; defaults to none. */
@@ -371,7 +372,6 @@ export function createCutroomContext(init: CutroomContextInit = {}): CutroomCont
     fps,
     width,
     height,
-    vars: { ...(init.vars ?? {}) },
     words: [...(init.words ?? [])],
     segments: [...(init.segments ?? [])],
     camera: [...(init.camera ?? [])],
