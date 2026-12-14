@@ -148,6 +148,8 @@ describe('StationFrame render', () => {
     expect(html).toContain('زیرنویس‌ها');
     expect(html).toContain('۲');
     expect(html).toContain('تایید');
+    expect(html).toContain('گرفتن قفل ایستگاه');
+    expect(html).not.toContain('گرفتن دست');
   });
 
   it('disables approve away from awaiting-approval and asks confirmation only at final', () => {

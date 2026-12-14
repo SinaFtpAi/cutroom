@@ -198,9 +198,13 @@ export function stationFrameReducer(
       };
     }
     case 'approveSucceeded':
+      // Approving an invalidated station re-covers its changed
+      // ranges, so none of them stay highlighted afterwards.
       return {
         ...state,
         stationState: action.stationState ?? 'approved',
+        changedRanges: [],
+        invalidated: false,
         actionFindings: [],
       };
     case 'changesRequestedSucceeded':
@@ -240,16 +244,23 @@ export function applyStationStreamEvent(
       if (event.event.stationId !== state.stationId) {
         return state;
       }
-      const changed =
-        event.event.event === 'invalidate'
+      const isApprove = event.event.event === 'approve';
+      // A stream approve after an invalidation re-covers the changed
+      // ranges, exactly like the local approve path above.
+      const changed = isApprove
+        ? []
+        : event.event.event === 'invalidate'
           ? mergeFrameRanges([...state.changedRanges, ...streamRanges(event.event.changedRanges)])
           : state.changedRanges;
       return {
         ...state,
         stationState: event.event.toState,
         changedRanges: changed,
-        invalidated:
-          changed.length > 0 ? state.invalidated || event.event.event === 'invalidate' : false,
+        invalidated: isApprove
+          ? false
+          : changed.length > 0
+            ? state.invalidated || event.event.event === 'invalidate'
+            : false,
       };
     }
     case 'station.invalidated':

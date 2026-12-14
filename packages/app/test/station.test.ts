@@ -139,6 +139,11 @@ describe('station message catalogues', () => {
       'Sara is reviewing this station.',
     );
     expect(translateStation('fa', 'station.hold.theirs', { name: 'سارا' })).toContain('سارا');
+    expect(translateStation('fa', 'station.hold.take')).toBe('گرفتن قفل ایستگاه');
+    expect(translateStation('fa', 'station.hold.expired', { name: 'سارا' })).toBe(
+      'مهلت قفل سارا تمام شده است.',
+    );
+    expect(translateStation('fa', 'station.notice.holdExpired')).toBe('مهلت قفل تمام شد.');
   });
 });
 
@@ -320,6 +325,64 @@ describe('changed ranges after an invalidation', () => {
   it('labels a range in the language digits', () => {
     expect(frameRangeLabel({ start: 96, end: 192 }, 'en')).toBe('Frames 96 to 192');
     expect(frameRangeLabel({ start: 96, end: 192 }, 'fa')).toContain('۹۶');
+  });
+
+  it('clears changed ranges when local approve succeeds after invalidation', () => {
+    const invalidated = applyStationStreamEvent(
+      createStationFrameState({ viewerId: 'user-sara', station: STATION }),
+      {
+        type: 'station.invalidated',
+        edit: 'edit-1',
+        station: STATION.id,
+        name: 'captions',
+        changedKeys: ['captions.json'],
+        changedRanges: [{ start: 96, end: 192 }],
+      },
+    );
+    expect(invalidated.invalidated).toBe(true);
+    expect(invalidated.changedRanges).toEqual([{ start: 96, end: 192 }]);
+
+    const approved = stationFrameReducer(invalidated, {
+      type: 'approveSucceeded',
+      stationState: 'approved',
+    });
+    expect(approved.stationState).toBe('approved');
+    expect(approved.changedRanges).toEqual([]);
+    expect(approved.invalidated).toBe(false);
+  });
+
+  it('clears changed ranges when a stream approve follows invalidation', () => {
+    const invalidated = applyStationStreamEvent(
+      createStationFrameState({ viewerId: 'user-omar', station: STATION }),
+      {
+        type: 'station.invalidated',
+        edit: 'edit-1',
+        station: STATION.id,
+        name: 'captions',
+        changedKeys: ['captions.json'],
+        changedRanges: [{ start: 96, end: 192 }],
+      },
+    );
+    expect(invalidated.invalidated).toBe(true);
+
+    const approved = applyStationStreamEvent(invalidated, {
+      type: 'station.changed',
+      edit: 'edit-1',
+      event: {
+        id: 'event-approve',
+        stationId: STATION.id,
+        fromState: 'awaiting-approval',
+        toState: 'approved',
+        event: 'approve',
+        actor: 'user:user-sara',
+        reason: '',
+        changedRanges: null,
+        at: '2026-12-14T10:20:00.000Z',
+      },
+    });
+    expect(approved.stationState).toBe('approved');
+    expect(approved.changedRanges).toEqual([]);
+    expect(approved.invalidated).toBe(false);
   });
 });
 
