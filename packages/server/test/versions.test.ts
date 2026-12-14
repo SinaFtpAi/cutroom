@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { CutroomError, canonicalJson } from '@cutroom/core';
@@ -5,6 +9,8 @@ import type { Actor } from '@cutroom/schema';
 
 import {
   EDIT_NOT_FOUND_CODE,
+  EXPORT_IO_CODE,
+  FileVersionStore,
   FORMAT_NOT_FOUND_CODE,
   InMemoryStationStore,
   InMemoryVersionStore,
@@ -491,5 +497,108 @@ describe('edit versions, diff and undo (P9.13)', () => {
     });
     expect(await service.listEditMeta()).toHaveLength(1);
     expect(await service.requireEdit(EDIT_ID)).toMatchObject({ id: EDIT_ID, title: 'My Reel' });
+  });
+
+  it('rejects unsafe creator and edit slugs at the service boundary', async () => {
+    const { service } = makeVersions();
+    const unsafeSlugs = ['../outside', '..', '.', 'Sina', 'bad_slug', 'a/b', '-lead', ''];
+    for (const badSlug of unsafeSlugs) {
+      await expectFinding(
+        service.createFormat({
+          workspaceId: 'ws-1',
+          creatorId: 'creator-1',
+          kind: 'reel',
+          creatorSlug: badSlug,
+        }),
+        VERSION_INVALID_CODE,
+      );
+      await expectFinding(
+        service.createEdit({
+          editId: EDIT_ID,
+          projectId: PROJECT_ID,
+          title: 'Unsafe creator',
+          kind: 'story',
+          spec: storySpec(),
+          author: 'user:creator-1',
+          reason: 'Bad creator slug.',
+          creatorSlug: badSlug,
+          slug: 'safe-slug',
+        }),
+        VERSION_INVALID_CODE,
+      );
+      await expectFinding(
+        service.createEdit({
+          editId: EDIT_ID,
+          projectId: PROJECT_ID,
+          title: 'Unsafe slug',
+          kind: 'story',
+          spec: storySpec(),
+          author: 'user:creator-1',
+          reason: 'Bad edit slug.',
+          creatorSlug: 'siavash',
+          slug: badSlug,
+        }),
+        VERSION_INVALID_CODE,
+      );
+    }
+    expect(await service.listFormats()).toEqual([]);
+    expect(await service.listEdits()).toEqual([]);
+    expect(await service.getEditMeta(EDIT_ID)).toBeUndefined();
+
+    const format = await service.createFormat({
+      workspaceId: 'ws-1',
+      creatorId: 'creator-1',
+      kind: 'reel',
+      creatorSlug: 'sina-2',
+    });
+    expect(format.creatorSlug).toBe('sina-2');
+    await service.createEdit({
+      editId: EDIT_ID,
+      projectId: PROJECT_ID,
+      title: 'Safe edit',
+      kind: 'story',
+      spec: storySpec(),
+      author: 'user:creator-1',
+      reason: 'Safe slugs.',
+      creatorSlug: 'sina-2',
+      slug: 'launch-reel-2',
+    });
+    expect(await service.listEdits()).toHaveLength(1);
+  });
+
+  it('refuses unsafe slugs persisted in FileVersionStore data', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'cutroom-version-store-'));
+    try {
+      const formatStore = new FileVersionStore(join(directory, 'formats.json'));
+      await expectFinding(
+        formatStore.saveFormat({
+          id: 'format-1',
+          workspaceId: 'ws-1',
+          creatorId: 'creator-1',
+          kind: 'reel',
+          currentVersionId: null,
+          creatorSlug: '../outside',
+          workspaceName: 'studio',
+          createdAt: '2026-12-14T10:00:00.000Z',
+        }),
+        EXPORT_IO_CODE,
+      );
+      expect(await formatStore.listFormats()).toEqual([]);
+
+      const editStore = new FileVersionStore(join(directory, 'edits.json'));
+      await expectFinding(
+        editStore.saveEditMeta({
+          editId: EDIT_ID,
+          formatId: null,
+          creatorSlug: 'siavash',
+          slug: '../outside',
+          number: 1,
+        }),
+        EXPORT_IO_CODE,
+      );
+      expect(await editStore.listEditMeta()).toEqual([]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });

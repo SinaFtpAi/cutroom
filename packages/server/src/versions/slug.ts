@@ -4,6 +4,22 @@ import type { StationKind } from '@cutroom/schema';
 const EDIT_NUMBER_WIDTH = 2;
 
 /**
+ * Pattern of one path-safe slug segment: lowercase letters and digits
+ * joined by single hyphens, which also excludes `.` and `..`.
+ */
+export const PATH_SAFE_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/**
+ * Checks whether a string is one path-safe slug segment.
+ *
+ * @param value - Candidate creator or edit slug.
+ * @returns True when the value matches {@link PATH_SAFE_SLUG_PATTERN}.
+ */
+export function isPathSafeSlug(value: string): boolean {
+  return PATH_SAFE_SLUG_PATTERN.test(value);
+}
+
+/**
  * Folds a human title into a path-safe lowercase slug, the fallback
  * edit folder name when an edit has no slug metadata yet.
  *

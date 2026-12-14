@@ -11,6 +11,8 @@ export interface EditVersionStorePort {
   saveEdit(record: StationEditRecord): Promise<StationEditRecord>;
   /** Finds one edit by id. */
   getEdit(editId: string): Promise<StationEditRecord | undefined>;
+  /** Lists every edit record. */
+  listEdits(): Promise<StationEditRecord[]>;
   /** Stores one edit version. */
   saveVersion(record: StationVersionRecord): Promise<StationVersionRecord>;
   /** Finds one edit version by id. */
@@ -89,6 +91,11 @@ export class InMemoryVersionStore implements VersionStore {
   getEdit(editId: string): Promise<StationEditRecord | undefined> {
     const found = this.#edits.get(editId);
     return Promise.resolve(found === undefined ? undefined : clone(found));
+  }
+
+  /** Lists every edit record. */
+  listEdits(): Promise<StationEditRecord[]> {
+    return Promise.resolve(clone([...this.#edits.values()]));
   }
 
   /** Stores one edit version at the end of its edit's chain. */

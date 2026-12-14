@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -7,6 +8,7 @@ import {
   readdirSync,
   rmSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,13 +17,17 @@ import { dirname, join, relative } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { CutroomError } from '@cutroom/core';
+import { stringifyYamlValue } from '@cutroom/schema';
 
 import {
   EXPORT_IO_CODE,
   ExportService,
   GIT_MIRROR_CODE,
+  InMemoryStationStore,
+  InMemoryVersionStore,
   PULL_FOLDER_CODE,
   STALE_VERSION_CODE,
+  StationService,
   VersionService,
   importExportDirectory,
   pullEdit,
@@ -250,6 +256,160 @@ describe('plain-file export (P9.13)', () => {
     expect(reelEdit?.number).toBe(15);
   });
 
+  it('refuses two edits that would write the same export folder', async () => {
+    const service = makeVersions();
+    await seedCatalog(service);
+    const duplicateEditId = '0193b0c4-7a2e-7c3d-8f00-0000000000e3';
+    const duplicateSpec = (await service.latestVersion(REEL_EDIT_ID)).spec;
+    await service.createEdit({
+      editId: duplicateEditId,
+      projectId: '0193b0c4-7a2e-7c3d-8f00-0000000000d1',
+      title: 'Launch reel',
+      kind: 'reel',
+      spec: duplicateSpec,
+      author: 'user:creator-1',
+      reason: 'Duplicate folder.',
+      formatId: (await service.listFormats()).find((format) => format.creatorSlug === 'sina')?.id,
+      creatorSlug: 'sina',
+      slug: 'launch-reel',
+      number: 15,
+    });
+    const error = await expectFinding(
+      new ExportService({ versions: service }).exportAll({ dir: tempDir() }),
+      EXPORT_IO_CODE,
+    );
+    expect(error.finding.data).toMatchObject({
+      folder: 'creators/sina/reels/15-launch-reel',
+      editIds: [REEL_EDIT_ID, duplicateEditId],
+    });
+  });
+
+  it('exports edits created through the station entry path with fallback metadata', async () => {
+    const stationStore = new InMemoryStationStore();
+    const now = (): Date => new Date('2026-12-14T10:00:00.000Z');
+    const stations = new StationService({ store: stationStore, now });
+    const versions = new VersionService({ editStore: stationStore, now });
+    const stationEditId = '0193b0c4-7a2e-7c3d-8f00-0000000000e4';
+    await stations.createEditStations({
+      editId: stationEditId,
+      projectId: '0193b0c4-7a2e-7c3d-8f00-0000000000d1',
+      title: 'Station cut',
+      kind: 'story',
+      spec: {
+        version: 1,
+        kind: 'story',
+        preset: 'siavash/story',
+        title: 'Station cut',
+        sources: [{ id: 'A', path: 'footage/station.mov' }],
+        segments: [{ id: 'L01', source: 'A', in: 0, out: 2 }],
+      },
+      authorId: 'creator-1',
+      reason: 'Entered the line.',
+    });
+    const out = tempDir();
+    const result = await new ExportService({ versions }).exportAll({ dir: out });
+    expect(result.edits).toBe(1);
+    expect(result.files).toContain('creators/default/stories/01-station-cut/edit.yaml');
+    const specText = readFileSync(
+      join(out, 'creators/default/stories/01-station-cut/edit.yaml'),
+      'utf8',
+    );
+    expect(specText).toContain('title: Station cut');
+  });
+
+  it('preserves existing golden sets and unmodeled format content', async () => {
+    const service = makeVersions();
+    await seedCatalog(service);
+    const out = tempDir();
+    const goldenPath = join(out, 'formats/sina/reel/golden.yaml');
+    const goldenContent = '- edit: 15-launch-reel\n  why: Approved by owner.\n';
+    mkdirSync(dirname(goldenPath), { recursive: true });
+    writeFileSync(goldenPath, goldenContent);
+    const examplePath = join(out, 'formats/sina/reel/examples/example-1.yaml');
+    mkdirSync(dirname(examplePath), { recursive: true });
+    writeFileSync(examplePath, 'title: Example\n');
+
+    const result = await new ExportService({ versions: service }).exportAll({ dir: out });
+    expect(readFileSync(goldenPath, 'utf8')).toBe(goldenContent);
+    expect(existsSync(examplePath)).toBe(true);
+    expect(result.files).toContain('formats/sina/reel/golden.yaml');
+    expect(readFileSync(join(out, 'formats/siavash/story/golden.yaml'), 'utf8')).toBe(
+      stringifyYamlValue([]),
+    );
+  });
+
+  it('wraps export directory creation and prune failures in CR-E9634', async () => {
+    const root = tempDir();
+    const blocker = join(root, 'not-a-directory');
+    writeFileSync(blocker, 'x');
+    await expectFinding(
+      new ExportService({ versions: makeVersions() }).exportAll({
+        dir: join(blocker, 'out'),
+      }),
+      EXPORT_IO_CODE,
+    );
+
+    const service = makeVersions();
+    await seedCatalog(service);
+    const exporter = new ExportService({ versions: service });
+    const unreadableOut = tempDir();
+    await exporter.exportAll({ dir: unreadableOut });
+    const unreadableDir = join(unreadableOut, 'creators/extra');
+    mkdirSync(unreadableDir, { recursive: true });
+    writeFileSync(join(unreadableDir, 'stale.txt'), 'x');
+    chmodSync(unreadableDir, 0o000);
+    try {
+      await expectFinding(exporter.exportAll({ dir: unreadableOut }), EXPORT_IO_CODE);
+    } finally {
+      chmodSync(unreadableDir, 0o755);
+    }
+
+    const staleOut = tempDir();
+    await exporter.exportAll({ dir: staleOut });
+    const staleDir = join(staleOut, 'creators/sina/reels/15-launch-reel/footage');
+    mkdirSync(staleDir, { recursive: true });
+    writeFileSync(join(staleDir, 'clip.mp4'), 'not a real video');
+    chmodSync(staleDir, 0o555);
+    try {
+      await expectFinding(exporter.exportAll({ dir: staleOut }), EXPORT_IO_CODE);
+    } finally {
+      chmodSync(staleDir, 0o755);
+    }
+  });
+
+  it('refuses legacy metadata that would escape the export folder', async () => {
+    const store = new InMemoryVersionStore();
+    const service = new VersionService({ store });
+    await store.saveFormat({
+      id: 'format-bad',
+      workspaceId: 'ws',
+      creatorId: 'creator-1',
+      kind: 'reel',
+      currentVersionId: 'version-bad',
+      creatorSlug: '../../outside',
+      workspaceName: 'studio',
+      createdAt: '2026-12-14T10:00:00.000Z',
+    });
+    await store.saveFormatVersion({
+      id: 'version-bad',
+      formatId: 'format-bad',
+      parentId: null,
+      preset: { version: 1 },
+      playbook: 'Escape.',
+      rubric: '',
+      stations: [],
+      author: 'user:owner-1',
+      reason: 'Bad path.',
+      createdAt: '2026-12-14T10:00:01.000Z',
+    });
+    const root = tempDir();
+    await expectFinding(
+      new ExportService({ versions: service }).exportAll({ dir: join(root, 'out') }),
+      EXPORT_IO_CODE,
+    );
+    expect(existsSync(join(root, 'outside'))).toBe(false);
+  });
+
   it('round-trips export then import to byte-identical specs', async () => {
     const source = makeVersions();
     await seedCatalog(source);
@@ -336,6 +496,88 @@ describe('plain-file export (P9.13)', () => {
     expect(statSync(bare).isDirectory()).toBe(true);
   });
 
+  it('retries the push on the next export after a failed push', async () => {
+    const service = makeVersions();
+    await seedCatalog(service);
+    const out = tempDir();
+    const root = tempDir();
+    const mirror = join(root, 'mirror');
+    const bare = join(root, 'bare.git');
+    mkdirSync(mirror, { recursive: true });
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+    execFileSync('git', ['init', '-q', '-b', 'main', mirror]);
+    execFileSync('git', ['-C', mirror, 'remote', 'add', 'origin', bare]);
+    const hookPath = join(mirror, '.git/hooks/pre-push');
+    writeFileSync(hookPath, '#!/bin/sh\nexit 1\n');
+    chmodSync(hookPath, 0o755);
+
+    const exporter = new ExportService({ versions: service });
+    await expectFinding(exporter.exportAll({ dir: out, gitMirror: mirror }), GIT_MIRROR_CODE);
+    expect(() =>
+      execFileSync('git', ['--git-dir', bare, 'rev-parse', '--verify', 'HEAD'], {
+        stdio: 'ignore',
+      }),
+    ).toThrow();
+
+    unlinkSync(hookPath);
+    const recovered = await exporter.exportAll({ dir: out, gitMirror: mirror });
+    expect(recovered.gitMirror?.changed).toBe(false);
+    expect(recovered.gitMirror?.pushed).toBe(true);
+    const bareHead = execFileSync('git', ['--git-dir', bare, 'rev-parse', 'HEAD'], {
+      encoding: 'utf8',
+    }).trim();
+    const mirrorHead = execFileSync('git', ['-C', mirror, 'rev-parse', 'HEAD'], {
+      encoding: 'utf8',
+    }).trim();
+    expect(bareHead).toBe(mirrorHead);
+  });
+
+  it('maps git spawn failures to CR-E9635 with a cause', async () => {
+    const service = makeVersions();
+    await seedCatalog(service);
+    const out = tempDir();
+    const notRepo = tempDir();
+    const previousPath = process.env.PATH;
+    process.env.PATH = join(tempDir(), 'empty-path');
+    try {
+      const error = await expectFinding(
+        new ExportService({ versions: service }).exportAll({ dir: out, gitMirror: notRepo }),
+        GIT_MIRROR_CODE,
+      );
+      expect(error.cause).toBeInstanceOf(Error);
+    } finally {
+      if (previousPath === undefined) {
+        delete process.env.PATH;
+      } else {
+        process.env.PATH = previousPath;
+      }
+    }
+  });
+
+  it('maps git rm failures in the mirror to CR-E9635', async () => {
+    const service = makeVersions();
+    await seedCatalog(service);
+    const out = tempDir();
+    const root = tempDir();
+    const mirror = join(root, 'mirror');
+    mkdirSync(mirror, { recursive: true });
+    execFileSync('git', ['init', '-q', '-b', 'main', mirror]);
+    const exporter = new ExportService({ versions: service });
+    await exporter.exportAll({ dir: out, gitMirror: mirror });
+
+    const staleDir = join(mirror, 'creators/sina/reels/01-stale');
+    mkdirSync(staleDir, { recursive: true });
+    writeFileSync(join(staleDir, 'clip.mp4'), 'stale media');
+    execFileSync('git', ['-C', mirror, 'add', '--', 'creators/sina/reels/01-stale/clip.mp4']);
+    execFileSync('git', ['-C', mirror, 'commit', '-q', '-m', 'add stale media']);
+    chmodSync(staleDir, 0o555);
+    try {
+      await expectFinding(exporter.exportAll({ dir: out, gitMirror: mirror }), GIT_MIRROR_CODE);
+    } finally {
+      chmodSync(staleDir, 0o755);
+    }
+  });
+
   it('refuses malformed export folders with a finding', async () => {
     const empty = tempDir();
     await expectFinding(readExportDirectory(empty), EXPORT_IO_CODE);
@@ -397,6 +639,51 @@ describe('pull and push (P9.13)', () => {
     });
     expect(pushedAgain.version.parentId).toBe(pushed.version.id);
     expect((await service.latestVersion(REEL_EDIT_ID)).spec.title).toBe('Launch reel v3');
+  });
+
+  it('keeps an existing golden set when pulling an edit into a workspace', async () => {
+    const service = makeVersions();
+    await seedCatalog(service);
+    const directory = tempDir();
+    const goldenPath = join(directory, 'formats/sina/reel/golden.yaml');
+    const goldenContent = '- edit: 15-launch-reel\n  why: Kept.\n';
+    mkdirSync(dirname(goldenPath), { recursive: true });
+    writeFileSync(goldenPath, goldenContent);
+    await pullEdit(service, REEL_EDIT_ID, directory);
+    expect(readFileSync(goldenPath, 'utf8')).toBe(goldenContent);
+  });
+
+  it('refuses legacy metadata that would escape the pull folder', async () => {
+    const store = new InMemoryVersionStore();
+    const service = new VersionService({ store });
+    await service.createEdit({
+      editId: REEL_EDIT_ID,
+      projectId: '0193b0c4-7a2e-7c3d-8f00-0000000000d1',
+      title: 'Launch reel',
+      kind: 'reel',
+      spec: {
+        version: 1,
+        kind: 'reel',
+        preset: 'sina/reel',
+        title: 'Launch reel',
+        sources: [{ id: 'A', path: 'footage/launch.mov' }],
+        segments: [{ id: 'L01', source: 'A', in: 0, out: 2.5 }],
+      },
+      author: 'user:creator-1',
+      reason: 'First reel version.',
+      creatorSlug: 'sina',
+      slug: 'launch-reel',
+    });
+    await store.saveEditMeta({
+      editId: REEL_EDIT_ID,
+      formatId: null,
+      creatorSlug: '../../outside',
+      slug: 'launch-reel',
+      number: 1,
+    });
+    const root = tempDir();
+    await expectFinding(pullEdit(service, REEL_EDIT_ID, join(root, 'workspace')), EXPORT_IO_CODE);
+    expect(existsSync(join(root, 'outside'))).toBe(false);
   });
 
   it('refuses a stale push when its base version is not the latest', async () => {

@@ -1,10 +1,10 @@
 import { mkdir, readdir, rmdir, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
 import { stringifyYamlValue } from '@cutroom/schema';
 
 import { EXPORT_IO_CODE } from '../versions/codes.js';
+import { filesystemErrorCode } from '../versions/fs-errors.js';
 import { kindFolderFor } from '../versions/slug.js';
 import type { VersionService } from '../versions/service.js';
 import type { FormatRecord, FormatVersionRecord } from '../versions/types.js';
@@ -12,9 +12,12 @@ import type { StationEditRecord, StationVersionRecord } from '../stations/index.
 import {
   editFolderRelativePath,
   editSpecRelativePath,
+  exportIoError,
   goldenRelativePath,
   playbookRelativePath,
   presetRelativePath,
+  readExistingNonEmptyText,
+  resolveExportPath,
   WORKSPACE_FILE_NAME,
   writeTextFileAtomic,
 } from './layout.js';
@@ -78,6 +81,9 @@ interface EditExportEntry {
 /** Folders the export owns and prunes of stale files. */
 const MANAGED_ROOTS = ['presets', 'formats', 'creators'];
 
+/** Format files the export writes and may prune when a format disappears. */
+const MANAGED_FORMAT_FILES = new Set(['playbook.md', 'golden.yaml']);
+
 /**
  * Compares two text values by UTF-16 code unit, for stable ordering.
  *
@@ -96,16 +102,55 @@ function compareText(left: string, right: string): number {
 }
 
 /**
+ * Says whether a relative path under `formats/` is one of the files the
+ * export owns. Other format content, such as `examples/`, belongs to the
+ * workspace and must not be pruned.
+ *
+ * @param relativePath - POSIX path relative to the export root.
+ * @returns True for `formats/<creator>/<kind>/{playbook.md,golden.yaml}`.
+ */
+function isManagedFormatFile(relativePath: string): boolean {
+  const segments = relativePath.split('/');
+  return (
+    segments.length === 4 &&
+    segments[0] === 'formats' &&
+    MANAGED_FORMAT_FILES.has(segments[3] ?? '')
+  );
+}
+
+/**
+ * Removes an empty directory, ignoring a missing or still non-empty one
+ * but mapping every other filesystem failure to `CR-E9634`.
+ *
+ * @param path - Absolute directory path.
+ */
+async function removeEmptyDirectory(path: string): Promise<void> {
+  try {
+    await rmdir(path);
+  } catch (error) {
+    const code = filesystemErrorCode(error);
+    if (code === 'ENOENT' || code === 'ENOTEMPTY' || code === 'EEXIST' || code === 'ENOTDIR') {
+      return;
+    }
+    throw exportIoError(path, 'could not be removed', error);
+  }
+}
+
+/**
  * Removes files under the managed export folders that this export did
- * not produce, including any stale media; other top-level files stay.
+ * not produce, including any stale media; unmodeled format content
+ * (such as `formats/<creator>/<kind>/examples/`) and other top-level
+ * files stay.
+ * Filesystem failures propagate as `CR-E9634` so a partial prune never
+ * passes as a successful export.
  *
  * @param directory - Export root.
  * @param expected - Relative POSIX paths the export produced.
  */
 async function pruneStaleFiles(directory: string, expected: ReadonlySet<string>): Promise<void> {
   /**
-   * Walks one managed folder depth-first, removing stale files and empty
-   * directories.
+   * Walks one managed folder depth-first, removing stale modeled files
+   * and empty directories.
    *
    * @param absolute - Absolute directory path.
    * @param relativeDir - POSIX path relative to the export root.
@@ -114,23 +159,43 @@ async function pruneStaleFiles(directory: string, expected: ReadonlySet<string>)
     let entries;
     try {
       entries = await readdir(absolute, { withFileTypes: true });
-    } catch {
-      return;
+    } catch (error) {
+      if (filesystemErrorCode(error) === 'ENOENT') {
+        return;
+      }
+      throw exportIoError(absolute, 'could not be read', error);
     }
     for (const entry of entries) {
       const childRelative = `${relativeDir}/${entry.name}`;
-      const childAbsolute = join(absolute, entry.name);
+      const childAbsolute = resolveExportPath(directory, childRelative);
       if (entry.isDirectory()) {
+        // Under formats/ only formats/<creator>/<kind> are modeled
+        // folders; deeper directories (examples/, media) are workspace data.
+        const underFormats = relativeDir === 'formats' || relativeDir.startsWith('formats/');
+        if (underFormats && childRelative.split('/').length > 3) {
+          continue;
+        }
         await walk(childAbsolute, childRelative);
-        await rmdir(childAbsolute).catch(() => undefined);
+        await removeEmptyDirectory(childAbsolute);
       } else if (!expected.has(childRelative)) {
-        await unlink(childAbsolute).catch(() => undefined);
+        if (childRelative.startsWith('formats/') && !isManagedFormatFile(childRelative)) {
+          continue;
+        }
+        try {
+          await unlink(childAbsolute);
+        } catch (error) {
+          if (filesystemErrorCode(error) === 'ENOENT') {
+            continue;
+          }
+          throw exportIoError(childAbsolute, 'could not be removed', error);
+        }
       }
     }
   };
   for (const root of MANAGED_ROOTS) {
-    await walk(join(directory, root), root);
-    await rmdir(join(directory, root)).catch(() => undefined);
+    const rootPath = resolveExportPath(directory, root);
+    await walk(rootPath, root);
+    await removeEmptyDirectory(rootPath);
   }
 }
 
@@ -163,6 +228,7 @@ export class ExportService {
    */
   async exportAll(options: ExportAllOptions): Promise<ExportResult> {
     const fileMap = new Map<string, string>();
+    const preservedFiles = new Set<string>();
     const formatEntries: FormatExportEntry[] = [];
     const formatKeys = new Set<string>();
     for (const format of await this.#versions.listFormats()) {
@@ -187,13 +253,26 @@ export class ExportService {
         stringifyYamlValue(version.preset),
       );
       fileMap.set(playbookRelativePath(format.creatorSlug, format.kind), version.playbook);
-      fileMap.set(goldenRelativePath(format.creatorSlug, format.kind), stringifyYamlValue([]));
+      const goldenPath = goldenRelativePath(format.creatorSlug, format.kind);
+      const existingGolden = await readExistingNonEmptyText(
+        resolveExportPath(options.dir, goldenPath),
+      );
+      if (existingGolden !== undefined) {
+        // Golden sets belong to the workspace; never replace a curated one.
+        fileMap.set(goldenPath, existingGolden);
+        preservedFiles.add(goldenPath);
+      } else {
+        fileMap.set(goldenPath, stringifyYamlValue([]));
+      }
     }
 
     const editEntries: EditExportEntry[] = [];
-    for (const meta of await this.#versions.listEditMeta()) {
-      const edit = await this.#versions.requireEdit(meta.editId);
-      const version = await this.#versions.latestVersion(meta.editId);
+    for (const edit of await this.#versions.listEdits()) {
+      if (edit.latestVersionId === null) {
+        continue;
+      }
+      const meta = await this.#versions.getEditExportMeta(edit);
+      const version = await this.#versions.latestVersion(edit.id);
       editEntries.push({
         edit,
         version,
@@ -211,6 +290,7 @@ export class ExportService {
         compareText(left.edit.id, right.edit.id)
       );
     });
+    const editFolders = new Map<string, string>();
     for (const entry of editEntries) {
       const folder = editFolderRelativePath(
         entry.creatorSlug,
@@ -218,6 +298,17 @@ export class ExportService {
         entry.number,
         entry.slug,
       );
+      const previousEditId = editFolders.get(folder);
+      if (previousEditId !== undefined) {
+        throw new CutroomError(
+          finding(EXPORT_IO_CODE, {
+            message: `Two edits would write the same folder ${folder}.`,
+            hint: 'Give each edit a distinct creator, kind, number or slug before running the export.',
+            data: { folder, editIds: [previousEditId, entry.edit.id] },
+          }),
+        );
+      }
+      editFolders.set(folder, entry.edit.id);
       fileMap.set(editSpecRelativePath(folder), stringifyYamlValue(entry.version.spec));
     }
 
@@ -241,10 +332,23 @@ export class ExportService {
     );
 
     const files = [...fileMap.keys()].sort(compareText);
-    await mkdir(options.dir, { recursive: true });
+    // Resolve every target before writing so one escaping path cannot
+    // leave a half-written export behind.
+    const targetPaths = new Map<string, string>();
     for (const relativePath of files) {
+      targetPaths.set(relativePath, resolveExportPath(options.dir, relativePath));
+    }
+    try {
+      await mkdir(options.dir, { recursive: true });
+    } catch (error) {
+      throw exportIoError(options.dir, 'could not be created', error);
+    }
+    for (const [relativePath, targetPath] of targetPaths) {
+      if (preservedFiles.has(relativePath)) {
+        continue;
+      }
       const content = fileMap.get(relativePath) ?? '';
-      await writeTextFileAtomic(join(options.dir, ...relativePath.split('/')), content);
+      await writeTextFileAtomic(targetPath, content);
     }
     await pruneStaleFiles(options.dir, new Set(files));
 

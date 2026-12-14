@@ -14,7 +14,7 @@ import {
   VERSION_NOT_FOUND_CODE,
 } from './codes.js';
 import { diffSpecs } from './diff.js';
-import { slugifyTitle } from './slug.js';
+import { isPathSafeSlug, slugifyTitle } from './slug.js';
 import { InMemoryVersionStore } from './store.js';
 import type { EditVersionStorePort, VersionMetadataStore, VersionStore } from './store.js';
 import type { EditExportMeta, FormatRecord, FormatVersionRecord, VersionDiff } from './types.js';
@@ -207,6 +207,30 @@ export class VersionService {
   }
 
   /**
+   * Validates one path segment (creator slug or edit slug) at the service
+   * boundary, so export and pull paths can never leave their root.
+   *
+   * @param field - Field name for the finding.
+   * @param value - Candidate slug.
+   * @param data - Context such as the edit or format id.
+   * @returns The validated slug.
+   */
+  #validateSlug(
+    field: 'creatorSlug' | 'slug',
+    value: string,
+    data: Record<string, unknown>,
+  ): string {
+    if (!isPathSafeSlug(value)) {
+      throw this.#invalid(
+        `The ${field} ${JSON.stringify(value)} is not a single path-safe segment.`,
+        'Use lowercase letters, digits and single hyphens, such as sina or launch-reel, never . or ..',
+        { ...data, field, value },
+      );
+    }
+    return value;
+  }
+
+  /**
    * Loads one edit record or throws `CR-E9624`.
    *
    * @param editId - Edit id.
@@ -378,6 +402,12 @@ export class VersionService {
         { editId: input.editId },
       );
     }
+    const creatorSlug = this.#validateSlug('creatorSlug', input.creatorSlug ?? 'default', {
+      editId: input.editId,
+    });
+    const slug = this.#validateSlug('slug', input.slug ?? slugifyTitle(input.title), {
+      editId: input.editId,
+    });
     if ((await this.#editStore.getEdit(input.editId)) !== undefined) {
       throw this.#invalid(
         `Edit ${input.editId} already has a version history.`,
@@ -399,11 +429,29 @@ export class VersionService {
     await this.#metaStore.saveEditMeta({
       editId: input.editId,
       formatId: input.formatId ?? null,
-      creatorSlug: input.creatorSlug ?? 'default',
-      slug: input.slug ?? slugifyTitle(input.title),
+      creatorSlug,
+      slug,
       number: input.number ?? 1,
     });
     return (await this.#editStore.getEdit(input.editId)) ?? edit;
+  }
+
+  /**
+   * Lists every edit record in creation order.
+   *
+   * @returns The edit records.
+   */
+  async listEdits(): Promise<StationEditRecord[]> {
+    const edits = await this.#editStore.listEdits();
+    return edits.sort((left, right) => {
+      if (left.createdAt !== right.createdAt) {
+        return left.createdAt < right.createdAt ? -1 : 1;
+      }
+      if (left.id === right.id) {
+        return 0;
+      }
+      return left.id < right.id ? -1 : 1;
+    });
   }
 
   /**
@@ -541,13 +589,16 @@ export class VersionService {
    * @returns The stored format.
    */
   async createFormat(input: CreateFormatInput): Promise<FormatRecord> {
+    const creatorSlug = this.#validateSlug('creatorSlug', input.creatorSlug ?? input.creatorId, {
+      creatorId: input.creatorId,
+    });
     const record: FormatRecord = {
       id: this.#idFactory(),
       workspaceId: input.workspaceId,
       creatorId: input.creatorId,
       kind: input.kind,
       currentVersionId: null,
-      creatorSlug: input.creatorSlug ?? input.creatorId,
+      creatorSlug,
       workspaceName: input.workspaceName ?? 'cutroom',
       createdAt: this.#nowIso(),
     };
@@ -677,6 +728,28 @@ export class VersionService {
    */
   getEditMeta(editId: string): Promise<EditExportMeta | undefined> {
     return this.#metaStore.getEditMeta(editId);
+  }
+
+  /**
+   * Reads one edit's export location metadata, falling back to the
+   * default layout for edits without a metadata row (such as edits
+   * created through the station entry path).
+   *
+   * @param edit - Edit whose export location is needed.
+   * @returns The stored metadata or the fallback default row.
+   */
+  async getEditExportMeta(edit: StationEditRecord): Promise<EditExportMeta> {
+    const stored = await this.#metaStore.getEditMeta(edit.id);
+    if (stored !== undefined) {
+      return stored;
+    }
+    return {
+      editId: edit.id,
+      formatId: null,
+      creatorSlug: 'default',
+      slug: slugifyTitle(edit.title),
+      number: 1,
+    };
   }
 
   /**

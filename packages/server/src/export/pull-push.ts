@@ -9,7 +9,6 @@ import type { Actor } from '@cutroom/schema';
 
 import { EXPORT_IO_CODE, PULL_FOLDER_CODE } from '../versions/codes.js';
 import type { VersionService } from '../versions/service.js';
-import { slugifyTitle } from '../versions/slug.js';
 import type { StationVersionRecord } from '../stations/index.js';
 import {
   PULL_MARKER_FILE_NAME,
@@ -20,6 +19,8 @@ import {
   goldenRelativePath,
   playbookRelativePath,
   presetRelativePath,
+  readExistingNonEmptyText,
+  resolveExportPath,
   writeTextFileAtomic,
 } from './layout.js';
 
@@ -164,17 +165,11 @@ export async function pullEdit(
 ): Promise<PullResult> {
   const edit = await versions.requireEdit(editId);
   const version = await versions.latestVersion(editId);
-  const meta = (await versions.getEditMeta(editId)) ?? {
-    editId,
-    formatId: null,
-    creatorSlug: 'default',
-    slug: slugifyTitle(edit.title),
-    number: 1,
-  };
+  const meta = await versions.getEditExportMeta(edit);
   const editFolder = editFolderRelativePath(meta.creatorSlug, edit.kind, meta.number, meta.slug);
   const files: string[] = [];
   const write = async (relativePath: string, content: string): Promise<void> => {
-    await writeTextFileAtomic(join(directory, ...relativePath.split('/')), content);
+    await writeTextFileAtomic(resolveExportPath(directory, relativePath), content);
     files.push(relativePath);
   };
 
@@ -191,10 +186,16 @@ export async function pullEdit(
         stringifyYamlValue(formatVersion.preset),
       );
       await write(playbookRelativePath(format.creatorSlug, format.kind), formatVersion.playbook);
-      await write(goldenRelativePath(format.creatorSlug, format.kind), stringifyYamlValue([]));
+      const goldenPath = goldenRelativePath(format.creatorSlug, format.kind);
+      const existingGolden = await readExistingNonEmptyText(
+        resolveExportPath(directory, goldenPath),
+      );
+      if (existingGolden === undefined) {
+        await write(goldenPath, stringifyYamlValue([]));
+      }
     }
   }
-  const workspacePath = join(directory, WORKSPACE_FILE_NAME);
+  const workspacePath = resolveExportPath(directory, WORKSPACE_FILE_NAME);
   try {
     await readFile(workspacePath, 'utf8');
   } catch {

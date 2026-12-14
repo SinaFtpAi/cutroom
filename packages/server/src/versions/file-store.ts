@@ -8,12 +8,19 @@ import { CutroomError, finding } from '@cutroom/core';
 import { ActorSchema, PresetSchema, StationNameSchema } from '@cutroom/schema';
 
 import { EXPORT_IO_CODE } from './codes.js';
+import { filesystemErrorCode } from './fs-errors.js';
+import { PATH_SAFE_SLUG_PATTERN } from './slug.js';
 import type { VersionStore } from './store.js';
 import type { EditExportMeta, FormatRecord, FormatVersionRecord } from './types.js';
 import type { StationEditRecord, StationVersionRecord } from '../stations/index.js';
 
 /** Format kinds of section 11; kept local because schema exports only STATION_KINDS. */
 const FormatKindSchema = z.enum(['reel', 'story', 'youtube']);
+
+/** Path-safe creator or edit slug stored in version metadata. */
+const PathSafeSlugSchema = z
+  .string()
+  .regex(PATH_SAFE_SLUG_PATTERN, 'must be a single lowercase path-safe segment');
 
 /** Serialized edit record schema (section 11 `edits` plus the station view). */
 const EditRecordSchema = z.strictObject({
@@ -45,7 +52,7 @@ const FormatSchema = z.strictObject({
   creatorId: z.string().min(1),
   kind: FormatKindSchema,
   currentVersionId: z.string().min(1).nullable(),
-  creatorSlug: z.string().min(1),
+  creatorSlug: PathSafeSlugSchema,
   workspaceName: z.string().min(1),
   createdAt: z.string().min(1),
 });
@@ -68,8 +75,8 @@ const FormatVersionSchema = z.strictObject({
 const EditMetaSchema = z.strictObject({
   editId: z.string().min(1),
   formatId: z.string().min(1).nullable(),
-  creatorSlug: z.string().min(1),
-  slug: z.string().min(1),
+  creatorSlug: PathSafeSlugSchema,
+  slug: PathSafeSlugSchema,
   number: z.number().int().nonnegative(),
 });
 
@@ -96,20 +103,6 @@ function emptyState(): FileState {
 }
 
 /**
- * Reads the filesystem error code of a thrown value, when present.
- *
- * @param error - Caught error.
- * @returns Error code such as ENOENT, or undefined.
- */
-function filesystemErrorCode(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) {
-    return undefined;
-  }
-  const code: unknown = (error as { code?: unknown }).code;
-  return typeof code === 'string' ? code : undefined;
-}
-
-/**
  * Builds the finding for an unreadable, corrupt or unwritable data file.
  *
  * @param filePath - Data file path.
@@ -124,6 +117,20 @@ function dataFileError(filePath: string, detail: string, cause?: unknown): Cutro
     data: { filePath },
   });
   return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+}
+
+/**
+ * Formats zod validation issues into one short detail string for a data
+ * file finding.
+ *
+ * @param error - Zod validation error.
+ * @returns Semicolon-joined issue descriptions.
+ */
+function describeIssues(error: z.ZodError): string {
+  return error.issues
+    .slice(0, 3)
+    .map((issue) => [...issue.path.map(String), issue.message].join(' '))
+    .join('; ');
 }
 
 /**
@@ -169,11 +176,11 @@ export class FileVersionStore implements VersionStore {
     }
     const parsed = FileStateSchema.safeParse(json);
     if (!parsed.success) {
-      const details = parsed.error.issues
-        .slice(0, 3)
-        .map((issue) => [...issue.path.map(String), issue.message].join(' '))
-        .join('; ');
-      throw dataFileError(this.#filePath, `has an invalid shape (${details})`, parsed.error);
+      throw dataFileError(
+        this.#filePath,
+        `has an invalid shape (${describeIssues(parsed.error)})`,
+        parsed.error,
+      );
     }
     return parsed.data;
   }
@@ -246,6 +253,11 @@ export class FileVersionStore implements VersionStore {
     });
   }
 
+  /** Lists every edit record. */
+  listEdits(): Promise<StationEditRecord[]> {
+    return this.#withState(false, (state) => state.edits.map((edit) => structuredClone(edit)));
+  }
+
   /** Stores one edit version at the end of its edit's chain. */
   saveVersion(record: StationVersionRecord): Promise<StationVersionRecord> {
     return this.#withState(true, (state) => {
@@ -271,8 +283,16 @@ export class FileVersionStore implements VersionStore {
     );
   }
 
-  /** Stores one format row. */
-  saveFormat(record: FormatRecord): Promise<FormatRecord> {
+  /** Stores one format row after validating its export slugs. */
+  async saveFormat(record: FormatRecord): Promise<FormatRecord> {
+    const parsed = FormatSchema.safeParse(record);
+    if (!parsed.success) {
+      throw dataFileError(
+        this.#filePath,
+        `refused an invalid format record (${describeIssues(parsed.error)})`,
+        parsed.error,
+      );
+    }
     return this.#withState(true, (state) => {
       state.formats = state.formats.filter((format) => format.id !== record.id);
       state.formats.push(record);
@@ -320,8 +340,16 @@ export class FileVersionStore implements VersionStore {
     );
   }
 
-  /** Stores one edit's export metadata. */
-  saveEditMeta(record: EditExportMeta): Promise<EditExportMeta> {
+  /** Stores one edit's export metadata after validating its export slugs. */
+  async saveEditMeta(record: EditExportMeta): Promise<EditExportMeta> {
+    const parsed = EditMetaSchema.safeParse(record);
+    if (!parsed.success) {
+      throw dataFileError(
+        this.#filePath,
+        `refused an invalid edit metadata record (${describeIssues(parsed.error)})`,
+        parsed.error,
+      );
+    }
     return this.#withState(true, (state) => {
       state.editMeta = state.editMeta.filter((meta) => meta.editId !== record.editId);
       state.editMeta.push(record);
