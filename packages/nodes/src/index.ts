@@ -51,11 +51,13 @@ export {
   encodeFinalNode,
   encodeFinalParamFilePaths,
   fontFileFamilies,
+  videoFrameHashes,
 } from './encode-final.js';
 export type {
   AssertEncodeFinalOutputOptions,
   BuildCaptionBurnArgsOptions,
   EncodeFinalParams,
+  VideoFrameHashesOptions,
 } from './encode-final.js';
 export {
   EXPORT_QA_MEMORY_MB,

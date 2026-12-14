@@ -210,6 +210,64 @@ export function normalizeRate(rate: Rate): Rate {
 }
 
 /**
+ * Digests one layer's frame hashes inside one frame range (task
+ * P8.13, F-97): the range-key half of this cache. The digest covers
+ * the bound labels plus the concatenated per-frame hashes in range
+ * order, so a change outside the range leaves the digest (and any
+ * chunk keyed by it) untouched while a change inside always moves
+ * it. The render chunk keys hash their layers through this helper,
+ * so the range rule lives with the cache keys it feeds (F-04).
+ *
+ * @param frameHashes - Every frame's lowercase hex SHA-256 content
+ *   hash for one layer, in timeline order from frame 0.
+ * @param startFrame - First frame of the range, inclusive.
+ * @param endFrame - Frame after the range, exclusive.
+ * @returns Lowercase hex SHA-256 of the range's frame hashes.
+ * @throws {CutroomError} CR-E4504 when the bounds are not a positive
+ *   whole-number span inside the layer, or a hash in range is not a
+ *   64 character lowercase hex SHA-256.
+ */
+export function frameRangeDigest(
+  frameHashes: readonly string[],
+  startFrame: number,
+  endFrame: number,
+): string {
+  if (!Number.isInteger(startFrame) || !Number.isInteger(endFrame)) {
+    throw cacheArgumentError('Frame range bounds must be whole frame numbers.', {
+      startFrame,
+      endFrame,
+    });
+  }
+  if (startFrame < 0 || endFrame <= startFrame) {
+    throw cacheArgumentError(
+      `Frame range must be a positive frame span; got ${String(startFrame)}-${String(endFrame)}.`,
+      { startFrame, endFrame },
+    );
+  }
+  if (endFrame > frameHashes.length) {
+    throw cacheArgumentError(
+      `Frame range ${String(startFrame)}-${String(endFrame)} needs ${String(endFrame)} frame hashes, got ${String(frameHashes.length)}.`,
+      { startFrame, endFrame, frameHashCount: frameHashes.length },
+    );
+  }
+  const hash = createHash('sha256');
+  // Frame numbers bound the digest and each hash is fixed-width hex,
+  // so plain concatenation has no field ambiguity.
+  hash.update(`${String(startFrame)}:${String(endFrame)}:`);
+  for (let frame = startFrame; frame < endFrame; frame += 1) {
+    const frameHash = frameHashes[frame] ?? '';
+    if (!SHA256_PATTERN.test(frameHash)) {
+      throw cacheArgumentError(
+        `Layer frame ${String(frame)} must be a 64 character lowercase hex SHA-256 hash; got "${frameHash}".`,
+        { frame, frameHash },
+      );
+    }
+    hash.update(frameHash);
+  }
+  return hash.digest('hex');
+}
+
+/**
  * Writes one whole chunk to an open file handle, looping over the
  * short writes `FileHandle.write` is allowed to report until every
  * byte has landed (R5b P1 blocker 4): a caller that hashes the whole
