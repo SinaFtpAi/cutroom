@@ -1,0 +1,193 @@
+import { mkdtemp, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { ROUTES, createServerApp } from '../src/index.js';
+import type { HealthProbes } from '../src/health.js';
+import { backupDirectoryProbe, collectHealthReport } from '../src/health.js';
+
+/** Fixed clock so backup staleness arithmetic is pinned to the hour. */
+const NOW = new Date('2026-12-14T12:00:00.000Z');
+
+/** Every probe answering healthy, so each test breaks exactly one section. */
+function healthyProbes(overrides: HealthProbes = {}): HealthProbes {
+  return {
+    database: async () => ({ status: 'ok', poolSize: 8 }),
+    pools: async () => [
+      { pool: 'heavy', slots: 2 },
+      { pool: 'render', slots: 6 },
+      { pool: 'light', slots: 8 },
+      { pool: 'agent', slots: 4 },
+    ],
+    disk: async () => ({ freeBytes: 200_000_000_000, reserveBytes: 50_000_000_000 }),
+    agents: async () => ({ available: 3, configured: 4 }),
+    lastBackup: async () => '2026-12-14T03:00:00.000Z',
+    ...overrides,
+  };
+}
+
+describe('collectHealthReport', () => {
+  it('reports ok overall when database, disk and backup are healthy', async () => {
+    const report = await collectHealthReport(healthyProbes(), NOW);
+    expect(report.status).toBe('ok');
+    expect(report.database).toEqual({ status: 'ok', poolSize: 8 });
+    expect(report.disk).toEqual({
+      status: 'ok',
+      freeBytes: 200_000_000_000,
+      reserveBytes: 50_000_000_000,
+    });
+    expect(report.agents).toEqual({ status: 'ok', available: 3, configured: 4 });
+    expect(report.lastBackup).toEqual({
+      status: 'ok',
+      lastBackupAt: '2026-12-14T03:00:00.000Z',
+    });
+    expect(report.pools).toEqual([
+      { pool: 'agent', slots: 4 },
+      { pool: 'heavy', slots: 2 },
+      { pool: 'light', slots: 8 },
+      { pool: 'render', slots: 6 },
+    ]);
+  });
+
+  it('degrades with honest not-configured sections when no probes are wired (dev server)', async () => {
+    const report = await collectHealthReport({}, NOW);
+    expect(report.status).toBe('degraded');
+    expect(report.database.status).toBe('not-configured');
+    expect(report.disk.status).toBe('unknown');
+    expect(report.agents).toEqual({ status: 'not-configured', available: 0, configured: 0 });
+    expect(report.lastBackup).toEqual({ status: 'missing', lastBackupAt: null });
+    expect(report.pools).toEqual([]);
+  });
+
+  it('never throws when the database probe fails; it reports the database down', async () => {
+    const report = await collectHealthReport(
+      healthyProbes({
+        database: async () => {
+          throw new Error('connection refused');
+        },
+      }),
+      NOW,
+    );
+    expect(report.database.status).toBe('down');
+    expect(report.status).toBe('degraded');
+  });
+
+  it('marks disk low at or below the reserve and ok above it', async () => {
+    const atReserve = await collectHealthReport(
+      healthyProbes({ disk: async () => ({ freeBytes: 50_000_000_000, reserveBytes: 50_000_000_000 }) }),
+      NOW,
+    );
+    expect(atReserve.disk.status).toBe('low');
+    expect(atReserve.status).toBe('degraded');
+
+    const aboveReserve = await collectHealthReport(
+      healthyProbes({
+        disk: async () => ({ freeBytes: 50_000_000_001, reserveBytes: 50_000_000_000 }),
+      }),
+      NOW,
+    );
+    expect(aboveReserve.disk.status).toBe('ok');
+    expect(aboveReserve.status).toBe('ok');
+  });
+
+  it('marks a backup older than the stale window stale and a recent one ok', async () => {
+    const stale = await collectHealthReport(
+      healthyProbes({ lastBackup: async () => '2026-12-12T11:00:00.000Z' }),
+      NOW,
+    );
+    expect(stale.lastBackup).toEqual({ status: 'stale', lastBackupAt: '2026-12-12T11:00:00.000Z' });
+    expect(stale.status).toBe('degraded');
+
+    const recent = await collectHealthReport(
+      healthyProbes({ lastBackup: async () => '2026-12-13T12:00:01.000Z' }),
+      NOW,
+    );
+    expect(recent.lastBackup.status).toBe('ok');
+  });
+
+  it('treats an unparseable backup time as missing, never as ok', async () => {
+    const report = await collectHealthReport(
+      healthyProbes({ lastBackup: async () => 'not-a-date' }),
+      NOW,
+    );
+    expect(report.lastBackup).toEqual({ status: 'missing', lastBackupAt: null });
+  });
+
+  it('shows exhausted agents as degraded in their section without degrading the server', async () => {
+    // Manual stations work until P12 agents land, so an exhausted ladder
+    // must be visible but must not flip the whole server to degraded.
+    const report = await collectHealthReport(
+      healthyProbes({ agents: async () => ({ available: 0, configured: 4 }) }),
+      NOW,
+    );
+    expect(report.agents).toEqual({ status: 'degraded', available: 0, configured: 4 });
+    expect(report.status).toBe('ok');
+  });
+
+  it('drops pools with impossible slot counts and sorts the rest by name', async () => {
+    const report = await collectHealthReport(
+      healthyProbes({
+        pools: async () => [
+          { pool: 'render', slots: 6 },
+          { pool: 'heavy', slots: 0 },
+          { pool: 'agent', slots: 4 },
+          { pool: 'light', slots: 2.5 },
+        ],
+      }),
+      NOW,
+    );
+    expect(report.pools).toEqual([
+      { pool: 'agent', slots: 4 },
+      { pool: 'render', slots: 6 },
+    ]);
+  });
+});
+
+describe('backupDirectoryProbe', () => {
+  it('returns the newest dump time and null for an empty or missing directory', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backups-'));
+    expect(await backupDirectoryProbe(directory)()).toBeNull();
+    expect(await backupDirectoryProbe(join(directory, 'missing'))()).toBeNull();
+
+    const olderDump = join(directory, 'db-20261213T030000Z.dump');
+    const newerDump = join(directory, 'db-20261214T030000Z.dump');
+    await writeFile(olderDump, 'older');
+    await writeFile(newerDump, 'newer');
+    await writeFile(join(directory, 'media-backup.log'), 'not a dump');
+    await utimes(olderDump, new Date('2026-12-13T03:00:00.000Z'), new Date('2026-12-13T03:00:00.000Z'));
+    await utimes(newerDump, new Date('2026-12-14T03:00:00.000Z'), new Date('2026-12-14T03:00:00.000Z'));
+
+    expect(await backupDirectoryProbe(directory)()).toBe('2026-12-14T03:00:00.000Z');
+  });
+});
+
+describe('GET /api/health', () => {
+  it('answers with the collected report and validates against the route schema', async () => {
+    const app = createServerApp({
+      now: () => NOW,
+      healthProvider: healthyProbes(),
+    });
+    const response = await app.inject({ method: 'GET', url: '/api/health' });
+    expect(response.statusCode).toBe(200);
+    const body = JSON.parse(response.body) as { result: unknown };
+    const healthRoute = ROUTES.find((route) => route.id === 'health');
+    expect(healthRoute?.resultSchema.safeParse(body.result).success).toBe(true);
+    expect(body.result).toMatchObject({
+      status: 'ok',
+      database: { status: 'ok', poolSize: 8 },
+      lastBackup: { status: 'ok', lastBackupAt: '2026-12-14T03:00:00.000Z' },
+    });
+    await app.close();
+  });
+
+  it('still answers 200 with a degraded report when nothing is wired', async () => {
+    const app = createServerApp({ now: () => NOW });
+    const response = await app.inject({ method: 'GET', url: '/api/health' });
+    expect(response.statusCode).toBe(200);
+    const body = JSON.parse(response.body) as { result: { status: string } };
+    expect(body.result.status).toBe('degraded');
+    await app.close();
+  });
+});
