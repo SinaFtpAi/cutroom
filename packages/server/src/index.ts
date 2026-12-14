@@ -126,6 +126,14 @@ export type {
 } from './uploads/index.js';
 export { accountMeetsMinimum, roleAtLeast } from './roles/index.js';
 export type { RouteMinimumRole } from './roles/index.js';
+export { InMemorySyncEventStore } from './sync/index.js';
+export type {
+  InsertFeedbackEventInput,
+  InsertIssueEventInput,
+  StoredFeedbackEvent,
+  StoredIssueEvent,
+  SyncEventStore,
+} from './sync/index.js';
 export { ROUTES, buildOpenApiDocument } from './routes/index.js';
 export type { OpenApiDocument, RouteDefinition } from './routes/index.js';
 export {

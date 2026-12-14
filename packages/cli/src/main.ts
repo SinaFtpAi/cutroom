@@ -31,6 +31,8 @@ import { schemaCommand } from './commands/schema.js';
 import { serveCommand } from './commands/serve.js';
 import { soundFetchCommand, soundSearchCommand } from './commands/sound.js';
 import { stillsCommand } from './commands/stills.js';
+import { syncPullCommand, syncPushCommand } from './commands/sync.js';
+import type { SyncArgs } from './commands/sync.js';
 import { userAddCommand, userListCommand, userPasswordCommand } from './commands/user.js';
 import { workerCommand } from './commands/worker.js';
 import { EXIT_CODES } from './commands.js';
@@ -181,6 +183,7 @@ function buildContext(io: CliIO, globals: MergedGlobals): CommandContext {
     ...(io.signal !== undefined ? { signal: io.signal } : {}),
     ...(io.runExecutor !== undefined ? { runExecutor: io.runExecutor } : {}),
     ...(io.soundRunner !== undefined ? { soundRunner: io.soundRunner } : {}),
+    ...(io.syncFetch !== undefined ? { syncFetch: io.syncFetch } : {}),
     writeErr: io.writeErr,
     json: globals.json,
   };
@@ -1073,6 +1076,44 @@ function buildProgram(io: CliIO, state: RunState): Command {
   });
   userCmd.addCommand(userPasswordCmd);
   program.addCommand(userCmd);
+
+  // `sync push` and `sync pull` share `--server`; the token comes from
+  // CUTROOM_TOKEN so it never sits in argv or shell history (P9.12).
+  const syncCmd = new Command('sync').description(
+    'Sync events and formats with the factory server',
+  );
+  const syncPushCmd = new Command('push').description(
+    'Push unsent issue and feedback events to the server',
+  );
+  syncPushCmd.option('--server <url>', 'Base URL of the factory server');
+  addGlobalOptions(syncPushCmd);
+  syncPushCmd.action(async (options: SyncArgs, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await syncPushCommand(
+        { ...(typeof options.server === 'string' ? { server: options.server } : {}) },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  syncCmd.addCommand(syncPushCmd);
+
+  const syncPullCmd = new Command('pull').description('Fetch formats into the workspace read-only');
+  syncPullCmd.option('--server <url>', 'Base URL of the factory server');
+  addGlobalOptions(syncPullCmd);
+  syncPullCmd.action(async (options: SyncArgs, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await syncPullCommand(
+        { ...(typeof options.server === 'string' ? { server: options.server } : {}) },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  syncCmd.addCommand(syncPullCmd);
+  program.addCommand(syncCmd);
 
   return program;
 }

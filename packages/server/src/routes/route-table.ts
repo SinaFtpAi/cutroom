@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   NoteInputSchema,
   NoteSchema,
+  NoteTopicSchema,
   PresetSchema,
   PROJECT_PRIORITIES,
   ProjectRoleSchema,
@@ -147,21 +148,57 @@ const IssueVerdictBodySchema = z.strictObject({
   note: z.string().max(2000).optional(),
 });
 
-/** Issue-event create body (sync and the app flag button, section 16). */
+/**
+ * Issue-event create body (sync and the app flag button, section 16).
+ * `id` is the client event id a sync push owns (P9.12): the handler
+ * dedupes on it so a resent batch stores once; the flag button sends
+ * none and the server mints one. The remaining optional fields are the
+ * section 16 event fields a standalone line carries, in the frozen
+ * wire shape the core writes (`edit`/`run`, not `editId`/`runId`): the
+ * CLI posts a sync line verbatim, so the handler maps those two names
+ * to the stored column names after this boundary.
+ */
 const IssueEventCreateBodySchema = z.strictObject({
+  id: z.uuid().optional(),
   source: z.enum(['run', 'qa', 'judge', 'agent', 'person', 'sync']),
   kind: z.string().min(1).max(200),
   text: z.string().min(1).max(5000),
   fingerprint: z.string().max(200).optional(),
-  editId: z.uuid().optional(),
+  code: z.string().min(1).max(200).optional(),
+  nodeKind: z.string().min(1).max(200).optional(),
+  edit: z.uuid().optional(),
+  run: z.uuid().optional(),
+  frame: z.number().int().nonnegative().optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
+  at: z.iso.datetime({ offset: true }).optional(),
 });
 
-/** Feedback-event create body (the sync shape of section 11). */
+/**
+ * Feedback-event create body (the sync shape of section 11). As with
+ * issue events, `id` is the client-owned event id the handler dedupes
+ * on (P9.12); the rest mirrors the `feedback_events` columns a
+ * standalone `feedback.jsonl` line carries. A body `authorId` is only
+ * a claim by the pushing client: the handler stores the session user
+ * as the verified author and keeps any claim separately, unverified.
+ */
 const FeedbackEventCreateBodySchema = z.strictObject({
+  id: z.uuid().optional(),
   kind: z.enum(['note', 'direct-change', 'redo', 'approve']),
   text: z.string().max(5000).optional().default(''),
   editId: z.uuid().optional(),
   formatId: z.uuid().optional(),
+  station: StationNameSchema.optional(),
+  authorId: z.uuid().optional(),
+  range: z
+    .strictObject({ start: z.number().int().nonnegative(), end: z.number().int().nonnegative() })
+    .refine((range) => range.end > range.start, {
+      error: 'range end must be after range start',
+    })
+    .optional(),
+  topic: NoteTopicSchema.optional(),
+  responseDiff: z.record(z.string(), z.unknown()).optional(),
+  outcome: z.enum(['approved-next', 'changed-again', 'pending']).optional(),
+  createdAt: z.iso.datetime({ offset: true }).optional(),
 });
 
 /** Proposal kinds (section 11 `proposals.kind`), shared by body and result. */

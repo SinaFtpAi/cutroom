@@ -229,6 +229,30 @@ export type { FeedbackStoreOptions } from './feedback/store.js';
 export { RUNSTATE_CORRUPT_CODE, RUNSTATE_IO_CODE, loadRunState, saveRunState } from './runstate.js';
 export type { NodeRunRecord, NodeStatus, RunState } from './runstate.js';
 export type { ProgressEvent, ProgressSink } from './progress.js';
+export {
+  FEEDBACK_FILE_NAME,
+  FORMATS_FILE_NAME,
+  FeedbackRangeSchema,
+  FeedbackSyncEventSchema,
+  ISSUES_FILE_NAME,
+  IssueSyncEventSchema,
+  PulledFormatSchema,
+  SYNC_BATCH_SIZE,
+  SYNC_FILE_CORRUPT_CODE,
+  SYNC_SERVER_REJECTED_CODE,
+  pullSyncFormats,
+  pushSyncEvents,
+} from './sync/index.js';
+export type {
+  FeedbackSyncEvent,
+  IssueSyncEvent,
+  PulledFormat,
+  SyncPullOptions,
+  SyncPullReport,
+  SyncPushOptions,
+  SyncPushReport,
+  SyncTransport,
+} from './sync/index.js';
 export { CompletePresetSchema, explainPreset, resolvePreset } from './preset.js';
 export type { PresetExplanation, PresetExplanationEntry, Resolved } from './preset.js';
 export { OldCutSchema, readOldCut } from './migrate/cut.js';

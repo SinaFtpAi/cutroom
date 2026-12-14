@@ -71,6 +71,8 @@ export interface CliIO {
   doctorProbes?: Partial<DoctorProbes>;
   /** Doctor project-fix runner for tests; real spawns by default. */
   doctorFixRunner?: DoctorFixRunner;
+  /** Fetch implementation for `cutroom sync`; the global one by default. */
+  syncFetch?: typeof fetch;
   /** Cutroom checkout root; defaults to this package's own location. */
   repoRoot?: string;
   /** Aborted when the user interrupts the run. */
@@ -105,6 +107,8 @@ export interface CommandContext {
   runExecutor?: (plan: Plan, options: ExecutePlanOptions) => Promise<RunOutcome>;
   /** Openverse bridge runner override for tests; the real runner by default. */
   soundRunner?: SoundBridgeRunner;
+  /** Fetch implementation for `cutroom sync`; the global one by default. */
+  syncFetch?: typeof fetch;
   /** Machine locks for the executor run; the run command supplies its own. */
   locks?: Locks;
   /** Stderr writer for streamed progress lines; unset outside the binary. */

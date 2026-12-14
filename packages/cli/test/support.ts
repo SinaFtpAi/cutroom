@@ -37,6 +37,8 @@ export interface CaptureOptions {
   doctorProbes?: CliIO['doctorProbes'];
   /** Fake doctor project-fix runner, when a test injects one. */
   doctorFixRunner?: CliIO['doctorFixRunner'];
+  /** Fake fetch for `cutroom sync`, when a test injects one. */
+  syncFetch?: CliIO['syncFetch'];
   /** Repository root override for locating base presets and doctor files. */
   repoRoot?: string;
   /** Fake Openverse bridge runner, when a test injects canned sound results. */
@@ -78,6 +80,7 @@ export function captureCli(options: CaptureOptions = {}): CliCapture {
     isTTY: options.isTTY ?? true,
     ...(options.doctorProbes !== undefined ? { doctorProbes: options.doctorProbes } : {}),
     ...(options.doctorFixRunner !== undefined ? { doctorFixRunner: options.doctorFixRunner } : {}),
+    ...(options.syncFetch !== undefined ? { syncFetch: options.syncFetch } : {}),
     ...(options.repoRoot !== undefined ? { repoRoot: options.repoRoot } : {}),
     ...(options.soundRunner !== undefined ? { soundRunner: options.soundRunner } : {}),
   };

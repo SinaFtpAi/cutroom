@@ -889,6 +889,16 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Invalid Last-Event-ID',
     hint: 'Send the numeric id of the last event received in the Last-Event-ID header, or omit the header to start live.',
   },
+  'CR-E9513': {
+    severity: 'error',
+    title: 'Sync server did not accept the data',
+    hint: 'Check the server address and CUTROOM_TOKEN, then run the sync again; unacknowledged events stay unsent.',
+  },
+  'CR-E9514': {
+    severity: 'error',
+    title: 'Sync file is unreadable or corrupt',
+    hint: 'Fix the line named in the message in the sync file, or remove that line, then run the sync again.',
+  },
   'CR-E9601': {
     severity: 'error',
     title: 'Job failed after 3 attempts',

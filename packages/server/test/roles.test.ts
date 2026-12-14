@@ -396,6 +396,12 @@ describe('role matrix: every route times every caller kind', () => {
             expect(response.statusCode, label).toBe(404);
             const body = JSON.parse(response.body) as { findings: { code: string }[] };
             expect(body.findings[0]?.code, label).toBe('CR-E9610');
+          } else if (route.id === 'issues.events.create' || route.id === 'feedback-events.create') {
+            // The two sync event handlers are wired (P9.12): an allowed
+            // caller gets the stored event id back, never the stub.
+            expect(response.statusCode, label).toBe(200);
+            const body = JSON.parse(response.body) as { result: { id: string } };
+            expect(body.result.id, label).toMatch(/^[0-9a-f-]{36}$/);
           } else {
             // Every other handler belongs to a later P9 task and answers
             // the not-implemented finding once the role gate passes.

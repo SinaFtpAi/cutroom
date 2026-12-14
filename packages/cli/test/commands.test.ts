@@ -78,6 +78,8 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
       'user list',
       'user password',
       'worker',
+      'sync push',
+      'sync pull',
     ];
     expect(names).toEqual(expected);
   });
