@@ -798,6 +798,7 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
     });
     const controller = new AbortController();
     const { deps } = fakeDeps({
+      acquireHeavyLock: () => Promise.resolve({ release: () => Promise.resolve() }),
       probeDurationSeconds: async () => {
         await probeGate;
         return 391.29;
