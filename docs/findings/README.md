@@ -121,6 +121,8 @@ prefixes:
 - [`CR-E9123`](CR-E9123.md): Free disk space is below the doctor minimum (error)
 - [`CR-E9125`](CR-E9125.md): A lock directory cannot be created or written (error)
 - [`CR-E9301`](CR-E9301.md): Agent changed a file outside its station (error)
+- [`CR-E9601`](CR-E9601.md): Job failed after 3 attempts (error)
+- [`CR-E9602`](CR-E9602.md): Scheduler configuration is invalid (error)
 - [`CR-I2110`](CR-I2110.md): Tool ran on the CPU (info)
 - [`CR-I3001`](CR-I3001.md): Apple Log colour detection is unknown (info)
 - [`CR-I4301`](CR-I4301.md): Stale lock taken over (info)

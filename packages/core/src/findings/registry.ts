@@ -694,6 +694,16 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   //   CR-E96xx scheduler, workers, uploads, media store, intake and stations. Route handlers that
   //   are not built yet raise CR-E0001 (NOT_IMPLEMENTED_CODE), not CR-E9001, which is the doctor's
   //   missing-tool code.
+  'CR-E9601': {
+    severity: 'error',
+    title: 'Job failed after 3 attempts',
+    hint: 'Open the issue event named in the finding, fix the cause, then requeue the job from the Queue page if it is still needed.',
+  },
+  'CR-E9602': {
+    severity: 'error',
+    title: 'Scheduler configuration is invalid',
+    hint: 'Fix the named scheduler setting (pool slots, pressure thresholds or bench estimate), then restart cutroom serve.',
+  },
   // <<< P9 end.
 
   // >>> P10 begin: the factory web app.
