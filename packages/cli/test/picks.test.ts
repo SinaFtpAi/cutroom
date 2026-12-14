@@ -715,7 +715,9 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
     const { reelDir, editDir } = writeReel(validChoices());
     writeRealProxy(reelDir);
     const controller = new AbortController();
-    const { deps } = fakeDeps();
+    const { deps } = fakeDeps({
+      acquireHeavyLock: () => Promise.resolve({ release: () => Promise.resolve() }),
+    });
     const serving = servePicksCommand(
       { path: reelDir },
       { ...contextFor(reelDir), signal: controller.signal },
@@ -747,6 +749,7 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
     writeRealProxy(reelDir);
     let writes = 0;
     const { deps } = fakeDeps({
+      acquireHeavyLock: () => Promise.resolve({ release: () => Promise.resolve() }),
       writeServerState: async (stateReelDir, state) => {
         writes += 1;
         if (writes > 1) {
