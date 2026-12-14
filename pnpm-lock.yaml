@@ -432,10 +432,15 @@ importers:
       '@cutroom/media':
         specifier: workspace:*
         version: link:../media
-    devDependencies:
+      '@cutroom/schema':
+        specifier: workspace:*
+        version: link:../schema
       hyperframes:
         specifier: 0.10.42
         version: 0.10.42(@types/node@22.20.7)(supports-color@7.2.0)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/schema:
     dependencies:

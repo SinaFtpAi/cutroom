@@ -7,6 +7,45 @@ export const packageName = '@cutroom/render' as const;
 
 export * from './chunks/index.js';
 export {
+  BoundedSpool,
+  SPOOL_MAX_BYTES,
+  cleanupDirectories,
+  measureDirectoryBytes,
+  renderCacheDirs,
+} from './cleanup.js';
+export type { CleanupDirectoryResult, CleanupReport, SpoolEntry } from './cleanup.js';
+export { holdRunsForKeyframes, keyframeForFrame, planFrontKeyframes } from './keyframes.js';
+export type { CaptionChangeRange, FrontHoldRun, FrontKeyframePlanOptions } from './keyframes.js';
+export {
+  HfDiagnosticLineSchema,
+  HfResultLineSchema,
+  buildFrontEncodeArgs,
+  buildFrontSnapshotArgs,
+  buildLayerCheckArgs,
+  buildLayerRenderArgs,
+  createSystemHyperframesRunner,
+  hyperframesBinPath,
+  hyperframesChildEnv,
+  parseHfLines,
+  planFrameRanges,
+  renderLayer,
+  resolveLayerWorkers,
+} from './layer.js';
+export type {
+  BuildFrontEncodeArgsOptions,
+  BuildFrontSnapshotArgsOptions,
+  BuildLayerRenderArgsOptions,
+  FrameRangePlan,
+  HfDiagnosticLine,
+  HfLines,
+  HfResultLine,
+  HyperframesRunOutcome,
+  HyperframesRunner,
+  LayerRenderFormat,
+  LayerRenderRequest,
+  LayerRenderResult,
+} from './layer.js';
+export {
   DRAFT_DEFAULT_ENCODE_PRESET,
   DRAFT_DEFAULT_HEIGHT_PX,
   FINAL_DEFAULT_ENCODE_PRESET,
