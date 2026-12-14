@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { StationEvent } from '../src/index.js';
 import {
   AuthService,
   BoundedEventLog,
@@ -9,7 +8,7 @@ import {
   StaticProjectMemberships,
   createServerApp,
 } from '../src/index.js';
-import type { ServerApp } from '../src/index.js';
+import type { ServerApp, StationEvent } from '../src/index.js';
 
 /** Password every seeded account shares in these tests. */
 const SEED_PASSWORD = 'correct horse battery';
@@ -113,7 +112,7 @@ async function openStream(
           if (chunk.done) {
             break;
           }
-          client.buffer += decoder.decode(chunk.value, { stream: true });
+          client.buffer += decoder.decode(chunk.value as Uint8Array, { stream: true });
         }
       } catch {
         // The test aborts the stream on purpose; nothing more can land.
@@ -291,7 +290,11 @@ describe('GET /api/events', () => {
       edit: EDIT_ID,
       event: stationEventFixture(),
     });
-    const resumed = await openStream(serverB.baseUrl, await login(serverB.baseUrl, 'alice'), cursor);
+    const resumed = await openStream(
+      serverB.baseUrl,
+      await login(serverB.baseUrl, 'alice'),
+      cursor,
+    );
     await waitForText(resumed, 'event: station.changed');
     const ids = [...resumed.buffer.matchAll(/^id: (\d+)$/gm)].map((match) => Number(match[1]));
     expect(ids.length).toBeGreaterThan(0);

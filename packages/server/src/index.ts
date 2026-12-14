@@ -43,6 +43,48 @@ export type {
   SessionRecord,
   UserRecord,
 } from './auth/index.js';
+export {
+  BoundedEventLog,
+  EVENT_LOG_MAX_ENTRIES,
+  EVENT_POLL_INTERVAL_MS,
+  EventHub,
+  INVALID_EVENT_ID_CODE,
+  NOTIFY_CHANNEL,
+  PROGRESS_COALESCE_WINDOW_MS,
+  SSE_HEARTBEAT_MS,
+  StaticProjectMemberships,
+  attachEventStream,
+  eventReachesViewer,
+  formatEventFrame,
+  formatResyncFrame,
+  parseLastEventId,
+} from './events/index.js';
+export type {
+  AppNotification,
+  EventHubOptions,
+  EventLogRead,
+  EventViewer,
+  JobStreamEvent,
+  ListenClient,
+  NotificationStreamEvent,
+  PresenceStreamEvent,
+  ProgressStreamEvent,
+  ProjectMembershipProvider,
+  SseRawResponse,
+  StoredStreamEvent,
+  StreamEvent,
+  StreamEventInput,
+  StreamListener,
+  SubscribeOptions,
+  Subscription,
+} from './events/index.js';
+export { InMemoryNotificationStore, NotificationService } from './notifications/index.js';
+export type {
+  NewNotification,
+  NotificationServiceOptions,
+  NotificationStore,
+  NotifyInput,
+} from './notifications/index.js';
 export { accountMeetsMinimum, roleAtLeast } from './roles/index.js';
 export type { RouteMinimumRole } from './roles/index.js';
 export { ROUTES, buildOpenApiDocument } from './routes/index.js';

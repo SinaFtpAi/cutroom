@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { StationEvent } from '../src/index.js';
 import {
   BoundedEventLog,
   EVENT_LOG_MAX_ENTRIES,
@@ -12,11 +11,7 @@ import {
   formatResyncFrame,
   parseLastEventId,
 } from '../src/index.js';
-import type {
-  ListenClient,
-  StoredStreamEvent,
-  StreamEvent,
-} from '../src/index.js';
+import type { ListenClient, StationEvent, StoredStreamEvent, StreamEvent } from '../src/index.js';
 
 /** Project ids the fixtures route events to. */
 const PROJECT_A = 'project-a';
@@ -81,7 +76,12 @@ async function collect(
  * @param label - What the test was waiting for.
  */
 async function waitFor(predicate: () => boolean, label: string): Promise<void> {
-  await vi.waitFor(() => expect(predicate(), label).toBe(true), { timeout: 2000, interval: 10 });
+  await vi.waitFor(
+    () => {
+      expect(predicate(), label).toBe(true);
+    },
+    { timeout: 2000, interval: 10 },
+  );
 }
 
 describe('BoundedEventLog', () => {
@@ -346,7 +346,11 @@ describe('EventHub progress coalescing and job events', () => {
       edit: EDIT_ID,
       state: 'done',
     });
-    expect(alice.events.map((stored) => stored.event.type)).toEqual(['progress', 'progress', 'job']);
+    expect(alice.events.map((stored) => stored.event.type)).toEqual([
+      'progress',
+      'progress',
+      'job',
+    ]);
     const held = alice.events[1]?.event;
     if (held?.type === 'progress') {
       expect(held.done).toBe(2);
@@ -427,7 +431,8 @@ describe('cross-process fanout', () => {
       return {
         query: (sql: string, params?: readonly unknown[]): Promise<unknown> => {
           if (sql.includes('pg_notify')) {
-            const payload = String(params?.[1] ?? '');
+            const rawPayload: unknown = params?.[1];
+            const payload = typeof rawPayload === 'string' ? rawPayload : '';
             for (const listener of listeners) {
               listener(payload);
             }
@@ -534,7 +539,7 @@ describe('SSE framing', () => {
       } catch (error) {
         code =
           typeof error === 'object' && error !== null && 'finding' in error
-            ? String((error as { finding: { code: string } }).finding.code)
+            ? (error as { finding: { code: string } }).finding.code
             : 'no-finding';
       }
       expect(code, bad).toBe('CR-E9512');
