@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentAdapter, AgentLadders, AgentUsageStore, UsageWindow } from '../src/index.js';
 import {
   createFakeAdapter,
+  isUsageWindowExhausted,
   latestUsageWindows,
   sampleUsage,
   summarizeUsageByAccount,
@@ -114,6 +115,24 @@ describe('agent usage (P12.04)', () => {
       }
       expect(code).toBe('CR-E1104');
     }
+  });
+
+  it('treats a zero limit as no meter everywhere: 0%, not exhausted, rejected at the store', () => {
+    const zeroLimit = usageWindow({ used: 0, limit: 0 });
+
+    // The three sites must agree: a window that meters nothing never blocks.
+    expect(isUsageWindowExhausted(zeroLimit, NOW)).toBe(false);
+    const summary = summarizeUsageByAccount([zeroLimit], NOW)[0];
+    expect(summary?.exhausted).toBe(false);
+    expect(summary?.highestPercentUsed).toBe(0);
+
+    let code = '';
+    try {
+      validateUsageWindow(zeroLimit);
+    } catch (error) {
+      code = error instanceof CutroomError ? error.finding.code : 'other';
+    }
+    expect(code).toBe('CR-E1104');
   });
 
   it('keeps only the newest sample per account, provider and window', () => {

@@ -102,8 +102,8 @@ export function validateUsageWindow(window: UsageWindow): void {
   if (!Number.isFinite(window.used) || window.used < 0) {
     throw invalid('Usage window used must be a non-negative number.');
   }
-  if (!Number.isFinite(window.limit) || window.limit < 0) {
-    throw invalid('Usage window limit must be a non-negative number.');
+  if (!Number.isFinite(window.limit) || window.limit <= 0) {
+    throw invalid('Usage window limit must be a positive number.');
   }
   for (const [name, time] of [
     ['resetsAt', window.resetsAt],
@@ -126,11 +126,14 @@ function usageKeyOf(window: UsageWindow): string {
 }
 
 /**
- * Whether one sampled window is exhausted at `now`: usage reached the
- * limit and the reset is still ahead. A sample whose reset has passed
- * proves nothing about the new window, so it never blocks a step; the
- * next sample replaces it. This is the one exhaustion rule the ladder
- * and the dashboard summary both judge by.
+ * Whether one sampled window is exhausted at `now`: usage reached a
+ * positive limit and the reset is still ahead. A sample whose reset has
+ * passed proves nothing about the new window, so it never blocks a step;
+ * the next sample replaces it. A zero limit meters nothing and would
+ * otherwise read as exhausted at zero use while the summary reports 0%,
+ * so it never blocks a step; validation rejects it at the store boundary.
+ * This is the one exhaustion rule the ladder and the dashboard summary
+ * both judge by.
  *
  * @param window - The sampled window.
  * @param now - The instant being judged.
@@ -138,7 +141,12 @@ function usageKeyOf(window: UsageWindow): string {
  */
 export function isUsageWindowExhausted(window: UsageWindow, now: Date): boolean {
   const resetsAt = Date.parse(window.resetsAt);
-  return window.used >= window.limit && Number.isFinite(resetsAt) && resetsAt > now.getTime();
+  return (
+    window.limit > 0 &&
+    window.used >= window.limit &&
+    Number.isFinite(resetsAt) &&
+    resetsAt > now.getTime()
+  );
 }
 
 /**

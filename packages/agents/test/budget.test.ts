@@ -1,4 +1,4 @@
-import { CutroomError } from '@cutroom/core';
+import { CutroomError, type Finding } from '@cutroom/core';
 import { describe, expect, it } from 'vitest';
 
 import type { AgentBudgets } from '../src/index.js';
@@ -13,21 +13,32 @@ import {
 const BUDGETS: AgentBudgets = { perEditRuns: 3, perDayRuns: 5 };
 
 /**
- * Runs `action` and returns its finding code, for parse rejection cases.
+ * Runs `action` and returns the finding it threw, so a parse case can pin
+ * the exact code, hint and suggestions.
+ *
+ * @param action - The call expected to throw a CutroomError.
+ * @returns The thrown finding.
+ */
+function findingOf(action: () => unknown): Finding {
+  try {
+    action();
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      return error.finding;
+    }
+    throw error;
+  }
+  throw new Error('Expected the call to throw a CutroomError.');
+}
+
+/**
+ * Runs `action` and returns its finding code, for code-only cases.
  *
  * @param action - The call expected to throw a CutroomError.
  * @returns The thrown finding code.
  */
 function findingCodeOf(action: () => unknown): string {
-  try {
-    action();
-  } catch (error) {
-    if (error instanceof CutroomError) {
-      return error.finding.code;
-    }
-    throw error;
-  }
-  throw new Error('Expected the call to throw a CutroomError.');
+  return findingOf(action).code;
 }
 
 /**
@@ -59,6 +70,39 @@ describe('agent run budgets (P12.04)', () => {
         parseAgentBudgets({ per_edit_runs: 40, per_day_runs: 400, per_week_runs: 9 }),
       ),
     ).toBe('CR-E1101');
+  });
+
+  it('hints the exact budget key to add, fix or rename with a did-you-mean', () => {
+    const missing = findingOf(() => parseAgentBudgets({ per_edit_runs: 40 }));
+    expect(missing.hint).toBe(
+      'Add agents.budgets.per_day_runs with a positive whole number of runs, for example 40.',
+    );
+
+    const wrongType = findingOf(() =>
+      parseAgentBudgets({ per_edit_runs: '40', per_day_runs: 400 }),
+    );
+    expect(wrongType.hint).toBe(
+      'Set agents.budgets.per_edit_runs to a whole number of runs, for example 40.',
+    );
+
+    const zero = findingOf(() => parseAgentBudgets({ per_edit_runs: 0, per_day_runs: 400 }));
+    expect(zero.hint).toBe(
+      'Set agents.budgets.per_edit_runs to a positive whole number of runs, for example 40.',
+    );
+
+    const misspeltKey = findingOf(() => parseAgentBudgets({ per_edit_runs: 40, per_day_run: 400 }));
+    expect(misspeltKey.hint).toBe(
+      "Rename 'per_day_run' to 'per_day_runs' at agents.budgets.per_day_run.",
+    );
+    expect(misspeltKey.data).toMatchObject({ suggestions: ['per_day_runs'] });
+
+    // No close match still names every allowed key, never a vague hint.
+    const unrelatedKey = findingOf(() =>
+      parseAgentBudgets({ per_edit_runs: 40, per_day_runs: 400, weekly: 9 }),
+    );
+    expect(unrelatedKey.hint).toBe(
+      "Rename 'weekly' at agents.budgets.weekly to one of: per_edit_runs, per_day_runs.",
+    );
   });
 
   it('allows a run below both limits', () => {

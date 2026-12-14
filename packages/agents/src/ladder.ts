@@ -15,6 +15,7 @@ import {
   configRecord,
   parseAgentBudgets,
   rejectUnknownConfigKeys,
+  unknownNameHint,
 } from './budget.js';
 import { isUsageWindowExhausted, latestUsageWindows } from './usage.js';
 
@@ -24,12 +25,13 @@ import { isUsageWindowExhausted, latestUsageWindows } from './usage.js';
  * step first. The runner moves down the ladder when a step's account is
  * exhausted and pauses the role's agent jobs when every step is.
  *
- * Which usage window belongs to a step: adapters stamp `provider` with
- * their own name (P12.02), and an opencode model id carries its provider
- * as the part before the first `/`, so either form names the step's
- * provider. An omitted account means the adapter's single signed-in
- * account, so windows of any stamped account name count for that step;
- * a named account only counts its own windows.
+ * Which usage window belongs to a step: every adapter stamps `provider`
+ * with its own name (P12.02), and opencode reports no windows at all, so
+ * only a window whose provider equals the step's adapter can meter it. A
+ * model id such as `openai/gpt-opencode` is not a provider stamp. An
+ * omitted account means the adapter's signed-in default, which adapters
+ * stamp `default` (codex, claude) or `main` (agy), so only those stamps
+ * count for that step; a named account only counts its own windows.
  */
 
 /**
@@ -58,10 +60,13 @@ export function parseAgentLadders(value: unknown): AgentLadders {
   const ladders: Partial<Record<AgentRole, LadderStep[]>> = {};
   for (const [role, ladderValue] of Object.entries(record)) {
     if (!(AGENT_ROLES as readonly string[]).includes(role)) {
+      const { hint, suggestions } = unknownNameHint(role, AGENT_ROLES, `agents.ladders.${role}`);
       throw agentConfigError(
         'CR-E1101',
         `agents.ladders.${role}`,
         `Unknown agent role ${role} at agents.ladders.`,
+        hint,
+        { suggestions },
       );
     }
     ladders[role as AgentRole] = parseLadder(ladderValue, `agents.ladders.${role}`);
@@ -97,7 +102,12 @@ export function parseFactoryAgents(value: unknown): FactoryAgentsConfig {
  */
 function parseLadder(value: unknown, keyPath: string): LadderStep[] {
   if (!Array.isArray(value)) {
-    throw agentConfigError('CR-E1102', keyPath, `Expected a list of ladder steps at ${keyPath}.`);
+    throw agentConfigError(
+      'CR-E1102',
+      keyPath,
+      `Expected a list of ladder steps at ${keyPath}.`,
+      `Set ${keyPath} to a list of {adapter, model, account} steps.`,
+    );
   }
   return value.map((stepValue, index) =>
     parseLadderStep(stepValue, `${keyPath}[${String(index)}]`),
@@ -118,10 +128,17 @@ function parseLadderStep(value: unknown, keyPath: string): LadderStep {
   rejectUnknownConfigKeys(record, ['adapter', 'model', 'account'], keyPath);
   const adapter = requiredConfigString(record, 'adapter', keyPath);
   if (!(AGENT_ADAPTER_NAMES as readonly string[]).includes(adapter)) {
+    const { hint, suggestions } = unknownNameHint(
+      adapter,
+      AGENT_ADAPTER_NAMES,
+      `${keyPath}.adapter`,
+    );
     throw agentConfigError(
       'CR-E1104',
       `${keyPath}.adapter`,
       `Unknown agent adapter ${adapter} at ${keyPath}.adapter.`,
+      hint,
+      { suggestions },
     );
   }
   const model = requiredConfigString(record, 'model', keyPath);
@@ -134,6 +151,7 @@ function parseLadderStep(value: unknown, keyPath: string): LadderStep {
       'CR-E1102',
       `${keyPath}.account`,
       `Expected an account name at ${keyPath}.account.`,
+      `Set ${keyPath}.account to an account name, or remove it to use the signed-in default account.`,
     );
   }
   return { adapter: adapter as AgentAdapterName, model, account: accountValue.trim() };
@@ -158,6 +176,7 @@ function requiredConfigString(
       'CR-E1103',
       `${keyPath}.${key}`,
       `Missing required ${key} at ${keyPath}.${key}.`,
+      `Add ${keyPath}.${key} to the ladder step.`,
     );
   }
   if (typeof value !== 'string') {
@@ -165,13 +184,27 @@ function requiredConfigString(
       'CR-E1102',
       `${keyPath}.${key}`,
       `Expected a string at ${keyPath}.${key}.`,
+      `Set ${keyPath}.${key} to a string.`,
     );
   }
   if (value.trim() === '') {
-    throw agentConfigError('CR-E1104', `${keyPath}.${key}`, `Empty ${key} at ${keyPath}.${key}.`);
+    throw agentConfigError(
+      'CR-E1104',
+      `${keyPath}.${key}`,
+      `Empty ${key} at ${keyPath}.${key}.`,
+      `Set ${keyPath}.${key} to a non-empty string.`,
+    );
   }
   return value.trim();
 }
+
+/**
+ * Account stamps adapters emit for their signed-in default (account `''`):
+ * codex and claude stamp `default`, agy stamps `main` (P12.02). A step
+ * that names no account matches only these stamps, so a named account
+ * sampled for another step or role cannot exhaust the default account.
+ */
+const DEFAULT_ACCOUNT_STAMPS: readonly string[] = ['default', 'main'];
 
 /**
  * Whether one usage window belongs to a ladder step (see the module note
@@ -182,14 +215,12 @@ function requiredConfigString(
  * @returns True when the window meters the step's provider and account.
  */
 function windowBelongsToStep(step: LadderStep, window: UsageWindow): boolean {
-  const modelProvider = step.model.includes('/')
-    ? step.model.slice(0, step.model.indexOf('/'))
-    : undefined;
-  const providerMatches = window.provider === step.adapter || window.provider === modelProvider;
-  if (!providerMatches) {
+  if (window.provider !== step.adapter) {
     return false;
   }
-  return step.account === undefined || window.account === step.account;
+  return step.account === undefined
+    ? DEFAULT_ACCOUNT_STAMPS.includes(window.account)
+    : window.account === step.account;
 }
 
 /**

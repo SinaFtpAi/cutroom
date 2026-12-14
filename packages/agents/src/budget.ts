@@ -1,4 +1,5 @@
 import { CutroomError, finding } from '@cutroom/core';
+import { suggest } from '@cutroom/schema';
 
 import type { AgentBudgets, AgentPauseReason, IssueEventInput } from './adapter.js';
 
@@ -19,21 +20,60 @@ import type { AgentBudgets, AgentPauseReason, IssueEventInput } from './adapter.
  * package throws. Codes stay in the registered CR-E110x config family:
  * CR-E1101 unknown key, CR-E1102 wrong type, CR-E1103 missing value and
  * CR-E1104 invalid value, each located by its `factory.yaml` key path so
- * the operator fixes the exact line section 17 describes.
+ * the operator fixes the exact line section 17 describes. Callers pass a
+ * hint naming the exact key to add, remove or rename, because a generic
+ * hint makes the operator search the whole section.
  *
  * @param code - Registered config finding code.
  * @param keyPath - Key path into `factory.yaml`, for example `agents.budgets`.
  * @param message - One sentence naming what is wrong at that path.
+ * @param hint - One sentence naming the exact edit that fixes it.
+ * @param data - Optional machine-readable details, such as suggestions.
  * @returns The error to throw.
  */
-export function agentConfigError(code: string, keyPath: string, message: string): CutroomError {
+export function agentConfigError(
+  code: string,
+  keyPath: string,
+  message: string,
+  hint: string,
+  data?: Record<string, unknown>,
+): CutroomError {
   return new CutroomError(
     finding(code, {
       message,
-      hint: 'Fix the agents section of factory.yaml at the reported key path.',
+      hint,
       location: { file: 'factory.yaml', keyPath },
+      ...(data === undefined ? {} : { data }),
     }),
   );
+}
+
+/**
+ * Builds the "did you mean" hint for an unknown agents config name, with
+ * the same edit-distance rule preset errors use: a near miss gets the
+ * nearest allowed name, and a name with no close match gets the full
+ * allowed list. The hint names the exact key path so the operator fixes
+ * one line.
+ *
+ * @param name - The unknown key, role or adapter name as written.
+ * @param allowed - Every name that block or field accepts.
+ * @param keyPath - Key path of the unknown name, for the hint.
+ * @returns The hint sentence and the suggestions for finding data.
+ */
+export function unknownNameHint(
+  name: string,
+  allowed: readonly string[],
+  keyPath: string,
+): { hint: string; suggestions: string[] } {
+  const suggestions = suggest(name, allowed);
+  const [nearest] = suggestions;
+  return {
+    hint:
+      nearest === undefined
+        ? `Rename '${name}' at ${keyPath} to one of: ${allowed.join(', ')}.`
+        : `Rename '${name}' to '${nearest}' at ${keyPath}.`,
+    suggestions,
+  };
 }
 
 /**
@@ -59,6 +99,7 @@ export function configRecord(
       'CR-E1103',
       `${keyPath}.${key}`,
       `Missing required ${expected} at ${keyPath}.${key}.`,
+      `Add ${keyPath}.${key} to factory.yaml.`,
     );
   }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -66,6 +107,7 @@ export function configRecord(
       'CR-E1102',
       `${keyPath}.${key}`,
       `Expected ${expected} at ${keyPath}.${key}.`,
+      `Set ${keyPath}.${key} to an object.`,
     );
   }
   return value as Record<string, unknown>;
@@ -82,7 +124,12 @@ export function configRecord(
  */
 export function asConfigRecord(value: unknown, keyPath: string): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw agentConfigError('CR-E1102', keyPath, `Expected an object at ${keyPath}.`);
+    throw agentConfigError(
+      'CR-E1102',
+      keyPath,
+      `Expected an object at ${keyPath}.`,
+      `Set ${keyPath} to an object.`,
+    );
   }
   return value as Record<string, unknown>;
 }
@@ -103,7 +150,14 @@ export function rejectUnknownConfigKeys(
 ): void {
   for (const key of Object.keys(record)) {
     if (!allowedKeys.includes(key)) {
-      throw agentConfigError('CR-E1101', `${keyPath}.${key}`, `Unknown key ${key} at ${keyPath}.`);
+      const { hint, suggestions } = unknownNameHint(key, allowedKeys, `${keyPath}.${key}`);
+      throw agentConfigError(
+        'CR-E1101',
+        `${keyPath}.${key}`,
+        `Unknown key ${key} at ${keyPath}.`,
+        hint,
+        { suggestions },
+      );
     }
   }
 }
@@ -140,16 +194,27 @@ function budgetLimit(record: Record<string, unknown>, key: string): number {
   const keyPath = `agents.budgets.${key}`;
   const limit: unknown = record[key];
   if (limit === undefined) {
-    throw agentConfigError('CR-E1103', keyPath, `Missing required budget limit at ${keyPath}.`);
+    throw agentConfigError(
+      'CR-E1103',
+      keyPath,
+      `Missing required budget limit at ${keyPath}.`,
+      `Add ${keyPath} with a positive whole number of runs, for example 40.`,
+    );
   }
   if (typeof limit !== 'number') {
-    throw agentConfigError('CR-E1102', keyPath, `Expected a number of runs at ${keyPath}.`);
+    throw agentConfigError(
+      'CR-E1102',
+      keyPath,
+      `Expected a number of runs at ${keyPath}.`,
+      `Set ${keyPath} to a whole number of runs, for example 40.`,
+    );
   }
   if (!Number.isInteger(limit) || limit <= 0) {
     throw agentConfigError(
       'CR-E1104',
       keyPath,
       `Budget limit at ${keyPath} must be a positive whole number of runs.`,
+      `Set ${keyPath} to a positive whole number of runs, for example 40.`,
     );
   }
   return limit;
@@ -207,6 +272,7 @@ export function checkAgentBudgets(budgets: AgentBudgets, counts: AgentRunCounts)
         'CR-E1104',
         'agents.budgets',
         `Agent run count ${name} must be a non-negative number.`,
+        `Fix the ${name} count read from agent_runs; it must be zero or more.`,
       );
     }
   }
