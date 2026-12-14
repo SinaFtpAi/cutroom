@@ -42,28 +42,6 @@ export {
 } from './captions.js';
 export type { CaptionsParams, CaptionsSegmentParams } from './captions.js';
 export {
-  ASSET_KINDS,
-  AssetSourceParamsSchema,
-  CREDITS_MEMORY_MB,
-  CreditsParamsSchema,
-  DEFAULT_ALLOWED_LICENCES,
-  UsedAssetParamsSchema,
-  buildCreditsText,
-  checkAssetSources,
-  createCreditsNode,
-  creditsNode,
-  isLicenceAllowed,
-  normalizeLicence,
-  runOpenverseBridge,
-} from './credits.js';
-export type {
-  AssetKind,
-  AssetSourceParams,
-  CreditsParams,
-  OpenverseBridgeRunner,
-  UsedAssetParams,
-} from './credits.js';
-export {
   ENCODE_FINAL_MEMORY_MB,
   EncodeFinalParamsSchema,
   assFontFamilies,
@@ -359,6 +337,47 @@ export type { GradeBridgeRunner, GradeParams, SkinRegion } from './grade.js';
 // >>> P6 begin: finishing.
 //   Node kinds: composite, music follow-ups, sfx, mix, loudness, encode, stills, contact-sheet,
 //   cover, review-pack.
+export {
+  ASSET_KINDS,
+  AssetSourceParamsSchema,
+  CREDITS_MEMORY_MB,
+  CreditsParamsSchema,
+  DEFAULT_ALLOWED_LICENCES,
+  UsedAssetParamsSchema,
+  buildCreditsText,
+  checkAssetSources,
+  createCreditsNode,
+  creditsNode,
+  isLicenceAllowed,
+  normalizeLicence,
+  runOpenverseBridge,
+} from './credits.js';
+export type {
+  AssetKind,
+  AssetSourceParams,
+  CreditsParams,
+  OpenverseBridgeRunner,
+  UsedAssetParams,
+} from './credits.js';
+export {
+  FINISH_BLUR_FEATHER_MAX_PX,
+  FINISH_BLUR_SIGMA_MAX_PX,
+  FINISH_DEFAULT_GRAIN_SEED,
+  FINISH_HALATION_RADIUS_MAX_PX,
+  FINISH_MEMORY_MB,
+  FinishParamsSchema,
+  FinishRegionSchema,
+  assertFinishOutput,
+  buildFinishArgs,
+  createFinishNode,
+  finishNode,
+} from './finish.js';
+export type {
+  AssertFinishOutputOptions,
+  BuildFinishArgsOptions,
+  FinishParams,
+  FinishRegion,
+} from './finish.js';
 // <<< P6 end.
 
 // >>> P7 begin: agent surfaces.
