@@ -96,6 +96,19 @@ describe('ReframeParamsSchema', () => {
         presets: [{ id: 'x', width: 100, height: 100, buttonColumnShare: 0.95 }],
       }),
     ).toThrow();
+    // 0.85 is above the 0.8 cap: there the button column's left edge
+    // (0.15 of the crop) sits left of the 0.2 safe-left edge, so the
+    // deadband inverts and the window would alternate between edges.
+    expect(() =>
+      ReframeParamsSchema.parse({
+        presets: [{ id: 'x', width: 100, height: 100, buttonColumnShare: 0.85 }],
+      }),
+    ).toThrow();
+    expect(
+      ReframeParamsSchema.parse({
+        presets: [{ id: 'x', width: 100, height: 100, buttonColumnShare: 0.8 }],
+      }).presets,
+    ).toHaveLength(1);
   });
 });
 
@@ -187,6 +200,38 @@ describe('planReframeWindows keeps the face inside and clear of the buttons', ()
     }
     expect(plan.findings).toEqual([]);
   });
+
+  it('does not oscillate for a static face at the largest share the planner accepts', () => {
+    // A 1000 px square crop in a 2000x1000 source leaves 1000 px of
+    // horizontal slack, where an inverted deadband would alternate
+    // the window between its edges every frame. Share 0.7979 leaves a
+    // 2.1 px deadband (safe right 202.1 px, safe left 200 px), just
+    // above the 2 px even-snap quantum; the schema cap of 0.8 would
+    // leave 0 px and the planner refuses it (see the validation
+    // suite below).
+    const wideSquare: ReframePreset = {
+      id: 'square',
+      width: 1000,
+      height: 1000,
+      buttonColumnShare: 0.7979,
+    };
+    const plan = planReframeWindows({
+      sourceWidth: 2000,
+      sourceHeight: 1000,
+      totalFrames: 9,
+      headTrack: { version: 1, frames: [trackPoint(0, 0.5, 0.5)] },
+      presets: [wideSquare],
+      smoothingRadiusFrames: 0,
+    });
+    const windows = plan.document.presets[0]?.frames ?? [];
+    expect(windows).toHaveLength(9);
+    expect(new Set(windows.map((window) => window.x)).size).toBe(1);
+    expect(new Set(windows.map((window) => window.y)).size).toBe(1);
+    // The face (1000 px) rests at offset 202 px inside the window:
+    // origin 798 is the even snap of 1000 - 202.1, inside the deadband.
+    expect(windows[0]).toMatchObject({ x: 798, y: 0, width: 1000, height: 1000 });
+    expect(plan.findings).toEqual([]);
+  });
 });
 
 describe('planReframeWindows impossible frames', () => {
@@ -205,6 +250,37 @@ describe('planReframeWindows impossible frames', () => {
     // A best-effort full-width window is still emitted for every frame.
     expect(plan.document.presets[0]?.frames).toHaveLength(3);
     expect(plan.document.presets[0]?.frames[0]?.x).toBe(0);
+  });
+
+  it('reports CR-W3601 outside-safe-area when the face stays at the top source edge', () => {
+    // y_share 0.01 of 1920 px is 19.2 px, above the 0.1 safe-top share
+    // of the 1350 px tall crop (135 px): no clamped window can lift
+    // the point into the safe band, so every frame is impossible for
+    // the outside-safe-area reason, not the button column.
+    const plan = planVertical({
+      frames: [trackPoint(0, 0.5, 0.01)],
+      totalFrames: 3,
+      presets: [FEED45],
+    });
+    expect(plan.findings).toHaveLength(1);
+    const crW3601 = plan.findings[0];
+    expect(crW3601?.code).toBe('CR-W3601');
+    expect(crW3601?.severity).toBe('warning');
+    expect(crW3601?.data).toMatchObject({
+      presetId: 'feed45',
+      reason: 'outside-safe-area',
+      frameCount: 3,
+    });
+    expect(crW3601?.data?.frames).toEqual([0, 1, 2]);
+    expect(crW3601?.message).toContain('cannot keep the face inside the safe area of the crop');
+    expect(crW3601?.hint).toContain('Move the speaker toward the centre of the frame');
+    expect(crW3601?.location?.frame).toBe(0);
+    // A best-effort window pinned at the top source edge is still
+    // emitted for every frame.
+    expect(plan.document.presets[0]?.frames).toHaveLength(3);
+    for (const window of plan.document.presets[0]?.frames ?? []) {
+      expect(window).toMatchObject({ x: 0, y: 0, width: 1080, height: 1350 });
+    }
   });
 
   it('reports CR-W3601 head-not-tracked with centred windows when the track is empty', () => {
@@ -294,12 +370,30 @@ describe('planReframeWindows input validation', () => {
     expect(
       thrownCode(() => planVertical({ presets: [{ ...FEED45, buttonColumnShare: 0.95 }] })),
     ).toBe('CR-E3601');
+    // 0.85 inverts the deadband (safe right 0.15 of the crop sits left
+    // of safe left 0.2), so the planner refuses it before any window
+    // can alternate between the two edges.
+    expect(
+      thrownCode(() => planVertical({ presets: [{ ...FEED45, buttonColumnShare: 0.85 }] })),
+    ).toBe('CR-E3601');
     expect(
       thrownCode(() =>
         planVertical({ frames: [trackPoint(0, 0.5, 0.3), trackPoint(0, 0.6, 0.3)] }),
       ),
     ).toBe('CR-E3601');
     expect(thrownCode(() => planVertical({ frames: [trackPoint(0, 1.2, 0.3)] }))).toBe('CR-E3601');
+  });
+
+  it('throws CR-E3601 when the safe deadband is below the 2 px even snap', () => {
+    // On the 1080 px wide feed45 crop, share 0.799 leaves a 1.08 px
+    // deadband (safe right minus safe left) and the schema cap 0.8
+    // leaves 0 px: both are below the even-snap quantum, so no snapped
+    // origin can rest inside the interval on consecutive frames.
+    for (const buttonColumnShare of [0.799, 0.8]) {
+      expect(thrownCode(() => planVertical({ presets: [{ ...FEED45, buttonColumnShare }] }))).toBe(
+        'CR-E3601',
+      );
+    }
   });
 });
 

@@ -77,6 +77,18 @@ export const REFRAME_INVALID_CODE = 'CR-E3601' as const;
 export const REFRAME_DEFAULT_BUTTON_COLUMN_SHARE = 0.15;
 
 /**
+ * Largest button-column share the schema accepts. Above 0.8 the
+ * button column's left edge (`1 - share` of the crop width) sits left
+ * of the 0.2 safe-left edge below, so the interval a face point can
+ * rest in is inverted and the deadband would move the window to one
+ * edge on one frame and the other edge on the next. The planner
+ * refuses tighter cases too: a deadband under the 2 px even-snap
+ * quantum (which the schema cap still allows, including 0.8 itself,
+ * where the deadband is 0 px) cannot hold a snapped origin either.
+ */
+export const REFRAME_MAX_BUTTON_COLUMN_SHARE = 0.8;
+
+/**
  * Safe-area shares of the crop for the face point, left and vertical.
  * The left share keeps the point a fifth of the crop width from the
  * left edge; the right edge is the button column above, not a share
@@ -119,7 +131,7 @@ export const ReframePresetSchema = z.strictObject({
   buttonColumnShare: z
     .number()
     .min(0)
-    .max(0.9)
+    .max(REFRAME_MAX_BUTTON_COLUMN_SHARE)
     .default(REFRAME_DEFAULT_BUTTON_COLUMN_SHARE)
     .describe('Share of the export width taken by the right-hand button column.'),
 });
@@ -533,7 +545,8 @@ function impossibleFindings(
  * @returns The windows document and the CR-W3601 findings.
  * @throws {CutroomError} CR-E3601 for an invalid source size, frame
  *   count, preset list (empty, duplicate ids, bad sizes or button
- *   shares) or head track entry; CR-E3003 from the punch crop when
+ *   shares, including a share whose safe deadband on the crop is
+ *   below 2 px) or head track entry; CR-E3003 from the punch crop when
  *   the source is too small for a 2 px crop at a preset aspect.
  */
 export function planReframeWindows(options: PlanReframeWindowsOptions): ReframePlan {
@@ -568,10 +581,10 @@ export function planReframeWindows(options: PlanReframeWindowsOptions): ReframeP
       typeof preset.buttonColumnShare !== 'number' ||
       !Number.isFinite(preset.buttonColumnShare) ||
       preset.buttonColumnShare < 0 ||
-      preset.buttonColumnShare > 0.9
+      preset.buttonColumnShare > REFRAME_MAX_BUTTON_COLUMN_SHARE
     ) {
       throw reframeInvalid(
-        `Preset ${preset.id} button column share must be between 0 and 0.9; got ${String(preset.buttonColumnShare)}.`,
+        `Preset ${preset.id} button column share must be between 0 and ${String(REFRAME_MAX_BUTTON_COLUMN_SHARE)}; got ${String(preset.buttonColumnShare)}.`,
         {
           field: 'presets.buttonColumnShare',
           value: preset.buttonColumnShare,
@@ -606,6 +619,26 @@ export function planReframeWindows(options: PlanReframeWindowsOptions): ReframeP
     const safeRightPx = (1 - preset.buttonColumnShare) * cropWidth;
     const safeTopPx = REFRAME_SAFE_TOP_SHARE * cropHeight;
     const safeBottomPx = REFRAME_SAFE_BOTTOM_SHARE * cropHeight;
+    // The even snap moves an origin by up to 2 px, so a deadband under
+    // 2 px cannot hold a static face: the snap that clears the right
+    // edge pushes the point past the left edge and the next frame
+    // snaps back, alternating the window every frame. Refuse the
+    // preset instead of emitting an oscillating plan.
+    const safeDeadbandPx = safeRightPx - safeLeftPx;
+    if (safeDeadbandPx < 2) {
+      throw reframeInvalid(
+        `Preset ${preset.id} button column share ${String(preset.buttonColumnShare)} leaves a safe-area deadband of ${String(safeDeadbandPx)} px, below the 2 px even-snap quantum.`,
+        {
+          field: 'presets.buttonColumnShare',
+          value: preset.buttonColumnShare,
+          presetId: preset.id,
+          cropWidth,
+          safeLeftPx,
+          safeRightPx,
+          deadbandPx: safeDeadbandPx,
+        },
+      );
+    }
     const impossibleFrames = new Map<ReframeImpossibleReason, number[]>();
     const recordImpossible = (reason: ReframeImpossibleReason, frame: number): void => {
       const framesForReason = impossibleFrames.get(reason) ?? [];
