@@ -89,6 +89,19 @@ const TUS_RESUMABLE_VERSION = '1.0.0';
 const TUS_EXTENSIONS = 'creation,termination,checksum';
 
 /**
+ * The content type a tus chunk arrives under (tus 1.0.0): raw bytes
+ * streamed to the upload service, never collected whole in memory.
+ */
+const TUS_CHUNK_CONTENT_TYPE = 'application/offset+octet-stream';
+
+/**
+ * Bodies of every other content type stay small (envelopes, sign-in
+ * metadata), so Fastify buffers them under the 1 MiB default it applies
+ * to its own parsers; only the tus content type streams.
+ */
+const SMALL_BODY_LIMIT_BYTES = 1024 * 1024;
+
+/**
  * Reads one cookie value from a request header by hand (no cookie
  * plugin: the one cookie this server sets needs three lines).
  *
@@ -240,20 +253,31 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   app.uploadService = uploadService;
 
   // tus chunks arrive as raw bytes under `application/offset+octet-stream`:
-  // collect every other content type whole, leaving the JSON parser (its
-  // own content type) untouched for the envelope routes.
-  app.addContentTypeParser('*', (_request, payload, done) => {
-    const chunks: Buffer[] = [];
-    payload.on('data', (chunk: Buffer) => {
-      chunks.push(chunk);
-    });
-    payload.on('end', () => {
-      done(null, Buffer.concat(chunks));
-    });
-    payload.on('error', (error: Error) => {
-      done(error);
-    });
+  // hand that payload stream to `appendChunk` so the service's per-piece
+  // check refuses a chunk past the declared length while the bytes still
+  // stream. Buffering here would let any client make the server hold a body
+  // of any size, because Fastify applies bodyLimit only to buffering parsers.
+  app.addContentTypeParser(TUS_CHUNK_CONTENT_TYPE, (request, payload, done) => {
+    const declaredLength = Number(request.headers['content-length'] ?? 0);
+    const hasBody = declaredLength > 0 || request.headers['transfer-encoding'] !== undefined;
+    if (!hasBody) {
+      // A bodyless POST creates the declared session: drain the empty
+      // payload and answer it as an empty chunk.
+      payload.resume();
+      done(null, Buffer.alloc(0));
+      return;
+    }
+    done(null, payload);
   });
+  // Every other content type carries small metadata only, so Fastify buffers
+  // it under its bodyLimit instead of this parser growing without a bound.
+  app.addContentTypeParser(
+    '*',
+    { parseAs: 'buffer', bodyLimit: SMALL_BODY_LIMIT_BYTES },
+    (_request, body, done) => {
+      done(null, body);
+    },
+  );
 
   app.setNotFoundHandler((request, reply) => {
     sendEnvelope(
@@ -271,24 +295,25 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   });
 
   app.setErrorHandler((error: FastifyError, _request, reply) => {
-    // Fastify raises its own validation and JSON syntax errors before a
-    // handler runs; both are client mistakes, reported as findings.
-    const isClientError = error.statusCode === 400;
+    // Fastify raises its own validation, JSON syntax and body-limit errors
+    // before a handler runs; each is a client mistake, reported as a finding
+    // at the status Fastify chose, never as a server fault.
+    const clientStatus = error.statusCode ?? 500;
     if (error instanceof CutroomError) {
       sendEnvelope(reply, 500, 'server', undefined, [error.finding], performance.now());
       return;
     }
-    if (isClientError) {
+    if (clientStatus >= 400 && clientStatus < 500) {
+      const message =
+        clientStatus === 413
+          ? 'Invalid request: the body is larger than this route accepts.'
+          : 'Invalid request: the JSON body could not be read.';
       sendEnvelope(
         reply,
-        400,
+        clientStatus,
         'server',
         undefined,
-        [
-          finding(INVALID_REQUEST_CODE, {
-            message: 'Invalid request: the JSON body could not be read.',
-          }),
-        ],
+        [finding(INVALID_REQUEST_CODE, { message })],
         performance.now(),
       );
       return;
@@ -459,6 +484,25 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   }
 
   /**
+   * Reads a request body as tus chunk bytes: an already buffered body
+   * from a buffering parser, the live payload stream from the tus chunk
+   * parser, or undefined when no parser ran because the request had no
+   * body.
+   *
+   * @param body - `request.body` as Fastify left it.
+   * @returns Bytes or a byte stream, or undefined for a bodyless request.
+   */
+  function tusChunkBody(body: unknown): Uint8Array | AsyncIterable<Uint8Array> | undefined {
+    if (body instanceof Uint8Array) {
+      return body;
+    }
+    if (typeof body === 'object' && body !== null && Symbol.asyncIterator in body) {
+      return body as AsyncIterable<Uint8Array>;
+    }
+    return undefined;
+  }
+
+  /**
    * Reads the tus session id out of a tus URL's wildcard segment.
    *
    * @param request - The incoming request.
@@ -509,9 +553,12 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
       }
       // POST declares the session's arrival, PATCH carries the bytes;
       // a POST with a body and an offset is creation-with-upload.
-      const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+      const body = tusChunkBody(request.body);
+      const bodylessPost =
+        method === 'POST' &&
+        (body === undefined || (body instanceof Uint8Array && body.length === 0));
       const checksum = parseChecksumHeader(request.headers['upload-checksum']);
-      if (method === 'POST' && body.length === 0) {
+      if (bodylessPost) {
         await uploadService.getUpload(tusId);
         reply.header('location', `/api/uploads/tus/${tusId}`);
         return await reply.code(201).send();
@@ -532,7 +579,12 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
           startedAtMs,
         );
       }
-      const updated = await uploadService.appendChunk(tusId, offset, body, checksum);
+      const updated = await uploadService.appendChunk(
+        tusId,
+        offset,
+        body ?? Buffer.alloc(0),
+        checksum,
+      );
       reply.header('upload-offset', String(updated.bytesReceived));
       if (method === 'POST') {
         reply.header('location', `/api/uploads/tus/${tusId}`);

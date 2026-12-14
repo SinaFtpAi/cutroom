@@ -390,6 +390,81 @@ describe('media uploads over HTTP (P9.06)', () => {
     await tinyDiskApp.close();
   });
 
+  it('streams one chunk larger than 1 MiB to completion', async () => {
+    // Above Fastify's 1 MiB bodyLimit: only a streaming tus parser accepts it.
+    const content = patternBytes(1024 * 1024 + 4096);
+    const tusId = await declareUpload(content.length);
+    const patch = await app.inject({
+      method: 'PATCH',
+      url: `/api/uploads/tus/${tusId}`,
+      headers: {
+        cookie: operator.cookie,
+        [CSRF_HEADER_NAME]: operator.csrfToken,
+        'tus-resumable': TUS_VERSION,
+        'upload-offset': '0',
+        'content-type': 'application/offset+octet-stream',
+      },
+      payload: content,
+    });
+    expect(patch.statusCode, patch.body).toBe(204);
+    expect(patch.headers['upload-offset']).toBe(String(content.length));
+
+    const playback = await app.inject({
+      method: 'GET',
+      url: `/api/media/${sha256Of(content)}`,
+      headers: { cookie: viewer.cookie },
+    });
+    expect(playback.statusCode).toBe(200);
+    expect(Buffer.from(playback.rawPayload).equals(content)).toBe(true);
+  });
+
+  it('refuses a streamed chunk past the declared length as CR-E9617', async () => {
+    const tusId = await declareUpload(1024);
+    // 2 MiB against a 1 KiB declaration: refused while it streams, not after.
+    const oversized = patternBytes(2 * 1024 * 1024);
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/uploads/tus/${tusId}`,
+      headers: {
+        cookie: operator.cookie,
+        [CSRF_HEADER_NAME]: operator.csrfToken,
+        'tus-resumable': TUS_VERSION,
+        'upload-offset': '0',
+        'content-type': 'application/offset+octet-stream',
+      },
+      payload: oversized,
+    });
+    expect(response.statusCode).toBe(400);
+    expect(findingCodes(response.body)).toContain('CR-E9617');
+
+    const head = await app.inject({
+      method: 'HEAD',
+      url: `/api/uploads/tus/${tusId}`,
+      headers: { cookie: operator.cookie, 'tus-resumable': TUS_VERSION },
+    });
+    expect(head.headers['upload-offset']).toBe('0');
+  });
+
+  it('refuses an oversized body sent under another content type', async () => {
+    // Only the tus content type streams; every other type is buffered under
+    // the 1 MiB limit, so it can never grow without a bound.
+    const tusId = await declareUpload(4 * 1024 * 1024);
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/uploads/tus/${tusId}`,
+      headers: {
+        cookie: operator.cookie,
+        [CSRF_HEADER_NAME]: operator.csrfToken,
+        'tus-resumable': TUS_VERSION,
+        'upload-offset': '0',
+        'content-type': 'application/octet-stream',
+      },
+      payload: patternBytes(2 * 1024 * 1024),
+    });
+    expect(response.statusCode).toBe(413);
+    expect(findingCodes(response.body)).toContain('CR-E9505');
+  });
+
   it('counts a duplicate HTTP upload once, with two references', async () => {
     const content = patternBytes(2000);
     for (let round = 0; round < 2; round += 1) {

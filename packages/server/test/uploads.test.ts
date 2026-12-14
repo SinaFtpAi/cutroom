@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CutroomError } from '@cutroom/core';
 
 import { InMemoryUploadStore, LocalDiskMediaStore, UploadService } from '../src/index.js';
-import type { DiskSpaceProvider } from '../src/index.js';
+import type { DiskSpaceProvider, MediaMirror } from '../src/index.js';
 
 /** One edit id; the service trusts the declared edit until P9.11 owns projects. */
 const EDIT_ID = '00000000-0000-4000-8000-0000000000aa';
@@ -184,6 +184,60 @@ describe('UploadService', () => {
     await service.detachMedia(second.tusId);
   });
 
+  it('survives a mirror failure: the upload stays resumable and completes on a retry', async () => {
+    let backupOffline = true;
+    const mirrored: Buffer[] = [];
+    const backup: MediaMirror = {
+      name: 'backup-drive',
+      mirror: async (_record, readBytes) => {
+        if (backupOffline) {
+          throw new Error('backup drive is offline');
+        }
+        mirrored.push(Buffer.from(await readBytes()));
+      },
+    };
+    const mirroring = new LocalDiskMediaStore(join(root, 'mirrored'), { mirrors: [backup] });
+    const mirrorService = new UploadService(mirroring, new InMemoryUploadStore(), {
+      stagingDir,
+      diskSpace: disk,
+    });
+    const content = patternBytes(700);
+    const upload = await mirrorService.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: content.length,
+    });
+
+    // The last chunk lands, but the backup drive refuses the mirror copy.
+    const failure = await thrownFinding(() => mirrorService.appendChunk(upload.tusId, 0, content));
+    expect(failure.code).toBe('CR-E9618');
+
+    // The primary copy is safe, the record keeps its bytes so a finalize can
+    // be retried, and the staged file survives for that retry.
+    const stuck = await mirrorService.getUpload(upload.tusId);
+    expect(stuck.state).toBe('receiving');
+    expect(stuck.bytesReceived).toBe(content.length);
+    expect((await stat(join(stagingDir, `${upload.tusId}.part`))).size).toBe(content.length);
+    // No reference was counted for the failed store, so a retry cannot leak.
+    expect(await mirroring.get(sha256Of(content))).toBeUndefined();
+
+    // A second failed attempt still counts nothing.
+    expect((await thrownFinding(() => mirrorService.finalizeUpload(upload.tusId))).code).toBe(
+      'CR-E9618',
+    );
+    expect(await mirroring.get(sha256Of(content))).toBeUndefined();
+
+    // Once the backup is back, the same finalize mirrors and completes.
+    backupOffline = false;
+    const completed = await mirrorService.finalizeUpload(upload.tusId);
+    expect(completed.state).toBe('complete');
+    expect(completed.mediaSha256).toBe(sha256Of(content));
+    expect((await mirroring.get(sha256Of(content)))?.refCount).toBe(1);
+    expect(mirrored).toHaveLength(1);
+    expect(mirrored[0]?.equals(content)).toBe(true);
+    await expect(stat(join(stagingDir, `${upload.tusId}.part`))).rejects.toThrow();
+  });
+
   it('refuses a chunk at the wrong offset as CR-E9615 and keeps the confirmed bytes', async () => {
     const upload = await service.createUpload({
       editId: EDIT_ID,
@@ -198,6 +252,104 @@ describe('UploadService', () => {
     expect(failure.code).toBe('CR-E9615');
     expect(failure.data?.expectedOffset).toBe(40);
     expect(await service.getOffset(upload.tusId)).toBe(40);
+  });
+
+  it('serializes overlapping chunks: the second waits, then fails CR-E9615', async () => {
+    const chunkA = patternBytes(1200);
+    const chunkB = patternBytes(900, 53);
+    const upload = await service.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: chunkA.length + chunkB.length,
+    });
+
+    let releaseFirstAppend!: () => void;
+    const holdFirstAppend = new Promise<void>((resolve) => {
+      releaseFirstAppend = resolve;
+    });
+    let firstPieceWritten!: () => void;
+    const firstPieceInFlight = new Promise<void>((resolve) => {
+      firstPieceWritten = resolve;
+    });
+    async function* gatedFirstChunk(): AsyncGenerator<Uint8Array> {
+      yield chunkA.subarray(0, 600);
+      // The first PATCH is now mid-chunk, one write done, one to come.
+      firstPieceWritten();
+      await holdFirstAppend;
+      yield chunkA.subarray(600);
+    }
+
+    const firstAppend = service.appendChunk(upload.tusId, 0, gatedFirstChunk());
+    await firstPieceInFlight;
+
+    // A second PATCH for the same session at the same offset arrives while
+    // the first still streams its chunk. Before P9.06's per-session queue
+    // both passed the offset check and interleaved writes into one file.
+    const secondAppend = service.appendChunk(upload.tusId, 0, chunkB);
+    const secondState = await Promise.race([
+      secondAppend.then(() => 'finished'),
+      Promise.resolve('waiting'),
+    ]);
+    expect(secondState).toBe('waiting');
+
+    releaseFirstAppend();
+    expect((await firstAppend).bytesReceived).toBe(chunkA.length);
+    const failure = await thrownFinding(() => secondAppend);
+    expect(failure.code).toBe('CR-E9615');
+    expect(failure.data?.expectedOffset).toBe(chunkA.length);
+
+    // Exactly one chunk chain is on disk: the declared length is untouched
+    // while chunkB's bytes appear nowhere.
+    const staged = await readFile(join(stagingDir, `${upload.tusId}.part`));
+    expect(staged.equals(chunkA)).toBe(true);
+    expect(await service.getOffset(upload.tusId)).toBe(chunkA.length);
+  });
+
+  it('lets an in-flight chunk finish before a cancel removes the staging file', async () => {
+    const chunk = patternBytes(800);
+    const upload = await service.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: chunk.length * 2,
+    });
+
+    let releaseAppend!: () => void;
+    const holdAppend = new Promise<void>((resolve) => {
+      releaseAppend = resolve;
+    });
+    let firstPieceWritten!: () => void;
+    const firstPieceInFlight = new Promise<void>((resolve) => {
+      firstPieceWritten = resolve;
+    });
+    async function* gatedChunk(): AsyncGenerator<Uint8Array> {
+      yield chunk.subarray(0, 400);
+      firstPieceWritten();
+      await holdAppend;
+      yield chunk.subarray(400);
+    }
+
+    const append = service.appendChunk(upload.tusId, 0, gatedChunk());
+    await firstPieceInFlight;
+    const cancel = service.cancelUpload(upload.tusId);
+    // The cancel waits for the chunk in flight instead of unlinking the file
+    // under a write that already passed its checks.
+    expect(await Promise.race([cancel.then(() => 'finished'), Promise.resolve('waiting')])).toBe(
+      'waiting',
+    );
+    releaseAppend();
+
+    // The chunk completes as a whole, then the cancel unlinks the file; the
+    // next chunk is refused because the session is cancelled.
+    expect((await append).bytesReceived).toBe(chunk.length);
+    expect((await cancel).state).toBe('cancelled');
+    await expect(stat(join(stagingDir, `${upload.tusId}.part`))).rejects.toThrow();
+    expect(
+      (
+        await thrownFinding(() =>
+          service.appendChunk(upload.tusId, chunk.length, patternBytes(1, 5)),
+        )
+      ).code,
+    ).toBe('CR-E9619');
   });
 
   it('refuses a chunk whose checksum disagrees as CR-E9616 and writes nothing', async () => {

@@ -42,8 +42,10 @@ export interface MediaObjectRecord {
  * One more place an original is mirrored to after the primary store
  * accepts it (P9.06: local disk only until P14.09 adds the storage
  * interface; Studio's S3 backup joins there). A mirror that fails does
- * not lose the original: the store surfaces `CR-E9618` and keeps the
- * primary copy, so the operator can re-mirror once fixed.
+ * not lose the original: the store surfaces `CR-E9618`, keeps the
+ * primary copy and leaves the staged file in place, so storing the same
+ * bytes again re-mirrors the existing object without counting a second
+ * reference.
  */
 export interface MediaMirror {
   /** Backend name, for messages (`s3-backup`, a drive label, ...). */
@@ -69,7 +71,8 @@ export interface MediaStore {
   putBytes(bytes: Uint8Array, mime: string): Promise<MediaObjectRecord>;
   /**
    * Promotes a staged upload file into the store by hashing it; the
-   * staged file is consumed either way, so no half upload lingers.
+   * staged file is consumed once the object is stored and mirrored, so
+   * a failed mirror leaves it for a retry.
    */
   putFile(stagedPath: string, expectedBytes: number, mime: string): Promise<MediaObjectRecord>;
   /** Finds one object by hash, or undefined when nothing is stored there. */
@@ -190,8 +193,10 @@ async function hashFile(filePath: string): Promise<{ sha256: string; bytes: numb
  * the same bytes cannot both pass the exists check and double-write
  * (or double-count) one object. Cross-process races stay impossible
  * for the counts because identical bytes rename to identical content.
+ * The upload service also keeps one queue per tus session (P9.06), so
+ * that one session's chunk writes, finalize and cancel never interleave.
  */
-class MutationQueue {
+export class MutationQueue {
   /** The tail of the queued mutations. */
   #tail: Promise<void> = Promise.resolve();
 
@@ -215,7 +220,9 @@ class MutationQueue {
  * Mirrors one freshly stored object to every configured backend,
  * collecting failures instead of stopping at the first: the caller
  * learns every backend that needs attention, and the primary copy is
- * already safe by the time this runs.
+ * already safe by the time this runs. Callers mirror before counting
+ * the reference a store call adds, so a failure leaves the count where
+ * the client last saw it and a retry re-mirrors without leaking one.
  *
  * @param mirrors - The configured mirror backends.
  * @param record - The record just stored.
@@ -281,6 +288,12 @@ export class InMemoryMediaStore implements MediaStore {
       const sha256 = createHash('sha256').update(bytes).digest('hex');
       const existing = this.#records.get(sha256);
       if (existing !== undefined) {
+        // Mirror before counting the new reference: a retry after a failed
+        // mirror re-mirrors the existing object without adding a count the
+        // caller never received.
+        await mirrorObject(this.#mirrors, existing, () =>
+          Promise.resolve(Buffer.from(this.#bytesOf(sha256))),
+        );
         const updated = { ...existing, refCount: existing.refCount + 1 };
         this.#records.set(sha256, updated);
         return updated;
@@ -296,9 +309,33 @@ export class InMemoryMediaStore implements MediaStore {
       };
       this.#records.set(sha256, record);
       this.#bytesByHash.set(sha256, copy);
-      await mirrorObject(this.#mirrors, record, () => Promise.resolve(Buffer.from(copy)));
+      try {
+        await mirrorObject(this.#mirrors, record, () => Promise.resolve(Buffer.from(copy)));
+      } catch (error) {
+        // The primary copy landed but no reference was counted: forget the
+        // record so a retry stores the same bytes again instead of leaking
+        // one reference per failed attempt.
+        this.#records.delete(sha256);
+        this.#bytesByHash.delete(sha256);
+        throw error;
+      }
       return record;
     });
+  }
+
+  /**
+   * The stored bytes of one hash, for a mirror read.
+   *
+   * @param sha256 - The object hash.
+   * @returns Its bytes.
+   * @throws {CutroomError} `CR-E9610` when the object is not stored.
+   */
+  #bytesOf(sha256: string): Buffer {
+    const bytes = this.#bytesByHash.get(sha256);
+    if (bytes === undefined) {
+      throw mediaNotFound(sha256);
+    }
+    return bytes;
   }
 
   /** Reads the staged file (the memory store has no staging area of its own). */
@@ -447,6 +484,12 @@ export class LocalDiskMediaStore implements MediaStore {
       const sha256 = createHash('sha256').update(bytes).digest('hex');
       const existing = this.#records.get(sha256);
       if (existing !== undefined) {
+        // Mirror before counting the new reference: a retry after a failed
+        // mirror re-mirrors the existing object without adding a count the
+        // caller never received.
+        await mirrorObject(this.#mirrors, existing, () =>
+          this.readRange(sha256, 0, existing.bytes),
+        );
         const updated = { ...existing, refCount: existing.refCount + 1 };
         this.#records.set(sha256, updated);
         return updated;
@@ -454,16 +497,28 @@ export class LocalDiskMediaStore implements MediaStore {
       const record = await this.#placeObject(sha256, bytes.length, mime, async (tempPath) => {
         await pipeline(Readable.from([Buffer.from(bytes)]), createWriteStream(tempPath));
       });
-      await mirrorObject(this.#mirrors, record, () => this.readRange(sha256, 0, record.bytes));
+      try {
+        await mirrorObject(this.#mirrors, record, () =>
+          this.readRange(record.sha256, 0, record.bytes),
+        );
+      } catch (error) {
+        // The bytes are at their content address but no reference was
+        // counted: forget the record so a retry first-stores the same bytes
+        // instead of leaking one reference per failed attempt.
+        this.#records.delete(sha256);
+        throw error;
+      }
       return record;
     });
   }
 
   /**
    * Promotes a staged file: hashes it streaming (an original is far
-   * too large to hold), copies it beside its content address, then
-   * renames. A copy, not a rename of the staged file, because staging
-   * and the media root may be different filesystems.
+   * too large to hold), copies it beside its content address, mirrors
+   * it, then renames. A copy, not a rename of the staged file, because
+   * staging and the media root may be different filesystems. The staged
+   * file is unlinked only after the mirror accepts the object, so a
+   * failed mirror leaves it for the upload's retried finalize.
    */
   putFile(stagedPath: string, expectedBytes: number, mime: string): Promise<MediaObjectRecord> {
     return this.#queue.run(async () => {
@@ -484,6 +539,12 @@ export class LocalDiskMediaStore implements MediaStore {
       }
       const existing = this.#records.get(hashed.sha256);
       if (existing !== undefined) {
+        // A retried finalize after a failed mirror lands here: re-mirror the
+        // object, and only then consume the staged file and count this
+        // upload's one reference.
+        await mirrorObject(this.#mirrors, existing, () =>
+          this.readRange(existing.sha256, 0, existing.bytes),
+        );
         await unlink(stagedPath).catch(() => undefined);
         const updated = { ...existing, refCount: existing.refCount + 1 };
         this.#records.set(hashed.sha256, updated);
@@ -497,10 +558,18 @@ export class LocalDiskMediaStore implements MediaStore {
           await pipeline(createReadStream(stagedPath), createWriteStream(tempPath));
         },
       );
+      try {
+        await mirrorObject(this.#mirrors, record, () =>
+          this.readRange(record.sha256, 0, record.bytes),
+        );
+      } catch (error) {
+        // The primary copy landed but no reference was counted: forget the
+        // record and keep the staged file, so the retried finalize stores
+        // the same bytes again instead of leaking a reference.
+        this.#records.delete(hashed.sha256);
+        throw error;
+      }
       await unlink(stagedPath).catch(() => undefined);
-      await mirrorObject(this.#mirrors, record, () =>
-        this.readRange(record.sha256, 0, record.bytes),
-      );
       return record;
     });
   }

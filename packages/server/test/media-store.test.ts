@@ -271,17 +271,60 @@ describe('LocalDiskMediaStore', () => {
     expect(mirrored[0]?.bytes.equals(content)).toBe(true);
   });
 
-  it('surfaces a mirror failure as CR-E9618 without losing the original', async () => {
+  it('surfaces a mirror failure as CR-E9618, keeps the primary bytes and counts no reference', async () => {
+    let backupOffline = true;
+    const mirrored: Buffer[] = [];
     const mirror: MediaMirror = {
       name: 'full-backup-drive',
-      mirror: () => Promise.reject(new Error('no space left on device')),
+      mirror: async (_record, readBytes) => {
+        if (backupOffline) {
+          throw new Error('no space left on device');
+        }
+        mirrored.push(Buffer.from(await readBytes()));
+      },
     };
     const store = new LocalDiskMediaStore(root, { mirrors: [mirror] });
     const content = patternBytes(128);
     expect(await thrownCode(async () => store.putBytes(content, 'video/quicktime'))).toBe(
       'CR-E9618',
     );
-    // The primary copy landed; only the mirror failed.
-    expect(await store.get(sha256Of(content))).toBeDefined();
+    // The primary copy is at its content address, but no reference was
+    // counted, so the retry below cannot inflate the count.
+    expect(await store.get(sha256Of(content))).toBeUndefined();
+    expect((await readFile(join(root, mediaPathFor(sha256Of(content))))).equals(content)).toBe(
+      true,
+    );
+
+    // Storing the same bytes again re-mirrors the object and counts once.
+    backupOffline = false;
+    const record = await store.putBytes(content, 'video/quicktime');
+    expect(record.refCount).toBe(1);
+    expect(mirrored).toHaveLength(1);
+    expect(mirrored[0]?.equals(content)).toBe(true);
+  });
+
+  it('keeps the staged file when a mirror fails so putFile can be retried', async () => {
+    let backupOffline = true;
+    const mirror: MediaMirror = {
+      name: 'backup-drive',
+      mirror: () => (backupOffline ? Promise.reject(new Error('offline')) : Promise.resolve()),
+    };
+    const store = new LocalDiskMediaStore(root, { mirrors: [mirror] });
+    const content = patternBytes(256);
+    const stagedPath = join(root, 'retry.part');
+    await writeFile(stagedPath, content);
+
+    expect(
+      await thrownCode(async () => store.putFile(stagedPath, content.length, 'video/mp4')),
+    ).toBe('CR-E9618');
+    // The staged copy survives, so the upload's retried finalize can store it
+    // again without counting a reference for the failed attempt.
+    expect((await readFile(stagedPath)).equals(content)).toBe(true);
+    expect(await store.get(sha256Of(content))).toBeUndefined();
+
+    backupOffline = false;
+    const record = await store.putFile(stagedPath, content.length, 'video/mp4');
+    expect(record.refCount).toBe(1);
+    await expect(stat(stagedPath)).rejects.toThrow();
   });
 });

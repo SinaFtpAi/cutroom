@@ -6,7 +6,7 @@ import { CutroomError, finding } from '@cutroom/core';
 
 import { assertDiskAdmission, systemDiskSpace } from '../media/admission.js';
 import type { DiskSpaceProvider } from '../media/admission.js';
-import { UPLOAD_SIZE_MISMATCH_CODE } from '../media/store.js';
+import { MutationQueue, UPLOAD_SIZE_MISMATCH_CODE } from '../media/store.js';
 import type { MediaStore } from '../media/store.js';
 import type { UploadRecord, UploadStore } from './store.js';
 
@@ -137,6 +137,15 @@ export class UploadService {
   readonly #detachedTusIds = new Set<string>();
 
   /**
+   * One serialization queue per session: append, finalize and cancel each
+   * read the confirmed offset and then write across `await`s, so two
+   * in-flight calls for one tusId could interleave writes into one staging
+   * file (and a cancel could unlink it under a half-written chunk). Each
+   * session's mutations therefore run alone, in arrival order.
+   */
+  readonly #queues = new Map<string, MutationQueue>();
+
+  /**
    * @param media - The media store finished uploads promote into.
    * @param store - Upload record persistence.
    * @param options - Staging dir, admission knobs and clock.
@@ -155,6 +164,24 @@ export class UploadService {
   /** Absolute staging path of one session's part file. */
   #stagingPath(tusId: string): string {
     return join(this.#stagingDir, `${tusId}.part`);
+  }
+
+  /**
+   * The serialization queue of one session, created on first use:
+   * {@link appendChunk}, {@link finalizeUpload} and {@link cancelUpload}
+   * run through it so one session's file is touched by one call at a time.
+   *
+   * @param tusId - The session id the mutation belongs to.
+   * @returns That session's queue.
+   */
+  #queueFor(tusId: string): MutationQueue {
+    const existing = this.#queues.get(tusId);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const queue = new MutationQueue();
+    this.#queues.set(tusId, queue);
+    return queue;
   }
 
   /**
@@ -246,6 +273,28 @@ export class UploadService {
     chunk: Uint8Array | AsyncIterable<Uint8Array>,
     checksum?: ChunkChecksum,
   ): Promise<UploadRecord> {
+    // Every check below reads state the previous call may have changed, so
+    // the whole read-check-write sequence runs inside the session's queue:
+    // an overlapping chunk waits, then sees the moved offset as CR-E9615.
+    return this.#queueFor(tusId).run(() => this.#appendChunkLocked(tusId, offset, chunk, checksum));
+  }
+
+  /**
+   * {@link appendChunk} behind the session's queue: the state, offset and
+   * length checks and the write happen with no other mutation in flight.
+   *
+   * @param tusId - The session id from the tus URL.
+   * @param offset - Offset the caller believes is confirmed.
+   * @param chunk - Chunk bytes, or a stream of byte pieces.
+   * @param checksum - Optional per-chunk checksum to verify.
+   * @returns The updated record (complete when the length is reached).
+   */
+  async #appendChunkLocked(
+    tusId: string,
+    offset: number,
+    chunk: Uint8Array | AsyncIterable<Uint8Array>,
+    checksum?: ChunkChecksum,
+  ): Promise<UploadRecord> {
     const record = await this.getUpload(tusId);
     if (record.state !== 'receiving') {
       throw new CutroomError(
@@ -307,7 +356,7 @@ export class UploadService {
     const updated =
       (await this.#store.update(tusId, { bytesReceived })) ?? (await this.getUpload(tusId));
     if (bytesReceived === record.bytesExpected) {
-      return this.#finalize(tusId, updated);
+      return this.#finalizeLocked(tusId, updated);
     }
     return updated;
   }
@@ -323,31 +372,38 @@ export class UploadService {
    *   when the received bytes do not reach the declared length.
    */
   async finalizeUpload(tusId: string): Promise<UploadRecord> {
-    const record = await this.getUpload(tusId);
-    if (record.state === 'complete') {
-      return record;
-    }
-    if (record.bytesReceived !== record.bytesExpected) {
-      throw new CutroomError(
-        finding(UPLOAD_SIZE_MISMATCH_CODE, {
-          message: `Upload ${tusId} received ${String(record.bytesReceived)} of ${String(record.bytesExpected)} bytes.`,
-          data: { tusId, bytesExpected: record.bytesExpected, bytesReceived: record.bytesReceived },
-        }),
-      );
-    }
-    return this.#finalize(tusId, record);
+    return this.#queueFor(tusId).run(async () => {
+      const record = await this.getUpload(tusId);
+      if (record.state === 'complete') {
+        return record;
+      }
+      if (record.bytesReceived !== record.bytesExpected) {
+        throw new CutroomError(
+          finding(UPLOAD_SIZE_MISMATCH_CODE, {
+            message: `Upload ${tusId} received ${String(record.bytesReceived)} of ${String(record.bytesExpected)} bytes.`,
+            data: {
+              tusId,
+              bytesExpected: record.bytesExpected,
+              bytesReceived: record.bytesReceived,
+            },
+          }),
+        );
+      }
+      return this.#finalizeLocked(tusId, record);
+    });
   }
 
   /**
    * The promotion itself: hash and move the staging file into the
    * media store, then record the hash and the completed state. The
-   * media store counts this upload's one reference.
+   * media store counts this upload's one reference. Callers hold the
+   * session's queue, so no chunk or cancel runs while this moves the file.
    *
    * @param tusId - The session id from the tus URL.
    * @param record - The fully received record.
    * @returns The completed record.
    */
-  async #finalize(tusId: string, record: UploadRecord): Promise<UploadRecord> {
+  async #finalizeLocked(tusId: string, record: UploadRecord): Promise<UploadRecord> {
     const mime = this.#mimeByTusId.get(tusId) ?? DEFAULT_MIME;
     const object = await this.#media.putFile(this.#stagingPath(tusId), record.bytesExpected, mime);
     this.#mimeByTusId.delete(tusId);
@@ -368,23 +424,28 @@ export class UploadService {
    * @throws {CutroomError} `CR-E9614` unknown session, `CR-E9619` when complete.
    */
   async cancelUpload(tusId: string): Promise<UploadRecord> {
-    const record = await this.getUpload(tusId);
-    if (record.state === 'cancelled') {
-      return record;
-    }
-    if (record.state === 'complete') {
-      throw new CutroomError(
-        finding(UPLOAD_NOT_RECEIVING_CODE, {
-          message: `Upload ${tusId} is complete and cannot be cancelled.`,
-          data: { tusId, state: record.state },
-        }),
+    // Cancelling behind the session's queue means a chunk already past its
+    // checks finishes first; the cancel then unlinks a whole file, never a
+    // half-written one, and the next append sees `cancelled`.
+    return this.#queueFor(tusId).run(async () => {
+      const record = await this.getUpload(tusId);
+      if (record.state === 'cancelled') {
+        return record;
+      }
+      if (record.state === 'complete') {
+        throw new CutroomError(
+          finding(UPLOAD_NOT_RECEIVING_CODE, {
+            message: `Upload ${tusId} is complete and cannot be cancelled.`,
+            data: { tusId, state: record.state },
+          }),
+        );
+      }
+      await unlink(this.#stagingPath(tusId)).catch(() => undefined);
+      this.#mimeByTusId.delete(tusId);
+      return (
+        (await this.#store.update(tusId, { state: 'cancelled' })) ?? (await this.getUpload(tusId))
       );
-    }
-    await unlink(this.#stagingPath(tusId)).catch(() => undefined);
-    this.#mimeByTusId.delete(tusId);
-    return (
-      (await this.#store.update(tusId, { state: 'cancelled' })) ?? (await this.getUpload(tusId))
-    );
+    });
   }
 
   /**
