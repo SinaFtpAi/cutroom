@@ -2,7 +2,7 @@
 <html
   lang="fa"
   dir="rtl"
-  data-composition-variables='[{"id":"tone","type":"enum","label":"State colour of the gear.","default":"brand","options":[{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]},{"id":"radius","type":"number","label":"Gear radius in scene pixels.","default":150},{"id":"speed_pct","type":"number","label":"Turn speed, percent of the series gear rate.","default":100},{"id":"label","type":"string","label":"Optional word centred in the gear hub.","default":""}]'
+  data-composition-variables='[{"id":"tone","type":"enum","label":"State colour of the gear.","default":"brand","options":[{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]},{"id":"radius","type":"number","label":"Gear radius in scene pixels.","default":150},{"id":"speed_pct","type":"number","label":"Turn speed, percent of the series gear rate.","default":100},{"id":"label","type":"string","label":"Optional word centred in the gear hub.","default":""},{"id":"x","type":"number","label":"Centre x of the prop in scene pixels.","default":540},{"id":"y","type":"number","label":"Centre y of the prop in scene pixels.","default":435}]'
 >
   <head>
     <meta charset="UTF-8" />
@@ -120,6 +120,8 @@
       const radius = finiteNumberValue(scopedVars.radius, 150);
       const speedPct = finiteNumberValue(scopedVars.speed_pct, 100);
       const labelText = finiteStringValue(scopedVars.label, '');
+      const xValue = finiteNumberValue(scopedVars.x, 540);
+      const yValue = finiteNumberValue(scopedVars.y, 435);
       function applySeek(timeSeconds) {
         if (!ctx || !S || !P) return;
         const frame = Math.floor(timeSeconds * 30);
@@ -129,10 +131,10 @@
       function drawFrame(frame) {
         const appear = S.appear(frame, 0, 7);
         const angle = frame * 0.08 * (speedPct / 100);
-        S.withScale(ctx, appear.s, 540, 435, appear.a, () => {
-          P.gear(ctx, 540, 435, radius, angle, { color: toneColor });
+        S.withScale(ctx, appear.s, xValue, yValue, appear.a, () => {
+          P.gear(ctx, xValue, yValue, radius, angle, { color: toneColor });
           if (labelText !== '') {
-            S.text(ctx, labelText, 540, 435 + 16, {
+            S.text(ctx, labelText, xValue, yValue + 16, {
               size: 44,
               weight: 700,
               family: 'Geist',

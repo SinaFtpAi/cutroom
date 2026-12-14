@@ -2,7 +2,7 @@
 <html
   lang="fa"
   dir="rtl"
-  data-composition-variables='[{"id":"url","type":"string","label":"Address shown in the URL pill.","default":"example.com"},{"id":"tone","type":"enum","label":"Window stroke and body tint colour.","default":"blue","options":[{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]}]'
+  data-composition-variables='[{"id":"url","type":"string","label":"Address shown in the URL pill.","default":"example.com"},{"id":"tone","type":"enum","label":"Window stroke and body tint colour.","default":"blue","options":[{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]},{"id":"width","type":"number","label":"Window width in scene pixels.","default":800},{"id":"height","type":"number","label":"Window height in scene pixels.","default":400},{"id":"x","type":"number","label":"Left x of the window top-left corner in scene pixels.","default":140},{"id":"y","type":"number","label":"Top y of the window top-left corner in scene pixels.","default":260}]'
 >
   <head>
     <meta charset="UTF-8" />
@@ -118,6 +118,10 @@
       const toneName = scopedVars.tone ?? 'blue';
       const toneColor = TONE_COLORS[toneName] || C.green;
       const urlText = finiteStringValue(scopedVars.url, 'example.com');
+      const widthValue = finiteNumberValue(scopedVars.width, 800);
+      const heightValue = finiteNumberValue(scopedVars.height, 400);
+      const xValue = finiteNumberValue(scopedVars.x, 140);
+      const yValue = finiteNumberValue(scopedVars.y, 260);
       function applySeek(timeSeconds) {
         if (!ctx || !S || !P) return;
         const frame = Math.floor(timeSeconds * 30);
@@ -126,7 +130,7 @@
       }
       function drawFrame(frame) {
         const slam = S.slam(frame, 12, 6, 1.3);
-        P.browser(ctx, 140, 260, 800, 400, {
+        P.browser(ctx, xValue, yValue, widthValue, heightValue, {
           url: urlText,
           stroke: toneColor,
           s: slam.s,

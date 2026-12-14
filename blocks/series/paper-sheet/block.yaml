@@ -34,5 +34,13 @@ variables:
     type: boolean
     default: true
     description: True shows both numbers split by the rule; false centres the first alone.
+  - id: x
+    type: number
+    default: 540
+    description: Centre x of the stats group in scene pixels; two-column stats sit 250 px either side.
+  - id: y
+    type: number
+    default: 900
+    description: Baseline y of the stats in scene pixels; Persian labels sit 110 px below.
 safe_zone: true
 composition: index.html

@@ -23,5 +23,13 @@ variables:
     type: number
     default: 130
     description: Cylinder scale, percent of the authored size.
+  - id: x
+    type: number
+    default: 540
+    description: Centre x of the prop in scene pixels.
+  - id: y
+    type: number
+    default: 435
+    description: Centre y of the prop in scene pixels.
 safe_zone: true
 composition: index.html

@@ -19,5 +19,21 @@ variables:
     type: boolean
     default: false
     description: True fills the chip with the tone colour.
+  - id: width
+    type: number
+    default: 360
+    description: Chip width in scene pixels.
+  - id: height
+    type: number
+    default: 152
+    description: Chip height in scene pixels.
+  - id: x
+    type: number
+    default: 540
+    description: Centre x of the prop in scene pixels.
+  - id: y
+    type: number
+    default: 435
+    description: Centre y of the prop in scene pixels.
 safe_zone: true
 composition: index.html

@@ -27,6 +27,25 @@ Vazirmatn, Copyright 2015 The Vazirmatn Project Authors
 (https://github.com/rastikerdar/vazirmatn), licensed under the SIL Open
 Font License, Version 1.1 (https://scripts.sil.org/OFL).
 
+Series blocks (blocks/series/)
+The ten series blocks of task P5.07 (plus the check, cross, user,
+magnifier and page-glyph blocks added by its fix round) each carry
+their own font files under assets/fonts/ with the matching licence
+text beside them, per-block copies being the current vendoring
+decision (see the starter-blocks note above). Three families ship:
+Geist Sans and Geist Mono, Copyright (c) 2023 Vercel, in collaboration
+with basement.studio, licensed under the SIL Open Font License,
+Version 1.1 (Geist-LICENSE.txt in each block that ships them);
+Barlow Condensed, Copyright 2017 The Barlow Project Authors
+(https://github.com/jpt/barlow), licensed under the SIL Open Font
+License, Version 1.1 (the OFL.txt of bar-compare, counter, paper-sheet
+and spark); and Vazirmatn, Copyright 2015 The Vazirmatn Project
+Authors (https://github.com/rastikerdar/vazirmatn), licensed under the
+SIL Open Font License, Version 1.1 (the OFL.txt of counter and
+paper-sheet, which ship both Barlow Condensed and Vazirmatn files).
+The series-props suite checks the licence text of every @font-face
+family a series block declares.
+
 BiRefNet-matting (py/tools/mattehq)
 The mattehq tool runs the ZhengPeng7/BiRefNet-matting model (MIT) from
 github.com/ZhengPeng7/BiRefNet. The weights (model.safetensors, pinned

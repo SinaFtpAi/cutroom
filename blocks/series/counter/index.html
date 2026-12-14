@@ -2,7 +2,7 @@
 <html
   lang="fa"
   dir="rtl"
-  data-composition-variables='[{"id":"value","type":"string","label":"Big number.","default":"1400"},{"id":"unit","type":"string","label":"Unit after the number, in the smaller size.","default":"/s"},{"id":"fa_label","type":"string","label":"Persian label under the number.","default":"صفحه در ثانیه"},{"id":"tone","type":"enum","label":"Colour of the number.","default":"ok","options":[{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]}]'
+  data-composition-variables='[{"id":"value","type":"string","label":"Big number.","default":"1400"},{"id":"unit","type":"string","label":"Unit after the number, in the smaller size.","default":"/s"},{"id":"fa_label","type":"string","label":"Persian label under the number.","default":"صفحه در ثانیه"},{"id":"tone","type":"enum","label":"Colour of the number.","default":"ok","options":[{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]},{"id":"x","type":"number","label":"Centre x of the big number in scene pixels.","default":540},{"id":"y","type":"number","label":"Baseline y of the big number in scene pixels; the Persian label sits 100 px below.","default":525}]'
 >
   <head>
     <meta charset="UTF-8" />
@@ -126,6 +126,8 @@
       const valueText = finiteStringValue(scopedVars.value, '1400');
       const unitText = finiteStringValue(scopedVars.unit, '/s');
       const faLabelText = finiteStringValue(scopedVars.fa_label, 'صفحه در ثانیه');
+      const xValue = finiteNumberValue(scopedVars.x, 540);
+      const yValue = finiteNumberValue(scopedVars.y, 525);
       function applySeek(timeSeconds) {
         if (!ctx || !S || !P || !Paper) return;
         const frame = Math.floor(timeSeconds * 30);
@@ -134,13 +136,17 @@
       }
       function drawFrame(frame) {
         const slam = Paper.slamIn(frame, 12);
-        Paper.stat(ctx, valueText, unitText, 540, 525, 250, toneColor, {
+        Paper.stat(ctx, valueText, unitText, xValue, yValue, 250, toneColor, {
           alpha: slam.a,
           scale: slam.s,
           unitColor: C.dim,
         });
         if (faLabelText !== '') {
-          Paper.faLabel(ctx, faLabelText, 540, 625, { size: 54, color: C.text, alpha: slam.a });
+          Paper.faLabel(ctx, faLabelText, xValue, yValue + 100, {
+            size: 54,
+            color: C.text,
+            alpha: slam.a,
+          });
         }
       }
       applySeek(0);

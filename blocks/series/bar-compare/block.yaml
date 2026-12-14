@@ -36,5 +36,13 @@ variables:
     type: number
     default: 1400
     description: Full-width value of the 888 px track.
+  - id: x
+    type: number
+    default: 540
+    description: Centre x of the two stats and the sparks in scene pixels; the tracks stay full band width.
+  - id: y
+    type: number
+    default: 400
+    description: Baseline y of the old-value stat in scene pixels; the new row sits 240 px below.
 safe_zone: true
 composition: index.html

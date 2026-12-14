@@ -2,7 +2,7 @@
 <html
   lang="fa"
   dir="rtl"
-  data-composition-variables='[{"id":"value","type":"string","label":"First number (right half in two-column mode).","default":"1"},{"id":"unit","type":"string","label":"Unit of the first number.","default":""},{"id":"fa_label","type":"string","label":"Persian label of the first number.","default":"هسته"},{"id":"value2","type":"string","label":"Second number (left half in two-column mode).","default":"2"},{"id":"unit2","type":"string","label":"Unit of the second number.","default":"GB"},{"id":"fa_label2","type":"string","label":"Persian label of the second number.","default":"رم"},{"id":"two_column","type":"boolean","label":"True shows both numbers split by the rule; false centres the first alone.","default":true}]'
+  data-composition-variables='[{"id":"value","type":"string","label":"First number (right half in two-column mode).","default":"1"},{"id":"unit","type":"string","label":"Unit of the first number.","default":""},{"id":"fa_label","type":"string","label":"Persian label of the first number.","default":"هسته"},{"id":"value2","type":"string","label":"Second number (left half in two-column mode).","default":"2"},{"id":"unit2","type":"string","label":"Unit of the second number.","default":"GB"},{"id":"fa_label2","type":"string","label":"Persian label of the second number.","default":"رم"},{"id":"two_column","type":"boolean","label":"True shows both numbers split by the rule; false centres the first alone.","default":true},{"id":"x","type":"number","label":"Centre x of the stats group in scene pixels; two-column stats sit 250 px either side.","default":540},{"id":"y","type":"number","label":"Baseline y of the stats in scene pixels; Persian labels sit 110 px below.","default":900}]'
 >
   <head>
     <meta charset="UTF-8" />
@@ -128,6 +128,8 @@
       const unit2Text = finiteStringValue(scopedVars.unit2, 'GB');
       const faLabel2Text = finiteStringValue(scopedVars.fa_label2, 'رم');
       const twoColumn = scopedVars.two_column !== false;
+      const xValue = finiteNumberValue(scopedVars.x, 540);
+      const yValue = finiteNumberValue(scopedVars.y, 900);
       function applySeek(timeSeconds) {
         if (!ctx || !S || !P || !Paper) return;
         const frame = Math.floor(timeSeconds * 30);
@@ -142,6 +144,8 @@
         ctx.rect(0, 0, 1080, 1920);
         ctx.clip();
         Paper.paperGround(ctx);
+        ctx.save();
+        ctx.translate(xValue - 540, yValue - 900);
         const push = Paper.pushFrom(frame, 6);
         ctx.save();
         ctx.translate(540, 860);
@@ -176,6 +180,7 @@
             Paper.faLabel(ctx, faLabelText, 540, 1010, { alpha: slamSingle.a });
           }
         }
+        ctx.restore();
         ctx.restore();
         ctx.restore();
       }

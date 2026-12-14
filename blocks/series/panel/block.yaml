@@ -1,0 +1,39 @@
+version: 1
+name: series/panel
+description: 'Series panel: one rounded container panel (props.panel).'
+layer: [back, front]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: x
+    type: number
+    default: 96
+    description: Left x of the panel top-left corner in scene pixels.
+  - id: y
+    type: number
+    default: 235
+    description: Top y of the panel top-left corner in scene pixels.
+  - id: width
+    type: number
+    default: 420
+    description: Panel width in scene pixels.
+  - id: height
+    type: number
+    default: 390
+    description: Panel height in scene pixels.
+  - id: corner
+    type: number
+    default: 24
+    description: Corner radius in scene pixels.
+  - id: tone
+    type: enum
+    default: 'blue'
+    description: Panel stroke colour.
+    values: [bad, ok, blue, brand, dim]
+  - id: shadow
+    type: boolean
+    default: false
+    description: True draws the panel drop shadow.
+safe_zone: true
+composition: index.html

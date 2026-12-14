@@ -2,7 +2,7 @@
 <html
   lang="fa"
   dir="rtl"
-  data-composition-variables='[{"id":"state","type":"enum","label":"Server state: ok, bad, idle or boot lighting.","default":"ok","options":[{"value":"ok","label":"Ok (green)"},{"value":"bad","label":"Bad (red)"},{"value":"idle","label":"Idle"},{"value":"boot","label":"Boot"}]},{"id":"tone","type":"enum","label":"Accent colour of the box and LEDs.","default":"ok","options":[{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]},{"id":"label","type":"string","label":"Label under the box; empty shows none.","default":"PROD"},{"id":"scale_pct","type":"number","label":"Box scale, percent of the authored size.","default":140}]'
+  data-composition-variables='[{"id":"state","type":"enum","label":"Server state: ok, bad, idle or boot lighting.","default":"ok","options":[{"value":"ok","label":"Ok (green)"},{"value":"bad","label":"Bad (red)"},{"value":"idle","label":"Idle"},{"value":"boot","label":"Boot"}]},{"id":"accent","type":"enum","label":"Accent colour name (bad, ok, blue, brand, dim); empty derives the accent from state.","default":"","options":[{"value":"","label":"From state"},{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]},{"id":"label","type":"string","label":"Label under the box; empty shows none.","default":"PROD"},{"id":"scale_pct","type":"number","label":"Box scale, percent of the authored size.","default":140},{"id":"x","type":"number","label":"Centre x of the prop in scene pixels.","default":540},{"id":"y","type":"number","label":"Centre y of the prop in scene pixels.","default":435}]'
 >
   <head>
     <meta charset="UTF-8" />
@@ -115,8 +115,10 @@
       }
       const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
       const TONE_COLORS = { bad: C.red, ok: C.green, blue: C.blue, brand: C.ember, dim: C.dim };
-      const toneName = scopedVars.tone ?? 'ok';
-      const toneColor = TONE_COLORS[toneName] || C.green;
+      const accentName = finiteStringValue(scopedVars.accent, '');
+      const accentColor = accentName !== '' ? TONE_COLORS[accentName] : undefined;
+      const xValue = finiteNumberValue(scopedVars.x, 540);
+      const yValue = finiteNumberValue(scopedVars.y, 435);
       const stateName = scopedVars.state ?? 'ok';
       const labelText = finiteStringValue(scopedVars.label, 'PROD');
       const scalePct = finiteNumberValue(scopedVars.scale_pct, 140);
@@ -127,11 +129,12 @@
         drawFrame(frame);
       }
       function drawFrame(frame) {
-        P.server(ctx, 540, 435, scalePct / 100, {
+        P.server(ctx, xValue, yValue, scalePct / 100, {
           f: frame,
           state: stateName,
           label: labelText,
-          accent: toneColor,
+          accent: accentColor,
+          boot: S.clamp(frame / (DURATION_SECONDS * 30)),
         });
       }
       applySeek(0);

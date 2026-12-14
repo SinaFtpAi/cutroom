@@ -19,5 +19,13 @@ variables:
     type: number
     default: 12
     description: How many sparks rise.
+  - id: x
+    type: number
+    default: 540
+    description: Centre x of the big number and its sparks in scene pixels.
+  - id: y
+    type: number
+    default: 545
+    description: Baseline y of the big number in scene pixels; sparks rise 75 to 315 px above it.
 safe_zone: true
 composition: index.html

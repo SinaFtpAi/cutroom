@@ -11,11 +11,11 @@ variables:
     default: 'ok'
     description: 'Server state: ok, bad, idle or boot lighting.'
     values: [ok, bad, idle, boot]
-  - id: tone
+  - id: accent
     type: enum
-    default: 'ok'
-    description: Accent colour of the box and LEDs.
-    values: [bad, ok, blue, brand, dim]
+    default: ''
+    description: Accent colour name (bad, ok, blue, brand, dim); empty derives the accent from state.
+    values: ['', bad, ok, blue, brand, dim]
   - id: label
     type: string
     default: 'PROD'
@@ -24,5 +24,13 @@ variables:
     type: number
     default: 140
     description: Box scale, percent of the authored size.
+  - id: x
+    type: number
+    default: 540
+    description: Centre x of the prop in scene pixels.
+  - id: y
+    type: number
+    default: 435
+    description: Centre y of the prop in scene pixels.
 safe_zone: true
 composition: index.html

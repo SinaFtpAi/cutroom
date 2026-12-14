@@ -1,0 +1,31 @@
+version: 1
+name: series/cross
+description: 'Series cross mark: two glowing strokes crossed (props.cross).'
+layer: [back, front]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: x
+    type: number
+    default: 540
+    description: Centre x of the cross in scene pixels.
+  - id: y
+    type: number
+    default: 435
+    description: Centre y of the cross in scene pixels.
+  - id: radius
+    type: number
+    default: 52
+    description: Half-size of the cross in scene pixels.
+  - id: tone
+    type: enum
+    default: 'bad'
+    description: Cross stroke colour.
+    values: [bad, ok, blue, brand, dim]
+  - id: stroke
+    type: number
+    default: 12
+    description: Stroke width in scene pixels.
+safe_zone: true
+composition: index.html

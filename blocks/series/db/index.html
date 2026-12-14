@@ -2,7 +2,7 @@
 <html
   lang="fa"
   dir="rtl"
-  data-composition-variables='[{"id":"tone","type":"enum","label":"Cylinder outline and contents colour.","default":"blue","options":[{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]},{"id":"fill_pct","type":"number","label":"How full the cylinder is, percent.","default":80},{"id":"label","type":"string","label":"Label under the cylinder; empty shows none.","default":"Postgres"},{"id":"scale_pct","type":"number","label":"Cylinder scale, percent of the authored size.","default":130}]'
+  data-composition-variables='[{"id":"tone","type":"enum","label":"Cylinder outline and contents colour.","default":"blue","options":[{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]},{"id":"fill_pct","type":"number","label":"How full the cylinder is, percent.","default":80},{"id":"label","type":"string","label":"Label under the cylinder; empty shows none.","default":"Postgres"},{"id":"scale_pct","type":"number","label":"Cylinder scale, percent of the authored size.","default":130},{"id":"x","type":"number","label":"Centre x of the prop in scene pixels.","default":540},{"id":"y","type":"number","label":"Centre y of the prop in scene pixels.","default":435}]'
 >
   <head>
     <meta charset="UTF-8" />
@@ -120,6 +120,8 @@
       const fillPct = finiteNumberValue(scopedVars.fill_pct, 80);
       const labelText = finiteStringValue(scopedVars.label, 'Postgres');
       const scalePct = finiteNumberValue(scopedVars.scale_pct, 130);
+      const xValue = finiteNumberValue(scopedVars.x, 540);
+      const yValue = finiteNumberValue(scopedVars.y, 435);
       function applySeek(timeSeconds) {
         if (!ctx || !S || !P) return;
         const frame = Math.floor(timeSeconds * 30);
@@ -127,7 +129,7 @@
         drawFrame(frame);
       }
       function drawFrame(frame) {
-        P.db(ctx, 540, 435, scalePct / 100, {
+        P.db(ctx, xValue, yValue, scalePct / 100, {
           fill: fillPct / 100,
           color: toneColor,
           f: frame,
