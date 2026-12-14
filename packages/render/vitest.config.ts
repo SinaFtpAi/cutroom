@@ -16,6 +16,14 @@ export default defineConfig({
     name: '@cutroom/render',
     include: ['test/**/*.test.ts'],
     exclude: [...configDefaults.exclude, '**/*.real.test.ts'],
+    // Keep at most 2 concurrent test files so parallel HyperFrames/Chromium
+    // renders do not starve Vitest's worker RPC channel under load.
+    pool: 'forks',
+    poolOptions: {
+      forks: {
+        maxForks: 2,
+      },
+    },
     coverage: {
       enabled: enforceCoverage,
       provider: 'v8',
