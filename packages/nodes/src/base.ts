@@ -5,7 +5,14 @@ import { dirname, join } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
 import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
-import { buildCappedCommand, detectMemoryCapKind, isFourKInput, probeMedia } from '@cutroom/media';
+import {
+  buildCappedCommand,
+  detectMemoryCapKind,
+  isFourKInput,
+  isOutOfMemoryOutcome,
+  probeMedia,
+} from '@cutroom/media';
+import type { MemoryCapKind } from '@cutroom/media';
 import type { Readable } from 'node:stream';
 import { z } from 'zod';
 
@@ -46,13 +53,42 @@ import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
  */
 
 /**
- * Memory cap for one base run, in megabytes: one 4K decoder at a
- * time (constitution C9, held via `decoders4k: 1`), the work-size
- * raw frame, the float warp intermediate and the output frame stay
- * inside it; the machine heavy lock is declared because a 4K
+ * Memory cap for the picture decoder child, in megabytes. The
+ * 2048 MB per-child cap is the value the reel 15 real check shipped
+ * and measured at (a 4K decode area-scaled to the work share);
+ * no smaller per-child measurement exists, so the cap stays and
+ * the declared total below rises to the sum instead.
+ */
+export const BASE_DECODER_MEMORY_MB = 2048;
+
+/**
+ * Memory cap for the alpha decoder child, in megabytes: the same
+ * measured 2048 MB per-child cap as the picture decoder, because
+ * a full-size (alphaScale 1) alpha is a second concurrent decode
+ * of the same class.
+ */
+export const BASE_ALPHA_DECODER_MEMORY_MB = 2048;
+
+/**
+ * Memory cap for the encoder child, in megabytes: the same
+ * measured 2048 MB per-child cap, for the libx264 master encode
+ * at the output size.
+ */
+export const BASE_ENCODER_MEMORY_MB = 2048;
+
+/**
+ * Declared memory for one base run, in megabytes: exactly the
+ * sum of the three concurrent child caps (picture decoder, alpha
+ * decoder, encoder), so executor memory admission (constitution
+ * C9) reserves every capped child instead of one child counted
+ * three times under a smaller declaration. The declaration is
+ * the worst case with an alpha wired; without one only two
+ * children run, but the static declaration cannot know the
+ * wiring. The machine heavy lock is declared because a 4K
  * decode plus a per-frame warp is heavy shared-machine work.
  */
-export const BASE_MEMORY_MB = 2048;
+export const BASE_MEMORY_MB =
+  BASE_DECODER_MEMORY_MB + BASE_ALPHA_DECODER_MEMORY_MB + BASE_ENCODER_MEMORY_MB;
 
 /** Version of this node kind; bumped when its output can change. */
 const BASE_NODE_VERSION = '1' as const;
@@ -146,38 +182,52 @@ export function buildBaseDecodeArgs(options: BuildBaseDecodeArgsOptions): string
 }
 
 /**
+ * Options for {@link buildBaseAlphaDecodeArgs}.
+ */
+export interface BuildBaseAlphaDecodeArgsOptions {
+  /** Alpha video path. */
+  inputPath: string;
+  /** Alpha width in pixels the decode must produce. */
+  alphaWidth: number;
+  /** Alpha height in pixels the decode must produce. */
+  alphaHeight: number;
+  /** Exact frame count to decode (the camera row count). */
+  frameCount: number;
+  /**
+   * True for a 4K-class alpha (its probed display size): caps
+   * decoder threads at 2 (constitution C9), so the alpha never
+   * runs as a second uncapped concurrent 4K decode beside the
+   * picture decoder the `decoders4k: 1` declaration covers.
+   */
+  fourK?: boolean | undefined;
+}
+
+/**
  * Builds the ffmpeg arguments that decode the wired alpha to gray
  * raw frames at the alpha size, frame-capped like the picture.
  *
- * @param inputPath - Alpha video path.
- * @param alphaWidth - Alpha width in pixels.
- * @param alphaHeight - Alpha height in pixels.
- * @param frameCount - Exact frame count to decode.
+ * @param options - Alpha path, alpha size, frame cap and 4K flag.
  * @returns ffmpeg arguments in spawn order, ending in `-` (the pipe).
  */
-function buildBaseAlphaDecodeArgs(
-  inputPath: string,
-  alphaWidth: number,
-  alphaHeight: number,
-  frameCount: number,
-): string[] {
-  return [
-    '-hide_banner',
-    '-loglevel',
-    'error',
-    '-nostdin',
+export function buildBaseAlphaDecodeArgs(options: BuildBaseAlphaDecodeArgsOptions): string[] {
+  const args = ['-hide_banner', '-loglevel', 'error', '-nostdin'];
+  if (options.fourK === true) {
+    args.push('-threads', '2');
+  }
+  args.push(
     '-i',
-    inputPath,
+    options.inputPath,
     '-frames:v',
-    String(frameCount),
+    String(options.frameCount),
     '-vf',
-    `scale=${String(alphaWidth)}:${String(alphaHeight)}:flags=area,format=gray`,
+    `scale=${String(options.alphaWidth)}:${String(options.alphaHeight)}:flags=area,format=gray`,
     '-f',
     'rawvideo',
     '-pix_fmt',
     'gray',
     '-',
-  ];
+  );
+  return args;
 }
 
 /**
@@ -820,13 +870,108 @@ class FramePipeReader {
  * One finished child outcome, kept as data so `execute` maps every
  * failure to its finding in one place.
  */
-interface ChildOutcome {
+export interface BaseChildOutcome {
   /** Exit code, or null when signalled. */
   code: number | null;
   /** Killing signal name, or null on a normal exit. */
   signal: string | null;
   /** Bounded stderr tail lines, oldest first. */
   stderrTail: string[];
+  /** Spawn failure message (for example `spawn ffmpeg ENOENT`), or null when the child started. */
+  spawnError: string | null;
+  /** The underlying spawn error, kept as the failure cause. */
+  spawnErrorCause?: unknown;
+}
+
+/**
+ * Options for {@link baseChildFailure}.
+ */
+export interface BaseChildFailureOptions {
+  /** Child role in the failure message, such as `decode`. */
+  label: string;
+  /** Memory cap the child ran under, in megabytes. */
+  capMb: number;
+  /** Machine-readable failure reason for the generic branch. */
+  reason: string;
+  /** One sentence saying what to do instead, for the generic branch. */
+  hint: string;
+}
+
+/**
+ * Maps one finished child outcome to its failure finding, mirroring
+ * the media runner (`packages/media/src/spawn.ts`): a spawn failure
+ * keeps its message in the data and its error as the cause
+ * (CR-E2001), a death by the child's own memory cap maps to
+ * CR-E9101 with the cap in the message and hint, and every other
+ * non-zero or signalled exit is the caller's generic process
+ * failure. A clean exit maps to null.
+ *
+ * @param outcome - The finished child outcome.
+ * @param options - Child label, cap, generic reason and hint.
+ * @returns The failure to throw, or null on a clean exit.
+ */
+export function baseChildFailure(
+  outcome: BaseChildOutcome,
+  options: BaseChildFailureOptions,
+): CutroomError | null {
+  const tail = outcome.stderrTail.slice(-5);
+  if (outcome.spawnError !== null) {
+    return processFailure(
+      `Base ${options.label} could not start: ${outcome.spawnError}.`,
+      options.hint,
+      {
+        reason: options.reason,
+        process: options.label,
+        spawnError: outcome.spawnError,
+        exitCode: outcome.code,
+        signal: outcome.signal,
+        stderrTail: tail,
+      },
+      outcome.spawnErrorCause,
+    );
+  }
+  if (outcome.code === 0 && outcome.signal === null) {
+    return null;
+  }
+  // A cap kill (SIGKILL/OOM under the wrapper, exit 137, or an
+  // allocation failure on stderr) is its own typed finding; the
+  // capped children here have no other expected SIGKILL source.
+  if (
+    isOutOfMemoryOutcome({
+      exitCode: outcome.code,
+      signal: outcome.signal,
+      stderrTail: outcome.stderrTail,
+    })
+  ) {
+    const capText = `${String(options.capMb)} MB`;
+    return new CutroomError(
+      finding('CR-E9101', {
+        message: `Base ${options.label} exceeded its ${capText} memory cap.`,
+        hint:
+          `Raise the memory limit for this process above ${capText}, ` +
+          'or split the work into smaller steps.',
+        data: {
+          reason: 'memory-cap-exceeded',
+          process: options.label,
+          memoryMb: options.capMb,
+          exitCode: outcome.code,
+          signal: outcome.signal,
+          stderrTail: [...outcome.stderrTail],
+        },
+      }),
+    );
+  }
+  return processFailure(
+    `Base ${options.label} failed (exit ${String(outcome.code)}): ${outcome.stderrTail.slice(-3).join(' | ')}.`,
+    options.hint,
+    {
+      reason: options.reason,
+      process: options.label,
+      exitCode: outcome.code,
+      signal: outcome.signal,
+      stderrTail: tail,
+    },
+  );
 }
 
 /**
@@ -852,19 +997,38 @@ function pipeStdout(child: ChildProcess, label: string): Readable {
 /**
  * Spawns one capped ffmpeg child with piped stdio and collects its
  * stderr tail (bounded, last 200 lines like the media runner).
+ * A caller who asked for a cap must get one: when no cap mechanism
+ * works (`kind === 'none'`) the spawn refuses before anything runs,
+ * mirroring the media runner, instead of running ffmpeg uncapped.
  *
- * @param executable - Capped executable from `buildCappedCommand`.
+ * @param executable - Executable to cap, such as `ffmpeg`.
  * @param args - Arguments for the executable.
  * @param capMb - Memory cap forwarded to the capped command.
  * @param kind - Cap mechanism from `detectMemoryCapKind`.
  * @returns The child process and a promise of its outcome.
+ * @throws {CutroomError} CR-E2001 when no cap mechanism is available.
  */
 function spawnCapped(
   executable: string,
   args: readonly string[],
   capMb: number,
-  kind: Parameters<typeof buildCappedCommand>[3],
-): { child: ChildProcess; outcome: Promise<ChildOutcome> } {
+  kind: MemoryCapKind,
+): { child: ChildProcess; outcome: Promise<BaseChildOutcome> } {
+  if (kind === 'none') {
+    throw processFailure(
+      `No memory cap mechanism is available for the requested ${String(capMb)} MB cap: ${executable}.`,
+      'Install systemd-run or prlimit so ffmpeg can run under a memory cap, then run again.',
+      {
+        reason: 'memory-cap-unavailable',
+        process: executable,
+        capKind: kind,
+        memoryMb: capMb,
+        exitCode: null,
+        signal: null,
+        stderrTail: [],
+      },
+    );
+  }
   const capped = buildCappedCommand(executable, [...args], capMb, kind);
   const child = spawn(capped.executable, capped.args, { stdio: ['pipe', 'pipe', 'pipe'] });
   const stderrTail: string[] = [];
@@ -881,15 +1045,38 @@ function spawnCapped(
       newline = buffer.indexOf('\n');
     }
   });
-  const outcome = new Promise<ChildOutcome>((resolve) => {
-    child.on('error', () => {
-      resolve({ code: null, signal: null, stderrTail: [...stderrTail] });
+  let spawnError: string | null = null;
+  let spawnErrorCause: unknown;
+  const outcome = new Promise<BaseChildOutcome>((resolve) => {
+    child.on('error', (error: Error) => {
+      // Keep the spawn failure as data (and as the cause mapped by
+      // `baseChildFailure`) instead of discarding it behind a bare
+      // null exit code.
+      spawnError = error.message;
+      spawnErrorCause = error;
+      if (buffer.length > 0) {
+        stderrTail.push(buffer);
+        buffer = '';
+      }
+      resolve({
+        code: null,
+        signal: null,
+        stderrTail: [...stderrTail],
+        spawnError,
+        spawnErrorCause,
+      });
     });
     child.on('close', (code, signal) => {
       if (buffer.length > 0) {
         stderrTail.push(buffer);
       }
-      resolve({ code, signal, stderrTail: [...stderrTail] });
+      resolve({
+        code,
+        signal,
+        stderrTail: [...stderrTail],
+        spawnError,
+        ...(spawnErrorCause === undefined ? {} : { spawnErrorCause }),
+      });
     });
   });
   return { child, outcome };
@@ -931,14 +1118,31 @@ async function readJsonDocument(path: string, label: string): Promise<unknown> {
 }
 
 /**
+ * Options for {@link createBaseNode}.
+ */
+export interface CreateBaseNodeOptions {
+  /**
+   * Memory-cap detection seam, defaulting to the media package's
+   * `detectMemoryCapKind`. Tests force `none` to pin the refusal
+   * to spawn uncapped; production never overrides it.
+   */
+  detectMemoryCap?: (() => Promise<MemoryCapKind>) | undefined;
+}
+
+/**
  * Creates the `base` node kind: decode the graded cut picture once
  * at the work share, warp every frame with its camera row, apply
  * the matte-split grade when an alpha is wired, and master-encode
  * exactly the camera row count of frames.
  *
+ * @param options - Optional seams; none uses the real cap detection.
  * @returns The base node kind.
  */
-export function createBaseNode(): NodeKind<BaseParams, { base: 'video' }> {
+export function createBaseNode(
+  options: CreateBaseNodeOptions = {},
+): NodeKind<BaseParams, { base: 'video' }> {
+  const detectCap =
+    options.detectMemoryCap ?? ((): Promise<MemoryCapKind> => detectMemoryCapKind());
   return {
     kind: 'base',
     version: BASE_NODE_VERSION,
@@ -948,7 +1152,8 @@ export function createBaseNode(): NodeKind<BaseParams, { base: 'video' }> {
     // wires a matte; without one the warp resamples graded footage.
     optionalInputs: { alpha: 'matte' },
     outputs: { base: 'video' },
-    // One 4K decoder stream plus the warp buffers; heavy because a
+    // Three concurrent capped children (picture decoder, alpha
+    // decoder, encoder) sum to the declaration; heavy because a
     // full-reel decode and per-frame warp is shared-machine work.
     resources: { heavy: true, memoryMb: BASE_MEMORY_MB, decoders4k: 1 },
     deterministic: true,
@@ -1011,6 +1216,31 @@ export function createBaseNode(): NodeKind<BaseParams, { base: 'video' }> {
           { path: video.path, reason: 'video-size-missing' },
         );
       }
+      // The decode caps frames by count and the encoder stamps the
+      // timeline rate, so a clip probed at any other rate would
+      // silently produce a wrong-duration, out-of-sync base with
+      // the right frame count. Cross-multiplication compares
+      // speeds, so an unreduced spelling such as 60/2 still
+      // matches 30/1 (the punch.ts pattern).
+      if (probe.frameRate === null) {
+        throw baseFailure(
+          `Input video has no readable frame rate: ${video.path}.`,
+          'Wire a video asset with a readable frame rate to the base video input.',
+          { path: video.path, reason: 'video-frame-rate-missing' },
+        );
+      }
+      if (probe.frameRate.num * rate.den !== rate.num * probe.frameRate.den) {
+        throw baseFailure(
+          `Input video frame rate ${String(probe.frameRate.num)}/${String(probe.frameRate.den)} fps (${video.path}) does not match the timeline rate ${String(rate.num)}/${String(rate.den)} fps.`,
+          'Re-export the input video at the timeline frame rate, or set the timeline rate to the video frame rate.',
+          {
+            path: video.path,
+            reason: 'video-frame-rate-mismatch',
+            actualRate: probe.frameRate,
+            expectedRate: rate,
+          },
+        );
+      }
       // Display size: a rotated source decodes rotated (autorotate
       // is on), and the camera rows are planned in display pixels.
       const quarterTurn = Math.abs(probe.rotation % 180) > 1;
@@ -1045,12 +1275,59 @@ export function createBaseNode(): NodeKind<BaseParams, { base: 'video' }> {
       const alphaWidth = Math.max(1, Math.round(sourceWidth * params.alphaScale));
       const alphaHeight = Math.max(1, Math.round(sourceHeight * params.alphaScale));
       const fourK = isFourKInput(sourceWidth, sourceHeight);
+      // The encoder thread cap follows the output size it encodes,
+      // not the source size it was fed (its docstring says so).
+      const outputFourK = isFourKInput(outputWidth, outputHeight);
+      // Probe the alpha the same way as the picture: a readable
+      // size and a frame rate cross-multiplied equal to the
+      // timeline rate, or the split grade would blend a mask from
+      // another timeline. The probed display size also decides
+      // the alpha decoder thread cap below. The alpha's exact
+      // dimensions are not required, because the decode scale
+      // normalizes the mask to the alpha size either way.
+      let alphaFourK = false;
+      if (alphaInput !== undefined) {
+        const alphaProbe = await probeMedia(alphaInput.path, { signal: ctx.signal });
+        for (const item of alphaProbe.findings) {
+          ctx.findings.add(item);
+        }
+        if (alphaProbe.width === null || alphaProbe.height === null) {
+          throw baseFailure(
+            `Alpha video has no readable picture size: ${alphaInput.path}.`,
+            'Wire a matte asset with a picture stream to the base alpha input.',
+            { path: alphaInput.path, reason: 'alpha-size-missing' },
+          );
+        }
+        if (alphaProbe.frameRate === null) {
+          throw baseFailure(
+            `Alpha video has no readable frame rate: ${alphaInput.path}.`,
+            'Wire a matte asset with a readable frame rate to the base alpha input.',
+            { path: alphaInput.path, reason: 'alpha-frame-rate-missing' },
+          );
+        }
+        if (alphaProbe.frameRate.num * rate.den !== rate.num * alphaProbe.frameRate.den) {
+          throw baseFailure(
+            `Alpha frame rate ${String(alphaProbe.frameRate.num)}/${String(alphaProbe.frameRate.den)} fps (${alphaInput.path}) does not match the timeline rate ${String(rate.num)}/${String(rate.den)} fps.`,
+            'Re-export the alpha at the timeline frame rate, or set the timeline rate to the alpha frame rate.',
+            {
+              path: alphaInput.path,
+              reason: 'alpha-frame-rate-mismatch',
+              actualRate: alphaProbe.frameRate,
+              expectedRate: rate,
+            },
+          );
+        }
+        const alphaQuarterTurn = Math.abs(alphaProbe.rotation % 180) > 1;
+        const alphaDisplayWidth = alphaQuarterTurn ? alphaProbe.height : alphaProbe.width;
+        const alphaDisplayHeight = alphaQuarterTurn ? alphaProbe.width : alphaProbe.height;
+        alphaFourK = isFourKInput(alphaDisplayWidth, alphaDisplayHeight);
+      }
 
       const outputPath = join(ctx.tmpDir, 'out', 'base.mp4');
       const tempPath = tempSiblingPath(outputPath);
       await mkdir(dirname(outputPath), { recursive: true });
 
-      const capKind = await detectMemoryCapKind();
+      const capKind = await detectCap();
       const decoder = spawnCapped(
         'ffmpeg',
         buildBaseDecodeArgs({
@@ -1060,7 +1337,7 @@ export function createBaseNode(): NodeKind<BaseParams, { base: 'video' }> {
           frameCount: document.frames,
           fourK,
         }),
-        BASE_MEMORY_MB,
+        BASE_DECODER_MEMORY_MB,
         capKind,
       );
       const alphaDecoder =
@@ -1068,8 +1345,14 @@ export function createBaseNode(): NodeKind<BaseParams, { base: 'video' }> {
           ? undefined
           : spawnCapped(
               'ffmpeg',
-              buildBaseAlphaDecodeArgs(alphaInput.path, alphaWidth, alphaHeight, document.frames),
-              BASE_MEMORY_MB,
+              buildBaseAlphaDecodeArgs({
+                inputPath: alphaInput.path,
+                alphaWidth,
+                alphaHeight,
+                frameCount: document.frames,
+                fourK: alphaFourK,
+              }),
+              BASE_ALPHA_DECODER_MEMORY_MB,
               capKind,
             );
       const encoder = spawnCapped(
@@ -1079,9 +1362,9 @@ export function createBaseNode(): NodeKind<BaseParams, { base: 'video' }> {
           width: outputWidth,
           height: outputHeight,
           rate,
-          fourK,
+          fourK: outputFourK,
         }),
-        BASE_MEMORY_MB,
+        BASE_ENCODER_MEMORY_MB,
         capKind,
       );
 
@@ -1097,6 +1380,74 @@ export function createBaseNode(): NodeKind<BaseParams, { base: 'video' }> {
               alphaWidth * alphaHeight,
             );
 
+      // Record encoder stdin failures instead of letting an EPIPE
+      // from a dead encoder (bad output path, full disk) crash the
+      // process as an unhandled stream error, and wake drain waits
+      // on error/close so a dead encoder fails the loop with the
+      // encode-failed finding instead of hanging it.
+      const encoderStdin = encoder.child.stdin;
+      let encoderWriteError: Error | null = null;
+      let encoderClosed = false;
+      const encoderWakeWaiters = new Set<() => void>();
+      const wakeEncoderWaiters = (): void => {
+        const waiters = [...encoderWakeWaiters];
+        encoderWakeWaiters.clear();
+        for (const wake of waiters) {
+          wake();
+        }
+      };
+      if (encoderStdin !== null) {
+        encoderStdin.on('error', (error: Error) => {
+          encoderWriteError ??= error;
+          wakeEncoderWaiters();
+        });
+        encoderStdin.on('close', () => {
+          encoderClosed = true;
+          wakeEncoderWaiters();
+        });
+      }
+      const throwEncoderWriteFailure = (): never => {
+        // stopAll destroys the stdin pipes on abort, whose close
+        // lands here too: an abort is not an encode failure.
+        if (ctx.signal.aborted) {
+          throw processFailure(
+            'Base render was aborted.',
+            'Run the base render again to resume from the last good node output.',
+            { reason: 'aborted' },
+          );
+        }
+        const detail =
+          encoderWriteError?.message ??
+          'the encoder closed its stdin before all frames were written';
+        throw processFailure(
+          `Base encode failed: ${detail}.`,
+          'Check the base output folder is writable and ffmpeg is installed (cutroom doctor).',
+          { reason: 'encode-failed', detail },
+          encoderWriteError ?? undefined,
+        );
+      };
+      // Read through a function: the loop must not narrow the
+      // closure variables from an earlier iteration, because the
+      // listeners above mutate them between frames.
+      const encoderHasFailed = (): boolean => encoderWriteError !== null || encoderClosed;
+      const waitForEncoderDrain = async (): Promise<void> => {
+        if (encoderStdin === null || encoderWriteError !== null || encoderClosed) {
+          return;
+        }
+        await new Promise<void>((resolve) => {
+          const onWake = (): void => {
+            encoderStdin.off('drain', onDrain);
+            resolve();
+          };
+          const onDrain = (): void => {
+            encoderWakeWaiters.delete(onWake);
+            resolve();
+          };
+          encoderWakeWaiters.add(onWake);
+          encoderStdin.once('drain', onDrain);
+        });
+      };
+
       const children: ChildProcess[] = [decoder.child, encoder.child];
       if (alphaDecoder !== undefined) {
         children.push(alphaDecoder.child);
@@ -1104,6 +1455,19 @@ export function createBaseNode(): NodeKind<BaseParams, { base: 'video' }> {
       const stopAll = (): void => {
         pictureReader.end();
         alphaReader?.end();
+        // Destroy the stdio pipes: a child that already died at
+        // open (the encoder in the failure path below) never
+        // closes its 'close' event while a parent pipe stays
+        // open, and a capped scope child blocked writing to a
+        // paused stdout pipe never exits either (killing the
+        // wrapper alone leaves the scope child orphaned on the
+        // pipe). Destroying every pipe ends both waits: writers
+        // get EPIPE and exit, readers see EOF.
+        for (const child of children) {
+          child.stdin?.destroy();
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+        }
         for (const child of children) {
           if (child.exitCode === null && child.signalCode === null) {
             child.kill('SIGTERM');
@@ -1203,10 +1567,14 @@ export function createBaseNode(): NodeKind<BaseParams, { base: 'video' }> {
               { reason: 'encoder-stdin-missing' },
             );
           }
+          if (encoderHasFailed()) {
+            throwEncoderWriteFailure();
+          }
           if (!stdin.write(Buffer.from(warped))) {
-            await new Promise<void>((resolve) => {
-              stdin.once('drain', resolve);
-            });
+            await waitForEncoderDrain();
+          }
+          if (encoderHasFailed()) {
+            throwEncoderWriteFailure();
           }
           written += 1;
           if (row.seg !== currentSegment) {
@@ -1224,14 +1592,64 @@ export function createBaseNode(): NodeKind<BaseParams, { base: 'video' }> {
         ctx.signal.removeEventListener('abort', onAbort);
       }
 
+      const decodeFailureOptions: BaseChildFailureOptions = {
+        label: 'decode',
+        capMb: BASE_DECODER_MEMORY_MB,
+        reason: 'decode-failed',
+        hint: 'Check the input video decodes cleanly, for example with cutroom doctor.',
+      };
+      const alphaFailureOptions: BaseChildFailureOptions = {
+        label: 'alpha decode',
+        capMb: BASE_ALPHA_DECODER_MEMORY_MB,
+        reason: 'alpha-decode-failed',
+        hint: 'Check the alpha video decodes cleanly, for example with cutroom doctor.',
+      };
+      const encodeFailureOptions: BaseChildFailureOptions = {
+        label: 'encode',
+        capMb: BASE_ENCODER_MEMORY_MB,
+        reason: 'encode-failed',
+        hint: 'Check the base output folder is writable and ffmpeg is installed (cutroom doctor).',
+      };
+
       if (failure !== undefined) {
         stopAll();
         // Let the children die before reporting, so no pipe outlives us.
-        await Promise.allSettled([
-          decoder.outcome,
-          encoder.outcome,
-          ...(alphaDecoder === undefined ? [] : [alphaDecoder.outcome]),
-        ]);
+        const [failureDecodeOutcome, failureEncodeOutcome, failureAlphaOutcome] = await Promise.all(
+          [
+            decoder.outcome,
+            encoder.outcome,
+            alphaDecoder?.outcome ?? Promise.resolve<BaseChildOutcome | null>(null),
+          ],
+        );
+        // A short decode is often a decoder that died (cap kill or
+        // spawn failure) rather than a short clip: map that typed
+        // outcome instead of reporting the short read. A clean
+        // decoder exit keeps the short-decode finding. The same
+        // applies to an encoder stdin failure caused by a cap kill
+        // or a spawn failure, which outranks the generic EPIPE.
+        const failureReason =
+          failure instanceof CutroomError ? failure.finding.data?.reason : undefined;
+        if (failureReason === 'short-decode') {
+          const mapped = baseChildFailure(failureDecodeOutcome, decodeFailureOptions);
+          if (mapped !== null) {
+            throw mapped;
+          }
+        }
+        if (failureReason === 'short-alpha-decode' && failureAlphaOutcome !== null) {
+          const mapped = baseChildFailure(failureAlphaOutcome, alphaFailureOptions);
+          if (mapped !== null) {
+            throw mapped;
+          }
+        }
+        if (failureReason === 'encode-failed') {
+          const mapped = baseChildFailure(failureEncodeOutcome, encodeFailureOptions);
+          if (
+            mapped !== null &&
+            (mapped.finding.code === 'CR-E9101' || failureEncodeOutcome.spawnError !== null)
+          ) {
+            throw mapped;
+          }
+        }
         if (failure instanceof CutroomError) {
           throw failure;
         }
@@ -1249,7 +1667,7 @@ export function createBaseNode(): NodeKind<BaseParams, { base: 'video' }> {
       const [decodeOutcome, encodeOutcome, alphaOutcome] = await Promise.all([
         decoder.outcome,
         encoder.outcome,
-        alphaDecoder?.outcome ?? Promise.resolve<ChildOutcome | null>(null),
+        alphaDecoder?.outcome ?? Promise.resolve<BaseChildOutcome | null>(null),
       ]);
       if (ctx.signal.aborted) {
         throw processFailure(
@@ -1258,26 +1676,22 @@ export function createBaseNode(): NodeKind<BaseParams, { base: 'video' }> {
           { reason: 'aborted' },
         );
       }
-      if (decodeOutcome.code !== 0) {
-        throw processFailure(
-          `Base decode failed (exit ${String(decodeOutcome.code)}): ${decodeOutcome.stderrTail.slice(-3).join(' | ')}.`,
-          'Check the input video decodes cleanly, for example with cutroom doctor.',
-          { reason: 'decode-failed', stderrTail: decodeOutcome.stderrTail.slice(-5) },
-        );
+      // One mapping for every child: spawn failures keep their
+      // cause, cap kills become CR-E9101, the rest keep the
+      // per-process generic failure above.
+      const decodeFailure = baseChildFailure(decodeOutcome, decodeFailureOptions);
+      if (decodeFailure !== null) {
+        throw decodeFailure;
       }
-      if (alphaOutcome !== null && alphaOutcome.code !== 0) {
-        throw processFailure(
-          `Base alpha decode failed (exit ${String(alphaOutcome.code)}): ${alphaOutcome.stderrTail.slice(-3).join(' | ')}.`,
-          'Check the alpha video decodes cleanly, for example with cutroom doctor.',
-          { reason: 'alpha-decode-failed', stderrTail: alphaOutcome.stderrTail.slice(-5) },
-        );
+      if (alphaOutcome !== null) {
+        const alphaFailure = baseChildFailure(alphaOutcome, alphaFailureOptions);
+        if (alphaFailure !== null) {
+          throw alphaFailure;
+        }
       }
-      if (encodeOutcome.code !== 0) {
-        throw processFailure(
-          `Base encode failed (exit ${String(encodeOutcome.code)}): ${encodeOutcome.stderrTail.slice(-3).join(' | ')}.`,
-          'Check the base output folder is writable and ffmpeg is installed (cutroom doctor).',
-          { reason: 'encode-failed', stderrTail: encodeOutcome.stderrTail.slice(-5) },
-        );
+      const encodeFailure = baseChildFailure(encodeOutcome, encodeFailureOptions);
+      if (encodeFailure !== null) {
+        throw encodeFailure;
       }
 
       await rename(tempPath, outputPath);

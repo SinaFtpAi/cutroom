@@ -1,13 +1,16 @@
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Locks, NodeContext } from '@cutroom/core';
+import type { Asset } from '@cutroom/core';
+import { NodeKindRegistry, buildPlan, executePlan, outputAssetKey } from '@cutroom/core';
+import { run as runCappedMedia } from '@cutroom/media';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { BaseParamsSchema, createBaseNode } from '../src/base.js';
+import { BASE_MEMORY_MB, BaseParamsSchema, createBaseNode } from '../src/base.js';
+import type { BaseParams } from '../src/base.js';
+import { hashFileSha256 } from '../src/internal/media-helpers.js';
 
 /**
  * Real-world base check (task P4.07, `@real`): reel 15's first
@@ -21,7 +24,12 @@ import { BaseParamsSchema, createBaseNode } from '../src/base.js';
  * re-encoded near-losslessly; the rendered frames must then match
  * the stored kit `stage/assets/base.mp4` at PSNR >= 38 dB on the
  * sampled frames, which is this task's Done-when (deferred here
- * from P4.05 by ruling R-17(b)). Outputs land under
+ * from P4.05 by ruling R-17(b)). Fixture trims, extracts, PSNR
+ * and frame counts run through the capped media runner, and the
+ * render itself runs through `executePlan` with the executor's
+ * real file locks (the grade real-check pattern), so the heavy
+ * lock, memory admission and 4K decoder guard apply here exactly
+ * as in production (constitution C9). Outputs land under
  * `~/.cache/cutroom/real/base/` and are removed after the check;
  * fixtures are never copied into the repo.
  */
@@ -57,11 +65,20 @@ const COMPARE_FRAMES = [0, 15, 30, 45, 60, 75, 88, 89, 90, 105, 120, 136];
 /** Done-when PSNR floor per sampled frame (task R-17(b)). */
 const MIN_PSNR_DB = 38;
 
-/** Fake locks that never block the real render. */
-const fakeLocks: Locks = {
-  acquireHeavy: () => Promise.resolve({ path: 'heavy.lock', release: () => Promise.resolve() }),
-  acquireGpu: () => Promise.resolve({ path: 'gpu.lock', release: () => Promise.resolve() }),
-  acquireRunLock: () => Promise.resolve({ path: 'run.lock', release: () => Promise.resolve() }),
+/**
+ * Memory cap for every real-footage media helper (constitution C9):
+ * fixture prep and diagnostics decode one stream at a time under the
+ * capped media runner, never through a bare spawn.
+ */
+const REAL_MEDIA_MEMORY_MB = 4096;
+/** Timeout for one real-footage media helper run, in milliseconds. */
+const REAL_MEDIA_TIMEOUT_MS = 600_000;
+/** Silent logger handed to the executor in real-base runs. */
+const silentLogger = {
+  debug: (): void => undefined,
+  info: (): void => undefined,
+  warn: (): void => undefined,
+  error: (): void => undefined,
 };
 
 /** Stored kit timeline shape read from reel 15 `edit/timeline.json`. */
@@ -113,16 +130,29 @@ const StoredTakesSchema = z.looseObject({
 });
 
 /**
- * Runs one ffmpeg/ffprobe command, expecting success.
+ * Runs one ffmpeg/ffprobe command through the capped media runner,
+ * expecting success. The runner memory-caps the child (constitution
+ * C9) and throws its finding on failure; the abort timer bounds the
+ * run the way the old spawn timeout did.
  *
  * @param program - Executable name, such as `ffmpeg`.
  * @param args - Argument list without the executable.
- * @param timeoutMs - Command timeout in milliseconds.
+ * @returns The command stdout text.
  */
-function runTool(program: string, args: readonly string[], timeoutMs: number): string {
-  const run = spawnSync(program, [...args], { encoding: 'utf8', timeout: timeoutMs });
-  expect(run.status, `${program} failed: ${run.stderr.slice(-800)}`).toBe(0);
-  return run.stdout;
+async function runMediaTool(program: string, args: string[]): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new Error(`${program} timed out after ${String(REAL_MEDIA_TIMEOUT_MS)} ms`));
+  }, REAL_MEDIA_TIMEOUT_MS);
+  try {
+    const result = await runCappedMedia(program, args, {
+      memoryMb: REAL_MEDIA_MEMORY_MB,
+      signal: controller.signal,
+    });
+    return result.stdout;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -133,26 +163,23 @@ function runTool(program: string, args: readonly string[], timeoutMs: number): s
  * @param frame - Frame number to extract.
  * @param outPath - Destination PNG path.
  */
-function extractFrame(sourcePath: string, frame: number, outPath: string): void {
-  runTool(
-    'ffmpeg',
-    [
-      '-hide_banner',
-      '-loglevel',
-      'error',
-      '-y',
-      '-i',
-      sourcePath,
-      '-vf',
-      `select='eq(n,${String(frame)})'`,
-      '-fps_mode',
-      'vfr',
-      '-frames:v',
-      '1',
-      outPath,
-    ],
-    300_000,
-  );
+async function extractFrame(sourcePath: string, frame: number, outPath: string): Promise<void> {
+  await runMediaTool('ffmpeg', [
+    '-nostdin',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-y',
+    '-i',
+    sourcePath,
+    '-vf',
+    `select='eq(n,${String(frame)})'`,
+    '-fps_mode',
+    'vfr',
+    '-frames:v',
+    '1',
+    outPath,
+  ]);
 }
 
 /**
@@ -162,33 +189,16 @@ function extractFrame(sourcePath: string, frame: number, outPath: string): void 
  * @param secondPath - Second still.
  * @returns The average PSNR in decibels.
  */
-function framePsnrDb(firstPath: string, secondPath: string): number {
-  // ffmpeg writes the psnr summary to stderr, not stdout, so this
-  // capture reads both streams (the ass/story-captions harness pattern).
-  const run = spawnSync(
+async function framePsnrDb(firstPath: string, secondPath: string): Promise<number> {
+  const result = await runCappedMedia(
     'ffmpeg',
-    [
-      '-hide_banner',
-      '-i',
-      firstPath,
-      '-i',
-      secondPath,
-      '-filter_complex',
-      'psnr',
-      '-f',
-      'null',
-      '-',
-    ],
-    { encoding: 'utf8', timeout: 120_000 },
+    ['-nostdin', '-i', firstPath, '-i', secondPath, '-filter_complex', 'psnr', '-f', 'null', '-'],
+    { memoryMb: REAL_MEDIA_MEMORY_MB },
   );
-  const text = `${run.stdout}\n${run.stderr}`;
-  expect(run.status, `ffmpeg psnr failed: ${run.stderr.slice(-800)}`).toBe(0);
-  let average: string | undefined;
-  for (const match of text.matchAll(/average:([0-9.]+|inf)/g)) {
-    average = match[1];
-  }
-  expect(average, `no PSNR in ffmpeg output: ${text.slice(-500)}`).toBeDefined();
-  return average === 'inf' ? 999 : Number(average ?? '0');
+  const stderrText = result.stderrTail.join('\n');
+  const match = /average:([0-9.]+|inf)/.exec(stderrText);
+  expect(match, `no PSNR in ffmpeg output: ${stderrText.slice(-500)}`).not.toBeNull();
+  return match?.[1] === 'inf' ? 999 : Number(match?.[1] ?? '0');
 }
 
 /**
@@ -197,24 +207,107 @@ function framePsnrDb(firstPath: string, secondPath: string): number {
  * @param path - Media file to count.
  * @returns Number of video frames read.
  */
-function countFrames(path: string): number {
-  const out = runTool(
-    'ffprobe',
-    [
-      '-v',
-      'error',
-      '-count_frames',
-      '-select_streams',
-      'v:0',
-      '-show_entries',
-      'stream=nb_read_frames',
-      '-of',
-      'csv=p=0',
-      path,
-    ],
-    300_000,
-  );
+async function countFrames(path: string): Promise<number> {
+  const out = await runMediaTool('ffprobe', [
+    '-v',
+    'error',
+    '-count_frames',
+    '-select_streams',
+    'v:0',
+    '-show_entries',
+    'stream=nb_read_frames',
+    '-of',
+    'csv=p=0',
+    path,
+  ]);
   return Number.parseInt(out.trim(), 10);
+}
+
+/**
+ * Renders one base clip through the executor with its default real
+ * file locks: the heavy lock, the declared memory budget
+ * (`BASE_MEMORY_MB`, the sum of the three child caps) and the 4K
+ * decoder guard all apply exactly as a production run
+ * (constitution C9), instead of a direct node call behind stub
+ * locks (the grade real-check pattern).
+ *
+ * @param params - Already-parsed base params.
+ * @param inputs - Clip, camera document and alpha paths.
+ * @param editDir - Executor edit folder inside the run folder.
+ * @param workDir - Executor work folder inside the run folder.
+ * @returns The published base asset path.
+ */
+async function renderBaseViaExecutor(
+  params: BaseParams,
+  inputs: { videoPath: string; cameraPath: string; alphaPath: string },
+  editDir: string,
+  workDir: string,
+): Promise<string> {
+  mkdirSync(editDir, { recursive: true });
+  mkdirSync(workDir, { recursive: true });
+  const videoHash = await hashFileSha256(inputs.videoPath);
+  const cameraHash = await hashFileSha256(inputs.cameraPath);
+  const alphaHash = await hashFileSha256(inputs.alphaPath);
+  const external = (
+    key: string,
+    type: Asset['type'],
+    path: string,
+    hash: { sha256: string; bytes: number },
+  ): Asset => ({
+    key,
+    type,
+    path,
+    sha256: hash.sha256,
+    bytes: hash.bytes,
+    producedBy: { node: 'external', kind: 'ingest', kindVersion: '0', inputs: [] },
+  });
+  const videoAsset = external('real-video-key', 'video', inputs.videoPath, videoHash);
+  const cameraAsset = external('real-camera-key', 'json', inputs.cameraPath, cameraHash);
+  const alphaAsset = external('real-alpha-key', 'matte', inputs.alphaPath, alphaHash);
+  const registry = new NodeKindRegistry([createBaseNode()]);
+  const plan = buildPlan(
+    [
+      {
+        id: 'base-real',
+        kind: 'base',
+        params,
+        inputs: {
+          video: videoAsset.key,
+          camera: cameraAsset.key,
+          alpha: alphaAsset.key,
+        },
+      },
+    ],
+    registry,
+    {
+      externalAssets: [
+        { key: videoAsset.key, type: 'video', sha256: videoHash.sha256 },
+        { key: cameraAsset.key, type: 'json', sha256: cameraHash.sha256 },
+        { key: alphaAsset.key, type: 'matte', sha256: alphaHash.sha256 },
+      ],
+    },
+  );
+  // No `locks` option: executePlan falls back to the real FileLocks,
+  // so the render takes the machine heavy lock for its duration.
+  const outcome = await executePlan(plan, {
+    registry,
+    editDir,
+    workDir,
+    jobs: 1,
+    memoryBudgetMb: BASE_MEMORY_MB,
+    rate: { num: 30, den: 1 },
+    log: silentLogger,
+    inputAssets: {
+      [videoAsset.key]: videoAsset,
+      [cameraAsset.key]: cameraAsset,
+      [alphaAsset.key]: alphaAsset,
+    },
+  });
+  expect(outcome.exitCode).toBe(0);
+  const base = outcome.assets[outputAssetKey('base-real', 'base')];
+  expect(base, 'executor published no base asset').toBeDefined();
+  expect(existsSync(base?.path ?? '')).toBe(true);
+  return base?.path ?? '';
 }
 
 describe('base node on reel 15 (@real)', () => {
@@ -275,113 +368,86 @@ describe('base node on reel 15 (@real)', () => {
         // Trim the reel-timeline clips the node contract reads, with
         // the kit decode seeks, near-losslessly.
         const clipPath = join(runDir, 'l01b.mp4');
-        runTool(
-          'ffmpeg',
-          [
-            '-hide_banner',
-            '-loglevel',
-            'error',
-            '-y',
-            '-threads',
-            '2',
-            '-ss',
-            segment.src_in.toFixed(4),
-            '-i',
-            reel15Source,
-            '-frames:v',
-            String(frameCount),
-            '-c:v',
-            'libx264',
-            '-preset',
-            'medium',
-            '-crf',
-            '12',
-            '-pix_fmt',
-            'yuv420p',
-            '-an',
-            clipPath,
-          ],
-          600_000,
-        );
+        await runMediaTool('ffmpeg', [
+          '-nostdin',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-threads',
+          '2',
+          '-ss',
+          segment.src_in.toFixed(4),
+          '-i',
+          reel15Source,
+          '-frames:v',
+          String(frameCount),
+          '-c:v',
+          'libx264',
+          '-preset',
+          'medium',
+          '-crf',
+          '12',
+          '-pix_fmt',
+          'yuv420p',
+          '-an',
+          clipPath,
+        ]);
         const alphaClipPath = join(runDir, 'l01b-alpha.mp4');
-        runTool(
-          'ffmpeg',
-          [
-            '-hide_banner',
-            '-loglevel',
-            'error',
-            '-y',
-            '-ss',
-            (alphaStartFrame / 30).toFixed(4),
-            '-i',
-            reel15AlphaPath,
-            '-frames:v',
-            String(frameCount),
-            '-c:v',
-            'libx264',
-            '-preset',
-            'medium',
-            '-crf',
-            '6',
-            '-pix_fmt',
-            'gray',
-            '-an',
-            alphaClipPath,
-          ],
-          600_000,
-        );
-        expect(countFrames(clipPath)).toBe(frameCount);
-        expect(countFrames(alphaClipPath)).toBe(frameCount);
+        await runMediaTool('ffmpeg', [
+          '-nostdin',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-ss',
+          (alphaStartFrame / 30).toFixed(4),
+          '-i',
+          reel15AlphaPath,
+          '-frames:v',
+          String(frameCount),
+          '-c:v',
+          'libx264',
+          '-preset',
+          'medium',
+          '-crf',
+          '6',
+          '-pix_fmt',
+          'gray',
+          '-an',
+          alphaClipPath,
+        ]);
+        expect(await countFrames(clipPath)).toBe(frameCount);
+        expect(await countFrames(alphaClipPath)).toBe(frameCount);
 
         const cameraPath = join(runDir, 'camera.json');
         writeFileSync(cameraPath, JSON.stringify({ fps: 30, frames: frameCount, rows }), 'utf8');
-        const asset = (key: string, type: Asset['type'], path: string): Asset => ({
-          key,
-          type,
-          path,
-          sha256: 'a'.repeat(64),
-          bytes: 1,
-          producedBy: { node: 'real', kind: 'real', kindVersion: '1', inputs: [] },
+        // Reel 15 kit values from cut.yaml at the stored base size,
+        // rendered through the executor with real locks (C9).
+        const params = BaseParamsSchema.parse({
+          format: { width: 1080, height: 1920, fps: 30 },
+          work: 0.75,
+          cameraOutputWidth: 1080,
+          personContrast: 1.06,
+          bgSaturation: 0.85,
+          bgExposureStops: -0.2,
+          bgFeatherPx: 12,
         });
-        const context: NodeContext<ReturnType<typeof BaseParamsSchema.parse>> = {
-          // Reel 15 kit values from cut.yaml at the stored base size.
-          params: BaseParamsSchema.parse({
-            format: { width: 1080, height: 1920, fps: 30 },
-            work: 0.75,
-            cameraOutputWidth: 1080,
-            personContrast: 1.06,
-            bgSaturation: 0.85,
-            bgExposureStops: -0.2,
-            bgFeatherPx: 12,
-          }),
-          inputs: {
-            video: asset('v', 'video', clipPath),
-            camera: asset('c', 'json', cameraPath),
-            alpha: asset('a', 'matte', alphaClipPath),
-          },
-          tmpDir: join(runDir, 'tmp'),
-          outDir: join(runDir, 'out'),
-          rate: { num: 30, den: 1 },
-          log: {
-            debug: () => undefined,
-            info: () => undefined,
-            warn: () => undefined,
-            error: () => undefined,
-          },
-          signal: new AbortController().signal,
-          findings: { add: () => undefined },
-          locks: fakeLocks,
-        };
-        const { base } = await createBaseNode().execute(context);
-        expect(countFrames(base.path)).toBe(frameCount);
+        const basePath = await renderBaseViaExecutor(
+          params,
+          { videoPath: clipPath, cameraPath, alphaPath: alphaClipPath },
+          join(runDir, 'edit'),
+          join(runDir, 'work'),
+        );
+        expect(await countFrames(basePath)).toBe(frameCount);
 
         const measured: string[] = [];
         for (const frame of COMPARE_FRAMES) {
           const oursPath = join(runDir, `ours-${String(frame)}.png`);
           const storedPath = join(runDir, `stored-${String(frame)}.png`);
-          extractFrame(base.path, frame, oursPath);
-          extractFrame(reel15Base, frame, storedPath);
-          const psnr = framePsnrDb(oursPath, storedPath);
+          await extractFrame(basePath, frame, oursPath);
+          await extractFrame(reel15Base, frame, storedPath);
+          const psnr = await framePsnrDb(oursPath, storedPath);
           measured.push(`${String(frame)}:${psnr.toFixed(1)}`);
           expect(
             psnr,

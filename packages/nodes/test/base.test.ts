@@ -1,17 +1,23 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Asset, Locks, NodeContext } from '@cutroom/core';
 import { CutroomError } from '@cutroom/core';
 import { probeMedia, run as runMedia } from '@cutroom/media';
+import type { MemoryCapKind } from '@cutroom/media';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import {
+  BASE_ALPHA_DECODER_MEMORY_MB,
+  BASE_DECODER_MEMORY_MB,
+  BASE_ENCODER_MEMORY_MB,
   BASE_MEMORY_MB,
   BaseParamsSchema,
   applySplitGrade,
+  baseChildFailure,
   blurAlphaMask,
+  buildBaseAlphaDecodeArgs,
   buildBaseDecodeArgs,
   buildBaseEncodeArgs,
   createBaseNode,
@@ -110,8 +116,11 @@ async function syntheticClip(options: {
   frames: number;
   outputWidth: number;
   outputHeight: number;
+  /** Clip frame rate; the camera document stays at 30 fps. */
+  rate?: number;
 }): Promise<{ videoPath: string; cameraPath: string }> {
-  const name = `clip-${String(options.width)}x${String(options.height)}-${String(options.frames)}f`;
+  const rate = options.rate ?? 30;
+  const name = `clip-${String(options.width)}x${String(options.height)}-${String(options.frames)}f-${String(rate)}fps`;
   const videoPath = join(scratchDir, `${name}.mp4`);
   const cameraPath = join(scratchDir, `${name}-camera.json`);
   await ffmpeg([
@@ -121,7 +130,7 @@ async function syntheticClip(options: {
     '-f',
     'lavfi',
     '-i',
-    `testsrc2=size=${String(options.width)}x${String(options.height)}:rate=30:duration=${String(options.frames / 30)}`,
+    `testsrc2=size=${String(options.width)}x${String(options.height)}:rate=${String(rate)}:duration=${String(options.frames / rate)}`,
     '-frames:v',
     String(options.frames),
     '-c:v',
@@ -154,6 +163,8 @@ async function executeBase(options: {
   alphaPath?: string;
   params?: Record<string, unknown>;
   dir: string;
+  /** Memory-cap detection override for the cap-refusal test. */
+  detectMemoryCap?: (() => Promise<MemoryCapKind>) | undefined;
 }): Promise<Asset> {
   const directory = mkdtempSync(join(scratchDir, 'exec-'));
   const video: Asset = {
@@ -200,7 +211,11 @@ async function executeBase(options: {
     findings: { add: () => undefined },
     locks: fakeLocks,
   };
-  const { base } = await createBaseNode().execute(context);
+  const node =
+    options.detectMemoryCap === undefined
+      ? createBaseNode()
+      : createBaseNode({ detectMemoryCap: options.detectMemoryCap });
+  const { base } = await node.execute(context);
   return base;
 }
 
@@ -230,8 +245,15 @@ describe('BaseParamsSchema', () => {
     ).toThrow();
   });
 
-  it('declares heavy resources with one 4K decoder and the measured memory cap', () => {
-    expect(BASE_MEMORY_MB).toBe(2048);
+  it('declares the sum of the three concurrent child caps as its memory', () => {
+    // Each child keeps its measured 2048 MB cap; the declaration
+    // is their sum so executor admission reserves all three.
+    expect(BASE_DECODER_MEMORY_MB).toBe(2048);
+    expect(BASE_ALPHA_DECODER_MEMORY_MB).toBe(2048);
+    expect(BASE_ENCODER_MEMORY_MB).toBe(2048);
+    expect(BASE_MEMORY_MB).toBe(
+      BASE_DECODER_MEMORY_MB + BASE_ALPHA_DECODER_MEMORY_MB + BASE_ENCODER_MEMORY_MB,
+    );
     const node = createBaseNode();
     expect(node.kind).toBe('base');
     expect(node.resources).toMatchObject({ heavy: true, memoryMb: BASE_MEMORY_MB, decoders4k: 1 });
@@ -272,6 +294,95 @@ describe('buildBaseDecodeArgs and buildBaseEncodeArgs', () => {
     expect(joined).toContain('yuv420p');
     expect(joined).toContain('bt709');
     expect(joined).toContain('faststart');
+  });
+
+  it('caps encoder threads at 2 only for a 4K-class output', () => {
+    const fourKOut = buildBaseEncodeArgs({
+      outputPath: 'base.mp4',
+      width: 1440,
+      height: 2560,
+      rate: { num: 30, den: 1 },
+      fourK: true,
+    });
+    expect(fourKOut[fourKOut.indexOf('-threads') + 1]).toBe('2');
+    const reelOut = buildBaseEncodeArgs({
+      outputPath: 'base.mp4',
+      width: 1080,
+      height: 1920,
+      rate: { num: 30, den: 1 },
+    });
+    expect(reelOut).not.toContain('-threads');
+  });
+
+  it('caps alpha decoder threads at 2 only for a 4K-class alpha', () => {
+    const fourKAlpha = buildBaseAlphaDecodeArgs({
+      inputPath: 'alpha.mp4',
+      alphaWidth: 2160,
+      alphaHeight: 3840,
+      frameCount: 10,
+      fourK: true,
+    });
+    // Input-side option: threads comes before -i.
+    expect(fourKAlpha.indexOf('-threads')).toBeLessThan(fourKAlpha.indexOf('-i'));
+    expect(fourKAlpha[fourKAlpha.indexOf('-threads') + 1]).toBe('2');
+    expect(fourKAlpha.join(' ')).toContain('scale=2160:3840:flags=area');
+    const smallAlpha = buildBaseAlphaDecodeArgs({
+      inputPath: 'alpha.mp4',
+      alphaWidth: 1080,
+      alphaHeight: 1920,
+      frameCount: 10,
+    });
+    expect(smallAlpha).not.toContain('-threads');
+  });
+});
+
+describe('baseChildFailure', () => {
+  const options = {
+    label: 'decode',
+    capMb: BASE_DECODER_MEMORY_MB,
+    reason: 'decode-failed',
+    hint: 'Check the input video decodes cleanly.',
+  };
+
+  it('maps a cap-killed child to CR-E9101 with the cap named', () => {
+    const failure = baseChildFailure(
+      { code: null, signal: 'SIGKILL', stderrTail: [], spawnError: null },
+      options,
+    );
+    expect(failure?.finding.code).toBe('CR-E9101');
+    expect(failure?.finding.message).toContain('2048 MB');
+    expect(failure?.finding.hint).toContain('2048 MB');
+    expect(failure?.finding.data).toMatchObject({ memoryMb: 2048, reason: 'memory-cap-exceeded' });
+  });
+
+  it('keeps the spawn error message in the data and its error as the cause', () => {
+    const cause = new Error('spawn ffmpeg ENOENT');
+    const failure = baseChildFailure(
+      {
+        code: null,
+        signal: null,
+        stderrTail: [],
+        spawnError: cause.message,
+        spawnErrorCause: cause,
+      },
+      options,
+    );
+    expect(failure?.finding.code).toBe('CR-E2001');
+    expect(failure?.finding.data).toMatchObject({ spawnError: 'spawn ffmpeg ENOENT' });
+    expect(failure?.finding.message).toContain('spawn ffmpeg ENOENT');
+    expect(failure?.cause).toBe(cause);
+  });
+
+  it('returns null on a clean exit and the generic failure otherwise', () => {
+    expect(
+      baseChildFailure({ code: 0, signal: null, stderrTail: [], spawnError: null }, options),
+    ).toBeNull();
+    const failure = baseChildFailure(
+      { code: 1, signal: null, stderrTail: ['boom'], spawnError: null },
+      options,
+    );
+    expect(failure?.finding.code).toBe('CR-E2001');
+    expect(failure?.finding.data).toMatchObject({ reason: 'decode-failed' });
   });
 });
 
@@ -720,4 +831,91 @@ describe('base node execute (synthetic)', () => {
     }
     expect(maxSpread).toBeGreaterThan(20);
   }, 180_000);
+
+  it('refuses a 24 fps input on a 30 fps timeline (CR-E3503)', async () => {
+    const { videoPath, cameraPath } = await syntheticClip({
+      width: 64,
+      height: 96,
+      frames: 3,
+      outputWidth: 32,
+      outputHeight: 48,
+      rate: 24,
+    });
+    const dir = mkdtempSync(join(scratchDir, 'rate24-'));
+    await expect(executeBase({ videoPath, cameraPath, dir })).rejects.toMatchObject({
+      finding: { code: 'CR-E3503', data: { reason: 'video-frame-rate-mismatch' } },
+    });
+  }, 120_000);
+
+  it('refuses a 24 fps alpha on a 30 fps timeline (CR-E3503)', async () => {
+    const { videoPath, cameraPath } = await syntheticClip({
+      width: 64,
+      height: 96,
+      frames: 3,
+      outputWidth: 32,
+      outputHeight: 48,
+    });
+    const alphaPath = join(scratchDir, 'alpha24.mp4');
+    await ffmpeg([
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=white:size=32x48:rate=24:duration=0.125',
+      '-frames:v',
+      '3',
+      '-c:v',
+      'libx264',
+      '-crf',
+      '12',
+      '-pix_fmt',
+      'gray',
+      alphaPath,
+    ]);
+    const dir = mkdtempSync(join(scratchDir, 'alpha-rate24-'));
+    await expect(executeBase({ videoPath, cameraPath, alphaPath, dir })).rejects.toMatchObject({
+      finding: { code: 'CR-E3503', data: { reason: 'alpha-frame-rate-mismatch' } },
+    });
+  }, 120_000);
+
+  it('fails the loop with encode-failed when the encoder dies at open (CR-E2001)', async () => {
+    const { videoPath, cameraPath } = await syntheticClip({
+      width: 64,
+      height: 96,
+      frames: 30,
+      outputWidth: 32,
+      outputHeight: 48,
+    });
+    const dir = mkdtempSync(join(scratchDir, 'encoder-dead-'));
+    // Pre-create the encoder's temp output as a directory so
+    // ffmpeg fails at open and its stdin breaks mid-render.
+    mkdirSync(join(dir, 'out', `base.${String(process.pid)}.tmp.mp4`), { recursive: true });
+    await expect(executeBase({ videoPath, cameraPath, dir })).rejects.toMatchObject({
+      finding: { code: 'CR-E2001', data: { reason: 'encode-failed' } },
+    });
+  }, 120_000);
+
+  it('refuses to spawn uncapped when no memory cap mechanism works (CR-E2001)', async () => {
+    const { videoPath, cameraPath } = await syntheticClip({
+      width: 64,
+      height: 96,
+      frames: 3,
+      outputWidth: 32,
+      outputHeight: 48,
+    });
+    const dir = mkdtempSync(join(scratchDir, 'no-cap-'));
+    await expect(
+      executeBase({
+        videoPath,
+        cameraPath,
+        dir,
+        detectMemoryCap: () => Promise.resolve<MemoryCapKind>('none'),
+      }),
+    ).rejects.toMatchObject({
+      finding: { code: 'CR-E2001', data: { reason: 'memory-cap-unavailable' } },
+    });
+    expect(existsSync(join(dir, 'out', 'base.mp4'))).toBe(false);
+  }, 120_000);
 });
