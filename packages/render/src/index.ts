@@ -15,6 +15,33 @@ export {
 } from './cleanup.js';
 export type { CleanupDirectoryResult, CleanupReport, SpoolEntry } from './cleanup.js';
 export { holdRunsForKeyframes, keyframeForFrame, planFrontKeyframes } from './keyframes.js';
+export {
+  DEFAULT_TRANSITION_DIRECTION,
+  MAX_BLUR_PX,
+  MAX_FLASH_PER_SECOND,
+  MIN_TRANSITION_FRAMES,
+  TRANSITION_FLASH_CODE,
+  TRANSITION_INVALID_ARGUMENT_CODE,
+  TRANSITION_KINDS,
+  ZOOM_SCALE_DELTA,
+  buildXfadeFilter,
+  ffmpegXfadeTransition,
+  isTransitionKind,
+  lintTransitionFlashes,
+  transitionFramesToSeconds,
+  transitionProgressAtFrame,
+  transitionStateAt,
+  transitionStateAtFrame,
+  transitionWindowFrames,
+} from './transitions/index.js';
+export type {
+  FlashLintTransition,
+  TimelineTransitionSpec,
+  TransitionDirection,
+  TransitionFrameState,
+  TransitionKind,
+  TransitionWindow,
+} from './transitions/index.js';
 export type { CaptionChangeRange, FrontHoldRun, FrontKeyframePlanOptions } from './keyframes.js';
 export {
   HfDiagnosticLineSchema,

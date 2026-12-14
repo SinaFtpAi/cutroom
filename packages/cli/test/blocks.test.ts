@@ -293,8 +293,8 @@ describe('cutroom blocks lint', () => {
         'starter/trend-card',
       ];
       // The checkout also ships the P3.06 story caption block, the P5.06
-      // series band caption block, and the five P5.05 caption styles, which
-      // the real lint covers here too.
+      // series band caption block, the five P5.05 caption styles, and the
+      // P5.10 transition blocks, which the real lint covers here too.
       const captionStyleNames = [
         'captions/band',
         'captions/bold-stack',
@@ -303,7 +303,21 @@ describe('cutroom blocks lint', () => {
         'captions/minimal',
         'captions/pop',
       ];
-      const builtInNames = ['captions/story', ...captionStyleNames, ...starterNames];
+      const transitionNames = [
+        'transitions/blur',
+        'transitions/cut',
+        'transitions/fade',
+        'transitions/shader-wipe',
+        'transitions/slide',
+        'transitions/wipe',
+        'transitions/zoom',
+      ];
+      const builtInNames = [
+        'captions/story',
+        ...captionStyleNames,
+        ...starterNames,
+        ...transitionNames,
+      ];
       expect(result.blocksChecked).toBe(builtInNames.length + 1);
       expect(asArray(result.blocks, 'blocks')).toEqual([...builtInNames, 'series/counter'].sort());
     } finally {
