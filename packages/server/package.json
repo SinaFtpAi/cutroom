@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@cutroom/core": "workspace:*",
-    "@cutroom/schema": "workspace:*"
+    "@cutroom/schema": "workspace:*",
+    "zod": "^4.6.7"
   }
 }

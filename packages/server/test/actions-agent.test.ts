@@ -9,6 +9,7 @@ import { buildAgentJob, createFakeAdapter } from '../../agents/src/index.js';
 import {
   ActionAgentPlanSchema,
   InMemoryActionStore,
+  confirmAction,
   createInMemoryActionBackend,
   dispatchAction,
 } from '../src/index.js';
@@ -30,7 +31,9 @@ import type {
  * @param planFor - Builds the plan the fake fixture writes for a request.
  * @returns A runner driving the fake adapter end to end.
  */
-function fakeAdapterRunner(planFor: (request: ActionAgentRunnerRequest) => ActionAgentPlan): ActionAgentRunner {
+function fakeAdapterRunner(
+  planFor: (request: ActionAgentRunnerRequest) => ActionAgentPlan,
+): ActionAgentRunner {
   return async (request, signal) => {
     const root = await mkdtemp(join(tmpdir(), 'cutroom-action-agent-'));
     try {
@@ -68,7 +71,12 @@ function fakeAdapterRunner(planFor: (request: ActionAgentRunnerRequest) => Actio
         JSON.parse(await readFile(join(sandboxDir, 'action-plan.json'), 'utf8')) as unknown,
       );
       await request.announcePlan(produced);
-      request.progress({ stage: 'plan', done: 0, total: produced.steps.length, message: 'Plan ready.' });
+      request.progress({
+        stage: 'plan',
+        done: 0,
+        total: produced.steps.length,
+        message: 'Plan ready.',
+      });
       for (let index = 0; index < produced.steps.length; index += 1) {
         const step = produced.steps[index];
         if (step === undefined) {
@@ -253,7 +261,9 @@ describe('agent actions (P12.08)', () => {
       undoable: true,
     });
     expect(result.versions[0]?.author).toMatch(/^agent:/);
-    expect(state.formats.get(result.output.formatId)?.currentVersionId).toBe(result.output.versionId);
+    expect(state.formats.get(result.output.formatId)?.currentVersionId).toBe(
+      result.output.versionId,
+    );
     const undone = await dispatchAction(
       {
         name: 'undo-version',
@@ -265,7 +275,10 @@ describe('agent actions (P12.08)', () => {
     );
     expect(undone.status).toBe('done');
     if (undone.status === 'done') {
-      expect(undone.action.result).toMatchObject({ undone: true, versionId: result.output.versionId });
+      expect(undone.action.result).toMatchObject({
+        undone: true,
+        versionId: result.output.versionId,
+      });
     }
     expect(state.versions.get(result.output.versionId)?.undoneAt).not.toBeNull();
     expect(state.formats.get(result.output.formatId)?.currentVersionId).toBeNull();
@@ -347,7 +360,10 @@ describe('agent actions (P12.08)', () => {
       const plan: ActionAgentPlan = {
         summary: 'Import the shoots.',
         steps: [
-          { action: 'create-edit', input: { projectId: 'project-1', formatId: 'format-1', title: 'Shoot 1' } },
+          {
+            action: 'create-edit',
+            input: { projectId: 'project-1', formatId: 'format-1', title: 'Shoot 1' },
+          },
           { action: 'register-upload', input: { editId: 'edit-1', fileName: 'clip.mp4' } },
         ],
       };
@@ -359,7 +375,12 @@ describe('agent actions (P12.08)', () => {
     };
     const { ports, state } = makeHarness(runner);
     const outcome = await dispatchAction(
-      { name: 'import-shoots', input: { projectId: 'project-1' }, actor: 'user:operator-1', role: 'operator' },
+      {
+        name: 'import-shoots',
+        input: { projectId: 'project-1' },
+        actor: 'user:operator-1',
+        role: 'operator',
+      },
       ports,
     );
     expect(outcome.status).toBe('done');
@@ -398,33 +419,54 @@ describe('agent actions (P12.08)', () => {
   });
 
   it('pauses an agent plan before a destructive step until a person confirms', async () => {
-    const runner = fakeAdapterRunner(() => ({
+    const runner = fakeAdapterRunner((request) => ({
       summary: 'Delete the old edit.',
-      steps: [{ action: 'delete-edit', input: { editId: 'edit-1' } }],
+      steps: [
+        {
+          action: 'delete-edit',
+          input: { editId: request.job.editId ?? 'missing-edit' },
+        },
+      ],
     }));
-    const { ports, state } = makeHarness(runner);
-    await dispatchAction(
-      { name: 'create-edit', input: { projectId: 'p1', formatId: 'f1', title: 'Reel 1' }, actor: 'user:owner-1', role: 'owner' },
+    const { ports, store, state } = makeHarness(runner);
+    const created = await dispatchAction(
+      {
+        name: 'create-edit',
+        input: { projectId: 'p1', formatId: 'f1', title: 'Reel 1' },
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
       ports,
     );
-    const editId = [...state.edits.keys()][0] ?? 'edit-1';
-    const pausedRunner: ActionAgentRunner = (request, signal) =>
-      runner(
-        {
-          ...request,
-          invokeAction: () => request.invokeAction('delete-edit', { editId }),
-        },
-        signal,
-      );
-    const harness = makeHarness(pausedRunner);
-    await dispatchAction(
-      { name: 'create-edit', input: { projectId: 'p1', formatId: 'f1', title: 'Reel 1' }, actor: 'user:owner-1', role: 'owner' },
-      harness.ports,
-    );
+    expect(created.status).toBe('done');
+    if (created.status !== 'done') {
+      return;
+    }
+    const editId = (created.action.result as { editId: string }).editId;
     const paused = await dispatchAction(
-      { name: 'new-project', input: { name: 'Demo' }, actor: 'user:owner-1', role: 'owner' },
-      harness.ports,
+      {
+        name: 'new-project',
+        input: { name: 'Demo' },
+        editId,
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
+      ports,
     );
-    expect(['awaiting-confirmation', 'failed']).toContain(paused.status);
+    expect(paused.status).toBe('awaiting-confirmation');
+    if (paused.status !== 'awaiting-confirmation') {
+      return;
+    }
+    expect(paused.action.state).toBe('proposed');
+    expect(paused.pendingActionId).toBeTruthy();
+    expect(state.edits.has(editId)).toBe(true);
+    const pending = paused.pendingActionId ?? '';
+    expect(store.records.get(pending)?.state).toBe('proposed');
+    const confirmed = await confirmAction(
+      { actionId: pending, actor: 'user:owner-1', role: 'owner' },
+      ports,
+    );
+    expect(confirmed.status).toBe('done');
+    expect(state.edits.has(editId)).toBe(false);
   });
 });

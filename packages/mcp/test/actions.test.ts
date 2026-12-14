@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  ACTION_MCP_TOOLS,
-  findActionTool,
-  findActionToolByAction,
-} from '../src/index.js';
+import { ACTION_MCP_TOOLS, findActionTool, findActionToolByAction } from '../src/index.js';
 
 describe('MCP action bindings (P12.08)', () => {
   it('generates one write tool per agent-allowed action', () => {
@@ -27,7 +23,10 @@ describe('MCP action bindings (P12.08)', () => {
   it('has no agent binding for approve, request-changes or decide-proposal', () => {
     const forbidden = ['approve-station', 'request-changes', 'decide-proposal'];
     for (const action of forbidden) {
-      expect(ACTION_MCP_TOOLS.some((tool) => tool.action === action), action).toBe(false);
+      expect(
+        ACTION_MCP_TOOLS.some((tool) => tool.action === action),
+        action,
+      ).toBe(false);
       expect(findActionToolByAction(action), action).toBeUndefined();
     }
     for (const tool of ACTION_MCP_TOOLS) {
@@ -44,11 +43,6 @@ describe('MCP action bindings (P12.08)', () => {
       return;
     }
     const input = { stationId: 'station-1', line: 'L01', take: 'T2' };
-    expect(tool.build(input)).toEqual([
-      'action',
-      'pick-take',
-      '--input',
-      JSON.stringify(input),
-    ]);
+    expect(tool.build(input)).toEqual(['action', 'pick-take', '--input', JSON.stringify(input)]);
   });
 });

@@ -21,6 +21,7 @@
     "@cutroom/media": "workspace:*",
     "@cutroom/nodes": "workspace:*",
     "@cutroom/schema": "workspace:*",
+    "@cutroom/server": "workspace:*",
     "@cutroom/text": "workspace:*",
     "@cutroom/takes": "workspace:*",
     "commander": "^15.1.0",

@@ -9,6 +9,13 @@ export { COMMANDS, EXIT_CODES, GLOBAL_FLAGS } from './commands.js';
 export type { CliCommand, CliFlag, ExitCode } from './commands.js';
 export { exitCodeForFindings } from './exit.js';
 export { main, runCli } from './main.js';
+export { actionCliBindings, actionCommand } from './commands/action.js';
+export type {
+  ActionCliExecutor,
+  ActionCliExecutorRequest,
+  ActionCliExecutorResult,
+  ActionCommandArgs,
+} from './commands/action.js';
 export { issuesListCommand, issuesShowCommand } from './commands/issues.js';
 export { IssueShowResultSchema, IssuesListResultSchema } from './commands/issues.js';
 export { reportCommand } from './commands/report.js';

@@ -20,7 +20,6 @@ import {
 import type {
   ActionAgentPlan,
   ActionAgentRunner,
-  ActionAgentRunnerRequest,
   ActionDispatchOutcome,
   ActionRequest,
   ActionServicePorts,
@@ -262,14 +261,24 @@ describe('direct actions and access rules (P12.08)', () => {
   it('updates priority and assigns a station through direct actions', async () => {
     const { ports, state } = makeHarness();
     await dispatchDone(
-      { name: 'create-project', input: { name: 'Demo', priority: 'normal' }, actor: 'user:owner-1', role: 'owner' },
+      {
+        name: 'create-project',
+        input: { name: 'Demo', priority: 'normal' },
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
       ports,
     );
     const project = [...state.projects.values()][0];
     expect(project).toBeDefined();
     const projectId = project?.id ?? 'missing';
     await dispatchDone(
-      { name: 'set-priority', input: { projectId, priority: 'urgent' }, actor: 'user:owner-1', role: 'owner' },
+      {
+        name: 'set-priority',
+        input: { projectId, priority: 'urgent' },
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
       ports,
     );
     expect(state.projects.get(projectId)?.priority).toBe('urgent');
@@ -293,18 +302,29 @@ describe('direct actions and access rules (P12.08)', () => {
     const { ports, store } = makeHarness();
     expect(
       await thrownCode(() =>
-        dispatchAction({ name: 'no-such-action', input: {}, actor: 'user:u1', role: 'owner' }, ports),
+        dispatchAction(
+          { name: 'no-such-action', input: {}, actor: 'user:u1', role: 'owner' },
+          ports,
+        ),
       ),
     ).toBe('CR-E9350');
     expect(
       await thrownCode(() =>
-        dispatchAction({ name: 'pick-take', input: { stationId: 's1' }, actor: 'user:u1', role: 'operator' }, ports),
+        dispatchAction(
+          { name: 'pick-take', input: { stationId: 's1' }, actor: 'user:u1', role: 'operator' },
+          ports,
+        ),
       ),
     ).toBe('CR-E9351');
     expect(
       await thrownCode(() =>
         dispatchAction(
-          { name: 'pick-take', input: { stationId: 's1', line: 'L1', take: 'T1' }, actor: 'user:u1', role: 'viewer' },
+          {
+            name: 'pick-take',
+            input: { stationId: 's1', line: 'L1', take: 'T1' },
+            actor: 'user:u1',
+            role: 'viewer',
+          },
           ports,
         ),
       ),
@@ -329,7 +349,12 @@ describe('direct actions and access rules (P12.08)', () => {
   it('waits for a person before running a destructive action', async () => {
     const { ports, store, state, events } = makeHarness();
     const created = await dispatchDone(
-      { name: 'create-edit', input: { projectId: 'p1', formatId: 'f1', title: 'Reel 16' }, actor: 'user:owner-1', role: 'owner' },
+      {
+        name: 'create-edit',
+        input: { projectId: 'p1', formatId: 'f1', title: 'Reel 16' },
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
       ports,
     );
     const editId = (created.action.result as { editId: string }).editId;
@@ -342,14 +367,22 @@ describe('direct actions and access rules (P12.08)', () => {
     expect(proposed.action.state).toBe('proposed');
     expect(state.edits.has(editId)).toBe(true);
     const child = await dispatchAction(
-      { name: 'delete-edit', input: { editId }, actor: 'agent:run-9', role: 'owner', confirmed: true },
+      {
+        name: 'delete-edit',
+        input: { editId },
+        actor: 'agent:run-9',
+        role: 'owner',
+        confirmed: true,
+      },
       ports,
     );
     expect(child.status).toBe('awaiting-confirmation');
     expect(state.edits.has(editId)).toBe(true);
-    expect(await thrownCode(() =>
-      confirmAction({ actionId: child.action.id, actor: 'agent:run-9', role: 'owner' }, ports),
-    )).toBe('CR-E9354');
+    expect(
+      await thrownCode(() =>
+        confirmAction({ actionId: child.action.id, actor: 'agent:run-9', role: 'owner' }, ports),
+      ),
+    ).toBe('CR-E9354');
     const confirmed = await confirmAction(
       { actionId: proposed.action.id, actor: 'user:owner-1', role: 'owner' },
       ports,

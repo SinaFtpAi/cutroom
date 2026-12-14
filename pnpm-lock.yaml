@@ -276,6 +276,9 @@ importers:
       '@cutroom/schema':
         specifier: workspace:*
         version: link:../schema
+      '@cutroom/server':
+        specifier: workspace:*
+        version: link:../server
       '@cutroom/takes':
         specifier: workspace:*
         version: link:../takes
@@ -353,6 +356,9 @@ importers:
       '@cutroom/schema':
         specifier: workspace:*
         version: link:../schema
+      '@cutroom/server':
+        specifier: workspace:*
+        version: link:../server
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(supports-color@7.2.0)(zod@4.6.7)
@@ -425,6 +431,9 @@ importers:
       '@cutroom/schema':
         specifier: workspace:*
         version: link:../schema
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/takes:
     dependencies:

@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import { ACTION_REGISTRY } from '@cutroom/server';
 
-import type { CommandContext } from '../src/index.js';
-import type { ActionCliExecutorRequest } from '../src/index.js';
-import { actionCliBindings, actionCommand } from '../src/index.js';
+import {
+  actionCliBindings,
+  actionCommand,
+  type ActionCliExecutorRequest,
+  type CommandContext,
+} from '../src/index.js';
 
 /**
  * Minimal command context for the CLI action command tests.
