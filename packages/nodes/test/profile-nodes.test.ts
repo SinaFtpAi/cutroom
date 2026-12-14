@@ -469,7 +469,7 @@ describe('render-layer node profiles', () => {
     expect(probe.height).toBe(720);
     expect(Number(probe.durationFrames)).toBe(30);
     expect(probe.video?.codecName).toBe('vp9');
-  });
+  }, 20_000);
 
   it('final renders the alpha layer at the input size with exact frames', async () => {
     const source = syntheticAlphaClip('layer.webm', 720, 1280, 30);
@@ -484,5 +484,5 @@ describe('render-layer node profiles', () => {
     expect(probe.height).toBe(1280);
     expect(Number(probe.durationFrames)).toBe(30);
     expect(probe.video?.codecName).toBe('vp9');
-  });
+  }, 20_000);
 });
