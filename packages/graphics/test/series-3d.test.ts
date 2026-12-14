@@ -134,14 +134,61 @@ const GOLDEN_CUE_VALUES: Readonly<Record<string, Readonly<Record<string, unknown
   },
 };
 
+/**
+ * Persian and mixed-script label stills (constitution C8): each case
+ * copies the 3D card block into its own scratch folder with unique
+ * composition and canvas ids so one snapshot renders both beside the
+ * eight block goldens.
+ */
+const LABEL_GOLDEN_CASES = [
+  {
+    stem: 'label-fa',
+    sourceBlock: 'series/3d-card',
+    folder: '3d-card-fa',
+    compositionId: 'series-3d-card-fa',
+    canvasId: 'card-fa-canvas',
+    cueValues: {
+      width: 380,
+      height: 220,
+      tone: 'brand',
+      rot_x_deg: 12,
+      rot_y_deg: -24,
+      label: 'پردازنده',
+      x: 520,
+      y: 470,
+    },
+  },
+  {
+    stem: 'label-mixed',
+    sourceBlock: 'series/3d-card',
+    folder: '3d-card-mixed',
+    compositionId: 'series-3d-card-mixed',
+    canvasId: 'card-mixed-canvas',
+    cueValues: {
+      width: 380,
+      height: 220,
+      tone: 'ok',
+      rot_x_deg: 10,
+      rot_y_deg: 22,
+      label: 'پردازنده CPU',
+      x: 520,
+      y: 470,
+    },
+  },
+] as const;
+
 /** Font licence file and copyright line per declared family. */
 const FONT_LICENCE_BY_FAMILY: Readonly<
   Record<string, { readonly file: string; readonly copyright: string }>
 > = {
   'Geist Mono': { file: 'Geist-LICENSE.txt', copyright: 'Copyright (c) 2023 Vercel' },
+  Vazirmatn: {
+    file: 'OFL.txt',
+    copyright: 'Copyright 2015 The Vazirmatn Project Authors',
+  },
 };
 
-/** One captured still pair for a block. */
+/** One captured still pair for a block or label case. */
 interface CapturedBlock {
   /** Golden stem after `series/3d-`. */
   stem: string;
@@ -153,10 +200,38 @@ interface CapturedBlock {
   second: string;
 }
 
+/** Block and label stills captured from the two CPU snapshot runs. */
+interface GoldenCapture {
+  /** One capture per 3D block golden. */
+  blocks: CapturedBlock[];
+  /** One capture per Persian and mixed label golden. */
+  labels: CapturedBlock[];
+}
+
+/** A coded runtime error thrown by a series JS library in a vm realm. */
+interface CodedRuntimeError extends Error {
+  /** Registered finding code. */
+  code: string;
+  /** Finding-shaped record a host can render. */
+  finding: {
+    /** Registered finding code. */
+    code: string;
+    /** Always `error`: a thrown runtime failure stops the draw. */
+    severity: string;
+    /** What is wrong, with the offending value. */
+    message: string;
+    /** The exact fix. */
+    hint: string;
+    /** Generated docs page for the code. */
+    docs: string;
+  };
+}
+
 /** Scratch project and captured stills for the golden and determinism tests. */
 let scratchRoot: string | undefined;
 let projectDir: string | undefined;
 let capturedBlocks: CapturedBlock[] | undefined;
+let capturedLabels: CapturedBlock[] | undefined;
 
 /** Finds one block by name, failing when absent. */
 function blockByName(blocks: readonly LoadedBlock[], name: string): LoadedBlock {
@@ -165,6 +240,37 @@ function blockByName(blocks: readonly LoadedBlock[], name: string): LoadedBlock 
     throw new Error(`expected block ${name}`);
   }
   return block;
+}
+
+/** Awaits one promise that must reject and returns its rejection error. */
+async function rejectionOf(promise: Promise<void> | undefined): Promise<unknown> {
+  if (promise === undefined) {
+    throw new Error('expected a build-ready promise');
+  }
+  try {
+    await promise;
+  } catch (error) {
+    return error;
+  }
+  throw new Error('expected the build-ready promise to reject');
+}
+
+/** Pins one rejection to the registered runtime finding shape. */
+function expectCodedRuntimeError(error: unknown, code: string): CodedRuntimeError {
+  expect(error).toMatchObject({
+    name: 'CutroomRuntimeError',
+    code,
+    finding: { code, severity: 'error', docs: `docs/findings/${code}.md` },
+  });
+  const coded = error as CodedRuntimeError;
+  expect(coded.finding.message).toBe(coded.message);
+  expect(coded.finding.hint.length).toBeGreaterThan(0);
+  return coded;
+}
+
+/** Whether the golden files should be overwritten from this render. */
+function updateGoldensRequested(): boolean {
+  return process.env.CUTROOM_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden');
 }
 
 /** Runs one HyperFrames snapshot of the scratch project at the given times. */
@@ -196,11 +302,12 @@ async function runSnapshot(
 }
 
 /**
- * Builds the scratch golden project (all eight 3D blocks plus the workspace
- * GLB fixture), runs two CPU snapshot captures of the same frames, and
- * records the still paths for the golden and determinism tests.
+ * Builds the scratch golden project (all eight 3D blocks, the workspace
+ * GLB fixture and the Persian/mixed label copies), runs two CPU snapshot
+ * captures of the same frames, and records the still paths for the golden
+ * and determinism tests.
  */
-async function captureGoldenProject(): Promise<CapturedBlock[]> {
+async function captureGoldenProject(): Promise<GoldenCapture> {
   scratchRoot = mkdtempSync(join(tmpdir(), 'cutroom-series-3d-'));
   projectDir = join(scratchRoot, 'project');
   mkdirSync(join(projectDir, 'blocks', 'series'), { recursive: true });
@@ -223,8 +330,32 @@ async function captureGoldenProject(): Promise<CapturedBlock[]> {
         `data-variable-values='${cueValues}'></div>`,
     );
   }
+  for (const [offset, labelCase] of LABEL_GOLDEN_CASES.entries()) {
+    const sourceBlock = blockByName(blocks, labelCase.sourceBlock);
+    const targetFolder = join(projectDir, 'blocks', 'series', labelCase.folder);
+    cpSync(sourceBlock.directory, targetFolder, { recursive: true });
+    const targetIndex = join(targetFolder, 'index.html');
+    // Unique composition and canvas ids let both label copies share one
+    // snapshot without colliding in window.__timelines or the DOM.
+    const rewritten = readFileSync(targetIndex, 'utf8')
+      .replaceAll('series-3d-card', labelCase.compositionId)
+      .replaceAll('card-canvas', labelCase.canvasId);
+    writeFileSync(targetIndex, rewritten);
+    const index = blocks.length + offset;
+    const start = index * BLOCK_SECONDS;
+    const time = String(start + SAMPLE_OFFSET_SECONDS);
+    timestamps.push(time);
+    const cueValues = JSON.stringify(labelCase.cueValues).replaceAll("'", '&#39;');
+    hosts.push(
+      `<div id="host-${labelCase.stem}" class="clip" data-start="${String(start)}" ` +
+        `data-duration="${String(BLOCK_SECONDS)}" data-track-index="0" ` +
+        `data-composition-id="${labelCase.compositionId}" ` +
+        `data-composition-src="blocks/series/${labelCase.folder}/index.html" ` +
+        `data-variable-values='${cueValues}'></div>`,
+    );
+  }
   writeFixtureGlb(join(projectDir, '3d', 'fixture', 'cube.glb'));
-  const totalSeconds = blocks.length * BLOCK_SECONDS;
+  const totalSeconds = (blocks.length + LABEL_GOLDEN_CASES.length) * BLOCK_SECONDS;
   const rootHtml =
     '<!doctype html>\n<html lang="fa">\n<head><meta charset="UTF-8" /></head>\n<body>\n' +
     `<div id="golden-root" data-composition-id="golden-root" data-start="0" ` +
@@ -236,7 +367,7 @@ async function captureGoldenProject(): Promise<CapturedBlock[]> {
   const secondDir = join(scratchRoot, 'stills-2');
   await runSnapshot(projectDir, firstDir, timestamps);
   await runSnapshot(projectDir, secondDir, timestamps);
-  return blocks.map((block, index) => {
+  const blockCaptures = blocks.map((block, index) => {
     const stem = goldenStemOf(block.name);
     const time = timestamps[index] ?? '';
     return {
@@ -245,6 +376,61 @@ async function captureGoldenProject(): Promise<CapturedBlock[]> {
       first: join(firstDir, `at-${time}s.png`),
       second: join(secondDir, `at-${time}s.png`),
     };
+  });
+  const labelCaptures = LABEL_GOLDEN_CASES.map((labelCase, offset) => {
+    const time = timestamps[blocks.length + offset] ?? '';
+    return {
+      stem: labelCase.stem,
+      name: labelCase.compositionId,
+      first: join(firstDir, `at-${time}s.png`),
+      second: join(secondDir, `at-${time}s.png`),
+    };
+  });
+  return { blocks: blockCaptures, labels: labelCaptures };
+}
+
+/**
+ * Compares one captured still against its golden at the browser PSNR
+ * floor, copying the render over the golden first when update mode is on.
+ */
+async function expectCaptureMatchesGolden(capture: CapturedBlock, update: boolean): Promise<void> {
+  const golden = join(GOLDEN_DIR, `${capture.stem}.png`);
+  if (update) {
+    mkdirSync(GOLDEN_DIR, { recursive: true });
+    copyFileSync(capture.first, golden);
+  }
+  expect(existsSync(golden), `missing golden for ${capture.name}`).toBe(true);
+  const size = statSync(golden).size;
+  expect(size, `${capture.name} golden size`).toBeLessThan(MAX_GOLDEN_BYTES);
+  expect(size).toBeGreaterThan(0);
+  if (update) return;
+  await withHeavyProcessGuards(async (runGuarded) => {
+    const run = await runGuarded(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-i',
+        capture.first,
+        '-i',
+        golden,
+        '-filter_complex',
+        '[0:v][1:v]psnr',
+        '-f',
+        'null',
+        '-',
+      ],
+      { timeoutMs: 60_000, memoryMb: 1024 },
+    );
+    const output = `${run.stdout}\n${run.stderrTail.join('\n')}`;
+    let average: string | undefined;
+    for (const match of output.matchAll(/average:([0-9.]+|inf)/g)) {
+      average = match[1];
+    }
+    if (average === undefined) {
+      throw new Error(`ffmpeg psnr produced no summary for ${capture.name}:\n${output}`);
+    }
+    const psnrDb = average === 'inf' ? Number.POSITIVE_INFINITY : Number.parseFloat(average);
+    expect(psnrDb, `${capture.name} PSNR`).toBeGreaterThanOrEqual(MIN_GOLDEN_PSNR_DB);
   });
 }
 
@@ -343,6 +529,14 @@ describe('series 3D props library and blocks (P5.08)', () => {
         const licencePath = join(block.directory, 'assets', 'fonts', licenceEntry.file);
         expect(existsSync(licencePath), `${block.name} licence for ${family}`).toBe(true);
         expect(readFileSync(licencePath, 'utf8').includes(licenceEntry.copyright)).toBe(true);
+      }
+      if (['series/3d-bar', 'series/3d-box', 'series/3d-card'].includes(block.name)) {
+        expect(compositionText, `${block.name} Persian font family`).toContain(
+          "font-family: 'Vazirmatn'",
+        );
+        expect(compositionText, `${block.name} Persian font file`).toContain(
+          "url('assets/fonts/vazirmatn-arabic-800-normal.woff2')",
+        );
       }
     }
   });
@@ -456,6 +650,87 @@ describe('series 3D block scripts (fake three.js runtime)', () => {
     ).toEqual([170, 1, 170]);
   });
 
+  it('sizes every label canvas to the world plane aspect', async () => {
+    const blocks = discoverSeries3dBlocks();
+    for (const blockName of ['series/3d-bar', 'series/3d-box', 'series/3d-card']) {
+      const run = loadSeries3dBlockAt(
+        blockByName(blocks, blockName),
+        GOLDEN_CUE_VALUES[goldenStemOf(blockName)] ?? {},
+      );
+      await run.settle();
+      const labelMesh = run.state.objects.find(
+        (object) => object.kind === 'Mesh' && object.material?.map !== undefined,
+      );
+      const planeWidth = labelMesh?.geometry?.args[0] ?? 0;
+      const planeHeight = labelMesh?.geometry?.args[1] ?? 0;
+      expect(planeWidth, `${blockName} label plane width`).toBeGreaterThan(0);
+      expect(planeHeight, `${blockName} label plane height`).toBeGreaterThan(0);
+      const canvas = run.state.labelCanvases[0];
+      expect(canvas, `${blockName} label canvas`).toBeDefined();
+      const canvasWidth = canvas?.width ?? 0;
+      const canvasHeight = canvas?.height ?? 0;
+      expect(canvasWidth, `${blockName} canvas width`).toBeGreaterThan(0);
+      expect(canvasHeight, `${blockName} canvas height`).toBeGreaterThan(0);
+      expect(Math.max(canvasWidth, canvasHeight), `${blockName} longest canvas side`).toBe(512);
+      const planeAspect = planeWidth / planeHeight;
+      const canvasAspect = canvasWidth / canvasHeight;
+      expect(
+        Math.abs(canvasAspect - planeAspect) / planeAspect,
+        `${blockName} canvas aspect matches plane aspect`,
+      ).toBeLessThan(0.01);
+      expect(canvas?.clearedWidth, `${blockName} clear width`).toBe(canvasWidth);
+      expect(canvas?.clearedHeight, `${blockName} clear height`).toBe(canvasHeight);
+    }
+  });
+
+  it('uses the Persian font fallback, direction and bidi isolation for labels', async () => {
+    const blocks = discoverSeries3dBlocks();
+    const boxRun = loadSeries3dBlockAt(
+      blockByName(blocks, 'series/3d-box'),
+      GOLDEN_CUE_VALUES.box ?? {},
+    );
+    await boxRun.settle();
+    const englishCanvas = boxRun.state.labelCanvases[0];
+    expect(englishCanvas?.direction).toBe('ltr');
+    expect(englishCanvas?.font).toContain('700');
+    expect(englishCanvas?.font).toContain('"Geist Mono"');
+    expect(englishCanvas?.drawnTexts.at(-1)).toBe('API');
+    expect(boxRun.state.loadedFonts).toContain('700 64px "Geist Mono"');
+
+    const persianRun = loadSeries3dBlockAt(blockByName(blocks, 'series/3d-bar'), {
+      ...(GOLDEN_CUE_VALUES.bar ?? {}),
+      label: 'پردازنده',
+    });
+    await persianRun.settle();
+    const persianCanvas = persianRun.state.labelCanvases[0];
+    expect(persianCanvas?.direction).toBe('rtl');
+    expect(persianCanvas?.font).toContain('800');
+    expect(persianCanvas?.font).toContain('"Vazirmatn"');
+    expect(persianCanvas?.drawnTexts.at(-1)).toBe('پردازنده');
+    expect(persianRun.state.loadedFonts).toContain('800 64px "Vazirmatn"');
+
+    const mixedRun = loadSeries3dBlockAt(blockByName(blocks, 'series/3d-card'), {
+      ...(GOLDEN_CUE_VALUES.card ?? {}),
+      label: 'پردازنده CPU',
+    });
+    await mixedRun.settle();
+    const mixedCanvas = mixedRun.state.labelCanvases[0];
+    expect(mixedCanvas?.direction).toBe('rtl');
+    expect(mixedCanvas?.font).toContain('"Vazirmatn"');
+    expect(mixedCanvas?.drawnTexts.at(-1)).toBe('پردازنده \u2068CPU\u2069');
+    expect(mixedRun.state.loadedFonts).toContain('700 64px "Geist Mono"');
+    expect(mixedRun.state.loadedFonts).toContain('800 64px "Vazirmatn"');
+
+    const preIsolatedRun = loadSeries3dBlockAt(blockByName(blocks, 'series/3d-card'), {
+      ...(GOLDEN_CUE_VALUES.card ?? {}),
+      label: 'پردازنده \u2068CPU\u2069',
+    });
+    await preIsolatedRun.settle();
+    const preIsolatedText = preIsolatedRun.state.labelCanvases[0]?.drawnTexts.at(-1);
+    expect(preIsolatedText).toBe('پردازنده \u2068CPU\u2069');
+    expect(preIsolatedText).not.toContain('\u2068\u2068');
+  });
+
   it('builds cylinder, card and ram with their own geometry and accents', async () => {
     const blocks = discoverSeries3dBlocks();
     const cylinderRun = loadSeries3dBlockAt(
@@ -534,6 +809,18 @@ describe('series 3D block scripts (fake three.js runtime)', () => {
     expect(lineMaterial?.opacity).toBe(0);
     gridRun.timeline.seek(3);
     expect(lineMaterial?.opacity).toBeCloseTo(0.85);
+
+    // A step larger than the grid half-size draws only the centre cross,
+    // never lines at +/-step outside the declared square (finding 2).
+    const largeStepRun = loadSeries3dBlockAt(
+      blockByName(discoverSeries3dBlocks(), 'series/3d-grid'),
+      { ...(GOLDEN_CUE_VALUES.grid ?? {}), size: 100, step: 1000 },
+    );
+    await largeStepRun.settle();
+    const largeStepGeometry = largeStepRun.state.geometries.find(
+      (geometry) => geometry.kind === 'BufferGeometry',
+    );
+    expect(largeStepGeometry?.position?.array).toEqual([-50, 0, 0, 50, 0, 0, 0, 0, -50, 0, 0, 50]);
   });
 
   it('loads the 3D GLB prop from a workspace path and spins it from seek', async () => {
@@ -576,9 +863,43 @@ describe('series 3D block scripts (fake three.js runtime)', () => {
       unsafeEnvironment,
     );
     expect(unsafeEnvironment.state.loadedGlbUrls).toEqual([]);
-    await expect(unsafeRun.ready).rejects.toThrow('workspace-relative');
+    const unsafeError = expectCodedRuntimeError(await rejectionOf(unsafeRun.ready), 'CR-E6103');
+    expect(unsafeError.message).toContain('https://example.com/x.glb');
+    expect(unsafeError.message).toContain('glb');
+    expect(unsafeError.finding.hint).toContain('workspace-relative');
+    expect(unsafeError.finding.hint).toContain('.glb');
+
     const escapeRun = loadSeries3dBlockAt(propBlock, { glb: '../escape.glb' });
-    await expect(escapeRun.ready).rejects.toThrow('workspace-relative');
+    const escapeError = expectCodedRuntimeError(await rejectionOf(escapeRun.ready), 'CR-E6103');
+    expect(escapeError.message).toContain('../escape.glb');
+
+    const suffixEnvironment = createFakeThreeEnvironment();
+    const suffixRun = loadSeries3dBlockAt(
+      propBlock,
+      { ...(GOLDEN_CUE_VALUES.prop ?? {}), glb: '3d/fixture/cube.gltf' },
+      suffixEnvironment,
+    );
+    expect(suffixEnvironment.state.loadedGlbUrls).toEqual([]);
+    const suffixError = expectCodedRuntimeError(await rejectionOf(suffixRun.ready), 'CR-E6103');
+    expect(suffixError.message).toContain('cube.gltf');
+    expect(suffixError.message).toContain('.glb');
+
+    const failingEnvironment = createFakeThreeEnvironment();
+    failingEnvironment.gltfLoaderClass = class FailingGlbLoader {
+      loadAsync(): Promise<never> {
+        return Promise.reject(new Error('404 Not Found'));
+      }
+    };
+    const failingRun = loadSeries3dBlockAt(
+      propBlock,
+      { ...(GOLDEN_CUE_VALUES.prop ?? {}), glb: '3d/missing.glb' },
+      failingEnvironment,
+    );
+    const loadError = expectCodedRuntimeError(await rejectionOf(failingRun.ready), 'CR-E6104');
+    expect(loadError.message).toContain('3d/missing.glb');
+    expect(loadError.message).toContain('404 Not Found');
+    expect(loadError.finding.hint).toContain('3d/missing.glb');
+    expect(loadError.finding.hint).toContain('.glb');
   });
 
   it('scatters props from the seed and advances rotation from the frame alone', async () => {
@@ -626,7 +947,9 @@ describe('series 3D block scripts (fake three.js runtime)', () => {
 
 describe('series 3D golden stills and CPU determinism', () => {
   beforeAll(async () => {
-    capturedBlocks = await captureGoldenProject();
+    const capture = await captureGoldenProject();
+    capturedBlocks = capture.blocks;
+    capturedLabels = capture.labels;
   }, 900_000);
 
   afterAll(() => {
@@ -664,52 +987,22 @@ describe('series 3D golden stills and CPU determinism', () => {
 
   it('renders every 3D block to its golden still at PSNR at least 45 dB', async () => {
     expect(capturedBlocks).toBeDefined();
-    const update =
-      process.env.CUTROOM_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden');
-    const captures = capturedBlocks ?? [];
-    for (const capture of captures) {
-      const golden = join(GOLDEN_DIR, `${capture.stem}.png`);
-      if (update) {
-        mkdirSync(GOLDEN_DIR, { recursive: true });
-        copyFileSync(capture.first, golden);
-      }
-      expect(existsSync(golden), `missing golden for ${capture.name}`).toBe(true);
-      const size = statSync(golden).size;
-      expect(size, `${capture.name} golden size`).toBeLessThan(MAX_GOLDEN_BYTES);
-      expect(size).toBeGreaterThan(0);
+    const update = updateGoldensRequested();
+    for (const capture of capturedBlocks ?? []) {
+      await expectCaptureMatchesGolden(capture, update);
     }
-    if (update) return;
-    await withHeavyProcessGuards(async (runGuarded) => {
-      for (const capture of captures) {
-        const golden = join(GOLDEN_DIR, `${capture.stem}.png`);
-        const run = await runGuarded(
-          'ffmpeg',
-          [
-            '-hide_banner',
-            '-i',
-            capture.first,
-            '-i',
-            golden,
-            '-filter_complex',
-            '[0:v][1:v]psnr',
-            '-f',
-            'null',
-            '-',
-          ],
-          { timeoutMs: 60_000, memoryMb: 1024 },
-        );
-        const output = `${run.stdout}\n${run.stderrTail.join('\n')}`;
-        let average: string | undefined;
-        for (const match of output.matchAll(/average:([0-9.]+|inf)/g)) {
-          average = match[1];
-        }
-        if (average === undefined) {
-          throw new Error(`ffmpeg psnr produced no summary for ${capture.name}:\n${output}`);
-        }
-        const psnrDb = average === 'inf' ? Number.POSITIVE_INFINITY : Number.parseFloat(average);
-        expect(psnrDb, `${capture.name} PSNR`).toBeGreaterThanOrEqual(MIN_GOLDEN_PSNR_DB);
-      }
-    });
+  }, 300_000);
+
+  it('renders Persian and mixed labels to golden stills at PSNR at least 45 dB', async () => {
+    expect(capturedLabels).toBeDefined();
+    const update = updateGoldensRequested();
+    const labels = capturedLabels ?? [];
+    expect(labels.map((capture) => capture.stem)).toEqual(
+      LABEL_GOLDEN_CASES.map((labelCase) => labelCase.stem),
+    );
+    for (const capture of labels) {
+      await expectCaptureMatchesGolden(capture, update);
+    }
   }, 300_000);
 
   it('renders two CPU snapshot runs of the same frames byte-identically', () => {

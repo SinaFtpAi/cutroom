@@ -108,6 +108,24 @@ export interface FakeVector {
   multiplyScalar: (value: number) => FakeVector;
 }
 
+/** One label canvas and the last draw state the kit set on its context. */
+export interface FakeLabelCanvas {
+  /** Canvas pixel width set by the kit. */
+  width: number;
+  /** Canvas pixel height set by the kit. */
+  height: number;
+  /** Last font shorthand set on the 2D context. */
+  font: string;
+  /** Last text direction set on the 2D context. */
+  direction: string;
+  /** Width passed to the last `clearRect` call. */
+  clearedWidth: number;
+  /** Height passed to the last `clearRect` call. */
+  clearedHeight: number;
+  /** Every text passed to `fillText` on this canvas, in draw order. */
+  drawnTexts: string[];
+}
+
 /** A recorded PerspectiveCamera. */
 export interface FakeCamera extends FakeObject {
   /** Field of view in degrees. */
@@ -151,6 +169,10 @@ export interface FakeThreeState {
   viewOffsets: NonNullable<FakeCamera['viewOffset']>[];
   /** Every label `fillText` string, in draw order. */
   labelTexts: string[];
+  /** Every label canvas created by the kit, in creation order. */
+  labelCanvases: FakeLabelCanvas[];
+  /** Every font shorthand passed to `document.fonts.load`. */
+  loadedFonts: string[];
   /** Every GLB URL passed to GLTFLoader.loadAsync. */
   loadedGlbUrls: string[];
   /** Every GLB scene returned by the fake loader. */
@@ -205,6 +227,8 @@ export function createFakeThreeEnvironment(): FakeThreeEnvironment {
     cameras: [],
     viewOffsets: [],
     labelTexts: [],
+    labelCanvases: [],
+    loadedFonts: [],
     loadedGlbUrls: [],
     gltfModels: [],
     glbBounds: { min: [0, 0, 0], max: [1, 2, 1] },
@@ -497,13 +521,14 @@ export function createFakeThreeEnvironment(): FakeThreeEnvironment {
   return { state, three, gltfLoaderClass: FakeGLTFLoader };
 }
 
-/** Fake 2D canvas context that records drawn label text. */
+/** Fake 2D canvas context that records drawn label text and font state. */
 interface FakeLabelContext {
   fillStyle: string;
   textAlign: string;
   textBaseline: string;
   font: string;
-  clearRect: () => void;
+  direction: string;
+  clearRect: (x: number, y: number, width: number, height: number) => void;
   measureText: (text: string) => { width: number };
   fillText: (text: string) => void;
 }
@@ -511,27 +536,63 @@ interface FakeLabelContext {
 /**
  * Builds a minimal fake document for one block page: any element id returns
  * a canvas-like object, and createElement('canvas') returns a recording
- * label canvas so label text is observable in the fake state.
+ * label canvas so label text, dimensions, font and direction are observable
+ * in the fake state.
  */
 function createFakeDocument(state: FakeThreeState): Record<string, unknown> {
   const markerCanvas = {
     getContext: (): Record<string, unknown> => ({}),
   };
   const createLabelCanvas = (): Record<string, unknown> => {
+    const record: FakeLabelCanvas = {
+      width: 0,
+      height: 0,
+      font: '',
+      direction: '',
+      clearedWidth: 0,
+      clearedHeight: 0,
+      drawnTexts: [],
+    };
     const context: FakeLabelContext = {
       fillStyle: '',
       textAlign: '',
       textBaseline: '',
-      font: '',
-      clearRect: () => undefined,
+      get font() {
+        return record.font;
+      },
+      set font(value: string) {
+        record.font = value;
+      },
+      get direction() {
+        return record.direction;
+      },
+      set direction(value: string) {
+        record.direction = value;
+      },
+      clearRect: (_x: number, _y: number, width: number, height: number) => {
+        record.clearedWidth = width;
+        record.clearedHeight = height;
+      },
       measureText: (text: string) => ({ width: text.length * 60 }),
       fillText: (text: string) => {
+        record.drawnTexts.push(text);
         state.labelTexts.push(text);
       },
     };
+    state.labelCanvases.push(record);
     return {
-      width: 0,
-      height: 0,
+      get width() {
+        return record.width;
+      },
+      set width(value: number) {
+        record.width = value;
+      },
+      get height() {
+        return record.height;
+      },
+      set height(value: number) {
+        record.height = value;
+      },
       getContext: () => context,
     };
   };
@@ -539,7 +600,12 @@ function createFakeDocument(state: FakeThreeState): Record<string, unknown> {
     getElementById: (): typeof markerCanvas => markerCanvas,
     createElement: (tagName: string): Record<string, unknown> =>
       tagName === 'canvas' ? createLabelCanvas() : {},
-    fonts: { load: () => Promise.resolve([]) },
+    fonts: {
+      load: (font: string) => {
+        state.loadedFonts.push(font);
+        return Promise.resolve([]);
+      },
+    },
   };
 }
 

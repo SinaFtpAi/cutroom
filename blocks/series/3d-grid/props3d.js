@@ -54,6 +54,26 @@
     dim: C.dim,
   };
 
+  // Label textures: size each canvas from its plane's world aspect so the
+  // text is never stretched; the longest edge stays 512 px like the old
+  // 512x256 canvas. The Persian face is Vazirmatn 800, the same OFL font
+  // the series counter and paper-sheet blocks load for Persian text.
+  const LABEL_TEXTURE_LONG_EDGE = 512;
+  const LABEL_MAX_FONT_PX = 96;
+  const LABEL_MIN_FONT_PX = 4;
+  const LABEL_FONT_STEP_PX = 4;
+  const LABEL_FONT_PADDING_PX = 24;
+  const LABEL_LATIN_FONT = '"Geist Mono"';
+  const LABEL_PERSIAN_FONT = '"Vazirmatn"';
+  const ARABIC_SCRIPT_PATTERN =
+    /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+
+  // Registered graphics finding codes (the plain-JS library carries the
+  // finding shape itself, like blocks/series/_lib/engine.js and the
+  // graphics runtime bundle): invalid argument, failed lookup.
+  const INVALID_ARGUMENT_CODE = 'CR-E6103';
+  const LOOKUP_FAILED_CODE = 'CR-E6104';
+
   /** Narrows a cue value to a finite number inside a range. */
   function finiteNumber(rawValue, fallbackValue, minValue, maxValue) {
     const value =
@@ -117,6 +137,44 @@
     return cleaned === '' ? null : '/' + cleaned;
   }
 
+  /** Reports whether label text contains Arabic or Persian script. */
+  function hasRightToLeftScript(text) {
+    return ARABIC_SCRIPT_PATTERN.test(text);
+  }
+
+  /**
+   * Bidi-isolates Latin runs inside an RTL label with FSI/PDI marks (the
+   * same boundaries starter and caption text use) so a mixed label keeps
+   * one LTR run. Existing isolates are stripped first, so repeated draws
+   * never nest them; pure LTR labels pass through unchanged.
+   */
+  function isolateLabelText(rawText) {
+    const text = typeof rawText === 'string' ? rawText : '';
+    if (!hasRightToLeftScript(text)) return text;
+    return text
+      .replace(/[\u2066-\u2069]/g, '')
+      .replace(/[A-Za-z][A-Za-z0-9._%+\/-]*/g, '\u2068$&\u2069');
+  }
+
+  /**
+   * Builds the coded runtime failure this plain-JavaScript kit throws: an
+   * Error carrying `code` and the finding-shaped record a host can render
+   * (the same shape as blocks/series/_lib/engine.js and the runtime bundle).
+   */
+  function runtimeError(code, message, hint) {
+    const error = new Error(message);
+    error.name = 'CutroomRuntimeError';
+    error.code = code;
+    error.finding = {
+      code,
+      severity: 'error',
+      message,
+      hint,
+      docs: `docs/findings/${code}.md`,
+    };
+    return error;
+  }
+
   /** Degrees to radians for variable angles. */
   function degToRad(degrees) {
     return (degrees * Math.PI) / 180;
@@ -148,15 +206,22 @@
     }
 
     /**
-     * Draws a text label onto a transparent canvas texture plane, using the
-     * block's local Geist Mono font once `document.fonts` resolves it. The
-     * returned `ready` promise keeps HyperFrames from capturing an unloaded
-     * font; the fallback draw already exists if fonts are unavailable.
+     * Draws a text label onto a transparent canvas texture plane sized to
+     * the plane's world aspect, so glyph width and height scale equally.
+     * Latin text uses Geist Mono and Arabic/Persian text uses the pinned
+     * Vazirmatn fallback with RTL direction and bidi-isolated Latin runs.
+     * The returned `ready` promise keeps HyperFrames from capturing an
+     * unloaded font; the fallback draw already exists if fonts are absent.
      */
     function createLabelPlane(text, worldWidth, worldHeight, color) {
+      const displayText = isolateLabelText(text);
+      const rtl = hasRightToLeftScript(displayText);
+      const textureScale = LABEL_TEXTURE_LONG_EDGE / Math.max(1, Math.max(worldWidth, worldHeight));
+      const canvasWidth = Math.max(1, Math.round(worldWidth * textureScale));
+      const canvasHeight = Math.max(1, Math.round(worldHeight * textureScale));
       const canvas = global.document.createElement('canvas');
-      canvas.width = 512;
-      canvas.height = 256;
+      canvas.width = canvasWidth;
+      canvas.height = canvasHeight;
       const context = canvas.getContext('2d');
       const texture = new THREE.CanvasTexture(canvas);
       texture.colorSpace = THREE.SRGBColorSpace;
@@ -167,18 +232,37 @@
         side: THREE.DoubleSide,
       });
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(worldWidth, worldHeight), material);
+      // Persian faces Vazirmatn first and mixed labels fall back to Geist
+      // Mono for their isolated Latin runs; pure Latin labels do the reverse.
+      const fontWeight = rtl ? 800 : 700;
+      const fontFamily = rtl
+        ? LABEL_PERSIAN_FONT + ', ' + LABEL_LATIN_FONT
+        : LABEL_LATIN_FONT + ', ' + LABEL_PERSIAN_FONT;
+      const maxTextWidth = Math.max(1, canvasWidth - LABEL_FONT_PADDING_PX * 2);
+      function setLabelFont(fontSize) {
+        context.font = fontWeight + ' ' + fontSize + 'px ' + fontFamily;
+      }
       function paintLabel() {
-        context.clearRect(0, 0, 512, 256);
+        context.clearRect(0, 0, canvasWidth, canvasHeight);
         context.fillStyle = color || C.text;
         context.textAlign = 'center';
         context.textBaseline = 'middle';
-        let fontSize = 96;
-        context.font = '700 ' + fontSize + 'px "Geist Mono"';
-        while (context.measureText(text).width > 464 && fontSize > 28) {
-          fontSize -= 4;
-          context.font = '700 ' + fontSize + 'px "Geist Mono"';
+        // Explicit direction keeps an RTL host page from flipping an
+        // English label and gives Persian labels their RTL paragraph base.
+        context.direction = rtl ? 'rtl' : 'ltr';
+        let fontSize = Math.max(
+          LABEL_MIN_FONT_PX,
+          Math.min(LABEL_MAX_FONT_PX, Math.floor(canvasHeight * 0.75)),
+        );
+        setLabelFont(fontSize);
+        while (
+          context.measureText(displayText).width > maxTextWidth &&
+          fontSize > LABEL_MIN_FONT_PX
+        ) {
+          fontSize = Math.max(LABEL_MIN_FONT_PX, fontSize - LABEL_FONT_STEP_PX);
+          setLabelFont(fontSize);
         }
-        context.fillText(text, 256, 136);
+        context.fillText(displayText, canvasWidth / 2, canvasHeight / 2);
         texture.needsUpdate = true;
       }
       paintLabel();
@@ -188,8 +272,11 @@
         global.document.fonts &&
         typeof global.document.fonts.load === 'function'
       ) {
-        ready = global.document.fonts
-          .load('700 64px "Geist Mono"', text)
+        const fontLoads = [global.document.fonts.load('700 64px ' + LABEL_LATIN_FONT, displayText)];
+        if (rtl) {
+          fontLoads.push(global.document.fonts.load('800 64px ' + LABEL_PERSIAN_FONT, displayText));
+        }
+        ready = Promise.all(fontLoads)
           .then(function redrawLabel() {
             paintLabel();
           })
@@ -349,10 +436,12 @@
     function createGridGroup(options) {
       const group = new THREE.Group();
       const half = options.size / 2;
-      const lineCount = Math.max(1, Math.floor(half / options.step));
+      // Allow zero lines either side of the centre when step > half, so
+      // every line stays inside the declared grid square (Studio grid).
+      const lineCount = Math.floor(half / options.step);
       const positions = [];
       for (let k = -lineCount; k <= lineCount; k += 1) {
-        const offset = k * options.step;
+        const offset = k === 0 ? 0 : k * options.step;
         positions.push(-half, 0, offset, half, 0, offset);
         positions.push(offset, 0, -half, offset, 0, half);
       }
@@ -495,8 +584,9 @@
      * Mounts a workspace GLB with three's GLTFLoader, scaled to heightPx and
      * anchored at its bottom centre. `workspaceAssetUrl` turns the cue's
      * workspace-relative path into a root-relative URL; empty values render
-     * nothing, unsafe paths reject the build. `spinDeg` spreads over the
-     * block duration so seek drives the turntable.
+     * nothing, unsafe or non-.glb paths reject with a coded CR-E6103 finding,
+     * and loader failures reject with a coded CR-E6104 finding. `spinDeg`
+     * spreads over the block duration so seek drives the turntable.
      */
     function buildGlbProp(options) {
       const group = new THREE.Group();
@@ -512,32 +602,61 @@
           },
         };
       }
+      const pathHint =
+        'Set glb to a workspace-relative path ending in .glb that stays inside the workspace, for example 3d/props/cube.glb.';
       const url = workspaceAssetUrl(raw);
+      let invalidPathError = null;
       if (url === null) {
+        invalidPathError = runtimeError(
+          INVALID_ARGUMENT_CODE,
+          `3d-prop: cue glb '${raw}' must be a workspace-relative path without a URL scheme or parent '..' segments.`,
+          pathHint,
+        );
+      } else if (!/\.glb$/i.test(url)) {
+        invalidPathError = runtimeError(
+          INVALID_ARGUMENT_CODE,
+          `3d-prop: cue glb '${raw}' must point to a .glb file.`,
+          pathHint,
+        );
+      }
+      if (invalidPathError !== null) {
         return {
           group,
-          ready: Promise.reject(new Error('3d-prop: glb must be a workspace-relative .glb path')),
+          ready: Promise.reject(invalidPathError),
           anchor,
           update: function updateRejectedGlb() {
             group.rotation.y = degToRad(options.rotYDeg);
           },
         };
       }
-      const ready = options.loader.loadAsync(url).then(function placeModel(gltf) {
-        const model = gltf.scene || (gltf.scenes && gltf.scenes[0]) || new THREE.Group();
-        const bounds = new THREE.Box3().setFromObject(model);
-        const size = bounds.getSize(new THREE.Vector3());
-        const center = bounds.getCenter(new THREE.Vector3());
-        const sourceHeight = size.y > 1e-6 ? size.y : Math.max(size.x, size.z, 1e-6);
-        const uniformScale = options.heightPx / Math.max(sourceHeight, 1e-6);
-        model.scale.multiplyScalar(uniformScale);
-        model.position.set(
-          -center.x * uniformScale,
-          -bounds.min.y * uniformScale,
-          -center.z * uniformScale,
-        );
-        group.add(model);
-      });
+      const ready = options.loader
+        .loadAsync(url)
+        .then(function placeModel(gltf) {
+          const model = gltf.scene || (gltf.scenes && gltf.scenes[0]) || new THREE.Group();
+          const bounds = new THREE.Box3().setFromObject(model);
+          const size = bounds.getSize(new THREE.Vector3());
+          const center = bounds.getCenter(new THREE.Vector3());
+          const sourceHeight = size.y > 1e-6 ? size.y : Math.max(size.x, size.z, 1e-6);
+          const uniformScale = options.heightPx / Math.max(sourceHeight, 1e-6);
+          model.scale.multiplyScalar(uniformScale);
+          model.position.set(
+            -center.x * uniformScale,
+            -bounds.min.y * uniformScale,
+            -center.z * uniformScale,
+          );
+          group.add(model);
+        })
+        .catch(function wrapGlbFailure(cause) {
+          const detail =
+            cause && typeof cause.message === 'string' && cause.message !== ''
+              ? cause.message
+              : 'unknown loader error';
+          throw runtimeError(
+            LOOKUP_FAILED_CODE,
+            `3d-prop: failed to load GLB '${raw}': ${detail}`,
+            `Check that '${raw}' exists in the workspace and is a valid binary glTF (.glb) file.`,
+          );
+        });
       return {
         group,
         ready,
