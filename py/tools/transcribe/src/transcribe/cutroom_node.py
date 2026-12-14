@@ -64,9 +64,10 @@ class TranscribeRequest(BaseModel):
             ``local``.
         model: OpenRouter model id override; only the ``gemini`` engine
             accepts one. Unset means the config file's model.
-        device: ``auto`` lets the local engine pick, ``cuda`` requires a
-            GPU and ``cpu`` forces the CPU. Only the ``local`` engine
-            accepts a device other than ``auto``. Defaults to ``auto``.
+        device: ``auto`` picks CUDA when a GPU is visible and the CPU
+            otherwise, ``cuda`` requires a GPU and ``cpu`` forces the CPU.
+            Only the ``local`` engine accepts a device other than
+            ``auto``. Defaults to ``auto``.
         allow_cpu_fallback: When a ``cuda`` request finds no GPU, run on
             the CPU instead of failing. Serialized on the wire as
             ``allowCpuFallback``. Defaults to True.
@@ -165,7 +166,10 @@ def _effective_device(
 ) -> tuple[str, Finding | None]:
     """Resolve the device the local engine should run with.
 
-    A ``cuda`` request with no GPU either falls back to the CPU with a
+    ``auto`` resolves like depth/segment: CUDA when a GPU is visible and
+    the CPU when none is (P8.03), so the default CPU install never hands
+    an unresolved ``auto`` to an engine built without CUDA wheels. A
+    ``cuda`` request with no GPU either falls back to the CPU with a
     warning (when the caller allowed it) or stops the run with an error,
     so a preset never silently runs somewhere else than it asked.
 
@@ -178,8 +182,12 @@ def _effective_device(
         The device to configure and, when the run must stop, the error
         finding (``None`` to continue).
     """
-    if params.engine != "local" or params.device != "cuda" or _gpu_available():
+    if params.engine != "local" or params.device == "cpu":
         return params.device, None
+    if _gpu_available():
+        return "cuda", None
+    if params.device == "auto":
+        return "cpu", None
     if not params.allow_cpu_fallback:
         return params.device, _error_finding(
             _GPU_UNAVAILABLE_CODE,

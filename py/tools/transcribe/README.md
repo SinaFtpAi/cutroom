@@ -226,3 +226,10 @@ local engines), which need the downloaded weights and are checked with
 ## Notes moved from sina_codes memory
 
 - Test local transcription on a real Sina clip before reporting quality. Check Persian accuracy, English terms in Latin and word timing. If local results are poor, recommend a speech-to-text API only after testing it (Sina, 2026-10-12).
+
+## On CPU
+
+The local engines run on the CPU by default: `torch` comes from the PyTorch CPU index,
+so `uv sync` pulls no torch CUDA wheels, and CPU Whisper runs in float32 (P8.03). The
+API engine is unaffected. `nvidia-cublas-cu12` stays because the CTranslate2 wheel
+opens it on Linux even on the CPU path.
