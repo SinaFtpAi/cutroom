@@ -10,8 +10,8 @@ import { isPlainRecord } from './plain-record.js';
  * kind. The first entry listed for a node kind is that kind's registry
  * default, so `doctor` and the `device: auto` fallback stay stable
  * without a separate default flag the frozen section 15 shape does not
- * carry. Later P8 tasks register their new engines here (for example
- * the CTranslate2 transcribe engine of P8.04); this task adds none.
+ * carry. Later P8 tasks register their new engines here (P8.04 added
+ * the CTranslate2 int8 transcribe engine below).
  *
  * Internal single-implementation nodes are registered under the name of
  * the implementation that runs today (`ffmpeg`, `hyperframes`, or the
@@ -275,6 +275,15 @@ export const ENGINE_REGISTRY: readonly EngineSpec[] = [
   ffmpegEngine('ingest'),
   ffmpegEngine('proxy'),
   modelEngine('transcribe', 'taraneh', 'MIT', ['cpu', 'cuda'], 'torch', TRANSCRIBE_QUALITY),
+  // The CPU decode of the same Taraneh checkpoint (task P8.04): int8
+  // CTranslate2 weights recorded in scripts/models.json. It is not the
+  // registry default (taraneh above stays first): the Python bridge
+  // does not route CPU runs to it until the @real acceptance (WER
+  // within 1 point of float, at least 2x decode and end-to-end speed
+  // on the same fixtures, plus a passing bench entry) is measured.
+  // It stays registered so an explicit preset or a passing bench
+  // entry on this host can select it.
+  modelEngine('transcribe', 'taraneh-ct2-int8', 'MIT', ['cpu'], 'ctranslate2', TRANSCRIBE_QUALITY),
   modelEngine('transcribe', 'whisper', 'MIT', ['cpu', 'cuda'], 'torch', TRANSCRIBE_QUALITY),
   modelEngine('transcribe', 'gemini', 'proprietary', ['cpu'], 'none', TRANSCRIBE_QUALITY),
   modelEngine('align', 'wav2vec2-persian-ctc', 'Apache-2.0', ['cpu', 'cuda'], 'torch', {
