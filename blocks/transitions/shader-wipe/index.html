@@ -161,11 +161,7 @@
         const hex =
           typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallbackHex;
         const packed = Number.parseInt(hex.slice(1), 16);
-        return [
-          ((packed >> 16) & 255) / 255,
-          ((packed >> 8) & 255) / 255,
-          (packed & 255) / 255,
-        ];
+        return [((packed >> 16) & 255) / 255, ((packed >> 8) & 255) / 255, (packed & 255) / 255];
       }
       const outgoingRgb = colourToRgb(scopedVars.outgoing_color, '#172554');
       const incomingRgb = colourToRgb(scopedVars.incoming_color, '#f59e0b');

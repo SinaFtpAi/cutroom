@@ -147,9 +147,11 @@
         // visible; each panel sharpens toward its own endpoint. The
         // 12 px peak matches MAX_BLUR_PX in the render evaluator.
         if (outgoingElement) {
+          outgoingElement.style.opacity = String(1 - progress);
           outgoingElement.style.filter = 'blur(' + String(12 * progress) + 'px)';
         }
         if (incomingElement) {
+          incomingElement.style.opacity = String(progress);
           incomingElement.style.filter = 'blur(' + String(12 * (1 - progress)) + 'px)';
         }
       }

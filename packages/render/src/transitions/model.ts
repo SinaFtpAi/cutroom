@@ -58,10 +58,13 @@ export const TRANSITION_KINDS: readonly TransitionKind[] = [
 ];
 
 /**
- * Direction of travel for slide and wipe transitions: `'left'`
- * means the incoming panel enters from the right edge moving left
- * (ffmpeg `slideleft` / `wipeleft`), and so on for the other
- * edges. Fade, zoom, blur and cut ignore direction.
+ * Direction of travel for slide and wipe transitions. The name is
+ * the way the incoming panel and the reveal edge travel, matching
+ * the ffmpeg `xfade` names: `'left'` enters from the right edge
+ * moving left (`slideleft` / `wipeleft`), `'right'` enters from
+ * the left edge moving right, `'up'` enters from the bottom edge
+ * moving up, and `'down'` enters from the top edge moving down.
+ * Fade, zoom, blur and cut ignore direction.
  */
 export type TransitionDirection = 'left' | 'right' | 'up' | 'down';
 

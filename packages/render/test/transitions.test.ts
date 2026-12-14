@@ -21,6 +21,7 @@ import {
   transitionStateAtFrame,
   transitionWindowFrames,
 } from '../src/transitions/index.js';
+import type { TransitionDirection, TransitionFrameState } from '../src/transitions/index.js';
 
 /**
  * Transitions (task P5.10, feature F-48): cut, fade, slide, wipe,
@@ -59,12 +60,12 @@ const EXPECTED_TRANSITION_BLOCKS = [
  * (PSNR >= 45 dB) lands in this repo, shared with the P5.05/P5.07 suites.
  */
 const GOLDEN_SHA256_BY_BLOCK = new Map<string, string>([
-  ['transitions/blur', 'c4a2da6cf2fc9ff4d57158c34160e63d7554249213fc27428a1a30780293ee12'],
+  ['transitions/blur', '9622558bb166022ac2ee43a9078fd3ec81051cd2bb742c5d3b543cff563ff27f'],
   ['transitions/cut', 'def5cfc0a5f3a0290cb476b12387dd68a09eb13dd0ce03b300795b2381374977'],
   ['transitions/fade', 'f92be8972cd78c3df12ff51076e8007811537ce803875faebdc8e49204fd6a38'],
   ['transitions/shader-wipe', '106d18e6e865178b57a8eddd0241a7728f485f64c124c1bccccbdae98975b5b8'],
   ['transitions/slide', '341f70d7b82acb8cdf9aa16583e0f87a2d774a4e3d9f1a684d317d631607502c'],
-  ['transitions/wipe', '52d066d99673e1117f58a72fc44c6d258d5ad367f9e3fcbe06f92ef2d3704fa7'],
+  ['transitions/wipe', 'b675c4c8437504b8083a02828c43b347b58c989f1fb312d45dc65382433c4a01'],
   ['transitions/zoom', '58e0a724b7b5e0aa21565108087fba0e0d169973ea3dd06e9ea488a459750ebf'],
 ]);
 
@@ -98,6 +99,23 @@ function transformArgument(transform: string, functionName: string): number {
 function extraStyleValue(style: Record<string, unknown>, property: 'clipPath' | 'filter'): string {
   const value = style[property];
   return typeof value === 'string' ? value : '';
+}
+
+/**
+ * Reads the incoming panel clip insets of one frame state in CSS
+ * `inset(top right bottom left)` order, so a wipe test can pin the
+ * exact revealed edge for its direction.
+ *
+ * @param state - Frame state to read.
+ * @returns The four clip insets, in CSS order.
+ */
+function incomingClipInsets(state: TransitionFrameState): [number, number, number, number] {
+  return [
+    state.incomingClipTopPercent,
+    state.incomingClipRightPercent,
+    state.incomingClipBottomPercent,
+    state.incomingClipLeftPercent,
+  ];
 }
 
 /**
@@ -167,10 +185,30 @@ describe('transition catalog and frame state', () => {
     expect(upAtMid.outgoingTranslateYPercent).toBe(-50);
   });
 
-  it('reveals the incoming panel by a growing clip fraction for wipe', () => {
-    expect(transitionStateAt('wipe', 0.25).incomingClipFraction).toBe(0.25);
+  it('reveals the incoming panel from the edge opposite the wipe travel direction', () => {
+    // Direction names the travel of the reveal edge, as in ffmpeg
+    // `wipeleft` (incoming appears at the right edge and the edge
+    // travels left). At progress 0.25 the hidden 75 percent sits on
+    // the side opposite the entry edge, in CSS inset order.
+    const quarterInsets: [TransitionDirection, [number, number, number, number]][] = [
+      ['left', [0, 0, 0, 75]],
+      ['right', [0, 75, 0, 0]],
+      ['up', [75, 0, 0, 0]],
+      ['down', [0, 0, 75, 0]],
+    ];
+    for (const [direction, insets] of quarterInsets) {
+      const atQuarter = transitionStateAt('wipe', 0.25, direction);
+      expect(atQuarter.incomingClipFraction, direction).toBe(0.25);
+      expect(incomingClipInsets(atQuarter), direction).toEqual(insets);
+    }
+    // The default direction is `left`: the right edge reveals first.
+    expect(incomingClipInsets(transitionStateAt('wipe', 0.5))).toEqual([0, 0, 0, 50]);
+    expect(incomingClipInsets(transitionStateAt('wipe', 0))).toEqual([0, 0, 0, 100]);
+    expect(incomingClipInsets(transitionStateAt('wipe', 1))).toEqual([0, 0, 0, 0]);
     expect(transitionStateAt('wipe', 0.5).incomingClipFraction).toBe(0.5);
     expect(transitionStateAt('wipe', 1).incomingClipFraction).toBe(1);
+    // Non-wipe kinds clip nothing.
+    expect(incomingClipInsets(transitionStateAt('fade', 0.5))).toEqual([0, 0, 0, 0]);
   });
 
   it('zooms the incoming panel in while the outgoing panel grows', () => {
@@ -189,6 +227,17 @@ describe('transition catalog and frame state', () => {
     expect(transitionStateAt('blur', 0).outgoingBlurPx).toBe(0);
     expect(transitionStateAt('blur', 0).incomingBlurPx).toBeGreaterThan(0);
     expect(transitionStateAt('blur', 1).incomingBlurPx).toBe(0);
+    // Both panels crossfade through the blur peak: half visible each
+    // at the midpoint, never one panel hiding the other.
+    expect(transitionStateAt('blur', 0)).toMatchObject({
+      outgoingOpacity: 1,
+      incomingOpacity: 0,
+    });
+    expect(atMid).toMatchObject({ outgoingOpacity: 0.5, incomingOpacity: 0.5 });
+    expect(transitionStateAt('blur', 1)).toMatchObject({
+      outgoingOpacity: 0,
+      incomingOpacity: 1,
+    });
   });
 
   it('clamps progress and rejects non-finite progress', () => {
@@ -263,6 +312,17 @@ describe('ffmpeg xfade mapping', () => {
         RATE_30,
       ),
     ).toBe('xfade=transition=wipeup:duration=1:offset=2.5');
+    // Every wipe direction maps to its same-named xfade transition,
+    // with no direction defaulting or renaming along the way.
+    for (const direction of ['left', 'right', 'up', 'down'] as const) {
+      expect(
+        buildXfadeFilter({ kind: 'wipe', joinFrame: 90, durationFrames: 30, direction }, RATE_30),
+        direction,
+      ).toBe(`xfade=transition=wipe${direction}:duration=1:offset=2.5`);
+    }
+    expect(buildXfadeFilter({ kind: 'wipe', joinFrame: 90, durationFrames: 30 }, RATE_30)).toBe(
+      'xfade=transition=wipeleft:duration=1:offset=2.5',
+    );
     expect(buildXfadeFilter({ kind: 'zoom', joinFrame: 90, durationFrames: 30 }, RATE_30)).toBe(
       'xfade=transition=zoomin:duration=1:offset=2.5',
     );
@@ -399,14 +459,20 @@ describe('transition blocks', () => {
     expect(transformArgument(incoming?.style.transform ?? '', 'translateX')).toBe(0);
   });
 
-  it('wipes by a half-revealed clip at the midpoint', () => {
+  it('wipes from the right edge moving left, the default direction', () => {
     const harness = loadTransitionTimeline('wipe');
     const incoming = harness.elementsById.get('incoming-panel');
     const style = (incoming?.style ?? {}) as unknown as Record<string, unknown>;
+    // Exact clip strings: the left inset hides the not-yet-revealed
+    // part, so the incoming panel grows in from the right edge.
+    harness.timeline.seek(0);
+    expect(extraStyleValue(style, 'clipPath')).toBe('inset(0 0 0 100%)');
+    harness.timeline.seek(0.25);
+    expect(extraStyleValue(style, 'clipPath')).toBe('inset(0 0 0 75%)');
     harness.timeline.seek(0.5);
-    expect(extraStyleValue(style, 'clipPath')).toContain('50%');
+    expect(extraStyleValue(style, 'clipPath')).toBe('inset(0 0 0 50%)');
     harness.timeline.seek(1);
-    expect(extraStyleValue(style, 'clipPath')).toContain('0%');
+    expect(extraStyleValue(style, 'clipPath')).toBe('inset(0 0 0 0%)');
   });
 
   it('zooms past unit scale on the outgoing panel at the midpoint', () => {
@@ -418,16 +484,28 @@ describe('transition blocks', () => {
     expect(transformArgument(incoming?.style.transform ?? '', 'scale')).toBeLessThan(1);
   });
 
-  it('blurs both panels at the midpoint', () => {
+  it('blurs both panels at the midpoint, each at half opacity there', () => {
     const harness = loadTransitionTimeline('blur');
     const outgoing = harness.elementsById.get('outgoing-panel');
     const incoming = harness.elementsById.get('incoming-panel');
     const styleOf = (element: typeof outgoing): Record<string, unknown> => element?.style ?? {};
+    // Opacity crossfades with the blur, so neither panel hides the
+    // other at the midpoint (the top panel is the incoming one).
+    harness.timeline.seek(0);
+    expect(Number(outgoing?.style.opacity)).toBe(1);
+    expect(Number(incoming?.style.opacity)).toBe(0);
+    expect(extraStyleValue(styleOf(outgoing), 'filter')).toBe('blur(0px)');
+    expect(extraStyleValue(styleOf(incoming), 'filter')).toBe('blur(12px)');
     harness.timeline.seek(0.5);
-    expect(extraStyleValue(styleOf(outgoing), 'filter')).toContain('blur(');
-    expect(extraStyleValue(styleOf(incoming), 'filter')).toContain('blur(');
+    expect(Number(outgoing?.style.opacity)).toBeCloseTo(0.5);
+    expect(Number(incoming?.style.opacity)).toBeCloseTo(0.5);
+    expect(extraStyleValue(styleOf(outgoing), 'filter')).toBe('blur(6px)');
+    expect(extraStyleValue(styleOf(incoming), 'filter')).toBe('blur(6px)');
     harness.timeline.seek(1);
-    expect(extraStyleValue(styleOf(incoming), 'filter')).toContain('blur(0px)');
+    expect(Number(outgoing?.style.opacity)).toBe(0);
+    expect(Number(incoming?.style.opacity)).toBe(1);
+    expect(extraStyleValue(styleOf(outgoing), 'filter')).toBe('blur(12px)');
+    expect(extraStyleValue(styleOf(incoming), 'filter')).toBe('blur(0px)');
   });
 
   it('cuts instantly at the midpoint frame', () => {

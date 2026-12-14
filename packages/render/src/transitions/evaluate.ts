@@ -53,10 +53,37 @@ export interface TransitionFrameState {
   /** Incoming panel blur radius in pixels. */
   incomingBlurPx: number;
   /**
-   * Fraction of the incoming panel revealed by a wipe clip, from
-   * the edge opposite the travel direction. 1 for every other kind.
+   * Fraction of the incoming panel revealed by a wipe clip,
+   * regardless of direction. 1 for every other kind.
    */
   incomingClipFraction: number;
+  /**
+   * Incoming panel clip inset from the top edge, percent of panel
+   * height. Together the four insets are the CSS `clip-path:
+   * inset(...)` arguments, so a compositor can clip the panel
+   * without re-deriving which edge the direction reveals. Zero
+   * for every kind and direction except a wipe moving `down`,
+   * whose edge enters from the top.
+   */
+  incomingClipTopPercent: number;
+  /**
+   * Incoming panel clip inset from the right edge, percent of
+   * panel width. Non-zero only for a wipe moving `right`, whose
+   * edge enters from the left.
+   */
+  incomingClipRightPercent: number;
+  /**
+   * Incoming panel clip inset from the bottom edge, percent of
+   * panel height. Non-zero only for a wipe moving `up`, whose
+   * edge enters from the bottom.
+   */
+  incomingClipBottomPercent: number;
+  /**
+   * Incoming panel clip inset from the left edge, percent of
+   * panel width. Non-zero only for a wipe moving `left`, whose
+   * edge enters from the right.
+   */
+  incomingClipLeftPercent: number;
 }
 
 /**
@@ -81,6 +108,10 @@ function endpointState(progress: number): TransitionFrameState {
     outgoingBlurPx: 0,
     incomingBlurPx: 0,
     incomingClipFraction: 1,
+    incomingClipTopPercent: 0,
+    incomingClipRightPercent: 0,
+    incomingClipBottomPercent: 0,
+    incomingClipLeftPercent: 0,
   };
 }
 
@@ -136,9 +167,34 @@ export function transitionStateAt(
       return state;
     }
     case 'wipe': {
+      // Direction names the travel of the reveal edge, so the
+      // incoming panel appears at the opposite edge first: a
+      // `left` wipe reveals from the right, leaving the hidden
+      // remainder as a left inset. The hidden percent goes on the
+      // side opposite the entry edge, which is exactly the inset
+      // a CSS clip needs for that direction.
       state.outgoingOpacity = 1;
       state.incomingOpacity = 1;
       state.incomingClipFraction = clamped;
+      const hiddenPercent = (1 - clamped) * 100;
+      switch (direction) {
+        case 'left': {
+          state.incomingClipLeftPercent = hiddenPercent;
+          break;
+        }
+        case 'right': {
+          state.incomingClipRightPercent = hiddenPercent;
+          break;
+        }
+        case 'up': {
+          state.incomingClipTopPercent = hiddenPercent;
+          break;
+        }
+        case 'down': {
+          state.incomingClipBottomPercent = hiddenPercent;
+          break;
+        }
+      }
       return state;
     }
     case 'zoom': {

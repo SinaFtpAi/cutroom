@@ -143,9 +143,13 @@
         const progress = progressAt(timeSeconds);
         const outgoingElement = document.getElementById('outgoing-panel');
         const incomingElement = document.getElementById('incoming-panel');
+        // The default direction `left`: the incoming panel is
+        // revealed from the right edge and the reveal edge travels
+        // left, the same convention as the render evaluator and
+        // ffmpeg `wipeleft`. The left inset hides the part of the
+        // incoming panel that is not revealed yet.
         if (incomingElement) {
-          incomingElement.style.clipPath =
-            'inset(0 ' + String((1 - progress) * 100) + '% 0 0)';
+          incomingElement.style.clipPath = 'inset(0 0 0 ' + String((1 - progress) * 100) + '%)';
         }
       }
       applySeek(0);

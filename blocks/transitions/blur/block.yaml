@@ -4,7 +4,17 @@ description: 'Blur transition for a segment join: both panels blur toward the mi
 layer: [full]
 duration: { min_s: 0.2, default: 1 }
 variables:
-  - { id: outgoing_color, type: color, default: '#334155', description: 'Outgoing panel colour shown before the join.' }
-  - { id: incoming_color, type: color, default: '#db2777', description: 'Incoming panel colour shown after the join.' }
+  - {
+      id: outgoing_color,
+      type: color,
+      default: '#334155',
+      description: 'Outgoing panel colour shown before the join.',
+    }
+  - {
+      id: incoming_color,
+      type: color,
+      default: '#db2777',
+      description: 'Incoming panel colour shown after the join.',
+    }
 safe_zone: false
 composition: index.html
