@@ -121,6 +121,45 @@ describe('event stream client resume', () => {
     expect(states.at(-1)).toBe('closed');
   });
 
+  it('drops an unterminated final block and resumes from the last complete id', async () => {
+    // The first connection delivers event 7 whole, then drops halfway
+    // through event 8 (no blank-line terminator). The truncated block
+    // must not be dispatched, and the reconnect must resume from 7 so
+    // the server resends 8 whole.
+    const lastEventIds: (string | undefined)[] = [];
+    let callCount = 0;
+    const fetchFn: FetchLike = (_url, init) => {
+      callCount += 1;
+      lastEventIds.push(new Headers(init?.headers).get('Last-Event-ID') ?? undefined);
+      if (callCount === 1) {
+        return Promise.resolve(
+          streamResponse([
+            'id: 7\ndata: {"type":"station.changed"}\n\n',
+            'id: 8\ndata: {"type":"ho',
+          ]),
+        );
+      }
+      return Promise.resolve(streamResponse(['id: 8\ndata: {"type":"hold.acquired"}\n\n']));
+    };
+    const received: string[] = [];
+    const controller = new AbortController();
+    const client = createEventStreamClient({
+      url: '/api/events',
+      fetchFn,
+      sleep: () => Promise.resolve(),
+      onEvent: (event) => {
+        received.push(`${event.id ?? '?'}:${event.data}`);
+        if (event.id === '8') {
+          controller.abort();
+        }
+      },
+      onState: () => undefined,
+    });
+    await client.run(controller.signal);
+    expect(received).toEqual(['7:{"type":"station.changed"}', '8:{"type":"hold.acquired"}']);
+    expect(lastEventIds).toEqual([undefined, '7']);
+  });
+
   it('doubles the delay across immediate closes, with no reset on an HTTP-ok reply', async () => {
     // A crash-looping server accepts each connection and closes it
     // before sending any event. The delays must still double

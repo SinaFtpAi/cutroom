@@ -703,6 +703,12 @@ export function roundCountLabel(rounds: number, language: AppLanguage): string {
  */
 export interface StationKeyEventLike {
   key: string;
+  /**
+   * The physical key (`KeyboardEvent.code`, such as `KeyA`), the same
+   * on every layout. Used when `key` is not a Latin letter, so the
+   * shortcuts still work with a Persian layout active.
+   */
+  code?: string;
   altKey?: boolean;
   ctrlKey?: boolean;
   metaKey?: boolean;
@@ -719,6 +725,11 @@ export interface StationShortcutContext {
   stationState: StationState;
   /** Whether a next station exists for the viewer to move to. */
   hasNextStation: boolean;
+  /**
+   * Whether a station action is in flight. No shortcut fires while it
+   * is, so a second `A` press cannot send a duplicate approve.
+   */
+  busy?: boolean;
 }
 
 /**
@@ -728,14 +739,38 @@ export type StationShortcut =
   'approve' | 'approveFinal' | 'requestChanges' | 'newNote' | 'nextStation';
 
 /**
+ * The lowercase Latin letter one key event stands for: `key` itself
+ * when it is a single Latin letter, else the letter of a `KeyX`
+ * physical code (a non-Latin layout such as Persian), else `key`
+ * unchanged (named keys such as `Enter`).
+ *
+ * @param event - The key event fields.
+ * @returns The letter, or the raw key when no letter applies.
+ */
+function shortcutLetter(event: StationKeyEventLike): string {
+  if (/^[a-z]$/iu.test(event.key)) {
+    return event.key.toLowerCase();
+  }
+  const physical = /^Key([A-Z])$/u.exec(event.code ?? '');
+  if (physical?.[1] !== undefined && event.key.length === 1) {
+    return physical[1].toLowerCase();
+  }
+  return event.key;
+}
+
+/**
  * Maps a keyboard event to a station shortcut (design spec section
  * 12, confirmed for P10.03): `A` approves (never at final, where
  * `Ctrl+Enter` opens the final confirmation), `R` requests changes by
  * focusing the note field, `N` starts a new note, and
  * `Alt+ArrowRight` moves to the next station once this one is
  * approved. No shortcut fires while a field has focus, while a key
- * repeats, or with a modifier held, so typing a letter in Persian or
- * English never approves a station by accident.
+ * repeats, while an action is in flight, or with a modifier held, so
+ * typing a letter in Persian or English never approves a station by
+ * accident. The letter is read from `key` when it is a Latin letter
+ * (so `A` is the key labelled A on any Latin layout) and otherwise
+ * from the physical `code`, so with a Persian layout active the A key
+ * (`ش`, code `KeyA`) still approves.
  *
  * @param event - The key event fields.
  * @param context - The station the frame is showing.
@@ -745,7 +780,7 @@ export function stationShortcutForKey(
   event: StationKeyEventLike,
   context: StationShortcutContext,
 ): StationShortcut | undefined {
-  if (event.targetIsField === true || event.repeat === true) {
+  if (event.targetIsField === true || event.repeat === true || context.busy === true) {
     return undefined;
   }
   const awaitingApproval = context.stationState === 'awaiting-approval';
@@ -761,7 +796,7 @@ export function stationShortcutForKey(
       ? 'nextStation'
       : undefined;
   }
-  const letter = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  const letter = shortcutLetter(event);
   if (letter === 'a') {
     return awaitingApproval && context.stationName !== 'final' ? 'approve' : undefined;
   }

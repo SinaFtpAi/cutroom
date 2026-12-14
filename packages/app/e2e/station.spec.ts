@@ -373,3 +373,44 @@ test('approving final asks its one confirmation, and the A shortcut never approv
   await expect(page.getByTestId('station-state')).toHaveText('Approved');
   await expect(page.getByTestId('harness-moved')).toHaveText('approved');
 });
+
+test('a second A press while approve is in flight sends no duplicate approve', async ({ page }) => {
+  const backend = makeBackend('awaiting-approval');
+  const sara = { id: 'user-sara', name: 'Sara' };
+  await installFakeApi(page, backend, sara);
+  // Registered last, so it runs first: count every approve and hold
+  // its reply long enough for repeated presses to land meanwhile.
+  let approveCalls = 0;
+  await page.route('**/api/stations/*/approve', async (route) => {
+    approveCalls += 1;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 1_000);
+    });
+    await route.fallback();
+  });
+  await openHarness(page, sara, 'station-captions');
+  await expect(page.getByTestId('station-state')).toHaveText('Awaiting approval');
+  await page.keyboard.press('a');
+  await page.keyboard.press('a');
+  await page.waitForTimeout(200);
+  await page.keyboard.press('a');
+  await expect(page.getByTestId('harness-moved')).toHaveText('next:station-final');
+  expect(approveCalls).toBe(1);
+});
+
+test('the A shortcut approves with a Persian keyboard layout active', async ({ page }) => {
+  const backend = makeBackend('awaiting-approval');
+  const sara = { id: 'user-sara', name: 'Sara' };
+  await installFakeApi(page, backend, sara);
+  await openHarness(page, sara, 'station-captions');
+  await expect(page.getByTestId('station-state')).toHaveText('Awaiting approval');
+  // A Persian layout types `ش` on the A key; only the physical code
+  // still says `KeyA`.
+  await page.evaluate(() => {
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ش', code: 'KeyA', bubbles: true }),
+    );
+  });
+  await expect(page.getByTestId('harness-moved')).toHaveText('next:station-final');
+  await expect(page.getByTestId('station-state')).toHaveText('Approved');
+});

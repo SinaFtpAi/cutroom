@@ -239,12 +239,11 @@ async function readStream(
     }
     const chunk = await reader.read();
     if (chunk.done) {
-      // A final partial block with no blank-line terminator is still
-      // delivered, so an event sent just before a restart is not lost.
-      const finalEvent = parseServerSentEventBlock(buffer.replace(/\r\n/g, '\n').trim());
-      if (finalEvent !== undefined) {
-        dispatch(finalEvent);
-      }
+      // A final block with no blank-line terminator is incomplete: the
+      // connection dropped mid-event. Per the SSE spec it is discarded,
+      // never dispatched, so a truncated payload is not applied and its
+      // id never advances `Last-Event-ID`. The server resends the whole
+      // event on reconnect from the last complete id.
       return;
     }
     buffer += decoder.decode(chunk.value, { stream: true });

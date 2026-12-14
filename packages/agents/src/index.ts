@@ -31,7 +31,12 @@ export type {
   UsageWindowKind,
 } from './adapter.js';
 export { sandboxPathProblem, validateAgentResult } from './result.js';
-export { buildAgentJob, claimAndRunOneAgentJob, runAgentJobs } from './job.js';
+export {
+  AGENT_LEASE_RENEW_MS,
+  buildAgentJob,
+  claimAndRunOneAgentJob,
+  runAgentJobs,
+} from './job.js';
 export type {
   AgentJobInput,
   AgentJobQueue,

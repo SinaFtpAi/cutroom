@@ -1,6 +1,6 @@
 import type { ProjectPriority, ProjectRole } from '@cutroom/schema';
 
-import type { ProjectSummary } from '../api/client.js';
+import type { ProjectSummary, ProjectUpdateResult } from '../api/client.js';
 import type { MessageKey } from '../i18n/messages.js';
 import { priorityRank } from '../inbox/inbox.js';
 
@@ -118,4 +118,28 @@ export function projectInputError(name: string): MessageKey | null {
  */
 export function memberInputError(userId: string): MessageKey | null {
   return userId.trim() === '' ? 'projects.memberRequired' : null;
+}
+
+/**
+ * The project to show after a save: the loaded project with the
+ * saved fields (name, priority) from the PATCH reply, keeping the
+ * loaded `role` and `memberCount` unless the reply names them. The
+ * id never changes. Any other loaded fields (members, edits on the
+ * project page) are kept as they are.
+ *
+ * @param loaded - The project the page shows.
+ * @param updated - The PATCH reply.
+ * @returns The merged project.
+ */
+export function mergeProjectUpdate<Project extends ProjectSummary>(
+  loaded: Project,
+  updated: ProjectUpdateResult,
+): Project {
+  return {
+    ...loaded,
+    name: updated.name,
+    priority: updated.priority,
+    role: updated.role ?? loaded.role,
+    memberCount: updated.memberCount ?? loaded.memberCount,
+  };
 }

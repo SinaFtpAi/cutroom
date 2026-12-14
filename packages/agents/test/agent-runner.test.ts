@@ -3,10 +3,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createFakeAdapter } from '../src/adapters/fake.js';
-import { buildAgentJob, claimAndRunOneAgentJob, runAgentJobs } from '../src/job.js';
+import {
+  AGENT_LEASE_RENEW_MS,
+  buildAgentJob,
+  claimAndRunOneAgentJob,
+  runAgentJobs,
+} from '../src/job.js';
 import type { AgentJobQueue, ClaimedAgentJob } from '../src/job.js';
 import type { AgentAdapter, AgentJob, AgentJobBundle, AgentResult } from '../src/adapter.js';
 
@@ -339,6 +344,121 @@ describe('agent job runner (P12.01)', () => {
     });
     expect(seenAborted).toEqual([true]);
     expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1 });
+  });
+
+  it('fails a job past maxSeconds even when the adapter ignores its abort signal', async () => {
+    // An adapter that never looks at its signal and never settles. The
+    // limit must still end the run: without a real timeout race the
+    // runner would hang here forever and the lease would be renewed
+    // for a job that is never coming back.
+    const queue = new InMemoryAgentQueue();
+    queue.enqueue('job-stuck-1', sandboxDir);
+    const signals: AbortSignal[] = [];
+    const stuckAdapter: AgentAdapter = {
+      name: 'fake',
+      available: () => Promise.resolve({ ok: true }),
+      usage: () => Promise.resolve([]),
+      run: (_job: AgentJob, signal: AbortSignal) => {
+        signals.push(signal);
+        return new Promise<AgentResult>(() => undefined);
+      },
+    };
+    const summary = await runAgentJobs({
+      owner: 'test-runner',
+      queue: {
+        claim: async (owner: string) => {
+          const claimed = await queue.claim(owner);
+          if (claimed === null) {
+            return null;
+          }
+          return { ...claimed, job: { ...claimed.job, maxSeconds: 0.05 } };
+        },
+        complete: (claimed, result) => queue.complete(claimed, result),
+        fail: (claimed, reason) => queue.fail(claimed, reason),
+      } satisfies AgentJobQueue,
+      adapter: stuckAdapter,
+    });
+    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1 });
+    expect(queue.jobs[0]?.state).toBe('failed');
+    expect(queue.jobs[0]?.failureReason).toContain('0.05 second limit');
+    expect(signals.map((signal) => signal.aborted)).toEqual([true]);
+  });
+
+  it('fails a job whose adapter throws synchronously', async () => {
+    const queue = new InMemoryAgentQueue();
+    queue.enqueue('job-sync-throw-1', sandboxDir);
+    const throwingAdapter: AgentAdapter = {
+      name: 'fake',
+      available: () => Promise.resolve({ ok: true }),
+      usage: () => Promise.resolve([]),
+      run: () => {
+        throw new Error('The adapter could not start.');
+      },
+    };
+    const summary = await runAgentJobs({
+      owner: 'test-runner',
+      queue,
+      adapter: throwingAdapter,
+    });
+    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1 });
+    expect(queue.jobs[0]?.failureReason).toBe('The adapter could not start.');
+  });
+
+  it('renews the lease while the job runs and stops once it settles', async () => {
+    const queue = new InMemoryAgentQueue();
+    queue.enqueue('job-long-1', sandboxDir);
+    const renewals: string[] = [];
+    let renewalsAtSettle = -1;
+    let finishRun: (() => void) | undefined;
+    const longAdapter: AgentAdapter = {
+      name: 'fake',
+      available: () => Promise.resolve({ ok: true }),
+      usage: () => Promise.resolve([]),
+      run: () =>
+        new Promise<AgentResult>((resolve) => {
+          finishRun = () => {
+            renewalsAtSettle = renewals.length;
+            resolve({
+              outcome: 'no-change',
+              changedFiles: [],
+              summary: 'Nothing to change.',
+              reportEvents: [],
+            });
+          };
+        }),
+    };
+    const run = runAgentJobs({
+      owner: 'test-runner',
+      queue: {
+        claim: (owner: string) => queue.claim(owner),
+        complete: (claimed, result) => queue.complete(claimed, result),
+        fail: (claimed, reason) => queue.fail(claimed, reason),
+        renew: (claimed) => {
+          renewals.push(claimed.jobId);
+          // The first renewal fails: one failed renewal must not stop
+          // the next ones or fail the job.
+          return renewals.length === 1
+            ? Promise.reject(new Error('lease store busy'))
+            : Promise.resolve();
+        },
+      } satisfies AgentJobQueue,
+      adapter: longAdapter,
+      leaseRenewMs: 5,
+    });
+    await vi.waitFor(() => {
+      expect(renewals.length).toBeGreaterThanOrEqual(3);
+    });
+    finishRun?.();
+    const summary = await run;
+    expect(summary).toEqual({ claimed: 1, completed: 1, failed: 0 });
+    expect(new Set(renewals)).toEqual(new Set(['job-long-1']));
+    // No renewal after the run settled.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(renewals).toHaveLength(renewalsAtSettle);
+  });
+
+  it('renews every 20 seconds by default', () => {
+    expect(AGENT_LEASE_RENEW_MS).toBe(20_000);
   });
 
   it('passes a caller abort that lands during the claim to the adapter', async () => {

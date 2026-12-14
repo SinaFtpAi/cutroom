@@ -20,8 +20,9 @@ import { validateAgentResult } from './result.js';
  * The queue port is this package's side of the P9 job queue: the server
  * implements it over the `jobs` table (claim with `SKIP LOCKED`, lease
  * renewal, attempts and backoff are section 13's, owned by `packages/db`
- * and the server). `cutroom agents` (P12) is a thin loop over
- * {@link runAgentJobs}; tests drive the same loop over an in-memory
+ * and the server). The runner drives renewal: while a job runs it calls
+ * {@link AgentJobQueue.renew} every {@link AGENT_LEASE_RENEW_MS}.
+ * `cutroom agents` (P12) is a thin loop over {@link runAgentJobs}; tests drive the same loop over an in-memory
  * queue, which is the test server the P12.01 done-when names until the
  * P9 server exists.
  */
@@ -67,7 +68,24 @@ export interface AgentJobQueue {
    * @param reason - One sentence naming the failure.
    */
   fail(claimed: ClaimedAgentJob, reason: string): Promise<void>;
+  /**
+   * Extends the lease of a job that is still running (section 13: the
+   * lease lasts 60 s and the worker renews every 20 s), so a long job
+   * is not handed to a second worker while the first still runs it.
+   * Optional so a queue without leases (an in-memory test queue) needs
+   * no stub; the database-backed queue must implement it.
+   *
+   * @param claimed - The leased job that is still running.
+   */
+  renew?(claimed: ClaimedAgentJob): Promise<void>;
 }
+
+/**
+ * How often the runner renews the lease of a running job, in
+ * milliseconds: section 13's 20 s, a third of the 60 s lease, so two
+ * renewals in a row can fail before the lease expires.
+ */
+export const AGENT_LEASE_RENEW_MS = 20_000;
 
 /**
  * Everything needed to build one {@link AgentJob}: the frozen contract
@@ -166,6 +184,11 @@ export interface RunAgentJobsOptions {
   signal?: AbortSignal;
   /** Stop after this many claimed jobs; unset means drain the pool. */
   maxJobs?: number;
+  /**
+   * Lease renewal interval in milliseconds; {@link AGENT_LEASE_RENEW_MS}
+   * by default. Tests pass a few milliseconds.
+   */
+  leaseRenewMs?: number;
 }
 
 /**
@@ -214,14 +237,19 @@ function failureReasonOf(error: unknown): string {
 }
 
 /**
- * Runs one claimed job under its own time limit: the adapter signal
- * aborts when the caller aborts or when `job.maxSeconds` passes, and the
- * timer is always cleared so a finished job leaks no timer.
+ * Runs one claimed job under its own hard time limit. When
+ * `job.maxSeconds` passes, the adapter signal aborts and the run
+ * rejects at once, even if the adapter ignores its signal and never
+ * settles: the limit is a promise race, not a request. A caller abort
+ * is forwarded to the adapter signal. The timer and the caller
+ * listener are always cleared, so a finished job leaks neither.
  *
  * @param adapter - Adapter to run.
  * @param job - The claimed job to run.
  * @param callerSignal - Caller cancellation, when given.
  * @returns The adapter result, unvalidated.
+ * @throws {Error} When the job runs past `job.maxSeconds`, or whatever
+ *   the adapter throws.
  */
 async function runAdapterWithTimeout(
   adapter: AgentAdapter,
@@ -239,17 +267,56 @@ async function runAdapterWithTimeout(
       callerSignal.addEventListener('abort', abortFromCaller, { once: true });
     }
   }
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, job.maxSeconds * 1000);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error(`The agent job ran past its ${String(job.maxSeconds)} second limit.`));
+    }, job.maxSeconds * 1000);
+  });
   try {
-    return await adapter.run(job, controller.signal);
+    // `Promise.resolve().then` turns a synchronous adapter throw into a
+    // rejection, so it reaches the queue as a failure like any other.
+    return await Promise.race([
+      Promise.resolve().then(() => adapter.run(job, controller.signal)),
+      timeout,
+    ]);
   } finally {
     clearTimeout(timer);
     if (callerSignal !== undefined) {
       callerSignal.removeEventListener('abort', abortFromCaller);
     }
   }
+}
+
+/**
+ * Renews the lease of one running job on a fixed interval until the
+ * returned stop function is called. A failed renewal is not fatal: the
+ * next tick retries, and the 60 s lease outlives two missed renewals.
+ * When the queue has no `renew`, nothing is scheduled.
+ *
+ * @param queue - The agent pool holding the lease.
+ * @param claimed - The leased job that is running.
+ * @param intervalMs - Milliseconds between renewals.
+ * @returns A function that stops renewing.
+ */
+function startLeaseRenewal(
+  queue: AgentJobQueue,
+  claimed: ClaimedAgentJob,
+  intervalMs: number,
+): () => void {
+  const renew = queue.renew?.bind(queue);
+  if (renew === undefined) {
+    return () => undefined;
+  }
+  const interval = setInterval(() => {
+    // A rejected renewal is swallowed on purpose (see the docstring):
+    // an unhandled rejection would crash the whole runner process.
+    renew(claimed).catch(() => undefined);
+  }, intervalMs);
+  return () => {
+    clearInterval(interval);
+  };
 }
 
 /**
@@ -274,8 +341,17 @@ export async function claimAndRunOneAgentJob(
     return null;
   }
   let result: AgentResult;
+  const stopRenewing = startLeaseRenewal(
+    options.queue,
+    claimed,
+    options.leaseRenewMs ?? AGENT_LEASE_RENEW_MS,
+  );
   try {
-    result = await runAdapterWithTimeout(options.adapter, claimed.job, options.signal);
+    // Renewal stops as soon as the run settles, before the outcome is
+    // reported, so no renewal races the queue's complete or fail.
+    result = await runAdapterWithTimeout(options.adapter, claimed.job, options.signal).finally(
+      stopRenewing,
+    );
   } catch (error) {
     const failure = failureReasonOf(error);
     await options.queue.fail(claimed, failure);

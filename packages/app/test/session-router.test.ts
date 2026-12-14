@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { CLIENT_FAILURE_CODE } from '../src/api/findings.js';
-import { matchRoute, parsePathname, resolveRoute } from '../src/router/router.js';
+import {
+  matchRoute,
+  parsePathname,
+  resolveRoute,
+  stationEditIdFromSearch,
+  stationPath,
+} from '../src/router/router.js';
 import { clearSession, loadSession, saveSession, sessionReducer } from '../src/session/session.js';
 import type { KeyValueStorage } from '../src/session/session.js';
 
@@ -118,5 +124,32 @@ describe('router', () => {
     expect(resolveRoute('/login', false)).toEqual({ name: 'login' });
     expect(resolveRoute('/', true)).toEqual({ name: 'inbox' });
     expect(resolveRoute('/nowhere', true)).toEqual({ name: 'redirect', to: '/' });
+  });
+
+  it('matches the station route and keeps signed-out users out of it', () => {
+    expect(matchRoute('/stations/station-1')).toEqual({ name: 'station', stationId: 'station-1' });
+    expect(matchRoute(parsePathname('/stations/station-1?edit=edit-1'))).toEqual({
+      name: 'station',
+      stationId: 'station-1',
+    });
+    expect(matchRoute('/stations')).toEqual({ name: 'notFound' });
+    expect(matchRoute('/stations/station-1/extra')).toEqual({ name: 'notFound' });
+    expect(resolveRoute('/stations/station-1', true)).toEqual({
+      name: 'station',
+      stationId: 'station-1',
+    });
+    expect(resolveRoute('/stations/station-1', false)).toEqual({
+      name: 'redirect',
+      to: '/login',
+    });
+  });
+
+  it('builds a station path that carries its edit and reads the edit back', () => {
+    const path = stationPath('station-1', 'edit 1');
+    expect(path).toBe('/stations/station-1?edit=edit%201');
+    expect(matchRoute(parsePathname(path))).toEqual({ name: 'station', stationId: 'station-1' });
+    expect(stationEditIdFromSearch(path.slice(path.indexOf('?')))).toBe('edit 1');
+    expect(stationEditIdFromSearch('')).toBeUndefined();
+    expect(stationEditIdFromSearch('?edit=')).toBeUndefined();
   });
 });

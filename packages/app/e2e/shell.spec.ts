@@ -277,6 +277,17 @@ test('signing out calls the server, clears the saved session and returns to the 
   ).toBeNull();
 });
 
+test('the password is not kept after signing in and signing out', async ({ page }) => {
+  await installFakeApi(page, { language: 'en' });
+  await signIn(page, 'en');
+  await expect(page.getByTestId('inbox-empty')).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in to Cutroom' })).toBeVisible();
+  // The shell stays mounted across sign-in and sign-out: a password
+  // left in its state would refill the form here.
+  await expect(page.getByLabel('Password')).toHaveValue('');
+});
+
 test('a refused sign-in shows the code, message and hint, and never a stack', async ({ page }) => {
   await installFakeApi(page, { language: 'en', loginFails: true });
   await signIn(page, 'en');

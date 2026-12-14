@@ -14,6 +14,7 @@ import {
   canEditProject,
   isDeadlineOverdue,
   memberInputError,
+  mergeProjectUpdate,
   priorityLabelKey,
   projectInputError,
   roleLabelKey,
@@ -331,7 +332,7 @@ export function ProjectPage(props: ProjectPageProps) {
     void api
       .updateProject(loadedProject.id, { name: draftName.trim(), priority: draftPriority })
       .then((updated) => {
-        setProject({ ...loadedProject, ...updated });
+        setProject(mergeProjectUpdate(loadedProject, updated));
       })
       .catch((caught: unknown) => {
         setFindings(

@@ -264,6 +264,31 @@ export class UploadAbortedError extends Error {
 }
 
 /**
+ * Thrown by a transport HEAD when the server no longer knows the tus
+ * upload (HTTP 404 or 410: expired, deleted, or the server lost its
+ * store). The upload loop treats it as "start over", never as a
+ * failure, so a dead resume URL cannot block a file forever.
+ */
+export class UploadExpiredError extends Error {
+  /**
+   * Creates the expired-upload error.
+   *
+   * @param status - The HTTP status the server answered with.
+   */
+  constructor(status: number) {
+    super(`The stored upload is gone on the server (status ${String(status)}).`);
+    this.name = 'UploadExpiredError';
+  }
+}
+
+/**
+ * The tus version every request declares. The tus protocol requires
+ * the `Tus-Resumable` header on every request except OPTIONS, and
+ * `@tus/server` rejects a request without it with 412.
+ */
+export const TUS_RESUMABLE_VERSION = '1.0.0';
+
+/**
  * The tus transport the upload loop talks to. The browser
  * implementation ({@link browserUploadTransport}) uses `fetch`;
  * tests use a fake that records calls.
@@ -282,6 +307,8 @@ export interface UploadTransport {
    * @param uploadUrl - The tus upload URL.
    * @param signal - Aborts the request (pause).
    * @returns The server offset in bytes.
+   * @throws {UploadExpiredError} When the server no longer knows the
+   *   upload, so the loop creates a fresh one.
    */
   head(uploadUrl: string, signal?: AbortSignal): Promise<number>;
   /**
@@ -343,6 +370,12 @@ export interface ResumableUploadOptions {
    * @param uploadUrl - The tus upload URL.
    */
   onUploadUrl?: ((uploadUrl: string) => void) | undefined;
+  /**
+   * Called when the server no longer knows `resumeUrl` (HEAD 404 or
+   * 410), before a fresh upload is created, so the page can forget
+   * the stale resume record.
+   */
+  onResumeExpired?: (() => void) | undefined;
 }
 
 /**
@@ -356,9 +389,11 @@ export interface ResumableUploadResult {
 /**
  * Uploads one file resumably: creates the tus upload (or resumes the
  * given one from the server offset), then patches chunk after chunk,
- * reporting confirmed progress. A server offset that disagrees with
- * the bytes sent, or lies beyond the file, is an error: showing
- * progress the server does not hold would lose footage silently.
+ * reporting confirmed progress. A resume URL the server no longer
+ * knows ({@link UploadExpiredError}) starts a fresh upload from byte
+ * zero. A server offset that disagrees with the bytes sent, or lies
+ * beyond the file, is an error: showing progress the server does not
+ * hold would lose footage silently.
  *
  * @param options - File, transport, chunk reader and hooks.
  * @returns The upload URL and the confirmed byte count.
@@ -374,32 +409,37 @@ export async function uploadFileResumable(
   // A helper, not a plain property check: the signal can abort while
   // a chunk is in flight, after any earlier check of the same flag.
   const isAborted = (): boolean => options.signal?.aborted === true;
-  let uploadUrl: string;
+  let uploadUrl: string | undefined;
   let offset = 0;
   if (options.resumeUrl !== undefined) {
-    uploadUrl = options.resumeUrl;
     try {
-      offset = await options.transport.head(uploadUrl, options.signal);
+      offset = await options.transport.head(options.resumeUrl, options.signal);
+      uploadUrl = options.resumeUrl;
     } catch (caught) {
       if (isAborted()) {
         throw new UploadAbortedError();
       }
-      throw caught;
+      if (!(caught instanceof UploadExpiredError)) {
+        throw caught;
+      }
+      // The server dropped the upload: forget it and fall through to
+      // a fresh create below, from byte zero.
+      offset = 0;
+      options.onResumeExpired?.();
     }
     if (offset > options.file.size) {
       throw new Error(
         `The server offset ${String(offset)} is beyond the ${String(options.file.size)} byte file.`,
       );
     }
-  } else {
-    uploadUrl = await options.transport.create(
-      {
-        editId: options.editId,
-        filename: options.file.name,
-      },
-      options.file.size,
-    );
   }
+  uploadUrl ??= await options.transport.create(
+    {
+      editId: options.editId,
+      filename: options.file.name,
+    },
+    options.file.size,
+  );
   options.onUploadUrl?.(uploadUrl);
   for (const range of ranges) {
     if (range.offset + range.length <= offset) {
@@ -433,6 +473,78 @@ export async function uploadFileResumable(
 }
 
 /**
+ * The running upload loops of one upload page, keyed by entry. It is
+ * the one place that decides whether a loop may start, so two loops
+ * never patch the same tus upload at once: a second start for the
+ * same entry, or for another entry of the same file (same storage
+ * key, so the same resume record and tus URL), is refused.
+ */
+export interface UploadRunRegistry {
+  /**
+   * Registers a new loop and gives its abort controller.
+   *
+   * @param entryId - The page entry the loop uploads.
+   * @param fileKey - The file's storage key ({@link uploadStorageKey}).
+   * @returns The controller for the new loop, or undefined when a loop
+   *   for this entry or this file is already running.
+   */
+  start(entryId: number, fileKey: string): AbortController | undefined;
+  /**
+   * Forgets one finished loop. A stale call from an older loop of the
+   * same entry is ignored, so it cannot drop a newer loop's record.
+   *
+   * @param entryId - The page entry.
+   * @param controller - The controller {@link UploadRunRegistry.start} gave.
+   */
+  finish(entryId: number, controller: AbortController): void;
+  /**
+   * Aborts the loop of one entry (a pause), when one is running.
+   *
+   * @param entryId - The page entry.
+   */
+  abort(entryId: number): void;
+  /** Aborts every running loop (the page unmounts). */
+  abortAll(): void;
+}
+
+/**
+ * Creates an empty {@link UploadRunRegistry}.
+ *
+ * @returns The registry.
+ */
+export function createUploadRunRegistry(): UploadRunRegistry {
+  const runs = new Map<number, { controller: AbortController; fileKey: string }>();
+  return {
+    start(entryId, fileKey) {
+      if (runs.has(entryId)) {
+        return undefined;
+      }
+      for (const run of runs.values()) {
+        if (run.fileKey === fileKey) {
+          return undefined;
+        }
+      }
+      const controller = new AbortController();
+      runs.set(entryId, { controller, fileKey });
+      return controller;
+    },
+    finish(entryId, controller) {
+      if (runs.get(entryId)?.controller === controller) {
+        runs.delete(entryId);
+      }
+    },
+    abort(entryId) {
+      runs.get(entryId)?.controller.abort();
+    },
+    abortAll() {
+      for (const run of runs.values()) {
+        run.controller.abort();
+      }
+    },
+  };
+}
+
+/**
  * The fetch signature the browser transport needs.
  */
 type TusFetchLike = (
@@ -453,8 +565,10 @@ type TusFetchLike = (
  * same-origin). Creation posts the upload length and metadata under
  * `/api/uploads/tus`, HEAD reads the `Upload-Offset` header, and
  * PATCH sends one chunk with `application/offset+octet-stream`, as
- * the tus protocol requires. A non-success reply throws, so the
- * upload loop stops instead of reporting false progress.
+ * the tus protocol requires. Every request carries `Tus-Resumable`.
+ * A non-success reply throws, so the upload loop stops instead of
+ * reporting false progress; HEAD 404 or 410 throws
+ * {@link UploadExpiredError} so the loop starts over.
  *
  * @param baseUrl - The server origin, or empty for same-origin.
  * @param fetchFn - The fetch to use; the browser `fetch` by default.
@@ -507,6 +621,7 @@ export function browserUploadTransport(baseUrl: string, fetchFn?: TusFetchLike):
       const reply = await doFetch(createUrl, {
         method: 'POST',
         headers: {
+          'Tus-Resumable': TUS_RESUMABLE_VERSION,
           'Upload-Length': String(totalBytes),
           'Upload-Metadata': metadataText,
         },
@@ -523,8 +638,12 @@ export function browserUploadTransport(baseUrl: string, fetchFn?: TusFetchLike):
     async head(uploadUrl, signal) {
       const reply = await doFetch(uploadUrl, {
         method: 'HEAD',
+        headers: { 'Tus-Resumable': TUS_RESUMABLE_VERSION },
         ...(signal === undefined ? {} : { signal }),
       });
+      if (reply.status === 404 || reply.status === 410) {
+        throw new UploadExpiredError(reply.status);
+      }
       if (reply.status !== 200) {
         throw new Error(`Asking the upload offset failed with status ${String(reply.status)}.`);
       }
@@ -534,6 +653,7 @@ export function browserUploadTransport(baseUrl: string, fetchFn?: TusFetchLike):
       const reply = await doFetch(uploadUrl, {
         method: 'PATCH',
         headers: {
+          'Tus-Resumable': TUS_RESUMABLE_VERSION,
           'Content-Type': 'application/offset+octet-stream',
           'Upload-Offset': String(offset),
         },

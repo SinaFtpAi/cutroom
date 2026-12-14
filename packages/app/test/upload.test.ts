@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import type { KeyValueStorage } from '../src/session/session.js';
 import {
+  TUS_RESUMABLE_VERSION,
   UPLOAD_CHUNK_BYTES,
   UploadAbortedError,
+  UploadExpiredError,
   base64EncodeUtf8,
   browserUploadTransport,
   clearUploadRecord,
+  createUploadRunRegistry,
   formatUploadSpeed,
   loadUploadRecord,
   planChunkRanges,
@@ -314,6 +317,71 @@ describe('uploadFileResumable', () => {
     ).rejects.toThrow(/offset/iu);
   });
 
+  it('starts a fresh upload when the stored resume URL is gone on the server', async () => {
+    // HEAD on a dead tus URL answers 404 or 410. The loop must forget
+    // the stale record and create a new upload from byte zero instead
+    // of failing on every resume attempt forever.
+    const { transport, calls } = fakeTransport({});
+    const expiredTransport: UploadTransport = {
+      ...transport,
+      head: () => {
+        calls.push({ kind: 'head', offset: 0, length: 0 });
+        return Promise.reject(new UploadExpiredError(404));
+      },
+    };
+    const events: string[] = [];
+    const result = await uploadFileResumable({
+      file: FILE,
+      editId: 'edit-1',
+      chunkSize: 100,
+      transport: expiredTransport,
+      readChunk: chunkReader(DATA),
+      resumeUrl: 'https://factory.example.test/api/uploads/tus/dead-1',
+      onResumeExpired: () => {
+        events.push('expired');
+      },
+      onUploadUrl: (uploadUrl) => {
+        events.push(`url:${uploadUrl}`);
+      },
+    });
+    expect(result).toEqual({
+      uploadUrl: 'https://factory.example.test/api/uploads/tus/tus-1',
+      bytesSent: 250,
+    });
+    expect(events).toEqual(['expired', 'url:https://factory.example.test/api/uploads/tus/tus-1']);
+    expect(calls).toEqual([
+      { kind: 'head', offset: 0, length: 0 },
+      { kind: 'create', offset: 0, length: 0 },
+      { kind: 'patch', offset: 0, length: 100 },
+      { kind: 'patch', offset: 100, length: 100 },
+      { kind: 'patch', offset: 200, length: 50 },
+    ]);
+  });
+
+  it('still fails on a HEAD error that is not an expired upload', async () => {
+    const { transport, calls } = fakeTransport({});
+    const failingTransport: UploadTransport = {
+      ...transport,
+      head: () => Promise.reject(new Error('Asking the upload offset failed with status 500.')),
+    };
+    let expired = false;
+    await expect(
+      uploadFileResumable({
+        file: FILE,
+        editId: 'edit-1',
+        chunkSize: 100,
+        transport: failingTransport,
+        readChunk: chunkReader(DATA),
+        resumeUrl: 'https://factory.example.test/api/uploads/tus/tus-1',
+        onResumeExpired: () => {
+          expired = true;
+        },
+      }),
+    ).rejects.toThrow(/500/u);
+    expect(expired).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
   it('creates an empty file upload with no patches', async () => {
     const { transport, calls } = fakeTransport({});
     const result = await uploadFileResumable({
@@ -484,10 +552,10 @@ describe('browserUploadTransport', () => {
     await expect(
       browserUploadTransport('', createFetch.fetchFn).create({ filename: 'x.mov' }, 1),
     ).rejects.toThrow(/500/u);
-    const headFetch = fakeTusFetch(() => tusReply(404, {}));
+    const headFetch = fakeTusFetch(() => tusReply(500, {}));
     await expect(
       browserUploadTransport('', headFetch.fetchFn).head('/api/uploads/tus/tus-1'),
-    ).rejects.toThrow(/404/u);
+    ).rejects.toThrow(/500/u);
     const patchFetch = fakeTusFetch(() => tusReply(500, {}));
     await expect(
       browserUploadTransport('', patchFetch.fetchFn).patch(
@@ -496,5 +564,85 @@ describe('browserUploadTransport', () => {
         new Uint8Array(1),
       ),
     ).rejects.toThrow(/500/u);
+  });
+
+  it('throws UploadExpiredError when HEAD answers 404 or 410', async () => {
+    for (const status of [404, 410]) {
+      const headFetch = fakeTusFetch(() => tusReply(status, {}));
+      const failure = await browserUploadTransport('', headFetch.fetchFn)
+        .head('/api/uploads/tus/tus-1')
+        .then(
+          () => undefined,
+          (caught: unknown) => caught,
+        );
+      expect(failure, String(status)).toBeInstanceOf(UploadExpiredError);
+      expect(String(failure), String(status)).toContain(String(status));
+    }
+  });
+
+  it('sends Tus-Resumable 1.0.0 on create, HEAD and PATCH', async () => {
+    const { fetchFn, calls } = fakeTusFetch((call) => {
+      if (call.method === 'POST') {
+        return tusReply(201, { Location: '/api/uploads/tus/tus-1' });
+      }
+      return call.method === 'HEAD'
+        ? tusReply(200, { 'Upload-Offset': '0' })
+        : tusReply(204, { 'Upload-Offset': '10' });
+    });
+    const transport = browserUploadTransport('', fetchFn);
+    await transport.create({ filename: 'shoot.mov' }, 10);
+    await transport.head('/api/uploads/tus/tus-1');
+    await transport.patch('/api/uploads/tus/tus-1', 0, new Uint8Array(10));
+    expect(TUS_RESUMABLE_VERSION).toBe('1.0.0');
+    expect(calls.map((call) => [call.method, call.headers['Tus-Resumable']])).toEqual([
+      ['POST', '1.0.0'],
+      ['HEAD', '1.0.0'],
+      ['PATCH', '1.0.0'],
+    ]);
+  });
+});
+
+describe('createUploadRunRegistry', () => {
+  it('refuses a second loop for the same entry while the first runs', () => {
+    const registry = createUploadRunRegistry();
+    const first = registry.start(1, 'cutroom.upload.a');
+    expect(first).toBeInstanceOf(AbortController);
+    expect(registry.start(1, 'cutroom.upload.a')).toBeUndefined();
+  });
+
+  it('refuses a loop for another entry of the same file', () => {
+    const registry = createUploadRunRegistry();
+    expect(registry.start(1, 'cutroom.upload.a')).toBeDefined();
+    expect(registry.start(2, 'cutroom.upload.a')).toBeUndefined();
+    expect(registry.start(3, 'cutroom.upload.b')).toBeDefined();
+  });
+
+  it('allows a new loop once the first finishes, and ignores a stale finish', () => {
+    const registry = createUploadRunRegistry();
+    const first = registry.start(1, 'cutroom.upload.a');
+    expect(first).toBeDefined();
+    if (first === undefined) {
+      return;
+    }
+    registry.finish(1, first);
+    const second = registry.start(1, 'cutroom.upload.a');
+    expect(second).toBeDefined();
+    // The first loop's late finish must not free the second loop.
+    registry.finish(1, first);
+    expect(registry.start(1, 'cutroom.upload.a')).toBeUndefined();
+  });
+
+  it('aborts one entry on pause and every entry on unmount', () => {
+    const registry = createUploadRunRegistry();
+    const first = registry.start(1, 'cutroom.upload.a');
+    const second = registry.start(2, 'cutroom.upload.b');
+    const third = registry.start(3, 'cutroom.upload.c');
+    registry.abort(1);
+    registry.abort(99);
+    expect(first?.signal.aborted).toBe(true);
+    expect(second?.signal.aborted).toBe(false);
+    registry.abortAll();
+    expect(second?.signal.aborted).toBe(true);
+    expect(third?.signal.aborted).toBe(true);
   });
 });

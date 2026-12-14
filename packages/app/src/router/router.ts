@@ -1,8 +1,9 @@
 /**
- * Routing for the app shell (task P10.01, extended by P10.02). The
- * shell has the sign-in page and the inbox, plus the project, edit,
- * new-edit and upload pages. This stays a small pure module (parse,
- * match, resolve) so routing rules are unit-tested without a browser;
+ * Routing for the app shell (task P10.01, extended by P10.02 and
+ * P10.03). The shell has the sign-in page and the inbox, plus the
+ * project, edit, new-edit, upload and station pages. This stays a
+ * small pure module (parse, match, resolve) so routing rules are
+ * unit-tested without a browser;
  * the React entry applies the resolved route and pushes redirects
  * through the History API.
  */
@@ -18,6 +19,7 @@ export type ShellRoute =
   | { name: 'newEdit' }
   | { name: 'edit'; editId: string }
   | { name: 'upload'; editId: string }
+  | { name: 'station'; stationId: string }
   | { name: 'notFound' };
 
 /**
@@ -31,6 +33,7 @@ export type ResolvedRoute =
   | { name: 'newEdit' }
   | { name: 'edit'; editId: string }
   | { name: 'upload'; editId: string }
+  | { name: 'station'; stationId: string }
   | { name: 'redirect'; to: string };
 
 /**
@@ -81,7 +84,37 @@ export function matchRoute(pathname: string): ShellRoute {
   if (editMatch?.[1] !== undefined) {
     return { name: 'edit', editId: editMatch[1] };
   }
+  const stationMatch = /^\/stations\/([^/]+)$/u.exec(pathname);
+  if (stationMatch?.[1] !== undefined) {
+    return { name: 'station', stationId: stationMatch[1] };
+  }
   return { name: 'notFound' };
+}
+
+/**
+ * The path of one station page. The server has no route that reads
+ * one station by id (`plan/architecture.md` section 12 lists only
+ * `GET /api/edits/:id/stations`), so the page needs the edit id to
+ * load the station row; it travels as the `edit` query value, which
+ * also survives a reload.
+ *
+ * @param stationId - The station to open.
+ * @param editId - The edit the station belongs to.
+ * @returns A path such as `/stations/station-1?edit=edit-1`.
+ */
+export function stationPath(stationId: string, editId: string): string {
+  return `/stations/${encodeURIComponent(stationId)}?edit=${encodeURIComponent(editId)}`;
+}
+
+/**
+ * The edit id a station page path carries ({@link stationPath}).
+ *
+ * @param search - The query part of the address, such as `?edit=edit-1`.
+ * @returns The edit id, or undefined when the query names none.
+ */
+export function stationEditIdFromSearch(search: string): string | undefined {
+  const editId = new URLSearchParams(search).get('edit');
+  return editId === null || editId === '' ? undefined : editId;
 }
 
 /**

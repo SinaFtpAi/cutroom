@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ProjectSummary } from '../src/api/client.js';
+import type { ProjectDetail, ProjectSummary } from '../src/api/client.js';
 import { translate } from '../src/i18n/messages.js';
 import {
   canAddMembers,
   canEditProject,
   isDeadlineOverdue,
   memberInputError,
+  mergeProjectUpdate,
   priorityLabelKey,
   projectInputError,
   roleLabelKey,
@@ -110,5 +111,41 @@ describe('memberInputError', () => {
     expect(memberInputError('  ')).toBe('projects.memberRequired');
     expect(memberInputError('')).toBe('projects.memberRequired');
     expect(memberInputError('u-9')).toBeNull();
+  });
+});
+
+describe('mergeProjectUpdate', () => {
+  const loaded: ProjectDetail = {
+    id: 'p-1',
+    name: 'Reels',
+    priority: 'normal',
+    role: 'owner',
+    memberCount: 4,
+    members: [{ userId: 'u-1', name: 'Sara', role: 'owner' }],
+    edits: [],
+  };
+
+  it('keeps the loaded role and member count when the reply omits them', () => {
+    // The owner saving the project must stay the owner: a reply
+    // without role must not demote them to viewer or zero members.
+    const merged = mergeProjectUpdate(loaded, { id: 'p-1', name: 'Renamed', priority: 'urgent' });
+    expect(merged).toEqual({ ...loaded, name: 'Renamed', priority: 'urgent' });
+    expect(merged.role).toBe('owner');
+    expect(merged.memberCount).toBe(4);
+    expect(merged.members).toBe(loaded.members);
+  });
+
+  it('takes role and member count from the reply when it names them', () => {
+    const merged = mergeProjectUpdate(loaded, {
+      id: 'p-1',
+      name: 'Renamed',
+      priority: 'high',
+      role: 'approver',
+      memberCount: 5,
+    });
+    expect(merged.role).toBe('approver');
+    expect(merged.memberCount).toBe(5);
+    expect(merged.name).toBe('Renamed');
+    expect(merged.priority).toBe('high');
   });
 });

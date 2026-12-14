@@ -195,7 +195,11 @@ export function StationFrame(props: StationFrameProps) {
   const { api, language, onApproved, onNavigateNext, onNextStation, onSeekFrame } = props;
   const [state, dispatch] = useReducer(frameUiReducer, props, initialFrameState);
   const [now, setNow] = useState(() => new Date());
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyState] = useState(false);
+  // The ref mirrors `busy` synchronously: a second key press can land
+  // before React re-renders (and re-binds the key handler) with the
+  // new state, and only the ref already reads true by then.
+  const busyRef = useRef(false);
   const [noteText, setNoteText] = useState('');
   const [redoReason, setRedoReason] = useState('');
   const [confirmingFinal, setConfirmingFinal] = useState(false);
@@ -219,6 +223,17 @@ export function StationFrame(props: StationFrameProps) {
       hint: translate(language, 'error.requestFailed.hint'),
     };
     dispatch({ type: 'actionFailed', findings: [finding] });
+  }
+
+  /**
+   * Marks a station action as in flight or finished, in both the ref
+   * the guards read and the state the buttons render from.
+   *
+   * @param value - True while an action runs.
+   */
+  function setBusy(value: boolean): void {
+    busyRef.current = value;
+    setBusyState(value);
   }
 
   // Apply stream payloads the caller appends after the first paint.
@@ -248,9 +263,13 @@ export function StationFrame(props: StationFrameProps) {
   /**
    * Approves the station, arming the final confirmation first at
    * final and navigating onward when the server names the next
-   * station.
+   * station. Does nothing while another action is in flight, so a
+   * double press never sends a duplicate approve.
    */
   async function onApprove(): Promise<void> {
+    if (busyRef.current) {
+      return;
+    }
     if (approveNeedsConfirmation(state.stationName) && !confirmingFinal) {
       setConfirmingFinal(true);
       return;
@@ -307,6 +326,7 @@ export function StationFrame(props: StationFrameProps) {
       const shortcut = stationShortcutForKey(
         {
           key: event.key,
+          code: event.code,
           altKey: event.altKey,
           ctrlKey: event.ctrlKey,
           metaKey: event.metaKey,
@@ -317,6 +337,7 @@ export function StationFrame(props: StationFrameProps) {
           stationName: state.stationName,
           stationState: state.stationState,
           hasNextStation: props.hasNextStation ?? onNextStation !== undefined,
+          busy: busyRef.current,
         },
       );
       if (shortcut === undefined) {

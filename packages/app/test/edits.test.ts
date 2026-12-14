@@ -4,6 +4,7 @@ import type { FormatSummary, StationSummary } from '../src/api/client.js';
 import { translate } from '../src/i18n/messages.js';
 import {
   currentStation,
+  deadlineFromDateInput,
   editStateLabelKey,
   formatLabel,
   formatKindLabelKey,
@@ -168,5 +169,52 @@ describe('validateNewEditInput', () => {
       'edits.formatRequired',
     );
     expect(validateNewEditInput({ title: 'Reel 16', projectId: 'p1', formatId: 'f1' })).toBeNull();
+  });
+});
+
+describe('deadlineFromDateInput', () => {
+  /**
+   * Runs one check with the process time zone set, restoring it after.
+   * Node re-reads `TZ` on every assignment, so local-time Date math
+   * inside the callback uses the given zone.
+   *
+   * @param timeZone - An IANA zone such as `Asia/Tehran`.
+   * @param check - The assertions to run in that zone.
+   */
+  function inTimeZone(timeZone: string, check: () => void): void {
+    const previous = process.env.TZ;
+    process.env.TZ = timeZone;
+    try {
+      check();
+    } finally {
+      if (previous === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = previous;
+      }
+    }
+  }
+
+  it('sends the end of the picked day in Tehran, not UTC midnight', () => {
+    inTimeZone('Asia/Tehran', () => {
+      // UTC+03:30: 23:59:59 local on 14 December is 20:29:59 UTC.
+      expect(deadlineFromDateInput('2026-12-14')).toBe('2026-12-14T20:29:59.000Z');
+      // The old code sent the start of the day, already overdue at noon.
+      expect(new Date('2026-12-14').toISOString()).toBe('2026-12-14T00:00:00.000Z');
+      const noonInTehranMs = Date.UTC(2026, 11, 14, 8, 30);
+      expect(Date.parse(deadlineFromDateInput('2026-12-14') ?? '')).toBeGreaterThan(noonInTehranMs);
+    });
+  });
+
+  it('keeps the picked calendar day in a zone west of UTC', () => {
+    inTimeZone('America/New_York', () => {
+      expect(deadlineFromDateInput('2026-12-14')).toBe('2026-12-15T04:59:59.000Z');
+    });
+  });
+
+  it('gives undefined for an empty or impossible date', () => {
+    expect(deadlineFromDateInput('')).toBeUndefined();
+    expect(deadlineFromDateInput('2026-02-31')).toBeUndefined();
+    expect(deadlineFromDateInput('14/12/2026')).toBeUndefined();
   });
 });

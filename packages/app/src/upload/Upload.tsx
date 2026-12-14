@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { ApiClient } from '../api/client.js';
 import { FindingList, displayFindingsForError } from '../app/findings-view.js';
@@ -11,6 +11,7 @@ import {
   UploadAbortedError,
   browserUploadTransport,
   clearUploadRecord,
+  createUploadRunRegistry,
   formatUploadSpeed,
   resumeRecordForEdit,
   saveUploadRecord,
@@ -73,8 +74,18 @@ export function UploadPage(props: UploadPageProps) {
   const [entries, setEntries] = useState<UploadEntry[]>([]);
   const [findings, setFindings] = useState<DisplayFinding[]>([]);
   const nextIdRef = useRef(1);
-  const controllersRef = useRef(new Map<number, AbortController>());
+  const runsRef = useRef(createUploadRunRegistry());
   const transportRef = useRef<UploadTransport>(props.transport ?? browserUploadTransport(''));
+
+  // Leaving the page aborts every running loop, so no upload keeps
+  // patching in the background after its page is gone. The stored
+  // resume record stays, so the file resumes on the next visit.
+  useEffect(() => {
+    const runs = runsRef.current;
+    return () => {
+      runs.abortAll();
+    };
+  }, []);
 
   /**
    * Updates one entry's state in the list.
@@ -124,7 +135,10 @@ export function UploadPage(props: UploadPageProps) {
    * Starts or resumes one entry's upload. The resume record is saved
    * as soon as the tus URL exists, so interrupting or reloading the
    * page never loses the place; it is cleared only when the server
-   * has registered the finished upload.
+   * has registered the finished upload. A second start while a loop
+   * for this entry or this same file still runs (a double tap before
+   * the button re-renders) is refused, so two loops never patch one
+   * tus upload.
    *
    * @param entry - The entry to upload.
    */
@@ -132,9 +146,11 @@ export function UploadPage(props: UploadPageProps) {
     if (entry.state === 'uploading' || entry.state === 'done') {
       return;
     }
-    const controller = new AbortController();
-    controllersRef.current.set(entry.id, controller);
     const storageKey = uploadStorageKey(uploadFingerprint(entry.file));
+    const controller = runsRef.current.start(entry.id, storageKey);
+    if (controller === undefined) {
+      return;
+    }
     let lastReportAtMs = Date.now();
     let lastReportedBytes = entry.bytesSent;
     patchEntry(entry.id, { state: 'uploading' });
@@ -152,6 +168,10 @@ export function UploadPage(props: UploadPageProps) {
       onUploadUrl: (uploadUrl) => {
         saveUploadRecord(storage, storageKey, { uploadUrl, editId });
         patchEntry(entry.id, { resumeUrl: uploadUrl });
+      },
+      onResumeExpired: () => {
+        clearUploadRecord(storage, storageKey);
+        patchEntry(entry.id, { resumeUrl: undefined, bytesSent: 0 });
       },
       onProgress: (progress) => {
         const nowMs = Date.now();
@@ -192,7 +212,7 @@ export function UploadPage(props: UploadPageProps) {
         );
       })
       .finally(() => {
-        controllersRef.current.delete(entry.id);
+        runsRef.current.finish(entry.id, controller);
       });
   }
 
@@ -203,7 +223,7 @@ export function UploadPage(props: UploadPageProps) {
    * @param entry - The entry to pause.
    */
   function pauseEntry(entry: UploadEntry): void {
-    controllersRef.current.get(entry.id)?.abort();
+    runsRef.current.abort(entry.id);
   }
 
   const anyDone = entries.some((entry) => entry.state === 'done');

@@ -254,6 +254,22 @@ function toProjectSummary(raw: RawProjectSummary): ProjectSummary {
 }
 
 /**
+ * The project a PATCH reply describes: the fields the server always
+ * returns, plus `role` and `memberCount` only when the reply carries
+ * them. Unlike {@link ProjectSummary} no defaults are filled in, so a
+ * page merging the reply into the project it already shows keeps the
+ * viewer's real role and member count instead of overwriting them
+ * with `viewer` and `0`.
+ */
+export interface ProjectUpdateResult {
+  id: string;
+  name: string;
+  priority: ProjectPriority;
+  role?: ProjectRole;
+  memberCount?: number;
+}
+
+/**
  * One member of a project, with their role in it.
  */
 export interface ProjectMember {
@@ -539,7 +555,7 @@ export interface ApiClient {
   projects(): Promise<ProjectSummary[]>;
   project(projectId: string): Promise<ProjectDetail>;
   createProject(input: CreateProjectInput): Promise<ProjectSummary>;
-  updateProject(projectId: string, input: UpdateProjectInput): Promise<ProjectSummary>;
+  updateProject(projectId: string, input: UpdateProjectInput): Promise<ProjectUpdateResult>;
   addProjectMember(projectId: string, input: AddProjectMemberInput): Promise<ProjectMember>;
   formats(): Promise<FormatSummary[]>;
   createEdit(input: CreateEditInput): Promise<EditSummary>;
@@ -695,7 +711,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         z.strictObject({ project: ProjectSummarySchema }),
         { method: 'PATCH', body },
       );
-      return toProjectSummary(result.project);
+      const updated = result.project;
+      return {
+        id: updated.id,
+        name: updated.name,
+        priority: updated.priority,
+        ...(updated.role === undefined ? {} : { role: updated.role }),
+        ...(updated.memberCount === undefined ? {} : { memberCount: updated.memberCount }),
+      };
     },
     async addProjectMember(projectId, input) {
       const result = await call(

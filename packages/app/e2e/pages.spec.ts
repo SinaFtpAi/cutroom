@@ -40,6 +40,10 @@ interface FakeApiProbe {
   tusCreates: () => number;
   createEditBody: () => unknown;
   serverOffset: () => number;
+  /** The `Tus-Resumable` header of every tus request, in order. */
+  tusVersions: () => (string | undefined)[];
+  /** Tus URLs a HEAD answered 404 for (a dead resume record). */
+  deadHeads: () => string[];
 }
 
 /**
@@ -72,6 +76,8 @@ async function installFakeApi(page: Page, options?: FakeApiOptions): Promise<Fak
   let serverOffset = 0;
   let stationReady = false;
   let editBody: unknown = undefined;
+  const tusVersions: (string | undefined)[] = [];
+  const deadHeads: string[] = [];
   const edit = {
     id: 'edit-9',
     projectId: 'p-1',
@@ -154,6 +160,16 @@ async function installFakeApi(page: Page, options?: FakeApiOptions): Promise<Fak
     });
   });
   await page.route('**/api/projects/p-1', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      // A real PATCH reply may leave out the viewer's role and the
+      // member count: the page must keep what it already shows.
+      const input = route.request().postDataJSON() as { name: string; priority: string };
+      await route.fulfill({
+        contentType: 'application/json',
+        body: envelope({ project: { id: 'p-1', name: input.name, priority: input.priority } }),
+      });
+      return;
+    }
     await route.fulfill({
       contentType: 'application/json',
       body: envelope({
@@ -222,6 +238,7 @@ async function installFakeApi(page: Page, options?: FakeApiOptions): Promise<Fak
   });
   await page.route('**/api/uploads/tus', async (route) => {
     tusCreates += 1;
+    tusVersions.push(route.request().headers()['tus-resumable']);
     await route.fulfill({
       status: 201,
       headers: { Location: '/api/uploads/tus/tus-1' },
@@ -230,6 +247,13 @@ async function installFakeApi(page: Page, options?: FakeApiOptions): Promise<Fak
   });
   await page.route('**/api/uploads/tus/**', async (route) => {
     const request = route.request();
+    tusVersions.push(request.headers()['tus-resumable']);
+    if (request.url().endsWith('/dead-1')) {
+      // An upload the server expired: tus answers HEAD with 404.
+      deadHeads.push(request.url());
+      await route.fulfill({ status: 404, body: '' });
+      return;
+    }
     if (request.method() === 'HEAD') {
       await route.fulfill({
         status: 200,
@@ -278,6 +302,8 @@ async function installFakeApi(page: Page, options?: FakeApiOptions): Promise<Fak
     tusCreates: () => tusCreates,
     createEditBody: () => editBody,
     serverOffset: () => serverOffset,
+    tusVersions: () => tusVersions,
+    deadHeads: () => deadHeads,
   };
 }
 
@@ -373,6 +399,10 @@ test('an operator uploads to a new edit on a phone, interrupts and resumes, and 
   // The resume asked the server for its offset instead of creating
   // a new tus upload.
   expect(probe.tusCreates()).toBe(1);
+  // Every tus request (create, HEAD, PATCH) declared the protocol
+  // version, which `@tus/server` requires.
+  expect(probe.tusVersions().length).toBeGreaterThanOrEqual(3);
+  expect(new Set(probe.tusVersions())).toEqual(new Set(['1.0.0']));
 
   // Station 1 is ready for the approver: the edit is in the inbox.
   await page.getByTestId('upload-open-edit').click();
@@ -419,4 +449,128 @@ test('a non-owner sees no project edit or add-member controls, only the owner hi
   );
   await expect(page.getByTestId('project-save')).toHaveCount(0);
   await expect(page.getByTestId('project-add-member')).toHaveCount(0);
+});
+
+/**
+ * Opens the upload page of edit-9 through the project and edit pages,
+ * as an operator returning to the edit would.
+ *
+ * @param page - The signed-in page.
+ */
+async function openEditUpload(page: Page): Promise<void> {
+  await page.getByRole('link', { name: 'Projects' }).first().click();
+  await page.getByRole('link', { name: 'Launch series' }).click();
+  await page.getByRole('link', { name: 'Reel 16' }).click();
+  await page.getByTestId('edit-upload-link').click();
+  await expect(page.getByTestId('upload-input')).toBeVisible();
+}
+
+test('saving the project keeps the owner role and the edit form', async ({ page }) => {
+  await installFakeApi(page);
+  await signIn(page);
+  await expect(page.getByTestId('inbox-empty')).toBeVisible();
+  await page.getByRole('link', { name: 'Projects' }).first().click();
+  await page.getByRole('link', { name: 'Launch series' }).click();
+  await expect(page.getByTestId('project-role')).toContainText('Owner');
+  await page.getByLabel('Project name').fill('Launch series two');
+  await page.getByTestId('project-save').click();
+  await expect(page.getByRole('heading', { name: 'Launch series two' })).toBeVisible();
+  // The PATCH reply had no role: the owner must not become a viewer
+  // and lose the form they just used.
+  await expect(page.getByTestId('project-role')).toContainText('Owner');
+  await expect(page.getByTestId('project-save')).toBeVisible();
+});
+
+test('a resume record whose tus upload is gone starts a fresh upload instead of failing forever', async ({
+  page,
+}) => {
+  const probe = await installFakeApi(page);
+  await signIn(page);
+  await expect(page.getByTestId('inbox-empty')).toBeVisible();
+  // A record from an earlier visit, for an upload the server has
+  // since expired.
+  await page.evaluate(() => {
+    window.localStorage.setItem(
+      `cutroom.upload.shoot.mov:${String(9 * 1024 * 1024)}:1700000000000`,
+      JSON.stringify({ uploadUrl: '/api/uploads/tus/dead-1', editId: 'edit-9' }),
+    );
+  });
+  await openEditUpload(page);
+  await pickShootFile(page);
+  await expect(page.getByTestId('upload-paused')).toBeVisible();
+  await page.getByTestId('upload-start').click();
+  await expect(page.getByTestId('upload-done')).toBeVisible({ timeout: 30_000 });
+  expect(probe.deadHeads()).toHaveLength(1);
+  expect(probe.tusCreates()).toBe(1);
+  expect(probe.serverOffset()).toBe(9 * 1024 * 1024);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('leaving the upload page stops its running upload', async ({ page }) => {
+  const probe = await installFakeApi(page);
+  await signIn(page);
+  await expect(page.getByTestId('inbox-empty')).toBeVisible();
+  await openEditUpload(page);
+  await pickShootFile(page);
+  await page.getByTestId('upload-start').click();
+  // The first PATCH stalls for three seconds on the fake server. Leave
+  // the page while it is in flight.
+  await expect.poll(() => probe.patchesReceived()).toBe(1);
+  await page.getByRole('link', { name: 'Inbox' }).first().click();
+  await expect(page.getByTestId('inbox-empty')).toBeVisible();
+  // Without the abort on unmount, the loop would send the second
+  // chunk once the stalled reply lands.
+  await page.waitForTimeout(4_500);
+  expect(probe.patchesReceived()).toBe(1);
+});
+
+test('each station on the edit page links to its station page, which shows the live frame', async ({
+  page,
+}) => {
+  await installFakeApi(page);
+  await page.route('**/api/stations/st-2/notes', async (route) => {
+    await route.fulfill({ contentType: 'application/json', body: envelope({ notes: [] }) });
+  });
+  // Once the station page is open, the shell's one event stream
+  // carries a station change for st-2; the frame must apply it.
+  let stationPageOpen = false;
+  await page.route('**/api/events', async (route) => {
+    const stationChanged = {
+      type: 'station.changed',
+      edit: 'edit-9',
+      event: {
+        id: 'event-st-2',
+        stationId: 'st-2',
+        fromState: 'checking',
+        toState: 'awaiting-approval',
+        event: 'checks-passed',
+        actor: 'user:u-1',
+        reason: '',
+        changedRanges: null,
+        at: '2026-12-14T10:20:00.000Z',
+      },
+    };
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body: stationPageOpen
+        ? `id: 2\ndata: ${JSON.stringify(stationChanged)}\n\n`
+        : 'id: 1\ndata: {"type":"hold.acquired"}\n\n',
+    });
+  });
+  await signIn(page);
+  await expect(page.getByTestId('inbox-empty')).toBeVisible();
+  await page.getByRole('link', { name: 'Projects' }).first().click();
+  await page.getByRole('link', { name: 'Launch series' }).click();
+  await page.getByRole('link', { name: 'Reel 16' }).click();
+  const links = page.getByTestId('station-link');
+  await expect(links).toHaveCount(2);
+  await expect(links.nth(1)).toHaveAttribute('href', '/stations/st-2?edit=edit-9');
+  await links.nth(1).click();
+  await expect(page).toHaveURL(/\/stations\/st-2\?edit=edit-9$/u);
+  await expect(page.getByTestId('station-frame')).toBeVisible();
+  await expect(page.getByTestId('station-state')).toHaveText('Queued');
+  stationPageOpen = true;
+  await expect(page.getByTestId('station-state')).toHaveText('Awaiting approval', {
+    timeout: 15_000,
+  });
 });

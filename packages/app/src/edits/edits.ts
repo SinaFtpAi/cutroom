@@ -196,3 +196,35 @@ export function validateNewEditInput(input: NewEditInput): MessageKey | null {
   }
   return null;
 }
+
+/**
+ * The deadline to send for a date picked in the new-edit form: the
+ * end of that day in the person's own time zone, as an ISO instant. A
+ * bare `new Date('YYYY-MM-DD')` reads the date as UTC midnight, the
+ * very start of the day, so an edit due "today" in Tehran showed as
+ * overdue all day. A value that is not a real calendar date (the
+ * browser date input never sends one) gives undefined.
+ *
+ * @param dateValue - A date input value such as `2026-12-14`.
+ * @returns The ISO instant of 23:59:59 local time that day, or undefined.
+ */
+export function deadlineFromDateInput(dateValue: string): string | undefined {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(dateValue);
+  if (match === null) {
+    return undefined;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const endOfDay = new Date(year, month - 1, day, 23, 59, 59);
+  // The Date constructor rolls an impossible day (February 31) into
+  // the next month; such a value is refused instead.
+  if (
+    endOfDay.getFullYear() !== year ||
+    endOfDay.getMonth() !== month - 1 ||
+    endOfDay.getDate() !== day
+  ) {
+    return undefined;
+  }
+  return endOfDay.toISOString();
+}

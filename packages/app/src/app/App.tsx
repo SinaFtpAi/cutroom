@@ -11,10 +11,14 @@ import { languageDirection, resolveLanguage, translate } from '../i18n/messages.
 import type { AppLanguage } from '../i18n/messages.js';
 import { InboxList } from '../inbox/Inbox.js';
 import { ProjectPage, ProjectsPage } from '../projects/Projects.js';
+import { createStationApiClient } from '../station/api.js';
+import type { StationApi } from '../station/api.js';
+import { StationPage } from '../station/StationPage.js';
+import { parseStationStreamText } from '../station/stream.js';
 import { UploadPage } from '../upload/Upload.js';
 
 import { FindingList, displayFindingsForError } from './findings-view.js';
-import { parsePathname, resolveRoute } from '../router/router.js';
+import { parsePathname, resolveRoute, stationEditIdFromSearch } from '../router/router.js';
 import { clearSession, loadSession, saveSession, sessionReducer } from '../session/session.js';
 import type { KeyValueStorage, SessionState } from '../session/session.js';
 import { resolveTheme, themeCssVariables } from '../theme/theme.js';
@@ -26,7 +30,9 @@ import type { Theme } from '../theme/theme.js';
  * Persian with direction following the language, the global
  * connection state, the findings display (message and hint, never a
  * stack), and the empty inbox. Later P10 tasks fill the pages behind
- * this shell; the station pages are not part of P10.01.
+ * this shell: projects, edits and upload (P10.02) and the station
+ * page (P10.03), which gets its live updates from this shell's one
+ * event stream.
  */
 
 /** Storage key of the user's own language choice. */
@@ -40,6 +46,8 @@ const LANGUAGE_STORAGE_KEY = 'cutroom.language';
 export interface AppProps {
   api: ApiClient;
   storage: KeyValueStorage;
+  /** The station API; the same-origin browser client by default. */
+  stationApi?: StationApi | undefined;
 }
 
 /**
@@ -63,11 +71,16 @@ export function App(props: AppProps) {
   const [pathname, setPathname] = useState(() => parsePathname(window.location.pathname));
   const [nameOrEmail, setNameOrEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [stationStreamEvents, setStationStreamEvents] = useState<unknown[]>([]);
   const connectionStoreRef = useRef(createConnectionStore());
   // Async callbacks (inbox refresh, sign-out) read the language
   // through this ref, so they localise into the language on screen
   // without re-running the event-stream effect on every switch.
   const languageRef = useRef(language);
+  const stationApiRef = useRef<StationApi>(
+    props.stationApi ??
+      createStationApiClient({ baseUrl: '', language: () => languageRef.current }),
+  );
 
   // Page links navigate inside the app: push the path and let the
   // router state follow, so a phone never reloads the bundle to move
@@ -79,6 +92,18 @@ export function App(props: AppProps) {
 
   const signedIn = session.status === 'signedIn';
   const resolvedRoute = resolveRoute(pathname, signedIn);
+  const openStationId = resolvedRoute.name === 'station' ? resolvedRoute.stationId : undefined;
+  // The stream callback reads the open station through this ref, so
+  // moving between pages never restarts the event stream.
+  const openStationIdRef = useRef(openStationId);
+  openStationIdRef.current = openStationId;
+
+  // Each station page starts with an empty payload list: the frame
+  // applies payloads in order from its first paint, and payloads of a
+  // station left behind must not grow the list forever.
+  useEffect(() => {
+    setStationStreamEvents([]);
+  }, [openStationId]);
 
   // Load the instance: its theme and default language apply before
   // any sign-in, and a saved session restores the user. A failure
@@ -196,6 +221,14 @@ export function App(props: AppProps) {
         if (event.data.includes('station.changed')) {
           refreshInbox();
         }
+        // Station payloads reach the open station page's frame, which
+        // applies only the ones for its own station.
+        if (
+          openStationIdRef.current !== undefined &&
+          parseStationStreamText(event.data) !== undefined
+        ) {
+          setStationStreamEvents((previous) => [...previous, event.data]);
+        }
       },
       onState: (state) => {
         store.setState(state);
@@ -221,6 +254,8 @@ export function App(props: AppProps) {
     void api
       .login(nameOrEmail, password)
       .then((user) => {
+        // The password is not kept in memory once it has done its job.
+        setPassword('');
         saveSession(storage, user);
         dispatch({ type: 'signInSucceeded', user });
         if (user.language !== undefined) {
@@ -263,6 +298,7 @@ export function App(props: AppProps) {
       .logout()
       .then(() => {
         clearSession(storage);
+        setPassword('');
         dispatch({ type: 'signOut' });
         window.history.replaceState(null, '', '/login');
         setPathname('/login');
@@ -431,6 +467,17 @@ export function App(props: AppProps) {
             api={api}
             language={language}
             editId={resolvedRoute.editId}
+            navigate={navigate}
+          />
+        ) : resolvedRoute.name === 'station' && session.status === 'signedIn' ? (
+          <StationPage
+            api={stationApiRef.current}
+            language={language}
+            stationId={resolvedRoute.stationId}
+            editId={stationEditIdFromSearch(window.location.search)}
+            viewerId={session.user.id}
+            viewerName={session.user.name}
+            streamEvents={stationStreamEvents}
             navigate={navigate}
           />
         ) : resolvedRoute.name === 'upload' ? (

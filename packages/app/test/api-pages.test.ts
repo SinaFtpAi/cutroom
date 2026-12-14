@@ -221,6 +221,36 @@ describe('projects, formats, edits and stations', () => {
     });
   });
 
+  it('returns no role or member count from a PATCH reply that omits them', async () => {
+    // Filling the list defaults here (viewer, 0) made the project page
+    // overwrite the owner's real role and member count after a save.
+    const { fetchFn } = fakeFetch(
+      envelopeJson(true, { project: { id: 'p-1', name: 'Renamed', priority: 'urgent' } }),
+    );
+    const client = createApiClient({ baseUrl: '', fetchFn });
+    await expect(
+      client.updateProject('p-1', { name: 'Renamed', priority: 'urgent' }),
+    ).resolves.toEqual({ id: 'p-1', name: 'Renamed', priority: 'urgent' });
+  });
+
+  it('keeps role and member count from a PATCH reply that names them', async () => {
+    const { fetchFn } = fakeFetch(
+      envelopeJson(true, {
+        project: { id: 'p-1', name: 'Renamed', priority: 'urgent', role: 'owner', memberCount: 4 },
+      }),
+    );
+    const client = createApiClient({ baseUrl: '', fetchFn });
+    await expect(
+      client.updateProject('p-1', { name: 'Renamed', priority: 'urgent' }),
+    ).resolves.toEqual({
+      id: 'p-1',
+      name: 'Renamed',
+      priority: 'urgent',
+      role: 'owner',
+      memberCount: 4,
+    });
+  });
+
   it('adds a member with POST /api/projects/:id/members', async () => {
     const { fetchFn, calls } = fakeFetch(
       envelopeJson(true, {

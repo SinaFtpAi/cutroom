@@ -553,6 +553,44 @@ describe('keyboard shortcuts', () => {
     expect(stationShortcutForKey({ key: 'ArrowRight', altKey: true }, awaiting)).toBeUndefined();
     expect(stationShortcutForKey({ key: 'a' }, approved)).toBeUndefined();
   });
+
+  it('fires no shortcut while a station action is in flight', () => {
+    // A second A press while the first approve is still sending must
+    // not send a duplicate approve.
+    const busy = { ...awaiting, busy: true };
+    expect(stationShortcutForKey({ key: 'a' }, busy)).toBeUndefined();
+    expect(stationShortcutForKey({ key: 'r' }, busy)).toBeUndefined();
+    expect(stationShortcutForKey({ key: 'n' }, busy)).toBeUndefined();
+    const busyFinal = { ...busy, stationName: 'final' as const };
+    expect(stationShortcutForKey({ key: 'Enter', ctrlKey: true }, busyFinal)).toBeUndefined();
+    const busyApproved = { ...busy, stationState: 'approved' as const };
+    expect(
+      stationShortcutForKey({ key: 'ArrowRight', altKey: true }, busyApproved),
+    ).toBeUndefined();
+    expect(stationShortcutForKey({ key: 'a' }, { ...awaiting, busy: false })).toBe('approve');
+  });
+
+  it('maps the A, R and N keys on a Persian layout by their physical code', () => {
+    expect(stationShortcutForKey({ key: 'ش', code: 'KeyA' }, awaiting)).toBe('approve');
+    expect(stationShortcutForKey({ key: 'ق', code: 'KeyR' }, awaiting)).toBe('requestChanges');
+    expect(stationShortcutForKey({ key: 'ى', code: 'KeyN' }, awaiting)).toBe('newNote');
+    expect(stationShortcutForKey({ key: 'ش', code: 'KeyA', repeat: true }, awaiting)).toBe(
+      undefined,
+    );
+    expect(stationShortcutForKey({ key: 'ش', code: 'KeyA', targetIsField: true }, awaiting)).toBe(
+      undefined,
+    );
+    // A Persian letter on another physical key is not a shortcut.
+    expect(stationShortcutForKey({ key: 'س', code: 'KeyS' }, awaiting)).toBeUndefined();
+    expect(stationShortcutForKey({ key: 'ش' }, awaiting)).toBeUndefined();
+  });
+
+  it('reads the Latin letter a layout types before the physical code', () => {
+    // AZERTY: the key labelled A sits at the physical KeyQ position.
+    expect(stationShortcutForKey({ key: 'a', code: 'KeyQ' }, awaiting)).toBe('approve');
+    expect(stationShortcutForKey({ key: 'q', code: 'KeyA' }, awaiting)).toBeUndefined();
+    expect(stationShortcutForKey({ key: 'A', code: 'KeyA' }, awaiting)).toBe('approve');
+  });
 });
 
 /**

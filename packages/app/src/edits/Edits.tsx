@@ -12,9 +12,11 @@ import type { DisplayFinding } from '../api/findings.js';
 import { translate } from '../i18n/messages.js';
 import type { AppLanguage } from '../i18n/messages.js';
 import { formatDeadlineText } from '../inbox/inbox.js';
+import { stationPath } from '../router/router.js';
 
 import {
   currentStation,
+  deadlineFromDateInput,
   editStateLabelKey,
   formatLabel,
   queueText,
@@ -27,9 +29,10 @@ import {
 /**
  * The edit pages (task P10.02): one edit with its station strip,
  * queue position and ETA per waiting station, and the new-edit form
- * that starts an edit from a format. Station work itself lives in
- * the later P10 station tasks; this page is the map of the line and
- * the way to its upload page.
+ * that starts an edit from a format. Station work itself lives on
+ * the station page (`/stations/:id`, task P10.03); this page is the
+ * map of the line, with a link to each station, and the way to its
+ * upload page.
  */
 
 /**
@@ -147,14 +150,24 @@ export function EditPage(props: EditPageProps) {
         {sortStationsByOrdinal(stations).map((station) => {
           const waitingText = queueText(station, language);
           const isCurrent = current?.id === station.id;
+          const linkPath = stationPath(station.id, edit.id);
           return (
             <li
               key={station.id}
               data-testid="station-item"
               aria-current={isCurrent ? 'step' : undefined}
             >
-              <strong>{t(stationNameLabelKey(station.name))}</strong>:{' '}
-              <span data-testid="station-state">{t(stationStateLabelKey(station.state))}</span>
+              <a
+                href={linkPath}
+                data-testid="station-link"
+                onClick={(event) => {
+                  event.preventDefault();
+                  navigate(linkPath);
+                }}
+              >
+                <strong>{t(stationNameLabelKey(station.name))}</strong>
+              </a>
+              : <span data-testid="station-state">{t(stationStateLabelKey(station.state))}</span>
               {waitingText !== null ? (
                 <span data-testid="station-queue"> ({waitingText})</span>
               ) : null}
@@ -241,12 +254,13 @@ export function NewEditPage(props: NewEditPageProps) {
     }
     setFormError(null);
     setCreating(true);
+    const deadlineIso = deadlineFromDateInput(deadline);
     void api
       .createEdit({
         projectId,
         formatId,
         title: title.trim(),
-        ...(deadline === '' ? {} : { deadline: new Date(deadline).toISOString() }),
+        ...(deadlineIso === undefined ? {} : { deadline: deadlineIso }),
       })
       .then((created) => {
         navigate(`/edits/${encodeURIComponent(created.id)}`);
