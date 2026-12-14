@@ -6,6 +6,10 @@ one request on stdin (architecture.md section 6), enhances the
 moves it into ``out_dir``, and answers with the single JSON
 response.
 
+In a compiled plan this operation is off unless the preset names
+``nodes.voice-enhance.engine`` (task P8.11); when on, it runs after
+``voice-clean`` on the cut audio, never on a raw take.
+
 The enhancement itself is imported lazily inside
 :func:`_run_enhancement`, so generating this tool's JSON Schemas
 never loads torch, ClearVoice or model weights (task P2.09).

@@ -7,6 +7,11 @@ the ``audio`` input, writes the 48 kHz mono 32-bit float wav to
 ``tmp_dir``, moves it into ``out_dir``, and answers with the single
 JSON response.
 
+In a compiled plan the compiler wires this operation after
+``cut-reel`` (task P8.11), so the ``audio`` input is the cut audio
+after picks, never a raw take. The pipeline still accepts any audio
+or video file, because the cut arrives as a video file.
+
 The pipeline (and therefore torch and DeepFilterNet) is imported
 lazily inside :func:`_run_pipeline`, so generating this tool's JSON
 Schemas never loads model weights (task P2.09 lead note).

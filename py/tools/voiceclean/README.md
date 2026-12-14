@@ -1,8 +1,9 @@
 # voiceclean
 
-Voice cleanup for the takes: DeepFilterNet 3 removes the background noise, then an
+Voice cleanup for the cut audio: DeepFilterNet 3 removes the background noise, then an
 FFmpeg EQ chain shapes the voice. It reads any audio or video file and writes a
-48 kHz mono 32 bit float wav.
+48 kHz mono 32 bit float wav. In a compiled plan the compiler wires this tool after
+`cut-reel`, so it cleans only the picked takes already cut, never a raw take (task P8.11).
 
 ## The chain
 

@@ -3,6 +3,8 @@
 A GPU speech enhancement test: ClearerVoice-Studio (Alibaba) with the MossFormer2_SE_48K model, run on
 one wav file at a time. It sits next to `system/tools/voiceclean/` (DeepFilterNet 3 plus an EQ chain)
 as an option. Sina picks by ear: keep it only if it clearly beats voiceclean on the same take.
+In a compiled plan this tool is off unless the preset names `nodes.voice-enhance.engine`
+(task P8.11); when on, it runs on the cut audio after `voice-clean`, never on a raw take.
 
 ## Licence
 
