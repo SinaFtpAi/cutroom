@@ -147,8 +147,11 @@ models are in place, rerun the full bench and replace this page's numbers with t
 3. Score the matte, head-track, segment and depth engines against their references on the server,
    and confirm `taraneh-ct2-int8` and `birefnet-lite-onnx` become the CPU defaults only after a
    passing entry.
-4. Record the server host key in the server config and commit its `bench/<host>.json`; `device:
-auto` reads only the report whose host equals the machine it runs on.
+4. Check that the report's `host` equals the server's `benchHostKey()` (its file name,
+   `bench/<server-host>.json`, is that key sanitized) and commit that file; `device: auto`
+   reads only that report. The server config records the chosen engines and pool slots, not
+   the host key, because `benchHostKey()` derives the key from the server's hostname plus its
+   CPU model.
 5. Repeat the transcribe 60 s fixture under the server's memory slice (C9) so a killed run is not
    mistaken for a slow one.
 
