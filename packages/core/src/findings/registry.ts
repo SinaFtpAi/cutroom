@@ -909,6 +909,57 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Worker could not mirror run state',
     hint: 'Check the database connection and retry the mirror from the run record; the job outcome itself was still recorded.',
   },
+  // P9.06 media store and uploads.
+  'CR-E9610': {
+    severity: 'error',
+    title: 'Media object not found',
+    hint: 'Check the SHA-256 against the completed upload that stored the object, then read the media again.',
+  },
+  'CR-E9611': {
+    severity: 'error',
+    title: 'Range not satisfiable',
+    hint: 'Ask for a byte range inside the object, for example bytes=0-999 for a 1000 byte object.',
+  },
+  'CR-E9612': {
+    severity: 'error',
+    title: 'Invalid media request',
+    hint: 'Send one bytes range such as bytes=100-199 and a 64 character lowercase SHA-256.',
+  },
+  'CR-E9613': {
+    severity: 'error',
+    title: 'Not enough free disk above the reserve',
+    hint: 'Free disk space or lower disk_reserve_gb in factory.yaml, then declare the upload or job again.',
+  },
+  'CR-E9614': {
+    severity: 'error',
+    title: 'Upload session not found',
+    hint: 'Declare the upload again with POST /api/uploads and use the tusId it returns.',
+  },
+  'CR-E9615': {
+    severity: 'error',
+    title: 'Upload offset mismatch',
+    hint: 'Send HEAD to the tus URL to learn the confirmed offset, then resume the chunk at that offset.',
+  },
+  'CR-E9616': {
+    severity: 'error',
+    title: 'Chunk checksum mismatch',
+    hint: 'Resend the chunk unchanged with its sha1 or sha256 Upload-Checksum header; a bad chunk is never written.',
+  },
+  'CR-E9617': {
+    severity: 'error',
+    title: 'Upload size does not match the declared length',
+    hint: 'Declare the exact byte length with POST /api/uploads and send no more bytes than that length.',
+  },
+  'CR-E9618': {
+    severity: 'error',
+    title: 'Media storage failed',
+    hint: 'Check the media disk named in the message for space and permission errors, then retry.',
+  },
+  'CR-E9619': {
+    severity: 'error',
+    title: 'Upload is not receiving chunks',
+    hint: 'Head the tus URL to see its offset, or declare a new upload if this one finished or was cancelled.',
+  },
   // <<< P9 end.
 
   // >>> P10 begin: the factory web app.

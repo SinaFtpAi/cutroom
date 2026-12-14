@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
 import Fastify from 'fastify';
@@ -18,6 +20,7 @@ import {
   UNAUTHENTICATED_CODE,
   AuthService,
 } from '../auth/service.js';
+import type { PublicUser } from '../auth/service.js';
 import { InMemoryAccountStore } from '../auth/store.js';
 import type { AccountStore } from '../auth/store.js';
 import {
@@ -29,12 +32,21 @@ import {
   parseLastEventId,
 } from '../events/index.js';
 import type { ListenClient, ProjectMembershipProvider } from '../events/index.js';
+import {
+  InMemoryMediaStore,
+  LocalDiskMediaStore,
+  isSha256Hex,
+  parseRangeHeader,
+} from '../media/index.js';
+import type { DiskSpaceProvider, MediaStore } from '../media/index.js';
 import { InMemoryNotificationStore, NotificationService } from '../notifications/index.js';
 import type { NotificationStore } from '../notifications/index.js';
 import { accountMeetsMinimum } from '../roles/roles.js';
 import { buildOpenApiDocument } from '../routes/openapi.js';
 import { ROUTES } from '../routes/route-table.js';
 import type { RouteDefinition } from '../routes/route-table.js';
+import { InMemoryUploadStore, UploadService } from '../uploads/index.js';
+import type { ChunkChecksum } from '../uploads/index.js';
 
 /**
  * Options for {@link createServerApp}; every field has a safe default,
@@ -65,6 +77,20 @@ export interface ServerAppOptions {
   listenClient?: ListenClient;
   /** Polling fallback interval in ms; 0 disables. Default {@link EVENT_POLL_INTERVAL_MS}. */
   pollIntervalMs?: number;
+  /**
+   * Media root for the content-addressed store (P9.06). Unset keeps
+   * objects in memory (dev and tests); production passes the
+   * `media_root` of factory.yaml.
+   */
+  mediaRoot?: string;
+  /** Staging directory for live uploads. Default: a per-process temp dir. */
+  uploadStagingDir?: string;
+  /** Bytes that must always stay free (`disk_reserve_gb`). Default 0. */
+  diskReserveBytes?: number;
+  /** Free-space reader for upload admission; tests inject theirs. */
+  diskSpaceProvider?: DiskSpaceProvider;
+  /** Declared output bytes of queued jobs, from the scheduler (P9.04). */
+  queuedOutputBytes?: () => Promise<number>;
 }
 
 /**
@@ -84,7 +110,30 @@ export type ServerApp = FastifyInstance & {
    * refuses to serve rather than running with dead inbound fanout.
    */
   fanoutReady: Promise<void>;
+  /** The media store uploads promote into and playback reads (P9.06). */
+  mediaStore: MediaStore;
+  /** Declared uploads and their tus sessions (P9.06). */
+  uploadService: UploadService;
 };
+
+/** The tus protocol version this server speaks (tus 1.0.0). */
+const TUS_RESUMABLE_VERSION = '1.0.0';
+
+/** tus extensions offered: session creation, termination and per-chunk checksums. */
+const TUS_EXTENSIONS = 'creation,termination,checksum';
+
+/**
+ * The content type a tus chunk arrives under (tus 1.0.0): raw bytes
+ * streamed to the upload service, never collected whole in memory.
+ */
+const TUS_CHUNK_CONTENT_TYPE = 'application/offset+octet-stream';
+
+/**
+ * Bodies of every other content type stay small (envelopes, sign-in
+ * metadata), so Fastify buffers them under the 1 MiB default it applies
+ * to its own parsers; only the tus content type streams.
+ */
+const SMALL_BODY_LIMIT_BYTES = 1024 * 1024;
 
 /**
  * Reads one cookie value from a request header by hand (no cookie
@@ -247,6 +296,54 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     eventHub.close();
   });
 
+  // P9.06: the media store and upload service every deployment carries,
+  // disk-backed when a media root is configured, in-memory otherwise.
+  const mediaStore: MediaStore =
+    options.mediaRoot === undefined
+      ? new InMemoryMediaStore()
+      : new LocalDiskMediaStore(options.mediaRoot);
+  const uploadService = new UploadService(mediaStore, new InMemoryUploadStore(), {
+    stagingDir:
+      options.uploadStagingDir ?? join(tmpdir(), `cutroom-upload-staging-${String(process.pid)}`),
+    ...(options.mediaRoot !== undefined ? { mediaRoot: options.mediaRoot } : {}),
+    ...(options.diskSpaceProvider !== undefined ? { diskSpace: options.diskSpaceProvider } : {}),
+    ...(options.diskReserveBytes !== undefined
+      ? { diskReserveBytes: options.diskReserveBytes }
+      : {}),
+    ...(options.queuedOutputBytes !== undefined
+      ? { queuedOutputBytes: options.queuedOutputBytes }
+      : {}),
+  });
+  app.mediaStore = mediaStore;
+  app.uploadService = uploadService;
+
+  // tus chunks arrive as raw bytes under `application/offset+octet-stream`:
+  // hand that payload stream to `appendChunk` so the service's per-piece
+  // check refuses a chunk past the declared length while the bytes still
+  // stream. Buffering here would let any client make the server hold a body
+  // of any size, because Fastify applies bodyLimit only to buffering parsers.
+  app.addContentTypeParser(TUS_CHUNK_CONTENT_TYPE, (request, payload, done) => {
+    const declaredLength = Number(request.headers['content-length'] ?? 0);
+    const hasBody = declaredLength > 0 || request.headers['transfer-encoding'] !== undefined;
+    if (!hasBody) {
+      // A bodyless POST creates the declared session: drain the empty
+      // payload and answer it as an empty chunk.
+      payload.resume();
+      done(null, Buffer.alloc(0));
+      return;
+    }
+    done(null, payload);
+  });
+  // Every other content type carries small metadata only, so Fastify buffers
+  // it under its bodyLimit instead of this parser growing without a bound.
+  app.addContentTypeParser(
+    '*',
+    { parseAs: 'buffer', bodyLimit: SMALL_BODY_LIMIT_BYTES },
+    (_request, body, done) => {
+      done(null, body);
+    },
+  );
+
   app.setNotFoundHandler((request, reply) => {
     sendEnvelope(
       reply,
@@ -263,24 +360,25 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   });
 
   app.setErrorHandler((error: FastifyError, _request, reply) => {
-    // Fastify raises its own validation and JSON syntax errors before a
-    // handler runs; both are client mistakes, reported as findings.
-    const isClientError = error.statusCode === 400;
+    // Fastify raises its own validation, JSON syntax and body-limit errors
+    // before a handler runs; each is a client mistake, reported as a finding
+    // at the status Fastify chose, never as a server fault.
+    const clientStatus = error.statusCode ?? 500;
     if (error instanceof CutroomError) {
       sendEnvelope(reply, 500, 'server', undefined, [error.finding], performance.now());
       return;
     }
-    if (isClientError) {
+    if (clientStatus >= 400 && clientStatus < 500) {
+      const message =
+        clientStatus === 413
+          ? 'Invalid request: the body is larger than this route accepts.'
+          : 'Invalid request: the JSON body could not be read.';
       sendEnvelope(
         reply,
-        400,
+        clientStatus,
         'server',
         undefined,
-        [
-          finding(INVALID_REQUEST_CODE, {
-            message: 'Invalid request: the JSON body could not be read.',
-          }),
-        ],
+        [finding(INVALID_REQUEST_CODE, { message })],
         performance.now(),
       );
       return;
@@ -361,6 +459,270 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
       [],
       startedAtMs,
     );
+  }
+
+  /**
+   * Maps a media or upload finding code to its HTTP status: admission
+   * is 507, a stale offset or finished upload is a 409 the client
+   * repairs by re-reading its offset, everything else keeps the plain
+   * 400/404/416 its code already says.
+   *
+   * @param code - The finding code to map.
+   * @returns The HTTP status.
+   */
+  function mediaErrorStatus(code: string): number {
+    switch (code) {
+      case 'CR-E9610':
+      case 'CR-E9614':
+        return 404;
+      case 'CR-E9611':
+        return 416;
+      case 'CR-E9613':
+        return 507;
+      case 'CR-E9615':
+      case 'CR-E9619':
+        return 409;
+      case 'CR-E9618':
+        return 500;
+      default:
+        return 400;
+    }
+  }
+
+  /**
+   * Sends one thrown media or upload finding as an envelope error at
+   * its mapped status, keeping the code the client must act on.
+   *
+   * @param reply - The reply to send through.
+   * @param command - Envelope command name (the route id).
+   * @param error - The caught error; rethrown when it is no finding.
+   * @param startedAtMs - Handler entry reading.
+   * @returns The reply, for chaining.
+   */
+  function sendMediaError(
+    reply: FastifyReply,
+    command: string,
+    error: unknown,
+    startedAtMs: number,
+  ): FastifyReply {
+    if (!(error instanceof CutroomError)) {
+      throw error;
+    }
+    return sendEnvelope(
+      reply,
+      mediaErrorStatus(error.finding.code),
+      command,
+      undefined,
+      [error.finding],
+      startedAtMs,
+    );
+  }
+
+  /**
+   * Parses the tus `Upload-Checksum` header (`sha1 <base64>`), or none
+   * when the client sent none: a chunk without a checksum is trusted
+   * to the offset bookkeeping, one with a broken header is refused.
+   *
+   * @param value - The header value, when present.
+   * @returns The parsed checksum, or undefined.
+   * @throws {CutroomError} `CR-E9616` for an unparseable header.
+   */
+  function parseChecksumHeader(value: string | string[] | undefined): ChunkChecksum | undefined {
+    const single = Array.isArray(value) ? value[0] : value;
+    if (single === undefined) {
+      return undefined;
+    }
+    const match = /^(sha1|sha256)\s+(\S+)$/.exec(single.trim());
+    if (match === null) {
+      throw new CutroomError(
+        finding('CR-E9616', {
+          message:
+            'The Upload-Checksum header must read sha1 or sha256 followed by its base64 digest.',
+          hint: 'Send Upload-Checksum: sha1 <base64 digest of the chunk>, or resend the chunk without it.',
+        }),
+      );
+    }
+    return {
+      algorithm: match[1] === 'sha256' ? 'sha256' : 'sha1',
+      digestBase64: match[2] ?? '',
+    };
+  }
+
+  /**
+   * Reads a request body as tus chunk bytes: an already buffered body
+   * from a buffering parser, the live payload stream from the tus chunk
+   * parser, or undefined when no parser ran because the request had no
+   * body.
+   *
+   * @param body - `request.body` as Fastify left it.
+   * @returns Bytes or a byte stream, or undefined for a bodyless request.
+   */
+  function tusChunkBody(body: unknown): Uint8Array | AsyncIterable<Uint8Array> | undefined {
+    if (body instanceof Uint8Array) {
+      return body;
+    }
+    if (typeof body === 'object' && body !== null && Symbol.asyncIterator in body) {
+      return body as AsyncIterable<Uint8Array>;
+    }
+    return undefined;
+  }
+
+  /**
+   * Reads the tus session id out of a tus URL's wildcard segment.
+   *
+   * @param request - The incoming request.
+   * @returns The session id (possibly empty on the collection URL).
+   */
+  function tusIdOf(request: FastifyRequest): string {
+    const params = request.params as Record<string, string>;
+    return params['*'] ?? '';
+  }
+
+  /**
+   * Serves one tus method for an already-gated session (P9.06): the
+   * route-table POST and the extra PATCH/HEAD/DELETE/OPTIONS
+   * registrations all land here. tus answers with protocol headers, so
+   * successes carry no envelope; refusals keep the envelope so the
+   * finding code reaches the client (C4). Every method that addresses an
+   * existing session first proves the caller declared it: a session id
+   * must not let one operator read, extend or terminate another's upload.
+   *
+   * @param method - The tus method being served.
+   * @param request - The incoming request.
+   * @param reply - The reply to send through.
+   * @param startedAtMs - Handler entry reading.
+   * @param caller - The signed-in account, for the ownership check.
+   * @returns The reply sent.
+   */
+  async function serveTus(
+    method: 'POST' | 'PATCH' | 'HEAD' | 'DELETE' | 'OPTIONS',
+    request: FastifyRequest,
+    reply: FastifyReply,
+    startedAtMs: number,
+    caller: PublicUser,
+  ): Promise<FastifyReply> {
+    reply.header('tus-resumable', TUS_RESUMABLE_VERSION);
+    if (method === 'OPTIONS') {
+      reply.header('tus-version', TUS_RESUMABLE_VERSION);
+      reply.header('tus-extension', TUS_EXTENSIONS);
+      return reply.code(204).send();
+    }
+    const tusId = tusIdOf(request);
+    try {
+      if (method === 'HEAD') {
+        const upload = await uploadService.getOwnedUpload(tusId, caller);
+        reply.header('upload-offset', String(upload.bytesReceived));
+        reply.header('upload-length', String(upload.bytesExpected));
+        reply.header('cache-control', 'no-store');
+        return await reply.code(200).send();
+      }
+      if (method === 'DELETE') {
+        await uploadService.getOwnedUpload(tusId, caller);
+        await uploadService.cancelUpload(tusId);
+        return await reply.code(204).send();
+      }
+      // POST declares the session's arrival, PATCH carries the bytes;
+      // a POST with a body and an offset is creation-with-upload. Both
+      // need the session before any byte is appended.
+      const body = tusChunkBody(request.body);
+      const bodylessPost =
+        method === 'POST' &&
+        (body === undefined || (body instanceof Uint8Array && body.length === 0));
+      if (bodylessPost) {
+        await uploadService.getOwnedUpload(tusId, caller);
+        reply.header('location', `/api/uploads/tus/${tusId}`);
+        return await reply.code(201).send();
+      }
+      // Ownership is proven before a chunk byte lands or its headers are
+      // judged, so no answer tells another operator that the session exists.
+      await uploadService.getOwnedUpload(tusId, caller);
+      const checksum = parseChecksumHeader(request.headers['upload-checksum']);
+      const offsetHeader = request.headers['upload-offset'];
+      const offset = offsetHeader === undefined ? Number.NaN : Number(offsetHeader);
+      if (!Number.isInteger(offset) || offset < 0) {
+        return await sendEnvelope(
+          reply,
+          400,
+          'uploads.tus',
+          undefined,
+          [
+            finding(INVALID_REQUEST_CODE, {
+              message: 'Invalid request: a tus chunk needs an integer Upload-Offset header.',
+            }),
+          ],
+          startedAtMs,
+        );
+      }
+      const updated = await uploadService.appendChunk(
+        tusId,
+        offset,
+        body ?? Buffer.alloc(0),
+        checksum,
+      );
+      reply.header('upload-offset', String(updated.bytesReceived));
+      if (method === 'POST') {
+        reply.header('location', `/api/uploads/tus/${tusId}`);
+        return await reply.code(201).send();
+      }
+      return await reply.code(204).send();
+    } catch (error) {
+      return sendMediaError(reply, 'uploads.tus', error, startedAtMs);
+    }
+  }
+
+  /**
+   * Gates one extra tus method (PATCH, HEAD, DELETE, OPTIONS sit
+   * outside the route table's POST): the same session, operator role
+   * and CSRF checks the table route runs, then {@link serveTus}.
+   *
+   * @param method - The tus method being served.
+   * @param request - The incoming request.
+   * @param reply - The reply to send through.
+   * @returns The reply sent.
+   */
+  async function handleTusMethod(
+    method: 'PATCH' | 'HEAD' | 'DELETE' | 'OPTIONS',
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ): Promise<FastifyReply> {
+    const startedAtMs = performance.now();
+    const token = cookieValue(request, SESSION_COOKIE_NAME);
+    const session = token === undefined ? undefined : await service.authenticate(token);
+    if (session === undefined || token === undefined) {
+      return sendEnvelope(
+        reply,
+        401,
+        'uploads.tus',
+        undefined,
+        [finding(UNAUTHENTICATED_CODE)],
+        startedAtMs,
+      );
+    }
+    if (!accountMeetsMinimum(session.user, 'operator')) {
+      return sendEnvelope(
+        reply,
+        403,
+        'uploads.tus',
+        undefined,
+        [finding(FORBIDDEN_CODE, { data: { minimumRole: 'operator', role: session.user.role } })],
+        startedAtMs,
+      );
+    }
+    if (method === 'PATCH' || method === 'DELETE') {
+      const offered = request.headers[CSRF_HEADER_NAME];
+      const offeredCsrf = typeof offered === 'string' ? offered : '';
+      if (!(await service.verifyCsrf(token, offeredCsrf))) {
+        return sendEnvelope(
+          reply,
+          403,
+          'uploads.tus',
+          undefined,
+          [finding(CSRF_FAILED_CODE)],
+          startedAtMs,
+        );
+      }
+    }
+    return serveTus(method, request, reply, startedAtMs, session.user);
   }
 
   /**
@@ -493,6 +855,81 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
       );
       return sendEnvelope(reply, 200, route.id, { signedOut: true }, [], startedAtMs);
     }
+    if (route.id === 'uploads.create') {
+      const body = request.body as { editId: string; bytesExpected: number };
+      try {
+        const upload = await uploadService.createUpload({
+          editId: body.editId,
+          userId: session.user.id,
+          bytesExpected: body.bytesExpected,
+        });
+        return await sendEnvelope(
+          reply,
+          200,
+          route.id,
+          { id: upload.id, tusId: upload.tusId },
+          [],
+          startedAtMs,
+        );
+      } catch (error) {
+        return sendMediaError(reply, route.id, error, startedAtMs);
+      }
+    }
+    if (route.id === 'uploads.tus') {
+      return serveTus('POST', request, reply, startedAtMs, session.user);
+    }
+    if (route.id === 'media.get') {
+      const params = request.params as Record<string, string>;
+      const sha256 = params.sha256 ?? '';
+      try {
+        if (!isSha256Hex(sha256)) {
+          throw new CutroomError(
+            finding('CR-E9612', {
+              message:
+                'Invalid media request: the address must be a 64 character SHA-256 hex digest.',
+              data: { sha256 },
+            }),
+          );
+        }
+        const record = await mediaStore.get(sha256);
+        if (record === undefined) {
+          throw new CutroomError(
+            finding('CR-E9610', {
+              message: `No media object is stored at ${sha256}.`,
+              data: { sha256 },
+            }),
+          );
+        }
+        const rangeHeader = request.headers.range;
+        const range =
+          rangeHeader === undefined
+            ? { start: 0, endExclusive: record.bytes }
+            : parseRangeHeader(rangeHeader, record.bytes);
+        const stream = await mediaStore.openRange(sha256, range.start, range.endExclusive);
+        reply.header('accept-ranges', 'bytes');
+        reply.header('content-type', record.mime);
+        reply.header('content-length', String(range.endExclusive - range.start));
+        if (rangeHeader !== undefined) {
+          reply.header(
+            'content-range',
+            `bytes ${String(range.start)}-${String(range.endExclusive - 1)}/${String(record.bytes)}`,
+          );
+          return await reply.code(206).send(stream);
+        }
+        return await reply.code(200).send(stream);
+      } catch (error) {
+        // A 416 must carry the real size, like RFC 9110 asks, so the
+        // player can repair its range without another round trip.
+        if (error instanceof CutroomError && error.finding.code === 'CR-E9611') {
+          const codeData = error.finding.data;
+          const bytes = typeof codeData?.bytes === 'number' ? codeData.bytes : undefined;
+          if (bytes !== undefined) {
+            reply.header('content-range', `bytes */${String(bytes)}`);
+          }
+        }
+        return sendMediaError(reply, route.id, error, startedAtMs);
+      }
+    }
     return sendEnvelope(reply, 501, route.id, undefined, [notImplemented(route.id)], startedAtMs);
   }
 
@@ -503,6 +940,27 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
       handler: (request, reply) => handleRoute(route, request, reply),
     });
   }
+
+  // tus speaks four more methods on its session URLs than the route
+  // table's POST carries (P9.06): chunk, offset probe, termination and
+  // discovery. They share the tus route's operator gate.
+  for (const method of ['PATCH', 'HEAD', 'DELETE'] as const) {
+    app.route({
+      method,
+      url: '/api/uploads/tus/*',
+      handler: (request, reply) => handleTusMethod(method, request, reply),
+    });
+  }
+  app.route({
+    method: 'OPTIONS',
+    url: '/api/uploads/tus/*',
+    handler: (request, reply) => handleTusMethod('OPTIONS', request, reply),
+  });
+  app.route({
+    method: 'OPTIONS',
+    url: '/api/uploads/tus',
+    handler: (request, reply) => handleTusMethod('OPTIONS', request, reply),
+  });
 
   app.get('/api/openapi.json', async (request, reply) => {
     const startedAtMs = performance.now();
