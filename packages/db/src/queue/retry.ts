@@ -209,7 +209,15 @@ export async function failJob(
 ): Promise<FailJobResult> {
   const now = options.now ?? new Date();
   return await database.transaction().execute(async (trx) => {
-    const job = await trx.selectFrom('jobs').selectAll().where('id', '=', jobId).executeTakeFirst();
+    // Lock the row for the rest of the transaction: a concurrent reclaim
+    // sweep must not requeue or fail the same job between this read and
+    // the outcome update below.
+    const job = await trx
+      .selectFrom('jobs')
+      .selectAll()
+      .where('id', '=', jobId)
+      .forUpdate()
+      .executeTakeFirst();
     if (job?.state !== 'leased' || job.lease_owner !== owner) {
       return { outcome: 'not-owned', jobId } satisfies FailJobResult;
     }
