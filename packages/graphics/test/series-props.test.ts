@@ -420,8 +420,8 @@ async function captureGoldenStills(): Promise<Map<string, string>> {
   writeFileSync(join(projectDir, 'index.html'), rootHtml);
 
   const outDir = join(scratchRoot, 'stills');
-  const times = EXPECTED_SERIES_BLOCK_NAMES.map(
-    (_blockName, index) => `${String(index * BLOCK_SECONDS + SAMPLE_OFFSET_SECONDS)}`,
+  const times = EXPECTED_SERIES_BLOCK_NAMES.map((_blockName, index) =>
+    String(index * BLOCK_SECONDS + SAMPLE_OFFSET_SECONDS),
   ).join(',');
   await withHeavyProcessGuards(async (runGuarded) => {
     const run = await runGuarded(
@@ -441,7 +441,7 @@ async function captureGoldenStills(): Promise<Map<string, string>> {
       ],
       { timeoutMs: 600_000 },
     );
-    expect(run.exitCode, `${run.stdout}\n${run.stderr}`).toBe(0);
+    expect(run.exitCode, `${run.stdout}\n${run.stderrTail.join('\n')}`).toBe(0);
   });
 
   const stills = new Map<string, string>();
@@ -498,7 +498,10 @@ async function expectStillMatchesGolden(
             ],
             { timeoutMs: 120_000, memoryMb: 1024 },
           );
-          expect(paletteRun.exitCode, `${paletteRun.stdout}\n${paletteRun.stderr}`).toBe(0);
+          expect(
+            paletteRun.exitCode,
+            `${paletteRun.stdout}\n${paletteRun.stderrTail.join('\n')}`,
+          ).toBe(0);
           const useRun = await runGuarded(
             'ffmpeg',
             [
@@ -518,7 +521,7 @@ async function expectStillMatchesGolden(
             ],
             { timeoutMs: 120_000, memoryMb: 1024 },
           );
-          expect(useRun.exitCode, `${useRun.stdout}\n${useRun.stderr}`).toBe(0);
+          expect(useRun.exitCode, `${useRun.stdout}\n${useRun.stderrTail.join('\n')}`).toBe(0);
         });
       } finally {
         rmSync(palettePath, { force: true });
@@ -548,7 +551,7 @@ async function expectStillMatchesGolden(
         ],
         { timeoutMs: 60_000, memoryMb: 1024 },
       );
-      const output = `${run.stdout}\n${run.stderr}`;
+      const output = `${run.stdout}\n${run.stderrTail.join('\n')}`;
       let average: string | undefined;
       for (const match of output.matchAll(/average:([0-9.]+|inf)/g)) {
         average = match[1];
@@ -791,7 +794,7 @@ describe('series paper and props blocks', () => {
           [HYPERFRAMES_BIN, 'lint', '--json', blockDir],
           { timeoutMs: 180_000 },
         );
-        expect(run.exitCode, `${blockName}: ${run.stdout}\n${run.stderr}`).toBe(0);
+        expect(run.exitCode, `${blockName}: ${run.stdout}\n${run.stderrTail.join('\n')}`).toBe(0);
         const report = asRecord(parseYaml(run.stdout) as unknown, 'hyperframes lint report');
         expect(report.ok, blockName).toBe(true);
         expect(report.errorCount, blockName).toBe(0);
@@ -801,7 +804,7 @@ describe('series paper and props blocks', () => {
         }
         for (const finding of findings) {
           const record = asRecord(finding, 'hyperframes lint finding');
-          const code = String(record.code ?? '');
+          const code = typeof record.code === 'string' ? record.code : '';
           expect(record.severity, `${blockName} lint finding ${code}`).toBe('warning');
           expect(
             ALLOWED_LINT_WARNING_CODES.has(code),
