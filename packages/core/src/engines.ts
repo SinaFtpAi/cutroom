@@ -308,6 +308,7 @@ export const ENGINE_REGISTRY: readonly EngineSpec[] = [
   ),
   internalEngine('tighten'),
   ffmpegEngine('grade'),
+  ffmpegEngine('finish'),
   ffmpegEngine('base'),
   modelEngine('matte', 'mattehq', 'MIT', ['cpu', 'cuda'], 'torch', {
     metric: 'alpha_iou',

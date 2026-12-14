@@ -883,6 +883,7 @@ describe('planned node kinds', () => {
       'voice-enhance',
       'tighten',
       'grade',
+      'finish',
       'base',
       'matte',
       'head-track',
@@ -1671,6 +1672,74 @@ describe('compile declared shape choices', () => {
       );
       expect(planNode(plan, 'voice-enhance').params).toEqual({ model: 'MossFormer2_SE_48K' });
     }
+  });
+
+  it('plans finish after grade with only the look.finish keys the preset sets (audit #2 M2)', () => {
+    // A look.finish block must never be dropped silently (task P6.11):
+    // any set key plans the finish node right after the grade, and
+    // only the set keys reach its params (snake_case to camelCase),
+    // so the node's own defaults cover the rest.
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const plan = compile(
+      edit,
+      {
+        ...resolved,
+        value: {
+          ...resolved.value,
+          look: {
+            finish: {
+              grain_strength: 0.3,
+              grain_seed: 7,
+              blur_region: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
+            },
+          },
+        },
+        origin: { ...resolved.origin, 'look.finish.grain_strength': 'sina/story' },
+      },
+      { editDir: '/tmp/cutroom-compile-test' },
+    );
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(nodeIds.indexOf('finish')).toBe(nodeIds.indexOf('grade') + 1);
+    expect(plan.edges).toContainEqual(['grade', 'finish']);
+    expect(plan.edges).toContainEqual(['finish', 'base']);
+    expect(planNode(plan, 'finish').params).toEqual({
+      grainStrength: 0.3,
+      grainSeed: 7,
+      blurRegion: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
+    });
+  });
+
+  it('keeps finish out of the plan when the preset sets no look.finish key (audit #2 M2)', () => {
+    const edit = EditSchema.parse(storyEditData());
+    const resolved = resolveExamplePreset('examples/story-min');
+    const withoutLook = compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' });
+    expect(withoutLook.nodes.map((node) => node.id)).not.toContain('finish');
+    expect(withoutLook.edges).toContainEqual(['grade', 'base']);
+    const emptyFinish = compile(
+      edit,
+      { ...resolved, value: { ...resolved.value, look: { finish: {} } } },
+      { editDir: '/tmp/cutroom-compile-test' },
+    );
+    expect(emptyFinish.nodes.map((node) => node.id)).not.toContain('finish');
+  });
+
+  it('plans finish in a reel too when the preset sets a look.finish key (audit #2 M2)', () => {
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      'examples/reel-min/edit.yaml',
+      EditSchema,
+    );
+    const resolved = resolveExamplePreset('examples/reel-min');
+    const plan = compile(
+      edit,
+      {
+        ...resolved,
+        value: { ...resolved.value, look: { finish: { vignette_strength: 0.4 } } },
+      },
+      { editDir: exampleEditDir('examples/reel-min') },
+    );
+    expect(plan.edges).toContainEqual(['grade', 'finish']);
+    expect(planNode(plan, 'finish').params).toEqual({ vignetteStrength: 0.4 });
   });
 
   it('requires a named engine, not only a device, to turn voice-enhance on in a reel (P8.11)', () => {

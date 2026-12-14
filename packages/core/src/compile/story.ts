@@ -38,6 +38,10 @@ export interface CompileShapeEntry {
  * burns its ASS script at `encode-final` and must not stop at the
  * planned compose kinds first (task P3.08 review round 2, finding
  * 5). This list stays the declared base graph either way.
+ *
+ * `finish` (task P6.11) sits after the grade and before the base, and
+ * `declaredShape` keeps it only when the preset sets a `look.finish`
+ * key, so a plan without a finish look is unchanged.
  */
 export const compileStoryShape: readonly CompileShapeEntry[] = [
   { id: 'ingest:source-A', kind: 'ingest' },
@@ -50,6 +54,7 @@ export const compileStoryShape: readonly CompileShapeEntry[] = [
   { id: 'voice-enhance', kind: 'voice-enhance' },
   { id: 'tighten', kind: 'tighten' },
   { id: 'grade', kind: 'grade' },
+  { id: 'finish', kind: 'finish' },
   { id: 'base', kind: 'base' },
   { id: 'camera', kind: 'camera' },
   { id: 'reframe', kind: 'reframe' },

@@ -795,7 +795,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   issuesCmd.addCommand(issuesListCmd);
   const issuesShowCmd = new Command('show')
     .description('Show the events of one issue group')
-    .argument('<id>', 'Issue fingerprint or event id');
+    .argument('<id>', 'Issue fingerprint (or its first 8+ characters) or event id');
   addGlobalOptions(issuesShowCmd);
   issuesShowCmd.action(async (idArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);

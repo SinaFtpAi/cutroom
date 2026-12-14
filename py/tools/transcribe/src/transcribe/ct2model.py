@@ -13,6 +13,7 @@ processor (feature extractor and fast tokenizer) is saved next to them, which wr
 # mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import shutil
@@ -316,3 +317,119 @@ def find_models_json(start: Path) -> Path | None:
         if (parent / "scripts").is_dir() and (parent / "packages").is_dir():
             return parent / "scripts" / "models.json"
     return None
+
+
+VERIFIED_SHA256_SIDECAR = ".verified-sha256"
+"""File beside ``model.bin`` caching its last computed sha256.
+
+The cache is keyed on the file's size and modification time (in
+nanoseconds): a multi-GB ``model.bin`` is hashed once, and any rewrite
+that changes either key forces a fresh hash on the next run.
+"""
+
+
+class CheckpointHashMismatchError(RuntimeError):
+    """A converted ``model.bin`` does not match the sha256 recorded for it."""
+
+
+def recorded_sha256(models_json: Path | None, engine_id: str) -> str | None:
+    """Returns the ``model.bin`` sha256 recorded for one engine, if any.
+
+    Args:
+        models_json: The repo's ``scripts/models.json``, or None when
+            no repo root was found.
+        engine_id: Entry id to look up, such as ``taraneh-ct2-int8``.
+
+    Returns:
+        The lower case hex digest, or None when the file, the entry or
+        its ``sha256`` key is absent, or when the entry records a file
+        other than ``model.bin``.
+
+    Raises:
+        CheckpointHashMismatchError: When ``models.json`` exists but is
+            not valid JSON: an unreadable record must not silently turn
+            verification off.
+    """
+    if models_json is None or not models_json.is_file():
+        return None
+    try:
+        document = json.loads(models_json.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        msg = f"{models_json} cannot be read as JSON: {error}"
+        raise CheckpointHashMismatchError(msg) from error
+    entries = document.get("models") if isinstance(document, dict) else None
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict) or entry.get("id") != engine_id:
+            continue
+        digest = entry.get("sha256")
+        if entry.get("file", "model.bin") != "model.bin" or not isinstance(digest, str):
+            return None
+        return digest.lower()
+    return None
+
+
+def cached_sha256(path: Path) -> str:
+    """Returns the sha256 of ``path``, reusing the sidecar when it still applies.
+
+    The sidecar (``.verified-sha256`` beside the file) holds the size,
+    the modification time in nanoseconds and the digest of the last
+    hash. When both keys still match the file, the stored digest is
+    returned without reading the file; otherwise the file is hashed and
+    the sidecar rewritten. A missing or broken sidecar just means a
+    fresh hash.
+
+    Args:
+        path: File to hash, typically a converted ``model.bin``.
+
+    Returns:
+        The 64-character lowercase hex digest.
+    """
+    sidecar = path.with_name(VERIFIED_SHA256_SIDECAR)
+    stat = path.stat()
+    try:
+        cached = json.loads(sidecar.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cached = None
+    if (
+        isinstance(cached, dict)
+        and cached.get("file") == path.name
+        and cached.get("size") == stat.st_size
+        and cached.get("mtime_ns") == stat.st_mtime_ns
+        and isinstance(cached.get("sha256"), str)
+    ):
+        return str(cached["sha256"])
+    digest = sha256_file(path)
+    record = {
+        "file": path.name,
+        "size": stat.st_size,
+        "mtime_ns": stat.st_mtime_ns,
+        "sha256": digest,
+    }
+    # A read-only cache folder only costs a re-hash next run.
+    with contextlib.suppress(OSError):
+        sidecar.write_text(json.dumps(record) + "\n", encoding="utf-8")
+    return digest
+
+
+def verify_model_sha256(model_dir: Path, expected: str | None) -> None:
+    """Checks ``model_dir/model.bin`` against its recorded sha256.
+
+    Args:
+        model_dir: Converted checkpoint folder.
+        expected: Recorded hex digest, or None when nothing is recorded
+            (verification is then skipped).
+
+    Raises:
+        CheckpointHashMismatchError: When ``model.bin`` is missing or
+            its digest differs from ``expected``.
+    """
+    if expected is None:
+        return
+    model_bin = model_dir / "model.bin"
+    if not model_bin.is_file():
+        msg = f"{model_bin} is missing"
+        raise CheckpointHashMismatchError(msg)
+    actual = cached_sha256(model_bin)
+    if actual != expected.lower():
+        msg = f"{model_bin} has sha256 {actual}, but {expected.lower()} is recorded"
+        raise CheckpointHashMismatchError(msg)

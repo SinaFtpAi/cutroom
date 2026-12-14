@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import urllib.parse
+import urllib.request
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -204,3 +205,81 @@ def test_allow_any_licence_downloads_a_refused_code(tmp_path: Path) -> None:
     downloader = Downloader(client, ["cc0", "by"])  # type: ignore[arg-type]
     saved = downloader.fetch(hit, tmp_path, tmp_path / "credits.txt", allow_any_licence=True)
     assert saved.exists()
+
+
+def _real_client() -> OpenverseClient:
+    """The real client; tests that use it must fail before any network call."""
+    return OpenverseClient(
+        ApiSettings(
+            base_url="https://api.openverse.org/v1",
+            timeout_seconds=5.0,
+            user_agent="cutroom-test/0.1",
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["file:///etc/passwd", "ftp://example.org/a.mp3", "data:text/plain,hi", "/etc/passwd"],
+)
+def test_open_file_refuses_non_web_schemes(url: str) -> None:
+    """open_file refuses file://, ftp://, data: and scheme-less URLs before any request."""
+    with pytest.raises(OpenverseError, match="only https and http"):
+        _real_client().open_file(url)
+
+
+def test_redirect_to_a_non_web_scheme_is_refused() -> None:
+    """A redirect from an https file host to ftp:// is not followed."""
+    from openverse.client import _WebOnlyRedirectHandler
+
+    handler = _WebOnlyRedirectHandler()
+    request = urllib.request.Request("https://cdn.example.org/a.mp3")
+    with pytest.raises(OpenverseError, match="only https and http"):
+        handler.redirect_request(request, None, 302, "Found", {}, "ftp://evil.example/a.mp3")
+
+
+class _RawBodyClient(_StubbedClient):
+    """The stubbed client answering with raw bytes instead of JSON."""
+
+    def __init__(self, body: bytes) -> None:
+        """Keep the raw reply body."""
+        super().__init__({})
+        self._body = body
+
+
+@pytest.mark.parametrize("body", [b"<html>busy</html>", b"\xff\xfe not utf-8"])
+def test_unreadable_reply_is_an_openverse_error(body: bytes) -> None:
+    """A reply that is not JSON (or not UTF-8) raises OpenverseError, not a raw ValueError."""
+    with pytest.raises(OpenverseError, match="valid JSON"):
+        _RawBodyClient(body).get_hit("any-id")
+
+
+def test_file_name_strips_traversal_from_id_and_filetype() -> None:
+    """An id or file type holding ../ never becomes a path separator."""
+    hit = AudioHit.from_api(api_record(id="../../etc", filetype="/../../x"))
+    name = Downloader.file_name(hit)
+    assert name == "etc-deep-whoosh-1.x"
+    assert "/" not in name
+    assert ".." not in name
+
+
+def test_fetch_with_traversal_id_stays_inside_the_folder(tmp_path: Path) -> None:
+    """A hostile id and file type still save the file inside the target folder."""
+    folder = tmp_path / "library"
+    hit = AudioHit.from_api(api_record(id="../../../escape", filetype="../mp3"))
+    downloader = Downloader(_BytesClient(b"bytes"), ["cc0"])  # type: ignore[arg-type]
+    saved = downloader.fetch(hit, folder, tmp_path / "credits.txt")
+    assert saved.parent == folder
+    assert saved.name == "escape-deep-whoosh-1.mp3"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["credits.txt", "library"]
+
+
+def test_fetch_refuses_a_name_that_leaves_the_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The folder guard refuses a file name that would land outside the folder."""
+    monkeypatch.setattr(Downloader, "file_name", staticmethod(lambda hit: "../outside.mp3"))
+    downloader = Downloader(_NoNetworkClient(), ["cc0"])  # type: ignore[arg-type]
+    with pytest.raises(OpenverseError, match="leaves"):
+        downloader.fetch(AudioHit.from_api(api_record()), tmp_path / "lib", tmp_path / "c.txt")
+    assert not (tmp_path / "outside.mp3").exists()

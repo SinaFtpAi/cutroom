@@ -296,6 +296,84 @@ describe('cutroom issues list and show (P7.09)', () => {
     }
   });
 
+  it('shows a group by the 12-character prefix issues list prints', async () => {
+    const workspaceDirectory = makeTempDir('cutroom-issues-prefix-test-');
+    try {
+      writeWorkspaceFixture(workspaceDirectory);
+      const seeded = await seedIssuesFile(workspaceDirectory);
+      const captured = captureCli({ cwd: workspaceDirectory });
+      const exitCode = await runCli(
+        ['issues', 'show', seeded.sharedFingerprint.slice(0, 12), '--json'],
+        captured.io,
+      );
+      expect(exitCode).toBe(0);
+      const result = resultRecord(parseEnvelopeJson(captured.stdoutText()));
+      const events = result.events as IssueEvent[];
+      expect(events.map((event) => event.id)).toEqual(['seed-1', 'seed-2']);
+    } finally {
+      removeTempDir(workspaceDirectory);
+    }
+  });
+
+  it('refuses a prefix shorter than 8 characters', async () => {
+    const workspaceDirectory = makeTempDir('cutroom-issues-short-prefix-test-');
+    try {
+      writeWorkspaceFixture(workspaceDirectory);
+      const seeded = await seedIssuesFile(workspaceDirectory);
+      const captured = captureCli({ cwd: workspaceDirectory });
+      const exitCode = await runCli(
+        ['issues', 'show', seeded.sharedFingerprint.slice(0, 7), '--json'],
+        captured.io,
+      );
+      expect(exitCode).toBe(1);
+      expect(parseEnvelopeJson(captured.stdoutText()).findings[0]?.code).toBe('CR-E4703');
+    } finally {
+      removeTempDir(workspaceDirectory);
+    }
+  });
+
+  it('refuses an ambiguous prefix and lists the matching fingerprints', async () => {
+    const workspaceDirectory = makeTempDir('cutroom-issues-ambiguous-test-');
+    try {
+      writeWorkspaceFixture(workspaceDirectory);
+      const store = new IssueStore(workspaceDirectory);
+      // Real fingerprints never share 12 characters in a test, so two
+      // events get hand-made fingerprints with one common prefix.
+      const firstFingerprint = `abcdef012345${'1'.repeat(52)}`;
+      const secondFingerprint = `abcdef012345${'2'.repeat(52)}`;
+      const base = { source: 'agent', kind: 'wrong', data: {} } as const;
+      await store.appendAll([
+        {
+          ...makeIssueEvent(
+            { ...base, text: 'first' },
+            { id: 'amb-1', at: '2026-01-01T00:00:00.000Z' },
+          ),
+          fingerprint: firstFingerprint,
+        },
+        {
+          ...makeIssueEvent(
+            { ...base, text: 'second' },
+            { id: 'amb-2', at: '2026-01-02T00:00:00.000Z' },
+          ),
+          fingerprint: secondFingerprint,
+        },
+      ]);
+      const captured = captureCli({ cwd: workspaceDirectory });
+      const exitCode = await runCli(['issues', 'show', 'abcdef012345', '--json'], captured.io);
+      expect(exitCode).toBe(1);
+      const envelope = parseEnvelopeJson(captured.stdoutText());
+      const [refusal] = envelope.findings;
+      expect(refusal?.code).toBe('CR-E4703');
+      expect(refusal?.message).toContain('matches 2 issue groups');
+      expect(refusal?.data).toEqual({
+        id: 'abcdef012345',
+        candidates: [firstFingerprint, secondFingerprint],
+      });
+    } finally {
+      removeTempDir(workspaceDirectory);
+    }
+  });
+
   it('lists an empty result for a workspace with no events yet', async () => {
     const workspaceDirectory = makeTempDir('cutroom-issues-empty-test-');
     try {

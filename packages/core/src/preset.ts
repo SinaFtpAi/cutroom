@@ -8,6 +8,7 @@ import {
   CutPresetSchema,
   GradePresetSchema,
   GraphicsPresetSchema,
+  LookPresetSchema,
   MattePresetSchema,
   NodesPresetSchema,
   PathSchema,
@@ -84,6 +85,11 @@ export const CompletePresetSchema = z
     // resolve with the registry defaults, so it stays optional here
     // beside `creator` instead of failing every pre-P8 preset whole.
     nodes: NodesPresetSchema.optional(),
+    // Additive P6.11 key: the finishing treatments. Every look.finish
+    // key is optional and no base preset sets one, so it stays
+    // optional; without it here a preset's look block failed this
+    // strict check instead of reaching the compiler (audit #2 M2).
+    look: LookPresetSchema.optional(),
   })
   .describe('A complete resolved preset: every section present and complete.');
 

@@ -42,6 +42,7 @@ export type { PicksCommandRunner, ProxyMediaInfo } from './app/clips.js';
 export { readPicksPageAssets, renderPicksPage } from './app/page.js';
 export { startPicksServer } from './app/server.js';
 export type { PicksServerHandle, PicksServerOptions } from './app/server.js';
+export type { PicksFeedbackTarget } from './app/choices-feedback.js';
 export {
   TakesDocumentSchema,
   buildTakesDocument,
