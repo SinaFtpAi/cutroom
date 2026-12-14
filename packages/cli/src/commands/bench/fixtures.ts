@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 
 import type { ResolvedBenchFixture } from '@cutroom/core';
 import { run as runCappedCommand } from '@cutroom/media';
@@ -153,7 +153,9 @@ async function sliceManifestFixture(
     await rm(slicedPath, { force: true });
   }
   if (!existsSync(slicedPath)) {
-    const tempPath = `${slicedPath}.tmp-${String(process.pid)}`;
+    // The temp name keeps the container extension: ffmpeg infers the
+    // output format from it and refuses an unknown suffix outright.
+    const tempPath = `${slicedPath.slice(0, slicedPath.length - extname(slicedPath).length)}.tmp-${String(process.pid)}${extname(slicedPath)}`;
     try {
       await mkdir(cacheDir, { recursive: true });
       await runCappedCommand(

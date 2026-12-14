@@ -880,7 +880,7 @@ describe('resolveBenchFixtures', () => {
       mkdirSync(binDir, { recursive: true });
       writeFileSync(
         join(binDir, 'ffmpeg'),
-        '#!/bin/sh\nfor arg in "$@"; do out="$arg"; done\nprintf media > "$out"\n',
+        '#!/bin/sh\nfor arg in "$@"; do out="$arg"; done\ncase "$out" in *.mov) ;; *) exit 234;; esac\nprintf media > "$out"\n',
         {
           mode: 0o755,
         },
@@ -943,7 +943,7 @@ describe('resolveBenchFixtures', () => {
       mkdirSync(binDir, { recursive: true });
       writeFileSync(
         join(binDir, 'ffmpeg'),
-        `#!/bin/sh\nfor arg in "$@"; do out="$arg"; done\necho call >> "${counterPath}"\nprintf media > "$out"\n`,
+        `#!/bin/sh\nfor arg in "$@"; do out="$arg"; done\ncase "$out" in *.mov) ;; *) exit 234;; esac\necho call >> "${counterPath}"\nprintf media > "$out"\n`,
         { mode: 0o755 },
       );
       writeFileSync(join(fixturesRoot, 'source.mov'), 'media bytes');
