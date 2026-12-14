@@ -81,23 +81,80 @@ describe('buildCompositeArgs', () => {
       fullRanges: [{ startFrame: 20, endFrame: 22 }],
       frameCount: 30,
       frameRate: { num: 30, den: 1 },
-      inputWidth: 3840,
-      inputHeight: 2160,
+      inputWidth: 1920,
+      inputHeight: 1080,
     });
     const filter = args.join(' ');
     expect(filter).toContain('gbrpf32le');
     expect(filter).toContain('grayf32le');
     expect(filter).toContain("blend=all_expr='A*(1-B)'");
-    expect(filter).toContain('alphamerge');
-    expect(filter).toContain('overlay=x=0:y=0');
+    // Every layer mixes in float RGB through maskedmerge and mergeplanes;
+    // no 8-bit overlay or alphamerge format step sits between layers.
+    expect(filter).not.toContain('overlay=');
+    expect(filter).not.toContain('alphamerge');
+    expect(filter.match(/maskedmerge/gu)?.length).toBe(4);
+    expect(filter.match(/mergeplanes/gu)?.length).toBe(8);
+    expect(filter).not.toMatch(/format=gbrp(?!f32le)/u);
+    expect(filter.match(/format=yuv420p/gu)?.length).toBe(1);
+    const graph = args[args.indexOf('-filter_complex') + 1] ?? '';
+    expect(graph.endsWith('format=yuv420p[out]')).toBe(true);
     expect(filter.match(/setpts=PTS-STARTPTS/gu)?.length).toBe(7);
     expect(filter).toContain('format=gray');
     expect(filter).toContain('gbrapf32le');
     expect(args[args.indexOf('-crf') + 1]).toBe(String(COMPOSITE_VIDEO_CRF));
     expect(args[args.indexOf('-frames:v') + 1]).toBe('30');
     expect(args).toContain('1.000000');
-    expect(args).toContain('-threads');
     expect(args[args.length - 1]).toBe('/media/out.mp4');
+  });
+
+  it('caps the 4K input decoder and the encoder with -threads 2 in the right positions', () => {
+    for (const basePath of ['/media/base.mp4', '/media/base.png']) {
+      const args = buildCompositeArgs({
+        basePath,
+        outputPath: '/media/out.mp4',
+        matteRanges: [],
+        frameCount: 10,
+        frameRate: { num: 30, den: 1 },
+        inputWidth: 3840,
+        inputHeight: 2160,
+      });
+      const threadPositions = args
+        .map((arg, index) => (arg === '-threads' ? index : -1))
+        .filter((index) => index >= 0);
+      expect(threadPositions).toHaveLength(2);
+      for (const position of threadPositions) {
+        expect(args.slice(position, position + 2)).toEqual(['-threads', '2']);
+      }
+      const inputPosition = args.indexOf('-i');
+      expect(inputPosition).toBeGreaterThan(0);
+      expect(threadPositions[0]).toBe(inputPosition - 2);
+      expect(threadPositions[1]).toBe(args.length - 3);
+      expect(args[args.length - 1]).toBe('/media/out.mp4');
+    }
+  });
+
+  it('refuses a 4K stack that would decode more than one 4K stream in one pass', () => {
+    expect(() =>
+      buildCompositeArgs({
+        basePath: '/media/base.mp4',
+        mattePath: '/media/alpha.mp4',
+        wallPath: '/media/wall.mov',
+        outputPath: '/media/out.mp4',
+        matteRanges: [{ startFrame: 0, endFrame: 10 }],
+        inputWidth: 3840,
+        inputHeight: 2160,
+      }),
+    ).toThrow(/4K streams.*one-4K-decoder budget/u);
+    expect(() =>
+      buildCompositeArgs({
+        basePath: '/media/base.mp4',
+        frontPath: '/media/front.png',
+        outputPath: '/media/out.mp4',
+        matteRanges: [],
+        inputWidth: 3840,
+        inputHeight: 2160,
+      }),
+    ).toThrow(/4K streams.*one-4K-decoder budget/u);
   });
 
   it('builds a base-only pass with no matte and loops a still layer', () => {

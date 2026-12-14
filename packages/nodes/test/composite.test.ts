@@ -221,8 +221,9 @@ describe('buildCompositeArgs', () => {
       ],
     });
     const filter = args.join(' ');
-    expect(filter).toContain('alphamerge');
-    expect(filter).toContain('overlay=x=0:y=0');
+    expect(filter).toContain('maskedmerge');
+    expect(filter).not.toContain('overlay=');
+    expect(filter).not.toContain('alphamerge');
     // Inside the ranges the matte luma passes; outside it is forced to
     // 255 (opaque), so the back layer shows only behind the person
     // where a matte range covers the frame.
@@ -582,6 +583,40 @@ function syntheticAlphaLayer(name: string, alphaExpression: string, frames: numb
 }
 
 /**
+ * Builds one 64x64 RGBA PNG layer with exact 8-bit colour and alpha
+ * planes, so fractional alpha values reach the compositor without
+ * video-encoder rounding.
+ *
+ * @param name - File name in the temp folder.
+ * @param alpha - Alpha byte, 0 to 255.
+ * @param color - RGB bytes; defaults to opaque red.
+ * @returns The PNG path.
+ */
+function syntheticPngLayer(
+  name: string,
+  alpha: number,
+  color: readonly [number, number, number] = [255, 0, 0],
+): string {
+  const path = join(tempDirectory, name);
+  ffmpegOrFail([
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=black:s=64x64',
+    '-frames:v',
+    '1',
+    '-vf',
+    `format=rgba,geq=r='${String(color[0])}':g='${String(color[1])}':b='${String(color[2])}':a='${String(alpha)}'`,
+    path,
+  ]);
+  return path;
+}
+
+/**
  * Reads one RGB pixel from one frame of a composited video.
  *
  * @param videoPath - Video to sample.
@@ -638,8 +673,9 @@ describe('P6.01 compositor layer stack', () => {
     expect(filter).toContain('gbrpf32le');
     expect(filter).toContain('grayf32le');
     expect(filter).toContain("blend=all_expr='A*(1-B)'");
-    expect(filter).toContain('alphamerge');
-    expect(filter).toContain('overlay=x=0:y=0');
+    expect(filter).toContain('maskedmerge');
+    expect(filter).not.toContain('overlay=');
+    expect(filter).not.toContain('alphamerge');
     // Full ranges drop the person: the gate returns 0 before the matte term.
     expect(filter).toContain('if(gt(between(N\\,30\\,39)\\,0)\\,0\\,');
     // Every input is re-timed (P8.06/P6.01 contract).
@@ -677,10 +713,22 @@ describe('P6.01 compositor layer stack', () => {
 
   it('composites wall under back under front with person and occluder masks', async () => {
     const basePath = syntheticClip('base.mp4', 'blue', 10, 4);
-    const mattePath = syntheticMask('person.mp4', 'if(lt(X\\,32)\\,255\\,0)', 4);
-    const occluderPath = syntheticMask('occluder.mp4', 'if(lt(X\\,32)\\,255\\,0)', 4);
+    // Person mask covers x 0..31 and has a fractional 128 valley at
+    // x 56..59. Occluder coverage sits at x 40..47, where the person
+    // matte is fully 0, plus the same fractional 128 valley at x 56..59
+    // so the float product of both masks is exercised.
+    const mattePath = syntheticMask(
+      'person.mp4',
+      'if(lt(X\\,32)\\,255\\,if(between(X\\,56\\,59)\\,128\\,0))',
+      4,
+    );
+    const occluderPath = syntheticMask(
+      'occluder.mp4',
+      'if(between(X\\,40\\,47)\\,255\\,if(between(X\\,56\\,59)\\,128\\,0))',
+      4,
+    );
     const wallPath = syntheticClip('wall.mp4', 'green', 10, 4);
-    const backPath = syntheticAlphaLayer('back.mov', 'if(gte(X\\,48)\\,255\\,0)', 4);
+    const backPath = syntheticAlphaLayer('back.mov', 'if(between(X\\,48\\,55)\\,255\\,0)', 4);
     const frontPath = syntheticAlphaLayer('front.mov', 'if(lt(X\\,8)\\,255\\,0)', 4);
     mkdirSync(join(tempDirectory, 'tmp'), { recursive: true });
     const params = CompositeParamsSchema.parse({
@@ -697,13 +745,29 @@ describe('P6.01 compositor layer stack', () => {
         front: assetForPath(frontPath, 'video'),
       }),
     );
-    // Front over everything, person intact, wall where neither person nor
-    // occluder hides it, and back over the wall in its alpha window.
+    // Front over everything at x 4.
     expect(pixelAt(result.video.path, 0, 4, 32)[0]).toBeGreaterThan(150);
+    // Person opaque at x 20 hides wall and back; base blue shows.
     expect(pixelAt(result.video.path, 0, 20, 32)[2]).toBeGreaterThan(150);
-    // ffmpeg's named green is (0, 128, 0) in RGB.
-    expect(pixelAt(result.video.path, 0, 40, 32)[1]).toBeGreaterThan(80);
+    // Outside both masks at x 36 the wall shows; ffmpeg's named green is
+    // (0, 128, 0) in RGB.
+    expect(pixelAt(result.video.path, 0, 36, 32)[1]).toBeGreaterThan(80);
+    expect(pixelAt(result.video.path, 0, 36, 32)[2]).toBeLessThan(60);
+    // Occluder coverage at x 44 (person matte 0) hides the wall, so the
+    // blue base returns instead of green.
+    expect(pixelAt(result.video.path, 0, 44, 32)[2]).toBeGreaterThan(150);
+    expect(pixelAt(result.video.path, 0, 44, 32)[1]).toBeLessThan(60);
+    // Back layer shows over wall in its alpha window at x 52.
     expect(pixelAt(result.video.path, 0, 52, 32)[0]).toBeGreaterThan(150);
+    // At x 58 both masks are fractional (128/255): effective wall alpha
+    // is (127/255)^2, so wall green blends with base blue rather than
+    // snapping fully on or off. Expected green ~32, blue ~192.
+    const fractional = pixelAt(result.video.path, 0, 58, 32);
+    expect(fractional[1]).toBeGreaterThan(15);
+    expect(fractional[1]).toBeLessThan(50);
+    expect(fractional[2]).toBeGreaterThan(165);
+    expect(fractional[2]).toBeLessThan(220);
+    expect(fractional[1]).toBeLessThan(fractional[2]);
   }, 120_000);
 
   it('drops the person on full ranges so a behind layer shows through', async () => {
@@ -725,6 +789,68 @@ describe('P6.01 compositor layer stack', () => {
     );
     expect(pixelAt(result.video.path, 0, 32, 32)[0]).toBeGreaterThan(200);
     expect(pixelAt(result.video.path, 2, 32, 32)[2]).toBeGreaterThan(200);
+  }, 120_000);
+
+  it('keeps fractional alpha across multiple layers in float without 8-bit intermediate rounding', () => {
+    const basePath = syntheticClip('fractional-base.mp4', 'black', 10, 4);
+    const firstLayerPath = syntheticPngLayer('fractional-first.png', 1);
+    const secondLayerPath = syntheticPngLayer('fractional-second.png', 64);
+    const builderArgs = buildCompositeArgs({
+      basePath,
+      fullPath: firstLayerPath,
+      frontPath: secondLayerPath,
+      outputPath: join(tempDirectory, 'fractional.mp4'),
+      matteRanges: [],
+      frameCount: 4,
+      frameRate: { num: 10, den: 1 },
+    });
+    const filterComplexIndex = builderArgs.indexOf('-filter_complex');
+    const filterComplex = builderArgs[filterComplexIndex + 1] ?? '';
+    expect(filterComplex).not.toContain('overlay=');
+    expect(filterComplex).not.toContain('alphamerge');
+    expect(filterComplex.match(/maskedmerge/gu)?.length).toBe(2);
+    expect(filterComplex.match(/format=yuv420p/gu)?.length).toBe(1);
+    // Strip the final 8-bit output format and read raw float RGB from the
+    // exact graph: any 8-bit intermediate would quantize red to 192/255.
+    const rawGraph = filterComplex.replace('format=yuv420p[out]', 'format=gbrpf32le[out]');
+    const rawPath = join(tempDirectory, 'fractional.raw');
+    const made = spawnSync(
+      'ffmpeg',
+      [
+        ...builderArgs.slice(0, filterComplexIndex),
+        '-filter_complex',
+        rawGraph,
+        '-map',
+        '[out]',
+        '-frames:v',
+        '1',
+        '-f',
+        'rawvideo',
+        '-pix_fmt',
+        'gbrpf32le',
+        rawPath,
+      ],
+      { encoding: 'utf8', timeout: 120_000 },
+    );
+    expect(made.status, made.stderr.slice(-1000)).toBe(0);
+    const raw = readFileSync(rawPath);
+    const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+    const floatAt = (index: number): number => view.getFloat32(index * 4, true);
+    const pixelIndex = 32 * 64 + 32;
+    const planeLength = 64 * 64;
+    // gbrpf32le is planar G, B, R.
+    const green = floatAt(pixelIndex);
+    const blue = floatAt(planeLength + pixelIndex);
+    const red = floatAt(2 * planeLength + pixelIndex);
+    // Red over black with alpha 1/255 then 64/255 lands at ~64.5/255:
+    // mid-way between two 8-bit levels. Any 8-bit intermediate snaps the
+    // output onto an integer k/255, so its fractional part collapses to 0.
+    const scaledRed = red * 255;
+    const fractional = Math.abs(scaledRed - Math.round(scaledRed));
+    expect(fractional).toBeGreaterThan(0.4);
+    expect(fractional).toBeLessThan(0.6);
+    expect(green).toBeCloseTo(0, 2);
+    expect(blue).toBeCloseTo(0, 2);
   }, 120_000);
 
   it('treats a 3-channel PNG layer as opaque', async () => {

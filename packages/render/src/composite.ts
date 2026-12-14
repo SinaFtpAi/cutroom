@@ -2,7 +2,7 @@ import { extname } from 'node:path';
 
 import { CutroomError, finding, frameToSeconds } from '@cutroom/core';
 import type { Frame, Rate } from '@cutroom/core';
-import { alphamerge, format as pixelFormat, isFourKInput, overlay, setpts } from '@cutroom/media';
+import { format as pixelFormat, isFourKInput, setpts } from '@cutroom/media';
 
 /**
  * The compositor's pure graph builder (task P6.01, features F-45 and
@@ -10,7 +10,10 @@ import { alphamerge, format as pixelFormat, isFourKInput, overlay, setpts } from
  * node (task P8.06).
  *
  * The whole picture is stacked in floating point (`gbrpf32le` RGB plus
- * `grayf32le` masks), so alpha arithmetic never rounds between layers:
+ * `grayf32le` masks), so alpha arithmetic never rounds between layers.
+ * Each layer mix runs through `maskedmerge` on `gbrpf32le`, and
+ * `mergeplanes` copies float planes without swscale range conversion;
+ * `yuv420p` appears only on the final output node:
  *
  *   base
  *   wall  alpha * (1 - person) * (1 - occluder)
@@ -248,15 +251,54 @@ export interface BuildCompositeArgsOptions {
  *
  * @param message - One sentence naming what is wrong.
  * @param data - Machine-readable detail attached to the finding.
+ * @param hint - Optional recovery hint; defaults to the generic composite fix.
  * @returns The error to throw.
  */
-function builderError(message: string, data: Record<string, unknown>): CutroomError {
+function builderError(
+  message: string,
+  data: Record<string, unknown>,
+  hint = 'Connect the composite inputs and layer files the builder needs, then run the node again.',
+): CutroomError {
   return new CutroomError(
     finding('CR-E3003', {
       message,
-      hint: 'Connect the composite inputs and layer files the builder needs, then run the node again.',
+      hint,
       data,
     }),
+  );
+}
+
+/**
+ * Builds the `mergeplanes` fragment that expands one `grayf32le` mask
+ * plane into a `gbrpf32le` frame by copying it into G, B and R.
+ * `format=gbrpf32le` would route through swscale's YUV range scaling
+ * and skew mask values; mergeplanes copies the plane bit-exactly.
+ *
+ * @param input - Label of the grayf32le mask stream.
+ * @param output - Label to assign to the gbrpf32le mask stream.
+ * @returns Filter graph fragment including its output label.
+ */
+function expandMaskToRgb(input: string, output: string): string {
+  return (
+    `[${input}]mergeplanes=format=${COMPOSITE_WORKING_FORMAT}` +
+    `:map0s=0:map0p=0:map1s=0:map1p=0:map2s=0:map2p=0[${output}]`
+  );
+}
+
+/**
+ * Builds the `mergeplanes` fragment that drops alpha from one
+ * `gbrapf32le` layer and keeps its G, B and R planes as `gbrpf32le`.
+ * `format=gbrpf32le` would route through swscale and shift float
+ * values; mergeplanes copies the three planes bit-exactly.
+ *
+ * @param input - Label of the gbrapf32le layer stream.
+ * @param output - Label to assign to the gbrpf32le RGB stream.
+ * @returns Filter graph fragment including its output label.
+ */
+function layerRgbPlanes(input: string, output: string): string {
+  return (
+    `[${input}]mergeplanes=format=${COMPOSITE_WORKING_FORMAT}` +
+    `:map0s=0:map0p=0:map1s=0:map1p=1:map2s=0:map2p=2[${output}]`
   );
 }
 
@@ -269,8 +311,9 @@ function builderError(message: string, data: Record<string, unknown>): CutroomEr
  *
  * @param options - Input paths, output path, ranges and stream shape.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} `CR-E3003` when no base path is given or a
- *   behind layer is wired without the person matte.
+ * @throws {CutroomError} `CR-E3003` when no base path is given, a
+ *   behind layer is wired without the person matte, or a 4K base would
+ *   decode more than one 4K stream in this pass (C9).
  */
 export function buildCompositeArgs(options: BuildCompositeArgsOptions): string[] {
   const basePath = options.basePath ?? options.personPath;
@@ -305,20 +348,46 @@ export function buildCompositeArgs(options: BuildCompositeArgsOptions): string[]
   const fullIndex = options.fullPath === undefined ? undefined : addInput(options.fullPath);
   const frontIndex = options.frontPath === undefined ? undefined : addInput(options.frontPath);
 
+  // C9: the node forces every matte, occluder and layer to the base
+  // size, so a 4K base with any other input would decode several 4K
+  // streams at once. Refuse the pass instead of exceeding the one-4K
+  // decoder budget (same stance as the overlay node).
+  const threadsFor4k = isFourKInput(options.inputWidth ?? null, options.inputHeight ?? null);
+  if (threadsFor4k && inputs.length > 1) {
+    throw builderError(
+      `The composite pass would decode ${String(inputs.length)} 4K streams (${String(options.inputWidth ?? 0)}x${String(options.inputHeight ?? 0)}) at once, over the one-4K-decoder budget.`,
+      {
+        reason: '4k-stack-decoder-budget',
+        inputCount: inputs.length,
+        width: options.inputWidth ?? null,
+        height: options.inputHeight ?? null,
+      },
+      'Render the layers below 4K first, or composite a non-4K base so only one 4K decoder runs.',
+    );
+  }
+
   const durationText =
     options.frameCount !== undefined && options.frameRate !== undefined
       ? frameToSeconds(options.frameCount as Frame, options.frameRate).toFixed(6)
       : undefined;
-  const stillInputArgs = (path: string): string[] => {
-    if (!isStillImagePath(path)) {
-      return ['-i', path];
+  // `-threads 2` is an input option, so it must sit directly before
+  // every `-i` to cap each decoder on a 4K pass (C9).
+  const inputArgs = (path: string): string[] => {
+    const args: string[] = [];
+    if (isStillImagePath(path)) {
+      args.push('-loop', '1');
+      if (options.frameRate !== undefined) {
+        args.push(
+          '-framerate',
+          `${String(options.frameRate.num)}/${String(options.frameRate.den)}`,
+        );
+      }
+      if (durationText !== undefined) {
+        args.push('-t', durationText);
+      }
     }
-    const args = ['-loop', '1'];
-    if (options.frameRate !== undefined) {
-      args.push('-framerate', `${String(options.frameRate.num)}/${String(options.frameRate.den)}`);
-    }
-    if (durationText !== undefined) {
-      args.push('-t', durationText);
+    if (threadsFor4k) {
+      args.push('-threads', '2');
     }
     args.push('-i', path);
     return args;
@@ -364,8 +433,8 @@ export function buildCompositeArgs(options: BuildCompositeArgsOptions): string[]
     parts.push(
       `[${String(inputIndex)}:v]${setpts('PTS-STARTPTS')},${pixelFormat('gbrapf32le')},split=2[${name}Rgba][${name}RawAlpha]`,
     );
-    parts.push(`[${name}Rgba]${pixelFormat('gbrpf32le')}[${name}Rgb]`);
-    parts.push(`[${name}RawAlpha]alphaextract,${pixelFormat('grayf32le')}[${name}Alpha]`);
+    parts.push(layerRgbPlanes(`${name}Rgba`, `${name}Rgb`));
+    parts.push(`[${name}RawAlpha]alphaextract,${pixelFormat(COMPOSITE_MASK_FORMAT)}[${name}Alpha]`);
     let effectiveAlpha = `${name}Alpha`;
     if (mask !== 'none') {
       const personLabel = nextPerson();
@@ -378,8 +447,11 @@ export function buildCompositeArgs(options: BuildCompositeArgsOptions): string[]
         effectiveAlpha = `${name}Eff`;
       }
     }
-    parts.push(`[${name}Rgb][${effectiveAlpha}]${alphamerge()}[${name}A]`);
-    parts.push(`[${current}][${name}A]${overlay({ x: 0, y: 0, format: 'gbrp' })}[${name}Out]`);
+    // maskedmerge mixes base*(1-mask) + layer*mask in float RGB, so
+    // alpha arithmetic never passes through an 8-bit overlay format
+    // between layers.
+    parts.push(expandMaskToRgb(effectiveAlpha, `${name}MaskRgb`));
+    parts.push(`[${current}][${name}Rgb][${name}MaskRgb]maskedmerge[${name}Out]`);
     current = `${name}Out`;
   };
 
@@ -400,13 +472,9 @@ export function buildCompositeArgs(options: BuildCompositeArgsOptions): string[]
   }
   parts.push(`[${current}]${pixelFormat('yuv420p')}[out]`);
 
-  const threadsFor4k = isFourKInput(options.inputWidth ?? null, options.inputHeight ?? null);
   const args: string[] = ['-hide_banner', '-loglevel', 'error', '-y'];
-  if (threadsFor4k) {
-    args.push('-threads', '2');
-  }
   for (const path of inputs) {
-    args.push(...stillInputArgs(path));
+    args.push(...inputArgs(path));
   }
   args.push(
     '-filter_complex',
@@ -434,6 +502,10 @@ export function buildCompositeArgs(options: BuildCompositeArgsOptions): string[]
   );
   if (options.frameCount !== undefined && durationText !== undefined) {
     args.push('-frames:v', String(options.frameCount), '-t', durationText);
+  }
+  if (threadsFor4k) {
+    // Output option: caps the x264 encoder on a 4K pass (C9).
+    args.push('-threads', '2');
   }
   args.push(options.outputPath);
   return args;

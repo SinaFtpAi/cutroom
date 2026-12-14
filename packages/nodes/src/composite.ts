@@ -383,7 +383,9 @@ export function createCompositeNode(): NodeKind<CompositeParams, { video: 'video
     outputs: { video: 'video' },
     // One ffmpeg pass decodes base, matte, occluder and layers together
     // on the shared machine (constitution C9): heavy, the one 4K decoder
-    // slot, and the compiler's 2048 MB budget.
+    // slot, and the compiler's 2048 MB budget. buildCompositeArgs refuses
+    // a 4K stack with more than one input so one pass never exceeds that
+    // one-decoder slot.
     resources: { heavy: true, memoryMb: COMPOSITE_MEMORY_MB, decoders4k: 1 },
     deterministic: true,
     async execute(ctx: NodeContext<CompositeParams>): Promise<{ video: Asset }> {
