@@ -45,6 +45,15 @@ export interface ResolvedBenchFixture {
   referenceTranscriptPath?: string | undefined;
   /** Reference matte path beside a synthetic clip, when it has one. */
   referenceMattePath?: string | undefined;
+  /**
+   * Node kinds this fixture can bench, from `applicable_nodes` in
+   * `bench/fixtures.yaml`. Unset means every node applies. A fixture
+   * outside the list records a skipped run per engine instead of
+   * executing: the synthetic clip has no audio stream for the
+   * ffmpeg-decode audio engines, and one failed run there must not
+   * overturn a passing manifest result.
+   */
+  applicableNodes?: readonly string[] | undefined;
   /** Why this fixture cannot run, recorded on every run of it. */
   unavailableReason?: string | undefined;
 }
@@ -187,7 +196,9 @@ function totalCpuSeconds(): number {
   } catch {
     childrenSeconds = 0;
   }
-  return (selfUsage.user + selfUsage.system) / 1000 + childrenSeconds;
+  // `process.cpuUsage()` reports microseconds, like `resourceUsage`:
+  // both terms divide by 1e6 to land in seconds.
+  return (selfUsage.user + selfUsage.system) / 1_000_000 + childrenSeconds;
 }
 
 /**
@@ -402,6 +413,21 @@ export async function runBench(options: RunBenchOptions): Promise<BenchRunResult
             }),
           ],
         };
+      }
+      if (
+        fixture.applicableNodes !== undefined &&
+        !fixture.applicableNodes.includes(spec.node)
+      ) {
+        runs.push({
+          node: spec.node,
+          engine: spec.name,
+          device,
+          fixture: fixture.id,
+          status: 'skipped',
+          reason: `fixture ${fixture.id} does not apply to node ${spec.node}`,
+          wallTimeSeconds: 0,
+        });
+        continue;
       }
       if (fixture.unavailableReason !== undefined || fixture.path === undefined) {
         runs.push({

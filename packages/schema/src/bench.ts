@@ -50,6 +50,16 @@ export const BenchFixtureSchema = z
     reference_matte: PathSchema.describe(
       'Reference matte file name beside a synthetic clip, used as its quality reference.',
     ).optional(),
+    applicable_nodes: z
+      .array(
+        IdSchema.describe('One node kind this fixture can bench, such as transcribe.'),
+      )
+      .min(1)
+      .describe(
+        'Node kinds this fixture applies to; combos outside the list are skipped, not run. ' +
+          'Omitted means every node kind applies.',
+      )
+      .optional(),
   })
   .describe('One fixed bench fixture: a media slice every engine run measures against.')
   .superRefine((fixture, context) => {
@@ -59,6 +69,19 @@ export const BenchFixtureSchema = z
         path: ['path'],
         message: 'A manifest fixture needs path.',
       });
+    }
+    if (fixture.applicable_nodes !== undefined) {
+      const seenNodes = new Set<string>();
+      for (const [index, nodeKind] of fixture.applicable_nodes.entries()) {
+        if (seenNodes.has(nodeKind)) {
+          context.addIssue({
+            code: 'custom',
+            path: ['applicable_nodes', index],
+            message: `Duplicate applicable node kind: ${nodeKind}.`,
+          });
+        }
+        seenNodes.add(nodeKind);
+      }
     }
   });
 
@@ -125,7 +148,10 @@ export const BenchReportEntrySchema = z
     qualityPass: z
       .boolean()
       .describe(
-        'True only when at least one run measured quality, every measured run passed, and no run failed.',
+        'Present only when at least one run measured quality: true when every measured run passed ' +
+          'and no run failed, false when a measured run missed its threshold (a failed run beside ' +
+          'measured runs also reads false). Absent when no run measured quality (all skipped or ' +
+          'unscored), which is not a failure and must not fail preset lint.',
       )
       .optional(),
     qualityMetric: z

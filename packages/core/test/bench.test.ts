@@ -13,7 +13,9 @@ import type {
 } from '../src/index.js';
 import {
   extractTranscriptWords,
+  lintPresetEngines,
   loadBenchReportFromDir,
+  mergeBenchReports,
   parseBenchReport,
   qualityPasses,
   renderBenchMarkdown,
@@ -285,7 +287,163 @@ describe('runBench with a fake engine pair', () => {
     expect(runnerCalls).toBe(0);
     expect(result.report.runs[0]?.status).toBe('skipped');
     expect(result.report.runs[0]?.reason).toContain('source missing');
-    expect(result.report.entries[0]?.qualityPass).toBe(false);
+    // Nothing measured quality, so no verdict is recorded: a skipped
+    // bench must not read as a failed quality check in preset lint.
+    expect(result.report.entries[0]?.qualityPass).toBeUndefined();
+    expect(result.report.entries[0]).not.toHaveProperty('qualityPass');
+  });
+
+  it('omits qualityPass for ok-but-unscored runs and never fails lint on a skipped-only report', async () => {
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-unscored-'));
+    try {
+      const unscored = await runBench({
+        registry: FAKE_REGISTRY,
+        fixtures: ONE_FIXTURE,
+        runner: () => Promise.resolve({ status: 'ok' as const, outputBytes: 5 }),
+        locks: new CountingLocks(),
+        signal: new AbortController().signal,
+        host: 'test-host',
+        outDir: scratchDir,
+        node: 'transcribe',
+        engine: 'fast-ok',
+      });
+      expect(unscored.report.entries[0]?.qualityPass).toBeUndefined();
+
+      const skippedOnly = await runBench({
+        registry: FAKE_REGISTRY,
+        fixtures: [{ id: 'missing-10s', durationSeconds: 10, unavailableReason: 'source missing' }],
+        runner: fakeQualityRunner(),
+        signal: new AbortController().signal,
+        host: 'test-host',
+        outDir: '/unused-bench-out',
+        node: 'transcribe',
+      });
+      const bench = parseBenchReport(skippedOnly.report);
+      const findings = lintPresetEngines(
+        { transcribe: { engine: 'fast-ok' } },
+        { registry: FAKE_REGISTRY, bench, host: 'test-host' },
+      );
+      expect(findings.map((item) => item.code)).not.toContain('CR-E1212');
+    } finally {
+      rmSync(scratchDir, { recursive: true, force: true });
+    }
+  });
+
+  it('reads false only for a measured failure: a failed run beside a measured pass fails the entry', async () => {
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-failedrun-'));
+    try {
+      const fixtures: readonly ResolvedBenchFixture[] = [
+        { id: 'f1', path: '/a.mov', durationSeconds: 10 },
+        { id: 'f2', path: '/b.mov', durationSeconds: 10 },
+      ];
+      const runner: BenchEngineRunner = (request) => {
+        if (request.fixture.id === 'f2') {
+          return Promise.reject(new Error('tool exploded'));
+        }
+        return Promise.resolve({ status: 'ok' as const, qualityValue: 0.05 });
+      };
+      const result = await runBench({
+        registry: FAKE_REGISTRY,
+        fixtures,
+        runner,
+        locks: new CountingLocks(),
+        signal: new AbortController().signal,
+        host: 'test-host',
+        outDir: scratchDir,
+        node: 'transcribe',
+        engine: 'fast-ok',
+      });
+      expect(result.report.entries[0]?.qualityPass).toBe(false);
+    } finally {
+      rmSync(scratchDir, { recursive: true, force: true });
+    }
+  });
+
+  it('skips fixtures a node does not apply to without overturning a passing manifest result', async () => {
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-apply-'));
+    try {
+      const fixtures: readonly ResolvedBenchFixture[] = [
+        {
+          id: 'talking-head-10s',
+          path: '/fixtures/talk.mov',
+          durationSeconds: 10,
+          applicableNodes: ['transcribe', 'align', 'voice-clean'],
+        },
+        {
+          id: 'synthetic-talking-head',
+          path: '/cache/synthetic/talking-head.mp4',
+          durationSeconds: 2,
+          applicableNodes: ['matte', 'head-track'],
+        },
+      ];
+      const calledOn: string[] = [];
+      const runner: BenchEngineRunner = (request) => {
+        calledOn.push(request.fixture.id);
+        // The synthetic clip has no audio stream; an audio engine run
+        // there would fail, which is exactly what applicability prevents.
+        return Promise.resolve(
+          request.fixture.id === 'synthetic-talking-head'
+            ? { status: 'failed' as const, reason: 'no audio stream' }
+            : { status: 'ok' as const, qualityValue: 0.05 },
+        );
+      };
+      const result = await runBench({
+        registry: FAKE_REGISTRY,
+        fixtures,
+        runner,
+        locks: new CountingLocks(),
+        signal: new AbortController().signal,
+        host: 'test-host',
+        outDir: scratchDir,
+        node: 'transcribe',
+        engine: 'fast-ok',
+      });
+      expect(calledOn).toEqual(['talking-head-10s']);
+      const syntheticRun = result.report.runs.find((run) => run.fixture === 'synthetic-talking-head');
+      expect(syntheticRun?.status).toBe('skipped');
+      expect(syntheticRun?.reason).toContain('does not apply');
+      expect(result.report.entries[0]?.qualityPass).toBe(true);
+    } finally {
+      rmSync(scratchDir, { recursive: true, force: true });
+    }
+  });
+
+  it('measures fallback CPU seconds on the wall-time scale for a busy runner', async () => {
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-cpu-'));
+    try {
+      const busyRunner: BenchEngineRunner = () => {
+        const deadline = Date.now() + 250;
+        let sink = 0;
+        while (Date.now() < deadline) {
+          sink += Math.sqrt(sink + 1);
+        }
+        // No cpuTimeSeconds override: the orchestrator fallback must
+        // land near the 250 ms wall time, not near 250 seconds.
+        return Promise.resolve({
+          status: 'ok' as const,
+          qualityValue: 0.05,
+          outputBytes: sink >= 0 ? 1 : 0,
+        });
+      };
+      const result = await runBench({
+        registry: FAKE_REGISTRY,
+        fixtures: ONE_FIXTURE,
+        runner: busyRunner,
+        locks: new CountingLocks(),
+        signal: new AbortController().signal,
+        host: 'test-host',
+        outDir: scratchDir,
+        node: 'transcribe',
+        engine: 'fast-ok',
+      });
+      const run = result.report.runs[0];
+      expect(run?.wallTimeSeconds).toBeGreaterThan(0.2);
+      expect(run?.cpuTimeSeconds).toBeGreaterThan(0.05);
+      expect(run?.cpuTimeSeconds).toBeLessThan(2);
+      expect(run?.cpuTimeSeconds ?? 0).toBeLessThan((run?.wallTimeSeconds ?? 0) * 4 + 0.5);
+    } finally {
+      rmSync(scratchDir, { recursive: true, force: true });
+    }
   });
 
   it('records a throwing runner as a failed run and keeps the bench going', async () => {
@@ -495,6 +653,62 @@ describe('writeBenchReportFile', () => {
     } finally {
       rmSync(benchDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('mergeBenchReports', () => {
+  it('replaces only the benched combos and keeps other nodes entries and runs', () => {
+    const existing = {
+      host: 'test-host',
+      generatedAt: '2026-01-01T00:00:00.000Z',
+      entries: [
+        { node: 'matte', engine: 'mattehq', device: 'cpu' as const, qualityPass: true },
+        { node: 'transcribe', engine: 'taraneh', device: 'cpu' as const, qualityPass: false },
+      ],
+      runs: [
+        {
+          node: 'matte',
+          engine: 'mattehq',
+          device: 'cpu' as const,
+          fixture: 'synthetic-talking-head',
+          status: 'ok' as const,
+        },
+        {
+          node: 'transcribe',
+          engine: 'taraneh',
+          device: 'cpu' as const,
+          fixture: 'talking-head-10s',
+          status: 'failed' as const,
+        },
+      ],
+    };
+    const next = {
+      host: 'test-host',
+      generatedAt: '2026-12-14T00:00:00.000Z',
+      entries: [
+        { node: 'transcribe', engine: 'taraneh', device: 'cpu' as const, qualityPass: true },
+      ],
+      runs: [
+        {
+          node: 'transcribe',
+          engine: 'taraneh',
+          device: 'cpu' as const,
+          fixture: 'talking-head-10s',
+          status: 'ok' as const,
+        },
+      ],
+    };
+    const merged = mergeBenchReports(existing, next);
+    expect(merged.generatedAt).toBe('2026-12-14T00:00:00.000Z');
+    expect(merged.entries.map((entry) => `${entry.node}/${entry.engine}`)).toEqual([
+      'matte/mattehq',
+      'transcribe/taraneh',
+    ]);
+    expect(merged.entries.find((entry) => entry.node === 'transcribe')?.qualityPass).toBe(true);
+    expect(merged.runs.map((run) => `${run.node}:${run.status}`)).toEqual([
+      'matte:ok',
+      'transcribe:ok',
+    ]);
   });
 });
 

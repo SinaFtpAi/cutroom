@@ -95,7 +95,14 @@ function sumMeasured(
  * entry: timings and output sum over measured runs, peak memory
  * takes the highest run, quality keeps the worst measured value
  * (the direction comes from the metric name), and the entry passes
- * only when every measured run passed and no run failed.
+ * only when every measured run passed and no run failed. The
+ * `qualityPass` field is omitted when no run measured quality
+ * (every run skipped, or ok but unscored): an unmeasured engine is
+ * not a failed engine, and P8.01 lint reads `qualityPass: false` as
+ * a failed quality check, so emitting false here would fail every
+ * preset selecting an engine the bench merely could not score. A
+ * failed run beside measured runs does count as a failure: the
+ * entry then reports false even when every measured run passed.
  *
  * @param runs - Runs of this one entry group.
  * @returns The aggregated entry.
@@ -117,6 +124,10 @@ function aggregateEntry(runs: readonly BenchRun[]): BenchReportEntry {
   const hasFailedRun = runs.some((run) => run.status === 'failed');
   const allMeasuredPassed =
     qualityRuns.length > 0 && qualityRuns.every((run) => run.qualityPass === true);
+  // No measured quality means no verdict: omit the field instead of
+  // reporting a failure nobody measured (see the docstring above).
+  const qualityPass =
+    qualityRuns.length === 0 ? undefined : allMeasuredPassed && !hasFailedRun;
   const peakRssValues = runs.flatMap((run) => (run.peakRssMb === undefined ? [] : [run.peakRssMb]));
   const fixtureIds = [...new Set(runs.map((run) => run.fixture))];
   const wallTimeSeconds = sumMeasured(measuredRuns, (run) => run.wallTimeSeconds);
@@ -126,7 +137,7 @@ function aggregateEntry(runs: readonly BenchRun[]): BenchReportEntry {
     node: firstRun?.node ?? '',
     engine: firstRun?.engine ?? '',
     ...(firstRun?.device === undefined ? {} : { device: firstRun.device }),
-    qualityPass: allMeasuredPassed && !hasFailedRun,
+    ...(qualityPass === undefined ? {} : { qualityPass }),
     ...(qualityMetric === undefined ? {} : { qualityMetric }),
     ...(worstQualityValue === undefined ? {} : { qualityValue: worstQualityValue }),
     ...(wallTimeSeconds === undefined ? {} : { wallTimeSeconds }),
@@ -153,19 +164,68 @@ export function aggregateBenchRuns(runs: readonly BenchRun[]): BenchReportEntry[
     group.push(run);
     groups.set(key, group);
   }
-  return [...groups.values()]
-    .map((groupRuns) => aggregateEntry(groupRuns))
-    .sort((left, right) => {
-      if (left.node !== right.node) {
-        return left.node < right.node ? -1 : 1;
-      }
-      if (left.engine !== right.engine) {
-        return left.engine < right.engine ? -1 : 1;
-      }
-      const leftDevice = left.device ?? '';
-      const rightDevice = right.device ?? '';
-      return leftDevice < rightDevice ? -1 : leftDevice > rightDevice ? 1 : 0;
-    });
+  return [...groups.values()].map((groupRuns) => aggregateEntry(groupRuns)).sort(compareEntries);
+}
+
+/**
+ * Orders two aggregated entries by node, then engine, then device,
+ * so merged and freshly aggregated reports read the same.
+ *
+ * @param left - First entry.
+ * @param right - Second entry.
+ * @returns Negative when left sorts first, positive when right does.
+ */
+function compareEntries(left: BenchReportEntry, right: BenchReportEntry): number {
+  if (left.node !== right.node) {
+    return left.node < right.node ? -1 : 1;
+  }
+  if (left.engine !== right.engine) {
+    return left.engine < right.engine ? -1 : 1;
+  }
+  const leftDevice = left.device ?? '';
+  const rightDevice = right.device ?? '';
+  return leftDevice < rightDevice ? -1 : leftDevice > rightDevice ? 1 : 0;
+}
+
+/**
+ * Keys one entry or run by node, engine and device: the combo a
+ * filtered bench replaces in an existing host report.
+ *
+ * @param subject - Entry or run to key.
+ * @returns The combo key.
+ */
+function comboKey(subject: { node: string; engine: string; device?: string | undefined }): string {
+  return `${subject.node}/${subject.engine}/${subject.device ?? ''}`;
+}
+
+/**
+ * Merges one bench invocation into the report already on disk: only
+ * the node, engine and device combos this invocation benched are
+ * replaced, so a filtered run (`--node transcribe`) never erases
+ * other nodes' measured entries. The merged report carries the new
+ * invocation's timestamp, entries sorted like a fresh aggregation,
+ * and the kept evidence runs ahead of the new ones.
+ *
+ * @param existing - Report read from the host file, when one stood.
+ * @param next - Report measured by this invocation.
+ * @returns The merged report to write.
+ */
+export function mergeBenchReports(existing: BenchRunReport, next: BenchRunReport): BenchRunReport {
+  const replacedKeys = new Set(next.entries.map((entry) => comboKey(entry)));
+  // A combo can carry runs but no entry only in hand-written files;
+  // replacing by run keys too keeps the evidence consistent.
+  for (const run of next.runs) {
+    replacedKeys.add(comboKey(run));
+  }
+  return {
+    host: next.host,
+    ...(next.generatedAt === undefined ? {} : { generatedAt: next.generatedAt }),
+    entries: [
+      ...existing.entries.filter((entry) => !replacedKeys.has(comboKey(entry))),
+      ...next.entries,
+    ].sort(compareEntries),
+    runs: [...existing.runs.filter((run) => !replacedKeys.has(comboKey(run))), ...next.runs],
+  };
 }
 
 /**

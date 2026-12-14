@@ -18,6 +18,7 @@ export {
   BENCH_IO_CODE,
   aggregateBenchRuns,
   benchReportFileName,
+  mergeBenchReports,
   renderBenchMarkdown,
   validateBenchReport,
   writeBenchMarkdownFile,

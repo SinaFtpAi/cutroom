@@ -1,4 +1,8 @@
 version: 1
+# applicable_nodes gates which node kinds run on a fixture: the manifest
+# slices are .mov with an audio stream but no extracted wav, so the
+# wav-in voice-enhance tool stays off them; the synthetic clip is
+# video-only (no audio stream), so the audio-decode nodes stay off it.
 fixtures:
   - id: talking-head-10s
     kind: manifest
@@ -8,6 +12,10 @@ fixtures:
     path: creators/sina/reels/15-twenty-times-faster/footage/R15.MOV
     start_s: 60
     reference_transcript: creators/sina/reels/15-twenty-times-faster/transcripts/R15-aligned.json
+    applicable_nodes:
+      - transcribe
+      - align
+      - voice-clean
   - id: reel-60s
     kind: manifest
     description: Sixty seconds of the reel 15 section starting at one minute.
@@ -16,8 +24,15 @@ fixtures:
     path: creators/sina/reels/15-twenty-times-faster/footage/R15.MOV
     start_s: 60
     reference_transcript: creators/sina/reels/15-twenty-times-faster/transcripts/R15-aligned.json
+    applicable_nodes:
+      - transcribe
+      - align
+      - voice-clean
   - id: synthetic-talking-head
     kind: synthetic
     description: Synthetic moving-ellipse talking head from tests/fixtures/media/make.sh with its matching matte.
     duration_s: 2
     reference_matte: talking-head-matte.mp4
+    applicable_nodes:
+      - matte
+      - head-track

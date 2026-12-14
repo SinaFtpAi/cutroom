@@ -124,6 +124,7 @@ export {
   aggregateBenchRuns,
   benchReportFileName,
   extractTranscriptWords,
+  mergeBenchReports,
   metricIsLowerBetter,
   qualityPasses,
   renderBenchMarkdown,

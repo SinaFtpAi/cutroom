@@ -55,6 +55,36 @@ describe('BenchFixtureSchema', () => {
     ).toBe(false);
   });
 
+  it('accepts applicable_nodes and refuses duplicates and empty lists', () => {
+    expect(
+      BenchFixtureSchema.safeParse({
+        id: 'talking-head-10s',
+        kind: 'synthetic',
+        description: 'Video only.',
+        duration_s: 2,
+        applicable_nodes: ['matte', 'head-track'],
+      }).success,
+    ).toBe(true);
+    expect(
+      BenchFixtureSchema.safeParse({
+        id: 'x',
+        kind: 'synthetic',
+        description: 'Duplicate node.',
+        duration_s: 2,
+        applicable_nodes: ['matte', 'matte'],
+      }).success,
+    ).toBe(false);
+    expect(
+      BenchFixtureSchema.safeParse({
+        id: 'x',
+        kind: 'synthetic',
+        description: 'Empty node list.',
+        duration_s: 2,
+        applicable_nodes: [],
+      }).success,
+    ).toBe(false);
+  });
+
   it('refuses unknown keys so a typo in fixtures.yaml fails loudly', () => {
     const parsed = BenchFixtureSchema.safeParse({
       id: 'x',

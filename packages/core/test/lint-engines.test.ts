@@ -120,6 +120,24 @@ describe('lintPresetEngines', () => {
     expect(findings[0]?.data?.host).toBe('test-host');
   });
 
+  it('does not error about a skipped-only bench entry with no quality verdict', () => {
+    const bench: BenchReport = {
+      host: 'test-host',
+      entries: [{ node: 'transcribe', engine: 'taraneh' }],
+    };
+    const findings = lintPresetEngines(
+      { transcribe: { engine: 'taraneh' } },
+      {
+        registry: FAKE_REGISTRY,
+        allowedLicences: ['MIT'],
+        bench,
+        host: 'test-host',
+        file: FIXTURE_FILE,
+      },
+    );
+    expect(findings).toEqual([]);
+  });
+
   it('does not error about a bench failure recorded for another host', () => {
     const bench: BenchReport = {
       host: 'other-host',
