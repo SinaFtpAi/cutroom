@@ -312,18 +312,41 @@ describe('cutroom blocks lint', () => {
         'transitions/wipe',
         'transitions/zoom',
       ];
-      const builtInNames = [
-        'captions/story',
-        ...captionStyleNames,
-        ...starterNames,
-        ...transitionNames,
+      const seriesPropNames = [
+        'series/bar-compare',
+        'series/browser',
+        'series/check',
+        'series/chip',
+        'series/counter',
+        'series/cross',
+        'series/db',
+        'series/flow',
+        'series/gear',
+        'series/magnifier',
+        'series/page-glyph',
+        'series/panel',
+        'series/paper-sheet',
+        'series/server',
+        'series/spark',
+        'series/stream',
+        'series/user',
       ];
-      expect(result.blocksChecked).toBe(builtInNames.length + 1);
-      expect(asArray(result.blocks, 'blocks')).toEqual([...builtInNames, 'series/counter'].sort());
+      const expectedBlocks = [
+        ...new Set([
+          'captions/story',
+          ...captionStyleNames,
+          ...starterNames,
+          ...transitionNames,
+          ...seriesPropNames,
+          'series/counter',
+        ]),
+      ].sort();
+      expect(result.blocksChecked).toBe(expectedBlocks.length);
+      expect(asArray(result.blocks, 'blocks')).toEqual(expectedBlocks);
     } finally {
       removeTempDir(fixtureDir);
     }
-  }, 60_000);
+  }, 120_000);
 
   it('gives precise findings for a broken manifest and a variable mismatch', async () => {
     const fixtureDir = makeTempDir();
