@@ -48,55 +48,56 @@ that engine. Quality is the registry metric against the registry reference.
 `taraneh-ct2-int8` (P8.04), `whisper`, `gemini` (no `OPENROUTER_API_KEY`), `ffmpeg-eq`,
 `mossformer2`, `mattehq`, `mediapipe-face`, `matte-head`, `sam2.1-large` and
 `video-depth-anything-small` recorded skipped runs: their bench runners or fixtures are not on
-this base branch yet. `ffmpeg` and internal kinds recorded skipped runs because no fixture in
-`bench/fixtures.yaml` names their node kind and their only quality check is `output_produced`.
+this base branch yet. `ffmpeg`, HyperFrames and internal kinds recorded skipped runs because no
+fixture in `bench/fixtures.yaml` names their node kind and their only quality check is
+`output_produced`.
 
 ## Defaults per node
 
 Every node below ends in a parked ruling because no engine of it has a passing bench entry on this
 host. The default is the registry default (first entry), which is what `doctor` prints today.
 
-| node           | engines                                    | chosen default             | device | evidence                | ruling |
-| -------------- | ------------------------------------------ | -------------------------- | ------ | ----------------------- | ------ |
-| ingest         | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture        | R-5    |
-| proxy          | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture        | R-5    |
-| transcribe     | taraneh, taraneh-ct2-int8, whisper, gemini | taraneh                    | cpu    | WER 0.304, 60 s killed  | R-1    |
-| align          | wav2vec2-persian-ctc                       | wav2vec2-persian-ctc       | cpu    | ratio 0.35 and 0.54     | R-2    |
-| match-takes    | takepick                                   | takepick                   | cpu    | none, no fixture        | R-5    |
-| picks          | picks                                      | picks                      | cpu    | none, no fixture        | R-5    |
-| cut-plan       | cut-plan                                   | cut-plan                   | cpu    | none, no fixture        | R-5    |
-| cut-reel       | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture        | R-5    |
-| punch          | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture        | R-5    |
-| voice-clean    | deepfilternet, ffmpeg-eq                   | deepfilternet              | cpu    | time only, no verdict   | R-3    |
-| voice-enhance  | mossformer2                                | mossformer2                | cpu    | skipped, no wav fixture | R-4    |
-| tighten        | tighten                                    | tighten                    | cpu    | none, no fixture        | R-5    |
-| grade          | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture        | R-5    |
-| base           | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture        | R-5    |
-| matte          | mattehq                                    | mattehq                    | cpu    | skipped, no runner      | R-4    |
-| head-track     | mediapipe-face, matte-head                 | mediapipe-face             | cpu    | skipped, no runner      | R-4    |
-| camera         | camera                                     | camera                     | cpu    | none, no fixture        | R-5    |
-| reframe        | reframe                                    | reframe                    | cpu    | none, no fixture        | R-5    |
-| captions       | hyperframes, libass                        | hyperframes                | cpu    | none, no fixture        | R-5    |
-| overlay        | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture        | R-5    |
-| cues           | cues                                       | cues                       | cpu    | none, no fixture        | R-5    |
-| compose-layers | hyperframes                                | hyperframes                | cpu    | none, no fixture        | R-5    |
-| render-layer   | hyperframes                                | hyperframes                | cpu    | none, no fixture        | R-5    |
-| composite      | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture        | R-5    |
-| music          | music                                      | music                      | cpu    | none, no fixture        | R-5    |
-| sfx            | sfx                                        | sfx                        | cpu    | none, no fixture        | R-5    |
-| mix            | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture        | R-5    |
-| loudness       | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture        | R-5    |
-| encode         | libx264                                    | libx264                    | cpu    | none, no fixture        | R-5    |
-| audio-chain    | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture        | R-5    |
-| encode-final   | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture        | R-5    |
-| export-qa      | export-qa                                  | export-qa                  | cpu    | none, no fixture        | R-5    |
-| cue-qa         | cue-qa                                     | cue-qa                     | cpu    | none, no fixture        | R-5    |
-| stills         | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture        | R-5    |
-| contact-sheet  | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture        | R-5    |
-| cover          | cover                                      | cover                      | cpu    | none, no fixture        | R-5    |
-| review-pack    | review-pack                                | review-pack                | cpu    | none, no fixture        | R-5    |
-| segment        | sam2.1-large                               | sam2.1-large               | cpu    | skipped, no runner      | R-4    |
-| depth          | video-depth-anything-small                 | video-depth-anything-small | cpu    | skipped, no runner      | R-4    |
+| node           | engines                                    | chosen default             | device | evidence                      | ruling |
+| -------------- | ------------------------------------------ | -------------------------- | ------ | ----------------------------- | ------ |
+| ingest         | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture              | R-5    |
+| proxy          | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture              | R-5    |
+| transcribe     | taraneh, taraneh-ct2-int8, whisper, gemini | taraneh                    | cpu    | WER 0.304, 60 s killed        | R-1    |
+| align          | wav2vec2-persian-ctc                       | wav2vec2-persian-ctc       | cpu    | ratio 0.35 and 0.54           | R-2    |
+| match-takes    | takepick                                   | takepick                   | cpu    | none, no fixture              | R-5    |
+| picks          | picks                                      | picks                      | cpu    | none, no fixture              | R-5    |
+| cut-plan       | cut-plan                                   | cut-plan                   | cpu    | none, no fixture              | R-5    |
+| cut-reel       | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture              | R-5    |
+| punch          | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture              | R-5    |
+| voice-clean    | deepfilternet, ffmpeg-eq                   | deepfilternet              | cpu    | time only, no verdict         | R-3    |
+| voice-enhance  | mossformer2                                | mossformer2                | cpu    | skipped, no wav fixture       | R-4    |
+| tighten        | tighten                                    | tighten                    | cpu    | none, no fixture              | R-5    |
+| grade          | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture              | R-5    |
+| base           | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture              | R-5    |
+| matte          | mattehq                                    | mattehq                    | cpu    | skipped, no runner            | R-4    |
+| head-track     | mediapipe-face, matte-head                 | mediapipe-face             | cpu    | skipped, no runner            | R-4    |
+| camera         | camera                                     | camera                     | cpu    | none, no fixture              | R-5    |
+| reframe        | reframe                                    | reframe                    | cpu    | none, no fixture              | R-5    |
+| captions       | hyperframes, libass                        | hyperframes                | cpu    | none, no fixture              | R-5    |
+| overlay        | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture              | R-5    |
+| cues           | cues                                       | cues                       | cpu    | none, no fixture              | R-5    |
+| compose-layers | hyperframes                                | hyperframes                | cpu    | none, no fixture              | R-5    |
+| render-layer   | hyperframes                                | hyperframes                | cpu    | none, no fixture              | R-5    |
+| composite      | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture              | R-5    |
+| music          | music                                      | music                      | cpu    | none, no fixture              | R-5    |
+| sfx            | sfx                                        | sfx                        | cpu    | none, no fixture              | R-5    |
+| mix            | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture              | R-5    |
+| loudness       | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture              | R-5    |
+| encode         | libx264                                    | libx264                    | cpu    | none, no fixture              | R-5    |
+| audio-chain    | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture              | R-5    |
+| encode-final   | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture              | R-5    |
+| export-qa      | export-qa                                  | export-qa                  | cpu    | none, no fixture              | R-5    |
+| cue-qa         | cue-qa                                     | cue-qa                     | cpu    | none, no fixture              | R-5    |
+| stills         | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture              | R-5    |
+| contact-sheet  | ffmpeg                                     | ffmpeg                     | cpu    | none, no fixture              | R-5    |
+| cover          | cover                                      | cover                      | cpu    | none, no fixture              | R-5    |
+| review-pack    | review-pack                                | review-pack                | cpu    | none, no fixture              | R-5    |
+| segment        | sam2.1-large                               | sam2.1-large               | cpu    | skipped, no fixture or runner | R-4    |
+| depth          | video-depth-anything-small                 | video-depth-anything-small | cpu    | skipped, no fixture or runner | R-4    |
 
 ## Parked rulings
 
@@ -121,9 +122,10 @@ owner (P8.04, P8.05, P8.07, P8.09, P8.10, P8.11) and the phase root; this task c
   or fail the engine; it stays the default meanwhile.
 - **R-4 Model engines without a bench runner or fixture.** `mattehq`, `mediapipe-face`,
   `matte-head`, `sam2.1-large`, `video-depth-anything-small` and `mossformer2` recorded skipped
-  runs only (`no bench runner registered`, or no wav fixture for voice-enhance). Their defaults are
-  registry defaults with no measured verdict. Gap: P8.07, P8.09, P8.10 and P8.11 land the runners
-  and fixtures; P8.12's merged rerun then replaces this ruling.
+  runs only (`no bench runner registered`, no applicable fixture, or no wav input for
+  voice-enhance). Their defaults are registry defaults with no measured verdict. Gap: P8.07,
+  P8.09, P8.10 and P8.11 land the runners and fixtures; P8.12's merged rerun then replaces this
+  ruling.
 - **R-5 Internal and ffmpeg kinds are not benched.** Their quality check is `output_produced`
   against a synthetic fixture, and `bench/fixtures.yaml` names no applicable node, so the bench
   cannot score them. Their correctness rests on the package test suites and golden renders, not on
