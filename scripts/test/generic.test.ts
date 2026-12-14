@@ -87,7 +87,12 @@ async function loadGenericCheckerModule(): Promise<GenericCheckerModule> {
       throw new Error(`check-generic.mjs must export a ${name} function`);
     }
   }
-  return record as GenericCheckerModule;
+  return {
+    parseBannedList: record.parseBannedList as GenericCheckerModule['parseBannedList'],
+    isExcludedPath: record.isExcludedPath as GenericCheckerModule['isExcludedPath'],
+    scanText: record.scanText as GenericCheckerModule['scanText'],
+    scanPath: record.scanPath as GenericCheckerModule['scanPath'],
+  };
 }
 
 /**
