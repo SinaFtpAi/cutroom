@@ -132,12 +132,31 @@ describe('changed ranges of a take change', () => {
   });
 
   it('is empty when the take keeps the same frames, and when a side is missing', () => {
-    const takeOne = { ...LINE_3A.takes[0] };
+    const takeOne = LINE_3A.takes[0];
     expect(takeOne).toBeDefined();
+    if (takeOne === undefined) {
+      throw new Error('fixture');
+    }
     expect(
       changedRangesForTakeChange(
-        { id: 'a', number: 1, startFrame: 120, endFrame: 180, agentPick: false, reason: '', transcript: '' },
-        { id: 'b', number: 2, startFrame: 120, endFrame: 180, agentPick: false, reason: '', transcript: '' },
+        {
+          id: 'a',
+          number: 1,
+          startFrame: 120,
+          endFrame: 180,
+          agentPick: false,
+          reason: '',
+          transcript: '',
+        },
+        {
+          id: 'b',
+          number: 2,
+          startFrame: 120,
+          endFrame: 180,
+          agentPick: false,
+          reason: '',
+          transcript: '',
+        },
       ),
     ).toEqual([]);
     expect(changedRangesForTakeChange(undefined, takeOne)).toEqual([]);
@@ -221,7 +240,10 @@ describe('takes station API client', () => {
         json: () =>
           Promise.resolve(
             JSON.parse(
-              envelopeJson({ changedRanges: [{ startFrame: 120, endFrame: 285 }], versionId: 'v2' }),
+              envelopeJson({
+                changedRanges: [{ startFrame: 120, endFrame: 285 }],
+                versionId: 'v2',
+              }),
             ) as unknown,
           ),
       });
