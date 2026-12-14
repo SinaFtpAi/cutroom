@@ -57,7 +57,7 @@ const CHUNKS: CaptionChunkView[] = [
     segmentId: 'L02',
     startFrame: 240,
     endFrame: 300,
-    text: "می\u200Cخواهم نسخه\u200Cی جدید را ببینم",
+    text: 'می\u200Cخواهم نسخه\u200Cی جدید را ببینم',
     highlights: [],
     style: 'band',
   },
@@ -83,13 +83,13 @@ describe('normalizeCaptionChunks', () => {
   });
 
   it('keeps ZWNJ spelling and tatweel exactly', () => {
-    expect(normalizeCaptionText("می\u200Cخواهم Docker\u0640ه")).toBe("می\u200Cخواهم Docker\u0640ه");
+    expect(normalizeCaptionText('می\u200Cخواهم Docker\u0640ه')).toBe('می\u200Cخواهم Docker\u0640ه');
   });
 });
 
 describe('lintCaptionText', () => {
   it('flags a thousands separator in a Persian number and em/en dashes with the registered codes', () => {
-    const thousands = lintCaptionText("قیمت ۱\u066C۴۰۰ تومان است", [], 'en');
+    const thousands = lintCaptionText('قیمت ۱\u066C۴۰۰ تومان است', [], 'en');
     expect(thousands.map((finding) => finding.code)).toEqual(['CR-E5201']);
     expect(thousands[0]?.severity).toBe('error');
 
@@ -104,16 +104,24 @@ describe('lintCaptionText', () => {
     const missing = lintCaptionText('سلام دنیا', [{ text: 'hard code' }], 'en');
     expect(missing.map((finding) => finding.code)).toEqual(['CR-E5301']);
 
-    const split = lintCaptionText('من skill Superpowers را دوست دارم', [{ text: 'Superpowers', tone: 'blue' }], 'en');
+    const split = lintCaptionText(
+      'من skill Superpowers را دوست دارم',
+      [{ text: 'Superpowers', tone: 'blue' }],
+      'en',
+    );
     expect(split.map((finding) => finding.code)).toEqual(['CR-W5203']);
     expect(split[0]?.severity).toBe('warning');
 
-    const wholeRun = lintCaptionText('من skill Superpowers را دوست دارم', [{ text: 'skill Superpowers', tone: 'blue' }], 'en');
+    const wholeRun = lintCaptionText(
+      'من skill Superpowers را دوست دارم',
+      [{ text: 'skill Superpowers', tone: 'blue' }],
+      'en',
+    );
     expect(wholeRun).toEqual([]);
   });
 
   it('passes clean Persian corpus lines and localises its messages', () => {
-    expect(lintCaptionText("می\u200Cخواهم نسخه\u200Cی جدید را ببینم", [], 'en')).toEqual([]);
+    expect(lintCaptionText('می\u200Cخواهم نسخه\u200Cی جدید را ببینم', [], 'en')).toEqual([]);
     expect(lintCaptionText('سال ۱۴۰۰ بود', [], 'fa')[0]).toBeUndefined();
     const finding = lintCaptionText('خط \u2014 ادامه', [], 'fa')[0];
     expect(finding?.message).not.toBe('');
@@ -154,7 +162,9 @@ describe('editCaptionText', () => {
   it('drops a highlight whose phrase no longer appears after the fix', () => {
     const outcome = editCaptionText(CHUNKS, 'cap-2', 'من این را دوست دارم');
     expect(outcome?.chunks.find((chunk) => chunk.id === 'cap-2')?.highlights).toEqual([]);
-    expect(outcome?.change.kind === 'caption-text' ? outcome.change.highlights : undefined).toEqual([]);
+    expect(outcome?.change.kind === 'caption-text' ? outcome.change.highlights : undefined).toEqual(
+      [],
+    );
   });
 
   it('refuses an unknown caption and blank text', () => {
@@ -190,12 +200,22 @@ describe('splitCaptionChunk', () => {
     expect(left?.startFrame).toBe(180);
     expect(right?.endFrame).toBe(240);
     expect(outcome?.changedRanges).toEqual([{ start: 180, end: 240 }]);
-    expect(outcome?.change).toMatchObject({ kind: 'caption-split', captionId: 'cap-2', atWordIndex: 2 });
+    expect(outcome?.change).toMatchObject({
+      kind: 'caption-split',
+      captionId: 'cap-2',
+      atWordIndex: 2,
+    });
+
+    // The last allowed split leaves the final word on the right.
+    const lastWordSplit = splitCaptionChunk(CHUNKS, 'cap-2', 5);
+    expect(lastWordSplit?.chunks.find((chunk) => chunk.id === 'cap-2')?.text).toBe(
+      'من skill Superpowers را دوست',
+    );
   });
 
   it('refuses a split outside the words, on one word, or without a second frame', () => {
     expect(splitCaptionChunk(CHUNKS, 'cap-2', 0)).toBeUndefined();
-    expect(splitCaptionChunk(CHUNKS, 'cap-2', 5)).toBeUndefined();
+    expect(splitCaptionChunk(CHUNKS, 'cap-2', 6)).toBeUndefined();
     expect(splitCaptionChunk(CHUNKS, 'cap-9', 1)).toBeUndefined();
     const oneWord: CaptionChunkView[] = [
       { id: 'cap-x', startFrame: 10, endFrame: 11, text: 'تنها', highlights: [] },
@@ -214,7 +234,10 @@ describe('mergeCaptionChunks', () => {
     expect(merged?.text).toBe('سلام دنیا hard code من skill Superpowers را دوست دارم');
     expect(merged?.highlights).toEqual(CHUNKS[0]?.highlights.concat(CHUNKS[1]?.highlights ?? []));
     expect(outcome?.changedRanges).toEqual([{ start: 120, end: 240 }]);
-    expect(outcome?.change).toMatchObject({ kind: 'caption-merge', captionIds: ['cap-1', 'cap-2'] });
+    expect(outcome?.change).toMatchObject({
+      kind: 'caption-merge',
+      captionIds: ['cap-1', 'cap-2'],
+    });
   });
 
   it('refuses a merge across segments, non-adjacent chunks and reversed order', () => {
@@ -229,7 +252,11 @@ describe('setCaptionStyle', () => {
     const outcome = setCaptionStyle(CHUNKS, 'cap-1', 'lower-third', STYLES);
     expect(outcome?.chunks.find((chunk) => chunk.id === 'cap-1')?.style).toBe('lower-third');
     expect(outcome?.changedRanges).toEqual([{ start: 120, end: 180 }]);
-    expect(outcome?.change).toMatchObject({ kind: 'caption-style', captionId: 'cap-1', style: 'lower-third' });
+    expect(outcome?.change).toMatchObject({
+      kind: 'caption-style',
+      captionId: 'cap-1',
+      style: 'lower-third',
+    });
     expect(setCaptionStyle(CHUNKS, 'cap-1', 'fancy', STYLES)).toBeUndefined();
     expect(setCaptionStyle(CHUNKS, 'cap-9', 'band', STYLES)).toBeUndefined();
   });
@@ -250,8 +277,8 @@ describe('captionBidiRuns', () => {
     expect(captionBidiRuns('سلام دنیا').map((run) => [run.dir, run.text])).toEqual([
       ['rtl', 'سلام دنیا'],
     ]);
-    expect(captionBidiRuns("می\u200Cخواهم نسخه\u200Cی جدید را ببینم")[0]?.text).toBe(
-      "می\u200Cخواهم نسخه\u200Cی جدید را ببینم",
+    expect(captionBidiRuns('می\u200Cخواهم نسخه\u200Cی جدید را ببینم')[0]?.text).toBe(
+      'می\u200Cخواهم نسخه\u200Cی جدید را ببینم',
     );
   });
 
@@ -266,7 +293,9 @@ describe('captionBidiRuns', () => {
       ['ltr', '1400'],
       ['rtl', ' بود'],
     ]);
-    expect(captionBidiRuns('من Docker, Kubernetes و SQLite را دارم').map((run) => [run.dir, run.text])).toEqual([
+    expect(
+      captionBidiRuns('من Docker, Kubernetes و SQLite را دارم').map((run) => [run.dir, run.text]),
+    ).toEqual([
       ['rtl', 'من '],
       ['ltr', 'Docker, Kubernetes'],
       ['rtl', ' و '],
@@ -281,18 +310,16 @@ describe('captionBidiRuns', () => {
     ]);
     const ltrRun = runs.find((run) => run.dir === 'ltr');
     expect(ltrRun?.text).toBe('skill Superpowers');
-    expect(ltrRun?.highlights).toEqual([
-      { start: 9, end: 20, text: 'Superpowers', tone: 'blue' },
-    ]);
+    expect(ltrRun?.highlights).toEqual([{ start: 9, end: 20, text: 'Superpowers', tone: 'blue' }]);
   });
 
   it('starts a new run before a Latin word carrying a Persian suffix', () => {
-    expect(captionBidiRuns("من Docker\u0640ه را دارم").map((run) => [run.dir, run.text])).toEqual([
+    expect(captionBidiRuns('من Docker\u0640ه را دارم').map((run) => [run.dir, run.text])).toEqual([
       ['rtl', 'من '],
       ['ltr', 'Docker'],
       ['rtl', '\u0640ه را دارم'],
     ]);
-    expect(captionBidiRuns("یه agent plan\u200Cت رو").map((run) => [run.dir, run.text])).toEqual([
+    expect(captionBidiRuns('یه agent plan\u200Cت رو').map((run) => [run.dir, run.text])).toEqual([
       ['rtl', 'یه '],
       ['ltr', 'agent'],
       ['rtl', ' '],
@@ -309,7 +336,11 @@ describe('captionBidiRuns', () => {
       'من گفتم hello.',
       'این جمله است.',
     ]) {
-      expect(captionBidiRuns(text).map((run) => run.text).join('')).toBe(text);
+      expect(
+        captionBidiRuns(text)
+          .map((run) => run.text)
+          .join(''),
+      ).toBe(text);
     }
   });
 });
@@ -339,7 +370,9 @@ describe('captions direct-change API', () => {
       text: 'متن تازه',
       highlights: [{ text: 'تازه' }],
     });
-    expect(toWireCaptionChange({ kind: 'caption-split', captionId: 'cap-2', atWordIndex: 2 })).toEqual({
+    expect(
+      toWireCaptionChange({ kind: 'caption-split', captionId: 'cap-2', atWordIndex: 2 }),
+    ).toEqual({
       kind: 'caption-split',
       captionId: 'cap-2',
       atWordIndex: 2,
@@ -349,7 +382,7 @@ describe('captions direct-change API', () => {
   it('posts to the station direct-change route and parses ranges, chunks and the job id', async () => {
     const calls: { url: string; body: unknown }[] = [];
     const fetchFn: FetchLike = (url, init) => {
-      calls.push({ url: String(url), body: JSON.parse(String(init?.body)) as unknown });
+      calls.push({ url, body: JSON.parse(String(init?.body)) as unknown });
       return Promise.resolve({
         ok: true,
         status: 200,
@@ -362,7 +395,14 @@ describe('captions direct-change API', () => {
             result: {
               changedRanges: [{ start: 180, end: 240 }],
               chunks: [
-                { id: 'cap-2', segmentId: 'L01', startFrame: 180, endFrame: 240, text: 'متن تازه', highlights: [] },
+                {
+                  id: 'cap-2',
+                  segmentId: 'L01',
+                  startFrame: 180,
+                  endFrame: 240,
+                  text: 'متن تازه',
+                  highlights: [],
+                },
               ],
               jobId: 'job-7',
             },
@@ -400,19 +440,32 @@ describe('captions direct-change API', () => {
             version: '0.1.0',
             durationMs: 1,
             findings: [
-              { code: 'CR-E9501', severity: 'error', message: 'Stale caption.', hint: 'Reload, then save again.' },
+              {
+                code: 'CR-E9501',
+                severity: 'error',
+                message: 'Stale caption.',
+                hint: 'Reload, then save again.',
+              },
             ],
           }),
       });
     const api = createCaptionsApiClient({ baseUrl: '', fetchFn });
     await expect(
-      api.applyDirectChange('station-captions', { kind: 'caption-style', captionId: 'cap-1', style: 'band' }),
+      api.applyDirectChange('station-captions', {
+        kind: 'caption-style',
+        captionId: 'cap-1',
+        style: 'band',
+      }),
     ).rejects.toMatchObject({ findings: [{ code: 'CR-E9501' }] });
     await expect(
-      createCaptionsApiClient({ baseUrl: '', fetchFn: () => Promise.reject(new Error('down')) }).applyDirectChange(
-        'station-captions',
-        { kind: 'caption-style', captionId: 'cap-1', style: 'band' },
-      ),
+      createCaptionsApiClient({
+        baseUrl: '',
+        fetchFn: () => Promise.reject(new Error('down')),
+      }).applyDirectChange('station-captions', {
+        kind: 'caption-style',
+        captionId: 'cap-1',
+        style: 'band',
+      }),
     ).rejects.toBeInstanceOf(ApiError);
   });
 });
