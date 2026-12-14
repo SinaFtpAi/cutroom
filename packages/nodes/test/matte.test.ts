@@ -101,8 +101,13 @@ describe('buildMatteFinishArgs', () => {
     expect(args[args.indexOf('-vf') + 1]).toBe('format=gray');
   });
 
-  it('shrinks a mask by the preset width on every side when ffmpeg runs the arguments', () => {
+  it('shrinks a mask by the preset width on every side when ffmpeg runs the arguments', ({
+    onTestFinished,
+  }) => {
     const directory = mkdtempSync(join(tmpdir(), 'cutroom-matte-erode-'));
+    onTestFinished(() => {
+      rmSync(directory, { recursive: true, force: true });
+    });
     const inputPath = join(directory, 'mask.png');
     const outputPath = join(directory, 'eroded.mp4');
     const rawPath = join(directory, 'eroded.gray');
@@ -149,7 +154,6 @@ describe('buildMatteFinishArgs', () => {
     const ys = white.map((index) => Math.floor(index / 64));
     expect({ minX: Math.min(...xs), maxX: Math.max(...xs) }).toEqual({ minX: 22, maxX: 37 });
     expect({ minY: Math.min(...ys), maxY: Math.max(...ys) }).toEqual({ minY: 22, maxY: 37 });
-    rmSync(directory, { recursive: true, force: true });
   });
 });
 
@@ -237,13 +241,19 @@ describe('matteNode.execute', () => {
   beforeAll(() => {
     makeClip(takePath, 5, 'white');
     makeClip(fiveFrameAlpha, 5, 'black');
-    makeClip(finishedAlpha, 5, 'white');
+    makeClip(finishedAlpha, 5, 'red');
     makeClip(shortAlpha, 4, 'black');
     writeFileSync(invalidAlpha, 'not a media file', 'utf8');
   });
 
   afterAll(() => {
     rmSync(root, { recursive: true, force: true });
+  });
+
+  it('leaves the GPU lock to mattehq and reserves one decoder under the heavy lock', () => {
+    const { resources } = createMatteNode();
+    expect(resources).toMatchObject({ heavy: true, decoders4k: 1 });
+    expect(resources).not.toHaveProperty('gpu');
   });
 
   /**
@@ -339,12 +349,17 @@ describe('matteNode.execute', () => {
   it('retimes, mattes, erodes and feathers before stamping the alpha', async () => {
     const directory = mkdtempSync(join(root, 'enabled-'));
     mkdirSync(join(directory, 'out'), { recursive: true });
+    const { calls, mediaRun } = fakeMedia(finishedAlpha, takePath);
     const seen: string[][] = [];
     const runner = (options: {
       outDir: string;
       inputs: Record<string, string>;
     }): Promise<BridgeResponse> => {
-      seen.push([options.inputs.video ?? '', options.outDir]);
+      const retimedPath = options.inputs.video ?? '';
+      seen.push([retimedPath, options.outDir]);
+      expect(calls).toHaveLength(1);
+      expect(retimedPath).toBe(join(directory, 'retimed.mp4'));
+      expect(readFileSync(retimedPath)).toEqual(readFileSync(takePath));
       mkdirSync(options.outDir, { recursive: true });
       copyFileSync(fiveFrameAlpha, join(options.outDir, 'alpha.mp4'));
       return Promise.resolve({
@@ -355,7 +370,6 @@ describe('matteNode.execute', () => {
         tool_version: '0.1.0',
       });
     };
-    const { calls, mediaRun } = fakeMedia(finishedAlpha, fiveFrameAlpha);
     const node = createMatteNode(runner, mediaRun);
     const contextValue = context(
       MatteParamsSchema.parse({ erodePx: 2, featherPx: 1.5 }),
@@ -374,6 +388,7 @@ describe('matteNode.execute', () => {
     expect(finish[finish.indexOf('-vf') + 1]).toBe(
       'format=gray,erosion=coordinates=255,erosion=coordinates=255,gblur=sigma=1.5',
     );
+    expect(finish[finish.indexOf('-i') + 1]).toBe(join(directory, 'bridge-out', 'alpha.mp4'));
     expect(finish.at(-1)).toBe(join(directory, 'alpha.mp4'));
     expect(result.alpha.path).toBe(join(directory, 'alpha.mp4'));
     // The finish pass wrote a different clip than the raw bridge alpha,

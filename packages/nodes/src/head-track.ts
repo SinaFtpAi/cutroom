@@ -30,10 +30,10 @@ import { PunchHeadTrackFrameSchema } from './punch.js';
 /**
  * Version of this node kind; bumped when its output can change.
  */
-const HEAD_TRACK_NODE_VERSION = '1' as const;
+const HEAD_TRACK_NODE_VERSION = '2' as const;
 
 /**
- * Bridge timeout for one head measurement, in seconds of a CPU tool
+ * Bridge timeout in milliseconds for a CPU tool
  * that decodes gray frames: generous, but bounded against a hang.
  */
 const HEAD_TRACK_TIMEOUT_MS = 60 * 60_000;
@@ -70,9 +70,9 @@ export type HeadTrackParams = z.infer<typeof HeadTrackParamsSchema>;
  * contract test.
  */
 export const MatteHeadRowSchema = z.tuple([
-  z.number().nullable(),
-  z.number().nullable(),
-  z.number().nullable(),
+  z.number().nullable().describe('Top of the head (y) in pixels'),
+  z.number().nullable().describe('Centre of the head (x) in pixels'),
+  z.number().nullable().describe('Shoulder width in pixels'),
 ]);
 
 /**
@@ -188,15 +188,15 @@ export function headTrackDocumentFromMatteHead(
   options: HeadTrackDocumentOptions,
 ): HeadTrackDocument {
   const rows = limitHeadJumps(options.document.frames, options);
-  const frames = rows.flatMap((row, index) => {
-    if (row[0] === null || row[1] === null) {
+  const frames = rows.flatMap(([topY, centerX], index) => {
+    if (topY === null || centerX === null) {
       return [];
     }
     return [
       {
         frame: index,
-        x_share: Math.min(1, Math.max(0, row[1] / options.document.width)),
-        y_share: Math.min(1, Math.max(0, row[0] / options.document.height)),
+        x_share: Math.min(1, Math.max(0, centerX / options.document.width)),
+        y_share: Math.min(1, Math.max(0, topY / options.document.height)),
       },
     ];
   });
@@ -247,11 +247,9 @@ export function createHeadTrackNode(
     // picture and its mask apart in the graph.
     inputs: { alpha: 'matte' },
     outputs: { headTrack: 'json' },
-    // The tool decodes every gray frame of the full take on the CPU
-    // and takes no GPU lock of its own, so this kind declares no GPU:
-    // an executor GPU lock here would serialize CPU head tracking with
-    // real GPU work and never be released by the tool.
-    resources: { heavy: true, memoryMb: 1024 },
+    // Full-take grayscale analysis decodes one stream on the CPU and
+    // shares the heavy lock and 4K decoder slot with other media work.
+    resources: { heavy: true, memoryMb: 1024, decoders4k: 1 },
     deterministic: true,
     async execute(ctx: NodeContext<HeadTrackParams>): Promise<{ headTrack: Asset }> {
       const alpha = ctx.inputs.alpha;

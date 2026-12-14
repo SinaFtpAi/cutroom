@@ -176,6 +176,12 @@ describe('headTrackNode.execute', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it('declares a heavy CPU decode without requesting a GPU lock', () => {
+    const { resources } = createHeadTrackNode();
+    expect(resources).toMatchObject({ heavy: true, decoders4k: 1 });
+    expect(resources).not.toHaveProperty('gpu');
+  });
+
   /**
    * Runs the node with a fake bridge that writes one measured head.json.
    *

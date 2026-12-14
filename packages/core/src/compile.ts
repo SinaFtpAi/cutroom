@@ -380,6 +380,7 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     outputs: { video: 'video' },
     memoryMb: 4096,
     heavy: true,
+    decodes4k: true,
     // The mattehq tool takes the shared GPU lock itself, so the
     // planned entry must not add an executor GPU lock too: the executor
     // lock is non-reentrant and would deadlock against the tool's.
@@ -389,6 +390,7 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     outputs: { video: 'video' },
     memoryMb: 1024,
     heavy: true,
+    decodes4k: true,
     // The matte tool's head operation is CPU-only and takes no GPU
     // lock; declaring GPU here would serialize it with real GPU work.
   },

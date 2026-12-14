@@ -41,7 +41,7 @@ export const MATTE_MEMORY_MB = 4096;
 /**
  * Version of this node kind; bumped when its output can change.
  */
-const MATTE_NODE_VERSION = '1' as const;
+const MATTE_NODE_VERSION = '2' as const;
 
 /**
  * Bridge timeout for one matte, in milliseconds: BiRefNet on the CPU
