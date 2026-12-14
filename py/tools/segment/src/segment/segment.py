@@ -33,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -341,7 +342,9 @@ def track_clip(
         if device == "cuda":
             context = torch.autocast("cuda", dtype=torch.bfloat16)
         else:
-            context = torch.autocast("cpu", dtype=torch.bfloat16)
+            # No autocast on the CPU: plain float32 keeps the precision the
+            # README promises (P8.03), instead of silent bfloat16 rounding.
+            context = nullcontext()
         with torch.inference_mode(), context:
             # offload_video_to_cpu keeps the 1024 px frame tensors in RAM, not VRAM.
             state = predictor.init_state(

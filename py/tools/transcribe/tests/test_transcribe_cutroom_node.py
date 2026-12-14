@@ -210,6 +210,70 @@ def test_local_cuda_without_gpu_is_an_error_when_cpu_fallback_is_off(
     assert [finding.severity.value for finding in result.findings] == ["error"]
 
 
+def test_local_auto_without_gpu_resolves_to_cpu(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Resolve ``device auto`` to the CPU when no GPU is visible (P8.03).
+
+    The default install has no CUDA wheels, so an unresolved ``auto``
+    would hand a device name the engine cannot honour; the handler must
+    resolve it to ``cpu`` itself, with no fallback warning because the
+    caller never asked for CUDA.
+
+    Args:
+        tmp_path: Pytest temp directory for the out and tmp folders.
+        monkeypatch: Pytest fixture for patching the GPU probe and the app.
+    """
+    seen_devices: list[str] = []
+
+    def fake_run(
+        app: App, source: Path, output: Path, engine: str, model: str | None = None
+    ) -> Transcript:
+        seen_devices.append(app._settings.device)
+        transcript = _recorded_transcript("taraneh", "model", source=source.name)
+        transcript.write_json(output)
+        return transcript
+
+    monkeypatch.setattr(cutroom_node, "_gpu_available", lambda: False)
+    monkeypatch.setattr(App, "run", fake_run)
+    request = _request(tmp_path, {"engine": "local", "device": "auto"})
+
+    result = transcribe_handler(TranscribeRequest(engine="local", device="auto"), request)
+
+    assert seen_devices == ["cpu"]
+    assert result.findings == []
+    assert result.outputs == {"transcript": str(tmp_path / "out" / "transcript.json")}
+
+
+def test_local_auto_with_gpu_resolves_to_cuda(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Resolve ``device auto`` to CUDA when a GPU is visible, like depth/segment.
+
+    Args:
+        tmp_path: Pytest temp directory for the out and tmp folders.
+        monkeypatch: Pytest fixture for patching the GPU probe and the app.
+    """
+    seen_devices: list[str] = []
+
+    def fake_run(
+        app: App, source: Path, output: Path, engine: str, model: str | None = None
+    ) -> Transcript:
+        seen_devices.append(app._settings.device)
+        transcript = _recorded_transcript("taraneh", "model", source=source.name)
+        transcript.write_json(output)
+        return transcript
+
+    monkeypatch.setattr(cutroom_node, "_gpu_available", lambda: True)
+    monkeypatch.setattr(App, "run", fake_run)
+    request = _request(tmp_path, {"engine": "local", "device": "auto"})
+
+    result = transcribe_handler(TranscribeRequest(engine="local", device="auto"), request)
+
+    assert seen_devices == ["cuda"]
+    assert result.findings == []
+
+
 def test_missing_audio_input_is_an_error_finding(tmp_path: Path) -> None:
     """Report the missing input port instead of raising.
 
