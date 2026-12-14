@@ -18,6 +18,7 @@ import { doctorCommand } from './commands/doctor.js';
 import { initCommand } from './commands/init.js';
 import { issuesListCommand, issuesShowCommand } from './commands/issues.js';
 import { lintCommand } from './commands/lint.js';
+import { mcpCommand } from './commands/mcp.js';
 import { newCommand } from './commands/new.js';
 import { picksCommand } from './commands/picks.js';
 import { planCommand } from './commands/plan.js';
@@ -879,6 +880,26 @@ function buildProgram(io: CliIO, state: RunState): Command {
   });
   issuesCmd.addCommand(issuesShowCmd);
   program.addCommand(issuesCmd);
+
+  const mcpCmd = new Command('mcp')
+    .description('Start the MCP server on stdio')
+    .option('--edit <path>', 'Edit folder every tool path must stay inside')
+    .option('--scope <station>', 'Station whose files a mutating tool may write');
+  addGlobalOptions(mcpCmd);
+  mcpCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await mcpCommand(
+        {
+          ...(typeof globals.values.edit === 'string' ? { edit: globals.values.edit } : {}),
+          ...(typeof globals.values.scope === 'string' ? { scope: globals.values.scope } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(mcpCmd);
 
   const soundCmd = new Command('sound').description('Search and download openly licensed sound');
   const soundSearchCmd = new Command('search')

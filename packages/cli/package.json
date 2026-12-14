@@ -18,6 +18,7 @@
   "dependencies": {
     "@cutroom/core": "workspace:*",
     "@cutroom/graphics": "workspace:*",
+    "@cutroom/mcp": "workspace:*",
     "@cutroom/media": "workspace:*",
     "@cutroom/nodes": "workspace:*",
     "@cutroom/schema": "workspace:*",

@@ -125,10 +125,26 @@ export async function startStdioServer(options: McpServerOptions): Promise<void>
   const transport = new StdioServerTransport();
   // Resolve when the client closes the pipe, so `cutroom mcp` lives for
   // exactly one session and then exits cleanly instead of stranding the
-  // process after a client disconnect.
+  // process after a client disconnect. A client that just closes stdin
+  // (some spawn wrappers do) never fires the transport callback, so the
+  // stream end is a close signal too.
+  let markClosed = (): void => {
+    /* replaced synchronously inside the promise below */
+  };
   const closed = new Promise<void>((resolveClose) => {
-    transport.onclose = resolveClose;
+    let settled = false;
+    markClosed = (): void => {
+      if (!settled) {
+        settled = true;
+        resolveClose();
+      }
+    };
+    transport.onclose = markClosed;
+    process.stdin.once('end', markClosed);
+    process.stdin.once('close', markClosed);
   });
   await server.connect(transport);
   await closed;
+  process.stdin.off('end', markClosed);
+  process.stdin.off('close', markClosed);
 }

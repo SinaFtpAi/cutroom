@@ -1,13 +1,13 @@
+import { spawn } from 'node:child_process';
 import { join, resolve } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { McpServerOptions } from '@cutroom/mcp';
 import { describe, expect, it } from 'vitest';
 
 import { mcpCommand } from '../src/commands/mcp.js';
+import type { McpSessionRequest } from '../src/commands/mcp.js';
 import type { CommandContext } from '../src/index.js';
 import { runCli } from '../src/index.js';
-import { captureCli, makeTempDir, removeTempDir, writeTextFile } from './support.js';
+import { captureCli, repoRoot } from './support.js';
 
 /**
  * Builds the run context a command handler receives, with the caller's
@@ -17,96 +17,59 @@ import { captureCli, makeTempDir, removeTempDir, writeTextFile } from './support
  * @returns The context.
  */
 function contextFor(cwd: string): CommandContext {
-  return { cwd, env: {}, repoRoot: cwd };
+  return { cwd, env: { CUTROOM_WORKSPACE: 'ws' }, repoRoot: cwd };
 }
 
 describe('cutroom mcp command', () => {
-  it('starts the stdio server scoped to the edit and station', async () => {
-    const scratchDir = makeTempDir('cutroom-mcp-cli-');
-    try {
-      const editDir = join(scratchDir, 'edit');
-      writeTextFile(join(editDir, 'edit.yaml'), 'version: 1\n');
-      const started: McpServerOptions[] = [];
-      const outcome = await mcpCommand(
-        { edit: 'edit', scope: 'captions' },
-        contextFor(scratchDir),
-        {
-          startServer: (options): Promise<void> => {
-            started.push(options);
-            return Promise.resolve();
-          },
-        },
-      );
-
-      expect(outcome.findings).toEqual([]);
-      expect(outcome.result).toEqual({ closed: true });
-      expect(started).toHaveLength(1);
-      expect(started[0]?.scope).toEqual({ editDir: resolve(editDir), station: 'captions' });
-      expect(started[0]?.cwd).toBe(scratchDir);
-    } finally {
-      removeTempDir(scratchDir);
-    }
-  });
-
-  it('refuses an edit folder without edit.yaml with CR-E8002 before starting', async () => {
-    const scratchDir = makeTempDir('cutroom-mcp-cli-');
-    try {
-      let started = false;
-      const outcome = await mcpCommand({ edit: scratchDir }, contextFor(scratchDir), {
-        startServer: (): Promise<void> => {
-          started = true;
-          return Promise.resolve();
-        },
-      });
-
-      expect(outcome.findings.map((item) => item.code)).toEqual(['CR-E8002']);
-      expect(started).toBe(false);
-    } finally {
-      removeTempDir(scratchDir);
-    }
-  });
-
-  it('refuses an unknown station with CR-E8001 before starting', async () => {
-    const scratchDir = makeTempDir('cutroom-mcp-cli-');
-    try {
-      let started = false;
-      const outcome = await mcpCommand({ scope: 'editor' }, contextFor(scratchDir), {
-        startServer: (): Promise<void> => {
-          started = true;
-          return Promise.resolve();
-        },
-      });
-
-      expect(outcome.findings.map((item) => item.code)).toEqual(['CR-E8001']);
-      expect(started).toBe(false);
-    } finally {
-      removeTempDir(scratchDir);
-    }
-  });
-
-  it('reports a server start failure as the finding it carries', async () => {
-    const outcome = await mcpCommand({}, contextFor('/tmp'), {
-      startServer: (): Promise<void> =>
-        Promise.reject(
-          new CutroomError(finding('CR-E8104', { message: 'stdio closed early.' })),
-        ),
-    });
-
-    expect(outcome.findings.map((item) => item.code)).toEqual(['CR-E8104']);
-  });
-
-  it('accepts no flags and starts an unscoped server in the current folder', async () => {
-    const started: McpServerOptions[] = [];
-    const outcome = await mcpCommand({}, contextFor('/work'), {
-      startServer: (options): Promise<void> => {
-        started.push(options);
-        return Promise.resolve();
+  it('starts the server entry with the edit and station flags', async () => {
+    const requests: McpSessionRequest[] = [];
+    const outcome = await mcpCommand(
+      { edit: 'edit', scope: 'captions' },
+      contextFor('/work'),
+      (request) => {
+        requests.push(request);
+        return Promise.resolve(0);
       },
-    });
+    );
 
     expect(outcome.findings).toEqual([]);
-    expect(started[0]?.scope).toEqual({});
-    expect(started[0]?.cwd).toBe('/work');
+    expect(outcome.result).toEqual({ closed: true });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.entry).toBe(join('/work', 'packages', 'mcp', 'src', 'stdio.ts'));
+    expect(requests[0]?.args).toEqual(['--edit', resolve('/work/edit'), '--scope', 'captions']);
+    expect(requests[0]?.cwd).toBe('/work');
+    expect(requests[0]?.env).toEqual({ CUTROOM_WORKSPACE: 'ws' });
+  });
+
+  it('passes no flags when no scope was given', async () => {
+    const requests: McpSessionRequest[] = [];
+    await mcpCommand({}, contextFor('/work'), (request) => {
+      requests.push(request);
+      return Promise.resolve(0);
+    });
+
+    expect(requests[0]?.args).toEqual([]);
+  });
+
+  it('points the server at the workspace folder when --workspace was given', async () => {
+    const requests: McpSessionRequest[] = [];
+    await mcpCommand({}, { ...contextFor('/work'), workspaceDir: 'studio' }, (request) => {
+      requests.push(request);
+      return Promise.resolve(0);
+    });
+
+    expect(requests[0]?.cwd).toBe('/work/studio');
+  });
+
+  it('carries the child exit code without repeating the finding it printed', async () => {
+    const outcome = await mcpCommand(
+      { edit: 'missing' },
+      contextFor('/work'),
+      (): Promise<number> => Promise.resolve(1),
+    );
+
+    expect(outcome.findings).toEqual([]);
+    expect(outcome.exitCode).toBe(1);
   });
 
   it('registers --edit and --scope on the command line', async () => {
@@ -117,4 +80,26 @@ describe('cutroom mcp command', () => {
     expect(captured.stdoutText()).toContain('--edit <path>');
     expect(captured.stdoutText()).toContain('--scope <station>');
   });
+
+  it('starts the real server child and exits cleanly when stdin closes', async () => {
+    const child = spawn(
+      process.execPath,
+      [
+        '--experimental-transform-types',
+        '--no-warnings',
+        join(repoRoot, 'packages', 'cli', 'bin', 'cutroom'),
+        'mcp',
+        '--edit',
+        join(repoRoot, 'examples', 'story-min'),
+      ],
+      { cwd: repoRoot, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    const exitCode = await new Promise<number>((resolvePromise) => {
+      child.on('close', (code: number | null) => {
+        resolvePromise(code ?? -1);
+      });
+    });
+
+    expect(exitCode).toBe(0);
+  }, 60_000);
 });
