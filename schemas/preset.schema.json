@@ -697,6 +697,63 @@
         "description": "Engine choice for one node kind: an engine name, a device, and that engine own parameters."
       },
       "description": "Per-node engine choices keyed by node kind, each with an engine, a device, and engine parameters."
+    },
+    "render": {
+      "type": "object",
+      "properties": {
+        "draft": {
+          "type": "object",
+          "properties": {
+            "height": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "description": "Draft render height in pixels; the draft picture never grows past the preset format height."
+            },
+            "encode": {
+              "type": "string",
+              "enum": [
+                "ultrafast",
+                "superfast",
+                "veryfast",
+                "faster",
+                "fast",
+                "medium",
+                "slow",
+                "slower",
+                "veryslow"
+              ],
+              "description": "x264 encode preset for draft renders, such as veryfast."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Draft render profile settings: height in pixels and the x264 encode preset."
+        },
+        "final": {
+          "type": "object",
+          "properties": {
+            "encode": {
+              "type": "string",
+              "enum": [
+                "ultrafast",
+                "superfast",
+                "veryfast",
+                "faster",
+                "fast",
+                "medium",
+                "slow",
+                "slower",
+                "veryslow"
+              ],
+              "description": "x264 encode preset for final renders, such as slow."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Final render profile settings: the x264 encode preset."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Draft and final render profile settings of a preset."
     }
   },
   "required": ["version"],

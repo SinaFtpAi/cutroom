@@ -779,6 +779,16 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   // >>> P8 begin: engines, bench, CPU runtimes, render profiles, chunked render.
   //   Reserved: CR-E92xx engine registry, bench and CPU runtimes, CR-E66xx render profiles and
   //   chunked render.
+  'CR-E6601': {
+    severity: 'error',
+    title: 'Invalid render profile settings',
+    hint: 'Pass the profile target width and height together, or pass neither and let the profile derive the size.',
+  },
+  'CR-E6602': {
+    severity: 'error',
+    title: 'Render profile output does not match the plan',
+    hint: 'Re-run the render so it is encoded again at the profile size with the exact planned frame count.',
+  },
   // <<< P8 end.
 
   // >>> P9 begin: database, server API, accounts, scheduler, workers, media store, stations.

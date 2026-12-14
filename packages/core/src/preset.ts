@@ -14,6 +14,7 @@ import {
   PresetFormatSchema,
   PresetLanguageSchema,
   PresetSchema,
+  RenderPresetSchema,
   ReviewPresetSchema,
   SoundPresetSchema,
   TranscribePresetSchema,
@@ -84,6 +85,9 @@ export const CompletePresetSchema = z
     // resolve with the registry defaults, so it stays optional here
     // beside `creator` instead of failing every pre-P8 preset whole.
     nodes: NodesPresetSchema.optional(),
+    // Additive P8.08 key, same rule: older presets carry no `render`
+    // choices and the draft/final profile defaults apply.
+    render: RenderPresetSchema.optional(),
   })
   .describe('A complete resolved preset: every section present and complete.');
 

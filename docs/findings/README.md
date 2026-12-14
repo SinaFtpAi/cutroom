@@ -110,6 +110,8 @@ prefixes:
 - [`CR-E6109`](CR-E6109.md): Cue misses its word (error)
 - [`CR-E6110`](CR-E6110.md): Cue names an unknown block (error)
 - [`CR-E6111`](CR-E6111.md): Cue layer not allowed by its block (error)
+- [`CR-E6601`](CR-E6601.md): Invalid render profile settings (error)
+- [`CR-E6602`](CR-E6602.md): Render profile output does not match the plan (error)
 - [`CR-E7000`](CR-E7000.md): Export QA request is missing its video input (error)
 - [`CR-E7001`](CR-E7001.md): Export QA container or stream check failed (error)
 - [`CR-E7002`](CR-E7002.md): Export QA video check failed (error)

@@ -585,15 +585,11 @@ describe('render preset key (task P8.08)', () => {
     expect(parsed.render?.draft?.height).toBe(720);
     expect(parsed.render?.final?.encode).toBe('slow');
     // A non-positive draft height and an unknown x264 preset are refused.
-    expect(() =>
-      PresetSchema.parse({ version: 1, render: { draft: { height: 0 } } }),
-    ).toThrow();
+    expect(() => PresetSchema.parse({ version: 1, render: { draft: { height: 0 } } })).toThrow();
     expect(() =>
       PresetSchema.parse({ version: 1, render: { final: { encode: 'ludicrous-speed' } } }),
     ).toThrow();
     // Unknown keys inside a profile stay refused: the section is strict.
-    expect(() =>
-      PresetSchema.parse({ version: 1, render: { draft: { width: 720 } } }),
-    ).toThrow();
+    expect(() => PresetSchema.parse({ version: 1, render: { draft: { width: 720 } } })).toThrow();
   });
 });

@@ -19,7 +19,11 @@ import {
   resolveProfileTargetSize,
 } from '../src/encode.js';
 import type { EncodeParams } from '../src/encode.js';
-import { renderLayerNode, RenderLayerParamsSchema, buildRenderLayerArgs } from '../src/render-layer.js';
+import {
+  renderLayerNode,
+  RenderLayerParamsSchema,
+  buildRenderLayerArgs,
+} from '../src/render-layer.js';
 import type { RenderLayerParams } from '../src/render-layer.js';
 
 /**
@@ -34,13 +38,13 @@ import type { RenderLayerParams } from '../src/render-layer.js';
  * frames, H.264 or VP9 alpha as the kind promises).
  */
 
-let tempDirectory = '';
 let contextCounter = 0;
+/** Scratch roots created by {@link makeContext}, removed after each test. */
+const createdRoots: string[] = [];
 
 afterEach(() => {
-  if (tempDirectory !== '') {
-    rmSync(tempDirectory, { recursive: true, force: true });
-    tempDirectory = '';
+  for (const root of createdRoots.splice(0)) {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 
@@ -61,6 +65,7 @@ const fakeLocks: Locks = {
 function makeContext<P>(params: P, inputs: Record<string, Asset>): NodeContext<P> {
   contextCounter += 1;
   const root = mkdtempSync(join(tmpdir(), `cutroom-profile-${String(contextCounter)}-`));
+  createdRoots.push(root);
   const tmpDir = join(root, 'tmp');
   const outDir = join(root, 'out');
   mkdirSync(tmpDir, { recursive: true });
@@ -237,9 +242,9 @@ describe('resolveProfileTargetSize', () => {
     expect(
       resolveProfileTargetSize({ inputWidth: 720, inputHeight: 1280, profile: 'draft' }),
     ).toEqual({ width: 406, height: 720 });
-    expect(resolveProfileTargetSize({ inputWidth: 640, inputHeight: 360, profile: 'draft' })).toEqual(
-      { width: 640, height: 360 },
-    );
+    expect(
+      resolveProfileTargetSize({ inputWidth: 640, inputHeight: 360, profile: 'draft' }),
+    ).toEqual({ width: 640, height: 360 });
   });
 
   it('keeps the final size at the explicit pair, or the input size without one', () => {
@@ -259,7 +264,12 @@ describe('resolveProfileTargetSize', () => {
 
   it('refuses a lone width or height with CR-E6601', () => {
     expect(() =>
-      resolveProfileTargetSize({ inputWidth: 720, inputHeight: 1280, profile: 'final', width: 720 }),
+      resolveProfileTargetSize({
+        inputWidth: 720,
+        inputHeight: 1280,
+        profile: 'final',
+        width: 720,
+      }),
     ).toThrow();
     expect(
       thrownFindingCode(() =>
@@ -353,7 +363,7 @@ describe('buildRenderLayerArgs', () => {
 
 describe('assertProfileEncodeOutput', () => {
   it('refuses a frame count or size mismatch with CR-E6602', () => {
-    expect(() =>
+    expect(() => {
       assertProfileEncodeOutput({
         outputPath: '/media/out.mp4',
         sourcePath: '/media/in.mp4',
@@ -362,10 +372,10 @@ describe('assertProfileEncodeOutput', () => {
         expectedHeight: 720,
         hasAudio: false,
         outputProbe: probeOf({ frames: 29, width: 406, height: 720, codecName: 'h264' }),
-      }),
-    ).toThrow();
+      });
+    }).toThrow();
     expect(
-      thrownFindingCode(() =>
+      thrownFindingCode(() => {
         assertProfileEncodeOutput({
           outputPath: '/media/out.mp4',
           sourcePath: '/media/in.mp4',
@@ -374,8 +384,8 @@ describe('assertProfileEncodeOutput', () => {
           expectedHeight: 720,
           hasAudio: false,
           outputProbe: probeOf({ frames: 30, width: 720, height: 720, codecName: 'h264' }),
-        }),
-      ),
+        });
+      }),
     ).toBe('CR-E6602');
   });
 });
