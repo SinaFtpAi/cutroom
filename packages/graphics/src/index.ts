@@ -34,6 +34,24 @@ export {
 } from './generator.js';
 export type { BlockMountOptions } from './generator.js';
 export {
+  buildLayerData,
+  buildLayerPage,
+  discoverLayerFonts,
+  generateLayerPage,
+  layerDataText,
+  runtimeBundlePath,
+} from './generate.js';
+export type {
+  BuildLayerPageOptions,
+  GenerateLayerOptions,
+  GeneratedLayer,
+  GeneratedLayerCue,
+  LayerBlockSource,
+  LayerCueInput,
+  LayerDataDocument,
+  LayerFont,
+} from './generate.js';
+export {
   CUE_ANCHOR_CODE,
   CUE_DURATION_CODE,
   CUE_LAYER_CODE,

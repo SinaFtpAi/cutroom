@@ -107,6 +107,13 @@ export type {
 } from './cut-plan.js';
 export { CUES_MEMORY_MB, CuesParamsSchema, createCuesNode, cuesNode } from './cues.js';
 export type { CuesParams } from './cues.js';
+export {
+  COMPOSE_LAYERS_MEMORY_MB,
+  ComposeLayersParamsSchema,
+  createComposeLayersNode,
+  composeLayersNode,
+} from './compose-layers.js';
+export type { ComposeLayersParams } from './compose-layers.js';
 export type { AlignBridgeRunner, AlignParams } from './align.js';
 export {
   INGEST_MEMORY_MB,
