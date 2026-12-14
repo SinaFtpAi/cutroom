@@ -54,6 +54,26 @@ describe('cutroom mcp command', () => {
     expect(requests[0]?.args).toEqual([]);
   });
 
+  it('starts the server-mode entry with --server when a server URL was given', async () => {
+    const requests: McpSessionRequest[] = [];
+    const outcome = await mcpCommand(
+      { server: 'http://127.0.0.1:4310' },
+      contextFor('/work'),
+      (request) => {
+        requests.push(request);
+        return Promise.resolve(0);
+      },
+    );
+
+    expect(outcome.findings).toEqual([]);
+    expect(outcome.suppressStdout).toBe(true);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.entry).toBe(
+      join('/work', 'packages', 'mcp', 'src', 'server-mode', 'stdio.ts'),
+    );
+    expect(requests[0]?.args).toEqual(['--server', 'http://127.0.0.1:4310']);
+  });
+
   it('points the server at the workspace folder when --workspace was given', async () => {
     const requests: McpSessionRequest[] = [];
     await mcpCommand({}, { ...contextFor('/work'), workspaceDir: 'studio' }, (request) => {
@@ -83,6 +103,7 @@ describe('cutroom mcp command', () => {
     expect(exitCode).toBe(0);
     expect(captured.stdoutText()).toContain('--edit <path>');
     expect(captured.stdoutText()).toContain('--scope <station>');
+    expect(captured.stdoutText()).toContain('--server <url>');
   });
 
   it('starts the real server child and exits cleanly when stdin closes', async () => {
@@ -117,6 +138,40 @@ describe('cutroom mcp command', () => {
     expect(exitCode).toBe(0);
     // Stdout is the MCP client's protocol pipe: the parent CLI must
     // render its session outcome to stderr only, never to stdout.
+    expect(stdoutText).toBe('');
+    expect(stderrText).toContain('mcp: ok');
+  }, 60_000);
+
+  it('starts the real server-mode child and exits cleanly when stdin closes', async () => {
+    const child = spawn(
+      process.execPath,
+      [
+        '--experimental-transform-types',
+        '--no-warnings',
+        join(repoRoot, 'packages', 'cli', 'bin', 'cutroom'),
+        'mcp',
+        '--server',
+        'http://127.0.0.1:4310',
+      ],
+      { cwd: repoRoot, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    let stdoutText = '';
+    let stderrText = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      stdoutText += chunk;
+    });
+    child.stderr.on('data', (chunk: string) => {
+      stderrText += chunk;
+    });
+    const exitCode = await new Promise<number>((resolvePromise) => {
+      child.on('close', (code: number | null) => {
+        resolvePromise(code ?? -1);
+      });
+    });
+
+    expect(exitCode).toBe(0);
     expect(stdoutText).toBe('');
     expect(stderrText).toContain('mcp: ok');
   }, 60_000);

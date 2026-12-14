@@ -11,7 +11,7 @@ import type { CommandContext, CommandOutcome } from '../render.js';
 export interface McpSessionRequest {
   /** Absolute path of the server entry script. */
   entry: string;
-  /** Arguments after the entry: `--edit <path>` and `--scope <station>`. */
+  /** Arguments after the entry: `--server <url>`, `--edit <path>` and `--scope <station>`. */
   args: readonly string[];
   /** Folder relative paths inside the server resolve against. */
   cwd: string;
@@ -57,24 +57,32 @@ function spawnSession(request: McpSessionRequest): Promise<number> {
 }
 
 /**
- * Runs `cutroom mcp [--edit <path>] [--scope <station>]`: starts the stdio
- * MCP server of the `@cutroom/mcp` package (architecture section 14) and
- * stays alive for one session. The command spawns the package's own entry
- * instead of importing it, because section 2 keeps `cli` and `mcp` as
- * sibling leaves with no edge between them.
+ * Runs `cutroom mcp [--edit <path>] [--scope <station>]` or
+ * `cutroom mcp --server <url>`: starts the stdio MCP server of the
+ * `@cutroom/mcp` package (architecture section 14) and stays alive for
+ * one session. Without `--server` the local server mirrors the CLI
+ * commands, scoped by `--edit`/`--scope`; with `--server` the
+ * server-mode entry serves the read and note tools against a factory
+ * server, and every other flag goes to that entry so it refuses them
+ * instead of silently dropping them. The command spawns the package's
+ * own entry instead of importing it, because section 2 keeps `cli` and
+ * `mcp` as sibling leaves with no edge between them.
  *
- * @param args - `--edit` folder and `--scope` station as given.
+ * @param args - `--edit` folder, `--scope` station and `--server` URL as given.
  * @param context - Run context (cwd, environment, checkout root).
  * @param startSession - Session starter override for tests.
  * @returns The outcome after the session ends, or the child's failure code.
  */
 export async function mcpCommand(
-  args: { edit?: string; scope?: string },
+  args: { edit?: string; scope?: string; server?: string },
   context: CommandContext,
   startSession: McpSessionStarter = spawnSession,
 ): Promise<CommandOutcome> {
   const command = 'mcp';
   const argv: string[] = [];
+  if (args.server !== undefined) {
+    argv.push('--server', args.server);
+  }
   if (args.edit !== undefined) {
     argv.push('--edit', resolve(context.cwd, args.edit));
   }
@@ -87,7 +95,12 @@ export async function mcpCommand(
     context.workspaceDir === undefined ? context.cwd : resolve(context.cwd, context.workspaceDir);
   // The server entry lives in the sibling package; the path is built from
   // the checkout root rather than imported, per the package direction rule.
-  const entry = join(context.repoRoot, 'packages', 'mcp', 'src', 'stdio.ts');
+  // Server mode has its own entry beside the local one, so the local
+  // entry's scope parsing stays untouched.
+  const entry =
+    args.server === undefined
+      ? join(context.repoRoot, 'packages', 'mcp', 'src', 'stdio.ts')
+      : join(context.repoRoot, 'packages', 'mcp', 'src', 'server-mode', 'stdio.ts');
   const exitCode = await startSession({ entry, args: argv, cwd: serverCwd, env: context.env });
   if (exitCode !== 0) {
     // The child already wrote its finding (for example CR-E8002) to stderr,
