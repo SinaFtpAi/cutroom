@@ -12,6 +12,8 @@ import type {
   WorkerProgressEvent,
   WorkerStreamEvent,
 } from '../src/index.js';
+import { InMemoryIntakeStore, IntakeService } from '../src/intake/index.js';
+import type { IntakeJob } from '../src/intake/index.js';
 import { FakeScheduler, makeEditDir, makeFakeClock, makePlanExecutor } from './worker-fixtures.js';
 
 /**
@@ -659,6 +661,165 @@ describe('Worker failures', () => {
     expect(summary.outcomes[0]?.outcome).toBe('done');
     expect(summary.outcomes[0]?.findings.map((finding) => finding.code)).toContain('CR-E9604');
     expect(scheduler.storedJob('job-1')?.state).toBe('done');
+  });
+
+  it('reports a terminally failed intake job to IntakeService.jobFailed (M1)', async () => {
+    const clock = makeFakeClock();
+    const editDir = await scratchEditDir();
+    const scheduler = new FakeScheduler(clock);
+    const uploaderId = '00000000-0000-4000-8000-0000000000c9';
+    const uploadId = 'upload-intake-1';
+    const mediaSha256 = 'a'.repeat(64);
+    // The intake store holds this upload's three jobs, queued by
+    // intake; the worker job row below is the proxy one of them.
+    const intakeStore = new InMemoryIntakeStore();
+    const seededJobs: IntakeJob[] = (
+      [
+        ['job-ingest-1', 'ingest', 'light'],
+        ['job-proxy-1', 'proxy', 'render'],
+        ['job-transcribe-1', 'transcribe', 'heavy'],
+      ] as const
+    ).map(([id, kind, pool]) => ({
+      id,
+      editId: 'edit-1',
+      projectId: 'project-a',
+      pool,
+      kind,
+      priorityRank: 1,
+      deadline: null,
+      state: 'queued' as const,
+      payload: {
+        uploadId,
+        uploaderId,
+        mediaSha256,
+        ...(kind === 'transcribe' ? { align: 'after-picks' as const } : {}),
+      },
+    }));
+    await intakeStore.queueIntake(seededJobs, 'edit-1', ['rough-cut']);
+    const intake = new IntakeService(intakeStore);
+    // Third failure (attempts 2): the scheduler fails this job for good.
+    scheduler.enqueue(
+      makeRunJob({
+        id: 'job-proxy-1',
+        pool: 'render',
+        kind: 'proxy',
+        project_id: 'project-a',
+        attempts: 2,
+        payload: { editDir, uploadId, uploaderId, mediaSha256 },
+      }),
+    );
+    const failureFinding = finding('CR-E4305', {
+      message: 'The proxy node exceeded its memory cap.',
+    });
+    const stop = new AbortController();
+    const worker = new Worker({
+      pool: 'render',
+      owner: 'worker-intake',
+      scheduler,
+      executor: (job) =>
+        Promise.resolve({
+          nodes: [{ nodeId: 'proxy', kind: job.kind, status: 'failed' as const }],
+          findings: [failureFinding],
+        }),
+      mirror: new RecordingMirror(),
+      releaseJob: (jobId, owner) => scheduler.releaseJob(jobId, owner),
+      signal: stop.signal,
+      now: clock.now,
+      pollIntervalMs: 2,
+      intake,
+      onJobEvent: (event) => {
+        if (event.state === 'failed') {
+          stop.abort();
+        }
+      },
+    });
+
+    const summary = await worker.run();
+
+    expect(summary.outcomes[0]?.outcome).toBe('failed');
+    expect(scheduler.storedJob('job-proxy-1')?.state).toBe('failed');
+    // The terminal settle reached intake: the proxy job failed, its
+    // same-upload siblings were cancelled, and the uploader was told.
+    const storedJobs = intakeStore.jobs();
+    expect(storedJobs.find((job) => job.id === 'job-proxy-1')?.state).toBe('failed');
+    expect(
+      storedJobs
+        .filter((job) => job.id !== 'job-proxy-1')
+        .every((job) => job.state === 'cancelled'),
+    ).toBe(true);
+    const notifications = intakeStore.notifications();
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toMatchObject({ userId: uploaderId, editId: 'edit-1' });
+    expect(notifications[0]?.text).toContain('CR-E4305');
+    expect(notifications[0]?.text).toContain('The proxy node exceeded its memory cap.');
+  });
+
+  it('does not report a retried intake failure to intake (M1)', async () => {
+    const clock = makeFakeClock();
+    const editDir = await scratchEditDir();
+    const scheduler = new FakeScheduler(clock);
+    const intakeStore = new InMemoryIntakeStore();
+    const seededJob: IntakeJob = {
+      id: 'job-proxy-2',
+      editId: 'edit-1',
+      projectId: 'project-a',
+      pool: 'render',
+      kind: 'proxy',
+      priorityRank: 1,
+      deadline: null,
+      state: 'queued',
+      payload: {
+        uploadId: 'upload-intake-2',
+        uploaderId: '00000000-0000-4000-8000-0000000000c9',
+        mediaSha256: 'b'.repeat(64),
+      },
+    };
+    await intakeStore.queueIntake([seededJob], 'edit-1', ['rough-cut']);
+    // First failure (attempts 0): the scheduler retries the job, so
+    // intake must change nothing yet.
+    scheduler.enqueue(
+      makeRunJob({
+        id: 'job-proxy-2',
+        pool: 'render',
+        kind: 'proxy',
+        project_id: 'project-a',
+        attempts: 0,
+        payload: {
+          editDir,
+          uploadId: 'upload-intake-2',
+          uploaderId: '00000000-0000-4000-8000-0000000000c9',
+          mediaSha256: 'b'.repeat(64),
+        },
+      }),
+    );
+    const stop = new AbortController();
+    const worker = new Worker({
+      pool: 'render',
+      owner: 'worker-intake-retry',
+      scheduler,
+      executor: (job) =>
+        Promise.resolve({
+          nodes: [{ nodeId: 'proxy', kind: job.kind, status: 'failed' as const }],
+          findings: [finding('CR-E4305', { message: 'The proxy node exceeded its memory cap.' })],
+        }),
+      mirror: new RecordingMirror(),
+      releaseJob: (jobId, owner) => scheduler.releaseJob(jobId, owner),
+      signal: stop.signal,
+      now: clock.now,
+      pollIntervalMs: 2,
+      intake: new IntakeService(intakeStore),
+      onJobEvent: (event) => {
+        if (event.state === 'queued') {
+          stop.abort();
+        }
+      },
+    });
+
+    const summary = await worker.run();
+
+    expect(summary.outcomes[0]?.outcome).toBe('retry');
+    expect(intakeStore.jobs()[0]?.state).toBe('queued');
+    expect(intakeStore.notifications()).toHaveLength(0);
   });
 
   it('refuses a non-positive slot count with CR-E9603', () => {

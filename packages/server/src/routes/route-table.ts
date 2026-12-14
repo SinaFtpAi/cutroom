@@ -3,7 +3,6 @@ import { z } from 'zod';
 import {
   NoteInputSchema,
   NoteSchema,
-  NoteTopicSchema,
   PresetSchema,
   PROJECT_PRIORITIES,
   ProjectRoleSchema,
@@ -166,8 +165,11 @@ const IssueEventCreateBodySchema = z.strictObject({
   fingerprint: z.string().max(200).optional(),
   code: z.string().min(1).max(200).optional(),
   nodeKind: z.string().min(1).max(200).optional(),
-  edit: z.uuid().optional(),
-  run: z.uuid().optional(),
+  // A standalone writer records an edit folder path or run reference
+  // here, not always a UUID (audit B2): the handler keeps UUIDs in
+  // `editId`/`runId` and preserves the rest in `data` instead.
+  edit: z.string().min(1).max(1000).optional(),
+  run: z.string().min(1).max(1000).optional(),
   frame: z.number().int().nonnegative().optional(),
   data: z.record(z.string(), z.unknown()).optional(),
   at: z.iso.datetime({ offset: true }).optional(),
@@ -185,17 +187,21 @@ const FeedbackEventCreateBodySchema = z.strictObject({
   id: z.uuid().optional(),
   kind: z.enum(['note', 'direct-change', 'redo', 'approve']),
   text: z.string().max(5000).optional().default(''),
-  editId: z.uuid().optional(),
-  formatId: z.uuid().optional(),
-  station: StationNameSchema.optional(),
-  authorId: z.uuid().optional(),
+  // Standalone feedback lines name the edit by folder and the author
+  // by a free id (audit B1), so these are strings, not UUIDs.
+  editId: z.string().min(1).max(1000).optional(),
+  formatId: z.string().min(1).max(200).optional(),
+  station: z.string().min(1).max(200).optional(),
+  authorId: z.string().min(1).max(200).optional(),
   range: z
     .strictObject({ start: z.number().int().nonnegative(), end: z.number().int().nonnegative() })
     .refine((range) => range.end > range.start, {
       error: 'range end must be after range start',
     })
     .optional(),
-  topic: NoteTopicSchema.optional(),
+  // A free topic string: standalone writers are not limited to the
+  // note-topic enum (audit B1).
+  topic: z.string().min(1).max(200).optional(),
   responseDiff: z.record(z.string(), z.unknown()).optional(),
   outcome: z.enum(['approved-next', 'changed-again', 'pending']).optional(),
   createdAt: z.iso.datetime({ offset: true }).optional(),

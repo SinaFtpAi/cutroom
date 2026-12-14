@@ -3,6 +3,8 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { FeedbackStore, makeFeedbackEvent } from '@cutroom/core';
+
 import { runCli } from '../src/index.js';
 import { CUTROOM_TOKEN_ENV } from '../src/commands/sync.js';
 import type { CliIO } from '../src/index.js';
@@ -15,6 +17,7 @@ import {
   removeTempDir,
   resultRecord,
   writeTextFile,
+  writeWorkspaceFixture,
 } from './support.js';
 
 /** Temp workspaces created by these tests, removed after each one. */
@@ -291,6 +294,126 @@ describe('cutroom sync push (P9.12)', () => {
     expect(envelope.findings[0]?.code).toBe('CR-E9505');
     expect(envelope.findings[0]?.hint).toContain('CUTROOM_TOKEN');
     expect(requests).toHaveLength(0);
+  });
+
+  it('pushes real FeedbackStore lines including text-less redo and approve (B1)', async () => {
+    const workspaceDir = tempWorkspace();
+    const editPath = join(workspaceDir, 'edits', 'one');
+    const store = new FeedbackStore(workspaceDir);
+    // Written through the real store append path, as the standalone
+    // captures do: `edit`/`at` names, a free topic and no text on redo
+    // and approve (audit B1).
+    const note = makeFeedbackEvent(
+      {
+        kind: 'note',
+        text: 'The caption reads backwards here.',
+        edit: editPath,
+        topic: 'colour-grade-again',
+        range: { startFrame: 10, endFrame: 20 },
+      },
+      { id: '10000000-0000-4000-8000-000000000021', at: '2026-12-14T00:00:00.000Z' },
+    );
+    const redo = makeFeedbackEvent(
+      { kind: 'redo', edit: editPath },
+      { id: '10000000-0000-4000-8000-000000000022', at: '2026-12-14T01:00:00.000Z' },
+    );
+    const approve = makeFeedbackEvent(
+      { kind: 'approve' },
+      { id: '10000000-0000-4000-8000-000000000023', at: '2026-12-14T02:00:00.000Z' },
+    );
+    await store.append(note);
+    await store.append(redo);
+    await store.append(approve);
+
+    const { fetchFn, requests } = fakeServerFetch();
+    const capture = captureCli({
+      cwd: workspaceDir,
+      env: { [CUTROOM_TOKEN_ENV]: FAKE_TOKEN },
+      syncFetch: fetchFn,
+    });
+    const exit = await runCli(
+      ['sync', 'push', '--server', 'http://127.0.0.1:9', '--json'],
+      capture.io,
+    );
+
+    expect(exit, capture.stdoutText()).toBe(0);
+    const posts = requests.filter((request) => request.method === 'POST');
+    expect(posts.map((post) => post.url)).toEqual([
+      'http://127.0.0.1:9/api/feedback-events',
+      'http://127.0.0.1:9/api/feedback-events',
+      'http://127.0.0.1:9/api/feedback-events',
+    ]);
+    expect(posts[0]?.body).toMatchObject({
+      id: note.id,
+      editId: editPath,
+      createdAt: '2026-12-14T00:00:00.000Z',
+      topic: 'colour-grade-again',
+      range: { start: 10, end: 20 },
+      text: 'The caption reads backwards here.',
+    });
+    expect(posts[1]?.body).toMatchObject({ id: redo.id, editId: editPath });
+    expect(posts[1]?.body?.text).toBeUndefined();
+    expect(posts[2]?.body).toMatchObject({ id: approve.id });
+    expect(posts[2]?.body?.text).toBeUndefined();
+
+    // The file keeps its standalone shape and gains only pushedAt.
+    const feedback = readLines(join(workspaceDir, '.cutroom', 'feedback.jsonl'));
+    expect(feedback).toHaveLength(3);
+    expect(feedback[0]).toMatchObject({
+      edit: editPath,
+      at: '2026-12-14T00:00:00.000Z',
+      range: { startFrame: 10, endFrame: 20 },
+    });
+    expect(typeof feedback[0]?.pushedAt).toBe('string');
+    expect(feedback[0]?.editId).toBeUndefined();
+    expect(feedback[0]?.createdAt).toBeUndefined();
+  });
+
+  it('pushes a line written by report --edit <dir> cleanly, preserving the folder path (B2)', async () => {
+    const workspaceDir = tempWorkspace();
+    writeWorkspaceFixture(workspaceDir);
+    // The real writer: `cutroom report --edit <dir>` records the edit
+    // folder path (not a UUID) in the issue line (audit B2).
+    const reportCapture = captureCli({ cwd: workspaceDir });
+    const reportExit = await runCli(
+      ['report', 'wrong', 'Caption clipped.', '--edit', 'edits/one', '--json'],
+      reportCapture.io,
+    );
+    expect(reportExit, reportCapture.stdoutText()).toBe(0);
+    const editPath = join(workspaceDir, 'edits', 'one');
+    const storedLine = readLines(join(workspaceDir, '.cutroom', 'issues.jsonl'))[0];
+    expect(storedLine?.edit).toBe(editPath);
+
+    const { fetchFn, requests } = fakeServerFetch();
+    const capture = captureCli({
+      cwd: workspaceDir,
+      env: { [CUTROOM_TOKEN_ENV]: FAKE_TOKEN },
+      syncFetch: fetchFn,
+    });
+    const exit = await runCli(
+      ['sync', 'push', '--server', 'http://127.0.0.1:9', '--json'],
+      capture.io,
+    );
+
+    // The folder-path line pushes instead of failing the file CR-E9514:
+    // the non-UUID edit rides the wire in data.editPath, with no edit
+    // UUID field.
+    expect(exit, capture.stdoutText()).toBe(0);
+    const posts = requests.filter((request) => request.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.url).toBe('http://127.0.0.1:9/api/issue-events');
+    expect(posts[0]?.body).toMatchObject({
+      source: 'agent',
+      kind: 'wrong',
+      text: 'Caption clipped.',
+      data: { editPath },
+    });
+    expect(posts[0]?.body?.edit).toBeUndefined();
+
+    // On disk the line keeps its standalone edit path and gains pushedAt.
+    const issues = readLines(join(workspaceDir, '.cutroom', 'issues.jsonl'));
+    expect(issues[0]).toMatchObject({ edit: editPath });
+    expect(typeof issues[0]?.pushedAt).toBe('string');
   });
 
   it('refuses to push without --server', async () => {
