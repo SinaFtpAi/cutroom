@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { CutroomError } from '@cutroom/core';
@@ -17,11 +17,7 @@ import {
   resolveMediaVariables,
   validateBlockSounds,
 } from '../src/media.js';
-import type {
-  FontLocalizeOutcome,
-  FontLocalizeRunner,
-  MediaStoreIndex,
-} from '../src/media.js';
+import type { FontLocalizeOutcome, FontLocalizeRunner, MediaStoreIndex } from '../src/media.js';
 
 import { withTempDir } from './support.js';
 
@@ -160,10 +156,14 @@ describe('media variables (P5.13)', () => {
   });
 
   it('copies store objects into the stage folder under their asset path', async () => {
-    await withTempDir(async (directory) => {
+    await withTempDir((directory) => {
       const mediaRoot = join(directory, 'store');
       writeMediaStore(mediaRoot);
-      const resolved = resolveMediaVariables(BROLL_MANIFEST, { brollClip: BROLL_HASH }, STORE_INDEX);
+      const resolved = resolveMediaVariables(
+        BROLL_MANIFEST,
+        { brollClip: BROLL_HASH },
+        STORE_INDEX,
+      );
       const stageDir = join(directory, 'stage');
       copyMediaAssets({ stageDir, mediaRoot, assets: resolved.assets });
       const stagedFile = join(stageDir, 'media', BROLL_HASH, 'clip.mp4');
@@ -172,39 +172,89 @@ describe('media variables (P5.13)', () => {
   });
 
   it('refuses a store object whose bytes no longer match its hash', async () => {
-    await withTempDir(async (directory) => {
+    await withTempDir((directory) => {
       const mediaRoot = join(directory, 'store');
       mkdirSync(join(mediaRoot, 'broll'), { recursive: true });
       writeFileSync(join(mediaRoot, 'broll/clip.mp4'), 'tampered bytes', 'utf8');
-      const resolved = resolveMediaVariables(BROLL_MANIFEST, { brollClip: BROLL_HASH }, STORE_INDEX);
-      expect(() =>
-        copyMediaAssets({ stageDir: join(directory, 'stage'), mediaRoot, assets: resolved.assets }),
-      ).toThrow();
+      const resolved = resolveMediaVariables(
+        BROLL_MANIFEST,
+        { brollClip: BROLL_HASH },
+        STORE_INDEX,
+      );
+      expect(() => {
+        copyMediaAssets({ stageDir: join(directory, 'stage'), mediaRoot, assets: resolved.assets });
+      }).toThrow();
       expect(
-        thrownFindingCode(() =>
+        thrownFindingCode(() => {
           copyMediaAssets({
             stageDir: join(directory, 'stage'),
             mediaRoot,
             assets: resolved.assets,
-          }),
-        ),
+          });
+        }),
       ).toBe('CR-E1104');
       expect(existsSync(join(directory, 'stage', 'media', BROLL_HASH, 'clip.mp4'))).toBe(false);
     });
   });
 
   it('refuses a missing store file with a path finding', async () => {
-    await withTempDir(async (directory) => {
-      const resolved = resolveMediaVariables(BROLL_MANIFEST, { brollClip: BROLL_HASH }, STORE_INDEX);
+    await withTempDir((directory) => {
+      const resolved = resolveMediaVariables(
+        BROLL_MANIFEST,
+        { brollClip: BROLL_HASH },
+        STORE_INDEX,
+      );
       expect(
-        thrownFindingCode(() =>
+        thrownFindingCode(() => {
           copyMediaAssets({
             stageDir: join(directory, 'stage'),
             mediaRoot: join(directory, 'no-store'),
             assets: resolved.assets,
-          }),
-        ),
+          });
+        }),
       ).toBe('CR-E8002');
+    });
+  });
+
+  it('refuses store paths that name no usable file', () => {
+    const unusablePaths = [
+      '/absolute/clip.mp4',
+      '../clip.mp4',
+      'broll/my clip.mp4',
+      'C:/clip.mp4',
+      'broll/',
+    ];
+    for (const storePath of unusablePaths) {
+      const badIndex: MediaStoreIndex = { [BROLL_HASH]: { path: storePath } };
+      const resolved = resolveMediaVariables(BROLL_MANIFEST, { brollClip: BROLL_HASH }, badIndex);
+      expect(
+        resolved.findings.map((finding) => finding.code),
+        storePath,
+      ).toEqual(['CR-E1104']);
+      expect(resolved.assets, storePath).toEqual([]);
+    }
+  });
+
+  it('reports a store object that cannot be read as an IO finding', async () => {
+    await withTempDir((directory) => {
+      const mediaRoot = join(directory, 'store');
+      // A directory where the clip file should be: it exists, but its
+      // bytes cannot be read to prove the store hash.
+      mkdirSync(join(mediaRoot, 'broll/clip.mp4'), { recursive: true });
+      const resolved = resolveMediaVariables(
+        BROLL_MANIFEST,
+        { brollClip: BROLL_HASH },
+        STORE_INDEX,
+      );
+      expect(
+        thrownFindingCode(() => {
+          copyMediaAssets({
+            stageDir: join(directory, 'stage'),
+            mediaRoot,
+            assets: resolved.assets,
+          });
+        }),
+      ).toBe('CR-E8004');
     });
   });
 });
@@ -215,16 +265,35 @@ describe('block sounds (P5.13)', () => {
     expect(audio).toEqual([{ id: 'whoosh', src: 'whoosh.wav', line: 4 }]);
   });
 
+  it('extracts audio elements written with single quotes, bare values, and capitals', () => {
+    const composition = [
+      "<audio id='click' src=click.wav></audio>",
+      '<AUDIO ID="Shout" SRC="s.wav"></AUDIO>',
+    ].join('\n');
+    expect(extractCompositionAudio(composition)).toEqual([
+      { line: 1, id: 'click', src: 'click.wav' },
+      { line: 2, id: 'Shout', src: 's.wav' },
+    ]);
+  });
+
+  it('reports a duplicate audio element id in one composition', () => {
+    const findings = validateBlockSounds(
+      BROLL_MANIFEST,
+      '<audio id="whoosh" src="a.wav"></audio><audio id="whoosh" src="b.wav"></audio>',
+    );
+    expect(findings.map((finding) => finding.message)).toEqual([
+      expect.stringContaining("Duplicate audio id 'whoosh'"),
+    ]);
+  });
+
   it('accepts a composition whose audio matches the manifest sounds', () => {
     expect(validateBlockSounds(BROLL_MANIFEST, WHOOSH_COMPOSITION)).toEqual([]);
   });
 
   it('reports an audio element the manifest does not list', () => {
-    const findings = validateBlockSounds(
-      { ...BROLL_MANIFEST, sounds: [] },
-      WHOOSH_COMPOSITION,
-      { compositionFile: 'index.html' },
-    );
+    const findings = validateBlockSounds({ ...BROLL_MANIFEST, sounds: [] }, WHOOSH_COMPOSITION, {
+      compositionFile: 'index.html',
+    });
     expect(findings.map((finding) => finding.code)).toEqual(['CR-E1104']);
     expect(findings[0]?.message).toContain('whoosh');
     expect(findings[0]?.location?.line).toBe(4);
@@ -233,10 +302,7 @@ describe('block sounds (P5.13)', () => {
   it('reports a manifest sound with no audio element', () => {
     const findings = validateBlockSounds(BROLL_MANIFEST, '<audio id="click" src="c.wav"></audio>');
     expect(findings.map((finding) => finding.message)).toEqual(
-      expect.arrayContaining([
-        expect.stringContaining('whoosh'),
-        expect.stringContaining('click'),
-      ]),
+      expect.arrayContaining([expect.stringContaining('whoosh'), expect.stringContaining('click')]),
     );
   });
 
@@ -319,6 +385,62 @@ describe('block sounds (P5.13)', () => {
     );
     expect(result.placements[0]?.gainDb).toBe(0);
   });
+
+  it('reports a cue naming an unknown block instead of placing its sounds', () => {
+    const result = placeBlockSounds(
+      [{ block: 'series/no-such-block', startFrame: 30, cueIndex: 4 }],
+      new Map([[BROLL_MANIFEST.name, BROLL_MANIFEST]]),
+      new Map(),
+      { num: 30, den: 1 },
+    );
+    expect(result.placements).toEqual([]);
+    expect(result.findings.map((finding) => finding.code)).toEqual(['CR-E6110']);
+    expect(result.findings[0]?.location?.keyPath).toBe('cues[4].block');
+  });
+
+  it('reports an audio element with no src instead of dropping the sound', () => {
+    const result = placeBlockSounds(
+      [{ block: 'series/broll-card', startFrame: 30, cueIndex: 0 }],
+      new Map([[BROLL_MANIFEST.name, BROLL_MANIFEST]]),
+      new Map([['series/broll-card', [{ line: 1, id: 'whoosh' }]]]),
+      { num: 30, den: 1 },
+    );
+    expect(result.placements).toEqual([]);
+    expect(result.findings.map((finding) => finding.message)).toEqual([
+      expect.stringContaining('has no src'),
+    ]);
+  });
+
+  it('reports remote and escaping audio sources instead of placing them', () => {
+    for (const src of ['https://example.test/whoosh.wav', '../../escape.wav']) {
+      const result = placeBlockSounds(
+        [{ block: 'series/broll-card', startFrame: 30, cueIndex: 0 }],
+        new Map([[BROLL_MANIFEST.name, BROLL_MANIFEST]]),
+        new Map([['series/broll-card', [{ line: 1, id: 'whoosh', src }]]]),
+        { num: 30, den: 1 },
+      );
+      expect(result.placements, src).toEqual([]);
+      expect(
+        result.findings.map((finding) => finding.message),
+        src,
+      ).toEqual([expect.stringContaining('remote or escapes')]);
+    }
+  });
+
+  it('resolves a sound one folder up from a nested composition inside the block', () => {
+    const nestedManifest: BlockManifest = {
+      ...BROLL_MANIFEST,
+      composition: 'compositions/scene/index.html',
+    };
+    const result = placeBlockSounds(
+      [{ block: 'series/broll-card', startFrame: 30, cueIndex: 0 }],
+      new Map([[nestedManifest.name, nestedManifest]]),
+      new Map([['series/broll-card', [{ line: 1, id: 'whoosh', src: '../whoosh.wav' }]]]),
+      { num: 30, den: 1 },
+    );
+    expect(result.findings).toEqual([]);
+    expect(result.placements[0]?.src).toBe('blocks/series/broll-card/compositions/whoosh.wav');
+  });
 });
 
 describe('font localization (P5.13)', () => {
@@ -346,10 +468,30 @@ describe('font localization (P5.13)', () => {
     expect(findRemoteFontReferences(LOCAL_PAGE)).toEqual([]);
   });
 
+  it('finds remote fonts in imports, url values, and protocol-relative links, but not plain pages', () => {
+    const page = [
+      '<style>@import "https://fonts.example.test/a.css";</style>',
+      '<link href="//cdn.example.test/font.woff2" rel="stylesheet">',
+      '<style>.face { background: url(https://cdn.example.test/font.woff2); }</style>',
+      '<a href="https://example.test/page">plain page</a>',
+    ].join('\n');
+    expect(findRemoteFontReferences(page)).toEqual([
+      { url: 'https://fonts.example.test/a.css', line: 1 },
+      { url: '//cdn.example.test/font.woff2', line: 2 },
+      { url: 'https://cdn.example.test/font.woff2', line: 3 },
+    ]);
+  });
+
   it('localises fonts through the runner and verifies no remote reference remains', async () => {
     /** Runner stubbing `hyperframes-localize-fonts` output. */
     const runner: FontLocalizeRunner = (html: string): Promise<FontLocalizeOutcome> =>
-      Promise.resolve({ status: 'ran', html: LOCAL_PAGE.replace('fonts/Inter-Regular.ttf', html.includes('Inter') ? 'fonts/Inter-Regular.ttf' : '') });
+      Promise.resolve({
+        status: 'ran',
+        html: LOCAL_PAGE.replace(
+          'fonts/Inter-Regular.ttf',
+          html.includes('Inter') ? 'fonts/Inter-Regular.ttf' : '',
+        ),
+      });
     const localized = await localizeHtmlFonts(REMOTE_PAGE, runner);
     expect(findRemoteFontReferences(localized)).toEqual([]);
   });
@@ -390,7 +532,7 @@ describe('font localization (P5.13)', () => {
       writeFileSync(join(stageDir, 'index.html'), LOCAL_PAGE, 'utf8');
       writeFileSync(join(stageDir, 'blocks/series/broll-card/index.html'), REMOTE_PAGE, 'utf8');
       /** Runner stubbing `hyperframes-localize-fonts` output. */
-      const runner: FontLocalizeRunner = (html: string): Promise<FontLocalizeOutcome> =>
+      const runner: FontLocalizeRunner = (): Promise<FontLocalizeOutcome> =>
         Promise.resolve({ status: 'ran', html: LOCAL_PAGE });
       const result = await localizeStageFonts(stageDir, runner);
       expect(result.filesLocalized).toEqual(['blocks/series/broll-card/index.html']);
@@ -398,6 +540,71 @@ describe('font localization (P5.13)', () => {
         LOCAL_PAGE,
       );
       expect(readFileSync(join(stageDir, 'index.html'), 'utf8')).toBe(LOCAL_PAGE);
+    });
+  });
+
+  it('maps a runner that throws to a process finding', async () => {
+    /** Runner stubbing a missing localizer executable. */
+    const runner: FontLocalizeRunner = (): Promise<FontLocalizeOutcome> =>
+      Promise.reject(new Error('spawn hyperframes-localize-fonts ENOENT'));
+    await expect(localizeHtmlFonts(REMOTE_PAGE, runner)).rejects.toMatchObject({
+      finding: { code: 'CR-E2001' },
+    });
+  });
+
+  it('refuses a staged folder that does not exist or is a file', async () => {
+    await withTempDir(async (directory) => {
+      /** Runner that must never run when the stage folder is unusable. */
+      const runner: FontLocalizeRunner = (): Promise<FontLocalizeOutcome> =>
+        Promise.resolve({ status: 'ran', html: LOCAL_PAGE });
+      await expect(localizeStageFonts(join(directory, 'no-stage'), runner)).rejects.toMatchObject({
+        finding: { code: 'CR-E8002' },
+      });
+      const stageFile = join(directory, 'stage.html');
+      writeFileSync(stageFile, LOCAL_PAGE, 'utf8');
+      await expect(localizeStageFonts(stageFile, runner)).rejects.toMatchObject({
+        finding: { code: 'CR-E8002' },
+      });
+    });
+  });
+
+  it('reports a staged page that cannot be read', async () => {
+    await withTempDir(async (directory) => {
+      const stageDir = join(directory, 'stage');
+      mkdirSync(stageDir, { recursive: true });
+      const pageFile = join(stageDir, 'index.html');
+      writeFileSync(pageFile, REMOTE_PAGE, 'utf8');
+      chmodSync(pageFile, 0o000);
+      try {
+        /** Runner that must never run when the page cannot be read. */
+        const runner: FontLocalizeRunner = (): Promise<FontLocalizeOutcome> =>
+          Promise.resolve({ status: 'ran', html: LOCAL_PAGE });
+        await expect(localizeStageFonts(stageDir, runner)).rejects.toMatchObject({
+          finding: { code: 'CR-E8004' },
+        });
+      } finally {
+        chmodSync(pageFile, 0o644);
+      }
+    });
+  });
+
+  it('reports a staged page that cannot be rewritten after localizing', async () => {
+    await withTempDir(async (directory) => {
+      const stageDir = join(directory, 'stage');
+      mkdirSync(stageDir, { recursive: true });
+      const pageFile = join(stageDir, 'index.html');
+      writeFileSync(pageFile, REMOTE_PAGE, 'utf8');
+      chmodSync(pageFile, 0o444);
+      try {
+        /** Runner stubbing `hyperframes-localize-fonts` output. */
+        const runner: FontLocalizeRunner = (): Promise<FontLocalizeOutcome> =>
+          Promise.resolve({ status: 'ran', html: LOCAL_PAGE });
+        await expect(localizeStageFonts(stageDir, runner)).rejects.toMatchObject({
+          finding: { code: 'CR-E8004' },
+        });
+      } finally {
+        chmodSync(pageFile, 0o644);
+      }
     });
   });
 });

@@ -8,7 +8,10 @@ import { stringifyYamlValue } from '@cutroom/schema';
 import { describe, expect, it } from 'vitest';
 
 import {
+  componentCompositionText,
+  componentSceneFragment,
   findRegistryComponent,
+  isRegistryComponentBlock,
   mergeComponentIntoScene,
   prefixComponentIds,
   resolveCaptionStyleComponent,
@@ -20,6 +23,7 @@ import { generateLayerPage } from '../src/generate.js';
 import type { LayerBlockSource } from '../src/generate.js';
 import { lintManifestSemantics } from '../src/manifest.js';
 import { discoverBlocks, lintBlock } from '../src/registry.js';
+import type { LoadedBlock } from '../src/registry.js';
 
 import { withTempDir } from './support.js';
 
@@ -117,6 +121,25 @@ function writeBlock(
   return { manifest, directory };
 }
 
+/**
+ * Builds one discovered-block record for component lookup tests.
+ *
+ * @param manifest - Manifest the block carries, or undefined for a broken block.
+ * @param directory - Block folder the record points at.
+ * @returns The loaded-block record.
+ */
+function makeLoadedBlock(manifest: BlockManifest | undefined, directory: string): LoadedBlock {
+  return {
+    name: manifest?.name ?? 'registry/camera-shake',
+    expectedName: manifest?.name ?? 'registry/camera-shake',
+    source: 'registry',
+    directory,
+    manifestFile: join(directory, 'block.yaml'),
+    ...(manifest === undefined ? {} : { manifest }),
+    findings: [],
+  };
+}
+
 /** Timeline context for cue resolution at 30 fps. */
 function testContext(): CueResolutionContext {
   return {
@@ -142,17 +165,18 @@ describe('registry components (P5.13)', () => {
   });
 
   it('merges a component scene into the host scene without collisions', () => {
-    const host =
-      '<div id="root" data-composition-id="host"><div id="shake-layer">host</div></div>';
+    const host = '<div id="root" data-composition-id="host"><div id="shake-layer">host</div></div>';
     const merged = mergeComponentIntoScene(host, SHAKE_COMPOSITION, 'fx-');
     expect(merged).toContain('id="fx-shake-layer"');
     // The host's own id stays untouched beside the prefixed component id.
     expect(merged).toContain('<div id="shake-layer">host</div>');
-    expect(merged.indexOf('id="fx-shake-root"')).toBeGreaterThan(merged.indexOf('data-composition-id="host"'));
+    expect(merged.indexOf('id="fx-shake-root"')).toBeGreaterThan(
+      merged.indexOf('data-composition-id="host"'),
+    );
   });
 
   it('finds an installed registry component by short or full name', async () => {
-    await withTempDir(async (directory) => {
+    await withTempDir((directory) => {
       const blocksRoot = join(directory, 'blocks');
       writeBlock(blocksRoot, SHAKE_MANIFEST, SHAKE_MANIFEST.composition, SHAKE_COMPOSITION);
       const { blocks } = discoverBlocks({ workspaceBlocksDir: blocksRoot }, {});
@@ -165,7 +189,7 @@ describe('registry components (P5.13)', () => {
   });
 
   it('resolves a registry component as a caption style', async () => {
-    await withTempDir(async (directory) => {
+    await withTempDir((directory) => {
       const blocksRoot = join(directory, 'blocks');
       writeBlock(blocksRoot, SHAKE_MANIFEST, SHAKE_MANIFEST.composition, SHAKE_COMPOSITION);
       const { blocks } = discoverBlocks({ workspaceBlocksDir: blocksRoot }, {});
@@ -176,6 +200,91 @@ describe('registry components (P5.13)', () => {
       );
       expect(style?.compositionId).toBe('camera-shake');
     });
+  });
+
+  it('prefixes href, paint, and ARIA references to component ids', () => {
+    const fragment =
+      '<div id="paint"><a href="#paint">x</a><svg fill="url(#paint)"></svg>' +
+      '<span aria-labelledby="paint other">y</span></div>';
+    const prefixed = prefixComponentIds(fragment, 'fx-');
+    expect(prefixed.markup).toContain('href="#fx-paint"');
+    expect(prefixed.markup).toContain('url(#fx-paint)');
+    expect(prefixed.markup).toContain('aria-labelledby="fx-paint other"');
+    expect(prefixed.markup).not.toContain('#paint');
+  });
+
+  it('extracts a scene fragment from a composition with no body element', () => {
+    const fragment = componentSceneFragment(
+      '<!doctype html><html><head><title>t</title></head><div id="a">x</div></html>',
+    );
+    expect(fragment).toContain('<div id="a">x</div>');
+    expect(fragment).not.toContain('title');
+    expect(fragment).not.toContain('doctype');
+  });
+
+  it('merges a component before the body close or at the end when the host has no root', () => {
+    const withBody = mergeComponentIntoScene(
+      '<html><body><p>host</p></body></html>',
+      SHAKE_COMPOSITION,
+      'fx-',
+    );
+    expect(withBody.indexOf('id="fx-shake-root"')).toBeGreaterThan(withBody.indexOf('<p>host</p>'));
+    expect(withBody.indexOf('id="fx-shake-root"')).toBeLessThan(withBody.indexOf('</body>'));
+    const bare = mergeComponentIntoScene('<div>host</div>', SHAKE_COMPOSITION, 'fx-');
+    expect(bare.endsWith('\n')).toBe(true);
+    expect(bare).toContain('id="fx-shake-root"');
+  });
+
+  it('tells registry component blocks from plain blocks and broken blocks', () => {
+    expect(isRegistryComponentBlock(makeLoadedBlock(SHAKE_MANIFEST, '/blocks'))).toBe(true);
+    expect(isRegistryComponentBlock(makeLoadedBlock(BROLL_MANIFEST, '/blocks'))).toBe(false);
+    expect(isRegistryComponentBlock(makeLoadedBlock(undefined, '/blocks'))).toBe(false);
+  });
+
+  it('reads a component composition and refuses missing, escaping, and unreadable ones', async () => {
+    await withTempDir((directory) => {
+      const blocksRoot = join(directory, 'blocks');
+      writeBlock(blocksRoot, SHAKE_MANIFEST, SHAKE_MANIFEST.composition, SHAKE_COMPOSITION);
+      const shakeDirectory = join(blocksRoot, 'registry/camera-shake');
+      const loaded = makeLoadedBlock(SHAKE_MANIFEST, shakeDirectory);
+      expect(componentCompositionText(loaded)).toBe(SHAKE_COMPOSITION);
+      expect(() => {
+        componentCompositionText(makeLoadedBlock(undefined, shakeDirectory));
+      }).toThrow(/has no manifest/);
+      const escaping: BlockManifest = {
+        ...SHAKE_MANIFEST,
+        composition: 'components/../../outside.html',
+      };
+      expect(() => {
+        componentCompositionText(makeLoadedBlock(escaping, shakeDirectory));
+      }).toThrow(/does not stay inside/);
+      const missingDirectory = join(directory, 'empty');
+      mkdirSync(missingDirectory, { recursive: true });
+      expect(() => {
+        componentCompositionText(makeLoadedBlock(SHAKE_MANIFEST, missingDirectory));
+      }).toThrow(/was not found/);
+      // A folder where the composition file should be cannot be read as text.
+      const unreadableDirectory = join(directory, 'unreadable');
+      mkdirSync(join(unreadableDirectory, 'compositions/components/camera-shake.html'), {
+        recursive: true,
+      });
+      expect(() => {
+        componentCompositionText(makeLoadedBlock(SHAKE_MANIFEST, unreadableDirectory));
+      }).toThrow(/could not be read/);
+    });
+  });
+
+  it('leaves a caption style unresolved when no component matches or its file is gone', () => {
+    expect(resolveCaptionStyleComponent([], 'camera-shake')).toBeUndefined();
+    const goneBlock = makeLoadedBlock(SHAKE_MANIFEST, join('no-such-folder', 'camera-shake'));
+    expect(resolveCaptionStyleComponent([goneBlock], 'camera-shake')).toBeUndefined();
+    const invalidNameBlock: LoadedBlock = {
+      ...makeLoadedBlock(SHAKE_MANIFEST, '/blocks'),
+      name: 'Registry/Camera_Shake',
+    };
+    expect(
+      resolveCaptionStyleComponent([invalidNameBlock], 'Registry/Camera_Shake'),
+    ).toBeUndefined();
   });
 });
 
@@ -259,6 +368,35 @@ describe('cue effects (P5.13)', () => {
     expect(resolved.effects[0]?.vars).toEqual({ strength: 4 });
   });
 
+  it('reports an effect whose component text was not supplied', () => {
+    const resolved = resolveCueEffects({
+      cue: SHAKE_CUE,
+      cueIndex: 0,
+      startFrame: 210,
+      endFrame: 270,
+      manifests,
+      componentTexts: new Map(),
+    });
+    expect(resolved.effects).toEqual([]);
+    expect(resolved.findings.map((finding) => finding.code)).toEqual(['CR-E8002']);
+  });
+
+  it('falls back to the file stem when a component declares no composition id', () => {
+    const resolved = resolveCueEffects({
+      cue: SHAKE_CUE,
+      cueIndex: 0,
+      startFrame: 210,
+      endFrame: 270,
+      manifests,
+      componentTexts: new Map([[SHAKE_MANIFEST.name, '<div id="plain-layer"></div>']]),
+    });
+    expect(resolved.findings).toEqual([]);
+    expect(resolved.effects[0]?.compositionId).toBe('camera-shake');
+    expect(resolved.effects[0]?.sceneMarkup).toContain(
+      'id="cue-0-effect-0-camera-shake-plain-layer"',
+    );
+  });
+
   it('resolves cue effects through resolveCues with defaults merged', () => {
     const result = resolveCues(
       [{ ...SHAKE_CUE, effects: [{ component: 'camera-shake' }] }],
@@ -266,7 +404,9 @@ describe('cue effects (P5.13)', () => {
       testContext(),
     );
     expect(result.findings).toEqual([]);
-    expect(result.resolved[0]?.effects).toEqual([{ component: 'camera-shake', vars: { strength: 4 } }]);
+    expect(result.resolved[0]?.effects).toEqual([
+      { component: 'camera-shake', vars: { strength: 4 } },
+    ]);
   });
 
   it('excludes a cue whose effect component is unknown', () => {
@@ -321,14 +461,9 @@ describe('manifest and block sound lint (P5.13)', () => {
 
 describe('generator media, effects, and sounds (P5.13)', () => {
   it('mounts resolved media, prefixed effects, and placements', async () => {
-    await withTempDir(async (directory) => {
+    await withTempDir((directory) => {
       const blocksRoot = join(directory, 'blocks');
-      const brollSource = writeBlock(
-        blocksRoot,
-        BROLL_MANIFEST,
-        'index.html',
-        BROLL_COMPOSITION,
-      );
+      const brollSource = writeBlock(blocksRoot, BROLL_MANIFEST, 'index.html', BROLL_COMPOSITION);
       const shakeSource = writeBlock(
         blocksRoot,
         SHAKE_MANIFEST,
@@ -374,9 +509,9 @@ describe('generator media, effects, and sounds (P5.13)', () => {
       expect(page).toContain('id="cue-0-effect-0-camera-shake"');
       expect(page).toContain('compositions/components/camera-shake.html');
       // The staged project carries the media file and the component folder.
-      expect(
-        readFileSync(join(directory, 'stage', 'media', BROLL_HASH, 'clip.mp4'), 'utf8'),
-      ).toBe(BROLL_BYTES);
+      expect(readFileSync(join(directory, 'stage', 'media', BROLL_HASH, 'clip.mp4'), 'utf8')).toBe(
+        BROLL_BYTES,
+      );
       expect(
         existsSync(
           join(

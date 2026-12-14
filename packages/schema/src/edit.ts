@@ -3,6 +3,12 @@ import { z } from 'zod';
 import { IdSchema, PathSchema, SecondsPairSchema, SecondsSchema, VersionSchema } from './common.js';
 import { CueAtSchema, CueSchema } from './cues.js';
 
+// Cue effects (task P5.13) live on the cue schema in `cues.ts`; they are
+// re-exported here because an edit author meets them inside the edit
+// `cues:` list, so this module stays the one place that read finds.
+export { CueEffectSchema } from './cues.js';
+export type { CueEffect } from './cues.js';
+
 /**
  * One footage source of an edit (architecture section 3.3 `sources:`).
  */

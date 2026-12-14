@@ -12,7 +12,7 @@ import {
   runtimeBundlePath,
 } from '@cutroom/graphics';
 import type { LayerBlockSource, LayerCueInput } from '@cutroom/graphics';
-import { IdSchema, LayerSchema } from '@cutroom/schema';
+import { CueEffectSchema, IdSchema, LayerSchema } from '@cutroom/schema';
 import { z } from 'zod';
 
 import { processFailure } from './internal/bridge-helpers.js';
@@ -112,6 +112,10 @@ const ComposeCueSchema = z
       .int()
       .nonnegative()
       .describe('Position of the cue in the edit cue list.')
+      .optional(),
+    effects: z
+      .array(CueEffectSchema.describe('One registry component applied to this cue as an effect.'))
+      .describe('Registry component effects merged over this cue (task P5.13).')
       .optional(),
   })
   .describe('One resolved graphics cue in frame space.');
@@ -256,6 +260,7 @@ const ComposeCuesAssetSchema = z.object({
         endFrame: FrameCountSchema,
         vars: z.record(z.string(), z.unknown()).optional(),
         cueIndex: z.number().int().nonnegative().optional(),
+        effects: z.array(CueEffectSchema).optional(),
       }),
     )
     .optional(),
@@ -531,6 +536,7 @@ export function createComposeLayersNode(): NodeKind<
         endFrame: toFrame(cue.endFrame),
         ...(cue.vars === undefined ? {} : { vars: cue.vars }),
         ...(cue.cueIndex === undefined ? {} : { cueIndex: cue.cueIndex }),
+        ...(cue.effects === undefined ? {} : { effects: cue.effects }),
       }));
       const palette = params.palette ?? cuesDocument?.palette ?? {};
       const rate = params.rate ?? cuesDocument?.rate ?? ctx.rate;

@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { BlockManifest, Cue, Edit } from '../src/index.js';
-import {
-  BlockManifestSchema,
-  CueEffectSchema,
-  CueSchema,
-  EditSchema,
-} from '../src/index.js';
+import { BlockManifestSchema, CueEffectSchema, CueSchema, EditSchema } from '../src/index.js';
 
 /**
  * Schema surface for block media, sounds, and cue effects (task

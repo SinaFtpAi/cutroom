@@ -57,8 +57,8 @@ export type {
   TranscribePreset,
   VoicePreset,
 } from './preset.js';
-export { CueAtSchema, CueSchema, CuesSchema } from './cues.js';
-export type { Cue, CueAt, Cues } from './cues.js';
+export { CueAtSchema, CueEffectSchema, CueSchema, CuesSchema } from './cues.js';
+export type { Cue, CueAt, CueEffect, Cues } from './cues.js';
 export {
   CaptionOverrideGroupSchema,
   CaptionsOverridesSchema,
@@ -91,8 +91,13 @@ export type {
   Shot,
   Takes,
 } from './edit.js';
-export { BlockDurationSchema, BlockManifestSchema, BlockVariableSchema } from './block.js';
-export type { BlockDuration, BlockManifest, BlockVariable } from './block.js';
+export {
+  BlockDurationSchema,
+  BlockManifestSchema,
+  BlockSoundSchema,
+  BlockVariableSchema,
+} from './block.js';
+export type { BlockDuration, BlockManifest, BlockSound, BlockVariable } from './block.js';
 export {
   JSON_SCHEMA_FILES,
   JSON_SCHEMA_KINDS,

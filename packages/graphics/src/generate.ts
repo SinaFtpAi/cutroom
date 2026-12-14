@@ -15,12 +15,21 @@ import { fileURLToPath } from 'node:url';
 
 import { CutroomError, canonicalJson, finding, frameToSeconds, toFrame } from '@cutroom/core';
 import type { Finding, Frame, Rate } from '@cutroom/core';
-import type { BlockManifest, Layer } from '@cutroom/schema';
+import type { BlockManifest, Cue, CueEffect, Layer } from '@cutroom/schema';
 
 import type { CueTimelineMarker, CueTimelineSegment, CueTimelineWord } from './cues.js';
 import { CUE_UNKNOWN_BLOCK_CODE } from './cues.js';
+import { resolveCueEffects } from './effects.js';
+import type { ResolvedCueEffect } from './effects.js';
 import { buildBlockMount, compositionIdOf } from './generator.js';
 import { parseBlockName } from './manifest.js';
+import {
+  copyMediaAssets,
+  extractCompositionAudio,
+  placeBlockSounds,
+  resolveMediaVariables,
+} from './media.js';
+import type { BlockSoundPlacement, MediaStoreIndex, ResolvedMediaAsset } from './media.js';
 import type { CutroomCameraFrame } from '../runtime/src/index.js';
 
 /**
@@ -111,6 +120,12 @@ export interface LayerCueInput {
   vars?: Readonly<Record<string, unknown>>;
   /** Position of this cue in the edit cue list (defaults to list order). */
   cueIndex?: number;
+  /**
+   * Registry component effects merged over this cue (task P5.13):
+   * each mounts beside the cue block with a prefixed element id, so
+   * two uses of one component never collide on the page.
+   */
+  effects?: readonly CueEffect[];
 }
 
 /**
@@ -178,6 +193,12 @@ export interface BuildLayerPageOptions {
   fonts?: readonly LayerFont[];
   /** Page template text; defaults to `templates/layer.html`. */
   templateText?: string;
+  /**
+   * Media store index resolving `media` variables to staged asset
+   * paths (task P5.13). Required whenever a cue sets a media
+   * variable; staged copies additionally need `mediaRoot`.
+   */
+  mediaStore?: MediaStoreIndex;
 }
 
 /**
@@ -227,6 +248,46 @@ export interface LayerDataDocument {
     /** Cue variable values carried on the mount. */
     vars: Record<string, unknown>;
   }[];
+  /**
+   * Block sound placements for the mix (task P5.13), in cue order.
+   * Filled by the page builder, which reads the compositions;
+   * {@link buildLayerData} alone reports none.
+   */
+  sounds: BlockSoundPlacement[];
+  /**
+   * Resolved cue effect facts (task P5.13), in mount order. Filled
+   * by the page builder like `sounds`.
+   */
+  effects: GeneratedLayerEffect[];
+}
+
+/**
+ * One cue effect as generated: the mount facts a render or review
+ * step needs to find the effect sub-composition inside the staged
+ * page. The element id carries the cue and effect indexes, so two
+ * uses of one component never collide.
+ */
+export interface GeneratedLayerEffect {
+  /** Component name as written in the cue effect. */
+  component: string;
+  /** Component block manifest name, such as `registry/camera-shake`. */
+  blockName: string;
+  /** Position of the cue in the edit cue list. */
+  cueIndex: number;
+  /** Position of this effect within the cue's effects list. */
+  effectIndex: number;
+  /** Unique prefixed element id of the effect mount on the page. */
+  elementId: string;
+  /** Composition source path from the page root. */
+  compositionSrc: string;
+  /** Composition id declared by the mounted component. */
+  compositionId: string;
+  /** First frame of the effect, inclusive. */
+  startFrame: number;
+  /** First frame after the effect, exclusive. */
+  endFrame: number;
+  /** Component variables carried on the effect mount. */
+  vars: Record<string, unknown>;
 }
 
 /**
@@ -267,6 +328,11 @@ export interface GenerateLayerOptions extends BuildLayerPageOptions {
   fontsDir?: string;
   /** Copy each used block folder beside the page (default true). */
   copyBlocks?: boolean;
+  /**
+   * Media-store root holding the objects `mediaStore` indexes
+   * (task P5.13); required to stage media assets beside the page.
+   */
+  mediaRoot?: string;
 }
 
 /**
@@ -291,6 +357,10 @@ export interface GeneratedLayer {
   fonts: readonly LayerFont[];
   /** Data document serialised into `data.js`. */
   data: LayerDataDocument;
+  /** Block sound placements for the mix, in cue order (task P5.13). */
+  sounds: readonly BlockSoundPlacement[];
+  /** Resolved cue effect facts in mount order (task P5.13). */
+  effects: readonly GeneratedLayerEffect[];
 }
 
 /** One cue after layer filtering, index filling, and mount ordering. */
@@ -491,14 +561,40 @@ export function buildLayerData(options: BuildLayerPageOptions): LayerDataDocumen
     camera: (options.camera ?? []).map((cameraFrame) => ({ ...cameraFrame })),
     palette: { ...(options.palette ?? {}) },
     captions: options.captions ?? [],
-    cues: cues.map((cue) => ({
-      cueIndex: cue.cueIndex,
-      block: cue.block,
-      startFrame: cue.startFrame,
-      endFrame: cue.endFrame,
-      durationFrames: cue.endFrame - cue.startFrame,
-      vars: cue.vars,
-    })),
+    cues: cues.map((cue) => {
+      // Media variables resolve to staged asset paths here too (task
+      // P5.13), purely from the manifest and the store index, so the
+      // data file and the mount carry the same values. A block the
+      // caller did not supply keeps its raw values: the page builder
+      // owns the unknown-block finding for missing sources.
+      const source = options.blocks.get(cue.block);
+      let cueVars = cue.vars;
+      if (source?.manifest.variables.some((variable) => variable.type === 'media')) {
+        const resolved = resolveMediaVariables(
+          source.manifest,
+          cue.vars,
+          options.mediaStore,
+          cue.cueIndex,
+        );
+        const firstFinding = resolved.findings[0];
+        if (firstFinding !== undefined) {
+          throw new CutroomError(firstFinding);
+        }
+        cueVars = resolved.values;
+      }
+      return {
+        cueIndex: cue.cueIndex,
+        block: cue.block,
+        startFrame: cue.startFrame,
+        endFrame: cue.endFrame,
+        durationFrames: cue.endFrame - cue.startFrame,
+        vars: cueVars,
+      };
+    }),
+    // Sounds and effects need composition texts, which only the page
+    // builder reads; the generator fills both before serialising.
+    sounds: [],
+    effects: [],
   };
 }
 
@@ -652,23 +748,32 @@ export function discoverLayerFonts(fontsDir: string): LayerFont[] {
  * root, and the composition id the host mount must carry. The
  * segments are POSIX-style so the staged path is identical on
  * every platform; `..` segments and escapes are refused, mirroring
- * the manifest lint rule.
+ * the manifest lint rule. Block cues and component effects share
+ * this resolver, so both mount through one containment rule.
  *
- * @param cue - Normalized cue naming the block.
+ * @param blockName - Block manifest name being mounted.
+ * @param cueIndex - Cue position for messages.
  * @param source - Block source from discovery.
- * @returns The composition segments, source path, file, and id.
+ * @returns The composition segments, source path, file, id, and text.
  * @throws {CutroomError} `CR-E1104` for an unusable block name or an escaping composition; `CR-E8002` when the composition file is missing.
  */
 function compositionOfCue(
-  cue: NormalizedCue,
+  blockName: string,
+  cueIndex: number,
   source: LayerBlockSource,
-): { segments: string[]; compositionSrc: string; file: string; compositionId: string } {
-  const parsed = parseBlockName(cue.block);
+): {
+  segments: string[];
+  compositionSrc: string;
+  file: string;
+  compositionId: string;
+  text: string;
+} {
+  const parsed = parseBlockName(blockName);
   if (parsed === undefined) {
     throw invalidValueError(
-      `Cue ${String(cue.cueIndex)} names block '${cue.block}', which is not a usable block name.`,
+      `Cue ${String(cueIndex)} names block '${blockName}', which is not a usable block name.`,
       'Use <name> or <group>/<name> with lowercase words joined by dashes, for example series/counter.',
-      { block: cue.block, cueIndex: cue.cueIndex },
+      { block: blockName, cueIndex },
     );
   }
   const segments = source.manifest.composition
@@ -680,9 +785,9 @@ function compositionOfCue(
     source.manifest.composition.includes('\\')
   ) {
     throw invalidValueError(
-      `Composition '${source.manifest.composition}' for block '${cue.block}' does not stay inside its block folder.`,
+      `Composition '${source.manifest.composition}' for block '${blockName}' does not stay inside its block folder.`,
       'Name a composition file inside the block folder, without .. or an absolute path.',
-      { block: cue.block, cueIndex: cue.cueIndex, composition: source.manifest.composition },
+      { block: blockName, cueIndex, composition: source.manifest.composition },
     );
   }
   const file = resolve(source.directory, ...segments);
@@ -694,18 +799,18 @@ function compositionOfCue(
     relativeToBlock.startsWith(sep)
   ) {
     throw invalidValueError(
-      `Composition '${source.manifest.composition}' for block '${cue.block}' resolves outside its block folder.`,
+      `Composition '${source.manifest.composition}' for block '${blockName}' resolves outside its block folder.`,
       `Point composition at a file inside ${source.directory}, without a .. path.`,
-      { block: cue.block, cueIndex: cue.cueIndex, composition: source.manifest.composition },
+      { block: blockName, cueIndex, composition: source.manifest.composition },
     );
   }
   if (!existsSync(file)) {
     throw new CutroomError(
       generatorFinding(
         PATH_NOT_FOUND_CODE,
-        `Composition '${source.manifest.composition}' for block '${cue.block}' was not found.`,
-        `Create ${file}, or fix the composition key in the manifest of '${cue.block}'.`,
-        { block: cue.block, cueIndex: cue.cueIndex, path: file },
+        `Composition '${source.manifest.composition}' for block '${blockName}' was not found.`,
+        `Create ${file}, or fix the composition key in the manifest of '${blockName}'.`,
+        { block: blockName, cueIndex, path: file },
       ),
     );
   }
@@ -717,9 +822,9 @@ function compositionOfCue(
     throw new CutroomError(
       generatorFinding(
         FILE_IO_CODE,
-        `Composition ${file} for block '${cue.block}' could not be read: ${detail}`,
+        `Composition ${file} for block '${blockName}' could not be read: ${detail}`,
         'Check that the composition file exists and is readable, then run the command again.',
-        { block: cue.block, path: file },
+        { block: blockName, path: file },
       ),
       { cause: error },
     );
@@ -732,6 +837,92 @@ function compositionOfCue(
     compositionSrc: ['blocks', ...parsed.segments, ...segments].join('/'),
     file,
     compositionId: compositionIdOf(compositionText) ?? fallbackId,
+    text: compositionText,
+  };
+}
+
+/**
+ * Injects the stable element id and track kind into one mount built
+ * by the shared builder, which predates layer pages (task P5.14) and
+ * owns no element ids. The replace is guarded so a builder format
+ * change fails loudly here instead of silently dropping the id.
+ *
+ * @param mount - Mount markup from `buildBlockMount`.
+ * @param elementId - Unique element id for this mount.
+ * @param trackKind - Track kind word, such as `graphics` or `effect`.
+ * @param subject - What the mount belongs to, for messages.
+ * @returns The mount markup with its id injected.
+ * @throws {CutroomError} `CR-E0003` when the builder format changed.
+ */
+function mountWithElementId(
+  mount: string,
+  elementId: string,
+  trackKind: string,
+  subject: string,
+): string {
+  const markup = mount.replace(
+    '<div class="clip"',
+    `<div id="${elementId}" data-track-kind="${trackKind}" class="clip"`,
+  );
+  if (markup === mount) {
+    throw new CutroomError(
+      generatorFinding(
+        INTERNAL_ERROR_CODE,
+        `${subject} did not accept its layer element id.`,
+        'This is an internal Cutroom error; rerun with --debug and report what you ran.',
+        { elementId },
+      ),
+    );
+  }
+  return markup;
+}
+
+/**
+ * Builds one effect mount for a resolved cue effect: the component
+ * composition mounted natively over the cue timing, carrying the
+ * effect's unique prefixed element id so two uses of one component
+ * never collide on the page.
+ *
+ * @param effect - Resolved effect from `resolveCueEffects`.
+ * @param trackPosition - Mount order on this page.
+ * @param rate - Timeline rate the seconds convert at.
+ * @returns The mount markup (one line) and its fact record.
+ */
+function mountForEffect(
+  effect: ResolvedCueEffect,
+  trackPosition: number,
+  rate: Rate,
+): { markup: string; fact: GeneratedLayerEffect } {
+  const startSeconds = frameToSeconds(toFrame(effect.startFrame), rate);
+  const durationSeconds = frameToSeconds(toFrame(effect.endFrame - effect.startFrame), rate);
+  const mount = buildBlockMount({
+    compositionSrc: effect.compositionSrc,
+    compositionId: effect.compositionId,
+    startSeconds,
+    durationSeconds,
+    variables: effect.vars,
+    trackIndex: trackPosition,
+  });
+  const markup = mountWithElementId(
+    mount,
+    effect.elementId,
+    'effect',
+    `Effect mount for cue ${String(effect.cueIndex)}`,
+  );
+  return {
+    markup,
+    fact: {
+      component: effect.component,
+      blockName: effect.blockName,
+      cueIndex: effect.cueIndex,
+      effectIndex: effect.effectIndex,
+      elementId: effect.elementId,
+      compositionSrc: effect.compositionSrc,
+      compositionId: effect.compositionId,
+      startFrame: effect.startFrame,
+      endFrame: effect.endFrame,
+      vars: effect.vars,
+    },
   };
 }
 
@@ -740,25 +931,36 @@ function compositionOfCue(
  * HyperFrames-native mount from `generator.ts` (cue variables in
  * `data-variable-values`, timing converted from frames to seconds
  * at the timeline rate), carrying the stable element id and track
- * kind HyperFrames lint and Studio editing expect. The id is
- * injected after the shared mount builder runs because that
- * builder predates layer pages (task P5.14) and owns no element
- * ids; the replace is guarded so a builder format change fails
- * loudly here instead of silently dropping the id.
+ * kind HyperFrames lint and Studio editing expect. Media variables
+ * resolve to staged asset paths here (task P5.13), so the mount
+ * never carries a bare store hash a browser cannot open.
  *
  * @param cue - Normalized cue to mount.
  * @param source - Block source the cue resolves to.
  * @param trackPosition - Zero-based mount order on this page.
  * @param rate - Timeline rate the seconds convert at.
- * @returns The mount markup (one line) and its fact record.
+ * @param mediaStore - Store index for media variables, when wired.
+ * @returns The mount markup, its fact record, composition text, and media assets.
+ * @throws {CutroomError} The first media resolution finding.
  */
 function mountForCue(
   cue: NormalizedCue,
   source: LayerBlockSource,
   trackPosition: number,
   rate: Rate,
-): { markup: string; fact: GeneratedLayerCue } {
-  const composition = compositionOfCue(cue, source);
+  mediaStore: MediaStoreIndex | undefined,
+): {
+  markup: string;
+  fact: GeneratedLayerCue;
+  compositionText: string;
+  mediaAssets: ResolvedMediaAsset[];
+} {
+  const composition = compositionOfCue(cue.block, cue.cueIndex, source);
+  const resolvedMedia = resolveMediaVariables(source.manifest, cue.vars, mediaStore, cue.cueIndex);
+  const firstFinding = resolvedMedia.findings[0];
+  if (firstFinding !== undefined) {
+    throw new CutroomError(firstFinding);
+  }
   const startSeconds = frameToSeconds(cue.startFrame, rate);
   const durationSeconds = frameToSeconds(toFrame(cue.endFrame - cue.startFrame), rate);
   const mount = buildBlockMount({
@@ -766,29 +968,23 @@ function mountForCue(
     compositionId: composition.compositionId,
     startSeconds,
     durationSeconds,
-    variables: cue.vars,
+    variables: resolvedMedia.values,
     trackIndex: trackPosition,
   });
   const elementId = `cue-${String(cue.cueIndex)}-${composition.compositionId}`.replace(
     /[^A-Za-z0-9_-]+/g,
     '-',
   );
-  const markup = mount.replace(
-    '<div class="clip"',
-    `<div id="${elementId}" data-track-kind="graphics" class="clip"`,
+  const markup = mountWithElementId(
+    mount,
+    elementId,
+    'graphics',
+    `Block mount for cue ${String(cue.cueIndex)}`,
   );
-  if (markup === mount) {
-    throw new CutroomError(
-      generatorFinding(
-        INTERNAL_ERROR_CODE,
-        `Block mount for cue ${String(cue.cueIndex)} did not accept its layer element id.`,
-        'This is an internal Cutroom error; rerun with --debug and report what you ran.',
-        { block: cue.block, cueIndex: cue.cueIndex },
-      ),
-    );
-  }
   return {
     markup,
+    compositionText: composition.text,
+    mediaAssets: resolvedMedia.assets,
     fact: {
       cueIndex: cue.cueIndex,
       block: cue.block,
@@ -841,12 +1037,22 @@ function defaultTemplateText(): string {
 function buildLayerPageWithFacts(options: BuildLayerPageOptions): {
   page: string;
   cues: GeneratedLayerCue[];
+  sounds: BlockSoundPlacement[];
+  effects: GeneratedLayerEffect[];
+  mediaAssets: ResolvedMediaAsset[];
 } {
   validateLayerGeometry(options);
   const cues = layerCuesOf(options);
   const facts: GeneratedLayerCue[] = [];
   const mountLines: string[] = [];
-  cues.forEach((cue, trackPosition) => {
+  const manifestsByName = new Map<string, BlockManifest>(
+    [...options.blocks.entries()].map(([name, source]) => [name, source.manifest]),
+  );
+  const audioByBlock = new Map<string, ReturnType<typeof extractCompositionAudio>>();
+  const mediaAssets: ResolvedMediaAsset[] = [];
+  const effectFacts: GeneratedLayerEffect[] = [];
+  let nextTrackPosition = 0;
+  cues.forEach((cue) => {
     const source = options.blocks.get(cue.block);
     if (source === undefined) {
       throw new CutroomError(
@@ -858,10 +1064,74 @@ function buildLayerPageWithFacts(options: BuildLayerPageOptions): {
         ),
       );
     }
-    const mount = mountForCue(cue, source, trackPosition, options.rate);
+    const mount = mountForCue(cue, source, nextTrackPosition, options.rate, options.mediaStore);
+    nextTrackPosition += 1;
     facts.push(mount.fact);
     mountLines.push(`  ${mount.markup}\n`);
+    mediaAssets.push(...mount.mediaAssets);
+    if (!audioByBlock.has(cue.block)) {
+      audioByBlock.set(cue.block, extractCompositionAudio(mount.compositionText));
+    }
+    // Registry component effects (task P5.13) mount beside their cue
+    // block over the cue timing, each with its prefixed element id.
+    if (cue.effects !== undefined && cue.effects.length > 0) {
+      const syntheticCue: Cue = {
+        block: cue.block,
+        at: { frame: cue.startFrame },
+        layer: cue.layer,
+        vars: cue.vars,
+        effects: [...cue.effects],
+      };
+      const componentTexts = new Map<string, string>();
+      for (const effectInput of cue.effects) {
+        const componentSource =
+          options.blocks.get(effectInput.component) ??
+          options.blocks.get(`registry/${effectInput.component.replace(/^registry\//, '')}`);
+        if (componentSource !== undefined) {
+          const componentComposition = compositionOfCue(
+            componentSource.manifest.name,
+            cue.cueIndex,
+            componentSource,
+          );
+          componentTexts.set(componentSource.manifest.name, componentComposition.text);
+        }
+      }
+      const resolvedEffects = resolveCueEffects({
+        cue: syntheticCue,
+        cueIndex: cue.cueIndex,
+        startFrame: cue.startFrame,
+        endFrame: cue.endFrame,
+        manifests: manifestsByName,
+        componentTexts,
+      });
+      const firstFinding = resolvedEffects.findings[0];
+      if (firstFinding !== undefined) {
+        throw new CutroomError(firstFinding);
+      }
+      for (const effect of resolvedEffects.effects) {
+        const effectMount = mountForEffect(effect, nextTrackPosition, options.rate);
+        nextTrackPosition += 1;
+        effectFacts.push(effectMount.fact);
+        mountLines.push(`  ${effectMount.markup}\n`);
+      }
+    }
   });
+  // Block sounds place at their cue frames for the mix (task P5.13);
+  // an unplaceable sound fails generation instead of being dropped.
+  const placedSounds = placeBlockSounds(
+    cues.map((cue) => ({
+      block: cue.block,
+      startFrame: cue.startFrame,
+      cueIndex: cue.cueIndex,
+    })),
+    manifestsByName,
+    audioByBlock,
+    options.rate,
+  );
+  const firstSoundFinding = placedSounds.findings[0];
+  if (firstSoundFinding !== undefined) {
+    throw new CutroomError(firstSoundFinding);
+  }
   const template = options.templateText ?? defaultTemplateText();
   const durationSeconds = frameToSeconds(toFrame(options.totalFrames), options.rate);
   const replacements: readonly (readonly [string, string])[] = [
@@ -886,7 +1156,7 @@ function buildLayerPageWithFacts(options: BuildLayerPageOptions): {
     }
     page = page.replaceAll(token, value);
   }
-  return { page, cues: facts };
+  return { page, cues: facts, sounds: placedSounds.placements, effects: effectFacts, mediaAssets };
 }
 
 /**
@@ -977,8 +1247,15 @@ let atomicWriteCounter = 0;
 export function generateLayerPage(options: GenerateLayerOptions): GeneratedLayer {
   const fonts =
     options.fontsDir === undefined ? (options.fonts ?? []) : discoverLayerFonts(options.fontsDir);
-  const { page, cues } = buildLayerPageWithFacts({ ...options, fonts });
+  const { page, cues, sounds, effects, mediaAssets } = buildLayerPageWithFacts({
+    ...options,
+    fonts,
+  });
   const data = buildLayerData({ ...options, fonts });
+  // The page builder read the compositions, so it owns the sound
+  // placements and effect facts the pure data builder cannot see.
+  data.sounds = sounds;
+  data.effects = effects;
   const runtimeText = runtimeTextOf(options);
   const stageDir = resolve(options.stageDir);
   try {
@@ -996,24 +1273,26 @@ export function generateLayerPage(options: GenerateLayerOptions): GeneratedLayer
     );
   }
   // Copy each used block folder once, beside the page, at the same
-  // relative path its mount references.
+  // relative path its mount references. Effect component folders
+  // (task P5.13) ride along the same way, so a mounted component
+  // finds its composition beside the page.
   if (options.copyBlocks !== false) {
     const copiedBlocks = new Set<string>();
-    for (const cueFact of cues) {
-      if (copiedBlocks.has(cueFact.block)) {
+    const blockNamesToCopy = [
+      ...cues.map((cueFact) => cueFact.block),
+      ...effects.map((effectFact) => effectFact.blockName),
+    ];
+    for (const blockName of blockNamesToCopy) {
+      if (copiedBlocks.has(blockName)) {
         continue;
       }
-      copiedBlocks.add(cueFact.block);
-      const source = options.blocks.get(cueFact.block);
+      copiedBlocks.add(blockName);
+      const source = options.blocks.get(blockName);
       if (source === undefined) {
         continue;
       }
-      const parsed = parseBlockName(cueFact.block);
-      const destination = join(
-        stageDir,
-        'blocks',
-        ...(parsed?.segments ?? cueFact.block.split('/')),
-      );
+      const parsed = parseBlockName(blockName);
+      const destination = join(stageDir, 'blocks', ...(parsed?.segments ?? blockName.split('/')));
       try {
         cpSync(source.directory, destination, { recursive: true });
       } catch (error) {
@@ -1021,14 +1300,30 @@ export function generateLayerPage(options: GenerateLayerOptions): GeneratedLayer
         throw new CutroomError(
           generatorFinding(
             FILE_IO_CODE,
-            `Block '${cueFact.block}' could not be copied into ${destination}: ${detail}`,
+            `Block '${blockName}' could not be copied into ${destination}: ${detail}`,
             'Check that the block folder exists and is readable, then run the command again.',
-            { block: cueFact.block, path: source.directory },
+            { block: blockName, path: source.directory },
           ),
           { cause: error },
         );
       }
     }
+  }
+  // Stage media assets verified against their store hashes (task
+  // P5.13); a media variable with no store root cannot be staged
+  // honestly, so generation refuses instead of shipping a dead path.
+  if (mediaAssets.length > 0) {
+    if (options.mediaRoot === undefined) {
+      throw new CutroomError(
+        generatorFinding(
+          PATH_NOT_FOUND_CODE,
+          `Cue media assets (${mediaAssets.map((asset) => asset.assetPath).join(', ')}) have no media store root to stage from.`,
+          'Pass mediaRoot (the media-store folder) with mediaStore so the generator can copy the verified objects beside the page.',
+          { assets: mediaAssets.map((asset) => asset.assetPath) },
+        ),
+      );
+    }
+    copyMediaAssets({ stageDir, mediaRoot: options.mediaRoot, assets: mediaAssets });
   }
   if (options.fontsDir !== undefined) {
     for (const font of fonts) {
@@ -1069,7 +1364,18 @@ export function generateLayerPage(options: GenerateLayerOptions): GeneratedLayer
       { cause: error },
     );
   }
-  return { layer: options.layer, stageDir, pageFile, dataFile, runtimeFile, cues, fonts, data };
+  return {
+    layer: options.layer,
+    stageDir,
+    pageFile,
+    dataFile,
+    runtimeFile,
+    cues,
+    fonts,
+    data,
+    sounds,
+    effects,
+  };
 }
 
 /** Script id the bundled page embeds its project payload under. */

@@ -66,8 +66,8 @@
           },
           "type": {
             "type": "string",
-            "enum": ["string", "number", "boolean", "enum", "color"],
-            "description": "Variable type: string, number, boolean, enum (values list), or color."
+            "enum": ["string", "number", "boolean", "enum", "color", "media"],
+            "description": "Variable type: string, number, boolean, enum (values list), color, or media (a media-store hash)."
           },
           "default": {
             "description": "Default value used when a cue does not set this variable; follows the variable type."
@@ -103,6 +103,27 @@
         }
       ],
       "description": "Whether this block must respect the export safe zone (true), or the safe-zone name it respects."
+    },
+    "sounds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Audio element id in the composition, such as whoosh."
+          },
+          "gain_db": {
+            "type": "number",
+            "description": "Gain of this sound in decibels (dB) relative to the mix."
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false,
+        "description": "One <audio> element of this block."
+      },
+      "description": "The block composition audio elements, placed in the mix at the cue time."
     },
     "composition": {
       "type": "string",
