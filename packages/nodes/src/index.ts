@@ -326,3 +326,27 @@ export type {
   MatteHeadDocument,
   MatteHeadRow,
 } from './head-track.js';
+export {
+  CAMERA_DEFAULT_EYE_F,
+  CAMERA_DEFAULT_EYE_S,
+  CAMERA_MEMORY_MB,
+  CameraDocumentSchema,
+  CameraEyeTableSchema,
+  CameraParamsSchema,
+  CameraRowSchema,
+  cameraNode,
+  createCameraNode,
+  planCameraRows,
+  takeIdForSegment,
+} from './camera.js';
+export type {
+  CameraDocument,
+  CameraEyeTable,
+  CameraHeadOffset,
+  CameraLayout,
+  CameraParams,
+  CameraPlanInput,
+  CameraRow,
+  CameraSegmentInput,
+  CameraShotInput,
+} from './camera.js';

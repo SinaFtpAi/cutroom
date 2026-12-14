@@ -149,7 +149,7 @@ describe('planCameraRows shot changes', () => {
     const row5 = document.rows[5];
     expect(row4).toMatchObject({ f: 4, shot: 0, shot_f0: 0, layout: 'S' });
     expect(row5).toMatchObject({ f: 5, shot: 1, shot_f0: 5, layout: 'S' });
-    expect(row4?.zoom).toBeCloseTo(1 + 0.005 * 4 / 30, 5);
+    expect(row4?.zoom).toBeCloseTo(1 + (0.005 * 4) / 30, 5);
     expect(row5?.zoom).toBe(1.08);
     // Shot 1 anchors on the head at its own first frame (centre x
     // 1200 alpha px = 2400 source px), so its eye lands right of
@@ -221,7 +221,7 @@ describe('planCameraRows drift and zoom', () => {
     expect(document.rows[0]?.zoom).toBe(1);
     // Last frame of the 10-frame shot: zoom + (end-start) * 9/9.
     expect(document.rows[9]?.zoom).toBe(1.2);
-    expect(document.rows[5]?.zoom).toBeCloseTo(1 + 0.2 * 5 / 9, 5);
+    expect(document.rows[5]?.zoom).toBeCloseTo(1 + (0.2 * 5) / 9, 5);
   });
 });
 
@@ -268,7 +268,9 @@ describe('planCameraRows person-free frames', () => {
       }),
     );
     expect(document.rows[0]).toMatchObject({ layout: 'P', personFree: true });
-    expect(document.rows[0]?.eye[1]).toBe(690);
+    // P uses the F eye table (690), but the F/P window clamp at y0=0
+    // moves the realised eye: (1400 - 0) * 0.5 = 700, as in the kit.
+    expect(document.rows[0]?.eye[1]).toBe(700);
     expect(document.rows[0]?.head_top).not.toBeNull();
   });
 
@@ -307,9 +309,7 @@ describe('planCameraRows refusals', () => {
     expect(
       codeOf(
         planWith({
-          segments: [
-            segmentWith({ shots: [{ srcSeconds: 1 / 30, layout: 'S', zoom: 1 }] }),
-          ],
+          segments: [segmentWith({ shots: [{ srcSeconds: 1 / 30, layout: 'S', zoom: 1 }] })],
         }),
       ),
     ).toBe('CR-E3003');
@@ -319,10 +319,7 @@ describe('planCameraRows refusals', () => {
     expect(
       codeOf(
         planWith({
-          segments: [
-            segmentWith(),
-            segmentWith({ id: 'L02', f0: 11, f1: 13, srcInSeconds: 20 }),
-          ],
+          segments: [segmentWith(), segmentWith({ id: 'L02', f0: 11, f1: 13, srcInSeconds: 20 })],
           headFrames: constantHead(13),
         }),
       ),
@@ -334,6 +331,50 @@ describe('planCameraRows refusals', () => {
       index === 0 ? ([null, null, null] as MatteHeadRow) : row,
     );
     expect(codeOf(planWith({ headFrames }))).toBe('CR-E3003');
+  });
+
+  it('refuses invalid geometry, an empty eye table and a non-positive zoomEnd', () => {
+    expect(codeOf(planWith({ sourceWidth: 0 }))).toBe('CR-E3003');
+    expect(
+      codeOf(
+        planWith({
+          eyeF: {},
+          segments: [segmentWith({ shots: [{ srcSeconds: 0, layout: 'F', zoom: 1 }] })],
+        }),
+      ),
+    ).toBe('CR-E3003');
+    expect(
+      codeOf(
+        planWith({
+          segments: [segmentWith({ shots: [{ srcSeconds: 0, layout: 'F', zoom: 1, zoomEnd: 0 }] })],
+        }),
+      ),
+    ).toBe('CR-E3003');
+  });
+
+  it('refuses empty shots, a shot starting at the segment end and head rows out of range', () => {
+    expect(codeOf(planWith({ segments: [segmentWith({ shots: [] })] }))).toBe('CR-E3003');
+    expect(
+      codeOf(
+        planWith({
+          segments: [
+            segmentWith({
+              shots: [
+                { srcSeconds: 0, layout: 'S', zoom: 1 },
+                { srcSeconds: 10 / 30, layout: 'S', zoom: 1.08 },
+              ],
+            }),
+          ],
+        }),
+      ),
+    ).toBe('CR-E3003');
+    expect(
+      codeOf(
+        planWith({
+          segments: [segmentWith({ headOffset: { src0Seconds: 0, frame0: 50, frames: 10 } })],
+        }),
+      ),
+    ).toBe('CR-E3003');
   });
 
   it('refuses an unknown layout and a window wider than the source', () => {
@@ -352,9 +393,7 @@ describe('planCameraRows refusals', () => {
     expect(
       codeOf(
         planWith({
-          segments: [
-            segmentWith({ shots: [{ srcSeconds: 0, layout: 'F', zoom: 0.4 }] }),
-          ],
+          segments: [segmentWith({ shots: [{ srcSeconds: 0, layout: 'F', zoom: 0.4 }] })],
         }),
       ),
     ).toBe('CR-E3003');
@@ -385,6 +424,7 @@ describe('cameraNode.execute', () => {
     timeline: unknown;
     head: unknown;
     takes?: unknown;
+    params?: unknown;
   }): Promise<{ camera: Asset; document: unknown }> {
     const directory = mkdtempSync(join(root, 'run-'));
     const timelinePath = join(directory, 'timeline.json');
@@ -422,7 +462,7 @@ describe('cameraNode.execute', () => {
       };
     }
     const context: NodeContext<ReturnType<typeof CameraParamsSchema.parse>> = {
-      params: CameraParamsSchema.parse({}),
+      params: CameraParamsSchema.parse(options.params ?? {}),
       inputs,
       tmpDir: directory,
       outDir: join(directory, 'out'),
@@ -505,6 +545,77 @@ describe('cameraNode.execute', () => {
     // Centre x 1100 alpha px = 2200 source px, clamped window at x0
     // 0 (window is 2160 wide at zoom 1), so head_cx is 2200 * 0.5.
     expect(rows[0]?.head_cx).toBe(1100);
+  });
+
+  /** The smallest valid tighten timeline document for execute tests. */
+  const validTimeline = {
+    version: 1,
+    rate: { num: 30, den: 1 },
+    frames: 10,
+    segments: [
+      {
+        id: 'L01',
+        f0: 0,
+        f1: 10,
+        src_in: 0,
+        src_out: 10 / 30,
+        shots: [{ f0: 0, f1: 10, layout: 'S', zoom: 1 }],
+      },
+    ],
+  };
+  /** The smallest valid matte head document for execute tests. */
+  const validHead = { fps: 30, width: 1080, height: 1920, frames: constantHead(10) };
+
+  it('reads the eye table from a preset layout when no eye param is set', async () => {
+    const { document } = await runExecute({
+      timeline: validTimeline,
+      head: validHead,
+      params: { layouts: { S: { eye: 900 } } },
+    });
+    const rows = (document as { rows: { eye: [number, number] }[] }).rows;
+    expect(rows[0]?.eye[1]).toBe(900);
+  });
+
+  it('prefers an explicit eye param over the preset layout table', async () => {
+    const { document } = await runExecute({
+      timeline: validTimeline,
+      head: validHead,
+      params: { layouts: { S: { eye: 900 } }, eyeS: 950 },
+    });
+    const rows = (document as { rows: { eye: [number, number] }[] }).rows;
+    expect(rows[0]?.eye[1]).toBe(950);
+  });
+
+  it('refuses a preset layout eye entry that is neither number nor zoom map', async () => {
+    await expect(
+      runExecute({
+        timeline: validTimeline,
+        head: validHead,
+        params: { layouts: { S: { eye: 'low' } } },
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E3003' } });
+  });
+
+  it('refuses a head track at a different rate and a takes index missing the take', async () => {
+    await expect(
+      runExecute({ timeline: validTimeline, head: { ...validHead, fps: 25 } }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E3003' } });
+    await expect(
+      runExecute({
+        timeline: validTimeline,
+        head: validHead,
+        takes: { takes: [{ id: 'L99', src0: 0, frame0: 0, frames: 10 }] },
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E3003' } });
+  });
+
+  it('refuses a timeline at a different rate than the run', async () => {
+    await expect(
+      runExecute({
+        timeline: { ...validTimeline, rate: { num: 25, den: 1 } },
+        head: validHead,
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E3003' } });
   });
 
   it('refuses a missing timeline input', async () => {

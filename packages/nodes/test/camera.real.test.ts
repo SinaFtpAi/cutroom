@@ -10,12 +10,19 @@ import { MatteHeadDocumentSchema } from '../src/head-track.js';
 
 /**
  * Real-world camera check (task P4.06, `@real`): reel 15's stored kit
- * timeline (`edit/timeline.json`), its camera block (`edit/cut.yaml`),
- * the matte head rows and takes index (`tmp/matte/`) go through the
- * real planner, and every row must match the stored kit
- * `edit/camera.json` within 1 px. This is the task's Done-when. The
- * camera block values below are cut.yaml's, quoted here because the
- * test reads the stored JSON documents, not YAML.
+ * timeline (`edit/timeline.json`), its cut list (`edit/cut.yaml`:
+ * camera block and segment shots in exact source seconds), the matte
+ * head rows and takes index (`tmp/matte/`) go through the real
+ * planner, and every row must match the stored kit
+ * `edit/camera.json` within 1 px. This is the task's Done-when.
+ *
+ * The exact cut.yaml shot seconds matter: the stored timeline keeps
+ * only rounded reel frames, and re-deriving a shot's source second
+ * from them shifts one reel-15 shot's head anchor by a frame (rows
+ * off by up to 9 px). The cut list lines are one-line flow maps, so
+ * this test reads them with anchored regexes and validates the
+ * result with zod instead of adding a YAML dependency to the
+ * package for one fixture file.
  */
 
 /** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
@@ -30,12 +37,131 @@ const cameraPath = join(reel15Dir, 'edit/camera.json');
 const takesPath = join(reel15Dir, 'tmp/matte/takes.json');
 /** The matte head rows in half-scale alpha pixels. */
 const headPath = join(reel15Dir, 'tmp/matte/head.json');
+/** The kit cut list: camera block plus segment shots in source seconds. */
+const cutPath = join(reel15Dir, 'edit/cut.yaml');
 /** Whether every reel-15 fixture is on this machine. */
 const fixturesPresent =
   existsSync(timelinePath) &&
   existsSync(cameraPath) &&
   existsSync(takesPath) &&
-  existsSync(headPath);
+  existsSync(headPath) &&
+  existsSync(cutPath);
+
+/** One cut-list segment as read from its one-line flow map. */
+const CutSegmentSchema = z.strictObject({
+  id: z.string().min(1),
+  srcInSeconds: z.number().nonnegative(),
+  shots: z
+    .array(
+      z.strictObject({
+        srcSeconds: z.number().nonnegative(),
+        layout: z.enum(['F', 'S', 'P']),
+        zoom: z.number().positive(),
+      }),
+    )
+    .min(1),
+});
+
+/** The camera block of the cut list, as read by anchored regexes. */
+const CutCameraSchema = z.strictObject({
+  driftRate: z.number().nonnegative(),
+  driftCap: z.number().nonnegative(),
+  eyeOffset1080: z.number(),
+  eyeX: z.number(),
+  eyeF: z.record(z.string(), z.number()),
+  eyeS: z.union([z.number(), z.record(z.string(), z.number())]),
+});
+
+/**
+ * Reads one required regex capture from the cut list text.
+ *
+ * @param text - Cut list text.
+ * @param pattern - Anchored capture pattern over the whole text.
+ * @param label - What the capture holds, for the failure message.
+ * @returns The captured text.
+ */
+function cutCapture(text: string, pattern: RegExp, label: string): string {
+  const match = pattern.exec(text);
+  const captured = match?.[1];
+  if (captured === undefined) {
+    throw new Error(`cut.yaml: no ${label} found`);
+  }
+  return captured;
+}
+
+/**
+ * Reads a zoom-to-eye map body such as `1.00: 690, 1.08: 740`.
+ *
+ * @param body - Map body text between the braces.
+ * @returns The numeric map.
+ */
+function eyeMapFrom(body: string): Record<string, number> {
+  const map: Record<string, number> = {};
+  for (const match of body.matchAll(/([0-9.]+)\s*:\s*([0-9.]+)/g)) {
+    const key = match[1];
+    if (key !== undefined) {
+      map[key] = Number(match[2]);
+    }
+  }
+  if (Object.keys(map).length === 0) {
+    throw new Error('cut.yaml: empty eye map');
+  }
+  return map;
+}
+
+/**
+ * Reads reel 15's cut list: the camera block and every segment's
+ * source-time shots.
+ *
+ * @param text - Cut list text.
+ * @returns The parsed camera block and segments keyed by id.
+ */
+function parseCutList(text: string): {
+  camera: z.infer<typeof CutCameraSchema>;
+  segmentsById: Map<string, z.infer<typeof CutSegmentSchema>>;
+} {
+  const eyeFText = cutCapture(text, /eye_F:\s*\{([^}]*)\}/, 'eye_F table');
+  const eyeSMap = /eye_S:\s*\{([^}]*)\}/.exec(text);
+  const camera = CutCameraSchema.parse({
+    driftRate: Number(cutCapture(text, /drift_rate:\s*([0-9.]+)/, 'drift_rate')),
+    driftCap: Number(cutCapture(text, /drift_cap:\s*([0-9.]+)/, 'drift_cap')),
+    eyeOffset1080: Number(cutCapture(text, /eye_offset_1080:\s*([0-9.]+)/, 'eye_offset_1080')),
+    eyeX: Number(cutCapture(text, /eye_x:\s*([0-9.]+)/, 'eye_x')),
+    eyeF: eyeMapFrom(eyeFText),
+    eyeS:
+      eyeSMap?.[1] === undefined
+        ? Number(cutCapture(text, /eye_S:\s*([0-9.]+)/, 'eye_S'))
+        : eyeMapFrom(eyeSMap[1]),
+  });
+  const segmentsById = new Map<string, z.infer<typeof CutSegmentSchema>>();
+  for (const line of text.split('\n')) {
+    const match =
+      /^\s*- \{id: ([^,]+), in: ([0-9.]+), out: [0-9.]+, gap: \d+, shots: \[(.*)\]\}\s*$/.exec(
+        line,
+      );
+    if (match === null) {
+      continue;
+    }
+    const shotsBody = match[3] ?? '';
+    const shots = [...shotsBody.matchAll(/\[\s*([0-9.]+)\s*,\s*([FSP])\s*,\s*([0-9.]+)\s*\]/g)].map(
+      (shotMatch) => ({
+        srcSeconds: Number(shotMatch[1]),
+        layout: shotMatch[2] as 'F' | 'S' | 'P',
+        zoom: Number(shotMatch[3]),
+      }),
+    );
+    const segment = CutSegmentSchema.parse({
+      id: match[1] ?? '',
+      srcInSeconds: Number(match[2]),
+      shots,
+    });
+    segmentsById.set(segment.id, segment);
+  }
+  if (segmentsById.size === 0) {
+    throw new Error('cut.yaml: no segments found');
+  }
+  return { camera, segmentsById };
+}
 
 /** One stored shot row of the kit timeline document. */
 const StoredShotSchema = z.looseObject({
@@ -106,12 +232,11 @@ describe('camera planner on reel 15 (@real)', () => {
     const stored = StoredCameraSchema.parse(
       JSON.parse(readFileSync(cameraPath, 'utf8')) as unknown,
     );
-    const takes = StoredTakesSchema.parse(
-      JSON.parse(readFileSync(takesPath, 'utf8')) as unknown,
-    );
+    const takes = StoredTakesSchema.parse(JSON.parse(readFileSync(takesPath, 'utf8')) as unknown);
     const head = MatteHeadDocumentSchema.parse(
       JSON.parse(readFileSync(headPath, 'utf8')) as unknown,
     );
+    const cut = parseCutList(readFileSync(cutPath, 'utf8'));
     const fps = Math.round(timeline.fps);
     const takeById = new Map(takes.takes.map((take) => [take.id, take]));
     const segments: CameraSegmentInput[] = timeline.segments.map((segment) => {
@@ -119,19 +244,18 @@ describe('camera planner on reel 15 (@real)', () => {
       if (take === undefined) {
         throw new Error(`takes index has no take for segment ${segment.id}`);
       }
+      const cutSegment = cut.segmentsById.get(segment.id);
+      if (cutSegment === undefined) {
+        throw new Error(`cut.yaml has no segment ${segment.id}`);
+      }
+      // Reel span from the stored timeline (the kit tiling), shot
+      // source seconds and zooms from the cut list (exact, unrounded).
       return {
         id: segment.id,
         f0: segment.f0,
         f1: segment.f1,
-        srcInSeconds: segment.src_in,
-        shots: segment.shots.map((shot) => ({
-          // The kit shot source seconds round-trip through the stored
-          // reel frames: f0 was computed from them by the same rule.
-          srcSeconds: segment.src_in + (shot.f0 - segment.f0) / fps,
-          layout: shot.layout ?? 'S',
-          zoom: shot.zoom ?? 1,
-          ...(shot.zoom_end == null ? {} : { zoomEnd: shot.zoom_end }),
-        })),
+        srcInSeconds: cutSegment.srcInSeconds,
+        shots: cutSegment.shots,
         headOffset: { src0Seconds: take.src0, frame0: take.frame0, frames: take.frames },
       };
     });
@@ -142,13 +266,12 @@ describe('camera planner on reel 15 (@real)', () => {
       outputWidth: 1080,
       outputHeight: 1920,
       alphaScale: 0.5,
-      // Reel 15 cut.yaml camera block, quoted.
-      driftRate: 0.005,
-      driftCap: 0.03,
-      eyeOffset1080: 200,
-      eyeX: 540,
-      eyeF: { 1: 690, 1.08: 740, 1.16: 760, 1.24: 770, 1.3: 780 },
-      eyeS: { 1: 990, 1.08: 1000, 1.16: 1015 },
+      driftRate: cut.camera.driftRate,
+      driftCap: cut.camera.driftCap,
+      eyeOffset1080: cut.camera.eyeOffset1080,
+      eyeX: cut.camera.eyeX,
+      eyeF: cut.camera.eyeF,
+      eyeS: cut.camera.eyeS,
       segments,
       headFrames: head.frames,
     });
