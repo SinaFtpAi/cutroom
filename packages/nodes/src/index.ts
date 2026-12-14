@@ -351,20 +351,23 @@ export type {
   CameraShotInput,
 } from './camera.js';
 export {
-  BASE_FAILURE_CODE,
   BASE_MEMORY_MB,
   BaseParamsSchema,
-  assertBaseOutput,
-  baseGradeIsNeutral,
+  applySplitGrade,
   baseNode,
-  baseOutputSize,
-  buildBaseSegmentArgs,
+  blurAlphaMask,
+  buildBaseDecodeArgs,
+  buildBaseEncodeArgs,
   createBaseNode,
-  workSizeForSource,
+  validateBaseCameraRows,
+  warpAlphaFrame,
+  warpRgbFrame,
 } from './base.js';
 export type {
-  AssertBaseOutputOptions,
+  ApplySplitGradeOptions,
   BaseParams,
-  BaseSegmentInput,
-  BuildBaseSegmentArgsOptions,
+  BuildBaseDecodeArgsOptions,
+  BuildBaseEncodeArgsOptions,
+  WarpAlphaFrameOptions,
+  WarpRgbFrameOptions,
 } from './base.js';
