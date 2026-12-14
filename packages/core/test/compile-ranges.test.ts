@@ -267,4 +267,13 @@ describe('matteRangeCacheKey', () => {
       matteRangeCacheKey('take-a', range, { device: 'cpu', engine: 'mattehq' }),
     );
   });
+
+  it('ignores zero-length cue ranges and supports zero handleSeconds', () => {
+    const plan = planMatteRanges(
+      [cueSpan('take-a', 'back', 10, 10), cueSpan('take-a', 'wall', 30, 60)],
+      [],
+      { rate: RATE_30, handleSeconds: 0 },
+    );
+    expect(plan.bySource.get('take-a')).toEqual([frameRange(toFrame(30), toFrame(60))]);
+  });
 });
