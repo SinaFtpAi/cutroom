@@ -35,11 +35,7 @@ export { benchMediaCachePath, syntheticBenchCacheDir } from './bench/cache.js';
 export { loadBenchFixturesFile } from './bench/fixtures-file.js';
 export { resolveBenchFixtures } from './bench/fixtures.js';
 export { writeMergedBenchReports } from './bench/write-report.js';
-export {
-  createMeasuredBridgeRunner,
-  parseTimeMeasurements,
-  signalWithTimeout,
-} from './bench/measured-bridge.js';
+export { createMeasuredBridgeRunner, parseTimeMeasurements } from './bench/measured-bridge.js';
 export type { BridgeMeasurement, MeasuredBridgeRunnerOptions } from './bench/measured-bridge.js';
 export { createNodeBenchRunner } from './bench/node-runner.js';
 export type { NodeBenchRunnerOptions } from './bench/node-runner.js';

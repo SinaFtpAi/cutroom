@@ -120,7 +120,10 @@ async function resolveSyntheticFixture(
  * Slices one manifest fixture into its keyed cache file: a cached
  * slice that fails its duration check is discarded and rebuilt,
  * and a fresh slice lands beside its final name first, renamed
- * over it only once complete.
+ * over it only once complete. This stays one function past 50
+ * lines on purpose: the expected duration, the temp path and the
+ * ffmpeg arguments are derived together, and splitting them would
+ * only move that wiring into a context bag.
  *
  * @param sourcePath - Manifest source media path.
  * @param fixture - The manifest fixture entry.

@@ -45,44 +45,6 @@ export function parseTimeMeasurements(timeText: string): BridgeMeasurement {
 }
 
 /**
- * Combines a caller signal with a timeout into one signal. Retained
- * for bench subprocess callers that still take a bare timeout; the
- * measured bridge runner itself delegates timeouts to
- * {@link runBridgeNode}, which owns the 600 s default.
- *
- * @param signal - Caller cancellation signal, when given.
- * @param timeoutMs - Timeout in milliseconds, when given.
- * @returns The combined signal, or the caller signal alone.
- */
-export function signalWithTimeout(
-  signal: AbortSignal | undefined,
-  timeoutMs: number | undefined,
-): AbortSignal | undefined {
-  if (timeoutMs === undefined) {
-    return signal;
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, timeoutMs);
-  (timer as { unref?: () => void }).unref?.();
-  if (signal !== undefined) {
-    if (signal.aborted) {
-      controller.abort(signal.reason);
-    } else {
-      signal.addEventListener(
-        'abort',
-        () => {
-          controller.abort(signal.reason);
-        },
-        { once: true },
-      );
-    }
-  }
-  return controller.signal;
-}
-
-/**
  * Options for {@link createMeasuredBridgeRunner}.
  */
 export interface MeasuredBridgeRunnerOptions {

@@ -16,7 +16,6 @@ import {
   parseTimeMeasurements,
   resolveBenchFixtures,
   runBenchCommand,
-  signalWithTimeout,
   syntheticBenchCacheDir,
 } from '../src/commands/bench.js';
 
@@ -720,25 +719,6 @@ describe('parseTimeMeasurements', () => {
   });
 });
 
-describe('signalWithTimeout', () => {
-  it('returns the caller signal unchanged when no timeout was given', () => {
-    const controller = new AbortController();
-    expect(signalWithTimeout(controller.signal, undefined)).toBe(controller.signal);
-  });
-
-  it('aborts at the timeout, or earlier when the caller aborts', async () => {
-    const timed = signalWithTimeout(undefined, 5);
-    await new Promise((resolveWait) => {
-      setTimeout(resolveWait, 25);
-    });
-    expect(timed?.aborted).toBe(true);
-    const caller = new AbortController();
-    const forwarded = signalWithTimeout(caller.signal, 60_000);
-    caller.abort('stop now');
-    expect(forwarded?.aborted).toBe(true);
-  });
-});
-
 describe('resolveBenchFixtures', () => {
   it('slices manifest fixtures, their reference transcript and the synthetic clip', async () => {
     const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-fixtures-'));
@@ -774,9 +754,10 @@ describe('resolveBenchFixtures', () => {
             {
               start: 59,
               end: 62,
-              text: 'before first',
+              text: 'before straddle first',
               words: [
                 { text: 'before', start: 59, end: 59.5 },
+                { text: 'straddle', start: 59.5, end: 60.5 },
                 { text: 'first', start: 61, end: 61.5 },
               ],
             },
@@ -789,6 +770,7 @@ describe('resolveBenchFixtures', () => {
           ],
           words: [
             { text: 'before', start: 59, end: 59.5 },
+            { text: 'straddle', start: 59.5, end: 60.5 },
             { text: 'first', start: 61, end: 61.5 },
             { text: 'outside', start: 130, end: 130.5 },
           ],
@@ -837,7 +819,9 @@ describe('resolveBenchFixtures', () => {
       };
       // The full align-tool document: original metadata kept, slice
       // duration stamped, words clipped into segments whose flat
-      // list matches exactly.
+      // list matches exactly. The word straddling the slice start
+      // keeps its in-window part (0 to 0.5); the word ending before
+      // the window is gone.
       expect(Object.keys(slicedReference).sort()).toEqual([
         'duration',
         'engine',
@@ -851,10 +835,17 @@ describe('resolveBenchFixtures', () => {
         engine: 'taraneh',
         model: 'large-v3',
         duration: 60,
-        words: [{ text: 'first', start: 1, end: 1.5 }],
+        words: [
+          { text: 'straddle', start: 0, end: 0.5 },
+          { text: 'first', start: 1, end: 1.5 },
+        ],
       });
       expect(slicedReference.segments).toHaveLength(1);
-      expect(slicedReference.segments[0]).toMatchObject({ start: 0, end: 2, text: 'first' });
+      expect(slicedReference.segments[0]).toMatchObject({
+        start: 0,
+        end: 2,
+        text: 'straddle first',
+      });
       expect(slicedReference.words).toEqual(slicedReference.segments[0]?.words);
       expect(fixtures[1]?.path).toBe(join(seededSyntheticDir, 'talking-head.mp4'));
       expect(fixtures[1]?.referenceMattePath).toBe(

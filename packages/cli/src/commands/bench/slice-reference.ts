@@ -52,8 +52,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * Reads one source word for slicing: keeps text, times and the
- * optional alignment fields inside the window, shifted to the
- * slice start and clipped to the slice length.
+ * optional alignment fields when the word overlaps the window,
+ * shifted to the slice start and clipped to the slice bounds, so
+ * a word straddling the window edge keeps its clipped part
+ * instead of vanishing from the reference.
  *
  * @param value - One parsed word record.
  * @param startSeconds - Slice start inside the source file.
@@ -70,14 +72,14 @@ function slicedWord(
   }
   const wordStart =
     typeof value.start === 'number' && Number.isFinite(value.start) ? value.start : 0;
-  if (wordStart < startSeconds || wordStart >= endSeconds) {
-    return undefined;
-  }
   const wordEnd =
     typeof value.end === 'number' && Number.isFinite(value.end) && value.end > wordStart
       ? value.end
       : wordStart + 0.001;
-  const shiftedStart = wordStart - startSeconds;
+  if (wordEnd <= startSeconds || wordStart >= endSeconds) {
+    return undefined;
+  }
+  const shiftedStart = Math.max(wordStart, startSeconds) - startSeconds;
   const shiftedEnd = Math.min(wordEnd, endSeconds) - startSeconds;
   return {
     text: value.text,
@@ -121,7 +123,10 @@ function slicedWords(
  * grouping, clipped to the window; a flat-only source wraps its
  * sliced words in one segment. The sliced file is keyed by the
  * source path, window and source size/mtime, and written
- * temp-then-rename.
+ * temp-then-rename. This stays one function past 50 lines on
+ * purpose: reading, segment clipping, the flat-word fallback and
+ * the keyed atomic write share the parsed document, and splitting
+ * them would only move that state into a context bag.
  *
  * @param referencePath - Full reference transcript under the fixtures root.
  * @param startSeconds - Slice start inside the source file.

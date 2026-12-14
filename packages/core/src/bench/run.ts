@@ -285,7 +285,9 @@ function selectSpecs(options: RunBenchOptions): {
  * Executes one engine on one fixture under its machine locks and
  * measures it. Lock acquisition and the run itself share one
  * try/finally so a failed run never leaks a held lock into the
- * next run.
+ * next run. This stays one function past 50 lines on purpose:
+ * lock scope, run, timing and quality judging share one outcome,
+ * and splitting them would only move that wiring into a bag.
  *
  * @param options - Bench options (locks, signal, scratch root).
  * @param spec - Engine spec being benched.
@@ -364,7 +366,10 @@ async function executeOneRun(
  * with no resolved media records a skipped run per engine (the
  * cpu_bench.sh pattern), and a runner failure records a failed run;
  * neither stops the bench. Unknown filters return usage findings
- * and an empty report.
+ * and an empty report. This stays one function past 50 lines on
+ * purpose: spec and fixture selection, the per-combo skip rules
+ * and the interruption report share the runs list, and splitting
+ * them would only move that state into a context bag.
  *
  * @param options - Filters, fixtures, runner, locks and host stamp.
  * @returns The measured report and the bench-level findings.
