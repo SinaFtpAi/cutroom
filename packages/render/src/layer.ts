@@ -49,6 +49,10 @@ const RENDER_FAILED_CODE = 'CR-E6201';
  */
 const CHECK_FAILED_CODE = 'CR-E6202';
 /**
+ * Finding code for a render spool past its byte cap.
+ */
+const SPOOL_LIMIT_CODE = 'CR-E6203';
+/**
  * Finding code for an invalid render argument.
  */
 const INVALID_ARGUMENT_CODE = 'CR-E6204';
@@ -160,6 +164,32 @@ function renderFailure(code: string, message: string, data: Record<string, unkno
 }
 
 /**
+ * Builds the `CR-E6203` error for a spool measured past its cap:
+ * the back-pressure signal that stops a render before its frame
+ * pile grows past the bound.
+ *
+ * @param layer - Graphics layer being rendered.
+ * @param spoolDir - Bounded spool folder.
+ * @param bytes - Measured spool bytes over the cap.
+ * @param maxBytes - Byte cap that was passed.
+ * @param stage - Render stage that measured the overflow.
+ * @returns The error to throw.
+ */
+function spoolExceededFailure(
+  layer: string,
+  spoolDir: string,
+  bytes: number,
+  maxBytes: number,
+  stage: string,
+): CutroomError {
+  return renderFailure(
+    SPOOL_LIMIT_CODE,
+    `Render spool limit exceeded: holding ${String(bytes)} bytes over the ${String(maxBytes)} byte cap.`,
+    { layer, spoolDir, spoolBytes: bytes, maxBytes, stage },
+  );
+}
+
+/**
  * Throws `CR-E6204` unless `value` is a whole number in range.
  *
  * @param value - Value to check.
@@ -196,7 +226,7 @@ function frameSecondsText(frame: number, rate: Rate): string {
  * and the browser pinned to the CPU software path.
  *
  * @param baseEnv - Inherited environment to merge over.
- * @returns Child environment with telemetry forced off.
+ * @returns Child environment with telemetry and update checks off.
  */
 export function hyperframesChildEnv(
   baseEnv: Readonly<Record<string, string | undefined>> = process.env,
@@ -208,6 +238,10 @@ export function hyperframesChildEnv(
     }
   }
   merged.HYPERFRAMES_NO_TELEMETRY = '1';
+  // The pinned CLI schedules background update/skills checks on any
+  // invocation without `--json` (the render here has none); that can
+  // install over the pinned package and break pinned determinism.
+  merged.HYPERFRAMES_NO_UPDATE_CHECK = '1';
   merged.PRODUCER_DISABLE_GPU = '1';
   return merged;
 }
@@ -227,6 +261,26 @@ export function hyperframesBinPath(): string {
 }
 
 /**
+ * Outcome for a run whose signal was already aborted before any
+ * child spawned: no process ran, so the abort reason is the whole
+ * record and the caller never waits on a child that does not exist.
+ *
+ * @param signal - The already-aborted signal.
+ * @returns The settled outcome carrying the abort reason.
+ */
+function abortedRunOutcome(signal: AbortSignal): HyperframesRunOutcome {
+  const reason: unknown = signal.reason;
+  return {
+    exitCode: null,
+    stdout: '',
+    stderrTail: [reason instanceof Error ? reason.message : String(reason)],
+    timedOut: false,
+    memoryExceeded: false,
+    signal: null,
+  };
+}
+
+/**
  * Creates the real runner: spawns `node <pinned CLI>` under the
  * media memory cap (systemd scope or prlimit, detected once),
  * capturing stdout for the `@hf-` machine lines and the stderr
@@ -238,7 +292,27 @@ export function hyperframesBinPath(): string {
  */
 export function createSystemHyperframesRunner(): HyperframesRunner {
   return async (executable, args, options) => {
+    // A pre-aborted signal must not spawn anyway: the child would
+    // run to completion (or fill its caches) for a caller that has
+    // already cancelled. Checking both before and after the cap
+    // probe also catches an abort that lands during the probe.
+    const signal = options.signal;
+    /**
+     * The aborted outcome when the signal has aborted by now.
+     *
+     * @returns The outcome, or undefined while not aborted.
+     */
+    const abortedOutcome = (): HyperframesRunOutcome | undefined =>
+      signal?.aborted === true ? abortedRunOutcome(signal) : undefined;
+    const preAborted = abortedOutcome();
+    if (preAborted !== undefined) {
+      return preAborted;
+    }
     const capKind = await detectMemoryCapKind();
+    const abortedDuringProbe = abortedOutcome();
+    if (abortedDuringProbe !== undefined) {
+      return abortedDuringProbe;
+    }
     if (capKind === 'none') {
       return {
         exitCode: null,
@@ -341,21 +415,37 @@ export function createSystemHyperframesRunner(): HyperframesRunner {
       const onAbort = (): void => {
         terminate();
       };
-      if (options.signal !== undefined && !options.signal.aborted) {
-        options.signal.addEventListener('abort', onAbort, { once: true });
-      }
+      options.signal?.addEventListener('abort', onAbort, { once: true });
       timeoutTimer = setTimeout(() => {
         timedOut = true;
         terminate();
       }, options.timeoutMs);
+      // Keep a tail, not a head: the `@hf-` machine lines sit at
+      // the end of a long render's stdout, so dropping the oldest
+      // chunks once the bound passes preserves the run record.
       child.stdout.on('data', (chunk: Buffer) => {
-        if (stdoutBytes >= MAX_STDOUT_BYTES) {
+        if (chunk.length >= MAX_STDOUT_BYTES) {
+          stdoutChunks.length = 0;
+          stdoutChunks.push(chunk.subarray(chunk.length - MAX_STDOUT_BYTES));
+          stdoutBytes = MAX_STDOUT_BYTES;
           return;
         }
-        const room = MAX_STDOUT_BYTES - stdoutBytes;
-        const kept = chunk.length <= room ? chunk : chunk.subarray(0, room);
-        stdoutChunks.push(kept);
-        stdoutBytes += kept.length;
+        stdoutChunks.push(chunk);
+        stdoutBytes += chunk.length;
+        while (stdoutBytes > MAX_STDOUT_BYTES && stdoutChunks.length > 0) {
+          const first = stdoutChunks[0];
+          if (first === undefined) {
+            break;
+          }
+          const excess = stdoutBytes - MAX_STDOUT_BYTES;
+          if (first.length <= excess) {
+            stdoutChunks.shift();
+            stdoutBytes -= first.length;
+          } else {
+            stdoutChunks[0] = first.subarray(excess);
+            stdoutBytes = MAX_STDOUT_BYTES;
+          }
+        }
       });
       child.stderr.on('data', (chunk: Buffer) => {
         stderrBuffer += chunk.toString('utf8');
@@ -371,8 +461,11 @@ export function createSystemHyperframesRunner(): HyperframesRunner {
         }
       });
       child.on('error', (error: Error) => {
-        settle(null, null, false);
+        // Record the spawn failure before settling: `settle`
+        // slices the tail into the outcome, so a push after it
+        // would be silently lost.
         stderrTail.push(error.message);
+        settle(null, null, false);
       });
       child.on('close', (exitCode: number | null, signal: string | null) => {
         const memoryExceeded =
@@ -808,6 +901,86 @@ function outcomeDetail(
 }
 
 /**
+ * Bounded tail lines of captured stdout (at most 20 lines, each
+ * sliced to 1000 characters): a check report rides on stdout, so
+ * its tail is the failure detail a finding must carry, but an
+ * unbounded copy would bloat every error record.
+ *
+ * @param stdout - Captured child stdout.
+ * @returns The last stdout lines, oldest first.
+ */
+function boundedStdoutTail(stdout: string): string[] {
+  const lines = stdout
+    .split('\n')
+    .map((line) => (line.endsWith('\r') ? line.slice(0, -1) : line).slice(0, 1000));
+  while (lines.length > 0 && lines[lines.length - 1] === '') {
+    lines.pop();
+  }
+  return lines.slice(-20);
+}
+
+/**
+ * Extracts issue messages from a `hyperframes check --json`
+ * report on stdout: the envelope groups findings by pass, with
+ * each section (and a top-level list) carrying `message` fields.
+ * Bounded to 20 messages of 500 characters, because the result
+ * rides in a finding record. Non-JSON stdout yields no issues
+ * and the caller falls back to the stdout tail.
+ *
+ * @param stdout - Captured check stdout.
+ * @returns Issue messages in report order.
+ */
+function checkIssueMessages(stdout: string): string[] {
+  const trimmed = stdout.trim();
+  const jsonStart = trimmed.indexOf('{');
+  const jsonEnd = trimmed.lastIndexOf('}');
+  if (jsonStart === -1 || jsonEnd <= jsonStart) {
+    return [];
+  }
+  let report: unknown;
+  try {
+    report = JSON.parse(trimmed.slice(jsonStart, jsonEnd + 1)) as unknown;
+  } catch {
+    return [];
+  }
+  if (typeof report !== 'object' || report === null || Array.isArray(report)) {
+    return [];
+  }
+  const messages: string[] = [];
+  /**
+   * Collects the `message` of each finding entry, when present.
+   *
+   * @param entries - Finding entries of one section.
+   */
+  const collect = (entries: readonly unknown[]): void => {
+    for (const entry of entries) {
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+        continue;
+      }
+      const message = (entry as Record<string, unknown>).message;
+      if (typeof message === 'string' && message !== '') {
+        messages.push(message.slice(0, 500));
+      }
+    }
+  };
+  const record = report as Record<string, unknown>;
+  if (Array.isArray(record.findings)) {
+    collect(record.findings);
+  }
+  for (const section of Object.values(record)) {
+    if (
+      typeof section === 'object' &&
+      section !== null &&
+      !Array.isArray(section) &&
+      Array.isArray((section as Record<string, unknown>).findings)
+    ) {
+      collect((section as Record<string, unknown>).findings as readonly unknown[]);
+    }
+  }
+  return messages.slice(0, 20);
+}
+
+/**
  * Runs `hyperframes check` on the project; any failure stops
  * the render before it starts (task P5.09: check runs on every
  * generated layer composition before it renders).
@@ -832,15 +1005,26 @@ async function checkLayerProject(
   });
   if (outcome.exitCode !== 0) {
     const parsed = parseHfLines(outcome.stdout);
+    // Check reports on stdout (the JSON envelope), not stderr:
+    // surface its issues and a bounded stdout tail, or the
+    // finding degrades to "no diagnostic" and loses the lint.
+    const checkIssues = checkIssueMessages(outcome.stdout);
+    const stdoutTail = boundedStdoutTail(outcome.stdout);
+    const detail =
+      checkIssues[0] ??
+      stdoutTail[stdoutTail.length - 1] ??
+      outcomeDetail(outcome, parsed.diagnostics);
     throw renderFailure(
       CHECK_FAILED_CODE,
-      `HyperFrames check failed for the ${request.layer} layer before rendering: ${outcomeDetail(outcome, parsed.diagnostics)}`,
+      `HyperFrames check failed for the ${request.layer} layer before rendering: ${detail}`,
       {
         layer: request.layer,
         projectDir: request.projectDir,
         exitCode: outcome.exitCode,
         timedOut: outcome.timedOut,
         memoryExceeded: outcome.memoryExceeded,
+        checkIssues,
+        stdoutTail,
         stderrTail: [...outcome.stderrTail],
       },
     );
@@ -858,7 +1042,9 @@ async function checkLayerProject(
  * @param executable - Pinned CLI path.
  * @param env - Child environment.
  * @param range - Absolute frame range being rendered.
- * @param keyframes - Absolute keyframe frames inside the range.
+ * @param keyframes - Absolute keyframe frames to capture: those
+ *   inside the range plus the governing keyframe at or before its
+ *   start, whose hold the range opens inside.
  * @returns The spool the held frames passed through.
  */
 async function renderFrontKeyframes(
@@ -869,7 +1055,7 @@ async function renderFrontKeyframes(
   keyframes: readonly number[],
 ): Promise<BoundedSpool> {
   const { rate } = request;
-  const spool = new BoundedSpool(request.spoolDir, request.spoolMaxBytes ?? SPOOL_MAX_BYTES);
+  const spoolMaxBytes = request.spoolMaxBytes ?? SPOOL_MAX_BYTES;
   const stillsDir = join(request.spoolDir, 'stills');
   await mkdir(stillsDir, { recursive: true });
   // Capture in chunks so a long caption track never builds one
@@ -904,7 +1090,33 @@ async function renderFrontKeyframes(
         },
       );
     }
+    // The stills stay on disk while the held frames expand below
+    // them, so they count against the same spool cap: refuse
+    // here, per chunk, before the pile passes the bound.
+    const stillsBytes = await measureDirectoryBytes(stillsDir, request.signal);
+    if (stillsBytes > spoolMaxBytes) {
+      throw spoolExceededFailure(
+        request.layer,
+        request.spoolDir,
+        stillsBytes,
+        spoolMaxBytes,
+        'front-keyframes',
+      );
+    }
   }
+  // Held frames share the cap with the stills held beside them:
+  // the spool refuses pushes past what the stills leave room for.
+  const capturedStillsBytes = await measureDirectoryBytes(stillsDir, request.signal);
+  if (capturedStillsBytes >= spoolMaxBytes) {
+    throw spoolExceededFailure(
+      request.layer,
+      request.spoolDir,
+      capturedStillsBytes,
+      spoolMaxBytes,
+      'front-keyframes',
+    );
+  }
+  const spool = new BoundedSpool(request.spoolDir, spoolMaxBytes - capturedStillsBytes);
   const stillByFrame = new Map<number, string>();
   for (const entry of await readdir(stillsDir)) {
     const frame = snapshotFrameOf(entry, rate);
@@ -947,6 +1159,178 @@ async function renderFrontKeyframes(
     );
   }
   return spool;
+}
+
+/**
+ * Poll interval for the ordinary-render spool watch, in
+ * milliseconds: short enough to stop a runaway extract cache
+ * near the cap, long enough that measuring stays cheap.
+ */
+const SPOOL_POLL_MS = 50;
+
+/**
+ * Options for {@link runRenderWithSpoolBound}.
+ */
+interface SpoolBoundRunOptions {
+  /** Render request (layer, signal, runner seam). */
+  request: LayerRenderRequest;
+  /** Pinned CLI path. */
+  executable: string;
+  /** CLI arguments after the binary. */
+  args: readonly string[];
+  /** Working folder for the child. */
+  cwd: string;
+  /** Child environment. */
+  env: Record<string, string>;
+  /** Per-invocation wall-clock timeout in milliseconds. */
+  timeoutMs: number;
+  /** Memory cap per invocation in megabytes. */
+  memoryMb: number;
+  /** Spool folder measured while the child runs. */
+  spoolDir: string;
+  /** Byte cap refusing a spool past it. */
+  maxBytes: number;
+  /**
+   * Receives every spool measurement so the caller keeps the
+   * high-water mark (poll readings and the final measure).
+   */
+  noteSpoolBytes: (bytes: number) => void;
+}
+
+/**
+ * Runs one ordinary render invocation while its spool stays
+ * inside the byte cap: polls the spool folder during the run
+ * and aborts the child past the cap, then measures once more
+ * after the run (a fast runner can finish between polls). Past
+ * the cap it throws `CR-E6203` instead of returning the outcome,
+ * because a spool pile over the bound is the failure the caller
+ * must see, whichever way the child then exits. The caller's
+ * own abort signal forwards onto the child unchanged.
+ *
+ * @param options - Invocation and spool bound.
+ * @returns The child outcome, when the spool stayed inside.
+ * @throws {CutroomError} `CR-E6203` past the spool cap.
+ */
+async function runRenderWithSpoolBound(
+  options: SpoolBoundRunOptions,
+): Promise<HyperframesRunOutcome> {
+  const { request } = options;
+  const controller = new AbortController();
+  /**
+   * Forwards the caller's abort reason onto the child signal.
+   */
+  const forwardAbort = (): void => {
+    controller.abort(request.signal?.reason);
+  };
+  if (request.signal !== undefined) {
+    if (request.signal.aborted) {
+      controller.abort(request.signal.reason);
+    } else {
+      request.signal.addEventListener('abort', forwardAbort, { once: true });
+    }
+  }
+  let exceededBytes: number | null = null;
+  /**
+   * Reads the poll-recorded overflow bytes, when a poll aborted
+   * the child. A function call so the post-run read sees the
+   * closure-written value, not the initial null.
+   *
+   * @returns Overflow bytes from a poll, or null.
+   */
+  const readExceededBytes = (): number | null => exceededBytes;
+  let measuring = false;
+  const poll = (): void => {
+    if (measuring || exceededBytes !== null) {
+      return;
+    }
+    measuring = true;
+    measureDirectoryBytes(options.spoolDir)
+      .then((bytes) => {
+        options.noteSpoolBytes(bytes);
+        if (bytes > options.maxBytes) {
+          exceededBytes = bytes;
+          controller.abort(
+            new Error(
+              `Render spool limit exceeded: holding ${String(bytes)} bytes over the ${String(options.maxBytes)} byte cap.`,
+            ),
+          );
+        }
+      })
+      .catch(() => {
+        // A measure racing the child's own writes or the caller
+        // abort reads as no reading; the next poll retries.
+      })
+      .finally(() => {
+        measuring = false;
+      });
+  };
+  const timer = setInterval(poll, SPOOL_POLL_MS);
+  try {
+    const outcome = await request.runner(options.executable, options.args, {
+      cwd: options.cwd,
+      env: options.env,
+      signal: controller.signal,
+      timeoutMs: options.timeoutMs,
+      memoryMb: options.memoryMb,
+    });
+    const finalBytes = await measureDirectoryBytes(options.spoolDir).catch(
+      () => readExceededBytes() ?? 0,
+    );
+    options.noteSpoolBytes(finalBytes);
+    const observedExceeded =
+      readExceededBytes() ?? (finalBytes > options.maxBytes ? finalBytes : null);
+    if (observedExceeded !== null) {
+      throw spoolExceededFailure(
+        request.layer,
+        options.spoolDir,
+        observedExceeded,
+        options.maxBytes,
+        'render',
+      );
+    }
+    return outcome;
+  } finally {
+    clearInterval(timer);
+    request.signal?.removeEventListener('abort', forwardAbort);
+  }
+}
+
+/**
+ * Verifies a PNG-sequence output folder holds exactly the
+ * expected PNG frames, throwing the registered frame-count code
+ * on any mismatch (a render that disagrees must never stamp an
+ * asset, and a sequence is counted, never assumed complete).
+ *
+ * @param request - Render request.
+ * @param framesDir - Folder holding the output PNGs.
+ * @param expectedFrames - Frames the range holds.
+ * @returns The counted PNG frames.
+ */
+async function assertPngFrameCount(
+  request: LayerRenderRequest,
+  framesDir: string,
+  expectedFrames: number,
+): Promise<number> {
+  let actualFrames = 0;
+  try {
+    const entries = await readdir(framesDir);
+    actualFrames = entries.filter((entry) => /\.png$/iu.test(entry)).length;
+  } catch {
+    actualFrames = 0;
+  }
+  if (actualFrames !== expectedFrames) {
+    throw renderFailure(
+      FRAME_COUNT_CODE,
+      `Rendered ${request.layer} layer PNG frame count mismatch: expected ${String(expectedFrames)} frames, got ${String(actualFrames)}.`,
+      {
+        layer: request.layer,
+        outputPath: framesDir,
+        expectedFrameCount: expectedFrames,
+        actualFrameCount: actualFrames,
+      },
+    );
+  }
+  return actualFrames;
 }
 
 /**
@@ -1024,32 +1408,70 @@ export async function renderLayer(request: LayerRenderRequest): Promise<LayerRen
   let cleanupReport: CleanupReport = { results: [], totalBytesBefore: 0, totalRemovedBytes: 0 };
   try {
     await checkLayerProject(request, executable, cwd, env);
-    const frontKeyframes =
+    // A range that starts mid-hold is the normal case: the frames
+    // before the first in-range keyframe display the governing
+    // keyframe at or before the range start, so that keyframe is
+    // captured too (outside the range) and its hold run clipped
+    // to the range, instead of dropping those frames entirely.
+    const sortedFrontKeyframes =
       request.layer === 'front' && request.frontKeyframes !== undefined
-        ? request.frontKeyframes.filter(
-            (frame) => frame >= range.startFrame && frame < range.endFrame,
-          )
+        ? [...request.frontKeyframes].sort((left, right) => left - right)
         : undefined;
+    let governingKeyframe: number | undefined;
+    if (sortedFrontKeyframes !== undefined) {
+      for (const frame of sortedFrontKeyframes) {
+        if (frame < range.startFrame) {
+          governingKeyframe = frame;
+        }
+      }
+    }
+    const frontKeyframes =
+      sortedFrontKeyframes === undefined
+        ? undefined
+        : [
+            ...(governingKeyframe === undefined ? [] : [governingKeyframe]),
+            ...sortedFrontKeyframes.filter(
+              (frame) => frame >= range.startFrame && frame < range.endFrame,
+            ),
+          ];
+    // The front path reproduces a frame only from a keyframe at
+    // or before it, so it may run solely when the first captured
+    // keyframe sits at or before the range start (the governing
+    // keyframe, or one exactly at the start): otherwise the
+    // frames before the first keyframe would drop silently, and
+    // the ordinary render below covers them instead.
     if (
       frontKeyframes !== undefined &&
       frontKeyframes.length > 0 &&
+      (frontKeyframes[0] ?? Number.POSITIVE_INFINITY) <= range.startFrame &&
       frontKeyframes.length * 2 < expectedFrames
     ) {
       keyframeCount = frontKeyframes.length;
       const spool = await renderFrontKeyframes(request, executable, env, range, frontKeyframes);
-      spoolPeakBytes = spool.peakBytes;
+      // The captured stills are held beside the expanded frames
+      // for the whole expansion, so the peak counts both piles.
+      spoolPeakBytes =
+        spool.peakBytes +
+        (await measureDirectoryBytes(join(request.spoolDir, 'stills'), request.signal));
       if (format !== 'png-sequence') {
         framesRendered = await assertLayerOutput(request, expectedFrames);
+        await spool.clear();
       } else {
-        framesRendered = expectedFrames;
+        // For a PNG sequence the spool frames are the output:
+        // count them, then leave them in place for the caller.
+        framesRendered = await assertPngFrameCount(
+          request,
+          join(request.spoolDir, 'frames'),
+          expectedFrames,
+        );
       }
-      await spool.clear();
     } else if (format === 'png-sequence') {
       const framesCacheDir = join(request.spoolDir, 'hf-extract-cache');
       await mkdir(framesCacheDir, { recursive: true });
-      const outcome = await request.runner(
+      const outcome = await runRenderWithSpoolBound({
+        request,
         executable,
-        buildLayerRenderArgs({
+        args: buildLayerRenderArgs({
           projectDir: request.projectDir,
           outputPath: request.outputPath,
           format,
@@ -1062,14 +1484,16 @@ export async function renderLayer(request: LayerRenderRequest): Promise<LayerRen
           ...(request.motionBlur === undefined ? {} : { motionBlur: request.motionBlur }),
           ...(request.hdr === undefined ? {} : { hdr: request.hdr }),
         }),
-        {
-          cwd,
-          env,
-          ...(request.signal === undefined ? {} : { signal: request.signal }),
-          timeoutMs: request.timeoutMs ?? 3_600_000,
-          memoryMb: request.memoryMb ?? 2048,
+        cwd,
+        env,
+        timeoutMs: request.timeoutMs ?? 3_600_000,
+        memoryMb: request.memoryMb ?? 2048,
+        spoolDir: request.spoolDir,
+        maxBytes: request.spoolMaxBytes ?? SPOOL_MAX_BYTES,
+        noteSpoolBytes: (bytes) => {
+          spoolPeakBytes = Math.max(spoolPeakBytes, bytes);
         },
-      );
+      });
       const parsed = parseHfLines(outcome.stdout);
       hfResults = parsed.results;
       hfDiagnostics = parsed.diagnostics;
@@ -1085,17 +1509,14 @@ export async function renderLayer(request: LayerRenderRequest): Promise<LayerRen
           },
         );
       }
-      spoolPeakBytes = Math.max(
-        spoolPeakBytes,
-        await measureDirectoryBytes(request.spoolDir, request.signal),
-      );
-      framesRendered = expectedFrames;
+      framesRendered = await assertPngFrameCount(request, request.outputPath, expectedFrames);
     } else {
       const framesCacheDir = join(request.spoolDir, 'hf-extract-cache');
       await mkdir(framesCacheDir, { recursive: true });
-      const outcome = await request.runner(
+      const outcome = await runRenderWithSpoolBound({
+        request,
         executable,
-        buildLayerRenderArgs({
+        args: buildLayerRenderArgs({
           projectDir: request.projectDir,
           outputPath: request.outputPath,
           format,
@@ -1108,14 +1529,16 @@ export async function renderLayer(request: LayerRenderRequest): Promise<LayerRen
           ...(request.motionBlur === undefined ? {} : { motionBlur: request.motionBlur }),
           ...(request.hdr === undefined ? {} : { hdr: request.hdr }),
         }),
-        {
-          cwd,
-          env,
-          ...(request.signal === undefined ? {} : { signal: request.signal }),
-          timeoutMs: request.timeoutMs ?? 3_600_000,
-          memoryMb: request.memoryMb ?? 2048,
+        cwd,
+        env,
+        timeoutMs: request.timeoutMs ?? 3_600_000,
+        memoryMb: request.memoryMb ?? 2048,
+        spoolDir: request.spoolDir,
+        maxBytes: request.spoolMaxBytes ?? SPOOL_MAX_BYTES,
+        noteSpoolBytes: (bytes) => {
+          spoolPeakBytes = Math.max(spoolPeakBytes, bytes);
         },
-      );
+      });
       const parsed = parseHfLines(outcome.stdout);
       hfResults = parsed.results;
       hfDiagnostics = parsed.diagnostics;
@@ -1131,10 +1554,6 @@ export async function renderLayer(request: LayerRenderRequest): Promise<LayerRen
           },
         );
       }
-      spoolPeakBytes = Math.max(
-        spoolPeakBytes,
-        await measureDirectoryBytes(request.spoolDir, request.signal),
-      );
       framesRendered = await assertLayerOutput(request, expectedFrames);
     }
   } finally {

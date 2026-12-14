@@ -12,6 +12,7 @@ import {
   buildFrontSnapshotArgs,
   buildLayerCheckArgs,
   buildLayerRenderArgs,
+  createSystemHyperframesRunner,
   hyperframesChildEnv,
   parseHfLines,
   planFrameRanges,
@@ -128,6 +129,7 @@ function fakeRunner(options: {
   renderFrames: number;
   checkExitCode?: number;
   renderExitCode?: number;
+  pngFrames?: number;
 }) {
   const calls: RecordedCall[] = [];
   const runner: HyperframesRunner = (_executable, args, runOptions) => {
@@ -137,7 +139,11 @@ function fakeRunner(options: {
       const exitCode = options.checkExitCode ?? 0;
       return Promise.resolve({
         exitCode,
-        stdout: exitCode === 0 ? '{"ok":true}\n' : 'check failed\n',
+        // Real `check --json` reports on stdout, lint issues inside.
+        stdout:
+          exitCode === 0
+            ? '{"ok":true}\n'
+            : '{"ok":false,"errorCount":1,"findings":[{"severity":"error","code":"layout_overflow","message":"Text overflows its frame box."}]}\n',
         stderrTail: [],
         timedOut: false,
         memoryExceeded: false,
@@ -148,7 +154,22 @@ function fakeRunner(options: {
       const renderExit = options.renderExitCode ?? 0;
       const outputIndex = args.indexOf('--output');
       const outputPath = args[outputIndex + 1];
-      if (outputPath !== undefined && renderExit === 0) {
+      const formatIndex = args.indexOf('--format');
+      if (
+        outputPath !== undefined &&
+        renderExit === 0 &&
+        args[formatIndex + 1] === 'png-sequence'
+      ) {
+        mkdirSync(outputPath, { recursive: true });
+        const pngCount = options.pngFrames ?? options.renderFrames;
+        for (let frame = 1; frame <= pngCount; frame += 1) {
+          writeFileSync(
+            join(outputPath, `frame-${String(frame).padStart(6, '0')}.png`),
+            'fake-png-bytes',
+            'utf8',
+          );
+        }
+      } else if (outputPath !== undefined && renderExit === 0) {
         writeAlphaMovie(outputPath, options.renderFrames);
       }
       const cacheIndex = args.indexOf('--frames-cache-dir');
@@ -296,9 +317,14 @@ describe('layer argument builders', () => {
     expect(encode.join(' ')).toContain('prores_ks');
   });
 
-  it('keeps telemetry off and the browser on the CPU in the child env', () => {
-    const env = hyperframesChildEnv({ HYPERFRAMES_NO_TELEMETRY: '0', KEEP: 'yes' });
+  it('keeps telemetry and update checks off and the browser on the CPU in the child env', () => {
+    const env = hyperframesChildEnv({
+      HYPERFRAMES_NO_TELEMETRY: '0',
+      HYPERFRAMES_NO_UPDATE_CHECK: '0',
+      KEEP: 'yes',
+    });
     expect(env.HYPERFRAMES_NO_TELEMETRY).toBe('1');
+    expect(env.HYPERFRAMES_NO_UPDATE_CHECK).toBe('1');
     expect(env.PRODUCER_DISABLE_GPU).toBe('1');
     expect(env.KEEP).toBe('yes');
   });
@@ -364,10 +390,19 @@ describe('renderLayer', () => {
     expect(existsSync(result.outputPath)).toBe(true);
   });
 
-  it('stops before rendering when hyperframes check fails', async () => {
+  it('stops before rendering when hyperframes check fails, carrying the stdout issues', async () => {
     const { runner, calls } = fakeRunner({ renderFrames: 30, checkExitCode: 1 });
     const { request } = makeRequest({ runner });
-    await expect(renderLayer(request)).rejects.toBeInstanceOf(CutroomError);
+    const error = await renderLayer(request).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(CutroomError);
+    if (error instanceof CutroomError) {
+      expect(error.finding.code).toBe('CR-E6202');
+      expect(error.finding.message).toContain('Text overflows its frame box.');
+      expect(error.finding.data?.checkIssues).toEqual(['Text overflows its frame box.']);
+      const stdoutTail = error.finding.data?.stdoutTail;
+      expect(Array.isArray(stdoutTail)).toBe(true);
+      expect((stdoutTail as string[]).join('\n')).toContain('layout_overflow');
+    }
     expect(calls.map((call) => call.args[0])).toEqual(['check']);
   });
 
@@ -409,4 +444,220 @@ describe('renderLayer', () => {
     // The expanded hold sequence held one file per timeline frame.
     expect(readdirSync(join(result.spoolDir, 'frames')).length).toBeLessThanOrEqual(300);
   });
+
+  it('renders a ranged front render starting mid-hold from the governing keyframe', async () => {
+    const { runner, calls } = fakeRunner({ renderFrames: 300 });
+    const { request } = makeRequest({
+      runner,
+      layer: 'front',
+      totalFrames: 300,
+      frameRange: { startFrame: 215, endFrame: 250 },
+      frontKeyframes: [0, 210, 225, 240],
+    });
+    const result = await renderLayer(request);
+    expect(calls.map((call) => call.args[0])).toEqual(['check', 'snapshot']);
+    // The range opens inside the hold from frame 210, so that
+    // governing keyframe (7 s) is captured even though it sits
+    // before the range, then the in-range keyframes follow.
+    const snapshotCall = calls[1];
+    const atIndex = snapshotCall?.args.indexOf('--at') ?? -1;
+    expect(snapshotCall?.args[atIndex + 1]).toBe('7,7.5,8');
+    expect(result.framesRendered).toBe(35);
+    expect(result.keyframeCount).toBe(3);
+    expect(existsSync(result.outputPath)).toBe(true);
+  });
+
+  it('falls back to an ordinary render when no keyframe governs the range start', async () => {
+    const { runner, calls } = fakeRunner({ renderFrames: 10 });
+    const { request } = makeRequest({
+      runner,
+      layer: 'front',
+      totalFrames: 30,
+      frameRange: { startFrame: 10, endFrame: 20 },
+      frontKeyframes: [15, 18],
+    });
+    const result = await renderLayer(request);
+    // Frames 10 to 14 precede every keyframe, so no hold can
+    // reproduce them: the render must take the ordinary path
+    // instead of dropping those frames.
+    expect(calls.map((call) => call.args[0])).toEqual(['check', 'render']);
+    expect(result.framesRendered).toBe(10);
+    expect(result.keyframeCount).toBeUndefined();
+  });
+
+  it('keeps front png-sequence spool frames as the output instead of clearing them', async () => {
+    const { runner } = fakeRunner({ renderFrames: 30 });
+    const { request } = makeRequest({
+      runner,
+      layer: 'front',
+      format: 'png-sequence',
+      totalFrames: 30,
+      frontKeyframes: [0, 10],
+    });
+    const result = await renderLayer(request);
+    expect(result.framesRendered).toBe(30);
+    expect(result.keyframeCount).toBe(2);
+    expect(readdirSync(join(result.spoolDir, 'frames'))).toHaveLength(30);
+    expect(existsSync(join(result.spoolDir, 'frames', 'frame-000000.png'))).toBe(true);
+    expect(existsSync(join(result.spoolDir, 'frames', 'frame-000029.png'))).toBe(true);
+  });
+
+  it('counts ordinary png-sequence output files against the expected frame count', async () => {
+    const { runner } = fakeRunner({ renderFrames: 30 });
+    const { request } = makeRequest({ runner, format: 'png-sequence' });
+    const result = await renderLayer(request);
+    expect(result.framesRendered).toBe(30);
+    expect(readdirSync(result.outputPath)).toHaveLength(30);
+    expect(result.spoolPeakBytes).toBeGreaterThan(0);
+  });
+
+  it('rejects an ordinary png-sequence render with the wrong PNG count', async () => {
+    const { runner } = fakeRunner({ renderFrames: 30, pngFrames: 12 });
+    const { request } = makeRequest({ runner, format: 'png-sequence' });
+    const error = await renderLayer(request).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(CutroomError);
+    if (error instanceof CutroomError) {
+      expect(error.finding.code).toBe('CR-E3101');
+      expect(error.finding.data?.expectedFrameCount).toBe(30);
+      expect(error.finding.data?.actualFrameCount).toBe(12);
+    }
+  });
+
+  it('throws CR-E6203 when an ordinary render spool passes its byte cap', async () => {
+    // (body follows: the fake runner writes a 16-byte cache file
+    // into the spool, over the 8-byte cap this request allows)
+    const { runner } = fakeRunner({ renderFrames: 30 });
+    const { request } = makeRequest({ runner, spoolMaxBytes: 8 });
+    const error = await renderLayer(request).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(CutroomError);
+    if (error instanceof CutroomError) {
+      expect(error.finding.code).toBe('CR-E6203');
+      expect(error.finding.data?.maxBytes).toBe(8);
+      expect(Number(error.finding.data?.spoolBytes)).toBeGreaterThan(8);
+    }
+  });
+});
+
+/**
+ * Writes one real child script a test spawns through the system
+ * runner (the runner runs `node <script>`, under the memory cap).
+ *
+ * @param root - Scratch folder for the script.
+ * @param body - Script source.
+ * @returns Absolute script path.
+ */
+function writeChildScript(root: string, body: string): string {
+  const path = join(root, 'child.cjs');
+  writeFileSync(path, body, 'utf8');
+  return path;
+}
+
+describe('createSystemHyperframesRunner (real child)', () => {
+  it('captures stdout, stderr tail, and the exit code of a real child', async () => {
+    const root = scratchDir();
+    const script = writeChildScript(
+      root,
+      [
+        'process.stdout.write(\'hello\\n@hf-result {"version":1,"operation":"render"}\\n\');',
+        "process.stderr.write('first warning\\nsecond warning\\n');",
+        'process.exitCode = 3;',
+        '',
+      ].join('\n'),
+    );
+    const outcome = await createSystemHyperframesRunner()(script, [], {
+      cwd: root,
+      env: hyperframesChildEnv(),
+      timeoutMs: 60_000,
+      memoryMb: 512,
+    });
+    expect(outcome.exitCode).toBe(3);
+    expect(outcome.stdout).toContain('@hf-result {"version":1,"operation":"render"}');
+    expect(outcome.stderrTail).toContain('first warning');
+    expect(outcome.stderrTail).toContain('second warning');
+    expect(outcome.timedOut).toBe(false);
+  }, 60_000);
+
+  it('does not spawn at all when the signal is already aborted', async () => {
+    const root = scratchDir();
+    const marker = join(root, 'child-ran.txt');
+    const script = writeChildScript(
+      root,
+      "require('node:fs').writeFileSync(process.argv[2], 'ran');\n",
+    );
+    const controller = new AbortController();
+    controller.abort(new Error('already aborted before spawn'));
+    const outcome = await createSystemHyperframesRunner()(script, [marker], {
+      cwd: root,
+      env: hyperframesChildEnv(),
+      signal: controller.signal,
+      timeoutMs: 60_000,
+      memoryMb: 512,
+    });
+    expect(existsSync(marker)).toBe(false);
+    expect(outcome.exitCode).toBeNull();
+    expect(outcome.stderrTail.join('\n')).toContain('already aborted before spawn');
+  }, 60_000);
+
+  it('records the spawn error message when the child cannot start', async () => {
+    const root = scratchDir();
+    const script = writeChildScript(root, "process.stdout.write('hi\\n');\n");
+    const outcome = await createSystemHyperframesRunner()(script, [], {
+      cwd: join(root, 'no-such-cwd'),
+      env: hyperframesChildEnv(),
+      timeoutMs: 60_000,
+      memoryMb: 512,
+    });
+    expect(outcome.exitCode).toBeNull();
+    expect(outcome.stderrTail.join('\n')).toContain('ENOENT');
+  }, 60_000);
+
+  it('keeps the tail of stdout past the bound, where the @hf- lines sit', async () => {
+    const root = scratchDir();
+    const script = writeChildScript(
+      root,
+      [
+        "const fs = require('node:fs');",
+        'const chunk = Buffer.alloc(1024, 120);',
+        'for (let index = 0; index < 17500; index += 1) fs.writeSync(1, chunk);',
+        'fs.writeSync(1, \'\\n@hf-result {"version":1,"operation":"render"}\\n\');',
+        '',
+      ].join('\n'),
+    );
+    const outcome = await createSystemHyperframesRunner()(script, [], {
+      cwd: root,
+      env: hyperframesChildEnv(),
+      timeoutMs: 60_000,
+      memoryMb: 512,
+    });
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.stdout.length).toBeLessThanOrEqual(16 * 1024 * 1024);
+    expect(outcome.stdout.length).toBeGreaterThan(15_000_000);
+    expect(outcome.stdout.trimEnd().endsWith('@hf-result {"version":1,"operation":"render"}')).toBe(
+      true,
+    );
+  }, 120_000);
+
+  it('terminates a real child when the signal aborts mid-run', async () => {
+    const root = scratchDir();
+    const script = writeChildScript(root, 'setTimeout(() => undefined, 30_000);\n');
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort(new Error('stop now'));
+    }, 300);
+    const startedAt = Date.now();
+    try {
+      const outcome = await createSystemHyperframesRunner()(script, [], {
+        cwd: root,
+        env: hyperframesChildEnv(),
+        signal: controller.signal,
+        timeoutMs: 60_000,
+        memoryMb: 512,
+      });
+      expect(outcome.exitCode).toBeNull();
+      expect(outcome.signal).toBe('SIGTERM');
+      expect(Date.now() - startedAt).toBeLessThan(15_000);
+    } finally {
+      clearTimeout(timer);
+    }
+  }, 60_000);
 });
