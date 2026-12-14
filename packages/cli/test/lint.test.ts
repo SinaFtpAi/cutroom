@@ -581,7 +581,7 @@ describe('cutroom lint: performance budget', () => {
       const workspaceRun = await lintJson([join(fixtureDir, 'cutroom.workspace.yaml')], fixtureDir);
       expect(workspaceRun.exitCode).toBe(0);
       const presetRun = await lintJson(
-        [join(repoRoot, 'examples/reel-min/presets/sina/reel.yaml')],
+        [join(repoRoot, 'examples/reel-min/presets/demo/reel.yaml')],
         fixtureDir,
       );
       expect(presetRun.exitCode).toBe(0);
