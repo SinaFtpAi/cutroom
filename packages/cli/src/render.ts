@@ -139,6 +139,13 @@ export interface CommandOutcome {
    * wrongly report success.
    */
   exitCode?: number;
+  /**
+   * True when stdout belongs to a protocol session (the `mcp` stdio
+   * transport): the outcome renders to stderr only, because anything
+   * written to stdout after the session would corrupt the client's
+   * protocol pipe with a non-JSON-RPC line.
+   */
+  suppressStdout?: boolean;
 }
 
 /**
@@ -328,7 +335,9 @@ function formatFinding(item: Finding, color: boolean): string[] {
  * section 4). Human mode prints findings grouped by file (sorted, coloured
  * by severity unless colour is off), then the command's own result lines,
  * then a one-word status line unless quiet. This is the one place allowed
- * to write output (quality section 1).
+ * to write output (quality section 1). An outcome with
+ * `suppressStdout` set (the `mcp` stdio session) renders to stderr
+ * instead, so stdout carries protocol messages only.
  *
  * @param outcome - What the command produced.
  * @param options - JSON, quiet and colour switches from the global flags.
@@ -344,8 +353,11 @@ export function renderOutcome(
 ): Envelope<unknown> {
   const sortedFindings = sortFindings(outcome.findings);
   const renderedEnvelope = envelope(outcome.command, outcome.result, sortedFindings, durationMs);
+  // Stdio protocol sessions own stdout: render there would inject a
+  // non-protocol line into the client's pipe after the last message.
+  const write = outcome.suppressStdout === true ? io.writeErr : io.writeOut;
   if (options.json) {
-    io.writeOut(`${JSON.stringify(renderedEnvelope)}\n`);
+    write(`${JSON.stringify(renderedEnvelope)}\n`);
     return renderedEnvelope;
   }
 
@@ -368,7 +380,7 @@ export function renderOutcome(
     lines.push(`${outcome.command}: ${renderedEnvelope.ok ? 'ok' : 'failed'}`);
   }
   if (lines.length > 0) {
-    io.writeOut(`${lines.join('\n')}\n`);
+    write(`${lines.join('\n')}\n`);
   }
   return renderedEnvelope;
 }

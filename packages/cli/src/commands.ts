@@ -1,3 +1,5 @@
+import { STATION_NAMES } from '@cutroom/schema';
+
 /**
  * One command-line flag as data: its spelling, whether it takes a value,
  * the value placeholder shown in help, any fixed choices, and whether it
@@ -301,7 +303,25 @@ export const COMMANDS: readonly CliCommand[] = [
     args: '<old-edit-dir>',
     flags: [],
   },
-  { name: 'mcp', description: 'Start the MCP server on stdio', flags: [] },
+  {
+    name: 'mcp',
+    description: 'Start the MCP server on stdio',
+    flags: [
+      {
+        name: '--edit',
+        description: 'Edit folder every tool path must stay inside',
+        takesValue: true,
+        valueName: '<path>',
+      },
+      {
+        name: '--scope',
+        description: 'Station whose files a mutating tool may write',
+        takesValue: true,
+        valueName: '<station>',
+        choices: STATION_NAMES,
+      },
+    ],
+  },
 
   // Phase anchors (contract freeze, R-21). Parallel lanes add their command entries inside their
   // own phase block below, between its begin and end lines, so two lanes never edit the same lines
