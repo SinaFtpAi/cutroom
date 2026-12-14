@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 
 import { z } from 'zod';
 
@@ -198,6 +198,47 @@ export interface CompileOptions {
    * misses the cache exactly like a params change.
    */
   fontsManifest?: Readonly<Record<string, string>>;
+}
+
+/**
+ * Environment variable that replaces the install fonts folder
+ * (`assets/fonts` of the checkout a command runs from, task P14.08
+ * part c). An instance that fetches its fonts elsewhere points the
+ * variable at that folder instead of the product assuming the
+ * checkout layout.
+ */
+export const FONTS_DIR_ENV_VAR = 'CUTROOM_FONTS_DIR';
+
+/**
+ * Reads the fonts folder override from an environment map, treating
+ * an unset, empty or whitespace-only `CUTROOM_FONTS_DIR` as no
+ * override (task P14.08).
+ *
+ * @param env - Environment to read the override from.
+ * @returns The trimmed override path, or undefined when unset.
+ */
+export function fontsDirFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  const value = env[FONTS_DIR_ENV_VAR]?.trim();
+  return value === undefined || value === '' ? undefined : value;
+}
+
+/**
+ * Resolves the effective install fonts folder: the
+ * `CUTROOM_FONTS_DIR` override when set (made absolute), else
+ * `assets/fonts` below the install root (task P14.08).
+ *
+ * @param repoRoot - Install root holding the default `assets/fonts`.
+ * @param env - Environment to read the override from.
+ * @returns The absolute fonts folder path.
+ */
+export function resolveFontsDir(
+  repoRoot: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const override = fontsDirFromEnv(env);
+  return override === undefined ? join(repoRoot, 'assets', 'fonts') : resolve(override);
 }
 
 /**

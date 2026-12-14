@@ -81,7 +81,7 @@ describe('GPU lock path configuration (task P14.08)', () => {
       expect(resolveGpuLockPath(process.env)).toBe(fromEnv);
     } finally {
       if (previous === undefined) {
-        delete process.env[GPU_LOCK_PATH_ENV_VAR];
+        Reflect.deleteProperty(process.env, GPU_LOCK_PATH_ENV_VAR);
       } else {
         process.env[GPU_LOCK_PATH_ENV_VAR] = previous;
       }
