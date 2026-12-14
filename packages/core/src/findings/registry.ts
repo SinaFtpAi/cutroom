@@ -621,6 +621,17 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Matte or head track frame count does not match its source',
     hint: 'Re-run the matte or head track so the alpha holds the planned range length and head.json holds one row per input frame.',
   },
+  // Reframe input and placement codes (36xx, registered by P4.09).
+  'CR-E3601': {
+    severity: 'error',
+    title: 'Reframe input is invalid',
+    hint: 'Fix the reframe input named in the message, then run the node again.',
+  },
+  'CR-W3601': {
+    severity: 'warning',
+    title: 'Reframe cannot keep the face in the safe area on the flagged frames',
+    hint: 'Move the speaker toward the centre of the frame or accept the flagged frames, as named in the message.',
+  },
   'CR-E5201': {
     severity: 'error',
     title: 'Thousands separator inside a Persian number',
