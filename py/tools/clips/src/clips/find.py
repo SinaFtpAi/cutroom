@@ -293,7 +293,14 @@ def _word_from_row(raw_word: object) -> Word | None:
     # timing is unusable, but dropping the word would silently move
     # the sentence edges around it.
     end = max(_required_float(raw_word, "end", "word"), start)
-    raw_score = raw_word.get("score")
+    # The Cutroom align tool stamps each word's score as ``confidence``
+    # (see align's ``cutroom_node._word_document``), so that key wins;
+    # the Studio ``score`` key stays as a fallback for older transcripts.
+    # Reading only ``score`` would leave every real aligned word unscored,
+    # default the sentence mean to 1.0, and silence the alignment gate.
+    raw_score = raw_word.get("confidence")
+    if not isinstance(raw_score, (int, float)) or isinstance(raw_score, bool):
+        raw_score = raw_word.get("score")
     score = (
         float(raw_score)
         if isinstance(raw_score, (int, float)) and not isinstance(raw_score, bool)

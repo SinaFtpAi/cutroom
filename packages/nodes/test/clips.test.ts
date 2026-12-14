@@ -284,8 +284,13 @@ describe('clips node (P14.10)', () => {
     // together. The transcript is synthetic aligned words: no ffmpeg
     // fixture is needed because the finder reads words, not media.
     const dir = scratchDir();
-    const words: { text: string; start: number; end: number; score: number; aligned: boolean }[] =
-      [];
+    const words: {
+      text: string;
+      start: number;
+      end: number;
+      confidence: number;
+      aligned: boolean;
+    }[] = [];
     let cursor = 1.0;
     const pushText = (text: string): void => {
       for (const token of text.split(' ')) {
@@ -293,7 +298,9 @@ describe('clips node (P14.10)', () => {
           text: token,
           start: cursor,
           end: cursor + 0.45,
-          score: 0.92,
+          // The align tool emits each word's score as `confidence`;
+          // the finder must read that key on a real transcript.
+          confidence: 0.92,
           aligned: true,
         });
         cursor += 0.5;
@@ -420,6 +427,57 @@ describe('make-clips builder (P14.10)', () => {
     ]);
     expect(failure).toMatchObject({ finding: { code: 'CR-E4307' } });
   });
+
+  it('refuses a sentence that starts before its candidate', () => {
+    // A hand-edited manifest must not emit a segment outside the
+    // chosen clip: the sentence is positive and non-overlapping, so
+    // only the containment check (0.001s rounding tolerance) refuses it.
+    const failure = captureBuildError([
+      candidate({
+        sentences: [
+          { startSeconds: 9.5, endSeconds: 13.0, text: 'Starts before the clip.' },
+          { startSeconds: 13.5, endSeconds: 40.0, text: 'Here is the fix.' },
+        ],
+      }),
+    ]);
+    expect(failure).toMatchObject({ finding: { code: 'CR-E4307' } });
+  });
+
+  it('refuses a sentence that ends after its candidate', () => {
+    const failure = captureBuildError([
+      candidate({
+        sentences: [
+          { startSeconds: 10.0, endSeconds: 13.0, text: 'Why does this fail?' },
+          { startSeconds: 13.5, endSeconds: 40.5, text: 'Ends after the clip.' },
+        ],
+      }),
+    ]);
+    expect(failure).toMatchObject({ finding: { code: 'CR-E4307' } });
+  });
+
+  it('refuses negative start times with CR-E4307', () => {
+    // The candidate and its sentences agree with each other, so only
+    // the nonnegative check (and the edit schema behind it) refuses.
+    const failure = captureBuildError([
+      candidate({
+        startSeconds: -10.0,
+        sentences: [
+          { startSeconds: -10.0, endSeconds: 13.0, text: 'Starts before zero.' },
+          { startSeconds: 13.5, endSeconds: 40.0, text: 'Here is the fix.' },
+        ],
+      }),
+    ]);
+    expect(failure).toMatchObject({ finding: { code: 'CR-E4307' } });
+  });
+
+  it('refuses an empty sourcePath with CR-E4307', () => {
+    const failure = captureBuildError([candidate()], {
+      preset: 'sina/reel',
+      sourceId: 'A',
+      sourcePath: '',
+    });
+    expect(failure).toMatchObject({ finding: { code: 'CR-E4307' } });
+  });
 });
 
 describe('clip reel end to end (done when)', () => {
@@ -433,8 +491,13 @@ describe('clip reel end to end (done when)', () => {
     // near the -14 LUFS master, and setparams tags bt709 television
     // range so the colour checks see the delivery tags.
     const dir = scratchDir();
-    const words: { text: string; start: number; end: number; score: number; aligned: boolean }[] =
-      [];
+    const words: {
+      text: string;
+      start: number;
+      end: number;
+      confidence: number;
+      aligned: boolean;
+    }[] = [];
     let cursor = 1.0;
     const pushText = (text: string): void => {
       for (const token of text.split(' ')) {
@@ -442,7 +505,9 @@ describe('clip reel end to end (done when)', () => {
           text: token,
           start: cursor,
           end: cursor + 0.45,
-          score: 0.92,
+          // The align tool emits each word's score as `confidence`;
+          // the finder must read that key on a real transcript.
+          confidence: 0.92,
           aligned: true,
         });
         cursor += 0.5;
@@ -629,15 +694,20 @@ describe('clip reel end to end (done when)', () => {
  * Runs the builder expecting a refusal and returns the thrown error.
  *
  * @param candidates - Chosen candidates to hand the builder.
+ * @param options - Builder options; the valid defaults apply unless a
+ *   test overrides one field (such as an empty `sourcePath`).
  * @returns The thrown CutroomError, or an assertion-shaped failure.
  */
-function captureBuildError(candidates: ClipCandidate[]): unknown {
+function captureBuildError(
+  candidates: ClipCandidate[],
+  options: { preset: string; sourceId: string; sourcePath: string } = {
+    preset: 'sina/reel',
+    sourceId: 'A',
+    sourcePath: 'footage/long.mov',
+  },
+): unknown {
   try {
-    buildClipReelEdits(candidates, {
-      preset: 'sina/reel',
-      sourceId: 'A',
-      sourcePath: 'footage/long.mov',
-    });
+    buildClipReelEdits(candidates, options);
   } catch (error) {
     return error;
   }

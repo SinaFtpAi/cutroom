@@ -19,16 +19,20 @@ def _make_words(
     *,
     step: float = 0.45,
     gap: float = 0.05,
-    score: float = 0.92,
+    confidence: float = 0.92,
 ) -> tuple[list[dict[str, object]], float]:
     """Build aligned word entries with deterministic spacing.
+
+    Words carry ``confidence``, the key the Cutroom align tool emits
+    (``cutroom_node._word_document`` maps its internal ``score`` to
+    ``confidence``), so fixtures match a real aligned transcript.
 
     Args:
         text: Space-separated tokens to lay out.
         start: First word start in seconds.
         step: Seconds each word spans.
         gap: Silence between consecutive words in seconds.
-        score: Alignment score stamped on every word.
+        confidence: Alignment confidence stamped on every word.
 
     Returns:
         The word entries and the cursor just past the last word.
@@ -42,7 +46,7 @@ def _make_words(
                 "text": token,
                 "start": round(cursor, 3),
                 "end": end,
-                "score": score,
+                "confidence": confidence,
                 "aligned": True,
             }
         )
@@ -136,6 +140,66 @@ def _ten_minute_transcript() -> dict[str, object]:
     }
 
 
+def _stamp_word_alignment(
+    transcript: dict[str, object],
+    value: float,
+    *,
+    legacy_score_key: bool = False,
+) -> None:
+    """Rewrite every word's alignment support in place.
+
+    Args:
+        transcript: A transcript built by a fixture helper above.
+        value: The confidence (or legacy score) every word receives.
+        legacy_score_key: Stamp ``score`` instead of ``confidence``,
+            the Studio shape the finder still accepts as a fallback.
+    """
+    segments = transcript["segments"]
+    assert isinstance(segments, list)
+    for segment in segments:
+        assert isinstance(segment, dict)
+        words = segment["words"]
+        assert isinstance(words, list)
+        for word in words:
+            assert isinstance(word, dict)
+            word.pop("confidence", None)
+            word.pop("score", None)
+            word["score" if legacy_score_key else "confidence"] = value
+
+
+def test_low_confidence_align_words_are_rejected_by_alignment_gate() -> None:
+    """Align-shaped words with low ``confidence`` fail the 0.35 gate.
+
+    The strong fixture would select three clips at ``confidence``
+    0.92; reading ``score`` instead (absent here) would default the
+    sentence mean to 1.0 and select them anyway, so this test fails
+    without the finder reading ``confidence`` first.
+    """
+    transcript = _strong_transcript()
+    _stamp_word_alignment(transcript, 0.12)
+    manifest = find_clips(transcript)
+    assert manifest["candidates"] == []
+    assert any(
+        "low alignment support" in item["reason"] for item in manifest["rejected"]
+    )
+
+
+def test_legacy_score_words_still_feed_alignment_gate() -> None:
+    """Studio-shaped ``score`` words still feed the alignment gate.
+
+    The fallback keeps older transcripts working: strong text
+    stamped with a low legacy ``score`` is rejected for low
+    alignment support, exactly like the align shape.
+    """
+    transcript = _strong_transcript()
+    _stamp_word_alignment(transcript, 0.12, legacy_score_key=True)
+    manifest = find_clips(transcript)
+    assert manifest["candidates"] == []
+    assert any(
+        "low alignment support" in item["reason"] for item in manifest["rejected"]
+    )
+
+
 def test_strong_transcript_yields_three_nonoverlapping_clips_on_phrase_edges() -> None:
     """Three strong moments yield three clips inside the length window.
 
@@ -227,7 +291,7 @@ def test_weak_transcript_yields_no_candidates_with_rejection_reasons() -> None:
         1.0,
         step=1.8,
         gap=0.2,
-        score=0.12,
+        confidence=0.12,
     )
     # Pad the weak material past the minimum duration so the alignment
     # gate, not the length gate, is what rejects it.
@@ -236,7 +300,7 @@ def test_weak_transcript_yields_no_candidates_with_rejection_reasons() -> None:
         end + 1.0,
         step=1.8,
         gap=0.2,
-        score=0.12,
+        confidence=0.12,
     )
     # The weak take carries no forced alignment on any word.
     for word in [*words, *words2]:

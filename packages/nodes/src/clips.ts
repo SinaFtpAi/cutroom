@@ -2,6 +2,7 @@ import { runBridgeNode } from '@cutroom/bridge';
 import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
 import { CutroomError, finding } from '@cutroom/core';
 import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
+import { EditSchema } from '@cutroom/schema';
 import type { Edit, StationName } from '@cutroom/schema';
 import { z } from 'zod';
 
@@ -69,6 +70,15 @@ export const CLIPS_ENTRY_STATION = 2;
  * `STATION_NAMES` so they cannot drift apart silently.
  */
 export const CLIPS_ENTRY_STATION_NAME: StationName = 'takes';
+
+/**
+ * Rounding slack, in seconds, for the sentence-containment check in
+ * {@link buildClipReelEdits}. The finder rounds candidate edges and
+ * sentence edges separately to three decimals, so a sentence can sit
+ * at most this far outside its candidate in a genuine manifest; a
+ * hand-edited one falls outside by far more.
+ */
+const SENTENCE_CONTAINMENT_TOLERANCE_SECONDS = 0.001;
 
 /**
  * Params of the `clips` node kind, validated at the boundary before
@@ -356,21 +366,40 @@ export const clipsNode: NodeKind<ClipsParams, { candidates: 'json' }> = createCl
  * spans in order, or one segment over the whole candidate range
  * when the finder supplied no sentences. The title is the opening
  * sentence, because a clip is named by its hook. Chosen candidates
- * must be non-empty with unique ids, positive ranges and no
- * overlaps, mirroring the finder's own guarantees for hand-picked
- * subsets.
+ * must be non-empty with unique ids, nonnegative positive ranges and
+ * no overlaps, mirroring the finder's own guarantees for hand-picked
+ * subsets; every sentence must also lie inside its candidate (within
+ * the finder's 0.001s rounding tolerance), and `preset`, `sourceId`
+ * and `sourcePath` must be non-empty. Each built edit is parsed with
+ * `EditSchema` before it is returned, so the schema-valid claim above
+ * is enforced here rather than trusted.
  *
  * @param candidates - The candidates a person chose, in any order.
  * @param options - Preset and the single source all clips cut from.
  * @returns One built edit per candidate, sorted by candidate start.
  * @throws {CutroomError} `CR-E4307` on an empty choice, a duplicate
- *   id, a non-positive candidate or sentence range, or overlapping
- *   candidates or sentences.
+ *   id, a negative time, a non-positive candidate or sentence range,
+ *   overlapping candidates or sentences, a sentence outside its
+ *   candidate, an empty preset/source field, or an edit the schema
+ *   rejects.
  */
 export function buildClipReelEdits(
   candidates: readonly ClipCandidate[],
   options: BuildClipReelEditsOptions,
 ): ClipReelEdit[] {
+  // The preset and source fields land verbatim in every built edit;
+  // an empty one would only surface later as a schema rejection far
+  // from the choice that caused it, so refuse it here by name.
+  for (const field of ['preset', 'sourceId', 'sourcePath'] as const) {
+    if (options[field].trim() === '') {
+      throw clipsFailure(
+        'CR-E4307',
+        `The ${field} for clip reel edits must not be empty.`,
+        `Set a non-empty ${field}, then build the clip reels again.`,
+        { field },
+      );
+    }
+  }
   if (candidates.length === 0) {
     throw clipsFailure(
       'CR-E4307',
@@ -381,6 +410,17 @@ export function buildClipReelEdits(
   }
   const seenIds = new Set<string>();
   for (const candidate of candidates) {
+    // Source times are nonnegative by contract (the edit schema's
+    // `SecondsSchema`); a negative candidate start would otherwise
+    // become a segment the schema rejects.
+    if (candidate.startSeconds < 0 || candidate.endSeconds < 0) {
+      throw clipsFailure(
+        'CR-E4307',
+        `Clip candidate ${candidate.id} has a negative time (${String(candidate.startSeconds)}s to ${String(candidate.endSeconds)}s).`,
+        'Use nonnegative candidate times in the clips manifest, then build the clip reels again.',
+        { candidateId: candidate.id },
+      );
+    }
     if (candidate.endSeconds <= candidate.startSeconds) {
       throw clipsFailure(
         'CR-E4307',
@@ -409,6 +449,14 @@ export function buildClipReelEdits(
       if (sentence === undefined) {
         continue;
       }
+      if (sentence.startSeconds < 0 || sentence.endSeconds < 0) {
+        throw clipsFailure(
+          'CR-E4307',
+          `Clip candidate ${candidate.id} has a sentence with a negative time (${String(sentence.startSeconds)}s to ${String(sentence.endSeconds)}s).`,
+          'Fix the sentence times in the clips manifest so they are nonnegative, then build the clip reels again.',
+          { candidateId: candidate.id, sentenceIndex },
+        );
+      }
       if (sentence.endSeconds <= sentence.startSeconds) {
         throw clipsFailure(
           'CR-E4307',
@@ -422,6 +470,20 @@ export function buildClipReelEdits(
           'CR-E4307',
           `Clip candidate ${candidate.id} has overlapping sentences around ${String(sentence.startSeconds)}s.`,
           'Fix the sentence ranges in the clips manifest so they do not overlap, then build the clip reels again.',
+          { candidateId: candidate.id, sentenceIndex },
+        );
+      }
+      // A sentence outside its candidate would emit a segment cut
+      // from outside the chosen clip. The finder rounds both edges
+      // to milliseconds, so allow exactly that rounding slack.
+      if (
+        sentence.startSeconds < candidate.startSeconds - SENTENCE_CONTAINMENT_TOLERANCE_SECONDS ||
+        sentence.endSeconds > candidate.endSeconds + SENTENCE_CONTAINMENT_TOLERANCE_SECONDS
+      ) {
+        throw clipsFailure(
+          'CR-E4307',
+          `Clip candidate ${candidate.id} has a sentence outside the candidate range (${String(sentence.startSeconds)}s to ${String(sentence.endSeconds)}s outside ${String(candidate.startSeconds)}s to ${String(candidate.endSeconds)}s).`,
+          'Fix the sentence range in the clips manifest so it lies inside its candidate, then build the clip reels again.',
           { candidateId: candidate.id, sentenceIndex },
         );
       }
@@ -450,8 +512,39 @@ export function buildClipReelEdits(
     candidateId: candidate.id,
     entryStation: CLIPS_ENTRY_STATION,
     entryStationName: CLIPS_ENTRY_STATION_NAME,
-    edit: reelEditForCandidate(candidate, options),
+    // Parse every built edit on the way out: the checks above name
+    // the common bad ranges, but only the schema itself can prove
+    // the returned spec is the schema-valid edit the docstring claims.
+    edit: assertSchemaValidReelEdit(reelEditForCandidate(candidate, options), candidate.id),
   }));
+}
+
+/**
+ * Parses one built reel edit with the edit schema, refusing it as
+ * `CR-E4307` when the schema rejects it.
+ *
+ * @param edit - The built edit spec to prove.
+ * @param candidateId - Id of the candidate the edit came from.
+ * @returns The parsed edit, with schema trimming applied.
+ * @throws {CutroomError} `CR-E4307` when `EditSchema` rejects the edit.
+ */
+function assertSchemaValidReelEdit(edit: Edit, candidateId: string): Edit {
+  const parsed = EditSchema.safeParse(edit);
+  if (!parsed.success) {
+    throw clipsFailure(
+      'CR-E4307',
+      `Clip candidate ${candidateId} produced a reel edit the edit schema rejects.`,
+      'Fix the candidate, preset or source fields named in the schema issues, then build the clip reels again.',
+      {
+        candidateId,
+        issues: parsed.error.issues.slice(0, 5).map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      },
+    );
+  }
+  return parsed.data;
 }
 
 /**
