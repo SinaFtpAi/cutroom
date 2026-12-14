@@ -5,7 +5,12 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { FileLocks } from '../src/locks.js';
+import {
+  GPU_LOCK_PATH_ENV_VAR,
+  FileLocks,
+  gpuLockPathFromEnv,
+  resolveGpuLockPath,
+} from '../src/locks.js';
 
 /**
  * Cross-language contention tests for the unified GPU lock protocol
@@ -46,6 +51,43 @@ function pythonTryFlock(lockPath: string): boolean {
   const run = spawnSync('python3', ['-c', script, lockPath], { encoding: 'utf8', timeout: 30_000 });
   return run.status === 0;
 }
+
+describe('GPU lock path configuration (task P14.08)', () => {
+  it('treats an unset or blank CUTROOM_GPU_LOCK_PATH as no override', () => {
+    expect(gpuLockPathFromEnv({})).toBeUndefined();
+    expect(gpuLockPathFromEnv({ [GPU_LOCK_PATH_ENV_VAR]: '   ' })).toBeUndefined();
+    expect(gpuLockPathFromEnv({ [GPU_LOCK_PATH_ENV_VAR]: ' ~/shared/gpu.lock ' })).toBe(
+      '~/shared/gpu.lock',
+    );
+  });
+
+  it('lets an explicit option win, then the environment, then the generic default', async () => {
+    const fromEnv = join(testDirectory, 'env-gpu.lock');
+    const previous = process.env[GPU_LOCK_PATH_ENV_VAR];
+    process.env[GPU_LOCK_PATH_ENV_VAR] = fromEnv;
+    try {
+      // No option: the environment path is the lock file taken.
+      const envLocks = new FileLocks();
+      const envHandle = await envLocks.acquireGpu(new AbortController().signal);
+      expect(envHandle.path).toBe(fromEnv);
+      expect(existsSync(fromEnv)).toBe(true);
+      await envHandle.release();
+      // An explicit option still wins over the environment.
+      const explicit = join(testDirectory, 'explicit-gpu.lock');
+      const explicitLocks = new FileLocks({ gpuLockPath: explicit });
+      const explicitHandle = await explicitLocks.acquireGpu(new AbortController().signal);
+      expect(explicitHandle.path).toBe(explicit);
+      await explicitHandle.release();
+      expect(resolveGpuLockPath(process.env)).toBe(fromEnv);
+    } finally {
+      if (previous === undefined) {
+        delete process.env[GPU_LOCK_PATH_ENV_VAR];
+      } else {
+        process.env[GPU_LOCK_PATH_ENV_VAR] = previous;
+      }
+    }
+  });
+});
 
 describe('unified flock GPU/heavy protocol (R5b P2 finding 2)', () => {
   it('blocks a Python flock while TypeScript holds the GPU lock, on the same inode', async () => {

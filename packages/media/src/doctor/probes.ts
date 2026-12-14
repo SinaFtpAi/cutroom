@@ -1,9 +1,9 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, stat, statfs, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutroomError, resolveGpuLockPath } from '@cutroom/core';
 import { z } from 'zod';
 
 import { detectMemoryCapKind, run } from '../spawn.js';
@@ -456,7 +456,10 @@ export function createRealDoctorProbes(options: {
     // and probes writability; creating them here is intentional.
     lockDirWritable: async () => {
       const heavyDirectory = join(homedir(), '.cache', 'cutroom');
-      const gpuDirectory = join(homedir(), '.cache', 'sina-tools');
+      // The GPU lock directory follows the same CUTROOM_GPU_LOCK_PATH
+      // config as the locks themselves (task P14.08), so doctor probes
+      // the folder the runs will actually contend on.
+      const gpuDirectory = dirname(resolveGpuLockPath(options.env ?? process.env));
       const heavyWritable = await probeLockDirWritable(heavyDirectory);
       const gpuWritable = await probeLockDirWritable(gpuDirectory);
       return heavyWritable && gpuWritable;

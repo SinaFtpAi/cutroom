@@ -7,7 +7,13 @@ import { describe, expect, it } from 'vitest';
 import { PresetSchema, loadYamlWithSchema } from '@cutroom/schema';
 
 import type { Finding } from '../src/index.js';
-import { CompletePresetSchema, CutroomError, explainPreset, resolvePreset } from '../src/index.js';
+import {
+  CompletePresetSchema,
+  CutroomError,
+  explainPreset,
+  resolvePreset,
+  textBanDashes,
+} from '../src/index.js';
 
 /**
  * Tests for preset resolution (task P1.06): deep merge with `null` deleting,
@@ -629,5 +635,37 @@ describe('render preset key (task P8.08)', () => {
     ).toThrow();
     // Unknown keys inside a profile stay refused: the section is strict.
     expect(() => PresetSchema.parse({ version: 1, render: { draft: { width: 720 } } })).toThrow();
+  });
+});
+
+describe('text.ban_dashes preset key (task P14.08)', () => {
+  it('defaults the dash ban on for a fa preset and off for other languages', () => {
+    // The complete base layer carries language.ui fa, so the constitution
+    // C8 dash ban applies without any explicit key.
+    expect(textBanDashes(resolvePreset([baseLayer()]).value)).toBe(true);
+    const english = completePresetData();
+    (english.language as { ui: string }).ui = 'en';
+    expect(textBanDashes(resolvePreset([{ name: 'base/reel', data: english }]).value)).toBe(false);
+  });
+
+  it('lets the explicit key win over the language default in both directions', () => {
+    const faOff = completePresetData();
+    faOff.text = { ban_dashes: false };
+    expect(textBanDashes(resolvePreset([{ name: 'base/reel', data: faOff }]).value)).toBe(false);
+    const enOn = completePresetData();
+    (enOn.language as { ui: string }).ui = 'en';
+    enOn.text = { ban_dashes: true };
+    expect(textBanDashes(resolvePreset([{ name: 'base/reel', data: enOn }]).value)).toBe(true);
+  });
+
+  it('accepts a preset layer without a text key and rejects bad values', () => {
+    // Older layers carry no text section; the resolved preset must still
+    // pass the completeness schema beside the optional key.
+    const resolved = resolvePreset([baseLayer()]);
+    expect(resolved.value.text).toBeUndefined();
+    expect(CompletePresetSchema.safeParse(resolved.value).success).toBe(true);
+    // The key is a strict boolean: a string value is refused at the boundary.
+    expect(() => PresetSchema.parse({ version: 1, text: { ban_dashes: 'no' } })).toThrow();
+    expect(() => PresetSchema.parse({ version: 1, text: { other_rule: true } })).toThrow();
   });
 });

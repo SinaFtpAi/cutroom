@@ -88,6 +88,30 @@ export const PresetLanguageSchema = z
 export type PresetLanguage = z.infer<typeof PresetLanguageSchema>;
 
 /**
+ * `text:` user-visible text rules of a preset. P14.08 moves the dash ban
+ * of constitution C8 behind this key: `ban_dashes` defaults on for a
+ * Persian (`fa`) preset and off otherwise, so other languages may keep
+ * their own dash style. The key stays optional in a layer because the
+ * default depends on the resolved `language.ui`, which a layer may set
+ * separately (ruling LA-1).
+ */
+export const TextPresetSchema = z
+  .strictObject({
+    ban_dashes: z
+      .boolean()
+      .describe(
+        'Whether em and en dashes in user-visible text are findings; defaults on for fa and off otherwise.',
+      )
+      .optional(),
+  })
+  .describe('User-visible text rules, such as the dash ban.');
+
+/**
+ * Inferred preset text rules type.
+ */
+export type TextPreset = z.infer<typeof TextPresetSchema>;
+
+/**
  * `cut:` silence-cut settings of a preset; ranges are `[min, max]` seconds.
  *
  * The base preset defaults of architecture section 3.2 are carried as
@@ -983,6 +1007,10 @@ export const PresetSchema = z
       .deepPartial(PresetLanguageSchema)
       .describe('Display-language choices (digits, Latin terms).')
       .optional(),
+    // Additive P14.08 key: older preset layers carry no `text` section
+    // and resolve with the language-dependent dash default, so the key
+    // stays optional here and in the completeness schema.
+    text: TextPresetSchema.describe('User-visible text rules, such as the dash ban.').optional(),
     cut: z
       .deepPartial(CutPresetSchema)
       .describe('Silence-cut settings in seconds and decibels.')

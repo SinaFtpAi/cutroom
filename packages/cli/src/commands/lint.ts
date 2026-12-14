@@ -8,6 +8,7 @@ import {
   finding,
   lintPresetEngines,
   loadBenchReportFromDir,
+  textBanDashes,
 } from '@cutroom/core';
 import type { Finding, Location } from '@cutroom/core';
 import {
@@ -322,8 +323,14 @@ function persianTextLocation(
  * @param scriptFile - Absolute script path.
  * @param context - Run context (environment for the loader).
  * @param state - Accumulator to fill.
+ * @param banDashes - Whether the resolved preset bans dashes (P14.08).
  */
-function lintScriptFile(scriptFile: string, context: CommandContext, state: LintState): void {
+function lintScriptFile(
+  scriptFile: string,
+  context: CommandContext,
+  state: LintState,
+  banDashes: boolean,
+): void {
   state.filesChecked.add(scriptFile);
   const readResult = readTextFileOrFinding(scriptFile);
   if (!readResult.ok) {
@@ -342,6 +349,7 @@ function lintScriptFile(scriptFile: string, context: CommandContext, state: Lint
   const lintAuthoredText = (text: string, keyPath: string): void => {
     state.findings.push(
       ...lintPersianText(text, {
+        banDashes,
         location: persianTextLocation(scriptFile, keyPath, loaded.locations[keyPath]),
       }),
     );
@@ -370,12 +378,14 @@ function lintScriptFile(scriptFile: string, context: CommandContext, state: Lint
  * @param editFile - Absolute `edit.yaml` path for finding locations.
  * @param locations - Edit-file value positions by key path.
  * @param state - Accumulator to fill.
+ * @param banDashes - Whether the resolved preset bans dashes (P14.08).
  */
 function lintCaptionOverrides(
   edit: Edit,
   editFile: string,
   locations: Readonly<Record<string, YamlSourceLocation>>,
   state: LintState,
+  banDashes: boolean,
 ): void {
   const overrides = edit.captions?.overrides;
   if (overrides === undefined) {
@@ -398,6 +408,7 @@ function lintCaptionOverrides(
       state.findings.push(
         ...lintPersianText(text, {
           highlights,
+          banDashes,
           location: persianTextLocation(editFile, keyPath, locations[keyPath]),
         }),
       );
@@ -582,6 +593,23 @@ function lintEditFile(editFile: string, context: CommandContext, state: LintStat
     return;
   }
   const { edit, editDir } = loaded;
+  const explicitDir =
+    context.workspaceDir === undefined ? undefined : resolve(context.cwd, context.workspaceDir);
+  const resolution = resolveNamedPreset(edit.preset, {
+    startDir: editDir,
+    cwd: context.cwd,
+    repoRoot: context.repoRoot,
+    env: context.env,
+    ...(context.workspaceDir !== undefined ? { workspaceDir: context.workspaceDir } : {}),
+    ...(edit.overrides !== undefined ? { overrides: edit.overrides } : {}),
+  });
+  // The dash ban is a preset key since P14.08: resolved presets default
+  // it on for Persian and off otherwise. A missing preset keeps the old
+  // strict default here, so a broken preset never hides a dash problem.
+  // Resolution runs before the script and caption text lint so both
+  // authored-text paths see the same resolved value; its own findings
+  // still join the report after the text findings, as before.
+  const banDashes = resolution.ok ? textBanDashes(resolution.resolved.value) : true;
   if (edit.script !== undefined) {
     const scriptFile = resolve(editDir, edit.script);
     if (!existsSync(scriptFile)) {
@@ -594,22 +622,10 @@ function lintEditFile(editFile: string, context: CommandContext, state: LintStat
         }),
       );
     } else {
-      lintScriptFile(scriptFile, context, state);
+      lintScriptFile(scriptFile, context, state, banDashes);
     }
   }
-  // Authored caption overrides are linted before preset resolution so a
-  // missing preset never hides a Persian problem in the override text.
-  lintCaptionOverrides(edit, loaded.editFile, loaded.locations, state);
-  const explicitDir =
-    context.workspaceDir === undefined ? undefined : resolve(context.cwd, context.workspaceDir);
-  const resolution = resolveNamedPreset(edit.preset, {
-    startDir: editDir,
-    cwd: context.cwd,
-    repoRoot: context.repoRoot,
-    env: context.env,
-    ...(context.workspaceDir !== undefined ? { workspaceDir: context.workspaceDir } : {}),
-    ...(edit.overrides !== undefined ? { overrides: edit.overrides } : {}),
-  });
+  lintCaptionOverrides(edit, loaded.editFile, loaded.locations, state, banDashes);
   if (!resolution.ok) {
     state.findings.push(...resolution.findings);
     return;
@@ -678,7 +694,9 @@ function lintSingleFile(file: string, context: CommandContext, state: LintState)
     return;
   }
   if (fileName === 'script.yaml') {
-    lintScriptFile(file, context, state);
+    // A standalone script has no preset to resolve, so the dash ban
+    // keeps its strict default (P14.08).
+    lintScriptFile(file, context, state, true);
     return;
   }
   if (fileName === 'segments.yaml') {

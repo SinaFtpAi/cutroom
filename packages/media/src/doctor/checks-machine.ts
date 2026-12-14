@@ -1,5 +1,7 @@
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+
+import { resolveGpuLockPath } from '@cutroom/core';
 
 import { attempt, doctorFinding, failed, formatGiB, passed, systemAction } from './checks.js';
 import type { DoctorCheckContext, DoctorCheckOutcome } from './checks.js';
@@ -339,8 +341,9 @@ export async function checkCacheSize(context: DoctorCheckContext): Promise<Docto
  * section 9) can be created and written. The `lockDirWritable` probe
  * intentionally ensures each directory exists (creating it
  * recursively) before probing writability with a temp file, so a
- * passing check may create `~/.cache/cutroom` and
- * `~/.cache/sina-tools` as a side effect. When the probe still fails,
+ * passing check may create the heavy lock directory and the GPU lock
+ * directory (the `CUTROOM_GPU_LOCK_PATH` folder, task P14.08) as a
+ * side effect. When the probe still fails,
  * the fix command is only printed for the user to run.
  *
  * @param context - Check context.
@@ -351,7 +354,7 @@ export async function checkLockDir(context: DoctorCheckContext): Promise<DoctorC
   const name = 'Lock directories';
   const homeDirectory = homedir();
   const heavyDirectory = join(homeDirectory, '.cache', 'cutroom');
-  const gpuDirectory = join(homeDirectory, '.cache', 'sina-tools');
+  const gpuDirectory = dirname(resolveGpuLockPath());
   const hint = `Create the lock directories with: mkdir -p ${heavyDirectory} ${gpuDirectory} && chmod u+w ${heavyDirectory} ${gpuDirectory}.`;
   const fixAction = systemAction(
     checkId,

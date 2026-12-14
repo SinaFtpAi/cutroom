@@ -197,9 +197,12 @@ export type { ExecutePlanOptions, RunOutcome } from './executor.js';
 export {
   HEAVY_LOCK_PATH,
   GPU_LOCK_PATH,
+  GPU_LOCK_PATH_ENV_VAR,
   LOCK_IO_CODE,
   STALE_LOCK_TAKEOVER_CODE,
   FileLocks,
+  gpuLockPathFromEnv,
+  resolveGpuLockPath,
 } from './locks.js';
 export type { FileLocksOptions, LockHandle, Locks } from './locks.js';
 export { fingerprintIssue, normaliseIssueMessage } from './issues/fingerprint.js';
@@ -253,7 +256,7 @@ export type {
   SyncPushReport,
   SyncTransport,
 } from './sync/index.js';
-export { CompletePresetSchema, explainPreset, resolvePreset } from './preset.js';
+export { CompletePresetSchema, explainPreset, resolvePreset, textBanDashes } from './preset.js';
 export type { PresetExplanation, PresetExplanationEntry, Resolved } from './preset.js';
 export { OldCutSchema, readOldCut } from './migrate/cut.js';
 export type {

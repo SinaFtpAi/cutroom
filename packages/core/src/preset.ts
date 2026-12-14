@@ -18,6 +18,7 @@ import {
   RenderPresetSchema,
   ReviewPresetSchema,
   SoundPresetSchema,
+  TextPresetSchema,
   TranscribePresetSchema,
   VersionSchema,
   YoutubePresetSchema,
@@ -56,6 +57,20 @@ const UNKNOWN_KEY_CODE = 'CR-E1101';
 export interface Resolved<T> {
   value: T;
   origin: Record<string, string>;
+}
+
+/**
+ * Resolves whether the dash ban applies to a preset's user-visible text
+ * (P14.08). The explicit `text.ban_dashes` key wins; without it the
+ * default follows the display language: on for Persian (`fa`), off for
+ * every other language, so non-Persian creators keep their own dash
+ * style while the constitution rule still guards Persian edits.
+ *
+ * @param preset - A preset layer or resolved preset.
+ * @returns True when em and en dashes are findings.
+ */
+export function textBanDashes(preset: Pick<Preset, 'language' | 'text'>): boolean {
+  return preset.text?.ban_dashes ?? preset.language?.ui === 'fa';
 }
 
 /**
@@ -99,6 +114,10 @@ export const CompletePresetSchema = z
     // settings, so it stays optional here beside `nodes` instead of
     // failing every reel and story preset whole.
     youtube: YoutubePresetSchema.optional(),
+    // Additive P14.08 key: the dash ban moved from a hard rule to this
+    // preset key, with the default depending on `language.ui`, so an
+    // older preset without it still resolves.
+    text: TextPresetSchema.optional(),
   })
   .describe('A complete resolved preset: every section present and complete.');
 

@@ -27,8 +27,16 @@ export interface LockHandle {
 /** Machine-wide heavy lock file path (architecture section 9). */
 export const HEAVY_LOCK_PATH = '~/.cache/cutroom/heavy.lock';
 
-/** Shared GPU lock file path (architecture section 9). */
-export const GPU_LOCK_PATH = '~/.cache/sina-tools/gpu.lock';
+/**
+ * Shared GPU lock file path (architecture section 9). The default is
+ * generic (task P14.08): an instance whose other tools already share a
+ * different lock file points `CUTROOM_GPU_LOCK_PATH` at it instead of
+ * the product naming that instance's tools folder.
+ */
+export const GPU_LOCK_PATH = '~/.cache/cutroom/gpu.lock';
+
+/** Environment variable that overrides {@link GPU_LOCK_PATH} (P14.08). */
+export const GPU_LOCK_PATH_ENV_VAR = 'CUTROOM_GPU_LOCK_PATH';
 
 /**
  * Finding code for an edit folder already running under a live process: the
@@ -57,7 +65,10 @@ export const STALE_LOCK_TAKEOVER_CODE = 'CR-I4301' as const;
 export interface FileLocksOptions {
   /** Heavy lock file path; a leading `~/` expands to the home directory. */
   heavyLockPath?: string;
-  /** GPU lock file path; a leading `~/` expands to the home directory. */
+  /**
+   * GPU lock file path; a leading `~/` expands to the home directory.
+   * When omitted, `CUTROOM_GPU_LOCK_PATH` wins over the generic default.
+   */
   gpuLockPath?: string;
   /** Called with a finding when a stale lock is taken over. */
   onStaleLock?: (staleFinding: Finding) => void;
@@ -201,6 +212,38 @@ function expandHomePath(lockPath: string): string {
 }
 
 /**
+ * Reads the GPU lock path override from an environment map, treating an
+ * unset, empty or whitespace-only `CUTROOM_GPU_LOCK_PATH` as no override
+ * (task P14.08). The value is a machine-local path; callers must not
+ * print it into shared logs beyond the lock diagnostics themselves.
+ *
+ * @param env - Environment to read the override from.
+ * @returns The trimmed override path, or undefined when unset.
+ */
+export function gpuLockPathFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  const value = env[GPU_LOCK_PATH_ENV_VAR]?.trim();
+  return value === undefined || value === '' ? undefined : value;
+}
+
+/**
+ * Resolves the effective shared GPU lock path: the
+ * `CUTROOM_GPU_LOCK_PATH` override when set, else the generic default
+ * {@link GPU_LOCK_PATH}, with `~/` expanded and the result made
+ * absolute (task P14.08). The Python tools resolve the same variable
+ * in `cutroom_py.gpu`, so TypeScript and Python contend on one file.
+ *
+ * @param env - Environment to read the override from.
+ * @returns The absolute GPU lock file path.
+ */
+export function resolveGpuLockPath(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  return resolve(expandHomePath(gpuLockPathFromEnv(env) ?? GPU_LOCK_PATH));
+}
+
+/**
  * Parses one lock file body, returning null for every unreadable shape:
  * a racing release already removed it, the JSON is broken, or a field is
  * missing. Callers treat null as a stale lock they may take over.
@@ -281,7 +324,13 @@ export class FileLocks implements Locks {
    */
   constructor(options: FileLocksOptions = {}) {
     this.#heavyLockPath = resolve(expandHomePath(options.heavyLockPath ?? HEAVY_LOCK_PATH));
-    this.#gpuLockPath = resolve(expandHomePath(options.gpuLockPath ?? GPU_LOCK_PATH));
+    // An explicit option wins, then the CUTROOM_GPU_LOCK_PATH override,
+    // then the generic default (P14.08): resolveGpuLockPath applies the
+    // last two, so the constructor stays a one-line precedence chain.
+    this.#gpuLockPath =
+      options.gpuLockPath === undefined
+        ? resolveGpuLockPath(process.env)
+        : resolve(expandHomePath(options.gpuLockPath));
     this.#onStaleLock = options.onStaleLock;
     this.#isProcessAlive = options.isProcessAlive ?? defaultIsProcessAlive;
   }

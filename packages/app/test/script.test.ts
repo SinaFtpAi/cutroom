@@ -175,6 +175,27 @@ describe('Persian rules checked as you type', () => {
     expect(dashIssues.map((issue) => issue.code)).toEqual([PERSIAN_DASH_CODE]);
   });
 
+  it('turns only the dash rule off when banDashes is false (task P14.08)', () => {
+    // Mirrors the preset key text.ban_dashes: the dash stays silent
+    // while the thousands-separator rule keeps firing.
+    expect(scriptTextIssues('سلام \u2014 دنیا', { banDashes: false })).toEqual([]);
+    const issues = scriptTextIssues('عدد ۱\u066C۴۰۰ است \u2014 سلام', { banDashes: false });
+    expect(issues.map((issue) => issue.code)).toEqual([PERSIAN_THOUSANDS_SEPARATOR_CODE]);
+    // Without the option the strict default still flags the dash.
+    expect(scriptTextIssues('سلام \u2014 دنیا').map((issue) => issue.code)).toEqual([
+      PERSIAN_DASH_CODE,
+    ]);
+  });
+
+  it('turns only the dash rule off when banDashes is false (task P14.08)', () => {
+    // Mirrors the preset key text.ban_dashes: the thousands rule still
+    // fires, and the default (no options) still flags the dash.
+    const issues = scriptTextIssues('عدد ۱\u066C۴۰۰ است \u2014 سلام', { banDashes: false });
+    expect(issues.map((issue) => issue.code)).toEqual([PERSIAN_THOUSANDS_SEPARATOR_CODE]);
+    expect(scriptTextIssues('سلام \u2014 دنیا', { banDashes: false })).toEqual([]);
+    expect(scriptTextIssues('سلام \u2014 دنیا')).toHaveLength(1);
+  });
+
   it('keeps pure Latin numbers, hyphens and clean Persian text silent', () => {
     expect(scriptTextIssues('قیمت 1,400 تومان - تست')).toEqual([]);
     expect(scriptTextIssues(`می${ZWNJ}خواهم سایت را بسازم.`)).toEqual([]);

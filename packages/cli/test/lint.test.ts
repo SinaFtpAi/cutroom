@@ -403,6 +403,59 @@ describe('cutroom lint: every finding at once', () => {
     }
   });
 
+  it('keeps dashes when the preset sets text.ban_dashes false (task P14.08)', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      const editLines = [
+        'version: 1',
+        'kind: reel',
+        'preset: sina/reel',
+        'title: Dash allowed reel',
+        'sources:',
+        '  - id: A',
+        '    path: footage/fixture.mov',
+        'script: script.yaml',
+        'segments:',
+        '  - id: L01',
+        '    source: A',
+        '    in: 0.0',
+        '    out: 4.2',
+        'captions:',
+        '  overrides:',
+        '    L01:',
+        '      - [2, "سلام \u2014 دنیا", {highlight: {"دنیا": blue}}]',
+        'export:',
+        '  - reel',
+        '',
+      ];
+      // The fa fixture preset with the dash ban explicitly off: the same
+      // em dashes the two tests above report must now pass lint.
+      const presetYaml = [
+        'version: 1',
+        'extends: base/reel',
+        'creator:',
+        '  id: sina',
+        'language:',
+        '  ui: fa',
+        '  digits: persian',
+        '  latin_terms: latin',
+        'text:',
+        '  ban_dashes: false',
+        '',
+      ].join('\n');
+      writeWorkspaceFixture(fixtureDir, {
+        editYaml: editLines.join('\n'),
+        presetYaml,
+        scriptYaml: '- خط اول سالم است\n- خط دوم \u2014 بد است\n',
+      });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(envelope.findings.find((item) => item.code === 'CR-E5202')).toBeUndefined();
+      expect(exitCode).toBe(0);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
   it('reports a path that does not exist', async () => {
     const missingPath = join(makeTempDir(), 'no-such-place');
     const { exitCode, envelope } = await lintJson([missingPath], repoRoot);

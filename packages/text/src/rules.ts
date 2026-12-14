@@ -158,6 +158,13 @@ export interface LintPersianTextOptions {
   /** Highlight spans in the text, for the Latin run split rule. */
   highlights?: readonly HighlightSpan[];
   /**
+   * Whether em and en dashes are findings (constitution C8). Defaults to
+   * true so every existing caller keeps the rule; a caller passes the
+   * resolved preset's `textBanDashes`, which is off when the preset
+   * disables the ban or is not Persian (task P14.08).
+   */
+  banDashes?: boolean;
+  /**
    * Location of the text in its file. Its `line`, when set, is the line
    * the text starts on; findings advance it across newlines in the text
    * and always carry a 1-based column within their line, counted in
@@ -423,7 +430,7 @@ export function lintPersianText(text: string, options: LintPersianTextOptions = 
   const location = options.location;
   return [
     ...thousandsSeparatorFindings(text, location),
-    ...dashFindings(text, location),
+    ...(options.banDashes === false ? [] : dashFindings(text, location)),
     ...latinRunSplitFindings(text, options.highlights ?? [], location),
   ];
 }

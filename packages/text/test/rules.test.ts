@@ -128,6 +128,14 @@ describe('lintPersianText', () => {
     expect(lintPersianText('عدد ۳-۴ و علامت \u2212 است')).toEqual([]);
   });
 
+  it('keeps the dash ban on by default and turns only it off when asked', () => {
+    expect(lintPersianText('این خط \u2014 ادامه دارد')).toHaveLength(1);
+    expect(lintPersianText('این خط \u2014 ادامه دارد', { banDashes: false })).toEqual([]);
+    // The option turns off the dash rule only; other rules still fire.
+    const findings = lintPersianText('قیمت ۱\u066C۴۰۰ \u2014 تومان', { banDashes: false });
+    expect(findings.map((finding) => finding.code)).toEqual([THOUSANDS_SEPARATOR_CODE]);
+  });
+
   it('warns when a highlight covers only part of a Latin run', () => {
     const text = 'من skill Superpowers را دوست دارم';
     const start = text.indexOf('Superpowers');

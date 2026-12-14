@@ -12,8 +12,33 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Final
 
-GPU_LOCK_PATH: Final = Path.home() / ".cache" / "sina-tools" / "gpu.lock"
-"""Default shared GPU lock path (architecture section 9)."""
+GPU_LOCK_PATH: Final = Path.home() / ".cache" / "cutroom" / "gpu.lock"
+"""Default shared GPU lock path (architecture section 9).
+
+The default is generic (task P14.08): an instance whose other tools
+already share a different lock file points ``CUTROOM_GPU_LOCK_PATH``
+at it instead of the product naming that instance's tools folder.
+"""
+
+GPU_LOCK_PATH_ENV_VAR: Final = "CUTROOM_GPU_LOCK_PATH"
+"""Environment variable that overrides :data:`GPU_LOCK_PATH` (P14.08)."""
+
+
+def default_gpu_lock_path() -> Path:
+    """Resolve the effective shared GPU lock path.
+
+    The ``CUTROOM_GPU_LOCK_PATH`` override wins when set and non-blank;
+    otherwise the generic default applies. This mirrors
+    ``resolveGpuLockPath`` in the TypeScript core lock code, so both
+    sides contend on the same lock file (task P14.08).
+
+    Returns:
+        The GPU lock file path to use when the caller names none.
+    """
+    override = os.environ.get(GPU_LOCK_PATH_ENV_VAR, "").strip()
+    if override:
+        return Path(override).expanduser()
+    return GPU_LOCK_PATH
 
 
 @contextmanager
@@ -29,14 +54,16 @@ def gpu_lock(lock_path: Path | None = None) -> Iterator[None]:
     takeover (and no unlink of a live inode) ever happens.
 
     Args:
-        lock_path: Lock file to take. Defaults to the shared Studio lock
-            at ``~/.cache/sina-tools/gpu.lock`` (architecture section 9).
+        lock_path: Lock file to take. Defaults to
+            :func:`default_gpu_lock_path`: the generic
+            ``~/.cache/cutroom/gpu.lock`` (architecture section 9), or
+            the ``CUTROOM_GPU_LOCK_PATH`` override when set (P14.08).
 
     Yields:
         Nothing; the lock is held for the ``with`` body and released on
         exit, including on error.
     """
-    path = GPU_LOCK_PATH if lock_path is None else lock_path
+    path = default_gpu_lock_path() if lock_path is None else lock_path
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = path.open("a+")
     try:
