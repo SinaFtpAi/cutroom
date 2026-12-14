@@ -89,6 +89,23 @@ describe('router', () => {
     expect(matchRoute('/nowhere')).toEqual({ name: 'notFound' });
   });
 
+  it('matches the project, edit, new-edit and upload routes', () => {
+    expect(matchRoute('/projects')).toEqual({ name: 'projects' });
+    expect(matchRoute('/projects/p-1')).toEqual({ name: 'project', projectId: 'p-1' });
+    expect(matchRoute('/edits/new')).toEqual({ name: 'newEdit' });
+    expect(matchRoute('/edits/edit-1')).toEqual({ name: 'edit', editId: 'edit-1' });
+    expect(matchRoute('/edits/edit-1/upload')).toEqual({ name: 'upload', editId: 'edit-1' });
+    expect(matchRoute('/projects/p-1/extra')).toEqual({ name: 'notFound' });
+    expect(matchRoute('/edits')).toEqual({ name: 'notFound' });
+  });
+
+  it('keeps signed-out users out of the project, edit and upload pages', () => {
+    for (const path of ['/projects', '/projects/p-1', '/edits/new', '/edits/e-1', '/edits/e-1/upload']) {
+      expect(resolveRoute(path, false), path).toEqual({ name: 'redirect', to: '/login' });
+      expect(resolveRoute(path, true), path).not.toEqual({ name: 'redirect', to: '/login' });
+    }
+  });
+
   it('redirects signed-out users to login and signed-in users from login to inbox', () => {
     expect(resolveRoute('/inbox', false)).toEqual({ name: 'redirect', to: '/login' });
     expect(resolveRoute('/login', true)).toEqual({ name: 'redirect', to: '/' });
