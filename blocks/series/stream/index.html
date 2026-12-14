@@ -1,0 +1,145 @@
+<!doctype html>
+<html
+  lang="fa"
+  dir="rtl"
+  data-composition-variables='[{"id":"from_label","type":"string","label":"Label of the sending chip.","default":"Next.js"},{"id":"to_label","type":"string","label":"Label of the receiving chip.","default":"Rust"},{"id":"tone","type":"enum","label":"Colour of the chips and the stream.","default":"ok","options":[{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]},{"id":"speed_pct","type":"number","label":"Stream speed, percent of the base launch period.","default":100}]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Series stream</title>
+    <style>
+      @font-face {
+        font-family: 'Geist';
+        src: url('assets/fonts/geist-sans-latin-600-normal.woff2') format('woff2');
+        font-weight: 600;
+      }
+      @font-face {
+        font-family: 'Geist';
+        src: url('assets/fonts/geist-sans-latin-700-normal.woff2') format('woff2');
+        font-weight: 700;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main
+      id="root"
+      data-composition-id="series-stream"
+      data-start="0"
+      data-duration="4"
+      data-width="1080"
+      data-height="1920"
+      data-no-timeline
+    >
+      <canvas
+        id="stream-canvas"
+        class="clip"
+        data-start="0"
+        data-duration="4"
+        data-track-index="1"
+        width="1080"
+        height="1920"
+      ></canvas>
+    </main>
+    <script src="engine.js"></script>
+    <script src="props.js"></script>
+    <script>
+      // Series stream block (task P5.07): a canvas prop of the series
+      // band, drawn by the ported Studio kits (engine.js, props.js and
+      // paper.js beside this file, byte-identical copies of
+      // blocks/series/_lib pinned by the series-props suite) as a pure
+      // function of the frame (floor(time * 30), no wall clock, no
+      // unseeded randomness, no network, constitution C3). Native
+      // HyperFrames variables only (task P5.14): the host mount carries
+      // cue values in data-variable-values, layered over the declared
+      // defaults. The timeline registers before any drawing, so a
+      // missing canvas can never skip registration.
+      const DURATION_SECONDS = 4;
+      window.__timelines = window.__timelines || {};
+      let currentTimeSeconds = 0;
+      const timeline = {
+        duration: () => DURATION_SECONDS,
+        seek: (timeSeconds) => {
+          currentTimeSeconds = timeSeconds;
+          applySeek(timeSeconds);
+        },
+        totalTime: (timeSeconds) => {
+          if (typeof timeSeconds === 'number') {
+            currentTimeSeconds = timeSeconds;
+            applySeek(timeSeconds);
+            return timeSeconds;
+          }
+          return currentTimeSeconds;
+        },
+        paused: () => true,
+        pause: () => undefined,
+        play: () => undefined,
+        timeScale: () => 1,
+      };
+      window.__timelines['series-stream'] = timeline;
+      const canvasElement = document.getElementById('stream-canvas');
+      const ctx = canvasElement ? canvasElement.getContext('2d') : null;
+      const S = window.SeriesLib;
+      const P = S ? S.P : null;
+      const Paper = S ? S.paper : null;
+      const C = S ? S.C : {};
+      /** Narrows a cue value to a finite number, else the declared default. */
+      function finiteNumberValue(rawValue, fallbackValue) {
+        return typeof rawValue === 'number' && Number.isFinite(rawValue) ? rawValue : fallbackValue;
+      }
+      /** Narrows a cue value to a string, else the declared default. */
+      function finiteStringValue(rawValue, fallbackValue) {
+        return typeof rawValue === 'string' ? rawValue : fallbackValue;
+      }
+      const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
+      const TONE_COLORS = { bad: C.red, ok: C.green, blue: C.blue, brand: C.ember, dim: C.dim };
+      const toneName = scopedVars.tone ?? 'ok';
+      const toneColor = TONE_COLORS[toneName] || C.green;
+      const fromLabel = finiteStringValue(scopedVars.from_label, 'Next.js');
+      const toLabel = finiteStringValue(scopedVars.to_label, 'Rust');
+      const speedPct = finiteNumberValue(scopedVars.speed_pct, 100);
+      function applySeek(timeSeconds) {
+        if (!ctx || !S || !P) return;
+        const frame = Math.floor(timeSeconds * 30);
+        ctx.clearRect(0, 0, 1080, 1920);
+        drawFrame(frame);
+      }
+      function drawFrame(frame) {
+        const appear = S.appear(frame, 0, 7);
+        const period = Math.max(2, Math.round(800 / Math.max(1, speedPct)));
+        P.flow(ctx, [[329, 435], [751, 435]], frame, {
+          color: toneColor, start: -20, period, travel: 18, r: 7,
+        });
+        P.chipBox(ctx, 215, 435, 228, 114, fromLabel, {
+          stroke: toneColor, color: C.text, size: 46, alpha: appear.a, scale: appear.s,
+        });
+        P.chipBox(ctx, 865, 435, 228, 114, toLabel, {
+          stroke: toneColor, color: C.text, size: 46, alpha: appear.a, scale: appear.s,
+        });
+      }
+      applySeek(0);
+    </script>
+  </body>
+</html>

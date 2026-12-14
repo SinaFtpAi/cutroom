@@ -1,0 +1,38 @@
+version: 1
+name: series/paper-sheet
+description: 'Series paper sheet (layout P): the full-frame paper sheet wiped in from the right, carrying one or two slammed stats with Persian labels (paper.js).'
+layer: [full]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: value
+    type: string
+    default: '1'
+    description: First number (right half in two-column mode).
+  - id: unit
+    type: string
+    default: ''
+    description: Unit of the first number.
+  - id: fa_label
+    type: string
+    default: 'هسته'
+    description: Persian label of the first number.
+  - id: value2
+    type: string
+    default: '2'
+    description: Second number (left half in two-column mode).
+  - id: unit2
+    type: string
+    default: 'GB'
+    description: Unit of the second number.
+  - id: fa_label2
+    type: string
+    default: 'رم'
+    description: Persian label of the second number.
+  - id: two_column
+    type: boolean
+    default: true
+    description: True shows both numbers split by the rule; false centres the first alone.
+safe_zone: true
+composition: index.html

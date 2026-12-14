@@ -1,0 +1,19 @@
+version: 1
+name: series/browser
+description: 'Series browser window: traffic dots, a URL pill and a skeleton page body (props.browser).'
+layer: [back]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: url
+    type: string
+    default: 'example.com'
+    description: Address shown in the URL pill.
+  - id: tone
+    type: enum
+    default: 'blue'
+    description: Window stroke and body tint colour.
+    values: [bad, ok, blue, brand, dim]
+safe_zone: true
+composition: index.html

@@ -1,0 +1,176 @@
+<!doctype html>
+<html
+  lang="fa"
+  dir="rtl"
+  data-composition-variables='[{"id":"value","type":"string","label":"First number (right half in two-column mode).","default":"1"},{"id":"unit","type":"string","label":"Unit of the first number.","default":""},{"id":"fa_label","type":"string","label":"Persian label of the first number.","default":"هسته"},{"id":"value2","type":"string","label":"Second number (left half in two-column mode).","default":"2"},{"id":"unit2","type":"string","label":"Unit of the second number.","default":"GB"},{"id":"fa_label2","type":"string","label":"Persian label of the second number.","default":"رم"},{"id":"two_column","type":"boolean","label":"True shows both numbers split by the rule; false centres the first alone.","default":true}]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Series paper-sheet</title>
+    <style>
+      @font-face {
+        font-family: 'Barlow Condensed';
+        src: url('assets/fonts/barlow-condensed-latin-700-normal.woff2') format('woff2');
+        font-weight: 700;
+      }
+      @font-face {
+        font-family: 'Barlow Condensed';
+        src: url('assets/fonts/barlow-condensed-latin-800-normal.woff2') format('woff2');
+        font-weight: 800;
+      }
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/vazirmatn-arabic-800-normal.woff2') format('woff2');
+        font-weight: 800;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main
+      id="root"
+      data-composition-id="series-paper-sheet"
+      data-start="0"
+      data-duration="4"
+      data-width="1080"
+      data-height="1920"
+      data-no-timeline
+    >
+      <canvas
+        id="paper-sheet-canvas"
+        class="clip"
+        data-start="0"
+        data-duration="4"
+        data-track-index="1"
+        width="1080"
+        height="1920"
+      ></canvas>
+    </main>
+    <script src="engine.js"></script>
+    <script src="props.js"></script>
+    <script src="paper.js"></script>
+    <script>
+      // Series paper-sheet block (task P5.07): a canvas prop of the series
+      // band, drawn by the ported Studio kits (engine.js, props.js and
+      // paper.js beside this file, byte-identical copies of
+      // blocks/series/_lib pinned by the series-props suite) as a pure
+      // function of the frame (floor(time * 30), no wall clock, no
+      // unseeded randomness, no network, constitution C3). Native
+      // HyperFrames variables only (task P5.14): the host mount carries
+      // cue values in data-variable-values, layered over the declared
+      // defaults. The timeline registers before any drawing, so a
+      // missing canvas can never skip registration.
+      const DURATION_SECONDS = 4;
+      window.__timelines = window.__timelines || {};
+      let currentTimeSeconds = 0;
+      const timeline = {
+        duration: () => DURATION_SECONDS,
+        seek: (timeSeconds) => {
+          currentTimeSeconds = timeSeconds;
+          applySeek(timeSeconds);
+        },
+        totalTime: (timeSeconds) => {
+          if (typeof timeSeconds === 'number') {
+            currentTimeSeconds = timeSeconds;
+            applySeek(timeSeconds);
+            return timeSeconds;
+          }
+          return currentTimeSeconds;
+        },
+        paused: () => true,
+        pause: () => undefined,
+        play: () => undefined,
+        timeScale: () => 1,
+      };
+      window.__timelines['series-paper-sheet'] = timeline;
+      const canvasElement = document.getElementById('paper-sheet-canvas');
+      const ctx = canvasElement ? canvasElement.getContext('2d') : null;
+      const S = window.SeriesLib;
+      const P = S ? S.P : null;
+      const Paper = S ? S.paper : null;
+      const C = S ? S.C : {};
+      /** Narrows a cue value to a finite number, else the declared default. */
+      function finiteNumberValue(rawValue, fallbackValue) {
+        return typeof rawValue === 'number' && Number.isFinite(rawValue) ? rawValue : fallbackValue;
+      }
+      /** Narrows a cue value to a string, else the declared default. */
+      function finiteStringValue(rawValue, fallbackValue) {
+        return typeof rawValue === 'string' ? rawValue : fallbackValue;
+      }
+      const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
+      const TONE_COLORS = { bad: C.red, ok: C.green, blue: C.blue, brand: C.ember, dim: C.dim };
+      const valueText = finiteStringValue(scopedVars.value, '1');
+      const unitText = finiteStringValue(scopedVars.unit, '');
+      const faLabelText = finiteStringValue(scopedVars.fa_label, 'هسته');
+      const value2Text = finiteStringValue(scopedVars.value2, '2');
+      const unit2Text = finiteStringValue(scopedVars.unit2, 'GB');
+      const faLabel2Text = finiteStringValue(scopedVars.fa_label2, 'رم');
+      const twoColumn = scopedVars.two_column !== false;
+      function applySeek(timeSeconds) {
+        if (!ctx || !S || !P || !Paper) return;
+        const frame = Math.floor(timeSeconds * 30);
+        ctx.clearRect(0, 0, 1080, 1920);
+        drawFrame(frame);
+      }
+      function drawFrame(frame) {
+        const wipeOffset = Paper.wipeX(frame, 1);
+        ctx.save();
+        ctx.translate(wipeOffset, 0);
+        ctx.beginPath();
+        ctx.rect(0, 0, 1080, 1920);
+        ctx.clip();
+        Paper.paperGround(ctx);
+        const push = Paper.pushFrom(frame, 6);
+        ctx.save();
+        ctx.translate(540, 860);
+        ctx.scale(push, push);
+        ctx.translate(-540, -860);
+        if (twoColumn) {
+          ctx.fillStyle = Paper.RULE;
+          ctx.fillRect(538, 560, 4, 470);
+          const slamFirst = Paper.slamIn(frame, 18);
+          Paper.stat(ctx, valueText, unitText, 790, 900, 340, Paper.INK, { alpha: slamFirst.a, scale: slamFirst.s });
+          if (faLabelText !== '') {
+            Paper.faLabel(ctx, faLabelText, 790, 1010, { alpha: slamFirst.a });
+          }
+          const slamSecond = Paper.slamIn(frame, 30);
+          Paper.stat(ctx, value2Text, unit2Text, 290, 900, 340, Paper.INK, { alpha: slamSecond.a, scale: slamSecond.s });
+          if (faLabel2Text !== '') {
+            Paper.faLabel(ctx, faLabel2Text, 290, 1010, { alpha: slamSecond.a });
+          }
+        } else {
+          const slamSingle = Paper.slamIn(frame, 24);
+          Paper.stat(ctx, valueText, unitText, 540, 900, 340, Paper.INK, { alpha: slamSingle.a, scale: slamSingle.s });
+          if (faLabelText !== '') {
+            Paper.faLabel(ctx, faLabelText, 540, 1010, { alpha: slamSingle.a });
+          }
+        }
+        ctx.restore();
+        ctx.restore();
+      }
+      applySeek(0);
+    </script>
+  </body>
+</html>

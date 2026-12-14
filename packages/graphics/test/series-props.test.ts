@@ -1,12 +1,12 @@
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -232,15 +232,59 @@ type PropOptions = Record<string, unknown>;
 
 /** The props surface (`SeriesLib.P`) this suite pins. */
 interface PropsSurface {
-  panel: (ctx: RecordingContext, x: number, y: number, w: number, h: number, r: number, opts?: PropOptions) => void;
+  panel: (
+    ctx: RecordingContext,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    r: number,
+    opts?: PropOptions,
+  ) => void;
   server: (ctx: RecordingContext, cx: number, cy: number, s: number, opts?: PropOptions) => void;
-  browser: (ctx: RecordingContext, x: number, y: number, w: number, h: number, opts?: PropOptions) => void;
-  gear: (ctx: RecordingContext, cx: number, cy: number, r: number, ang: number, opts?: PropOptions) => void;
+  browser: (
+    ctx: RecordingContext,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    opts?: PropOptions,
+  ) => void;
+  gear: (
+    ctx: RecordingContext,
+    cx: number,
+    cy: number,
+    r: number,
+    ang: number,
+    opts?: PropOptions,
+  ) => void;
   db: (ctx: RecordingContext, cx: number, cy: number, s: number, opts?: PropOptions) => void;
   check: (ctx: RecordingContext, cx: number, cy: number, r: number, opts?: PropOptions) => void;
-  flow: (ctx: RecordingContext, pts: readonly (readonly [number, number])[], f: number, opts?: PropOptions) => void;
-  barTrack: (ctx: RecordingContext, y: number, h: number, fillWidth: number, color: string, opts?: PropOptions) => number;
-  sparks: (ctx: RecordingContext, f: number, at: number, cx: number, y0: number, y1: number, color: string, count?: number, dir?: number) => void;
+  flow: (
+    ctx: RecordingContext,
+    pts: readonly (readonly [number, number])[],
+    f: number,
+    opts?: PropOptions,
+  ) => void;
+  barTrack: (
+    ctx: RecordingContext,
+    y: number,
+    h: number,
+    fillWidth: number,
+    color: string,
+    opts?: PropOptions,
+  ) => number;
+  sparks: (
+    ctx: RecordingContext,
+    f: number,
+    at: number,
+    cx: number,
+    y0: number,
+    y1: number,
+    color: string,
+    count?: number,
+    dir?: number,
+  ) => void;
 }
 
 /** The paper surface (`SeriesLib.paper`) this suite pins. */
@@ -251,7 +295,16 @@ interface PaperSurface {
   RULE: string;
   RED: string;
   GREEN: string;
-  stat: (ctx: RecordingContext, num: string, unit: string, cx: number, y: number, size: number, color: string, opts?: PropOptions) => number;
+  stat: (
+    ctx: RecordingContext,
+    num: string,
+    unit: string,
+    cx: number,
+    y: number,
+    size: number,
+    color: string,
+    opts?: PropOptions,
+  ) => number;
   slamIn: (f: number, at: number) => { a: number; s: number };
   grow: (f: number, at: number, dur?: number) => number;
   wipeX: (f: number, start: number) => number;
@@ -331,10 +384,13 @@ let renderedStills: Map<string, string> | undefined;
 
 /**
  * Builds one batch composition mounting every series block for
- * `BLOCK_SECONDS` in turn (the whole `blocks/series/` tree symlinked
- * beside the root, so each block resolves its `../_lib/` scripts and
- * fonts exactly as in the checkout) and captures one still per block
- * in a single snapshot run.
+ * `BLOCK_SECONDS` in turn (the whole `blocks/series/` tree copied
+ * beside the root, so each block resolves its beside-file kit copies
+ * and block fonts exactly as in the checkout) and captures one still
+ * per block in a single snapshot run. The tree is copied, not
+ * symlinked: the HyperFrames bundler skips sub-compositions reached
+ * through a symlinked folder as empty files, which renders blank
+ * stills.
  *
  * @returns The rendered still per block name.
  * @throws When a block folder is missing or the snapshot fails.
@@ -343,7 +399,9 @@ async function captureGoldenStills(): Promise<Map<string, string>> {
   scratchRoot = mkdtempSync(join(tmpdir(), 'cutroom-series-props-'));
   const projectDir = join(scratchRoot, 'project');
   mkdirSync(join(projectDir, 'blocks'), { recursive: true });
-  symlinkSync(join(REPO_ROOT, 'blocks', 'series'), join(projectDir, 'blocks', 'series'), 'dir');
+  cpSync(join(REPO_ROOT, 'blocks', 'series'), join(projectDir, 'blocks', 'series'), {
+    recursive: true,
+  });
 
   const totalSeconds = EXPECTED_SERIES_BLOCK_NAMES.length * BLOCK_SECONDS;
   const hosts = EXPECTED_SERIES_BLOCK_NAMES.map((blockName, index) => {
@@ -352,7 +410,7 @@ async function captureGoldenStills(): Promise<Map<string, string>> {
       `<div id="host-${goldenStemOf(blockName)}" class="clip" ` +
       `data-start="${String(index * BLOCK_SECONDS)}" data-duration="${String(BLOCK_SECONDS)}" ` +
       `data-track-index="0" data-composition-id="${compositionId}" ` +
-      `data-composition-src="blocks/series/${goldenStemOf(blockName)}/index.html" data-no-timeline></div>`
+      `data-composition-src="blocks/series/${goldenStemOf(blockName)}/index.html"></div>`
     );
   }).join('\n');
   const rootHtml =
@@ -388,7 +446,10 @@ async function captureGoldenStills(): Promise<Map<string, string>> {
 
   const stills = new Map<string, string>();
   for (const [index, blockName] of EXPECTED_SERIES_BLOCK_NAMES.entries()) {
-    const stillPath = join(outDir, `at-${String(index * BLOCK_SECONDS + SAMPLE_OFFSET_SECONDS)}s.png`);
+    const stillPath = join(
+      outDir,
+      `at-${String(index * BLOCK_SECONDS + SAMPLE_OFFSET_SECONDS)}s.png`,
+    );
     if (!existsSync(stillPath)) {
       throw new Error(`hyperframes snapshot did not write ${stillPath}.`);
     }
@@ -414,6 +475,55 @@ async function expectStillMatchesGolden(
   if (update) {
     mkdirSync(GOLDEN_DIR, { recursive: true });
     copyFileSync(rendered, golden);
+    // A full-frame paper gradient still exceeds the 200 KB golden ceiling
+    // (testing.md section 3) even losslessly; palette-quantize oversized
+    // goldens to 256 colours, which stays far above the 45 dB PSNR floor
+    // against the full-colour render.
+    if (statSync(golden).size > MAX_GOLDEN_BYTES) {
+      const palettePath = join(GOLDEN_DIR, `.${goldenStemOf(blockName)}-palette.png`);
+      try {
+        await withHeavyProcessGuards(async (runGuarded) => {
+          const paletteRun = await runGuarded(
+            'ffmpeg',
+            [
+              '-hide_banner',
+              '-loglevel',
+              'error',
+              '-y',
+              '-i',
+              rendered,
+              '-vf',
+              'palettegen=max_colors=256:stats_mode=diff',
+              palettePath,
+            ],
+            { timeoutMs: 120_000, memoryMb: 1024 },
+          );
+          expect(paletteRun.exitCode, `${paletteRun.stdout}\n${paletteRun.stderr}`).toBe(0);
+          const useRun = await runGuarded(
+            'ffmpeg',
+            [
+              '-hide_banner',
+              '-loglevel',
+              'error',
+              '-y',
+              '-i',
+              rendered,
+              '-i',
+              palettePath,
+              '-filter_complex',
+              'paletteuse=dither=none',
+              '-compression_level',
+              '9',
+              golden,
+            ],
+            { timeoutMs: 120_000, memoryMb: 1024 },
+          );
+          expect(useRun.exitCode, `${useRun.stdout}\n${useRun.stderr}`).toBe(0);
+        });
+      } finally {
+        rmSync(palettePath, { force: true });
+      }
+    }
   }
   expect(existsSync(golden), `missing golden still for ${blockName}`).toBe(true);
   const goldenBytes = statSync(golden).size;
@@ -514,10 +624,26 @@ describe('series props library (blocks/series/_lib/props.js)', () => {
     expect(fullCtx.countOf('fillRect')).toBeGreaterThan(0);
 
     const earlyCtx = new RecordingContext();
-    props.flow(earlyCtx, [[100, 100], [400, 100]], 0, { start: 500, period: 8, travel: 30 });
+    props.flow(
+      earlyCtx,
+      [
+        [100, 100],
+        [400, 100],
+      ],
+      0,
+      { start: 500, period: 8, travel: 30 },
+    );
     expect(earlyCtx.countOf('arc')).toBe(0);
     const liveCtx = new RecordingContext();
-    props.flow(liveCtx, [[100, 100], [400, 100]], 515, { start: 500, period: 8, travel: 30 });
+    props.flow(
+      liveCtx,
+      [
+        [100, 100],
+        [400, 100],
+      ],
+      515,
+      { start: 500, period: 8, travel: 30 },
+    );
     expect(liveCtx.countOf('arc')).toBeGreaterThan(0);
   });
 
@@ -622,8 +748,37 @@ describe('series paper and props blocks', () => {
       expect(findings, block.name).toEqual([]);
       const compositionText = readFileSync(join(block.directory, 'index.html'), 'utf8');
       expect(compositionText, block.name).not.toMatch(/[\u2013\u2014]/);
-      expect(compositionText, block.name).toContain('../_lib/engine.js');
-      expect(compositionText, block.name).toContain('../_lib/props.js');
+      // HyperFrames lint refuses ../ asset paths above a block folder
+      // and the generator copies whole block folders, so each block
+      // carries byte-identical copies of the shared kits beside its
+      // composition (the band/starter font precedent); this pin keeps
+      // the copies from drifting away from _lib.
+      expect(compositionText, block.name).toContain('src="engine.js"');
+      expect(compositionText, block.name).toContain('src="props.js"');
+      for (const libName of ['engine.js', 'props.js', 'paper.js']) {
+        const copyFile = join(block.directory, libName);
+        if (compositionText.includes(`src="${libName}"`)) {
+          expect(readFileSync(copyFile, 'utf8'), `${block.name} ${libName} copy`).toBe(
+            readFileSync(join(SERIES_LIB_DIR, libName), 'utf8'),
+          );
+        } else {
+          expect(existsSync(copyFile), `${block.name} has no unused ${libName} copy`).toBe(false);
+        }
+      }
+      // Every declared font file exists under the block, with its licence.
+      const fontUrls = [...compositionText.matchAll(/url\('([^']+)'\)/g)].map((match) => match[1]);
+      expect(fontUrls.length, block.name).toBeGreaterThan(0);
+      for (const fontUrl of fontUrls) {
+        if (fontUrl === undefined) continue;
+        expect(existsSync(join(block.directory, fontUrl)), `${block.name} font ${fontUrl}`).toBe(
+          true,
+        );
+      }
+      const fontsDir = join(block.directory, 'assets', 'fonts');
+      expect(
+        existsSync(join(fontsDir, 'Geist-LICENSE.txt')) || existsSync(join(fontsDir, 'OFL.txt')),
+        `${block.name} carries a font licence`,
+      ).toBe(true);
     }
   });
 

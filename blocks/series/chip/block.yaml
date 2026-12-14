@@ -1,0 +1,23 @@
+version: 1
+name: series/chip
+description: 'Series program chip: one named panel chip (Next.js, Django, Postgres, Rust) slammed in on the band (scenes chipBox).'
+layer: [back, front]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: label
+    type: string
+    default: 'Rust'
+    description: Program name on the chip.
+  - id: tone
+    type: enum
+    default: 'ok'
+    description: Chip stroke and text colour.
+    values: [bad, ok, blue, brand, dim]
+  - id: filled
+    type: boolean
+    default: false
+    description: True fills the chip with the tone colour.
+safe_zone: true
+composition: index.html

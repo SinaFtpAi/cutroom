@@ -1,0 +1,28 @@
+version: 1
+name: series/server
+description: 'Series server prop: one server box with drive rows, LEDs and a label under it (props.server).'
+layer: [back]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: state
+    type: enum
+    default: 'ok'
+    description: 'Server state: ok, bad, idle or boot lighting.'
+    values: [ok, bad, idle, boot]
+  - id: tone
+    type: enum
+    default: 'ok'
+    description: Accent colour of the box and LEDs.
+    values: [bad, ok, blue, brand, dim]
+  - id: label
+    type: string
+    default: 'PROD'
+    description: Label under the box; empty shows none.
+  - id: scale_pct
+    type: number
+    default: 140
+    description: Box scale, percent of the authored size.
+safe_zone: true
+composition: index.html

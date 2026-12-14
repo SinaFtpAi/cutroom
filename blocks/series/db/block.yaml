@@ -1,0 +1,27 @@
+version: 1
+name: series/db
+description: 'Series database cylinder: a filled cylinder with glowing rows and a label under it (props.db).'
+layer: [back]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: tone
+    type: enum
+    default: 'blue'
+    description: Cylinder outline and contents colour.
+    values: [bad, ok, blue, brand, dim]
+  - id: fill_pct
+    type: number
+    default: 80
+    description: How full the cylinder is, percent.
+  - id: label
+    type: string
+    default: 'Postgres'
+    description: Label under the cylinder; empty shows none.
+  - id: scale_pct
+    type: number
+    default: 130
+    description: Cylinder scale, percent of the authored size.
+safe_zone: true
+composition: index.html

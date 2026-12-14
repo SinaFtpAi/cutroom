@@ -1,0 +1,27 @@
+version: 1
+name: series/stream
+description: 'Series stream: two labelled program chips joined by travelling flow dots (props.flow between chipBox chips).'
+layer: [back]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: from_label
+    type: string
+    default: 'Next.js'
+    description: Label of the sending chip.
+  - id: to_label
+    type: string
+    default: 'Rust'
+    description: Label of the receiving chip.
+  - id: tone
+    type: enum
+    default: 'ok'
+    description: Colour of the chips and the stream.
+    values: [bad, ok, blue, brand, dim]
+  - id: speed_pct
+    type: number
+    default: 100
+    description: Stream speed, percent of the base launch period.
+safe_zone: true
+composition: index.html
