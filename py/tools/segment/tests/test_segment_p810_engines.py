@@ -168,7 +168,7 @@ def test_beat_cost_estimate_uses_the_tiny_planning_rate() -> None:
     """Without a bench file, the tiny engine costs its planning rate per frame."""
     seconds, source = beat_cost_estimate(90, "sam21-tiny", None)
 
-    assert seconds == pytest.approx(90 * 1.5)
+    assert seconds == pytest.approx(90 * 2.5)
     assert source == "planning-estimate"
 
 
@@ -252,7 +252,7 @@ def test_long_beat_warns_with_the_cost_estimate(
     warning = next(f for f in result.findings if f.code == LONG_BEAT_CODE)
     assert warning.data is not None
     assert warning.data["rangeFrames"] == 180
-    assert warning.data["estimatedSeconds"] == pytest.approx(180 * 1.5)
+    assert warning.data["estimatedSeconds"] == pytest.approx(180 * 2.5)
 
 
 def test_missing_tiny_checkpoint_names_the_tiny_setup(

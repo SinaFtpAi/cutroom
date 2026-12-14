@@ -18,6 +18,14 @@ HF_MODEL="depth-anything/Video-Depth-Anything-Small"
 HF_FILE="video_depth_anything_vits.pth"
 HF_URL="https://huggingface.co/${HF_MODEL}/resolve/main/${HF_FILE}"
 CKPT_SHA256="13379300b739e659f076a59d52e9801bd8d38c541a7e71f73bbca4dcfb013609"
+# Depth Anything V2 Small stills engine (task P8.10): official Apache-2.0
+# checkpoint (licence re-verified on the HF API 2026-12-14), exported to
+# ONNX by this tool's export_onnx module from the pinned clone below.
+DAV2_REPO="https://github.com/DepthAnything/Depth-Anything-V2"
+DAV2_COMMIT="a561b849ebae10a6f5ef49e26c83cbbcd36c71bf"
+DAV2_MODEL="depth-anything/Depth-Anything-V2-Small"
+DAV2_FILE="depth_anything_v2_vits.pth"
+DAV2_ONNX="${CKPT}/depth_anything_v2_small.onnx"
 
 mkdir -p "${CACHE}" "${CKPT}"
 
@@ -52,4 +60,27 @@ fi
 export UV_CACHE_DIR="${UV_CACHE_DIR:-/home/sina/.cache/cutroom/uv-cache}"
 cd "${HERE}"
 uv sync --project "${ROOT}/py" --package depth --extra ml
+
+# 4. dav2-small-onnx stills model: pinned clone, Apache-2.0 checkpoint, ONNX export.
+DAV2="${CACHE}/dav2"
+if [ ! -d "${DAV2}/.git" ]; then
+  git clone -q "${DAV2_REPO}" "${DAV2}"
+fi
+git -C "${DAV2}" fetch -q origin
+git -C "${DAV2}" checkout -q "${DAV2_COMMIT}"
+API="$(curl -fsSL "https://huggingface.co/api/models/${DAV2_MODEL}?blobs=true")"
+DAV2_LICENCE="$(printf '%s' "${API}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["cardData"]["license"])')"
+if [ "${DAV2_LICENCE}" != "apache-2.0" ]; then
+  echo "depth: licence of ${DAV2_MODEL} is '${DAV2_LICENCE}', not apache-2.0. Stopping." >&2
+  exit 1
+fi
+DAV2_CKPT="${CKPT}/${DAV2_FILE}"
+if [ ! -f "${DAV2_CKPT}" ]; then
+  curl -fL --retry 3 -o "${DAV2_CKPT}.part" "https://huggingface.co/${DAV2_MODEL}/resolve/main/${DAV2_FILE}"
+  mv "${DAV2_CKPT}.part" "${DAV2_CKPT}"
+fi
+if [ ! -f "${DAV2_ONNX}" ]; then
+  uv run --project "${ROOT}/py" --package depth --extra ml \
+    python -m depth.export_onnx "${DAV2}" "${DAV2_CKPT}" "${DAV2_ONNX}"
+fi
 echo "depth: ready in ${CACHE} (vda at ${VDA_COMMIT:0:12}, licence ${LICENCE})"

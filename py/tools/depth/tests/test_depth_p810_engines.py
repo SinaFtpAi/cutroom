@@ -112,6 +112,69 @@ def _fake_trim(
     return out
 
 
+def test_dav2_preprocess_and_normalise_are_pure() -> None:
+    """Preprocess makes a (1,3,518,518) float tensor; normalise spans 0..255."""
+    import numpy as np
+    from depth.dav2_onnx import normalise_depth, predict_depth, preprocess_image
+
+    image = np.zeros((20, 30, 3), dtype=np.uint8)
+    image[:, :, 0] = 255
+    tensor = preprocess_image(image)
+    assert tensor.shape == (1, 3, 518, 518)
+    assert tensor.dtype == np.float32
+
+    flat = normalise_depth(np.ones((4, 4), dtype=np.float32))
+    assert flat.max() == 0
+    ramp = normalise_depth(np.array([[0.0, 5.0], [10.0, 2.5]], dtype=np.float32))
+    assert (int(ramp.min()), int(ramp.max())) == (0, 255)
+
+    class FakeInput:
+        """One fake ONNX input descriptor."""
+
+        name = "image"
+
+    class FakeOutput:
+        """One fake ONNX output descriptor."""
+
+        name = "depth"
+
+    class FakeSession:
+        """Fake ONNX session returning a fixed depth ramp."""
+
+        def get_inputs(self) -> list[FakeInput]:
+            """Return the one fake input.
+
+            Returns:
+                The input descriptors.
+            """
+            return [FakeInput()]
+
+        def get_outputs(self) -> list[FakeOutput]:
+            """Return the one fake output.
+
+            Returns:
+                The output descriptors.
+            """
+            return [FakeOutput()]
+
+        def run(self, outputs: list[str], inputs: dict[str, object]) -> list[object]:
+            """Return a fixed (1,1,518,518) depth map.
+
+            Args:
+                outputs: Requested output names.
+                inputs: Fed input tensors.
+
+            Returns:
+                The fixed depth map wrapped like ONNX Runtime.
+            """
+            assert outputs == ["depth"]
+            assert list(inputs) == ["image"]
+            return [np.ones((1, 1, 518, 518), dtype=np.float32)]
+
+    depth = predict_depth(image, Path("unused.onnx"), session_factory=lambda _p: FakeSession())
+    assert depth.shape == (20, 30)
+
+
 def test_depth_request_defaults_to_vda_small_beats() -> None:
     """The default engine is vda-small, with no cue ranges."""
     params = DepthRequest()

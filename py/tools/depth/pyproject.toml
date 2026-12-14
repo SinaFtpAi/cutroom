@@ -19,6 +19,8 @@ dependencies = [
 # Python 3.12 (numpy 1.24, torch 2.1, decord, OpenEXR) stay out, as in the
 # Studio tool; the caps below are the Studio tool's proven ones.
 ml = [
+    "onnx<1.19",
+    "onnxruntime",
     "opencv-python",
     "matplotlib>=3.8,<3.9",
     "pillow",

@@ -17,6 +17,8 @@ lazily inside the tracking runner (task P2.10 lead note).
 # mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
+import json
+import os
 import shutil
 import sys
 from dataclasses import dataclass
@@ -31,27 +33,46 @@ from cutroom_py.protocol import BridgeRequest, Finding, Severity, log_stderr
 from segment.segment import (
     CHECKPOINT_PATH,
     CHECKPOINT_SHA256,
+    CONFIG,
     SAM2_DIR,
+    TINY_CHECKPOINT_PATH,
+    TINY_CHECKPOINT_SHA256,
+    TINY_CONFIG,
+    probe,
     sha256_file,
     track_clip,
+    trim_clip,
 )
 
+# Handler-side name for the ffmpeg boundary helper, so tests can fake
+# the trim without touching the real helper.
+_trim_clip = trim_clip
+
 __all__ = [
+    "BEAT_WARNING_SECONDS",
     "CHECKPOINT_PATH",
     "CPU_FALLBACK_CODE",
     "CPU_SECONDS_PER_FRAME",
+    "CPU_SECONDS_PER_FRAME_BY_ENGINE",
     "EXPECTED_CHECKPOINT_SHA256",
+    "EXPECTED_TINY_CHECKPOINT_SHA256",
     "GPU_LOCK_PATH",
+    "LONG_BEAT_CODE",
     "MISSING_INPUT_CODE",
     "ML_MISSING_CODE",
+    "PROMPT_OUTSIDE_RANGES_CODE",
     "SAM2_DIR",
+    "TINY_CHECKPOINT_PATH",
     "TOOL_VERSION",
     "TRACK_MISSING_CODE",
     "BoxPrompt",
     "ClickPoint",
+    "CueRange",
     "TrackRequest",
     "TrackResponse",
     "TrackRunReport",
+    "beat_cost_estimate",
+    "find_bench_dir",
     "gpu_lock",
     "main",
     "track_handler",
@@ -86,6 +107,32 @@ the same hiera-large propagation far slower. The finding says
 
 EXPECTED_CHECKPOINT_SHA256: Final = CHECKPOINT_SHA256
 """SHA-256 the downloaded checkpoint must match before it is loaded."""
+
+EXPECTED_TINY_CHECKPOINT_SHA256: Final = TINY_CHECKPOINT_SHA256
+"""SHA-256 the downloaded tiny checkpoint must match before it is loaded."""
+
+LONG_BEAT_CODE: Final = "CR-W2111"
+"""Warning code for a beat (cue range for tracking) longer than 4 seconds.
+
+Not yet in the TS findings registry: register CR-W2111 (warning,
+\"Segment beat is longer than 4 seconds\") with the Lane A registry owner.
+"""
+
+PROMPT_OUTSIDE_RANGES_CODE: Final = "CR-E2114"
+"""Finding code for a prompt frame that sits in no planned cue range.
+
+Not yet in the TS findings registry: register CR-E2114 (error,
+\"Track prompt frame is outside every cue range\") with the registry owner.
+"""
+
+BEAT_WARNING_SECONDS: Final = 4.0
+"""Beat length in seconds above which a tracking run earns a warning (task P8.10)."""
+
+CPU_SECONDS_PER_FRAME_BY_ENGINE: Final[dict[str, float]] = {
+    "sam21-tiny": 2.5,
+    "sam2.1-large": CPU_SECONDS_PER_FRAME,
+}
+"""Planning CPU seconds per tracked frame, by engine (see CPU_SECONDS_PER_FRAME)."""
 
 class ClickPoint(BaseModel):
     """One positive click point, in clip pixels.
@@ -134,6 +181,37 @@ class BoxPrompt(BaseModel):
         return self
 
 
+class CueRange(BaseModel):
+    """One planned cue range in source frames, end-exclusive (task P8.06 shape).
+
+    Attributes:
+        start_frame: First source frame of the range. Serialized on
+            the wire as ``startFrame``.
+        end_frame: First source frame after the range. Serialized on
+            the wire as ``endFrame``.
+    """
+
+    model_config = ConfigDict(strict=True, extra="forbid", populate_by_name=True)
+
+    start_frame: int = Field(ge=0, alias="startFrame")
+    end_frame: int = Field(gt=0, alias="endFrame")
+
+    @model_validator(mode="after")
+    def check_end_after_start(self) -> Self:
+        """Require the range to hold at least one frame.
+
+        Returns:
+            The validated range, unchanged.
+
+        Raises:
+            ValueError: When the end frame does not follow the start.
+        """
+        if self.end_frame <= self.start_frame:
+            msg = "cue range endFrame must follow startFrame"
+            raise ValueError(msg)
+        return self
+
+
 class TrackRequest(BaseModel):
     """Params for the track operation.
 
@@ -146,6 +224,15 @@ class TrackRequest(BaseModel):
         allow_cpu_fallback: When a ``cuda`` request finds no GPU, run on
             the CPU instead of failing. Serialized on the wire as
             ``allowCpuFallback``. Defaults to True.
+        engine: ``sam21-tiny`` (the CPU engine, the default) or
+            ``sam2.1-large`` (the quality engine). Defaults to
+            ``sam21-tiny``.
+        cue_ranges: Planned source-frame ranges to track, from the
+            P8.06 range planner. Empty tracks the whole clip.
+            Serialized on the wire as ``cueRanges``.
+        fps: Clip frame rate, turning cue-range frames into seconds
+            for the long-beat warning. Probed from the video when
+            omitted.
     """
 
     model_config = ConfigDict(strict=True, extra="forbid", populate_by_name=True)
@@ -155,6 +242,9 @@ class TrackRequest(BaseModel):
     frame: int = Field(default=0, ge=0)
     device: Literal["auto", "cuda", "cpu"] = Field(default="auto")
     allow_cpu_fallback: bool = Field(default=True, alias="allowCpuFallback")
+    engine: Literal["sam21-tiny", "sam2.1-large"] = Field(default="sam21-tiny")
+    cue_ranges: list[CueRange] = Field(default_factory=list, alias="cueRanges")
+    fps: float | None = Field(default=None, gt=0)
 
     @model_validator(mode="after")
     def check_prompt_given(self) -> Self:
@@ -257,12 +347,33 @@ def _effective_device(params: TrackRequest) -> tuple[str, Finding | None]:
     return "cpu", None
 
 
-def _setup_error() -> Finding | None:
-    """Check the SAM clone and checkpoint are present and hash-clean.
+def _engine_details(engine: str) -> tuple[Path, str, str]:
+    """Resolve one engine to its checkpoint path, pinned hash and config.
+
+    Reads the module globals at call time so tests can point the
+    handler at fake checkpoints the way they patch CHECKPOINT_PATH.
+
+    Args:
+        engine: Engine name from the request (``sam21-tiny`` default).
+
+    Returns:
+        The checkpoint path, expected SHA-256 and predictor config.
+    """
+    if engine == "sam21-tiny":
+        return TINY_CHECKPOINT_PATH, EXPECTED_TINY_CHECKPOINT_SHA256, TINY_CONFIG
+    return CHECKPOINT_PATH, EXPECTED_CHECKPOINT_SHA256, CONFIG
+
+
+def _setup_error(engine: str = "sam21-tiny") -> Finding | None:
+    """Check the SAM clone and the engine checkpoint are present and clean.
+
+    Args:
+        engine: Engine name whose checkpoint to verify.
 
     Returns:
         The error finding naming the fix, or None when setup is ready.
     """
+    checkpoint_path, expected_sha256, _config = _engine_details(engine)
     hint = (
         "Run bash py/tools/segment/setup.sh to download the SAM 2 clone and "
         "checkpoint into ~/.cache/cutroom/models/segment."
@@ -273,19 +384,151 @@ def _setup_error() -> Finding | None:
             f"The SAM 2 clone is missing at {SAM2_DIR}.",
             hint,
         )
-    if not CHECKPOINT_PATH.is_file():
+    if not checkpoint_path.is_file():
         return _error_finding(
             TRACK_MISSING_CODE,
-            f"The SAM 2.1 checkpoint is missing at {CHECKPOINT_PATH}.",
+            f"The SAM 2.1 checkpoint is missing at {checkpoint_path}.",
             hint,
         )
-    if sha256_file(CHECKPOINT_PATH) != EXPECTED_CHECKPOINT_SHA256:
+    if sha256_file(checkpoint_path) != expected_sha256:
         return _error_finding(
             TRACK_MISSING_CODE,
-            "The SAM 2.1 checkpoint fails its SHA-256 check.",
+            f"The SAM 2.1 checkpoint at {checkpoint_path} fails its SHA-256 check.",
             hint,
         )
     return None
+
+
+def find_bench_dir() -> Path | None:
+    """Find this host's bench folder, when one has been measured.
+
+    Returns:
+        The bench folder (``CUTROOM_BENCH_DIR`` or the nearest
+        ``bench`` walking up from the working directory), or None.
+    """
+    override = os.environ.get("CUTROOM_BENCH_DIR", "")
+    if override:
+        candidate = Path(override)
+        return candidate if candidate.is_dir() else None
+    current = Path.cwd()
+    for _ in range(5):
+        bench = current / "bench"
+        if bench.is_dir():
+            return bench
+        if current.parent == current:
+            break
+        current = current.parent
+    return None
+
+
+def beat_cost_estimate(
+    frames: int, engine: str, bench_dir: Path | None
+) -> tuple[float, str]:
+    """Estimate one beat's CPU seconds from the bench, else the planning rate.
+
+    Args:
+        frames: Frames to price.
+        engine: Engine name the estimate is for.
+        bench_dir: Bench folder to read, or None for planning rates.
+
+    Returns:
+        The estimated seconds and their source: ``bench`` or
+        ``planning-estimate``.
+    """
+    if bench_dir is not None:
+        for report_path in sorted(bench_dir.glob("*.json")):
+            try:
+                report: object = json.loads(report_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(report, dict):
+                continue
+            entries = report.get("entries", [])
+            if not isinstance(entries, list):
+                continue
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                if entry.get("node") != "segment" or entry.get("engine") != engine:
+                    continue
+                bench_frames = entry.get("frames", entry.get("inputFrames"))
+                wall = entry.get("wallTimeSeconds")
+                if (
+                    isinstance(bench_frames, (int, float))
+                    and bench_frames > 0
+                    and isinstance(wall, (int, float))
+                ):
+                    return frames * (float(wall) / float(bench_frames)), "bench"
+    rate = CPU_SECONDS_PER_FRAME_BY_ENGINE.get(engine, CPU_SECONDS_PER_FRAME)
+    return frames * rate, "planning-estimate"
+
+
+def _long_beat_findings(
+    params: TrackRequest, fps: float, bench_dir: Path | None
+) -> list[Finding]:
+    """Build one warning per cue range longer than the beat threshold.
+
+    Args:
+        params: Track params carrying the cue ranges.
+        fps: Clip frame rate, turning range frames into seconds.
+        bench_dir: Bench folder for measured cost estimates, if any.
+
+    Returns:
+        One CR-W2111 warning per over-long range, in range order.
+    """
+    findings: list[Finding] = []
+    for index, cue_range in enumerate(params.cue_ranges):
+        range_frames = cue_range.end_frame - cue_range.start_frame
+        range_seconds = range_frames / fps
+        if range_seconds <= BEAT_WARNING_SECONDS:
+            continue
+        estimated, source = beat_cost_estimate(range_frames, params.engine, bench_dir)
+        findings.append(
+            Finding(
+                code=LONG_BEAT_CODE,
+                severity=Severity.WARNING,
+                message=(
+                    f"Segment beat {index} is {range_seconds:.1f} seconds long, "
+                    f"over the {BEAT_WARNING_SECONDS:.0f} second budget; "
+                    f"the estimated CPU time is about {estimated:.0f} seconds."
+                ),
+                hint=(
+                    "Split the beat into ranges under 4 seconds, or accept "
+                    "the estimated time and run on the CPU."
+                ),
+                data={
+                    "reason": "long-beat",
+                    "engine": params.engine,
+                    "rangeIndex": index,
+                    "startFrame": cue_range.start_frame,
+                    "endFrame": cue_range.end_frame,
+                    "rangeFrames": range_frames,
+                    "rangeSeconds": range_seconds,
+                    "estimatedSeconds": estimated,
+                    "estimateSource": source,
+                },
+            )
+        )
+    return findings
+
+
+def _resolve_fps(params: TrackRequest, video_path: Path) -> float:
+    """Resolve the frame rate for beat timing (params first, then ffprobe).
+
+    Args:
+        params: Track params, which may name the rate already.
+        video_path: Input video to probe when the params do not.
+
+    Returns:
+        The frame rate in frames per second.
+    """
+    if params.fps is not None:
+        return params.fps
+    try:
+        _width, _height, fps = probe(video_path)
+        return float(fps)
+    except (OSError, RuntimeError, ValueError):
+        return 30.0
 
 
 def _run_track(
@@ -298,6 +541,7 @@ def _run_track(
     device: str,
     checkpoint_path: Path,
     sam2_dir: Path,
+    config: str,
 ) -> TrackRunReport:
     """Run SAM 2.1 tracking over one clip (the lazy ML boundary).
 
@@ -310,6 +554,7 @@ def _run_track(
         device: ``cuda`` or ``cpu``.
         checkpoint_path: SAM 2.1 checkpoint to load.
         sam2_dir: Pinned SAM 2 clone folder.
+        config: SAM 2 predictor config for the chosen engine.
 
     Returns:
         The frames tracked, loop seconds, and device used.
@@ -330,6 +575,7 @@ def _run_track(
         device=device,
         checkpoint_path=checkpoint_path,
         sam2_dir=sam2_dir,
+        config=config,
         log=lambda message: log_stderr("info", message, operation="track"),
     )
     return TrackRunReport(frames=report.frames, seconds=report.seconds, device=report.device)
@@ -369,39 +615,94 @@ def track_handler(params: TrackRequest, request: BridgeRequest) -> TrackResponse
     device, device_error = _effective_device(params)
     if device_error is not None:
         return TrackResponse(outputs={}, findings=[device_error])
-    setup_error = _setup_error()
+    setup_error = _setup_error(params.engine)
     if setup_error is not None:
         return TrackResponse(outputs={}, findings=[setup_error])
+    if params.cue_ranges and not any(
+        cue_range.start_frame <= params.frame < cue_range.end_frame
+        for cue_range in params.cue_ranges
+    ):
+        return TrackResponse(
+            outputs={},
+            findings=[
+                _error_finding(
+                    PROMPT_OUTSIDE_RANGES_CODE,
+                    "The track prompt frame sits outside every cue range.",
+                    "Move the prompt frame into one of the cue ranges, "
+                    "or drop the cue ranges to track the whole clip.",
+                )
+            ],
+        )
 
     log_stderr("info", "Track operation running.", operation="track", device=device)
-    tmp_path = Path(request.tmp_dir) / "mask.mp4"
-    out_path = Path(request.out_dir) / "mask.mp4"
-    tmp_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_dir = Path(request.tmp_dir)
+    out_dir = Path(request.out_dir)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    video_path = Path(video_path_value)
+    bench_dir = find_bench_dir()
+    checkpoint_path, _expected_sha, config = _engine_details(params.engine)
+    fps = _resolve_fps(params, video_path) if params.cue_ranges else 30.0
+    findings: list[Finding] = _long_beat_findings(params, fps, bench_dir)
+    ranges: list[CueRange | None] = list(params.cue_ranges) or [None]
+    outputs: dict[str, str] = {}
+    total_frames = 0
+    report_device = device
     try:
-        if device == "cuda":
-            with gpu_lock():
+        for index, cue_range in enumerate(ranges):
+            if cue_range is None:
+                source = video_path
+                # Whole-clip runs keep the legacy mask.mp4 name and keys.
+                stem = "mask"
+                prompt_frame = params.frame
+            else:
+                source = _trim_clip(
+                    video_path,
+                    tmp_dir / f"range_{index}.mp4",
+                    start_frame=cue_range.start_frame,
+                    frame_count=cue_range.end_frame - cue_range.start_frame,
+                    fps=fps,
+                )
+                stem = f"mask_{index}"
+                # The prompt shifts into the trim; a range that does not
+                # hold the prompt starts from its nearest edge frame.
+                clamped = min(
+                    max(params.frame, cue_range.start_frame), cue_range.end_frame - 1
+                )
+                prompt_frame = clamped - cue_range.start_frame
+            tmp_path = tmp_dir / f"{stem}.mp4"
+            out_path = out_dir / f"{stem}.mp4"
+            if device == "cuda":
+                with gpu_lock():
+                    report = _run_track(
+                        source,
+                        tmp_path,
+                        points=params.points,
+                        box=params.box,
+                        frame=prompt_frame,
+                        device=device,
+                        checkpoint_path=checkpoint_path,
+                        sam2_dir=SAM2_DIR,
+                        config=config,
+                    )
+            else:
                 report = _run_track(
-                    Path(video_path_value),
+                    source,
                     tmp_path,
                     points=params.points,
                     box=params.box,
-                    frame=params.frame,
+                    frame=prompt_frame,
                     device=device,
-                    checkpoint_path=CHECKPOINT_PATH,
+                    checkpoint_path=checkpoint_path,
                     sam2_dir=SAM2_DIR,
+                    config=config,
                 )
-        else:
-            report = _run_track(
-                Path(video_path_value),
-                tmp_path,
-                points=params.points,
-                box=params.box,
-                frame=params.frame,
-                device=device,
-                checkpoint_path=CHECKPOINT_PATH,
-                sam2_dir=SAM2_DIR,
+            report_device = report.device
+            total_frames += (
+                cue_range.end_frame - cue_range.start_frame if cue_range else report.frames
             )
+            shutil.move(str(tmp_path), str(out_path))
+            outputs[stem] = str(out_path)
     except ImportError:
         return TrackResponse(
             outputs={},
@@ -414,31 +715,33 @@ def track_handler(params: TrackRequest, request: BridgeRequest) -> TrackResponse
                 )
             ],
         )
-    shutil.move(str(tmp_path), str(out_path))
 
-    findings: list[Finding] = []
     if device == "cpu":
-        estimated = report.frames * CPU_SECONDS_PER_FRAME
+        estimated, estimate_source = beat_cost_estimate(
+            total_frames, params.engine, bench_dir
+        )
         findings.append(
             Finding(
                 code=CPU_FALLBACK_CODE,
                 severity=Severity.INFO,
                 message=(
                     f"Tracking ran on the CPU rather than the GPU; "
-                    f"the estimated time for {report.frames} frames is about "
+                    f"the estimated time for {total_frames} frames is about "
                     f"{estimated:.0f} seconds."
                 ),
                 hint="Use device cuda on a machine with a GPU to track faster.",
                 data={
                     "reason": "cpu-fallback",
-                    "device": report.device,
+                    "device": report_device,
                     "requestedDevice": params.device,
-                    "frames": report.frames,
+                    "engine": params.engine,
+                    "frames": total_frames,
                     "estimatedSeconds": estimated,
+                    "estimateSource": estimate_source,
                 },
             )
         )
-    return TrackResponse(outputs={"mask": str(out_path)}, findings=findings)
+    return TrackResponse(outputs=outputs, findings=findings)
 
 
 def main(argv: list[str] | None = None) -> int:
