@@ -6,7 +6,11 @@ import { CutroomError, finding } from '../findings.js';
 import type { Logger } from '../graph.js';
 import { isPlainRecord } from '../plain-record.js';
 import { ExtensionRegistry, parseExtensionConfigEntries } from './extension-registry.js';
-import type { ExtensionConfigEntry, LoadExtensionsOptions } from './extension-registry.js';
+import type {
+  ExtensionConfigEntry,
+  ExtensionRegistration,
+  LoadExtensionsOptions,
+} from './extension-registry.js';
 import {
   EXTENSION_API_VERSION,
   EXTENSION_CONFIG_INVALID_CODE,
@@ -318,6 +322,9 @@ async function importExtensionModule(specifier: string): Promise<unknown> {
  * Validates and registers one already-imported extension. This is the
  * seam tests and embedded hosts use when they hold the module object;
  * {@link loadExtensions} adds specifier resolution and config parsing.
+ * Registrations stage privately and commit to the registry only when
+ * `register` succeeds; the api closes afterwards, so a failed or
+ * retained registration can never land late registrations.
  *
  * @param extension - The extension module shape.
  * @param registry - The registry collecting registrations.
@@ -351,10 +358,22 @@ export async function registerExtension(
     throw registrationRefused(extension.name, `Extension ${extension.name} is already loaded.`);
   }
   const registeredHere = new Set<ExtensionPoint>();
+  // Registrations stage here and commit to the registry only after
+  // `register` returns successfully: an extension that registers and
+  // then throws must leave nothing visible to a direct-seam host
+  // holding this registry, or isolation was promised but not kept.
+  const staged: ExtensionRegistration[] = [];
+  let closed = false;
   const api: ExtensionApi = {
     apiVersion,
     context,
     register(point, implementation) {
+      if (closed) {
+        throw registrationRefused(
+          extension.name,
+          `Extension ${extension.name} tried to register ${point} after its registration closed.`,
+        );
+      }
       if (!declared.has(point)) {
         throw registrationRefused(
           extension.name,
@@ -368,12 +387,13 @@ export async function registerExtension(
         );
       }
       registeredHere.add(point);
-      registry.add({ extension: extension.name, point, implementation });
+      staged.push({ extension: extension.name, point, implementation });
     },
   };
   try {
     await extension.register(api);
   } catch (error) {
+    closed = true;
     if (error instanceof CutroomError) {
       throw error;
     }
@@ -385,6 +405,12 @@ export async function registerExtension(
       }),
       { cause: error },
     );
+  }
+  // Success: close the api so a retained reference cannot register
+  // late additions behind the host's back, then commit the staged set.
+  closed = true;
+  for (const registration of staged) {
+    registry.add(registration);
   }
   return registry;
 }

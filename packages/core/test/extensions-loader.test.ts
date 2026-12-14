@@ -116,9 +116,59 @@ describe('extension loader (P14.09a)', () => {
         api.register('theme', { ...goodTheme, name: 'other' });
       },
     };
-    await expect(registerExtension(twice, new ExtensionRegistry())).rejects.toMatchObject({
+    const registry = new ExtensionRegistry();
+    await expect(registerExtension(twice, registry)).rejects.toMatchObject({
       finding: { code: 'CR-E9902' },
     });
+    // The first, staged registration must not commit when the second
+    // registration is refused.
+    expect(registry.get('theme')).toBeUndefined();
+    expect(registry.extensions()).toEqual([]);
+  });
+
+  it('leaves nothing registered when an extension registers then throws', async () => {
+    // A direct-seam host holds the registry across the failure, so a
+    // register-then-throw extension must not leave its staged theme
+    // visible: isolation is promised before anything lands.
+    const registry = new ExtensionRegistry();
+    const thrower: CutroomExtension = {
+      name: '@x/register-then-throw',
+      points: ['theme'],
+      register(api) {
+        api.register('theme', goodTheme);
+        throw new Error('boom after registering');
+      },
+    };
+    await expect(registerExtension(thrower, registry)).rejects.toMatchObject({
+      finding: { code: 'CR-E9902' },
+    });
+    expect(registry.get('theme')).toBeUndefined();
+    expect(registry.list('theme')).toEqual([]);
+    expect(registry.extensions()).toEqual([]);
+  });
+
+  it('closes the api after registration so a retained api cannot register late', async () => {
+    const registry = new ExtensionRegistry();
+    let retained: Parameters<CutroomExtension['register']>[0] | undefined;
+    const keeper: CutroomExtension = {
+      name: '@x/keeper',
+      points: ['theme'],
+      register(api) {
+        retained = api;
+        api.register('theme', goodTheme);
+      },
+    };
+    await registerExtension(keeper, registry);
+    expect(registry.list('theme')).toHaveLength(1);
+    if (retained === undefined) {
+      throw new Error('expected the extension to retain its api');
+    }
+    const lateApi = retained;
+    expect(() => {
+      lateApi.register('theme', { ...goodTheme, name: 'late' });
+    }).toThrow(CutroomError);
+    expect(registry.list('theme')).toHaveLength(1);
+    expect(registry.get('theme')?.implementation).toEqual(goodTheme);
   });
 
   it('rejects a duplicate point across two extensions with the same name', async () => {

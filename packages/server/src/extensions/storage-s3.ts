@@ -242,6 +242,16 @@ export class S3StorageBackend implements StorageBackend {
     const start = options.start ?? 0;
     const endExclusive = options.end ?? bytes;
     assertGetRange(start, endExclusive, bytes, sha256);
+    if (endExclusive === start) {
+      // An empty range needs no request: `bytes=5-4` (or `bytes=0--1`
+      // on an empty object) is an invalid Range header real servers
+      // refuse with 416, while the local backend answers an empty
+      // stream. Match it without issuing a GET.
+      const empty = async function* emptyBytes(): AsyncGenerator<Uint8Array> {
+        await Promise.resolve();
+      };
+      return empty();
+    }
     const extraHeaders: Record<string, string> = {};
     if (options.start !== undefined || options.end !== undefined) {
       extraHeaders.range = `bytes=${String(start)}-${String(endExclusive - 1)}`;
@@ -318,14 +328,24 @@ export class S3StorageBackend implements StorageBackend {
    * Removes one object.
    *
    * @param sha256 - The object hash.
-   * @returns True when an object was removed.
+   * @returns True when an object existed and was removed; false when
+   *   no object had that hash (a bare DELETE status cannot say this,
+   *   because S3 answers 204 for missing keys too).
    * @throws {CutroomError} `CR-E9903` for a malformed hash or HTTP failure.
    */
   async delete(sha256: string): Promise<boolean> {
     assertObjectHash(sha256, 'delete');
+    // Real S3 answers DeleteObject with 204 even for a missing key, so
+    // the status alone cannot say whether anything was removed (the
+    // contract resolves `false` when the object did not exist). HEAD
+    // first: only an object known to exist counts as deleted.
+    if (!(await this.has(sha256))) {
+      return false;
+    }
     const signed = this.#sign('DELETE', sha256, sha256HexDigest(new Uint8Array()));
     const response = await this.#send('delete', sha256, { ...signed, method: 'DELETE' });
     if (response.status === 404) {
+      // Deleted between the HEAD and the DELETE; nothing was removed now.
       return false;
     }
     this.#assertStatus('delete', sha256, response, [200, 204]);

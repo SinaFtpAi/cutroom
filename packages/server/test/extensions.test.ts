@@ -1,14 +1,17 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
 import { listBlockPackManifests, loadExtensions, validateTheme } from '@cutroom/core';
-import type { StorageBackend } from '@cutroom/core';
+import type { AgentJob, StorageBackend } from '@cutroom/core';
+
+import { discoverBlocks, lintBlock } from '../../graphics/src/index.js';
 
 import {
   AuthService,
@@ -21,6 +24,7 @@ import {
   createS3StorageExtension,
   localAuthProvider,
   s3StorageFromConfig,
+  signS3Request,
   storageMirror,
 } from '../src/index.js';
 
@@ -93,6 +97,23 @@ async function expectStorageContract(backend: StorageBackend): Promise<void> {
   const ranged = await backend.get(payloadSha256, { start: 6, end: 12 });
   expect(await collect(defined(ranged))).toEqual(Buffer.from(payload.subarray(6, 12)));
 
+  // An explicit empty range is an empty stream, never an invalid
+  // Range request: real S3 refuses `bytes=5-4` and `bytes=0--1` with
+  // 416, so a backend must answer locally. The empty object pins the
+  // second shape (start 0, end 0 on a zero-byte object).
+  const emptyRange = await backend.get(payloadSha256, { start: 5, end: 5 });
+  expect(await collect(defined(emptyRange))).toEqual(Buffer.alloc(0));
+
+  const emptyBytes = new Uint8Array();
+  const emptySha256 = createHash('sha256').update(emptyBytes).digest('hex');
+  await backend.put(emptySha256, streamOf(emptyBytes), { bytes: 0 });
+  expect(await backend.has(emptySha256)).toBe(true);
+  expect(await collect(defined(await backend.get(emptySha256)))).toEqual(Buffer.alloc(0));
+  expect(await collect(defined(await backend.get(emptySha256, { start: 0, end: 0 })))).toEqual(
+    Buffer.alloc(0),
+  );
+  expect(await backend.delete(emptySha256)).toBe(true);
+
   const listed: { sha256: string; bytes: number }[] = [];
   for await (const info of backend.list()) {
     listed.push(info);
@@ -135,14 +156,111 @@ interface StubObject {
 }
 
 /**
+ * Recomputes the expected SigV4 signature of one received request with
+ * code written from the AWS signing specification, independent of
+ * `s3-sign.ts`, and compares it with the signature the client sent.
+ * A wrong canonical request (header sorting, query encoding, scope)
+ * fails here even though it is self-consistent in the client.
+ *
+ * @param request - The received HTTP request, headers included.
+ * @param url - The parsed request URL.
+ * @param body - The request body bytes (empty for bodyless methods).
+ * @param secretAccessKey - The stub's secret for this bucket.
+ * @returns True when the recomputed signature matches the sent one.
+ */
+function stubSignatureValid(
+  request: IncomingMessage,
+  url: URL,
+  body: Buffer,
+  secretAccessKey: string,
+): boolean {
+  const authorization = request.headers.authorization ?? '';
+  const match =
+    /^AWS4-HMAC-SHA256 Credential=([^,]+), SignedHeaders=([^,]+), Signature=([0-9a-f]+)$/u.exec(
+      authorization,
+    );
+  if (match === null) {
+    return false;
+  }
+  const [, credential = '', signedHeaderList = '', sentSignature = ''] = match;
+  const [accessKeyId, dateStamp, region, service] = credential.split('/');
+  if (
+    accessKeyId === undefined ||
+    accessKeyId === '' ||
+    dateStamp === undefined ||
+    region === undefined ||
+    service !== 's3'
+  ) {
+    return false;
+  }
+  const signedHeaderNames = signedHeaderList.split(';');
+  const canonicalHeaderLines: string[] = [];
+  for (const name of signedHeaderNames) {
+    const raw = request.headers[name];
+    if (raw === undefined) {
+      return false;
+    }
+    const value = Array.isArray(raw) ? raw.join(', ') : raw;
+    canonicalHeaderLines.push(`${name}:${value.trim()}\n`);
+  }
+  const canonicalHeaders = canonicalHeaderLines.join('');
+  const payloadSha256 = request.headers['x-amz-content-sha256'] ?? '';
+  // The signed payload digest must also match the bytes that arrived:
+  // a client signing a stale digest over a fresh body is refused.
+  if (createHash('sha256').update(body).digest('hex') !== payloadSha256) {
+    return false;
+  }
+  const canonicalUri = url.pathname
+    .split('/')
+    .map((segment) => encodeURIComponent(decodeURIComponent(segment)))
+    .join('/');
+  const canonicalQuery = [...url.searchParams.entries()]
+    .sort(([leftName, leftValue], [rightName, rightValue]) =>
+      leftName === rightName
+        ? leftValue.localeCompare(rightValue)
+        : leftName.localeCompare(rightName),
+    )
+    .map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`)
+    .join('&');
+  const canonicalRequest = [
+    request.method ?? '',
+    canonicalUri,
+    canonicalQuery,
+    canonicalHeaders,
+    signedHeaderNames.join(';'),
+    payloadSha256,
+  ].join('\n');
+  const amzDate = request.headers['x-amz-date'] ?? '';
+  const scope = `${dateStamp}/${region}/s3/aws4_request`;
+  const stringToSign = [
+    'AWS4-HMAC-SHA256',
+    amzDate,
+    scope,
+    createHash('sha256').update(canonicalRequest).digest('hex'),
+  ].join('\n');
+  const hmac = (key: Uint8Array | string, data: string): Buffer =>
+    createHmac('sha256', key).update(data).digest();
+  const kSigning = hmac(
+    hmac(hmac(hmac(`AWS4${secretAccessKey}`, dateStamp), region), 's3'),
+    'aws4_request',
+  );
+  const expected = createHmac('sha256', kSigning).update(stringToSign).digest('hex');
+  const expectedBytes = Buffer.from(expected, 'hex');
+  const sentBytes = Buffer.from(sentSignature, 'hex');
+  return expectedBytes.length === sentBytes.length && timingSafeEqual(expectedBytes, sentBytes);
+}
+
+/**
  * Starts a minimal local S3-compatible server (path style): PUT, GET
  * with Range, HEAD, DELETE and ListObjectsV2 over one bucket, in a Map.
- * It verifies that every request carries an AWS4 signature header, so
- * the test proves the client signs, without needing a real MinIO.
+ * Every request's SigV4 signature is recomputed and verified (see
+ * {@link stubSignatureValid}); DELETE mirrors real S3 by answering 204
+ * for missing keys too, and an invalid Range answers 416.
  *
- * @returns The listening server, its base URL and its signed-request count.
+ * @param secretAccessKey - The bucket secret the stub verifies against.
+ * @returns The listening server, its base URL and its verified-request count.
  */
-async function startStubS3(): Promise<{
+async function startStubS3(secretAccessKey: string): Promise<{
   server: Server;
   endpoint: string;
   signedRequests: () => number;
@@ -150,68 +268,18 @@ async function startStubS3(): Promise<{
   const objects = new Map<string, StubObject>();
   let signed = 0;
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
-    const authorization = request.headers.authorization ?? '';
-    if (!authorization.startsWith('AWS4-HMAC-SHA256 ') || !authorization.includes('Credential=')) {
-      response.writeHead(403).end('unsigned');
-      return;
-    }
-    signed += 1;
-    const url = new URL(request.url ?? '/', 'http://stub');
-    const key = decodeURIComponent(url.pathname.replace(/^\/bucket\//u, ''));
-    if (request.method === 'PUT') {
-      const parts: Buffer[] = [];
-      request.on('data', (chunk: Buffer) => parts.push(chunk));
-      request.on('end', () => {
-        objects.set(key, {
-          bytes: Buffer.concat(parts),
-          contentType: request.headers['content-type'] ?? '',
-        });
-        response.writeHead(200).end();
-      });
-      return;
-    }
-    if (request.method === 'DELETE') {
-      response.writeHead(objects.delete(key) ? 204 : 404).end();
-      return;
-    }
-    if (request.method === 'GET' && url.searchParams.has('list-type')) {
-      const contents = [...objects.entries()]
-        .map(
-          ([objectKey, object]) =>
-            `<Contents><Key>${objectKey}</Key><Size>${String(object.bytes.length)}</Size></Contents>`,
-        )
-        .join('');
-      response
-        .writeHead(200, { 'content-type': 'application/xml' })
-        .end(
-          `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>bucket</Name><IsTruncated>false</IsTruncated>${contents}</ListBucketResult>`,
-        );
-      return;
-    }
-    const object = objects.get(key);
-    if (object === undefined) {
-      response.writeHead(404).end();
-      return;
-    }
-    if (request.method === 'HEAD') {
-      response.writeHead(200, { 'content-length': String(object.bytes.length) }).end();
-      return;
-    }
-    const range = request.headers.range;
-    if (range !== undefined) {
-      const match = /^bytes=(\d+)-(\d*)$/u.exec(range);
-      const start = Number(match?.[1] ?? 0);
-      const end =
-        match?.[2] === '' || match?.[2] === undefined ? object.bytes.length - 1 : Number(match[2]);
-      response
-        .writeHead(206, {
-          'content-length': String(end - start + 1),
-          'content-range': `bytes ${String(start)}-${String(end)}/${String(object.bytes.length)}`,
-        })
-        .end(object.bytes.subarray(start, end + 1));
-      return;
-    }
-    response.writeHead(200, { 'content-length': String(object.bytes.length) }).end(object.bytes);
+    const parts: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => parts.push(chunk));
+    request.on('end', () => {
+      const body = Buffer.concat(parts);
+      const url = new URL(request.url ?? '/', 'http://stub');
+      if (!stubSignatureValid(request, url, body, secretAccessKey)) {
+        response.writeHead(403).end('bad signature');
+        return;
+      }
+      signed += 1;
+      handleStubRequest(request, response, url, body, objects);
+    });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -219,9 +287,115 @@ async function startStubS3(): Promise<{
   return { server, endpoint: `http://127.0.0.1:${String(port)}`, signedRequests: () => signed };
 }
 
+/**
+ * Handles one signature-verified stub request.
+ *
+ * @param request - The received HTTP request.
+ * @param response - The response to write.
+ * @param url - The parsed request URL.
+ * @param body - The request body bytes.
+ * @param objects - The stub bucket's objects by key.
+ */
+function handleStubRequest(
+  request: IncomingMessage,
+  response: ServerResponse,
+  url: URL,
+  body: Buffer,
+  objects: Map<string, StubObject>,
+): void {
+  const key = decodeURIComponent(url.pathname.replace(/^\/bucket\//u, ''));
+  if (request.method === 'PUT') {
+    objects.set(key, {
+      bytes: body,
+      contentType: request.headers['content-type'] ?? '',
+    });
+    response.writeHead(200).end();
+    return;
+  }
+  if (request.method === 'DELETE') {
+    // Real S3 answers 204 whether or not the key existed; the
+    // client must HEAD first to learn existence (contract `false`).
+    objects.delete(key);
+    response.writeHead(204).end();
+    return;
+  }
+  if (request.method === 'GET' && url.searchParams.has('list-type')) {
+    const contents = [...objects.entries()]
+      .map(
+        ([objectKey, object]) =>
+          `<Contents><Key>${objectKey}</Key><Size>${String(object.bytes.length)}</Size></Contents>`,
+      )
+      .join('');
+    response
+      .writeHead(200, { 'content-type': 'application/xml' })
+      .end(
+        `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>bucket</Name><IsTruncated>false</IsTruncated>${contents}</ListBucketResult>`,
+      );
+    return;
+  }
+  const object = objects.get(key);
+  if (object === undefined) {
+    response.writeHead(404).end();
+    return;
+  }
+  if (request.method === 'HEAD') {
+    response.writeHead(200, { 'content-length': String(object.bytes.length) }).end();
+    return;
+  }
+  const range = request.headers.range;
+  if (range !== undefined) {
+    const match = /^bytes=(\d+)-(\d*)$/u.exec(range);
+    const start = Number(match?.[1] ?? 0);
+    const end =
+      match?.[2] === '' || match?.[2] === undefined ? object.bytes.length - 1 : Number(match[2]);
+    if (match === null || end < start) {
+      // Real S3 refuses an unsatisfiable Range (`bytes=5-4`,
+      // `bytes=0--1`) with 416 instead of inventing empty bytes.
+      response.writeHead(416).end();
+      return;
+    }
+    response
+      .writeHead(206, {
+        'content-length': String(end - start + 1),
+        'content-range': `bytes ${String(start)}-${String(end)}/${String(object.bytes.length)}`,
+      })
+      .end(object.bytes.subarray(start, end + 1));
+    return;
+  }
+  response.writeHead(200, { 'content-length': String(object.bytes.length) }).end(object.bytes);
+}
+
+describe('S3 SigV4 signing known answer (P14.09b regression)', () => {
+  it('matches a signature computed independently from the AWS specification', () => {
+    // Fixed time and credentials from the AWS documentation examples.
+    // The expected signature was computed by a separate SigV4
+    // implementation written from the canonical-request rules, so a
+    // wrong canonical request in `s3-sign.ts` fails here even when it
+    // is self-consistent.
+    const signed = signS3Request({
+      endpoint: 'http://127.0.0.1:9000',
+      bucket: 'bucket',
+      key: 'abc',
+      method: 'GET',
+      payloadSha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+      extraHeaders: { range: 'bytes=2-5' },
+      accessKeyId: 'AKIDEXAMPLE',
+      secretAccessKey: 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY',
+      region: 'us-east-1',
+      now: new Date('2015-08-30T12:36:00Z'),
+    });
+    expect(signed.url).toBe('http://127.0.0.1:9000/bucket/abc');
+    expect(signed.headers.authorization).toBe(
+      'AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/s3/aws4_request, ' +
+        'SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, ' +
+        'Signature=8a7f7fdd0c2f50f6c6ba485370aad40b068fe61f8abc1204d4233c71960925f1',
+    );
+  });
+});
+
 describe('S3-compatible storage backend (P14.09b)', () => {
   it('passes the storage contract against a local S3 server and signs requests', async () => {
-    const stub = await startStubS3();
+    const stub = await startStubS3('test-secret-key');
     try {
       const backend = new S3StorageBackend({
         endpoint: stub.endpoint,
@@ -238,7 +412,7 @@ describe('S3-compatible storage backend (P14.09b)', () => {
   });
 
   it('builds the backend from config env names without logging values', async () => {
-    const stub = await startStubS3();
+    const stub = await startStubS3('sk');
     try {
       const backend = s3StorageFromConfig(
         {
@@ -258,7 +432,7 @@ describe('S3-compatible storage backend (P14.09b)', () => {
   });
 
   it('registers through the extension shape', async () => {
-    const stub = await startStubS3();
+    const stub = await startStubS3('sk');
     try {
       const extension = createS3StorageExtension({
         endpoint: stub.endpoint,
@@ -280,7 +454,7 @@ describe('S3-compatible storage backend (P14.09b)', () => {
 
 describe('media store mirroring through a storage backend (P14.09b)', () => {
   it('mirrors originals into S3 as the media store accepts them', async () => {
-    const stub = await startStubS3();
+    const stub = await startStubS3('sk');
     try {
       const backend = new S3StorageBackend({
         endpoint: stub.endpoint,
@@ -391,10 +565,14 @@ describe('local accounts as an auth provider (P14.09c)', () => {
 });
 
 /**
- * Loads one sample extension package through the core loader, importing
- * its TypeScript source by file URL. The specifier is computed so the
- * sample stays its own package with only `@cutroom/extension-api` as a
- * dependency; Vitest transforms the source on import.
+ * Loads one sample extension package through the core loader by its
+ * folder path, so the real resolution (`resolveExtensionSpecifier`)
+ * reads the sample's `package.json` `exports` entry and imports
+ * through it: a broken package entry fails these tests instead of
+ * being bypassed by a direct source import. Vitest transforms the
+ * TypeScript source on import and aliases `@cutroom/extension-api`
+ * (see `vitest.config.ts`), so the sample stays its own package with
+ * only that one dependency.
  *
  * @param segment - The sample folder under `extensions/samples/`.
  * @param config - The extension config block.
@@ -406,13 +584,8 @@ async function loadSample(
   config: Record<string, unknown> = {},
   env: (name: string) => string | undefined = () => undefined,
 ) {
-  return loadExtensions([{ package: segment, config }], {
-    env,
-    loadModule: (specifier) =>
-      import(
-        new URL(`../../../extensions/samples/${specifier}/src/index.ts`, import.meta.url).href
-      ) as Promise<unknown>,
-  });
+  const folder = fileURLToPath(new URL(`../../../extensions/samples/${segment}`, import.meta.url));
+  return loadExtensions([{ package: folder, config }], { env });
 }
 
 describe('sample extensions load from separate packages (P14.09d)', () => {
@@ -507,7 +680,7 @@ describe('sample extensions load from separate packages (P14.09d)', () => {
     expect(validateTheme(theme)).toEqual([]);
   });
 
-  it('sample block pack lists its manifests with compositions', async () => {
+  it('sample block pack lints clean block by block through the graphics registry', async () => {
     const registry = await loadSample('blocks-sample');
     const pack = registry.get('blocks')?.implementation as { root: string };
     expect(pack.root).toContain('blocks-sample');
@@ -516,5 +689,70 @@ describe('sample extensions load from separate packages (P14.09d)', () => {
     for (const manifest of manifests) {
       expect(manifest.endsWith('block.yaml')).toBe(true);
     }
+    // The section 19 blocks contract beyond listing: discover the pack
+    // through the graphics registry loader and lint every block, so a
+    // broken manifest or composition fails here. Golden stills are
+    // deferred by the ruling recorded in `docs/extensions.md` (the
+    // render pipeline owns them, P5.11); lint is the sample contract.
+    const discovered = discoverBlocks({ workspaceBlocksDir: pack.root }, {});
+    expect(discovered.findings).toEqual([]);
+    expect(discovered.blocks.map((block) => block.name).sort()).toEqual([
+      'sample/goodbye-card',
+      'sample/hello-card',
+    ]);
+    for (const block of discovered.blocks) {
+      expect(await lintBlock(block)).toEqual([]);
+    }
+  });
+
+  it('sample agent fake passes the section 14 contract', async () => {
+    const registry = await loadSample('agent-fake', {
+      script: {
+        outcome: 'changed',
+        summary: 'Trimmed the opening.',
+        changedFiles: ['edit.yaml'],
+        tokensIn: 120,
+        tokensOut: 40,
+        reportEvents: [{ kind: 'slow', text: 'Export was slow.' }],
+      },
+    });
+    const adapter = defined(registry.get('agent')?.implementation);
+    expect(adapter.name).toBe('fake');
+    expect(await adapter.available()).toEqual({ ok: true });
+    expect(await adapter.usage('main')).toEqual([]);
+
+    const job: AgentJob = {
+      id: 'job-1',
+      role: 'station',
+      station: 'rough-cut',
+      sandboxDir: '/tmp/cutroom-agent-fake-sandbox',
+      bundle: {
+        skill: 'skill.md',
+        playbook: 'playbook.md',
+        preset: 'preset.yaml',
+        examples: [],
+        notes: [],
+        stills: [],
+        findings: [],
+      },
+      mcp: { command: 'cutroom', args: ['mcp', '--scope', 'rough-cut'] },
+      model: 'fake/model',
+      account: 'main',
+      maxSeconds: 120,
+    };
+    const result = await adapter.run(job, new AbortController().signal);
+    expect(result).toEqual({
+      outcome: 'changed',
+      changedFiles: ['edit.yaml'],
+      summary: 'Trimmed the opening.',
+      tokensIn: 120,
+      tokensOut: 40,
+      reportEvents: [{ kind: 'slow', text: 'Export was slow.' }],
+    });
+
+    // A job whose signal already aborted refuses to run.
+    const aborted = new AbortController();
+    aborted.abort(new Error('job timed out'));
+    await expect(adapter.run(job, aborted.signal)).rejects.toThrow('job timed out');
   });
 });

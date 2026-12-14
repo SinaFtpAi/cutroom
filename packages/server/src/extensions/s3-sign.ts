@@ -70,10 +70,13 @@ export function signS3Request(input: {
   if (input.query !== undefined && input.query !== '') {
     url.search = input.query;
   }
+  // Strip the fractional seconds together with the trailing Z, then
+  // re-add one Z: replacing only `.000` would leave the ISO Z behind
+  // and produce a `...ZZ` timestamp no strict server accepts.
   const amzDate = input.now
     .toISOString()
     .replace(/[-:]/gu, '')
-    .replace(/\.\d{3}/u, 'Z');
+    .replace(/\.\d{3}Z$/u, 'Z');
   const dateStamp = amzDate.slice(0, 8);
   const headers: Record<string, string> = {
     host: url.host,

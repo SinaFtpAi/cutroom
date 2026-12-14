@@ -133,20 +133,31 @@ its own package importing only `@cutroom/extension-api`:
 | -------------------------------- | -------- | ------------------------------------------------------------ |
 | `@cutroom/sample-storage-memory` | storage  | verified put, range get, list, delete in memory              |
 | `@cutroom/sample-auth-static`    | auth     | users from config, secrets by env name, disabled and roles   |
+| `@cutroom/sample-agent-fake`     | agent    | scripted fake adapter: availability, usage, abort-aware run  |
 | `@cutroom/sample-importer-files` | importer | scan folder, plan create/unchanged, write through the writer |
 | `@cutroom/sample-theme`          | theme    | required tokens at passing contrast, RTL direction flip      |
 | `@cutroom/sample-blocks`         | blocks   | a pack folder with two minimal blocks                        |
 
-The agent point needs no sample: its contract is section 14 and the
-built-in adapters in `@cutroom/agents` are the reference. Publish and
-render-backend are reserved, so they have interfaces but no samples.
+Publish and render-backend are reserved, so they have interfaces but
+no samples.
+
+Recorded ruling (blocks golden stills, P14.09 fix round): the section
+19 blocks contract is block lint plus a golden still per block. For
+the built-in blocks the golden stills are hash-pinned in
+`packages/graphics` (P5.11). For extension packs, rendering a still
+needs the HyperFrames render pipeline, so this sample's contract is a
+clean `lintBlock` for every discovered block through the graphics
+registry loader; a golden still for sample-pack blocks is deferred
+until the render pipeline exposes a still capture an extension-pack
+test can call. The server suite asserts the lint half.
 
 ## Testing an extension
 
 Copy the contract shape from the samples: collect a registration
 through a fake `ExtensionApi`, then exercise the contract points
 (round trip and partial upload for storage; sign-in, disabled and
-roles for auth; dry run equals write and idempotency for importers;
+roles for auth; scripted result and abort refusal for the agent fake;
+dry run equals write and idempotency for importers;
 `validateTheme` clean for themes; `listBlockPackManifests` plus block
 lint for packs). The server suite
 (`packages/server/test/extensions.test.ts`) runs every sample through
