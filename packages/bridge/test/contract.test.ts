@@ -310,6 +310,33 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
       }),
     },
   },
+  openverse: {
+    search: {
+      request: z.strictObject({
+        query: z.string().min(1),
+        licences: z.array(z.string()).default(['cc0', 'by']),
+        limit: z.number().int().min(1).max(20).default(10),
+        minDurationSeconds: z.number().min(0).nullable().optional(),
+        maxDurationSeconds: z.number().min(0).nullable().optional(),
+        tags: z.array(z.string()).default([]),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+    fetch: {
+      request: z.strictObject({
+        id: z.string().min(1),
+        licences: z.array(z.string()).default(['cc0', 'by']),
+        allowAnyLicence: z.boolean().default(false),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
 };
 
 /**

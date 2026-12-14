@@ -282,6 +282,38 @@ export const COMMANDS: readonly CliCommand[] = [
 
   // >>> P6 begin: finishing.
   //   Commands: qa and stills follow-ups (the qa and stills entries are above).
+  {
+    name: 'sound search',
+    description: 'Search openly licensed sound on Openverse',
+    args: '<query>',
+    flags: [
+      {
+        name: '--licence',
+        description: 'Licence codes to keep, comma separated',
+        takesValue: true,
+        valueName: 'cc0,by',
+      },
+    ],
+  },
+  {
+    name: 'sound fetch',
+    description: 'Download one Openverse recording into the workspace sound library',
+    args: '<id>',
+    flags: [
+      {
+        name: '--licence',
+        description: 'Licence codes a download may carry, comma separated',
+        takesValue: true,
+        valueName: 'cc0,by',
+      },
+      {
+        name: '--from',
+        description: 'Saved search results file to take the recording from',
+        takesValue: true,
+        valueName: '<file>',
+      },
+    ],
+  },
   // <<< P6 end.
 
   // >>> P7 begin: agent surfaces.

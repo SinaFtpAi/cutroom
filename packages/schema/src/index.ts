@@ -66,6 +66,7 @@ export type {
 export { CueAtSchema, CueSchema, CuesSchema } from './cues.js';
 export type { Cue, CueAt, Cues } from './cues.js';
 export {
+  AssetSourceSchema,
   CaptionOverrideGroupSchema,
   CaptionsOverridesSchema,
   EditBedSchema,
@@ -82,6 +83,7 @@ export {
   TakesSchema,
 } from './edit.js';
 export type {
+  AssetSource,
   CaptionOverrideGroup,
   CaptionsOverrides,
   Edit,

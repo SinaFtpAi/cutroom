@@ -13,4 +13,12 @@ export { issuesListCommand, issuesShowCommand } from './commands/issues.js';
 export { IssueShowResultSchema, IssuesListResultSchema } from './commands/issues.js';
 export { reportCommand } from './commands/report.js';
 export { renderOutcome, sortFindings } from './render.js';
-export type { CliIO, CommandContext, CommandOutcome, RenderOptions } from './render.js';
+export type {
+  CliIO,
+  CommandContext,
+  CommandOutcome,
+  RenderOptions,
+  SoundBridgeOptions,
+  SoundBridgeResult,
+  SoundBridgeRunner,
+} from './render.js';

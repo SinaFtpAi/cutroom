@@ -64,6 +64,8 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
       'export-timeline',
       'migrate',
       'mcp',
+      'sound search',
+      'sound fetch',
       'report',
       'issues list',
       'issues show',

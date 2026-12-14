@@ -212,6 +212,22 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Music audio could not be decoded or rendered',
     hint: 'Check the audio file exists and ffmpeg can read it, then run again.',
   },
+  // Openverse sound sourcing codes (E213x, registered by P6.10).
+  'CR-E2130': {
+    severity: 'error',
+    title: 'Openverse request failed',
+    hint: 'Check the network connection and try again; if the record endpoint stays down, save a search result and fetch from it with --from.',
+  },
+  'CR-E2131': {
+    severity: 'error',
+    title: 'Openverse licence is not allowed',
+    hint: 'Choose a CC0 or CC BY recording, or pass --licence with a licence the preset allows.',
+  },
+  'CR-E2132': {
+    severity: 'error',
+    title: 'Openverse recording was not found',
+    hint: 'Run cutroom sound search again and fetch an id it printed, or save the search results and pass --from.',
+  },
   'CR-I2110': {
     severity: 'info',
     title: 'Tool ran on the CPU',
@@ -703,6 +719,17 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   //   Reserved: CR-E71xx compositor and finishing treatments, CR-E72xx SFX, mix and loudness,
   //   CR-E73xx final encode and export presets, CR-E74xx stills, contact sheets, cover, review pack
   //   and credits (export QA CR-E70xx and music CR-E212x are above).
+  // Asset source and licence QA codes (E7006 to E7007, registered by P6.10).
+  'CR-E7006': {
+    severity: 'error',
+    title: 'Asset has no source record',
+    hint: 'Add an asset_sources entry in edit.yaml with url, author, licence and credit, or fetch the asset with cutroom sound fetch.',
+  },
+  'CR-E7007': {
+    severity: 'error',
+    title: 'Asset licence is not allowed by the preset',
+    hint: 'Replace the asset with a CC0, CC BY or own-work asset, or add its licence to the allowedLicences list passed to the credits check.',
+  },
   // <<< P6 end.
 
   // >>> P7 begin: check, MCP, interchange, migrate part 2, cache commands, issue and feedback events.

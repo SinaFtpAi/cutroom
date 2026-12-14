@@ -13,6 +13,7 @@ dist/
 .env*
 !.env.example
 .cache/
+.tmp/
 coverage/
 playwright-report/
 test-results/

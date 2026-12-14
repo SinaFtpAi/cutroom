@@ -19,6 +19,63 @@ export const SourceSchema = z
 export type EditSource = z.infer<typeof SourceSchema>;
 
 /**
+ * One asset source record of an edit (task P6.10, feature F-59): a
+ * non-footage asset the edit uses (music, an SFX file, b-roll, an
+ * image, a font, a registry item) plus where it came from. The record
+ * fields are optional at this schema boundary on purpose: an
+ * incomplete record must still parse so export QA can fail it with a
+ * finding that names the missing field instead of a bare schema error.
+ * A record fetched with `cutroom sound fetch` carries all of them.
+ */
+export const AssetSourceSchema = z
+  .strictObject({
+    path: PathSchema.describe(
+      'Asset file path or library name as the edit uses it, such as sound/sfx/click-soft.mp3.',
+    ),
+    kind: z
+      .enum(['music', 'sfx', 'b-roll', 'image', 'font', 'registry', 'other'])
+      .describe('Asset kind: music, sfx, b-roll, image, font, registry item or other.'),
+    url: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Page the asset was downloaded from; omit only for own work.')
+      .optional(),
+    author: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Creator credited for the asset; omit only for own work.')
+      .optional(),
+    licence: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Licence code or spelled-out licence, such as cc0, CC BY 4.0 or own.')
+      .optional(),
+    credit: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Credit line written to credits.txt, exactly as the author asks for it.')
+      .optional(),
+    licence_url: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('Licence text URL for the asset licence, when the source gives one.')
+      .optional(),
+  })
+  .describe(
+    'Source record of one non-footage asset: its path, kind, source page, author, licence and credit line.',
+  );
+
+/**
+ * Inferred asset-source-record type.
+ */
+export type AssetSource = z.infer<typeof AssetSourceSchema>;
+
+/**
  * `takes:` choice of an edit: `auto` matches the transcript to the script,
  * or an explicit list of take assignments replaces the auto match.
  */
@@ -291,6 +348,12 @@ export const EditSchema = z
     sources: z
       .array(SourceSchema.describe('One footage source: id and file path.'))
       .describe('Footage sources this edit cuts from.'),
+    asset_sources: z
+      .array(AssetSourceSchema.describe('One asset source record: path, kind, licence and credit.'))
+      .describe(
+        'Source records for every non-footage asset this edit uses (music, SFX, b-roll, images, fonts, registry items); export QA fails an asset with no record or a licence the preset does not allow.',
+      )
+      .optional(),
     script: PathSchema.describe(
       'Numbered-lines script file for takes matching; stories may omit it.',
     ).optional(),
