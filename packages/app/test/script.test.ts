@@ -6,11 +6,7 @@ import type { FetchLike } from '../src/api/client.js';
 import type { KeyValueStorage } from '../src/session/session.js';
 import * as scriptModule from '../src/stations/script/index.js';
 import { createScriptApiClient } from '../src/stations/script/api.js';
-import {
-  alignScriptTranscript,
-  countMismatches,
-  matchKey,
-} from '../src/stations/script/diff.js';
+import { alignScriptTranscript, countMismatches, matchKey } from '../src/stations/script/diff.js';
 import {
   nextScriptLineId,
   scriptLinesAreValid,
@@ -62,16 +58,16 @@ const ZWNJ = '\u200C';
  */
 function fakeStorage(initial: Record<string, string> = {}): {
   storage: KeyValueStorage;
-  entries: Record<string, string>;
+  entries: Map<string, string>;
 } {
-  const entries: Record<string, string> = { ...initial };
+  const entries = new Map<string, string>(Object.entries(initial));
   const storage: KeyValueStorage = {
-    getItem: (key) => entries[key] ?? null,
+    getItem: (key) => entries.get(key) ?? null,
     setItem: (key, value) => {
-      entries[key] = value;
+      entries.set(key, value);
     },
     removeItem: (key) => {
-      delete entries[key];
+      entries.delete(key);
     },
   };
   return { storage, entries };
@@ -121,6 +117,8 @@ const LINES: ScriptLine[] = [
   { id: '2', text: `می${ZWNJ}خواهم دوباره تست کنم` },
 ];
 
+const FIRST_LINE: ScriptLine = { id: '1', text: 'من سایت را با سرعت ساختم' };
+
 describe('script module barrel', () => {
   it('exports the station, the API client factory and the pure helpers', () => {
     expect(scriptModule.ScriptStation).toBeDefined();
@@ -150,7 +148,9 @@ describe('script message catalogues', () => {
     expect(translateScript('en', 'script.readSheet.position', { current: '1', total: '2' })).toBe(
       'Line 1 of 2',
     );
-    expect(translateScript('fa', 'script.readSheet.position', { current: '۱' })).toContain('{total}');
+    expect(translateScript('fa', 'script.readSheet.position', { current: '۱' })).toContain(
+      '{total}',
+    );
   });
 });
 
@@ -220,14 +220,17 @@ describe('transcript beside the script', () => {
   });
 
   it('marks a substituted word missing in the script and extra in the transcript', () => {
-    const diffs = alignScriptTranscript([LINES[0] as ScriptLine], [
-      { text: 'من', start: 0, end: 0.4 },
-      { text: 'وبسایت', start: 0.4, end: 0.9 },
-      { text: 'را', start: 0.9, end: 1.2 },
-      { text: 'با', start: 1.2, end: 1.5 },
-      { text: 'سرعت', start: 1.5, end: 2.0 },
-      { text: 'ساختم', start: 2.0, end: 2.5 },
-    ]);
+    const diffs = alignScriptTranscript(
+      [FIRST_LINE],
+      [
+        { text: 'من', start: 0, end: 0.4 },
+        { text: 'وبسایت', start: 0.4, end: 0.9 },
+        { text: 'را', start: 0.9, end: 1.2 },
+        { text: 'با', start: 1.2, end: 1.5 },
+        { text: 'سرعت', start: 1.5, end: 2.0 },
+        { text: 'ساختم', start: 2.0, end: 2.5 },
+      ],
+    );
     expect(diffs[0]?.scriptWords).toContainEqual({ text: 'سایت', mark: 'missing' });
     expect(diffs[0]?.transcriptWords).toContainEqual({
       text: 'وبسایت',
@@ -240,7 +243,7 @@ describe('transcript beside the script', () => {
 
   it('marks an unshot line missing and keeps its optional flag out of the way', () => {
     const diffs = alignScriptTranscript(
-      [LINES[0] as ScriptLine, { id: '3', text: 'این خط گفته نشد', optional: true }],
+      [FIRST_LINE, { id: '3', text: 'این خط گفته نشد', optional: true }],
       [{ text: 'من', start: 0, end: 0.4 }],
     );
     expect(diffs[1]?.scriptWords.every((word) => word.mark === 'missing')).toBe(true);
@@ -249,21 +252,24 @@ describe('transcript beside the script', () => {
   });
 
   it('assigns words said before the first line to the first line', () => {
-    const diffs = alignScriptTranscript([LINES[0] as ScriptLine], [
-      { text: 'خب', start: 0, end: 0.3 },
-      { text: 'من', start: 0.3, end: 0.6 },
-      { text: 'سایت', start: 0.6, end: 1.0 },
-      { text: 'را', start: 1.0, end: 1.3 },
-      { text: 'با', start: 1.3, end: 1.6 },
-      { text: 'سرعت', start: 1.6, end: 2.1 },
-      { text: 'ساختم', start: 2.1, end: 2.6 },
-    ]);
+    const diffs = alignScriptTranscript(
+      [FIRST_LINE],
+      [
+        { text: 'خب', start: 0, end: 0.3 },
+        { text: 'من', start: 0.3, end: 0.6 },
+        { text: 'سایت', start: 0.6, end: 1.0 },
+        { text: 'را', start: 1.0, end: 1.3 },
+        { text: 'با', start: 1.3, end: 1.6 },
+        { text: 'سرعت', start: 1.6, end: 2.1 },
+        { text: 'ساختم', start: 2.1, end: 2.6 },
+      ],
+    );
     expect(diffs[0]?.transcriptWords[0]).toMatchObject({ text: 'خب', mark: 'extra' });
   });
 
   it('marks everything missing with no transcript, and nothing with no lines', () => {
     const diffs = alignScriptTranscript(LINES, []);
-    expect(countMismatches(diffs)).toEqual({ missing: 9, extra: 0 });
+    expect(countMismatches(diffs)).toEqual({ missing: 10, extra: 0 });
     expect(alignScriptTranscript([], [{ text: 'من', start: 0, end: 1 }])).toEqual([]);
   });
 });
@@ -300,7 +306,7 @@ describe('read sheet offline cache', () => {
   it('round-trips the lines through storage', () => {
     const { storage, entries } = fakeStorage();
     saveReadSheetLines(storage, LINES);
-    expect(entries[READ_SHEET_CACHE_KEY]).toContain('ساختم');
+    expect(entries.get(READ_SHEET_CACHE_KEY)).toContain('ساختم');
     expect(loadReadSheetLines(storage)).toEqual(LINES);
   });
 
@@ -320,7 +326,10 @@ describe('script editor line helpers', () => {
     expect(nextScriptLineId([])).toBe('1');
     expect(nextScriptLineId(LINES)).toBe('3');
     expect(
-      nextScriptLineId([{ id: '1', text: 'یک' }, { id: '3', text: 'سه' }]),
+      nextScriptLineId([
+        { id: '1', text: 'یک' },
+        { id: '3', text: 'سه' },
+      ]),
     ).toBe('2');
     expect(
       nextScriptLineId([

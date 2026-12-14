@@ -50,14 +50,14 @@ const UNUSED_API: ScriptApi = {
  * @returns The fake storage.
  */
 function fakeStorage(initial: Record<string, string> = {}): KeyValueStorage {
-  const entries: Record<string, string> = { ...initial };
+  const entries = new Map<string, string>(Object.entries(initial));
   return {
-    getItem: (key) => entries[key] ?? null,
+    getItem: (key) => entries.get(key) ?? null,
     setItem: (key, value) => {
-      entries[key] = value;
+      entries.set(key, value);
     },
     removeItem: (key) => {
-      delete entries[key];
+      entries.delete(key);
     },
   };
 }
@@ -163,9 +163,7 @@ describe('ScriptStation render', () => {
 
 describe('ReadSheet render', () => {
   it('shows one large line per screen with its position and paging', () => {
-    const html = renderToStaticMarkup(
-      createElement(ReadSheet, { lines: LINES, language: 'en' }),
-    );
+    const html = renderToStaticMarkup(createElement(ReadSheet, { lines: LINES, language: 'en' }));
     expect(html).toContain('data-testid="read-sheet"');
     expect(html).toContain('data-testid="read-sheet-line"');
     expect(html).toContain('من سایت را با سرعت ساختم');
@@ -177,9 +175,7 @@ describe('ReadSheet render', () => {
   });
 
   it('renders the position in Persian digits', () => {
-    const html = renderToStaticMarkup(
-      createElement(ReadSheet, { lines: LINES, language: 'fa' }),
-    );
+    const html = renderToStaticMarkup(createElement(ReadSheet, { lines: LINES, language: 'fa' }));
     expect(html).toContain('خط ۱ از ۲');
   });
 
@@ -195,9 +191,7 @@ describe('ReadSheet render', () => {
   });
 
   it('shows the empty note when there is nothing to read', () => {
-    const html = renderToStaticMarkup(
-      createElement(ReadSheet, { lines: [], language: 'en' }),
-    );
+    const html = renderToStaticMarkup(createElement(ReadSheet, { lines: [], language: 'en' }));
     expect(html).toContain('data-testid="read-sheet-empty"');
     expect(html).toContain('No lines to read yet.');
   });

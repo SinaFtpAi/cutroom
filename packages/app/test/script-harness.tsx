@@ -36,9 +36,7 @@ const browserStorage: KeyValueStorage = {
  */
 function HarnessRoot() {
   const api = useMemo(() => createScriptApiClient({ baseUrl: '', language }), [language]);
-  return (
-    <ScriptStation editId={editId} language={language} api={api} storage={browserStorage} />
-  );
+  return <ScriptStation editId={editId} language={language} api={api} storage={browserStorage} />;
 }
 
 const rootElement = document.getElementById('root');
