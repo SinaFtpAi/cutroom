@@ -9,5 +9,8 @@ export { COMMANDS, EXIT_CODES, GLOBAL_FLAGS } from './commands.js';
 export type { CliCommand, CliFlag, ExitCode } from './commands.js';
 export { exitCodeForFindings } from './exit.js';
 export { main, runCli } from './main.js';
+export { issuesListCommand, issuesShowCommand } from './commands/issues.js';
+export { IssueShowResultSchema, IssuesListResultSchema } from './commands/issues.js';
+export { reportCommand } from './commands/report.js';
 export { renderOutcome, sortFindings } from './render.js';
 export type { CliIO, CommandContext, CommandOutcome, RenderOptions } from './render.js';

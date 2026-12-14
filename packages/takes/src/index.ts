@@ -68,3 +68,5 @@ export type {
   SpeechBurst,
   TimedWord,
 } from './types.js';
+export { PICKS_FEEDBACK_STATION, recordPicksChange, recordPicksNote } from './picks-note.js';
+export type { PicksChangeInput, PicksFeedbackOptions, PicksNoteInput } from './picks-note.js';

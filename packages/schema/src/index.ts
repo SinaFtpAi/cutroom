@@ -97,6 +97,28 @@ export type {
   Shot,
   Takes,
 } from './edit.js';
+export {
+  ISSUE_EVENT_SOURCES,
+  ISSUE_REPORT_KINDS,
+  IssueEventSchema,
+  IssueEventSourceSchema,
+  IssueReportKindSchema,
+} from './issue.js';
+export type { IssueEvent, IssueEventSource, IssueReportKind } from './issue.js';
+export {
+  FEEDBACK_EVENT_KINDS,
+  FEEDBACK_EVENT_OUTCOMES,
+  FeedbackEventKindSchema,
+  FeedbackEventOutcomeSchema,
+  FeedbackEventRangeSchema,
+  FeedbackEventSchema,
+} from './feedback.js';
+export type {
+  FeedbackEvent,
+  FeedbackEventKind,
+  FeedbackEventOutcome,
+  FeedbackEventRange,
+} from './feedback.js';
 export { BlockDurationSchema, BlockManifestSchema, BlockVariableSchema } from './block.js';
 export type { BlockDuration, BlockManifest, BlockVariable } from './block.js';
 export {

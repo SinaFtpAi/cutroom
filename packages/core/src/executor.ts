@@ -15,8 +15,12 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 
 import { z } from 'zod';
 
+import type { IssueEvent } from '@cutroom/schema';
+
 import { ContentStore, cacheKey, normalizeRate } from './cache.js';
 import { CutroomError, finding } from './findings.js';
+import { issueEventInputForFinding, makeIssueEvent } from './issues/events.js';
+import type { IssueRecordInput, IssueEventSink } from './issues/events.js';
 import type { Finding } from './findings.js';
 import type {
   AnyNodeKind,
@@ -143,6 +147,19 @@ export interface ExecutePlanOptions {
    * strict wrong-state refusal.
    */
   preservePreviousRecords?: boolean;
+  /**
+   * Issue event receiver (task P7.09 step 4): when supplied, the
+   * executor records one issue event per failed node and, when a run
+   * finishes with error findings, one event per finding code. The
+   * caller binds the sink to the workspace issue store; a sink
+   * failure never changes the run outcome.
+   */
+  issueSink?: IssueEventSink;
+  /**
+   * Preset family `<creator>/<kind>` folded into issue fingerprints,
+   * when the caller knows it; omitted fingerprints hash without it.
+   */
+  presetFamily?: string;
 }
 
 /**
@@ -692,6 +709,29 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
   }
 
   const collectedFindings: Finding[] = [];
+
+  /**
+   * Records one issue event through the caller's sink, when one was
+   * supplied. Issue capture is best-effort telemetry about the run:
+   * a sink that cannot write (a full disk, a lock it cannot take)
+   * must never mask the run's own outcome, so a failed record is
+   * dropped here instead of failing the run that already decided it.
+   *
+   * @param input - Event fields for this failure.
+   */
+  const recordIssueEvent = async (input: IssueRecordInput): Promise<void> => {
+    if (options.issueSink === undefined) {
+      return;
+    }
+    try {
+      const issueEvent: IssueEvent = makeIssueEvent(input);
+      await options.issueSink.record(issueEvent);
+    } catch {
+      // Dropped on purpose, for the reason above: the run outcome
+      // (success, gate, or the node's own failure) already carries
+      // everything the user acts on.
+    }
+  };
   const locks: Locks =
     options.locks ??
     new FileLocks({
@@ -1598,6 +1638,20 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
             // As above: the failure being reported matters more than
             // persisting its record when the disk itself is failing.
           }
+          // One issue event per failed node (task P7.09 step 4): the
+          // failure finding carries the code, and the spec and kind
+          // known here supply the fingerprint's node identity.
+          await recordIssueEvent(
+            issueEventInputForFinding(failure.finding, {
+              source: 'run',
+              kind: 'crash',
+              nodeKind: spec.kind,
+              nodeVersion: kindDefinition.version,
+              ...(options.presetFamily === undefined ? {} : { presetFamily: options.presetFamily }),
+              edit: options.editDir,
+              run: runId,
+            }),
+          );
         }
       } finally {
         if (gpuHandle !== undefined) {
@@ -1712,6 +1766,38 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
     }
     if (externalSignal?.aborted === true) {
       throw interruptedError(externalSignal);
+    }
+    if (waitingNodeId === null) {
+      // A finished run that collected error findings (a QA node that
+      // shipped its report, for example) records one issue event per
+      // finding code (task P7.09 step 4). A thrown node failure
+      // already recorded its crash event above, and an interrupted
+      // or gate-stopped run recorded nothing: neither ended with
+      // findings to group. The node kind for a finding comes from
+      // the node its location names, when the plan still knows it.
+      const errorFindings = collectedFindings.filter((item) => item.severity === 'error');
+      const recordedCodes = new Set<string>();
+      for (const errorFinding of errorFindings) {
+        if (recordedCodes.has(errorFinding.code)) {
+          continue;
+        }
+        recordedCodes.add(errorFinding.code);
+        const originNodeId = errorFinding.location?.node;
+        const originSpec = originNodeId === undefined ? undefined : specById.get(originNodeId);
+        const originKind = originSpec === undefined ? undefined : kindById.get(originSpec.id);
+        await recordIssueEvent(
+          issueEventInputForFinding(errorFinding, {
+            source: 'run',
+            kind: 'wrong',
+            ...(originSpec === undefined || originKind === undefined
+              ? {}
+              : { nodeKind: originSpec.kind, nodeVersion: originKind.version }),
+            ...(options.presetFamily === undefined ? {} : { presetFamily: options.presetFamily }),
+            edit: options.editDir,
+            run: runId,
+          }),
+        );
+      }
     }
     if (waitingNodeId !== null) {
       return buildOutcome(3, waitingNodeId);

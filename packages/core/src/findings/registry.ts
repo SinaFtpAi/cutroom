@@ -709,6 +709,38 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   //   Reserved: CR-E75xx to CR-E77xx check audits, CR-E81xx MCP server and scoped tools, CR-E82xx
   //   migrate part 2, CR-E83xx interchange, CR-E84xx issue and feedback events (cache commands
   //   reuse CR-E45xx).
+  // Issue store errors (E47xx, registered by P7.09).
+  'CR-E4701': {
+    severity: 'error',
+    title: 'Issue store is corrupt',
+    hint: 'Open the issues file at the reported line, fix or remove the unreadable line, then run the command again.',
+  },
+  'CR-E4702': {
+    severity: 'error',
+    title: 'Issue store operation failed',
+    hint: 'Check the .cutroom folder in the workspace is writable and has enough free space, then run again.',
+  },
+  'CR-E4703': {
+    severity: 'error',
+    title: 'Invalid issue event',
+    hint: 'Fix the named field so the event matches the issue event schema, then run the command again.',
+  },
+  // Feedback store errors (E47xx, registered by P7.10).
+  'CR-E4704': {
+    severity: 'error',
+    title: 'Feedback store is corrupt',
+    hint: 'Open the feedback file at the reported line, fix or remove the unreadable line, then run the command again.',
+  },
+  'CR-E4705': {
+    severity: 'error',
+    title: 'Feedback store operation failed',
+    hint: 'Check the .cutroom folder in the workspace is writable and has enough free space, then run again.',
+  },
+  'CR-E4706': {
+    severity: 'error',
+    title: 'Invalid feedback event',
+    hint: 'Fix the named field so the event matches the feedback event schema, then run the command again.',
+  },
   // <<< P7 end.
 
   // >>> P8 begin: engines, bench, CPU runtimes, render profiles, chunked render.
