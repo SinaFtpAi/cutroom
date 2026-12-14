@@ -186,8 +186,15 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
   mattehq: {
     matte: {
       request: z.strictObject({
+        engine: z.enum(['auto', 'birefnet-lite-onnx', 'birefnet', 'key']).default('auto'),
         device: z.enum(['auto', 'cuda', 'cpu']).default('auto'),
         allowCpuFallback: z.boolean().default(true),
+        keyframeEvery: z.number().int().min(1).max(600).default(3),
+        inputSize: z.number().int().min(64).max(2048).default(512),
+        refine: z.boolean().default(true),
+        keyColor: z.string().default('green'),
+        keySimilarity: z.number().positive().max(1).default(0.3),
+        keyBlend: z.number().min(0).max(1).default(0.1),
         startSeconds: z.number().min(0).default(0),
         durationSeconds: z.number().positive().nullable().optional(),
       }),
