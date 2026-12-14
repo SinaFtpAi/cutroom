@@ -22,11 +22,12 @@ import { run } from './spawn.js';
  * is joined, and a spoken verdict on camera never replaces the
  * owner's saved choices as the source of the range (2026-11-06).
  *
- * The planner walks the kit algorithm verbatim on 20 ms RMS level
+ * The planner uses the kit's walks on 20 ms RMS level
  * windows ({@link measureLevelWindowsDb}): the in edge walks back
  * from the pick start until a window at or under the quiet line
  * (`floor + 9 dB`, the kit percentile-8 floor), keeps the 0.06 s
- * lead, and never enters the previous spoken word; the out edge
+ * lead unless it clips a separate breath, and never enters the
+ * previous spoken word; the out edge
  * walks forward from the last word until 0.10 s of windows sit
  * under the quiet line, keeps 0.04 s past the decay, and never
  * reaches the next spoken word. Level windows resolve the ~40 ms
@@ -503,10 +504,11 @@ function resolveLevelWindowSeconds(
 
 /**
  * Plans the measured edges of picked choices. With level windows
- * measured (the production path) this is the kit algorithm of
- * `edges.py` verbatim on 20 ms RMS windows: the in edge walks back
+ * measured (the production path) it uses the `edges.py` walks on
+ * 20 ms RMS windows: the in edge walks back
  * from the pick start to the onset and keeps the lead, never
- * entering the previous spoken word; the out edge follows the
+ * entering the previous spoken word. A separate breath can
+ * shorten the lead to the quiet after it. The out edge follows the
  * measured decay of the last word, never reaching the next spoken
  * word. An untimed take (no aligned words inside the pick) decays
  * from 0.3 s before its end, like the kit `(untimed)` fallback.
@@ -534,16 +536,15 @@ export function planChoiceEdges(
   assertSeconds(durationSeconds, 'durationSeconds');
   const leadSeconds = options.leadSeconds ?? EDGE_LEAD_SECONDS;
   assertSeconds(leadSeconds, 'leadSeconds');
-  const levelWindowSeconds = resolveLevelWindowSeconds(
-    options.levelWindowsDb,
-    options.levelWindowSeconds,
-  );
-  const levelsDb =
-    options.levelWindowsDb !== undefined && options.levelWindowsDb.length > 0
-      ? options.levelWindowsDb
-      : undefined;
-  const quietDb = levelsDb === undefined ? undefined : levelQuietDb(levelsDb);
   const orderedWords = sortedWords(words);
+  const level = levelMeasurementFor(
+    {
+      durationSeconds,
+      levelWindowsDb: options.levelWindowsDb,
+      levelWindowSeconds: options.levelWindowSeconds,
+    },
+    orderedWords,
+  );
   const speechSpans = speechSpansFromSilences(silences, durationSeconds);
   return choices.map((choice) => {
     if (choice.id.trim() === '') {
@@ -582,7 +583,8 @@ export function planChoiceEdges(
     );
     const firstInsideWord = insideWords[0];
     const lastInsideWord = insideWords.at(-1);
-    if (levelsDb !== undefined && quietDb !== undefined) {
+    if (level !== undefined) {
+      const { levelsDb, quietDb, windowSeconds } = level;
       // Kit level walks (`edges.py`): the onset walk starts at the
       // pick start and the decay walk at the last word start (or
       // 0.3 s before the pick end for an untimed take), each bound
@@ -594,7 +596,7 @@ export function planChoiceEdges(
         quietDb,
         choice.startSeconds,
         previousWordEndSeconds,
-        levelWindowSeconds,
+        windowSeconds,
       );
       const decayFromSeconds = lastInsideWord?.startSeconds ?? Math.max(0, choice.endSeconds - 0.3);
       const decayWalk = kitDecayWindow(
@@ -602,15 +604,25 @@ export function planChoiceEdges(
         quietDb,
         decayFromSeconds,
         nextWordStartSeconds,
-        levelWindowSeconds,
+        windowSeconds,
       );
-      const levelOnsetSeconds = roundSeconds(onsetWalk.index * levelWindowSeconds);
-      const levelOffsetSeconds = roundSeconds(decayWalk.index * levelWindowSeconds);
+      const levelOnsetSeconds = roundSeconds(onsetWalk.index * windowSeconds);
+      const levelOffsetSeconds = roundSeconds(decayWalk.index * windowSeconds);
+      const guardedInSeconds = roundSeconds(
+        Math.max(previousWordEndSeconds + EDGE_IN_GUARD_SECONDS, levelOnsetSeconds - leadSeconds),
+      );
+      const clippedRun =
+        onsetWalk.resolved && firstInsideWord !== undefined
+          ? untimedRunAt(level, guardedInSeconds)
+          : undefined;
+      // Use the quiet after a clipped breath only when it still precedes the onset.
+      const quietInSeconds =
+        clippedRun === undefined
+          ? guardedInSeconds
+          : Math.max(clippedRun.endSeconds, roundSeconds(clippedRun.endSeconds));
       return {
         id: choice.id,
-        inSeconds: roundSeconds(
-          Math.max(previousWordEndSeconds + EDGE_IN_GUARD_SECONDS, levelOnsetSeconds - leadSeconds),
-        ),
+        inSeconds: quietInSeconds < levelOnsetSeconds ? quietInSeconds : guardedInSeconds,
         outSeconds: roundSeconds(
           Math.min(
             levelOffsetSeconds + EDGE_OUT_GUARD_SECONDS,
@@ -707,9 +719,8 @@ interface EffectiveWordInterval {
 }
 
 /**
- * The resolved level measurement of one source file: its quiet
- * line, its loud-window runs and every word's measured interval,
- * computed once per measurement for the checker.
+ * The resolved level measurement of one source file: its
+ * loud-window runs and every word's measured interval.
  */
 interface LevelMeasurement {
   /** Whole-file window levels in dB. */
@@ -734,12 +745,16 @@ interface LevelMeasurement {
  * it; a word with no quiet window before its neighbour keeps its
  * aligner end, so the kit guard edges in a 40 ms gap still pass.
  *
- * @param measurement - Measurement of one source file.
+ * @param measurement - Duration and level windows of one source file.
+ * @param orderedWords - Aligned words in start order.
  * @returns The resolved level measurement, or undefined in span mode.
  * @throws {CutroomError} `CR-E3003` for an invalid level window.
  */
 function levelMeasurementFor(
-  measurement: EdgeSourceMeasurement,
+  measurement: Pick<
+    EdgeSourceMeasurement,
+    'durationSeconds' | 'levelWindowsDb' | 'levelWindowSeconds'
+  >,
   orderedWords: readonly EdgeWord[],
 ): LevelMeasurement | undefined {
   const levelsDb = measurement.levelWindowsDb;
@@ -801,14 +816,33 @@ function levelMeasurementFor(
 }
 
 /**
+ * An edge clips untimed audio when it lands in a loud run that
+ * contains no part of a measured word. A continuous run can
+ * carry across the guard gap between back-to-back words.
+ *
+ * @param level - Resolved level measurement of the source.
+ * @param edgeSeconds - Edge time in source seconds.
+ * @returns The loud run cut by the edge, when it is separate from any word.
+ */
+function untimedRunAt(level: LevelMeasurement, edgeSeconds: number): SilenceSpan | undefined {
+  // Rounded cut times and window boundaries can differ by one floating-point step.
+  const edgeRun = spanContaining(level.loudRuns, edgeSeconds + edgeSeconds * Number.EPSILON);
+  return edgeRun !== undefined &&
+    !level.effectiveWords.some(
+      (candidate) =>
+        candidate.endSeconds > edgeRun.startSeconds && candidate.startSeconds < edgeRun.endSeconds,
+    )
+    ? edgeRun
+    : undefined;
+}
+
+/**
  * Proves one segment against a resolved level measurement: an
  * edge inside a measured word interval cuts that word (a stretched
- * aligner end does not count, the decay point does), an untimed
- * edge in a loud window is clipped, and a loud run that starts
- * inside the segment before the first word (or after the last
- * word's decay) is a breath across the join. A run that started
- * before the edge is the neighbouring word's own tail, not a
- * burst, matching the span-mode burst rule.
+ * aligner end does not count, the decay point does), an edge in
+ * a loud run separate from any word clips the run, and a whole
+ * loud run kept before the first word or after the last word's
+ * decay is a breath across the join.
  *
  * @param segment - Segment being proved (edges do not cross).
  * @param level - Resolved level measurement of its source.
@@ -832,12 +866,9 @@ function checkLevelSegment(segment: EdgeCheckSegment, level: LevelMeasurement): 
     violations.push(
       edgeViolation(segment, 'in', 'word-across-join', segment.inSeconds, inWord.word.text),
     );
-  } else if (firstInterval === undefined) {
-    const edgeIndex = Math.floor(segment.inSeconds / level.windowSeconds);
-    if (levelAtDb(level.levelsDb, edgeIndex) > level.quietDb) {
-      violations.push(edgeViolation(segment, 'in', 'clipped-onset', segment.inSeconds));
-    }
-  } else {
+  } else if (untimedRunAt(level, segment.inSeconds) !== undefined) {
+    violations.push(edgeViolation(segment, 'in', 'clipped-onset', segment.inSeconds));
+  } else if (firstInterval !== undefined) {
     const targetRun = level.loudRuns.find(
       (run) =>
         run.endSeconds > firstInterval.startSeconds && run.startSeconds < firstInterval.endSeconds,
@@ -864,12 +895,9 @@ function checkLevelSegment(segment: EdgeCheckSegment, level: LevelMeasurement): 
     violations.push(
       edgeViolation(segment, 'out', 'word-across-join', segment.outSeconds, outWord.word.text),
     );
-  } else if (lastInterval === undefined) {
-    const edgeIndex = Math.floor(segment.outSeconds / level.windowSeconds);
-    if (levelAtDb(level.levelsDb, edgeIndex) > level.quietDb) {
-      violations.push(edgeViolation(segment, 'out', 'clipped-tail', segment.outSeconds));
-    }
-  } else {
+  } else if (untimedRunAt(level, segment.outSeconds) !== undefined) {
+    violations.push(edgeViolation(segment, 'out', 'clipped-tail', segment.outSeconds));
+  } else if (lastInterval !== undefined) {
     const burst = level.loudRuns.find(
       (run) =>
         run.startSeconds >= lastInterval.endSeconds - EDGE_EPSILON_SECONDS &&

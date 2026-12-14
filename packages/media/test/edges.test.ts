@@ -172,6 +172,23 @@ describe('planChoiceEdges', () => {
     expect(planned[0]?.outSeconds).toBeCloseTo(2.44, 6);
   });
 
+  it('shortens the lead when the planned in edge would clip a separate breath', () => {
+    const planned = planChoiceEdges(
+      [{ id: 'L01', startSeconds: 2.0, endSeconds: 2.5 }],
+      [word('hello', 2.0, 2.5)],
+      SILENCES,
+      6,
+      {
+        levelWindowsDb: levelWindows([
+          [1.76, 1.82],
+          [1.86, 2.4],
+        ]),
+      },
+    );
+    expect(planned[0]?.inSeconds).toBeCloseTo(1.82, 6);
+    expect(planned[0]?.onsetSeconds).toBeCloseTo(1.86, 6);
+  });
+
   it('keeps the guard edges in a 40 ms gap with no quiet window between words', () => {
     // Two takes run back to back: word A ends at 1.249 s and word B
     // starts at 1.289 s with loud bleed windows between them, so
@@ -469,6 +486,59 @@ describe('checkEdgeSilence with 20 ms level windows', () => {
         { id: 'B', sourcePath: 'a.wav', inSeconds: 1.269, outSeconds: 1.64 },
       ],
       new Map([['a.wav', measurement]]),
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it('flags an in edge inside a separate breath before the first word', () => {
+    const violations = checkEdgeSilence(
+      [{ id: 'L01', sourcePath: 'a.wav', inSeconds: 1.8, outSeconds: 2.44 }],
+      new Map([
+        [
+          'a.wav',
+          levelMeasurement([
+            [1.76, 1.82],
+            [1.86, 2.4],
+          ]),
+        ],
+      ]),
+    );
+    expect(violations).toEqual([
+      expect.objectContaining({ segmentId: 'L01', side: 'in', reason: 'clipped-onset' }),
+    ]);
+  });
+
+  it('flags an out edge inside a separate burst after the last word', () => {
+    const violations = checkEdgeSilence(
+      [{ id: 'L01', sourcePath: 'a.wav', inSeconds: 1.8, outSeconds: 2.54 }],
+      new Map([
+        [
+          'a.wav',
+          levelMeasurement([
+            [1.86, 2.4],
+            [2.5, 2.56],
+          ]),
+        ],
+      ]),
+    );
+    expect(violations).toEqual([
+      expect.objectContaining({ segmentId: 'L01', side: 'out', reason: 'clipped-tail' }),
+    ]);
+  });
+
+  it('passes an edge at the quiet boundary after a breath run', () => {
+    // The window boundary 70 * 0.02 is represented just above 1.4.
+    const violations = checkEdgeSilence(
+      [{ id: 'L01', sourcePath: 'a.wav', inSeconds: 1.4, outSeconds: 2.44 }],
+      new Map([
+        [
+          'a.wav',
+          levelMeasurement([
+            [1.34, 1.4],
+            [1.86, 2.4],
+          ]),
+        ],
+      ]),
     );
     expect(violations).toEqual([]);
   });
