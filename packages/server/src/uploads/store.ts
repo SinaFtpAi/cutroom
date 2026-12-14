@@ -22,7 +22,10 @@ export interface UploadRecord {
   bytesExpected: number;
   /** Confirmed bytes written to the staging file so far. */
   bytesReceived: number;
-  /** Media hash once complete, null while receiving. */
+  /**
+   * Media hash once complete, or the staged copy's hash while a
+   * promotion is being finalized (crash recovery, fix round).
+   */
   mediaSha256: string | null;
   /** Lifecycle: receiving, complete, failed or cancelled. */
   state: 'receiving' | 'complete' | 'failed' | 'cancelled';
@@ -190,10 +193,13 @@ export class FileUploadStore implements UploadStore {
 
   /**
    * Reconciles records with the staging files after a restart: a
-   * receiving upload whose `.part` file vanished can never resume,
-   * so it is marked failed; a `.part` file no record claims is
-   * deleted. Both run before the first serve read, while no upload
-   * is in flight in this process.
+   * receiving upload whose `.part` file vanished can never resume, so
+   * it is marked failed, except when the record already holds its full
+   * intended hash and length: its promotion committed the media and
+   * deleted the staged copy just before a crash, so it is completed
+   * instead of failed. A `.part` file no record claims (or a terminal
+   * record left behind) is deleted. All of this runs before the first
+   * serve read, while no upload is in flight in this process.
    */
   async #sweepStagingDir(): Promise<void> {
     if (this.#stagingDir === undefined) {
@@ -211,12 +217,18 @@ export class FileUploadStore implements UploadStore {
     let changed = false;
     for (const [tusId, record] of this.#byTusId) {
       if (record.state === 'receiving' && !present.has(tusId)) {
-        this.#byTusId.set(tusId, { ...record, state: 'failed' });
+        const completedPromotion =
+          record.bytesReceived === record.bytesExpected && record.mediaSha256 !== null;
+        this.#byTusId.set(tusId, {
+          ...record,
+          state: completedPromotion ? 'complete' : 'failed',
+        });
         changed = true;
       }
     }
     for (const tusId of present) {
-      if (!this.#byTusId.has(tusId)) {
+      const record = this.#byTusId.get(tusId);
+      if (record?.state !== 'receiving') {
         await unlink(join(this.#stagingDir, `${tusId}.part`)).catch(() => undefined);
       }
     }

@@ -328,6 +328,33 @@ describe('LocalDiskMediaStore', () => {
     await expect(stat(stagedPath)).rejects.toThrow();
   });
 
+  it('does not double-count a retried promotion with the same upload reference id', async () => {
+    const store = new LocalDiskMediaStore(root);
+    const content = patternBytes(256);
+    const firstPath = join(root, 'first.part');
+    const secondPath = join(root, 'second.part');
+    await writeFile(firstPath, content);
+    await writeFile(secondPath, content);
+    const first = await store.putFile(firstPath, content.length, 'video/mp4', {
+      referenceId: 'upload-session-1',
+    });
+    expect(first.refCount).toBe(1);
+    const retry = await store.putFile(secondPath, content.length, 'video/mp4', {
+      referenceId: 'upload-session-1',
+    });
+    expect(retry.refCount).toBe(1);
+    await expect(stat(secondPath)).rejects.toThrow();
+    // A different upload of the same bytes still counts its own reference.
+    const thirdPath = join(root, 'third.part');
+    await writeFile(thirdPath, content);
+    const other = await store.putFile(thirdPath, content.length, 'video/mp4', {
+      referenceId: 'upload-session-2',
+    });
+    expect(other.refCount).toBe(2);
+    // The dedupe survives a restart through the persisted index.
+    expect((await new LocalDiskMediaStore(root).get(first.sha256))?.refCount).toBe(2);
+  });
+
   it('keeps completed objects playable across a restart (fresh store, same root)', async () => {
     const content = patternBytes(512);
     const hash = sha256Of(content);

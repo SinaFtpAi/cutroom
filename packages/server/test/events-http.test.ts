@@ -9,7 +9,12 @@ import {
   StaticProjectMemberships,
   createServerApp,
 } from '../src/index.js';
-import type { ListenClient, ServerApp, StationEvent } from '../src/index.js';
+import type {
+  ListenClient,
+  ProjectMembershipProvider,
+  ServerApp,
+  StationEvent,
+} from '../src/index.js';
 
 /** Password every seeded account shares in these tests. */
 const SEED_PASSWORD = 'correct horse battery';
@@ -229,6 +234,52 @@ describe('GET /api/events', () => {
     ]);
     expect(closed).toBe('closed');
     // Already closed by the test; keep afterEach from closing again.
+    running.splice(running.indexOf(app), 1);
+  });
+
+  it('ends a stream whose membership lookup was still pending when shutdown began', async () => {
+    const store = new InMemoryAccountStore();
+    let releaseMembership!: () => void;
+    const membershipGate = new Promise<void>((resolvePromise) => {
+      releaseMembership = resolvePromise;
+    });
+    let lookupStarted!: () => void;
+    const lookupStartedPromise = new Promise<void>((resolvePromise) => {
+      lookupStarted = resolvePromise;
+    });
+    const memberships: ProjectMembershipProvider = {
+      projectsOf: async () => {
+        lookupStarted();
+        await membershipGate;
+        return new Set<string>();
+      },
+    };
+    const { app, baseUrl } = await startServer({ store, memberships, pollIntervalMs: 0 });
+    await seedAccount(store, 'alice');
+    const controller = new AbortController();
+    const pending = fetch(`${baseUrl}/api/events`, {
+      headers: { cookie: await login(baseUrl, 'alice') },
+      signal: controller.signal,
+    }).catch(() => undefined);
+    await lookupStartedPromise;
+
+    // preClose drains the set while the attachment is still awaiting
+    // the membership read, then the handler resumes and must not leave
+    // an open stream behind (fix round).
+    const closing = app.close().then(() => 'closed' as const);
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 20));
+    releaseMembership();
+    const outcome = await Promise.race([
+      closing,
+      new Promise<'timeout'>((resolvePromise) => {
+        setTimeout(() => {
+          resolvePromise('timeout');
+        }, 2000);
+      }),
+    ]);
+    expect(outcome).toBe('closed');
+    controller.abort();
+    await pending;
     running.splice(running.indexOf(app), 1);
   });
 

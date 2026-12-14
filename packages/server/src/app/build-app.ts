@@ -315,7 +315,9 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   // wait on open streams (fix round): Fastify awaits open responses
   // before onClose, and a stream that never ends hangs close().
   const activeEventStreams = new Set<() => void>();
+  let shuttingDown = false;
   app.addHook('preClose', () => {
+    shuttingDown = true;
     for (const closeStream of [...activeEventStreams]) {
       closeStream();
     }
@@ -917,6 +919,14 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
           },
         },
       );
+      // attachEventStream awaits the membership read, so preClose may
+      // have drained the set before this handler resumes. When shutdown
+      // has already begun, close the stream at once instead of
+      // registering it after the drain and keeping Fastify open.
+      if (shuttingDown) {
+        closeStream();
+        return reply;
+      }
       // Tracked until the client disconnects (the closer runs then,
       // via the raw response hook inside attachEventStream) or
       // preClose ends it at shutdown; the wrapped closer removes

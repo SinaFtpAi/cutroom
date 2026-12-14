@@ -5,7 +5,12 @@ import { finding } from '@cutroom/core';
 import { createDatabase } from '@cutroom/db';
 import type { DatabaseConnection } from '@cutroom/db';
 import { loadYaml } from '@cutroom/schema';
-import { FileAccountStore, backupDirectoryProbe, createServerApp } from '@cutroom/server';
+import {
+  FileAccountStore,
+  HEALTH_PROBE_TIMEOUT_MS,
+  backupDirectoryProbe,
+  createServerApp,
+} from '@cutroom/server';
 import type { HealthPoolReport, JobPoolKind, ServerApp } from '@cutroom/server';
 
 import { EXIT_CODES } from '../commands.js';
@@ -232,7 +237,13 @@ async function buildProductionApp(
       `Add ${parsed.databaseUrlEnv} by name to the service environment (/etc/cutroom/env); the value is never printed.`,
     );
   }
-  const database = createDatabase(connectionString, { poolSize: parsed.poolSize });
+  // Bound the health query itself (not only pool checkout) at the
+  // health probe deadline, so a wedged server cannot keep the shared
+  // probe pending after checkout (fix round).
+  const database = createDatabase(connectionString, {
+    poolSize: parsed.poolSize,
+    queryTimeoutMillis: HEALTH_PROBE_TIMEOUT_MS,
+  });
   const app = createServerApp({
     store: new FileAccountStore(accountsFileFor(context)),
     mediaRoot: parsed.mediaRoot,

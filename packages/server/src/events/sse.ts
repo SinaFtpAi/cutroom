@@ -60,6 +60,13 @@ export interface SseRawResponse {
    * of waiting for systemd to kill the process (fix round).
    */
   end?(): void;
+  /**
+   * The underlying socket, when the response exposes it: ending it
+   * after the response closes an idle keep-alive connection that
+   * began its response after `server.close()` started, so graceful
+   * shutdown does not wait for the keep-alive timeout.
+   */
+  socket?: { end?(): void } | null;
 }
 
 /**
@@ -195,6 +202,7 @@ export async function attachEventStream(
     // or a throw the caller never needs to see.
     try {
       raw.end?.();
+      raw.socket?.end?.();
     } catch {
       // The socket is already gone; the goal state is reached.
     }

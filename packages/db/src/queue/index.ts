@@ -4,7 +4,11 @@
  * backoff, expired-lease reclaim, fair-share slot-seconds and the
  * pure ordering rules they all share.
  */
-export { DEFAULT_CONNECTION_TIMEOUT_MS, createDatabase } from './connection.js';
+export {
+  DEFAULT_CONNECTION_TIMEOUT_MS,
+  DEFAULT_QUERY_TIMEOUT_MS,
+  createDatabase,
+} from './connection.js';
 export type { DatabaseConnection } from './connection.js';
 export {
   JOB_LEASE_RENEW_SECONDS,

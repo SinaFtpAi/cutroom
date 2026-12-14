@@ -198,6 +198,30 @@ describe('collectHealthReport', () => {
     expect(calls).toBe(1);
   });
 
+  it('times out a hung shared probe, caches its failure, and starts fresh after the ttl', async () => {
+    let calls = 0;
+    let nowMs = 1_000;
+    let seenSignal: AbortSignal | undefined;
+    const shared = shareProbe(
+      (signal) => {
+        calls += 1;
+        seenSignal = signal;
+        return new Promise<never>(() => undefined);
+      },
+      { ttlMs: 1_000, timeoutMs: 20, now: () => nowMs },
+    );
+    await expect(shared(new AbortController().signal)).rejects.toThrow(/timed out/);
+    expect(seenSignal?.aborted).toBe(true);
+    expect(calls).toBe(1);
+    // Inside the ttl the cached failure is reused, not a second stuck probe.
+    await expect(shared(new AbortController().signal)).rejects.toThrow(/timed out/);
+    expect(calls).toBe(1);
+    // Once the ttl passes the next caller starts fresh work.
+    nowMs += 1_001;
+    await expect(shared(new AbortController().signal)).rejects.toThrow(/timed out/);
+    expect(calls).toBe(2);
+  });
+
   it('shows exhausted agents as degraded in their section without degrading the server', async () => {
     // Manual stations work until P12 agents land, so an exhausted ladder
     // must be visible but must not flip the whole server to degraded.
@@ -271,6 +295,21 @@ describe('backupDirectoryProbe', () => {
     expect(await backupDirectoryProbe(directory)()).toBe('2026-12-13T03:05:00.000Z');
 
     await writeFile(join(directory, 'backup-complete.json'), 'not json');
+    expect(await backupDirectoryProbe(directory)()).toBeNull();
+  });
+
+  it('never falls back to a published dump while a new-contract run is incomplete', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backups-'));
+    const dumpPath = join(directory, 'db-20261214T030000Z.dump');
+    await writeFile(dumpPath, 'published-dump-before-crash');
+    await utimes(
+      dumpPath,
+      new Date('2026-12-14T03:00:00.000Z'),
+      new Date('2026-12-14T03:00:00.000Z'),
+    );
+    await writeFile(join(directory, 'backup-incomplete'), '20261214T030000Z\n');
+    // The first run died after publishing the dump but before writing
+    // its completion record: the legacy fallback must not call it fresh.
     expect(await backupDirectoryProbe(directory)()).toBeNull();
   });
 });

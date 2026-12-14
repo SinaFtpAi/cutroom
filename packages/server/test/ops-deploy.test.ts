@@ -131,6 +131,9 @@ describe('deploy/install.sh dry runs', () => {
     expect(withoutMigrate.output).toMatch(/chown cutroom:cutroom .*backups/);
     expect(withoutMigrate.output).not.toMatch(/chown cutroom:cutroom [^\n]*\/app[ \n]/);
     expect(withoutMigrate.output).toContain('chown -R root:root');
+    // An upgrade must also reclaim an existing app directory and every
+    // old release under it as root-owned (fix round).
+    expect(withoutMigrate.output).toContain(`chown -R -h root:root ${prefix}/app`);
     expect(withoutMigrate.output).toMatch(/chmod 0700 .*backups .*state/);
     // The migrator credential gets its own root-only file (fix round):
     // the service env file the unprivileged units load never carries it.
@@ -138,9 +141,12 @@ describe('deploy/install.sh dry runs', () => {
     expect(withoutMigrate.output).toMatch(/migrator file .*0600 root-only/);
     // Timers are started, not merely enabled for boot (fix round).
     expect(withoutMigrate.output).toMatch(/systemctl enable --now .*cutroom-backup\.timer/);
-    // No units for commands that do not exist yet (fix round).
-    expect(withoutMigrate.output).not.toContain('cutroom-agents.service');
-    expect(withoutMigrate.output).not.toContain('cutroom-export');
+    expect(withoutMigrate.output).toMatch(/systemctl enable --now .*cutroom-export\.timer/);
+    // The full section 18 unit set is installed, including the nightly
+    // export timer and the agent runner (fix round).
+    expect(withoutMigrate.output).toContain('cutroom-agents.service');
+    expect(withoutMigrate.output).toContain('cutroom-export.service');
+    expect(withoutMigrate.output).toContain('cutroom-export.timer');
     expect(withoutMigrate.output).toContain('cutroom-serve.service');
     expect(withoutMigrate.output).toContain('cutroom-worker@.service');
     expect(withoutMigrate.output).toContain('cutroom-backup.timer');
@@ -163,7 +169,55 @@ describe('deploy/install.sh dry runs', () => {
     ]);
     expect(withMigrate.exitCode).toBe(0);
     expect(withMigrate.output.match(/cutroom db migrate/g)).toHaveLength(1);
+    // Migration runs the root-owned release just copied, never the
+    // service-visible current symlink (fix round).
+    expect(withMigrate.output).toMatch(
+      new RegExp(
+        `${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/app/[0-9a-f]+/packages/cli/bin/cutroom db migrate`,
+      ),
+    );
+    expect(withMigrate.output).not.toContain(
+      `${prefix}/app/current/packages/cli/bin/cutroom db migrate`,
+    );
     await expect(access(prefix)).rejects.toThrow();
+  });
+
+  it('moves a legacy migrator credential out of the service env file without printing it', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-install-'));
+    const etcDir = join(directory, 'etc');
+    await mkdir(etcDir, { recursive: true });
+    const configPath = join(etcDir, 'factory.yaml');
+    await writeFile(
+      configPath,
+      [
+        'version: 1',
+        'database:',
+        '  url_env: CUTROOM_DATABASE_URL',
+        '  migrator_url_env: CUTROOM_MIGRATOR_URL',
+        'slice:',
+        '  day:',
+        '    cpu: 8',
+        '    memory_gb: 16',
+        '  night: null',
+        '',
+      ].join('\n'),
+    );
+    const legacySecret = `${SECRET_SENTINEL}-migrator`;
+    await writeFile(
+      join(etcDir, 'env'),
+      `CUTROOM_DATABASE_URL=postgres-placeholder\nCUTROOM_MIGRATOR_URL=${legacySecret}\n`,
+    );
+    const run = await runScript([
+      join(DEPLOY_DIR, 'install.sh'),
+      '--dry-run',
+      '--config',
+      configPath,
+      '--prefix',
+      join(directory, 'srv-cutroom'),
+    ]);
+    expect(run.exitCode).toBe(0);
+    expect(run.output).toMatch(/move legacy CUTROOM_MIGRATOR_URL/);
+    expect(run.output).not.toContain(legacySecret);
   });
 
   it('skips the night timers when factory.yaml sets night to null', async () => {
@@ -377,34 +431,43 @@ describe('deploy/backup.sh', () => {
     });
     await mkdir(join(directory, 'media'), { recursive: true });
     const envCapturePath = join(directory, 'pgdump-env.txt');
+    const argvCapturePath = join(directory, 'pgdump-argv.txt');
     // The stub emulates libpq: PGDATABASE is a literal database name,
     // so a whole URL there (the old behaviour) fails to connect.
     const binDir = await writeFakePgDump(
       directory,
       [
         FAKE_PG_DUMP_FILE_ARG,
+        'printf %s "$*" > "$FAKE_PG_DUMP_ARGV_FILE"',
         'case "$PGDATABASE" in *://*|*=*) echo "libpq: PGDATABASE is a literal name" >&2; exit 1;; esac',
         '[ -n "$PGDATABASE" ] || { echo "libpq: no database" >&2; exit 1; }',
-        'printf %s "$PGDATABASE|$PGUSER|$PGPASSWORD|$PGHOST|$PGPORT" > "$FAKE_PG_DUMP_ENV_FILE"',
+        'printf %s "$PGDATABASE|$PGUSER|$PGPASSWORD|$PGHOST|$PGPORT|$PGSSLMODE|$PGSSLROOTCERT" > "$FAKE_PG_DUMP_ENV_FILE"',
         'printf fake-dump > "$file"',
       ].join('\n'),
     );
-    const connectionUrl = 'postgresql://appuser:p%40ss%3Aword@db.internal:5433/cutroom_test';
+    const connectionUrl =
+      'postgresql://appuser:p%40ss%3Aword@db.internal:5433/cutroom_test?sslmode=verify-full&sslrootcert=%2Fetc%2Fssl%2Fca.pem';
     const run = await runScript([join(DEPLOY_DIR, 'backup.sh'), '--config', configPath], {
       PATH: `${binDir}:${process.env.PATH ?? ''}`,
       CUTROOM_DATABASE_URL: connectionUrl,
       CUTROOM_STATE_DIR: join(directory, 'state'),
       FAKE_PG_DUMP_ENV_FILE: envCapturePath,
+      FAKE_PG_DUMP_ARGV_FILE: argvCapturePath,
     });
     expect(run.exitCode).toBe(0);
     // The credential reaches pg_dump only as separate PG* env parts
-    // (percent-decoded), never in backup.sh output (the journal), and
-    // the dump lands under the final dated name with no temp file.
+    // (percent-decoded, including TLS URL options), never in argv or
+    // backup.sh output, and no env wrapper carries PGPASSWORD as an
+    // argument (fix round).
     expect(run.output).not.toContain(connectionUrl);
     expect(run.output).not.toContain('p@ss:word');
     await expect(readFile(envCapturePath, 'utf8')).resolves.toBe(
-      'cutroom_test|appuser|p@ss:word|db.internal|5433',
+      'cutroom_test|appuser|p@ss:word|db.internal|5433|verify-full|/etc/ssl/ca.pem',
     );
+    const capturedArgv = await readFile(argvCapturePath, 'utf8');
+    expect(capturedArgv).not.toContain('p@ss:word');
+    expect(capturedArgv).not.toContain('PGPASSWORD');
+    expect(capturedArgv).not.toContain(connectionUrl);
     const backupEntries = await readdir(join(directory, 'backups'));
     const dumps = backupEntries.filter((entry) => /^db-\d{8}T\d{6}Z\.dump$/u.test(entry));
     expect(dumps).toHaveLength(1);
@@ -412,6 +475,7 @@ describe('deploy/backup.sh', () => {
       'fake-dump',
     );
     expect(backupEntries.some((entry) => entry.endsWith('.tmp'))).toBe(false);
+    expect(backupEntries).not.toContain('backup-incomplete');
     // The completed backup record pairs this dump with its media
     // stamp, and the dump itself is owner-only (fix round).
     const stamp = (dumps[0] ?? '').replace(/^db-/, '').replace(/\.dump$/, '');
@@ -509,6 +573,58 @@ describe('deploy/backup.sh', () => {
     await expect(access(join(directory, 'my'))).rejects.toThrow();
   });
 
+  it('reads unquoted paths with an inline comment and rejects a backup dir that resolves to /', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const backupDir = join(directory, 'backups');
+    const configPath = join(directory, 'factory.yaml');
+    await writeFile(
+      configPath,
+      [
+        'version: 1',
+        'database:',
+        '  url_env: CUTROOM_DATABASE_URL',
+        'backup:',
+        '  mode: external',
+        `  dir: ${backupDir}  # nightly dumps land here`,
+        '  retention_days: 14',
+        `media_root: ${join(directory, 'media')}  # media store`,
+        '',
+      ].join('\n'),
+    );
+    await mkdir(join(directory, 'media'), { recursive: true });
+    const run = await runScript([join(DEPLOY_DIR, 'backup.sh'), '--config', configPath], {
+      CUTROOM_STATE_DIR: join(directory, 'state'),
+    });
+    expect(run.exitCode).toBe(0);
+    await expect(readFile(join(backupDir, 'media-backup.log'), 'utf8')).resolves.toContain(
+      'media_root=',
+    );
+
+    const escapeConfig = join(directory, 'escape.yaml');
+    await writeFile(
+      escapeConfig,
+      [
+        'version: 1',
+        'database:',
+        '  url_env: CUTROOM_DATABASE_URL',
+        'backup:',
+        '  mode: external',
+        `  dir: ${directory}/backups/../..`,
+        '  retention_days: 14',
+        `media_root: ${join(directory, 'media')}`,
+        '',
+      ].join('\n'),
+    );
+    const escapeRun = await runScript([
+      join(DEPLOY_DIR, 'backup.sh'),
+      '--config',
+      escapeConfig,
+      '--dry-run',
+    ]);
+    expect(escapeRun.exitCode).toBe(1);
+    expect(escapeRun.output).toMatch(/backup\.dir/);
+  });
+
   it('prunes only regular old dumps, never symlinks or directories', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
     const configPath = await writeFactoryConfig(directory, {
@@ -542,7 +658,7 @@ describe('deploy/backup.sh', () => {
     await expect(access(staleDir)).resolves.toBeUndefined();
   });
 
-  it('copies the accounts file into the completed backup with the same stamp', async () => {
+  it('copies the accounts file into the completed backup with the same stamp, without sessions', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
     const configPath = await writeFactoryConfig(directory, {
       night: 'null',
@@ -551,7 +667,11 @@ describe('deploy/backup.sh', () => {
     await mkdir(join(directory, 'media'), { recursive: true });
     const stateDir = join(directory, 'state');
     await mkdir(stateDir, { recursive: true });
-    await writeFile(join(stateDir, 'accounts.json'), '{"users":[]}');
+    const accounts = {
+      users: [{ id: 'user-1', name: 'sara' }],
+      sessions: [{ id: 'revoked-or-live-session', userId: 'user-1' }],
+    };
+    await writeFile(join(stateDir, 'accounts.json'), JSON.stringify(accounts));
     const run = await runScript([join(DEPLOY_DIR, 'backup.sh'), '--config', configPath], {
       CUTROOM_STATE_DIR: stateDir,
     });
@@ -560,9 +680,13 @@ describe('deploy/backup.sh', () => {
       await readFile(join(directory, 'backups', 'backup-complete.json'), 'utf8'),
     ) as { accounts: string; stamp: string };
     expect(record.accounts).toBe(`accounts-${record.stamp}.json`);
-    await expect(readFile(join(directory, 'backups', record.accounts), 'utf8')).resolves.toBe(
-      '{"users":[]}',
-    );
+    const backedUp = JSON.parse(
+      await readFile(join(directory, 'backups', record.accounts), 'utf8'),
+    ) as { users: unknown[]; sessions: unknown[] };
+    expect(backedUp.users).toEqual(accounts.users);
+    // Restoring a session revoked after the snapshot would revive access
+    // (fix round): the backup carries users only.
+    expect(backedUp.sessions).toEqual([]);
     const accountsStats = await stat(join(directory, 'backups', record.accounts));
     expect(accountsStats.mode & 0o777).toBe(0o600);
   });
@@ -682,11 +806,18 @@ describe('deploy units, example config and runbook', () => {
     expect(serve).toContain('Environment=CUTROOM_STATE_DIR=/srv/cutroom/state');
     const worker = await readFile(join(unitDir, 'cutroom-worker@.service'), 'utf8');
     expect(worker).toContain('cutroom worker --pool %i');
-    // The agents and export commands do not exist yet (P12, P9.13):
-    // their units are not shipped, so nothing fails at launch.
-    expect(services).not.toContain('cutroom-agents.service');
-    expect(services).not.toContain('cutroom-export.service');
-    expect(entries).not.toContain('cutroom-export.timer');
+    // The section 18 unit set ships, including the nightly export timer
+    // and the agent runner (fix round).
+    expect(services).toContain('cutroom-agents.service');
+    expect(services).toContain('cutroom-export.service');
+    expect(entries).toContain('cutroom-export.timer');
+    const exportService = await readFile(join(unitDir, 'cutroom-export.service'), 'utf8');
+    expect(exportService).toContain('cutroom export --dir /srv/cutroom/export');
+    const exportTimer = await readFile(join(unitDir, 'cutroom-export.timer'), 'utf8');
+    expect(exportTimer).toContain('Unit=cutroom-export.service');
+    expect(exportTimer).toContain('OnCalendar=');
+    const agentsService = await readFile(join(unitDir, 'cutroom-agents.service'), 'utf8');
+    expect(agentsService).toContain('cutroom agents');
     const backupService = await readFile(join(unitDir, 'cutroom-backup.service'), 'utf8');
     expect(backupService).toContain('deploy/backup.sh');
     expect(backupService).toContain('UMask=0077');
@@ -754,7 +885,13 @@ describe('deploy units, example config and runbook', () => {
     expect(runbook).toContain('backup-complete');
     expect(runbook).toContain('unverified');
     expect(runbook).toContain('restore-target');
-    expect(runbook).not.toContain('cutroom-agents.service');
+    expect(runbook).toContain('cutroom-agents.service');
+    expect(runbook).toContain('cutroom-export.timer');
+    // Upgrade moves old account state out of the release and restores
+    // point the service database URL at the verified restore target.
+    expect(runbook).toContain('/srv/cutroom/app/current/.cutroom/accounts.json');
+    expect(runbook).toContain('CUTROOM_DATABASE_URL` in `/etc/cutroom/env`');
+    expect(runbook).toContain('accounts-only copy');
     expect(runbook).not.toContain('--dbname="$CUTROOM_MIGRATOR_URL"');
   });
 });

@@ -36,6 +36,26 @@ export interface MediaObjectRecord {
   refCount: number;
   /** When the object was first stored. */
   createdAt: Date;
+  /**
+   * Upload session ids whose promotion already counted a reference to
+   * this object. Kept in the persisted index so a retried finalize
+   * after a crash cannot count the same upload twice (fix round).
+   */
+  uploadRefs?: string[];
+}
+
+/** Options for {@link MediaStore.putFile}. */
+export interface PutFileOptions {
+  /**
+   * Hash already computed from the staged file by the caller. Saves a
+   * second full read on large originals; the caller validates its size.
+   */
+  precomputedHash?: { sha256: string; bytes: number };
+  /**
+   * Idempotency key for one upload's promotion. A retry with the same
+   * id returns the stored record without counting another reference.
+   */
+  referenceId?: string;
 }
 
 /**
@@ -72,9 +92,15 @@ export interface MediaStore {
   /**
    * Promotes a staged upload file into the store by hashing it; the
    * staged file is consumed once the object is stored and mirrored, so
-   * a failed mirror leaves it for a retry.
+   * a failed mirror leaves it for a retry. Passing a reference id makes
+   * a retried promotion idempotent instead of counting twice.
    */
-  putFile(stagedPath: string, expectedBytes: number, mime: string): Promise<MediaObjectRecord>;
+  putFile(
+    stagedPath: string,
+    expectedBytes: number,
+    mime: string,
+    options?: PutFileOptions,
+  ): Promise<MediaObjectRecord>;
   /** Finds one object by hash, or undefined when nothing is stored there. */
   get(sha256: string): Promise<MediaObjectRecord | undefined>;
   /** Counts one more live reference to a stored object. */
@@ -178,7 +204,7 @@ function assertRangeInside(
  * @param filePath - The file to hash.
  * @returns Its SHA-256 hex and size in bytes.
  */
-async function hashFile(filePath: string): Promise<{ sha256: string; bytes: number }> {
+export async function hashStagedFile(filePath: string): Promise<{ sha256: string; bytes: number }> {
   const hash = createHash('sha256');
   let bytes = 0;
   for await (const chunk of createReadStream(filePath) as AsyncIterable<Buffer>) {
@@ -308,43 +334,68 @@ export class InMemoryMediaStore implements MediaStore {
 
   /** Stores bytes in memory, deduplicating by hash. */
   putBytes(bytes: Uint8Array, mime: string): Promise<MediaObjectRecord> {
-    return this.#queue.run(async () => {
-      const sha256 = createHash('sha256').update(bytes).digest('hex');
-      const existing = this.#records.get(sha256);
-      if (existing !== undefined) {
-        // Mirror before counting the new reference: a retry after a failed
-        // mirror re-mirrors the existing object without adding a count the
-        // caller never received.
-        await mirrorObject(this.#mirrors, existing, () =>
-          Promise.resolve(Buffer.from(this.#bytesOf(sha256))),
-        );
-        const updated = { ...existing, refCount: existing.refCount + 1 };
-        this.#records.set(sha256, updated);
-        return updated;
+    return this.#queue.run(() => this.#putBytesLocked(bytes, mime, undefined));
+  }
+
+  /**
+   * Stores bytes inside the mutation queue, optionally deduplicating a
+   * repeated promotion by its upload reference id.
+   *
+   * @param bytes - Object bytes.
+   * @param mime - MIME recorded on the object.
+   * @param referenceId - Upload session id, when promoting an upload.
+   * @returns The stored record.
+   */
+  async #putBytesLocked(
+    bytes: Uint8Array,
+    mime: string,
+    referenceId: string | undefined,
+  ): Promise<MediaObjectRecord> {
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const existing = this.#records.get(sha256);
+    if (existing !== undefined) {
+      if (referenceId !== undefined && existing.uploadRefs?.includes(referenceId)) {
+        return existing;
       }
-      const copy = Buffer.from(bytes);
-      const record: MediaObjectRecord = {
-        sha256,
-        bytes: copy.length,
-        mime,
-        path: mediaPathFor(sha256),
-        refCount: 1,
-        createdAt: this.#now(),
+      // Mirror before counting the new reference: a retry after a failed
+      // mirror re-mirrors the existing object without adding a count the
+      // caller never received.
+      await mirrorObject(this.#mirrors, existing, () =>
+        Promise.resolve(Buffer.from(this.#bytesOf(sha256))),
+      );
+      const updated: MediaObjectRecord = {
+        ...existing,
+        refCount: existing.refCount + 1,
+        ...(referenceId === undefined
+          ? {}
+          : { uploadRefs: [...(existing.uploadRefs ?? []), referenceId] }),
       };
-      this.#records.set(sha256, record);
-      this.#bytesByHash.set(sha256, copy);
-      try {
-        await mirrorObject(this.#mirrors, record, () => Promise.resolve(Buffer.from(copy)));
-      } catch (error) {
-        // The primary copy landed but no reference was counted: forget the
-        // record so a retry stores the same bytes again instead of leaking
-        // one reference per failed attempt.
-        this.#records.delete(sha256);
-        this.#bytesByHash.delete(sha256);
-        throw error;
-      }
-      return record;
-    });
+      this.#records.set(sha256, updated);
+      return updated;
+    }
+    const copy = Buffer.from(bytes);
+    const record: MediaObjectRecord = {
+      sha256,
+      bytes: copy.length,
+      mime,
+      path: mediaPathFor(sha256),
+      refCount: 1,
+      createdAt: this.#now(),
+      ...(referenceId === undefined ? {} : { uploadRefs: [referenceId] }),
+    };
+    this.#records.set(sha256, record);
+    this.#bytesByHash.set(sha256, copy);
+    try {
+      await mirrorObject(this.#mirrors, record, () => Promise.resolve(Buffer.from(copy)));
+    } catch (error) {
+      // The primary copy landed but no reference was counted: forget the
+      // record so a retry stores the same bytes again instead of leaking
+      // one reference per failed attempt.
+      this.#records.delete(sha256);
+      this.#bytesByHash.delete(sha256);
+      throw error;
+    }
+    return record;
   }
 
   /**
@@ -367,21 +418,28 @@ export class InMemoryMediaStore implements MediaStore {
     stagedPath: string,
     expectedBytes: number,
     mime: string,
+    options: PutFileOptions = {},
   ): Promise<MediaObjectRecord> {
-    const { bytes } = await hashFile(stagedPath);
-    if (bytes !== expectedBytes) {
+    const hashed = options.precomputedHash ?? (await hashStagedFile(stagedPath));
+    if (hashed.bytes !== expectedBytes) {
       throw new CutroomError(
         finding(UPLOAD_SIZE_MISMATCH_CODE, {
-          message: `The staged file holds ${String(bytes)} bytes, not the declared ${String(expectedBytes)}.`,
-          data: { expectedBytes, actualBytes: bytes },
+          message: `The staged file holds ${String(hashed.bytes)} bytes, not the declared ${String(expectedBytes)}.`,
+          data: { expectedBytes, actualBytes: hashed.bytes },
         }),
       );
     }
+    // Read the bytes while the caller holds the session queue: a new
+    // upload is locked to one promotion at a time, while a retried
+    // promotion whose reference is already counted still consumes the
+    // staged file below.
     const parts: Buffer[] = [];
     for await (const chunk of createReadStream(stagedPath) as AsyncIterable<Buffer>) {
       parts.push(chunk);
     }
-    const record = await this.putBytes(Buffer.concat(parts), mime);
+    const record = await this.#queue.run(() =>
+      this.#putBytesLocked(Buffer.concat(parts), mime, options.referenceId),
+    );
     await unlink(stagedPath).catch(() => undefined);
     return record;
   }
@@ -568,6 +626,11 @@ export class LocalDiskMediaStore implements MediaStore {
         continue;
       }
       const createdAt = typeof row.createdAt === 'string' ? new Date(row.createdAt) : new Date();
+      const rawUploadRefs = row.uploadRefs;
+      const uploadRefs =
+        Array.isArray(rawUploadRefs) && rawUploadRefs.every((value) => typeof value === 'string')
+          ? [...rawUploadRefs]
+          : undefined;
       this.#records.set(sha256, {
         sha256,
         bytes,
@@ -575,6 +638,7 @@ export class LocalDiskMediaStore implements MediaStore {
         path: mediaPathFor(sha256),
         refCount,
         createdAt: Number.isNaN(createdAt.getTime()) ? this.#now() : createdAt,
+        ...(uploadRefs === undefined ? {} : { uploadRefs }),
       });
     }
   }
@@ -660,6 +724,7 @@ export class LocalDiskMediaStore implements MediaStore {
       path: record.path,
       refCount: record.refCount,
       createdAt: record.createdAt.toISOString(),
+      ...(record.uploadRefs === undefined ? {} : { uploadRefs: record.uploadRefs }),
     }));
     const tempPath = join(this.#root, `.media-index-${randomUUID()}.tmp`);
     try {
@@ -732,14 +797,23 @@ export class LocalDiskMediaStore implements MediaStore {
    * file is unlinked only after the mirror accepts the object, so a
    * failed mirror leaves it for the upload's retried finalize.
    */
-  putFile(stagedPath: string, expectedBytes: number, mime: string): Promise<MediaObjectRecord> {
+  putFile(
+    stagedPath: string,
+    expectedBytes: number,
+    mime: string,
+    options: PutFileOptions = {},
+  ): Promise<MediaObjectRecord> {
     return this.#queue.run(async () => {
       await this.#ensureLoaded();
       let hashed: { sha256: string; bytes: number };
-      try {
-        hashed = await hashFile(stagedPath);
-      } catch (error) {
-        throw storageFailed(`reading the staged file at ${stagedPath}`, error);
+      if (options.precomputedHash !== undefined) {
+        hashed = options.precomputedHash;
+      } else {
+        try {
+          hashed = await hashStagedFile(stagedPath);
+        } catch (error) {
+          throw storageFailed(`reading the staged file at ${stagedPath}`, error);
+        }
       }
       if (hashed.bytes !== expectedBytes) {
         await unlink(stagedPath).catch(() => undefined);
@@ -750,15 +824,29 @@ export class LocalDiskMediaStore implements MediaStore {
           }),
         );
       }
+      const referenceId = options.referenceId;
       const existing = this.#records.get(hashed.sha256);
       if (existing !== undefined) {
+        if (referenceId !== undefined && existing.uploadRefs?.includes(referenceId)) {
+          // This upload's reference was already committed before a
+          // crash; consume the retried staged copy without counting it
+          // a second time.
+          await unlink(stagedPath).catch(() => undefined);
+          return existing;
+        }
         // A retried finalize after a failed mirror lands here: re-mirror the
         // object, and only then consume the staged file and count this
         // upload's one reference.
         await mirrorObject(this.#mirrors, existing, () =>
           this.readRange(existing.sha256, 0, existing.bytes),
         );
-        const updated = { ...existing, refCount: existing.refCount + 1 };
+        const updated: MediaObjectRecord = {
+          ...existing,
+          refCount: existing.refCount + 1,
+          ...(referenceId === undefined
+            ? {}
+            : { uploadRefs: [...(existing.uploadRefs ?? []), referenceId] }),
+        };
         this.#records.set(hashed.sha256, updated);
         await this.#persistIndex();
         await unlink(stagedPath).catch(() => undefined);
@@ -772,6 +860,9 @@ export class LocalDiskMediaStore implements MediaStore {
           await pipeline(createReadStream(stagedPath), createWriteStream(tempPath));
         },
       );
+      if (referenceId !== undefined) {
+        record.uploadRefs = [referenceId];
+      }
       try {
         await mirrorObject(this.#mirrors, record, () =>
           this.readRange(record.sha256, 0, record.bytes),

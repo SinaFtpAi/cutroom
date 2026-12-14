@@ -74,33 +74,68 @@ fi
 # one pair of surrounding quotes removed when the whole value is quoted.
 section_value() {
   awk -v section="$1" -v key="$2" '
+    function scalar(line) {
+      sub(/^[[:space:]]+/, "", line)
+      sub(/[[:space:]]+$/, "", line)
+      quote = sprintf("%c", 39)
+      first = substr(line, 1, 1)
+      if (first == "\"") {
+        if (match(line, /^"[^"]*"/)) {
+          return substr(line, 2, RLENGTH - 2)
+        }
+        return line
+      }
+      if (first == quote) {
+        rest = substr(line, 2)
+        close_at = index(rest, quote)
+        if (close_at > 0) {
+          return substr(rest, 1, close_at - 1)
+        }
+        return line
+      }
+      # YAML treats an unquoted value as a scalar up to the inline comment.
+      sub(/[[:space:]]+#.*$/, "", line)
+      sub(/[[:space:]]+$/, "", line)
+      return line
+    }
     /^[^ ]/ { in_section = ($0 ~ "^" section ":"); next }
     in_section && $0 ~ "^[ ]+" key ":" {
       line = $0
-      sub(/^[ ]+[A-Za-z_]+:[ ]*/, "", line)
-      sub(/[[:space:]]+$/, "", line)
-      first = substr(line, 1, 1)
-      last = substr(line, length(line), 1)
-      if ((first == "\"" || first == sprintf("%c", 39)) && last == first && length(line) >= 2) {
-        line = substr(line, 2, length(line) - 2)
-      }
-      print line; exit
+      sub(/^[ ]+[A-Za-z_][A-Za-z0-9_]*:[ ]*/, "", line)
+      print scalar(line); exit
     }
   ' "$CONFIG_PATH"
 }
 
 top_value() {
   awk -v key="$1" '
+    function scalar(line) {
+      sub(/^[[:space:]]+/, "", line)
+      sub(/[[:space:]]+$/, "", line)
+      quote = sprintf("%c", 39)
+      first = substr(line, 1, 1)
+      if (first == "\"") {
+        if (match(line, /^"[^"]*"/)) {
+          return substr(line, 2, RLENGTH - 2)
+        }
+        return line
+      }
+      if (first == quote) {
+        rest = substr(line, 2)
+        close_at = index(rest, quote)
+        if (close_at > 0) {
+          return substr(rest, 1, close_at - 1)
+        }
+        return line
+      }
+      sub(/[[:space:]]+#.*$/, "", line)
+      sub(/[[:space:]]+$/, "", line)
+      return line
+    }
     /^[^ ]/ && $0 ~ "^" key ":" {
       line = $0
       sub(/^[^:]+:[ ]*/, "", line)
-      sub(/[[:space:]]+$/, "", line)
-      first = substr(line, 1, 1)
-      last = substr(line, length(line), 1)
-      if ((first == "\"" || first == sprintf("%c", 39)) && last == first && length(line) >= 2) {
-        line = substr(line, 2, length(line) - 2)
-      }
-      print line; exit
+      print scalar(line); exit
     }
   ' "$CONFIG_PATH"
 }
@@ -148,8 +183,8 @@ DATABASE_URL_ENV=${DATABASE_URL_ENV:-CUTROOM_DATABASE_URL}
 
 # Retention deletes inside backup.dir, so the directory must be an
 # absolute path this script may prune (never a relative path decided
-# by the caller's cwd, never "/"), and retention must be a whole
-# number of days.
+# by the caller's cwd, never a path that resolves to "/"), and
+# retention must be a whole number of days.
 case "$BACKUP_DIR" in
   /*) ;;
   *)
@@ -157,10 +192,20 @@ case "$BACKUP_DIR" in
     exit 1
     ;;
 esac
-if [ "$BACKUP_DIR" = "/" ]; then
-  echo "backup.sh: backup.dir must not be / in $CONFIG_PATH." >&2
+case "/$BACKUP_DIR/" in
+  */../*)
+    echo "backup.sh: backup.dir must not contain '..' segments in $CONFIG_PATH, got: $BACKUP_DIR" >&2
+    exit 1
+    ;;
+esac
+RESOLVED_BACKUP_DIR=$(realpath -m -- "$BACKUP_DIR" 2>/dev/null || true)
+if [ -z "$RESOLVED_BACKUP_DIR" ] || [ "$RESOLVED_BACKUP_DIR" = "/" ]; then
+  echo "backup.sh: backup.dir must not resolve to / in $CONFIG_PATH, got: $BACKUP_DIR" >&2
   exit 1
 fi
+# Operate on the canonical path so a directory symlink cannot redirect
+# the later prune after validation.
+BACKUP_DIR=$RESOLVED_BACKUP_DIR
 case "$RETENTION_DAYS" in
   '' | *[!0-9]*)
     echo "backup.sh: backup.retention_days must be a whole number in $CONFIG_PATH, got: $RETENTION_DAYS" >&2
@@ -179,6 +224,7 @@ TEMP_DUMP_FILE="$BACKUP_DIR/.db-$STAMP.dump.tmp"
 TEMP_MEDIA_LOG_FILE="$BACKUP_DIR/.media-$STAMP.log.tmp"
 MEDIA_LOG_FILE="$BACKUP_DIR/media-backup.log"
 COMPLETION_RECORD_FILE="$BACKUP_DIR/backup-complete.json"
+INCOMPLETE_MARKER_FILE="$BACKUP_DIR/backup-incomplete"
 STAMP_RECORD_FILE="$BACKUP_DIR/backup-$STAMP.json"
 # The file account store (fix round): a database dump alone cannot
 # restore sign-ins, so the accounts file rides along with the same
@@ -226,22 +272,65 @@ percent_decode() {
   printf '%s' "$decoded"
 }
 
-# Splits a libpq connection string into PGDATABASE/PGUSER/PGPASSWORD/
-# PGHOST/PGPORT/PGSSLMODE shell variables. libpq treats PGDATABASE as
-# a literal database name, so putting a whole URL there (the old
-# behaviour) can never connect; the parts must travel separately.
-# Supports the postgresql:// URI form (percent-decoded) and the
-# keyword form (host=... dbname=... with simple unquoted values), and
-# a bare database name. Prints nothing.
+# Maps one libpq URI/query keyword to its PG* environment variable.
+# libpq accepts every connection parameter in the URL query string, so
+# dropping them loses TLS settings such as sslrootcert that production
+# databases require.
+pg_set_option() {
+  local key=$1
+  local val=$2
+  case "$key" in
+    sslmode) PGSSLMODE=$val ;;
+    sslrootcert) PGSSLROOTCERT=$val ;;
+    sslcert) PGSSLCERT=$val ;;
+    sslkey) PGSSLKEY=$val ;;
+    sslpassword) PGSSLPASSWORD=$val ;;
+    sslcrl) PGSSLCRL=$val ;;
+    sslcrldir) PGSSLCRLDIR=$val ;;
+    sslsni) PGSSLSNI=$val ;;
+    connect_timeout) PGCONNECT_TIMEOUT=$val ;;
+    application_name) PGAPPNAME=$val ;;
+    options) PGOPTIONS=$val ;;
+    target_session_attrs) PGTARGETSESSIONATTRS=$val ;;
+    channel_binding) PGCHANNELBINDING=$val ;;
+    passfile) PGPASSFILE=$val ;;
+    service) PGSERVICE=$val ;;
+    gssencmode) PGGSSENCMODE=$val ;;
+    require_auth) PGREQUIREAUTH=$val ;;
+  esac
+}
+
+# Splits a libpq connection string into PG* shell variables. libpq
+# treats PGDATABASE as a literal database name, so putting a whole URL
+# there (the old behaviour) can never connect; the parts must travel
+# separately. Supports the postgresql:// URI form (percent-decoded,
+# including query options) and the keyword form (host=... dbname=...
+# with simple unquoted values), and a bare database name. Prints nothing.
 pg_libpq_env() {
   local conn=$1
-  local rest authority userinfo hostport query key val token
+  local rest authority userinfo hostport query key val token pair
   PGDATABASE=
   PGUSER=
   PGPASSWORD=
   PGHOST=
   PGPORT=
   PGSSLMODE=
+  PGSSLROOTCERT=
+  PGSSLCERT=
+  PGSSLKEY=
+  PGSSLPASSWORD=
+  PGSSLCRL=
+  PGSSLCRLDIR=
+  PGSSLSNI=
+  PGCONNECT_TIMEOUT=
+  PGAPPNAME=
+  PGOPTIONS=
+  PGTARGETSESSIONATTRS=
+  PGCHANNELBINDING=
+  PGPASSFILE=
+  PGSERVICE=
+  PGGSSENCMODE=
+  PGREQUIREAUTH=
   case "$conn" in
     *://*)
       rest=${conn#*://}
@@ -252,12 +341,15 @@ pg_libpq_env() {
           rest=${rest%%\?*}
           ;;
       esac
-      case "$query" in
-        *sslmode=*)
-          PGSSLMODE=${query#*sslmode=}
-          PGSSLMODE=${PGSSLMODE%%&*}
-          ;;
-      esac
+      if [ -n "$query" ]; then
+        local IFS='&'
+        for pair in $query; do
+          key=${pair%%=*}
+          val=${pair#*=}
+          [ "$key" != "$pair" ] || continue
+          pg_set_option "$key" "$(percent_decode "$val")"
+        done
+      fi
       authority=${rest%%/*}
       if [ "$rest" != "$authority" ]; then
         PGDATABASE=$(percent_decode "${rest#*/}")
@@ -309,7 +401,7 @@ pg_libpq_env() {
           password) PGPASSWORD=$val ;;
           host) PGHOST=$val ;;
           port) PGPORT=$val ;;
-          sslmode) PGSSLMODE=$val ;;
+          *) pg_set_option "$key" "$val" ;;
         esac
       done
       ;;
@@ -328,12 +420,22 @@ json_escape() {
 # Removes this run's staged temp files. Published files and the
 # previous completion record are never touched on failure.
 cleanup_temps() {
-  rm -f "$TEMP_DUMP_FILE" "$TEMP_MEDIA_LOG_FILE" "$TEMP_ACCOUNTS_FILE"
+  rm -f "$TEMP_DUMP_FILE" "$TEMP_MEDIA_LOG_FILE" "$TEMP_ACCOUNTS_FILE" "$INCOMPLETE_MARKER_FILE"
 }
 
 note_step "backup plan: mode $BACKUP_MODE, directory $BACKUP_DIR, retention $RETENTION_DAYS days"
 step mkdir -p "$BACKUP_DIR"
 step chmod 0700 "$BACKUP_DIR"
+# A run that dies after publishing a dump must never look like a
+# legacy completed backup to health's pre-record fallback; the marker
+# is written before staging starts and removed only after the
+# completion record is committed.
+if [ "$DRY_RUN" -eq 1 ]; then
+  note_step "write marker $INCOMPLETE_MARKER_FILE while this backup runs, removing it after $COMPLETION_RECORD_FILE is written"
+else
+  printf '%s\n' "$STAMP" >"$INCOMPLETE_MARKER_FILE"
+  chmod 0600 "$INCOMPLETE_MARKER_FILE"
+fi
 
 # The dump step. The printed command names the env var, never its
 # value, so the plan is safe to paste into a ticket or a log.
@@ -354,15 +456,21 @@ case "$BACKUP_MODE" in
       # and pass the connection to pg_dump as separate PG* env parts.
       printf '+ pg_dump --format=custom --file=%s (database from %s environment, parsed into PG* parts)\n' "$TEMP_DUMP_FILE" "$DATABASE_URL_ENV"
       pg_libpq_env "$connection_string"
-      pg_env_args=()
-      [ -n "$PGDATABASE" ] && pg_env_args+=("PGDATABASE=$PGDATABASE")
-      [ -n "$PGUSER" ] && pg_env_args+=("PGUSER=$PGUSER")
-      [ -n "$PGPASSWORD" ] && pg_env_args+=("PGPASSWORD=$PGPASSWORD")
-      [ -n "$PGHOST" ] && pg_env_args+=("PGHOST=$PGHOST")
-      [ -n "$PGPORT" ] && pg_env_args+=("PGPORT=$PGPORT")
-      [ -n "$PGSSLMODE" ] && pg_env_args+=("PGSSLMODE=$PGSSLMODE")
       unset connection_string
-      if ! env "${pg_env_args[@]}" pg_dump --format=custom --file="$TEMP_DUMP_FILE"; then
+      # Export the parsed parts inside a subshell instead of passing
+      # them through `env`: command arguments are world-readable in
+      # /proc/<pid>/cmdline, and one of them is PGPASSWORD.
+      if ! (
+        for pg_var in PGDATABASE PGUSER PGPASSWORD PGHOST PGPORT PGSSLMODE \
+          PGSSLROOTCERT PGSSLCERT PGSSLKEY PGSSLPASSWORD PGSSLCRL PGSSLCRLDIR \
+          PGSSLSNI PGCONNECT_TIMEOUT PGAPPNAME PGOPTIONS PGTARGETSESSIONATTRS \
+          PGCHANNELBINDING PGPASSFILE PGSERVICE PGGSSENCMODE PGREQUIREAUTH; do
+          if [ -n "${!pg_var:-}" ]; then
+            export "$pg_var"
+          fi
+        done
+        exec pg_dump --format=custom --file="$TEMP_DUMP_FILE"
+      ); then
         cleanup_temps
         echo "backup.sh: pg_dump failed; no backup was recorded." >&2
         exit 1
@@ -405,13 +513,29 @@ if [ "$DRY_RUN" -eq 1 ]; then
   note_step "stage the accounts file $ACCOUNTS_SOURCE_FILE in $TEMP_ACCOUNTS_FILE when it exists (restore pairs it with stamp $STAMP)"
 else
   if [ -f "$ACCOUNTS_SOURCE_FILE" ]; then
-    if ! cp "$ACCOUNTS_SOURCE_FILE" "$TEMP_ACCOUNTS_FILE"; then
+    # Copy users only: restoring a revoked session from a snapshot would
+    # revive sign-ins, so sessions never enter the backup.
+    if ! command -v node >/dev/null 2>&1; then
+      cleanup_temps
+      echo "backup.sh: node is required to filter the accounts file $ACCOUNTS_SOURCE_FILE; no backup was recorded." >&2
+      exit 1
+    fi
+    if ! node -e '
+      const fs = require("node:fs");
+      const parsed = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      if (parsed === null || typeof parsed !== "object" || !Array.isArray(parsed.users)) {
+        process.exit(2);
+      }
+      fs.writeFileSync(process.argv[2], JSON.stringify({ users: parsed.users, sessions: [] }), {
+        mode: 0o600,
+      });
+    ' "$ACCOUNTS_SOURCE_FILE" "$TEMP_ACCOUNTS_FILE"; then
       cleanup_temps
       echo "backup.sh: could not copy the accounts file $ACCOUNTS_SOURCE_FILE; no backup was recorded." >&2
       exit 1
     fi
     chmod 0600 "$TEMP_ACCOUNTS_FILE"
-    note_step "staged the accounts file copy $TEMP_ACCOUNTS_FILE"
+    note_step "staged the accounts-only copy $TEMP_ACCOUNTS_FILE (sessions are never restored)"
   else
     note_step "no accounts file at $ACCOUNTS_SOURCE_FILE; the completion record names none"
   fi
@@ -461,6 +585,7 @@ else
   mv "$RECORD_TMP_FILE" "$STAMP_RECORD_FILE"
   cp "$STAMP_RECORD_FILE" "$RECORD_TMP_FILE"
   mv "$RECORD_TMP_FILE" "$COMPLETION_RECORD_FILE"
+  rm -f "$INCOMPLETE_MARKER_FILE"
   note_step "wrote completed backup record $COMPLETION_RECORD_FILE (dump, media stamp $STAMP and accounts named together)"
 fi
 

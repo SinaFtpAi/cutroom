@@ -1,4 +1,4 @@
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { access, readFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { JobPoolKind } from './agents/pause.js';
@@ -229,15 +229,23 @@ async function callProbe<T>(
  * every caller, and abandoning it for one caller would defeat the
  * bound; {@link callProbe} still times each caller out honestly.
  *
+ * The shared work itself also gets a timeout (`timeoutMs`, default
+ * {@link HEALTH_PROBE_TIMEOUT_MS}): a probe that hangs after its pool
+ * checkout or database query starts would otherwise keep `inFlight`
+ * pending forever and leave every later request stuck on it. On the
+ * timeout the private signal aborts, the rejection is cached for
+ * `ttlMs`, and the next call starts fresh work.
+ *
  * @param probe - The probe to share.
- * @param options - Reuse window in ms and an injectable clock (tests).
+ * @param options - Reuse window, shared timeout and an injectable clock (tests).
  * @returns A probe with the same signature, safe to call per request.
  */
 export function shareProbe<T>(
   probe: (signal: AbortSignal) => Promise<T>,
-  options: { ttlMs?: number; now?: () => number } = {},
+  options: { ttlMs?: number; timeoutMs?: number; now?: () => number } = {},
 ): (signal: AbortSignal) => Promise<T> {
   const ttlMs = options.ttlMs ?? HEALTH_PROBE_CACHE_MS;
+  const timeoutMs = options.timeoutMs ?? HEALTH_PROBE_TIMEOUT_MS;
   const now = options.now ?? ((): number => Date.now());
   let inFlight: Promise<T> | undefined;
   let cached: { settledAtMs: number; promise: Promise<T> } | undefined;
@@ -252,10 +260,21 @@ export function shareProbe<T>(
       return inFlight;
     }
     // One private controller: the shared work is never aborted by a
-    // single caller's timeout, only bounded by the probe itself and
-    // the pool checkout bound behind it.
-    const started = probe(new AbortController().signal);
-    inFlight = started.then(
+    // single caller's timeout, only by this shared bound.
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const bounded = new Promise<T>((resolvePromise, rejectPromise) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        rejectPromise(new Error('health probe timed out'));
+      }, timeoutMs);
+      probe(controller.signal).then(resolvePromise, rejectPromise);
+    }).finally(() => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    });
+    inFlight = bounded.then(
       (value) => {
         cached = { settledAtMs: now(), promise: Promise.resolve(value) };
         inFlight = undefined;
@@ -323,11 +342,13 @@ export async function collectHealthReport(
  * `deploy/backup.sh` only after the dump, the matching media
  * inventory and the accounts copy all succeeded) is the freshness
  * authority when present, so a run that died after renaming a dump
- * but before finishing the inventory cannot look fresh. Directories
- * from before the record existed fall back to the newest
- * `db-<stamp>.dump` by modification time. A missing or unreadable
- * directory answers null (no backup yet) rather than throwing,
- * matching the never-throws rule of the report.
+ * but before finishing the inventory cannot look fresh. A directory
+ * with the `backup-incomplete` marker (a new-contract run in progress
+ * or died before its record) also answers null, never the legacy
+ * fallback. Only directories from before the record contract existed
+ * fall back to the newest `db-<stamp>.dump` by modification time. A
+ * missing or unreadable directory answers null (no backup yet) rather
+ * than throwing, matching the never-throws rule of the report.
  *
  * @param directory - The backup directory (`backup.dir` in factory.yaml).
  * @returns A probe resolving to the newest completed backup time in ISO, or null.
@@ -347,6 +368,12 @@ export function backupDirectoryProbe(directory: string): () => Promise<string | 
       if ((error as { code?: unknown }).code !== 'ENOENT') {
         return null;
       }
+    }
+    try {
+      await access(join(directory, 'backup-incomplete'));
+      return null;
+    } catch {
+      // No in-progress marker: the directory may predate completion records.
     }
     let fileNames: string[];
     try {

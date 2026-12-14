@@ -164,21 +164,42 @@ release folder in place:
 
 1. Take a backup first and confirm a fresh dump exists (`ls` the
    backup directory; the health route shows the same time).
-2. Review and run the install dry run from the new checkout, then the
+2. If this host was installed before account state moved to
+   `/srv/cutroom/state`, move the old accounts file out of the live
+   release before the symlink moves, owned by `cutroom` and mode 0600:
+
+   ```sh
+   sudo install -d -o cutroom -g cutroom -m 0700 /srv/cutroom/state
+   sudo install -o cutroom -g cutroom -m 0600 \
+     /srv/cutroom/app/current/.cutroom/accounts.json \
+     /srv/cutroom/state/accounts.json
+   ```
+
+   Skip this when `/srv/cutroom/state/accounts.json` already exists.
+   Hosts from the older runbook may also have `CUTROOM_MIGRATOR_URL`
+   in `/etc/cutroom/env`; the installer moves that assignment into
+   `/etc/cutroom/migrator.env` and removes it from the service file
+   without printing its value, and you can confirm by env var name
+   only that `/etc/cutroom/env` no longer names it.
+
+3. Review and run the install dry run from the new checkout, then the
    real install. A new release folder appears under
    `/srv/cutroom/app/` and `current` moves to it; the old folder stays
-   for rollback.
-3. Run the migration only when the owner asks:
+   for rollback. The installer reclaims `/srv/cutroom/app` as
+   root-owned, refreshes every installed unit (including the export
+   timer and agent runner) and moves any legacy migrator credential
+   out of the service env file.
+4. Run the migration only when the owner asks:
    `sudo bash deploy/install.sh --migrate`.
-4. Restart the services and verify health:
+5. Restart the services and verify health:
 
    ```sh
    sudo systemctl restart cutroom-serve.service \
-     'cutroom-worker@*.service'
+     'cutroom-worker@*.service' cutroom-agents.service
    curl -fsS 127.0.0.1:4310/api/health
    ```
 
-5. Watch the first jobs complete, then delete old release folders by
+6. Watch the first jobs complete, then delete old release folders by
    hand once the new version has soaked. Migrations are forward-only:
    an upgrade never rewrites an applied migration.
 
@@ -259,9 +280,12 @@ on the restored database shows every migration applied.
    is missing against the matching block: the block of
    `media-backup.log` headed by the record's `mediaStamp` lists every
    object with its size, and the restored folder must match that
-   block file for file. Then restore the accounts copy the record
-   names (when it names one) into `/srv/cutroom/state/`; a restore
-   without it brings back the database but not the file-store
+   block file for file. Then restore the accounts-only copy the record
+   names (when it names one) into `/srv/cutroom/state/`; it carries
+   users and no sessions, so every account signs in again and sessions
+   revoked after the snapshot stay revoked. Never copy an old live
+   account file wholesale over the restored one, and a restore without
+   the accounts copy brings back the database but not the file-store
    sign-ins.
 5. Verify against the restore target and require `ok`. `db status`
    prefers the migrator env var factory.yaml names (default
@@ -277,10 +301,17 @@ on the restored database shows every migration applied.
    ```
 
    `db status` shows every migration applied only when the restored
-   schema is whole. Then start the slice and services and check
-   `GET /api/health`.
+   schema is whole.
 
-6. Re-run one small edit end to end before reopening the factory.
+6. Point the services at the verified restore target before starting
+   them: replace `CUTROOM_DATABASE_URL` in `/etc/cutroom/env` (by env
+   var name only, keeping mode 0600) with the restore-target
+   connection string, or rename the verified restore-target database
+   to the live database name when restoring in place. Then start the
+   slice and services and check `GET /api/health`: the database
+   section must read `ok` against the verified restore target.
+
+7. Re-run one small edit end to end before reopening the factory.
 
 ## Backups and the nightly export
 
@@ -296,10 +327,10 @@ stamp and the accounts copy. Only then is the inventory appended to
 removed). The health route's backup section reads the completion
 record, so a missed or half-finished night shows up as `missing` or
 `stale` within a day and a half, and an external setup reads
-`unverified`. The plain-file export timer and the agent runner are
-not installed yet: their commands land with P9.13 (export) and P12
-(agents), and their units return with those tasks instead of failing
-at launch.
+`unverified`. The installer also installs and starts
+`cutroom-export.timer` (04:00) for the plain-file export and enables
+`cutroom-agents.service` for the agent runner; their commands land
+with P9.13 (export) and P12 (agents).
 
 ## Rotating secrets
 

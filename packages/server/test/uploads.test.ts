@@ -13,7 +13,7 @@ import {
   LocalDiskMediaStore,
   UploadService,
 } from '../src/index.js';
-import type { DiskSpaceProvider, MediaMirror } from '../src/index.js';
+import type { DiskSpaceProvider, MediaMirror, UploadStore } from '../src/index.js';
 
 /** One edit id; the service trusts the declared edit until P9.11 owns projects. */
 const EDIT_ID = '00000000-0000-4000-8000-0000000000aa';
@@ -696,6 +696,62 @@ describe('FileUploadStore across a restart', () => {
     const finished = await restarted.appendChunk(upload.tusId, chunkA.length, chunkB);
     expect(finished.state).toBe('complete');
     expect(finished.mediaSha256).toBe(sha256Of(whole));
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it('completes a promotion that stored media and deleted staging before the record committed', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-upload-crash-'));
+    const stagingDir = join(directory, 'staging');
+    const filesPath = join(directory, 'uploads.json');
+    const mediaRoot = join(directory, 'media');
+    const disk = new FakeDiskSpace();
+    const media = new LocalDiskMediaStore(mediaRoot);
+    const inner = new FileUploadStore(filesPath, { stagingDir });
+    const crashing: UploadStore = {
+      create: (record) => inner.create(record),
+      getByTusId: (tusId) => inner.getByTusId(tusId),
+      getById: (id) => inner.getById(id),
+      listForEdit: (editId) => inner.listForEdit(editId),
+      listReceiving: () => inner.listReceiving(),
+      update: async (tusId, patch) => {
+        if (patch.state === 'complete') {
+          throw new Error('simulated process exit before upload commit');
+        }
+        return inner.update(tusId, patch);
+      },
+    };
+    const first = new UploadService(media, crashing, { stagingDir, diskSpace: disk });
+    const content = patternBytes(500);
+    const upload = await first.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: content.length,
+    });
+    await expect(first.appendChunk(upload.tusId, 0, content)).rejects.toThrow(
+      'simulated process exit before upload commit',
+    );
+    // The exact reviewed crash window: media stored and staging gone,
+    // upload record still receiving with its persisted hash intent.
+    const beforeRestart = await inner.getByTusId(upload.tusId);
+    expect(beforeRestart?.state).toBe('receiving');
+    expect(beforeRestart?.mediaSha256).toBe(sha256Of(content));
+    await expect(stat(join(stagingDir, `${upload.tusId}.part`))).rejects.toThrow();
+    expect((await media.get(sha256Of(content)))?.refCount).toBe(1);
+
+    // Restart over the same files: the sweep completes the upload instead
+    // of marking it failed, and the media stays readable with one reference.
+    const restarted = new UploadService(
+      new LocalDiskMediaStore(mediaRoot),
+      new FileUploadStore(filesPath, { stagingDir }),
+      { stagingDir, diskSpace: disk },
+    );
+    const recovered = await restarted.getUpload(upload.tusId);
+    expect(recovered.state).toBe('complete');
+    expect(recovered.mediaSha256).toBe(sha256Of(content));
+    const recoveredMedia = new LocalDiskMediaStore(mediaRoot);
+    expect((await recoveredMedia.get(sha256Of(content)))?.refCount).toBe(1);
+    const storedBytes = await recoveredMedia.readRange(sha256Of(content), 0, content.length);
+    expect(Buffer.from(storedBytes).equals(content)).toBe(true);
     await rm(directory, { recursive: true, force: true });
   });
 

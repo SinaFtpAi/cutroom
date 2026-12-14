@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, open, truncate, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, open, stat, truncate, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
@@ -10,7 +10,7 @@ import {
   systemDiskSpace,
 } from '../media/admission.js';
 import type { DiskSpaceProvider } from '../media/admission.js';
-import { MutationQueue, UPLOAD_SIZE_MISMATCH_CODE } from '../media/store.js';
+import { MutationQueue, UPLOAD_SIZE_MISMATCH_CODE, hashStagedFile } from '../media/store.js';
 import type { MediaStore } from '../media/store.js';
 import type { UploadRecord, UploadStore } from './store.js';
 
@@ -628,7 +628,66 @@ export class UploadService {
    */
   async #finalizeLocked(tusId: string, record: UploadRecord): Promise<UploadRecord> {
     const mime = this.#mimeByTusId.get(tusId) ?? DEFAULT_MIME;
-    const object = await this.#media.putFile(this.#stagingPath(tusId), record.bytesExpected, mime);
+    const stagingPath = this.#stagingPath(tusId);
+    // A retry after the media commit deleted the staged file but before
+    // the upload record committed finds the hash already recorded; if
+    // the object is there, finish marking the record complete without
+    // counting a second reference.
+    if (record.mediaSha256 !== null) {
+      const stagedExists = await stat(stagingPath).then(
+        () => true,
+        () => false,
+      );
+      if (!stagedExists) {
+        if ((await this.#media.get(record.mediaSha256)) !== undefined) {
+          this.#mimeByTusId.delete(tusId);
+          return (
+            (await this.#store.update(tusId, {
+              state: 'complete',
+              mediaSha256: record.mediaSha256,
+            })) ?? (await this.getUpload(tusId))
+          );
+        }
+      }
+    }
+    let hashed: { sha256: string; bytes: number };
+    try {
+      hashed = await hashStagedFile(stagingPath);
+    } catch (error) {
+      throw new CutroomError(
+        finding(UPLOAD_SIZE_MISMATCH_CODE, {
+          message: `The staged file at ${stagingPath} cannot be read for finalization.`,
+          data: { tusId },
+        }),
+        { cause: error },
+      );
+    }
+    if (hashed.bytes !== record.bytesExpected) {
+      await unlink(stagingPath).catch(() => undefined);
+      throw new CutroomError(
+        finding(UPLOAD_SIZE_MISMATCH_CODE, {
+          message: `The staged file holds ${String(hashed.bytes)} bytes, not the declared ${String(record.bytesExpected)}.`,
+          data: {
+            tusId,
+            expectedBytes: record.bytesExpected,
+            actualBytes: hashed.bytes,
+            sha256: hashed.sha256,
+          },
+        }),
+      );
+    }
+    // Persist the intended hash before promotion consumes the staged
+    // file: if the process exits after the media index commit but
+    // before the complete update, the restart sweep can finish this
+    // upload as complete instead of failing it with its media stored.
+    const withIntent =
+      record.mediaSha256 === hashed.sha256
+        ? record
+        : ((await this.#store.update(tusId, { mediaSha256: hashed.sha256 })) ?? record);
+    const object = await this.#media.putFile(stagingPath, withIntent.bytesExpected, mime, {
+      precomputedHash: hashed,
+      referenceId: tusId,
+    });
     this.#mimeByTusId.delete(tusId);
     return (
       (await this.#store.update(tusId, { state: 'complete', mediaSha256: object.sha256 })) ??
