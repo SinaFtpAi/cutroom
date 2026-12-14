@@ -86,7 +86,8 @@ describe('language direction, locale, digits and dates', () => {
   it('formats a date in the language', () => {
     const date = new Date('2026-12-14T00:00:00.000Z');
     expect(formatDate(date, 'en')).not.toBe(formatDate(date, 'fa'));
-    expect(formatDate(date, 'fa')).toMatch(/۲۰۲۶/u);
+    // Persian uses Persian digits (and the Persian calendar).
+    expect(formatDate(date, 'fa')).toMatch(/[۰-۹]/u);
   });
 });
 

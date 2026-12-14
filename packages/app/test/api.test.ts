@@ -46,9 +46,9 @@ function envelopeJson(ok: boolean, result: unknown, findings: ApiFinding[]): str
  */
 function fakeFetch(handler: (callCount: number, url: string) => string): {
   fetchFn: FetchLike;
-  calls: Array<{ url: string; method: string; lastEventId: string | undefined }>;
+  calls: { url: string; method: string; lastEventId: string | undefined }[];
 } {
-  const calls: Array<{ url: string; method: string; lastEventId: string | undefined }> = [];
+  const calls: { url: string; method: string; lastEventId: string | undefined }[] = [];
   const fetchFn: FetchLike = (url, init) => {
     const headers = new Headers(init?.headers);
     calls.push({

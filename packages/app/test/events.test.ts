@@ -84,7 +84,7 @@ function streamResponse(chunks: string[]): {
 
 describe('event stream client resume', () => {
   it('reconnects after the stream ends and sends the last event id', async () => {
-    const lastEventIds: Array<string | undefined> = [];
+    const lastEventIds: (string | undefined)[] = [];
     let callCount = 0;
     const fetchFn: FetchLike = (url, init) => {
       callCount += 1;
@@ -92,9 +92,7 @@ describe('event stream client resume', () => {
       lastEventIds.push(headers.get('Last-Event-ID') ?? undefined);
       expect(url).toContain('/api/events');
       if (callCount === 1) {
-        return Promise.resolve(
-          streamResponse(['id: 7\ndata: {"type":"station.changed"}\n\n']),
-        );
+        return Promise.resolve(streamResponse(['id: 7\ndata: {"type":"station.changed"}\n\n']));
       }
       return Promise.resolve(streamResponse(['id: 8\ndata: {"type":"hold.acquired"}\n\n']));
     };
