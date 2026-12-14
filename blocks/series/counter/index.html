@@ -135,7 +135,9 @@
       function drawFrame(frame) {
         const slam = Paper.slamIn(frame, 12);
         Paper.stat(ctx, valueText, unitText, 540, 525, 250, toneColor, {
-          alpha: slam.a, scale: slam.s, unitColor: C.dim,
+          alpha: slam.a,
+          scale: slam.s,
+          unitColor: C.dim,
         });
         if (faLabelText !== '') {
           Paper.faLabel(ctx, faLabelText, 540, 625, { size: 54, color: C.text, alpha: slam.a });

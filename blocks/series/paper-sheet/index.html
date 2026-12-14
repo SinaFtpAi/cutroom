@@ -151,18 +151,27 @@
           ctx.fillStyle = Paper.RULE;
           ctx.fillRect(538, 560, 4, 470);
           const slamFirst = Paper.slamIn(frame, 18);
-          Paper.stat(ctx, valueText, unitText, 790, 900, 340, Paper.INK, { alpha: slamFirst.a, scale: slamFirst.s });
+          Paper.stat(ctx, valueText, unitText, 790, 900, 340, Paper.INK, {
+            alpha: slamFirst.a,
+            scale: slamFirst.s,
+          });
           if (faLabelText !== '') {
             Paper.faLabel(ctx, faLabelText, 790, 1010, { alpha: slamFirst.a });
           }
           const slamSecond = Paper.slamIn(frame, 30);
-          Paper.stat(ctx, value2Text, unit2Text, 290, 900, 340, Paper.INK, { alpha: slamSecond.a, scale: slamSecond.s });
+          Paper.stat(ctx, value2Text, unit2Text, 290, 900, 340, Paper.INK, {
+            alpha: slamSecond.a,
+            scale: slamSecond.s,
+          });
           if (faLabel2Text !== '') {
             Paper.faLabel(ctx, faLabel2Text, 290, 1010, { alpha: slamSecond.a });
           }
         } else {
           const slamSingle = Paper.slamIn(frame, 24);
-          Paper.stat(ctx, valueText, unitText, 540, 900, 340, Paper.INK, { alpha: slamSingle.a, scale: slamSingle.s });
+          Paper.stat(ctx, valueText, unitText, 540, 900, 340, Paper.INK, {
+            alpha: slamSingle.a,
+            scale: slamSingle.s,
+          });
           if (faLabelText !== '') {
             Paper.faLabel(ctx, faLabelText, 540, 1010, { alpha: slamSingle.a });
           }

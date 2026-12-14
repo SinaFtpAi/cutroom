@@ -129,14 +129,34 @@
       function drawFrame(frame) {
         const appear = S.appear(frame, 0, 7);
         const period = Math.max(2, Math.round(800 / Math.max(1, speedPct)));
-        P.flow(ctx, [[329, 435], [751, 435]], frame, {
-          color: toneColor, start: -20, period, travel: 18, r: 7,
-        });
+        P.flow(
+          ctx,
+          [
+            [329, 435],
+            [751, 435],
+          ],
+          frame,
+          {
+            color: toneColor,
+            start: -20,
+            period,
+            travel: 18,
+            r: 7,
+          },
+        );
         P.chipBox(ctx, 215, 435, 228, 114, fromLabel, {
-          stroke: toneColor, color: C.text, size: 46, alpha: appear.a, scale: appear.s,
+          stroke: toneColor,
+          color: C.text,
+          size: 46,
+          alpha: appear.a,
+          scale: appear.s,
         });
         P.chipBox(ctx, 865, 435, 228, 114, toLabel, {
-          stroke: toneColor, color: C.text, size: 46, alpha: appear.a, scale: appear.s,
+          stroke: toneColor,
+          color: C.text,
+          size: 46,
+          alpha: appear.a,
+          scale: appear.s,
         });
       }
       applySeek(0);

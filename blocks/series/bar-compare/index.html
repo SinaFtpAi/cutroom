@@ -154,22 +154,47 @@
         // that same top row (never a second overlapping stat) while the
         // new stat slams in below it.
         const oldGrow = Paper.grow(frame, 12, 9);
-        P.barTrack(ctx, 440, 48, trackWidth * S.clamp(oldValue / safeScale) * oldGrow, oldToneColor, { f: frame });
+        P.barTrack(
+          ctx,
+          440,
+          48,
+          trackWidth * S.clamp(oldValue / safeScale) * oldGrow,
+          oldToneColor,
+          { f: frame },
+        );
         if (frame < 72) {
           const slamOld = Paper.slamIn(frame, 12);
           Paper.stat(ctx, oldText, oldUnit, 540, 400, 170, oldToneColor, {
-            alpha: slamOld.a, scale: slamOld.s, unitColor: C.dim,
+            alpha: slamOld.a,
+            scale: slamOld.s,
+            unitColor: C.dim,
           });
           return;
         }
         const smallOldWidth = Paper.statW(ctx, oldText, oldUnit, 110);
         Paper.stat(ctx, oldText, oldUnit, 540, 400, 110, C.dim, { unitColor: C.dim });
-        strikeRow(frame, 72, 540 - smallOldWidth / 2 - 10, 540 + smallOldWidth / 2 + 10, 400 - 38, C.red);
+        strikeRow(
+          frame,
+          72,
+          540 - smallOldWidth / 2 - 10,
+          540 + smallOldWidth / 2 + 10,
+          400 - 38,
+          C.red,
+        );
         const newGrow = Paper.grow(frame, 72, 9);
-        P.barTrack(ctx, 680, 52, trackWidth * S.clamp(newValue / safeScale) * newGrow, newToneColor, { f: frame });
+        P.barTrack(
+          ctx,
+          680,
+          52,
+          trackWidth * S.clamp(newValue / safeScale) * newGrow,
+          newToneColor,
+          { f: frame },
+        );
         const slamNew = Paper.slamIn(frame, 72);
         Paper.stat(ctx, String(Math.round(newValue)), newUnit, 540, 640, 190, newToneColor, {
-          alpha: slamNew.a, scale: slamNew.s, unitColor: C.dim,
+          alpha: slamNew.a,
+          scale: slamNew.s,
+          unitColor: C.dim,
         });
         P.sparks(ctx, frame, 72, 540, 560, 260, newToneColor, 12, -1);
       }
