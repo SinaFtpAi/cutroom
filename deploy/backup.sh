@@ -488,16 +488,21 @@ case "$BACKUP_MODE" in
     ;;
 esac
 
-# The media inventory is the restore checklist: every object under
-# the media root with its size, so a restore can prove nothing was
-# left behind. It is staged beside the dump and appended to the
-# shared log only at publish time, keyed by this run's stamp.
+# The media inventory is the restore checklist: every content object
+# under the media root with its size, so a restore can prove nothing
+# was left behind. Only the content-addressed `sha256/` tree is
+# inventoried: transient staging files (`.staging/*.part`,
+# `.incoming-*.tmp`), media-index temp siblings, the uploads record
+# file under `.uploads/`, and the mutable media-index.json cannot be
+# matched file for file after a restore. It is staged beside the dump
+# and appended to the shared log only at publish time, keyed by this
+# run's stamp.
 if [ "$DRY_RUN" -eq 1 ]; then
   note_step "stage the media inventory of $MEDIA_ROOT in $TEMP_MEDIA_LOG_FILE, then append it to $MEDIA_LOG_FILE at publish time"
 else
   printf '# %s media_root=%s\n' "$STAMP" "$MEDIA_ROOT" >"$TEMP_MEDIA_LOG_FILE"
   if [ -d "$MEDIA_ROOT" ]; then
-    (cd "$MEDIA_ROOT" && find . -type f -printf '%P %s\n' | LC_ALL=C sort) >>"$TEMP_MEDIA_LOG_FILE"
+    (cd "$MEDIA_ROOT" && find . -type f -path './sha256/*' -printf '%P %s\n' | LC_ALL=C sort) >>"$TEMP_MEDIA_LOG_FILE"
     note_step "staged the media inventory of $MEDIA_ROOT in $TEMP_MEDIA_LOG_FILE"
   else
     printf '# media root missing: %s\n' "$MEDIA_ROOT" >>"$TEMP_MEDIA_LOG_FILE"

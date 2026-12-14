@@ -370,7 +370,13 @@ export async function workerCommand(
       ],
     };
   }
-  const database = createDatabase(databaseUrl, { poolSize: Math.max(2, slots + 2) });
+  // Worker claims, lease renewals and run mirrors may wait behind locks
+  // longer than a health probe; query timeouts are opt-in, so keep them
+  // disabled explicitly here instead of inheriting a probe-sized bound.
+  const database = createDatabase(databaseUrl, {
+    poolSize: Math.max(2, slots + 2),
+    queryTimeoutMillis: 0,
+  });
   try {
     const scheduler = new Scheduler({ database, slotsByPool: { [pool]: slots } });
     const worker = new Worker({

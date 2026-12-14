@@ -30,6 +30,11 @@ const DEFAULT_MIGRATOR_URL_ENV = 'CUTROOM_MIGRATOR_URL';
 export interface DbCommandArgs {
   /** `--config <file>`: factory.yaml naming the env vars that carry the URLs. */
   config?: string;
+  /**
+   * `--dry-run`: report pending migrations and change nothing. Migrate
+   * applies nothing; status is already read-only and stays so.
+   */
+  dryRun?: boolean;
 }
 
 /** The env var names one factory.yaml resolves for the db commands. */
@@ -146,14 +151,15 @@ function connectionUrlFor(
 }
 
 /**
- * `cutroom db migrate [--config <file>]`: applies every pending
- * migration with the migrator role from the env var factory.yaml
- * names as `database.migrator_url_env` (default
+ * `cutroom db migrate [--config <file>] [--dry-run]`: applies every
+ * pending migration with the migrator role from the env var
+ * factory.yaml names as `database.migrator_url_env` (default
  * `CUTROOM_MIGRATOR_URL`, held in the root-only migrator env file,
- * never in the service env file). Each migration and its
- * bookkeeping row commit together, so a second run applies nothing.
+ * never in the service env file). Each migration and its bookkeeping
+ * row commit together, so a second run applies nothing. With
+ * `--dry-run` it reports the pending migrations and applies nothing.
  *
- * @param args - `--config` switch.
+ * @param args - `--config` and `--dry-run` switches.
  * @param context - Run context (environment, cwd).
  * @returns The applied versions, or the refusal finding.
  */
@@ -175,8 +181,29 @@ export async function dbMigrateCommand(
   if (typeof connection !== 'string') {
     return connection;
   }
-  const database = createDatabase(connection, { poolSize: 1 });
+  // A migration or a lock wait may run for minutes; query timeouts are
+  // opt-in, so the migrator connection stays unbounded explicitly.
+  const database = createDatabase(connection, { poolSize: 1, queryTimeoutMillis: 0 });
   try {
+    if (args.dryRun === true) {
+      const status = await migrationStatus(database);
+      const pendingVersions = status.pending.map((migration) => migration.version);
+      return {
+        command,
+        result: {
+          dryRun: true,
+          applied: [],
+          skipped: status.applied.length,
+          pending: pendingVersions,
+        },
+        findings: [],
+        humanLines: [
+          pendingVersions.length === 0
+            ? 'dry run: database already migrated; nothing would be applied'
+            : `dry run: migrations pending ${pendingVersions.join(', ')}; nothing applied`,
+        ],
+      };
+    }
     const { newlyApplied, status } = await applyMigrations(database);
     return {
       command,
@@ -193,11 +220,12 @@ export async function dbMigrateCommand(
       ],
     };
   } catch (error) {
+    const action = args.dryRun === true ? 'migration dry run' : 'migration';
     return {
       command,
       findings: [
         finding('CR-E9505', {
-          message: `Database migration failed: ${error instanceof Error ? error.message : String(error)}`,
+          message: `Database ${action} failed: ${error instanceof Error ? error.message : String(error)}`,
           hint: 'Check the migrator connection by env var name, then run cutroom db migrate again; a failed migration applied nothing.',
         }),
       ],
@@ -208,14 +236,17 @@ export async function dbMigrateCommand(
 }
 
 /**
- * `cutroom db status [--config <file>]`: reports applied and
- * pending migrations. Reads with the migrator URL when it is set
- * (status creates the bookkeeping table on a fresh database) and
- * falls back to the app URL otherwise. Pending migrations are a
- * finding, so a restore verified with this command fails loudly
- * until every migration is applied.
+ * `cutroom db status [--config <file>] [--dry-run]`: reports applied
+ * and pending migrations without writing anything. Reads with the
+ * migrator URL when it is set and falls back to the app URL otherwise;
+ * the read uses `to_regclass` and never creates `schema_migrations`, so
+ * a fresh database answers all pending even through the DML-only app
+ * role (and `--dry-run` is accepted as the frozen spelling of this
+ * read-only check). Pending migrations are a finding, so a restore
+ * verified with this command fails loudly until every migration is
+ * applied.
  *
- * @param args - `--config` switch.
+ * @param args - `--config` and `--dry-run` switches.
  * @param context - Run context (environment, cwd).
  * @returns Applied and pending versions, or the refusal finding.
  */
@@ -242,7 +273,9 @@ export async function dbStatusCommand(
   if (typeof connection !== 'string') {
     return connection;
   }
-  const database = createDatabase(connection, { poolSize: 1 });
+  // Status is read-only, but a lock wait on a busy database should not
+  // fail the check; keep the query timeout disabled explicitly.
+  const database = createDatabase(connection, { poolSize: 1, queryTimeoutMillis: 0 });
   try {
     const status = await migrationStatus(database);
     const pendingVersions = status.pending.map((migration) => migration.version);
@@ -252,6 +285,7 @@ export async function dbStatusCommand(
         applied: status.applied.map((row) => ({ version: row.version, name: row.name })),
         pending: pendingVersions,
         ok: pendingVersions.length === 0,
+        ...(args.dryRun === true ? { dryRun: true } : {}),
       },
       findings:
         pendingVersions.length === 0

@@ -121,12 +121,12 @@ export function migrationChecksum(migration: Migration): string {
 }
 
 /**
- * Creates the bookkeeping table when absent. Runs on every status
- * and apply, so a fresh database answers status with every migration
- * pending instead of an error; callers connect with the migrator
- * role, which owns DDL (the app role never reaches this table).
+ * Creates the bookkeeping table when absent. Runs only on the apply
+ * path, which connects with the migrator role that owns DDL; status
+ * stays read-only so the app role can check a fresh database without
+ * creating anything.
  *
- * @param database - The connected database handle.
+ * @param database - The connected database handle (migrator role).
  */
 async function ensureMigrationTable(database: DatabaseConnection): Promise<void> {
   await sql`
@@ -140,41 +140,64 @@ async function ensureMigrationTable(database: DatabaseConnection): Promise<void>
 }
 
 /**
- * Reads the migration status of one database: applied rows checked
- * against the files on disk (a checksum mismatch means an applied
- * file was edited afterwards, which forward-only migration forbids),
- * plus every file still pending.
+ * Reads the migration status of one database without writing anything:
+ * an absent `schema_migrations` table (checked with `to_regclass`)
+ * means no migration was applied, so every file is pending. Applied
+ * rows must be exactly the file prefix 1..k with matching checksums:
+ * an applied version with no file on disk (the database is ahead of
+ * this release, for example after a rollback) or a gap (applied 1 and
+ * 3) is a mismatch error, so neither status nor apply blesses or
+ * migrates out-of-order state.
  *
- * @param database - The connected database handle.
+ * @param database - The connected database handle (app or migrator role).
  * @param directory - Migration folder; the package's own by default.
  * @returns Applied rows and pending files.
- * @throws {Error} When an applied migration's checksum differs from
- *   its file, so status never blesses a diverged schema.
+ * @throws {Error} When an applied migration has no file, is out of
+ *   prefix order, or has a checksum differing from its file.
  */
 export async function migrationStatus(
   database: DatabaseConnection,
   directory: string = MIGRATIONS_DIRECTORY,
 ): Promise<MigrationStatus> {
-  await ensureMigrationTable(database);
   const files = readMigrations(directory);
-  const { rows } = await sql<AppliedMigrationRow>`
-    SELECT version, name, checksum, applied_at FROM schema_migrations ORDER BY version
+  const { rows: presenceRows } = await sql<{ present: boolean }>`
+    SELECT to_regclass('schema_migrations') IS NOT NULL AS present
   `.execute(database);
-  const applied = rows.map((row) => ({
-    version: row.version,
-    name: row.name,
-    checksum: row.checksum,
-    appliedAt: row.applied_at instanceof Date ? row.applied_at : new Date(row.applied_at),
-  }));
+  const tablePresent = presenceRows[0]?.present === true;
+  let applied: AppliedMigration[] = [];
+  if (tablePresent) {
+    const { rows } = await sql<AppliedMigrationRow>`
+      SELECT version, name, checksum, applied_at FROM schema_migrations ORDER BY version
+    `.execute(database);
+    applied = rows.map((row) => ({
+      version: row.version,
+      name: row.name,
+      checksum: row.checksum,
+      appliedAt: row.applied_at instanceof Date ? row.applied_at : new Date(row.applied_at),
+    }));
+  }
   const fileByVersion = new Map(files.map((migration) => [migration.version, migration]));
+  let expectedVersion = 1;
   for (const row of applied) {
     const file = fileByVersion.get(row.version);
-    if (file !== undefined && migrationChecksum(file) !== row.checksum) {
+    if (file === undefined) {
+      throw new Error(
+        `Applied migration ${String(row.version)} (${row.name}) has no migration file in this release; ` +
+          'the database is ahead of the running code or a file is missing, so migration status and apply refuse to continue.',
+      );
+    }
+    if (row.version !== expectedVersion) {
+      throw new Error(
+        `Applied migrations must be the file prefix 1..k with no gap; expected version ${String(expectedVersion)} but found ${String(row.version)} (${row.name}).`,
+      );
+    }
+    if (migrationChecksum(file) !== row.checksum) {
       throw new Error(
         `Migration ${String(row.version)} (${row.name}) was applied with different SQL than ${file.fileName} now holds; ` +
           'applied migrations never change, so write a new migration instead.',
       );
     }
+    expectedVersion += 1;
   }
   const appliedVersions = new Set(applied.map((row) => row.version));
   const pending = files.filter((migration) => !appliedVersions.has(migration.version));
@@ -185,18 +208,21 @@ export async function migrationStatus(
  * Applies every pending migration, oldest first, each in its own
  * transaction together with its bookkeeping row: a failed migration
  * rolls back whole and records nothing, so a retry starts clean.
- * Already-applied migrations are verified (see {@link migrationStatus})
- * and skipped, which makes a second run a no-op.
+ * Creates the bookkeeping table only here, then verifies applied rows
+ * with {@link migrationStatus} (refusing unknown or gapped versions)
+ * and skips them, which makes a second run a no-op.
  *
  * @param database - The connected database handle (migrator role).
  * @param directory - Migration folder; the package's own by default.
  * @returns The migrations this run applied and the resulting status.
- * @throws {Error} When a checksum mismatches or a migration fails.
+ * @throws {Error} When applied state is unknown, gapped, checksum
+ *   mismatched, or a migration fails.
  */
 export async function applyMigrations(
   database: DatabaseConnection,
   directory: string = MIGRATIONS_DIRECTORY,
 ): Promise<{ newlyApplied: AppliedMigration[]; status: MigrationStatus }> {
+  await ensureMigrationTable(database);
   const before = await migrationStatus(database, directory);
   const newlyApplied: AppliedMigration[] = [];
   for (const migration of before.pending) {

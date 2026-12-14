@@ -96,6 +96,82 @@ async function writeFakePgDump(directory: string, body: string): Promise<string>
 const FAKE_PG_DUMP_FILE_ARG =
   'for arg in "$@"; do case "$arg" in --file=*) file=${arg#--file=};; esac; done';
 
+/**
+ * Writes stubbed host-provisioning commands into a temp bin directory so
+ * a real-mode install.sh run stays inside the test's temp folders:
+ * identity, ownership, package install and systemd calls are no-ops,
+ * while cp copies everything except the full source-tree copy (which
+ * only the release-folder step uses), so units and helpers land for real
+ * and the secret-file handling under test runs unmodified.
+ *
+ * @param directory - Temp directory to place the stub bin folder in.
+ * @returns The stub bin directory to prepend to PATH.
+ */
+async function writeInstallStubs(directory: string): Promise<string> {
+  const binDir = join(directory, 'bin');
+  await mkdir(binDir, { recursive: true });
+  const stubs: Record<string, string> = {
+    id: 'exit 0',
+    chown: 'exit 0',
+    pnpm: 'exit 0',
+    systemctl: 'exit 0',
+    useradd: 'exit 0',
+    cp: [
+      'for arg in "$@"; do',
+      '  case "$arg" in',
+      '    */.) exit 0 ;;',
+      '  esac',
+      'done',
+      'exec /bin/cp "$@"',
+    ].join('\n'),
+  };
+  for (const [name, body] of Object.entries(stubs)) {
+    const stubPath = join(binDir, name);
+    await writeFile(stubPath, `#!/usr/bin/env bash\n${body}\n`);
+    await chmod(stubPath, 0o755);
+  }
+  return binDir;
+}
+
+/**
+ * Runs install.sh for real against temp folders with stubbed host
+ * commands, seeding one service env file for the legacy credential move.
+ *
+ * @param directory - Temp folder holding config, env file and prefix.
+ * @param envContent - Initial contents of the service env file.
+ * @returns The script run plus the env and migrator file paths.
+ */
+async function runRealInstall(
+  directory: string,
+  envContent: string,
+): Promise<{ run: ScriptRun; envFile: string; migratorEnvFile: string }> {
+  const configPath = await writeFactoryConfig(directory, {
+    night: 'null',
+    backupMode: 'external',
+  });
+  const envFile = join(directory, 'env');
+  await writeFile(envFile, envContent);
+  await chmod(envFile, 0o644);
+  const systemdDir = join(directory, 'systemd');
+  await mkdir(systemdDir, { recursive: true });
+  const stubBin = await writeInstallStubs(directory);
+  const run = await runScript(
+    [
+      join(DEPLOY_DIR, 'install.sh'),
+      '--config',
+      configPath,
+      '--prefix',
+      join(directory, 'srv-cutroom'),
+    ],
+    {
+      PATH: `${stubBin}:${process.env.PATH ?? ''}`,
+      CUTROOM_RELEASE: 'testrelease',
+      CUTROOM_SYSTEMD_DIR: systemdDir,
+    },
+  );
+  return { run, envFile, migratorEnvFile: join(directory, 'migrator.env') };
+}
+
 describe('deploy/install.sh dry runs', () => {
   it('prints every step, sizes the slice from factory.yaml, creates nothing, and migrates only on request', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'cutroom-install-'));
@@ -139,9 +215,20 @@ describe('deploy/install.sh dry runs', () => {
     // the service env file the unprivileged units load never carries it.
     expect(withoutMigrate.output).toContain('migrator.env');
     expect(withoutMigrate.output).toMatch(/migrator file .*0600 root-only/);
-    // Timers are started, not merely enabled for boot (fix round).
+    // Timers whose commands exist are started, not merely enabled for
+    // boot (fix round): backup is started. The export timer and agents
+    // service are installed as unit files but stay disabled until their
+    // commands land (P9.13 export, P12 agents), so they cannot boot-loop
+    // or fail nightly before the CLI can answer them.
     expect(withoutMigrate.output).toMatch(/systemctl enable --now .*cutroom-backup\.timer/);
-    expect(withoutMigrate.output).toMatch(/systemctl enable --now .*cutroom-export\.timer/);
+    expect(withoutMigrate.output).not.toMatch(/systemctl enable[^\n]*cutroom-export\.timer/);
+    expect(withoutMigrate.output).not.toMatch(/systemctl enable[^\n]*cutroom-agents\.service/);
+    expect(withoutMigrate.output).toMatch(
+      /leave cutroom-export\.timer installed but disabled until cutroom export lands \(P9\.13\)/,
+    );
+    expect(withoutMigrate.output).toMatch(
+      /leave cutroom-agents\.service installed but disabled until cutroom agents lands \(P12\)/,
+    );
     // The full section 18 unit set is installed, including the nightly
     // export timer and the agent runner (fix round).
     expect(withoutMigrate.output).toContain('cutroom-agents.service');
@@ -367,6 +454,53 @@ describe('deploy/install.sh dry runs', () => {
   });
 });
 
+describe('deploy/install.sh real runs', () => {
+  it('moves a legacy migrator credential atomically with owner-only modes', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-install-real-'));
+    const legacySecret = `${SECRET_SENTINEL}-migrator`;
+    const { run, envFile, migratorEnvFile } = await runRealInstall(
+      directory,
+      [
+        'CUTROOM_DATABASE_URL=postgres-placeholder',
+        `CUTROOM_MIGRATOR_URL=${legacySecret}`,
+        'CUTROOM_EXTRA=keep-me',
+        '',
+      ].join('\n'),
+    );
+    expect(run.exitCode).toBe(0);
+    expect(run.output).not.toContain(legacySecret);
+    await expect(readFile(envFile, 'utf8')).resolves.toBe(
+      'CUTROOM_DATABASE_URL=postgres-placeholder\nCUTROOM_EXTRA=keep-me\n',
+    );
+    await expect(readFile(migratorEnvFile, 'utf8')).resolves.toBe(
+      `CUTROOM_MIGRATOR_URL=${legacySecret}\n`,
+    );
+    expect((await stat(envFile)).mode & 0o777).toBe(0o600);
+    expect((await stat(migratorEnvFile)).mode & 0o777).toBe(0o600);
+    // The temp sibling is renamed in and removed on every path, so no
+    // secret-bearing leftover stays beside the env file.
+    const leftovers = (await readdir(directory)).filter((entry) => entry.includes('.cutroom.'));
+    expect(leftovers).toEqual([]);
+  });
+
+  it('empties the service env file when the migrator line was its only content', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-install-onlyline-'));
+    const legacySecret = `${SECRET_SENTINEL}-only`;
+    const { run, envFile, migratorEnvFile } = await runRealInstall(
+      directory,
+      `CUTROOM_MIGRATOR_URL=${legacySecret}\n`,
+    );
+    expect(run.exitCode).toBe(0);
+    expect(run.output).not.toContain(legacySecret);
+    await expect(readFile(envFile, 'utf8')).resolves.toBe('');
+    await expect(readFile(migratorEnvFile, 'utf8')).resolves.toBe(
+      `CUTROOM_MIGRATOR_URL=${legacySecret}\n`,
+    );
+    expect((await stat(envFile)).mode & 0o777).toBe(0o600);
+    expect((await stat(migratorEnvFile)).mode & 0o777).toBe(0o600);
+  });
+});
+
 describe('deploy/backup.sh', () => {
   it('dry run prints the pg_dump and media-log steps, creates nothing, and never prints the connection secret', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
@@ -421,6 +555,38 @@ describe('deploy/backup.sh', () => {
     expect(run.exitCode).toBe(0);
     const log = await readFile(join(directory, 'backups', 'media-backup.log'), 'utf8');
     expect(log).toContain('sha256/aa/bb-object-hash');
+  });
+
+  it('inventories only sha256 content objects and excludes staging and temp files', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const configPath = await writeFactoryConfig(directory, {
+      night: 'null',
+      backupMode: 'external',
+    });
+    const mediaDir = join(directory, 'media');
+    await mkdir(join(mediaDir, 'sha256', 'aa'), { recursive: true });
+    await writeFile(join(mediaDir, 'sha256', 'aa', 'bb-object-hash'), 'media-bytes');
+    // Transient files under the media root (upload staging, atomic
+    // media-index writes, upload records, the mutable index itself)
+    // change size or vanish after the scan, so listing them would break
+    // the restore checklist's file-for-file match.
+    await mkdir(join(mediaDir, '.staging'), { recursive: true });
+    await writeFile(join(mediaDir, '.staging', 'session.part'), 'partial-upload');
+    await writeFile(join(mediaDir, '.incoming-abc.tmp'), 'incoming-bytes');
+    await writeFile(join(mediaDir, '.media-index-abc.tmp'), 'index-bytes');
+    await mkdir(join(mediaDir, '.uploads'), { recursive: true });
+    await writeFile(join(mediaDir, '.uploads', 'uploads.json'), '[]');
+    await writeFile(join(mediaDir, 'media-index.json'), '{}');
+
+    const run = await runScript([join(DEPLOY_DIR, 'backup.sh'), '--config', configPath]);
+    expect(run.exitCode).toBe(0);
+    const log = await readFile(join(directory, 'backups', 'media-backup.log'), 'utf8');
+    expect(log).toContain('sha256/aa/bb-object-hash 11');
+    expect(log).not.toContain('.part');
+    expect(log).not.toContain('.tmp');
+    expect(log).not.toContain('.uploads');
+    expect(log).not.toContain('uploads.json');
+    expect(log).not.toContain('media-index.json');
   });
 
   it('real pg_dump run passes the connection as PG* env parts, never prints it, and publishes dump plus completion record', async () => {

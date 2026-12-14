@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -783,6 +783,46 @@ describe('FileUploadStore across a restart', () => {
     for (const tusId of tusIds) {
       expect(await restarted.getByTusId(tusId)).toBeDefined();
     }
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it('fails loudly with CR-E9618 on corrupt records and leaves staged bytes untouched', async () => {
+    for (const corruptText of ['[{"tusId": "broken', '{"records": []}']) {
+      const directory = await mkdtemp(join(tmpdir(), 'cutroom-upload-corrupt-'));
+      const stagingDir = join(directory, 'staging');
+      const filesPath = join(directory, 'uploads.json');
+      await mkdir(stagingDir, { recursive: true });
+      const tusId = randomUUID();
+      const partPath = join(stagingDir, `${tusId}.part`);
+      await writeFile(partPath, 'resumable-bytes');
+      await writeFile(filesPath, corruptText);
+
+      const store = new FileUploadStore(filesPath, { stagingDir });
+      const expected = await thrownFinding(() => store.listReceiving());
+      expect(expected.code).toBe('CR-E9618');
+      // The sweep must not delete staged bytes against the empty
+      // record set a silent fallback would have produced.
+      await expect(readFile(partPath, 'utf8')).resolves.toBe('resumable-bytes');
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('fails loudly with CR-E9618 when the records path is unreadable and keeps staged bytes', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-upload-unreadable-'));
+    const stagingDir = join(directory, 'staging');
+    const filesPath = join(directory, 'uploads.json');
+    await mkdir(stagingDir, { recursive: true });
+    // A directory at the records path makes readFile fail with EISDIR,
+    // a non-ENOENT read error that must not look like an empty store.
+    await mkdir(filesPath);
+    const tusId = randomUUID();
+    const partPath = join(stagingDir, `${tusId}.part`);
+    await writeFile(partPath, 'resumable-bytes');
+
+    const store = new FileUploadStore(filesPath, { stagingDir });
+    const expected = await thrownFinding(() => store.listReceiving());
+    expect(expected.code).toBe('CR-E9618');
+    await expect(readFile(partPath, 'utf8')).resolves.toBe('resumable-bytes');
     await rm(directory, { recursive: true, force: true });
   });
 });

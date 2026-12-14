@@ -151,6 +151,12 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
     expect(flagNamed(worker, '--slots').valueName).toBe('N');
   });
 
+  it('records the frozen --dry-run flag on both db commands', () => {
+    for (const name of ['db migrate', 'db status']) {
+      expect(flagNamed(commandNamed(name), '--dry-run').takesValue).toBe(false);
+    }
+  });
+
   it('records the frozen global flags', () => {
     expect(GLOBAL_FLAGS.map((flag) => flag.name)).toEqual([
       '--json',

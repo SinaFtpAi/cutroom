@@ -1043,7 +1043,8 @@ function buildProgram(io: CliIO, state: RunState): Command {
   const dbCmd = new Command('db').description('Database migration helpers');
   const dbMigrateCmd = new Command('migrate')
     .description('Apply pending database migrations with the migrator role')
-    .option('--config <file>', 'Factory config file');
+    .option('--config <file>', 'Factory config file')
+    .option('--dry-run', 'Report pending migrations and apply nothing');
   addGlobalOptions(dbMigrateCmd);
   dbMigrateCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);
@@ -1051,7 +1052,10 @@ function buildProgram(io: CliIO, state: RunState): Command {
     recordOutcome(
       command,
       await dbMigrateCommand(
-        { ...(typeof configValue === 'string' ? { config: configValue } : {}) },
+        {
+          ...(typeof configValue === 'string' ? { config: configValue } : {}),
+          dryRun: globals.values.dryRun === true,
+        },
         buildContext(io, globals),
       ),
     );
@@ -1060,7 +1064,8 @@ function buildProgram(io: CliIO, state: RunState): Command {
 
   const dbStatusCmd = new Command('status')
     .description('Report applied and pending database migrations')
-    .option('--config <file>', 'Factory config file');
+    .option('--config <file>', 'Factory config file')
+    .option('--dry-run', 'Report migration status without changing the database');
   addGlobalOptions(dbStatusCmd);
   dbStatusCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);
@@ -1068,7 +1073,10 @@ function buildProgram(io: CliIO, state: RunState): Command {
     recordOutcome(
       command,
       await dbStatusCommand(
-        { ...(typeof configValue === 'string' ? { config: configValue } : {}) },
+        {
+          ...(typeof configValue === 'string' ? { config: configValue } : {}),
+          dryRun: globals.values.dryRun === true,
+        },
         buildContext(io, globals),
       ),
     );

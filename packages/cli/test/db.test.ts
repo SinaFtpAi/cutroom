@@ -1,5 +1,7 @@
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 
+import pg from 'pg';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { runCli } from '../src/index.js';
@@ -9,6 +11,7 @@ import {
   makeTempDir,
   parseEnvelopeJson,
   removeTempDir,
+  resultRecord,
   writeTextFile,
 } from './support.js';
 
@@ -81,4 +84,87 @@ describe('cutroom db (P9.10 fix round)', () => {
       'CUTROOM_MIGRATE_URL',
     );
   });
+
+  it('accepts --dry-run on db migrate and db status instead of rejecting the frozen flag', async () => {
+    const directory = tempDir();
+    for (const args of [
+      ['db', 'migrate', '--dry-run', '--json'],
+      ['db', 'status', '--dry-run', '--json'],
+    ]) {
+      const capture = captureCli({ cwd: directory, env: {} });
+      const exit = await runCli(args, capture.io);
+      const envelope = parseEnvelopeJson(capture.stdoutText());
+      // The flag parses; the refusal is the missing env var, not a
+      // usage error from commander.
+      expect(exit).toBe(1);
+      expect(envelope.findings[0]?.code).toBe('CR-E9505');
+    }
+  });
 });
+
+const databaseUrl = process.env.CUTROOM_TEST_DATABASE_URL;
+
+describe.skipIf(databaseUrl === undefined)(
+  'cutroom db --dry-run on a live PostgreSQL (skipped unless CUTROOM_TEST_DATABASE_URL is set)',
+  () => {
+    it('reports pending migrations and applies nothing, and status stays read-only', async () => {
+      const baseUrl = databaseUrl ?? '';
+      const schema = `test_${randomBytes(6).toString('hex')}`;
+      const admin = new pg.Client({ connectionString: baseUrl });
+      await admin.connect();
+      await admin.query(`CREATE SCHEMA "${schema}"`);
+      const migrationUrl = new URL(baseUrl);
+      migrationUrl.searchParams.set('options', `-c search_path=${schema}`);
+      try {
+        const directory = tempDir();
+        const migrateCapture = captureCli({
+          cwd: directory,
+          env: { CUTROOM_MIGRATOR_URL: migrationUrl.toString() },
+        });
+        const migrateExit = await runCli(
+          ['db', 'migrate', '--dry-run', '--json'],
+          migrateCapture.io,
+        );
+        expect(migrateExit).toBe(0);
+        const migrateEnvelope = parseEnvelopeJson(migrateCapture.stdoutText());
+        expect(migrateEnvelope.command).toBe('db migrate');
+        expect(resultRecord(migrateEnvelope)).toMatchObject({
+          dryRun: true,
+          applied: [],
+          skipped: 0,
+          pending: [1, 2, 3],
+        });
+        expect(migrateEnvelope.findings).toEqual([]);
+        const tablesAfterMigrationDryRun = await admin.query<{ table_name: string }>(
+          'SELECT table_name FROM information_schema.tables WHERE table_schema = $1',
+          [schema],
+        );
+        expect(tablesAfterMigrationDryRun.rows).toEqual([]);
+
+        const statusCapture = captureCli({
+          cwd: directory,
+          env: { CUTROOM_DATABASE_URL: migrationUrl.toString() },
+        });
+        const statusExit = await runCli(['db', 'status', '--dry-run', '--json'], statusCapture.io);
+        expect(statusExit).toBe(1);
+        const statusEnvelope = parseEnvelopeJson(statusCapture.stdoutText());
+        expect(statusEnvelope.command).toBe('db status');
+        expect(resultRecord(statusEnvelope)).toMatchObject({
+          applied: [],
+          pending: [1, 2, 3],
+          ok: false,
+          dryRun: true,
+        });
+        expect(statusEnvelope.findings[0]?.code).toBe('CR-E9505');
+        const tablesAfterStatus = await admin.query<{ table_name: string }>(
+          'SELECT table_name FROM information_schema.tables WHERE table_schema = $1',
+          [schema],
+        );
+        expect(tablesAfterStatus.rows).toEqual([]);
+      } finally {
+        await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await admin.end();
+      }
+    });
+  },
+);

@@ -20,26 +20,23 @@ export type DatabaseConnection = Kysely<Database>;
 export const DEFAULT_CONNECTION_TIMEOUT_MS = 5000;
 
 /**
- * Default bound on one database query on this process's pool: a query
- * that hangs after its connection checkout (for example a health probe
- * waiting on a wedged server) must fail and return its connection
- * instead of holding the shared work forever (bounded health probe,
- * P9.10 fix round). Server-side `statement_timeout` cancels the query
- * cleanly; client-side `query_timeout` stops a silent socket wait.
- */
-export const DEFAULT_QUERY_TIMEOUT_MS = 5000;
-
-/**
- * Opens the server database connection.
+ * Opens the server database connection. Query timeouts are opt-in per
+ * caller: a bound on one query (for example the health probe waiting on
+ * a wedged server, which must fail and return its connection) must not
+ * abort a migration or a worker claim that legitimately waits on a
+ * lock. A zero or omitted `queryTimeoutMillis` leaves both server-side
+ * `statement_timeout` and client-side `query_timeout` unset; a positive
+ * value sets both so a hung query fails cleanly instead of holding the
+ * shared work forever (P9.10 fix round).
  *
  * @param connectionString - PostgreSQL URL from the environment name in
  *   `factory.yaml` (`database.url_env`); the value itself never belongs
  *   in code or logs.
  * @param options - Pool sizing and the checkout and query time bounds
- *   for this process. A zero timeout disables that bound; callers
- *   serving traffic keep the default. The health server passes a query
- *   bound at or below its probe timeout so a stuck query cannot wedge
- *   the shared health probe.
+ *   for this process. The checkout bound defaults to
+ *   {@link DEFAULT_CONNECTION_TIMEOUT_MS}; the query bound is disabled
+ *   unless a caller passes a positive value (the health server passes
+ *   its probe timeout, while migrations and workers pass 0 explicitly).
  * @returns A connected Kysely handle; callers destroy it at shutdown.
  */
 export function createDatabase(
@@ -50,7 +47,7 @@ export function createDatabase(
     queryTimeoutMillis?: number;
   } = {},
 ): DatabaseConnection {
-  const queryTimeoutMillis = options.queryTimeoutMillis ?? DEFAULT_QUERY_TIMEOUT_MS;
+  const queryTimeoutMillis = options.queryTimeoutMillis ?? 0;
   return new Kysely<Database>({
     dialect: new PostgresDialect({
       pool: new pg.Pool({

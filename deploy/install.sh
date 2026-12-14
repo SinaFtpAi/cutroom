@@ -172,6 +172,66 @@ require_time_of_day() {
   esac
 }
 
+# Moves one legacy migrator assignment from the service env file to the
+# root-only migrator file. Each rewrite writes a mktemp sibling under
+# umask 077 with mode 0600 and renames it into place, and a trap removes
+# any temp file on failure or interruption, so a partial or
+# world-readable copy of a secret never exists beside the env file.
+# grep exit 1 is "no lines selected" (valid when every line in the env
+# file was the migrator assignment); any other grep failure aborts the
+# install instead of publishing an empty or partial env file.
+move_legacy_migrator_assignment() {
+  local env_file=$1
+  local migrator_file=$2
+  local var_name=$3
+  local pattern="^[[:space:]]*(export[[:space:]]+)?${var_name}="
+  local temp_path=""
+  (
+    umask 077
+    trap 'if [ -n "${temp_path:-}" ]; then rm -f -- "$temp_path"; fi' EXIT
+    local grep_status=0
+    local migrator_has_assignment=0
+    if [ -f "$migrator_file" ]; then
+      grep -Eq "$pattern" "$migrator_file" || grep_status=$?
+      if [ "$grep_status" -ne 0 ] && [ "$grep_status" -ne 1 ]; then
+        echo "install.sh: could not read $migrator_file (grep exit $grep_status); refusing to move $var_name." >&2
+        exit 1
+      fi
+      if [ "$grep_status" -eq 0 ]; then
+        migrator_has_assignment=1
+      fi
+    fi
+    if [ "$migrator_has_assignment" -eq 0 ]; then
+      local legacy_lines
+      grep_status=0
+      legacy_lines=$(grep -E "$pattern" "$env_file") || grep_status=$?
+      if [ "$grep_status" -ne 0 ]; then
+        echo "install.sh: could not read $env_file (grep exit $grep_status); refusing to move $var_name." >&2
+        exit 1
+      fi
+      local first_assignment="${legacy_lines%%$'\n'*}"
+      temp_path=$(mktemp "${migrator_file}.cutroom.XXXXXX")
+      chmod 0600 "$temp_path"
+      if [ -f "$migrator_file" ]; then
+        cat "$migrator_file" >"$temp_path"
+      fi
+      printf '%s\n' "$first_assignment" >>"$temp_path"
+      mv -f -- "$temp_path" "$migrator_file"
+      temp_path=""
+    fi
+    temp_path=$(mktemp "${env_file}.cutroom.XXXXXX")
+    chmod 0600 "$temp_path"
+    grep_status=0
+    grep -vE "$pattern" "$env_file" >"$temp_path" || grep_status=$?
+    if [ "$grep_status" -ne 0 ] && [ "$grep_status" -ne 1 ]; then
+      echo "install.sh: could not filter $env_file (grep exit $grep_status); refusing to rewrite it." >&2
+      exit 1
+    fi
+    mv -f -- "$temp_path" "$env_file"
+    temp_path=""
+  )
+}
+
 RELEASE_ID=${CUTROOM_RELEASE:-$(git -C "$SOURCE_DIR" rev-parse --short HEAD 2>/dev/null || echo dev)}
 RELEASE_DIR="$PREFIX/app/$RELEASE_ID"
 CURRENT_LINK="$PREFIX/app/current"
@@ -262,17 +322,7 @@ if [ -f "$ENV_FILE" ] && grep -Eq "^[[:space:]]*(export[[:space:]]+)?${MIGRATOR_
     note_step "move legacy $MIGRATOR_URL_ENV_VAR from $ENV_FILE to root-only $MIGRATOR_ENV_FILE (value never printed)"
   else
     printf '+ move legacy %s from %s to root-only %s (value never printed)\n' "$MIGRATOR_URL_ENV_VAR" "$ENV_FILE" "$MIGRATOR_ENV_FILE"
-    if ! grep -Eq "^[[:space:]]*(export[[:space:]]+)?${MIGRATOR_URL_ENV_VAR}=" "$MIGRATOR_ENV_FILE"; then
-      grep -E "^[[:space:]]*(export[[:space:]]+)?${MIGRATOR_URL_ENV_VAR}=" "$ENV_FILE" | head -n 1 >>"$MIGRATOR_ENV_FILE"
-      chmod 0600 "$MIGRATOR_ENV_FILE"
-    fi
-    LEGACY_ENV_TMP="$ENV_FILE.cutroom.$$"
-    # Keep every other line, drop only the migrator assignment; the
-    # file is rewritten atomically so a failed install never leaves a
-    # half-written service environment.
-    grep -vE "^[[:space:]]*(export[[:space:]]+)?${MIGRATOR_URL_ENV_VAR}=" "$ENV_FILE" >"$LEGACY_ENV_TMP" || true
-    chmod 0600 "$LEGACY_ENV_TMP"
-    mv "$LEGACY_ENV_TMP" "$ENV_FILE"
+    move_legacy_migrator_assignment "$ENV_FILE" "$MIGRATOR_ENV_FILE" "$MIGRATOR_URL_ENV_VAR"
   fi
 fi
 require_config_value "slice.day.cpu" "$(slice_value day cpu)"
@@ -419,19 +469,25 @@ else
   note_step "skip database migration (pass --migrate only when the instance owner asks)"
 fi
 
-# 8. Hand the host the new units and enable them. Timers are started
-# right away with enable --now (fix round): `enable` alone only marks
-# them for boot, so a documented first start that never starts the
-# timers would silently skip every nightly job until a reboot.
+# 8. Hand the host the new units and enable the ones whose commands
+# exist at this release. Timers are started right away with enable
+# --now: `enable` alone only marks them for boot, so a documented
+# first start that never starts the timers would silently skip every
+# nightly job until a reboot. The export timer and agents service are
+# installed as unit files (section 18) but left disabled until their
+# commands land (export P9.13, agents P12); starting them now would
+# make systemd run nonexistent commands every night or every 5 s.
 # Starting the long-running services stays the operator's next
 # command after reading the health section (runbook).
 step systemctl daemon-reload
 if [ -n "$NIGHT_FROM" ] && [ -n "$NIGHT_TO" ]; then
-  step systemctl enable --now cutroom-night.timer cutroom-day.timer cutroom-backup.timer cutroom-export.timer
+  step systemctl enable --now cutroom-night.timer cutroom-day.timer cutroom-backup.timer
 else
-  step systemctl enable --now cutroom-backup.timer cutroom-export.timer
+  step systemctl enable --now cutroom-backup.timer
 fi
-step systemctl enable cutroom-serve.service cutroom-worker@heavy.service cutroom-worker@render.service cutroom-worker@light.service cutroom-agents.service
-note_step "next: systemctl start cutroom.slice cutroom-serve.service, then check GET /api/health (docs/runbook-server.md); the timers above are already started"
+note_step "leave cutroom-export.timer installed but disabled until cutroom export lands (P9.13)"
+step systemctl enable cutroom-serve.service cutroom-worker@heavy.service cutroom-worker@render.service cutroom-worker@light.service
+note_step "leave cutroom-agents.service installed but disabled until cutroom agents lands (P12)"
+note_step "next: systemctl start cutroom.slice cutroom-serve.service, then check GET /api/health (docs/runbook-server.md); cutroom-backup.timer is already started, while the export timer and agents service stay disabled until their commands land"
 
 printf 'install plan complete%s\n' "$([ "$DRY_RUN" -eq 1 ] && echo ' (dry run: nothing was changed)')"

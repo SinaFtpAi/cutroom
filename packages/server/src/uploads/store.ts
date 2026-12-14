@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { CutroomError, finding } from '@cutroom/core';
+
+import { MEDIA_STORAGE_FAILED_CODE } from '../media/store.js';
+
 /**
  * One declared upload (the `uploads` row of `plan/architecture.md`
  * section 11): the edit it belongs to, who declared it, its tus session
@@ -133,6 +137,40 @@ const UPLOAD_STATES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Reads the `code` property of a Node filesystem error, when present.
+ *
+ * @param error - The caught error.
+ * @returns The error code such as `ENOENT`, or undefined.
+ */
+function filesystemErrorCode(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined;
+  }
+  const code: unknown = (error as { code?: unknown }).code;
+  return typeof code === 'string' ? code : undefined;
+}
+
+/**
+ * Builds the storage-failure finding for an upload records file that
+ * cannot be read or parsed. The sweep is skipped so staged `.part`
+ * bytes stay intact for recovery instead of being deleted against an
+ * empty in-memory record set.
+ *
+ * @param filePath - Path of the upload records file that failed.
+ * @param detail - What failed, without a trailing period.
+ * @param cause - The underlying read or parse error.
+ * @returns The error to throw at the store boundary.
+ */
+function uploadStoreFileError(filePath: string, detail: string, cause?: unknown): CutroomError {
+  const built = finding(MEDIA_STORAGE_FAILED_CODE, {
+    message: `The upload records file at ${filePath} ${detail}; staged uploads were left untouched.`,
+    hint: `Repair or restore the upload records file at ${filePath}, then restart the server; staged .part files were not swept.`,
+    data: { filePath },
+  });
+  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+}
+
+/**
  * File-backed upload store for a disk media root (fix round): records
  * persist in one JSON file beside the staging files, rewritten
  * atomically on every create and update, so a server restart keeps
@@ -140,7 +178,10 @@ const UPLOAD_STATES: ReadonlySet<string> = new Set([
  * `.part` files with no record. On first load, a `receiving` record
  * whose staged file is gone is marked `failed` (its bytes can never
  * be resumed), and staged files no record claims are removed, so
- * restarts sweep what older processes left behind.
+ * restarts sweep what older processes left behind. A missing records
+ * file (ENOENT) starts empty; a corrupt or unreadable file throws
+ * `CR-E9618` and skips the sweep so staged bytes are never deleted
+ * against an empty record set.
  */
 export class FileUploadStore implements UploadStore {
   /** Absolute path of the JSON records file. */
@@ -173,16 +214,38 @@ export class FileUploadStore implements UploadStore {
     await this.#loaded;
   }
 
-  /** Reads the records file; a missing or unreadable file starts empty. */
+  /**
+   * Reads the records file once, then sweeps orphaned staged files.
+   * Only a missing file starts empty; a read or parse failure throws
+   * `CR-E9618` before the sweep runs, so corrupt state never deletes
+   * resumable staged uploads.
+   *
+   * @throws {CutroomError} `CR-E9618` when the file is unreadable, not
+   *   valid JSON, or not the expected JSON array.
+   */
   async #load(): Promise<void> {
+    let text: string;
+    try {
+      text = await readFile(this.#filePath, 'utf8');
+    } catch (error) {
+      if (filesystemErrorCode(error) === 'ENOENT') {
+        // First run or removed index: no records exist yet, so any
+        // staged files are orphans and the normal sweep applies.
+        await this.#sweepStagingDir();
+        return;
+      }
+      throw uploadStoreFileError(this.#filePath, 'could not be read', error);
+    }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(await readFile(this.#filePath, 'utf8')) as unknown;
-    } catch {
-      parsed = undefined;
+      parsed = JSON.parse(text) as unknown;
+    } catch (error) {
+      throw uploadStoreFileError(this.#filePath, 'is not valid JSON', error);
     }
-    const records = Array.isArray(parsed) ? parsed : [];
-    for (const candidate of records) {
+    if (!Array.isArray(parsed)) {
+      throw uploadStoreFileError(this.#filePath, 'does not hold a JSON array of upload records');
+    }
+    for (const candidate of parsed) {
       const record = reviveUploadRecord(candidate);
       if (record !== undefined) {
         this.#byTusId.set(record.tusId, record);

@@ -423,6 +423,11 @@ export const COMMANDS: readonly CliCommand[] = [
         takesValue: true,
         valueName: '<file>',
       },
+      {
+        name: '--dry-run',
+        description: 'Report pending migrations and apply nothing',
+        takesValue: false,
+      },
     ],
   },
   {
@@ -434,6 +439,11 @@ export const COMMANDS: readonly CliCommand[] = [
         description: 'Factory config file',
         takesValue: true,
         valueName: '<file>',
+      },
+      {
+        name: '--dry-run',
+        description: 'Report migration status without changing the database',
+        takesValue: false,
       },
     ],
   },

@@ -77,11 +77,16 @@ owner-requested migration, the migrator role.
    (release folders root-owned, data folders cutroom-owned), installs
    the release and points `current` at it, renders `cutroom.slice`
    from `slice.day` plus the night and day timers from `slice.night`,
-   installs every unit, enables the services, enables and starts the
-   timers, and reloads systemd. It does not run a migration.
+   installs every unit, enables the serve and worker services, enables
+   and starts the backup timer (plus the night and day timers when
+   configured), and reloads systemd. It does not run a migration. The
+   export timer and agents service are installed as unit files but
+   stay disabled until their commands land (P9.13 export, P12 agents),
+   so a fresh install cannot fail nightly or boot-loop on a command
+   that does not exist yet.
 6. Start the slice and the server, then check health (below). The
-   timers were already started by the install; starting them again
-   is harmless and proves they are active on this host:
+   backup timer was already started by the install; starting it again
+   is harmless and proves it is active on this host:
 
    ```sh
    sudo systemctl start cutroom.slice cutroom-serve.service
@@ -186,16 +191,18 @@ release folder in place:
    real install. A new release folder appears under
    `/srv/cutroom/app/` and `current` moves to it; the old folder stays
    for rollback. The installer reclaims `/srv/cutroom/app` as
-   root-owned, refreshes every installed unit (including the export
-   timer and agent runner) and moves any legacy migrator credential
-   out of the service env file.
+   root-owned, refreshes every installed unit file (the export timer
+   and agent runner remain installed but disabled until their commands
+   land, P9.13 and P12) and moves any legacy migrator credential out of
+   the service env file atomically with mode 0600.
 4. Run the migration only when the owner asks:
    `sudo bash deploy/install.sh --migrate`.
-5. Restart the services and verify health:
+5. Restart the services and verify health (once `cutroom-agents.service`
+   is enabled after P12, restart it here too):
 
    ```sh
    sudo systemctl restart cutroom-serve.service \
-     'cutroom-worker@*.service' cutroom-agents.service
+     'cutroom-worker@*.service'
    curl -fsS 127.0.0.1:4310/api/health
    ```
 
@@ -327,10 +334,13 @@ stamp and the accounts copy. Only then is the inventory appended to
 removed). The health route's backup section reads the completion
 record, so a missed or half-finished night shows up as `missing` or
 `stale` within a day and a half, and an external setup reads
-`unverified`. The installer also installs and starts
-`cutroom-export.timer` (04:00) for the plain-file export and enables
-`cutroom-agents.service` for the agent runner; their commands land
-with P9.13 (export) and P12 (agents).
+`unverified`. The installer also installs `cutroom-export.timer`
+(04:00) for the plain-file export and `cutroom-agents.service` for the
+agent runner, but leaves both disabled until their commands land with
+P9.13 (export) and P12 (agents). Enable and start them only after a
+release carrying those commands is installed; starting them earlier
+would make systemd fail the nightly export and boot-loop the agent
+runner on a missing subcommand.
 
 ## Rotating secrets
 
