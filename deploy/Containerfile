@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.9@sha256:fe40cf4e92cd0c467be2cfc30657a680ae2398318afd50b0c80585784c604f28
 # Cutroom factory container image (task P14.02).
 #
 # One image serves the server, the three worker pools and the agent
@@ -11,11 +12,13 @@
 #   docker build -f deploy/Containerfile -t cutroom:local .
 #
 # Secrets are never baked in: the image carries no credential value.
-# Database URLs and passwords arrive at run time from the operator env
-# file named in the runbook (deploy/compose.yaml env_file).
+# Database URLs and passwords arrive at run time per service from the
+# operator env file, interpolated by name in deploy/compose.yaml (no
+# service loads the whole env file). Every base image below is pinned
+# by tag and digest, so a build never floats to whatever the tag points
+# at today; bump the digest with the tag in the same edit.
 
-# syntax=docker/dockerfile:1.7
-FROM node:22-trixie-slim AS build
+FROM node:22-trixie-slim@sha256:8aab0e10f343ab58893adc2250a47ec2bd1d3bf0d255e2d971a3045abbaea4e1 AS build
 
 # uv-managed CPython 3.12 lives outside the workspace so the runtime
 # stage can copy it; the .venv symlink uv writes points at this dir.
@@ -33,7 +36,7 @@ RUN apt-get update \
 
 # uv itself is copied from its pinned release image (version recorded
 # in scripts/versions.json); no unpinned download floats the build.
-COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff /uv /usr/local/bin/uv
 
 WORKDIR /build
 
@@ -65,8 +68,11 @@ RUN pnpm install --frozen-lockfile
 # are gitignored artifacts and are fetched below with hash checks. The
 # operator env files and the host Python venv stay out too: the runbook
 # creates deploy/.env before building, and no secret may land in a
-# layer despite the header claim above.
-COPY --exclude=node_modules --exclude=.git --exclude='assets/fonts/*.ttf' --exclude=.env --exclude=deploy/.env --exclude=py/.venv --exclude=.cutroom-agent . .
+# layer despite the header claim above. The root .dockerignore keeps
+# nested env files out of the context itself; the recursive exclude
+# here is the second line of defence if a context ever arrives without
+# it, so no .env* file at any depth can enter a layer.
+COPY --exclude=node_modules --exclude=.git --exclude='assets/fonts/*.ttf' --exclude=.env --exclude='**/.env*' --exclude=deploy/.env --exclude=py/.venv --exclude=.cutroom-agent . .
 
 # Fonts are pinned by SHA-256 in scripts/fonts.json; the fetch verifies
 # each file before it lands, matching docs/setup.md.
@@ -77,7 +83,7 @@ RUN bash setup.sh --fonts-only && (cd py && uv sync --all-packages)
 # context never contains it and the bundle is built here, in-image.
 RUN pnpm --filter @cutroom/app build
 
-FROM node:22-trixie-slim
+FROM node:22-trixie-slim@sha256:8aab0e10f343ab58893adc2250a47ec2bd1d3bf0d255e2d971a3045abbaea4e1
 
 # ffmpeg runs as a separate program (constitution C6), never linked.
 # curl backs the compose healthcheck; git backs the plain-file export;
@@ -87,12 +93,14 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends ffmpeg git ca-certificates curl postgresql-client \
   && rm -rf /var/lib/apt/lists/*
 
-# The runtime user owns the section 18 data folders; /srv/cutroom/home
+# The runtime user owns only the section 18 data folders; the
+# application code under /srv/cutroom/app stays root-owned, so a
+# compromised app process cannot rewrite its own code. /srv/cutroom/home
 # is where agent CLIs keep their own credential stores per operator.
 RUN groupadd --system cutroom \
   && useradd --system --gid cutroom --create-home --home-dir /srv/cutroom/home cutroom
 
-COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff /uv /usr/local/bin/uv
 COPY --from=build /opt/uv/python /opt/uv/python
 
 WORKDIR /srv/cutroom/app/current
@@ -100,7 +108,7 @@ COPY --from=build /build/ /srv/cutroom/app/current/
 
 RUN ln -s /srv/cutroom/app/current/packages/cli/bin/cutroom /usr/local/bin/cutroom \
   && mkdir -p /srv/cutroom/media /srv/cutroom/cache /srv/cutroom/export /srv/cutroom/backups \
-  && chown -R cutroom:cutroom /srv/cutroom
+  && chown -R cutroom:cutroom /srv/cutroom/media /srv/cutroom/cache /srv/cutroom/export /srv/cutroom/backups /srv/cutroom/home
 
 USER cutroom
 

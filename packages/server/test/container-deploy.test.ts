@@ -11,8 +11,13 @@ const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const DEPLOY_DIR = join(REPO_ROOT, 'deploy');
 /** The bench folder holding one report per measured host (task P14.02). */
 const BENCH_DIR = join(REPO_ROOT, 'bench');
-/** The build-host bench report shipped as the staging baseline (P8.12 evidence). */
-const BENCH_FILE = 'DESKTOP-0JAV72Q--12th-Gen-Intel-R-Core-TM-i7-12700K.json';
+/**
+ * The baseline bench report shipped as staging evidence (P8.12). The
+ * file name and the report host carry no machine hostname (C17): they
+ * name the measured CPU class only, so the evidence stays usable on
+ * any host without identifying the machine that produced it.
+ */
+const BENCH_FILE = 'baseline--12th-Gen-Intel-R-Core-TM-i7-12700K.json';
 
 /**
  * Reads one repo file as UTF-8 text.
@@ -172,7 +177,11 @@ describe('deploy/compose.yaml bundled-database install (task P14.02)', () => {
     ]) {
       expect(compose, path).toContain(path);
     }
-    expect(compose).toContain('/etc/cutroom:/etc/cutroom:ro');
+    // Only factory.yaml is mounted, never the whole /etc/cutroom folder:
+    // on a host that also has the systemd install that folder holds the
+    // env secret file, which no container may read.
+    expect(compose).toContain('/etc/cutroom/factory.yaml:/etc/cutroom/factory.yaml:ro');
+    expect(compose).not.toContain('/etc/cutroom:/etc/cutroom:ro');
     for (const volume of ['cutroom-media', 'cutroom-cache', 'cutroom-export', 'cutroom-backups']) {
       expect(compose, volume).toContain(volume);
     }
@@ -322,13 +331,16 @@ describe('docs/runbook-server.md container install (task P14.02)', () => {
     // A fresh database has no schema yet, so the migration runs as a
     // one-off container before the app services start, never by exec
     // into a server that is already crash-looping.
+    // Migrations run in the profile-gated one-off `migrate` service,
+    // the only app-side container that ever receives the migrator URL;
+    // the long-running server service never carries it.
     expect(runbook).toContain(
-      'docker compose -f deploy/compose.yaml --profile bundled-db run --rm server cutroom db migrate',
+      'docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutroom db migrate',
     );
     expect(runbook).toContain(
-      'docker compose -f deploy/compose.yaml -f deploy/compose.external.yaml run --rm server cutroom db migrate',
+      'docker compose -f deploy/compose.yaml -f deploy/compose.external.yaml --profile migrate run --rm migrate cutroom db migrate',
     );
-    const migrateAt = runbook.indexOf('run --rm server cutroom db migrate');
+    const migrateAt = runbook.indexOf('run --rm migrate cutroom db migrate');
     const bundledUpAt = runbook.indexOf(
       'docker compose -f deploy/compose.yaml --profile bundled-db up -d server',
     );
@@ -370,5 +382,149 @@ describe('docs/runbook-server.md container install (task P14.02)', () => {
     expect(runbook).toMatch(/R-1/);
     expect(runbook).toMatch(/no passing/i);
     expect(runbook).toContain(BENCH_FILE);
+  });
+});
+
+describe('deploy security hardening (task P14.02 fix round)', () => {
+  it('gives app services only the app database URL, never migrator or superuser secrets', async () => {
+    const compose = await readRepoFile('deploy', 'compose.yaml');
+    // No env_file may load the whole operator env file into a container:
+    // every secret in it would reach every app process.
+    const anchor = compose.split('\nservices:')[0] ?? '';
+    expect(anchor).not.toContain('env_file');
+    for (const service of ['server', 'worker-heavy', 'worker-render', 'worker-light', 'agents']) {
+      const block = serviceBlock(compose, service);
+      expect(block, service).toContain('${CUTROOM_DATABASE_URL:?');
+      expect(block, service).not.toContain('CUTROOM_MIGRATOR_URL');
+      expect(block, service).not.toContain('POSTGRES_PASSWORD');
+      expect(block, service).not.toContain('CUTROOM_APP_DB_PASSWORD');
+      expect(block, service).not.toContain('CUTROOM_MIGRATOR_DB_PASSWORD');
+    }
+    // The migrator URL goes only to the profile-gated one-off service,
+    // and the bundled postgres container alone receives the passwords
+    // it needs to create the two non-superuser roles.
+    const migrate = serviceBlock(compose, 'migrate');
+    expect(migrate).not.toBe('');
+    expect(migrate).toContain('migrate');
+    expect(migrate).toMatch(/\$\{CUTROOM_MIGRATOR_URL:\?/);
+    expect(migrate).not.toContain('CUTROOM_DATABASE_URL');
+    expect(migrate).not.toContain('POSTGRES_PASSWORD');
+    const postgres = serviceBlock(compose, 'postgres');
+    expect(postgres).toContain('${CUTROOM_MIGRATOR_DB_PASSWORD:?');
+  });
+
+  it('keeps nested env files out of the build context and the image layers', async () => {
+    const dockerignore = await readRepoFile('.dockerignore');
+    expect(dockerignore).toContain('**/.env*');
+    expect(dockerignore).toContain('!**/.env.example');
+    expect(dockerignore).toContain('!.env.example');
+    const containerfile = await readRepoFile('deploy', 'Containerfile');
+    // The syntax directive must be the first line, or the builder treats
+    // it as a comment and COPY --exclude depends on frontend defaults.
+    const firstLine = containerfile.split('\n')[0] ?? '';
+    const syntax = /^# syntax=docker\/dockerfile:(\d+)\.(\d+)/.exec(firstLine);
+    expect(syntax, firstLine).not.toBeNull();
+    const minor = syntax?.[2] === undefined ? 0 : Number(syntax[2]);
+    expect(minor).toBeGreaterThanOrEqual(7);
+    const copyLine = containerfile
+      .split('\n')
+      .find((line) => line.startsWith('COPY ') && line.endsWith(' . .'));
+    expect(copyLine, 'full COPY line').toBeDefined();
+    expect(copyLine).toContain('**/.env*');
+  });
+
+  it('pins every base image by digest, never by tag alone', async () => {
+    const containerfile = await readRepoFile('deploy', 'Containerfile');
+    // A tag alone floats: the same build tomorrow can pull a different
+    // image. Every external base reference must carry its digest.
+    const fromRefs = [...containerfile.matchAll(/^FROM (\S+)/gm)].map((match) => match[1] ?? '');
+    expect(fromRefs.length).toBeGreaterThan(0);
+    for (const ref of fromRefs) {
+      expect(ref, ref).toContain('@sha256:');
+    }
+    // External image refs carry a registry path; `--from=build` names
+    // an earlier stage of this same file and needs no digest.
+    const copyFromRefs = [...containerfile.matchAll(/--from=(\S+)/g)]
+      .map((match) => match[1] ?? '')
+      .filter((ref) => ref.includes('/'));
+    expect(copyFromRefs.length).toBeGreaterThan(0);
+    for (const ref of copyFromRefs) {
+      expect(ref, ref).toContain('@sha256:');
+    }
+    expect(containerfile.split('\n')[0] ?? '').toContain('@sha256:');
+    const compose = await readRepoFile('deploy', 'compose.yaml');
+    const postgresImage = /image:\s*(\S+)/.exec(serviceBlock(compose, 'postgres'))?.[1] ?? '';
+    expect(postgresImage, postgresImage).toContain('@sha256:');
+  });
+
+  it('keeps the runtime user out of the application code', async () => {
+    const containerfile = await readRepoFile('deploy', 'Containerfile');
+    const chownLine = containerfile
+      .split('\n')
+      .find((line) => line.includes('chown -R cutroom:cutroom'));
+    expect(chownLine, 'chown line').toBeDefined();
+    for (const dataDir of ['/srv/cutroom/media', '/srv/cutroom/cache', '/srv/cutroom/backups']) {
+      expect(chownLine, dataDir).toContain(dataDir);
+    }
+    // The installed code stays root-owned: a compromised app process
+    // must not be able to rewrite its own code.
+    expect(chownLine).not.toContain('/srv/cutroom/app');
+  });
+
+  it('publishes the server port on loopback only and documents TLS termination', async () => {
+    const compose = await readRepoFile('deploy', 'compose.yaml');
+    expect(serviceBlock(compose, 'server')).toContain('127.0.0.1:${CUTROOM_SERVE_PORT:-4310}:4310');
+    const runbook = await readRepoFile('docs', 'runbook-server.md');
+    const lower = runbook.toLowerCase();
+    expect(lower).toContain('reverse proxy');
+    expect(runbook).toContain('TLS');
+  });
+
+  it('restores into a unique database and refuses to drop the live one', async () => {
+    const runbook = await readRepoFile('docs', 'runbook-server.md');
+    expect(runbook).toContain('RESTORE_DB="cutroom_restore_$RESTORE_STAMP"');
+    expect(runbook).toContain('refusing to drop');
+    expect(runbook).toContain('CUTROOM_DATABASE_URL');
+    expect(runbook).not.toContain('DROP DATABASE IF EXISTS cutroom_restore WITH');
+    expect(runbook).not.toContain('-d cutroom_restore');
+    expect(runbook).not.toContain('"cutroom" becomes\n    `cutroom_restore`');
+  });
+
+  it('dumps with a dbname URI and splits external backups from the dump', async () => {
+    const runbook = await readRepoFile('docs', 'runbook-server.md');
+    // libpq expands a connection URI only as the dbname parameter, not
+    // from PGDATABASE, so the dump must pass --dbname.
+    expect(runbook).toContain('pg_dump --dbname="$CUTROOM_DATABASE_URL"');
+    expect(runbook).not.toContain('PGDATABASE=');
+    expect(runbook).toContain('media-inventory-only');
+  });
+
+  it('grants future tables through default privileges for the migrator role', async () => {
+    const runbook = await readRepoFile('docs', 'runbook-server.md');
+    expect(runbook).toContain('ALTER DEFAULT PRIVILEGES FOR ROLE cutroom_migrator');
+  });
+
+  it('uses the configured serve port in every host health curl', async () => {
+    const runbook = await readRepoFile('docs', 'runbook-server.md');
+    // Proxy examples may name the default port; host curls may not,
+    // because a changed CUTROOM_SERVE_PORT would make them lie.
+    const bareCurls = runbook
+      .split('\n')
+      .filter((line) => line.includes('curl') && line.includes('127.0.0.1:4310'));
+    expect(bareCurls).toEqual([]);
+    expect(runbook).toContain('127.0.0.1:${CUTROOM_SERVE_PORT:-4310}/api/health');
+  });
+
+  it('marks the systemd sections and staging gate as pending the P9 series', async () => {
+    const runbook = await readRepoFile('docs', 'runbook-server.md');
+    expect(runbook).toContain('Pending P9.10');
+    expect(runbook).toContain('do not exist on this branch');
+  });
+
+  it('ships bench evidence without a machine hostname', async () => {
+    expect(BENCH_FILE.startsWith('baseline--')).toBe(true);
+    const raw: unknown = JSON.parse(await readFile(join(BENCH_DIR, BENCH_FILE), 'utf8'));
+    const report = parseBenchReport(raw);
+    expect(report?.host.startsWith('baseline--')).toBe(true);
   });
 });

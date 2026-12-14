@@ -1,0 +1,15 @@
+# Build-context exclusions for deploy/Containerfile (task P14.02).
+#
+# The builder never receives these paths, so no layer can carry them.
+# Env files are excluded at every depth because operators create
+# deploy/.env (mode 0600) before building; the example file carries no
+# secret and stays available to tooling that documents variable names.
+.git
+**/.env*
+!.env.example
+!**/.env.example
+**/node_modules
+assets/fonts/*.ttf
+py/.venv
+.cutroom-agent
+**/.cutroom-agent

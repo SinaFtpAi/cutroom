@@ -10,6 +10,16 @@ same folders (`plan/architecture.md` sections 17 and 18), so
 `factory.yaml` works unchanged in either. Read the whole page before
 running anything.
 
+> **Pending P9.10:** the systemd sections of this page, the systemd
+> units, `deploy/install.sh`, `deploy/backup.sh` and
+> `deploy/factory.example.yaml`, and the server commands the stack
+> calls (`cutroom serve`, `cutroom worker`, `cutroom agents`,
+> `cutroom db migrate|status`, `cutroom doctor --instance`)
+> do not exist on this branch yet. Treat those sections as the target
+> procedure, not as runnable steps: do not merge-run the staging
+> checklist or call either install green until the base carries the
+> P9 series. The compose files still validate standalone.
+
 Two rules govern every procedure below:
 
 1. The server is a live system (C16). Deploying a version, running a
@@ -65,33 +75,46 @@ only: the image build pulls the pinned Node and uv images, installs
 packages from the frozen lockfile, fetches fonts verified by SHA-256
 and builds the Vite app. Nothing phones home at run time. The stack
 expects the server commands of the P9 series (`cutroom serve`,
-`cutroom worker`, `cutroom agents`, `cutroom doctor --instance`); on
-a branch before that merge the compose file still validates, and the
-green-health staging run below needs a base that carries them.
+`cutroom worker`, `cutroom agents`, `cutroom db migrate|status`,
+`cutroom doctor --instance`) and the P9.10 artefacts
+(`deploy/install.sh`, `deploy/backup.sh`,
+`deploy/factory.example.yaml`, the systemd units); none of those
+exist on this branch yet (see the Pending P9.10 note at the top).
+The compose files still validate standalone, and the green-health
+staging run below needs a base that carries them.
 
 ## Before first start (both installs)
 
 1. Create `/etc/cutroom` on the host and put this instance's
    `factory.yaml` there (copy `deploy/factory.example.yaml`, or write
    one from section 17). It holds env var names only. Compose mounts
-   the folder read-only at the same path.
+   the file read-only at the same path, never the folder: on a host
+   that also has the systemd install, `/etc/cutroom/env` sits beside
+   it and no container may read that file.
 2. Create the env file by hand, mode 0600, with exactly these names
    (values only on the host, never in git or tickets). Systemd reads
    `/etc/cutroom/env`; compose reads `deploy/.env` beside the compose
    file:
 
-   | Variable                  | Meaning                                           |
-   | ------------------------- | ------------------------------------------------- |
-   | `POSTGRES_PASSWORD`       | bundled database migrator password (bundled way)  |
-   | `CUTROOM_APP_DB_PASSWORD` | bundled database app-role password (bundled way)  |
-   | `CUTROOM_DATABASE_URL`    | app role connection string (both ways)            |
-   | `CUTROOM_MIGRATOR_URL`    | migrator role connection string (migrations only) |
+   | Variable                       | Meaning                                            |
+   | ------------------------------ | -------------------------------------------------- |
+   | `POSTGRES_PASSWORD`            | bundled bootstrap superuser password (bundled way) |
+   | `CUTROOM_APP_DB_PASSWORD`      | bundled database app-role password (bundled way)   |
+   | `CUTROOM_MIGRATOR_DB_PASSWORD` | bundled migrator-role password (bundled way)       |
+   | `CUTROOM_DATABASE_URL`         | app role connection string (both ways)             |
+   | `CUTROOM_MIGRATOR_URL`         | migrator role connection string (migrations only)  |
 
    For bundled installs build `CUTROOM_DATABASE_URL` on the host from
    the app role name, `CUTROOM_APP_DB_PASSWORD`, the service name
    `postgres`, port 5432 and database `cutroom`, following the normal
-   PostgreSQL connection-string format. Do not paste the composed
-   string into any document.
+   PostgreSQL connection-string format. Build `CUTROOM_MIGRATOR_URL`
+   the same way from the migrator role name, `CUTROOM_MIGRATOR_DB_PASSWORD`,
+   the service name `postgres`, port 5432 and database `cutroom`. Do
+   not paste either composed string into any document. Compose passes
+   each value only to the service that names it (see
+   `deploy/compose.yaml`): app services receive `CUTROOM_DATABASE_URL`
+   alone, the one-off `migrate` service receives `CUTROOM_MIGRATOR_URL`
+   alone, and only the bundled postgres service receives the passwords.
 
 3. Validate the stack file before building anything:
 
@@ -108,7 +131,8 @@ owner-requested migration, the migrator role.
 1. Ask the database owner for two roles and one database:
    - the app role (`CUTROOM_DATABASE_URL`): data access only, no DDL;
    - the migrator role (`CUTROOM_MIGRATOR_URL`): DDL, used only by
-     `cutroom db migrate`;
+     `cutroom db migrate`, and not a superuser (no `SUPERUSER`,
+     `CREATEDB` or `CREATEROLE`);
    - a database both roles may connect to.
 2. Put the two connection strings in `/etc/cutroom/env` by hand, by
    env var name, and keep mode 0600 on the file.
@@ -192,28 +216,34 @@ up before schema and grants exist on a fresh database.
    docker compose -f deploy/compose.yaml --profile bundled-db up -d postgres
    ```
 
-3. Create the app role the migrator does not own. The bundled
-   database starts with the migrator as its only role; the app role
-   gets data access only, no DDL (section 11). Compose passes
-   `CUTROOM_APP_DB_PASSWORD` into the postgres container environment
-   by interpolation (`${CUTROOM_APP_DB_PASSWORD:?…}`), so the shell
-   expands it inside the container, never on the host:
+3. Create the two working roles. The bundled image starts with a
+   bootstrap superuser (`POSTGRES_USER`, the image default) as its
+   only role; that superuser is used only here, never by an app
+   service. The migrator role owns the schema but is not a superuser;
+   the app role gets data access only, no DDL (section 11). Compose
+   passes both role passwords into the postgres container environment
+   by interpolation, so the shell expands them inside the container,
+   never on the host:
 
    ```sh
    docker compose -f deploy/compose.yaml --profile bundled-db exec postgres sh -c \
-     'psql -v ON_ERROR_STOP=1 -v pw="$CUTROOM_APP_DB_PASSWORD" \
+     'psql -v ON_ERROR_STOP=1 -v pwapp="$CUTROOM_APP_DB_PASSWORD" -v pwmig="$CUTROOM_MIGRATOR_DB_PASSWORD" \
        -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
-       -c "CREATE ROLE cutroom_app LOGIN PASSWORD :'\''pw'\'';" \
+       -c "CREATE ROLE cutroom_app LOGIN PASSWORD :'\''pwapp'\'' NOSUPERUSER NOCREATEDB NOCREATEROLE;" \
+       -c "CREATE ROLE cutroom_migrator LOGIN PASSWORD :'\''pwmig'\'' NOSUPERUSER NOCREATEDB NOCREATEROLE;" \
+       -c "ALTER DATABASE cutroom OWNER TO cutroom_migrator;" \
+       -c "ALTER SCHEMA public OWNER TO cutroom_migrator;" \
        -c "GRANT CONNECT ON DATABASE cutroom TO cutroom_app;"'
    ```
 
 4. Run the database migration only when the instance owner asks,
    before any app service starts. This uses `CUTROOM_MIGRATOR_URL`
-   from the env file:
+   in the profile-gated one-off `migrate` service, the only app-side
+   container that receives it:
 
    ```sh
-   docker compose -f deploy/compose.yaml --profile bundled-db run --rm server cutroom db migrate
-   docker compose -f deploy/compose.yaml --profile bundled-db run --rm server cutroom db status
+   docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutroom db migrate
+   docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutroom db status
    ```
 
 5. Grant DML on schema, tables and sequences to the app role:
@@ -223,11 +253,16 @@ up before schema and grants exist on a fresh database.
      'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
        -c "GRANT USAGE ON SCHEMA public TO cutroom_app;" \
        -c "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO cutroom_app;" \
-       -c "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO cutroom_app;"'
+       -c "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO cutroom_app;" \
+       -c "ALTER DEFAULT PRIVILEGES FOR ROLE cutroom_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO cutroom_app;" \
+       -c "ALTER DEFAULT PRIVILEGES FOR ROLE cutroom_migrator IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO cutroom_app;"'
    ```
 
-   Re-run this grant step after every owner-requested migration: a
-   migration may create tables the grants do not cover yet.
+   The default-privileges lines cover tables and sequences that later
+   migrations create as the migrator role. Re-run this grant step
+   after every owner-requested migration anyway: the first migration
+   ran before the defaults existed, so its tables came from the
+   `ON ALL` grants above.
 
 6. Only now start the app services:
 
@@ -255,12 +290,13 @@ owner-requested migration, the migrator role.
    connection for the event stream.
 3. Build the image as step 1 of the container bundled install.
 4. Run the migration only when the instance owner asks, before any
-   app service starts. The external override fails fast when
+   app service starts, in the profile-gated one-off `migrate`
+   service. The external override fails fast when
    `CUTROOM_DATABASE_URL` has no value:
 
    ```sh
-   docker compose -f deploy/compose.yaml -f deploy/compose.external.yaml run --rm server cutroom db migrate
-   docker compose -f deploy/compose.yaml -f deploy/compose.external.yaml run --rm server cutroom db status
+   docker compose -f deploy/compose.yaml -f deploy/compose.external.yaml --profile migrate run --rm migrate cutroom db migrate
+   docker compose -f deploy/compose.yaml -f deploy/compose.external.yaml --profile migrate run --rm migrate cutroom db status
    ```
 
 5. Have the database administrator grant the same DML (run by the
@@ -270,9 +306,15 @@ owner-requested migration, the migrator role.
    GRANT USAGE ON SCHEMA public TO cutroom_app;
    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO cutroom_app;
    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO cutroom_app;
+   ALTER DEFAULT PRIVILEGES FOR ROLE cutroom_migrator IN SCHEMA public
+     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO cutroom_app;
+   ALTER DEFAULT PRIVILEGES FOR ROLE cutroom_migrator IN SCHEMA public
+     GRANT USAGE, SELECT ON SEQUENCES TO cutroom_app;
    ```
 
-   Re-run after every owner-requested migration.
+   Use this instance's own migrator role name in the `FOR ROLE`
+   clauses when it differs. Re-run after every owner-requested
+   migration.
 
 6. Start the app services without the bundled profile:
 
@@ -293,7 +335,7 @@ their own section without degrading the server, because manual
 stations keep working with no adapter available.
 
 ```sh
-curl -fsS 127.0.0.1:4310/api/health
+curl -fsS "127.0.0.1:${CUTROOM_SERVE_PORT:-4310}/api/health"
 docker compose -f deploy/compose.yaml exec server cutroom doctor --instance
 ```
 
@@ -304,14 +346,51 @@ lower `disk_reserve_gb`; backup `missing` or `stale` means check
 run the container backup command below once on containers.
 
 `cutroom doctor --instance` must be all green before the instance
-takes work: database reachable with both roles, pools inside the
+takes work: database reachable with the app role, pools inside the
 slice, ffmpeg and the Python tool envs present, fonts verified, disk
-above the reserve. The compose healthcheck polls the same endpoint,
+above the reserve. The app services carry only `CUTROOM_DATABASE_URL`,
+so the doctor run in the server container cannot check the migrator
+role; that reachability is proven by the one-off `migrate` service
+`db status` run in the install steps. The compose healthcheck polls
+the same endpoint,
 so this shows the server healthy only when it answers:
 
 ```sh
 docker compose -f deploy/compose.yaml --profile bundled-db ps
 ```
+
+## Exposing the server
+
+The compose file publishes the server port on the host loopback only
+(`127.0.0.1:${CUTROOM_SERVE_PORT:-4310}:4310`). Never publish it on a
+network interface: Docker port publishing bypasses the host firewall,
+and the server speaks plain HTTP. Put a reverse proxy on this host
+in front of it instead. The proxy terminates TLS, and forwards to
+the loopback port:
+
+```text
+# Caddy example: this host holds the certificate for the public name.
+cutroom.example.com {
+  reverse_proxy 127.0.0.1:{$CUTROOM_SERVE_PORT:4310}
+}
+```
+
+The nginx shape is the same rule: terminate TLS at nginx, proxy to
+the loopback upstream on the serve port, and pass the `Host`,
+`X-Forwarded-For` and `X-Forwarded-Proto` headers through. Keep the
+upstream plain HTTP and loopback-only; the TLS boundary is the proxy.
+
+Two consequences to carry into the P9 series, which owns `serve`:
+
+1. `GET /api/health` is public by design and reports database, pool,
+   disk, agent and backup state. Through the proxy it stays public;
+   restrict that one route at the proxy when the instance does not
+   want its state readable by anyone.
+2. Cookie flags and CORS are server behaviours this branch cannot
+   show (no `serve` code yet). Before exposure, verify on staging
+   that session cookies carry `Secure` behind the TLS proxy and that
+   CORS allows only the app origin. Do not expose the server until
+   both checks pass.
 
 ## Upgrade
 
@@ -336,7 +415,7 @@ Never edit the live release folder in place:
    ```sh
    sudo systemctl restart cutroom-serve.service \
      'cutroom-worker@*.service' cutroom-agents.service
-   curl -fsS 127.0.0.1:4310/api/health
+   curl -fsS "127.0.0.1:${CUTROOM_SERVE_PORT:-4310}/api/health"
    ```
 
 5. Watch the first jobs complete, then delete old release folders by
@@ -363,18 +442,19 @@ The image tag is selected by `CUTROOM_IMAGE`; compose defaults it to
 3. Run the migration only when the owner asks, with the new image:
 
    ```sh
-   CUTROOM_IMAGE=cutroom:<new-version> docker compose -f deploy/compose.yaml --profile bundled-db run --rm server cutroom db migrate
+   CUTROOM_IMAGE=cutroom:<new-version> docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutroom db migrate
    ```
 
    For an external database add `-f deploy/compose.external.yaml`
    after the first `-f` value and drop the `--profile bundled-db`
-   flag. Re-run the DML grants from the install steps afterwards.
+   flag (keep `--profile migrate`). Re-run the DML grants from the
+   install steps afterwards.
 
 4. Start the app services on the new tag and check health:
 
    ```sh
    CUTROOM_IMAGE=cutroom:<new-version> docker compose -f deploy/compose.yaml --profile bundled-db up -d --no-deps server worker-heavy worker-render worker-light agents
-   curl -fsS 127.0.0.1:4310/api/health
+   curl -fsS "127.0.0.1:${CUTROOM_SERVE_PORT:-4310}/api/health"
    ```
 
 ## Rollback
@@ -410,7 +490,7 @@ same compose file:
 ```sh
 docker compose -f deploy/compose.yaml --profile bundled-db stop server worker-heavy worker-render worker-light agents
 CUTROOM_IMAGE=cutroom:<previous-version> docker compose -f deploy/compose.yaml --profile bundled-db up -d --no-deps server worker-heavy worker-render worker-light agents
-curl -fsS 127.0.0.1:4310/api/health
+curl -fsS "127.0.0.1:${CUTROOM_SERVE_PORT:-4310}/api/health"
 ```
 
 For an external database use both `-f` files and no
@@ -435,30 +515,43 @@ within a day and a half.
 ### Backups with containers
 
 Compose defines no backup job and the image has no timer, so the host
-scheduler (cron or a host systemd timer) runs this one-off command
-nightly. It dumps the database with the `postgresql-client` in the
-app image into the backups volume, renames the dump only after a
-successful run (the health probe matches `db-<stamp>.dump` exactly),
-appends the media inventory to `media-backup.log`, and prunes dumps
-past 14 days (the example `backup.retention_days`):
+scheduler (cron or a host systemd timer) runs these one-off commands
+nightly. The dump command uses the `postgresql-client` in the app
+image, writes into the backups volume, and renames the dump only
+after a successful run (the health probe matches `db-<stamp>.dump`
+exactly). The dump takes the connection URI as its `--dbname`
+parameter: libpq expands a URI there, but not from `PGDATABASE`, so
+a `PGDATABASE` assignment would look for a database literally named
+after the whole URI and fail. It then appends the media inventory
+to `media-backup.log` and prunes dumps past 14 days (the example
+`backup.retention_days`):
 
 ```sh
 docker compose -f deploy/compose.yaml --profile bundled-db run --rm server sh -c '
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
-  PGDATABASE="$CUTROOM_DATABASE_URL" pg_dump --format=custom --file="/srv/cutroom/backups/.db-$stamp.dump.tmp" \
+  pg_dump --dbname="$CUTROOM_DATABASE_URL" --format=custom --file="/srv/cutroom/backups/.db-$stamp.dump.tmp" \
     && mv "/srv/cutroom/backups/.db-$stamp.dump.tmp" "/srv/cutroom/backups/db-$stamp.dump" \
     && { printf "# %s media_root=/srv/cutroom/media\n" "$stamp"; (cd /srv/cutroom/media && find . -type f -printf "%P %s\n" | LC_ALL=C sort); } >> /srv/cutroom/backups/media-backup.log \
     && find /srv/cutroom/backups -maxdepth 1 -name "db-*.dump" -mtime +14 -delete'
 ```
 
-For an external database run the same one-off with both `-f` files
+With `backup.mode: external` the database owner's own backups cover
+the database, so no dump runs here; only the media-inventory-only
+command below runs nightly:
+
+```sh
+docker compose -f deploy/compose.yaml --profile bundled-db run --rm server sh -c '
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  { printf "# %s media_root=/srv/cutroom/media\n" "$stamp"; (cd /srv/cutroom/media && find . -type f -printf "%P %s\n" | LC_ALL=C sort); } >> /srv/cutroom/backups/media-backup.log'
+```
+
+For an external database run either one-off with both `-f` files
 and no `--profile bundled-db` flag (swap `--profile bundled-db` for
-`-f deploy/compose.external.yaml`). With `backup.mode: external` the
-database owner's own backups cover the dump; the media inventory part
-of the command still runs. Run the command once right after install
-so a fresh container install reaches green health. The app image has
-no export timer either: run the plain-file export from the host
-scheduler when this instance needs it, by the same one-off pattern.
+`-f deploy/compose.external.yaml`). Run the dump command once right
+after a `pg_dump`-mode install so a fresh container install reaches
+green health. The app image has no export timer either: run the
+plain-file export from the host scheduler when this instance needs
+it, by the same one-off pattern.
 
 ## Restore
 
@@ -507,32 +600,54 @@ container-side and no host path is involved.
    docker compose -f deploy/compose.yaml --profile bundled-db stop server worker-heavy worker-render worker-light agents
    ```
 
-3. Create the new empty database. Dropping a same-named scratch
-   database first makes the step repeatable on staging:
+3. Name this restore once, in the operator shell, and refuse to
+   touch the live database. The name carries a fresh stamp, so it
+   never equals the database `CUTROOM_DATABASE_URL` names; the guard
+   in the server container (the one place that URL is present)
+   stops the restore if that ever changes:
 
    ```sh
-   docker compose -f deploy/compose.yaml --profile bundled-db exec postgres sh -c \
-     'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres \
-       -c "DROP DATABASE IF EXISTS cutroom_restore WITH (FORCE);" \
-       -c "CREATE DATABASE cutroom_restore;"'
+   RESTORE_STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+   RESTORE_DB="cutroom_restore_$RESTORE_STAMP"
+   export RESTORE_STAMP RESTORE_DB
+   docker compose -f deploy/compose.yaml --profile bundled-db run --rm -e RESTORE_DB server sh -c '
+     test -n "$RESTORE_DB" || { echo "RESTORE_DB is empty" >&2; exit 1; }
+     case "$CUTROOM_DATABASE_URL" in
+       *"/$RESTORE_DB"|*"/$RESTORE_DB?"*)
+         echo "refusing to drop the live database named by CUTROOM_DATABASE_URL" >&2; exit 1 ;;
+     esac'
    ```
 
-4. Stream the dump into the new database:
+4. Create the new empty database, owned by the migrator role.
+   Dropping a same-named scratch database first makes the step
+   repeatable on staging; the stamp makes the name unique per
+   restore, so the drop can never name the live database:
 
    ```sh
-   docker compose -f deploy/compose.yaml --profile bundled-db run --rm -T server cat /srv/cutroom/backups/db-<stamp>.dump | docker compose -f deploy/compose.yaml --profile bundled-db exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d cutroom_restore'
+   docker compose -f deploy/compose.yaml --profile bundled-db exec -e RESTORE_DB postgres sh -c \
+     'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres -v restore_db="$RESTORE_DB" \
+       -c "DROP DATABASE IF EXISTS :\"restore_db\" WITH (FORCE);" \
+       -c "CREATE DATABASE :\"restore_db\" OWNER cutroom_migrator;"'
+   ```
+
+5. Stream the dump into the new database:
+
+   ```sh
+   docker compose -f deploy/compose.yaml --profile bundled-db run --rm -T server cat /srv/cutroom/backups/db-<stamp>.dump | docker compose -f deploy/compose.yaml --profile bundled-db exec -T -e RESTORE_DB postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$RESTORE_DB"'
    ```
 
    For an external database the database owner creates the empty
-   database and restores with that instance's own tooling the same
-   way; the dump still comes out of the backups volume.
+   database under a unique stamped name, applies the same
+   refuse-the-live-database guard against `CUTROOM_DATABASE_URL`,
+   and restores with that instance's own tooling; the dump still
+   comes out of the backups volume.
 
-5. Point the env file at the restored database: replace only the
+6. Point the env file at the restored database: replace only the
    database name segment of `CUTROOM_DATABASE_URL` and
-   `CUTROOM_MIGRATOR_URL` in `deploy/.env` (bundled: `cutroom` becomes
-   `cutroom_restore`). Keep the old database until the restored one
+   `CUTROOM_MIGRATOR_URL` in `deploy/.env` with the `RESTORE_DB`
+   value from step 3. Keep the old database until the restored one
    has soaked; repointing back is the container rollback for data.
-6. Prove the restore, then check health before reopening:
+7. Prove the restore, then check health before reopening:
 
    ```sh
    docker compose -f deploy/compose.yaml --profile bundled-db run --rm server cutroom db status
@@ -545,10 +660,10 @@ container-side and no host path is involved.
 
    ```sh
    docker compose -f deploy/compose.yaml --profile bundled-db up -d server worker-heavy worker-render worker-light agents
-   curl -fsS 127.0.0.1:4310/api/health
+   curl -fsS "127.0.0.1:${CUTROOM_SERVE_PORT:-4310}/api/health"
    ```
 
-7. Re-run one small edit end to end before reopening the factory.
+8. Re-run one small edit end to end before reopening the factory.
 
 ## Rotating secrets
 
@@ -570,15 +685,19 @@ cutroom-serve.service 'cutroom-worker@*.service'` on systemd for
    The migrator URL is read only by an owner-requested
    `cutroom db migrate` run, so it needs no restart.
 4. Container specifics:
-   - `POSTGRES_PASSWORD` and the migrator role: change the role
-     password in PostgreSQL, update the env file, restart the
-     `postgres` service, then the app services as in step 3.
-   - `CUTROOM_APP_DB_PASSWORD` and the app role: same order. The app
-     services reconnect with `CUTROOM_DATABASE_URL`, which must be
-     rebuilt on the host from the new value.
-   - `CUTROOM_MIGRATOR_URL`: same, for the migrator role. It is read
-     only by `cutroom db migrate`, so no service restart is needed
-     until the next owner-requested migration.
+   - `POSTGRES_PASSWORD` is the bundled bootstrap superuser password:
+     change that role's password in PostgreSQL, update the env file,
+     and restart the `postgres` service. No app service reads it, so
+     nothing else restarts for this rotation alone.
+   - `CUTROOM_APP_DB_PASSWORD` and the app role: change the role
+     password, update the env file, rebuild `CUTROOM_DATABASE_URL` on
+     the host from the new value, then restart the app services as in
+     step 3.
+   - `CUTROOM_MIGRATOR_DB_PASSWORD` and the migrator role: change the
+     role password, update the env file, and rebuild
+     `CUTROOM_MIGRATOR_URL` on the host from the new value. It is read
+     only by the one-off `migrate` service, so no service restart is
+     needed until the next owner-requested migration.
    - Agent account credentials never enter the env file. Each agent
      CLI keeps its own credential store in its operator home; rotate
      there and restart the `agents` service.
@@ -631,8 +750,9 @@ and writes `bench/<host>.json`; `device: auto` and the no-preset
 fallback read only the report whose host equals this machine
 (`benchHostKey()` in `packages/core/src/engines.ts`). The baseline
 report shipped with this task is
-`bench/DESKTOP-0JAV72Q--12th-Gen-Intel-R-Core-TM-i7-12700K.json` (the
-P8.12 build-host evidence, 2026-12-14). A staging host replaces it
+`bench/baseline--12th-Gen-Intel-R-Core-TM-i7-12700K.json` (the
+P8.12 baseline evidence, 2026-12-14; the measured machine's hostname
+is not recorded, per C17). A staging host replaces it
 with its own report under the same naming rule; another host's file
 beside it is never taken as this host's verdict.
 
