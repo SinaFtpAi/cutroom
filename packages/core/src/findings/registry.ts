@@ -545,6 +545,12 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Unclaimed burst at a tighten cut inside a word span',
     hint: 'Listen at the flagged cut: keep the burst as part of the word, or move the segment edge so the burst stays outside the kept speech.',
   },
+  // Matte and head-track frame parity (E35xx, registered by P4.08).
+  'CR-E3501': {
+    severity: 'error',
+    title: 'Matte or head track frame count does not match the take',
+    hint: 'Re-run the matte so the retimed clip, its alpha and head.json all hold the take frame count.',
+  },
   'CR-E5201': {
     severity: 'error',
     title: 'Thousands separator inside a Persian number',

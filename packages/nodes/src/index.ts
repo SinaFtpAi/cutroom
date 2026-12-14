@@ -291,3 +291,38 @@ export {
   gradeNode,
 } from './grade.js';
 export type { GradeBridgeRunner, GradeParams, SkinRegion } from './grade.js';
+export {
+  MATTE_MEMORY_MB,
+  MatteParamsSchema,
+  assertMatteFrameCount,
+  buildMatteFinishArgs,
+  buildMatteRetimeArgs,
+  createMatteNode,
+  matteNode,
+} from './matte.js';
+export type {
+  AssertMatteFrameCountOptions,
+  BuildMatteFinishArgsOptions,
+  BuildMatteRetimeArgsOptions,
+  MatteParams,
+} from './matte.js';
+export {
+  HEAD_TRACK_MAX_JUMP_PX,
+  HeadTrackDocumentSchema,
+  HeadTrackParamsSchema,
+  MatteHeadDocumentSchema,
+  MatteHeadRowSchema,
+  assertHeadFrameCount,
+  createHeadTrackNode,
+  headTrackDocumentFromMatteHead,
+  headTrackNode,
+  limitHeadJumps,
+} from './head-track.js';
+export type {
+  HeadTrackDocument,
+  HeadTrackDocumentOptions,
+  HeadTrackParams,
+  LimitHeadJumpsOptions,
+  MatteHeadDocument,
+  MatteHeadRow,
+} from './head-track.js';
