@@ -1,0 +1,409 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { CutroomError } from '../../core/src/index.js';
+import type { HyperframesRunner } from '../src/layer.js';
+import {
+  buildFrontEncodeArgs,
+  buildFrontSnapshotArgs,
+  buildLayerCheckArgs,
+  buildLayerRenderArgs,
+  hyperframesChildEnv,
+  parseHfLines,
+  planFrameRanges,
+  renderLayer,
+  resolveLayerWorkers,
+} from '../src/layer.js';
+
+/**
+ * Layer render (task P5.09 parts a and b): the render package runs
+ * `hyperframes check` on the generated layer project, then renders
+ * the layer headless on the CPU with `--strict`, telemetry off,
+ * the worker count from `hyperframes/api`, and a bounded spool;
+ * the front layer renders only its unique caption keyframes and
+ * holds them. The HyperFrames runner is the injection seam, so
+ * these tests fake it (writing real tiny media with ffmpeg where a
+ * probe must pass) and pin the arguments, ordering, `@hf-` line
+ * parsing, spool accounting, and cleanup around it.
+ */
+
+/** Scratch folders created by one test, removed after it. */
+const scratchDirs: string[] = [];
+
+/**
+ * Creates one empty scratch folder.
+ *
+ * @returns The folder path.
+ */
+function scratchDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'cutroom-layer-'));
+  scratchDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of scratchDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/**
+ * Writes `frames` valid alpha frames (64 by 64) to `outputPath` as
+ * ProRes 4444, so the post-render probe sees a real stream.
+ *
+ * @param outputPath - Media file to write.
+ * @param frames - Frame count to encode.
+ */
+function writeAlphaMovie(outputPath: string, frames: number): void {
+  execFileSync(
+    'ffmpeg',
+    [
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=black:s=64x64:r=30',
+      '-frames:v',
+      String(frames),
+      '-c:v',
+      'prores_ks',
+      '-profile:v',
+      '4444',
+      '-pix_fmt',
+      'yuva444p10le',
+      '-an',
+      outputPath,
+    ],
+    { stdio: 'pipe', timeout: 60_000 },
+  );
+}
+
+/**
+ * Writes one valid 64 by 64 PNG still.
+ *
+ * @param outputPath - PNG file to write.
+ */
+function writePng(outputPath: string): void {
+  execFileSync(
+    'ffmpeg',
+    [
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=white:s=64x64:r=30',
+      '-frames:v',
+      '1',
+      '-pix_fmt',
+      'rgba',
+      outputPath,
+    ],
+    { stdio: 'pipe', timeout: 60_000 },
+  );
+}
+
+/**
+ * One runner call as the fake saw it.
+ */
+interface RecordedCall {
+  args: readonly string[];
+  env: Record<string, string>;
+  cwd: string;
+}
+
+/**
+ * Builds a fake HyperFrames runner: `check` passes, `render`
+ * writes a real movie with the expected frame count plus one
+ * extract-cache junk file, and `snapshot` writes one PNG per
+ * requested time, each named as the real CLI names stills.
+ *
+ * @param options - Expected render frames and behaviour switches.
+ * @returns The runner and its recorded calls.
+ */
+function fakeRunner(options: {
+  renderFrames: number;
+  checkExitCode?: number;
+  renderExitCode?: number;
+}) {
+  const calls: RecordedCall[] = [];
+  const runner: HyperframesRunner = (executable, args, runOptions) => {
+    calls.push({ args, env: runOptions.env, cwd: runOptions.cwd });
+    void executable;
+    const command = args[0];
+    if (command === 'check') {
+      const exitCode = options.checkExitCode ?? 0;
+      return Promise.resolve({
+        exitCode,
+        stdout: exitCode === 0 ? '{"ok":true}\n' : 'check failed\n',
+        stderrTail: [],
+        timedOut: false,
+        memoryExceeded: false,
+        signal: null,
+      });
+    }
+    if (command === 'render') {
+      const renderExit = options.renderExitCode ?? 0;
+      const outputIndex = args.indexOf('--output');
+      const outputPath = args[outputIndex + 1];
+      if (outputPath !== undefined && renderExit === 0) {
+        writeAlphaMovie(outputPath, options.renderFrames);
+      }
+      const cacheIndex = args.indexOf('--frames-cache-dir');
+      const cacheDir = args[cacheIndex + 1];
+      if (cacheDir !== undefined) {
+        mkdirSync(cacheDir, { recursive: true });
+        writeFileSync(join(cacheDir, 'extracted.bin'), 'junk-cache-bytes', 'utf8');
+      }
+      const stdout =
+        renderExit === 0
+          ? '@hf-result {"version":1,"operation":"render","motion_blur":{"samples":4}}\nrender done\n'
+          : '@hf-diagnostic {"version":1,"operation":"render","code":"CAPTURE_FAILED"}\n';
+      return Promise.resolve({
+        exitCode: renderExit,
+        stdout,
+        stderrTail: renderExit === 0 ? [] : ['boom'],
+        timedOut: false,
+        memoryExceeded: false,
+        signal: null,
+      });
+    }
+    if (command === 'snapshot') {
+      const atIndex = args.indexOf('--at');
+      const times = (args[atIndex + 1] ?? '').split(',');
+      const outIndex = args.indexOf('-o');
+      const outDir = args[outIndex + 1] ?? runOptions.cwd;
+      mkdirSync(outDir, { recursive: true });
+      for (const time of times) {
+        writePng(join(outDir, `at-${time}s.png`));
+      }
+      return Promise.resolve({
+        exitCode: 0,
+        stdout: '',
+        stderrTail: [],
+        timedOut: false,
+        memoryExceeded: false,
+        signal: null,
+      });
+    }
+    return Promise.resolve({
+      exitCode: 1,
+      stdout: `unexpected command ${command ?? '(none)'}\n`,
+      stderrTail: [],
+      timedOut: false,
+      memoryExceeded: false,
+      signal: null,
+    });
+  };
+  return { runner, calls };
+}
+
+/**
+ * Builds one render request against a scratch project folder.
+ *
+ * @param overrides - Request fields to replace.
+ * @returns The request plus its folders.
+ */
+function makeRequest(overrides: Record<string, unknown> = {}) {
+  const root = scratchDir();
+  const projectDir = join(root, 'project');
+  mkdirSync(projectDir, { recursive: true });
+  writeFileSync(join(projectDir, 'index.html'), '<html></html>\n', 'utf8');
+  return {
+    root,
+    projectDir,
+    request: {
+      projectDir,
+      layer: 'back' as const,
+      outputPath: join(root, 'layer.mov'),
+      spoolDir: join(root, 'spool'),
+      totalFrames: 30,
+      rate: { num: 30, den: 1 },
+      ...overrides,
+    },
+  };
+}
+
+describe('layer argument builders', () => {
+  it('checks the project before rendering, strict and CPU-only', () => {
+    expect(buildLayerCheckArgs('/p/project')).toEqual([
+      'check',
+      '/p/project',
+      '--json',
+      '--no-browser-gpu',
+      '--no-cache',
+    ]);
+    const args = buildLayerRenderArgs({
+      projectDir: '/p/project',
+      outputPath: '/p/layer.mov',
+      format: 'prores4444',
+      workers: 8,
+      rate: { num: 30000, den: 1001 },
+      frameRange: { startFrame: 30, endFrame: 90 },
+      framesCacheDir: '/p/spool/hf-extract-cache',
+      motionBlur: 'off',
+      hdr: true,
+    });
+    expect(args[0]).toBe('render');
+    expect(args).toContain('--strict');
+    expect(args).toContain('--no-browser-gpu');
+    expect(args).toContain('--workers');
+    expect(args[args.indexOf('--workers') + 1]).toBe('8');
+    expect(args).toContain('--format');
+    expect(args[args.indexOf('--format') + 1]).toBe('mov');
+    expect(args).toContain('--prores-profile');
+    expect(args[args.indexOf('--prores-profile') + 1]).toBe('4444');
+    expect(args).toContain('--hdr');
+    expect(args).toContain('--page-motion-blur=off');
+    // NTSC frame 30 starts at 1.001 s and frame 90 ends at 3.003 s.
+    expect(args[args.indexOf('--start') + 1]).toBe('1.001');
+    expect(args[args.indexOf('--end') + 1]).toBe('3.003');
+    expect(args[args.indexOf('--fps') + 1]).toBe('30000/1001');
+  });
+
+  it('sends webm alpha without a ProRes profile and snapshots front keyframes only', () => {
+    const args = buildLayerRenderArgs({
+      projectDir: '/p/project',
+      outputPath: '/p/layer.webm',
+      format: 'webm-alpha',
+      workers: 4,
+      rate: { num: 30, den: 1 },
+      framesCacheDir: '/p/cache',
+    });
+    expect(args[args.indexOf('--format') + 1]).toBe('webm');
+    expect(args).not.toContain('--prores-profile');
+    expect(args).not.toContain('--start');
+    const snapshot = buildFrontSnapshotArgs({
+      projectDir: '/p/project',
+      timesSeconds: ['0', '7', '7.5'],
+      outDir: '/p/stills',
+    });
+    expect(snapshot.slice(0, 3)).toEqual(['snapshot', '/p/project', '--at']);
+    expect(snapshot).toContain('--no-browser-gpu');
+    const encode = buildFrontEncodeArgs({
+      framesDir: '/p/spool/frames',
+      outputPath: '/p/front.mov',
+      format: 'prores4444',
+      rate: { num: 30, den: 1 },
+    });
+    expect(encode.join(' ')).toContain('frame-%06d.png');
+    expect(encode.join(' ')).toContain('prores_ks');
+  });
+
+  it('keeps telemetry off and the browser on the CPU in the child env', () => {
+    const env = hyperframesChildEnv({ HYPERFRAMES_NO_TELEMETRY: '0', KEEP: 'yes' });
+    expect(env.HYPERFRAMES_NO_TELEMETRY).toBe('1');
+    expect(env.PRODUCER_DISABLE_GPU).toBe('1');
+    expect(env.KEEP).toBe('yes');
+  });
+});
+
+describe('worker sizing and frame ranges', () => {
+  it('honours an explicit worker count from hyperframes/api sizing', () => {
+    expect(resolveLayerWorkers(90, 8)).toBe(8);
+    const auto = resolveLayerWorkers(90);
+    expect(Number.isInteger(auto)).toBe(true);
+    expect(auto).toBeGreaterThanOrEqual(1);
+    expect(() => resolveLayerWorkers(0)).toThrow(CutroomError);
+    expect(() => resolveLayerWorkers(90, 0)).toThrow(CutroomError);
+  });
+
+  it('splits a range into balanced, gap-free worker ranges', () => {
+    expect(planFrameRanges(10, 20, 3)).toEqual([
+      { startFrame: 10, endFrame: 14 },
+      { startFrame: 14, endFrame: 17 },
+      { startFrame: 17, endFrame: 20 },
+    ]);
+    expect(planFrameRanges(0, 2, 8)).toEqual([
+      { startFrame: 0, endFrame: 1 },
+      { startFrame: 1, endFrame: 2 },
+    ]);
+    expect(() => planFrameRanges(20, 20, 2)).toThrow(CutroomError);
+  });
+});
+
+describe('@hf- line parsing', () => {
+  it('parses result and diagnostic JSON lines and ignores prose', () => {
+    const parsed = parseHfLines(
+      [
+        'noise',
+        '@hf-result {"version":1,"operation":"render","motion_blur":{"samples":4}}',
+        '@hf-diagnostic {"version":1,"operation":"render","code":"CAPTURE_FAILED"}',
+        '@hf-result {broken json',
+        '',
+      ].join('\n'),
+    );
+    expect(parsed.results).toHaveLength(1);
+    expect(parsed.diagnostics).toHaveLength(1);
+    expect(parsed.diagnostics[0]?.code).toBe('CAPTURE_FAILED');
+  });
+});
+
+describe('renderLayer', () => {
+  it('checks, then renders with strict args, measures the spool, and cleans caches', async () => {
+    const { runner, calls } = fakeRunner({ renderFrames: 30 });
+    const { root, projectDir, request } = makeRequest({ runner, workers: 8 });
+    mkdirSync(join(projectDir, '.hyperframes'), { recursive: true });
+    writeFileSync(join(projectDir, '.hyperframes', 'artifact.txt'), 'junk', 'utf8');
+    const result = await renderLayer(request);
+    expect(calls.map((call) => call.args[0])).toEqual(['check', 'render']);
+    expect(calls[0]?.env.HYPERFRAMES_NO_TELEMETRY).toBe('1');
+    expect(result.framesRendered).toBe(30);
+    expect(result.workers).toBe(8);
+    expect(result.hfResults).toHaveLength(1);
+    expect(result.spoolPeakBytes).toBeGreaterThan(0);
+    expect(result.cleanup.totalRemovedBytes).toBeGreaterThan(0);
+    expect(existsSync(join(projectDir, '.hyperframes'))).toBe(false);
+    expect(existsSync(join(root, 'spool', 'hf-extract-cache'))).toBe(false);
+    expect(existsSync(result.outputPath)).toBe(true);
+  });
+
+  it('stops before rendering when hyperframes check fails', async () => {
+    const { runner, calls } = fakeRunner({ renderFrames: 30, checkExitCode: 1 });
+    const { request } = makeRequest({ runner });
+    await expect(renderLayer(request)).rejects.toBeInstanceOf(CutroomError);
+    expect(calls.map((call) => call.args[0])).toEqual(['check']);
+  });
+
+  it('maps a render diagnostic line onto the thrown finding', async () => {
+    const { runner } = fakeRunner({ renderFrames: 30, renderExitCode: 1 });
+    const { request } = makeRequest({ runner });
+    const error = await renderLayer(request).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(CutroomError);
+    if (error instanceof CutroomError) {
+      expect(error.finding.code).toBe('CR-E6201');
+      expect(error.finding.data?.diagnosticCode).toBe('CAPTURE_FAILED');
+    }
+  });
+
+  it('rejects a rendered movie with the wrong frame count', async () => {
+    const { runner } = fakeRunner({ renderFrames: 12 });
+    const { request } = makeRequest({ runner });
+    await expect(renderLayer(request)).rejects.toBeInstanceOf(CutroomError);
+  });
+
+  it('renders only front keyframes, holds them, and encodes exact frames', async () => {
+    const { runner, calls } = fakeRunner({ renderFrames: 300 });
+    const { request } = makeRequest({
+      runner,
+      layer: 'front',
+      totalFrames: 300,
+      frontKeyframes: [0, 210, 225, 240],
+    });
+    const result = await renderLayer(request);
+    expect(calls.map((call) => call.args[0])).toEqual(['check', 'snapshot']);
+    // Only the four keyframe times are captured: 0 s, 7 s, 7.5 s, 8 s.
+    const snapshotCall = calls[1];
+    const atIndex = snapshotCall?.args.indexOf('--at') ?? -1;
+    expect(snapshotCall?.args[atIndex + 1]).toBe('0,7,7.5,8');
+    expect(result.framesRendered).toBe(300);
+    expect(result.keyframeCount).toBe(4);
+    expect(result.spoolPeakBytes).toBeLessThan(2 * 1024 * 1024 * 1024);
+    expect(existsSync(result.outputPath)).toBe(true);
+    // The expanded hold sequence held one file per timeline frame.
+    expect(readdirSync(join(result.spoolDir, 'frames')).length).toBeLessThanOrEqual(300);
+  });
+});
