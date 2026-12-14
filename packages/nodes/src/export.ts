@@ -206,7 +206,17 @@ export type ExportPreset = z.infer<typeof ExportPresetSchema>;
 export const ExportPresetsFileSchema = z.strictObject({
   version: z.literal(1).describe('Exports presets file version.'),
   presets: z
-    .record(z.string().trim().min(1), ExportPresetSchema)
+    .record(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .regex(
+          EXPORT_NAME_PATTERN,
+          'Export profile names must use lowercase letters, digits, underscores or dashes.',
+        ),
+      ExportPresetSchema,
+    )
     .describe('Profiles by export name.'),
 });
 
@@ -456,7 +466,9 @@ export async function loadExportPresets(
  * @throws {CutroomError} CR-E3003 when the name is not in the file.
  */
 export function resolveExportPreset(presets: ExportPresetsFile, name: string): ExportPreset {
-  const preset = presets.presets[name];
+  // Own-property check keeps names like `constructor` or `toString` from
+  // resolving to Object.prototype members instead of a missing profile.
+  const preset = Object.hasOwn(presets.presets, name) ? presets.presets[name] : undefined;
   if (preset !== undefined) {
     return preset;
   }
@@ -1076,8 +1088,25 @@ export function createExportNode(): NodeKind<ExportParams, { video: 'video' }> {
         ctx.params.presetsFile ?? DEFAULT_EXPORT_PRESETS_FILE,
       );
       const exportNames = requestedExportNames(ctx.params);
+      // Without a renders folder only the primary export becomes an asset;
+      // the executor deletes the other temp files after publication, so
+      // reject a multi-export request before encoding drops a requested final.
+      if (exportNames.length > 1 && ctx.params.rendersDir === undefined) {
+        throw exportFailure(
+          'CR-E3003',
+          `Exporting ${String(exportNames.length)} profiles (${exportNames.join(', ')}) needs a renders folder.`,
+          'Set rendersDir so every requested export is published, or request a single export profile.',
+          {
+            exports: exportNames,
+            rendersDir: null,
+            reason: 'multiple-exports-without-renders-dir',
+          },
+        );
+      }
       const selected = exportNames.map((name) => ({
         name,
+        // Validate the slug and profile name before any path uses them.
+        fileName: exportFileName(ctx.params.slug, name),
         preset: resolveExportPreset(presets, name),
       }));
       const primaryName = exportNames.includes(ctx.params.format)
@@ -1168,7 +1197,7 @@ export function createExportNode(): NodeKind<ExportParams, { video: 'video' }> {
         }
         const exportDir = join(exportsDir, entry.name);
         await mkdir(exportDir, { recursive: true });
-        const outputPath = join(exportDir, exportFileName(ctx.params.slug, entry.name));
+        const outputPath = join(exportDir, entry.fileName);
         const tempPath = tempSiblingPath(outputPath);
         const passLogPath = join(passLogDir, entry.name);
         const common = {

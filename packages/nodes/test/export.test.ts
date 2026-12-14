@@ -622,10 +622,47 @@ describe('exports.yaml presets (P6.05)', () => {
     expect(thrown.finding.hint).toContain('feed45');
   });
 
-  it('names files <slug>-<export>.mp4 and refuses a path-like slug', () => {
+  it('refuses inherited Object property names as preset names with CR-E3003', async () => {
+    const presets = await loadExportPresets();
+    for (const name of ['constructor', 'toString', 'hasOwnProperty']) {
+      const thrown = thrownError(() => resolveExportPreset(presets, name));
+      expect(thrown.finding.code).toBe('CR-E3003');
+      expect(thrown.finding.hint).toContain('feed45');
+    }
+  });
+
+  it('refuses a path-separator preset name before using it in any path', async () => {
+    const dir = scratchDirFor('path-separator-preset');
+    const presetsPath = join(dir, 'exports.yaml');
+    writeFileSync(
+      presetsPath,
+      readFileSync(DEFAULT_EXPORT_PRESETS_FILE, 'utf8').replace('  reel:', '  "../escape":'),
+    );
+    const loaded = await loadExportPresets(presetsPath).catch((error: unknown) => error);
+    expect(loaded).toBeInstanceOf(CutroomError);
+    if (loaded instanceof CutroomError) {
+      expect(loaded.finding.code).toMatch(/^CR-E11/);
+    }
+    const { ctx, tmpDir } = makeContext(
+      { format: '../escape', exports: ['../escape'], slug: 'demo', presetsFile: presetsPath },
+      { video: fileAsset(fixtureVideo, 'video') },
+    );
+    const executeError = await exportNode.execute(ctx).catch((error: unknown) => error);
+    expect(executeError).toBeInstanceOf(CutroomError);
+    if (executeError instanceof CutroomError) {
+      expect(executeError.finding.code).toMatch(/^CR-E11/);
+    }
+    expect(existsSync(join(tmpDir, 'escape'))).toBe(false);
+    expect(existsSync(join(tmpDir, 'exports'))).toBe(false);
+    expect(existsSync(join(dir, 'escape'))).toBe(false);
+  });
+
+  it('names files <slug>-<export>.mp4 and refuses path-like slugs and export names', () => {
     expect(exportFileName('twenty-times-faster', 'feed45')).toBe('twenty-times-faster-feed45.mp4');
-    const thrown = thrownError(() => exportFileName('../escape', 'reel'));
-    expect(thrown.finding.code).toBe('CR-E3003');
+    const slugError = thrownError(() => exportFileName('../escape', 'reel'));
+    expect(slugError.finding.code).toBe('CR-E3003');
+    const exportError = thrownError(() => exportFileName('demo', '../escape'));
+    expect(exportError.finding.code).toBe('CR-E3003');
   });
 
   it('lists the presets file for the cache key, default or override', () => {
@@ -1179,6 +1216,31 @@ describe('encode node (export.ts)', () => {
     await expect(exportNode.execute(ctx)).rejects.toMatchObject({
       finding: { code: 'CR-E4303' },
     });
+  }, 120_000);
+
+  it('refuses multiple exports without a renders folder before encoding', async () => {
+    const { ctx, tmpDir } = makeContext(
+      { format: 'reel', exports: ['reel', 'story'], slug: 'demo' },
+      { video: fileAsset(fixtureVideo, 'video') },
+    );
+    await expect(exportNode.execute(ctx)).rejects.toMatchObject({
+      finding: { code: 'CR-E3003' },
+    });
+    expect(existsSync(join(tmpDir, 'exports'))).toBe(false);
+    expect(existsSync(join(tmpDir, 'passlogs'))).toBe(false);
+  }, 120_000);
+
+  it('publishes every requested export to rendersDir when exporting more than one', async () => {
+    const dir = scratchDirFor('multi-export');
+    const rendersDir = join(dir, 'renders');
+    const { ctx } = makeContext(
+      { format: 'story', exports: ['reel', 'story'], slug: 'demo', rendersDir },
+      { video: fileAsset(cropFixture, 'video') },
+    );
+    const result = await exportNode.execute(ctx);
+    expect(basename(result.video.path)).toBe('demo-story.mp4');
+    expect(existsSync(join(rendersDir, 'demo-reel.mp4'))).toBe(true);
+    expect(existsSync(join(rendersDir, 'demo-story.mp4'))).toBe(true);
   }, 120_000);
 
   it('exports every preset to <slug>-<export>.mp4 in renders/ and passes export QA', async () => {
