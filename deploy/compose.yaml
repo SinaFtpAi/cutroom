@@ -1,0 +1,120 @@
+# Cutroom factory stack, bundled-database install (task P14.02).
+#
+# Services: the factory server, one worker per pool (architecture.md
+# section 17 pools), the agent runner, and bundled PostgreSQL 17
+# (section 11). The bundled database sits behind the `bundled-db`
+# profile: start it with `--profile bundled-db`, or leave the profile
+# off and use deploy/compose.external.yaml against external Postgres.
+#
+# Data folders map one-to-one onto the systemd layout of section 18,
+# so media, cache, export and backups survive a container rebuild.
+# Resource caps sum to the day slice of deploy/factory.example.yaml
+# (8 CPUs, 16 GB): edit all five caps together when the slice changes.
+#
+# Secrets live in deploy/.env (created by hand, gitignored, named in
+# docs/runbook-server.md). This file names every variable and carries
+# no secret value. CUTROOM_DATABASE_URL is the app role (data access
+# only); CUTROOM_MIGRATOR_URL is used only by an owner-requested
+# `cutroom db migrate` run (constitution C16).
+#
+#   docker compose --profile bundled-db up -d
+#   docker compose -f deploy/compose.yaml -f deploy/compose.external.yaml up -d
+
+name: cutroom
+
+x-app-service: &app-service
+  build:
+    context: ..
+    dockerfile: deploy/Containerfile
+  image: cutroom:local
+  env_file: .env
+  volumes:
+    - cutroom-media:/srv/cutroom/media
+    - cutroom-cache:/srv/cutroom/cache
+    - cutroom-export:/srv/cutroom/export
+    - cutroom-backups:/srv/cutroom/backups
+    # Instance config holds names, never values; mounted read-only.
+    - /etc/cutroom:/etc/cutroom:ro
+  depends_on:
+    postgres:
+      condition: service_healthy
+      # External-database installs run with the profile off; the app
+      # services must still start against their external instance.
+      required: false
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    profiles: ['bundled-db']
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cutroom
+      # The migrator role owns the schema; the runbook creates the
+      # DML-only app role right after first start (section 11).
+      POSTGRES_USER: ${POSTGRES_USER:-cutroom_migrator}
+      POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in deploy/.env}'
+    volumes:
+      - cutroom-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 2g
+    cpus: '1.0'
+
+  server:
+    <<: *app-service
+    restart: unless-stopped
+    command: ['cutroom', 'serve', '--config', '/etc/cutroom/factory.yaml']
+    environment:
+      CUTROOM_SERVE_HOST: '0.0.0.0'
+      CUTROOM_SERVE_PORT: '4310'
+    ports:
+      - '${CUTROOM_SERVE_PORT:-4310}:4310'
+    healthcheck:
+      # GET /api/health reports database, pools, disk, agents, backups.
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:4310/api/health']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    mem_limit: 3g
+    cpus: '2.0'
+
+  worker-heavy:
+    <<: *app-service
+    restart: unless-stopped
+    command: ['cutroom', 'worker', '--pool', 'heavy']
+    mem_limit: 6g
+    cpus: '2.0'
+
+  worker-render:
+    <<: *app-service
+    restart: unless-stopped
+    command: ['cutroom', 'worker', '--pool', 'render']
+    mem_limit: 4g
+    cpus: '2.0'
+
+  worker-light:
+    <<: *app-service
+    restart: unless-stopped
+    command: ['cutroom', 'worker', '--pool', 'light']
+    mem_limit: 2g
+    cpus: '1.0'
+
+  agents:
+    <<: *app-service
+    restart: unless-stopped
+    command: ['cutroom', 'agents']
+    # Agent CLIs keep their own credential stores; mount the operators
+    # per-account homes here when this instance runs real adapters.
+    mem_limit: 1g
+    cpus: '1.0'
+
+volumes:
+  cutroom-postgres:
+  cutroom-media:
+  cutroom-cache:
+  cutroom-export:
+  cutroom-backups:

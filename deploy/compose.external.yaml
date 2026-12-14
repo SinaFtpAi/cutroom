@@ -1,0 +1,35 @@
+# External-database override for deploy/compose.yaml (task P14.02).
+#
+# Use with any PostgreSQL 15 or newer the instance owner provides
+# (architecture.md section 11). The bundled postgres service stays
+# off because its `bundled-db` profile is not enabled; every app
+# service instead takes CUTROOM_DATABASE_URL from the operator env
+# by name, and compose fails fast when the name has no value. The
+# migrator URL stays unused here: migrations run only when the
+# instance owner asks (constitution C16), with CUTROOM_MIGRATOR_URL
+# from the same env file.
+#
+# In factory.yaml set database.listen to `pooled` when only a
+# transaction pooler is reachable, `direct` when each process may
+# hold its own LISTEN/NOTIFY connection (section 11).
+#
+#   docker compose -f deploy/compose.yaml -f deploy/compose.external.yaml up -d
+
+name: cutroom
+
+services:
+  server:
+    environment:
+      CUTROOM_DATABASE_URL: '${CUTROOM_DATABASE_URL:?CUTROOM_DATABASE_URL must be set in deploy/.env}'
+  worker-heavy:
+    environment:
+      CUTROOM_DATABASE_URL: '${CUTROOM_DATABASE_URL:?CUTROOM_DATABASE_URL must be set in deploy/.env}'
+  worker-render:
+    environment:
+      CUTROOM_DATABASE_URL: '${CUTROOM_DATABASE_URL:?CUTROOM_DATABASE_URL must be set in deploy/.env}'
+  worker-light:
+    environment:
+      CUTROOM_DATABASE_URL: '${CUTROOM_DATABASE_URL:?CUTROOM_DATABASE_URL must be set in deploy/.env}'
+  agents:
+    environment:
+      CUTROOM_DATABASE_URL: '${CUTROOM_DATABASE_URL:?CUTROOM_DATABASE_URL must be set in deploy/.env}'
