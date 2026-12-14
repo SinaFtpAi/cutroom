@@ -79,8 +79,8 @@ export type {
   X264PresetName,
   YoutubePreset,
 } from './preset.js';
-export { CueAtSchema, CueSchema, CuesSchema } from './cues.js';
-export type { Cue, CueAt, Cues } from './cues.js';
+export { CueAtSchema, CueEffectSchema, CueSchema, CuesSchema } from './cues.js';
+export type { Cue, CueAt, CueEffect, Cues } from './cues.js';
 export {
   AssetSourceSchema,
   CaptionOverrideGroupSchema,
@@ -139,8 +139,13 @@ export type {
   FeedbackEventOutcome,
   FeedbackEventRange,
 } from './feedback.js';
-export { BlockDurationSchema, BlockManifestSchema, BlockVariableSchema } from './block.js';
-export type { BlockDuration, BlockManifest, BlockVariable } from './block.js';
+export {
+  BlockDurationSchema,
+  BlockManifestSchema,
+  BlockSoundSchema,
+  BlockVariableSchema,
+} from './block.js';
+export type { BlockDuration, BlockManifest, BlockSound, BlockVariable } from './block.js';
 export {
   JSON_SCHEMA_FILES,
   JSON_SCHEMA_KINDS,

@@ -81,6 +81,35 @@ export const CueAtSchema = z
 export type CueAt = z.infer<typeof CueAtSchema>;
 
 /**
+ * One registry component applied to a cue as an effect (task P5.13):
+ * camera moves, text effects, and textures installed by
+ * `cutroom blocks add` under `compositions/components/`, carried on
+ * the cue so the composition generator can merge them into the cue
+ * scene with prefixed ids. `vars` are validated against the
+ * component manifest exactly like block variables.
+ */
+export const CueEffectSchema = z
+  .strictObject({
+    component: z
+      .string()
+      .trim()
+      .min(1)
+      .describe(
+        'Registry component name applied as an effect, such as camera-shake or registry/camera-shake.',
+      ),
+    vars: z
+      .record(z.string(), z.unknown())
+      .describe('Component variable values; each key must be a variable of the component manifest.')
+      .optional(),
+  })
+  .describe('One registry component applied to a cue as an effect, with its variables.');
+
+/**
+ * Inferred cue-effect type.
+ */
+export type CueEffect = z.infer<typeof CueEffectSchema>;
+
+/**
  * One graphics cue placed by an edit (architecture section 3.3 `cues:`):
  * a block manifest name, its anchor, its layer, and block variables.
  */
@@ -100,6 +129,10 @@ export const CueSchema = z
     enabled: z
       .boolean()
       .describe('Whether this cue renders; false excludes it from the compiled cues.')
+      .optional(),
+    effects: z
+      .array(CueEffectSchema.describe('One registry component applied to this cue as an effect.'))
+      .describe('Registry components merged into this cue scene as effects.')
       .optional(),
   })
   .describe('One graphics cue placed by an edit: block, anchor, layer and block variables.');

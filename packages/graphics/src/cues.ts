@@ -1,9 +1,10 @@
 import { CutroomError, finding, matchingWords, secondsToFrame, toFrame } from '@cutroom/core';
 import type { Finding, Frame, Rate } from '@cutroom/core';
 import { suggest } from '@cutroom/schema';
-import type { BlockManifest, BlockVariable, Cue, CueAt, Layer } from '@cutroom/schema';
+import type { BlockManifest, BlockVariable, Cue, CueAt, CueEffect, Layer } from '@cutroom/schema';
 
 import { valueKindName } from './manifest.js';
+import { isMediaStoreHash } from './media.js';
 
 /**
  * Cue resolution (task P5.03, architecture section 3.3): edit cues
@@ -160,6 +161,12 @@ export interface ResolvedCue {
   anchor: ResolvedCueAnchor;
   /** Position of this cue in the edit cue list, for key paths. */
   cueIndex: number;
+  /**
+   * Registry component effects on this cue, with each component's
+   * manifest defaults merged under its cue values (task P5.13).
+   * Present only when the cue as written carried effects.
+   */
+  effects?: CueEffect[];
 }
 
 /**
@@ -432,6 +439,21 @@ function variableTypeFinding(
       }
       return undefined;
     }
+    case 'media': {
+      // A media variable takes a media-store hash (task P5.13), not a
+      // path: the generator resolves the hash to a staged asset, so a
+      // cue naming a loose file here would render from the wrong place.
+      if (isMediaStoreHash(value)) {
+        return undefined;
+      }
+      return cueFinding(
+        CUE_VARIABLE_CODE,
+        `Cue variable '${variable.id}' of block '${blockName}' must be a media-store hash; got ${valueKindName(value)}.`,
+        `Set cues[${String(cueIndex)}].vars.${variable.id} to the 64-character lowercase hex hash of the object in the media store.`,
+        { keyPath },
+        data,
+      );
+    }
     case 'string':
     case 'color': {
       if (typeof value === 'string') {
@@ -513,6 +535,139 @@ export function validateCueVariables(
         { block: manifest.name, variable: variable.id },
       ),
     );
+  }
+  return findings;
+}
+
+/**
+ * Finds the manifest of one cue effect component: the name may be
+ * the installed component name (`camera-shake`) or its full registry
+ * block name (`registry/camera-shake`), matching how cue authors
+ * write effects (task P5.13).
+ *
+ * @param manifests - Block manifests by name, from block discovery.
+ * @param componentName - Component name as written in the cue effect.
+ * @returns The component manifest, or undefined when none matches.
+ */
+export function findEffectComponentManifest(
+  manifests: ReadonlyMap<string, BlockManifest>,
+  componentName: string,
+): BlockManifest | undefined {
+  const trimmedName = componentName.trim();
+  const registryName = trimmedName.startsWith('registry/')
+    ? trimmedName
+    : `registry/${trimmedName}`;
+  return manifests.get(trimmedName) ?? manifests.get(registryName);
+}
+
+/**
+ * Tells whether one manifest is an installed registry component:
+ * its composition lives under a `components` folder, the layout
+ * `blocks add` uses for components (task P5.14). Only components may
+ * be merged into a cue scene as effects; a plain block mounts whole.
+ *
+ * @param manifest - Manifest to test.
+ * @returns True when the manifest composition is a component.
+ */
+function isComponentManifest(manifest: BlockManifest): boolean {
+  return manifest.composition.split(/[\\/]/).includes('components');
+}
+
+/**
+ * Names the installed components a did-you-mean suggestion may offer:
+ * both the short installed name and the full registry name of every
+ * component manifest, so a cue author finds the spelling they meant.
+ *
+ * @param manifests - Block manifests by name.
+ * @returns Candidate component names, short forms first.
+ */
+function effectComponentCandidates(manifests: ReadonlyMap<string, BlockManifest>): string[] {
+  const candidates: string[] = [];
+  for (const manifest of manifests.values()) {
+    if (!isComponentManifest(manifest)) {
+      continue;
+    }
+    candidates.push(manifest.name);
+    if (manifest.name.startsWith('registry/')) {
+      candidates.push(manifest.name.slice('registry/'.length));
+    }
+  }
+  return candidates;
+}
+
+/**
+ * Validates one cue's `effects` against the installed registry
+ * components (task P5.13): an unknown component reports
+ * `CR-E6110` with a did-you-mean suggestion, a block that is not a
+ * component reports `CR-E1104`, and each effect's variables are
+ * validated against the component manifest with `CR-E6101`, the
+ * key paths rewritten to the effect that owns the value
+ * (`cues[i].effects[j].vars.<id>`).
+ *
+ * @param cue - Cue whose effects are checked.
+ * @param manifests - Block manifests by name, from block discovery.
+ * @param cueIndex - Cue position in the edit list, for key paths.
+ * @returns Every effect finding for this cue, possibly none.
+ */
+export function validateCueEffects(
+  cue: Cue,
+  manifests: ReadonlyMap<string, BlockManifest>,
+  cueIndex: number,
+): Finding[] {
+  const findings: Finding[] = [];
+  for (const [effectIndex, effect] of (cue.effects ?? []).entries()) {
+    const keyPathPrefix = `cues[${String(cueIndex)}].effects[${String(effectIndex)}]`;
+    const manifest = findEffectComponentManifest(manifests, effect.component);
+    if (manifest === undefined) {
+      const suggestion = suggest(effect.component, effectComponentCandidates(manifests))[0];
+      findings.push(
+        cueFinding(
+          CUE_UNKNOWN_BLOCK_CODE,
+          `Cue effect '${effect.component}' on cue ${String(cueIndex)} is not an installed registry component.`,
+          suggestion === undefined
+            ? 'Install the component with cutroom blocks add, then name it in the effect component key.'
+            : `Did you mean '${suggestion}'? Rename '${effect.component}' to '${suggestion}' in ${keyPathPrefix}.component.`,
+          { keyPath: `${keyPathPrefix}.component` },
+          {
+            component: effect.component,
+            cueIndex,
+            ...(suggestion === undefined ? {} : { suggestion }),
+          },
+        ),
+      );
+      continue;
+    }
+    if (!isComponentManifest(manifest)) {
+      findings.push(
+        cueFinding(
+          'CR-E1104',
+          `Cue effect '${effect.component}' on cue ${String(cueIndex)} names block '${manifest.name}', which is not a registry component.`,
+          'Use a component installed by cutroom blocks add (its composition lives under compositions/components/), or place the block as its own cue.',
+          { keyPath: `${keyPathPrefix}.component` },
+          { component: effect.component, block: manifest.name, cueIndex },
+        ),
+      );
+      continue;
+    }
+    const syntheticCue: Cue = {
+      block: manifest.name,
+      at: cue.at,
+      layer: cue.layer,
+      ...(effect.vars === undefined ? {} : { vars: effect.vars }),
+    };
+    for (const findingItem of validateCueVariables(syntheticCue, manifest, cueIndex)) {
+      const location = findingItem.location;
+      const rewrittenKeyPath =
+        location?.keyPath?.replace('].vars.', `].effects[${String(effectIndex)}].vars.`) ??
+        location?.keyPath;
+      findings.push({
+        ...findingItem,
+        hint: findingItem.hint.replace(`cues[${String(cueIndex)}].vars.`, `${keyPathPrefix}.vars.`),
+        ...(rewrittenKeyPath === undefined
+          ? {}
+          : { location: { ...location, keyPath: rewrittenKeyPath } }),
+      });
+    }
   }
   return findings;
 }
@@ -684,6 +839,10 @@ export function resolveCues(
       );
     }
     cueFindings.push(...validateCueVariables(cue, manifest, cueIndex));
+    // Registry component effects (task P5.13) validate against their
+    // own manifests beside the block variables, in the same per-cue
+    // finding order, so one cue reports every problem at once.
+    cueFindings.push(...validateCueEffects(cue, manifests, cueIndex));
     let anchor: ResolvedCueAnchor | undefined;
     try {
       anchor = resolveCueAnchor(cue.at, context, cueIndex);
@@ -706,6 +865,23 @@ export function resolveCues(
         }
       }
       Object.assign(vars, cue.vars ?? {});
+      // Effect variables resolve like block variables: the component
+      // manifest defaults sit under the values the cue set, so the
+      // generator only ever sees complete effect variables.
+      const effects: CueEffect[] | undefined =
+        cue.effects === undefined
+          ? undefined
+          : cue.effects.map((effect) => {
+              const componentManifest = findEffectComponentManifest(manifests, effect.component);
+              const effectVars: Record<string, unknown> = {};
+              for (const variable of componentManifest?.variables ?? []) {
+                if (hasDefault(variable)) {
+                  effectVars[variable.id] = variable.default;
+                }
+              }
+              Object.assign(effectVars, effect.vars ?? {});
+              return { component: effect.component, vars: effectVars };
+            });
       resolved.push({
         block: cue.block,
         layer: cue.layer,
@@ -715,6 +891,7 @@ export function resolveCues(
         vars,
         anchor,
         cueIndex,
+        ...(effects === undefined ? {} : { effects }),
       });
     }
     findings.push(...cueFindings);

@@ -346,6 +346,24 @@ export function lintManifestSemantics(
     seenLayers.add(layerName);
   });
 
+  // Sound ids name <audio> elements in the composition (task P5.13);
+  // a duplicate would make mix placement ambiguous, so the manifest
+  // itself refuses repeats before any composition is read.
+  const seenSoundIds = new Set<string>();
+  manifest.sounds?.forEach((sound, index) => {
+    if (seenSoundIds.has(sound.id)) {
+      findings.push(
+        semanticFinding(
+          manifestFile,
+          `sounds[${String(index)}].id`,
+          `Duplicate sound id '${sound.id}'.`,
+          `List each sound of '${manifest.name}' once in ${manifestFile}.`,
+        ),
+      );
+    }
+    seenSoundIds.add(sound.id);
+  });
+
   if (
     typeof manifest.duration.default === 'number' &&
     manifest.duration.default < manifest.duration.min_s
@@ -1008,7 +1026,7 @@ function aliasOccurrenceIsDynamic(
  * @param text - Composition source text.
  * @returns The masked text, the same length as the input.
  */
-function maskHtmlComments(text: string): string {
+export function maskHtmlComments(text: string): string {
   const masked: string[] = [];
   for (let index = 0; index < text.length; index += 1) {
     masked.push(text.charAt(index));
