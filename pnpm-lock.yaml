@@ -261,6 +261,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@cutroom/bridge':
+        specifier: workspace:*
+        version: link:../bridge
       '@cutroom/core':
         specifier: workspace:*
         version: link:../core
@@ -370,6 +373,9 @@ importers:
       '@cutroom/media':
         specifier: workspace:*
         version: link:../media
+      '@cutroom/render':
+        specifier: workspace:*
+        version: link:../render
       '@cutroom/schema':
         specifier: workspace:*
         version: link:../schema
@@ -390,6 +396,13 @@ importers:
         version: link:../core
 
   packages/render:
+    dependencies:
+      '@cutroom/core':
+        specifier: workspace:*
+        version: link:../core
+      '@cutroom/media':
+        specifier: workspace:*
+        version: link:../media
     devDependencies:
       hyperframes:
         specifier: 0.10.42
@@ -409,6 +422,9 @@ importers:
       '@cutroom/core':
         specifier: workspace:*
         version: link:../core
+      '@cutroom/db':
+        specifier: workspace:*
+        version: link:../db
       '@cutroom/schema':
         specifier: workspace:*
         version: link:../schema

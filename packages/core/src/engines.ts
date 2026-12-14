@@ -315,6 +315,11 @@ export const ENGINE_REGISTRY: readonly EngineSpec[] = [
     threshold: 0.9,
     against: 'reference matte fixture',
   }),
+  modelEngine('head-track', 'mediapipe-face', 'Apache-2.0', ['cpu'], 'mediapipe', {
+    metric: 'head_centre_error_px',
+    threshold: 12,
+    against: 'matte-head track on reel 15',
+  }),
   modelEngine('head-track', 'matte-head', 'internal', ['cpu'], 'none', {
     metric: 'head_centre_error_px',
     threshold: 12,

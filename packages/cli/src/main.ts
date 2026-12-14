@@ -5,6 +5,7 @@ import { Command, CommanderError } from 'commander';
 
 import { CutroomError, ENVELOPE_VERSION, finding } from '@cutroom/core';
 
+import { benchCommand } from './commands/bench.js';
 import {
   blocksAddCommand,
   blocksCheckCommand,
@@ -928,6 +929,30 @@ function buildProgram(io: CliIO, state: RunState): Command {
   });
   soundCmd.addCommand(soundFetchCmd);
   program.addCommand(soundCmd);
+
+  const benchCmd = new Command('bench')
+    .description('Run registry engines on fixed fixtures and write bench/<host>.json')
+    .option('--node <kind>', 'Bench only this node kind')
+    .option('--engine <name>', 'Bench only this engine name')
+    .option('--fixture <id>', 'Bench only this fixture id from bench/fixtures.yaml');
+  addGlobalOptions(benchCmd);
+  benchCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await benchCommand(
+        {
+          ...(typeof globals.values.node === 'string' ? { node: globals.values.node } : {}),
+          ...(typeof globals.values.engine === 'string' ? { engine: globals.values.engine } : {}),
+          ...(typeof globals.values.fixture === 'string'
+            ? { fixture: globals.values.fixture }
+            : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(benchCmd);
 
   return program;
 }

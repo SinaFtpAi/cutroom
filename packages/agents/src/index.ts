@@ -47,3 +47,13 @@ export type {
 } from './job.js';
 export { createFakeAdapter, loadFakeScenario, parseFakeScenario } from './adapters/fake.js';
 export type { FakeAdapterOptions, FakeScenario, FakeScenarioChange } from './adapters/fake.js';
+export { createOpencodeAdapter, parseOpencodeOutput } from './adapters/opencode.js';
+export type { OpencodeAdapterOptions } from './adapters/opencode.js';
+export { createCodexAdapter, parseCodexOutput } from './adapters/codex.js';
+export type { CodexAdapterOptions } from './adapters/codex.js';
+export { createClaudeAdapter, parseClaudeOutput } from './adapters/claude.js';
+export type { ClaudeAdapterOptions } from './adapters/claude.js';
+export { createAgyAdapter, parseAgyOutput } from './adapters/agy.js';
+export type { AgyAdapterOptions } from './adapters/agy.js';
+export { defaultCliRunner } from './adapters/cli.js';
+export type { CliOutputParse, CliRunOutcome, CliRunRequest, CliRunner } from './adapters/cli.js';

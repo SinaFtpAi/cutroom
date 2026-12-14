@@ -87,7 +87,10 @@ def test_matte_handler_writes_alpha_and_reports_cpu_estimate(
     monkeypatch.setattr("mattehq.cutroom_node._run_matte", _fake_run_cpu)
     request = _request(tmp_path)
 
-    result = matte_handler(MatteRequest(device="cpu"), request)
+    # The CPU estimate below belongs to the full BiRefNet engine; the auto
+    # engine default routes CPU runs to the lite ONNX engine (P8.07, covered
+    # in test_mattehq_engines.py), so name the torch engine explicitly here.
+    result = matte_handler(MatteRequest(engine="birefnet", device="cpu"), request)
 
     output_path = Path(result.outputs["alpha"])
     assert output_path == tmp_path / "out" / "alpha.mp4"
@@ -154,7 +157,9 @@ def test_matte_handler_reports_missing_ml_stack(
 
     monkeypatch.setattr("mattehq.cutroom_node._run_matte", broken_run)
 
-    result = matte_handler(MatteRequest(device="cpu"), _request(tmp_path))
+    result = matte_handler(
+        MatteRequest(engine="birefnet", device="cpu"), _request(tmp_path)
+    )
 
     assert result.outputs == {}
     assert [finding.code for finding in result.findings] == [ML_MISSING_CODE]
@@ -198,7 +203,9 @@ def test_matte_handler_reports_failed_weights_check(
 
     monkeypatch.setattr("mattehq.cutroom_node._run_matte", broken_run)
 
-    result = matte_handler(MatteRequest(device="cpu"), _request(tmp_path))
+    result = matte_handler(
+        MatteRequest(engine="birefnet", device="cpu"), _request(tmp_path)
+    )
 
     assert result.outputs == {}
     assert [finding.code for finding in result.findings] == [WEIGHTS_CODE]
@@ -311,6 +318,18 @@ def test_run_matte_round_trips_one_request_to_one_response(
     """
     monkeypatch.setattr("mattehq.cutroom_node._run_matte", _fake_run_cpu)
     request = _request(tmp_path)
+    # Name the torch engine: the bridge dispatch below must reach the fake
+    # torch runner, not the P8.07 lite default for CPU runs.
+    request = request.model_copy(
+        update={
+            "params": {
+                "device": "cpu",
+                "engine": "birefnet",
+                "allowCpuFallback": True,
+                "startSeconds": 0.0,
+            }
+        }
+    )
     stdin = io.StringIO(request.model_dump_json(by_alias=True))
     stdout = io.StringIO()
 

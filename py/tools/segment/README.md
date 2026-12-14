@@ -61,3 +61,9 @@ Test clip: 10 s, 1920x3414, 30 fps, 300 frames (`notes/tmp/gpu-tests/clip10.mp4`
 
 The run uses `offload_video_to_cpu=True`, so the decoded frames stay in RAM. The `_C` warning at
 start is SAM 2's optional CUDA extension, which is skipped by design; tracking is unaffected.
+
+## On CPU
+
+SAM 2.1 runs on the CPU by default: `torch`/`torchvision` come from the PyTorch CPU
+index, so `uv sync --extra ml` pulls no CUDA wheels, and the tiny checkpoint runs in
+float32 on the CPU (P8.03). `--device auto` picks the GPU only when one is visible.

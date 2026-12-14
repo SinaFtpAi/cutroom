@@ -42,8 +42,18 @@ transcribe = "transcribe.cli:main"
 [dependency-groups]
 dev = ["ruff", "mypy", "pytest", "pytest-cov", "types-PyYAML", "pandas-stubs"]
 
+# CPU wheels (P8.03): torch comes from the CPU index, so a machine without
+# CUDA pulls no torch CUDA libraries. CUDA opt-in: `CUTROOM_TORCH=cu126 bash
+# setup.sh` relocks these sources against https://download.pytorch.org/whl/cu126.
+# explicit = true keeps every other package on PyPI.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [tool.uv.sources]
 cutroom-py = { workspace = true }
+torch = { index = "pytorch-cpu" }
 
 [build-system]
 requires = ["hatchling"]

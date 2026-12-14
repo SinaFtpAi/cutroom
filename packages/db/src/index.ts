@@ -7,6 +7,45 @@
  */
 export const packageName = '@cutroom/db' as const;
 
+export {
+  JOB_FAILED_CODE,
+  JOB_LEASE_RENEW_SECONDS,
+  JOB_LEASE_SECONDS,
+  MAX_JOB_FAILURES,
+  RETRY_BACKOFF_SECONDS,
+  cancelJob,
+  claimNextJob,
+  compareQueueJobs,
+  completeJob,
+  computeFairShareDebts,
+  createDatabase,
+  enqueueJob,
+  failJob,
+  failureDecision,
+  isLeaseExpired,
+  jobFailureFingerprint,
+  listQueuedJobs,
+  projectSlotSeconds,
+  reclaimExpiredLeases,
+  renewLease,
+  retryDelaySeconds,
+  selectNextQueuedJob,
+  setJobEtaSeconds,
+  sortQueueJobs,
+} from './queue/index.js';
+export type {
+  ClaimOptions,
+  DatabaseConnection,
+  EnqueueJobInput,
+  FailJobResult,
+  FailureDecision,
+  JobPool,
+  JobRow,
+  JobState,
+  QueueJobView,
+  ReclaimResult,
+  SelectNextOptions,
+} from './queue/index.js';
 export { MIGRATIONS_DIRECTORY, MIGRATION_FILE_PATTERN, readMigrations } from './migrations.js';
 export type { Migration } from './migrations.js';
 export { PROJECT_PRIORITY_RANK, TABLE_COLUMNS } from './schema.js';

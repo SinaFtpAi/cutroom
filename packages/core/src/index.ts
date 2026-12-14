@@ -51,6 +51,7 @@ export {
   CACHE_IO_CODE,
   ContentStore,
   cacheKey,
+  frameRangeDigest,
   normalizeRate,
 } from './cache.js';
 export type {
@@ -120,6 +121,33 @@ export type {
   EngineSpec,
   ResolveEngineChoiceInput,
 } from './engines.js';
+export {
+  BENCH_DATA_CODE,
+  BENCH_IO_CODE,
+  aggregateBenchRuns,
+  benchReportFileName,
+  extractTranscriptWords,
+  mergeBenchReports,
+  metricIsLowerBetter,
+  qualityPasses,
+  renderBenchMarkdown,
+  runBench,
+  validateBenchReport,
+  wordErrorRate,
+  wordsWithinRatio,
+  writeBenchMarkdownFile,
+  writeBenchReportFile,
+} from './bench/index.js';
+export type {
+  BenchEngineRunner,
+  BenchRunOutcome,
+  BenchRunReport,
+  BenchRunRequest,
+  BenchRunResult,
+  ResolvedBenchFixture,
+  RunBenchOptions,
+  TranscriptWord,
+} from './bench/index.js';
 export {
   ENGINE_BENCH_FAILED_CODE,
   ENGINE_DEVICE_CODE,

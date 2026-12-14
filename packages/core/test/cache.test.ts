@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { CacheKeyInput } from '../src/index.js';
 import { writeAllToFileHandle } from '../src/cache.js';
-import { ContentStore, CutroomError, cacheKey } from '../src/index.js';
+import { ContentStore, CutroomError, cacheKey, frameRangeDigest } from '../src/index.js';
 
 /** Repository root, resolved from this test file (`packages/core/test/`). */
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -658,5 +658,55 @@ describe('content store (P1.08)', () => {
         }
       }
     }, 120_000);
+  });
+});
+
+/**
+ * Frame-range digests (task P8.13 fix round, F-97): the range-key half
+ * of the core cache. A chunk key hashes one layer's frames inside a
+ * range through this digest, so a change outside the range leaves the
+ * digest (and the cached chunk) untouched. The expected value is
+ * recomputed here with raw crypto, never through the helper.
+ */
+describe('frameRangeDigest (P8.13 range keys)', () => {
+  /** Ninety fake frame hashes, one per frame of a 3 s reel at 30 fps. */
+  const frameHashes = Array.from({ length: 90 }, (_unused, frame) =>
+    sha256Hex(`frame-${String(frame)}`),
+  );
+
+  it('digests exactly the frames inside the range', () => {
+    const expected = sha256Hex(`60:90:${frameHashes.slice(60, 90).join('')}`);
+    expect(frameRangeDigest(frameHashes, 60, 90)).toBe(expected);
+  });
+
+  it('is stable when a frame outside the range changes and changes inside it', () => {
+    const outside = [...frameHashes];
+    outside[10] = sha256Hex('rewritten-early');
+    expect(frameRangeDigest(outside, 60, 90)).toBe(frameRangeDigest(frameHashes, 60, 90));
+    const inside = [...frameHashes];
+    inside[70] = sha256Hex('a one word caption fix');
+    expect(frameRangeDigest(inside, 60, 90)).not.toBe(frameRangeDigest(frameHashes, 60, 90));
+    expect(frameRangeDigest(inside, 0, 60)).toBe(frameRangeDigest(frameHashes, 0, 60));
+  });
+
+  it('refuses a short layer, a malformed hash and a malformed range as CR-E4504', () => {
+    const codeOf = (run: () => unknown): string => {
+      try {
+        run();
+      } catch (error) {
+        if (error instanceof CutroomError) {
+          return error.finding.code;
+        }
+        throw error;
+      }
+      throw new Error('expected the call to throw');
+    };
+    expect(codeOf(() => frameRangeDigest(frameHashes.slice(0, 70), 60, 90))).toBe('CR-E4504');
+    const malformed = [...frameHashes];
+    malformed[75] = 'not-a-hash';
+    expect(codeOf(() => frameRangeDigest(malformed, 60, 90))).toBe('CR-E4504');
+    expect(codeOf(() => frameRangeDigest(frameHashes, 90, 90))).toBe('CR-E4504');
+    expect(codeOf(() => frameRangeDigest(frameHashes, -1, 10))).toBe('CR-E4504');
+    expect(codeOf(() => frameRangeDigest(frameHashes, 0.5, 10))).toBe('CR-E4504');
   });
 });

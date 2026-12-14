@@ -1020,7 +1020,7 @@ describe('cutroom run (P3.09)', () => {
           '  feather_px: 1.5',
         ],
       },
-      expectedKinds: ['matte', 'head-track'],
+      expectedKinds: ['matte'],
     },
     {
       label: 'anchored sound effects in the edit refuse for sfx',

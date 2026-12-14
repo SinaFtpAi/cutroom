@@ -9,6 +9,42 @@
 export const packageName = '@cutroom/server' as const;
 
 export {
+  DEFAULT_PRESSURE_THRESHOLDS,
+  PressureGate,
+  SCHEDULER_CONFIG_CODE,
+  Scheduler,
+  compareQueueJobs,
+  computeFairShareDebts,
+  computeQueueEtas,
+  deriveHeavySlots,
+  derivePoolSlots,
+  estimateCorrectionFactor,
+  estimateJobSeconds,
+  isClaimBlockedByPressure,
+  isLeaseExpired,
+  median,
+  parsePressureSomeAvg10,
+  pressureBlockReason,
+  queueEtaSeconds,
+  readPressureSnapshot,
+  selectNextQueuedJob,
+  sortQueueJobs,
+  throwSchedulerConfigError,
+} from './scheduler/index.js';
+export type {
+  BenchEstimateInput,
+  EstimateSample,
+  JobPool,
+  JobState,
+  MachineCapacity,
+  PressureSnapshot,
+  PressureThresholds,
+  QueueJobView,
+  SchedulerEvent,
+  SchedulerOptions,
+} from './scheduler/index.js';
+
+export {
   HOLD_IDLE_TIMEOUT_SECONDS,
   MAX_AUTO_FIX_ROUNDS,
   NOTE_SCOPES,

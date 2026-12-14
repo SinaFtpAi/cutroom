@@ -136,6 +136,22 @@ export {
   renderJsonSchema,
 } from './jsonschema.js';
 export type { JsonSchemaKind } from './jsonschema.js';
+export {
+  BenchFixtureSchema,
+  BenchFixturesFileSchema,
+  BenchReportEntrySchema,
+  BenchReportSchema,
+  BenchRunSchema,
+  BenchRunStatusSchema,
+} from './bench.js';
+export type {
+  BenchFixture,
+  BenchFixturesFile,
+  BenchReportEntry,
+  BenchReportFile,
+  BenchRun,
+  BenchRunStatus,
+} from './bench.js';
 export { loadYaml, loadYamlWithSchema, stringifyYamlValue } from './load.js';
 export type {
   LoadFinding,

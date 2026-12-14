@@ -441,7 +441,9 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
   },
   'head-track': {
     inputs: { video: 'video' },
-    outputs: { video: 'video' },
+    // The `head` JSON output is what camera and reframe consume (task
+    // P8.09); the video pass-through keeps the declared chain wired.
+    outputs: { video: 'video', head: 'json' },
     memoryMb: 1024,
     gpu: 'optional',
   },
@@ -1431,6 +1433,30 @@ function originBeyondBase(
 }
 
 /**
+ * Reads one numeric engine parameter from a preset `nodes.<kind>` record,
+ * under any of its accepted spellings (the node params use camelCase, a
+ * preset layer may write snake_case). A value that is not a finite number
+ * reads as unset, so the node params take their schema defaults instead
+ * of carrying preset text into a strict integer param.
+ *
+ * @param entry - The preset `nodes.<kind>` record, possibly empty.
+ * @param keys - Spellings to try, in preference order.
+ * @returns The first numeric value found, or undefined.
+ */
+function nodeEngineNumberParam(
+  entry: Readonly<Record<string, unknown>>,
+  keys: readonly string[],
+): number | undefined {
+  for (const key of keys) {
+    const value: unknown = entry[key];
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Builds the params of one node from the edit and the resolved preset:
  * every preset value the kind needs, in frame space where it is a time,
  * and every edit path resolved against the edit folder. Params are
@@ -1710,8 +1736,31 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         erodePx: matte.erode_px,
         featherPx: matte.feather_px,
       };
-    case 'head-track':
-      return { anchor: camera.anchor };
+    case 'head-track': {
+      // Only the keys the head-track kind's strict params accept (task
+      // P8.09): the preset `nodes.head-track` engine and its sample and
+      // smoothing parameters map across, the device stays with engine
+      // resolution, and every omitted key takes the schema default, so a
+      // compiled plan always parses against the kind registry.
+      const headTrackEntry: Readonly<Record<string, unknown>> = preset.nodes?.['head-track'] ?? {};
+      const headTrackParams: Record<string, unknown> = {};
+      const engine: unknown = headTrackEntry.engine;
+      if (engine === 'mediapipe-face' || engine === 'matte-head') {
+        headTrackParams.engine = engine;
+      }
+      const sampleEvery = nodeEngineNumberParam(headTrackEntry, ['sampleEvery', 'sample_every']);
+      if (sampleEvery !== undefined) {
+        headTrackParams.sampleEvery = sampleEvery;
+      }
+      const smoothingWindow = nodeEngineNumberParam(headTrackEntry, [
+        'smoothingWindow',
+        'smoothing_window',
+      ]);
+      if (smoothingWindow !== undefined) {
+        headTrackParams.smoothingWindow = smoothingWindow;
+      }
+      return headTrackParams;
+    }
     case 'camera':
       return {
         layouts: camera.layouts,
@@ -2401,9 +2450,12 @@ function finishRequested(preset: CompletePreset): boolean {
  * Selects the declared shape entries for one edit kind and preset
  * (architecture section 5): a reel takes the takes gate and the matte
  * chain, a story skips both unless turned on. The preset turns the
- * matte chain on through `matte.enabled` for either kind, so a reel
- * preset that disables the matte drops it too. No preset key switches
- * the takes gate in v0, so a story turns it on only through an explicit
+ * matte on through `matte.enabled` for either kind, so a preset that
+ * disables the matte drops the matte node. The head track is planned
+ * either way (task P8.09): the `mediapipe-face` engine reads the base
+ * video directly, so camera and reframe never need a matte ancestor;
+ * only the `matte-head` engine still needs the matte node ahead of it,
+ * because it measures the alpha that node produces. No preset key switches
  * takes list or a choices file; `takes: {from: auto}` and a script
  * alone (both present in `examples/story-min`) keep the gate out.
  * Alignment is optional for stories (task P3.08): `transcribe.align:
@@ -2428,19 +2480,26 @@ function finishRequested(preset: CompletePreset): boolean {
  * @returns Shape entries in execution order.
  */
 function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] {
-  const matteEnabled = preset.matte.enabled;
+  // The head track's MediaPipe engine reads the base picture, so its
+  // planning never depends on `matte.enabled` (task P8.09 finding 2).
+  // The `matte-head` engine measures the matte node's alpha, so that
+  // engine keeps the matte ahead of it even when the preset switch is
+  // off: the engine choice itself asks for the matte.
+  const matteHeadEngine = preset.nodes?.['head-track']?.engine === 'matte-head';
+  const matteEnabled = preset.matte.enabled || matteHeadEngine;
   const alignEnabled = preset.transcribe.align ?? true;
   const enhanceEngine = voiceEnhanceEngine(preset);
   const finishPlanned = finishRequested(preset);
   if (edit.kind === 'reel') {
     // A reel keeps its pre-P3.08 shape here: alignment dropping is a
     // story option only (task P3.08 review, finding 8), so no align
-    // filter applies to reels. The voice-enhance node joins only when
-    // the preset names its engine (task P8.11), and both voice tools
-    // sit after cut-reel, so they clean the cut audio rather than the
-    // raw takes.
+    // filter applies to reels. Only the matte is gated; the head track
+    // is always planned. The voice-enhance node joins only when the
+    // preset names its engine (task P8.11), and both voice tools sit
+    // after cut-reel, so they clean the cut audio rather than the raw
+    // takes.
     return compileReelShape
-      .filter((entry) => matteEnabled || (entry.kind !== 'matte' && entry.kind !== 'head-track'))
+      .filter((entry) => entry.kind !== 'matte' || matteEnabled)
       .filter((entry) => entry.kind !== 'voice-enhance' || enhanceEngine !== undefined)
       .filter((entry) => entry.kind !== 'finish' || finishPlanned)
       .map((entry) => ({ id: entry.id, kind: entry.kind }));
@@ -2474,8 +2533,14 @@ function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] 
       entries.push({ id: 'match-takes', kind: 'match-takes' });
       entries.push({ id: 'picks', kind: 'picks' });
     }
-    if (entry.kind === 'base' && matteEnabled) {
-      entries.push({ id: 'matte', kind: 'matte' });
+    if (entry.kind === 'base') {
+      // The head track is planned for every story too: camera and
+      // reframe read its centre, and the MediaPipe engine needs no
+      // matte ancestor (task P8.09 finding 2). The matte stays a
+      // separate choice, or the `matte-head` engine's own input.
+      if (matteEnabled) {
+        entries.push({ id: 'matte', kind: 'matte' });
+      }
       entries.push({ id: 'head-track', kind: 'head-track' });
     }
   }

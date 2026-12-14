@@ -51,11 +51,13 @@ export {
   encodeFinalNode,
   encodeFinalParamFilePaths,
   fontFileFamilies,
+  videoFrameHashes,
 } from './encode-final.js';
 export type {
   AssertEncodeFinalOutputOptions,
   BuildCaptionBurnArgsOptions,
   EncodeFinalParams,
+  VideoFrameHashesOptions,
 } from './encode-final.js';
 export {
   EXPORT_QA_MEMORY_MB,
@@ -64,6 +66,13 @@ export {
   exportQaNode,
 } from './export-qa.js';
 export type { ExportQaBridgeRunner, ExportQaParams } from './export-qa.js';
+export {
+  HEAD_TRACK_MEMORY_MB,
+  HeadTrackParamsSchema,
+  createHeadTrackNode,
+  headTrackNode,
+} from './head-track.js';
+export type { HeadTrackBridgeRunner, HeadTrackParams, HeadTrackRunOptions } from './head-track.js';
 export {
   CUT_REEL_MEMORY_MB,
   CutReelParamsSchema,
