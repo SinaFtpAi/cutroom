@@ -435,7 +435,7 @@ describe('agent job runner (P12.01)', () => {
       timeoutGraceMs: 2_000,
     });
     expect(order).toEqual(['adapter-settled', 'queue-fail']);
-    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1 });
+    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1, leaseLost: 0 });
     expect(queue.jobs[0]?.failureReason).toContain('0.05 second limit');
   });
 
