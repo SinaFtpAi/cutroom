@@ -414,10 +414,7 @@ export async function runBench(options: RunBenchOptions): Promise<BenchRunResult
           ],
         };
       }
-      if (
-        fixture.applicableNodes !== undefined &&
-        !fixture.applicableNodes.includes(spec.node)
-      ) {
+      if (fixture.applicableNodes !== undefined && !fixture.applicableNodes.includes(spec.node)) {
         runs.push({
           node: spec.node,
           engine: spec.name,

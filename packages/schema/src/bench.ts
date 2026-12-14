@@ -51,9 +51,7 @@ export const BenchFixtureSchema = z
       'Reference matte file name beside a synthetic clip, used as its quality reference.',
     ).optional(),
     applicable_nodes: z
-      .array(
-        IdSchema.describe('One node kind this fixture can bench, such as transcribe.'),
-      )
+      .array(IdSchema.describe('One node kind this fixture can bench, such as transcribe.'))
       .min(1)
       .describe(
         'Node kinds this fixture applies to; combos outside the list are skipped, not run. ' +

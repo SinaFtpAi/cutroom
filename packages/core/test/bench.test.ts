@@ -399,7 +399,9 @@ describe('runBench with a fake engine pair', () => {
         engine: 'fast-ok',
       });
       expect(calledOn).toEqual(['talking-head-10s']);
-      const syntheticRun = result.report.runs.find((run) => run.fixture === 'synthetic-talking-head');
+      const syntheticRun = result.report.runs.find(
+        (run) => run.fixture === 'synthetic-talking-head',
+      );
       expect(syntheticRun?.status).toBe('skipped');
       expect(syntheticRun?.reason).toContain('does not apply');
       expect(result.report.entries[0]?.qualityPass).toBe(true);

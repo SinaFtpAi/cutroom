@@ -126,8 +126,7 @@ function aggregateEntry(runs: readonly BenchRun[]): BenchReportEntry {
     qualityRuns.length > 0 && qualityRuns.every((run) => run.qualityPass === true);
   // No measured quality means no verdict: omit the field instead of
   // reporting a failure nobody measured (see the docstring above).
-  const qualityPass =
-    qualityRuns.length === 0 ? undefined : allMeasuredPassed && !hasFailedRun;
+  const qualityPass = qualityRuns.length === 0 ? undefined : allMeasuredPassed && !hasFailedRun;
   const peakRssValues = runs.flatMap((run) => (run.peakRssMb === undefined ? [] : [run.peakRssMb]));
   const fixtureIds = [...new Set(runs.map((run) => run.fixture))];
   const wallTimeSeconds = sumMeasured(measuredRuns, (run) => run.wallTimeSeconds);
