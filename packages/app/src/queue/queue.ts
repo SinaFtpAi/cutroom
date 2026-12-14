@@ -1,8 +1,9 @@
 import type { ProjectRole } from '@cutroom/schema';
 
-import { formatNumber } from '../i18n/messages.js';
+import { formatNumber, translate } from '../i18n/messages.js';
 import type { AppLanguage } from '../i18n/messages.js';
 import { formatDurationSeconds, priorityRank } from '../inbox/inbox.js';
+import { priorityLabelKey } from '../projects/projects.js';
 import { progressStateForJobState } from '../progress/progress.js';
 import type { ProgressStreamEventView } from '../progress/stream.js';
 
@@ -145,6 +146,26 @@ export function jobEtaText(job: QueueJob, language: AppLanguage): string | null 
   return translateQueue(language, 'queue.eta', {
     duration: formatDurationSeconds(job.etaSeconds, language),
   });
+}
+
+/**
+ * The priority words of one job, or null when the scheduler sent
+ * no priority. The words reuse the shell `projects.priority*`
+ * catalogue through {@link priorityLabelKey}, so a project and
+ * its jobs read the same priority on every screen.
+ *
+ * @param job - The job to describe.
+ * @param language - The language to write in.
+ * @returns The words, for example `Priority: High`.
+ */
+export function jobPriorityText(job: QueueJob, language: AppLanguage): string | null {
+  if (job.priority === null) {
+    return null;
+  }
+  return `${translate(language, 'projects.priority')}: ${translate(
+    language,
+    priorityLabelKey(job.priority),
+  )}`;
 }
 
 /**

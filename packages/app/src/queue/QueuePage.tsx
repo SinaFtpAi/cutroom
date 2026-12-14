@@ -20,6 +20,7 @@ import {
   canCancelJob,
   groupJobsByPool,
   jobEtaText,
+  jobPriorityText,
   poolLabelKey,
   queuePositionText,
 } from './queue.js';
@@ -143,9 +144,18 @@ export function QueuePage(props: QueuePageProps) {
   const [attempt, setAttempt] = useState(0);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const appliedStreamCountRef = useRef((props.streamEvents ?? []).length);
+  // The latest stream payloads, mirrored into a ref so the load
+  // completion below can fold what arrived while it fetched
+  // without the load effect depending on the stream array (every
+  // payload would otherwise re-run `GET /api/jobs`, up to four
+  // times a second, and a late fetch could flap a cancelled row
+  // back).
+  const streamEventsRef = useRef(props.streamEvents ?? []);
 
   // Load the queue once per mount or retry, unless the caller
-  // already handed over the first paint.
+  // already handed over the first paint. Stream payloads are
+  // deliberately not a dependency; the completion handler reads
+  // the latest ones from the ref above.
   useEffect(() => {
     if (props.initialJobs !== undefined && attempt === 0) {
       return undefined;
@@ -160,7 +170,7 @@ export function QueuePage(props: QueuePageProps) {
         setJobs(
           applyStreamValues(
             loadedJobs,
-            (props.streamEvents ?? []).slice(0, appliedStreamCountRef.current),
+            streamEventsRef.current.slice(0, appliedStreamCountRef.current),
           ),
         );
         setLoaded(true);
@@ -184,12 +194,15 @@ export function QueuePage(props: QueuePageProps) {
     return () => {
       cancelled = true;
     };
-  }, [api, attempt, language, props.initialJobs, props.streamEvents]);
+  }, [api, attempt, language, props.initialJobs]);
 
   // Apply stream payloads appended after the first paint, in
   // order, so a cancellation in another browser lands at once.
+  // The ref mirror updates here too, keeping the load completion
+  // handler's view of the stream current.
   const streamEvents = props.streamEvents ?? [];
   useEffect(() => {
+    streamEventsRef.current = streamEvents;
     const fromIndex = appliedStreamCountRef.current;
     if (fromIndex >= streamEvents.length) {
       return;
@@ -286,6 +299,7 @@ export function QueuePage(props: QueuePageProps) {
                 );
                 const positionText = queuePositionText(job, language);
                 const eta = jobEtaText(job, language);
+                const priorityText = jobPriorityText(job, language);
                 const stateWord = translateProgress(language, stateLabelKey(barStateForJob(job)));
                 const place = job.projectName ?? job.projectId ?? '';
                 return (
@@ -294,6 +308,9 @@ export function QueuePage(props: QueuePageProps) {
                     {place !== '' ? <span data-testid="job-project"> {place}</span> : null}
                     {job.editTitle !== null && job.editTitle !== place ? (
                       <span data-testid="job-edit"> {job.editTitle}</span>
+                    ) : null}
+                    {priorityText !== null ? (
+                      <span data-testid="job-priority"> {priorityText}</span>
                     ) : null}
                     {': '}
                     <span data-testid="job-state">{stateWord}</span>

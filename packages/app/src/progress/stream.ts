@@ -8,10 +8,15 @@ import { z } from 'zod';
  * `{type: "job", job, state}` end) plus the scheduler's typed
  * cancellation event (`{type: "job.cancelled", jobId, pool,
  * kind}` from P9.04), which the server already sends under that
- * spelling. Unknown keys are stripped rather than rejected: a
- * newer server adding a field must not silence every event on an
- * older app, while a malformed event is dropped whole so the
- * snapshot fold can never apply half a payload.
+ * spelling. The frozen shape is enforced exactly: `edit` and
+ * `unit` are required, and a job end state must be a scheduler
+ * state of section 11 (`queued|leased|done|failed|cancelled`),
+ * so an event missing a frozen field or naming an invented state
+ * word is dropped whole instead of widened by tolerance. Unknown
+ * extra keys are still stripped rather than rejected: a newer
+ * server adding a field must not silence every event on an older
+ * app, while a malformed event is dropped whole so the snapshot
+ * fold can never apply half a payload.
  */
 
 /**
@@ -20,27 +25,29 @@ import { z } from 'zod';
 const ProgressReportedSchema = z.object({
   type: z.literal('progress'),
   job: z.string().min(1),
-  edit: z.string().min(1).optional(),
+  edit: z.string().min(1),
   station: z.string().min(1).optional(),
   node: z.string().min(1),
   stage: z.string().min(1),
   layer: z.string().min(1).optional(),
   done: z.number().nonnegative().optional(),
   total: z.number().nonnegative().optional(),
-  unit: z.enum(['frames', 'seconds', 'bytes', 'steps']).optional(),
+  unit: z.enum(['frames', 'seconds', 'bytes', 'steps']),
   rate: z.number().nonnegative().optional(),
   etaSeconds: z.number().nonnegative().optional(),
 });
 
 /**
- * Boundary schema for one frozen job end event. The end state
- * words are left open here and mapped in `./progress.js`, because
- * section 12 freezes the shape, not the state vocabulary.
+ * Boundary schema for one frozen job end event. The end state is
+ * restricted to the scheduler vocabulary of section 11
+ * (`jobs.state`), mapped onto bar states in `./progress.js`;
+ * any other word drops the event whole rather than being
+ * guessed at.
  */
 const JobFinishedSchema = z.object({
   type: z.literal('job'),
   job: z.string().min(1),
-  state: z.string().min(1),
+  state: z.enum(['queued', 'leased', 'done', 'failed', 'cancelled']),
 });
 
 /**

@@ -41,24 +41,23 @@ export interface EditProgressBarProps {
 }
 
 /**
- * The counts one aggregate bar shows: the summed counts when
- * the snapshots shared a unit, else the mean percent over a
- * hundred, else nothing (an indeterminate bar).
+ * What one aggregate bar shows: the summed counts when the
+ * snapshots shared a unit, else the percent alone in the bar's
+ * percent-only mode (no invented counts), else nothing (an
+ * indeterminate bar).
  *
  * @param aggregate - The aggregate to show.
- * @returns The done and total to pass to the bar.
+ * @returns The counts or percent to pass to the bar.
  */
-function aggregateCounts(aggregate: {
+function aggregateBarValues(aggregate: {
   done: number | null;
   total: number | null;
   percent: number | null;
-}): { done: number | null; total: number | null } {
+}): { done: number | null; total: number | null; percent: number | null } {
   if (aggregate.done !== null && aggregate.total !== null) {
-    return { done: aggregate.done, total: aggregate.total };
+    return { done: aggregate.done, total: aggregate.total, percent: null };
   }
-  return aggregate.percent === null
-    ? { done: null, total: null }
-    : { done: aggregate.percent, total: 100 };
+  return { done: null, total: null, percent: aggregate.percent };
 }
 
 /**
@@ -74,7 +73,7 @@ export function StationProgressBar(props: StationProgressBarProps) {
   if (aggregate === null) {
     return null;
   }
-  const counts = aggregateCounts(aggregate);
+  const counts = aggregateBarValues(aggregate);
   return (
     <ProgressBar
       testId="station-progress"
@@ -83,6 +82,7 @@ export function StationProgressBar(props: StationProgressBarProps) {
       state={aggregate.state}
       done={counts.done}
       total={counts.total}
+      percent={counts.percent}
       unit={aggregate.unit}
       etaSeconds={null}
     />
@@ -102,7 +102,7 @@ export function EditProgressBar(props: EditProgressBarProps) {
   if (aggregate === null) {
     return null;
   }
-  const counts = aggregateCounts(aggregate);
+  const counts = aggregateBarValues(aggregate);
   return (
     <ProgressBar
       testId="edit-progress"
@@ -111,6 +111,7 @@ export function EditProgressBar(props: EditProgressBarProps) {
       state={aggregate.state}
       done={counts.done}
       total={counts.total}
+      percent={counts.percent}
       unit={aggregate.unit}
       etaSeconds={null}
     />

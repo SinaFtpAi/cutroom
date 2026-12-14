@@ -9,13 +9,16 @@ import {
   editAggregate,
   elapsedSeconds,
   elapsedText,
+  emptyProgressFoldState,
   emptyProgressSnapshots,
   etaText,
+  foldNewProgressPayloads,
   layerLabelKey,
   orderedSnapshots,
   parseProgressStreamEvent,
   parseProgressStreamText,
   progressPercent,
+  progressStateForJobState,
   snapshotKey,
   stationAggregate,
 } from '../src/progress/index.js';
@@ -87,6 +90,39 @@ describe('progress stream parsing', () => {
     expect(parseProgressStreamEvent({ type: 'progress', job: 'job-1' })).toBeUndefined();
     expect(parseProgressStreamEvent(null)).toBeUndefined();
     expect(parseProgressStreamEvent(undefined)).toBeUndefined();
+  });
+
+  it('drops progress events missing the frozen edit or unit fields whole', () => {
+    const withoutEdit: Record<string, unknown> = { ...PROGRESS_EVENT };
+    delete withoutEdit.edit;
+    const withoutUnit: Record<string, unknown> = { ...PROGRESS_EVENT };
+    delete withoutUnit.unit;
+    expect(parseProgressStreamEvent(withoutEdit)).toBeUndefined();
+    expect(parseProgressStreamEvent(withoutUnit)).toBeUndefined();
+    expect(parseProgressStreamEvent({ ...PROGRESS_EVENT, edit: undefined })).toBeUndefined();
+    expect(parseProgressStreamEvent({ ...PROGRESS_EVENT, unit: undefined })).toBeUndefined();
+  });
+
+  it('restricts job end states to the scheduler vocabulary', () => {
+    expect(
+      parseProgressStreamEvent({ type: 'job', job: 'job-1', state: 'completed' }),
+    ).toBeUndefined();
+    expect(
+      parseProgressStreamEvent({ type: 'job', job: 'job-1', state: 'succeeded' }),
+    ).toBeUndefined();
+    expect(parseProgressStreamEvent({ type: 'job', job: 'job-1', state: 'error' })).toBeUndefined();
+    expect(
+      parseProgressStreamEvent({ type: 'job', job: 'job-1', state: 'running' }),
+    ).toBeUndefined();
+    expect(parseProgressStreamEvent({ type: 'job', job: 'job-1', state: 'leased' })).toEqual({
+      type: 'job',
+      job: 'job-1',
+      state: 'leased',
+    });
+    expect(progressStateForJobState('completed')).toBeNull();
+    expect(progressStateForJobState('running')).toBeNull();
+    expect(progressStateForJobState('leased')).toBe('running');
+    expect(progressStateForJobState('queued')).toBe('queued');
   });
 
   it('parses a job end event and the scheduler cancellation event', () => {
@@ -173,6 +209,79 @@ describe('progress snapshots', () => {
     expect(late.get('job-1:captions')?.done).toBe(120);
   });
 
+  it('ignores late progress for a new layer of a finished job', () => {
+    const snapshots = applyProgressStreamEvents(emptyProgressSnapshots(), [PROGRESS_EVENT], 1_000);
+    const ended = applyProgressStreamEvent(
+      snapshots,
+      { type: 'job', job: 'job-1', state: 'done' },
+      2_000,
+    );
+    const lateLayer = parseProgressStreamEvent({
+      ...PROGRESS_EVENT,
+      layer: 'graphics',
+      node: 'graphics',
+      done: 10,
+    });
+    expect(lateLayer).toBeDefined();
+    if (lateLayer === undefined) {
+      return;
+    }
+    const late = applyProgressStreamEvent(ended, lateLayer, 3_000);
+    expect(late.has('job-1:graphics')).toBe(false);
+    expect(late.size).toBe(ended.size);
+    expect(late.get('job-1:captions')?.state).toBe('done');
+  });
+
+  it('does not flip a finished job back when a later job event is non-terminal', () => {
+    const snapshots = applyProgressStreamEvents(emptyProgressSnapshots(), [PROGRESS_EVENT], 1_000);
+    const ended = applyProgressStreamEvent(
+      snapshots,
+      { type: 'job', job: 'job-1', state: 'done' },
+      2_000,
+    );
+    const leased = applyProgressStreamEvent(
+      ended,
+      { type: 'job', job: 'job-1', state: 'leased' },
+      3_000,
+    );
+    expect(leased.get('job-1:captions')?.state).toBe('done');
+    const queued = applyProgressStreamEvent(
+      ended,
+      { type: 'job', job: 'job-1', state: 'queued' },
+      3_000,
+    );
+    expect(queued.get('job-1:captions')?.state).toBe('done');
+  });
+
+  it('stubs a terminal end for an unknown job and ignores its later progress', () => {
+    const ended = applyProgressStreamEvent(
+      emptyProgressSnapshots(),
+      { type: 'job', job: 'job-9', state: 'done' },
+      1_000,
+    );
+    expect(ended.get('job-9:job')).toMatchObject({ jobId: 'job-9', state: 'done' });
+    const lateEvent = parseProgressStreamEvent({ ...PROGRESS_EVENT, job: 'job-9' });
+    expect(lateEvent).toBeDefined();
+    if (lateEvent === undefined) {
+      return;
+    }
+    const late = applyProgressStreamEvent(ended, lateEvent, 2_000);
+    expect(late.has('job-9:captions')).toBe(false);
+    const leased = applyProgressStreamEvent(
+      ended,
+      { type: 'job', job: 'job-9', state: 'leased' },
+      3_000,
+    );
+    expect(leased.get('job-9:job')?.state).toBe('done');
+    // A non-terminal end for a job never seen stubs nothing.
+    const unseen = applyProgressStreamEvent(
+      emptyProgressSnapshots(),
+      { type: 'job', job: 'job-10', state: 'leased' },
+      1_000,
+    );
+    expect(unseen.size).toBe(0);
+  });
+
   it('reads a cancelled job as cancelled even before any progress arrived', () => {
     const snapshots = applyProgressStreamEvent(
       emptyProgressSnapshots(),
@@ -193,6 +302,34 @@ describe('progress snapshots', () => {
       1_000,
     );
     expect(snapshots.get('job-1:captions')?.state).toBe('failed');
+  });
+
+  it('folds each payload once so elapsed advances between renders', () => {
+    // First render sees the payload and stamps its arrival.
+    const first = foldNewProgressPayloads(emptyProgressFoldState(), [PROGRESS_EVENT], 1_000);
+    const firstSnapshot = first.snapshots.get('job-1:captions');
+    expect(firstSnapshot?.startedAtMs).toBe(1_000);
+    expect(firstSnapshot && elapsedSeconds(firstSnapshot, 1_000)).toBe(0);
+    // A later tick render with the same payloads folds nothing,
+    // so the start stamp stands and elapsed has advanced.
+    const ticked = foldNewProgressPayloads(first, [PROGRESS_EVENT], 61_000);
+    expect(ticked).toBe(first);
+    const tickedSnapshot = ticked.snapshots.get('job-1:captions');
+    expect(tickedSnapshot?.startedAtMs).toBe(1_000);
+    expect(tickedSnapshot && elapsedSeconds(tickedSnapshot, 61_000)).toBe(60);
+    // A payload appended later folds once with its own stamp and
+    // keeps the first start.
+    const appended = foldNewProgressPayloads(
+      ticked,
+      [PROGRESS_EVENT, { ...PROGRESS_EVENT, done: 240 }],
+      11_000,
+    );
+    expect(appended.appliedCount).toBe(2);
+    expect(appended.snapshots.get('job-1:captions')).toMatchObject({
+      done: 240,
+      startedAtMs: 1_000,
+      updatedAtMs: 11_000,
+    });
   });
 
   it('never mutates the input map', () => {
@@ -328,7 +465,76 @@ describe('ordering and aggregation', () => {
     expect(orderedSnapshots(snapshots, { stationId: 'missing' })).toHaveLength(0);
   });
 
-  it('aggregates a station and an edit with state precedence and mean percent', () => {
+  it('sums same-unit counts instead of averaging percents', () => {
+    const snapshots = applyProgressStreamEvents(
+      emptyProgressSnapshots(),
+      [
+        { ...PROGRESS_EVENT, done: 90, total: 100 },
+        { ...PROGRESS_EVENT, layer: 'base', node: 'base', done: 10, total: 900 },
+      ],
+      1_000,
+    );
+    // Weighted sum is 100 of 1000 (10%); the mean of 90% and
+    // about 1% would be about 45.6%, so this fails if the
+    // weighted-sum rule is removed.
+    expect(stationAggregate(snapshots, 'station-captions')).toMatchObject({
+      state: 'running',
+      percent: 10,
+      done: 100,
+      total: 1000,
+      unit: 'frames',
+    });
+  });
+
+  it('gives no aggregate percent while a snapshot runs without a total', () => {
+    const finished: ProgressSnapshot = {
+      key: 'job-1:captions',
+      jobId: 'job-1',
+      editId: 'edit-1',
+      stationId: 'station-captions',
+      node: 'render-layer',
+      stage: 'rendering',
+      layer: 'captions',
+      state: 'done',
+      done: 480,
+      total: 480,
+      unit: 'frames',
+      rate: null,
+      etaSeconds: null,
+      startedAtMs: 1_000,
+      updatedAtMs: 2_000,
+    };
+    const running: ProgressSnapshot = {
+      ...finished,
+      key: 'job-1:base',
+      layer: 'base',
+      node: 'base',
+      state: 'running',
+      done: null,
+      total: null,
+    };
+    // One 100% snapshot plus one running indeterminate snapshot
+    // must not render as a full (or mean) bar.
+    expect(aggregateProgress([finished, running])).toMatchObject({
+      state: 'running',
+      percent: null,
+      done: null,
+      total: null,
+    });
+    // Mixed units with every snapshot determinate still average.
+    const mixedUnits: ProgressSnapshot[] = [
+      { ...finished, state: 'running', done: 50, total: 100, unit: 'frames' },
+      { ...finished, key: 'job-2:base', jobId: 'job-2', done: 100, total: 200, unit: 'seconds' },
+    ];
+    expect(aggregateProgress(mixedUnits)).toMatchObject({
+      percent: 50,
+      done: null,
+      total: null,
+      unit: null,
+    });
+  });
+
+  it('aggregates a station and an edit with state precedence and summed percent', () => {
     const snapshots = applyProgressStreamEvents(
       emptyProgressSnapshots(),
       [
@@ -341,6 +547,9 @@ describe('ordering and aggregation', () => {
     expect(stationAggregate(snapshots, 'station-captions')).toMatchObject({
       state: 'running',
       percent: 62.5,
+      done: 600,
+      total: 960,
+      unit: 'frames',
       finishedCount: 1,
       totalCount: 2,
     });

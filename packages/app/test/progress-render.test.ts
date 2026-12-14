@@ -74,6 +74,8 @@ describe('ProgressBar render', () => {
     );
     expect(html).not.toContain('value=');
     expect(html).toContain('2 minutes elapsed');
+    // The elapsed words are visibly rendered, not only in ARIA.
+    expect(html).toContain('data-testid="progress-summary">2 minutes elapsed');
     expect(html).toContain('aria-valuetext="Running, 2 minutes elapsed"');
   });
 
@@ -183,6 +185,32 @@ describe('station and edit aggregate bars', () => {
     );
     expect(html).toContain('data-testid="station-progress"');
     expect(html).toContain('120 of 480 frames');
+  });
+
+  it('renders a mixed-unit aggregate as percent only with no invented counts', () => {
+    const secondsSnapshot: ProgressSnapshot = {
+      ...RUNNING,
+      key: 'job-1:base',
+      layer: 'base',
+      node: 'base',
+      done: 360,
+      total: 480,
+      unit: 'seconds',
+    };
+    const html = renderToStaticMarkup(
+      createElement(StationProgressBar, {
+        language: 'en',
+        label: 'Captions',
+        stationId: 'station-captions',
+        snapshots: [RUNNING, secondsSnapshot],
+      }),
+    );
+    // Mean of 25% and 75% over a hundred, never "50 of 100".
+    expect(html).toContain('value="50"');
+    expect(html).toContain('max="100"');
+    expect(html).toContain('data-testid="progress-summary">50%');
+    expect(html).toContain('aria-valuenow="50"');
+    expect(html).not.toContain('of 100');
   });
 
   it('renders nothing for a station with no snapshots', () => {

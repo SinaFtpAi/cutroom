@@ -21,6 +21,7 @@ export {
   canCancelJob,
   groupJobsByPool,
   jobEtaText,
+  jobPriorityText,
   jobStateForStreamState,
   poolLabelKey,
   queuePositionText,

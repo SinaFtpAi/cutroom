@@ -30,7 +30,9 @@ export {
   elapsedSeconds,
   elapsedText,
   emptyProgressSnapshots,
+  emptyProgressFoldState,
   etaText,
+  foldNewProgressPayloads,
   layerLabelKey,
   orderedSnapshots,
   progressPercent,
@@ -40,7 +42,7 @@ export {
   stationAggregate,
   unitLabelKey,
 } from './progress.js';
-export type { BarModel, ProgressAggregate } from './progress.js';
+export type { BarModel, ProgressAggregate, ProgressFoldState } from './progress.js';
 export { parseProgressStreamEvent, parseProgressStreamText } from './stream.js';
 export type {
   JobCancelledEvent,

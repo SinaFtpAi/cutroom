@@ -45,6 +45,8 @@ interface FakeBackend {
   events: string[];
   waiters: (() => void)[];
   eventSeq: number;
+  /** How many times the jobs list route was fetched. */
+  jobsRequests: number;
 }
 
 /**
@@ -69,6 +71,7 @@ function makeBackend(): FakeBackend {
     events: [],
     waiters: [],
     eventSeq: 0,
+    jobsRequests: 0,
   };
 }
 
@@ -94,6 +97,7 @@ function broadcast(backend: FakeBackend, event: unknown): void {
  */
 async function installFakeApi(page: Page, backend: FakeBackend): Promise<void> {
   await page.route('**/api/jobs', async (route) => {
+    backend.jobsRequests += 1;
     await route.fulfill({
       contentType: 'application/json',
       body: envelope({ jobs: backend.jobs }),
@@ -202,6 +206,35 @@ test('a draft layer bar advances live without a reload', async ({ page }) => {
 
   broadcast(backend, { type: 'job', job: 'job-render-1', state: 'done' });
   await expect(page.getByTestId('draft-progress')).toContainText('Done');
+});
+
+test('progress broadcasts do not reload the job list', async ({ page }) => {
+  const backend = makeBackend();
+  await installFakeApi(page, backend);
+  await openHarness(page, 'queue');
+  await expect(page.getByTestId('queue-job-row')).toContainText('render-layer');
+  expect(backend.jobsRequests).toBe(1);
+
+  // Several progress payloads (up to four a second in production)
+  // must not re-run the jobs fetch on every broadcast.
+  for (const done of [120, 240, 360]) {
+    broadcast(backend, {
+      type: 'progress',
+      job: 'job-render-1',
+      edit: 'edit-1',
+      station: 'station-captions',
+      node: 'render-layer',
+      stage: 'rendering',
+      layer: 'captions',
+      done,
+      total: 480,
+      unit: 'frames',
+    });
+  }
+  // A final job event proves the stream reached the page.
+  broadcast(backend, { type: 'job', job: 'job-render-1', state: 'leased' });
+  await expect(page.getByTestId('queue-job-row')).toContainText('Running');
+  expect(backend.jobsRequests).toBe(1);
 });
 
 test('cancelling a queued job from the Queue page reflects within one second', async ({ page }) => {

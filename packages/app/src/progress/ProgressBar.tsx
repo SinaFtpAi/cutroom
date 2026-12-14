@@ -4,13 +4,16 @@ import { formatDurationSeconds } from '../inbox/inbox.js';
 
 import { translateProgress } from './messages.js';
 import { barModelFor, doneOfTotalText, stateLabelKey } from './progress.js';
+import type { BarModel } from './progress.js';
 import type { ProgressSnapshot, ProgressState, ProgressUnit } from './types.js';
 
 /**
  * The one progress bar (task P10.11, `plan/factory.md` section
  * 3.3): determinate with done of total, percent and ETA when the
- * total is known; indeterminate with elapsed time when it is
- * not; the state word always visible. The `aria-label` carries
+ * total is known; percent-only (value over a hundred, no counts)
+ * when an aggregate knows only a percent across mixed units;
+ * indeterminate with elapsed time visible when the total is not
+ * known; the state word always visible. The `aria-label` carries
  * the label, state, percent, done of total and ETA together, so
  * a screen reader announces the same facts the eye sees.
  */
@@ -29,6 +32,12 @@ export interface ProgressBarProps {
   done?: number | null | undefined;
   /** Units in all, when the server sent them. */
   total?: number | null | undefined;
+  /**
+   * Percent-only mode: a determinate bar over a hundred with no
+   * done-of-total words, for aggregates across mixed units whose
+   * counts cannot be summed. Takes precedence over done/total.
+   */
+  percent?: number | null | undefined;
   /** The unit the counts are in. */
   unit?: ProgressUnit | null | undefined;
   /** Estimated seconds left, when the server sent one. */
@@ -75,9 +84,18 @@ function snapshotForBar(props: ProgressBarProps): ProgressSnapshot {
 export function ProgressBar(props: ProgressBarProps) {
   const { label, language, state } = props;
   const snapshot = snapshotForBar(props);
-  const model = barModelFor(snapshot, (props.elapsedSeconds ?? 0) * 1000);
+  // Percent-only bars (mixed-unit aggregates) show a value over
+  // a hundred and never invent done-of-total counts.
+  const percentOnly =
+    props.percent === null || props.percent === undefined
+      ? null
+      : Math.min(100, Math.max(0, props.percent));
+  const model: BarModel =
+    percentOnly !== null
+      ? { mode: 'determinate', percent: percentOnly, elapsedSeconds: props.elapsedSeconds ?? 0 }
+      : barModelFor(snapshot, (props.elapsedSeconds ?? 0) * 1000);
   const stateWord = translateProgress(language, stateLabelKey(state));
-  const doneText = doneOfTotalText(snapshot, language);
+  const doneText = percentOnly !== null ? null : doneOfTotalText(snapshot, language);
   const eta =
     props.etaSeconds === null || props.etaSeconds === undefined
       ? null
@@ -102,15 +120,26 @@ export function ProgressBar(props: ProgressBarProps) {
   const ariaLabel = `${label}: ${stateWord}${extras.length === 0 ? '' : `, ${extras.join(', ')}`}`;
   const ariaValueText = `${stateWord}${extras.length === 0 ? '' : `, ${extras.join(', ')}`}`;
   const determinateValue =
-    props.done !== null &&
-    props.done !== undefined &&
-    props.total !== null &&
-    props.total !== undefined
-      ? { value: props.done, max: props.total }
-      : { value: 1, max: 1 };
-  const summary = [...(doneText === null ? [] : [doneText]), ...(eta === null ? [] : [eta])].join(
-    ', ',
-  );
+    percentOnly !== null
+      ? { value: percentOnly, max: 100 }
+      : props.done !== null &&
+          props.done !== undefined &&
+          props.total !== null &&
+          props.total !== undefined
+        ? { value: props.done, max: props.total }
+        : { value: 1, max: 1 };
+  // The visible summary carries the same facts as the ARIA label:
+  // counts and ETA when determinate, the percent alone in
+  // percent-only mode, and the elapsed words when indeterminate.
+  const summaryParts =
+    model.mode === 'determinate'
+      ? percentOnly !== null
+        ? [percentText, eta]
+        : [doneText, eta]
+      : [elapsed ?? eta];
+  const summary = summaryParts
+    .filter((text): text is string => text !== null && text !== '')
+    .join(', ');
 
   return (
     <span data-testid={props.testId ?? 'progress-bar-item'}>

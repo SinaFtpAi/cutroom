@@ -67,11 +67,14 @@ export function snapshotKey(jobId: string, layer: string | null, node: string): 
 }
 
 /**
- * Maps one job end state word onto a bar state. The frozen end
- * event freezes the shape, not the vocabulary, so the words the
- * scheduler states use (`done`, `failed`, `cancelled`) and their
- * running neighbours are accepted; anything else is unknown and
- * the event is ignored rather than guessed at.
+ * Maps one job end state word onto a bar state. Only the frozen
+ * scheduler vocabulary of `plan/architecture.md` section 11
+ * (`queued`, `leased`, `done`, `failed`, `cancelled`) is
+ * recognised, with `leased` reading as running; anything else is
+ * unknown and the event is ignored rather than guessed at. The
+ * stream boundary already restricts job end events to this
+ * vocabulary, so this guard is the second line for callers that
+ * build events by hand.
  *
  * @param state - The end state word from the stream.
  * @returns The bar state, or null when the word is not recognised.
@@ -79,19 +82,14 @@ export function snapshotKey(jobId: string, layer: string | null, node: string): 
 export function progressStateForJobState(state: string): ProgressState | null {
   switch (state) {
     case 'done':
-    case 'completed':
-    case 'succeeded':
       return 'done';
     case 'failed':
-    case 'error':
       return 'failed';
     case 'cancelled':
-    case 'canceled':
       return 'cancelled';
     case 'queued':
       return 'queued';
     case 'leased':
-    case 'running':
       return 'running';
     default:
       return null;
@@ -105,8 +103,13 @@ export function progressStateForJobState(state: string): ProgressState | null {
  * (keeping the first start time), a job end marks every snapshot
  * of that job, and a scheduler cancellation marks its job too,
  * creating a stub snapshot when no progress arrived yet so the
- * cancel is visible instead of silent. Progress for a job whose
- * snapshots are all terminal is ignored.
+ * cancel is visible instead of silent. Terminal protection is
+ * whole-job: once any snapshot of a job is terminal, later
+ * progress for that job (even a new layer) is ignored, and a
+ * later non-terminal job end does not flip the job back to
+ * running. A terminal job end for an unknown job stubs a
+ * terminal snapshot, as cancellation already does, so the same
+ * protection holds when no progress arrived first.
  *
  * @param snapshots - The current store.
  * @param event - The parsed stream event.
@@ -123,13 +126,18 @@ export function applyProgressStreamEvent(
   if (event.type === 'progress') {
     const key = snapshotKey(event.job, event.layer ?? null, event.node);
     const previous = next.get(key);
-    if (previous !== undefined && TERMINAL_STATES.has(previous.state)) {
+    // Whole-job terminal guard: a late report for a new layer of
+    // a finished job must not resurrect a running bar.
+    const jobTerminal = [...next.values()].some(
+      (snapshot) => snapshot.jobId === event.job && TERMINAL_STATES.has(snapshot.state),
+    );
+    if (jobTerminal) {
       return next;
     }
     next.set(key, {
       key,
       jobId: event.job,
-      editId: event.edit ?? previous?.editId ?? null,
+      editId: event.edit,
       stationId: event.station ?? previous?.stationId ?? null,
       node: event.node,
       stage: event.stage,
@@ -137,7 +145,7 @@ export function applyProgressStreamEvent(
       state: 'running',
       done: event.done ?? previous?.done ?? null,
       total: event.total ?? previous?.total ?? null,
-      unit: event.unit ?? previous?.unit ?? null,
+      unit: event.unit,
       rate: event.rate ?? previous?.rate ?? null,
       etaSeconds: event.etaSeconds ?? previous?.etaSeconds ?? null,
       startedAtMs: previous?.startedAtMs ?? nowMs,
@@ -150,10 +158,43 @@ export function applyProgressStreamEvent(
     if (state === null) {
       return next;
     }
-    for (const [key, snapshot] of next) {
-      if (snapshot.jobId === event.job) {
-        next.set(key, { ...snapshot, state, updatedAtMs: nowMs });
+    const existing = [...next.values()].filter((snapshot) => snapshot.jobId === event.job);
+    // A non-terminal end (queued or leased) must never flip a
+    // job that already finished back to running.
+    const jobTerminal = existing.some((snapshot) => TERMINAL_STATES.has(snapshot.state));
+    if (jobTerminal && !TERMINAL_STATES.has(state)) {
+      return next;
+    }
+    if (existing.length === 0) {
+      // Stub a terminal end for an unknown job, as cancellation
+      // does below, so later progress or non-terminal ends stay
+      // ignored. A non-terminal end for a job we never saw has
+      // nothing honest to show yet.
+      if (!TERMINAL_STATES.has(state)) {
+        return next;
       }
+      const key = snapshotKey(event.job, null, 'job');
+      next.set(key, {
+        key,
+        jobId: event.job,
+        editId: null,
+        stationId: null,
+        node: 'job',
+        stage: event.state,
+        layer: null,
+        state,
+        done: null,
+        total: null,
+        unit: null,
+        rate: null,
+        etaSeconds: null,
+        startedAtMs: nowMs,
+        updatedAtMs: nowMs,
+      });
+      return next;
+    }
+    for (const snapshot of existing) {
+      next.set(snapshot.key, { ...snapshot, state, updatedAtMs: nowMs });
     }
     return next;
   }
@@ -212,6 +253,67 @@ export function applyProgressStreamEvents(
     }
   }
   return next;
+}
+
+/**
+ * The fold-once state of a mounted panel: the snapshots built so
+ * far and how many stream payloads they already absorbed. Each
+ * payload is folded exactly once, with the stamp of the render
+ * that first saw it, so a later tick that only advances the
+ * clock never re-stamps a snapshot start and elapsed time keeps
+ * growing.
+ */
+export interface ProgressFoldState {
+  /** Snapshots built from the payloads folded so far. */
+  snapshots: Map<string, ProgressSnapshot>;
+  /** How many leading stream payloads are already folded. */
+  appliedCount: number;
+}
+
+/**
+ * An empty fold-once state, seeded with snapshots loaded before
+ * the stream.
+ *
+ * @param initialSnapshots - Snapshots loaded before the stream.
+ * @returns The empty fold state.
+ */
+export function emptyProgressFoldState(
+  initialSnapshots?: readonly ProgressSnapshot[],
+): ProgressFoldState {
+  const snapshots = emptyProgressSnapshots();
+  for (const snapshot of initialSnapshots ?? []) {
+    snapshots.set(snapshot.key, snapshot);
+  }
+  return { snapshots, appliedCount: 0 };
+}
+
+/**
+ * Folds only the payloads appended since `state.appliedCount`
+ * into a new fold state, stamping them with `nowMs`; payloads
+ * already folded keep their original stamps. Calling this again
+ * with the same payloads (a clock tick render) folds nothing and
+ * returns the state unchanged, which is what lets elapsed time
+ * advance between renders. A shorter payload list means the
+ * caller replaced the stream; the caller then rebuilds from
+ * {@link emptyProgressFoldState} instead of folding here.
+ *
+ * @param state - The fold state of the previous render.
+ * @param values - Every stream payload so far, in arrival order.
+ * @param nowMs - The arrival stamp of the newly folded payloads.
+ * @returns The next fold state.
+ */
+export function foldNewProgressPayloads(
+  state: ProgressFoldState,
+  values: readonly unknown[],
+  nowMs: number,
+): ProgressFoldState {
+  if (values.length <= state.appliedCount) {
+    return state;
+  }
+  return {
+    snapshots: applyProgressStreamEvents(state.snapshots, values.slice(state.appliedCount), nowMs),
+    appliedCount: values.length,
+  };
 }
 
 /**
@@ -351,8 +453,11 @@ export function orderedSnapshots(
  * the edit card. When every snapshot counts in the same unit
  * with a known total, the aggregate sums done and total, so the
  * bar can show real counts; across mixed units the percent is
- * the mean of the determinate percents, the only honest single
- * number there.
+ * the mean of the determinate percents, but only when every
+ * snapshot is determinate. While any snapshot runs without a
+ * known total the aggregate percent is null (an indeterminate
+ * bar), never a mean that hides the running work behind a full
+ * or partial bar.
  */
 export interface ProgressAggregate {
   state: ProgressState;
@@ -412,16 +517,20 @@ export function aggregateProgress(snapshots: Iterable<ProgressSnapshot>): Progre
         : any('cancelled')
           ? 'cancelled'
           : 'done';
+  // A mean over determinate snapshots only is honest only when
+  // every snapshot is determinate; with a running indeterminate
+  // snapshot it would render a full bar while still running.
+  const everyDeterminate = percents.length === list.length;
   return {
     state,
     percent:
       summed !== null
         ? progressPercent(summed.done, summed.total)
-        : percents.length === 0
-          ? state === 'done'
+        : everyDeterminate
+          ? percents.reduce((sum, percent) => sum + percent, 0) / percents.length
+          : percents.length === 0 && state === 'done'
             ? 100
-            : null
-          : percents.reduce((sum, percent) => sum + percent, 0) / percents.length,
+            : null,
     done: summed?.done ?? null,
     total: summed?.total ?? null,
     unit: summed?.unit ?? null,

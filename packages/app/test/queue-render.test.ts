@@ -65,10 +65,24 @@ describe('QueuePage render', () => {
     expect(html).toContain('render-layer');
     expect(html).toContain('Launch series');
     expect(html).toContain('Queue position 2');
+    expect(html).toContain('data-testid="job-priority"');
+    expect(html).toContain('Priority: High');
     expect(html).toContain('about 3 minutes');
     expect(html).toContain('data-testid="job-cancel"');
     expect(html).toContain('Cancel job');
     expect(html.indexOf('Heavy work')).toBeLessThan(html.indexOf('Render'));
+  });
+
+  it('shows no priority word when the job carries none', () => {
+    const html = renderToStaticMarkup(
+      createElement(QueuePage, {
+        api: UNUSED_API,
+        language: 'en',
+        role: 'operator',
+        initialJobs: [{ ...QUEUED, priority: null }],
+      }),
+    );
+    expect(html).not.toContain('data-testid="job-priority"');
   });
 
   it('hides cancel from a viewer', () => {
@@ -116,6 +130,7 @@ describe('QueuePage render', () => {
       }),
     );
     expect(html).toContain('صف');
+    expect(html).toContain('اولویت: بالا');
     expect(html).toContain('لغو کار');
     expect(html).not.toContain('—');
     expect(html).not.toContain('–');

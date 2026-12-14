@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { translateProgress } from './messages.js';
 import {
-  applyProgressStreamEvents,
   elapsedSeconds,
-  emptyProgressSnapshots,
+  emptyProgressFoldState,
+  foldNewProgressPayloads,
   layerLabelKey,
   orderedSnapshots,
 } from './progress.js';
+import type { ProgressFoldState } from './progress.js';
 import { ProgressBar } from './ProgressBar.js';
 import type { ProgressSnapshot, ProgressSnapshotFilter } from './types.js';
 import type { AppLanguage } from '../i18n/messages.js';
@@ -17,8 +18,11 @@ import type { AppLanguage } from '../i18n/messages.js';
  * the station's draft, in draft layer order, advancing live
  * from the event stream the shell owns. The caller passes the
  * snapshots already loaded and every stream payload since; the
- * panel folds them in arrival order, so a browser converges
- * without a reload (the same arrangement as the station frame).
+ * panel folds each payload once, in arrival order, into state
+ * with its arrival stamp, so a browser converges without a
+ * reload and the one-second tick that refreshes elapsed words
+ * never re-stamps a snapshot start (the applied-count
+ * arrangement of the station frame and the Queue page).
  */
 
 /**
@@ -64,13 +68,36 @@ export function LayerProgressPanel(props: LayerProgressPanelProps) {
     };
   }, [props.nowMs]);
 
-  const snapshots = useMemo(() => {
-    const base = emptyProgressSnapshots();
-    for (const snapshot of props.initialSnapshots ?? []) {
-      base.set(snapshot.key, snapshot);
-    }
-    return applyProgressStreamEvents(base, props.streamEvents ?? [], nowMs);
-  }, [props.initialSnapshots, props.streamEvents, nowMs]);
+  // Fold-once state: payloads already applied keep the stamp of
+  // the render that first saw them, so the tick above (which
+  // only moves `nowMs`) never resets a stream snapshot start
+  // and elapsed time advances between renders. Adjusting state
+  // during render is the React pattern for deriving state from
+  // new props; the re-render it triggers commits before paint.
+  const streamEvents = props.streamEvents ?? [];
+  const [folded, setFolded] = useState<ProgressFoldState>(() =>
+    foldNewProgressPayloads(
+      emptyProgressFoldState(props.initialSnapshots),
+      props.streamEvents ?? [],
+      props.nowMs ?? Date.now(),
+    ),
+  );
+  const [previousInitialSnapshots, setPreviousInitialSnapshots] = useState(props.initialSnapshots);
+  if (props.initialSnapshots !== previousInitialSnapshots) {
+    setPreviousInitialSnapshots(props.initialSnapshots);
+    setFolded(
+      foldNewProgressPayloads(emptyProgressFoldState(props.initialSnapshots), streamEvents, nowMs),
+    );
+  } else if (streamEvents.length > folded.appliedCount) {
+    setFolded(foldNewProgressPayloads(folded, streamEvents, nowMs));
+  } else if (streamEvents.length < folded.appliedCount) {
+    // The caller replaced the stream with a shorter list; rebuild
+    // from the loaded snapshots instead of keeping stale folds.
+    setFolded(
+      foldNewProgressPayloads(emptyProgressFoldState(props.initialSnapshots), streamEvents, nowMs),
+    );
+  }
+  const snapshots = folded.snapshots;
 
   const filter: ProgressSnapshotFilter = {
     ...(props.jobId === undefined ? {} : { jobId: props.jobId }),

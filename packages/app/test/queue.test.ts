@@ -8,6 +8,7 @@ import {
   canCancelJob,
   groupJobsByPool,
   jobEtaText,
+  jobPriorityText,
   queuePositionText,
   sortQueueJobs,
 } from '../src/queue/queue.js';
@@ -105,6 +106,15 @@ describe('queue text and actions', () => {
     expect(jobEtaText(LEASED_HEAVY, 'en')).toBeNull();
   });
 
+  it('writes the priority words from the shell catalogue', () => {
+    expect(jobPriorityText(QUEUED_RENDER, 'en')).toBe('Priority: High');
+    expect(jobPriorityText(QUEUED_RENDER, 'fa')).toBe('اولویت: بالا');
+    expect(jobPriorityText({ ...QUEUED_RENDER, priority: 'urgent' }, 'en')).toBe(
+      'Priority: Urgent',
+    );
+    expect(jobPriorityText({ ...QUEUED_RENDER, priority: null }, 'en')).toBeNull();
+  });
+
   it('lets operators and owners cancel queued or running jobs, never viewers', () => {
     expect(canCancelJob('operator', 'queued')).toBe(true);
     expect(canCancelJob('owner', 'leased')).toBe(true);
@@ -140,8 +150,10 @@ describe('queue text and actions', () => {
       applyJobStreamEvent([QUEUED_RENDER], {
         type: 'progress',
         job: 'job-render-1',
+        edit: 'edit-1',
         node: 'render-layer',
         stage: 'rendering',
+        unit: 'frames',
       }),
     ).toEqual([QUEUED_RENDER]);
   });
