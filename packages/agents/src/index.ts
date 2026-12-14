@@ -30,3 +30,15 @@ export type {
   UsageWindow,
   UsageWindowKind,
 } from './adapter.js';
+export { sandboxPathProblem, validateAgentResult } from './result.js';
+export { buildAgentJob, claimAndRunOneAgentJob, runAgentJobs } from './job.js';
+export type {
+  AgentJobInput,
+  AgentJobQueue,
+  AgentJobRunOutcome,
+  AgentRunSummary,
+  ClaimedAgentJob,
+  RunAgentJobsOptions,
+} from './job.js';
+export { createFakeAdapter, loadFakeScenario, parseFakeScenario } from './adapters/fake.js';
+export type { FakeAdapterOptions, FakeScenario, FakeScenarioChange } from './adapters/fake.js';
