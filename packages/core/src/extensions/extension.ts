@@ -27,6 +27,19 @@ import type { Theme } from './theme.js';
 export const EXTENSION_API_VERSION = '0.1.0' as const;
 
 /**
+ * Finding code for a malformed extension config entry or module shape
+ * (loader boundary, `CR-E9901` in the P14 reserved range).
+ */
+export const EXTENSION_CONFIG_INVALID_CODE = 'CR-E9901';
+
+/**
+ * Finding code for a registration the loader refuses to isolate
+ * (`CR-E9902`): an undeclared point, a duplicate, or an API major this
+ * host does not support.
+ */
+export const EXTENSION_REGISTRATION_CODE = 'CR-E9902';
+
+/**
  * Every extension point, in the order of section 19. `publish` and
  * `render-backend` are reserved: their interfaces exist, nothing built in
  * implements them yet.

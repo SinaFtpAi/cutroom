@@ -5,6 +5,9 @@
  * Contract test: round trip, missing object, partial upload.
  */
 
+/** Finding code for a storage backend operation that failed (`CR-E9903`). */
+export const STORAGE_OPERATION_CODE = 'CR-E9903';
+
 /**
  * One stored object as a listing returns it.
  */

@@ -1064,5 +1064,25 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   // >>> P14 begin: YouTube kind, self-hosting, extensions, genericity check, clip finder.
   //   Reserved: CR-E99xx extensions, genericity check, self-host and soak; YouTube and clips reuse
   //   their node ranges.
+  'CR-E9901': {
+    severity: 'error',
+    title: 'Extension configuration or module is invalid',
+    hint: 'Fix the extensions entry in factory.yaml to name a package that exports an extension with a name, declared points and a register function.',
+  },
+  'CR-E9902': {
+    severity: 'error',
+    title: 'Extension registration was refused',
+    hint: 'Register only the extension points the extension declared, once per point, at an API version this Cutroom supports.',
+  },
+  'CR-E9903': {
+    severity: 'error',
+    title: 'Storage backend operation failed',
+    hint: 'Check the storage endpoint, bucket and credentials named in the finding, then retry.',
+  },
+  'CR-E9904': {
+    severity: 'error',
+    title: 'Theme is invalid',
+    hint: 'Fix the theme token, font or language named in the finding; color tokens need hex values with enough contrast.',
+  },
   // <<< P14 end.
 };

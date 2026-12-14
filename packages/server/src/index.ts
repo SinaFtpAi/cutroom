@@ -110,6 +110,21 @@ export type {
   MediaStore,
 } from './media/index.js';
 export {
+  LocalDiskStorageBackend,
+  S3StorageBackend,
+  createLocalAuthExtension,
+  createLocalStorageExtension,
+  createS3StorageConfigExtension,
+  createS3StorageExtension,
+  localAuthProvider,
+  parseS3ListPage,
+  s3StorageFromConfig,
+  sha256HexDigest,
+  signS3Request,
+  storageMirror,
+} from './extensions/index.js';
+export type { S3StorageOptions, SignedS3Request } from './extensions/index.js';
+export {
   CHUNK_CHECKSUM_MISMATCH_CODE,
   UPLOAD_NOT_FOUND_CODE,
   UPLOAD_NOT_RECEIVING_CODE,
