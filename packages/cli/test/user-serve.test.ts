@@ -104,8 +104,8 @@ describe('cutroom user (P9.03)', () => {
     );
     const changeExit = await runCli(
       ['user', 'password', 'nadia', '--json'],
-      accountsCapture(directory, { CUTROOM_USER_PASSWORD: 'a-brand-new-password-123456' })
-        .capture.io,
+      accountsCapture(directory, { CUTROOM_USER_PASSWORD: 'a-brand-new-password-123456' }).capture
+        .io,
     );
     expect(changeExit).toBe(0);
 

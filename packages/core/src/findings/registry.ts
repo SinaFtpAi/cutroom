@@ -694,6 +694,51 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   //   CR-E96xx scheduler, workers, uploads, media store, intake and stations. Route handlers that
   //   are not built yet raise CR-E0001 (NOT_IMPLEMENTED_CODE), not CR-E9001, which is the doctor's
   //   missing-tool code.
+  'CR-E9501': {
+    severity: 'error',
+    title: 'Sign-in required',
+    hint: 'Sign in at POST /api/auth/login, then send the session cookie with the request.',
+  },
+  'CR-E9502': {
+    severity: 'error',
+    title: 'Role too low for this route',
+    hint: 'Ask a project owner or admin to raise your role, or use a route your role allows.',
+  },
+  'CR-E9503': {
+    severity: 'error',
+    title: 'Sign-in failed.',
+    hint: 'Check the account name and password, then sign in again.',
+  },
+  'CR-E9504': {
+    severity: 'error',
+    title: 'Too many failed sign-in attempts',
+    hint: 'Wait for the lockout window to pass, then sign in again.',
+  },
+  'CR-E9505': {
+    severity: 'error',
+    title: 'Invalid request',
+    hint: 'Fix the request field named in the message and send the request again.',
+  },
+  'CR-E9506': {
+    severity: 'error',
+    title: 'CSRF token missing or wrong',
+    hint: 'Send the csrfToken from sign-in in the x-csrf-token header with mutating requests.',
+  },
+  'CR-E9507': {
+    severity: 'error',
+    title: 'User not found',
+    hint: 'Run cutroom user list to see the account names that exist.',
+  },
+  'CR-E9508': {
+    severity: 'error',
+    title: 'User already exists',
+    hint: 'Pick another name, or change the password with cutroom user password <name>.',
+  },
+  'CR-E9509': {
+    severity: 'error',
+    title: 'Route not found',
+    hint: 'Check the path against GET /api/openapi.json.',
+  },
   // <<< P9 end.
 
   // >>> P10 begin: the factory web app.

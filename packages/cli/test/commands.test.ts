@@ -64,6 +64,10 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
       'export-timeline',
       'migrate',
       'mcp',
+      'serve',
+      'user add',
+      'user list',
+      'user password',
     ];
     expect(names).toEqual(expected);
   });

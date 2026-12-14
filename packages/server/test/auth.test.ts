@@ -95,7 +95,9 @@ describe('AuthService over an in-memory store', () => {
       isAdmin: false,
     });
     await service.setPassword(user.id, 'a-brand-new-password-123456');
-    await expect(service.login('nadia', 'a-password-that-is-long-enough', '127.0.0.1')).rejects.toMatchObject({
+    await expect(
+      service.login('nadia', 'a-password-that-is-long-enough', '127.0.0.1'),
+    ).rejects.toMatchObject({
       finding: { code: 'CR-E9503' },
     });
     const session = await service.login('nadia', 'a-brand-new-password-123456', '127.0.0.1');

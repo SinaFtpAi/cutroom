@@ -8,6 +8,43 @@
  */
 export const packageName = '@cutroom/server' as const;
 
+export { createServerApp } from './app/index.js';
+export type { ServerApp, ServerAppOptions } from './app/index.js';
+export {
+  CSRF_FAILED_CODE,
+  CSRF_HEADER_NAME,
+  FORBIDDEN_CODE,
+  INVALID_REQUEST_CODE,
+  LOGIN_FAILED_CODE,
+  LOGIN_RATE_LIMITED_CODE,
+  ROUTE_NOT_FOUND_CODE,
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_SECONDS,
+  UNAUTHENTICATED_CODE,
+  USER_EXISTS_CODE,
+  USER_NOT_FOUND_CODE,
+  AuthService,
+  FileAccountStore,
+  InMemoryAccountStore,
+  hashPassword,
+  sha256Hex,
+  toPublicUser,
+  verifyPassword,
+} from './auth/index.js';
+export type {
+  AccountStore,
+  AuthServiceOptions,
+  AuthenticatedSession,
+  CreateUserInput,
+  LoginResult,
+  PublicUser,
+  SessionRecord,
+  UserRecord,
+} from './auth/index.js';
+export { accountMeetsMinimum, roleAtLeast } from './roles/index.js';
+export type { RouteMinimumRole } from './roles/index.js';
+export { ROUTES, buildOpenApiDocument } from './routes/index.js';
+export type { OpenApiDocument, RouteDefinition } from './routes/index.js';
 export {
   HOLD_IDLE_TIMEOUT_SECONDS,
   MAX_AUTO_FIX_ROUNDS,

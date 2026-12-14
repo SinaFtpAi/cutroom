@@ -2,12 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { PROJECT_ROLES } from '@cutroom/schema';
 
-import {
-  CSRF_HEADER_NAME,
-  ROUTES,
-  createServerApp,
-  roleAtLeast,
-} from '../src/index.js';
+import { CSRF_HEADER_NAME, ROUTES, createServerApp, roleAtLeast } from '../src/index.js';
 import type { RouteDefinition } from '../src/index.js';
 
 /**
@@ -23,7 +18,7 @@ const MATRIX_PASSWORD = 'matrix-password-for-tests';
 /**
  * Maps one route-table path to a concrete URL for `app.inject`, filling
  * every `:param` and the tus wildcard with harmless test values.
- * 
+ *
  * @param path - Route-table path, for example `/api/edits/:id`.
  * @returns The concrete request URL.
  */
@@ -38,7 +33,7 @@ function concreteUrl(path: string): string {
 /**
  * Returns a valid request body for one matrix route, keyed by route id so
  * a body that fails zod validation can never mask a role decision.
- * 
+ *
  * @param route - The route-table entry under test.
  * @returns A body the route's zod schema accepts.
  */
@@ -67,7 +62,11 @@ function validBody(route: RouteDefinition): Record<string, unknown> {
     case 'proposals.decide':
       return { decision: 'approved', note: 'Matrix decision.' };
     case 'formats.create':
-      return { workspaceId: '00000000-0000-4000-8000-000000000004', creatorId: '00000000-0000-4000-8000-000000000005', kind: 'reel' };
+      return {
+        workspaceId: '00000000-0000-4000-8000-000000000004',
+        creatorId: '00000000-0000-4000-8000-000000000005',
+        kind: 'reel',
+      };
     case 'formats.versions.create':
       return { preset: {}, reason: 'Matrix version.' };
     case 'actions.execute':
@@ -84,7 +83,7 @@ function validBody(route: RouteDefinition): Record<string, unknown> {
 /**
  * Whether `caller` may pass the minimum role of `route`, mirroring the
  * hierarchy the route table declares (admin passes every minimum).
- * 
+ *
  * @param caller - The caller kind under test.
  * @param route - The route-table entry under test.
  * @returns True when the caller's role meets the route minimum.
@@ -110,7 +109,7 @@ interface MatrixSession {
 
 /**
  * Signs one matrix caller in and returns its session material.
- * 
+ *
  * @param app - The app under test.
  * @param caller - The caller kind to sign in.
  * @returns The session cookie and CSRF token.

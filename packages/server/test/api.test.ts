@@ -2,11 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { EnvelopeSchema } from '@cutroom/core';
 
-import {
-  CSRF_HEADER_NAME,
-  SESSION_COOKIE_NAME,
-  createServerApp,
-} from '../src/index.js';
+import { CSRF_HEADER_NAME, SESSION_COOKIE_NAME, createServerApp } from '../src/index.js';
 import type { ServerAppOptions } from '../src/index.js';
 
 /** One seeded account per role, all sharing one known password. */
@@ -59,7 +55,7 @@ async function login(
   const setCookie = response.headers['set-cookie'];
   const cookieLine = Array.isArray(setCookie) ? setCookie[0] : setCookie;
   expect(cookieLine).toBeDefined();
-  const cookie = String(cookieLine).split(';')[0];
+  const cookie = String(cookieLine).split(';')[0] ?? '';
   return { cookie, csrfToken: body.result.csrfToken, user: body.result.user };
 }
 
