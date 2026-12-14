@@ -49,6 +49,11 @@ describe('YouTube edit kind', () => {
     ]);
   });
 
+  it.each(['reel', 'story'] as const)('rejects chapters on a %s edit', (kind) => {
+    const result = EditSchema.safeParse({ ...youtubeEdit, kind });
+    expect(result.error?.issues).toEqual([expect.objectContaining({ path: ['chapters'] })]);
+  });
+
   it('parses one chapter on its own', () => {
     expect(ChapterSchema.parse({ title: 'Start', at: 0 })).toEqual({ title: 'Start', at: 0 });
   });

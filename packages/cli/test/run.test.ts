@@ -9,6 +9,7 @@ import {
   CutroomError,
   IssueStore,
   cacheKey,
+  executePlan,
   finding,
   makeIssueEvent,
   saveRunState,
@@ -36,8 +37,8 @@ import {
  * selected plan through the executor, streams progress, copies the
  * final video into `renders/`, and exits 3 with the exact next command
  * at a human gate. The executor is injected, so these tests pin the
- * command's own mapping without rendering media; the real node round
- * trips live in the nodes package tests.
+ * command's own mapping. The YouTube finish test supplies the mastered
+ * inputs and runs the real finish nodes.
  */
 
 /** Scratch workspace folder for one test. */
@@ -738,6 +739,118 @@ describe('cutroom run (P3.09)', () => {
     await summaryOf({ path: editDir, until: 'cut-plan' });
     expect(lastCutPlanSourceHashes).not.toEqual(hashesBefore);
   });
+
+  it('runs the YouTube finish by default and publishes the chaptered video', async () => {
+    writeWorkspaceFixture(editDir, {
+      editYaml: [
+        'version: 1',
+        'kind: youtube',
+        'preset: sina/youtube',
+        'title: Short YouTube edit',
+        'sources: [{ id: A, path: footage/fixture.mov }]',
+        'segments: [{ id: L01, source: A, in: 0, out: 2 }]',
+        'chapters: [{ title: Intro, at: 0 }, { title: Second, at: 1 }]',
+      ].join('\n'),
+      extraFiles: {
+        'presets/sina/youtube.yaml': [
+          'version: 1',
+          'extends: base/youtube',
+          'creator: { id: sina }',
+          'format: { width: 320, height: 180 }',
+          'youtube: { thumbnail_width: 160, thumbnail_height: 90, thumbnail_at_s: 1 }',
+        ].join('\n'),
+      },
+    });
+    const masteredVideo = join(editDir, 'mastered.mp4');
+    const generated = spawnSync(
+      'ffmpeg',
+      [
+        '-nostdin',
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc2=size=320x180:rate=30:duration=2',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=1000:duration=2:sample_rate=48000',
+        '-af',
+        'volume=2.3',
+        '-c:v',
+        'libx264',
+        '-c:a',
+        'aac',
+        '-ac',
+        '2',
+        masteredVideo,
+      ],
+      { encoding: 'utf8', timeout: 30_000 },
+    );
+    expect(generated.status, generated.stderr).toBe(0);
+    const finishIds = ['encode-final', 'chapters', 'thumbnail', 'export-qa'];
+    const context = runContext((plan, options) => {
+      expect(plan.targets).toEqual(['export-qa']);
+      const nodes = plan.nodes.filter((node) => finishIds.includes(node.id));
+      expect(nodes.map((node) => node.id)).toEqual(finishIds);
+      const video: RunOutcome['assets'][string] = {
+        key: 'audio-chain:video',
+        type: 'video',
+        path: masteredVideo,
+        sha256: createHash('sha256').update(readFileSync(masteredVideo)).digest('hex'),
+        bytes: statSync(masteredVideo).size,
+        producedBy: { node: 'audio-chain', kind: 'audio-chain', kindVersion: '1', inputs: [] },
+      };
+      // Supply deterministic upstream assets while running the real finish
+      // nodes through the same executor and registry used by the command.
+      const captions = {
+        ...video,
+        key: 'captions:captionsAss',
+        type: 'captions' as const,
+        producedBy: { node: 'captions', kind: 'captions', kindVersion: '1', inputs: [] },
+      };
+      return executePlan(
+        {
+          ...plan,
+          nodes,
+          edges: plan.edges.filter(
+            ([from, to]) => finishIds.includes(from) && finishIds.includes(to),
+          ),
+        },
+        { ...options, inputAssets: { [video.key]: video, [captions.key]: captions } },
+      );
+    });
+
+    const outcome = await runCommand({ path: editDir }, context);
+    expect(outcome.findings.filter((item) => item.severity === 'error')).toEqual([]);
+    const result = asRecord(outcome.result, 'YouTube run result');
+    expect(result.state).toMatchObject({
+      'encode-final': 'done',
+      chapters: 'done',
+      thumbnail: 'done',
+      'export-qa': 'done',
+    });
+    const generation = await resolveFinalGeneration(editDir);
+    expect(result.finalPath).toBe(generation.finalPath);
+    const probe = spawnSync(
+      'ffprobe',
+      ['-v', 'error', '-show_chapters', '-of', 'json', generation.finalPath],
+      { encoding: 'utf8', timeout: 30_000 },
+    );
+    expect(probe.status, probe.stderr).toBe(0);
+    expect(JSON.parse(probe.stdout)).toMatchObject({
+      chapters: [
+        { start_time: '0.000000', tags: { title: 'Intro' } },
+        { start_time: '1.000000', tags: { title: 'Second' } },
+      ],
+    });
+    const assets = result.assets as { type: string; path: string }[];
+    const thumbnail = assets.find((asset) => asset.type === 'image');
+    expect(pathExists(thumbnail?.path ?? '')).toBe(true);
+    const report = assets.find((asset) => asset.type === 'report');
+    expect(JSON.parse(readFileSync(report?.path ?? '', 'utf8'))).toMatchObject({ ok: true });
+  }, 120_000);
 
   it('publishes the encode-final asset and measured timeline for the default story target (findings 2 and 5)', async () => {
     // The default story target is export-qa, which sits behind

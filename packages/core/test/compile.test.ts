@@ -269,6 +269,77 @@ describe('compile filesystem-safe node ids (codex P3.09)', () => {
   });
 });
 
+describe('compile YouTube edits', () => {
+  const base = loadRepoYaml('presets/base/youtube.yaml', PresetSchema);
+  const chapters = [
+    { title: 'Intro', at: 0 },
+    { title: 'Second', at: 1.25 },
+  ];
+
+  function compileYoutube(editFields: Record<string, unknown>, chaptersEnabled = true): Plan {
+    const edit = EditSchema.parse({ ...storyEditData(), kind: 'youtube', ...editFields });
+    const preset = resolvePreset([
+      { name: 'base/youtube', data: base },
+      {
+        name: 'siavash/youtube',
+        data: {
+          version: 1,
+          creator: { id: 'siavash' },
+          youtube: { chapters_enabled: chaptersEnabled, thumbnail_at_s: 0.5 },
+        },
+      },
+    ]);
+    return compile(edit, preset, { editDir: exampleEditDir('examples/story-min') });
+  }
+
+  it('plans the chaptered video, thumbnail and export QA in order', () => {
+    const plan = compileYoutube({ chapters });
+    const nodeIds = plan.nodes.map((node) => node.id);
+    expect(
+      nodeIds.slice(nodeIds.indexOf('encode-final'), nodeIds.indexOf('export-qa') + 1),
+    ).toEqual(['encode-final', 'chapters', 'thumbnail', 'export-qa']);
+    expect(nodeIds).not.toContain('matte');
+    expect(nodeIds).not.toContain('head-track');
+    expect(planNode(plan, 'chapters')).toMatchObject({
+      inputs: { video: 'encode-final:video' },
+      params: {
+        chapters: [
+          { title: 'Intro', startFrame: 0 },
+          { title: 'Second', startFrame: 38 },
+        ],
+      },
+    });
+    expect(planNode(plan, 'thumbnail')).toMatchObject({
+      inputs: { video: 'chapters:video' },
+      params: { width: 1280, height: 720, atFrame: 15 },
+    });
+    expect(planNode(plan, 'export-qa').inputs).toEqual({ video: 'chapters:video' });
+    expect(plan.edges).toContainEqual(['thumbnail', 'export-qa']);
+  });
+
+  it('uses the encoded video for thumbnail and QA when chapters are disabled', () => {
+    const plan = compileYoutube({}, false);
+    expect(plan.nodes.map((node) => node.id)).not.toContain('chapters');
+    expect(planNode(plan, 'thumbnail').inputs).toEqual({ video: 'encode-final:video' });
+    expect(planNode(plan, 'export-qa').inputs).toEqual({ video: 'encode-final:video' });
+    expect(plan.edges).toContainEqual(['thumbnail', 'export-qa']);
+  });
+
+  it.each([
+    { label: 'missing', chapterList: undefined },
+    {
+      label: 'overlapping',
+      chapterList: [
+        { title: 'Intro', at: 0 },
+        { title: 'Too close', at: 0.01 },
+      ],
+    },
+  ])('refuses $label chapter starts', ({ chapterList }) => {
+    const finding = expectFindingCode(() => compileYoutube({ chapters: chapterList }), 'CR-E4601');
+    expect(finding.location?.keyPath).toBe('chapters');
+  });
+});
+
 describe('compile examples', () => {
   it('compiles examples/story-min to the declared story node list', () => {
     const plan = compileExample('examples/story-min');
@@ -901,6 +972,8 @@ describe('planned node kinds', () => {
       'encode',
       'audio-chain',
       'encode-final',
+      'chapters',
+      'thumbnail',
       'export-qa',
       'cue-qa',
       'stills',

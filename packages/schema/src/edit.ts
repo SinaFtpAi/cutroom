@@ -439,7 +439,7 @@ export const EditSchema = z
         error: 'chapters must start at 0 and their at values must strictly increase',
       })
       .describe(
-        'YouTube chapters on the output timeline in seconds; the first starts at 0 and starts strictly increase.',
+        'Chapters are only allowed on YouTube edits. Starts are output-timeline seconds, beginning at 0 and strictly increasing.',
       )
       .optional(),
     export: z
@@ -451,9 +451,20 @@ export const EditSchema = z
       .describe('Deep-merged overrides over the resolved preset, keyed like preset sections.')
       .optional(),
   })
+  .superRefine((edit, context) => {
+    if (edit.chapters !== undefined && edit.kind !== 'youtube') {
+      context.addIssue({
+        code: 'custom',
+        path: ['chapters'],
+        message: 'Chapters are only allowed when kind is youtube.',
+      });
+    }
+  })
   .describe(
     'Edit spec (edit.yaml); times are source seconds at the edge and the compiler converts them to frames once.',
-  );
+  )
+  // Zod does not translate the cross-field refinement into JSON Schema.
+  .meta({ dependentSchemas: { chapters: { properties: { kind: { const: 'youtube' } } } } });
 
 /**
  * Inferred edit type.

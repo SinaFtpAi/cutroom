@@ -61,10 +61,10 @@ grade:
   look: null
   skin_check: true
 
-# Person matte on for long-form talking video (architecture section 5), engine and edge values
-# from architecture section 3.2.
+# The YouTube finish uses the story pipeline, which has no implemented matte
+# or head-track step. Keep matte off until it can run in this pipeline.
 matte:
-  enabled: true
+  enabled: false
   engine: mattehq
   device: auto
   erode_px: 2

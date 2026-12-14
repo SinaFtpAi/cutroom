@@ -2,8 +2,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { RoughCutChapters, formatChapterTimestamp } from '../src/stations/rough-cut/chapters.js';
-import { FinalThumbnail } from '../src/stations/final/thumbnail.js';
+import { FinalThumbnail, RoughCutChapters, formatChapterTimestamp } from '@cutroom/app';
+import type { FinalThumbnailProps, RoughCutChapter, RoughCutChaptersProps } from '@cutroom/app';
 
 /**
  * Tests for the YouTube station additions (task P14.01, feature
@@ -23,15 +23,12 @@ describe('RoughCutChapters', () => {
   });
 
   it('lists chapters with timestamps in English', () => {
-    const markup = renderToStaticMarkup(
-      createElement(RoughCutChapters, {
-        language: 'en',
-        chapters: [
-          { title: 'Intro', atSeconds: 0 },
-          { title: 'Middle', atSeconds: 60 },
-        ],
-      }),
-    );
+    const chapters: RoughCutChapter[] = [
+      { title: 'Intro', atSeconds: 0 },
+      { title: 'Middle', atSeconds: 60 },
+    ];
+    const props: RoughCutChaptersProps = { language: 'en', chapters };
+    const markup = renderToStaticMarkup(createElement(RoughCutChapters, props));
     expect(markup).toContain('data-testid="rough-cut-chapters"');
     expect(markup).toContain('0:00');
     expect(markup).toContain('Intro');
@@ -61,12 +58,8 @@ describe('RoughCutChapters', () => {
 
 describe('FinalThumbnail', () => {
   it('shows the thumbnail image at the final station', () => {
-    const markup = renderToStaticMarkup(
-      createElement(FinalThumbnail, {
-        language: 'en',
-        thumbnailUrl: '/media/thumb.png',
-      }),
-    );
+    const props: FinalThumbnailProps = { language: 'en', thumbnailUrl: '/media/thumb.png' };
+    const markup = renderToStaticMarkup(createElement(FinalThumbnail, props));
     expect(markup).toContain('data-testid="final-thumbnail"');
     expect(markup).toContain('src="/media/thumb.png"');
     expect(markup).toContain('Video thumbnail');

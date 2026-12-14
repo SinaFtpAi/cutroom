@@ -531,6 +531,18 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     heavy: true,
     decodes4k: true,
   },
+  chapters: {
+    inputs: { video: 'video' },
+    outputs: { video: 'video', chapters: 'json' },
+    memoryMb: 512,
+  },
+  thumbnail: {
+    inputs: { video: 'video' },
+    outputs: { thumbnail: 'image' },
+    memoryMb: 1024,
+    heavy: true,
+    decodes4k: true,
+  },
   'export-qa': {
     inputs: { video: 'video' },
     outputs: { report: 'report' },
@@ -598,6 +610,8 @@ const PLANNED_KIND_ORDER = Object.freeze([
   'encode',
   'audio-chain',
   'encode-final',
+  'chapters',
+  'thumbnail',
   'export-qa',
   'cue-qa',
   'stills',
@@ -2018,6 +2032,43 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
           : {}),
       };
     }
+    case 'chapters': {
+      if (edit.chapters === undefined) {
+        throw compileError(
+          'Chapters are enabled but the edit has no chapters.',
+          'Add a chapters list starting at 0 seconds, or set youtube.chapters_enabled to false.',
+          'chapters',
+          {},
+        );
+      }
+      const chapters = edit.chapters.map(({ title, at }) => ({
+        title,
+        startFrame: secondsToFrame(at, rate, 'nearest'),
+      }));
+      const overlapIndex = chapters.findIndex(
+        (chapter, index) => chapter.startFrame === chapters[index - 1]?.startFrame,
+      );
+      if (overlapIndex !== -1) {
+        throw compileError(
+          `Chapters ${String(overlapIndex)} and ${String(overlapIndex + 1)} start on the same frame.`,
+          'Space the chapter starts so each rounds to a different frame at the preset frame rate.',
+          'chapters',
+          { chapterIndex: overlapIndex },
+        );
+      }
+      return { chapters };
+    }
+    case 'thumbnail': {
+      const youtube = preset.youtube;
+      // Presets without a YouTube section use the thumbnail node's defaults.
+      return youtube === undefined
+        ? {}
+        : {
+            width: youtube.thumbnail_width,
+            height: youtube.thumbnail_height,
+            atFrame: secondsToFrame(youtube.thumbnail_at_s, rate, 'nearest'),
+          };
+    }
     case 'export-qa':
       // Flat real-node params (task P3.09), mirroring the Python
       // export_qa request model: the delivery size and rate from the
@@ -2119,22 +2170,18 @@ interface ChainPredecessor {
  * @param sourcesById - Sources by id.
  * @param sourceIds - Source ids in edit order.
  * @param context - Params context shared by every node.
- * @returns The node specs in declared order, plus fan-in edges from
- *   every per-source terminal node to the first shared node, so no
- *   used source drops out of the shared chain's ancestry (R5b P1
- *   major 1). The v0 kinds declare one input port, so the shared node
- *   still wires its input from the last source; the extra edges make
- *   the executor wait for every source and keep every source
- *   reachable from the targets.
+ * @returns Node specs in declared order, plus ordering edges that keep
+ *   each source terminal and the YouTube thumbnail reachable from
+ *   downstream targets without adding an input port.
  */
 function wireChain(
   entries: readonly CompileShapeEntry[],
   sourcesById: ReadonlyMap<string, { id: string; path: string }>,
   sourceIds: readonly string[],
   context: Omit<NodeParamsContext, 'sourceId' | 'resolvedSourcePath'>,
-): { nodes: NodeSpec<unknown>[]; fanInEdges: [from: string, to: string][] } {
+): { nodes: NodeSpec<unknown>[]; orderingEdges: [from: string, to: string][] } {
   const nodes: NodeSpec<unknown>[] = [];
-  const fanInEdges: [from: string, to: string][] = [];
+  const orderingEdges: [from: string, to: string][] = [];
   const previousBySource = new Map<string, ChainPredecessor>();
   let previousSingle: ChainPredecessor | undefined;
   let lastTemplated: ChainPredecessor | undefined;
@@ -2284,6 +2331,28 @@ function wireChain(
         inputs.video = outputOf(nodeIdByKind.get('audio-chain'), 'video', concrete.id);
         inputs.captionsAss = outputOf(nodeIdByKind.get('captions'), 'captionsAss', concrete.id);
         break;
+      case 'thumbnail':
+        inputs.video = outputOf(
+          nodeIdByKind.get('chapters') ?? nodeIdByKind.get('encode-final'),
+          'video',
+          concrete.id,
+        );
+        break;
+      case 'export-qa': {
+        const thumbnailId = nodeIdByKind.get('thumbnail');
+        if (thumbnailId === undefined) {
+          inputs.video = predecessorOutput(concrete, 'video');
+        } else {
+          inputs.video = outputOf(
+            nodeIdByKind.get('chapters') ?? nodeIdByKind.get('encode-final'),
+            'video',
+            concrete.id,
+          );
+          // Targeting QA must finish the thumbnail too, even though QA reads only video.
+          orderingEdges.push([thumbnailId, concrete.id]);
+        }
+        break;
+      }
       default: {
         const onlyInput = Object.entries(ports.inputs)[0];
         if (onlyInput === undefined) {
@@ -2312,7 +2381,7 @@ function wireChain(
       for (const fanInSourceId of sourceIds) {
         const terminal = previousBySource.get(fanInSourceId);
         if (terminal !== undefined) {
-          fanInEdges.push([terminal.nodeId, concrete.id]);
+          orderingEdges.push([terminal.nodeId, concrete.id]);
         }
       }
       sawSingleNode = true;
@@ -2328,7 +2397,7 @@ function wireChain(
   for (const concrete of expandEntries(entries, sourceIds)) {
     pushNode(concrete);
   }
-  return { nodes, fanInEdges };
+  return { nodes, orderingEdges };
 }
 
 /**
@@ -2368,6 +2437,8 @@ function voiceEnhanceEngine(preset: CompletePreset): string | undefined {
  * The `voice-enhance` entry joins only when the preset names its
  * engine (task P8.11): enhancement is an opt-in step, while
  * `voice-clean` stays on the default chain.
+ * YouTube follows the story shape through the final encode, then adds
+ * optional chapter metadata and a thumbnail before export QA.
  *
  * @param edit - Edit spec being compiled.
  * @param preset - Complete resolved preset.
@@ -2418,6 +2489,12 @@ function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] 
       entries.push({ id: 'matte', kind: 'matte' });
       entries.push({ id: 'head-track', kind: 'head-track' });
     }
+    if (entry.kind === 'encode-final' && edit.kind === 'youtube') {
+      if (preset.youtube?.chapters_enabled !== false) {
+        entries.push({ id: 'chapters', kind: 'chapters' });
+      }
+      entries.push({ id: 'thumbnail', kind: 'thumbnail' });
+    }
   }
   return alignEnabled ? entries : entries.filter((entry) => entry.kind !== 'align');
 }
@@ -2425,7 +2502,7 @@ function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] 
 /**
  * Compiles an edit spec plus its resolved preset into a run plan (task
  * P1.11): seconds become frames once at the preset rate, paths resolve
- * relative to the edit, node specs follow the declared story or reel
+ * relative to the edit, node specs follow the declared story, reel or YouTube
  * graph of architecture section 5 with params from the preset, and
  * every kind is referenced by name (unimplemented kinds stay `planned`
  * and stop `run` with `CR-E4401`). The plan is validated through
@@ -2508,7 +2585,7 @@ export function compile(
       sourcePathsById.set(sourceId, resolveEditPath(options.editDir, source.path));
     }
   }
-  const { nodes, fanInEdges } = wireChain(entries, sourcesById, sourceIds, {
+  const { nodes, orderingEdges } = wireChain(entries, sourcesById, sourceIds, {
     edit,
     preset,
     rate,
@@ -2573,20 +2650,20 @@ export function compile(
     externalAssets: [...externalAssetByKey.values()],
     targets: [lastNode.id],
   });
-  if (fanInEdges.length === 0) {
+  if (orderingEdges.length === 0) {
     return builtPlan;
   }
   // The one-input-per-kind wiring can only name one fanned-in source
   // in the shared node's input, so the remaining fan-in lives in the
   // edge list: the executor then waits for every per-source terminal
   // before the shared chain starts, and reachability from every used
-  // source to the targets holds. Duplicate edges (the wired last
-  // source) collapse, and the merged edge list is revalidated as a
-  // DAG in the same sorted order buildPlan returns.
+  // source to the targets holds. The thumbnail also orders before QA
+  // without passing an asset to it. Duplicate edges collapse, and the
+  // merged edge list is revalidated as a DAG in buildPlan's sorted order.
   const edgeKeys = new Set(
     builtPlan.edges.map(([fromNodeId, toNodeId]) => `${fromNodeId}\u0000${toNodeId}`),
   );
-  for (const [fromNodeId, toNodeId] of fanInEdges) {
+  for (const [fromNodeId, toNodeId] of orderingEdges) {
     edgeKeys.add(`${fromNodeId}\u0000${toNodeId}`);
   }
   const edges: [from: string, to: string][] = [...edgeKeys]
@@ -2605,7 +2682,13 @@ export function compile(
               ? 1
               : 0,
     );
-  const planWithFanIn: Plan = { ...builtPlan, edges };
-  topologicalOrder(planWithFanIn);
-  return planWithFanIn;
+  const nodeById = new Map(builtPlan.nodes.map((node) => [node.id, node]));
+  const orderedNodes = topologicalOrder({ ...builtPlan, edges }).map((nodeId) => {
+    const node = nodeById.get(nodeId);
+    if (node === undefined) {
+      throw new Error(`internal error: no compiled node "${nodeId}"`);
+    }
+    return node;
+  });
+  return { ...builtPlan, nodes: orderedNodes, edges };
 }

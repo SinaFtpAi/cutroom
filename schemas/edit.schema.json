@@ -533,7 +533,7 @@
         "additionalProperties": false,
         "description": "One YouTube chapter: title and output-timeline start."
       },
-      "description": "YouTube chapters on the output timeline in seconds; the first starts at 0 and starts strictly increase."
+      "description": "Chapters are only allowed on YouTube edits. Starts are output-timeline seconds, beginning at 0 and strictly increasing."
     },
     "export": {
       "type": "array",
@@ -573,5 +573,14 @@
   },
   "required": ["version", "kind", "preset", "title", "sources"],
   "additionalProperties": false,
-  "description": "Edit spec (edit.yaml); times are source seconds at the edge and the compiler converts them to frames once."
+  "description": "Edit spec (edit.yaml); times are source seconds at the edge and the compiler converts them to frames once.",
+  "dependentSchemas": {
+    "chapters": {
+      "properties": {
+        "kind": {
+          "const": "youtube"
+        }
+      }
+    }
+  }
 }
