@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -10,11 +10,14 @@ import type { BenchFixturesFile } from '@cutroom/schema';
 
 import {
   benchCommand,
+  benchMediaCachePath,
+  createMeasuredBridgeRunner,
   createNodeBenchRunner,
   parseTimeMeasurements,
   resolveBenchFixtures,
   runBenchCommand,
   signalWithTimeout,
+  syntheticBenchCacheDir,
 } from '../src/commands/bench.js';
 
 /**
@@ -129,6 +132,154 @@ describe('runBenchCommand', () => {
       });
       expect(result.exitCode).toBe(2);
       expect(result.findings.map((item) => item.code)).toContain('CR-E8001');
+    } finally {
+      rmSync(repoRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('merges a filtered run into the existing host report instead of erasing other nodes', async () => {
+    const repoRoot = makeRepoRoot();
+    try {
+      const existingReport = {
+        host: 'test-host--CPU',
+        generatedAt: '2026-01-01T00:00:00.000Z',
+        entries: [
+          { node: 'matte', engine: 'mattehq', device: 'cpu', qualityPass: true },
+          { node: 'transcribe', engine: 'taraneh', device: 'cpu', qualityPass: false },
+        ],
+        runs: [
+          {
+            node: 'matte',
+            engine: 'mattehq',
+            device: 'cpu',
+            fixture: 'synthetic-talking-head',
+            status: 'ok',
+          },
+          {
+            node: 'transcribe',
+            engine: 'taraneh',
+            device: 'cpu',
+            fixture: 'talking-head-10s',
+            status: 'failed',
+          },
+        ],
+      };
+      writeFileSync(
+        join(repoRoot, 'bench', 'test-host--CPU.json'),
+        `${JSON.stringify(existingReport, null, 2)}\n`,
+      );
+      const result = await runBenchCommand({
+        repoRoot,
+        cwd: repoRoot,
+        env: {},
+        node: 'transcribe',
+        engine: 'taraneh',
+        runner: PASSING_RUNNER,
+        locks: FAKE_LOCKS,
+        fixtures: [{ id: 'talking-head-10s', path: '/fixtures/talk.mov', durationSeconds: 10 }],
+        host: 'test-host--CPU',
+        generatedAt: '2026-12-14T00:00:00.000Z',
+      });
+      expect(result.exitCode).toBe(0);
+      const merged = JSON.parse(readFileSync(result.reportPath, 'utf8')) as {
+        entries: { node: string; engine: string; qualityPass?: boolean }[];
+        runs: { node: string; status: string }[];
+      };
+      expect(merged.entries.map((entry) => `${entry.node}/${entry.engine}`)).toEqual([
+        'matte/mattehq',
+        'transcribe/taraneh',
+      ]);
+      expect(merged.entries.find((entry) => entry.node === 'transcribe')?.qualityPass).toBe(true);
+      expect(merged.runs.map((run) => `${run.node}:${run.status}`)).toEqual([
+        'matte:ok',
+        'transcribe:ok',
+      ]);
+      expect(result.report.entries).toHaveLength(2);
+    } finally {
+      rmSync(repoRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves the host report untouched on a usage error', async () => {
+    const repoRoot = makeRepoRoot();
+    try {
+      const existingText = `${JSON.stringify({ host: 'test-host--CPU', entries: [], runs: [] })}\n`;
+      const hostReportPath = join(repoRoot, 'bench', 'test-host--CPU.json');
+      writeFileSync(hostReportPath, existingText);
+      const result = await runBenchCommand({
+        repoRoot,
+        cwd: repoRoot,
+        env: {},
+        node: 'no-such-node',
+        runner: PASSING_RUNNER,
+        locks: FAKE_LOCKS,
+        fixtures: [{ id: 'talking-head-10s', path: '/fixtures/talk.mov', durationSeconds: 10 }],
+        host: 'test-host--CPU',
+      });
+      expect(result.exitCode).toBe(2);
+      expect(readFileSync(hostReportPath, 'utf8')).toBe(existingText);
+    } finally {
+      rmSync(repoRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('exits 130 and writes nothing when interrupted before any run', async () => {
+    const repoRoot = makeRepoRoot();
+    try {
+      const controller = new AbortController();
+      controller.abort('user interrupt');
+      const result = await runBenchCommand({
+        repoRoot,
+        cwd: repoRoot,
+        env: {},
+        node: 'transcribe',
+        engine: 'taraneh',
+        runner: PASSING_RUNNER,
+        locks: FAKE_LOCKS,
+        fixtures: [{ id: 'talking-head-10s', path: '/fixtures/talk.mov', durationSeconds: 10 }],
+        host: 'test-host--CPU',
+        signal: controller.signal,
+      });
+      expect(result.exitCode).toBe(130);
+      expect(result.findings.map((item) => item.code)).toContain('CR-E4306');
+      expect(existsSync(result.reportPath)).toBe(false);
+    } finally {
+      rmSync(repoRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('exits 130 and keeps recorded runs when interrupted mid-bench', async () => {
+    const repoRoot = makeRepoRoot();
+    try {
+      const controller = new AbortController();
+      const abortingRunner: BenchEngineRunner = () => {
+        controller.abort('user interrupt');
+        return Promise.resolve({
+          status: 'ok' as const,
+          qualityValue: 0.05,
+          outputBytes: 42,
+          cpuTimeSeconds: 1.5,
+          peakRssMb: 300,
+        });
+      };
+      const result = await runBenchCommand({
+        repoRoot,
+        cwd: repoRoot,
+        env: {},
+        node: 'transcribe',
+        engine: 'taraneh',
+        runner: abortingRunner,
+        locks: FAKE_LOCKS,
+        fixtures: [
+          { id: 'f1', path: '/f1.mov', durationSeconds: 10 },
+          { id: 'f2', path: '/f2.mov', durationSeconds: 10 },
+        ],
+        host: 'test-host--CPU',
+        signal: controller.signal,
+      });
+      expect(result.exitCode).toBe(130);
+      expect(result.report.runs).toHaveLength(1);
+      expect(existsSync(result.reportPath)).toBe(true);
     } finally {
       rmSync(repoRoot, { recursive: true, force: true });
     }
@@ -325,28 +476,34 @@ describe('createNodeBenchRunner', () => {
       });
       expect(alignOutcome.status).toBe('skipped');
       expect(alignOutcome.reason).toContain('env not synced');
-      for (const spec of [
-        {
+      const cleanOutcome = await runner({
+        ...baseRequest,
+        spec: {
           node: 'voice-clean',
           name: 'deepfilternet',
           licence: 'MIT',
-          devices: ['cpu' as const],
-          runtime: 'torch' as const,
+          devices: ['cpu'],
+          runtime: 'torch',
           quality: { metric: 'noise_reduction_db', threshold: 6, against: 'reference' },
         },
-        {
+      });
+      expect(cleanOutcome.status).toBe('skipped');
+      expect(cleanOutcome.reason).toContain('env not synced');
+      // The enhance tool takes wav in, wav out: a .mov fixture slice
+      // skips before any env check instead of failing inside the tool.
+      const enhanceOutcome = await runner({
+        ...baseRequest,
+        spec: {
           node: 'voice-enhance',
           name: 'mossformer2',
           licence: 'MIT',
-          devices: ['cpu' as const],
-          runtime: 'torch' as const,
+          devices: ['cpu'],
+          runtime: 'torch',
           quality: { metric: 'noise_reduction_db', threshold: 6, against: 'reference' },
         },
-      ]) {
-        const voiceOutcome = await runner({ ...baseRequest, spec });
-        expect(voiceOutcome.status).toBe('skipped');
-        expect(voiceOutcome.reason).toContain('env not synced');
-      }
+      });
+      expect(enhanceOutcome.status).toBe('skipped');
+      expect(enhanceOutcome.reason).toContain('wav');
     } finally {
       rmSync(repoRoot, { recursive: true, force: true });
       rmSync(scratchDir, { recursive: true, force: true });
@@ -468,6 +625,86 @@ describe('createNodeBenchRunner', () => {
   });
 });
 
+describe('createMeasuredBridgeRunner', () => {
+  it('returns the tool own exit-1 findings sanitized, with time measurements', async () => {
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-measured-'));
+    try {
+      const toolScript = join(scratchDir, 'fake-tool.cjs');
+      writeFileSync(
+        toolScript,
+        [
+          "let data = '';",
+          "process.stdin.on('data', (chunk) => { data += chunk; });",
+          "process.stdin.on('end', () => {",
+          '  process.stdout.write(JSON.stringify({ protocol: 1, ok: false, outputs: {},',
+          "    findings: [{ code: 'CR-E5301', severity: 'error',",
+          "      message: 'tool refused: api_key=supersecretvalue', hint: 'fix the tool input.' }],",
+          "    tool_version: 'fake-1' }));",
+          '  process.exit(1);',
+          '});',
+          '',
+        ].join('\n'),
+      );
+      const measurement: { cpuTimeSeconds?: number; peakRssMb?: number } = {};
+      const runner = createMeasuredBridgeRunner({
+        repoRoot: scratchDir,
+        env: {},
+        measurement,
+        innerCommand: () => ({ executable: process.execPath, args: [toolScript] }),
+      });
+      const response = await runner({
+        tool: 'transcribe',
+        operation: 'transcribe',
+        params: {},
+        inputs: {},
+        outDir: join(scratchDir, 'out'),
+        tmpDir: join(scratchDir, 'tmp'),
+      });
+      expect(response.ok).toBe(false);
+      expect(response.findings[0]?.code).toBe('CR-E5301');
+      expect(response.findings[0]?.message).toContain('[redacted]');
+      expect(response.findings[0]?.message).not.toContain('supersecretvalue');
+      expect(measurement.cpuTimeSeconds).toBeGreaterThanOrEqual(0);
+    } finally {
+      rmSync(scratchDir, { recursive: true, force: true });
+    }
+  });
+
+  it('ends a hung fake tool at the delegated timeout instead of hanging', async () => {
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-hung-'));
+    try {
+      const toolScript = join(scratchDir, 'hung-tool.cjs');
+      writeFileSync(
+        toolScript,
+        "process.stdin.on('data', () => undefined);\nprocess.stdin.on('end', () => { setInterval(() => undefined, 1000); });\n",
+      );
+      const runner = createMeasuredBridgeRunner({
+        repoRoot: scratchDir,
+        env: {},
+        measurement: {},
+        innerCommand: () => ({ executable: process.execPath, args: [toolScript] }),
+      });
+      let thrownCode: string | undefined;
+      try {
+        await runner({
+          tool: 'transcribe',
+          operation: 'transcribe',
+          params: {},
+          inputs: {},
+          outDir: join(scratchDir, 'out'),
+          tmpDir: join(scratchDir, 'tmp'),
+          timeoutMs: 300,
+        });
+      } catch (error) {
+        thrownCode = (error as { finding?: { code?: string } }).finding?.code;
+      }
+      expect(thrownCode).toBe('CR-E2002');
+    } finally {
+      rmSync(scratchDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+});
+
 describe('parseTimeMeasurements', () => {
   it('reads CPU seconds and peak RSS from one /usr/bin/time -v file', () => {
     const timeText = [
@@ -508,16 +745,48 @@ describe('resolveBenchFixtures', () => {
     const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-root-'));
     const cacheDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-cache-'));
     try {
-      // The cache already holds the sliced clips, so the resolver
-      // exercises its reuse path without spawning ffmpeg or make.sh.
-      writeFileSync(join(cacheDir, 'talking-head-10s.mov'), 'sliced bytes');
-      mkdirSync(join(cacheDir, 'synthetic'), { recursive: true });
-      writeFileSync(join(cacheDir, 'synthetic', 'talking-head.mp4'), 'clip bytes');
-      writeFileSync(join(cacheDir, 'synthetic', 'talking-head-matte.mp4'), 'matte bytes');
+      // The cache already holds the sliced clips at their keyed
+      // paths, so the resolver exercises its reuse path without
+      // spawning ffmpeg or make.sh.
       writeFileSync(join(fixturesRoot, 'source.mov'), 'media bytes');
+      const seededSlicePath = await benchMediaCachePath(
+        cacheDir,
+        'talking-head-10s',
+        join(fixturesRoot, 'source.mov'),
+        60,
+        60,
+      );
+      writeFileSync(seededSlicePath, 'sliced bytes');
+      const seededSyntheticDir = await syntheticBenchCacheDir(cacheDir, repoRoot);
+      mkdirSync(seededSyntheticDir, { recursive: true });
+      writeFileSync(join(seededSyntheticDir, 'talking-head.mp4'), 'clip bytes');
+      writeFileSync(join(seededSyntheticDir, 'talking-head-matte.mp4'), 'matte bytes');
+      // A real-shape aligned transcript: metadata, segments and a
+      // flat word list, exactly what the align tool accepts.
       writeFileSync(
         join(fixturesRoot, 'reference.json'),
         JSON.stringify({
+          source: 'R15.MOV',
+          engine: 'taraneh',
+          model: 'large-v3',
+          duration: 120,
+          segments: [
+            {
+              start: 59,
+              end: 62,
+              text: 'before first',
+              words: [
+                { text: 'before', start: 59, end: 59.5 },
+                { text: 'first', start: 61, end: 61.5 },
+              ],
+            },
+            {
+              start: 130,
+              end: 131,
+              text: 'outside',
+              words: [{ text: 'outside', start: 130, end: 130.5 }],
+            },
+          ],
           words: [
             { text: 'before', start: 59, end: 59.5 },
             { text: 'first', start: 61, end: 61.5 },
@@ -536,6 +805,7 @@ describe('resolveBenchFixtures', () => {
             path: 'source.mov',
             start_s: 60,
             reference_transcript: 'reference.json',
+            applicable_nodes: ['transcribe', 'align', 'voice-clean'],
           },
           {
             id: 'synthetic-talking-head',
@@ -553,14 +823,42 @@ describe('resolveBenchFixtures', () => {
         signal: new AbortController().signal,
       });
       expect(fixtures[0]?.unavailableReason).toBeUndefined();
-      expect(fixtures[0]?.path).toBe(join(cacheDir, 'talking-head-10s.mov'));
+      expect(fixtures[0]?.path).toBe(seededSlicePath);
+      expect(fixtures[0]?.applicableNodes).toEqual(['transcribe', 'align', 'voice-clean']);
       const referencePath = fixtures[0]?.referenceTranscriptPath;
       expect(referencePath).toBeDefined();
-      const slicedReference: unknown = JSON.parse(readFileSync(referencePath ?? '', 'utf8'));
-      expect(slicedReference).toMatchObject({ words: [{ text: 'first', start: 1 }] });
-      expect(fixtures[1]?.path).toBe(join(cacheDir, 'synthetic', 'talking-head.mp4'));
+      const slicedReference = JSON.parse(readFileSync(referencePath ?? '', 'utf8')) as {
+        source: string;
+        engine: string;
+        model: string;
+        duration: number;
+        segments: { start: number; end: number; text: string; words: unknown[] }[];
+        words: unknown[];
+      };
+      // The full align-tool document: original metadata kept, slice
+      // duration stamped, words clipped into segments whose flat
+      // list matches exactly.
+      expect(Object.keys(slicedReference).sort()).toEqual([
+        'duration',
+        'engine',
+        'model',
+        'segments',
+        'source',
+        'words',
+      ]);
+      expect(slicedReference).toMatchObject({
+        source: 'R15.MOV',
+        engine: 'taraneh',
+        model: 'large-v3',
+        duration: 60,
+        words: [{ text: 'first', start: 1, end: 1.5 }],
+      });
+      expect(slicedReference.segments).toHaveLength(1);
+      expect(slicedReference.segments[0]).toMatchObject({ start: 0, end: 2, text: 'first' });
+      expect(slicedReference.words).toEqual(slicedReference.segments[0]?.words);
+      expect(fixtures[1]?.path).toBe(join(seededSyntheticDir, 'talking-head.mp4'));
       expect(fixtures[1]?.referenceMattePath).toBe(
-        join(cacheDir, 'synthetic', 'talking-head-matte.mp4'),
+        join(seededSyntheticDir, 'talking-head-matte.mp4'),
       );
     } finally {
       rmSync(repoRoot, { recursive: true, force: true });
@@ -582,7 +880,7 @@ describe('resolveBenchFixtures', () => {
       mkdirSync(binDir, { recursive: true });
       writeFileSync(
         join(binDir, 'ffmpeg'),
-        '#!/bin/sh\nfor arg in "$@"; do out="$arg"; done\n: > "$out"\n',
+        '#!/bin/sh\nfor arg in "$@"; do out="$arg"; done\nprintf media > "$out"\n',
         {
           mode: 0o755,
         },
@@ -619,13 +917,70 @@ describe('resolveBenchFixtures', () => {
         cacheDir,
       });
       expect(fixtures[0]?.unavailableReason).toBeUndefined();
-      expect(fixtures[0]?.path).toBe(join(cacheDir, 'talking-head-10s.mov'));
+      expect(basename(fixtures[0]?.path ?? '')).toMatch(/^talking-head-10s-[0-9a-f]{16}\.mov$/);
+      expect(existsSync(fixtures[0]?.path ?? '')).toBe(true);
       // A missing reference transcript drops quality scoring, not the fixture.
       expect(fixtures[0]?.referenceTranscriptPath).toBeUndefined();
-      expect(fixtures[1]?.path).toBe(join(cacheDir, 'synthetic', 'talking-head.mp4'));
+      const expectedSyntheticDir = await syntheticBenchCacheDir(cacheDir, repoRoot);
+      expect(fixtures[1]?.path).toBe(join(expectedSyntheticDir, 'talking-head.mp4'));
       expect(fixtures[1]?.referenceMattePath).toBe(
-        join(cacheDir, 'synthetic', 'talking-head-matte.mp4'),
+        join(expectedSyntheticDir, 'talking-head-matte.mp4'),
       );
+    } finally {
+      rmSync(repoRoot, { recursive: true, force: true });
+      rmSync(fixturesRoot, { recursive: true, force: true });
+      rmSync(cacheDir, { recursive: true, force: true });
+    }
+  });
+
+  it('keys the slice cache by window: reuse at the same window, re-slice at a new one', async () => {
+    const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-key-'));
+    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-key-root-'));
+    const cacheDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-key-cache-'));
+    const binDir = join(repoRoot, 'bin');
+    const counterPath = join(repoRoot, 'ffmpeg-calls.txt');
+    try {
+      mkdirSync(binDir, { recursive: true });
+      writeFileSync(
+        join(binDir, 'ffmpeg'),
+        `#!/bin/sh\nfor arg in "$@"; do out="$arg"; done\necho call >> "${counterPath}"\nprintf media > "$out"\n`,
+        { mode: 0o755 },
+      );
+      writeFileSync(join(fixturesRoot, 'source.mov'), 'media bytes');
+      const fixtureAt = (startSeconds: number): BenchFixturesFile => ({
+        version: 1,
+        fixtures: [
+          {
+            id: 'talking-head-10s',
+            kind: 'manifest',
+            description: 'Windowed slice.',
+            duration_s: 10,
+            path: 'source.mov',
+            start_s: startSeconds,
+          },
+        ],
+      });
+      const env = { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ''}` };
+      const first = await resolveBenchFixtures(repoRoot, fixtureAt(60), {
+        env,
+        fixturesRoot,
+        cacheDir,
+      });
+      const second = await resolveBenchFixtures(repoRoot, fixtureAt(60), {
+        env,
+        fixturesRoot,
+        cacheDir,
+      });
+      expect(second[0]?.path).toBe(first[0]?.path);
+      expect(readFileSync(counterPath, 'utf8').trim().split('\n')).toHaveLength(1);
+      const moved = await resolveBenchFixtures(repoRoot, fixtureAt(120), {
+        env,
+        fixturesRoot,
+        cacheDir,
+      });
+      expect(moved[0]?.path).not.toBe(first[0]?.path);
+      expect(existsSync(moved[0]?.path ?? '')).toBe(true);
+      expect(readFileSync(counterPath, 'utf8').trim().split('\n')).toHaveLength(2);
     } finally {
       rmSync(repoRoot, { recursive: true, force: true });
       rmSync(fixturesRoot, { recursive: true, force: true });

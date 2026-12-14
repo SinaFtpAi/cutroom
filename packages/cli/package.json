@@ -16,6 +16,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@cutroom/bridge": "workspace:*",
     "@cutroom/core": "workspace:*",
     "@cutroom/media": "workspace:*",
     "@cutroom/nodes": "workspace:*",
