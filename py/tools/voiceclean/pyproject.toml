@@ -9,7 +9,8 @@ dependencies = [
     # command (uv run --frozen --project py/tools/<tool>) takes no
     # --extra; imports stay lazy in denoise.py so schema generation
     # never loads torch or DeepFilterNet. torch is pinned to 2.11.0
-    # (the CUDA 12.6 index build voiceenhance already uses) because
+    # from the CPU index (P8.03; the same version voiceenhance uses)
+    # because
     # the old 2.1.2 pin has no Python 3.12 wheels, and numpy stays
     # below 2 for the torch 2.11 ABI. deepfilternet 0.5.6 imports the
     # removed torchaudio.backend.common.AudioMetaData, shimmed in
@@ -36,8 +37,19 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/voiceclean"]
 
+# CPU wheels (P8.03): the default install pulls no CUDA libraries. CUDA opt-in:
+# `CUTROOM_TORCH=cu126 bash setup.sh` relocks these sources against
+# https://download.pytorch.org/whl/cu126. explicit = true keeps every other
+# package on PyPI.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [tool.uv.sources]
 cutroom-py = { workspace = true }
+torch = { index = "pytorch-cpu" }
+torchaudio = { index = "pytorch-cpu" }
 
 # The workspace root syncs only cutroom-py, so pytest needs the
 # sources on sys.path when this tool's tests run from the root

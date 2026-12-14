@@ -46,3 +46,9 @@ difference between consecutive alpha frames on a 0 to 255 scale, from the luma p
 
 Comparison sheets: `notes/tmp/gpu-tests/mattehq/compare_2s.png`, `compare_5s.png`, `compare_8s.png`.
 Decision: Sina to judge the sheets.
+
+## On CPU
+
+Mattehq runs on the CPU by default: `torch`/`torchvision` come from the PyTorch CPU
+index, so `uv sync --extra ml` pulls no CUDA wheels, and BiRefNet runs in float32
+(P8.03). `--device auto` picks the GPU only when one is visible.

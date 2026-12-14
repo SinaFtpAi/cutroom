@@ -595,8 +595,35 @@ main() {
   (cd "$SCRIPT_DIR" && pnpm --filter @cutroom/takes exec playwright install chromium)
 
   if [[ -f "$SCRIPT_DIR/py/pyproject.toml" ]]; then
-    log 'Syncing the Python workspace: (cd py && uv sync --all-packages)'
-    (cd "$SCRIPT_DIR/py" && uv sync --all-packages)
+    # Torch comes from the CPU index by default, so a machine without CUDA
+    # pulls no CUDA wheels (P8.03). CUTROOM_TORCH=cu126 opts in to the CUDA
+    # 12.6 builds: the named index is overridden during lock, which rewrites
+    # py/uv.lock to the cu126 wheels. Run setup.sh without the variable (or
+    # `git checkout py/uv.lock`) to return to the CPU default.
+    local torch_channel="${CUTROOM_TORCH:-cpu}"
+    local -a torch_index_args=()
+    case "$torch_channel" in
+      cpu) ;;
+      cu126)
+        torch_index_args=(
+          --index 'pytorch-cpu=https://download.pytorch.org/whl/cu126'
+          # Packages such as iopath live only on PyPI; the torch index is
+          # explicit in each tool, so let PyPI fill in everything it lacks.
+          --index-strategy unsafe-first-match
+        )
+        log 'CUDA 12.6 torch opt-in: relocking and syncing the Python workspace'
+        ;;
+      *)
+        printf 'error: CUTROOM_TORCH must be cpu or cu126, got %s\n' "$torch_channel" >&2
+        return 1
+        ;;
+    esac
+    if [[ "${#torch_index_args[@]}" -eq 0 ]]; then
+      log 'Syncing the Python workspace: (cd py && uv sync --all-packages)'
+      (cd "$SCRIPT_DIR/py" && uv sync --all-packages)
+    else
+      (cd "$SCRIPT_DIR/py" && uv lock "${torch_index_args[@]}" && uv sync --all-packages --frozen)
+    fi
   else
     log 'No py/pyproject.toml yet; skipping uv sync.'
   fi

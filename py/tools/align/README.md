@@ -130,3 +130,9 @@ This tool's code is written for this repository. The trellis/backtrack follows t
 forced-alignment tutorial (PyTorch tutorial code, BSD-3-Clause family notices apply upstream);
 no whisperx code is copied. The model weights are Apache-2.0 (see above). Alignment output is data
 derived from Sina's own audio.
+
+## On CPU
+
+Forced alignment runs on the CPU by default: `torch` comes from the PyTorch CPU
+index, so `uv sync` pulls no CUDA wheels, and the model runs in float32 (P8.03).
+`device: auto` uses the CPU; pass `cuda` only on a machine with a GPU.
