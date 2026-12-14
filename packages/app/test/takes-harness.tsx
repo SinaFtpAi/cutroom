@@ -89,7 +89,7 @@ function HarnessRoot() {
   }
 
   const ranges =
-    outcome === undefined
+    outcome === undefined || outcome.changedRanges.length === 0
       ? 'none'
       : outcome.changedRanges
           .map((range) => `${String(range.start)}-${String(range.end)}`)

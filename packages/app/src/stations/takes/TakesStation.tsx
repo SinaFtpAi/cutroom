@@ -12,8 +12,8 @@ import { translateTakes } from './messages.js';
 import type { TakesMessageKey } from './messages.js';
 import {
   applyTakeSelection,
+  buildTakeChangeOutcome,
   buildTakeLineNoteInput,
-  changedRangesForTakeChange,
   selectedTakeForLine,
   takeDirectChange,
 } from './takes.js';
@@ -26,9 +26,10 @@ import type { TakeCandidateView, TakeChangeOutcome, TakeLineView } from './types
  * agent's pick marked and its reason beside it, the take the draft
  * uses marked current, and a note field for the line. Clicking
  * another take posts one direct change; on success the line points
- * at the new take, is marked changed with the frames the re-plan
- * touched, and the caller hears about it through `onTakeChanged`, so
- * the rough-cut station shows the same ranges as changed. A refused
+ * at the new take, is marked changed with the frames the reply named
+ * (possibly none, until the `station.changed` event carries them),
+ * and the caller hears about it through `onTakeChanged`, so the
+ * rough-cut station shows the same ranges as changed. A refused
  * change shows its findings and keeps the take in the cut.
  *
  * The standalone picks page stays for CLI mode; this station sends
@@ -135,6 +136,9 @@ export function TakesStation(props: TakesStationProps) {
   /**
    * Uses another take of one line: posts the direct change, and only
    * on success points the line at the new take and marks it changed.
+   * The changed ranges are exactly the ones the reply named; an
+   * empty reply still marks the line changed while the
+   * `station.changed` event carries the real ranges.
    *
    * @param line - The line whose take changes.
    * @param take - The candidate take to use.
@@ -144,26 +148,14 @@ export function TakesStation(props: TakesStationProps) {
     if (change === undefined || busyLineId !== null) {
       return;
     }
-    const previous = selectedTakeForLine(line);
     setBusyLineId(line.id);
     setActionError(null);
     try {
       const result = await api.directChange(stationId, change);
-      // The server names the ranges its re-plan changed; when it
-      // names none, the frames between the old and new takes are
-      // the ones the cut moved across.
-      const changedRanges =
-        result.changedRanges.length > 0
-          ? result.changedRanges
-          : changedRangesForTakeChange(previous, take);
+      const outcome = buildTakeChangeOutcome(line, take.id, result);
       setLines((current) => applyTakeSelection(current, line.id, take.id));
-      setChangedByLine((current) => ({ ...current, [line.id]: changedRanges }));
-      onTakeChanged?.({
-        lineId: line.id,
-        previousTakeId: previous?.id,
-        takeId: take.id,
-        changedRanges,
-      });
+      setChangedByLine((current) => ({ ...current, [line.id]: [...outcome.changedRanges] }));
+      onTakeChanged?.(outcome);
     } catch (caught) {
       setActionError({
         titleKey: 'takes.changeFailedTitle',

@@ -78,21 +78,23 @@ export interface TakeDirectChange {
 
 /**
  * What a take direct change came back with, as far as this station
- * needs it: the frame ranges the re-planned cut changed, so the
- * rough-cut station can show the same ranges as changed (the
- * `changedRanges` of the station event for a direct change). Empty
- * when the reply names none; the station then derives the ranges
- * from the old and new takes itself.
+ * needs it: the edit-timeline frame ranges the re-planned cut
+ * changed, so the rough-cut station can show the same ranges as
+ * changed (the `changedRanges` of the station event for a direct
+ * change). Empty when the reply names none. The station never
+ * derives ranges from the takes themselves: their frames are source
+ * footage, not edit-timeline frames, and the `station.changed` event
+ * carries the real ranges.
  */
 export interface TakeDirectChangeResult {
-  /** Frame ranges the re-plan changed, in server order. */
+  /** Edit-timeline frame ranges the re-plan changed, in server order. */
   changedRanges: StationFrameRange[];
 }
 
 /**
  * The outcome of one successful take change, handed to the caller so
  * the next station (rough cut) shows the change: the line, the take
- * it used before and now, and the frames that changed.
+ * it used before and now, and the edit-timeline frames that changed.
  */
 export interface TakeChangeOutcome {
   /** Script line id whose take changed. */
@@ -101,6 +103,6 @@ export interface TakeChangeOutcome {
   previousTakeId?: string | undefined;
   /** Take now in the cut. */
   takeId: string;
-  /** Frame ranges the change touched, old and new takes spanned. */
+  /** Edit-timeline ranges the reply named; empty when it named none. */
   changedRanges: StationFrameRange[];
 }

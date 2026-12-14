@@ -1,14 +1,19 @@
 import type { NoteInput } from '@cutroom/schema';
 
 import { parseNoteInput } from '../../station/frame.js';
-import type { StationFrameRange } from '../../station/types.js';
-import type { TakeCandidateView, TakeDirectChange, TakeLineView } from './types.js';
+import type {
+  TakeCandidateView,
+  TakeChangeOutcome,
+  TakeDirectChange,
+  TakeDirectChangeResult,
+  TakeLineView,
+} from './types.js';
 
 /**
  * The pure takes rules (task P10.06): which take the agent picked,
  * which take the draft currently uses, the direct change a click on
- * another take becomes, the frame ranges that change re-plans, and
- * the note a line carries. The React station (`./TakesStation.tsx`)
+ * another take becomes, the outcome that change hands on, and the
+ * note a line carries. The React station (`./TakesStation.tsx`)
  * renders this state; the station API (`./api.js`) posts the change
  * and the station frame owns approval.
  */
@@ -75,29 +80,33 @@ export function takeDirectChange(line: TakeLineView, takeId: string): TakeDirect
 }
 
 /**
- * The frame span a take change re-plans: from the earlier start of
- * the old and new takes to the later end, so the rough-cut station
- * highlights the whole stretch the cut moved across, gap between
- * the takes included. Empty when both takes cover the same frames
- * (a pure re-mark of the same footage) or when a side is missing.
+ * The outcome one succeeded take change hands to the next station:
+ * the line, the take it held before, the take now in the cut, and
+ * the changed ranges the reply named, copied verbatim.
  *
- * @param previous - The take leaving the cut, if any.
- * @param next - The take entering the cut, if any.
- * @returns Zero or one changed range.
+ * The reply is the only source of changed ranges. A reply that names
+ * none still marks the line changed, with no ranges: the server's
+ * ranges are edit-timeline frames, while a take's `startFrame` and
+ * `endFrame` are source-footage frames, so spanning the old and new
+ * takes here would highlight the wrong span. The real ranges arrive
+ * with the `station.changed` event.
+ *
+ * @param line - The line whose take changes; it holds `takeId`.
+ * @param takeId - The take now in the cut.
+ * @param result - The successful direct-change reply.
+ * @returns The outcome for the caller and the next station.
  */
-export function changedRangesForTakeChange(
-  previous: TakeCandidateView | undefined,
-  next: TakeCandidateView | undefined,
-): StationFrameRange[] {
-  if (previous === undefined || next === undefined) {
-    return [];
-  }
-  const start = Math.min(previous.startFrame, next.startFrame);
-  const end = Math.max(previous.endFrame, next.endFrame);
-  return end > start &&
-    (previous.startFrame !== next.startFrame || previous.endFrame !== next.endFrame)
-    ? [{ start, end }]
-    : [];
+export function buildTakeChangeOutcome(
+  line: TakeLineView,
+  takeId: string,
+  result: TakeDirectChangeResult,
+): TakeChangeOutcome {
+  return {
+    lineId: line.id,
+    previousTakeId: selectedTakeForLine(line)?.id,
+    takeId,
+    changedRanges: [...result.changedRanges],
+  };
 }
 
 /**

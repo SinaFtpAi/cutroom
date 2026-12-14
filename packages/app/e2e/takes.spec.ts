@@ -4,10 +4,11 @@ import type { Page } from '@playwright/test';
 /**
  * Takes station journeys (task P10.06): the agent pick is marked
  * with its reason, clicking another take posts one direct change,
- * the line then shows the new take as current and the changed
- * ranges the re-plan named, and the outcome handed to the next
- * station names the same ranges, which is how the rough-cut station
- * shows the change. A refused pick keeps the take in the cut and
+ * the line then shows the new take as current and the edit-timeline
+ * ranges the reply named, and the outcome handed to the next station
+ * names the same ranges, which is how the rough-cut station shows
+ * the change. A reply that names no ranges still marks the line
+ * changed, with none. A refused pick keeps the take in the cut and
  * shows its findings. The P9 server routes are not built yet, so
  * the spec intercepts the API at the network layer with a fake
  * backend, exactly as the player spec does.
@@ -39,6 +40,11 @@ interface FakeBackend {
   notes: Record<string, unknown>[];
   /** When true, direct changes fail so the pick keeps the old take. */
   failChanges?: boolean;
+  /**
+   * Edit-timeline ranges the direct-change reply names; omitted uses
+   * the default cut span, and an empty list names none.
+   */
+  changedRanges?: unknown[];
 }
 
 /**
@@ -74,7 +80,10 @@ async function installFakeApi(page: Page, backend: FakeBackend): Promise<void> {
     await route.fulfill({
       contentType: 'application/json',
       body: envelope({
-        changedRanges: [{ startFrame: 120, endFrame: 285 }],
+        // Edit-timeline frames of line 3a's cut span, never the take
+        // source frames (120-180 and 210-285): the station must show
+        // exactly what the server names.
+        changedRanges: backend.changedRanges ?? [{ startFrame: 96, endFrame: 156 }],
         versionId: 'version-2',
       }),
     });
@@ -137,15 +146,16 @@ test('choosing the agent pick posts one direct change, marks the line changed an
   // One click on the agent pick posts the frozen direct change.
   await page.locator('[data-testid="take-use"][data-take-id="take-1"]').click();
 
-  // The line now uses take 1, is marked changed with the re-planned
-  // ranges, and the outcome for the rough-cut station names them.
+  // The line now uses take 1, is marked changed with the edit-timeline
+  // ranges the server named, and the outcome for the rough-cut station
+  // names them.
   await expect(takeOne).toHaveAttribute('data-selected', 'true');
   await expect(takeTwo).not.toHaveAttribute('data-selected', 'true');
   const line = page.locator('[data-testid="take-line"][data-line-id="3a"]');
   await expect(line).toHaveAttribute('data-changed', 'true');
   await expect(page.getByTestId('take-line-changed')).toContainText('Changed');
-  await expect(page.getByTestId('take-changed-range')).toHaveText('Frames 120 to 285');
-  await expect(page.getByTestId('harness-outcome')).toHaveText('outcome:3a:take-2->take-1:120-285');
+  await expect(page.getByTestId('take-changed-range')).toHaveText('Frames 96 to 156');
+  await expect(page.getByTestId('harness-outcome')).toHaveText('outcome:3a:take-2->take-1:96-156');
   expect(backend.changes).toEqual([{ kind: 'take', line: '3a', take: 'take-1' }]);
 
   // A note on the line now pins to the take in the cut.
@@ -156,6 +166,26 @@ test('choosing the agent pick posts one direct change, marks the line changed an
   await expect
     .poll(() => backend.notes)
     .toEqual([{ scope: 'take', ref: 'take-1', text: 'More energy here.' }]);
+});
+
+test('a reply that names no ranges still marks the line changed and hands none on', async ({
+  page,
+}) => {
+  const backend: FakeBackend = { changes: [], notes: [], changedRanges: [] };
+  await installFakeApi(page, backend);
+  await openHarness(page);
+
+  await page.locator('[data-testid="take-use"][data-take-id="take-1"]').click();
+
+  // The change happened, so the line is marked changed; with no
+  // ranges named the station shows no range list and hands none on
+  // instead of spanning the takes' source frames.
+  const line = page.locator('[data-testid="take-line"][data-line-id="3a"]');
+  await expect(line).toHaveAttribute('data-changed', 'true');
+  await expect(page.getByTestId('take-line-changed')).toContainText('Changed');
+  await expect(page.getByTestId('take-changed-range')).toHaveCount(0);
+  await expect(page.getByTestId('harness-outcome')).toHaveText('outcome:3a:take-2->take-1:none');
+  expect(backend.changes).toEqual([{ kind: 'take', line: '3a', take: 'take-1' }]);
 });
 
 test('a refused pick shows its findings and keeps the take in the cut', async ({ page }) => {

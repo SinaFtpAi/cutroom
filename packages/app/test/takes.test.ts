@@ -12,8 +12,8 @@ import {
 import {
   agentPickForLine,
   applyTakeSelection,
+  buildTakeChangeOutcome,
   buildTakeLineNoteInput,
-  changedRangesForTakeChange,
   selectedTakeForLine,
   takeDirectChange,
 } from '../src/stations/takes/takes.js';
@@ -119,48 +119,26 @@ describe('take direct change', () => {
   });
 });
 
-describe('changed ranges of a take change', () => {
-  it('spans from the old take start to the new take end when the cut moves', () => {
-    const [oldTake, newTake] = LINE_3A.takes;
-    expect(oldTake).toBeDefined();
-    expect(newTake).toBeDefined();
-    if (oldTake === undefined || newTake === undefined) {
-      throw new Error('fixture');
-    }
-    expect(changedRangesForTakeChange(oldTake, newTake)).toEqual([{ start: 120, end: 285 }]);
-    expect(changedRangesForTakeChange(newTake, oldTake)).toEqual([{ start: 120, end: 285 }]);
+describe('take change outcome', () => {
+  it('hands on exactly the edit-timeline ranges the reply named, with the old and new take', () => {
+    const outcome = buildTakeChangeOutcome(LINE_3A, 'take-1', {
+      changedRanges: [{ start: 96, end: 156 }],
+    });
+    expect(outcome).toEqual({
+      lineId: '3a',
+      previousTakeId: 'take-2',
+      takeId: 'take-1',
+      changedRanges: [{ start: 96, end: 156 }],
+    });
   });
 
-  it('is empty when the take keeps the same frames, and when a side is missing', () => {
-    const takeOne = LINE_3A.takes[0];
-    expect(takeOne).toBeDefined();
-    if (takeOne === undefined) {
-      throw new Error('fixture');
-    }
-    expect(
-      changedRangesForTakeChange(
-        {
-          id: 'a',
-          number: 1,
-          startFrame: 120,
-          endFrame: 180,
-          agentPick: false,
-          reason: '',
-          transcript: '',
-        },
-        {
-          id: 'b',
-          number: 2,
-          startFrame: 120,
-          endFrame: 180,
-          agentPick: false,
-          reason: '',
-          transcript: '',
-        },
-      ),
-    ).toEqual([]);
-    expect(changedRangesForTakeChange(undefined, takeOne)).toEqual([]);
-    expect(changedRangesForTakeChange(takeOne, undefined)).toEqual([]);
+  it('marks the change with no ranges when the reply names none, never the takes source frames', () => {
+    // Take 2 spans source frames 210-285 and take 1 spans 120-180;
+    // neither is an edit-timeline range, so the outcome must carry
+    // the empty reply verbatim and leave the real ranges to the
+    // station.changed event.
+    const outcome = buildTakeChangeOutcome(LINE_3A, 'take-1', { changedRanges: [] });
+    expect(outcome.changedRanges).toEqual([]);
   });
 });
 

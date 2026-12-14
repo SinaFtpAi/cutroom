@@ -20,8 +20,8 @@ export type { TakesMessageKey } from './messages.js';
 export {
   agentPickForLine,
   applyTakeSelection,
+  buildTakeChangeOutcome,
   buildTakeLineNoteInput,
-  changedRangesForTakeChange,
   selectedTakeForLine,
   takeById,
   takeDirectChange,
