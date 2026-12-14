@@ -26,6 +26,9 @@ function filesystemErrorCode(error: unknown): string | undefined {
 /** Finding code for an accounts file that cannot be read or fails validation. */
 export const ACCOUNT_STORE_CORRUPT_CODE = 'CR-E9510';
 
+/** Finding code for an accounts-file lock a live holder never releases. */
+export const ACCOUNT_STORE_LOCK_TIMEOUT_CODE = 'CR-E9511';
+
 /**
  * Builds the error every unreadable accounts file surfaces as, naming
  * the file in both message and hint so the operator knows which file
@@ -43,6 +46,132 @@ function accountsFileError(filePath: string, detail: string, cause?: unknown): C
     data: { filePath },
   });
   return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+}
+
+/**
+ * Builds the error a lock-acquisition timeout surfaces as, naming both
+ * the lock file (what is stuck) and the accounts file it guards, so
+ * the HTTP layer shows this finding instead of a generic internal
+ * error with the lock detail discarded.
+ *
+ * @param lockPath - Path of the lock file that was never released.
+ * @param filePath - Path of the accounts file the lock guards.
+ * @returns The error to throw at the store boundary.
+ */
+function accountsLockTimeoutError(lockPath: string, filePath: string): CutroomError {
+  return new CutroomError(
+    finding(ACCOUNT_STORE_LOCK_TIMEOUT_CODE, {
+      message: `Timed out waiting for the accounts file lock at ${lockPath} for the accounts file at ${filePath}; another process may be stuck.`,
+      hint: `Stop the process holding the lock at ${lockPath}, or remove that lock file if the process is gone, then run again. The accounts file is ${filePath}.`,
+      data: { filePath, lockPath },
+    }),
+  );
+}
+
+/**
+ * Identity and owner of one accounts-file lock file at one instant.
+ * Device, inode and mtime name the exact file (a replacement at the
+ * same path gets a new inode), and the pid plus token name its owner,
+ * so a snapshot taken now can be re-verified unchanged before the
+ * file at that path is unlinked.
+ */
+interface LockFileSnapshot {
+  /** Device id of the lock file. */
+  dev: number;
+  /** Inode number of the lock file. */
+  ino: number;
+  /** Last modification time of the lock file, in milliseconds. */
+  mtimeMs: number;
+  /** Owner pid, or undefined when the body has no usable pid line. */
+  pid: number | undefined;
+  /** Owner token (second body line), or undefined for a legacy pid-only body. */
+  token: string | undefined;
+}
+
+/**
+ * One held accounts-file lock: the open handle, its unique owner
+ * token, and the snapshot of the lock file this process created, so
+ * release can prove the path still names this exact file.
+ */
+interface HeldFileLock {
+  /** Open lock file handle, held until release. */
+  handle: FileHandle;
+  /** Unique owner token written as the lock body's second line. */
+  token: string;
+  /** Snapshot of the lock file as created by this acquisition. */
+  snapshot: LockFileSnapshot;
+}
+
+/**
+ * Parses a lock file body (`pid` line, then owner-token line).
+ *
+ * @param body - Lock file content.
+ * @returns The owner pid and token, each undefined when absent or unusable.
+ */
+function parseLockBody(body: string): { pid: number | undefined; token: string | undefined } {
+  const lines = body.split('\n');
+  const parsedPid = Number.parseInt(lines[0] ?? '', 10);
+  const token = lines[1]?.trim();
+  return {
+    pid: Number.isInteger(parsedPid) && parsedPid > 0 ? parsedPid : undefined,
+    token: token === undefined || token === '' ? undefined : token,
+  };
+}
+
+/**
+ * Whether two lock snapshots name the exact same file and owner.
+ *
+ * @param first - Snapshot taken first.
+ * @param second - Snapshot taken second.
+ * @returns True when device, inode, mtime, pid and token all match.
+ */
+function sameLockSnapshot(first: LockFileSnapshot, second: LockFileSnapshot): boolean {
+  return (
+    first.dev === second.dev &&
+    first.ino === second.ino &&
+    first.mtimeMs === second.mtimeMs &&
+    first.pid === second.pid &&
+    first.token === second.token
+  );
+}
+
+/**
+ * Whether a pid currently belongs to a live process. `EPERM` means the
+ * process exists but this user may not signal it, so it counts as
+ * alive; only `ESRCH` proves the process is gone.
+ *
+ * @param pid - Process id to probe, without signalling it.
+ * @returns True when the process exists (or its state is unknown).
+ */
+function processIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return filesystemErrorCode(error) !== 'ESRCH';
+  }
+}
+
+/**
+ * Whether the lock a snapshot describes may be taken over. A snapshot
+ * naming a live pid is never stale, however old its mtime is: the
+ * holder may just be slow, or resumed after a pause, and stealing its
+ * lock would let two writers mutate the accounts file at once. Only a
+ * dead pid is stale at once; a body with no usable pid (a holder that
+ * died between creating the file and writing it) is stale only once
+ * it is far older than any single mutation can take.
+ *
+ * @param snapshot - Lock file snapshot to judge.
+ * @returns True when the lock may be taken over.
+ */
+function lockSnapshotIsStale(snapshot: LockFileSnapshot): boolean {
+  if (snapshot.pid === undefined) {
+    return Date.now() - snapshot.mtimeMs > 30_000;
+  }
+  if (snapshot.pid === process.pid || processIsAlive(snapshot.pid)) {
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -496,36 +625,52 @@ export class FileAccountStore implements AccountStore {
   }
 
   /**
-   * Whether the lock file at `lockPath` was left by a dead holder: its
-   * owner process is gone, or it is far older than any single
-   * mutation of this small file can take.
+   * Snapshots the lock file at `lockPath`: identity (device, inode,
+   * mtime) bracketed around the body read, plus the owner pid and
+   * token in the body. The bracketing stats matter: without them a
+   * file replaced between the stat and the read would pair one
+   * file's identity with another file's owner. Returns null when the
+   * lock is missing, unreadable, or changed under the read; callers
+   * treat null as "not provably stale, retry" rather than unlinking.
    *
    * @param lockPath - Path of the lock file to inspect.
-   * @returns True when the lock may be taken over.
+   * @returns The snapshot, or null when it cannot be taken cleanly.
    */
-  async #lockIsStale(lockPath: string): Promise<boolean> {
+  async #inspectLockFile(lockPath: string): Promise<LockFileSnapshot | null> {
     try {
-      const info = await stat(lockPath);
-      if (Date.now() - info.mtimeMs > 30_000) {
-        return true;
+      const before = await stat(lockPath);
+      const body = await readFile(lockPath, 'utf8');
+      const after = await stat(lockPath);
+      if (
+        before.dev !== after.dev ||
+        before.ino !== after.ino ||
+        before.mtimeMs !== after.mtimeMs
+      ) {
+        return null;
       }
-      const owner = await readFile(lockPath, 'utf8');
-      const pid = Number.parseInt(owner.split('\n')[0] ?? '', 10);
-      if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) {
-        try {
-          process.kill(pid, 0);
-        } catch (error) {
-          if (filesystemErrorCode(error) === 'ESRCH') {
-            return true;
-          }
-        }
-      }
-      return false;
+      const { pid, token } = parseLockBody(body);
+      return { dev: before.dev, ino: before.ino, mtimeMs: before.mtimeMs, pid, token };
     } catch {
-      // The lock vanished (or cannot be read) under us: not stale, the
-      // retry loop will simply try to create it again.
-      return false;
+      return null;
     }
+  }
+
+  /**
+   * Unlinks the lock file only when a fresh inspection, taken
+   * immediately before the unlink, still shows the exact snapshot the
+   * caller captured. Two waiters racing one dead holder, or a holder
+   * resuming after its lock was taken over, must never delete the
+   * successor's live lock by path alone.
+   *
+   * @param lockPath - Path of the lock file to unlink.
+   * @param expected - Snapshot taken when the lock was judged stale (take-over) or acquired (release).
+   */
+  async #unlinkLockIfUnchanged(lockPath: string, expected: LockFileSnapshot): Promise<void> {
+    const current = await this.#inspectLockFile(lockPath);
+    if (current === null || !sameLockSnapshot(current, expected)) {
+      return;
+    }
+    await unlink(lockPath).catch(() => undefined);
   }
 
   /**
@@ -533,49 +678,93 @@ export class FileAccountStore implements AccountStore {
    * `${filePath}.lock` exclusively, retrying while another process
    * holds it. This covers `cutroom serve` running beside a separate
    * `cutroom user` process, which the in-process queue cannot see.
+   * A lock from a dead holder is taken over only after the snapshot
+   * that proved it dead is re-verified unchanged just before the
+   * unlink, and the fresh lock is verified to still name this
+   * process's file before it is handed out.
    *
-   * @returns The open lock file handle, to release after the mutation.
+   * @returns The held lock, to release after the mutation.
    */
-  async #acquireFileLock(): Promise<FileHandle> {
+  async #acquireFileLock(): Promise<HeldFileLock> {
     const lockPath = `${this.#filePath}.lock`;
     await mkdir(dirname(this.#filePath), { recursive: true });
     // About ten seconds of retries at 15 ms: far longer than one
     // mutation takes, short enough to fail loudly on a stuck holder.
     for (let attempt = 0; attempt < 700; attempt += 1) {
+      let handle: FileHandle;
       try {
-        const handle = await open(lockPath, 'wx', 0o600);
-        try {
-          await handle.writeFile(`${String(process.pid)}\n`, 'utf8');
-        } catch (error) {
-          await handle.close().catch(() => undefined);
-          await unlink(lockPath).catch(() => undefined);
-          throw error;
-        }
-        return handle;
+        handle = await open(lockPath, 'wx', 0o600);
       } catch (error) {
         if (filesystemErrorCode(error) !== 'EEXIST') {
           throw error;
         }
-        if (await this.#lockIsStale(lockPath)) {
-          await unlink(lockPath).catch(() => undefined);
+        const snapshot = await this.#inspectLockFile(lockPath);
+        if (snapshot !== null && lockSnapshotIsStale(snapshot)) {
+          await this.#unlinkLockIfUnchanged(lockPath, snapshot);
           continue;
         }
         await delay(15);
+        continue;
+      }
+      const token = randomUUID();
+      // Identity of the file this attempt just created, captured before
+      // the body write so a failed write can still clean up by inode.
+      let created: { dev: number; ino: number } | undefined;
+      try {
+        const opened = await handle.stat();
+        created = { dev: opened.dev, ino: opened.ino };
+        await handle.writeFile(`${String(process.pid)}\n${token}\n`, 'utf8');
+        const info = await handle.stat();
+        const held: HeldFileLock = {
+          handle,
+          token,
+          snapshot: {
+            dev: info.dev,
+            ino: info.ino,
+            mtimeMs: info.mtimeMs,
+            pid: process.pid,
+            token,
+          },
+        };
+        const current = await this.#inspectLockFile(lockPath);
+        if (current !== null && sameLockSnapshot(current, held.snapshot)) {
+          return held;
+        }
+        // The path no longer names the file this attempt created (a
+        // take-over raced us): close without unlinking, retry.
+        await handle.close().catch(() => undefined);
+        continue;
+      } catch (error) {
+        // Remove only the file this attempt created: an inode match
+        // proves the path is still that file, whatever the failed
+        // write left in its body.
+        if (created !== undefined) {
+          const current = await this.#inspectLockFile(lockPath);
+          if (current !== null && current.dev === created.dev && current.ino === created.ino) {
+            await unlink(lockPath).catch(() => undefined);
+          }
+        }
+        await handle.close().catch(() => undefined);
+        throw error;
       }
     }
-    throw new Error(
-      `Timed out waiting for the accounts file lock at ${lockPath} (for ${this.#filePath}); another process may be stuck.`,
-    );
+    throw accountsLockTimeoutError(lockPath, this.#filePath);
   }
 
   /**
    * Releases the cross-process lock taken by {@link #acquireFileLock}.
+   * The lock file is unlinked only when a fresh inspection still
+   * shows this acquisition's exact file and owner token, so a holder
+   * that outlived a take-over never deletes its successor's lock.
    *
-   * @param handle - The open lock file handle.
+   * @param held - The held lock to release.
    */
-  async #releaseFileLock(handle: FileHandle): Promise<void> {
-    await handle.close().catch(() => undefined);
-    await unlink(`${this.#filePath}.lock`).catch(() => undefined);
+  async #releaseFileLock(held: HeldFileLock): Promise<void> {
+    try {
+      await this.#unlinkLockIfUnchanged(`${this.#filePath}.lock`, held.snapshot);
+    } finally {
+      await held.handle.close().catch(() => undefined);
+    }
   }
 
   /**
@@ -601,13 +790,13 @@ export class FileAccountStore implements AccountStore {
     );
     FileAccountStore.#mutationQueues.set(key, queued);
     await previous.catch(() => undefined);
-    let handle: FileHandle | undefined;
+    let held: HeldFileLock | undefined;
     try {
-      handle = await this.#acquireFileLock();
+      held = await this.#acquireFileLock();
       return await operation();
     } finally {
-      if (handle !== undefined) {
-        await this.#releaseFileLock(handle);
+      if (held !== undefined) {
+        await this.#releaseFileLock(held);
       }
       releaseQueue();
       if (FileAccountStore.#mutationQueues.get(key) === queued) {

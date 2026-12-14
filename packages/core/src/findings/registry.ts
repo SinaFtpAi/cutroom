@@ -744,6 +744,11 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Accounts file is unreadable or corrupt',
     hint: 'Fix the accounts file named in the message or remove it, then recreate accounts with cutroom user add.',
   },
+  'CR-E9511': {
+    severity: 'error',
+    title: 'Accounts file lock timed out',
+    hint: 'Stop the process holding the accounts lock named in the message, or remove that lock file if the process is gone, then run again.',
+  },
   // <<< P9 end.
 
   // >>> P10 begin: the factory web app.

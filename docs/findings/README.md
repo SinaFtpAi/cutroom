@@ -131,6 +131,7 @@ prefixes:
 - [`CR-E9508`](CR-E9508.md): User already exists (error)
 - [`CR-E9509`](CR-E9509.md): Route not found (error)
 - [`CR-E9510`](CR-E9510.md): Accounts file is unreadable or corrupt (error)
+- [`CR-E9511`](CR-E9511.md): Accounts file lock timed out (error)
 - [`CR-I2110`](CR-I2110.md): Tool ran on the CPU (info)
 - [`CR-I3001`](CR-I3001.md): Apple Log colour detection is unknown (info)
 - [`CR-I4301`](CR-I4301.md): Stale lock taken over (info)

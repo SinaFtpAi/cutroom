@@ -12,6 +12,7 @@ export { createServerApp } from './app/index.js';
 export type { ServerApp, ServerAppOptions } from './app/index.js';
 export {
   ACCOUNT_STORE_CORRUPT_CODE,
+  ACCOUNT_STORE_LOCK_TIMEOUT_CODE,
   CSRF_FAILED_CODE,
   CSRF_HEADER_NAME,
   FORBIDDEN_CODE,

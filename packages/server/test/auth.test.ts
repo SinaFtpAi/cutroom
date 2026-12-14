@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   existsSync,
@@ -8,10 +8,12 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -373,6 +375,80 @@ describe('FileAccountStore (cutroom serve --dev and cutroom user)', () => {
     expect(await store.listUsers()).toHaveLength(1);
     expect(readdirSync(directory)).toEqual(['accounts.json']);
   });
+
+  it('times out as a named finding on a live lock, however old its mtime is', async () => {
+    const directory = tempDir();
+    const filePath = join(directory, 'accounts.json');
+    const lockPath = `${filePath}.lock`;
+    const holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+      stdio: 'ignore',
+    });
+    try {
+      expect(holder.pid).toBeDefined();
+      const lockBody = `${String(holder.pid)}\nheld-by-live-process\n`;
+      writeFileSync(lockPath, lockBody, 'utf8');
+      // Age alone must never make a live holder stale: a resumed holder
+      // whose lock was stolen mid-mutation would lose the other
+      // writer's update. The wait must time out as this finding instead.
+      const longAgo = new Date(Date.now() - 120_000);
+      utimesSync(lockPath, longAgo, longAgo);
+
+      let caught: unknown;
+      try {
+        await new FileAccountStore(filePath).createUser(makeUser(100));
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(CutroomError);
+      if (caught instanceof CutroomError) {
+        expect(caught.finding.code).toBe('CR-E9511');
+        expect(caught.finding.message).toContain(lockPath);
+        expect(caught.finding.message).toContain(filePath);
+        expect(caught.finding.hint).toContain(lockPath);
+        expect(caught.finding.hint).toContain(filePath);
+        expect(caught.finding.data).toEqual({ filePath, lockPath });
+      }
+      // The live holder's lock and the missing accounts file stay put.
+      expect(readFileSync(lockPath, 'utf8')).toBe(lockBody);
+      expect(existsSync(filePath)).toBe(false);
+    } finally {
+      holder.kill('SIGKILL');
+    }
+  }, 30_000);
+
+  it('keeps every write when two processes race to take over a dead lock', async () => {
+    const directory = tempDir();
+    const filePath = join(directory, 'accounts.json');
+    const scriptPath = writeLockWriterScript(tempDir());
+    // A holder that already exited, in the new pid-plus-token body:
+    // both spawned writers must contend for the take-over, and only
+    // one may hold the lock at a time or updates are lost.
+    const dead = spawnSync(process.execPath, ['-e', ''], { encoding: 'utf8' });
+    expect(dead.pid).toBeDefined();
+    writeFileSync(`${filePath}.lock`, `${String(dead.pid)}\ndead-holder-token\n`, 'utf8');
+
+    const count = 12;
+    const [alpha, beta] = await Promise.all([
+      runLockWriter(scriptPath, filePath, 'alpha', count),
+      runLockWriter(scriptPath, filePath, 'beta', count),
+    ]);
+    for (const run of [alpha, beta]) {
+      expect(run.exitCode, run.stderr).toBe(0);
+      expect(run.stdout).toContain('done');
+      expect(run.stderr).toBe('');
+    }
+
+    const names = (await new FileAccountStore(filePath).listUsers())
+      .map((user) => user.name)
+      .sort();
+    const expected = [
+      ...Array.from({ length: count }, (_unused, index) => `alpha-${String(index)}`),
+      ...Array.from({ length: count }, (_unused, index) => `beta-${String(index)}`),
+    ].sort();
+    expect(names).toEqual(expected);
+    // No lock, writer script or temp file may survive in the data dir.
+    expect(readdirSync(directory)).toEqual(['accounts.json']);
+  }, 60_000);
 });
 
 /**
@@ -436,4 +512,105 @@ async function expectAccountsFileError(
     expect(caught.finding.message).toContain(filePath);
     expect(caught.finding.hint).toContain(filePath);
   }
+}
+
+/**
+ * Writes the spawned lock-writer child script into `directory`. The
+ * child mirrors the loader of `packages/cli/bin/cutroom` (Node 22
+ * cannot resolve the `.js` specifiers in workspace TypeScript sources
+ * to their `.ts` twins), then imports the file store directly and
+ * creates sequentially numbered users, so two children exercise the
+ * cross-process lock exactly as two `cutroom user` processes would.
+ *
+ * @param directory - Directory to write the child script into.
+ * @returns The absolute path of the written script.
+ */
+function writeLockWriterScript(directory: string): string {
+  const storePath = join(dirname(fileURLToPath(import.meta.url)), '../src/auth/store.ts');
+  const loaderSource = [
+    "import { existsSync } from 'node:fs';",
+    "import { dirname, join } from 'node:path';",
+    "import { fileURLToPath, pathToFileURL } from 'node:url';",
+    'export async function resolve(specifier, context, nextResolve) {',
+    "  if ((specifier.startsWith('./') || specifier.startsWith('../')) && specifier.endsWith('.js')) {",
+    '    const parentPath = context.parentURL ? fileURLToPath(context.parentURL) : process.cwd();',
+    "    const tsPath = join(dirname(parentPath), specifier.slice(0, -3) + '.ts');",
+    '    if (existsSync(tsPath)) {',
+    '      return { url: pathToFileURL(tsPath).href, shortCircuit: true };',
+    '    }',
+    '  }',
+    '  return nextResolve(specifier, context);',
+    '}',
+  ].join('\n');
+  const lines = [
+    "import { register } from 'node:module';",
+    "import { randomUUID } from 'node:crypto';",
+    `const LOADER_SOURCE = ${JSON.stringify(loaderSource)};`,
+    'register(`data:text/javascript,${encodeURIComponent(LOADER_SOURCE)}`, import.meta.url);',
+    'const [filePath, prefix, countText] = process.argv.slice(2);',
+    'const count = Number(countText);',
+    `const { FileAccountStore } = await import(${JSON.stringify(pathToFileURL(storePath).href)});`,
+    'const store = new FileAccountStore(filePath);',
+    'for (let index = 0; index < count; index += 1) {',
+    '  await store.createUser({',
+    '    id: randomUUID(),',
+    '    name: `${prefix}-${String(index)}`,',
+    '    displayName: `${prefix} ${String(index)}`,',
+    "    passwordHash: '$argon2id$unused-in-this-test',",
+    "    role: 'viewer',",
+    '    isAdmin: false,',
+    '    disabledAt: null,',
+    "    createdAt: new Date('2026-12-14T00:00:00.000Z'),",
+    '  });',
+    '}',
+    "process.stdout.write('done\\n');",
+  ];
+  const scriptPath = join(directory, 'lock-writer.mjs');
+  writeFileSync(scriptPath, `${lines.join('\n')}\n`, 'utf8');
+  return scriptPath;
+}
+
+/**
+ * Runs one spawned lock-writer child to completion.
+ *
+ * @param scriptPath - Child script written by {@link writeLockWriterScript}.
+ * @param filePath - Accounts file both writers contend for.
+ * @param prefix - Name prefix distinguishing this writer's users.
+ * @param count - How many users the writer creates.
+ * @returns The child's exit code and captured output streams.
+ */
+function runLockWriter(
+  scriptPath: string,
+  filePath: string,
+  prefix: string,
+  count: number,
+): Promise<{ exitCode: number; stdout: string; stderr: string }> {
+  return new Promise((resolveRun, rejectRun) => {
+    const child = spawn(
+      process.execPath,
+      [
+        '--experimental-transform-types',
+        '--no-warnings',
+        scriptPath,
+        filePath,
+        prefix,
+        String(count),
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk: string) => {
+      stderr += chunk;
+    });
+    child.on('error', rejectRun);
+    child.on('close', (code: number | null) => {
+      resolveRun({ exitCode: code ?? -1, stdout, stderr });
+    });
+  });
 }
