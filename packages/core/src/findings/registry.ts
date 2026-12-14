@@ -784,6 +784,11 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
 
   // >>> P10 begin: the factory web app.
   //   Reserved: CR-E97xx app-side checks the server reports (the app itself shows server findings).
+  'CR-E9701': {
+    severity: 'error',
+    title: 'The app could not complete the request',
+    hint: 'Check the connection, then try again.',
+  },
   // <<< P10 end.
 
   // >>> P12 begin: agents on the server.
