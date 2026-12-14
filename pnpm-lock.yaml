@@ -261,6 +261,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@cutroom/bridge':
+        specifier: workspace:*
+        version: link:../bridge
       '@cutroom/core':
         specifier: workspace:*
         version: link:../core
