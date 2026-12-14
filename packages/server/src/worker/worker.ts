@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { z } from 'zod';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutroomError, EXECUTOR_INTERRUPTED_CODE, finding } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
 import { JOB_LEASE_RENEW_SECONDS } from '@cutroom/db';
 import type { DatabaseConnection, FailJobResult, JobPool, JobRow } from '@cutroom/db';
@@ -33,9 +33,6 @@ export const WORKER_MIRROR_CODE = 'CR-E9604' as const;
 
 /** Finding code for an executor failure with no code of its own. */
 const WORKER_JOB_FAILED_CODE = 'CR-E4304' as const;
-
-/** Finding code the executor raises when a run is interrupted. */
-const EXECUTOR_INTERRUPTED_CODE = 'CR-E4306' as const;
 
 /**
  * Boundary schema for a run job's payload (section 11 jsonb is a trust
@@ -572,6 +569,23 @@ export class Worker {
         this.#emitJobEvent(job.id, outcomeKind);
         record({ jobId: job.id, outcome: outcomeKind, findings, ...runIdField });
         return;
+      }
+      // The CLI executor reports an interrupt as a returned CR-E4306
+      // finding (runCommand catches it) instead of throwing, so the
+      // clean shutdown release must be decided from findings too;
+      // otherwise a SIGTERM would count an attempt and back off.
+      const interrupted = resultFindings.some((item) => item.code === EXECUTOR_INTERRUPTED_CODE);
+      if (interrupted) {
+        if (leaseLostRef.lost) {
+          record({ jobId: job.id, outcome: 'lease-lost', findings, ...runIdField });
+          return;
+        }
+        if (this.#stopAborted()) {
+          const outcomeKind = await this.#releaseOrLeaseLost(job.id);
+          this.#emitJobEvent(job.id, outcomeKind);
+          record({ jobId: job.id, outcome: outcomeKind, findings, ...runIdField });
+          return;
+        }
       }
       const errorFinding = resultFindings.find((item) => item.severity === 'error');
       if (errorFinding !== undefined) {

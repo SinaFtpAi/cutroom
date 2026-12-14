@@ -2,7 +2,7 @@ import { rm } from 'node:fs/promises';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { CutroomError } from '@cutroom/core';
+import { CutroomError, EXECUTOR_INTERRUPTED_CODE, finding } from '@cutroom/core';
 import type { JobRow } from '@cutroom/db';
 
 import { Worker } from '../src/index.js';
@@ -442,6 +442,70 @@ describe('Worker shutdown', () => {
       ['first', 'done'],
       ['second', 'pending'],
     ]);
+  });
+
+  it('releases the lease when the executor reports the interrupt as a finding', async () => {
+    const clock = makeFakeClock();
+    const editDir = await scratchEditDir();
+    const scheduler = new FakeScheduler(clock);
+    scheduler.enqueue(makeRunJob({ payload: { editDir } }));
+    const stop = new AbortController();
+    let executorStarted = false;
+    // The CLI executor turns a SIGTERM into a returned CR-E4306
+    // finding (runCommand catches it) instead of throwing, so the
+    // worker must make the same clean-release decision from findings.
+    const executor: WorkerJobExecutor = async (_job, ctx) => {
+      executorStarted = true;
+      await new Promise<void>((resolvePromise) => {
+        if (ctx.signal.aborted) {
+          resolvePromise();
+          return;
+        }
+        ctx.signal.addEventListener(
+          'abort',
+          () => {
+            resolvePromise();
+          },
+          { once: true },
+        );
+      });
+      return {
+        nodes: [{ nodeId: 'first', kind: 'fake-first', status: 'pending' }],
+        findings: [
+          finding(EXECUTOR_INTERRUPTED_CODE, {
+            message: 'Run was interrupted before it finished.',
+          }),
+        ],
+      };
+    };
+    const worker = new Worker({
+      pool: 'light',
+      owner: 'worker-test',
+      scheduler,
+      executor,
+      mirror: new RecordingMirror(),
+      releaseJob: (jobId, owner) => scheduler.releaseJob(jobId, owner),
+      signal: stop.signal,
+      now: clock.now,
+      pollIntervalMs: 2,
+      renewIntervalMs: 5,
+    });
+
+    const running = worker.run();
+    await waitFor(() => executorStarted, 'the executor to start');
+    stop.abort();
+    const summary = await running;
+
+    expect(summary.outcomes).toEqual([
+      expect.objectContaining({ jobId: 'job-1', outcome: 'released' }),
+    ]);
+    expect(summary.outcomes[0]?.findings.map((item) => item.code)).toContain(
+      EXECUTOR_INTERRUPTED_CODE,
+    );
+    const stored = scheduler.storedJob('job-1');
+    expect(stored?.state).toBe('queued');
+    expect(stored?.attempts).toBe(0);
+    expect(stored?.lease_owner).toBeNull();
   });
 });
 
