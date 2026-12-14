@@ -162,6 +162,15 @@ describe('deploy/compose.yaml bundled-database install (task P14.02)', () => {
     expect(serviceBlock(compose, 'worker-render')).toMatch(/worker[^\n]*--pool[^\n]*render/);
     expect(serviceBlock(compose, 'worker-light')).toMatch(/worker[^\n]*--pool[^\n]*light/);
     expect(serviceBlock(compose, 'agents')).toMatch(/command:.*agents/);
+    // The frozen db CLI is `cutroom db migrate|status [--dry-run]`
+    // (plan/architecture.md): it takes no --config flag, unlike
+    // `serve`. Passing --config would fail with a usage error once
+    // the CLI lands, and the one-off service must really migrate,
+    // not dry-run. The runbook passes the bare command (see below).
+    const migrate = serviceBlock(compose, 'migrate');
+    expect(migrate).toMatch(/command:[^\n]*db[^\n]*migrate[^\n]*\]/);
+    expect(migrate).not.toMatch(/command:[^\n]*--config/);
+    expect(migrate).not.toMatch(/command:[^\n]*--dry-run/);
     expect(serviceBlock(compose, 'server')).toContain('/api/health');
     expect(serviceBlock(compose, 'server')).toContain('healthcheck:');
   });

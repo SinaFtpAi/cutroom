@@ -148,7 +148,7 @@ services:
   migrate:
     <<: *app-service
     profiles: ['migrate']
-    command: ['cutroom', 'db', 'migrate', '--config', '/etc/cutroom/factory.yaml']
+    command: ['cutroom', 'db', 'migrate']
     environment:
       CUTROOM_MIGRATOR_URL: '${CUTROOM_MIGRATOR_URL:?CUTROOM_MIGRATOR_URL must be set in deploy/.env}'
     volumes:
