@@ -65,6 +65,17 @@ export {
 } from './export-qa.js';
 export type { ExportQaBridgeRunner, ExportQaParams } from './export-qa.js';
 export {
+  HEAD_TRACK_MEMORY_MB,
+  HeadTrackParamsSchema,
+  createHeadTrackNode,
+  headTrackNode,
+} from './head-track.js';
+export type {
+  HeadTrackBridgeRunner,
+  HeadTrackParams,
+  HeadTrackRunOptions,
+} from './head-track.js';
+export {
   CUT_REEL_MEMORY_MB,
   CutReelParamsSchema,
   buildCutReelClipArgs,

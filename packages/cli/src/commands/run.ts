@@ -13,6 +13,7 @@ import {
   encodeFinalNode,
   exportQaNode,
   hashFileSha256,
+  headTrackNode,
   ingestNode,
   punchNode,
   transcribeNode,
@@ -217,6 +218,7 @@ const RUN_REAL_KINDS = [
   cutPlanNode,
   cutReelNode,
   punchNode,
+  headTrackNode,
   captionsNode,
   audioChainNode,
   encodeFinalNode,
@@ -370,7 +372,6 @@ function passThroughProcessingRequested(
         presetKeySetBeyondBase(origin, 'camera.drift.cap')
       );
     case 'matte':
-    case 'head-track':
       return presetValue.matte?.enabled === true;
     case 'music':
       return editSound?.bed !== undefined;
