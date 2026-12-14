@@ -507,7 +507,8 @@ export interface StationDraftInput {
   station: StationName;
   /**
    * Stored state the pass must start from. A resumed pass passes
-   * `drafting` or `revising` (see {@link StationDraftOutcome}).
+   * `drafting`, `revising`, `rendering` or `checking` (see
+   * {@link StationDraftOutcome}).
    */
   state: StationState;
   /** Revision rounds already recorded on the station. */
@@ -562,9 +563,11 @@ export interface StationDraftOutcomeBase {
  * What one drafting pass ended as. `awaiting-approval` is the only
  * success: the draft (with its findings marked when
  * `showWithFindings` is set) waits for a person, who alone approves
- * (C13). `agent-failed` and `rejected` stop the pass in `drafting` or
- * `revising`; the same entry point resumes it from there (skipping the
- * already-recorded entry event) once the failure is dealt with.
+ * (C13). `agent-failed` and `rejected` stop the pass in `drafting`,
+ * `revising`, `rendering` or `checking`; the same entry point resumes
+ * it from there (skipping the already-recorded entry event, and for
+ * `rendering`/`checking` re-running only that stage) once the failure
+ * is dealt with.
  */
 export type StationDraftOutcome =
   | (StationDraftOutcomeBase & {

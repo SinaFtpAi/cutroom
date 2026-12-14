@@ -883,9 +883,10 @@ describe('station draft loop (P12.05)', () => {
     await expect(
       redoStation({ ...draftInput({ state: 'awaiting-approval' }), reason: ' ' }, harness.ports),
     ).rejects.toMatchObject({ finding: { code: 'CR-E1103' } });
-    // Resume accepts only drafting and revising, not any mid-pass state.
+    // Resume accepts only the mid-pass stop states, not a state that
+    // is waiting on a person.
     await expect(
-      draftStation(draftInput({ state: 'checking' }), harness.ports),
+      draftStation(draftInput({ state: 'awaiting-approval' }), harness.ports),
     ).rejects.toMatchObject({ finding: { code: 'CR-E1104' } });
     expect(harness.transitions).toEqual([]);
     expect(harness.queuePayloads).toEqual([]);
@@ -954,6 +955,68 @@ describe('station draft loop (P12.05)', () => {
     expect(seenSignals).toEqual([controller.signal, controller.signal]);
     expect(transitionEvents(harness)).toEqual(['start-draft', 'drafted', 'rendered']);
     expect(harness.storedState.state).toBe('checking');
+
+    // The same entry point resumes from checking by re-running only
+    // the checks stage against the stored draft: no new agent job.
+    const resumed = await draftStation(
+      draftInput({ state: 'checking', parentVersionId: 'version-2', draftVersionId: 'version-2' }),
+      harness.ports,
+    );
+    expect(resumed.status).toBe('awaiting-approval');
+    if (resumed.status !== 'awaiting-approval') {
+      throw new Error('expected awaiting-approval');
+    }
+    expect(resumed.versionId).toBe('version-2');
+    expect(transitionEvents(harness)).toEqual([
+      'start-draft',
+      'drafted',
+      'rendered',
+      'checks-passed',
+    ]);
+    expect(harness.queuePayloads).toHaveLength(1);
+    expect(harness.agentRuns).toHaveLength(1);
+  });
+
+  it('resumes from rendering when a render throw strands the station', async () => {
+    const harness = makeHarness([acceptedAttempt('version-2')]);
+    const scriptedRender = harness.ports.render.renderDraft.bind(harness.ports.render);
+    let renderCalls = 0;
+    harness.ports.render.renderDraft = (input: StationRenderInput, signal?: AbortSignal) => {
+      renderCalls += 1;
+      if (renderCalls === 1) {
+        return Promise.reject(new Error('The renderer crashed.'));
+      }
+      return scriptedRender(input, signal);
+    };
+    const first = await draftStation(draftInput(), harness.ports);
+    expect(first.status).toBe('agent-failed');
+    if (first.status !== 'agent-failed') {
+      throw new Error('expected agent-failed');
+    }
+    expect(first.summary).toBe('The renderer crashed.');
+    expect(first.state).toBe('rendering');
+    expect(transitionEvents(harness)).toEqual(['start-draft', 'drafted']);
+    expect(harness.storedState.state).toBe('rendering');
+
+    const resumed = await draftStation(
+      draftInput({ state: 'rendering', parentVersionId: 'version-2', draftVersionId: 'version-2' }),
+      harness.ports,
+    );
+    expect(resumed.status).toBe('awaiting-approval');
+    if (resumed.status !== 'awaiting-approval') {
+      throw new Error('expected awaiting-approval');
+    }
+    expect(resumed.versionId).toBe('version-2');
+    // The resume re-renders the stored draft; no new agent job runs.
+    expect(transitionEvents(harness)).toEqual([
+      'start-draft',
+      'drafted',
+      'rendered',
+      'checks-passed',
+    ]);
+    expect(harness.queuePayloads).toHaveLength(1);
+    expect(harness.agentRuns).toHaveLength(1);
+    expect(harness.checkCalls).toHaveLength(1);
   });
 
   it('returns agent-failed without queueing when the signal is already aborted', async () => {
