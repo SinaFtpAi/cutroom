@@ -198,29 +198,14 @@
         const digitsMatch = /^\d+$/.exec(latinText.trim());
         return digitsMatch === null ? undefined : Number(digitsMatch[0]);
       }
-      // Precedence: an explicit per-mount HyperFrames override wins,
-      // then an explicit Cutroom cue value, then the declared
-      // default. HyperFrames 0.10.27 returns the declared defaults
-      // from getVariables() even with no mount override, so a scoped
-      // value equal to the declared default defers to the cue value
-      // instead of silently replacing it (Codex R2 finding 2).
+      // Native HyperFrames variables only (task P5.14): the host mount
+      // carries the cue value in data-variable-values, layered over the
+      // declared default, so getVariables() already returns the cue
+      // value when one is set and the declared default otherwise.
       const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
-      function cueAwareValue(scopedValue, cueValue, declaredDefault) {
-        return scopedValue !== undefined && scopedValue !== null && scopedValue !== declaredDefault
-          ? scopedValue
-          : (cueValue ?? scopedValue ?? declaredDefault);
-      }
-      const percentRawValue = cueAwareValue(
-        scopedVars.percent,
-        window.__CUTROOM__?.vars?.percent,
-        70,
-      );
+      const percentRawValue = scopedVars.percent ?? 70;
       const percentTarget = finitePercent(percentRawValue) ?? 70;
-      const valueRawValue = cueAwareValue(
-        scopedVars.value,
-        window.__CUTROOM__?.vars?.value,
-        '۱۴۰۰',
-      );
+      const valueRawValue = scopedVars.value ?? '۱۴۰۰';
       const valueElementAtLoad = document.getElementById('stat-counter-value');
       const countTarget =
         typeof valueRawValue === 'string'

@@ -1,5 +1,9 @@
 <!doctype html>
-<html lang="fa" dir="rtl">
+<html
+  lang="fa"
+  dir="rtl"
+  data-composition-variables='[{"id":"lines_html","type":"string","label":"Caption lines HTML","default":""}]'
+>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=1080, height=1920" />
@@ -30,17 +34,14 @@
     </main>
     <script>
       // Cutroom mounts one instance of this block per caption cue and passes
-      // its lines through window.__CUTROOM__.vars, the frozen block contract
-      // (architecture section 3.4). Preview and lint have no Cutroom host, so
-      // they keep the authored demo line above.
+      // its lines through HyperFrames native variables (task P5.14): the
+      // host mount carries lines_html in data-variable-values, and this
+      // script reads it back through the getVariables call. Preview and
+      // lint have no host mount, so they keep the authored demo line.
       (() => {
-        const cutroom = window.__CUTROOM__;
-        if (cutroom === undefined) {
-          return;
-        }
-        const vars = cutroom.vars;
-        const linesHtml = vars !== null && typeof vars === 'object' ? vars.lines_html : undefined;
-        if (typeof linesHtml !== 'string') {
+        const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
+        const linesHtml = scopedVars.lines_html;
+        if (typeof linesHtml !== 'string' || linesHtml === '') {
           return;
         }
         const host = document.getElementById('caption-lines');

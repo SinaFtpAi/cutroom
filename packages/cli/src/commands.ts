@@ -225,11 +225,46 @@ export const COMMANDS: readonly CliCommand[] = [
   { name: 'blocks lint', description: 'Check block manifests and compositions', flags: [] },
   {
     name: 'blocks add',
-    description: 'Add a registry block to the workspace',
+    description: 'Add a registry block or component to the workspace',
     args: '<registry-name>',
     flags: [],
   },
   { name: 'blocks new', description: 'Scaffold a new block', args: '<name>', flags: [] },
+  {
+    name: 'blocks search',
+    description: 'Search the HyperFrames registry catalog (offline words tier by default)',
+    args: '"<query>"',
+    flags: [
+      {
+        name: '--on-device',
+        description: 'Use the on-device meaning search (one-time model download)',
+        takesValue: false,
+      },
+    ],
+  },
+  {
+    name: 'blocks check',
+    description: 'Run hyperframes check on blocks, findings mapped with their Fix lines',
+    args: '[name]',
+    flags: [],
+  },
+  {
+    name: 'blocks dev',
+    description: 'Preview one block with sample variables, or capture it',
+    args: '<name>',
+    flags: [
+      {
+        name: '--snapshot',
+        description: 'Capture snapshot stills instead of starting the preview',
+        takesValue: false,
+      },
+      {
+        name: '--keyframes',
+        description: 'List the block keyframes instead of starting the preview',
+        takesValue: false,
+      },
+    ],
+  },
   { name: 'cache stats', description: 'Show cache size and counts', flags: [] },
   {
     name: 'cache prune',
