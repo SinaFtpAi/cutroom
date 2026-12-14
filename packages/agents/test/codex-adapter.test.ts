@@ -337,6 +337,9 @@ describe('codex adapter (P12.02)', () => {
         'creator-main': 'main',
         'creator-other': 'other',
       });
+      // `other` runs from its own profile folder, so its rollouts in
+      // the default home never sample as the default account.
+      await mkdir(join(homeDir, '.codex-other'), { recursive: true });
       const sessionsDir = join(homeDir, '.codex', 'sessions');
       const now = Math.floor(Date.now() / 1000);
       // The other account's rollout is newer overall; the requested
@@ -353,6 +356,53 @@ describe('codex adapter (P12.02)', () => {
       await writeNamedRollout(sessionsDir, {
         fileName: 'rollout-main-older.jsonl',
         creatorId: 'creator-main',
+        used5h: 42,
+        usedWeek: 17,
+        quotaTimestamp: '2029-12-31T01:00:00.000Z',
+        modifiedEpoch: now - 3600,
+      });
+      const adapter = createCodexAdapter({
+        runner: fakeRunner(() => ({})).runner,
+        homeDir,
+        stateDir,
+      });
+      const windows = await adapter.usage('main');
+      expect(windows.map((window) => [window.account, window.window, window.used])).toEqual([
+        ['main', '5h', 42],
+        ['main', 'week', 17],
+      ]);
+      expect(windows[0]?.sampledAt).toBe('2029-12-31T01:00:00.000Z');
+    } finally {
+      const { rm } = await import('node:fs/promises');
+      await rm(stateDir, { recursive: true, force: true });
+    }
+  });
+
+  it('samples the folderless live default login for the default account, never a profiled one', async () => {
+    const stateDir = await mkdtemp(join(tmpdir(), 'cutroom-codex-state-'));
+    try {
+      // Live-shaped kit map: the default-home login is named `sina`
+      // and has no `.codex-sina` folder, while `the-other-one` runs
+      // from its own `.codex-the-other-one` profile folder. Both ids
+      // appear in default-home rollouts, the profiled one newer.
+      await writeCodexAccountNames(stateDir, {
+        'creator-sina': 'sina',
+        'creator-other-person': 'the-other-one',
+      });
+      await mkdir(join(homeDir, '.codex-the-other-one'), { recursive: true });
+      const sessionsDir = join(homeDir, '.codex', 'sessions');
+      const now = Math.floor(Date.now() / 1000);
+      await writeNamedRollout(sessionsDir, {
+        fileName: 'rollout-other-newer.jsonl',
+        creatorId: 'creator-other-person',
+        used5h: 90,
+        usedWeek: 80,
+        quotaTimestamp: '2029-12-31T03:00:00.000Z',
+        modifiedEpoch: now - 60,
+      });
+      await writeNamedRollout(sessionsDir, {
+        fileName: 'rollout-sina-older.jsonl',
+        creatorId: 'creator-sina',
         used5h: 42,
         usedWeek: 17,
         quotaTimestamp: '2029-12-31T01:00:00.000Z',

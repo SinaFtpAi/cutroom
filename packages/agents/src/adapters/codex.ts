@@ -506,13 +506,32 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): AgentAdap
           limits.set(accountId, snapshot.limit);
         }
       }
+      // A mapped name with its own `.codex-<name>` folder runs from
+      // that profile, so its rollouts in any folder are never the
+      // default account's; a mapped name with no folder (the kit map
+      // names the live default-home login, for example `sina`) runs
+      // from the default home itself. Folder checks are per distinct
+      // mapped name, never per rollout.
+      const profiledNames = new Set<string>();
+      if (isDefaultAccount(account)) {
+        for (const name of new Set(Object.values(names))) {
+          if ((await existingProfileDir(homeDir, name, '.codex-')) !== undefined) {
+            profiledNames.add(name);
+          }
+        }
+      }
       const matches = (accountId: string): boolean => {
         const name = names[accountId];
         if (isDefaultAccount(account)) {
           // The default home holds the default sign-in's rollouts; an
-          // unmapped id there belongs to it, a named id does not.
+          // unmapped id there belongs to it and so does a folderless
+          // mapped login, a profiled named id does not.
           return (
-            name === undefined || name === 'main' || name === 'default' || name === effectiveAccount
+            name === undefined ||
+            name === 'main' ||
+            name === 'default' ||
+            name === effectiveAccount ||
+            !profiledNames.has(name)
           );
         }
         return name === account || accountId === account;
