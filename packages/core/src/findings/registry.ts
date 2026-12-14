@@ -557,6 +557,12 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Camera plan is invalid',
     hint: 'Fix the camera geometry, shots, timeline, head track or anchor named in the message, then run again.',
   },
+  // Base render (E35xx, registered by P4.07).
+  'CR-E3503': {
+    severity: 'error',
+    title: 'Base render plan or output is invalid',
+    hint: 'Fix the camera rows, timeline, alpha or base params named in the message, then run again.',
+  },
   'CR-E5201': {
     severity: 'error',
     title: 'Thousands separator inside a Persian number',

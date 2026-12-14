@@ -350,3 +350,21 @@ export type {
   CameraSegmentInput,
   CameraShotInput,
 } from './camera.js';
+export {
+  BASE_FAILURE_CODE,
+  BASE_MEMORY_MB,
+  BaseParamsSchema,
+  assertBaseOutput,
+  baseGradeIsNeutral,
+  baseNode,
+  baseOutputSize,
+  buildBaseSegmentArgs,
+  createBaseNode,
+  workSizeForSource,
+} from './base.js';
+export type {
+  AssertBaseOutputOptions,
+  BaseParams,
+  BaseSegmentInput,
+  BuildBaseSegmentArgsOptions,
+} from './base.js';

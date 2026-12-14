@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, NodeContext } from '@cutroom/core';
+import type { Asset, Locks, NodeContext } from '@cutroom/core';
 import { CutroomError } from '@cutroom/core';
 import { probeMedia, run as runMedia } from '@cutroom/media';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -50,6 +50,13 @@ const silentLogger: TestLogger = {
 afterAll(() => {
   rmSync(scratchDir, { recursive: true, force: true });
 });
+
+/** Fake locks that never block a unit test (the camera suite pattern). */
+const fakeLocks: Locks = {
+  acquireHeavy: () => Promise.resolve({ path: 'heavy.lock', release: () => Promise.resolve() }),
+  acquireGpu: () => Promise.resolve({ path: 'gpu.lock', release: () => Promise.resolve() }),
+  acquireRunLock: () => Promise.resolve({ path: 'run.lock', release: () => Promise.resolve() }),
+};
 
 /**
  * Runs one ffmpeg command through the capped media runner.
@@ -189,10 +196,7 @@ async function executeBase(options: {
     log: silentLogger,
     signal: new AbortController().signal,
     findings: { add: () => undefined },
-    locks: {
-      withLocks: async (_spec, run) => run(),
-      isHeld: () => true,
-    } as NodeContext<ReturnType<typeof BaseParamsSchema.parse>>['locks'],
+    locks: fakeLocks,
   };
   const { base } = await createBaseNode().execute(context);
   return base;
@@ -445,12 +449,16 @@ describe('warpAlphaFrame and blurAlphaMask', () => {
       alphaScale: 0.5,
       referenceWidth: 4,
     });
-    // Top row samples one source row above: black.
+    // Top row samples half a pixel above alpha row 0, so the black
+    // border blends in at half weight (kit bilinear behaviour):
+    // row-0 values 0 and 100 appear halved across the doubling.
     expect(out[0]).toBe(0);
-    expect(out[1]).toBe(0);
+    expect(out[1]).toBeCloseTo(25 / 255);
+    expect(out[2]).toBeCloseTo(50 / 255);
+    expect(out[3]).toBeCloseTo(25 / 255);
     // Second row samples alpha y = 0: left half is the 0/100 pair.
-    expect(out[2]).toBe(0);
-    expect(out[3]).toBe(50);
+    expect(out[4]).toBe(0);
+    expect(out[5]).toBeCloseTo(50 / 255);
   });
 
   it('keeps a constant mask constant under blur and identity at sigma 0', () => {
@@ -562,10 +570,9 @@ describe('base node execute (synthetic)', () => {
     expect(base.type).toBe('video');
     expect(existsSync(base.path)).toBe(true);
     const probe = await probeMedia(base.path);
-    const stream = probe.streams.find((item) => item.codecType === 'video');
-    expect(stream?.width).toBe(32);
-    expect(stream?.height).toBe(48);
-    expect(stream?.nbFrames).toBe(9);
+    expect(probe.width).toBe(32);
+    expect(probe.height).toBe(48);
+    expect(probe.durationFrames).toBe(9);
   }, 120_000);
 
   it('refuses when the input ends before the camera frame count (CR-E3503)', async () => {
