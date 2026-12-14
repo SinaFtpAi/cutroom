@@ -586,6 +586,32 @@ describe('cut-reel measured edges and join fades (task P4.03)', () => {
     expect(planned.violations).toEqual([]);
   });
 
+  it('forwards measured level windows so a stretched aligner tail plans from the decay', () => {
+    // Regression (fix round): the coarse silences claim speech
+    // until 2.90 s, but the 20 ms levels decay at 2.40 s while the
+    // aligner stretches the word to 2.50 s. Planning from choices
+    // must forward the levels so the out edge lands at 2.44 s.
+    const levelWindowsDb: (number | null)[] = Array.from({ length: 300 }, () => -70);
+    for (let index = 93; index < 120; index += 1) {
+      levelWindowsDb[index] = -30;
+    }
+    const measurement: EdgeSourceMeasurement = {
+      silences: [
+        { startSeconds: 0, endSeconds: 1.86 },
+        { startSeconds: 2.9, endSeconds: 6 },
+      ],
+      words: [{ text: 'hello', startSeconds: 2.0, endSeconds: 2.5 }],
+      durationSeconds: 6,
+      levelWindowsDb,
+    };
+    const planned = planSegmentsFromChoices(
+      [{ id: 'L01', source: 'A', choice: 'take', startSeconds: 2.0, endSeconds: 2.5 }],
+      new Map([['A', measurement]]),
+    );
+    expect(planned.segments[0]?.outSeconds).toBeCloseTo(2.44, 6);
+    expect(planned.violations).toEqual([]);
+  });
+
   it('flags a verdict running into the picked tail when planning from choices', () => {
     const measurement: EdgeSourceMeasurement = {
       silences: [

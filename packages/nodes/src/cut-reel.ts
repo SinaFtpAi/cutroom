@@ -11,6 +11,7 @@ import {
   buildJoinFadeFilter,
   checkEdgeSilence,
   measureEdgeTrace,
+  measureLevelWindowsDb,
   measureSilences,
   planChoiceEdges,
   probeMedia,
@@ -260,6 +261,18 @@ export function planSegmentsFromChoices(
       measurement.words,
       measurement.silences,
       measurement.durationSeconds,
+      {
+        // Measured level windows ride along when the caller
+        // measured them, so the planner uses the kit decay walks
+        // (and the checker the measured word intervals) instead
+        // of the coarse silencedetect spans.
+        ...(measurement.levelWindowsDb === undefined
+          ? {}
+          : { levelWindowsDb: measurement.levelWindowsDb }),
+        ...(measurement.levelWindowSeconds === undefined
+          ? {}
+          : { levelWindowSeconds: measurement.levelWindowSeconds }),
+      },
     )[0];
     if (planned === undefined) {
       throw cutReelFailure(
@@ -606,6 +619,8 @@ interface ProveTimelineEdgesOptions {
   silenceMinSeconds?: number | undefined;
   /** Timeline rate the clip frames are counted at. */
   rate: Rate;
+  /** True when the clips carry audio to measure levels on. */
+  hasAudio: boolean;
   /** Cancellation signal for the measurements. */
   signal: AbortSignal;
   /** Probed duration in seconds per distinct source path. */
@@ -638,7 +653,8 @@ function edgeViolationMessage(violation: EdgeViolation): string {
 /**
  * Proves every timeline clip edge against measured silence before
  * assembly (task P4.03): each distinct source is measured once for
- * silence on its raw audio, the aligned words bound the takes, and
+ * silence and 20 ms level windows on its raw audio, the aligned
+ * words bound the takes, and
  * the first violating edge refuses `CR-E3301` carrying the RMS
  * level trace around that edge from {@link measureEdgeTrace}, the
  * kit's hand-check row, so the operator sees the sound at the join.
@@ -701,10 +717,18 @@ async function proveTimelineEdges(options: ProveTimelineEdgesOptions): Promise<v
       minDurationSeconds: options.silenceMinSeconds ?? DEFAULT_SILENCE_MIN_SECONDS,
       signal: options.signal,
     });
+    // The 20 ms level windows ride along when the source carries
+    // audio, so the proof measures word intervals and decays at
+    // kit resolution instead of the 0.12 s silencedetect spans
+    // (fix round: those spans merge back-to-back takes).
+    const levelWindowsDb = options.hasAudio
+      ? await measureLevelWindowsDb(clip.sourcePath, { signal: options.signal })
+      : undefined;
     measurements.set(clip.sourcePath, {
       silences: silenceReport.spans,
       words,
       durationSeconds,
+      ...(levelWindowsDb === undefined ? {} : { levelWindowsDb }),
     });
   }
   const edges: EdgeCheckSegment[] = options.clips.map((clip, clipIndex) => ({
@@ -988,6 +1012,7 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
           silenceDb: ctx.params.silenceDb,
           silenceMinSeconds: ctx.params.silenceMinSeconds,
           rate,
+          hasAudio,
           signal: ctx.signal,
           durationsByPath: new Map(
             [...factsByPath].map(([sourcePath, facts]) => [sourcePath, facts.durationSeconds]),

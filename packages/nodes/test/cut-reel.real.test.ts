@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { measureSilences } from '@cutroom/media';
+import { measureLevelWindowsDb, measureSilences } from '@cutroom/media';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -12,8 +12,9 @@ import type { CutReelChoiceInput } from '../src/cut-reel.js';
  * Real-world cut-edge checks (task P4.03, `@real`): reel 15's saved
  * owner choices (`edit/choices.json`) go through the real measured
  * edge planner ({@link planSegmentsFromChoices}) against silences
- * measured on the raw mic audio (`audio/R15.wav`) and the stored
- * aligned words (`transcripts/R15-aligned.json`), and every planned
+ * and 20 ms level windows measured on the raw mic audio
+ * (`audio/R15.wav`) and the stored aligned words
+ * (`transcripts/R15-aligned.json`), and every planned
  * segment edge must pass the measured-silence proof. This is the
  * task's Done-when: "reel 15 choices produce segments whose edges
  * pass the checks". The measurement runs in memory and the test
@@ -80,10 +81,16 @@ describe('cut-reel edges on reel 15 choices (@real)', () => {
         }));
       expect(keptChoices.length).toBeGreaterThan(0);
 
-      // Silence measured on the raw mic audio with the house defaults
-      // the node proof itself uses when no preset overrides them.
+      // Silence and 20 ms level windows measured on the raw mic
+      // audio with the house defaults the node proof itself uses
+      // when no preset overrides them. The level windows are the
+      // kit measurement: they resolve the ~40 ms gaps between
+      // back-to-back takes and the measured decays behind
+      // aligner-stretched word ends.
       const silenceReport = await measureSilences(audioPath);
       expect(silenceReport.spans.length).toBeGreaterThan(0);
+      const levelWindowsDb = await measureLevelWindowsDb(audioPath);
+      expect(levelWindowsDb.length).toBeGreaterThan(0);
 
       const planned = planSegmentsFromChoices(
         keptChoices,
@@ -92,6 +99,7 @@ describe('cut-reel edges on reel 15 choices (@real)', () => {
             'A',
             {
               silences: silenceReport.spans,
+              levelWindowsDb,
               words: alignedDocument.words.map((word) => ({
                 text: word.text,
                 startSeconds: word.start,

@@ -9,9 +9,11 @@ import { afterAll, describe, expect, it } from 'vitest';
 import {
   JOIN_FADE_SECONDS,
   buildJoinFadeFilter,
+  buildLevelWindowsMeasureArgs,
   checkEdgeSilence,
   formatEdgeTrace,
   measureEdgeTrace,
+  measureLevelWindowsDb,
   planChoiceEdges,
 } from '../src/edges.js';
 import type { EdgeSourceMeasurement, EdgeWord } from '../src/edges.js';
@@ -30,6 +32,31 @@ import type { SilenceSpan } from '../src/silence.js';
 /** One aligned word row for the pure planner cases. */
 function word(text: string, startSeconds: number, endSeconds: number): EdgeWord {
   return { text, startSeconds, endSeconds };
+}
+
+/**
+ * Builds 20 ms RMS level windows for a 6 s file: a -70 dB room base
+ * (so the kit floor percentile reads -70 dB and the quiet line sits
+ * at -61 dB) with -30 dB loud windows inside the given ranges.
+ *
+ * @param loudRanges - Loud `[start, end)` ranges in seconds.
+ * @param baseDb - Base level for every other window; null spells exact silence.
+ * @returns The 300 window levels of the 6 s file.
+ */
+function levelWindows(
+  loudRanges: readonly (readonly [number, number])[],
+  baseDb: number | null = -70,
+): (number | null)[] {
+  const windows: (number | null)[] = Array.from({ length: 300 }, () => baseDb);
+  for (const [rangeStart, rangeEnd] of loudRanges) {
+    for (let index = 0; index < windows.length; index += 1) {
+      const windowStart = index * 0.02;
+      if (windowStart >= rangeStart && windowStart < rangeEnd) {
+        windows[index] = -30;
+      }
+    }
+  }
+  return windows;
 }
 
 /** Silences of a 6 s file: speech at 1.86-2.90 and 3.30-4.20 only. */
@@ -109,10 +136,12 @@ describe('planChoiceEdges', () => {
     expect(planned[0]?.outSeconds).toBeCloseTo(2.94, 6);
   });
 
-  it('keeps edges outside aligned words that outrun the measured decay', () => {
-    // The word tail drops under the silence floor at 2.40 s, but
-    // the aligner ends the word at 2.50 s: the offset follows the
-    // word end so the out edge never lands inside the word.
+  it('measures the out edge from the decay when the aligner stretches the word end', () => {
+    // Regression (fix round): the word tail drops into measured
+    // silence at 2.40 s, but the aligner stretches the word to
+    // 2.50 s. The offset must follow the measured decay (2.40 s),
+    // never the stretched aligner end, so the out edge lands at
+    // 2.44 s instead of capping inside the stretched word.
     const planned = planChoiceEdges(
       [{ id: 'L05', startSeconds: 2.0, endSeconds: 2.5 }],
       [word('hello', 2.0, 2.5)],
@@ -122,8 +151,57 @@ describe('planChoiceEdges', () => {
       ],
       6,
     );
-    expect(planned[0]?.offsetSeconds).toBeCloseTo(2.5, 6);
-    expect(planned[0]?.outSeconds).toBeCloseTo(2.54, 6);
+    expect(planned[0]?.offsetSeconds).toBeCloseTo(2.4, 6);
+    expect(planned[0]?.outSeconds).toBeCloseTo(2.44, 6);
+  });
+
+  it('walks 20 ms level windows to the decay when levels are measured (kit algorithm)', () => {
+    // The coarse 0.12 s silences still claim speech until 2.90 s,
+    // but the measured 20 ms windows decay at 2.40 s: the level
+    // measurement wins, exactly as the kit `edges.py` walk does.
+    const planned = planChoiceEdges(
+      [{ id: 'L01', startSeconds: 2.0, endSeconds: 2.5 }],
+      [word('hello', 2.0, 2.5)],
+      SILENCES,
+      6,
+      { levelWindowsDb: levelWindows([[1.86, 2.4]]) },
+    );
+    expect(planned[0]?.onsetSeconds).toBeCloseTo(1.86, 6);
+    expect(planned[0]?.offsetSeconds).toBeCloseTo(2.4, 6);
+    expect(planned[0]?.inSeconds).toBeCloseTo(1.8, 6);
+    expect(planned[0]?.outSeconds).toBeCloseTo(2.44, 6);
+  });
+
+  it('keeps the guard edges in a 40 ms gap with no quiet window between words', () => {
+    // Two takes run back to back: word A ends at 1.249 s and word B
+    // starts at 1.289 s with loud bleed windows between them, so
+    // neither edge can find measured quiet. The kit guards (previous
+    // word end + 0.02 s in, decay + 0.04 s out) still place the edges.
+    const planned = planChoiceEdges(
+      [{ id: 'L02', startSeconds: 1.289, endSeconds: 1.549 }],
+      [word('first', 1.0, 1.249), word('second', 1.289, 1.549)],
+      SILENCES,
+      6,
+      { levelWindowsDb: levelWindows([[0.98, 1.6]]) },
+    );
+    expect(planned[0]?.inSeconds).toBeCloseTo(1.269, 6);
+    expect(planned[0]?.outSeconds).toBeCloseTo(1.64, 6);
+    expect(planned[0]?.onsetSeconds).toBeCloseTo(1.26, 6);
+    expect(planned[0]?.offsetSeconds).toBeCloseTo(1.6, 6);
+  });
+
+  it('plans untimed level edges from the decay measured from the pick end', () => {
+    // No aligned words inside the pick: like the kit `(untimed)`
+    // fallback, the decay walk starts 0.3 s before the pick end.
+    const planned = planChoiceEdges(
+      [{ id: 'L03', startSeconds: 2.0, endSeconds: 2.5 }],
+      [],
+      SILENCES,
+      6,
+      { levelWindowsDb: levelWindows([[1.86, 2.4]]) },
+    );
+    expect(planned[0]?.inSeconds).toBeCloseTo(1.8, 6);
+    expect(planned[0]?.outSeconds).toBeCloseTo(2.44, 6);
   });
 
   it('refuses an inverted choice range instead of planning crossing edges', () => {
@@ -287,6 +365,25 @@ describe('checkEdgeSilence', () => {
     );
   });
 
+  it('passes an edge inside a stretched aligner word when measured silence starts earlier', () => {
+    // The aligner ends the word at 2.50 s but measured silence
+    // starts at 2.40 s: an out edge at 2.44 s sits in measured
+    // silence, so the stretched word interval must not flag it.
+    const stretched: EdgeSourceMeasurement = {
+      silences: [
+        { startSeconds: 0, endSeconds: 1.86 },
+        { startSeconds: 2.4, endSeconds: 6 },
+      ],
+      words: [word('hello', 2.0, 2.5)],
+      durationSeconds: 6,
+    };
+    const violations = checkEdgeSilence(
+      [{ id: 'L01', sourcePath: 'a.wav', inSeconds: 1.8, outSeconds: 2.44 }],
+      new Map([['a.wav', stretched]]),
+    );
+    expect(violations).toEqual([]);
+  });
+
   it('accepts the edges the planner placed for the same measurement', () => {
     const planned = planChoiceEdges(
       [{ id: 'L01', startSeconds: 2.0, endSeconds: 2.5 }],
@@ -305,6 +402,213 @@ describe('checkEdgeSilence', () => {
     );
     expect(violations).toEqual([]);
   });
+});
+
+describe('checkEdgeSilence with 20 ms level windows', () => {
+  /** Level measurement: speech 1.86-2.40 s, word timed 2.00-2.50 s (stretched tail). */
+  const levelMeasurement = (
+    loudRanges: readonly (readonly [number, number])[],
+    words: readonly EdgeWord[] = [word('hello', 2.0, 2.5)],
+    baseDb: number | null = -70,
+  ): EdgeSourceMeasurement => ({
+    silences: SILENCES,
+    words,
+    durationSeconds: 6,
+    levelWindowsDb: levelWindows(loudRanges, baseDb),
+  });
+
+  it('passes edges the level planner placed when the aligner stretches the word tail', () => {
+    const violations = checkEdgeSilence(
+      [{ id: 'L01', sourcePath: 'a.wav', inSeconds: 1.8, outSeconds: 2.44 }],
+      new Map([['a.wav', levelMeasurement([[1.86, 2.4]])]]),
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it('catches a clipped onset inside the measured word', () => {
+    const violations = checkEdgeSilence(
+      [{ id: 'L01', sourcePath: 'a.wav', inSeconds: 2.2, outSeconds: 2.44 }],
+      new Map([['a.wav', levelMeasurement([[1.86, 2.4]])]]),
+    );
+    expect(violations).toContainEqual(
+      expect.objectContaining({
+        segmentId: 'L01',
+        side: 'in',
+        reason: 'word-across-join',
+        wordText: 'hello',
+      }),
+    );
+  });
+
+  it('catches a clipped tail inside the measured word', () => {
+    const violations = checkEdgeSilence(
+      [{ id: 'L01', sourcePath: 'a.wav', inSeconds: 1.8, outSeconds: 2.2 }],
+      new Map([['a.wav', levelMeasurement([[1.86, 2.4]])]]),
+    );
+    expect(violations).toContainEqual(
+      expect.objectContaining({
+        segmentId: 'L01',
+        side: 'out',
+        reason: 'word-across-join',
+        wordText: 'hello',
+      }),
+    );
+  });
+
+  it('passes back-to-back takes whose guard edges fall in a 40 ms gap', () => {
+    // Reel 15 regression: takes 3 and 4 run together with no quiet
+    // window between the words. The out edge of the first take and
+    // the in edge of the second sit at the kit guards in the gap.
+    const measurement = levelMeasurement(
+      [[0.98, 1.6]],
+      [word('first', 1.0, 1.249), word('second', 1.289, 1.549)],
+    );
+    const violations = checkEdgeSilence(
+      [
+        { id: 'A', sourcePath: 'a.wav', inSeconds: 0.92, outSeconds: 1.249 },
+        { id: 'B', sourcePath: 'a.wav', inSeconds: 1.269, outSeconds: 1.64 },
+      ],
+      new Map([['a.wav', measurement]]),
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it('catches a breath burst before the first word in the level windows', () => {
+    const violations = checkEdgeSilence(
+      [{ id: 'L01', sourcePath: 'a.wav', inSeconds: 1.6, outSeconds: 2.44 }],
+      new Map([
+        [
+          'a.wav',
+          levelMeasurement([
+            [1.7, 1.78],
+            [1.86, 2.4],
+          ]),
+        ],
+      ]),
+    );
+    expect(violations).toContainEqual(
+      expect.objectContaining({ segmentId: 'L01', side: 'in', reason: 'burst-across-join' }),
+    );
+  });
+
+  it('catches a burst after the measured decay before the out edge', () => {
+    const violations = checkEdgeSilence(
+      [{ id: 'L01', sourcePath: 'a.wav', inSeconds: 1.8, outSeconds: 2.6 }],
+      new Map([
+        [
+          'a.wav',
+          levelMeasurement([
+            [1.86, 2.4],
+            [2.5, 2.56],
+          ]),
+        ],
+      ]),
+    );
+    expect(violations).toContainEqual(
+      expect.objectContaining({ segmentId: 'L01', side: 'out', reason: 'burst-across-join' }),
+    );
+  });
+
+  it('flags loud untimed edges as clipped and passes quiet untimed edges', () => {
+    const untimed: EdgeSourceMeasurement = {
+      silences: SILENCES,
+      words: [],
+      durationSeconds: 6,
+      levelWindowsDb: levelWindows([[1.86, 2.4]]),
+    };
+    const clipped = checkEdgeSilence(
+      [{ id: 'L01', sourcePath: 'a.wav', inSeconds: 2.0, outSeconds: 2.2 }],
+      new Map([['a.wav', untimed]]),
+    );
+    expect(clipped).toContainEqual(
+      expect.objectContaining({ segmentId: 'L01', side: 'in', reason: 'clipped-onset' }),
+    );
+    expect(clipped).toContainEqual(
+      expect.objectContaining({ segmentId: 'L01', side: 'out', reason: 'clipped-tail' }),
+    );
+    const clean = checkEdgeSilence(
+      [{ id: 'L01', sourcePath: 'a.wav', inSeconds: 1.8, outSeconds: 2.44 }],
+      new Map([['a.wav', untimed]]),
+    );
+    expect(clean).toEqual([]);
+  });
+
+  it('reads exact-silence windows as quiet when the measurement carries nulls', () => {
+    // A null window is digital silence: the floor percentile maps
+    // it below every finite level, so the loud run still resolves.
+    const violations = checkEdgeSilence(
+      [{ id: 'L01', sourcePath: 'a.wav', inSeconds: 1.8, outSeconds: 2.44 }],
+      new Map([['a.wav', levelMeasurement([[1.86, 2.4]], undefined, null)]]),
+    );
+    expect(violations).toEqual([]);
+  });
+});
+
+describe('measureLevelWindowsDb', () => {
+  it('builds one capped decode to raw mono samples at 48 kHz', () => {
+    const args = buildLevelWindowsMeasureArgs({
+      inputPath: 'take.wav',
+      outputPath: 'levels.raw',
+    });
+    expect(args).toEqual([
+      '-hide_banner',
+      '-i',
+      'take.wav',
+      '-vn',
+      '-ac',
+      '1',
+      '-ar',
+      '48000',
+      '-f',
+      's16le',
+      'levels.raw',
+    ]);
+  });
+
+  it('refuses a window that is not a whole number of samples', async () => {
+    await expect(measureLevelWindowsDb('take.wav', { windowSeconds: 0 })).rejects.toThrowError(
+      CutroomError,
+    );
+    await expect(measureLevelWindowsDb('take.wav', { windowSeconds: 0.0201 })).rejects.toThrowError(
+      CutroomError,
+    );
+  });
+
+  it('measures 20 ms windows over a tone burst and drops the partial tail window', async () => {
+    scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-levels-'));
+    const tonePath = join(scratchDir, 'tone.wav');
+    const generation = spawnSync(
+      'ffmpeg',
+      [
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        "aevalsrc='0.5*sin(2*PI*440*t)*between(t\\,0.5\\,1.4)':sample_rate=48000:duration=2.005:channel_layout=mono",
+        '-map',
+        '0:a',
+        '-c:a',
+        'pcm_s16le',
+        tonePath,
+      ],
+      { encoding: 'utf8', timeout: 120_000 },
+    );
+    expect(generation.status, generation.stderr).toBe(0);
+
+    const levels = await measureLevelWindowsDb(tonePath);
+    // 2.005 s holds 100 whole 20 ms windows; the partial tail drops,
+    // exactly as the kit level walk truncates its last window.
+    expect(levels).toHaveLength(100);
+    expect(levels[5]).toBeNull();
+    const burstLevel = levels[30] ?? null;
+    expect(burstLevel).not.toBeNull();
+    expect(burstLevel ?? -Infinity).toBeGreaterThan(-20);
+    expect(levels[95]).toBeNull();
+  }, 120_000);
 });
 
 describe('buildJoinFadeFilter', () => {
