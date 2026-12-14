@@ -43,8 +43,21 @@ interface FakeBackend {
   }[];
   notes: { stationId: string; body: Record<string, unknown> }[];
   edits: Record<string, { id: string; state: string }>;
-  versions: Record<string, { id: string; editId: string; state?: string }[]>;
+  versions: Record<
+    string,
+    {
+      id: string;
+      editId: string;
+      parentId: string | null;
+      specSha256: string;
+      author: string;
+      reason: string;
+      createdAt: string;
+    }[]
+  >;
   approveCalls: string[];
+  /** When true, the next reopen note is refused with a finding. */
+  refuseNextNote: boolean;
 }
 
 /**
@@ -55,8 +68,22 @@ interface FakeBackend {
 function makeBackend(): FakeBackend {
   return {
     stations: [
-      { id: 'station-script', editId: 'edit-1', name: 'script', state: 'approved', ordinal: 0, rounds: 1 },
-      { id: 'station-look', editId: 'edit-1', name: 'look', state: 'approved', ordinal: 3, rounds: 1 },
+      {
+        id: 'station-script',
+        editId: 'edit-1',
+        name: 'script',
+        state: 'approved',
+        ordinal: 0,
+        rounds: 1,
+      },
+      {
+        id: 'station-look',
+        editId: 'edit-1',
+        name: 'look',
+        state: 'approved',
+        ordinal: 3,
+        rounds: 1,
+      },
       {
         id: 'station-captions',
         editId: 'edit-1',
@@ -90,6 +117,7 @@ function makeBackend(): FakeBackend {
       ],
     },
     approveCalls: [],
+    refuseNextNote: false,
   };
 }
 
@@ -109,6 +137,27 @@ async function installFakeApi(page: Page, backend: FakeBackend): Promise<void> {
   await page.route('**/api/stations/*/notes', async (route) => {
     const stationId = route.request().url().split('/').at(-2) ?? '';
     const body = route.request().postDataJSON() as Record<string, unknown>;
+    if (backend.refuseNextNote) {
+      backend.refuseNextNote = false;
+      await route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ok: false,
+          command: 'stations.notes.create',
+          version: '0.1.0',
+          durationMs: 1,
+          findings: [
+            {
+              code: 'CR-E9625',
+              severity: 'error',
+              message: 'The station does not accept a note now.',
+              hint: 'Retry after the station reopens.',
+            },
+          ],
+        }),
+      });
+      return;
+    }
     backend.notes.push({ stationId, body });
     await route.fulfill({
       contentType: 'application/json',
@@ -201,7 +250,7 @@ test('QA, judge, stills and cover links seek the full-resolution player to their
   await expect(page.getByTestId('player-frame')).toContainText('Frame 96');
 
   await page.getByTestId('final-judge-problem-0').click();
-  await expect(page.getByTestId('player-frame')).toContainText('Frame 1200');
+  await expect(page.getByTestId('player-frame')).toContainText('Frame 1,200');
 
   await page.getByTestId('final-still-still-close').click();
   await expect(page.getByTestId('player-frame')).toContainText('Frame 900');
@@ -215,9 +264,7 @@ test('QA, judge, stills and cover links seek the full-resolution player to their
   await expect(page.getByTestId('player-frame')).toContainText('Frame 901');
 });
 
-test('a note at final names the station it reopens and posts to that station', async ({
-  page,
-}) => {
+test('a note at final names the station it reopens and posts to that station', async ({ page }) => {
   const backend = makeBackend();
   await installFakeApi(page, backend);
   await openHarness(page);
@@ -232,6 +279,23 @@ test('a note at final names the station it reopens and posts to that station', a
     body: { scope: 'station', text: 'Fix the caption on line 2.' },
   });
   await expect(page.getByTestId('final-note-text')).toHaveValue('');
+});
+
+test('a refused reopen note keeps the text and shows the server finding', async ({ page }) => {
+  const backend = makeBackend();
+  backend.refuseNextNote = true;
+  await installFakeApi(page, backend);
+  await openHarness(page);
+  await page.getByTestId('final-note-station').selectOption('station-look');
+  await page.getByTestId('final-note-text').fill('Brighten the face at 12 s.');
+  await page.getByTestId('final-note-submit').click();
+  await expect(page.getByTestId('final-note-error')).toContainText('CR-E9625');
+  await expect(page.getByTestId('final-note-error')).toContainText(
+    'Retry after the station reopens.',
+  );
+  await expect(page.getByTestId('final-note-text')).toHaveValue('Brighten the face at 12 s.');
+  expect(backend.notes).toEqual([]);
+  await expect(page.getByTestId('final-note-added')).toHaveCount(0);
 });
 
 test('approving final asks one confirmation and marks the edit done with its final version', async ({

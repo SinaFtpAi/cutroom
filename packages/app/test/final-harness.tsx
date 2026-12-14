@@ -44,6 +44,10 @@ const STILLS = [
  * @returns The harness element.
  */
 function HarnessRoot() {
+  const [stations, setStations] = useState<StationSummary[]>([]);
+  const [finalOutcome, setFinalOutcome] = useState<FinalApprovalOutcome | undefined>(undefined);
+  const [moved, setMoved] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
   const stationApi = useMemo<StationApi>(() => {
     const client = createFinalStationApiClient({ baseUrl: '', language });
     return {
@@ -55,10 +59,6 @@ function HarnessRoot() {
       },
     };
   }, [language]);
-  const [stations, setStations] = useState<StationSummary[]>([]);
-  const [finalOutcome, setFinalOutcome] = useState<FinalApprovalOutcome | undefined>(undefined);
-  const [moved, setMoved] = useState('');
-  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;

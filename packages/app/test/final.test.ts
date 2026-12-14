@@ -128,9 +128,7 @@ describe('final station QA and loudness', () => {
         findings: [{ code: 'CR-E7001', message: 'Warning.', severity: 'warning' }],
       }),
     ).toBe('pass');
-    expect(
-      finalQaStatus({ findings: [{ code: 'CR-E7001', message: 'Failed.' }] }),
-    ).toBe('fail');
+    expect(finalQaStatus({ findings: [{ code: 'CR-E7001', message: 'Failed.' }] })).toBe('fail');
     expect(
       finalQaStatus({
         status: 'pass',
@@ -339,9 +337,7 @@ describe('final station API client', () => {
           return Promise.resolve(jsonResponse(successEnvelope({ state: 'approved' })));
         }
         if (url === '/api/edits/edit-1') {
-          return Promise.resolve(
-            jsonResponse(successEnvelope({ id: 'edit-1', state: 'in-line' })),
-          );
+          return Promise.resolve(jsonResponse(successEnvelope({ id: 'edit-1', state: 'in-line' })));
         }
         if (url === '/api/edits/edit-1/versions') {
           return Promise.resolve(jsonResponse(successEnvelope({ versions: [] })));
@@ -360,8 +356,7 @@ describe('final station API client', () => {
   it('turns failures after approval into ApiError findings', async () => {
     const makeClient = (
       editReply:
-        | (() => Promise<{ ok: boolean; status: number; json?: () => Promise<unknown> }>)
-        | undefined,
+        (() => Promise<{ ok: boolean; status: number; json?: () => Promise<unknown> }>) | undefined,
     ): ReturnType<typeof createFinalStationApiClient> =>
       createFinalStationApiClient({
         baseUrl: '',
@@ -370,17 +365,15 @@ describe('final station API client', () => {
             return Promise.resolve(jsonResponse(successEnvelope({ id: 's', state: 'approved' })));
           }
           if (url === '/api/edits/edit-1') {
-            return editReply === undefined
-              ? Promise.reject(new Error('offline'))
-              : editReply();
+            return editReply === undefined ? Promise.reject(new Error('offline')) : editReply();
           }
           return Promise.resolve(jsonResponse(successEnvelope({ versions: [] })));
         },
       });
 
-    await expect(makeClient(undefined).approveFinal('station-final', 'edit-1')).rejects.toMatchObject(
-      { findings: [{ code: 'CR-E9701', data: { failureKind: 'network' } }] },
-    );
+    await expect(
+      makeClient(undefined).approveFinal('station-final', 'edit-1'),
+    ).rejects.toMatchObject({ findings: [{ code: 'CR-E9701', data: { failureKind: 'network' } }] });
     await expect(
       makeClient(() => Promise.resolve({ ok: true, status: 200 })).approveFinal(
         'station-final',

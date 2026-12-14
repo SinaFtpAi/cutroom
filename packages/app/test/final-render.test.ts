@@ -100,8 +100,9 @@ describe('FinalStation render', () => {
     expect(html).toContain('Full resolution');
     expect(html).toContain('data-testid="final-still-still-wide"');
     expect(html).toContain('data-testid="final-still-still-close"');
+    expect(html).toContain('data-frame="900"');
     expect(html).toContain('src="/still-900.png"');
-    expect(html).toContain('Frame 900');
+    expect(html).toContain('Close-up');
 
     expect(html).toContain('data-testid="final-export-qa-status"');
     expect(html).toContain('data-status="fail"');
@@ -116,7 +117,7 @@ describe('FinalStation render', () => {
     expect(html).toContain('Judge score 8.5');
     expect(html).toContain('data-testid="final-judge-problem-0"');
     expect(html).toContain('Card covers the face.');
-    expect(html).toContain('Frames 1200 to 1290');
+    expect(html).toContain('Frames 1,200 to 1,290');
     expect(html).toContain('data-testid="final-cover-open"');
     expect(html).toContain('src="/cover.png"');
     expect(html).toContain('Cover still');
@@ -144,6 +145,7 @@ describe('FinalStation render', () => {
     expect(html).toContain('data-testid="player-surface"');
     expect(html).toContain('data-testid="final-still-still-shot-wide"');
     expect(html).toContain('data-testid="final-still-still-shot-close"');
+    expect(html).toContain('Frame 900');
     expect(html).toContain('data-testid="final-export-qa-empty"');
     expect(html).toContain('data-testid="final-cue-qa-empty"');
     expect(html).toContain('data-testid="final-judge-empty"');
@@ -173,6 +175,36 @@ describe('FinalStation render', () => {
     expect(html).toContain('The judge found no problems.');
   });
 
+  it('keeps frameless results as plain text and derives pass from warning findings', () => {
+    const html = renderToStaticMarkup(
+      createElement(FinalStation, {
+        language: 'en',
+        rate: RATE_30,
+        totalFrames: TOTAL,
+        exportQa: {
+          findings: [
+            {
+              code: 'CR-W7001',
+              severity: 'warning',
+              message: 'Loudness is slightly high.',
+            },
+          ],
+        },
+        judge: {
+          score: 9,
+          maxScore: 10,
+          problems: [{ message: 'A problem with no frame.' }],
+        },
+      }),
+    );
+    expect(html).toContain('data-testid="final-export-qa-status" data-status="pass"');
+    expect(html).toContain('<span data-testid="final-export-qa-finding-0"');
+    expect(html).toContain('CR-W7001');
+    expect(html).toContain('Judge score 9 of 10');
+    expect(html).toContain('<span data-testid="final-judge-problem-0"');
+    expect(html).toContain('A problem with no frame.');
+  });
+
   it('renders the labels in Persian with right-to-left copy and Latin loudness', () => {
     const html = renderToStaticMarkup(
       createElement(FinalStation, {
@@ -199,7 +231,9 @@ describe('FinalStation render', () => {
     expect(html).toContain('-14.0 LUFS');
     expect(html).toContain('زیرنویس‌ها');
     expect(html).toContain('ظاهر');
-    expect(html).toContain('یادداشت در ایستگاه نهایی، ایستگاهی را نام می‌برد که دوباره باز می‌شود.');
+    expect(html).toContain(
+      'یادداشت در ایستگاه نهایی، ایستگاهی را نام می‌برد که دوباره باز می‌شود.',
+    );
     expect(html).toContain('فریم ۱۲۶۰');
   });
 });
