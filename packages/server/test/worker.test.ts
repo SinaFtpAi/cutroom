@@ -2,6 +2,7 @@ import { rm } from 'node:fs/promises';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { CutroomError } from '@cutroom/core';
 import type { JobRow } from '@cutroom/db';
 
 import { Worker } from '../src/index.js';
@@ -11,13 +12,7 @@ import type {
   WorkerProgressEvent,
   WorkerStreamEvent,
 } from '../src/index.js';
-import {
-  FakeScheduler,
-  makeEditDir,
-  makeFakeClock,
-  makePlanExecutor,
-} from './worker-fixtures.js';
-import type { FakeClock } from './worker-fixtures.js';
+import { FakeScheduler, makeEditDir, makeFakeClock, makePlanExecutor } from './worker-fixtures.js';
 
 /**
  * Worker tests (P9.05) against an in-memory scheduler: claim and
@@ -109,8 +104,9 @@ class RecordingMirror {
    *
    * @param record - The run record.
    */
-  async recordRun(record: RunMirrorRecord): Promise<void> {
+  recordRun(record: RunMirrorRecord): Promise<void> {
     this.records.push(record);
+    return Promise.resolve();
   }
 }
 
@@ -139,7 +135,7 @@ describe('Worker run completion', () => {
       },
       onJobEvent: (event) => {
         streamEvents.push(event);
-        if (event.type === 'job' && event.state === 'done') {
+        if (event.state === 'done') {
           stop.abort();
         }
       },
@@ -180,7 +176,7 @@ describe('Worker run completion', () => {
     scheduler.enqueue(makeRunJob({ payload: { editDir } }));
     const progressEvents: WorkerProgressEvent[] = [];
     const stop = new AbortController();
-    const executor: WorkerJobExecutor = async (_job, ctx) => {
+    const executor: WorkerJobExecutor = (_job, ctx) => {
       ctx.reportProgress({ stage: 'second', node: 'second', done: 10, total: 100, unit: 'frames' });
       // Same fake instant: these coalesce into the pending slot.
       ctx.reportProgress({ stage: 'second', node: 'second', done: 20, total: 100, unit: 'frames' });
@@ -189,11 +185,11 @@ describe('Worker run completion', () => {
       ctx.reportProgress({ stage: 'second', node: 'second', done: 40, total: 100, unit: 'frames' });
       clock.advance(5000);
       ctx.reportProgress({ stage: 'second', node: 'second', done: 50, total: 100, unit: 'frames' });
-      return {
+      return Promise.resolve({
         runId: 'manual-run',
         planHash: 'b'.repeat(64),
         nodes: [{ nodeId: 'second', kind: 'fake-second', status: 'done' }],
-      };
+      });
     };
     const worker = new Worker({
       pool: 'light',
@@ -208,10 +204,8 @@ describe('Worker run completion', () => {
       onProgress: (event) => {
         progressEvents.push(event);
       },
-      onJobEvent: (event) => {
-        if (event.type === 'job') {
-          stop.abort();
-        }
+      onJobEvent: () => {
+        stop.abort();
       },
     });
 
@@ -256,10 +250,8 @@ describe('Worker leases', () => {
       now: clock.now,
       pollIntervalMs: 2,
       renewIntervalMs: 5,
-      onJobEvent: (event) => {
-        if (event.type === 'job') {
-          stop.abort();
-        }
+      onJobEvent: () => {
+        stop.abort();
       },
     });
 
@@ -366,6 +358,11 @@ describe('Worker kill and resume', () => {
     const reclaimed = await scheduler.reclaimExpiredLeases();
     expect(reclaimed.requeuedJobIds).toContain('job-1');
     expect(scheduler.storedJob('job-1')?.attempts).toBe(1);
+    // The dead worker's loop ends here (its aborted executor settles
+    // and releases the edit run lock), so only worker two can claim.
+    stopFirst.abort();
+    const firstSummary = await firstRun;
+    expect(firstSummary.outcomes[0]?.outcome).toBe('lease-lost');
 
     // Worker two claims it after the retry backoff and resumes.
     clock.advance(31_000);
@@ -383,14 +380,12 @@ describe('Worker kill and resume', () => {
       pollIntervalMs: 2,
       renewIntervalMs: 5,
       onJobEvent: (event) => {
-        if (event.type === 'job' && event.state === 'done') {
+        if (event.state === 'done') {
           stopSecond.abort();
         }
       },
     });
     const secondSummary = await secondWorker.run();
-    stopFirst.abort();
-    const firstSummary = await firstRun;
 
     expect(secondSummary.outcomes).toEqual([
       expect.objectContaining({ jobId: 'job-1', outcome: 'done' }),
@@ -400,11 +395,7 @@ describe('Worker kill and resume', () => {
     // blocked first try and its resumed try.
     expect(executions.get('first')).toBe(1);
     expect(executions.get('second')).toBe(2);
-    expect(secondMirror.records[0]?.nodes.map((node) => node.nodeId)).toEqual([
-      'first',
-      'second',
-    ]);
-    expect(firstSummary.outcomes[0]?.outcome).toBe('lease-lost');
+    expect(secondMirror.records[0]?.nodes.map((node) => node.nodeId)).toEqual(['first', 'second']);
   });
 });
 
@@ -489,7 +480,7 @@ describe('Worker failures', () => {
       now: clock.now,
       pollIntervalMs: 2,
       onJobEvent: (event) => {
-        if (event.type === 'job' && event.job === 'job-good' && event.state === 'done') {
+        if (event.job === 'job-good' && event.state === 'done') {
           stop.abort();
         }
       },
@@ -534,7 +525,7 @@ describe('Worker failures', () => {
       now: clock.now,
       pollIntervalMs: 2,
       onJobEvent: (event) => {
-        if (event.type === 'job' && event.job === 'job-good') {
+        if (event.job === 'job-good') {
           stop.abort();
         }
       },
@@ -565,10 +556,8 @@ describe('Worker failures', () => {
       signal: stop.signal,
       now: clock.now,
       pollIntervalMs: 2,
-      onJobEvent: (event) => {
-        if (event.type === 'job') {
-          stop.abort();
-        }
+      onJobEvent: () => {
+        stop.abort();
       },
     });
 
@@ -590,18 +579,14 @@ describe('Worker failures', () => {
       scheduler,
       executor: makePlanExecutor({ executions: new Map(), now: clock.now }),
       mirror: {
-        recordRun: async () => {
-          throw new Error('database mirror down');
-        },
+        recordRun: () => Promise.reject(new Error('database mirror down')),
       },
       releaseJob: (jobId, owner) => scheduler.releaseJob(jobId, owner),
       signal: stop.signal,
       now: clock.now,
       pollIntervalMs: 2,
-      onJobEvent: (event) => {
-        if (event.type === 'job') {
-          stop.abort();
-        }
+      onJobEvent: () => {
+        stop.abort();
       },
     });
 
@@ -614,18 +599,22 @@ describe('Worker failures', () => {
 
   it('refuses a non-positive slot count with CR-E9603', () => {
     const clock = makeFakeClock();
-    expect(
-      () =>
-        new Worker({
-          pool: 'light',
-          owner: 'worker-test',
-          slots: 0,
-          scheduler: new FakeScheduler(clock),
-          executor: async () => {
-            throw new Error('never called');
-          },
-          mirror: new RecordingMirror(),
-        }),
-    ).toThrowError(/CR-E9603/);
+    let caught: unknown;
+    try {
+      new Worker({
+        pool: 'light',
+        owner: 'worker-test',
+        slots: 0,
+        scheduler: new FakeScheduler(clock),
+        executor: () => Promise.reject(new Error('never called')),
+        mirror: new RecordingMirror(),
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(CutroomError);
+    if (caught instanceof CutroomError) {
+      expect(caught.finding.code).toBe('CR-E9603');
+    }
   });
 });

@@ -120,7 +120,13 @@ describe.skipIf(databaseUrl === undefined)(
         .execute();
       await database
         .insertInto('edits')
-        .values({ id: editId, project_id: projectId, format_id: formatId, title: 'Worker story', created_by: userId })
+        .values({
+          id: editId,
+          project_id: projectId,
+          format_id: formatId,
+          title: 'Worker story',
+          created_by: userId,
+        })
         .execute();
     });
 
@@ -160,7 +166,7 @@ describe.skipIf(databaseUrl === undefined)(
         signal: stop.signal,
         pollIntervalMs: 5,
         onJobEvent: (event) => {
-          if (event.type === 'job' && event.state === 'done') {
+          if (event.state === 'done') {
             stop.abort();
           }
         },
@@ -168,9 +174,7 @@ describe.skipIf(databaseUrl === undefined)(
 
       const summary = await worker.run();
 
-      expect(summary.outcomes).toEqual([
-        expect.objectContaining({ jobId, outcome: 'done' }),
-      ]);
+      expect(summary.outcomes).toEqual([expect.objectContaining({ jobId, outcome: 'done' })]);
       const job = await database
         .selectFrom('jobs')
         .select('state')
@@ -238,6 +242,10 @@ describe.skipIf(databaseUrl === undefined)(
         .set({ lease_expires_at: new Date(Date.now() - 1000) })
         .where('id', '=', jobId)
         .execute();
+      // The dead worker's loop ends here, so only worker two can claim
+      // the reclaimed job (its aborted executor settles first).
+      stopFirst.abort();
+      await firstRun;
       const stopSecond = new AbortController();
       const secondWorker = new Worker({
         pool: 'light',
@@ -249,7 +257,7 @@ describe.skipIf(databaseUrl === undefined)(
         pollIntervalMs: 5,
         renewIntervalMs: 10,
         onJobEvent: (event) => {
-          if (event.type === 'job' && event.state === 'done') {
+          if (event.state === 'done') {
             stopSecond.abort();
           }
         },
@@ -281,12 +289,8 @@ describe.skipIf(databaseUrl === undefined)(
         .where('state', '=', 'queued')
         .execute();
       const secondSummary = await secondWorker.run();
-      stopFirst.abort();
-      await firstRun;
 
-      expect(secondSummary.outcomes).toEqual([
-        expect.objectContaining({ jobId, outcome: 'done' }),
-      ]);
+      expect(secondSummary.outcomes).toEqual([expect.objectContaining({ jobId, outcome: 'done' })]);
       expect(executions.get('first')).toBe(1);
       expect(executions.get('second')).toBe(2);
       const job = await database

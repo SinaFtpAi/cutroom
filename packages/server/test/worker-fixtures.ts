@@ -6,24 +6,11 @@ import { join } from 'node:path';
 import { z } from 'zod';
 
 import { NodeKindRegistry, canonicalJson, executePlan, outputAssetKey } from '@cutroom/core';
-import type {
-  Asset,
-  Logger,
-  NodeContext,
-  NodeKind,
-  NodeSpec,
-  Plan,
-  PortType,
-} from '@cutroom/core';
+import type { Asset, Logger, NodeContext, NodeKind, NodeSpec, Plan, PortType } from '@cutroom/core';
 import { failureDecision } from '@cutroom/db';
 import type { FailJobResult, JobPool, JobRow, ReclaimResult } from '@cutroom/db';
 
-import type {
-  WorkerExecutionResult,
-  WorkerJobExecutor,
-  WorkerNodeOutcome,
-  WorkerSchedulerPort,
-} from '../src/index.js';
+import type { WorkerJobExecutor, WorkerNodeOutcome, WorkerSchedulerPort } from '../src/index.js';
 
 /**
  * Shared fixtures for the worker tests (P9.05): an in-memory scheduler
@@ -161,7 +148,7 @@ export class FakeScheduler implements WorkerSchedulerPort {
    * @param owner - The claiming worker.
    * @returns True when renewed.
    */
-  async renewLease(jobId: string, owner: string): Promise<boolean> {
+  renewLease(jobId: string, owner: string): Promise<boolean> {
     const job = this.#jobs.get(jobId);
     if (
       job?.state !== 'leased' ||
@@ -169,11 +156,11 @@ export class FakeScheduler implements WorkerSchedulerPort {
       job.lease_expires_at === null ||
       job.lease_expires_at.getTime() <= this.#clock.nowMs
     ) {
-      return false;
+      return Promise.resolve(false);
     }
     job.lease_expires_at = new Date(this.#clock.nowMs + FAKE_LEASE_SECONDS * 1000);
     this.renewalsByJobId.set(jobId, (this.renewalsByJobId.get(jobId) ?? 0) + 1);
-    return true;
+    return Promise.resolve(true);
   }
 
   /**
@@ -183,15 +170,15 @@ export class FakeScheduler implements WorkerSchedulerPort {
    * @param owner - The claiming worker.
    * @returns True when completed.
    */
-  async completeJob(jobId: string, owner: string): Promise<boolean> {
+  completeJob(jobId: string, owner: string): Promise<boolean> {
     const job = this.#jobs.get(jobId);
     if (job?.state !== 'leased' || job.lease_owner !== owner) {
-      return false;
+      return Promise.resolve(false);
     }
     job.state = 'done';
     job.lease_owner = null;
     job.lease_expires_at = null;
-    return true;
+    return Promise.resolve(true);
   }
 
   /**
@@ -202,11 +189,10 @@ export class FakeScheduler implements WorkerSchedulerPort {
    * @param reason - Why the try failed.
    * @returns The retry or failed outcome.
    */
-  async failJob(jobId: string, owner: string, reason?: string): Promise<FailJobResult> {
-    void reason;
+  failJob(jobId: string, owner: string): Promise<FailJobResult> {
     const job = this.#jobs.get(jobId);
     if (job?.state !== 'leased' || job.lease_owner !== owner) {
-      return { outcome: 'not-owned', jobId };
+      return Promise.resolve({ outcome: 'not-owned', jobId });
     }
     const decision = failureDecision(job.attempts, this.#clock.now());
     job.attempts = decision.attempts;
@@ -215,16 +201,21 @@ export class FakeScheduler implements WorkerSchedulerPort {
     if (decision.state === 'queued') {
       job.state = 'queued';
       job.not_before = decision.notBefore;
-      return {
+      return Promise.resolve({
         outcome: 'retry',
         jobId,
         attempts: decision.attempts,
         retryDelaySeconds: decision.retryDelaySeconds,
         notBefore: decision.notBefore,
-      };
+      });
     }
     job.state = 'failed';
-    return { outcome: 'failed', jobId, attempts: decision.attempts, issueId: 'fake-issue' };
+    return Promise.resolve({
+      outcome: 'failed',
+      jobId,
+      attempts: decision.attempts,
+      issueId: 'fake-issue',
+    });
   }
 
   /**
@@ -232,7 +223,7 @@ export class FakeScheduler implements WorkerSchedulerPort {
    *
    * @returns The requeued and finally-failed job ids.
    */
-  async reclaimExpiredLeases(): Promise<ReclaimResult> {
+  reclaimExpiredLeases(): Promise<ReclaimResult> {
     const result: ReclaimResult = { requeuedJobIds: [], failedJobIds: [] };
     for (const job of this.#jobs.values()) {
       if (
@@ -255,7 +246,7 @@ export class FakeScheduler implements WorkerSchedulerPort {
         result.failedJobIds.push(job.id);
       }
     }
-    return result;
+    return Promise.resolve(result);
   }
 
   /**
@@ -266,15 +257,15 @@ export class FakeScheduler implements WorkerSchedulerPort {
    * @param owner - The claiming worker.
    * @returns True when released.
    */
-  async releaseJob(jobId: string, owner: string): Promise<boolean> {
+  releaseJob(jobId: string, owner: string): Promise<boolean> {
     const job = this.#jobs.get(jobId);
     if (job?.state !== 'leased' || job.lease_owner !== owner) {
-      return false;
+      return Promise.resolve(false);
     }
     job.state = 'queued';
     job.lease_owner = null;
     job.lease_expires_at = null;
-    return true;
+    return Promise.resolve(true);
   }
 }
 
@@ -390,7 +381,7 @@ export function makePlanExecutor(options: PlanExecutorOptions): WorkerJobExecuto
     { out: 'video' },
     memoryMb,
     options.executions,
-    async () => undefined,
+    () => Promise.resolve(),
   );
   const secondKind = fakeKind(
     'fake-second',
@@ -481,8 +472,8 @@ export function makePlanExecutor(options: PlanExecutorOptions): WorkerJobExecuto
             stage: event.nodeId,
             node: event.nodeId,
             phase: event.type,
-            done: event.framesDone,
-            total: event.framesTotal,
+            ...(event.framesDone === undefined ? {} : { done: event.framesDone }),
+            ...(event.framesTotal === undefined ? {} : { total: event.framesTotal }),
             unit: 'frames',
           });
         },
@@ -492,13 +483,15 @@ export function makePlanExecutor(options: PlanExecutorOptions): WorkerJobExecuto
       const record = outcome.state.nodes[node.id];
       const executedNow =
         (options.executions.get(node.id) ?? 0) > (executionsBefore.get(node.id) ?? 0);
+      const startedAt = startedAtByNode.get(node.id);
+      const endedAt = endedAtByNode.get(node.id);
       return {
         nodeId: node.id,
         kind: node.kind,
         status: record?.status ?? 'pending',
         cacheHit: !executedNow && record?.status === 'done',
-        startedAt: startedAtByNode.get(node.id),
-        endedAt: endedAtByNode.get(node.id),
+        ...(startedAt === undefined ? {} : { startedAt }),
+        ...(endedAt === undefined ? {} : { endedAt }),
         peakMb: null,
       };
     });

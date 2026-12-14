@@ -181,7 +181,8 @@ describe('worker command validation', () => {
     expect(help.stdoutText()).toContain('--pool');
 
     const refused = captureCli({ cwd: workspaceDir });
-    expect(await runCli(['--json', 'worker', '--pool', 'bogus'], refused.io)).toBe(1);
+    // A usage error takes the frozen exit code 2 (section 7).
+    expect(await runCli(['--json', 'worker', '--pool', 'bogus'], refused.io)).toBe(2);
     const envelope = parseEnvelopeJson(refused.stdoutText());
     expect(envelope.command).toBe('worker');
     expect(envelope.ok).toBe(false);
@@ -210,7 +211,9 @@ describe('worker CLI executor', () => {
     expect(result.planHash).toMatch(/^[0-9a-f]{64}$/);
     expect(result.nodes.length).toBeGreaterThan(0);
     expect(result.nodes.every((node) => node.status === 'done')).toBe(true);
-    expect(result.findings ?? []).toEqual([]);
+    // The base reel preset legitimately warns about its camera anchor;
+    // no error finding may ride along on a completed run.
+    expect((result.findings ?? []).filter((item) => item.severity === 'error')).toEqual([]);
     expect(stages).toContain(result.nodes[0]?.nodeId ?? 'first');
   });
 
@@ -298,10 +301,7 @@ describe.skipIf(databaseUrl === undefined)(
           .insertInto('users')
           .values({ id: userId, name: 'operator', display_name: 'Operator', password_hash: null })
           .execute();
-        await database
-          .insertInto('workspaces')
-          .values({ id: workspaceId, name: 'demo' })
-          .execute();
+        await database.insertInto('workspaces').values({ id: workspaceId, name: 'demo' }).execute();
         await database
           .insertInto('projects')
           .values({ id: projectId, name: 'series', workspace_id: workspaceId, created_by: userId })
@@ -322,7 +322,13 @@ describe.skipIf(databaseUrl === undefined)(
           .execute();
         await database
           .insertInto('edits')
-          .values({ id: editId, project_id: projectId, format_id: formatId, title: 'Minimal story example', created_by: userId })
+          .values({
+            id: editId,
+            project_id: projectId,
+            format_id: formatId,
+            title: 'Minimal story example',
+            created_by: userId,
+          })
           .execute();
 
         const editDir = join(workspaceDir, 'story-min');
