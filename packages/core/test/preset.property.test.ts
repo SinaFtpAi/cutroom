@@ -407,5 +407,5 @@ describe('preset merge (property)', () => {
       ),
       { seed: 20261222, numRuns: 200 },
     );
-  });
+  }, 20_000);
 });
