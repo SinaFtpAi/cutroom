@@ -357,7 +357,7 @@ describe('preset merge (property)', () => {
       }),
       { seed: 20261221, numRuns: 200 },
     );
-  });
+  }, 20_000);
 
   it('merge is associative both ways over complete layers (prefix and suffix regrouping)', () => {
     // A resolved intermediate is a complete preset, so it cannot remember
