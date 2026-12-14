@@ -1,0 +1,214 @@
+<!doctype html>
+<html
+  lang="fa"
+  dir="rtl"
+  data-composition-variables='[{"id":"old_value","type":"number","label":"Old value on the scale_max scale.","default":70},{"id":"old_unit","type":"string","label":"Unit of the old value.","default":"/s"},{"id":"old_tone","type":"enum","label":"Colour of the old bar and stat.","default":"bad","options":[{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]},{"id":"new_value","type":"number","label":"New value on the scale_max scale.","default":1400},{"id":"new_unit","type":"string","label":"Unit of the new value.","default":"/s"},{"id":"new_tone","type":"enum","label":"Colour of the new bar and stat.","default":"ok","options":[{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]},{"id":"scale_max","type":"number","label":"Full-width value of the 888 px track.","default":1400},{"id":"x","type":"number","label":"Centre x of the two stats and the sparks in scene pixels; the tracks stay full band width.","default":540},{"id":"y","type":"number","label":"Baseline y of the old-value stat in scene pixels; the new row sits 240 px below.","default":400}]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Series bar-compare</title>
+    <style>
+      @font-face {
+        font-family: 'Barlow Condensed';
+        src: url('assets/fonts/barlow-condensed-latin-700-normal.woff2') format('woff2');
+        font-weight: 700;
+      }
+      @font-face {
+        font-family: 'Barlow Condensed';
+        src: url('assets/fonts/barlow-condensed-latin-800-normal.woff2') format('woff2');
+        font-weight: 800;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main
+      id="root"
+      data-composition-id="series-bar-compare"
+      data-start="0"
+      data-duration="4"
+      data-width="1080"
+      data-height="1920"
+      data-no-timeline
+    >
+      <canvas
+        id="bar-compare-canvas"
+        class="clip"
+        data-start="0"
+        data-duration="4"
+        data-track-index="1"
+        width="1080"
+        height="1920"
+      ></canvas>
+    </main>
+    <script src="engine.js"></script>
+    <script src="props.js"></script>
+    <script src="paper.js"></script>
+    <script>
+      // Series bar-compare block (task P5.07): a canvas prop of the series
+      // band, drawn by the ported Studio kits (engine.js, props.js and
+      // paper.js beside this file, byte-identical copies of
+      // blocks/series/_lib pinned by the series-props suite) as a pure
+      // function of the frame (floor(time * 30), no wall clock, no
+      // unseeded randomness, no network, constitution C3). Native
+      // HyperFrames variables only (task P5.14): the host mount carries
+      // cue values in data-variable-values, layered over the declared
+      // defaults. The timeline registers before any drawing, so a
+      // missing canvas can never skip registration.
+      const DURATION_SECONDS = 4;
+      window.__timelines = window.__timelines || {};
+      let currentTimeSeconds = 0;
+      const timeline = {
+        duration: () => DURATION_SECONDS,
+        seek: (timeSeconds) => {
+          currentTimeSeconds = timeSeconds;
+          applySeek(timeSeconds);
+        },
+        totalTime: (timeSeconds) => {
+          if (typeof timeSeconds === 'number') {
+            currentTimeSeconds = timeSeconds;
+            applySeek(timeSeconds);
+            return timeSeconds;
+          }
+          return currentTimeSeconds;
+        },
+        paused: () => true,
+        pause: () => undefined,
+        play: () => undefined,
+        timeScale: () => 1,
+      };
+      window.__timelines['series-bar-compare'] = timeline;
+      const canvasElement = document.getElementById('bar-compare-canvas');
+      const ctx = canvasElement ? canvasElement.getContext('2d') : null;
+      const S = window.SeriesLib;
+      const P = S ? S.P : null;
+      const Paper = S ? S.paper : null;
+      const C = S ? S.C : {};
+      /** Narrows a cue value to a finite number, else the declared default. */
+      function finiteNumberValue(rawValue, fallbackValue) {
+        return typeof rawValue === 'number' && Number.isFinite(rawValue) ? rawValue : fallbackValue;
+      }
+      /** Narrows a cue value to a string, else the declared default. */
+      function finiteStringValue(rawValue, fallbackValue) {
+        return typeof rawValue === 'string' ? rawValue : fallbackValue;
+      }
+      const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
+      const TONE_COLORS = { bad: C.red, ok: C.green, blue: C.blue, brand: C.ember, dim: C.dim };
+      const oldValue = finiteNumberValue(scopedVars.old_value, 70);
+      const oldUnit = finiteStringValue(scopedVars.old_unit, '/s');
+      const oldToneName = scopedVars.old_tone ?? 'bad';
+      const oldToneColor = TONE_COLORS[oldToneName] || C.red;
+      const newValue = finiteNumberValue(scopedVars.new_value, 1400);
+      const newUnit = finiteStringValue(scopedVars.new_unit, '/s');
+      const newToneName = scopedVars.new_tone ?? 'ok';
+      const newToneColor = TONE_COLORS[newToneName] || C.green;
+      const scaleMax = finiteNumberValue(scopedVars.scale_max, 1400);
+      const xValue = finiteNumberValue(scopedVars.x, 540);
+      const yValue = finiteNumberValue(scopedVars.y, 400);
+      function applySeek(timeSeconds) {
+        if (!ctx || !S || !P || !Paper) return;
+        const frame = Math.floor(timeSeconds * 30);
+        ctx.clearRect(0, 0, 1080, 1920);
+        drawFrame(frame);
+      }
+      function strikeRow(frame, at, x0, x1, y, color) {
+        if (frame < at) return;
+        const progress = S.easeOutCubic((frame - at + 1) / 5);
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 9;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x0, y);
+        ctx.lineTo(S.lerp(x0, x1, progress), y);
+        ctx.stroke();
+        ctx.restore();
+      }
+      function drawFrame(frame) {
+        // Placement translates the whole two-row drawing; the old
+        // stat centre (540, 400) is the anchor the defaults keep.
+        ctx.save();
+        ctx.translate(xValue - 540, yValue - 400);
+        drawRows(frame);
+        ctx.restore();
+      }
+      function drawRows(frame) {
+        const trackWidth = 888;
+        const safeScale = scaleMax > 0 ? scaleMax : 1;
+        const oldText = String(Math.round(oldValue));
+        // Two rows on the band, as in the reel 15 L05/L13 scenes: the old
+        // value owns the top row, the new value the bottom row. At the
+        // changeover the old stat cuts to a small struck-out dim copy in
+        // that same top row (never a second overlapping stat) while the
+        // new stat slams in below it.
+        const oldGrow = Paper.grow(frame, 12, 9);
+        P.barTrack(
+          ctx,
+          440,
+          48,
+          trackWidth * S.clamp(oldValue / safeScale) * oldGrow,
+          oldToneColor,
+          { f: frame },
+        );
+        if (frame < 72) {
+          const slamOld = Paper.slamIn(frame, 12);
+          Paper.stat(ctx, oldText, oldUnit, 540, 400, 170, oldToneColor, {
+            alpha: slamOld.a,
+            scale: slamOld.s,
+            unitColor: C.dim,
+          });
+          return;
+        }
+        const smallOldWidth = Paper.statW(ctx, oldText, oldUnit, 110);
+        Paper.stat(ctx, oldText, oldUnit, 540, 400, 110, C.dim, { unitColor: C.dim });
+        strikeRow(
+          frame,
+          72,
+          540 - smallOldWidth / 2 - 10,
+          540 + smallOldWidth / 2 + 10,
+          400 - 38,
+          C.red,
+        );
+        const newGrow = Paper.grow(frame, 72, 9);
+        P.barTrack(
+          ctx,
+          680,
+          52,
+          trackWidth * S.clamp(newValue / safeScale) * newGrow,
+          newToneColor,
+          { f: frame },
+        );
+        const slamNew = Paper.slamIn(frame, 72);
+        Paper.stat(ctx, String(Math.round(newValue)), newUnit, 540, 640, 190, newToneColor, {
+          alpha: slamNew.a,
+          scale: slamNew.s,
+          unitColor: C.dim,
+        });
+        P.sparks(ctx, frame, 72, 540, 560, 260, newToneColor, 12, -1);
+      }
+      applySeek(0);
+    </script>
+  </body>
+</html>

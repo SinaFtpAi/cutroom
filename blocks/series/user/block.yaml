@@ -1,0 +1,27 @@
+version: 1
+name: series/user
+description: 'Series user glyph: a head and shoulders silhouette (props.user).'
+layer: [back, front]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: x
+    type: number
+    default: 540
+    description: Centre x of the glyph in scene pixels.
+  - id: y
+    type: number
+    default: 435
+    description: Centre y of the glyph in scene pixels.
+  - id: radius
+    type: number
+    default: 44
+    description: Glyph radius in scene pixels.
+  - id: tone
+    type: enum
+    default: 'blue'
+    description: Glyph fill colour.
+    values: [bad, ok, blue, brand, dim]
+safe_zone: true
+composition: index.html

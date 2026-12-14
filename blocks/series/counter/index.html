@@ -1,0 +1,155 @@
+<!doctype html>
+<html
+  lang="fa"
+  dir="rtl"
+  data-composition-variables='[{"id":"value","type":"string","label":"Big number.","default":"1400"},{"id":"unit","type":"string","label":"Unit after the number, in the smaller size.","default":"/s"},{"id":"fa_label","type":"string","label":"Persian label under the number.","default":"صفحه در ثانیه"},{"id":"tone","type":"enum","label":"Colour of the number.","default":"ok","options":[{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]},{"id":"x","type":"number","label":"Centre x of the big number in scene pixels.","default":540},{"id":"y","type":"number","label":"Baseline y of the big number in scene pixels; the Persian label sits 100 px below.","default":525}]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Series counter</title>
+    <style>
+      @font-face {
+        font-family: 'Barlow Condensed';
+        src: url('assets/fonts/barlow-condensed-latin-700-normal.woff2') format('woff2');
+        font-weight: 700;
+      }
+      @font-face {
+        font-family: 'Barlow Condensed';
+        src: url('assets/fonts/barlow-condensed-latin-800-normal.woff2') format('woff2');
+        font-weight: 800;
+      }
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/vazirmatn-arabic-800-normal.woff2') format('woff2');
+        font-weight: 800;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main
+      id="root"
+      data-composition-id="series-counter"
+      data-start="0"
+      data-duration="4"
+      data-width="1080"
+      data-height="1920"
+      data-no-timeline
+    >
+      <canvas
+        id="counter-canvas"
+        class="clip"
+        data-start="0"
+        data-duration="4"
+        data-track-index="1"
+        width="1080"
+        height="1920"
+      ></canvas>
+    </main>
+    <script src="engine.js"></script>
+    <script src="props.js"></script>
+    <script src="paper.js"></script>
+    <script>
+      // Series counter block (task P5.07): a canvas prop of the series
+      // band, drawn by the ported Studio kits (engine.js, props.js and
+      // paper.js beside this file, byte-identical copies of
+      // blocks/series/_lib pinned by the series-props suite) as a pure
+      // function of the frame (floor(time * 30), no wall clock, no
+      // unseeded randomness, no network, constitution C3). Native
+      // HyperFrames variables only (task P5.14): the host mount carries
+      // cue values in data-variable-values, layered over the declared
+      // defaults. The timeline registers before any drawing, so a
+      // missing canvas can never skip registration.
+      const DURATION_SECONDS = 4;
+      window.__timelines = window.__timelines || {};
+      let currentTimeSeconds = 0;
+      const timeline = {
+        duration: () => DURATION_SECONDS,
+        seek: (timeSeconds) => {
+          currentTimeSeconds = timeSeconds;
+          applySeek(timeSeconds);
+        },
+        totalTime: (timeSeconds) => {
+          if (typeof timeSeconds === 'number') {
+            currentTimeSeconds = timeSeconds;
+            applySeek(timeSeconds);
+            return timeSeconds;
+          }
+          return currentTimeSeconds;
+        },
+        paused: () => true,
+        pause: () => undefined,
+        play: () => undefined,
+        timeScale: () => 1,
+      };
+      window.__timelines['series-counter'] = timeline;
+      const canvasElement = document.getElementById('counter-canvas');
+      const ctx = canvasElement ? canvasElement.getContext('2d') : null;
+      const S = window.SeriesLib;
+      const P = S ? S.P : null;
+      const Paper = S ? S.paper : null;
+      const C = S ? S.C : {};
+      /** Narrows a cue value to a finite number, else the declared default. */
+      function finiteNumberValue(rawValue, fallbackValue) {
+        return typeof rawValue === 'number' && Number.isFinite(rawValue) ? rawValue : fallbackValue;
+      }
+      /** Narrows a cue value to a string, else the declared default. */
+      function finiteStringValue(rawValue, fallbackValue) {
+        return typeof rawValue === 'string' ? rawValue : fallbackValue;
+      }
+      const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
+      const TONE_COLORS = { bad: C.red, ok: C.green, blue: C.blue, brand: C.ember, dim: C.dim };
+      const toneName = scopedVars.tone ?? 'ok';
+      const toneColor = TONE_COLORS[toneName] || C.green;
+      const valueText = finiteStringValue(scopedVars.value, '1400');
+      const unitText = finiteStringValue(scopedVars.unit, '/s');
+      const faLabelText = finiteStringValue(scopedVars.fa_label, 'صفحه در ثانیه');
+      const xValue = finiteNumberValue(scopedVars.x, 540);
+      const yValue = finiteNumberValue(scopedVars.y, 525);
+      function applySeek(timeSeconds) {
+        if (!ctx || !S || !P || !Paper) return;
+        const frame = Math.floor(timeSeconds * 30);
+        ctx.clearRect(0, 0, 1080, 1920);
+        drawFrame(frame);
+      }
+      function drawFrame(frame) {
+        const slam = Paper.slamIn(frame, 12);
+        Paper.stat(ctx, valueText, unitText, xValue, yValue, 250, toneColor, {
+          alpha: slam.a,
+          scale: slam.s,
+          unitColor: C.dim,
+        });
+        if (faLabelText !== '') {
+          Paper.faLabel(ctx, faLabelText, xValue, yValue + 100, {
+            size: 54,
+            color: C.text,
+            alpha: slam.a,
+          });
+        }
+      }
+      applySeek(0);
+    </script>
+  </body>
+</html>

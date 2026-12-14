@@ -1,0 +1,143 @@
+<!doctype html>
+<html
+  lang="fa"
+  dir="rtl"
+  data-composition-variables='[{"id":"state","type":"enum","label":"Server state: ok, bad, idle or boot lighting.","default":"ok","options":[{"value":"ok","label":"Ok (green)"},{"value":"bad","label":"Bad (red)"},{"value":"idle","label":"Idle"},{"value":"boot","label":"Boot"}]},{"id":"accent","type":"enum","label":"Accent colour name (bad, ok, blue, brand, dim); empty derives the accent from state.","default":"","options":[{"value":"","label":"From state"},{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]},{"id":"label","type":"string","label":"Label under the box; empty shows none.","default":"PROD"},{"id":"scale_pct","type":"number","label":"Box scale, percent of the authored size.","default":140},{"id":"x","type":"number","label":"Centre x of the prop in scene pixels.","default":540},{"id":"y","type":"number","label":"Centre y of the prop in scene pixels.","default":435}]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Series server</title>
+    <style>
+      @font-face {
+        font-family: 'Geist Mono';
+        src: url('assets/fonts/geist-mono-latin-600-normal.woff2') format('woff2');
+        font-weight: 600;
+      }
+      @font-face {
+        font-family: 'Geist Mono';
+        src: url('assets/fonts/geist-mono-latin-700-normal.woff2') format('woff2');
+        font-weight: 700;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main
+      id="root"
+      data-composition-id="series-server"
+      data-start="0"
+      data-duration="4"
+      data-width="1080"
+      data-height="1920"
+      data-no-timeline
+    >
+      <canvas
+        id="server-canvas"
+        class="clip"
+        data-start="0"
+        data-duration="4"
+        data-track-index="1"
+        width="1080"
+        height="1920"
+      ></canvas>
+    </main>
+    <script src="engine.js"></script>
+    <script src="props.js"></script>
+    <script>
+      // Series server block (task P5.07): a canvas prop of the series
+      // band, drawn by the ported Studio kits (engine.js, props.js and
+      // paper.js beside this file, byte-identical copies of
+      // blocks/series/_lib pinned by the series-props suite) as a pure
+      // function of the frame (floor(time * 30), no wall clock, no
+      // unseeded randomness, no network, constitution C3). Native
+      // HyperFrames variables only (task P5.14): the host mount carries
+      // cue values in data-variable-values, layered over the declared
+      // defaults. The timeline registers before any drawing, so a
+      // missing canvas can never skip registration.
+      const DURATION_SECONDS = 4;
+      window.__timelines = window.__timelines || {};
+      let currentTimeSeconds = 0;
+      const timeline = {
+        duration: () => DURATION_SECONDS,
+        seek: (timeSeconds) => {
+          currentTimeSeconds = timeSeconds;
+          applySeek(timeSeconds);
+        },
+        totalTime: (timeSeconds) => {
+          if (typeof timeSeconds === 'number') {
+            currentTimeSeconds = timeSeconds;
+            applySeek(timeSeconds);
+            return timeSeconds;
+          }
+          return currentTimeSeconds;
+        },
+        paused: () => true,
+        pause: () => undefined,
+        play: () => undefined,
+        timeScale: () => 1,
+      };
+      window.__timelines['series-server'] = timeline;
+      const canvasElement = document.getElementById('server-canvas');
+      const ctx = canvasElement ? canvasElement.getContext('2d') : null;
+      const S = window.SeriesLib;
+      const P = S ? S.P : null;
+      const Paper = S ? S.paper : null;
+      const C = S ? S.C : {};
+      /** Narrows a cue value to a finite number, else the declared default. */
+      function finiteNumberValue(rawValue, fallbackValue) {
+        return typeof rawValue === 'number' && Number.isFinite(rawValue) ? rawValue : fallbackValue;
+      }
+      /** Narrows a cue value to a string, else the declared default. */
+      function finiteStringValue(rawValue, fallbackValue) {
+        return typeof rawValue === 'string' ? rawValue : fallbackValue;
+      }
+      const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
+      const TONE_COLORS = { bad: C.red, ok: C.green, blue: C.blue, brand: C.ember, dim: C.dim };
+      const accentName = finiteStringValue(scopedVars.accent, '');
+      const accentColor = accentName !== '' ? TONE_COLORS[accentName] : undefined;
+      const xValue = finiteNumberValue(scopedVars.x, 540);
+      const yValue = finiteNumberValue(scopedVars.y, 435);
+      const stateName = scopedVars.state ?? 'ok';
+      const labelText = finiteStringValue(scopedVars.label, 'PROD');
+      const scalePct = finiteNumberValue(scopedVars.scale_pct, 140);
+      function applySeek(timeSeconds) {
+        if (!ctx || !S || !P) return;
+        const frame = Math.floor(timeSeconds * 30);
+        ctx.clearRect(0, 0, 1080, 1920);
+        drawFrame(frame);
+      }
+      function drawFrame(frame) {
+        P.server(ctx, xValue, yValue, scalePct / 100, {
+          f: frame,
+          state: stateName,
+          label: labelText,
+          accent: accentColor,
+          boot: S.clamp(frame / (DURATION_SECONDS * 30)),
+        });
+      }
+      applySeek(0);
+    </script>
+  </body>
+</html>

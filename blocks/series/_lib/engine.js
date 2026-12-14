@@ -189,7 +189,11 @@
     ctx.font = `${weight} ${size}px "${family}"`;
     ctx.fillStyle = color;
     ctx.textBaseline = 'alphabetic';
-    const slot = Math.max(...'0123456789'.split('').map((d) => ctx.measureText(d).width));
+    // Latin digits sit in fixed left-to-right slots; on an RTL host page the
+    // canvas default 'start' alignment would right-align each digit instead.
+    ctx.direction = 'ltr';
+    ctx.textAlign = 'left';
+    const slot = Math.max(...[...'0123456789'].map((d) => ctx.measureText(d).width));
     const ws = [...s].map((ch) => (/[0-9]/.test(ch) ? slot : ctx.measureText(ch).width));
     const total = ws.reduce((a, b) => a + b, 0);
     let cx = align === 'right' ? x - total : align === 'center' ? x - total / 2 : x;
