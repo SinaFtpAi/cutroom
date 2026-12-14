@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { readOldCut, readOldTakes } from '../src/index.js';
+import { readOldCut, readOldTakes, resolveMigrateSourceDir } from '../src/index.js';
 
 const tempDirs: string[] = [];
 
@@ -60,6 +60,40 @@ const TAKES_TWO_LINES = [
   '      - {start: 57.16, end: 62.43, pick: true}',
   '',
 ].join('\n');
+
+describe('resolveMigrateSourceDir (audit #5b m3)', () => {
+  it('pins one folder for both readers so mixed layouts cannot split files', async () => {
+    const reel = makeReel();
+    // Cut at the reel root, takes in the edit neighbour: one folder
+    // must win and the other reader must refuse its missing file in
+    // that same folder instead of reaching across.
+    writeFileSync(join(reel, 'cut.yaml'), CUT_YAML);
+    writeFileSync(join(reel, 'edit', 'takes.yaml'), TAKES_TWO_LINES);
+
+    const sourceDir = await resolveMigrateSourceDir(reel);
+    expect(sourceDir).toBe(reel);
+
+    const cut = await readOldCut(reel, { sourceDir });
+    expect(cut.ok).toBe(true);
+    const takes = await readOldTakes(reel, { sourceDir });
+    expect(takes.ok).toBe(false);
+    if (takes.ok) return;
+    expect(takes.findings[0]?.code).toBe('CR-E8004');
+    expect(takes.findings[0]?.location?.file).toBe(join(reel, 'takes.yaml'));
+  });
+
+  it('resolves the edit folder when the cut lives there', async () => {
+    const reel = makeReel();
+    writeFileSync(join(reel, 'edit', 'cut.yaml'), CUT_YAML);
+    writeFileSync(join(reel, 'edit', 'takes.yaml'), TAKES_TWO_LINES);
+
+    const sourceDir = await resolveMigrateSourceDir(reel);
+    expect(sourceDir).toBe(join(reel, 'edit'));
+
+    const takes = await readOldTakes(reel, { sourceDir });
+    expect(takes.ok).toBe(true);
+  });
+});
 
 describe('readOldCut (P4.10)', () => {
   it('maps cut segments, shots and only differing preset values', async () => {

@@ -413,6 +413,16 @@ describe('captionBidiRuns', () => {
     expect(ltrRun?.highlights).toEqual([{ start: 9, end: 20, text: 'Superpowers', tone: 'blue' }]);
   });
 
+  it('keeps resolvable highlights when one phrase is missing (audit #5b m4)', () => {
+    const runs = captionBidiRuns('من skill Superpowers را دوست دارم', [
+      { text: 'absent', tone: 'red' },
+      { text: 'Superpowers', tone: 'blue' },
+      { text: '' },
+    ]);
+    const ltrRun = runs.find((run) => run.dir === 'ltr');
+    expect(ltrRun?.highlights).toEqual([{ start: 9, end: 20, text: 'Superpowers', tone: 'blue' }]);
+  });
+
   it('starts a new run before a Latin word carrying a Persian suffix', () => {
     expect(captionBidiRuns('من Docker\u0640ه را دارم').map((run) => [run.dir, run.text])).toEqual([
       ['rtl', 'من '],

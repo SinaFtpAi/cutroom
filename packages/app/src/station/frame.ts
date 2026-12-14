@@ -245,22 +245,29 @@ export function applyStationStreamEvent(
         return state;
       }
       const isApprove = event.event.event === 'approve';
+      const isRedo = event.event.event === 'redo';
       // A stream approve after an invalidation re-covers the changed
-      // ranges, exactly like the local approve path above.
-      const changed = isApprove
-        ? []
-        : event.event.event === 'invalidate'
-          ? mergeFrameRanges([...state.changedRanges, ...streamRanges(event.event.changedRanges)])
-          : state.changedRanges;
+      // ranges, exactly like the local approve path above. A stream
+      // redo throws the draft away the same way (audit #5b m4): no
+      // earlier invalidation range belongs to the new round, and the
+      // round count advances like the local redo path.
+      const changed =
+        isApprove || isRedo
+          ? []
+          : event.event.event === 'invalidate'
+            ? mergeFrameRanges([...state.changedRanges, ...streamRanges(event.event.changedRanges)])
+            : state.changedRanges;
       return {
         ...state,
         stationState: event.event.toState,
+        rounds: isRedo ? state.rounds + 1 : state.rounds,
         changedRanges: changed,
-        invalidated: isApprove
-          ? false
-          : changed.length > 0
-            ? state.invalidated || event.event.event === 'invalidate'
-            : false,
+        invalidated:
+          isApprove || isRedo
+            ? false
+            : changed.length > 0
+              ? state.invalidated || event.event.event === 'invalidate'
+              : false,
       };
     }
     case 'station.invalidated':

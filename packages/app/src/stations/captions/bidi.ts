@@ -476,6 +476,43 @@ export function resolveCaptionHighlightSpans(
 }
 
 /**
+ * Resolves highlighted phrases independently for display (audit
+ * #5b m4): each phrase consumes its next occurrence, and a phrase
+ * with no unconsumed occurrence (or an empty phrase) is skipped on
+ * its own instead of dropping every other highlight. The strict
+ * {@link resolveCaptionHighlightSpans} stays the validation gate;
+ * display keeps the highlights that do resolve.
+ *
+ * @param text - Line text the highlights belong to.
+ * @param highlights - Phrase highlights in order.
+ * @returns One span per resolved highlight, in order.
+ */
+function resolveCaptionHighlightSpansPerPhrase(
+  text: string,
+  highlights: readonly CaptionHighlightView[],
+): CaptionHighlightSpan[] {
+  const spans: CaptionHighlightSpan[] = [];
+  const searchFromByPhrase = new Map<string, number>();
+  for (const highlight of highlights) {
+    if (highlight.text.length === 0) {
+      continue;
+    }
+    const searchFrom = searchFromByPhrase.get(highlight.text) ?? 0;
+    const start = text.indexOf(highlight.text, searchFrom);
+    if (start < 0) {
+      continue;
+    }
+    searchFromByPhrase.set(highlight.text, start + highlight.text.length);
+    spans.push({
+      start,
+      end: start + highlight.text.length,
+      ...(highlight.tone === undefined ? {} : { tone: highlight.tone }),
+    });
+  }
+  return spans;
+}
+
+/**
  * Splits caption text into ordered display runs. Each maximal
  * Latin sequence is one LTR run; highlights never split a run and
  * are returned as pieces inside the runs they intersect; a word
@@ -492,7 +529,7 @@ export function captionBidiRuns(
   text: string,
   highlights: readonly CaptionHighlightView[] = [],
 ): CaptionBidiRun[] {
-  const resolved = resolveCaptionHighlightSpans(text, highlights) ?? [];
+  const resolved = resolveCaptionHighlightSpansPerPhrase(text, highlights);
   const clamped = clampHighlightSpans(text.length, resolved);
   const items = splitCodePoints(text);
   const latinSpans = mergeLatinTokens(items, findLatinTokens(items));

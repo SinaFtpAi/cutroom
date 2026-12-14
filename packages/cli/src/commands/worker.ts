@@ -10,12 +10,17 @@ import {
   loadRunState,
 } from '@cutroom/core';
 import type { Finding, NodeStatus, Plan, RunOutcome, RunState } from '@cutroom/core';
-import { Scheduler, Worker, createDatabase } from '@cutroom/server';
+import { EventHub, Scheduler, Worker, createDatabase } from '@cutroom/server';
 import type {
   JobPool,
+  JobStreamEvent,
+  ProgressStreamEvent,
+  ProjectMembershipProvider,
   WorkerExecutionContext,
   WorkerJobExecutor,
+  WorkerJobStreamEvent,
   WorkerNodeOutcome,
+  WorkerProgressEvent,
 } from '@cutroom/server';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
@@ -29,7 +34,8 @@ import { runCommand } from './run.js';
  * `executePlan`, the same code `cutroom run` uses) with the node's
  * declared memory cap honoured per job. Progress reaches stderr as
  * the frozen section 12 JSON events (throttled by the worker to one
- * per job every 0.5 s); SIGINT and SIGTERM abort the running job
+ * per job every 0.5 s) and publishes to the event hub under the
+ * job's project (audit #5b M3); SIGINT and SIGTERM abort the running job
  * through the CLI signal, release its lease cleanly and exit 130.
  */
 
@@ -60,6 +66,149 @@ export interface WorkerCommandArgs {
   slots?: number;
   /** Lease owner name; defaults to `worker-<pool>-<pid>`. */
   owner?: string;
+  /**
+   * Event hub worker progress and job-state events publish to;
+   * defaults to a hub built on the worker database. Tests supply
+   * their own hub so published events can be observed.
+   */
+  eventHub?: EventHub;
+}
+
+/**
+ * Routing of one job's stream events: the project whose members may
+ * receive them, plus the edit the job belongs to when it has one.
+ */
+export interface WorkerEventRoute {
+  /** Project id the hub publishes under. */
+  projectId: string;
+  /** Edit id from the job row, when the job has one. */
+  editId?: string;
+}
+
+/**
+ * Resolves the hub route of one job, by job id and (for progress
+ * events) the edit the event already names.
+ */
+export type WorkerEventRouteResolver = (input: {
+  /** Job id the event is about. */
+  jobId: string;
+  /** Edit id the event names, when it names one. */
+  editId: string | null;
+}) => Promise<WorkerEventRoute | null>;
+
+/** The hub surface worker events publish through. */
+export interface WorkerEventHubPort {
+  /**
+   * Publishes one progress event for a project.
+   *
+   * @param projectId - Owning project.
+   * @param event - Progress payload.
+   */
+  publishProgress(projectId: string, event: ProgressStreamEvent): Promise<unknown>;
+  /**
+   * Publishes one job-state event for a project.
+   *
+   * @param projectId - Owning project.
+   * @param event - Job payload.
+   */
+  publishJob(projectId: string, event: JobStreamEvent): Promise<unknown>;
+}
+
+/** Options for {@link wireWorkerEventsToHub}. */
+export interface WireWorkerEventsToHubOptions {
+  /** Hub receiving progress and job-state events. */
+  eventHub: WorkerEventHubPort;
+  /** Resolves each job's project (and edit) route. */
+  resolveRoute: WorkerEventRouteResolver;
+  /** Pool stamped on job-state events. */
+  pool: JobPool;
+  /** Stderr sink still receiving every event as a JSON line. */
+  writeErr?: (text: string) => void;
+}
+
+/** The callbacks and drain handle {@link wireWorkerEventsToHub} returns. */
+export interface WiredWorkerEvents {
+  /** Worker progress callback: stderr line plus a hub publish. */
+  onProgress: (event: WorkerProgressEvent) => void;
+  /** Worker job-state callback: stderr line plus a hub publish. */
+  onJobEvent: (event: WorkerJobStreamEvent) => void;
+  /** Resolves once every queued publish has settled. */
+  flush: () => Promise<void>;
+}
+
+/**
+ * Wires one worker's progress and job-state callbacks to an
+ * {@link EventHub} (audit #5b M3): every event still reaches stderr
+ * as its JSON line, and also publishes to the hub under the owning
+ * job's project id. Publishes are serialized through one chain so a
+ * job's progress cannot land after its terminal job event, route
+ * lookups are cached per job, and a publish failure never reaches
+ * the worker loop. An event whose job has no project route (or, for
+ * progress, no edit) reaches stderr only.
+ *
+ * @param options - Hub, route resolver, pool and stderr sink.
+ * @returns The worker callbacks plus a flush for shutdown.
+ */
+export function wireWorkerEventsToHub(options: WireWorkerEventsToHubOptions): WiredWorkerEvents {
+  let publishChain: Promise<void> = Promise.resolve();
+  const routeByJobId = new Map<string, Promise<WorkerEventRoute | null>>();
+  const routeFor = (jobId: string, editId: string | null): Promise<WorkerEventRoute | null> => {
+    const cached = routeByJobId.get(jobId);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const routePromise = options
+      .resolveRoute({ jobId, editId })
+      .catch((): WorkerEventRoute | null => null);
+    routeByJobId.set(jobId, routePromise);
+    return routePromise;
+  };
+  const enqueuePublish = (task: () => Promise<void>): void => {
+    publishChain = publishChain.then(task).catch(() => undefined);
+  };
+  return {
+    onProgress: (event) => {
+      options.writeErr?.(`${JSON.stringify(event)}\n`);
+      enqueuePublish(async () => {
+        const route = await routeFor(event.job, event.edit);
+        const editId = event.edit ?? route?.editId;
+        if (route === null || editId === undefined) {
+          return;
+        }
+        await options.eventHub.publishProgress(route.projectId, {
+          type: 'progress',
+          job: event.job,
+          edit: editId,
+          ...(event.station === undefined ? {} : { station: event.station }),
+          node: event.node,
+          stage: event.stage,
+          ...(event.done === undefined ? {} : { done: event.done }),
+          ...(event.total === undefined ? {} : { total: event.total }),
+          unit: event.unit,
+          ...(event.rate === undefined ? {} : { rate: event.rate }),
+          ...(event.etaSeconds === undefined ? {} : { etaSeconds: event.etaSeconds }),
+          ...(event.layer === undefined ? {} : { layer: event.layer }),
+        });
+      });
+    },
+    onJobEvent: (event) => {
+      options.writeErr?.(`${JSON.stringify(event)}\n`);
+      enqueuePublish(async () => {
+        const route = await routeFor(event.job, null);
+        if (route === null) {
+          return;
+        }
+        await options.eventHub.publishJob(route.projectId, {
+          type: 'job',
+          job: event.job,
+          ...(route.editId === undefined ? {} : { edit: route.editId }),
+          pool: options.pool,
+          state: event.state,
+        });
+      });
+    },
+    flush: () => publishChain,
+  };
 }
 
 /**
@@ -371,7 +520,45 @@ export async function workerCommand(
     };
   }
   const database = createDatabase(databaseUrl, { poolSize: Math.max(2, slots + 2) });
+  // The hub is built on this same database (audit #5b M3): membership
+  // reads and job route lookups both run on the worker's connection,
+  // so progress and job-state events publish under the job's project
+  // while stderr keeps its JSON lines.
+  const ownsEventHub = args.eventHub === undefined;
+  const eventHub =
+    args.eventHub ??
+    new EventHub({
+      memberships: {
+        projectsOf: async (userId: string): Promise<ReadonlySet<string>> => {
+          const rows = await database
+            .selectFrom('project_members')
+            .select('project_id')
+            .where('user_id', '=', userId)
+            .execute();
+          return new Set(rows.map((row) => row.project_id));
+        },
+      } satisfies ProjectMembershipProvider,
+    });
   try {
+    const wiredEvents = wireWorkerEventsToHub({
+      eventHub,
+      pool,
+      ...(context.writeErr === undefined ? {} : { writeErr: context.writeErr }),
+      resolveRoute: async ({ jobId }) => {
+        const row = await database
+          .selectFrom('jobs')
+          .select(['project_id', 'edit_id'])
+          .where('id', '=', jobId)
+          .executeTakeFirst();
+        if (row?.project_id === undefined || row.project_id === null) {
+          return null;
+        }
+        return {
+          projectId: row.project_id,
+          ...(row.edit_id === null ? {} : { editId: row.edit_id }),
+        };
+      },
+    });
     const scheduler = new Scheduler({ database, slotsByPool: { [pool]: slots } });
     const worker = new Worker({
       pool,
@@ -381,14 +568,11 @@ export async function workerCommand(
       executor: createWorkerRunExecutor(context),
       database,
       ...(context.signal === undefined ? {} : { signal: context.signal }),
-      onProgress: (event) => {
-        context.writeErr?.(`${JSON.stringify(event)}\n`);
-      },
-      onJobEvent: (event) => {
-        context.writeErr?.(`${JSON.stringify(event)}\n`);
-      },
+      onProgress: wiredEvents.onProgress,
+      onJobEvent: wiredEvents.onJobEvent,
     });
     const summary = await worker.run();
+    await wiredEvents.flush();
     return {
       command,
       result: {
@@ -405,6 +589,9 @@ export async function workerCommand(
     }
     throw error;
   } finally {
+    if (ownsEventHub) {
+      eventHub.close();
+    }
     await database.destroy().catch(() => undefined);
   }
 }

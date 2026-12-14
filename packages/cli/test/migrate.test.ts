@@ -1,3 +1,4 @@
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { loadYaml } from '@cutroom/schema';
@@ -72,7 +73,11 @@ describe('cutroom migrate (P4.10)', () => {
     const dir = makeFixture();
     const context: CommandContext = { cwd: dir, env: {}, repoRoot };
 
-    const outcome = await migrateCommand({ path: 'edit', preset: 'sina/reel' }, context);
+    // The fixture edit.yaml already exists, so the overwrite needs --force (audit #5b m1).
+    const outcome = await migrateCommand(
+      { path: 'edit', preset: 'sina/reel', force: true },
+      context,
+    );
 
     expect(outcome.findings).toEqual([]);
     const result = asRecord(outcome.result, 'result');
@@ -141,6 +146,60 @@ describe('cutroom migrate (P4.10)', () => {
 
     const lint = lintCommand({ path: reel }, context);
     expect(lint.findings).toEqual([]);
+  });
+
+  it('refuses to overwrite an existing edit.yaml without --force (audit #5b m1)', async () => {
+    const dir = makeFixture();
+    const context: CommandContext = { cwd: dir, env: {}, repoRoot };
+    writeTextFile(
+      join(dir, 'edit.yaml'),
+      'version: 1\nkind: reel\npreset: sina/reel\ntitle: Mine\n',
+    );
+
+    const refused = await migrateCommand({ path: 'edit', preset: 'sina/reel' }, context);
+    expect(refused.findings[0]?.code).toBe('CR-E8003');
+    expect(readTextFile(join(dir, 'edit.yaml'))).toContain('title: Mine');
+
+    const forced = await migrateCommand(
+      { path: 'edit', preset: 'sina/reel', force: true },
+      context,
+    );
+    expect(forced.findings).toEqual([]);
+    expect(readTextFile(join(dir, 'edit.yaml'))).toContain('preset: sina/reel');
+  });
+
+  it('refuses a mixed layout instead of splitting cut and takes across folders (audit #5b m3)', async () => {
+    const dir = makeFixture();
+    const context: CommandContext = { cwd: dir, env: {}, repoRoot };
+    // Move the cut to the reel root while takes stay in edit/: the
+    // pinned source folder is the root, so takes.yaml is missing there.
+    writeTextFile(join(dir, 'cut.yaml'), readTextFile(join(dir, 'edit', 'cut.yaml')));
+
+    const before = readTextFile(join(dir, 'edit.yaml'));
+    const outcome = await migrateCommand({ path: '.', preset: 'sina/reel' }, context);
+
+    expect(outcome.findings[0]?.code).toBe('CR-E8004');
+    // The readers refuse before any write, so the fixture edit is untouched.
+    expect(readTextFile(join(dir, 'edit.yaml'))).toBe(before);
+  });
+
+  it('removes the report and temp file when the edit write fails (audit #5b m2)', async () => {
+    const dir = makeFixture();
+    const context: CommandContext = { cwd: dir, env: {}, repoRoot };
+    // A folder named edit.yaml makes the atomic rename fail after the
+    // report was written; both must roll back, temp included.
+    rmSync(join(dir, 'edit.yaml'));
+    mkdirSync(join(dir, 'edit.yaml'));
+
+    const outcome = await migrateCommand(
+      { path: 'edit', preset: 'sina/reel', force: true },
+      context,
+    );
+
+    expect(outcome.findings[0]?.code).toBe('CR-E8004');
+    expect(pathExists(join(dir, 'edit', 'migration-report.json'))).toBe(false);
+    const leftovers = readdirSync(dir).filter((name) => name.includes('.tmp-'));
+    expect(leftovers).toEqual([]);
   });
 
   it('returns a path finding for a missing old folder', async () => {

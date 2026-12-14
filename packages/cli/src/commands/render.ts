@@ -23,6 +23,15 @@ const USAGE_FINDING_CODE = 'CR-E8001';
 /** Memory cap for one frame-range render, in megabytes. */
 const RENDER_MEMORY_MB = 2048;
 /**
+ * Draft profile height in pixels (task P8.08): a draft frame-range
+ * render scales down to this height, never up. Mirrors
+ * `DRAFT_DEFAULT_HEIGHT_PX` in `packages/render/src/profile.ts`.
+ */
+const DRAFT_HEIGHT_PX = 720;
+/** x264 preset and CRF of a draft frame-range render (task P8.08). */
+const DRAFT_ENCODE_PRESET = 'veryfast';
+const DRAFT_VIDEO_CRF = 23;
+/**
  * x264 CRF of a frame-range review render: 18 is the delivery CRF of
  * the media package's delivery profile (`encode-final` re-encodes at
  * the same level), so a range render previews the delivered quality
@@ -68,10 +77,26 @@ function fileIoFinding(step: string, path: string, detail: string): Finding {
  * @returns The outcome: the rendered file, or the findings.
  */
 export async function renderCommand(
-  args: { path?: string; layer?: string; frames?: string },
+  args: { path?: string; layer?: string; frames?: string; profile?: string },
   context: CommandContext,
 ): Promise<CommandOutcome> {
   const command = 'render';
+  // Render profile (task P8.08, audit #5b M4): draft frame ranges
+  // render at proxy scale with the fast encode; unset keeps the
+  // final behaviour every caller had before.
+  const profile = args.profile ?? 'final';
+  if (profile !== 'draft' && profile !== 'final') {
+    return {
+      command,
+      findings: [
+        finding(USAGE_FINDING_CODE, {
+          message: `Unknown render profile '${profile}'.`,
+          hint: 'Pass --profile with one of draft or final.',
+          data: { profile },
+        }),
+      ],
+    };
+  }
   const targetPath = resolve(context.cwd, args.path ?? '.');
   if (!existsSync(targetPath)) {
     return {
@@ -169,6 +194,7 @@ export async function renderCommand(
       result: {
         final: finalPath,
         output: outputPath,
+        profile,
         ...(args.layer === undefined ? {} : { layer: args.layer }),
       },
       findings: [],
@@ -243,7 +269,16 @@ export async function renderCommand(
   const endSeconds = frameToSeconds(toFrame(endFrame), frameRate);
   const outputPath = join(rendersDir, `render-${String(startFrame)}-${String(endFrame)}.mp4`);
   const tempPath = `${outputPath}.tmp.mp4`;
-  const videoFilter = `trim=start_frame=${String(startFrame)}:end_frame=${String(endFrame)},setpts=PTS-STARTPTS`;
+  // Draft profile (task P8.08): scale to the draft height with even
+  // sides, never up; final keeps the probed size unchanged.
+  const draftScale =
+    profile === 'draft' &&
+    probe.width !== null &&
+    probe.height !== null &&
+    probe.height > DRAFT_HEIGHT_PX
+      ? `,scale=${String(Math.max(2, Math.round((probe.width * (DRAFT_HEIGHT_PX / probe.height)) / 2) * 2))}:${String(DRAFT_HEIGHT_PX)}`
+      : '';
+  const videoFilter = `trim=start_frame=${String(startFrame)}:end_frame=${String(endFrame)},setpts=PTS-STARTPTS${draftScale}`;
   const ffmpegArgs: string[] = [
     '-nostdin',
     '-hide_banner',
@@ -274,7 +309,8 @@ export async function renderCommand(
     '-pix_fmt',
     'yuv420p',
     '-crf',
-    String(RENDER_VIDEO_CRF),
+    String(profile === 'draft' ? DRAFT_VIDEO_CRF : RENDER_VIDEO_CRF),
+    ...(profile === 'draft' ? ['-preset', DRAFT_ENCODE_PRESET] : []),
     '-frames:v',
     String(endFrame - startFrame),
     tempPath,
@@ -318,6 +354,7 @@ export async function renderCommand(
     result: {
       final: finalPath,
       output: outputPath,
+      profile,
       frames: { start: startFrame, end: endFrame },
       ...(args.layer === undefined ? {} : { layer: args.layer }),
     },

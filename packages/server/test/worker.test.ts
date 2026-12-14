@@ -10,6 +10,7 @@ import type {
   RunMirrorRecord,
   WorkerJobExecutor,
   WorkerProgressEvent,
+  WorkerSchedulerPort,
   WorkerStreamEvent,
 } from '../src/index.js';
 import { FakeScheduler, makeEditDir, makeFakeClock, makePlanExecutor } from './worker-fixtures.js';
@@ -316,6 +317,277 @@ describe('Worker leases', () => {
     expect(after?.state).toBe('leased');
     expect(after?.lease_owner).toBe('worker-other');
     expect(after?.attempts).toBe(0);
+  });
+});
+
+describe('Worker free-slot polling (audit #5b M1)', () => {
+  it('claims a newly enqueued job in a free slot while another slot still runs', async () => {
+    const clock = makeFakeClock();
+    const editDir = await scratchEditDir();
+    const scheduler = new FakeScheduler(clock);
+    scheduler.enqueue(makeRunJob({ id: 'job-1', payload: { editDir } }));
+    let openGate: () => void = () => undefined;
+    const gate = new Promise<void>((resolvePromise) => {
+      openGate = () => {
+        resolvePromise();
+      };
+    });
+    const startedJobIds: string[] = [];
+    const executor: WorkerJobExecutor = async (job, ctx) => {
+      startedJobIds.push(job.id);
+      if (job.id === 'job-1') {
+        await new Promise<void>((resolvePromise) => {
+          void gate.then(resolvePromise);
+          ctx.signal.addEventListener(
+            'abort',
+            () => {
+              resolvePromise();
+            },
+            { once: true },
+          );
+        });
+      }
+      return {
+        nodes: [{ nodeId: 'only', kind: 'fake', status: 'done' }],
+        planHash: 'a'.repeat(64),
+      };
+    };
+    const stop = new AbortController();
+    const worker = new Worker({
+      pool: 'light',
+      owner: 'worker-test',
+      slots: 2,
+      scheduler,
+      executor,
+      mirror: new RecordingMirror(),
+      releaseJob: (jobId, owner) => scheduler.releaseJob(jobId, owner),
+      signal: stop.signal,
+      now: clock.now,
+      pollIntervalMs: 5,
+      renewIntervalMs: 60_000,
+      onJobEvent: (event) => {
+        if (event.job === 'job-1' && event.state === 'done') {
+          stop.abort();
+        }
+      },
+    });
+
+    const running = worker.run();
+    await waitFor(() => startedJobIds.includes('job-1'), 'job-1 to start in slot 1');
+    scheduler.enqueue(
+      makeRunJob({
+        id: 'job-2',
+        payload: { editDir },
+        created_at: new Date('2026-01-01T00:01:00.000Z'),
+      }),
+    );
+    await waitFor(
+      () => scheduler.storedJob('job-2')?.state === 'done',
+      'job-2 to finish in the free slot while job-1 still runs',
+    );
+
+    expect(startedJobIds).toContain('job-2');
+    expect(scheduler.storedJob('job-1')?.state).toBe('leased');
+    openGate();
+    const summary = await running;
+
+    expect(summary.outcomes.map((outcome) => [outcome.jobId, outcome.outcome])).toEqual([
+      ['job-2', 'done'],
+      ['job-1', 'done'],
+    ]);
+  });
+});
+
+describe('Worker lease renewal failures (audit #5b M2)', () => {
+  it('retries after one transient renewLease throw without killing the job', async () => {
+    const clock = makeFakeClock();
+    const editDir = await scratchEditDir();
+    const scheduler = new FakeScheduler(clock);
+    scheduler.enqueue(makeRunJob({ payload: { editDir } }));
+    let renewAttempts = 0;
+    const flakyScheduler: WorkerSchedulerPort = {
+      claimNext: (pool, owner) => scheduler.claimNext(pool, owner),
+      renewLease: async (jobId, owner) => {
+        renewAttempts += 1;
+        if (renewAttempts === 1) {
+          throw new Error('transient database error');
+        }
+        return await scheduler.renewLease(jobId, owner);
+      },
+      completeJob: (jobId, owner) => scheduler.completeJob(jobId, owner),
+      failJob: (jobId, owner, reason) => scheduler.failJob(jobId, owner, reason),
+    };
+    let openGate: () => void = () => undefined;
+    const gate = new Promise<void>((resolvePromise) => {
+      openGate = () => {
+        resolvePromise();
+      };
+    });
+    let executorAborted = false;
+    const executor: WorkerJobExecutor = async (_job, ctx) => {
+      await new Promise<void>((resolvePromise, rejectPromise) => {
+        void gate.then(resolvePromise);
+        ctx.signal.addEventListener(
+          'abort',
+          () => {
+            executorAborted = true;
+            rejectPromise(new Error('executor aborted'));
+          },
+          { once: true },
+        );
+      });
+      return {
+        nodes: [{ nodeId: 'only', kind: 'fake', status: 'done' }],
+        planHash: 'a'.repeat(64),
+      };
+    };
+    const stop = new AbortController();
+    const worker = new Worker({
+      pool: 'light',
+      owner: 'worker-test',
+      scheduler: flakyScheduler,
+      executor,
+      mirror: new RecordingMirror(),
+      releaseJob: (jobId, owner) => scheduler.releaseJob(jobId, owner),
+      signal: stop.signal,
+      now: clock.now,
+      pollIntervalMs: 5,
+      renewIntervalMs: 5,
+      leaseMs: 1000,
+      onJobEvent: () => {
+        stop.abort();
+      },
+    });
+
+    const running = worker.run();
+    await waitFor(
+      () => renewAttempts >= 2 && (scheduler.renewalsByJobId.get('job-1') ?? 0) >= 1,
+      'a successful renewal after the transient throw',
+    );
+    expect(executorAborted).toBe(false);
+    expect(scheduler.storedJob('job-1')?.state).toBe('leased');
+    openGate();
+    const summary = await running;
+
+    expect(summary.outcomes).toEqual([
+      expect.objectContaining({ jobId: 'job-1', outcome: 'done' }),
+    ]);
+    expect(scheduler.storedJob('job-1')?.state).toBe('done');
+  });
+
+  it('aborts cleanly when renewLease returns false', async () => {
+    const clock = makeFakeClock();
+    const editDir = await scratchEditDir();
+    const scheduler = new FakeScheduler(clock);
+    scheduler.enqueue(makeRunJob({ payload: { editDir } }));
+    let completeCalls = 0;
+    let failCalls = 0;
+    const refusingScheduler: WorkerSchedulerPort = {
+      claimNext: (pool, owner) => scheduler.claimNext(pool, owner),
+      renewLease: () => Promise.resolve(false),
+      completeJob: async (jobId, owner) => {
+        completeCalls += 1;
+        return await scheduler.completeJob(jobId, owner);
+      },
+      failJob: async (jobId, owner, reason) => {
+        failCalls += 1;
+        return await scheduler.failJob(jobId, owner, reason);
+      },
+    };
+    let executorAborted = false;
+    const executor: WorkerJobExecutor = (_job, ctx) =>
+      new Promise((_resolvePromise, rejectPromise) => {
+        ctx.signal.addEventListener(
+          'abort',
+          () => {
+            executorAborted = true;
+            rejectPromise(new Error('executor aborted'));
+          },
+          { once: true },
+        );
+      });
+    const stop = new AbortController();
+    const worker = new Worker({
+      pool: 'light',
+      owner: 'worker-test',
+      scheduler: refusingScheduler,
+      executor,
+      mirror: new RecordingMirror(),
+      releaseJob: (jobId, owner) => scheduler.releaseJob(jobId, owner),
+      signal: stop.signal,
+      now: clock.now,
+      pollIntervalMs: 5,
+      renewIntervalMs: 5,
+    });
+
+    const running = worker.run();
+    await waitFor(() => executorAborted, 'the executor to abort on lease loss');
+    stop.abort();
+    const summary = await running;
+
+    expect(summary.outcomes).toEqual([
+      expect.objectContaining({ jobId: 'job-1', outcome: 'lease-lost' }),
+    ]);
+    expect(completeCalls).toBe(0);
+    expect(failCalls).toBe(0);
+    const stored = scheduler.storedJob('job-1');
+    expect(stored?.state).toBe('leased');
+    expect(stored?.attempts).toBe(0);
+  });
+
+  it('aborts only when renewal errors persist past the lease deadline', async () => {
+    const clock = makeFakeClock();
+    const editDir = await scratchEditDir();
+    const scheduler = new FakeScheduler(clock);
+    scheduler.enqueue(makeRunJob({ payload: { editDir } }));
+    let renewAttempts = 0;
+    const failingScheduler: WorkerSchedulerPort = {
+      claimNext: (pool, owner) => scheduler.claimNext(pool, owner),
+      renewLease: () => {
+        renewAttempts += 1;
+        return Promise.reject(new Error('database still down'));
+      },
+      completeJob: (jobId, owner) => scheduler.completeJob(jobId, owner),
+      failJob: (jobId, owner, reason) => scheduler.failJob(jobId, owner, reason),
+    };
+    let executorAborted = false;
+    const executor: WorkerJobExecutor = (_job, ctx) =>
+      new Promise((_resolvePromise, rejectPromise) => {
+        ctx.signal.addEventListener(
+          'abort',
+          () => {
+            executorAborted = true;
+            rejectPromise(new Error('executor aborted'));
+          },
+          { once: true },
+        );
+      });
+    const stop = new AbortController();
+    const worker = new Worker({
+      pool: 'light',
+      owner: 'worker-test',
+      scheduler: failingScheduler,
+      executor,
+      mirror: new RecordingMirror(),
+      releaseJob: (jobId, owner) => scheduler.releaseJob(jobId, owner),
+      signal: stop.signal,
+      now: clock.now,
+      pollIntervalMs: 5,
+      renewIntervalMs: 5,
+      leaseMs: 100,
+    });
+
+    const running = worker.run();
+    await waitFor(() => renewAttempts >= 3, 'repeated failing renewals before the deadline');
+    expect(executorAborted).toBe(false);
+    clock.advance(200);
+    await waitFor(() => executorAborted, 'the executor to abort past the lease deadline');
+    stop.abort();
+    const summary = await running;
+
+    expect(summary.outcomes).toEqual([
+      expect.objectContaining({ jobId: 'job-1', outcome: 'lease-lost' }),
+    ]);
   });
 });
 
