@@ -522,7 +522,7 @@ describe('built-in base presets', () => {
   });
 
   it('resolves the reel-min example creator preset over base/reel with origins', () => {
-    const creator = loadRepoPreset('examples/reel-min/presets/sina/reel.yaml');
+    const creator = loadRepoPreset('examples/reel-min/presets/demo/reel.yaml');
     const resolved = resolvePreset([
       { name: 'base/reel', data: loadRepoPreset('presets/base/reel.yaml') },
       { name: 'sina/reel', data: creator },
@@ -536,7 +536,7 @@ describe('built-in base presets', () => {
   });
 
   it('resolves the story-min example creator preset over base/story with origins', () => {
-    const creator = loadRepoPreset('examples/story-min/presets/siavash/story.yaml');
+    const creator = loadRepoPreset('examples/story-min/presets/demo/story.yaml');
     const resolved = resolvePreset([
       { name: 'base/story', data: loadRepoPreset('presets/base/story.yaml') },
       { name: 'siavash/story', data: creator },
