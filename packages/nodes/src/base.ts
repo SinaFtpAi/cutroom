@@ -610,50 +610,58 @@ export function warpAlphaFrame(options: WarpAlphaFrameOptions): Float32Array {
 }
 
 /**
- * One sliding-window box blur direction (edge-replicated), the
- * building block of {@link blurAlphaMask}.
+ * One separable Gaussian blur direction (edge-replicated), the
+ * building block of {@link blurAlphaMask}. The kernel samples the
+ * Gaussian density at the requested sigma, truncated at radius
+ * ceil(3 * sigma) and normalized so a constant mask stays constant.
  *
  * @param source - Float mask.
  * @param width - Mask width in pixels.
  * @param height - Mask height in pixels.
- * @param radius - Box half-width in pixels.
+ * @param sigma - Gaussian sigma in pixels, greater than 0.
  * @param horizontal - True to blur along rows, false along columns.
  * @returns The blurred mask at the same size.
  */
-function boxBlurDirection(
+function gaussianBlurDirection(
   source: Float32Array,
   width: number,
   height: number,
-  radius: number,
+  sigma: number,
   horizontal: boolean,
 ): Float32Array {
+  const radius = Math.ceil(3 * sigma);
+  const weights = new Float64Array(2 * radius + 1);
+  let weightSum = 0;
+  for (let d = -radius; d <= radius; d += 1) {
+    const weight = Math.exp(-(d * d) / (2 * sigma * sigma));
+    weights[d + radius] = weight;
+    weightSum += weight;
+  }
+  for (let i = 0; i < weights.length; i += 1) {
+    weights[i] = (weights[i] ?? 0) / weightSum;
+  }
   const out = new Float32Array(source.length);
-  const count = 2 * radius + 1;
   const clampX = (x: number): number => Math.min(Math.max(x, 0), width - 1);
   const clampY = (y: number): number => Math.min(Math.max(y, 0), height - 1);
   if (horizontal) {
     for (let y = 0; y < height; y += 1) {
       const row = y * width;
-      let sum = 0;
-      for (let i = -radius; i <= radius; i += 1) {
-        sum += source[row + clampX(i)] ?? 0;
-      }
       for (let x = 0; x < width; x += 1) {
-        out[row + x] = sum / count;
-        sum -= source[row + clampX(x - radius)] ?? 0;
-        sum += source[row + clampX(x + radius + 1)] ?? 0;
+        let value = 0;
+        for (let d = -radius; d <= radius; d += 1) {
+          value += (weights[d + radius] ?? 0) * (source[row + clampX(x + d)] ?? 0);
+        }
+        out[row + x] = value;
       }
     }
   } else {
-    for (let x = 0; x < width; x += 1) {
-      let sum = 0;
-      for (let i = -radius; i <= radius; i += 1) {
-        sum += source[clampY(i) * width + x] ?? 0;
-      }
-      for (let y = 0; y < height; y += 1) {
-        out[y * width + x] = sum / count;
-        sum -= source[clampY(y - radius) * width + x] ?? 0;
-        sum += source[clampY(y + radius + 1) * width + x] ?? 0;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        let value = 0;
+        for (let d = -radius; d <= radius; d += 1) {
+          value += (weights[d + radius] ?? 0) * (source[clampY(y + d) * width + x] ?? 0);
+        }
+        out[y * width + x] = value;
       }
     }
   }
@@ -662,14 +670,16 @@ function boxBlurDirection(
 
 /**
  * Blurs a 0..1 alpha mask to the feather width (the kit
- * `GaussianBlur` at sigma = feather / 2). Three sliding box passes
- * approximate the Gaussian at variance radius^2 per pass with
- * radius = round(sigma), in linear time regardless of feather
- * width; the blend edge this feeds spans the feather, where the
- * box-triple and Gaussian curves agree to within a percent. Sigma
- * 0 (or negative) is the identity. Constant masks stay constant
- * and values stay inside 0..1 because every pass is an average of
- * edge-replicated neighbours.
+ * `GaussianBlur` at sigma = feather / 2). A true separable Gaussian
+ * samples the Gaussian density at that sigma, truncated at radius
+ * ceil(3 * sigma) and normalized, applied horizontally then
+ * vertically with edge-replicated neighbours. The impulse spread
+ * follows the documented sigma^2 variance up to the discrete-sampling
+ * and truncation tails, instead of the much wider spread an integer
+ * box radius produces. Sigma 0 (or negative) is the identity.
+ * Constant masks stay constant and values stay inside 0..1 because
+ * every pass is a normalized average of non-negative edge-replicated
+ * neighbours.
  *
  * @param mask - Source mask in 0..1, row-major.
  * @param width - Mask width in pixels.
@@ -686,14 +696,8 @@ export function blurAlphaMask(
   if (sigma <= 0) {
     return Float32Array.from(mask);
   }
-  const radius = Math.max(1, Math.round(sigma));
-  let current = mask;
-  // Three box passes approximate one Gaussian pass (variance adds).
-  for (let pass = 0; pass < 3; pass += 1) {
-    current = boxBlurDirection(current, width, height, radius, true);
-    current = boxBlurDirection(current, width, height, radius, false);
-  }
-  return current;
+  const horizontal = gaussianBlurDirection(mask, width, height, sigma, true);
+  return gaussianBlurDirection(horizontal, width, height, sigma, false);
 }
 
 /**
@@ -1241,6 +1245,24 @@ export function createBaseNode(
           },
         );
       }
+      // The decode caps frames by row count, so a longer clip would
+      // be silently truncated into a right-count base cut from the
+      // wrong timeline span. Allow one frame for header rounding,
+      // then refuse any larger disagreement (the rate-mismatch rule
+      // above guards the same silent-desync class).
+      const videoFrames = Number(probe.durationFrames);
+      if (Math.abs(videoFrames - document.frames) > 1) {
+        throw baseFailure(
+          `Input video holds ${String(videoFrames)} frames (${video.path}) but the camera document has ${String(document.frames)} rows.`,
+          'Wire the full graded cut picture (one frame per camera row), then run again.',
+          {
+            path: video.path,
+            reason: 'video-frame-count-mismatch',
+            actualFrames: videoFrames,
+            expectedFrames: document.frames,
+          },
+        );
+      }
       // Display size: a rotated source decodes rotated (autorotate
       // is on), and the camera rows are planned in display pixels.
       const quarterTurn = Math.abs(probe.rotation % 180) > 1;
@@ -1248,9 +1270,12 @@ export function createBaseNode(
       const sourceHeight = quarterTurn ? probe.width : probe.height;
       const outputWidth = params.format.width;
       const outputHeight = params.format.height;
-      // Every row window must fit the source picture (1 px slack
-      // for the camera node's 2-decimal rounding): a landscape or
-      // wrong-size input would warp the wrong pixels silently.
+      // Every row window must fit the source picture, origin
+      // included (1 px slack for the camera node's 2-decimal
+      // rounding): a landscape or wrong-size input would warp the
+      // wrong pixels silently, and an origin past the source edge
+      // would replicate-smear (F/P) or go black (S) instead of
+      // refusing.
       for (const row of document.rows) {
         const effScale = row.scale * (outputWidth / params.cameraOutputWidth);
         const windowWidth = outputWidth / effScale;
@@ -1266,6 +1291,34 @@ export function createBaseNode(
               sourceWidth,
               sourceHeight,
               reason: 'window-larger-than-source',
+            },
+          );
+        }
+        const maxX = sourceWidth - windowWidth;
+        const maxY = sourceHeight - windowHeight;
+        const xOutOfRange = row.x0 < -1 || row.x0 > maxX + 1;
+        // F/P replicate every border, so the window must stay
+        // inside the source on both axes. S allows its black top
+        // band above the source (negative y0) but must still show
+        // some picture and must not pass the bottom edge.
+        const yOutOfRange =
+          row.layout === 'S'
+            ? row.y0 > maxY + 1 || row.y0 + windowHeight <= 0
+            : row.y0 < -1 || row.y0 > maxY + 1;
+        if (xOutOfRange || yOutOfRange) {
+          throw baseFailure(
+            `Camera row ${String(row.f)} window origin (${String(row.x0)}, ${String(row.y0)}) falls outside the ${String(sourceWidth)}x${String(sourceHeight)} input for a ${String(Math.round(windowWidth))}x${String(Math.round(windowHeight))} window.`,
+            'Wire the source-size graded picture the camera rows were planned for (2160x3840 display size for the kit geometry).',
+            {
+              frame: row.f,
+              layout: row.layout,
+              x0: row.x0,
+              y0: row.y0,
+              windowWidth,
+              windowHeight,
+              sourceWidth,
+              sourceHeight,
+              reason: 'window-origin-out-of-range',
             },
           );
         }
@@ -1314,6 +1367,22 @@ export function createBaseNode(
               reason: 'alpha-frame-rate-mismatch',
               actualRate: alphaProbe.frameRate,
               expectedRate: rate,
+            },
+          );
+        }
+        // The alpha decode is capped like the picture decode, so a
+        // longer alpha would silently desync the matte behind the
+        // split grade. Allow one frame for header rounding only.
+        const alphaFrames = Number(alphaProbe.durationFrames);
+        if (Math.abs(alphaFrames - document.frames) > 1) {
+          throw baseFailure(
+            `Alpha video holds ${String(alphaFrames)} frames (${alphaInput.path}) but the camera document has ${String(document.frames)} rows.`,
+            'Wire the alpha with one frame per camera row, then run again.',
+            {
+              path: alphaInput.path,
+              reason: 'alpha-frame-count-mismatch',
+              actualFrames: alphaFrames,
+              expectedFrames: document.frames,
             },
           );
         }

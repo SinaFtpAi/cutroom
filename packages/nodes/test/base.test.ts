@@ -616,6 +616,42 @@ describe('warpAlphaFrame and blurAlphaMask', () => {
       expect(value).toBeLessThanOrEqual(1);
     }
   });
+
+  it('matches the documented Gaussian width at sigma 0.5 and sigma 6 (impulse variance)', () => {
+    // Measure the variance of a blurred impulse on a grid three
+    // kernel radii wide on each side of the impulse, so edge
+    // replication cannot distort it. A box approximation sized by an
+    // integer radius spreads sigma 0.5 to variance 2.0 and sigma 6
+    // to 42.0; the true Gaussian stays close to sigma^2.
+    for (const testCase of [
+      { sigma: 0.5, minRatio: 0.75, maxRatio: 1.05 },
+      { sigma: 6, minRatio: 0.9, maxRatio: 1.05 },
+    ]) {
+      const radius = Math.ceil(3 * testCase.sigma);
+      const size = 6 * radius + 1;
+      const centre = (size - 1) / 2;
+      const mask = new Float32Array(size * size);
+      mask[centre * size + centre] = 1;
+      const blurred = blurAlphaMask(mask, size, size, testCase.sigma);
+      let mass = 0;
+      let xMoment = 0;
+      let yMoment = 0;
+      for (let y = 0; y < size; y += 1) {
+        for (let x = 0; x < size; x += 1) {
+          const value = blurred[y * size + x] ?? 0;
+          mass += value;
+          xMoment += value * (x - centre) ** 2;
+          yMoment += value * (y - centre) ** 2;
+        }
+      }
+      expect(mass).toBeCloseTo(1, 4);
+      const expectedVariance = testCase.sigma ** 2;
+      expect(xMoment / mass).toBeGreaterThan(expectedVariance * testCase.minRatio);
+      expect(xMoment / mass).toBeLessThan(expectedVariance * testCase.maxRatio);
+      expect(yMoment / mass).toBeGreaterThan(expectedVariance * testCase.minRatio);
+      expect(yMoment / mass).toBeLessThan(expectedVariance * testCase.maxRatio);
+    }
+  });
 });
 
 describe('applySplitGrade', () => {
@@ -877,6 +913,121 @@ describe('base node execute (synthetic)', () => {
     const dir = mkdtempSync(join(scratchDir, 'alpha-rate24-'));
     await expect(executeBase({ videoPath, cameraPath, alphaPath, dir })).rejects.toMatchObject({
       finding: { code: 'CR-E3503', data: { reason: 'alpha-frame-rate-mismatch' } },
+    });
+  }, 120_000);
+
+  it('refuses a row window larger than the source picture (CR-E3503)', async () => {
+    const { videoPath } = await syntheticClip({
+      width: 64,
+      height: 96,
+      frames: 3,
+      outputWidth: 32,
+      outputHeight: 48,
+    });
+    const cameraPath = join(scratchDir, 'window-too-large-camera.json');
+    const rows = Array.from({ length: 3 }, (_, index) => cameraRow({ f: index, scale: 0.25 }));
+    writeFileSync(cameraPath, JSON.stringify({ fps: 30, frames: 3, rows }), 'utf8');
+    const dir = mkdtempSync(join(scratchDir, 'too-large-'));
+    await expect(executeBase({ videoPath, cameraPath, dir })).rejects.toMatchObject({
+      finding: { code: 'CR-E3503', data: { reason: 'window-larger-than-source' } },
+    });
+  }, 120_000);
+
+  it('refuses a row window origin outside the source picture (CR-E3503)', async () => {
+    const { videoPath } = await syntheticClip({
+      width: 64,
+      height: 96,
+      frames: 3,
+      outputWidth: 32,
+      outputHeight: 48,
+    });
+    // F/P: past the right edge would replicate-smear silently.
+    const xCameraPath = join(scratchDir, 'origin-x-camera.json');
+    const xRows = Array.from({ length: 3 }, (_, index) =>
+      cameraRow({ f: index, scale: 0.5, layout: 'F', x0: 65 }),
+    );
+    writeFileSync(xCameraPath, JSON.stringify({ fps: 30, frames: 3, rows: xRows }), 'utf8');
+    const xDir = mkdtempSync(join(scratchDir, 'origin-x-'));
+    await expect(
+      executeBase({ videoPath, cameraPath: xCameraPath, dir: xDir }),
+    ).rejects.toMatchObject({
+      finding: { code: 'CR-E3503', data: { reason: 'window-origin-out-of-range' } },
+    });
+    // S: below the bottom edge would render black.
+    const sBelowPath = join(scratchDir, 'origin-s-below-camera.json');
+    const sBelowRows = Array.from({ length: 3 }, (_, index) =>
+      cameraRow({ f: index, scale: 0.5, layout: 'S', y0: 96 }),
+    );
+    writeFileSync(sBelowPath, JSON.stringify({ fps: 30, frames: 3, rows: sBelowRows }), 'utf8');
+    const sBelowDir = mkdtempSync(join(scratchDir, 'origin-s-below-'));
+    await expect(
+      executeBase({ videoPath, cameraPath: sBelowPath, dir: sBelowDir }),
+    ).rejects.toMatchObject({
+      finding: { code: 'CR-E3503', data: { reason: 'window-origin-out-of-range' } },
+    });
+    // S: entirely above the source shows no picture at all.
+    const sAbovePath = join(scratchDir, 'origin-s-above-camera.json');
+    const sAboveRows = Array.from({ length: 3 }, (_, index) =>
+      cameraRow({ f: index, scale: 0.5, layout: 'S', y0: -97 }),
+    );
+    writeFileSync(sAbovePath, JSON.stringify({ fps: 30, frames: 3, rows: sAboveRows }), 'utf8');
+    const sAboveDir = mkdtempSync(join(scratchDir, 'origin-s-above-'));
+    await expect(
+      executeBase({ videoPath, cameraPath: sAbovePath, dir: sAboveDir }),
+    ).rejects.toMatchObject({
+      finding: { code: 'CR-E3503', data: { reason: 'window-origin-out-of-range' } },
+    });
+  }, 120_000);
+
+  it('refuses a video longer than the camera row count (CR-E3503)', async () => {
+    const { videoPath } = await syntheticClip({
+      width: 64,
+      height: 96,
+      frames: 7,
+      outputWidth: 32,
+      outputHeight: 48,
+    });
+    // Camera promises 3 rows; the 7-frame clip would otherwise be
+    // silently truncated by the decode frame cap.
+    const cameraPath = join(scratchDir, 'long-video-camera.json');
+    const rows = Array.from({ length: 3 }, (_, index) => cameraRow({ f: index, scale: 0.5 }));
+    writeFileSync(cameraPath, JSON.stringify({ fps: 30, frames: 3, rows }), 'utf8');
+    const dir = mkdtempSync(join(scratchDir, 'long-video-'));
+    await expect(executeBase({ videoPath, cameraPath, dir })).rejects.toMatchObject({
+      finding: { code: 'CR-E3503', data: { reason: 'video-frame-count-mismatch' } },
+    });
+  }, 120_000);
+
+  it('refuses an alpha longer than the camera row count (CR-E3503)', async () => {
+    const { videoPath, cameraPath } = await syntheticClip({
+      width: 64,
+      height: 96,
+      frames: 3,
+      outputWidth: 32,
+      outputHeight: 48,
+    });
+    const alphaPath = join(scratchDir, 'alpha-long.mp4');
+    await ffmpeg([
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=white:size=32x48:rate=30:duration=0.3',
+      '-frames:v',
+      '7',
+      '-c:v',
+      'libx264',
+      '-crf',
+      '12',
+      '-pix_fmt',
+      'gray',
+      alphaPath,
+    ]);
+    const dir = mkdtempSync(join(scratchDir, 'alpha-long-'));
+    await expect(executeBase({ videoPath, cameraPath, alphaPath, dir })).rejects.toMatchObject({
+      finding: { code: 'CR-E3503', data: { reason: 'alpha-frame-count-mismatch' } },
     });
   }, 120_000);
 
