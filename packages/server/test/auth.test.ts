@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -196,5 +196,28 @@ describe('FileAccountStore (cutroom serve --dev and cutroom user)', () => {
     await second.logout(session.token);
     const third = new AuthService(new FileAccountStore(filePath));
     await expect(third.authenticate(session.token)).resolves.toBeUndefined();
+  });
+
+  it('keeps the credential file readable by its owner only', async () => {
+    const filePath = join(tempDir(), 'accounts.json');
+    const service = new AuthService(new FileAccountStore(filePath));
+    await service.createUser({
+      name: 'nadia',
+      displayName: 'Nadia',
+      password: 'a-password-that-is-long-enough',
+      role: 'viewer',
+      isAdmin: false,
+    });
+    // The file holds password and session digests, so other local users
+    // must not read it even when the process umask is permissive.
+    expect(statSync(filePath).mode & 0o777).toBe(0o600);
+  });
+
+  it('fails on an account path it cannot read instead of treating it as empty', async () => {
+    const filePath = join(tempDir(), 'accounts.json');
+    mkdirSync(filePath);
+    // A silent empty store here would let the next write replace accounts
+    // that exist but are temporarily unreadable.
+    await expect(new FileAccountStore(filePath).listUsers()).rejects.toThrow();
   });
 });
