@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import type { BridgeResponse } from '@cutroom/bridge';
 import type { Asset, Locks, NodeContext } from '@cutroom/core';
@@ -11,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   HEAD_TRACK_MAX_JUMP_PX,
   HeadTrackParamsSchema,
+  MatteHeadDocumentSchema,
   assertHeadFrameCount,
   createHeadTrackNode,
   headTrackDocumentFromMatteHead,
@@ -49,27 +51,27 @@ describe('HeadTrackParamsSchema', () => {
 });
 
 describe('limitHeadJumps', () => {
-  it('clamps a 100 px jump between neighbouring frames to 40 px', () => {
+  it('clamps a 100 px top and centre jump between neighbouring frames to 40 px', () => {
     const rows: MatteHeadRow[] = [
-      [400, 200, 600],
-      [500, 200, 600],
+      [200, 400, 600],
+      [300, 500, 600],
     ];
     const limited = limitHeadJumps(rows, { maxJumpPx: 40, cutFrames: [] });
-    expect(limited[1]?.[0]).toBe(440);
-    expect(rows[1]?.[0]).toBe(500);
+    expect(limited[1]).toEqual([240, 440, 600]);
+    expect(rows[1]).toEqual([300, 500, 600]);
   });
 
   it('keeps a jump on a declared cut and starts fresh after a person-free row', () => {
     const rows: MatteHeadRow[] = [
-      [400, 200, 600],
-      [500, 200, 600],
+      [200, 400, 600],
+      [300, 500, 600],
       [null, null, null],
-      [900, 200, 600],
+      [600, 900, 600],
     ];
     const cut = limitHeadJumps(rows, { maxJumpPx: 40, cutFrames: [1] });
-    expect(cut[1]?.[0]).toBe(500);
+    expect(cut[1]).toEqual([300, 500, 600]);
     const reset = limitHeadJumps(rows, { maxJumpPx: 40, cutFrames: [] });
-    expect(reset[3]?.[0]).toBe(900);
+    expect(reset[3]).toEqual([600, 900, 600]);
   });
 });
 
@@ -77,9 +79,9 @@ describe('headTrackDocumentFromMatteHead', () => {
   it('converts pixels to frame shares and omits person-free rows', () => {
     const document = headTrackDocumentFromMatteHead({
       document: documentWith([
-        [720, 256, 600],
+        [256, 720, 600],
         [null, null, null],
-        [360, 1280, 600],
+        [1280, 360, 600],
       ]),
       maxJumpPx: 40,
       cutFrames: [],
@@ -88,6 +90,28 @@ describe('headTrackDocumentFromMatteHead', () => {
     expect(document.frames).toEqual([
       { frame: 0, x_share: 0.5, y_share: 0.1 },
       { frame: 2, x_share: 0.25, y_share: 0.5 },
+    ]);
+  });
+
+  it('reads the producer layout [top_y, center_x, shoulder_w] from a real head.json', () => {
+    // Verbatim first rows of the matte tool's head.json for reel 15
+    // (creators/sina/reels/15-twenty-times-faster/tmp/matte/head.json):
+    // row 0 says the top of the head is y 494 and its centre is x 611,
+    // so the shares must divide 494 by the height and 611 by the width.
+    const measured = MatteHeadDocumentSchema.parse(
+      JSON.parse(
+        readFileSync(fileURLToPath(new URL('./fixtures/head.json', import.meta.url)), 'utf8'),
+      ) as unknown,
+    );
+    const track = headTrackDocumentFromMatteHead({
+      document: measured,
+      maxJumpPx: HEAD_TRACK_MAX_JUMP_PX,
+      cutFrames: [],
+    });
+    expect(track.frames).toEqual([
+      { frame: 0, x_share: 611 / 1080, y_share: 494 / 1920 },
+      { frame: 1, x_share: 611.6 / 1080, y_share: 494 / 1920 },
+      { frame: 2, x_share: 611.1 / 1080, y_share: 493 / 1920 },
     ]);
   });
 });
@@ -208,9 +232,9 @@ describe('headTrackNode.execute', () => {
 
   it('stamps a share-based head track from one row per alpha frame', async () => {
     const { asset, document } = await runWithRows([
-      [48, 16, 40],
+      [16, 48, 40],
       [null, null, null],
-      [48, 16, 40],
+      [16, 48, 40],
     ]);
     expect(asset.type).toBe('json');
     expect(document).toEqual({
@@ -226,8 +250,8 @@ describe('headTrackNode.execute', () => {
     let caught: unknown = null;
     try {
       await runWithRows([
-        [48, 16, 40],
-        [48, 16, 40],
+        [16, 48, 40],
+        [16, 48, 40],
       ]);
     } catch (error) {
       caught = error;

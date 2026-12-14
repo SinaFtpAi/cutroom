@@ -63,9 +63,11 @@ export const HeadTrackParamsSchema = z.strictObject({
 export type HeadTrackParams = z.infer<typeof HeadTrackParamsSchema>;
 
 /**
- * One measured row from the matte tool: head centre x, top of the head
- * and shoulder width in pixels, or three nulls when no person is in the
- * frame.
+ * One measured row from the matte tool: top of the head y, head centre
+ * x and shoulder width in pixels, or three nulls when no person is in
+ * the frame. The order is the producer's (`matte/head.py`, `as_list`):
+ * `[top_y, center_x, shoulder_w]`, confirmed by the matte tool's own
+ * contract test.
  */
 export const MatteHeadRowSchema = z.tuple([
   z.number().nullable(),
@@ -155,6 +157,8 @@ export function limitHeadJumps(
     }
     const clamp = (value: number, prior: number): number =>
       Math.min(prior + options.maxJumpPx, Math.max(prior - options.maxJumpPx, value));
+    // Row order is [top_y, center_x, shoulder_w]; only the first two
+    // are positions, so only those are clamped.
     const next: MatteHeadRow = [clamp(row[0], previous[0]), clamp(row[1], previous[1]), row[2]];
     limited.push(next);
     previous = next;
@@ -173,7 +177,9 @@ export interface HeadTrackDocumentOptions extends LimitHeadJumpsOptions {
 /**
  * Converts a matte head document into the punch/camera head track:
  * pixels become frame shares of the picture size, and null rows (no
- * person) are omitted.
+ * person) are omitted. Rows follow the producer's order,
+ * `[top_y, center_x, shoulder_w]`, so the first value is the y share
+ * and the second the x share.
  *
  * @param options - Measured document, jump limit and cut frames.
  * @returns The converted head track document.
@@ -189,8 +195,8 @@ export function headTrackDocumentFromMatteHead(
     return [
       {
         frame: index,
-        x_share: Math.min(1, Math.max(0, row[0] / options.document.width)),
-        y_share: Math.min(1, Math.max(0, row[1] / options.document.height)),
+        x_share: Math.min(1, Math.max(0, row[1] / options.document.width)),
+        y_share: Math.min(1, Math.max(0, row[0] / options.document.height)),
       },
     ];
   });
@@ -241,7 +247,11 @@ export function createHeadTrackNode(
     // picture and its mask apart in the graph.
     inputs: { alpha: 'matte' },
     outputs: { headTrack: 'json' },
-    resources: { memoryMb: 1024, gpu: 'optional' },
+    // The tool decodes every gray frame of the full take on the CPU
+    // and takes no GPU lock of its own, so this kind declares no GPU:
+    // an executor GPU lock here would serialize CPU head tracking with
+    // real GPU work and never be released by the tool.
+    resources: { heavy: true, memoryMb: 1024 },
     deterministic: true,
     async execute(ctx: NodeContext<HeadTrackParams>): Promise<{ headTrack: Asset }> {
       const alpha = ctx.inputs.alpha;

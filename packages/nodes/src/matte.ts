@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { runBridgeNode } from '@cutroom/bridge';
 import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
 import { CutroomError, finding } from '@cutroom/core';
-import { probeMedia, run } from '@cutroom/media';
+import { probeMedia, run, setptsForRate } from '@cutroom/media';
 import type { MediaProbe } from '@cutroom/media';
 import { z } from 'zod';
 
@@ -16,10 +16,10 @@ import { runSingleOutputBridgeOperation } from './internal/single-output.js';
 /**
  * The `matte` node kind (task P4.08): builds the person alpha the grade
  * and punch chains read. The takes video is first re-encoded to the
- * timeline rate with `setpts=N/(FPS*TB)`, the 13-frame matte lesson
- * from P2.12: a matte made from a video whose timestamps drift comes
- * out with a different frame count than the picture, and every later
- * frame index is then off. The retimed clip is matted by the
+ * timeline rate with the frame-exact `setpts` form, the 13-frame matte
+ * lesson from P2.12: a matte made from a video whose timestamps drift
+ * comes out with a different frame count than the picture, and every
+ * later frame index is then off. The retimed clip is matted by the
  * `mattehq` bridge tool (BiRefNet), the alpha is eroded and feathered
  * with the preset pixel widths, and its frame count is compared with
  * the source before it is stamped (`CR-E3501` on a mismatch).
@@ -54,12 +54,22 @@ const MATTE_TIMEOUT_MS = 6 * 60 * 60_000;
  * Params of the `matte` node kind. The compiler fills these from the
  * preset `matte` block (`engine`, `device`, `erode_px`,
  * `feather_px`); `enabled` mirrors `matte.enabled` for direct plans.
+ * A fractional preset erosion is rounded to whole pixels because the
+ * ffmpeg erosion filter steps by one pixel at a time.
  */
 export const MatteParamsSchema = z.strictObject({
   enabled: z.boolean().default(true),
   engine: z.string().trim().min(1).default('mattehq'),
   device: z.enum(['auto', 'cuda', 'cpu']).default('auto'),
-  erodePx: z.number().int().nonnegative().default(0),
+  // The preset accepts any nonnegative pixel width, including a
+  // fractional one; ffmpeg erosion works in whole pixels, so round here
+  // once instead of rejecting a valid preset or passing 1.5 to a filter
+  // that expects a count.
+  erodePx: z
+    .number()
+    .nonnegative()
+    .transform((value) => Math.round(value))
+    .default(0),
   featherPx: z.number().nonnegative().default(0),
 });
 
@@ -84,13 +94,15 @@ export interface BuildMatteRetimeArgsOptions {
 
 /**
  * Builds the ffmpeg arguments that re-encode a take at the timeline
- * rate with `setpts=N/(FPS*TB)`.
+ * rate with the frame-exact `setpts` expression for that rate.
  *
  * The timestamp rewrite is the point: it makes frame N the time
  * `N / FPS`, so a variable-rate or drifted source lands on exact frame
  * boundaries instead of the 13-frame slip the matte chain hit before
- * P2.12. The frame count is pinned with `-frames:v`, and audio is
- * dropped because the alpha is picture only.
+ * P2.12. The shared {@link setptsForRate} helper writes the rate into
+ * the expression (`setpts=N/(30*TB)`); ffmpeg has no `FPS` variable, so
+ * a literal `FPS` fails to parse. The frame count is pinned with
+ * `-frames:v`, and audio is dropped because the alpha is picture only.
  *
  * @param options - Input, output, rate and exact frame count.
  * @returns ffmpeg arguments in spawn order, without the executable.
@@ -105,7 +117,7 @@ export function buildMatteRetimeArgs(options: BuildMatteRetimeArgsOptions): stri
     '-i',
     options.inputPath,
     '-vf',
-    'setpts=N/(FPS*TB)',
+    setptsForRate(options.frameRate),
     '-r',
     fps,
     '-c:v',
@@ -146,16 +158,23 @@ export interface BuildMatteFinishArgsOptions {
  * Erosion shrinks the person mask by `erodePx` pixels before the
  * feather softens the new edge by `featherPx`, the order the preset
  * sizes assume: feathering first would blur the original edge and then
- * erode into the blur. Both filters run in one pass on the gray plane,
- * so the output stays a single alpha video.
+ * erode into the blur. Each eroded pixel is one full-neighbour
+ * `erosion` pass, because the filter's `coordinates` option is a
+ * neighbour bitmask and not a width. Both filters run in one pass on
+ * the gray plane, so the output stays a single alpha video.
  *
  * @param options - Input, output and the two pixel widths.
  * @returns ffmpeg arguments in spawn order, without the executable.
  */
 export function buildMatteFinishArgs(options: BuildMatteFinishArgsOptions): string[] {
   const filters = ['format=gray'];
-  if (options.erodePx > 0) {
-    filters.push(`erosion=coordinates=${String(options.erodePx)}`);
+  // `erosion` takes a 0..255 neighbour bitmask, not a radius: 255 means
+  // every neighbour must be set, which removes one pixel from the edge.
+  // Repeat it once per preset pixel so `erode_px: 2` erodes two pixels,
+  // and never pass a width above 255 as a bitmask.
+  const erodePixels = Math.round(options.erodePx);
+  for (let pixel = 0; pixel < erodePixels; pixel += 1) {
+    filters.push('erosion=coordinates=255');
   }
   if (options.featherPx > 0) {
     filters.push(`gblur=sigma=${String(options.featherPx)}`);
@@ -239,8 +258,10 @@ export function createMatteNode(
     inputs: { video: 'video' },
     outputs: { alpha: 'matte' },
     // BiRefNet decodes one stream and may use the GPU; the Python tool
-    // takes the GPU lock itself, so this declaration is optional.
-    resources: { heavy: true, memoryMb: MATTE_MEMORY_MB, decoders4k: 1, gpu: 'optional' },
+    // takes the shared GPU lock itself while it runs CUDA, so the
+    // executor must not take the same non-reentrant lock too: two
+    // holders would wait on each other until the timeout.
+    resources: { heavy: true, memoryMb: MATTE_MEMORY_MB, decoders4k: 1 },
     deterministic: true,
     async execute(ctx: NodeContext<MatteParams>): Promise<{ alpha: Asset }> {
       const video = ctx.inputs.video;

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,6 +7,7 @@ import type { BridgeResponse } from '@cutroom/bridge';
 import type { Asset, Locks, NodeContext } from '@cutroom/core';
 import { CutroomError } from '@cutroom/core';
 import type { MediaProbe } from '@cutroom/media';
+import { MattePresetSchema } from '@cutroom/schema';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { MatteParams } from '../src/matte.js';
@@ -45,21 +46,32 @@ describe('MatteParamsSchema', () => {
     });
   });
 
-  it('rejects an unknown device and a fractional erosion', () => {
+  it('accepts a fractional preset erosion and rounds it to whole pixels', () => {
+    const preset = MattePresetSchema.parse({
+      enabled: true,
+      engine: 'mattehq',
+      device: 'auto',
+      erode_px: 1.5,
+      feather_px: 0,
+    });
+    expect(MatteParamsSchema.parse({ erodePx: preset.erode_px }).erodePx).toBe(2);
+    expect(MatteParamsSchema.parse({ erodePx: 1.4 }).erodePx).toBe(1);
+  });
+
+  it('rejects an unknown device', () => {
     expect(() => MatteParamsSchema.parse({ device: 'metal' })).toThrow();
-    expect(() => MatteParamsSchema.parse({ erodePx: 1.5 })).toThrow();
   });
 });
 
 describe('buildMatteRetimeArgs', () => {
-  it('rewrites timestamps with setpts=N/(FPS*TB) and pins the frame count', () => {
+  it('rewrites timestamps with the rate expression and pins the frame count', () => {
     const args = buildMatteRetimeArgs({
       inputPath: 'take.mp4',
       outputPath: 'retimed.mp4',
       frameRate: { num: 30000, den: 1001 },
       frameCount: 42,
     });
-    expect(args).toContain('setpts=N/(FPS*TB)');
+    expect(args).toContain('setpts=N/((30000/1001)*TB)');
     expect(args[args.indexOf('-r') + 1]).toBe('30000/1001');
     expect(args[args.indexOf('-frames:v') + 1]).toBe('42');
     expect(args).toContain('-an');
@@ -67,16 +79,16 @@ describe('buildMatteRetimeArgs', () => {
 });
 
 describe('buildMatteFinishArgs', () => {
-  it('erodes before it feathers, in one gray pass', () => {
+  it('erodes one full-neighbour pass per pixel before it feathers', () => {
     const args = buildMatteFinishArgs({
       inputPath: 'raw.mp4',
       outputPath: 'alpha.mp4',
       erodePx: 2,
       featherPx: 1.5,
     });
-    const filter = args[args.indexOf('-vf') + 1] ?? '';
-    expect(filter.indexOf('erosion')).toBeGreaterThan(-1);
-    expect(filter.indexOf('gblur')).toBeGreaterThan(filter.indexOf('erosion'));
+    expect(args[args.indexOf('-vf') + 1]).toBe(
+      'format=gray,erosion=coordinates=255,erosion=coordinates=255,gblur=sigma=1.5',
+    );
   });
 
   it('applies no morphological filter when both widths are zero', () => {
@@ -87,6 +99,57 @@ describe('buildMatteFinishArgs', () => {
       featherPx: 0,
     });
     expect(args[args.indexOf('-vf') + 1]).toBe('format=gray');
+  });
+
+  it('shrinks a mask by the preset width on every side when ffmpeg runs the arguments', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'cutroom-matte-erode-'));
+    const inputPath = join(directory, 'mask.png');
+    const outputPath = join(directory, 'eroded.mp4');
+    const rawPath = join(directory, 'eroded.gray');
+    const made = spawnSync(
+      'ffmpeg',
+      [
+        '-y',
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=black:size=64x64:rate=1',
+        '-vf',
+        'drawbox=x=20:y=20:w=20:h=20:color=white:t=fill',
+        '-frames:v',
+        '1',
+        inputPath,
+      ],
+      { encoding: 'utf8' },
+    );
+    if (made.status !== 0) {
+      throw new Error(`ffmpeg could not make the erosion fixture: ${made.stderr}`);
+    }
+    const finished = spawnSync(
+      'ffmpeg',
+      buildMatteFinishArgs({ inputPath, outputPath, erodePx: 2, featherPx: 0 }),
+      { encoding: 'utf8' },
+    );
+    if (finished.status !== 0) {
+      throw new Error(`ffmpeg could not run the finish arguments: ${finished.stderr}`);
+    }
+    const decoded = spawnSync(
+      'ffmpeg',
+      ['-y', '-v', 'error', '-i', outputPath, '-f', 'rawvideo', '-pix_fmt', 'gray', rawPath],
+      { encoding: 'utf8' },
+    );
+    if (decoded.status !== 0) {
+      throw new Error(`ffmpeg could not decode the eroded mask: ${decoded.stderr}`);
+    }
+    const pixels = readFileSync(rawPath);
+    const white = [...pixels.entries()].filter(([, value]) => value > 128).map(([index]) => index);
+    const xs = white.map((index) => index % 64);
+    const ys = white.map((index) => Math.floor(index / 64));
+    expect({ minX: Math.min(...xs), maxX: Math.max(...xs) }).toEqual({ minX: 22, maxX: 37 });
+    expect({ minY: Math.min(...ys), maxY: Math.max(...ys) }).toEqual({ minY: 22, maxY: 37 });
+    rmSync(directory, { recursive: true, force: true });
   });
 });
 
@@ -168,11 +231,15 @@ describe('matteNode.execute', () => {
   const takePath = join(root, 'take.mp4');
   const shortAlpha = join(root, 'short-alpha.mp4');
   const fiveFrameAlpha = join(root, 'alpha-5.mp4');
+  const finishedAlpha = join(root, 'alpha-finished.mp4');
+  const invalidAlpha = join(root, 'alpha-invalid.mp4');
 
   beforeAll(() => {
     makeClip(takePath, 5, 'white');
     makeClip(fiveFrameAlpha, 5, 'black');
+    makeClip(finishedAlpha, 5, 'white');
     makeClip(shortAlpha, 4, 'black');
+    writeFileSync(invalidAlpha, 'not a media file', 'utf8');
   });
 
   afterAll(() => {
@@ -214,13 +281,20 @@ describe('matteNode.execute', () => {
   }
 
   /**
-   * Builds a media runner that copies a chosen alpha fixture to the
-   * final argument of every ffmpeg call.
+   * Builds a media runner that copies a distinct fixture to the final
+   * argument of every ffmpeg call: the retimed source for `retimed.mp4`
+   * and the finished source for every other output. Distinct files keep
+   * a deleted retime or finish pass from passing the test, because the
+   * stamped alpha then has different bytes.
    *
-   * @param alphaSource - Fixture copied in place of every output.
+   * @param finalAlphaSource - Fixture copied in place of the finished alpha.
+   * @param retimedSource - Fixture copied in place of the retimed clip; defaults to the final one.
    * @returns The fake media runner and the argument lists it saw.
    */
-  function fakeMedia(alphaSource: string): {
+  function fakeMedia(
+    finalAlphaSource: string,
+    retimedSource: string = finalAlphaSource,
+  ): {
     calls: string[][];
     mediaRun: typeof import('@cutroom/media').run;
   } {
@@ -229,7 +303,7 @@ describe('matteNode.execute', () => {
       calls.push([...args]);
       const output = args[args.length - 1];
       if (output !== undefined) {
-        copyFileSync(alphaSource, output);
+        copyFileSync(output.endsWith('retimed.mp4') ? retimedSource : finalAlphaSource, output);
       }
       return Promise.resolve({
         exitCode: 0,
@@ -281,17 +355,107 @@ describe('matteNode.execute', () => {
         tool_version: '0.1.0',
       });
     };
-    const { mediaRun } = fakeMedia(fiveFrameAlpha);
+    const { calls, mediaRun } = fakeMedia(finishedAlpha, fiveFrameAlpha);
     const node = createMatteNode(runner, mediaRun);
-    // The bridge writes into its fake out dir; give it the real file.
     const contextValue = context(
       MatteParamsSchema.parse({ erodePx: 2, featherPx: 1.5 }),
       directory,
     );
     const result = await node.execute(contextValue);
     expect(seen).toHaveLength(1);
+    expect(seen[0]?.[0]?.endsWith('retimed.mp4')).toBe(true);
     expect(seen[0]?.[1]).toContain('bridge-out');
-    expect(result.alpha.path.endsWith('alpha.mp4')).toBe(true);
+    expect(calls).toHaveLength(2);
+    const retime = calls[0] ?? [];
+    const finish = calls[1] ?? [];
+    expect(retime).toContain('setpts=N/(30*TB)');
+    expect(retime[retime.indexOf('-frames:v') + 1]).toBe('5');
+    expect(retime.at(-1)).toBe(join(directory, 'retimed.mp4'));
+    expect(finish[finish.indexOf('-vf') + 1]).toBe(
+      'format=gray,erosion=coordinates=255,erosion=coordinates=255,gblur=sigma=1.5',
+    );
+    expect(finish.at(-1)).toBe(join(directory, 'alpha.mp4'));
+    expect(result.alpha.path).toBe(join(directory, 'alpha.mp4'));
+    // The finish pass wrote a different clip than the raw bridge alpha,
+    // so a deleted finish pass cannot leave the same bytes behind.
+    expect(readFileSync(result.alpha.path).equals(readFileSync(finishedAlpha))).toBe(true);
+  });
+
+  it('refuses an engine the node does not implement before any work starts', async () => {
+    const directory = mkdtempSync(join(root, 'engine-'));
+    mkdirSync(join(directory, 'out'), { recursive: true });
+    let runnerCalls = 0;
+    const runner = (): Promise<BridgeResponse> => {
+      runnerCalls += 1;
+      return Promise.reject(new Error('an unsupported engine must not start the bridge'));
+    };
+    const { calls, mediaRun } = fakeMedia(finishedAlpha);
+    const node = createMatteNode(runner, mediaRun);
+    let caught: unknown = null;
+    try {
+      await node.execute(context(MatteParamsSchema.parse({ engine: 'other' }), directory));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(CutroomError);
+    expect((caught as CutroomError).finding.code).toBe('CR-E2001');
+    expect((caught as CutroomError).finding.data).toMatchObject({
+      reason: 'unsupported-engine',
+      engine: 'other',
+    });
+    expect(runnerCalls).toBe(0);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('refuses a bridge response without an alpha output', async () => {
+    const directory = mkdtempSync(join(root, 'missing-output-'));
+    mkdirSync(join(directory, 'out'), { recursive: true });
+    const runner = (): Promise<BridgeResponse> =>
+      Promise.resolve({
+        protocol: 1,
+        ok: true,
+        outputs: {},
+        findings: [],
+        tool_version: '0.1.0',
+      });
+    const { mediaRun } = fakeMedia(finishedAlpha, fiveFrameAlpha);
+    const node = createMatteNode(runner, mediaRun);
+    let caught: unknown = null;
+    try {
+      await node.execute(context(MatteParamsSchema.parse({}), directory));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(CutroomError);
+    expect((caught as CutroomError).finding.code).toBe('CR-E2001');
+    expect((caught as CutroomError).finding.message).toContain('no "alpha" output');
+  });
+
+  it('refuses an alpha output that is not readable media', async () => {
+    const directory = mkdtempSync(join(root, 'invalid-output-'));
+    mkdirSync(join(directory, 'out'), { recursive: true });
+    const runner = (options: { outDir: string }): Promise<BridgeResponse> => {
+      mkdirSync(options.outDir, { recursive: true });
+      const alphaPath = join(options.outDir, 'alpha.mp4');
+      copyFileSync(invalidAlpha, alphaPath);
+      return Promise.resolve({
+        protocol: 1,
+        ok: true,
+        outputs: { alpha: alphaPath },
+        findings: [],
+        tool_version: '0.1.0',
+      });
+    };
+    const { mediaRun } = fakeMedia(invalidAlpha, fiveFrameAlpha);
+    const node = createMatteNode(runner, mediaRun);
+    let caught: unknown = null;
+    try {
+      await node.execute(context(MatteParamsSchema.parse({}), directory));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(CutroomError);
+    expect((caught as CutroomError).finding.code).toBe('CR-E3002');
   });
 
   it('refuses an alpha whose frame count left the take count', async () => {
