@@ -1,12 +1,7 @@
 import { CutroomError } from '@cutroom/core';
 import { describe, expect, it } from 'vitest';
 
-import type {
-  AgentAdapter,
-  AgentLadders,
-  AgentUsageStore,
-  UsageWindow,
-} from '../src/index.js';
+import type { AgentAdapter, AgentLadders, AgentUsageStore, UsageWindow } from '../src/index.js';
 import {
   createFakeAdapter,
   latestUsageWindows,
@@ -52,15 +47,16 @@ class MemoryUsageStore implements AgentUsageStore {
    *
    * @param window - The sampled window to keep.
    */
-  async put(window: UsageWindow): Promise<void> {
+  put(window: UsageWindow): Promise<void> {
     this.rows.set(`${window.account}|${window.provider}|${window.window}`, window);
+    return Promise.resolve();
   }
 
   /**
    * Returns every stored row.
    */
-  async list(): Promise<UsageWindow[]> {
-    return [...this.rows.values()];
+  list(): Promise<UsageWindow[]> {
+    return Promise.resolve([...this.rows.values()]);
   }
 }
 
@@ -82,12 +78,9 @@ function stubAdapter(
   const adapter: AgentAdapter = {
     ...createFakeAdapter({ scenario: 'fix-caption' }),
     name,
-    usage: async () => {
+    usage: () => {
       calls += 1;
-      if (error !== undefined) {
-        throw error;
-      }
-      return windows;
+      return error === undefined ? Promise.resolve(windows) : Promise.reject(error);
     },
   };
   return { adapter, calls: () => calls };
@@ -99,7 +92,9 @@ function stubAdapter(
  */
 describe('agent usage (P12.04)', () => {
   it('accepts a well-formed window and rejects malformed fields with CR-E1104', () => {
-    expect(() => validateUsageWindow(usageWindow())).not.toThrow();
+    expect(() => {
+      validateUsageWindow(usageWindow());
+    }).not.toThrow();
 
     const malformed: UsageWindow[] = [
       usageWindow({ used: -1 }),
@@ -126,7 +121,8 @@ describe('agent usage (P12.04)', () => {
     const newer = usageWindow({ used: 20, sampledAt: '2026-12-14T11:59:00.000Z' });
     const otherWindow = usageWindow({ window: 'day', used: 90 });
 
-    expect(latestUsageWindows([older, otherWindow, newer])).toEqual([otherWindow, newer]);
+    // First-key order: the 5h key was seen first, so its newest sample leads.
+    expect(latestUsageWindows([older, otherWindow, newer])).toEqual([newer, otherWindow]);
   });
 
   it('summarizes usage per account for the dashboard, newest sample wins', () => {
@@ -155,11 +151,14 @@ describe('agent usage (P12.04)', () => {
     );
 
     expect(summary.map((entry) => entry.account)).toEqual(['backup', 'main']);
-    const main = summary[1] as (typeof summary)[number];
+    const main = summary.find((entry) => entry.account === 'main');
+    const backup = summary.find((entry) => entry.account === 'backup');
+    if (main === undefined || backup === undefined) {
+      throw new Error('Expected one summary per account.');
+    }
     // The older exhausted sample was superseded, so main is not exhausted.
     expect(main.exhausted).toBe(false);
     expect(main.highestPercentUsed).toBe(25);
-    const backup = summary[0] as (typeof summary)[number];
     expect(backup.exhausted).toBe(true);
     expect(backup.earliestResetAt).toBe('2026-12-15T00:00:00.000Z');
     expect(backup.highestPercentUsed).toBe(100);

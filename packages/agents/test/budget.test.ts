@@ -45,15 +45,15 @@ describe('agent run budgets (P12.04)', () => {
 
   it('rejects missing, mistyped, non-positive and unknown budget keys', () => {
     expect(findingCodeOf(() => parseAgentBudgets({ per_edit_runs: 40 }))).toBe('CR-E1103');
-    expect(
-      findingCodeOf(() => parseAgentBudgets({ per_edit_runs: '40', per_day_runs: 400 })),
-    ).toBe('CR-E1102');
+    expect(findingCodeOf(() => parseAgentBudgets({ per_edit_runs: '40', per_day_runs: 400 }))).toBe(
+      'CR-E1102',
+    );
     expect(findingCodeOf(() => parseAgentBudgets({ per_edit_runs: 0, per_day_runs: 400 }))).toBe(
       'CR-E1104',
     );
-    expect(
-      findingCodeOf(() => parseAgentBudgets({ per_edit_runs: 1.5, per_day_runs: 400 })),
-    ).toBe('CR-E1104');
+    expect(findingCodeOf(() => parseAgentBudgets({ per_edit_runs: 1.5, per_day_runs: 400 }))).toBe(
+      'CR-E1104',
+    );
     expect(
       findingCodeOf(() =>
         parseAgentBudgets({ per_edit_runs: 40, per_day_runs: 400, per_week_runs: 9 }),

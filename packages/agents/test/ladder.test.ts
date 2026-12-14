@@ -86,9 +86,7 @@ describe('agent ladders (P12.04)', () => {
   it('rejects an unknown role, adapter, step key and missing model by key path', () => {
     expect(findingCodeOf(() => parseAgentLadders({ pilot: [] }))).toBe('CR-E1101');
     expect(
-      findingCodeOf(() =>
-        parseAgentLadders({ station: [{ adapter: 'gpt-cli', model: 'model' }] }),
-      ),
+      findingCodeOf(() => parseAgentLadders({ station: [{ adapter: 'gpt-cli', model: 'model' }] })),
     ).toBe('CR-E1104');
     expect(
       findingCodeOf(() =>
@@ -119,10 +117,12 @@ describe('agent ladders (P12.04)', () => {
     expect(resolution.exhaustedSteps).toEqual([stationLadder[0]]);
     expect(resolution.reason).toBeUndefined();
     expect(resolution.resumeAt).toBeUndefined();
-    expect(isLadderStepExhausted(stationLadder[0] as LadderStep, usage, NOW)).toBe(true);
-    expect(ladderStepResetAt(stationLadder[0] as LadderStep, usage, NOW)).toBe(
-      '2026-12-14T15:00:00.000Z',
-    );
+    const firstStep = stationLadder[0];
+    if (firstStep === undefined) {
+      throw new Error('Expected the station ladder to have a first step.');
+    }
+    expect(isLadderStepExhausted(firstStep, usage, NOW)).toBe(true);
+    expect(ladderStepResetAt(firstStep, usage, NOW)).toBe('2026-12-14T15:00:00.000Z');
   });
 
   it('treats a reset that already passed as available again', () => {
@@ -134,6 +134,17 @@ describe('agent ladders (P12.04)', () => {
 
     expect(resolution.step).toEqual(stationLadder[0]);
     expect(resolution.exhaustedSteps).toEqual([]);
+  });
+
+  it('ignores a superseded exhausted sample when fresher usage shows headroom', () => {
+    const usage = [
+      usageWindow({ used: 100, sampledAt: '2026-12-14T10:00:00.000Z' }),
+      usageWindow({ used: 5, sampledAt: '2026-12-14T11:59:00.000Z' }),
+    ];
+    const namedStep: LadderStep = { adapter: 'codex', model: 'gpt-codex', account: 'main' };
+
+    expect(isLadderStepExhausted(namedStep, usage, NOW)).toBe(false);
+    expect(resolveLadderStep([namedStep], usage, NOW).step).toEqual(namedStep);
   });
 
   it('matches a named account only to its own windows, and counts any account for an unnamed step', () => {

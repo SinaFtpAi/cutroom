@@ -26,6 +26,17 @@ export {
   directChangeTarget,
   nextStationState,
 } from './contracts/index.js';
+export { notifyAgentPauses, pauseReasonText, planAgentPauses } from './agents/pause.js';
+export type {
+  AgentJobPauseReason,
+  AgentPause,
+  AgentPauseNotifier,
+  AgentPausePlan,
+  JobPoolKind,
+  PausableJob,
+  PauseNotification,
+  PausedJob,
+} from './agents/pause.js';
 export type {
   Actor,
   DirectChange,

@@ -39,7 +39,7 @@ describe('agent pause planning (P12.04)', () => {
     const plan = planAgentPauses(jobs, [STATION_EXHAUSTED]);
 
     expect(plan.paused.map((entry) => entry.job.id)).toEqual(['station-1', 'station-2']);
-    expect(plan.runnable.map((entry) => entry.job.id)).toEqual(['judge-1', 'render-1', 'heavy-1']);
+    expect(plan.runnable.map((entry) => entry.id)).toEqual(['judge-1', 'render-1', 'heavy-1']);
     const firstPause = plan.paused[0];
     expect(firstPause?.pause).toBe(STATION_EXHAUSTED);
     expect(firstPause?.reasonText).toContain('station');
@@ -62,8 +62,9 @@ describe('agent pause planning (P12.04)', () => {
     expect(plan.notifications).toHaveLength(2);
     const sent: PauseNotification[] = [];
     const count = await notifyAgentPauses(plan, {
-      notify: async (notification) => {
+      notify: (notification) => {
         sent.push(notification);
+        return Promise.resolve();
       },
     });
 
@@ -79,12 +80,10 @@ describe('agent pause planning (P12.04)', () => {
       job({ id: 'render-loop', pool: 'render', editId: 'edit-loop' }),
     ];
 
-    const plan = planAgentPauses(jobs, [
-      { reason: 'per-edit-budget', editId: 'edit-loop' },
-    ]);
+    const plan = planAgentPauses(jobs, [{ reason: 'per-edit-budget', editId: 'edit-loop' }]);
 
     expect(plan.paused.map((entry) => entry.job.id)).toEqual(['looping']);
-    expect(plan.runnable.map((entry) => entry.job.id)).toEqual(['other-edit', 'render-loop']);
+    expect(plan.runnable.map((entry) => entry.id)).toEqual(['other-edit', 'render-loop']);
     expect(plan.notifications).toHaveLength(1);
     expect(plan.notifications[0]?.reason).toBe('per-edit-budget');
   });
@@ -101,7 +100,7 @@ describe('agent pause planning (P12.04)', () => {
     ]);
 
     expect(plan.paused.map((entry) => entry.job.id)).toEqual(['station-1', 'judge-1']);
-    expect(plan.runnable.map((entry) => entry.job.id)).toEqual(['render-1']);
+    expect(plan.runnable.map((entry) => entry.id)).toEqual(['render-1']);
   });
 
   it('never pauses a role-less agent job or a job outside the agent pool', () => {
