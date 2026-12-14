@@ -876,7 +876,6 @@ function buildProgram(io: CliIO, state: RunState): Command {
     .description('Download one reference video for pacing study, outside any edit')
     .argument('<url>', 'Absolute http or https link to the video')
     .option('--name <stem>', 'File stem for the downloaded reference')
-    .option('--playlist', 'Allow a playlist instead of one video')
     .option('--max-height <pixels>', 'Largest video height to download');
   addGlobalOptions(referenceFetchCmd);
   referenceFetchCmd.action(async (urlArg: unknown, _options: unknown, command: Command) => {
@@ -889,7 +888,6 @@ function buildProgram(io: CliIO, state: RunState): Command {
         {
           url: typeof urlArg === 'string' ? urlArg : '',
           ...(typeof nameValue === 'string' ? { name: nameValue } : {}),
-          ...(globals.values.playlist === true ? { playlist: true } : {}),
           ...(typeof maxHeightValue === 'string' ? { maxHeight: maxHeightValue } : {}),
         },
         buildContext(io, globals),

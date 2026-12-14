@@ -128,6 +128,22 @@ describe('reference refusals', () => {
       expect(
         await runCli(['reference', 'measure', 'clip.mkv', '--window', 'x', '--json'], captured.io),
       ).toBe(2);
+      expect(
+        await runCli(
+          ['reference', 'measure', 'clip.mkv', '--scene-threshold', '2', '--json'],
+          captured.io,
+        ),
+      ).toBe(2);
+      expect(
+        await runCli(['reference', 'measure', 'clip.mkv', '--window', '0', '--json'], captured.io),
+      ).toBe(2);
+      expect(
+        await runCli(
+          ['reference', 'measure', 'clip.mkv', '--crop', '0,0,0,0', '--json'],
+          captured.io,
+        ),
+      ).toBe(2);
+      expect(codes(captured)).toContain('CR-E8001');
       expect(calls).toEqual([]);
     } finally {
       removeTempDir(dir);
@@ -195,6 +211,12 @@ describe('broll refusals', () => {
       expect(
         await runCli(
           ['broll', 'search', 'typing', '--folder', 'library', '--duration', '0', '--json'],
+          captured.io,
+        ),
+      ).toBe(2);
+      expect(
+        await runCli(
+          ['broll', 'search', 'typing', '--folder', 'library', '--top', '21', '--json'],
           captured.io,
         ),
       ).toBe(2);

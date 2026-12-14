@@ -331,11 +331,6 @@ export const COMMANDS: readonly CliCommand[] = [
         valueName: '<stem>',
       },
       {
-        name: '--playlist',
-        description: 'Allow a playlist instead of one video',
-        takesValue: false,
-      },
-      {
         name: '--max-height',
         description: 'Largest video height to download',
         takesValue: true,

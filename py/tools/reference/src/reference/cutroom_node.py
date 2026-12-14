@@ -79,7 +79,6 @@ class FetchParams(BaseModel):
     Attributes:
         url: The http or https reference link.
         name: Safe file stem, or None to derive it from the link. Wire: ``name``.
-        playlist: Allow a playlist link to download every entry.
         max_height: Tallest video height to accept. Wire: ``maxHeight``.
     """
 
@@ -87,7 +86,6 @@ class FetchParams(BaseModel):
 
     url: str = Field(min_length=1)
     name: str | None = Field(default=None)
-    playlist: bool = Field(default=False)
     max_height: int = Field(default=DEFAULT_MAX_HEIGHT, ge=1, alias="maxHeight")
 
 
@@ -197,7 +195,6 @@ def fetch_to_request(
             params.url,
             staging,
             name=params.name,
-            playlist=params.playlist,
             max_height=params.max_height,
             run=runner,
             which=which,

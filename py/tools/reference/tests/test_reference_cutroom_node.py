@@ -11,12 +11,14 @@ import pytest
 from pydantic import ValidationError
 from reference.cutroom_node import (
     FETCH_CODE,
+    MEASURE_CODE,
     MISSING_INPUT_CODE,
     FetchParams,
     MeasureParams,
     fetch_to_request,
     measure_to_request,
 )
+from reference.measure import ReferenceMeasureError, load_labels
 from test_fetch import FakeYtDlp, _which_found
 
 from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest  # type: ignore[import-untyped]
@@ -82,6 +84,33 @@ def test_fetch_params_reject_a_bad_max_height() -> None:
         FetchParams(url="https://example.com/v", maxHeight=0)
 
 
+def test_fetch_params_reject_a_playlist_param() -> None:
+    """Fetch is one video only: a playlist param is refused, not honoured."""
+    with pytest.raises(ValidationError, match="playlist"):
+        FetchParams(url="https://example.com/v", playlist=True)  # type: ignore[call-arg]
+
+
+def test_load_labels_rejects_a_non_number_time(tmp_path: Path) -> None:
+    """A list, dict, None or bool time is a measure error, never a TypeError."""
+    labels_path = tmp_path / "labels.json"
+    for bad_time in ([0.5], {"seconds": 0.5}, None, True):
+        labels_path.write_text(
+            json.dumps([{"label": "bad", "time": bad_time}]), encoding="utf-8"
+        )
+        with pytest.raises(ReferenceMeasureError, match="time must be a number"):
+            load_labels(labels_path, [0.0, 0.04, 0.08])
+
+
+def test_load_labels_rejects_an_unknown_kind(tmp_path: Path) -> None:
+    """An unknown label kind is refused instead of silently inconclusive."""
+    labels_path = tmp_path / "labels.json"
+    labels_path.write_text(
+        json.dumps([{"label": "bad", "time": 0.0, "kind": "sparkle"}]), encoding="utf-8"
+    )
+    with pytest.raises(ReferenceMeasureError, match="kind must be one of"):
+        load_labels(labels_path, [0.0, 0.04, 0.08])
+
+
 def test_measure_without_a_video_input_is_a_finding(tmp_path: Path) -> None:
     """A measure request with no video input is refused, not a crash."""
     request = _request(tmp_path, "measure")
@@ -91,13 +120,8 @@ def test_measure_without_a_video_input_is_a_finding(tmp_path: Path) -> None:
     assert response.findings[0].code == MISSING_INPUT_CODE
 
 
-@pytest.mark.skipif(
-    not (shutil.which("ffmpeg") and shutil.which("ffprobe")),
-    reason="needs FFmpeg and FFprobe",
-)
-def test_measure_reports_planted_cuts_within_one_frame(tmp_path: Path) -> None:
-    """The measure operation finds the synthetic cuts at frames 15 and 35."""
-    clip = tmp_path / "synthetic.mkv"
+def _synthetic_clip(path: Path) -> None:
+    """Build the 2.0s 25fps clip with cuts at frames 15 and 35."""
     subprocess.run(
         [
             "ffmpeg", "-nostdin", "-v", "error",
@@ -106,11 +130,21 @@ def test_measure_reports_planted_cuts_within_one_frame(tmp_path: Path) -> None:
             "-f", "lavfi", "-i", "color=c=red:s=64x64:r=25:d=0.6",
             "-filter_complex", "[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]",
             "-map", "[v]",
-            "-c:v", "ffv1", "-y", str(clip),
+            "-c:v", "ffv1", "-y", str(path),
         ],
         capture_output=True,
         check=True,
     )
+
+
+@pytest.mark.skipif(
+    not (shutil.which("ffmpeg") and shutil.which("ffprobe")),
+    reason="needs FFmpeg and FFprobe",
+)
+def test_measure_reports_planted_cuts_within_one_frame(tmp_path: Path) -> None:
+    """The measure operation finds the synthetic cuts at frames 15 and 35."""
+    clip = tmp_path / "synthetic.mkv"
+    _synthetic_clip(clip)
     request = _request(tmp_path, "measure", inputs={"video": str(clip)})
     response = measure_to_request(MeasureParams(), request)
     assert response.findings == []
@@ -124,3 +158,32 @@ def test_measure_params_reject_a_short_crop() -> None:
     """A crop must hold exactly x, y, width and height."""
     with pytest.raises(ValidationError, match="crop"):
         MeasureParams(crop=[8, 8, 32])
+
+
+@pytest.mark.skipif(
+    not (shutil.which("ffmpeg") and shutil.which("ffprobe")),
+    reason="needs FFmpeg and FFprobe",
+)
+@pytest.mark.parametrize(
+    ("labels", "message"),
+    [
+        ([{"label": "bad", "time": [0.5]}], "time must be a number"),
+        ([{"label": "bad", "time": None}], "time must be a number"),
+        ([{"label": "bad", "time": 0.0, "kind": "sparkle"}], "kind must be one of"),
+    ],
+)
+def test_measure_malformed_labels_are_cr_e2141(
+    tmp_path: Path, labels: list[dict[str, object]], message: str
+) -> None:
+    """Malformed labels surface as CR-E2141 through the bridge, not CR-E2001."""
+    clip = tmp_path / "synthetic.mkv"
+    _synthetic_clip(clip)
+    labels_path = tmp_path / "labels.json"
+    labels_path.write_text(json.dumps(labels), encoding="utf-8")
+    request = _request(
+        tmp_path, "measure", inputs={"video": str(clip), "labels": str(labels_path)}
+    )
+    response = measure_to_request(MeasureParams(), request)
+    assert response.outputs == {}
+    assert [finding.code for finding in response.findings] == [MEASURE_CODE]
+    assert message in response.findings[0].message

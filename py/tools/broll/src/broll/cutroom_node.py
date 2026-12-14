@@ -20,6 +20,7 @@ saved index cannot be read.
 from __future__ import annotations
 
 import json
+import math
 import shutil
 import sys
 from pathlib import Path
@@ -243,33 +244,75 @@ def _assets_from_index(document: object) -> tuple[list[IndexedAsset], list[dict[
     raw_excluded = document.get("excluded")
     if not isinstance(raw_assets, list) or not isinstance(raw_excluded, list):
         raise ValueError("saved B-roll index has no assets list")
+    # Roots the saved document was indexed from. An asset still has to
+    # sit inside one of them, resolved, before it is searched.
+    document_roots: list[Path] = []
+    raw_roots = document.get("roots")
+    if isinstance(raw_roots, list):
+        for raw_root in raw_roots:
+            if isinstance(raw_root, str) and raw_root.strip():
+                document_roots.append(Path(raw_root).resolve())
     assets: list[IndexedAsset] = []
     for entry in raw_assets:
         if not isinstance(entry, dict):
             raise ValueError("saved B-roll index holds a malformed asset entry")
-        # A candidate without a licence is dropped, never searched: the
-        # index file is user-editable, so the rights gate runs again here.
+        # The index file is user-editable, so the scan gates run again
+        # here: a candidate is dropped, never searched, when its licence
+        # is empty or "unknown", its duration is negative, or its
+        # resolved path is empty or outside every allowed root.
         license_name = entry.get("license")
-        if not isinstance(license_name, str) or not license_name.strip():
+        if (
+            not isinstance(license_name, str)
+            or not license_name.strip()
+            or license_name.strip().lower() == "unknown"
+        ):
             continue
-        raw_tags = entry.get("tags")
+        raw_path = entry.get("path")
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            continue
+        resolved_path = Path(raw_path).resolve()
+        raw_root = entry.get("root")
+        asset_root = (
+            Path(raw_root).resolve()
+            if isinstance(raw_root, str) and raw_root.strip()
+            else None
+        )
+        # The document roots are the folders the index was built from, so
+        # they bound the search when present; a tampered per-asset root
+        # must not widen them. Older documents without a roots list fall
+        # back to the asset's own recorded root.
+        if document_roots:
+            allowed_roots = list(document_roots)
+        elif asset_root is not None:
+            allowed_roots = [asset_root]
+        else:
+            allowed_roots = []
+        matched_root = next(
+            (root for root in allowed_roots if resolved_path.is_relative_to(root)), None
+        )
+        if matched_root is None:
+            continue
         raw_duration = entry.get("duration")
+        duration: float | None
+        if isinstance(raw_duration, int | float) and not isinstance(raw_duration, bool):
+            candidate_duration = float(raw_duration)
+            if candidate_duration < 0 or not math.isfinite(candidate_duration):
+                continue
+            duration = candidate_duration
+        else:
+            duration = None
+        raw_tags = entry.get("tags")
         assets.append(
             IndexedAsset(
-                path=Path(str(entry.get("path", ""))),
-                root=Path(str(entry.get("root", ""))),
+                path=resolved_path,
+                root=asset_root if asset_root is not None else matched_root,
                 license=license_name.strip(),
                 source=str(entry.get("source", "")),
                 tags=(
                     tuple(str(tag) for tag in raw_tags) if isinstance(raw_tags, list) else ()
                 ),
                 description=str(entry.get("description", "")),
-                duration=(
-                    float(raw_duration)
-                    if isinstance(raw_duration, int | float)
-                    and not isinstance(raw_duration, bool)
-                    else None
-                ),
+                duration=duration,
             )
         )
 

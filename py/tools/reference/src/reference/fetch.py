@@ -2,9 +2,10 @@
 
 The helper downloads one video, its metadata JSON and its thumbnail into
 an explicit staging folder. It only accepts http and https links, refuses
-a name that could leave the output folder, never touches a playlist
-unless ``playlist`` is set, and refuses to overwrite an existing video.
-A missing yt-dlp gives one actionable message instead of a traceback.
+a name that could leave the output folder, always passes
+``--no-playlist`` so one link yields one video, and refuses to overwrite
+an existing video. A missing yt-dlp gives one actionable message instead
+of a traceback.
 """
 
 from __future__ import annotations
@@ -170,7 +171,6 @@ def build_command(
     directory: Path,
     name: str,
     *,
-    playlist: bool,
     max_height: int,
 ) -> list[str]:
     """Build the yt-dlp command for one reference.
@@ -179,7 +179,6 @@ def build_command(
         url: The validated reference link.
         directory: The resolved output folder.
         name: The safe file stem.
-        playlist: Whether a playlist is allowed.
         max_height: The tallest video height to accept.
 
     Returns:
@@ -192,6 +191,7 @@ def build_command(
     command = [
         "yt-dlp",
         "--no-progress",
+        "--no-playlist",
         "--write-info-json",
         "--write-thumbnail",
         "--convert-thumbnails",
@@ -204,10 +204,8 @@ def build_command(
         str(directory / f"{name}.%(ext)s"),
         "--print",
         "after_move:filepath",
+        url,
     ]
-    if not playlist:
-        command.append("--no-playlist")
-    command.append(url)
     return command
 
 
@@ -234,7 +232,6 @@ def fetch_reference(
     out_dir: Path,
     *,
     name: str | None = None,
-    playlist: bool = False,
     max_height: int = DEFAULT_MAX_HEIGHT,
     run: CommandRunner | None = None,
     which: Callable[[str], str | None] | None = None,
@@ -245,7 +242,6 @@ def fetch_reference(
         url: The http or https reference link.
         out_dir: The output folder. It is created when missing.
         name: The file stem. Defaults to the last part of the link.
-        playlist: Whether a playlist link may download every entry.
         max_height: The tallest video height to accept.
         run: Runs yt-dlp. Defaults to the real subprocess runner. Tests pass a fake.
         which: Finds yt-dlp. Defaults to ``shutil.which``. Tests pass a fake.
@@ -272,25 +268,34 @@ def fetch_reference(
         raise ReferenceFetchError(f"reference already exists: {video_path}")
 
     runner = _run if run is None else run
-    result = runner(build_command(url, directory, stem, playlist=playlist, max_height=max_height))
+    result = runner(build_command(url, directory, stem, max_height=max_height))
     if result.returncode != 0:
         detail = result.stderr.strip() or f"exit {result.returncode}"
         raise ReferenceFetchError(f"yt-dlp failed: {detail}")
 
-    # Prefer the path yt-dlp prints, then fall back to the known suffixes.
+    # Prefer the paths yt-dlp prints, then fall back to the known suffixes.
+    # More than one distinct video path breaks the one-video contract (a
+    # playlist link slipped past --no-playlist), so refuse instead of
+    # silently keeping the last entry under the requested name.
     printed = [
         Path(line.strip()).resolve() for line in result.stdout.splitlines() if line.strip()
     ]
-    video = next(
-        (
-            candidate
-            for candidate in printed
-            if candidate.is_file()
+    printed_videos: list[Path] = []
+    for candidate in printed:
+        if (
+            candidate.is_file()
             and candidate.parent == directory
             and candidate.suffix.lower() in VIDEO_SUFFIXES
-        ),
-        None,
-    )
+            and candidate not in printed_videos
+        ):
+            printed_videos.append(candidate)
+    if len(printed_videos) > 1:
+        names = ", ".join(candidate.name for candidate in printed_videos)
+        raise ReferenceFetchError(
+            f"yt-dlp reported more than one video ({names}); "
+            "reference fetch downloads exactly one video"
+        )
+    video = printed_videos[0] if printed_videos else None
     if video is None:
         video = _first_existing(directory, stem, VIDEO_SUFFIXES)
     if video is None:

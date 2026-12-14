@@ -10,6 +10,7 @@ table between files for no reader benefit.
 from __future__ import annotations
 
 import json
+import math
 import re
 import subprocess
 from bisect import bisect_left
@@ -25,6 +26,9 @@ SIGNALSTATS_YAVG_RE: Final = re.compile(r"lavfi\.signalstats\.YAVG=([0-9]+(?:\.[
 ASTATS_RMS_RE: Final = re.compile(r"lavfi\.astats\.Overall\.RMS_level=([^\s]+)")
 ONSET_COOLDOWN_SECONDS: Final = 0.1
 """Cooldown between audio onsets, so one loud frame cannot fire twice."""
+
+LABEL_KINDS: Final[frozenset[str]] = frozenset({"any", "cut", "visual", "audio"})
+"""Label kinds :func:`match_labels` knows how to match."""
 
 
 class ReferenceMeasureError(ValueError):
@@ -414,6 +418,28 @@ def detect_audio_onsets(
     return onsets
 
 
+def _label_time(value: object, label: object) -> float:
+    """Validate one label ``time`` value as a finite, non-bool number.
+
+    Args:
+        value: The raw ``time`` (or ``expected_time``) value from a label.
+        label: The label text, named in a failure message.
+
+    Returns:
+        The time in seconds.
+
+    Raises:
+        ReferenceMeasureError: When the value is not a finite number, so
+            a malformed label surfaces as CR-E2141, never a TypeError.
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ReferenceMeasureError(f"label {label!r} time must be a number")
+    result = float(value)
+    if not math.isfinite(result):
+        raise ReferenceMeasureError(f"label {label!r} time must be a finite number")
+    return result
+
+
 def load_labels(labels_path: Path, frame_pts: list[float]) -> list[dict[str, object]]:
     """Load manual timing labels from a JSON list of objects.
 
@@ -437,10 +463,10 @@ def load_labels(labels_path: Path, frame_pts: list[float]) -> list[dict[str, obj
         if not isinstance(item, dict) or "label" not in item:
             raise ReferenceMeasureError(f"label entry {index} must be an object with a 'label' key")
         if "time" in item:
-            expected_time = float(item["time"])
+            expected_time = _label_time(item["time"], item["label"])
             expected_frame = time_to_frame(expected_time, frame_pts)
         elif "expected_time" in item:
-            expected_time = float(item["expected_time"])
+            expected_time = _label_time(item["expected_time"], item["label"])
             expected_frame = time_to_frame(expected_time, frame_pts)
         elif "frame" in item or "expected_frame" in item:
             raw_frame = item.get("frame", item.get("expected_frame"))
@@ -457,12 +483,19 @@ def load_labels(labels_path: Path, frame_pts: list[float]) -> list[dict[str, obj
             expected_time = frame_pts[raw_frame]
         else:
             raise ReferenceMeasureError(f"label {item['label']!r} must include 'time' or 'frame'")
+        # An unknown kind would silently match nothing and read as
+        # inconclusive, so refuse it here as a malformed label instead.
+        raw_kind = item.get("kind", "any")
+        if not isinstance(raw_kind, str) or raw_kind.strip().lower() not in LABEL_KINDS:
+            raise ReferenceMeasureError(
+                f"label {item['label']!r} kind must be one of any, cut, visual, audio"
+            )
         parsed.append(
             {
                 "label": str(item["label"]),
                 "expected_time": expected_time,
                 "expected_frame": expected_frame,
-                "kind": str(item.get("kind", "any")).lower(),
+                "kind": raw_kind.strip().lower(),
             }
         )
     return parsed

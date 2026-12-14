@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
-from broll.index import BrollIndexError, scan_roots
+from broll.index import BrollIndexError, _probe_duration, scan_roots
 from broll.search import search_assets
 
 
@@ -115,6 +115,94 @@ def test_scan_rejects_null_nonstring_and_empty_licenses(tmp_path: Path) -> None:
     assets, excluded = scan_roots([root])
     assert assets == []
     assert {item["reason"] for item in excluded} == {"rights not cleared"}
+
+
+def test_probe_duration_is_none_when_ffprobe_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A missing ffprobe gives the documented None, not a crash."""
+
+    def missing_ffprobe(*_args: object, **_kwargs: object) -> None:
+        """Pretend the ffprobe program does not exist."""
+        raise FileNotFoundError("ffprobe")
+
+    monkeypatch.setattr("broll.index.subprocess.run", missing_ffprobe)
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"mp4")
+    assert _probe_duration(clip) is None
+
+
+def test_scan_tolerates_missing_ffprobe_and_bad_utf8_sidecar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Missing ffprobe yields duration None; a non-UTF-8 sidecar excludes one file."""
+    root = tmp_path / "clips"
+    root.mkdir()
+    (root / "good.mp4").write_bytes(b"mp4-good")
+    (root / "good.mp4.rights.json").write_text(
+        json.dumps(
+            {
+                "license": "owned",
+                "allowed": True,
+                "tags": ["typing"],
+                "description": "Good clip",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (root / "bad.mp4").write_bytes(b"mp4-bad")
+    (root / "bad.mp4.rights.json").write_bytes(b"\xff\xfe not utf-8")
+
+    def missing_ffprobe(*_args: object, **_kwargs: object) -> None:
+        """Pretend the ffprobe program does not exist."""
+        raise FileNotFoundError("ffprobe")
+
+    monkeypatch.setattr("broll.index.subprocess.run", missing_ffprobe)
+    assets, excluded = scan_roots([root])
+    assert [asset.path.name for asset in assets] == ["good.mp4"]
+    assert assets[0].duration is None
+    reasons = {Path(item["path"]).name: item["reason"] for item in excluded}
+    assert reasons["bad.mp4"] == "unreadable rights record"
+
+
+def test_scan_excludes_a_sidecar_that_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An OSError reading a sidecar excludes only that file."""
+    root = tmp_path / "clips"
+    root.mkdir()
+    (root / "good.mp4").write_bytes(b"mp4-good")
+    (root / "rights.json").write_text(
+        json.dumps(
+            {
+                "good.mp4": {
+                    "license": "owned",
+                    "allowed": True,
+                    "tags": ["typing"],
+                    "duration": 1.5,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (root / "denied.mp4").write_bytes(b"mp4-denied")
+    (root / "denied.mp4.rights.json").write_text(
+        json.dumps({"license": "owned", "allowed": True, "duration": 1.0}),
+        encoding="utf-8",
+    )
+    original_read_text = Path.read_text
+
+    def guarded_read_text(self: Path, *args: object, **kwargs: object) -> str:
+        """Refuse the per-file sidecar, read everything else for real."""
+        if self.name.endswith(".rights.json"):
+            raise PermissionError("denied")
+        return original_read_text(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "read_text", guarded_read_text)
+    assets, excluded = scan_roots([root])
+    assert [asset.path.name for asset in assets] == ["good.mp4"]
+    reasons = {Path(item["path"]).name: item["reason"] for item in excluded}
+    assert reasons["denied.mp4"] == "unreadable rights record"
 
 
 def test_scan_missing_root_is_an_error(tmp_path: Path) -> None:

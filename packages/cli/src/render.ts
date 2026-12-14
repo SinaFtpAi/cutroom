@@ -74,6 +74,8 @@ export type ToolBridgeRunner = (options: ToolBridgeOptions) => Promise<ToolBridg
 
 /** Finding code for a tool run that produced no usable output. */
 const PROCESS_CODE = 'CR-E2001';
+/** Finding code for a malformed command line (exit 2 through the envelope). */
+const USAGE_CODE = 'CR-E8001';
 
 /**
  * Builds the process finding for a tool success that carried no usable
@@ -91,6 +93,59 @@ export function toolOutputFinding(
   data: Record<string, unknown>,
 ): Finding {
   return finding(PROCESS_CODE, { message, hint, data });
+}
+
+/**
+ * Builds one usage finding for a flag value a command refuses, so every
+ * command reports a malformed command line the same way (CR-E8001,
+ * exit 2) instead of copying the builder.
+ *
+ * @param command - Command name for the envelope, such as `broll search`.
+ * @param message - One sentence saying what is wrong.
+ * @param hint - One sentence saying what to do instead.
+ * @param data - Machine-readable details attached to the finding.
+ * @returns The finding.
+ */
+export function usageFinding(
+  command: string,
+  message: string,
+  hint: string,
+  data: Record<string, unknown>,
+): Finding {
+  return finding(USAGE_CODE, { message, hint, data: { ...data, command } });
+}
+
+/**
+ * Parses one numeric flag value, refusing empty or non-finite text.
+ * Range checks stay with the caller, because each flag carries its own
+ * bounds (a scene threshold is 0..1, an onset level may be negative).
+ *
+ * @param raw - Flag value as given.
+ * @param flagName - Flag spelling for messages, such as `--top`.
+ * @param command - Command name for the envelope.
+ * @param example - Example value shown in the hint, such as `3`.
+ * @returns The number, or the usage finding that refuses the value.
+ */
+export function parseNumberFlag(
+  raw: string,
+  flagName: string,
+  command: string,
+  example = '3',
+): { value: number } | { findings: Finding[] } {
+  const value = Number(raw);
+  if (raw.trim() === '' || !Number.isFinite(value)) {
+    return {
+      findings: [
+        usageFinding(
+          command,
+          `Flag ${flagName} needs a number; got '${raw}'.`,
+          `Pass ${flagName} with a number, such as ${flagName} ${example}.`,
+          { flag: flagName, value: raw },
+        ),
+      ],
+    };
+  }
+  return { value };
 }
 
 /**

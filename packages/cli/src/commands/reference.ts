@@ -10,10 +10,12 @@ import { z } from 'zod';
 import type { CommandContext, CommandOutcome, ToolBridgeRunner } from '../render.js';
 import {
   copyFileAtomically,
+  parseNumberFlag,
   readBridgeJson,
   resolveWorkspaceDir,
   runStagedBridgeOperation,
   toolOutputFinding,
+  usageFinding,
 } from '../render.js';
 
 /**
@@ -26,8 +28,6 @@ import {
  * as files, so each is parsed with a zod schema at this boundary.
  */
 
-/** Finding code for a malformed command line (exit 2 through the envelope). */
-const USAGE_CODE = 'CR-E8001';
 /** Finding code for a workspace or input file that does not exist. */
 const PATH_NOT_FOUND_CODE = 'CR-E8002';
 /** Finding code for a reference file that cannot be written. */
@@ -114,53 +114,6 @@ type MeasureReport = z.infer<typeof MeasureReportSchema>;
 const defaultToolRunner: ToolBridgeRunner = (options) => runToolBridge(options);
 
 /**
- * Builds one usage finding for a flag value the command refuses.
- *
- * @param command - Command name for the envelope, such as `reference fetch`.
- * @param message - One sentence saying what is wrong.
- * @param hint - One sentence saying what to do instead.
- * @param data - Machine-readable details attached to the finding.
- * @returns The finding.
- */
-function usageFinding(
-  command: string,
-  message: string,
-  hint: string,
-  data: Record<string, unknown>,
-): Finding {
-  return finding(USAGE_CODE, { message, hint, data: { ...data, command } });
-}
-
-/**
- * Parses one numeric flag value, refusing empty or non-finite text.
- *
- * @param raw - Flag value as given.
- * @param flagName - Flag spelling for messages, such as `--max-height`.
- * @param command - Command name for the envelope.
- * @returns The number, or the usage finding that refuses the value.
- */
-function parseNumberFlag(
-  raw: string,
-  flagName: string,
-  command: string,
-): { value: number } | { findings: Finding[] } {
-  const value = Number(raw);
-  if (raw.trim() === '' || !Number.isFinite(value)) {
-    return {
-      findings: [
-        usageFinding(
-          command,
-          `Flag ${flagName} needs a number; got '${raw}'.`,
-          `Pass ${flagName} with a number, such as ${flagName} 720.`,
-          { flag: flagName, value: raw },
-        ),
-      ],
-    };
-  }
-  return { value };
-}
-
-/**
  * Parses a `--crop x,y,w,h` value into four whole numbers.
  *
  * @param raw - Flag value as given.
@@ -190,22 +143,36 @@ function parseCropFlag(
     };
   }
   const [cropX, cropY, cropWidth, cropHeight] = numbers as [number, number, number, number];
+  // The Python tool rejects a crop whose width or height is below 1, so
+  // refuse it here as a usage error instead of a generic tool failure.
+  if (cropWidth < 1 || cropHeight < 1) {
+    return {
+      findings: [
+        usageFinding(
+          command,
+          `Crop '${raw}' needs a width and height of at least 1.`,
+          'Pass --crop with width and height of 1 or more, such as --crop 8,8,32,32.',
+          { crop: raw },
+        ),
+      ],
+    };
+  }
   return { crop: [cropX, cropY, cropWidth, cropHeight] };
 }
 
 /**
- * Runs `cutroom reference fetch <url> [--name <stem>] [--playlist]
+ * Runs `cutroom reference fetch <url> [--name <stem>]
  * [--max-height <n>]`: downloads one video with its metadata and
  * thumbnail into the workspace `references/` folder. The tool stages
  * the download; this command refuses to overwrite any landed file and
  * copies each file in only after checking every destination.
  *
- * @param args - Reference link and optional name, playlist and height cap.
+ * @param args - Reference link and optional name and height cap.
  * @param context - Run context (cwd, workspace, runner override).
  * @returns The outcome: the landed files, or usage/tool findings.
  */
 export async function referenceFetchCommand(
-  args: { url: string; name?: string; playlist?: boolean; maxHeight?: string },
+  args: { url: string; name?: string; maxHeight?: string },
   context: CommandContext,
 ): Promise<CommandOutcome> {
   const command = 'reference fetch';
@@ -252,7 +219,7 @@ export async function referenceFetchCommand(
   }
   let maxHeight: number | undefined;
   if (args.maxHeight !== undefined) {
-    const parsed = parseNumberFlag(args.maxHeight, '--max-height', command);
+    const parsed = parseNumberFlag(args.maxHeight, '--max-height', command, '720');
     if ('findings' in parsed) {
       return { command, findings: parsed.findings };
     }
@@ -283,7 +250,6 @@ export async function referenceFetchCommand(
     'fetch',
     {
       url,
-      playlist: args.playlist ?? false,
       ...(stem !== undefined ? { name: stem } : {}),
       ...(maxHeight !== undefined ? { maxHeight } : {}),
     },
@@ -512,18 +478,46 @@ export async function referenceMeasureCommand(
     }
     params.crop = [...parsedCrop.crop];
   }
-  const numberFlags: [string | undefined, string, string][] = [
-    [args.sceneThreshold, '--scene-threshold', 'sceneThreshold'],
-    [args.onsetDb, '--onset-db', 'onsetDb'],
-    [args.windowSeconds, '--window', 'windowSeconds'],
+  const numberFlags: [string | undefined, string, string, string][] = [
+    [args.sceneThreshold, '--scene-threshold', 'sceneThreshold', '0.3'],
+    [args.onsetDb, '--onset-db', 'onsetDb', '-40'],
+    [args.windowSeconds, '--window', 'windowSeconds', '0.06'],
   ];
-  for (const [raw, flagName, paramName] of numberFlags) {
+  for (const [raw, flagName, paramName, example] of numberFlags) {
     if (raw === undefined) {
       continue;
     }
-    const parsed = parseNumberFlag(raw, flagName, command);
+    const parsed = parseNumberFlag(raw, flagName, command, example);
     if ('findings' in parsed) {
       return { command, findings: parsed.findings };
+    }
+    // Mirror the Python model bounds here, so an out-of-range value is
+    // a usage error (CR-E8001, exit 2), not a generic tool failure.
+    if (flagName === '--scene-threshold' && (parsed.value < 0 || parsed.value > 1)) {
+      return {
+        command,
+        findings: [
+          usageFinding(
+            command,
+            `Flag --scene-threshold needs a number from 0 to 1; got '${raw}'.`,
+            'Pass --scene-threshold with a number from 0 to 1, such as --scene-threshold 0.3.',
+            { sceneThreshold: raw },
+          ),
+        ],
+      };
+    }
+    if (flagName === '--window' && parsed.value <= 0) {
+      return {
+        command,
+        findings: [
+          usageFinding(
+            command,
+            `Flag --window needs a positive number; got '${raw}'.`,
+            'Pass --window with seconds above 0, such as --window 0.06.',
+            { windowSeconds: raw },
+          ),
+        ],
+      };
     }
     params[paramName] = parsed.value;
   }

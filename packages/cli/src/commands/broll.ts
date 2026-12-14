@@ -10,10 +10,12 @@ import { z } from 'zod';
 import type { CommandContext, CommandOutcome, ToolBridgeRunner } from '../render.js';
 import {
   copyFileAtomically,
+  parseNumberFlag,
   readBridgeJson,
   resolveWorkspaceDir,
   runStagedBridgeOperation,
   toolOutputFinding,
+  usageFinding,
 } from '../render.js';
 
 /**
@@ -27,8 +29,6 @@ import {
  * JSON files, so each is validated with a zod schema at this boundary.
  */
 
-/** Finding code for a malformed command line (exit 2 through the envelope). */
-const USAGE_CODE = 'CR-E8001';
 /** Finding code for a workspace, folder or file that does not exist. */
 const PATH_NOT_FOUND_CODE = 'CR-E8002';
 /** Finding code for an index file that cannot be written. */
@@ -106,24 +106,6 @@ type BrollSearch = z.infer<typeof BrollSearchSchema>;
 const defaultToolRunner: ToolBridgeRunner = (options) => runToolBridge(options);
 
 /**
- * Builds one usage finding for a flag value the command refuses.
- *
- * @param command - Command name for the envelope, such as `broll search`.
- * @param message - One sentence saying what is wrong.
- * @param hint - One sentence saying what to do instead.
- * @param data - Machine-readable details attached to the finding.
- * @returns The finding.
- */
-function usageFinding(
-  command: string,
-  message: string,
-  hint: string,
-  data: Record<string, unknown>,
-): Finding {
-  return finding(USAGE_CODE, { message, hint, data: { ...data, command } });
-}
-
-/**
  * Resolves one folder argument against the working directory and checks
  * that it is an existing folder, so a typo fails before the tool scans.
  *
@@ -161,36 +143,6 @@ function resolveFolder(
     };
   }
   return { folderDir };
-}
-
-/**
- * Parses one numeric flag value, refusing empty, non-finite or negative
- * text.
- *
- * @param raw - Flag value as given.
- * @param flagName - Flag spelling for messages, such as `--top`.
- * @param command - Command name for the envelope.
- * @returns The number, or the usage finding that refuses the value.
- */
-function parseNumberFlag(
-  raw: string,
-  flagName: string,
-  command: string,
-): { value: number } | { findings: Finding[] } {
-  const value = Number(raw);
-  if (raw.trim() === '' || !Number.isFinite(value) || value < 0) {
-    return {
-      findings: [
-        usageFinding(
-          command,
-          `Flag ${flagName} needs a number; got '${raw}'.`,
-          `Pass ${flagName} with a number, such as ${flagName} 3.`,
-          { flag: flagName, value: raw },
-        ),
-      ],
-    };
-  }
-  return { value };
 }
 
 /**
@@ -384,14 +336,14 @@ export async function brollSearchCommand(
     if ('findings' in parsedTop) {
       return { command, findings: parsedTop.findings };
     }
-    if (!Number.isInteger(parsedTop.value) || parsedTop.value < 1) {
+    if (!Number.isInteger(parsedTop.value) || parsedTop.value < 1 || parsedTop.value > 20) {
       return {
         command,
         findings: [
           usageFinding(
             command,
-            `Flag --top needs a positive whole number; got '${args.top}'.`,
-            'Pass --top with a whole number such as 3.',
+            `Flag --top needs a whole number from 1 to 20; got '${args.top}'.`,
+            'Pass --top with a whole number from 1 to 20, such as 3.',
             { top: args.top },
           ),
         ],

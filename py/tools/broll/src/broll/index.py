@@ -101,16 +101,21 @@ def _probe_duration(path: Path) -> float | None:
     Returns:
         The duration in seconds, or None when ffprobe cannot read it.
     """
-    result = subprocess.run(
-        [
-            "ffprobe", "-v", "error",
-            "-show_entries", "format=duration",
-            "-of", "json", str(path),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe", "-v", "error",
+                "-show_entries", "format=duration",
+                "-of", "json", str(path),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        # A missing or unstartable ffprobe is the documented None, not a
+        # crash that kills the whole scan.
+        return None
     if result.returncode != 0:
         return None
     try:
@@ -130,6 +135,11 @@ def _load_rights_record(media_path: Path, roots: list[Path]) -> dict[str, Any] |
 
     Returns:
         The rights record, or None when neither sidecar holds one.
+
+    Raises:
+        json.JSONDecodeError: When a sidecar holds malformed JSON.
+        OSError: When a sidecar cannot be read.
+        UnicodeDecodeError: When a sidecar is not valid UTF-8.
     """
     sidecar = media_path.with_name(f"{media_path.name}.rights.json")
     if sidecar.is_file() and _is_within_roots(sidecar, roots) is not None:
@@ -181,6 +191,11 @@ def scan_roots(roots: list[Path]) -> tuple[list[IndexedAsset], list[dict[str, st
                 rights = _load_rights_record(candidate, resolved_roots)
             except json.JSONDecodeError:
                 excluded.append({"path": str(candidate), "reason": "malformed rights JSON"})
+                continue
+            except (OSError, UnicodeDecodeError):
+                # An unreadable or non-UTF-8 sidecar excludes only this
+                # file; it must not kill the whole index or search.
+                excluded.append({"path": str(candidate), "reason": "unreadable rights record"})
                 continue
 
             if rights is None:

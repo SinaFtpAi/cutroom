@@ -87,6 +87,60 @@ def test_search_reads_a_saved_index_input(tmp_path: Path) -> None:
     assert "typing" in candidate["matchedTerms"]
 
 
+def test_search_drops_tampered_saved_index_entries(tmp_path: Path) -> None:
+    """Unknown licence, negative duration and outside paths are never searched."""
+    allowed_root, outside_root = _library(tmp_path)
+    resolved_root = allowed_root.resolve()
+
+    def entry(name: str, **overrides: object) -> dict[str, object]:
+        """One saved-index asset entry inside the allowed root, overridable."""
+        asset: dict[str, object] = {
+            "path": str(resolved_root / name),
+            "root": str(resolved_root),
+            "license": "owned",
+            "source": "camera archive",
+            "tags": ["typing"],
+            "description": "Typing clip",
+            "duration": 4.0,
+        }
+        asset.update(overrides)
+        return asset
+
+    document = {
+        "tool": "broll",
+        "toolVersion": "0.1.0",
+        "roots": [str(resolved_root)],
+        "indexedCount": 5,
+        "excluded": [],
+        "assets": [
+            entry("keyboard_typing_night.mp4"),
+            entry("server_rack_blink.mp4", license="unknown"),
+            entry("coffee_pour.mp4", license=" Unknown ", duration=4.0),
+            entry("server_rack_blink.mp4", duration=-1.0),
+            entry("keyboard_typing_night.mp4", path=""),
+            entry(
+                "escaped_typing.mp4",
+                path=str((outside_root / "escaped_typing.mp4").resolve()),
+            ),
+            entry(
+                "escaped_typing.mp4",
+                path=str((outside_root / "escaped_typing.mp4").resolve()),
+                root=str(outside_root.resolve()),
+            ),
+        ],
+    }
+    saved_index = tmp_path / "saved-index.json"
+    saved_index.write_text(json.dumps(document), encoding="utf-8")
+    request = _request(tmp_path, "search", inputs={"index": str(saved_index)})
+    response = search_to_request(SearchParams(query="typing"), request)
+    assert response.findings == []
+    searched = json.loads(Path(response.outputs["results"]).read_text(encoding="utf-8"))
+    assert searched["indexedCount"] == 1
+    assert [Path(item["path"]).name for item in searched["candidates"]] == [
+        "keyboard_typing_night.mp4"
+    ]
+
+
 def test_search_without_roots_or_index_is_a_finding(tmp_path: Path) -> None:
     """Search with nothing to search is CR-E2151, not an empty success."""
     request = _request(tmp_path, "search")
