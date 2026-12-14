@@ -2,9 +2,9 @@
 version: 1
 extends: base/reel
 creator:
-  id: sina
-  display_name: سینا
-  handle: sina_codes
+  id: demo
+  display_name: Demo Creator
+  handle: demo
 language:
   ui: fa
   digits: persian

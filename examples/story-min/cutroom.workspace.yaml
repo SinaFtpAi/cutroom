@@ -2,7 +2,7 @@
 version: 1
 name: story-min
 creators:
-  - siavash
+  - demo
 paths:
   presets: presets
   blocks: blocks
