@@ -303,6 +303,9 @@ importers:
       '@cutroom/media':
         specifier: workspace:*
         version: link:../media
+      '@cutroom/qa':
+        specifier: workspace:*
+        version: link:../qa
       '@cutroom/schema':
         specifier: workspace:*
         version: link:../schema
@@ -323,6 +326,12 @@ importers:
       '@cutroom/core':
         specifier: workspace:*
         version: link:../core
+      '@cutroom/media':
+        specifier: workspace:*
+        version: link:../media
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/render:
     devDependencies:

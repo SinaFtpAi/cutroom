@@ -1,0 +1,38 @@
+version: 1
+name: covers/title
+description: Full-frame cover layout with a chosen frame behind a shaded title band.
+layer: [full]
+duration: { min_s: 0.6, default: 1 }
+variables:
+  - {
+      id: background,
+      type: string,
+      default: '',
+      description: 'Chosen cover frame image path, set by the cover node.',
+    }
+  - {
+      id: title_line1,
+      type: string,
+      default: 'عنوان ویدیو',
+      description: 'First title line shown in the lower band.',
+    }
+  - {
+      id: title_line2,
+      type: string,
+      default: 'زیرعنوان کوتاه',
+      description: 'Second title line shown under the first.',
+    }
+  - {
+      id: highlight,
+      type: string,
+      default: '',
+      description: 'Optional phrase inside line 1 shown in the accent colour.',
+    }
+  - {
+      id: accent,
+      type: color,
+      default: '#34D399',
+      description: 'Colour of the highlighted phrase in line 1.',
+    }
+safe_zone: true
+composition: index.html

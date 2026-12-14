@@ -288,6 +288,22 @@ export {
   voiceEnhanceNode,
 } from './voice-enhance.js';
 export type { VoiceEnhanceBridgeRunner, VoiceEnhanceParams } from './voice-enhance.js';
+export {
+  COVER_MEMORY_MB,
+  CoverParamsSchema,
+  DEFAULT_COVER_BLOCKS_DIR,
+  coverNode,
+  createCoverNode,
+  injectCoverVars,
+  resolveCoverBlock,
+  resolveCoverVars,
+} from './cover.js';
+export type {
+  CoverParams,
+  CoverSnapshotRequest,
+  CoverSnapshotRunner,
+  ResolvedCoverBlock,
+} from './cover.js';
 export { hashFileSha256, secondsText } from './internal/media-helpers.js';
 export {
   TIGHTEN_MEMORY_MB,
