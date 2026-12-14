@@ -51,8 +51,11 @@ describe('groupCreators', () => {
     const formats = [
       formatView({
         id: 'f-2',
+        creatorId: 'c-2',
         creatorSlug: 'beta',
         creatorDisplayName: 'Beta studio',
+        creatorHandle: '@beta',
+        creatorProfile: 'Bold cuts.',
         kind: 'story',
       }),
       formatView({ id: 'f-1' }),

@@ -34,15 +34,7 @@ const PRESET = {
   sound: { master: { lufs: -14 } },
 };
 
-const STATIONS = [
-  'script',
-  'takes',
-  'rough-cut',
-  'look',
-  'captions',
-  'graphics-sound',
-  'final',
-];
+const STATIONS = ['script', 'takes', 'rough-cut', 'look', 'captions', 'graphics-sound', 'final'];
 
 const ORIGINAL_PLAYBOOK = 'Keep every sentence short.\nCut dead air.';
 
@@ -62,6 +54,16 @@ interface FakeVersion {
   reason: string;
   proposalId: string | null;
   createdAt: string;
+}
+
+/**
+ * Reads a field of a posted JSON body as text, for the fake backend.
+ *
+ * @param value - The posted field value.
+ * @returns The text, or an empty string for a non-string value.
+ */
+function asText(value: unknown): string {
+  return typeof value === 'string' ? value : '';
 }
 
 /**
@@ -113,12 +115,14 @@ async function installFakeApi(page: Page): Promise<FakeBackend> {
         formatId: 'f-1',
         parentId: latest?.id ?? null,
         preset: body.preset,
-        playbook: String(body.playbook ?? ''),
-        rubric: String(body.rubric ?? ''),
-        stations: Array.isArray(body.stations) ? body.stations.map(String) : [],
-        goldenSet: String(body.goldenSet ?? ''),
+        playbook: asText(body.playbook),
+        rubric: asText(body.rubric),
+        stations: Array.isArray(body.stations)
+          ? body.stations.filter((item): item is string => typeof item === 'string')
+          : [],
+        goldenSet: asText(body.goldenSet),
         author: 'user:u-1',
-        reason: String(body.reason ?? ''),
+        reason: asText(body.reason),
         proposalId: null,
         createdAt: `2026-12-${String(10 + nextNumber).padStart(2, '0')}T10:00:00.000Z`,
       };

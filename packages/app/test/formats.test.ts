@@ -111,7 +111,9 @@ function envelopeJson(result: unknown): string {
  * @param bodyFor - Builds the reply JSON for a call.
  * @returns The fake fetch and the recorded calls.
  */
-function fakeFetch(bodyFor: (call: { url: string; method: string; body: string | undefined }) => string): {
+function fakeFetch(
+  bodyFor: (call: { url: string; method: string; body: string | undefined }) => string,
+): {
   fetchFn: FetchLike;
   calls: { url: string; method: string; body: string | undefined }[];
 } {
@@ -341,9 +343,7 @@ describe('version diffs', () => {
       { path: 'a', kind: 'changed', before: 1, after: 2 },
     ]);
     expect(diffValues({ a: 1 }, { a: 1 })).toEqual([]);
-    expect(
-      diffValues({ b: { x: 1 }, a: [1, 2] }, { b: { x: 1, y: 3 }, a: [1] }),
-    ).toEqual([
+    expect(diffValues({ b: { x: 1 }, a: [1, 2] }, { b: { x: 1, y: 3 }, a: [1] })).toEqual([
       { path: 'a[1]', kind: 'removed', before: 2 },
       { path: 'b.y', kind: 'added', after: 3 },
     ]);
@@ -366,9 +366,14 @@ describe('version diffs', () => {
     expect(diff.fromVersionId).toBe('v-1');
     expect(diff.toVersionId).toBe('v-2');
     expect(diff.changes).toEqual([
-      { path: 'goldenSet', kind: 'changed', before: 'Reel 15 is the bar.', after: 'Reel 16 joins the golden set.' },
+      {
+        path: 'goldenSet',
+        kind: 'changed',
+        before: 'Reel 15 is the bar.',
+        after: 'Reel 16 joins the golden set.',
+      },
       { path: 'playbook', kind: 'changed', before: before.playbook, after: after.playbook },
-      { path: 'preset.format.fps', kind: 'added', after: 24 },
+      { path: 'preset.format', kind: 'added', after: { fps: 24 } },
       { path: 'stations[1]', kind: 'changed', before: 'takes', after: 'final' },
       { path: 'stations[2]', kind: 'removed', before: 'rough-cut' },
       { path: 'stations[3]', kind: 'removed', before: 'look' },
@@ -391,7 +396,11 @@ describe('version diffs', () => {
 describe('version history, undo and drafts', () => {
   it('numbers versions from the first write and lists them newest first', () => {
     const first = versionView();
-    const second = versionView({ id: 'v-2', parentId: 'v-1', createdAt: '2026-12-02T10:00:00.000Z' });
+    const second = versionView({
+      id: 'v-2',
+      parentId: 'v-1',
+      createdAt: '2026-12-02T10:00:00.000Z',
+    });
     expect(versionNumber([first, second], 'v-1')).toBe(1);
     expect(versionNumber([first, second], 'v-2')).toBe(2);
     expect(versionNumber([first, second], 'missing')).toBeNull();
@@ -409,10 +418,9 @@ describe('version history, undo and drafts', () => {
     const second = versionView({ id: 'v-2', parentId: 'v-1' });
     expect(parentVersion([first, second], second)).toBe(first);
     expect(parentVersion([first, second], first)).toBeUndefined();
-    expect(effectiveVersionStations(versionView({ stations: ['script', 'final'] }), 'reel')).toEqual([
-      'script',
-      'final',
-    ]);
+    expect(
+      effectiveVersionStations(versionView({ stations: ['script', 'final'] }), 'reel'),
+    ).toEqual(['script', 'final']);
     expect(
       effectiveVersionStations(versionView({ stations: [], preset: { version: 1 } }), 'story'),
     ).toEqual(['script', 'rough-cut', 'captions', 'graphics-sound', 'final']);
@@ -431,6 +439,14 @@ describe('version history, undo and drafts', () => {
     });
     draft.stations.push('final');
     expect(version.stations).toHaveLength(7);
+    const narrow = versionView({ stations: [] });
+    expect(draftFromVersion(narrow, 'story').stations).toEqual([
+      'script',
+      'rough-cut',
+      'captions',
+      'graphics-sound',
+      'final',
+    ]);
   });
 
   it('starts an empty draft from the kind default stations', () => {
@@ -468,6 +484,13 @@ describe('version history, undo and drafts', () => {
       goldenSet: restored.goldenSet,
       reason: 'Undo to version 1.',
     });
+    expect(buildUndoDraft(versionView({ stations: [] }), 'Undo.', 'story').stations).toEqual([
+      'script',
+      'rough-cut',
+      'captions',
+      'graphics-sound',
+      'final',
+    ]);
   });
 
   it('appends a published version and replaces a repeated id instead of duplicating it', () => {

@@ -108,8 +108,8 @@ describe('FormatPage render', () => {
     expect(html).toContain('Format: Reel');
     expect(html).toContain('Editorial team');
     expect(html).toContain('data-testid="format-preset-summary"');
-    expect(html).toContain('1080');
-    expect(html).toContain('1920');
+    expect(html).toContain('1,080');
+    expect(html).toContain('1,920');
     expect(html).toContain('30');
     expect(html).toContain('-14 LUFS');
     expect(html).toContain('data-testid="format-playbook"');
