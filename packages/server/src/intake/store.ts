@@ -2,13 +2,7 @@ import type { StationName, StationState } from '@cutroom/schema';
 
 import type { UploadRecord, UploadStore } from '../uploads/index.js';
 import type { IntakeService } from './service.js';
-import type {
-  IntakeEditPlan,
-  IntakeJob,
-  IntakeJobKind,
-  IntakeNotification,
-  IntakeStore,
-} from './types.js';
+import type { IntakeEditPlan, IntakeJob, IntakeNotification, IntakeStore } from './types.js';
 
 /**
  * One station row as the in-memory store holds it (`stations`).
@@ -88,8 +82,17 @@ export class InMemoryIntakeStore implements IntakeStore {
     return Promise.resolve(this.#plans.get(editId));
   }
 
-  /** Inserts jobs, skipping an upload and kind already queued. */
-  queueJobs(jobs: readonly IntakeJob[]): Promise<void> {
+  /**
+   * Queues the jobs and starts the edit's line in one step, skipping a
+   * job an earlier attempt already queued for the same upload and kind.
+   * A PostgreSQL adapter wraps this in one transaction, so a failed
+   * station write leaves no job row behind.
+   */
+  queueIntake(
+    jobs: readonly IntakeJob[],
+    editId: string,
+    stations: readonly StationName[],
+  ): Promise<void> {
     for (const job of jobs) {
       const duplicate = this.#jobs.some(
         (existing) =>
@@ -99,11 +102,6 @@ export class InMemoryIntakeStore implements IntakeStore {
         this.#jobs.push(job);
       }
     }
-    return Promise.resolve();
-  }
-
-  /** Creates the stations once, queues the first and moves the edit on. */
-  completeIntake(editId: string, stations: readonly StationName[]): Promise<void> {
     if (!this.#stations.has(editId)) {
       this.#stations.set(
         editId,
@@ -119,15 +117,20 @@ export class InMemoryIntakeStore implements IntakeStore {
     return Promise.resolve();
   }
 
-  /** Fails one job and cancels its edit's other waiting intake jobs. */
-  failIntake(editId: string, failingKind: IntakeJobKind): Promise<void> {
+  /**
+   * Fails the one job and cancels that upload's other queued intake
+   * jobs. Other uploads on the same edit keep their queued jobs, so
+   * their uploads are not silently dropped by this failure.
+   */
+  failIntake(failedJobId: string): Promise<void> {
+    const failed = this.#jobs.find((job) => job.id === failedJobId);
+    if (failed === undefined) {
+      return Promise.resolve();
+    }
     for (const job of this.#jobs) {
-      if (job.editId !== editId) {
-        continue;
-      }
-      if (job.kind === failingKind) {
+      if (job.id === failedJobId) {
         job.state = 'failed';
-      } else if (job.state === 'queued') {
+      } else if (job.payload.uploadId === failed.payload.uploadId && job.state === 'queued') {
         job.state = 'cancelled';
       }
     }
@@ -185,7 +188,9 @@ export class IntakeUploadStore implements UploadStore {
 
   /**
    * Applies one progress patch, then runs intake when the patch
-   * completes the upload.
+   * completes the upload. Re-applying completion for an upload that is
+   * already complete runs intake again, which is how a failed first
+   * attempt resumes: the intake run itself is idempotent per upload.
    *
    * @param tusId - The session id the patch belongs to.
    * @param patch - Bytes, hash or state to apply.

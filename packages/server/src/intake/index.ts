@@ -9,6 +9,7 @@ export { ALIGN_AFTER_PICKS, INTAKE_JOB_KINDS, INTAKE_JOB_POOLS } from './types.j
 export type {
   CompletedUpload,
   IntakeEditPlan,
+  IntakeFailureOutcome,
   IntakeJob,
   IntakeJobFailure,
   IntakeJobKind,

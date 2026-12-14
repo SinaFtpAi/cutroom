@@ -364,7 +364,9 @@ export class UploadService {
   /**
    * Promotes a fully received upload into the media store and marks it
    * complete. A shortened staging file (bytes lost under the service)
-   * fails the upload instead of storing a truncated original.
+   * fails the upload instead of storing a truncated original. For an
+   * upload that is already complete, re-applying completion through the
+   * store resumes any completion hook a failed first attempt missed.
    *
    * @param tusId - The session id from the tus URL.
    * @returns The completed record.
@@ -375,7 +377,18 @@ export class UploadService {
     return this.#queueFor(tusId).run(async () => {
       const record = await this.getUpload(tusId);
       if (record.state === 'complete') {
-        return record;
+        // Re-applying completion through the store re-runs any completion
+        // hook (intake, P9.07) that a failed first attempt may have
+        // missed after the upload became complete: a plain store just
+        // reapplies the same state, while the intake wrapper resumes
+        // its idempotent run. Returning the record directly here would
+        // strand that upload's intake forever.
+        return (
+          (await this.#store.update(tusId, {
+            state: 'complete',
+            mediaSha256: record.mediaSha256,
+          })) ?? record
+        );
       }
       if (record.bytesReceived !== record.bytesExpected) {
         throw new CutroomError(

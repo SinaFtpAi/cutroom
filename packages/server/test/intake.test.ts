@@ -5,11 +5,12 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { CutroomError } from '@cutroom/core';
+import { CutroomError, finding } from '@cutroom/core';
+import type { Finding } from '@cutroom/core';
 
 import { InMemoryUploadStore, LocalDiskMediaStore, UploadService } from '../src/index.js';
 import { InMemoryIntakeStore, IntakeService, IntakeUploadStore } from '../src/intake/index.js';
-import type { IntakeEditPlan } from '../src/intake/index.js';
+import type { IntakeEditPlan, IntakeJob } from '../src/intake/index.js';
 
 /** The edit the story upload is attached to. */
 const EDIT_ID = '00000000-0000-4000-8000-0000000000a7';
@@ -19,6 +20,9 @@ const PROJECT_ID = '00000000-0000-4000-8000-0000000000b7';
 
 /** The uploader the failure notification goes to. */
 const USER_ID = '00000000-0000-4000-8000-0000000000c7';
+
+/** A second uploader on the same edit, for the two-upload failure test. */
+const OTHER_USER_ID = '00000000-0000-4000-8000-0000000000e7';
 
 /** The story format's stations: no Takes or Look station (`factory.md` section 3). */
 const STORY_STATIONS: IntakeEditPlan['stations'] = [
@@ -46,6 +50,41 @@ function storyFixture(length = 640): Buffer {
     bytes[index] = (index * 37 + 11) % 251;
   }
   return bytes;
+}
+
+/**
+ * Intake store whose next `queueIntake` throws before anything lands:
+ * it stands in for the station write failing inside the intake
+ * transaction, so the test can prove no job or station survives it.
+ */
+class FailingOnceIntakeStore extends InMemoryIntakeStore {
+  /** Whether the next `queueIntake` call must fail. */
+  #failNextQueueIntake = false;
+
+  /** Arms one failure for the next `queueIntake` call. */
+  failNextQueueIntake(): void {
+    this.#failNextQueueIntake = true;
+  }
+
+  /**
+   * Throws the armed failure, or delegates to the real store.
+   *
+   * @param jobs - Intake jobs to queue in the transaction.
+   * @param editId - Edit whose intake is queued.
+   * @param stations - Format stations to create and start.
+   * @returns Resolves once the delegate has queued the intake.
+   */
+  override queueIntake(
+    jobs: readonly IntakeJob[],
+    editId: string,
+    stations: IntakeEditPlan['stations'],
+  ): Promise<void> {
+    if (this.#failNextQueueIntake) {
+      this.#failNextQueueIntake = false;
+      throw new Error('station write failed');
+    }
+    return super.queueIntake(jobs, editId, stations);
+  }
 }
 
 /** Runs `action` and returns the thrown finding, failing when nothing is thrown. */
@@ -171,8 +210,18 @@ describe('IntakeService', () => {
     }
 
     await intake.jobFailed(proxy, {
-      code: 'CR-E9618',
-      message: 'Media storage failed on the proxy output.',
+      outcome: 'failed',
+      finding: finding('CR-E9618', {
+        message: 'Media storage failed on the proxy output.',
+        hint: 'Free disk space on the media disk, then upload the original again.',
+        location: {
+          file: 'originals/story.MOV',
+          line: 12,
+          column: 3,
+          keyPath: 'proxy.output',
+          node: 'proxy',
+        },
+      }),
     });
 
     // The failed job stops and its siblings stop waiting for a result.
@@ -194,6 +243,165 @@ describe('IntakeService', () => {
     });
     expect(notifications[0]?.text).toContain('CR-E9618');
     expect(notifications[0]?.text).toContain('Media storage failed on the proxy output.');
+    // Quality section 2.2 and C4: the notification carries the finding's
+    // hint and location, not only its code and message.
+    expect(notifications[0]?.text).toContain(
+      'Free disk space on the media disk, then upload the original again.',
+    );
+    expect(notifications[0]?.text).toContain('originals/story.MOV:12:3');
+    expect(notifications[0]?.text).toContain('proxy.output');
+  });
+
+  it('changes nothing when the scheduler outcome is retry, not terminal', async () => {
+    const content = storyFixture(200);
+    const upload = await service.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: content.length,
+    });
+    await service.appendChunk(upload.tusId, 0, content);
+    const proxy = intakeStore.jobs().find((job) => job.kind === 'proxy');
+    if (proxy === undefined) {
+      throw new Error('The completed upload must queue a proxy job.');
+    }
+
+    // A first-attempt error is retried by the scheduler (P9.04 retries
+    // three times before `failed`), so intake must not fail the job,
+    // cancel its siblings or notify the uploader yet.
+    await intake.jobFailed(proxy, {
+      outcome: 'retry',
+      finding: finding('CR-E9618', {
+        message: 'Media storage failed on the proxy output.',
+      }),
+    });
+
+    expect(intakeStore.jobs().every((job) => job.state === 'queued')).toBe(true);
+    expect(intakeStore.notifications()).toHaveLength(0);
+  });
+
+  it('refuses a failure whose finding code is not registered and changes nothing', async () => {
+    const content = storyFixture(200);
+    const upload = await service.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: content.length,
+    });
+    await service.appendChunk(upload.tusId, 0, content);
+    const proxy = intakeStore.jobs().find((job) => job.kind === 'proxy');
+    if (proxy === undefined) {
+      throw new Error('The completed upload must queue a proxy job.');
+    }
+    const unregistered = {
+      code: 'CR-E9999',
+      severity: 'error',
+      message: 'A failure with a code nobody registered.',
+      hint: 'Register the code before reporting it.',
+    } as Finding;
+
+    const failure = await thrownFinding(() =>
+      intake.jobFailed(proxy, { outcome: 'failed', finding: unregistered }),
+    );
+
+    expect(failure.code).toBe('CR-E0002');
+    expect(intakeStore.jobs().every((job) => job.state === 'queued')).toBe(true);
+    expect(intakeStore.notifications()).toHaveLength(0);
+  });
+
+  it('fails only the failed upload jobs when two uploads share one edit', async () => {
+    const firstContent = storyFixture(200);
+    const firstUpload = await service.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: firstContent.length,
+    });
+    await service.appendChunk(firstUpload.tusId, 0, firstContent);
+    const secondContent = storyFixture(240);
+    const secondUpload = await service.createUpload({
+      editId: EDIT_ID,
+      userId: OTHER_USER_ID,
+      bytesExpected: secondContent.length,
+    });
+    await service.appendChunk(secondUpload.tusId, 0, secondContent);
+    const proxy = intakeStore
+      .jobs()
+      .find((job) => job.payload.uploadId === firstUpload.id && job.kind === 'proxy');
+    if (proxy === undefined) {
+      throw new Error('The first upload must queue a proxy job.');
+    }
+
+    await intake.jobFailed(proxy, {
+      outcome: 'failed',
+      finding: finding('CR-E9618', {
+        message: 'Media storage failed on the proxy output.',
+      }),
+    });
+
+    // The first upload stops; the second upload's work is untouched.
+    const firstJobs = intakeStore.jobs().filter((job) => job.payload.uploadId === firstUpload.id);
+    expect(firstJobs.find((job) => job.kind === 'proxy')?.state).toBe('failed');
+    expect(
+      firstJobs.filter((job) => job.kind !== 'proxy').every((job) => job.state === 'cancelled'),
+    ).toBe(true);
+    const secondJobs = intakeStore.jobs().filter((job) => job.payload.uploadId === secondUpload.id);
+    expect(secondJobs).toHaveLength(3);
+    expect(secondJobs.every((job) => job.state === 'queued')).toBe(true);
+
+    // Only the first uploader is notified.
+    const notifications = intakeStore.notifications();
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]?.userId).toBe(USER_ID);
+  });
+
+  it('resumes intake on finalizeUpload when the first station write fails', async () => {
+    const failingStore = new FailingOnceIntakeStore();
+    failingStore.seedEdit({
+      editId: EDIT_ID,
+      projectId: PROJECT_ID,
+      priorityRank: HIGH_PRIORITY_RANK,
+      deadline: DEADLINE,
+      stations: STORY_STATIONS,
+    });
+    const failingIntake = new IntakeService(failingStore);
+    const failingService = new UploadService(
+      new LocalDiskMediaStore(mediaRoot),
+      new IntakeUploadStore(uploads, failingIntake),
+      { stagingDir },
+    );
+    const content = storyFixture(200);
+    const upload = await failingService.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: content.length,
+    });
+    failingStore.failNextQueueIntake();
+
+    await expect(failingService.appendChunk(upload.tusId, 0, content)).rejects.toThrow(
+      'station write failed',
+    );
+
+    // The upload itself completed, but the failed intake transaction
+    // landed nothing: no jobs, no stations, edit still in intake.
+    expect((await failingService.getUpload(upload.tusId)).state).toBe('complete');
+    expect(failingStore.jobs()).toHaveLength(0);
+    expect(failingStore.stationsFor(EDIT_ID)).toEqual([]);
+    expect(failingStore.editState(EDIT_ID)).toBe('intake');
+
+    // Retrying through the real upload path resumes the intake instead
+    // of returning early on the already-complete record.
+    const finished = await failingService.finalizeUpload(upload.tusId);
+    expect(finished.state).toBe('complete');
+    expect(failingStore.jobs().map((job) => job.kind)).toEqual(['ingest', 'proxy', 'transcribe']);
+    expect(failingStore.jobs().every((job) => job.state === 'queued')).toBe(true);
+    expect(failingStore.stationsFor(EDIT_ID)[0]).toEqual({
+      name: 'rough-cut',
+      ordinal: 0,
+      state: 'queued',
+    });
+    expect(failingStore.editState(EDIT_ID)).toBe('in-line');
+
+    // A repeated finalize stays idempotent: one set of jobs, one station.
+    await failingService.finalizeUpload(upload.tusId);
+    expect(failingStore.jobs()).toHaveLength(3);
   });
 
   it('refuses an upload that is not complete as CR-E9505', async () => {

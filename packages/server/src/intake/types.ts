@@ -1,3 +1,4 @@
+import type { Finding } from '@cutroom/core';
 import type { StationName } from '@cutroom/schema';
 
 import type { UploadRecord } from '../uploads/index.js';
@@ -96,15 +97,25 @@ export interface IntakeJobPayload {
 }
 
 /**
- * A failure a worker reports for one intake job. The finding is stored
- * in the notification text so the uploader sees the same code and
- * message the worker saw.
+ * The scheduler outcome (`failJob`, P9.04) a worker reports for one
+ * intake attempt: `failed` is terminal (the job exhausted its retries),
+ * `retry` means the scheduler will run the job again, so intake must
+ * change nothing for it.
+ */
+export type IntakeFailureOutcome = 'failed' | 'retry';
+
+/**
+ * A failure a worker reports for one intake job: the scheduler outcome
+ * plus the worker's core {@link Finding}. The service validates the
+ * finding code through `finding()` and stores the code, message, hint
+ * and location in the notification text, so the uploader sees the same
+ * actionable report the worker saw (quality section 2.2, C4).
  */
 export interface IntakeJobFailure {
-  /** Finding code, for example `CR-E9611`. */
-  code: string;
-  /** One-line finding message. */
-  message: string;
+  /** Terminal `failed`, or `retry` when the scheduler runs the job again. */
+  outcome: IntakeFailureOutcome;
+  /** The worker's finding: code, message, hint and location. */
+  finding: Finding;
 }
 
 /**
@@ -132,19 +143,26 @@ export interface IntakeStore {
   /** Reads the edit's project priority, deadline and format stations. */
   loadPlan(editId: string): Promise<IntakeEditPlan | undefined>;
   /**
-   * Inserts one edit's intake jobs, skipping a job an earlier attempt
-   * already queued for the same upload and kind. That keeps a retried
-   * upload completion from queueing ingest, proxy and transcribe twice.
+   * Queues one upload's intake jobs and starts the edit's line in one
+   * transaction: inserts the jobs (skipping a job an earlier attempt
+   * already queued for the same upload and kind, so a retried completion
+   * queues nothing twice), creates the format's station rows when the
+   * edit has none, queues the first station and moves the edit to
+   * `in-line`. A failure rolls the whole intake back, so no queued job
+   * is ever visible without its station; calling it again for the same
+   * upload resumes and completes what the failed attempt missed.
    */
-  queueJobs(jobs: readonly IntakeJob[]): Promise<void>;
+  queueIntake(
+    jobs: readonly IntakeJob[],
+    editId: string,
+    stations: readonly StationName[],
+  ): Promise<void>;
   /**
-   * Creates the format's station rows when the edit has none, queues the
-   * first station and moves the edit to `in-line`. Calling it twice for
-   * one edit changes nothing the second time.
+   * Marks the one job `failed` and cancels the other queued intake jobs
+   * of the same upload. Jobs of other uploads on the edit stay queued:
+   * one upload's failure must not silently kill another uploader's work.
    */
-  completeIntake(editId: string, stations: readonly StationName[]): Promise<void>;
-  /** Marks a job failed and cancels that edit's other queued intake jobs. */
-  failIntake(editId: string, failingKind: IntakeJobKind): Promise<void>;
+  failIntake(failedJobId: string): Promise<void>;
   /** Writes one uploader notification. */
   notifyUploader(notification: IntakeNotification): Promise<void>;
 }

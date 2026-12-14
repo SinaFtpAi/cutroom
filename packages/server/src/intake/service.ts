@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { CutroomError, finding } from '@cutroom/core';
+import type { Finding, Location } from '@cutroom/core';
 
 import type {
   CompletedUpload,
@@ -30,6 +31,61 @@ export const INTAKE_REFUSED_CODE = 'CR-E9505';
  */
 function intakeRefused(message: string, data: Record<string, unknown>): CutroomError {
   return new CutroomError(finding(INTAKE_REFUSED_CODE, { message, data }));
+}
+
+/**
+ * Renders one finding location for a notification text: `file:line:column`
+ * when a file position exists, then the key path, frame, seconds, node
+ * and selector that are set. Every set field is rendered, so no part of
+ * the worker's location is dropped on its way to the uploader.
+ *
+ * @param location - The finding's location.
+ * @returns The one-line location text.
+ */
+function formatLocation(location: Location): string {
+  const parts: string[] = [];
+  if (location.file !== undefined) {
+    const linePart = location.line === undefined ? '' : `:${String(location.line)}`;
+    const columnPart = location.column === undefined ? '' : `:${String(location.column)}`;
+    parts.push(`${location.file}${linePart}${columnPart}`);
+  }
+  if (location.keyPath !== undefined) {
+    parts.push(`[${location.keyPath}]`);
+  }
+  if (location.frame !== undefined) {
+    parts.push(`frame ${String(location.frame)}`);
+  }
+  if (location.seconds !== undefined) {
+    parts.push(`${String(location.seconds)} seconds`);
+  }
+  if (location.node !== undefined) {
+    parts.push(`node ${location.node}`);
+  }
+  if (location.selector !== undefined) {
+    parts.push(`selector ${location.selector}`);
+  }
+  return parts.join(' ');
+}
+
+/**
+ * Validates a worker-reported finding through the registry, keeping its
+ * message, hint, location and data. An unregistered code throws
+ * `CR-E0002`, so a worker can never notify an uploader with a code that
+ * has no registered hint or docs page.
+ *
+ * @param workerFinding - The finding as the worker reported it.
+ * @returns The registry-checked finding, with the worker's own text.
+ * @throws {CutroomError} `CR-E0002` when the code is not registered.
+ */
+function checkedFinding(workerFinding: Finding): Finding {
+  return finding(workerFinding.code, {
+    severity: workerFinding.severity,
+    message: workerFinding.message,
+    hint: workerFinding.hint,
+    ...(workerFinding.location !== undefined ? { location: workerFinding.location } : {}),
+    ...(workerFinding.docs !== undefined ? { docs: workerFinding.docs } : {}),
+    ...(workerFinding.data !== undefined ? { data: workerFinding.data } : {}),
+  });
 }
 
 /**
@@ -80,29 +136,59 @@ export class IntakeService {
       });
     }
     const jobs = this.#buildJobs(plan, upload, upload.mediaSha256);
-    await this.#store.queueJobs(jobs);
-    // The station waits for the jobs, not the other way round: queueing
-    // it last means a refused job insert never shows a runnable station.
-    await this.#store.completeIntake(plan.editId, plan.stations);
+    // Jobs and the first station land in one store transaction: if the
+    // station write fails, no job row survives without it, and the
+    // retry below (finalizeUpload re-applying completion) resumes the
+    // whole intake instead of stranding the edit in `intake`.
+    await this.#store.queueIntake(jobs, plan.editId, plan.stations);
     return { jobs };
   }
 
   /**
-   * Records one failed intake job: its siblings stop and the uploader
-   * receives the worker's finding, so a failed proxy or transcript is
-   * visible in the app instead of only in the worker log.
+   * Re-runs intake for an upload that is already complete, for example
+   * when the first attempt failed after the upload store marked it
+   * complete. The run is the same idempotent one as
+   * {@link completeUpload}: jobs an earlier attempt queued are skipped
+   * and the station is not moved twice.
+   *
+   * @param upload - The completed upload whose intake to resume.
+   * @returns The queued jobs, in ingest, proxy, transcribe order.
+   * @throws {CutroomError} `CR-E9505` when the upload is not complete or
+   *   the edit has no readable plan.
+   */
+  async resumeIntake(upload: CompletedUpload): Promise<IntakeQueued> {
+    return this.completeUpload(upload);
+  }
+
+  /**
+   * Records one failed intake job: its same-upload siblings stop and
+   * the uploader receives the worker's finding, so a failed proxy or
+   * transcript is visible in the app instead of only in the worker log.
+   *
+   * The worker passes the scheduler's `failJob` outcome (P9.04): the
+   * scheduler retries a job three times before `failed`, so this is
+   * called with the terminal outcome, and a `retry` outcome changes
+   * nothing here: no job fails, no sibling cancels, no notification.
    *
    * @param job - The job the worker reports failed.
-   * @param failure - Finding code and message from the worker.
+   * @param failure - Scheduler outcome and finding from the worker.
+   * @throws {CutroomError} `CR-E0002` when the finding code is not
+   *   registered; nothing is recorded in that case.
    */
   async jobFailed(job: IntakeJob, failure: IntakeJobFailure): Promise<void> {
-    await this.#store.failIntake(job.editId, job.kind);
+    const checked = checkedFinding(failure.finding);
+    if (failure.outcome !== 'failed') {
+      return;
+    }
+    await this.#store.failIntake(job.id);
+    const locationPart =
+      checked.location === undefined ? '' : ` Location: ${formatLocation(checked.location)}`;
     await this.#store.notifyUploader({
       userId: job.payload.uploaderId,
       editId: job.editId,
       kind: 'intake-failed',
       ref: `edit:${job.editId}`,
-      text: `Intake ${job.kind} failed: ${failure.code} ${failure.message}`,
+      text: `Intake ${job.kind} failed: ${checked.code} ${checked.message} Hint: ${checked.hint}${locationPart}`,
     });
   }
 
