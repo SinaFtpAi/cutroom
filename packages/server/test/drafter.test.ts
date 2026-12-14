@@ -32,7 +32,7 @@ import type {
  * @param code - Registered finding code for the failure.
  * @returns The error finding.
  */
-function errorFinding(code: string = 'CR-E1104'): Finding {
+function errorFinding(code = 'CR-E1104'): Finding {
   return finding(code, { message: 'A check failed.', hint: 'Fix the draft spec.' });
 }
 
@@ -121,7 +121,7 @@ function makeHarness(
   const renderCalls: StationRenderInput[] = [];
   const checkCalls: StationChecksInput[] = [];
   const judgeCalls: StationJudgeInput[] = [];
-  const storedState = {
+  const storedState: { state: string; rounds: number; draftVersionId: string | null } = {
     state: 'queued',
     rounds: 0,
     draftVersionId: 'version-1',
@@ -413,20 +413,14 @@ describe('station draft loop (P12.05)', () => {
     expect(failing.attemptRequests[1]?.bundle.findings).toEqual([judgeFailure]);
 
     const roughCut = makeHarness([acceptedAttempt('version-2')]);
-    const roughResult = await draftStation(
-      draftInput({ station: 'rough-cut' }),
-      roughCut.ports,
-    );
+    const roughResult = await draftStation(draftInput({ station: 'rough-cut' }), roughCut.ports);
     expect(roughResult.status).toBe('awaiting-approval');
     expect(roughCut.judgeCalls).toEqual([]);
   });
 
   it('skips the render call for the script station and renders final at full profile', async () => {
     const scriptHarness = makeHarness([acceptedAttempt('version-2')]);
-    const scriptResult = await draftStation(
-      draftInput({ station: 'script' }),
-      scriptHarness.ports,
-    );
+    const scriptResult = await draftStation(draftInput({ station: 'script' }), scriptHarness.ports);
     expect(scriptResult.status).toBe('awaiting-approval');
     expect(scriptHarness.renderCalls).toEqual([]);
     expect(transitionEvents(scriptHarness)).toEqual([
@@ -538,9 +532,7 @@ describe('station draft loop (P12.05)', () => {
     expect(harness.agentRuns).toEqual([
       expect.objectContaining({ outcome: 'failed', outputVersionId: null }),
     ]);
-    expect(harness.agentRuns[0]?.reportEvents).toEqual([
-      { kind: 'bug', text: 'The tool broke.' },
-    ]);
+    expect(harness.agentRuns[0]?.reportEvents).toEqual([{ kind: 'bug', text: 'The tool broke.' }]);
     expect(harness.storedState.state).toBe('drafting');
   });
 
@@ -588,10 +580,8 @@ describe('station draft loop (P12.05)', () => {
     ]);
     expect(harness.queuePayloads[0]).toMatchObject({ purpose: 'revision' });
     expect(harness.attemptRequests[0]?.bundle.notes.map((note) => note.id)).toEqual(['note-1']);
-    expect(harness.transitions[0]).toMatchObject({
-      actor: 'server',
-      reason: expect.stringContaining('1'),
-    });
+    expect(harness.transitions[0]?.actor).toBe('server');
+    expect(harness.transitions[0]?.reason).toContain('1');
     expect(harness.storedState.rounds).toBe(1);
   });
 
@@ -602,12 +592,7 @@ describe('station draft loop (P12.05)', () => {
       harness.ports,
     );
     expect(result.status).toBe('awaiting-approval');
-    expect(transitionEvents(harness)).toEqual([
-      'redo',
-      'drafted',
-      'rendered',
-      'checks-passed',
-    ]);
+    expect(transitionEvents(harness)).toEqual(['redo', 'drafted', 'rendered', 'checks-passed']);
     expect(harness.transitions[0]).toMatchObject({
       actor: 'server',
       reason: 'Wrong opening.',
@@ -626,10 +611,7 @@ describe('station draft loop (P12.05)', () => {
       reviseStation(draftInput({ state: 'queued' }), harness.ports),
     ).rejects.toMatchObject({ finding: { code: 'CR-E1104' } });
     await expect(
-      redoStation(
-        { ...draftInput({ state: 'approved' }), reason: 'Again.' },
-        harness.ports,
-      ),
+      redoStation({ ...draftInput({ state: 'approved' }), reason: 'Again.' }, harness.ports),
     ).rejects.toMatchObject({ finding: { code: 'CR-E1104' } });
     await expect(
       redoStation({ ...draftInput({ state: 'awaiting-approval' }), reason: ' ' }, harness.ports),
@@ -648,9 +630,9 @@ describe('station draft loop (P12.05)', () => {
         harness.ports,
       ),
     ).rejects.toMatchObject({ finding: { code: 'CR-E1104' } });
-    await expect(
-      draftStation(draftInput({ skillText: ' ' }), harness.ports),
-    ).rejects.toMatchObject({ finding: { code: 'CR-E1103' } });
+    await expect(draftStation(draftInput({ skillText: ' ' }), harness.ports)).rejects.toMatchObject(
+      { finding: { code: 'CR-E1103' } },
+    );
     await expect(
       draftStation(
         draftInput({
