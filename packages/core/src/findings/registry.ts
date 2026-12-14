@@ -611,8 +611,8 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Cue layer not allowed by its block',
     hint: 'Place the cue on a layer its block manifest allows.',
   },
-  // Layer render codes (E62xx, registered by P5.09). CR-W6201 stays
-  // reserved for the P5.10 transition flash rule.
+  // Layer render codes (E62xx, registered by P5.09). The W6201
+  // transition flash code stays reserved for P5.10.
   'CR-E6201': {
     severity: 'error',
     title: 'Layer render failed',
