@@ -402,7 +402,11 @@ describe('compose-layers node (P5.04)', () => {
     expect(files).toContain(join(blocksRoot, 'series/counter/block.yaml'));
     expect(files).toContain(join(blocksRoot, 'series/counter/index.html'));
     expect(files).toContain(join(fontsDir, 'Vazirmatn-Regular.ttf'));
-    expect(composeLayersNode.paramFilePaths?.({})).toEqual([]);
+    // With no folders in params the built runtime bundle (built in
+    // beforeAll above) still hashes; non-object params yield none.
+    expect(composeLayersNode.paramFilePaths?.({})).toEqual([
+      join(repoRoot, 'packages/graphics/runtime/dist/index.js'),
+    ]);
     expect(composeLayersNode.paramFilePaths?.('garbage')).toEqual([]);
     expect(composeLayersNode.paramFilePaths?.(undefined)).toEqual([]);
   });

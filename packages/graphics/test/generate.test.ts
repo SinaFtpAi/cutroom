@@ -244,7 +244,7 @@ describe('buildLayerData (P5.04)', () => {
 
 describe('buildLayerPage (P5.04)', () => {
   it('mounts each cue block natively with timing, variables, stable id and track kind', async () => {
-    await withTempDir(async (blocksRoot) => {
+    await withTempDir((blocksRoot) => {
       const block = writeTempBlock(
         blocksRoot,
         'series/counter',
@@ -280,7 +280,7 @@ describe('buildLayerPage (P5.04)', () => {
   });
 
   it('converts frames to seconds at the timeline rate, never at a hardcoded 30 fps', async () => {
-    await withTempDir(async (blocksRoot) => {
+    await withTempDir((blocksRoot) => {
       const block = writeTempBlock(blocksRoot, 'series/counter', ['back'], COUNTER_COMPOSITION);
       const page = buildLayerPage(
         pageOptions({
@@ -314,10 +314,140 @@ describe('buildLayerPage (P5.04)', () => {
     expect(totalError.finding.code).toBe('CR-E1104');
   });
 
+  it('refuses fractional frames and compositions it cannot resolve', async () => {
+    await withTempDir((root) => {
+      const block = writeTempBlock(root, 'series/counter', ['back'], COUNTER_COMPOSITION);
+      const fractionalFrame = 10.5 as unknown as Frame;
+      const fractional = captureCutroomError(() =>
+        buildLayerPage(
+          pageOptions({
+            cues: [counterCue({ startFrame: fractionalFrame, endFrame: frame(20) })],
+            blocks: new Map([['series/counter', block]]),
+          }),
+        ),
+      );
+      expect(fractional.finding.code).toBe('CR-E1104');
+      const badName = captureCutroomError(() =>
+        buildLayerPage(
+          pageOptions({
+            cues: [counterCue({ block: 'Bad Name' })],
+            blocks: new Map([['Bad Name', block]]),
+          }),
+        ),
+      );
+      expect(badName.finding.code).toBe('CR-E1104');
+      const escaping = captureCutroomError(() =>
+        buildLayerPage(
+          pageOptions({
+            cues: [counterCue()],
+            blocks: new Map([
+              [
+                'series/counter',
+                { ...block, manifest: { ...block.manifest, composition: '../x.html' } },
+              ],
+            ]),
+          }),
+        ),
+      );
+      expect(escaping.finding.code).toBe('CR-E1104');
+      const missing = captureCutroomError(() =>
+        buildLayerPage(
+          pageOptions({
+            cues: [counterCue()],
+            blocks: new Map([
+              [
+                'series/counter',
+                { ...block, manifest: { ...block.manifest, composition: 'missing.html' } },
+              ],
+            ]),
+          }),
+        ),
+      );
+      expect(missing.finding.code).toBe('CR-E8002');
+      // A composition path that is a directory fails on read, not on
+      // existence: the generator reports that as a file IO finding.
+      const directoryBlock = writeTempBlock(root, 'series/dir', ['back'], COUNTER_COMPOSITION);
+      mkdirSync(join(directoryBlock.directory, 'dir.html'));
+      const unreadable = captureCutroomError(() =>
+        buildLayerPage(
+          pageOptions({
+            cues: [counterCue({ block: 'series/dir' })],
+            blocks: new Map([
+              [
+                'series/dir',
+                {
+                  ...directoryBlock,
+                  manifest: { ...directoryBlock.manifest, composition: 'dir.html' },
+                },
+              ],
+            ]),
+          }),
+        ),
+      );
+      expect(unreadable.finding.code).toBe('CR-E8004');
+    });
+  });
+
+  it('refuses a custom template that lost one of its page tokens', () => {
+    const error = captureCutroomError(() =>
+      buildLayerPage(pageOptions({ templateText: '<html>{{LAYER}}</html>' })),
+    );
+    expect(error.finding.code).toBe('CR-E0003');
+    expect(error.finding.message).toContain('{{WIDTH}}');
+  });
+
+  it('reports the stage path and staged files it cannot write', async () => {
+    await withTempDir((root) => {
+      const blocksRoot = join(root, 'blocks');
+      const block = writeTempBlock(blocksRoot, 'series/counter', ['back'], COUNTER_COMPOSITION);
+      writeFileSync(join(root, 'stage-file'), 'not a folder', 'utf8');
+      const stageError = captureCutroomError(() =>
+        generateLayerPage({
+          ...pageOptions(),
+          stageDir: join(root, 'stage-file'),
+          runtimeText: '// stub\n',
+        }),
+      );
+      expect(stageError.finding.code).toBe('CR-E8004');
+
+      // A block copy that cannot land under the stage folder fails
+      // before the page files are written.
+      const copyStage = join(root, 'copy-stage');
+      mkdirSync(copyStage, { recursive: true });
+      writeFileSync(join(copyStage, 'blocks'), 'not a folder', 'utf8');
+      const copyError = captureCutroomError(() =>
+        generateLayerPage({
+          ...pageOptions({
+            cues: [counterCue()],
+            blocks: new Map([['series/counter', block]]),
+          }),
+          stageDir: copyStage,
+          runtimeText: '// stub\n',
+        }),
+      );
+      expect(copyError.finding.code).toBe('CR-E8004');
+
+      // The page is written last through a temp file; a folder sitting
+      // on its final name makes the rename fail and leaves no page.
+      const pageStage = join(root, 'page-stage');
+      mkdirSync(join(pageStage, 'index.html'), { recursive: true });
+      const writeError = captureCutroomError(() =>
+        generateLayerPage({
+          ...pageOptions(),
+          stageDir: pageStage,
+          runtimeText: '// stub\n',
+        }),
+      );
+      expect(writeError.finding.code).toBe('CR-E8004');
+    });
+  });
+
   it('emits @font-face rules for the fonts it was given', () => {
     const fonts: LayerFont[] = [
       { family: 'Vazirmatn', weight: 800, fileName: 'Vazirmatn-ExtraBold.ttf' },
       { family: 'BarlowCondensed', weight: 700, fileName: 'barlow-condensed-bold.woff2' },
+      { family: 'Legacy', weight: 400, fileName: 'Legacy.woff' },
+      { family: 'Open', weight: 400, fileName: 'Open.otf' },
     ];
     const page = buildLayerPage(pageOptions({ fonts }));
     expect(page).toContain(
@@ -326,16 +456,24 @@ describe('buildLayerPage (P5.04)', () => {
     expect(page).toContain(
       '@font-face { font-family: "BarlowCondensed"; src: url("fonts/barlow-condensed-bold.woff2") format("woff2"); font-weight: 700; }',
     );
+    expect(page).toContain(
+      '@font-face { font-family: "Legacy"; src: url("fonts/Legacy.woff") format("woff"); font-weight: 400; }',
+    );
+    expect(page).toContain(
+      '@font-face { font-family: "Open"; src: url("fonts/Open.otf") format("opentype"); font-weight: 400; }',
+    );
   });
 });
 
 describe('discoverLayerFonts (P5.04)', () => {
   it('reads font files sorted, deriving family and weight from the file name', async () => {
-    await withTempDir(async (fontsDir) => {
+    await withTempDir((fontsDir) => {
       writeFileSync(join(fontsDir, 'Vazirmatn-ExtraBold.ttf'), 'fake');
       writeFileSync(join(fontsDir, 'Vazirmatn-Regular.ttf'), 'fake');
+      writeFileSync(join(fontsDir, 'Brand-Custom.ttf'), 'fake');
       writeFileSync(join(fontsDir, 'notes.txt'), 'not a font');
       expect(discoverLayerFonts(fontsDir)).toEqual([
+        { family: 'Brand-Custom', weight: 400, fileName: 'Brand-Custom.ttf' },
         { family: 'Vazirmatn', weight: 800, fileName: 'Vazirmatn-ExtraBold.ttf' },
         { family: 'Vazirmatn', weight: 400, fileName: 'Vazirmatn-Regular.ttf' },
       ]);
@@ -343,16 +481,20 @@ describe('discoverLayerFonts (P5.04)', () => {
   });
 
   it('refuses a fonts folder that does not exist', async () => {
-    await withTempDir(async (root) => {
+    await withTempDir((root) => {
       const error = captureCutroomError(() => discoverLayerFonts(join(root, 'missing')));
       expect(error.finding.code).toBe('CR-E8002');
+      const filePath = join(root, 'not-a-folder');
+      writeFileSync(filePath, 'font?', 'utf8');
+      const fileError = captureCutroomError(() => discoverLayerFonts(filePath));
+      expect(fileError.finding.code).toBe('CR-E8002');
     });
   });
 });
 
 describe('generateLayerPage (P5.04)', () => {
   it('writes page, data, runtime, copied blocks and fonts, and reports the mount facts', async () => {
-    await withTempDir(async (root) => {
+    await withTempDir((root) => {
       const blocksRoot = join(root, 'blocks');
       const block = writeTempBlock(blocksRoot, 'series/counter', ['back'], COUNTER_COMPOSITION, {
         'assets/note.txt': 'beside the composition',
@@ -401,7 +543,7 @@ describe('generateLayerPage (P5.04)', () => {
   });
 
   it('is byte-deterministic across two generations of the same inputs', async () => {
-    await withTempDir(async (root) => {
+    await withTempDir((root) => {
       const blocksRoot = join(root, 'blocks');
       const block = writeTempBlock(blocksRoot, 'series/counter', ['back'], COUNTER_COMPOSITION);
       const options = pageOptions({
@@ -421,7 +563,7 @@ describe('generateLayerPage (P5.04)', () => {
   });
 
   it('points at build:runtime when the built runtime bundle is missing', async () => {
-    await withTempDir(async (root) => {
+    await withTempDir((root) => {
       const error = captureCutroomError(() =>
         generateLayerPage({
           ...pageOptions(),
@@ -443,7 +585,7 @@ describe('generateLayerPage (P5.04)', () => {
     });
     const hyperframesBin = join(repoRoot, 'packages/render/node_modules/.bin/hyperframes');
     expect(existsSync(hyperframesBin), 'pinned hyperframes CLI must be installed').toBe(true);
-    await withTempDir(async (root) => {
+    await withTempDir((root) => {
       const blocksRoot = join(root, 'blocks');
       const block = writeTempBlock(blocksRoot, 'series/counter', ['back'], COUNTER_COMPOSITION);
       const fontsDir = join(repoRoot, 'assets/fonts');
