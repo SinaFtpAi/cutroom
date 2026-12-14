@@ -12,11 +12,7 @@ import {
   pullSyncFormats,
   pushSyncEvents,
 } from '../src/index.js';
-import type {
-  FeedbackSyncEvent,
-  IssueSyncEvent,
-  SyncTransport,
-} from '../src/index.js';
+import type { FeedbackSyncEvent, IssueSyncEvent, SyncTransport } from '../src/index.js';
 
 /** Temp workspaces created by these tests, removed after each one. */
 const tempDirs: string[] = [];
@@ -76,7 +72,11 @@ function feedbackEvent(index: number, extra: Partial<FeedbackSyncEvent> = {}): F
 }
 
 /** Writes JSONL lines into the workspace `.cutroom` folder. */
-async function writeJsonl(workspaceDir: string, fileName: string, events: unknown[]): Promise<string> {
+async function writeJsonl(
+  workspaceDir: string,
+  fileName: string,
+  events: unknown[],
+): Promise<string> {
   const cutroomDir = join(workspaceDir, '.cutroom');
   await mkdir(cutroomDir, { recursive: true });
   const filePath = join(cutroomDir, fileName);
@@ -116,26 +116,30 @@ class RecordingTransport implements SyncTransport {
    * Fails the configured post, otherwise records the issue event.
    *
    * @param event - The issue event being posted.
+   * @returns A resolved promise once the post is recorded.
    */
-  async postIssueEvent(event: IssueSyncEvent): Promise<void> {
+  postIssueEvent(event: IssueSyncEvent): Promise<void> {
     this.postsAttempted += 1;
     if (this.postsAttempted === this.failOnPost) {
-      throw new Error('server exploded');
+      return Promise.reject(new Error('server exploded'));
     }
     this.issues.push(event);
+    return Promise.resolve();
   }
 
   /**
    * Fails the configured post, otherwise records the feedback event.
    *
    * @param event - The feedback event being posted.
+   * @returns A resolved promise once the post is recorded.
    */
-  async postFeedbackEvent(event: FeedbackSyncEvent): Promise<void> {
+  postFeedbackEvent(event: FeedbackSyncEvent): Promise<void> {
     this.postsAttempted += 1;
     if (this.postsAttempted === this.failOnPost) {
-      throw new Error('server exploded');
+      return Promise.reject(new Error('server exploded'));
     }
     this.feedback.push(event);
+    return Promise.resolve();
   }
 
   /** Formats the fake server lists on pull. */
@@ -149,9 +153,13 @@ class RecordingTransport implements SyncTransport {
     },
   ];
 
-  /** Returns the configured formats payload. */
-  async listFormats(): Promise<unknown> {
-    return this.formats;
+  /**
+   * Returns the configured formats payload.
+   *
+   * @returns The payload the fake server lists.
+   */
+  listFormats(): Promise<unknown> {
+    return Promise.resolve(this.formats);
   }
 }
 
@@ -341,6 +349,46 @@ describe('sync push (P9.12)', () => {
     });
     expect(transport.postsAttempted).toBe(0);
   });
+
+  it('reports an unreadable sync file with CR-E9512', async () => {
+    const workspaceDir = await tempWorkspace();
+    // A directory where the JSONL file belongs makes the read fail with
+    // EISDIR, the read-error path a missing file must not hide.
+    await mkdir(join(workspaceDir, '.cutroom', 'issues.jsonl'), { recursive: true });
+    const transport = new RecordingTransport();
+
+    await expect(pushSyncEvents({ workspaceDir, transport })).rejects.toMatchObject({
+      finding: { code: SYNC_FILE_CORRUPT_CODE },
+    });
+    expect(transport.postsAttempted).toBe(0);
+  });
+
+  it('refuses a batch size below one before sending anything', async () => {
+    const workspaceDir = await tempWorkspace();
+    await writeJsonl(workspaceDir, 'issues.jsonl', [issueEvent(1)]);
+    const transport = new RecordingTransport();
+
+    await expect(pushSyncEvents({ workspaceDir, transport, batchSize: 0 })).rejects.toMatchObject({
+      finding: { code: SYNC_SERVER_REJECTED_CODE },
+    });
+    expect(transport.postsAttempted).toBe(0);
+  });
+
+  it('stops before posting when the signal is already aborted', async () => {
+    const workspaceDir = await tempWorkspace();
+    const issuesPath = await writeJsonl(workspaceDir, 'issues.jsonl', [issueEvent(1)]);
+    const transport = new RecordingTransport();
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(
+      pushSyncEvents({ workspaceDir, transport, signal: controller.signal }),
+    ).rejects.toMatchObject({ finding: { code: SYNC_SERVER_REJECTED_CODE } });
+    expect(transport.postsAttempted).toBe(0);
+    // An aborted run marks nothing, so the next push retries the batch.
+    const after = await readJsonl(issuesPath);
+    expect(after[0]?.pushedAt).toBeUndefined();
+  });
 });
 
 describe('sync pull (P9.12)', () => {
@@ -381,5 +429,20 @@ describe('sync pull (P9.12)', () => {
     await expect(pullSyncFormats({ workspaceDir, transport })).rejects.toMatchObject({
       finding: { code: SYNC_SERVER_REJECTED_CODE },
     });
+  });
+
+  it('stops before fetching when the signal is already aborted', async () => {
+    const workspaceDir = await tempWorkspace();
+    const transport = new RecordingTransport();
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(
+      pullSyncFormats({ workspaceDir, transport, signal: controller.signal }),
+    ).rejects.toMatchObject({ finding: { code: SYNC_SERVER_REJECTED_CODE } });
+    // Nothing was fetched and no pull file appeared.
+    await expect(readFile(join(workspaceDir, '.cutroom', 'formats.json'), 'utf8')).rejects.toThrow(
+      /ENOENT/,
+    );
   });
 });

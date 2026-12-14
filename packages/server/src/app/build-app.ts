@@ -24,6 +24,8 @@ import { accountMeetsMinimum } from '../roles/roles.js';
 import { buildOpenApiDocument } from '../routes/openapi.js';
 import { ROUTES } from '../routes/route-table.js';
 import type { RouteDefinition } from '../routes/route-table.js';
+import { InMemorySyncEventStore } from '../sync/index.js';
+import type { SyncEventStore } from '../sync/index.js';
 
 /**
  * Options for {@link createServerApp}; every field has a safe default,
@@ -42,6 +44,11 @@ export interface ServerAppOptions {
   loginWindowSeconds?: number;
   /** Clock, injectable so expiry tests stay fast. */
   now?: () => Date;
+  /**
+   * Where the sync handlers keep accepted events; in-memory when unset.
+   * The database store replaces it when P13 wires the event queries.
+   */
+  syncEventStore?: SyncEventStore;
 }
 
 /**
@@ -49,7 +56,11 @@ export interface ServerAppOptions {
  * so `cutroom user` plumbing and tests reach the same accounts the
  * routes sign in to.
  */
-export type ServerApp = FastifyInstance & { serverService: AuthService };
+export type ServerApp = FastifyInstance & {
+  serverService: AuthService;
+  /** Accepted sync events, for tests and the P13 database-store seam. */
+  syncStore: SyncEventStore;
+};
 
 /**
  * Reads one cookie value from a request header by hand (no cookie
@@ -156,6 +167,120 @@ interface LoginBody {
   password: string;
 }
 
+/** Parsed issue-event body after the route schema accepts it (P9.12). */
+interface IssueEventBody {
+  id?: string;
+  source: 'run' | 'qa' | 'judge' | 'agent' | 'person' | 'sync';
+  kind: string;
+  text: string;
+  fingerprint?: string;
+  code?: string;
+  nodeKind?: string;
+  editId?: string;
+  runId?: string;
+  frame?: number;
+  data?: Record<string, unknown>;
+  at?: string;
+}
+
+/** Parsed feedback-event body after the route schema accepts it (P9.12). */
+interface FeedbackEventBody {
+  id?: string;
+  kind: 'note' | 'direct-change' | 'redo' | 'approve';
+  text: string;
+  editId?: string;
+  formatId?: string;
+  station?: string;
+  authorId?: string;
+  range?: { start: number; end: number };
+  topic?: string;
+  responseDiff?: Record<string, unknown>;
+  outcome?: 'approved-next' | 'changed-again' | 'pending';
+  createdAt?: string;
+}
+
+/**
+ * Reads the bearer token of an `Authorization: Bearer <token>` header:
+ * the explicit credential `cutroom sync` sends from `CUTROOM_TOKEN`
+ * (a session token, resolved by the same auth service as the cookie).
+ * Non-bearer schemes are not ambient credentials and are ignored here.
+ *
+ * @param request - The incoming request.
+ * @returns The bearer token, or undefined when the header carries none.
+ */
+function bearerToken(request: FastifyRequest): string | undefined {
+  const header = request.headers.authorization;
+  if (typeof header !== 'string') {
+    return undefined;
+  }
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  const token = match?.[1]?.trim();
+  return token !== undefined && token !== '' ? token : undefined;
+}
+
+/**
+ * Handles `POST /api/issue-events` (architecture section 16) for the
+ * sync client and the app's flag button. The client owns the event id,
+ * so a push that resends after a lost acknowledgement stores nothing
+ * new; without an id the store mints one. Only the id goes back: the
+ * client marks the line `pushedAt` from it.
+ *
+ * @param route - The route being served (for the envelope command).
+ * @param body - The validated request body.
+ * @param authorId - Session user id that pushed or flagged the event.
+ * @param store - Accepted-event store to insert through.
+ * @param reply - The reply to send through.
+ * @param startedAtMs - Handler entry reading.
+ * @returns The reply sent.
+ */
+async function handleIssueEventCreate(
+  route: RouteDefinition,
+  body: IssueEventBody,
+  authorId: string,
+  store: SyncEventStore,
+  reply: FastifyReply,
+  startedAtMs: number,
+): Promise<FastifyReply> {
+  const { id: clientId, ...fields } = body;
+  const id = await store.insertIssueEvent({
+    ...fields,
+    authorId,
+    ...(clientId !== undefined ? { id: clientId } : {}),
+  });
+  return sendEnvelope(reply, 200, route.id, { id }, [], startedAtMs);
+}
+
+/**
+ * Handles `POST /api/feedback-events` (architecture section 11) with the
+ * same client-owned id contract as {@link handleIssueEventCreate}: a
+ * resent feedback line is stored once. A line written without an author
+ * falls back to the session user, because the push itself is the writer.
+ *
+ * @param route - The route being served (for the envelope command).
+ * @param body - The validated request body.
+ * @param sessionAuthorId - Session user id that ran the push.
+ * @param store - Accepted-event store to insert through.
+ * @param reply - The reply to send through.
+ * @param startedAtMs - Handler entry reading.
+ * @returns The reply sent.
+ */
+async function handleFeedbackEventCreate(
+  route: RouteDefinition,
+  body: FeedbackEventBody,
+  sessionAuthorId: string,
+  store: SyncEventStore,
+  reply: FastifyReply,
+  startedAtMs: number,
+): Promise<FastifyReply> {
+  const { id: clientId, ...fields } = body;
+  const id = await store.insertFeedbackEvent({
+    ...fields,
+    sessionAuthorId,
+    ...(clientId !== undefined ? { id: clientId } : {}),
+  });
+  return sendEnvelope(reply, 200, route.id, { id }, [], startedAtMs);
+}
+
 /**
  * Builds the Fastify app with every section 12 route registered from
  * the route table (P9.03): sign-in and health are built here; every
@@ -182,6 +307,11 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   });
   const app = Fastify({ logger: false }) as unknown as ServerApp;
   app.serverService = service;
+  // One store per app: the tests read accepted events back through
+  // `app.syncStore`, and P13 swaps the in-memory default for the
+  // database-backed store without touching the handlers.
+  const syncStore = options.syncEventStore ?? new InMemorySyncEventStore(options.now);
+  app.syncStore = syncStore;
 
   app.setNotFoundHandler((request, reply) => {
     sendEnvelope(
@@ -300,10 +430,11 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   }
 
   /**
-   * Handles one route-table entry: health and login directly, the
-   * signed-in pipeline (session, role, CSRF, zod body) for the rest,
-   * ending at the not-implemented stub until a later task builds the
-   * handler behind the same gates.
+   * Handles one route-table entry: health and login directly, then the
+   * signed-in pipeline (session, role, zod body, and CSRF for a cookie
+   * session) for the rest. The two sync event handlers are wired here;
+   * every other route still ends at the not-implemented stub until its
+   * own task builds the handler behind the same gates.
    *
    * @param route - The route being served.
    * @param request - The incoming request.
@@ -322,7 +453,13 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     if (route.id === 'auth.login') {
       return await handleLogin(route, request, reply, startedAtMs);
     }
-    const token = cookieValue(request, SESSION_COOKIE_NAME);
+    const cookieSessionToken = cookieValue(request, SESSION_COOKIE_NAME);
+    // A Bearer token is the explicit credential `cutroom sync` sends from
+    // CUTROOM_TOKEN; the cookie stays the ambient browser credential.
+    // When both arrive the cookie decides, so a stray header can never
+    // drop the CSRF gate the browser session needs.
+    const bearerSessionToken = cookieSessionToken === undefined ? bearerToken(request) : undefined;
+    const token = cookieSessionToken ?? bearerSessionToken;
     const session = token === undefined ? undefined : await service.authenticate(token);
     if (session === undefined || token === undefined) {
       return sendEnvelope(
@@ -348,7 +485,10 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
         startedAtMs,
       );
     }
-    if (route.method === 'POST') {
+    // CSRF guards the ambient cookie credential only: a Bearer token is
+    // sent deliberately by the sync client and cannot be replayed by a
+    // cross-site page that never learns it.
+    if (route.method === 'POST' && cookieSessionToken !== undefined) {
       const offered = request.headers[CSRF_HEADER_NAME];
       const offeredCsrf = typeof offered === 'string' ? offered : '';
       if (!(await service.verifyCsrf(token, offeredCsrf))) {
@@ -362,6 +502,9 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
         );
       }
     }
+    // Handlers read the parsed body, so defaults (the feedback text)
+    // and unknown-key stripping apply once, at the boundary.
+    let validatedBody: unknown = request.body;
     if (route.bodySchema !== undefined && route.method === 'POST') {
       const parsed = route.bodySchema.safeParse(request.body ?? {});
       if (!parsed.success) {
@@ -374,6 +517,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
           startedAtMs,
         );
       }
+      validatedBody = parsed.data;
     }
     if (route.querySchema !== undefined) {
       const parsed = route.querySchema.safeParse(request.query ?? {});
@@ -399,6 +543,26 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
         ),
       );
       return sendEnvelope(reply, 200, route.id, { signedOut: true }, [], startedAtMs);
+    }
+    if (route.id === 'issues.events.create') {
+      return await handleIssueEventCreate(
+        route,
+        validatedBody as IssueEventBody,
+        session.user.id,
+        syncStore,
+        reply,
+        startedAtMs,
+      );
+    }
+    if (route.id === 'feedback-events.create') {
+      return await handleFeedbackEventCreate(
+        route,
+        validatedBody as FeedbackEventBody,
+        session.user.id,
+        syncStore,
+        reply,
+        startedAtMs,
+      );
     }
     return sendEnvelope(reply, 501, route.id, undefined, [notImplemented(route.id)], startedAtMs);
   }

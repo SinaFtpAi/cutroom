@@ -1,6 +1,4 @@
-import { statSync } from 'node:fs';
-import { mkdirSync } from 'node:fs';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -65,7 +63,7 @@ function fakeServerFetch(options: { failOnPost?: number; formats?: unknown } = {
 } {
   const requests: FakeRequest[] = [];
   let posts = 0;
-  const fetchFn: CliIO['syncFetch'] = async (input, init) => {
+  const fetchFn: CliIO['syncFetch'] = (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const method = (init?.method ?? 'GET').toUpperCase();
     const headers = new Headers(init?.headers);
@@ -77,34 +75,49 @@ function fakeServerFetch(options: { failOnPost?: number; formats?: unknown } = {
     if (method === 'POST') {
       posts += 1;
       if (posts === (options.failOnPost ?? 0)) {
-        return new Response(
-          JSON.stringify({ ok: false, findings: [{ code: 'CR-E9505', severity: 'error', title: 'x', message: 'no', hint: 'no', docs: 'd' }] }),
-          { status: 500, headers: { 'content-type': 'application/json' } },
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              ok: false,
+              findings: [
+                {
+                  code: 'CR-E9505',
+                  severity: 'error',
+                  title: 'x',
+                  message: 'no',
+                  hint: 'no',
+                  docs: 'd',
+                },
+              ],
+            }),
+            { status: 500, headers: { 'content-type': 'application/json' } },
+          ),
         );
       }
-      return new Response(
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            command: 'sync',
+            version: 1,
+            durationMs: 1,
+            findings: [],
+            result: { id: body?.id ?? '00000000-0000-4000-8000-000000000099' },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+    }
+    return Promise.resolve(
+      new Response(
         JSON.stringify({
           ok: true,
-          command: 'sync',
+          command: 'formats.list',
           version: 1,
           durationMs: 1,
           findings: [],
-          result: { id: body?.id ?? '00000000-0000-4000-8000-000000000099' },
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      );
-    }
-    return new Response(
-      JSON.stringify({
-        ok: true,
-        command: 'formats.list',
-        version: 1,
-        durationMs: 1,
-        findings: [],
-        result: {
-          formats:
-            options.formats ??
-            [
+          result: {
+            formats: options.formats ?? [
               {
                 id: '20000000-0000-4000-8000-000000000001',
                 workspaceId: '20000000-0000-4000-8000-000000000002',
@@ -113,9 +126,10 @@ function fakeServerFetch(options: { failOnPost?: number; formats?: unknown } = {
                 currentVersionId: null,
               },
             ],
-        },
-      }),
-      { status: 200, headers: { 'content-type': 'application/json' } },
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
     );
   };
   return { fetchFn, requests };

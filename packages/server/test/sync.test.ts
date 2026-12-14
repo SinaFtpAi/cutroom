@@ -15,6 +15,16 @@ function syncApp(): ServerApp {
 }
 
 /**
+ * Reads the `result` payload of one response envelope.
+ *
+ * @param body - Raw response body.
+ * @returns The envelope result, untyped for the assertion at hand.
+ */
+function resultOf(body: string): unknown {
+  return (JSON.parse(body) as { result: unknown }).result;
+}
+
+/**
  * Seeds one operator account and signs it in.
  *
  * @param app - The app under test.
@@ -65,7 +75,7 @@ describe('issue-event sync handler (P9.12)', () => {
         payload,
       });
       expect(first.statusCode, first.body).toBe(200);
-      expect(JSON.parse(first.body).result).toEqual({ id: CLIENT_EVENT_ID });
+      expect(resultOf(first.body)).toEqual({ id: CLIENT_EVENT_ID });
 
       // The ack was lost (or the client died before marking pushedAt):
       // the same event id comes again and must not duplicate.
@@ -76,7 +86,7 @@ describe('issue-event sync handler (P9.12)', () => {
         payload,
       });
       expect(resent.statusCode, resent.body).toBe(200);
-      expect(JSON.parse(resent.body).result).toEqual({ id: CLIENT_EVENT_ID });
+      expect(resultOf(resent.body)).toEqual({ id: CLIENT_EVENT_ID });
       expect(app.syncStore.listIssueEvents()).toHaveLength(1);
       expect(app.syncStore.listIssueEvents()[0]).toMatchObject({
         id: CLIENT_EVENT_ID,
@@ -98,7 +108,7 @@ describe('issue-event sync handler (P9.12)', () => {
         payload: { source: 'person', kind: 'flag', text: 'Flagged from the app.' },
       });
       expect(response.statusCode, response.body).toBe(200);
-      const result = JSON.parse(response.body).result as { id: string };
+      const result = resultOf(response.body) as { id: string };
       expect(result.id).toMatch(/^[0-9a-f-]{36}$/);
       expect(app.syncStore.listIssueEvents()).toHaveLength(1);
     } finally {
@@ -144,7 +154,7 @@ describe('feedback-event sync handler (P9.12)', () => {
         payload,
       });
       expect(first.statusCode, first.body).toBe(200);
-      expect(JSON.parse(first.body).result).toEqual({ id: CLIENT_EVENT_ID });
+      expect(resultOf(first.body)).toEqual({ id: CLIENT_EVENT_ID });
 
       const resent = await app.inject({
         method: 'POST',

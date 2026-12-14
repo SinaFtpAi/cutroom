@@ -322,6 +322,30 @@ export const COMMANDS: readonly CliCommand[] = [
     args: '<name>',
     flags: [],
   },
+  {
+    name: 'sync push',
+    description: 'Push unsent issue and feedback events to the server',
+    flags: [
+      {
+        name: '--server',
+        description: 'Base URL of the factory server',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
+  {
+    name: 'sync pull',
+    description: 'Fetch formats into the workspace read-only',
+    flags: [
+      {
+        name: '--server',
+        description: 'Base URL of the factory server',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
   // <<< P9 end.
 
   // >>> P10 begin: app.

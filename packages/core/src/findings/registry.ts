@@ -749,6 +749,16 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Accounts file lock timed out',
     hint: 'Stop the process holding the accounts lock named in the message, or remove that lock file if the process is gone, then run again.',
   },
+  'CR-E9512': {
+    severity: 'error',
+    title: 'Sync file is unreadable or corrupt',
+    hint: 'Fix the line named in the message in the sync file, or remove that line, then run the sync again.',
+  },
+  'CR-E9513': {
+    severity: 'error',
+    title: 'Sync server did not accept the data',
+    hint: 'Check the server address and CUTROOM_TOKEN, then run the sync again; unacknowledged events stay unsent.',
+  },
   // <<< P9 end.
 
   // >>> P10 begin: the factory web app.
