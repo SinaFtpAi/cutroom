@@ -32,6 +32,8 @@ let scratchDir = '';
 let tinyClip = '';
 /** 64x48 4:3 red clip, so a thumbnail must pad instead of crop. */
 let tallClip = '';
+/** 64x36 clip with one solid colour per second (red, lime, blue), so a thumbnail seek must land on the requested frame, not a keyframe. */
+let colourClip = '';
 
 /** Timeline rate of the generated clip. */
 const TEST_RATE: Rate = { num: 30, den: 1 };
@@ -228,6 +230,44 @@ beforeAll(() => {
     ],
     'tall clip',
   );
+  colourClip = join(scratchDir, 'colours.mp4');
+  generateClip(
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=red:size=64x36:rate=30:duration=1',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=lime:size=64x36:rate=30:duration=1',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=blue:size=64x36:rate=30:duration=1',
+      '-filter_complex',
+      '[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]',
+      '-map',
+      '[v]',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      // One keyframe for the whole clip: a seek that only lands on
+      // keyframes would return the red opening for every frame.
+      '-g',
+      '300',
+      '-pix_fmt',
+      'yuv420p',
+      colourClip,
+    ],
+    'colour clip',
+  );
 }, 120_000);
 
 afterAll(() => {
@@ -348,6 +388,27 @@ describe('thumbnail node', () => {
     expect(centre[0]).toBeGreaterThan(200);
     expect(centre[1]).toBeLessThan(60);
     expect(centre[2]).toBeLessThan(60);
+  }, 180_000);
+
+  it('takes the requested frame, not the nearest keyframe', async () => {
+    // Frame 45 sits mid-lime and frame 75 mid-blue in the colour
+    // clip, whose only keyframe is frame 0 (red). A keyframe-only
+    // seek would return red for both.
+    const limeParams = ThumbnailParamsSchema.parse({ atFrame: 45 });
+    const limeCtx = makeContext(limeParams, { video: fileAsset(colourClip) });
+    const limeAssets = await thumbnailNode.execute(limeCtx.ctx);
+    const limePixel = pixelAt(limeAssets.thumbnail.path, 640, 360);
+    expect(limePixel[1]).toBeGreaterThan(200);
+    expect(limePixel[0]).toBeLessThan(60);
+    expect(limePixel[2]).toBeLessThan(60);
+
+    const blueParams = ThumbnailParamsSchema.parse({ atFrame: 75 });
+    const blueCtx = makeContext(blueParams, { video: fileAsset(colourClip) });
+    const blueAssets = await thumbnailNode.execute(blueCtx.ctx);
+    const bluePixel = pixelAt(blueAssets.thumbnail.path, 640, 360);
+    expect(bluePixel[2]).toBeGreaterThan(150);
+    expect(bluePixel[0]).toBeLessThan(80);
+    expect(bluePixel[1]).toBeLessThan(80);
   }, 180_000);
 
   it('throws CR-E2001 when the video input asset is missing', async () => {

@@ -351,6 +351,25 @@ describe('chapters node', () => {
     expect(assets.chapters.type).toBe('json');
   }, 180_000);
 
+  it('round-trips titles with ffmetadata punctuation and a newline through ffmpeg', async () => {
+    const nastyTitle = 'Part; two = now #tag \\ slash\nnewline';
+    const params = ChaptersParamsSchema.parse({
+      chapters: [
+        { title: 'Intro', startFrame: 0 },
+        { title: nastyTitle, startFrame: 30 },
+      ],
+    });
+    const { ctx } = makeContext<ChaptersParams>(params, { video: fileAsset(shortClip) });
+    const assets = await chaptersNode.execute(ctx);
+    // The escaping claim only counts if ffmpeg reads the same title
+    // back: an unescaped separator would end the chapter early or
+    // split the title, and a bare newline would start a new key.
+    expect(probeChapters(assets.video.path)).toEqual([
+      { startSeconds: 0, title: 'Intro' },
+      { startSeconds: 1, title: nastyTitle },
+    ]);
+  }, 180_000);
+
   it('throws CR-E2001 when the video input asset is missing', async () => {
     const params = ChaptersParamsSchema.parse({ chapters: [{ title: 'A', startFrame: 0 }] });
     const { ctx } = makeContext<ChaptersParams>(params, {});

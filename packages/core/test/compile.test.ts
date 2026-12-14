@@ -1548,6 +1548,42 @@ describe('compile declared shape choices', () => {
     expect(findingError.location?.keyPath).toBe('format.export');
   });
 
+  it('accepts the youtube export profile the base YouTube preset ships (P14.01)', () => {
+    // Resolve the shipped base preset itself, not a mutated story
+    // preset: the regression was that presets/base/youtube.yaml sets
+    // format.export: youtube while compile and the final encode only
+    // accepted story and reel, so no YouTube edit could compile.
+    const data = storyEditData();
+    data.kind = 'youtube';
+    data.chapters = [
+      { title: 'Intro', at: 0 },
+      { title: 'Middle', at: 60 },
+    ];
+    const edit = EditSchema.parse(data);
+    const resolved = resolvePreset([
+      {
+        name: 'base/youtube',
+        data: loadRepoYaml('presets/base/youtube.yaml', PresetSchema),
+      },
+      // Compile requires a creator identity, which a creator layer
+      // supplies over the base preset (the base has none on purpose).
+      {
+        name: 'demo/youtube',
+        data: PresetSchema.parse({
+          version: 1,
+          extends: 'base/youtube',
+          creator: { id: 'demo' },
+        }),
+      },
+    ]);
+    const plan = compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' });
+    expect(planNode(plan, 'encode-final').params).toMatchObject({
+      profile: 'youtube',
+      width: 1920,
+      height: 1080,
+    });
+  });
+
   it('drops the align node from a story whose preset turns alignment off', () => {
     const edit = EditSchema.parse(storyEditData());
     const resolved = resolveExamplePreset('examples/story-min');

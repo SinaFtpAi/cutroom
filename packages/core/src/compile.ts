@@ -1984,10 +1984,10 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       // not implement, or a libass engine without the fonts directory
       // run wiring must pass, refuses the compile here instead of
       // failing CR-E3003 after all upstream work (finding 2 and 6).
-      if (format.export !== 'story' && format.export !== 'reel') {
+      if (format.export !== 'story' && format.export !== 'reel' && format.export !== 'youtube') {
         throw compileError(
           `Export profile "${format.export}" is not implemented by the final encode.`,
-          'Set format.export to story or reel in the preset.',
+          'Set format.export to story, reel or youtube in the preset.',
           'format.export',
           { exportProfile: format.export },
         );
