@@ -20,6 +20,7 @@ import {
   UNAUTHENTICATED_CODE,
   AuthService,
 } from '../auth/service.js';
+import type { PublicUser } from '../auth/service.js';
 import { InMemoryAccountStore } from '../auth/store.js';
 import type { AccountStore } from '../auth/store.js';
 import {
@@ -241,6 +242,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   const uploadService = new UploadService(mediaStore, new InMemoryUploadStore(), {
     stagingDir:
       options.uploadStagingDir ?? join(tmpdir(), `cutroom-upload-staging-${String(process.pid)}`),
+    ...(options.mediaRoot !== undefined ? { mediaRoot: options.mediaRoot } : {}),
     ...(options.diskSpaceProvider !== undefined ? { diskSpace: options.diskSpaceProvider } : {}),
     ...(options.diskReserveBytes !== undefined
       ? { diskReserveBytes: options.diskReserveBytes }
@@ -518,12 +520,15 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
    * route-table POST and the extra PATCH/HEAD/DELETE/OPTIONS
    * registrations all land here. tus answers with protocol headers, so
    * successes carry no envelope; refusals keep the envelope so the
-   * finding code reaches the client (C4).
+   * finding code reaches the client (C4). Every method that addresses an
+   * existing session first proves the caller declared it: a session id
+   * must not let one operator read, extend or terminate another's upload.
    *
    * @param method - The tus method being served.
    * @param request - The incoming request.
    * @param reply - The reply to send through.
    * @param startedAtMs - Handler entry reading.
+   * @param caller - The signed-in account, for the ownership check.
    * @returns The reply sent.
    */
   async function serveTus(
@@ -531,6 +536,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     request: FastifyRequest,
     reply: FastifyReply,
     startedAtMs: number,
+    caller: PublicUser,
   ): Promise<FastifyReply> {
     reply.header('tus-resumable', TUS_RESUMABLE_VERSION);
     if (method === 'OPTIONS') {
@@ -541,28 +547,33 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     const tusId = tusIdOf(request);
     try {
       if (method === 'HEAD') {
-        const upload = await uploadService.getUpload(tusId);
+        const upload = await uploadService.getOwnedUpload(tusId, caller);
         reply.header('upload-offset', String(upload.bytesReceived));
         reply.header('upload-length', String(upload.bytesExpected));
         reply.header('cache-control', 'no-store');
         return await reply.code(200).send();
       }
       if (method === 'DELETE') {
+        await uploadService.getOwnedUpload(tusId, caller);
         await uploadService.cancelUpload(tusId);
         return await reply.code(204).send();
       }
       // POST declares the session's arrival, PATCH carries the bytes;
-      // a POST with a body and an offset is creation-with-upload.
+      // a POST with a body and an offset is creation-with-upload. Both
+      // need the session before any byte is appended.
       const body = tusChunkBody(request.body);
       const bodylessPost =
         method === 'POST' &&
         (body === undefined || (body instanceof Uint8Array && body.length === 0));
-      const checksum = parseChecksumHeader(request.headers['upload-checksum']);
       if (bodylessPost) {
-        await uploadService.getUpload(tusId);
+        await uploadService.getOwnedUpload(tusId, caller);
         reply.header('location', `/api/uploads/tus/${tusId}`);
         return await reply.code(201).send();
       }
+      // Ownership is proven before a chunk byte lands or its headers are
+      // judged, so no answer tells another operator that the session exists.
+      await uploadService.getOwnedUpload(tusId, caller);
+      const checksum = parseChecksumHeader(request.headers['upload-checksum']);
       const offsetHeader = request.headers['upload-offset'];
       const offset = offsetHeader === undefined ? Number.NaN : Number(offsetHeader);
       if (!Number.isInteger(offset) || offset < 0) {
@@ -648,7 +659,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
         );
       }
     }
-    return serveTus(method, request, reply, startedAtMs);
+    return serveTus(method, request, reply, startedAtMs, session.user);
   }
 
   /**
@@ -773,7 +784,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
       }
     }
     if (route.id === 'uploads.tus') {
-      return serveTus('POST', request, reply, startedAtMs);
+      return serveTus('POST', request, reply, startedAtMs, session.user);
     }
     if (route.id === 'media.get') {
       const params = request.params as Record<string, string>;

@@ -390,6 +390,69 @@ describe('media uploads over HTTP (P9.06)', () => {
     await tinyDiskApp.close();
   });
 
+  it('binds every tus method to the declaring account', async () => {
+    await seedUser(app, 'operator2', 'operator');
+    const intruder = await login(app, 'operator2');
+    const tusId = await declareUpload(64);
+    const tusUrl = `/api/uploads/tus/${tusId}`;
+
+    const head = await app.inject({
+      method: 'HEAD',
+      url: tusUrl,
+      headers: { cookie: intruder.cookie },
+    });
+    expect(head.statusCode).toBe(404);
+
+    const patch = await app.inject({
+      method: 'PATCH',
+      url: tusUrl,
+      headers: {
+        cookie: intruder.cookie,
+        [CSRF_HEADER_NAME]: intruder.csrfToken,
+        'tus-resumable': TUS_VERSION,
+        'upload-offset': '0',
+        'content-type': 'application/offset+octet-stream',
+      },
+      payload: patternBytes(64),
+    });
+    expect(patch.statusCode).toBe(404);
+    expect(findingCodes(patch.body)).toContain('CR-E9614');
+
+    const remove = await app.inject({
+      method: 'DELETE',
+      url: tusUrl,
+      headers: { cookie: intruder.cookie, [CSRF_HEADER_NAME]: intruder.csrfToken },
+    });
+    expect(remove.statusCode).toBe(404);
+    expect(findingCodes(remove.body)).toContain('CR-E9614');
+
+    // Nothing of the owner's session moved or vanished.
+    const ownerHead = await app.inject({
+      method: 'HEAD',
+      url: tusUrl,
+      headers: { cookie: operator.cookie },
+    });
+    expect(ownerHead.statusCode).toBe(200);
+    expect(ownerHead.headers['upload-offset']).toBe('0');
+    expect(ownerHead.headers['upload-length']).toBe('64');
+
+    // An instance admin keeps support access to any session.
+    await app.serverService.createUser({
+      name: 'admin1',
+      displayName: 'admin1',
+      password: SEED_PASSWORD,
+      role: 'owner',
+      isAdmin: true,
+    });
+    const admin = await login(app, 'admin1');
+    const adminHead = await app.inject({
+      method: 'HEAD',
+      url: tusUrl,
+      headers: { cookie: admin.cookie },
+    });
+    expect(adminHead.statusCode).toBe(200);
+  });
+
   it('streams one chunk larger than 1 MiB to completion', async () => {
     // Above Fastify's 1 MiB bodyLimit: only a streaming tus parser accepts it.
     const content = patternBytes(1024 * 1024 + 4096);

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,7 +35,7 @@ function patternBytes(length: number, seed = 7): Buffer {
   return bytes;
 }
 
-/** Runs `action` and returns the thrown finding, failing when nothing is thrown. */
+/** Runs `action` and returns the finding it threw, failing when nothing is thrown. */
 async function thrownFinding(action: () => Promise<unknown>): Promise<{
   code: string;
   data: Record<string, unknown> | undefined;
@@ -43,12 +43,17 @@ async function thrownFinding(action: () => Promise<unknown>): Promise<{
   try {
     await action();
   } catch (error) {
-    if (error instanceof CutroomError) {
-      return { code: error.finding.code, data: error.finding.data };
-    }
-    throw error;
+    return findingOf(error);
   }
   throw new Error('Expected the action to throw, but it resolved.');
+}
+
+/** Narrows one thrown value to its finding code and data, failing on anything else. */
+function findingOf(error: unknown): { code: string; data: Record<string, unknown> | undefined } {
+  if (!(error instanceof CutroomError)) {
+    throw new Error(`Expected a Cutroom finding, got ${String(error)}`);
+  }
+  return { code: error.finding.code, data: error.finding.data };
 }
 
 /** A disk provider whose free space the test sets by hand. */
@@ -451,6 +456,164 @@ describe('UploadService', () => {
       bytesExpected: 600,
     });
     expect(admitted.state).toBe('receiving');
+  });
+
+  it('counts live uploads and serializes concurrent declarations', async () => {
+    const store = new InMemoryUploadStore();
+    const guarding = new UploadService(media, store, {
+      stagingDir,
+      diskSpace: disk,
+      diskReserveBytes: 100,
+    });
+    // 900 bytes stay above the reserve: 700 and 300 fit alone, but the
+    // two declared together cross it while neither has written a byte.
+    disk.free = 1000;
+    const outcomes = await Promise.allSettled([
+      guarding.createUpload({ editId: EDIT_ID, userId: USER_ID, bytesExpected: 700 }),
+      guarding.createUpload({ editId: EDIT_ID, userId: USER_ID, bytesExpected: 300 }),
+    ]);
+
+    const admitted = outcomes.flatMap((outcome) =>
+      outcome.status === 'fulfilled' ? [outcome.value] : [],
+    );
+    expect(admitted).toHaveLength(1);
+    const admittedBytes = admitted[0]?.bytesExpected ?? 0;
+    expect([700, 300]).toContain(admittedBytes);
+
+    const refusal = outcomes.find((outcome) => outcome.status === 'rejected');
+    if (refusal === undefined) {
+      throw new Error('Expected exactly one declaration to be refused.');
+    }
+    const failure = findingOf(refusal.reason);
+    expect(failure.code).toBe('CR-E9613');
+    // The refusal charges the live upload's whole remaining declaration.
+    expect(failure.data?.queuedOutputBytes).toBe(admittedBytes);
+
+    // Only the admitted declaration holds a record, so no staging file or
+    // row was left behind by the refused one.
+    expect((await store.listReceiving()).map((record) => record.bytesExpected)).toEqual([
+      admittedBytes,
+    ]);
+  });
+
+  it('checks the media filesystem and charges both copies when promotion doubles them', async () => {
+    const mediaDir = await mkdtemp(join(tmpdir(), 'cutroom-upload-media-root-'));
+    const stagingDisk = new FakeDiskSpace();
+    const mediaDisk = new FakeDiskSpace();
+    try {
+      // One volume: the staged original and the copy promotion writes
+      // beside its content address exist together, so the declaration is
+      // charged twice there.
+      const shared = new UploadService(media, new InMemoryUploadStore(), {
+        stagingDir,
+        mediaRoot: mediaDir,
+        diskSpace: stagingDisk,
+        mediaDiskSpace: mediaDisk,
+        sameFilesystem: () => Promise.resolve(true),
+      });
+      stagingDisk.free = 1000;
+      const doubled = await thrownFinding(() =>
+        shared.createUpload({ editId: EDIT_ID, userId: USER_ID, bytesExpected: 501 }),
+      );
+      expect(doubled.code).toBe('CR-E9613');
+      expect(doubled.data?.incomingBytes).toBe(1002);
+      const admitted = await shared.createUpload({
+        editId: EDIT_ID,
+        userId: USER_ID,
+        bytesExpected: 500,
+      });
+      expect(admitted.state).toBe('receiving');
+
+      // Two volumes: each one is checked for its own copy, so a media
+      // volume without room refuses a declaration staging alone accepts.
+      const split = new UploadService(media, new InMemoryUploadStore(), {
+        stagingDir,
+        mediaRoot: mediaDir,
+        diskSpace: stagingDisk,
+        mediaDiskSpace: mediaDisk,
+        sameFilesystem: () => Promise.resolve(false),
+      });
+      stagingDisk.free = 10_000;
+      mediaDisk.free = 500;
+      const mediaFailure = await thrownFinding(() =>
+        split.createUpload({ editId: EDIT_ID, userId: USER_ID, bytesExpected: 501 }),
+      );
+      expect(mediaFailure.code).toBe('CR-E9613');
+      expect(mediaFailure.data?.freeBytes).toBe(500);
+      const splitAdmitted = await split.createUpload({
+        editId: EDIT_ID,
+        userId: USER_ID,
+        bytesExpected: 500,
+      });
+      expect(splitAdmitted.state).toBe('receiving');
+    } finally {
+      await rm(mediaDir, { recursive: true, force: true });
+    }
+  });
+
+  it('holds no queue state for forged ids and drops it when a session ends', async () => {
+    const tracking = new UploadService(media, new InMemoryUploadStore(), {
+      stagingDir,
+      diskSpace: disk,
+    });
+    expect(tracking.queuedSessionCount).toBe(0);
+
+    // The URL can name any string. None of these may create an entry, or a
+    // loop of requests would grow the per-session map without a bound.
+    for (let index = 0; index < 20; index += 1) {
+      const unknown = randomUUID();
+      expect(
+        (await thrownFinding(() => tracking.appendChunk(unknown, 0, patternBytes(1)))).code,
+      ).toBe('CR-E9614');
+    }
+    for (const forged of ['not-a-uuid', '../../etc/passwd', '']) {
+      expect(
+        (await thrownFinding(() => tracking.appendChunk(forged, 0, patternBytes(1)))).code,
+      ).toBe('CR-E9614');
+      expect((await thrownFinding(() => tracking.cancelUpload(forged))).code).toBe('CR-E9614');
+    }
+    expect(tracking.queuedSessionCount).toBe(0);
+
+    // A real session holds one entry while it receives, and the completed
+    // session drops it in the call that finishes the upload.
+    const upload = await tracking.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: 10,
+    });
+    await tracking.appendChunk(upload.tusId, 0, patternBytes(4));
+    expect(tracking.queuedSessionCount).toBe(1);
+    const finished = await tracking.appendChunk(upload.tusId, 4, patternBytes(6, 3));
+    expect(finished.state).toBe('complete');
+    expect(tracking.queuedSessionCount).toBe(0);
+
+    const cancelled = await tracking.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: 10,
+    });
+    await tracking.cancelUpload(cancelled.tusId);
+    expect(tracking.queuedSessionCount).toBe(0);
+  });
+
+  it('refuses a tus session owned by another account as CR-E9614', async () => {
+    const upload = await service.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: 100,
+    });
+
+    const intruder = { id: '00000000-0000-4000-8000-0000000000cc', isAdmin: false };
+    expect((await thrownFinding(() => service.getOwnedUpload(upload.tusId, intruder))).code).toBe(
+      'CR-E9614',
+    );
+    // The owner and an admin both see the record.
+    expect((await service.getOwnedUpload(upload.tusId, { id: USER_ID, isAdmin: false })).id).toBe(
+      upload.id,
+    );
+    expect((await service.getOwnedUpload(upload.tusId, { ...intruder, isAdmin: true })).id).toBe(
+      upload.id,
+    );
   });
 
   it('keeps the stored bytes readable through the media store after finalizing', async () => {

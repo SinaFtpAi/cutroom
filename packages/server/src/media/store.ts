@@ -200,6 +200,19 @@ export class MutationQueue {
   /** The tail of the queued mutations. */
   #tail: Promise<void> = Promise.resolve();
 
+  /** Mutations queued or running right now. */
+  #pending = 0;
+
+  /**
+   * How many mutations are queued or running right now. The upload
+   * service reads this after a session's mutation to drop the session's
+   * queue once it is idle and finished (P9.06), so the per-session map
+   * cannot grow without a bound.
+   */
+  get pending(): number {
+    return this.#pending;
+  }
+
   /**
    * Runs one mutation after every earlier one finishes.
    *
@@ -207,7 +220,18 @@ export class MutationQueue {
    * @returns Whatever the mutation returns.
    */
   run<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.#tail.then(operation, operation);
+    this.#pending += 1;
+    // The count falls inside the mutation, before its result resolves,
+    // so a caller that awaits `run` and then reads `pending` never sees
+    // its own finished mutation still counted.
+    const counted = async (): Promise<T> => {
+      try {
+        return await operation();
+      } finally {
+        this.#pending -= 1;
+      }
+    };
+    const result = this.#tail.then(counted, counted);
     this.#tail = result.then(
       () => undefined,
       () => undefined,

@@ -1,4 +1,4 @@
-import { statfs } from 'node:fs/promises';
+import { stat, statfs } from 'node:fs/promises';
 
 import { CutroomError, finding } from '@cutroom/core';
 
@@ -33,6 +33,21 @@ export function systemDiskSpace(directory: string): DiskSpaceProvider {
       return stats.bavail * stats.bsize;
     },
   };
+}
+
+/**
+ * Whether two directories live on one filesystem: a staged original and
+ * the copy the media store promotes it to only hold two copies at once
+ * when both paths share a volume (P9.06 admission). Compares the device
+ * ids `stat` reports, which are stable for a mounted filesystem.
+ *
+ * @param first - One existing directory.
+ * @param second - The other existing directory.
+ * @returns True when both directories sit on the same filesystem.
+ */
+export async function directoriesShareFilesystem(first: string, second: string): Promise<boolean> {
+  const [firstStats, secondStats] = await Promise.all([stat(first), stat(second)]);
+  return firstStats.dev === secondStats.dev;
 }
 
 /** The numbers one admission decision needs, all in bytes. */

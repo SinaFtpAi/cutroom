@@ -43,6 +43,13 @@ export interface UploadStore {
   /** Lists the uploads declared for one edit, in declaration order. */
   listForEdit(editId: string): Promise<UploadRecord[]>;
   /**
+   * Lists every upload still receiving bytes, across edits. Admission
+   * charges their declared remainder against the free-space budget
+   * (P9.06), so two large declarations that fit alone cannot both be
+   * admitted while neither has finished.
+   */
+  listReceiving(): Promise<UploadRecord[]>;
+  /**
    * Applies one confirmed-progress patch to an upload: bytes received,
    * completion, or a terminal state. Returns the updated record, or
    * undefined when the session is gone.
@@ -86,6 +93,12 @@ export class InMemoryUploadStore implements UploadStore {
   /** Lists one edit's records in declaration order. */
   listForEdit(editId: string): Promise<UploadRecord[]> {
     const records = [...this.#byTusId.values()].filter((record) => record.editId === editId);
+    return Promise.resolve(records);
+  }
+
+  /** Lists every record still receiving, in declaration order. */
+  listReceiving(): Promise<UploadRecord[]> {
+    const records = [...this.#byTusId.values()].filter((record) => record.state === 'receiving');
     return Promise.resolve(records);
   }
 

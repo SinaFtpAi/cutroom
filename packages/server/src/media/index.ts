@@ -2,7 +2,12 @@
  * The content-addressed media store, Range parsing and disk admission
  * (P9.06): the `media` feature of `@cutroom/server`.
  */
-export { DISK_RESERVE_CODE, assertDiskAdmission, systemDiskSpace } from './admission.js';
+export {
+  DISK_RESERVE_CODE,
+  assertDiskAdmission,
+  directoriesShareFilesystem,
+  systemDiskSpace,
+} from './admission.js';
 export type { DiskAdmissionInput, DiskSpaceProvider } from './admission.js';
 export {
   INVALID_MEDIA_REQUEST_CODE,

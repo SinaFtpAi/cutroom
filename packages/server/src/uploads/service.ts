@@ -4,7 +4,11 @@ import { join } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
 
-import { assertDiskAdmission, systemDiskSpace } from '../media/admission.js';
+import {
+  assertDiskAdmission,
+  directoriesShareFilesystem,
+  systemDiskSpace,
+} from '../media/admission.js';
 import type { DiskSpaceProvider } from '../media/admission.js';
 import { MutationQueue, UPLOAD_SIZE_MISMATCH_CODE } from '../media/store.js';
 import type { MediaStore } from '../media/store.js';
@@ -24,6 +28,23 @@ export const UPLOAD_NOT_RECEIVING_CODE = 'CR-E9619';
 
 /** Default MIME for a declared upload whose caller named none. */
 const DEFAULT_MIME = 'application/octet-stream';
+
+/**
+ * The shape every tus session id has: creation mints them with
+ * `randomUUID`, so anything else can never name a stored session and is
+ * refused before it can hold any per-session state (P9.06).
+ */
+const TUS_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Whether a value is one of this service's tus session ids.
+ *
+ * @param value - The candidate id from the request URL.
+ * @returns True when it has the UUID shape creation mints.
+ */
+function isTusId(value: string): boolean {
+  return TUS_ID_PATTERN.test(value);
+}
 
 /**
  * A per-chunk checksum as the tus `Upload-Checksum` header carries it:
@@ -52,14 +73,31 @@ export interface CreateUploadInput {
 export interface UploadServiceOptions {
   /** Directory holding one `<tusId>.part` staging file per live upload. */
   stagingDir: string;
+  /**
+   * Media root the store writes finished objects under. Unset when the
+   * store keeps objects in memory (dev and tests), where no second copy
+   * lands on disk and admission charges the staged file alone.
+   */
+  mediaRoot?: string;
   /** Free-space reader for admission; defaults to `statfs` on the staging dir. */
   diskSpace?: DiskSpaceProvider;
+  /**
+   * Free-space reader for the media root when it sits on another
+   * filesystem; defaults to `statfs` there.
+   */
+  mediaDiskSpace?: DiskSpaceProvider;
   /** Bytes that must always stay free. Default 0 (fit-or-refuse only). */
   diskReserveBytes?: number;
   /** Declared output bytes of queued jobs, from the scheduler. Default 0. */
   queuedOutputBytes?: () => Promise<number>;
   /** Clock, injectable so record stamps stay testable. */
   now?: () => Date;
+  /**
+   * Whether two directories share one filesystem; defaults to comparing
+   * the device ids `stat` reports. Injectable so tests can pin both the
+   * one-volume and the two-volume admission branch.
+   */
+  sameFilesystem?: (first: string, second: string) => Promise<boolean>;
 }
 
 /**
@@ -113,8 +151,17 @@ export class UploadService {
   /** Staging directory holding one `.part` file per live upload. */
   readonly #stagingDir: string;
 
+  /** Media root finished objects are promoted into, when it is on disk. */
+  readonly #mediaRoot: string | undefined;
+
   /** Free-space reader for admission. */
   readonly #diskSpace: DiskSpaceProvider;
+
+  /** Free-space reader for the media root, when it is configured. */
+  readonly #mediaDiskSpace: DiskSpaceProvider | undefined;
+
+  /** Whether two directories share one filesystem. */
+  readonly #sameFilesystem: (first: string, second: string) => Promise<boolean>;
 
   /** Bytes that must always stay free. */
   readonly #diskReserveBytes: number;
@@ -126,6 +173,14 @@ export class UploadService {
   readonly #now: () => Date;
 
   /**
+   * One admission decision at a time across the whole service: free
+   * space and the live uploads' remainders are read before a record is
+   * written, so two concurrent declarations that each fit alone must not
+   * both pass (P9.06). Per-session chunk queues live in {@link #queues}.
+   */
+  readonly #admissionQueue = new MutationQueue();
+
+  /**
    * MIME per live session, kept beside the records because the
    * `uploads` table carries no mime column: the declaration route is
    * frozen without one, so the service caller (a future metadata
@@ -133,7 +188,13 @@ export class UploadService {
    */
   readonly #mimeByTusId = new Map<string, string>();
 
-  /** Sessions whose media reference this service already released. */
+  /**
+   * Sessions whose media reference this service already released. The
+   * marker is what makes a repeated cleanup pass a no-op instead of a
+   * second release that could delete an object other uploads reference,
+   * so it stays for a completed session; only real session ids can add
+   * one, one per detached upload, never a client-chosen string (P9.06).
+   */
   readonly #detachedTusIds = new Set<string>();
 
   /**
@@ -141,24 +202,42 @@ export class UploadService {
    * read the confirmed offset and then write across `await`s, so two
    * in-flight calls for one tusId could interleave writes into one staging
    * file (and a cancel could unlink it under a half-written chunk). Each
-   * session's mutations therefore run alone, in arrival order.
+   * session's mutations therefore run alone, in arrival order. Entries
+   * exist only for sessions that passed the id and existence check, and
+   * are dropped once the session is terminal and its queue is idle.
    */
   readonly #queues = new Map<string, MutationQueue>();
 
   /**
    * @param media - The media store finished uploads promote into.
    * @param store - Upload record persistence.
-   * @param options - Staging dir, admission knobs and clock.
+   * @param options - Staging dir, media root, admission knobs and clock.
    */
   constructor(media: MediaStore, store: UploadStore, options: UploadServiceOptions) {
     this.#media = media;
     this.#store = store;
     this.#stagingDir = options.stagingDir;
+    this.#mediaRoot = options.mediaRoot;
     this.#diskSpace = options.diskSpace ?? systemDiskSpace(options.stagingDir);
+    this.#mediaDiskSpace =
+      options.mediaRoot === undefined
+        ? undefined
+        : (options.mediaDiskSpace ?? systemDiskSpace(options.mediaRoot));
+    this.#sameFilesystem = options.sameFilesystem ?? directoriesShareFilesystem;
     this.#diskReserveBytes = options.diskReserveBytes ?? 0;
     this.#queuedOutputBytes =
       options.queuedOutputBytes ?? ((): Promise<number> => Promise.resolve(0));
     this.#now = options.now ?? ((): Date => new Date());
+  }
+
+  /**
+   * How many tus sessions currently hold a mutation queue. A finished or
+   * cancelled session drops its entry (P9.06), so a count that keeps
+   * rising without live uploads is a leak; the health report (P9.10) and
+   * the leak regression test both read it.
+   */
+  get queuedSessionCount(): number {
+    return this.#queues.size;
   }
 
   /** Absolute staging path of one session's part file. */
@@ -170,11 +249,19 @@ export class UploadService {
    * The serialization queue of one session, created on first use:
    * {@link appendChunk}, {@link finalizeUpload} and {@link cancelUpload}
    * run through it so one session's file is touched by one call at a time.
+   * The id shape and the record are checked before anything is stored, so
+   * a request naming an arbitrary or forged id cannot grow the map
+   * (P9.06): an unknown session answers `CR-E9614` and holds no state.
    *
    * @param tusId - The session id the mutation belongs to.
    * @returns That session's queue.
+   * @throws {CutroomError} `CR-E9614` when no live session has this id.
    */
-  #queueFor(tusId: string): MutationQueue {
+  async #queueFor(tusId: string): Promise<MutationQueue> {
+    if (!isTusId(tusId)) {
+      throw uploadNotFound(tusId);
+    }
+    await this.getUpload(tusId);
     const existing = this.#queues.get(tusId);
     if (existing !== undefined) {
       return existing;
@@ -185,28 +272,69 @@ export class UploadService {
   }
 
   /**
+   * Runs one session mutation behind the session's queue, then drops the
+   * queue when the returned record is terminal and nothing else is
+   * queued: a factory runs for weeks, so finished uploads must not keep
+   * one queue each (P9.06).
+   *
+   * @param tusId - The session id the mutation belongs to.
+   * @param operation - The mutation to run alone.
+   * @returns Whatever the mutation returns.
+   */
+  async #runQueued(tusId: string, operation: () => Promise<UploadRecord>): Promise<UploadRecord> {
+    const queue = await this.#queueFor(tusId);
+    let settled: UploadRecord | undefined;
+    try {
+      settled = await queue.run(operation);
+      return settled;
+    } finally {
+      // Both reads happen with no `await` between them, so no other call
+      // can enqueue on this queue and then lose it from under its feet.
+      if (settled !== undefined && settled.state !== 'receiving' && queue.pending === 0) {
+        this.#queues.delete(tusId);
+      }
+    }
+  }
+
+  /**
    * Declares one upload after admission: the declared length must fit
-   * above the disk reserve counting queued jobs' declared outputs, or
-   * nothing is recorded and no staging file appears (P9.06).
+   * above the disk reserve counting queued jobs' declared outputs, the
+   * remainders of uploads still receiving, and (when staging and the
+   * media root share a filesystem) the second copy promotion writes, or
+   * nothing is recorded and no staging file appears (P9.06). Declarations
+   * are serialized, so two concurrent ones cannot both spend the same
+   * free space.
    *
    * @param input - Edit, user, declared length and optional MIME.
    * @returns The stored record, ready for its first chunk.
    * @throws {CutroomError} `CR-E9613` when admission refuses it.
    */
   async createUpload(input: CreateUploadInput): Promise<UploadRecord> {
-    // The staging directory first: the default free-space reader stats
-    // its filesystem, which needs the directory to exist.
+    return this.#admissionQueue.run(() => this.#createUploadAdmitted(input));
+  }
+
+  /**
+   * {@link createUpload} with the service's admission queue held: the
+   * space and live-remainder reads, the check, the staging file and the
+   * record all happen before the next declaration reads anything, so the
+   * second declaration sees the first one's charge.
+   *
+   * @param input - Edit, user, declared length and optional MIME.
+   * @returns The stored record, ready for its first chunk.
+   * @throws {CutroomError} `CR-E9613` when admission refuses it.
+   */
+  async #createUploadAdmitted(input: CreateUploadInput): Promise<UploadRecord> {
+    // Both directories first: the default free-space readers stat their
+    // filesystems, which needs the directories to exist.
     await mkdir(this.#stagingDir, { recursive: true });
-    const [freeBytes, queuedOutputBytes] = await Promise.all([
-      this.#diskSpace.freeBytes(),
+    if (this.#mediaRoot !== undefined) {
+      await mkdir(this.#mediaRoot, { recursive: true });
+    }
+    const [receivingRemainderBytes, queuedOutputBytes] = await Promise.all([
+      this.#receivingRemainderBytes(),
       this.#queuedOutputBytes(),
     ]);
-    assertDiskAdmission({
-      freeBytes,
-      reserveBytes: this.#diskReserveBytes,
-      incomingBytes: input.bytesExpected,
-      queuedOutputBytes,
-    });
+    await this.#assertAdmission(input.bytesExpected, receivingRemainderBytes, queuedOutputBytes);
     const tusId = randomUUID();
     const record: UploadRecord = {
       id: randomUUID(),
@@ -225,6 +353,76 @@ export class UploadService {
   }
 
   /**
+   * Bytes the uploads still receiving have declared but not yet written:
+   * each will land on the staging filesystem, so admission charges them
+   * beside the new declaration. Without this, two declarations that fit
+   * alone could together cross the reserve.
+   *
+   * @returns The summed remaining bytes of every receiving upload.
+   */
+  async #receivingRemainderBytes(): Promise<number> {
+    let remaining = 0;
+    for (const record of await this.#store.listReceiving()) {
+      remaining += Math.max(0, record.bytesExpected - record.bytesReceived);
+    }
+    return remaining;
+  }
+
+  /**
+   * Refuses one declaration that would cross the reserve on any
+   * filesystem it writes to. Promotion copies the staged original beside
+   * its content address before the staged file goes, so when both paths
+   * share a volume the declaration is charged twice there; on two volumes
+   * each volume is charged its own copy. Queued outputs are charged where
+   * they will be written: the media root (or the shared volume).
+   *
+   * @param bytesExpected - The declared length.
+   * @param receivingRemainderBytes - Remaining bytes of live uploads.
+   * @param queuedOutputBytes - Declared output bytes of queued jobs.
+   * @throws {CutroomError} `CR-E9613` when a filesystem's budget is crossed.
+   */
+  async #assertAdmission(
+    bytesExpected: number,
+    receivingRemainderBytes: number,
+    queuedOutputBytes: number,
+  ): Promise<void> {
+    const stagingFree = await this.#diskSpace.freeBytes();
+    const mediaRoot = this.#mediaRoot;
+    if (mediaRoot === undefined) {
+      // In-memory store: the staged file is the only copy on disk.
+      assertDiskAdmission({
+        freeBytes: stagingFree,
+        reserveBytes: this.#diskReserveBytes,
+        incomingBytes: bytesExpected,
+        queuedOutputBytes: receivingRemainderBytes + queuedOutputBytes,
+      });
+      return;
+    }
+    if (await this.#sameFilesystem(this.#stagingDir, mediaRoot)) {
+      assertDiskAdmission({
+        freeBytes: stagingFree,
+        reserveBytes: this.#diskReserveBytes,
+        incomingBytes: bytesExpected * 2,
+        queuedOutputBytes: receivingRemainderBytes + queuedOutputBytes,
+      });
+      return;
+    }
+    assertDiskAdmission({
+      freeBytes: stagingFree,
+      reserveBytes: this.#diskReserveBytes,
+      incomingBytes: bytesExpected,
+      queuedOutputBytes: receivingRemainderBytes,
+    });
+    const mediaFree = await (this.#mediaDiskSpace ?? systemDiskSpace(mediaRoot)).freeBytes();
+    assertDiskAdmission({
+      freeBytes: mediaFree,
+      reserveBytes: this.#diskReserveBytes,
+      incomingBytes: bytesExpected,
+      queuedOutputBytes,
+    });
+  }
+
+  /**
    * Finds one upload by tus session id.
    *
    * @param tusId - The session id from the tus URL.
@@ -234,6 +432,31 @@ export class UploadService {
   async getUpload(tusId: string): Promise<UploadRecord> {
     const record = await this.#store.getByTusId(tusId);
     if (record === undefined) {
+      throw uploadNotFound(tusId);
+    }
+    return record;
+  }
+
+  /**
+   * Finds one upload for a caller who must own it: a tus session id is a
+   * capability, so an operator who learns or guesses another operator's
+   * session id must not read its offset, append bytes or terminate it.
+   * Admins keep access for support. A session owned by someone else
+   * answers the same `CR-E9614` as an unknown one, so the answer never
+   * confirms that another account's session exists (P9.06).
+   *
+   * @param tusId - The session id from the tus URL.
+   * @param caller - The signed-in account's id and admin flag.
+   * @returns The stored record, once ownership is proven.
+   * @throws {CutroomError} `CR-E9614` when the session is unknown or
+   *   belongs to another account and the caller is not an admin.
+   */
+  async getOwnedUpload(
+    tusId: string,
+    caller: { id: string; isAdmin: boolean },
+  ): Promise<UploadRecord> {
+    const record = await this.getUpload(tusId);
+    if (record.userId !== caller.id && !caller.isAdmin) {
       throw uploadNotFound(tusId);
     }
     return record;
@@ -276,7 +499,7 @@ export class UploadService {
     // Every check below reads state the previous call may have changed, so
     // the whole read-check-write sequence runs inside the session's queue:
     // an overlapping chunk waits, then sees the moved offset as CR-E9615.
-    return this.#queueFor(tusId).run(() => this.#appendChunkLocked(tusId, offset, chunk, checksum));
+    return this.#runQueued(tusId, () => this.#appendChunkLocked(tusId, offset, chunk, checksum));
   }
 
   /**
@@ -372,7 +595,7 @@ export class UploadService {
    *   when the received bytes do not reach the declared length.
    */
   async finalizeUpload(tusId: string): Promise<UploadRecord> {
-    return this.#queueFor(tusId).run(async () => {
+    return this.#runQueued(tusId, async () => {
       const record = await this.getUpload(tusId);
       if (record.state === 'complete') {
         return record;
@@ -427,7 +650,7 @@ export class UploadService {
     // Cancelling behind the session's queue means a chunk already past its
     // checks finishes first; the cancel then unlinks a whole file, never a
     // half-written one, and the next append sees `cancelled`.
-    return this.#queueFor(tusId).run(async () => {
+    return this.#runQueued(tusId, async () => {
       const record = await this.getUpload(tusId);
       if (record.state === 'cancelled') {
         return record;
