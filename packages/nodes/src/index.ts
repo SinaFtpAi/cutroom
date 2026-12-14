@@ -421,6 +421,38 @@ export type {
   MatteBridgeRunner,
   MatteParams,
 } from './matte.js';
+export {
+  BASE_ALPHA_DECODER_MEMORY_MB,
+  BASE_DECODER_MEMORY_MB,
+  BASE_ENCODER_MEMORY_MB,
+  BASE_MEMORY_MB,
+  BaseParamsSchema,
+  applySplitGrade,
+  baseChildFailure,
+  baseNode,
+  blurAlphaMask,
+  buildBaseAlphaDecodeArgs,
+  buildBaseDecodeArgs,
+  buildBaseEncodeArgs,
+  createBaseNode,
+  validateBaseCameraRows,
+  warpAlphaFrame,
+  warpRgbFrame,
+} from './base.js';
+export type {
+  ApplySplitGradeOptions,
+  BaseChildFailureOptions,
+  BaseChildOutcome,
+  BaseNodeKind,
+  BaseNodeResult,
+  BaseParams,
+  BuildBaseAlphaDecodeArgsOptions,
+  BuildBaseDecodeArgsOptions,
+  BuildBaseEncodeArgsOptions,
+  CreateBaseNodeOptions,
+  WarpAlphaFrameOptions,
+  WarpRgbFrameOptions,
+} from './base.js';
 // <<< P4 end.
 
 // >>> P5 begin: graphics.
@@ -482,8 +514,6 @@ export { runToolBridge } from './credits.js';
 
 // >>> P8 begin: CPU engines.
 //   Engine selection per node (nodes.<kind>.engine and .device) and the chunked render helpers.
-export { BASE_MEMORY_MB, BaseParamsSchema, baseNode, createBaseNode } from './base.js';
-export type { BaseParams } from './base.js';
 export {
   ENCODE_MEMORY_MB,
   EncodeParamsSchema,

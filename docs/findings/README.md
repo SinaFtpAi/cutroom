@@ -73,6 +73,7 @@ prefixes:
 - [`CR-E3403`](CR-E3403.md): Unknown named look (error)
 - [`CR-E3501`](CR-E3501.md): Matte or head track frame count does not match its source (error)
 - [`CR-E3502`](CR-E3502.md): Camera plan is invalid (error)
+- [`CR-E3503`](CR-E3503.md): Base render plan or output is invalid (error)
 - [`CR-E3601`](CR-E3601.md): Reframe input is invalid (error)
 - [`CR-E3701`](CR-E3701.md): Take matching input is invalid (error)
 - [`CR-E4101`](CR-E4101.md): Timeline is invalid (error)
