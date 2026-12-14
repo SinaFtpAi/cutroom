@@ -296,3 +296,21 @@ export type {
   StationState,
   StationStreamEvent,
 } from './contracts/index.js';
+export {
+  BUNDLE_MAX_EXAMPLES,
+  BUNDLE_MAX_FINDINGS,
+  BUNDLE_MAX_NOTES,
+  BUNDLE_MAX_PART_BYTES,
+  BUNDLE_MAX_STILLS,
+  buildStationBundleContents,
+  parseStationSkillManifest,
+  playbookSectionFor,
+  readStationSkillText,
+} from './agents/bundle.js';
+export type {
+  BuildStationBundleInput,
+  StationBundleContents,
+  StationBundleExampleInput,
+  StationBundleStillInput,
+  StationSkillManifest,
+} from './agents/bundle.js';

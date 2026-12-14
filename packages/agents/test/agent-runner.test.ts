@@ -348,9 +348,9 @@ describe('agent job runner (P12.01)', () => {
 
   it('fails a job past maxSeconds even when the adapter ignores its abort signal', async () => {
     // An adapter that never looks at its signal and never settles. The
-    // limit must still end the run: without a real timeout race the
-    // runner would hang here forever and the lease would be renewed
-    // for a job that is never coming back.
+    // limit must still end the run within the bounded grace: without a
+    // real timeout race the runner would hang here forever and the
+    // lease would be renewed for a job that is never coming back.
     const queue = new InMemoryAgentQueue();
     queue.enqueue('job-stuck-1', sandboxDir);
     const signals: AbortSignal[] = [];
@@ -382,6 +382,61 @@ describe('agent job runner (P12.01)', () => {
     expect(queue.jobs[0]?.state).toBe('failed');
     expect(queue.jobs[0]?.failureReason).toContain('0.05 second limit');
     expect(signals.map((signal) => signal.aborted)).toEqual([true]);
+  });
+
+  it('waits for a timed-out adapter to settle before reporting the failure', async () => {
+    // The adapter ignores the abort at first, finishes its write
+    // late, then settles within the grace bound. The runner must not
+    // report the job (and so release the sandbox to the output check
+    // or a retry) before that settle.
+    const queue = new InMemoryAgentQueue();
+    queue.enqueue('job-late-settle-1', sandboxDir);
+    const order: string[] = [];
+    const lateAdapter: AgentAdapter = {
+      name: 'fake',
+      available: () => Promise.resolve({ ok: true }),
+      usage: () => Promise.resolve([]),
+      run: (_job: AgentJob, signal: AbortSignal) =>
+        new Promise<AgentResult>((resolve) => {
+          signal.addEventListener(
+            'abort',
+            () => {
+              setTimeout(() => {
+                order.push('adapter-settled');
+                resolve({
+                  outcome: 'failed',
+                  changedFiles: [],
+                  summary: 'Stopped late.',
+                  reportEvents: [],
+                });
+              }, 400);
+            },
+            { once: true },
+          );
+        }),
+    };
+    const summary = await runAgentJobs({
+      owner: 'test-runner',
+      queue: {
+        claim: async (owner: string) => {
+          const claimed = await queue.claim(owner);
+          if (claimed === null) {
+            return null;
+          }
+          return { ...claimed, job: { ...claimed.job, maxSeconds: 0.05 } };
+        },
+        complete: (claimed, result) => queue.complete(claimed, result),
+        fail: (claimed, reason) => {
+          order.push('queue-fail');
+          return queue.fail(claimed, reason);
+        },
+      } satisfies AgentJobQueue,
+      adapter: lateAdapter,
+      timeoutGraceMs: 2_000,
+    });
+    expect(order).toEqual(['adapter-settled', 'queue-fail']);
+    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1 });
+    expect(queue.jobs[0]?.failureReason).toContain('0.05 second limit');
   });
 
   it('fails a job whose adapter throws synchronously', async () => {

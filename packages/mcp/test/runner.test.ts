@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { CutroomError } from '@cutroom/core';
 import { describe, expect, it } from 'vitest';
 
-import { createSpawnRunner } from '../src/runner.js';
+import { agentChildEnvironment, createSpawnRunner } from '../src/runner.js';
 import type { CommandRunner } from '../src/runner.js';
 
 /**
@@ -46,6 +46,62 @@ describe('@cutroom/mcp spawn runner', () => {
       writeFileSync(join(binDir, 'cutroom'), 'process.stdout.write(\'{"hello":"world"}\\n\');\n');
       const runner = createSpawnRunner({ repoRoot: scratchDir });
       expect(await refusalCode(runner, scratchDir)).toBe('CR-E8104');
+    } finally {
+      rmSync(scratchDir, { recursive: true, force: true });
+    }
+  });
+
+  it('picks only allowlisted names into the agent child environment', () => {
+    expect(
+      agentChildEnvironment({
+        PATH: '/usr/bin',
+        CUTROOM_FIXTURES: '/srv/fixtures',
+        CUTROOM_TEST_SECRET: 'do-not-leak',
+        AWS_SECRET_ACCESS_KEY: 'do-not-leak-either',
+        LANG: 'en_US.UTF-8',
+        UNSET_NAME: undefined,
+      }),
+    ).toEqual({
+      PATH: '/usr/bin',
+      CUTROOM_FIXTURES: '/srv/fixtures',
+      LANG: 'en_US.UTF-8',
+    });
+  });
+
+  it('never passes an inherited secret value to the CLI child', async () => {
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-mcp-runner-env-'));
+    try {
+      const binDir = join(scratchDir, 'packages', 'cli', 'bin');
+      mkdirSync(binDir, { recursive: true });
+      writeFileSync(
+        join(binDir, 'cutroom'),
+        [
+          'process.stdout.write(JSON.stringify({',
+          '  ok: true, command: "schema", version: "0.1.0", durationMs: 0,',
+          '  result: {',
+          '    secretPresent: typeof process.env.CUTROOM_TEST_SECRET,',
+          '    fixturesPresent: typeof process.env.CUTROOM_FIXTURES,',
+          '    pathPresent: typeof process.env.PATH,',
+          '  },',
+          '  findings: [],',
+          '}));',
+          '',
+        ].join('\n'),
+      );
+      const runner = createSpawnRunner({
+        repoRoot: scratchDir,
+        env: {
+          CUTROOM_TEST_SECRET: 's3cr3t-value',
+          CUTROOM_FIXTURES: '/srv/fixtures',
+          PATH: '/usr/bin',
+        },
+      });
+      const result = await runner(['schema', 'edit'], { cwd: scratchDir });
+      expect(result.result).toEqual({
+        secretPresent: 'undefined',
+        fixturesPresent: 'string',
+        pathPresent: 'string',
+      });
     } finally {
       rmSync(scratchDir, { recursive: true, force: true });
     }

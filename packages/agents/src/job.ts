@@ -201,6 +201,13 @@ export interface RunAgentJobsOptions {
    * by default. Tests pass a few milliseconds.
    */
   leaseRenewMs?: number;
+  /**
+   * How long to wait for an adapter to settle after its timeout
+   * abort, in milliseconds; {@link AGENT_TIMEOUT_GRACE_MS} capped by
+   * the job limit (at least 250 ms) by default. Tests pass a short
+   * grace so a stuck adapter fails fast.
+   */
+  timeoutGraceMs?: number;
 }
 
 /**
@@ -254,18 +261,27 @@ function failureReasonOf(error: unknown): string {
 }
 
 /**
- * Runs one claimed job under its own hard time limit. When
- * `job.maxSeconds` passes, the adapter signal aborts and the run
- * rejects at once, even if the adapter ignores its signal and never
- * settles: the limit is a promise race, not a request. A lost lease
- * works the same way: the adapter signal aborts and the run rejects at
- * once. A caller abort is forwarded to the adapter signal. The timer
- * and every listener are always cleared, so a finished job leaks none.
+ * How long the runner waits for an adapter to settle after a timeout
+ * abort, in milliseconds, before it gives up waiting. The adapter
+ * contract is to stop its process tree on abort; the grace only
+ * bounds a misbehaving adapter, it never replaces the wait.
+ */
+export const AGENT_TIMEOUT_GRACE_MS = 5_000;
+
+/**
+ * Runs one claimed job under its own hard time limit and lease guard.
+ * When `job.maxSeconds` passes, the adapter signal aborts and the runner
+ * waits for the adapter to settle (bounded by `timeoutGraceMs`) before
+ * reporting the timeout so no surviving writer races the output check.
+ * A lost lease aborts the adapter signal and rejects at once. A caller
+ * abort is forwarded to the adapter signal. Timers and listeners are
+ * always cleared, so a finished job leaks none.
  *
  * @param adapter - Adapter to run.
  * @param job - The claimed job to run.
  * @param callerSignal - Caller cancellation, when given.
  * @param leaseLostSignal - Aborts when the job's lease is lost.
+ * @param timeoutGraceMs - Settle grace after a timeout abort.
  * @returns The adapter result, unvalidated.
  * @throws {Error} When the job runs past `job.maxSeconds` or loses its
  *   lease, or whatever the adapter throws.
@@ -275,6 +291,7 @@ async function runAdapterWithTimeout(
   job: AgentJob,
   callerSignal: AbortSignal | undefined,
   leaseLostSignal: AbortSignal,
+  timeoutGraceMs: number,
 ): Promise<AgentResult> {
   const controller = new AbortController();
   const abortFromCaller = (): void => {
@@ -287,11 +304,26 @@ async function runAdapterWithTimeout(
       callerSignal.addEventListener('abort', abortFromCaller, { once: true });
     }
   }
+  // `Promise.resolve().then` turns a synchronous adapter throw into a
+  // rejection, so it reaches the queue as a failure like any other.
+  // The settled wrapper folds that rejection into a plain value, so a
+  // late adapter rejection after the grace bound elapses can never
+  // surface as an unhandled rejection and crash the runner process.
+  type AdapterOutcome =
+    { kind: 'value'; value: AgentResult } | { kind: 'error'; error: unknown } | { kind: 'timeout' };
+  const adapterSettled: Promise<AdapterOutcome> = Promise.resolve()
+    .then(() => adapter.run(job, controller.signal))
+    .then(
+      (value): AdapterOutcome => ({ kind: 'value', value }),
+      (error: unknown): AdapterOutcome => ({ kind: 'error', error }),
+    );
+  const timeoutError = (): Error =>
+    new Error(`The agent job ran past its ${String(job.maxSeconds)} second limit.`);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_resolve, reject) => {
+  const timeoutOutcome = new Promise<AdapterOutcome>((resolveTimeout) => {
     timer = setTimeout(() => {
       controller.abort();
-      reject(new Error(`The agent job ran past its ${String(job.maxSeconds)} second limit.`));
+      resolveTimeout({ kind: 'timeout' });
     }, job.maxSeconds * 1000);
   });
   let rejectOnLeaseLost: (() => void) | undefined;
@@ -303,13 +335,33 @@ async function runAdapterWithTimeout(
     leaseLostSignal.addEventListener('abort', rejectOnLeaseLost, { once: true });
   });
   try {
-    // `Promise.resolve().then` turns a synchronous adapter throw into a
-    // rejection, so it reaches the queue as a failure like any other.
-    return await Promise.race([
-      Promise.resolve().then(() => adapter.run(job, controller.signal)),
-      timeout,
-      leaseLost,
-    ]);
+    const firstOutcome = await Promise.race([adapterSettled, timeoutOutcome, leaseLost]);
+    clearTimeout(timer);
+    if (firstOutcome.kind === 'value') {
+      return firstOutcome.value;
+    }
+    if (firstOutcome.kind === 'error') {
+      // A plain adapter failure (or a caller abort the adapter
+      // answered by settling): the adapter already settled, so there
+      // is nothing left to wait for.
+      throw firstOutcome.error;
+    }
+    // The timeout fired while the adapter may still be running: wait
+    // for it to actually settle, bounded by the grace, so no writer
+    // outlives this call into the output check. The reported failure
+    // stays the timeout either way.
+    let graceTimer: ReturnType<typeof setTimeout> | undefined;
+    const graceElapsed = new Promise<'grace-elapsed'>((resolveGrace) => {
+      graceTimer = setTimeout(() => {
+        resolveGrace('grace-elapsed');
+      }, timeoutGraceMs);
+    });
+    try {
+      await Promise.race([adapterSettled, graceElapsed]);
+    } finally {
+      clearTimeout(graceTimer);
+    }
+    throw timeoutError();
   } finally {
     clearTimeout(timer);
     if (rejectOnLeaseLost !== undefined) {
@@ -429,6 +481,8 @@ export async function claimAndRunOneAgentJob(
       claimed.job,
       options.signal,
       leaseLost.signal,
+      options.timeoutGraceMs ??
+        Math.min(AGENT_TIMEOUT_GRACE_MS, Math.max(250, claimed.job.maxSeconds * 1000)),
     ).finally(stopRenewing);
   } catch (error) {
     if (leaseLost.signal.aborted) {

@@ -94,6 +94,7 @@ export {
   MarkerSchema,
   SegmentExpectSchema,
   SegmentSchema,
+  SegmentsFileSchema,
   SfxCueSchema,
   ShotSchema,
   SourceSchema,

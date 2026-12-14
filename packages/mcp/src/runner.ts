@@ -21,23 +21,83 @@ export type CommandRunner = (
 ) => Promise<CommandEnvelope>;
 
 /**
+ * Environment names an agent-facing CLI child may inherit: program
+ * lookup, locale, home and temp folders, and the Windows system
+ * roots a child process needs to start at all, plus the documented
+ * non-secret fixtures root that workspace files expand (`${CUTROOM_FIXTURES}`,
+ * architecture section 3.1). Everything else — credentials, tokens,
+ * host-specific configuration — stays in the server process. Workspace
+ * env expansion (`${VAR}` under `paths` and `fixtures`) therefore
+ * resolves only from this list inside a scoped server, never from an
+ * inherited secret value, and a tool result can never echo such a
+ * value back to the agent.
+ */
+export const MCP_CHILD_ENV_KEYS = [
+  'PATH',
+  'HOME',
+  'USER',
+  'LOGNAME',
+  'LANG',
+  'LC_ALL',
+  'LC_CTYPE',
+  'TZ',
+  'TMPDIR',
+  'TEMP',
+  'TMP',
+  'CUTROOM_FIXTURES',
+  'SystemRoot',
+  'WINDIR',
+  'PATHEXT',
+  'COMSPEC',
+  'USERPROFILE',
+  'HOMEDRIVE',
+  'HOMEPATH',
+] as const;
+
+/**
+ * Picks the allowlisted child environment out of one source
+ * environment, dropping unset names so no `undefined` reaches spawn.
+ *
+ * @param source - Environment to pick from (the server's by default).
+ * @returns Only the {@link MCP_CHILD_ENV_KEYS} names, with values.
+ */
+export function agentChildEnvironment(
+  source: Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
+  const childEnv: Record<string, string> = {};
+  for (const key of MCP_CHILD_ENV_KEYS) {
+    const value = source[key];
+    if (typeof value === 'string') {
+      childEnv[key] = value;
+    }
+  }
+  return childEnv;
+}
+
+/**
  * Builds the runner that starts the real `cutroom` binary for one tool
  * call: the same entry point a person runs, with `--json` first so the
- * envelope is the whole stdout story. The child inherits this process's
- * environment, which is how `--workspace` and workspace env expansion
- * reach the command unchanged.
+ * envelope is the whole stdout story. The child receives only the
+ * {@link MCP_CHILD_ENV_KEYS} allowlist from the server environment:
+ * an MCP server is agent-facing, so inherited credentials must never
+ * reach a tool subprocess or be expanded into its results.
  *
- * @param options - Repository root holding `packages/cli/bin/cutroom`.
+ * @param options - Repository root holding `packages/cli/bin/cutroom`,
+ *   and the environment source the allowlist picks from.
  * @returns A runner that spawns the CLI per call.
  */
-export function createSpawnRunner(options: { repoRoot: string }): CommandRunner {
+export function createSpawnRunner(options: {
+  repoRoot: string;
+  env?: Readonly<Record<string, string | undefined>>;
+}): CommandRunner {
   const cliEntry = join(options.repoRoot, 'packages', 'cli', 'bin', 'cutroom');
+  const childEnv = agentChildEnvironment(options.env ?? process.env);
   return async (argv, runOptions) =>
     new Promise<CommandEnvelope>((resolvePromise, rejectPromise) => {
       const child = spawn(
         process.execPath,
         ['--experimental-transform-types', '--no-warnings', cliEntry, '--json', ...argv],
-        { cwd: runOptions.cwd, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] },
+        { cwd: runOptions.cwd, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] },
       );
       let stdout = '';
       let stderr = '';

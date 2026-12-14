@@ -1,9 +1,10 @@
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { constants, existsSync, lstatSync, realpathSync } from 'node:fs';
+import { open, readlink } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
-import { STATION_NAMES, StationNameSchema } from '@cutroom/schema';
+import { STATION_NAMES, StationNameSchema, loadYaml } from '@cutroom/schema';
 import type { StationName } from '@cutroom/schema';
 
 /** Finding code for a tool path outside the edit the server was scoped to. */
@@ -226,6 +227,148 @@ export function stationToolWriteFinding(scope: EditScope, toolName: string): Fin
 }
 
 /**
+ * Reads the scoped `edit.yaml` as bounded UTF-8 text through a
+ * no-follow open, so a symlink or special file at that path can never
+ * make the guard read (or hang on) outside content. Any failure
+ * reads as undefined: the command lint reports the broken spec.
+ *
+ * @param editDir - Canonical scoped edit folder.
+ * @returns The edit text, or undefined when it cannot be read safely.
+ */
+async function readScopedEditYaml(editDir: string): Promise<string | undefined> {
+  const editFile = join(editDir, 'edit.yaml');
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    // `lstat`, never `stat`: a symlink at `edit.yaml` must not make
+    // this read (or the command after it) follow content from outside
+    // the scoped edit.
+    const stated = lstatSync(editFile);
+    if (!stated.isFile() || stated.size > 5 * 1024 * 1024) {
+      return undefined;
+    }
+    handle = await open(editFile, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const opened = await handle.stat();
+    if (!opened.isFile() || opened.dev !== stated.dev || opened.ino !== stated.ino) {
+      return undefined;
+    }
+    // Verify the opened object's own path, not the pathname checked
+    // before the open: replacing an ancestor directory after that
+    // check must not make this guard read content outside the edit.
+    let openedPath = '';
+    try {
+      const linked = await readlink(`/proc/self/fd/${String(handle.fd)}`);
+      openedPath = linked.endsWith(' (deleted)') ? '' : linked;
+    } catch {
+      try {
+        openedPath = realpathSync(editFile);
+      } catch {
+        openedPath = '';
+      }
+    }
+    if (openedPath !== editDir && !openedPath.startsWith(`${editDir}${sep}`)) {
+      return undefined;
+    }
+    const chunks: Buffer[] = [];
+    const scratch = Buffer.alloc(64 * 1024);
+    let totalBytes = 0;
+    for (;;) {
+      const { bytesRead } = await handle.read(scratch, 0, scratch.length, null);
+      if (bytesRead === 0) {
+        break;
+      }
+      // The size check above used the size at stat time; a file that
+      // grows under this read must stop at the same limit instead of
+      // loading unbounded bytes through the guard.
+      totalBytes += bytesRead;
+      if (totalBytes > 5 * 1024 * 1024) {
+        return undefined;
+      }
+      chunks.push(Buffer.from(scratch.subarray(0, bytesRead)));
+    }
+    return Buffer.concat(chunks).toString('utf8');
+  } catch {
+    return undefined;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
+
+/**
+ * Refuses a scoped call whose `edit.yaml` references a file outside
+ * the scoped edit. The direct-path guard sees only the tool argument;
+ * lint, plan and run then follow `script`, `choices` and a string
+ * `segments` from inside the edit, so an escaping reference would
+ * read outside the boundary through the command itself. This check
+ * runs before the runner, with environment expansion off, and
+ * compares canonical paths exactly like {@link resolveScopedPath}.
+ * An unreadable or unparseable `edit.yaml` refuses nothing here: the
+ * command's own findings report that spec.
+ *
+ * @param scope - The server's edit boundary.
+ * @returns The refusal finding, or undefined when every reference
+ *   stays inside the edit (or no edit is scoped).
+ */
+export async function scopedEditReferenceFinding(scope: EditScope): Promise<Finding | undefined> {
+  if (scope.editDir === undefined) {
+    return undefined;
+  }
+  const editDir = canonicalisePath(scope.editDir);
+  // A symlinked or special `edit.yaml` is outside content by another
+  // name: the safe reader below would refuse it and report nothing,
+  // which would let the command read it instead. Refuse here. A
+  // missing file refuses nothing: the command reports the broken spec.
+  let statedEditFile: ReturnType<typeof lstatSync> | undefined;
+  try {
+    statedEditFile = lstatSync(join(editDir, 'edit.yaml'));
+  } catch {
+    statedEditFile = undefined;
+  }
+  if (
+    statedEditFile !== undefined &&
+    (statedEditFile.isSymbolicLink() || !statedEditFile.isFile())
+  ) {
+    return finding(PATH_OUTSIDE_EDIT_CODE, {
+      message: `The scoped edit file ${join(editDir, 'edit.yaml')} is not a regular file inside the edit ${editDir}.`,
+      hint: `Replace it with a regular edit.yaml file inside ${editDir}, or start the server without --edit.`,
+      location: { file: join(editDir, 'edit.yaml') },
+      data: { path: join(editDir, 'edit.yaml'), editDir },
+    });
+  }
+  const editText = await readScopedEditYaml(editDir);
+  if (editText === undefined) {
+    return undefined;
+  }
+  const loaded = loadYaml(editText, {
+    file: 'edit.yaml',
+    env: {},
+    envAllowedKeyPaths: [],
+  });
+  if (typeof loaded.data !== 'object' || loaded.data === null || Array.isArray(loaded.data)) {
+    return undefined;
+  }
+  const record = loaded.data as Record<string, unknown>;
+  for (const key of ['script', 'choices', 'segments']) {
+    const reference: unknown = record[key];
+    if (typeof reference !== 'string' || reference.trim() === '') {
+      continue;
+    }
+    const resolvedReference = isAbsolute(reference)
+      ? resolve(reference)
+      : resolve(editDir, reference);
+    const canonicalReference = canonicalisePath(resolvedReference);
+    if (canonicalReference !== editDir && !canonicalReference.startsWith(`${editDir}${sep}`)) {
+      return finding(PATH_OUTSIDE_EDIT_CODE, {
+        message: `The scoped edit references ${canonicalReference} outside the edit ${editDir}.`,
+        hint: `Point ${key} at a file inside ${editDir}, or start the server without --edit.`,
+        location: { file: 'edit.yaml', keyPath: key },
+        data: { path: canonicalReference, editDir, reference },
+      });
+    }
+  }
+  return undefined;
+}
+
+/**
  * Checks that the edit folder a `--edit` flag named holds an `edit.yaml`,
  * so a mistyped folder fails at server start rather than on the first tool
  * call.
@@ -235,7 +378,9 @@ export function stationToolWriteFinding(scope: EditScope, toolName: string): Fin
  */
 export function editFolderFinding(editDir: string): Finding | undefined {
   const editFile = join(editDir, 'edit.yaml');
-  if (existsSync(editFile) && statSync(editFile).isFile()) {
+  // `lstat`, so a symlinked `edit.yaml` does not pass as the scoped
+  // edit file either; the reference guard would refuse it per call.
+  if (existsSync(editFile) && lstatSync(editFile).isFile()) {
     return undefined;
   }
   return finding('CR-E8002', {
