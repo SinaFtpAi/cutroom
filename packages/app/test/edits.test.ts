@@ -77,7 +77,15 @@ describe('currentStation', () => {
 
 describe('station and edit labels', () => {
   it('names every station, state and edit state in both languages', () => {
-    for (const name of ['script', 'takes', 'rough-cut', 'look', 'captions', 'graphics-sound', 'final'] as const) {
+    for (const name of [
+      'script',
+      'takes',
+      'rough-cut',
+      'look',
+      'captions',
+      'graphics-sound',
+      'final',
+    ] as const) {
       const key = stationNameLabelKey(name);
       expect(translate('en', key), name).not.toBe(key);
       expect(translate('fa', key), name).not.toBe(key);

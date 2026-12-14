@@ -62,7 +62,12 @@ describe('sortProjectsByPriority', () => {
       'normal',
       'low',
     ]);
-    expect(projects.map((project) => project.id)).toEqual(['low', 'urgent-a', 'normal', 'urgent-b']);
+    expect(projects.map((project) => project.id)).toEqual([
+      'low',
+      'urgent-a',
+      'normal',
+      'urgent-b',
+    ]);
   });
 });
 

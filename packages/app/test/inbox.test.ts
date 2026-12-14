@@ -71,7 +71,7 @@ describe('orderInboxItems', () => {
       }),
       inboxItem({ id: 'no-deadline', priority: 'urgent', deadline: null }),
     ];
-    expect(orderInboxItems(items, NOW_MS).map((item) => item.id)).toEqual([
+    expect(orderInboxItems(items).map((item) => item.id)).toEqual([
       'urgent-earlier-deadline-older',
       'urgent-earlier-deadline',
       'urgent-later-deadline',
@@ -85,7 +85,7 @@ describe('orderInboxItems', () => {
       inboxItem({ id: 'b', priority: 'low' }),
       inboxItem({ id: 'a', priority: 'urgent' }),
     ];
-    orderInboxItems(items, NOW_MS);
+    orderInboxItems(items);
     expect(items.map((item) => item.id)).toEqual(['b', 'a']);
   });
 
@@ -94,7 +94,7 @@ describe('orderInboxItems', () => {
       inboxItem({ id: 'unreadable', priority: 'high', deadline: 'not-a-date' }),
       inboxItem({ id: 'dated', priority: 'high', deadline: '2026-12-20T00:00:00.000Z' }),
     ];
-    expect(orderInboxItems(items, NOW_MS).map((item) => item.id)).toEqual(['dated', 'unreadable']);
+    expect(orderInboxItems(items).map((item) => item.id)).toEqual(['dated', 'unreadable']);
   });
 });
 

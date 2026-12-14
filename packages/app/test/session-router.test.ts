@@ -100,7 +100,13 @@ describe('router', () => {
   });
 
   it('keeps signed-out users out of the project, edit and upload pages', () => {
-    for (const path of ['/projects', '/projects/p-1', '/edits/new', '/edits/e-1', '/edits/e-1/upload']) {
+    for (const path of [
+      '/projects',
+      '/projects/p-1',
+      '/edits/new',
+      '/edits/e-1',
+      '/edits/e-1/upload',
+    ]) {
       expect(resolveRoute(path, false), path).toEqual({ name: 'redirect', to: '/login' });
       expect(resolveRoute(path, true), path).not.toEqual({ name: 'redirect', to: '/login' });
     }

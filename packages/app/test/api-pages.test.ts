@@ -158,7 +158,13 @@ describe('projects, formats, edits and stations', () => {
   it('creates a project with POST /api/projects and sends name and priority', async () => {
     const { fetchFn, calls } = fakeFetch(
       envelopeJson(true, {
-        project: { id: 'p-2', name: 'New series', priority: 'normal', role: 'owner', memberCount: 1 },
+        project: {
+          id: 'p-2',
+          name: 'New series',
+          priority: 'normal',
+          role: 'owner',
+          memberCount: 1,
+        },
       }),
     );
     const client = createApiClient({ baseUrl: '', fetchFn });
