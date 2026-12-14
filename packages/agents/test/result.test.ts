@@ -22,9 +22,9 @@ function agentResult(overrides: Partial<AgentResult> = {}): AgentResult {
 describe('agent result validation (P12.01)', () => {
   it('accepts a consistent changed result', () => {
     expect(validateAgentResult(agentResult())).toEqual([]);
-    expect(
-      validateAgentResult(agentResult({ outcome: 'no-change', changedFiles: [] })),
-    ).toEqual([]);
+    expect(validateAgentResult(agentResult({ outcome: 'no-change', changedFiles: [] }))).toEqual(
+      [],
+    );
   });
 
   it('names a changed file that escapes the sandbox', () => {
@@ -42,10 +42,11 @@ describe('agent result validation (P12.01)', () => {
 
   it('names duplicate changed files and negative token counts', () => {
     const problems = validateAgentResult(
-      agentResult({ changedFiles: ['edit.yaml', 'edit.yaml'], tokensIn: -1 }),
+      agentResult({ changedFiles: ['edit.yaml', 'edit.yaml'], tokensIn: -1, tokensOut: 1.5 }),
     );
     expect(problems.join('\n')).toContain('duplicate');
     expect(problems.join('\n')).toContain('tokensIn');
+    expect(problems.join('\n')).toContain('tokensOut');
   });
 
   it('names an empty summary and a malformed report event', () => {

@@ -57,11 +57,7 @@ function captionJob(sandboxDir: string): AgentJob {
  * @param text - YAML source text.
  * @returns The scenario file path.
  */
-async function writeScenarioFile(
-  directory: string,
-  name: string,
-  text: string,
-): Promise<string> {
+async function writeScenarioFile(directory: string, name: string, text: string): Promise<string> {
   const scenarioPath = join(directory, name);
   await writeFile(scenarioPath, text, 'utf8');
   return scenarioPath;
@@ -143,9 +139,7 @@ describe('fake agent adapter (P12.01)', () => {
     await expect(readSandboxFile(sandboxDir, 'notes/fixed.txt')).resolves.toBe(
       'first line\nsecond line\n',
     );
-    await expect(readSandboxFile(sandboxDir, 'edit/segments.yaml')).resolves.toBe(
-      'segments: []\n',
-    );
+    await expect(readSandboxFile(sandboxDir, 'edit/segments.yaml')).resolves.toBe('segments: []\n');
     await expect(readFile(join(sandboxDir, 'draft.yaml'), 'utf8')).rejects.toThrow();
   });
 
@@ -198,9 +192,7 @@ describe('fake agent adapter (P12.01)', () => {
     expect(result.changedFiles).toEqual([]);
     expect(result.summary).toContain('text that is not there');
     // The first, applicable change must not have been written either.
-    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toContain(
-      OLD_CAPTION_WORDING,
-    );
+    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toContain(OLD_CAPTION_WORDING);
   });
 
   it('refuses a change path that escapes the sandbox', async () => {
@@ -232,9 +224,7 @@ describe('fake agent adapter (P12.01)', () => {
     const adapter = createFakeAdapter({ scenarioPath });
     const result = await adapter.run(captionJob(sandboxDir), new AbortController().signal);
     expect(result.outcome).toBe('failed');
-    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toContain(
-      OLD_CAPTION_WORDING,
-    );
+    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toContain(OLD_CAPTION_WORDING);
   });
 
   it('reports a scripted failure without applying its changes', async () => {
@@ -255,9 +245,7 @@ describe('fake agent adapter (P12.01)', () => {
     expect(result.outcome).toBe('failed');
     expect(result.summary).toBe('The scripted agent could not fix the caption.');
     expect(result.changedFiles).toEqual([]);
-    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toContain(
-      OLD_CAPTION_WORDING,
-    );
+    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toContain(OLD_CAPTION_WORDING);
   });
 
   it('reports no-change for a scenario with no changes', async () => {
@@ -293,9 +281,7 @@ describe('fake agent adapter (P12.01)', () => {
     const result = await adapter.run(captionJob(sandboxDir), new AbortController().signal);
     expect(result.tokensIn).toBe(10);
     expect(result.tokensOut).toBe(5);
-    expect(result.reportEvents).toEqual([
-      { kind: 'slow', text: 'The transcript load was slow.' },
-    ]);
+    expect(result.reportEvents).toEqual([{ kind: 'slow', text: 'The transcript load was slow.' }]);
   });
 
   it('does nothing when the signal is already aborted', async () => {
@@ -305,9 +291,7 @@ describe('fake agent adapter (P12.01)', () => {
     const result = await adapter.run(captionJob(sandboxDir), controller.signal);
     expect(result.outcome).toBe('failed');
     expect(result.summary).toContain('Abort');
-    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toContain(
-      OLD_CAPTION_WORDING,
-    );
+    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toContain(OLD_CAPTION_WORDING);
   });
 
   it('throws a typed finding when the scenario file is missing', async () => {
@@ -373,6 +357,58 @@ describe('fake agent adapter (P12.01)', () => {
     expect(parsed.outcome).toBeUndefined();
   });
 
+  it('appends to a missing file by creating it', async () => {
+    const scenarioPath = await writeScenarioFile(
+      scenarioDir,
+      'append-new.yaml',
+      [
+        'scenario: append-new',
+        'changes:',
+        '  - {path: created.txt, append: "created by append\\n"}',
+      ].join('\n'),
+    );
+    const adapter = createFakeAdapter({ scenarioPath });
+    const result = await adapter.run(captionJob(sandboxDir), new AbortController().signal);
+    expect(result.outcome).toBe('changed');
+    await expect(readSandboxFile(sandboxDir, 'created.txt')).resolves.toBe('created by append\n');
+  });
+
+  it('fails cleanly when deleting or replacing a missing file', async () => {
+    const deletePath = await writeScenarioFile(
+      scenarioDir,
+      'delete-missing.yaml',
+      'scenario: delete-missing\nchanges:\n  - {path: ghost.yaml, delete: true}\n',
+    );
+    const deleteResult = await createFakeAdapter({ scenarioPath: deletePath }).run(
+      captionJob(sandboxDir),
+      new AbortController().signal,
+    );
+    expect(deleteResult.outcome).toBe('failed');
+    expect(deleteResult.summary).toContain('ghost.yaml');
+
+    const replacePath = await writeScenarioFile(
+      scenarioDir,
+      'replace-missing.yaml',
+      'scenario: replace-missing\nchanges:\n  - {path: ghost.yaml, replace: {find: "a", with: "b"}}\n',
+    );
+    const replaceResult = await createFakeAdapter({ scenarioPath: replacePath }).run(
+      captionJob(sandboxDir),
+      new AbortController().signal,
+    );
+    expect(replaceResult.outcome).toBe('failed');
+    expect(replaceResult.summary).toContain('ghost.yaml');
+  });
+
+  it('throws a typed finding when created without a scenario source', () => {
+    try {
+      createFakeAdapter({});
+      expect.unreachable('createFakeAdapter should have thrown');
+    } catch (error) {
+      expect(error).toBeInstanceOf(CutroomError);
+      expect((error as CutroomError).finding.code).toBe('CR-E1103');
+    }
+  });
+
   it('creates the sandbox subfolder a write names', async () => {
     const scenarioPath = await writeScenarioFile(
       scenarioDir,
@@ -390,5 +426,119 @@ describe('fake agent adapter (P12.01)', () => {
     await expect(readSandboxFile(sandboxDir, 'edit/nested/deep.yaml')).resolves.toBe(
       'deep: true\n',
     );
+  });
+});
+
+/**
+ * Malformed fixture shapes and the finding code each must raise. Every
+ * case pins one validation branch of the scenario parser: a fixture
+ * author who mistypes a key or an operation gets a typed finding, never
+ * a silently misapplied edit.
+ */
+const MALFORMED_SCENARIOS: readonly { name: string; text: string; code: string }[] = [
+  { name: 'a fixture without changes', text: 'scenario: x\n', code: 'CR-E1103' },
+  { name: 'changes that is not a list', text: 'changes: nope\n', code: 'CR-E1102' },
+  { name: 'a change that is not an object', text: 'changes: [42]\n', code: 'CR-E1102' },
+  { name: 'a change without a path', text: 'changes:\n  - {write: "x"}\n', code: 'CR-E1103' },
+  {
+    name: 'a change without an operation',
+    text: 'changes:\n  - {path: edit.yaml}\n',
+    code: 'CR-E1104',
+  },
+  {
+    name: 'a delete that is not true',
+    text: 'changes:\n  - {path: edit.yaml, delete: false}\n',
+    code: 'CR-E1104',
+  },
+  {
+    name: 'a replace without with',
+    text: 'changes:\n  - path: edit.yaml\n    replace: {find: "a"}\n',
+    code: 'CR-E1103',
+  },
+  {
+    name: 'a replace that is not an object',
+    text: 'changes:\n  - {path: edit.yaml, replace: "x"}\n',
+    code: 'CR-E1102',
+  },
+  {
+    name: 'a write that is not a string',
+    text: 'changes:\n  - {path: edit.yaml, write: 42}\n',
+    code: 'CR-E1102',
+  },
+  { name: 'an unknown outcome', text: 'outcome: exploded\nchanges: []\n', code: 'CR-E1104' },
+  {
+    name: 'no-change outcome with changes',
+    text: 'outcome: no-change\nchanges:\n  - {path: a.txt, write: "x"}\n',
+    code: 'CR-E1104',
+  },
+  { name: 'negative tokensIn', text: 'tokensIn: -1\nchanges: []\n', code: 'CR-E1102' },
+  { name: 'a non-string scenario name', text: 'scenario: 42\nchanges: []\n', code: 'CR-E1102' },
+  { name: 'a non-string summary', text: 'summary: 42\nchanges: []\n', code: 'CR-E1102' },
+  {
+    name: 'reportEvents that is not a list',
+    text: 'reportEvents: nope\nchanges: []\n',
+    code: 'CR-E1102',
+  },
+  {
+    name: 'a report event that is not an object',
+    text: 'reportEvents: [42]\nchanges: []\n',
+    code: 'CR-E1102',
+  },
+  {
+    name: 'a report event without text',
+    text: 'reportEvents:\n  - {kind: slow}\nchanges: []\n',
+    code: 'CR-E1103',
+  },
+  {
+    name: 'a report event with a negative frame',
+    text: 'reportEvents:\n  - {kind: slow, text: "t", frame: -1}\nchanges: []\n',
+    code: 'CR-E1102',
+  },
+  {
+    name: 'a report event with a non-string code',
+    text: 'reportEvents:\n  - {kind: slow, text: "t", code: 42}\nchanges: []\n',
+    code: 'CR-E1102',
+  },
+  {
+    name: 'a report event with non-object data',
+    text: 'reportEvents:\n  - {kind: slow, text: "t", data: [1]}\nchanges: []\n',
+    code: 'CR-E1102',
+  },
+  { name: 'a fixture that is a list', text: '- just\n- a list\n', code: 'CR-E1102' },
+];
+
+describe('fake scenario parsing (P12.01)', () => {
+  for (const malformed of MALFORMED_SCENARIOS) {
+    it(`rejects ${malformed.name} with ${malformed.code}`, () => {
+      try {
+        parseFakeScenario(malformed.text, 'inline.yaml');
+        expect.unreachable('parseFakeScenario should have thrown');
+      } catch (error) {
+        expect(error).toBeInstanceOf(CutroomError);
+        expect((error as CutroomError).finding.code).toBe(malformed.code);
+        expect((error as CutroomError).finding.location?.file).toBe('inline.yaml');
+      }
+    });
+  }
+
+  it('keeps every report event field a fixture scripts', () => {
+    const parsed = parseFakeScenario(
+      [
+        'reportEvents:',
+        '  - {kind: slow, text: "t", code: "CR-E1", nodeKind: captions, frame: 12, data: {scene: intro}}',
+        'changes: []',
+      ].join('\n'),
+      'inline.yaml',
+    );
+    expect(parsed.reportEvents).toEqual([
+      {
+        kind: 'slow',
+        text: 't',
+        code: 'CR-E1',
+        nodeKind: 'captions',
+        frame: 12,
+        data: { scene: 'intro' },
+      },
+    ]);
   });
 });
