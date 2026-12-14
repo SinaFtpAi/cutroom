@@ -29,6 +29,7 @@ resolution-markers = [
 members = [
     "align",
     "broll",
+    "cutroom-clips",
     "cutroom-echo",
     "cutroom-export-qa",
     "cutroom-py",
@@ -853,6 +854,17 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/89/c2/3432c6f41e1149d08ad3c9eee153d9078ed06e8847f0cb51bb33e69d5e51/ctranslate2-4.9.2-cp315-cp315t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:6dae1e1d71a9c4a6443bb98a8de83fe15f93bb8dbef050d8ee69919d8e504a25", size = 28282293, upload-time = "2026-12-04T16:20:48.726Z" },
     { url = "https://files.pythonhosted.org/packages/25/cf/1ce7f5780f28ffe497e35b856b4a85bd82aa7a40ce604ed5a81e1467f502/ctranslate2-4.9.2-cp315-cp315t-win_amd64.whl", hash = "sha256:4736808841b49e6d107f9520f2cceaa8b0509f287ee369d073afcff4d5ecc87e", size = 23419324, upload-time = "2026-12-04T16:20:51.238Z" },
 ]
+
+[[package]]
+name = "cutroom-clips"
+version = "0.1.0"
+source = { editable = "tools/clips" }
+dependencies = [
+    { name = "cutroom-py" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "cutroom-py", editable = "cutroom_py" }]
 
 [[package]]
 name = "cutroom-echo"

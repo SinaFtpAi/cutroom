@@ -189,6 +189,21 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
       }),
     },
   },
+  clips: {
+    find: {
+      request: z.strictObject({
+        minDurationSeconds: z.number().positive().default(25),
+        maxDurationSeconds: z.number().positive().default(50),
+        topN: z.number().int().min(1).max(100).default(3),
+        minScore: z.number().min(0).max(1).default(0.5),
+        fps: z.number().positive().default(30),
+      }),
+      response: z.strictObject({
+        outputs: z.record(z.string(), z.string()),
+        findings: z.array(FindingMirrorSchema).default([]),
+      }),
+    },
+  },
   headtrack: {
     track: {
       request: z.strictObject({

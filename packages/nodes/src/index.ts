@@ -566,6 +566,24 @@ export type {
   BuildThumbnailArgsOptions,
   ThumbnailParams,
 } from './thumbnail.js';
+export {
+  CLIPS_ENTRY_STATION,
+  CLIPS_ENTRY_STATION_NAME,
+  CLIPS_MEMORY_MB,
+  ClipsParamsSchema,
+  buildClipReelEdits,
+  clipsNode,
+  createClipsNode,
+} from './clips.js';
+export type {
+  BuildClipReelEditsOptions,
+  ClipCandidate,
+  ClipReelEdit,
+  ClipSafeZone,
+  ClipSentence,
+  ClipsBridgeRunner,
+  ClipsParams,
+} from './clips.js';
 // <<< P14 end.
 export {
   REFRAME_DEFAULT_BUTTON_COLUMN_SHARE,
