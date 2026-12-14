@@ -72,11 +72,7 @@ export {
   createHeadTrackNode,
   headTrackNode,
 } from './head-track.js';
-export type {
-  HeadTrackBridgeRunner,
-  HeadTrackParams,
-  HeadTrackRunOptions,
-} from './head-track.js';
+export type { HeadTrackBridgeRunner, HeadTrackParams, HeadTrackRunOptions } from './head-track.js';
 export {
   CUT_REEL_MEMORY_MB,
   CutReelParamsSchema,

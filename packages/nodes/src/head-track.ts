@@ -188,9 +188,7 @@ export function createHeadTrackNode(
     outputs: { video: 'video', head: 'json' },
     resources: { memoryMb: HEAD_TRACK_MEMORY_MB },
     deterministic: true,
-    async execute(
-      context: NodeContext<HeadTrackParams>,
-    ): Promise<{ video: Asset; head: Asset }> {
+    async execute(context: NodeContext<HeadTrackParams>): Promise<{ video: Asset; head: Asset }> {
       const input: Asset | undefined = context.inputs.video;
       if (input === undefined) {
         throw headTrackFailure(

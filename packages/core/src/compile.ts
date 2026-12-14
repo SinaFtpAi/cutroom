@@ -1705,17 +1705,13 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       // smoothing parameters map across, the device stays with engine
       // resolution, and every omitted key takes the schema default, so a
       // compiled plan always parses against the kind registry.
-      const headTrackEntry: Readonly<Record<string, unknown>> =
-        preset.nodes?.['head-track'] ?? {};
+      const headTrackEntry: Readonly<Record<string, unknown>> = preset.nodes?.['head-track'] ?? {};
       const headTrackParams: Record<string, unknown> = {};
       const engine: unknown = headTrackEntry.engine;
       if (engine === 'mediapipe-face' || engine === 'matte-head') {
         headTrackParams.engine = engine;
       }
-      const sampleEvery = nodeEngineNumberParam(headTrackEntry, [
-        'sampleEvery',
-        'sample_every',
-      ]);
+      const sampleEvery = nodeEngineNumberParam(headTrackEntry, ['sampleEvery', 'sample_every']);
       if (sampleEvery !== undefined) {
         headTrackParams.sampleEvery = sampleEvery;
       }

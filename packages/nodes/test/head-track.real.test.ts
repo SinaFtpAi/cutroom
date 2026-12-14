@@ -143,8 +143,7 @@ const engineAvailable = fixtureEnabled && mediapipeAvailable();
  * unavailable face engine skips. An enabled fixture with missing files
  * runs and fails, so `@real` can never pass without its footage.
  */
-const skipAcceptance =
-  !fixtureEnabled || (!engineAvailable && missingFixtureFiles.length === 0);
+const skipAcceptance = !fixtureEnabled || (!engineAvailable && missingFixtureFiles.length === 0);
 
 /**
  * The head JSON shape both engines write, parsed at this boundary.
