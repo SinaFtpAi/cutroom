@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { matchRoute, parsePathname, resolveRoute } from '../src/router/router.js';
-import {
-  clearSession,
-  loadSession,
-  saveSession,
-  sessionReducer,
-} from '../src/session/session.js';
+import { clearSession, loadSession, saveSession, sessionReducer } from '../src/session/session.js';
 import type { KeyValueStorage } from '../src/session/session.js';
 
 /**
