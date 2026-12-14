@@ -14,6 +14,24 @@ export {
   renderCacheDirs,
 } from './cleanup.js';
 export type { CleanupDirectoryResult, CleanupReport, SpoolEntry } from './cleanup.js';
+export {
+  COMPOSITE_MASTER_PRESET,
+  COMPOSITE_MASK_FORMAT,
+  COMPOSITE_VIDEO_CRF,
+  COMPOSITE_WORKING_FORMAT,
+  alphaModeAtFrame,
+  buildCompositeArgs,
+  compositeRatesMatch,
+  compositeSegments,
+  isStillImagePath,
+  personGateExpression,
+} from './composite.js';
+export type {
+  BuildCompositeArgsOptions,
+  CompositeAlphaMode,
+  CompositeMatteRange,
+  CompositeSegment,
+} from './composite.js';
 export { holdRunsForKeyframes, keyframeForFrame, planFrontKeyframes } from './keyframes.js';
 export {
   DEFAULT_TRANSITION_DIRECTION,
