@@ -482,6 +482,20 @@ describe('font localization (P5.13)', () => {
     ]);
   });
 
+  it('ignores commented-out references, finds unquoted attributes, and does not flag remote images (fix round finding 9)', () => {
+    const page = [
+      '<!-- <link href="https://fonts.googleapis.com/css2?family=Inter" rel="stylesheet"> -->',
+      '<style>/* url(https://cdn.example.test/font.woff2) */</style>',
+      '<link href=https://cdn.example.test/font.woff2 rel=stylesheet>',
+      '<style>.hero { background: url(https://cdn.example.test/hero.png); }</style>',
+      '<style>.face { background: url(https://cdn.example.test/face.woff2); }</style>',
+    ].join('\n');
+    expect(findRemoteFontReferences(page)).toEqual([
+      { url: 'https://cdn.example.test/font.woff2', line: 3 },
+      { url: 'https://cdn.example.test/face.woff2', line: 5 },
+    ]);
+  });
+
   it('localises fonts through the runner and verifies no remote reference remains', async () => {
     /** Runner stubbing `hyperframes-localize-fonts` output. */
     const runner: FontLocalizeRunner = (html: string): Promise<FontLocalizeOutcome> =>

@@ -41,7 +41,7 @@ export const CUES_MEMORY_MB = 512;
  * Version of this node kind; bumped when its output can change, and
  * part of every cache key and of each produced asset's provenance.
  */
-const CUES_NODE_VERSION = '2' as const;
+const CUES_NODE_VERSION = '3' as const;
 
 /**
  * One exact frame count at the params boundary: a whole frame at or
@@ -300,6 +300,10 @@ export function createCuesNode(): NodeKind<CuesParams, { cues: 'cues' }> {
           endFrame: cue.endFrame,
           durationFrames: cue.durationFrames,
           vars: cue.vars,
+          // Resolved effects ride in cues.json (task P5.13, fix
+          // round finding 2) so compose-layers mounts them; without
+          // them a compiled run would silently drop every effect.
+          ...(cue.effects === undefined ? {} : { effects: cue.effects }),
           anchor: cue.anchor,
           cueIndex: cue.cueIndex,
         })),

@@ -1026,7 +1026,7 @@ function aliasOccurrenceIsDynamic(
  * @param text - Composition source text.
  * @returns The masked text, the same length as the input.
  */
-function maskHtmlComments(text: string): string {
+export function maskHtmlComments(text: string): string {
   const masked: string[] = [];
   for (let index = 0; index < text.length; index += 1) {
     masked.push(text.charAt(index));

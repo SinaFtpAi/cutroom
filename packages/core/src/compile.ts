@@ -1714,6 +1714,7 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
           at: compileAnchor(cue.at, rate),
           layer: cue.layer,
           ...(cue.vars === undefined ? {} : { vars: cue.vars }),
+          ...(cue.effects === undefined ? {} : { effects: cue.effects }),
         })),
         markers: (edit.markers ?? []).map((marker) => ({
           name: marker.name,

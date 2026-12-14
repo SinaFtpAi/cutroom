@@ -62,7 +62,7 @@ export const COMPOSE_LAYERS_MEMORY_MB = 512;
  * Version of this node kind; bumped when its output can change, and
  * part of every cache key and of each produced asset's provenance.
  */
-const COMPOSE_LAYERS_NODE_VERSION = '1' as const;
+const COMPOSE_LAYERS_NODE_VERSION = '2' as const;
 
 /** Graphics layers in page order, one composition asset each. */
 const LAYERS = ['back', 'front', 'wall', 'full'] as const;
@@ -208,6 +208,29 @@ export const ComposeLayersParamsSchema = z.strictObject({
     .trim()
     .min(1)
     .describe('Absolute fonts folder (assets/fonts) fonts are copied from.')
+    .optional(),
+  mediaStore: z
+    .record(
+      z.string().describe('Media-store hash (64 lowercase hex characters).'),
+      z
+        .strictObject({
+          path: z
+            .string()
+            .trim()
+            .min(1)
+            .describe('Object path relative to the media-store root, such as broll/clip.mp4.'),
+        })
+        .describe('One media-store object keyed by its hash.'),
+    )
+    .describe(
+      'Media store index resolving media variables to staged assets (task P5.13); required whenever a cue sets a media variable.',
+    )
+    .optional(),
+  mediaRoot: z
+    .string()
+    .trim()
+    .min(1)
+    .describe('Absolute media-store folder holding the objects mediaStore indexes.')
     .optional(),
   width: z
     .number()
@@ -450,6 +473,28 @@ function composeParamFilePaths(params: unknown): string[] {
         register(fontFile);
       }
     }
+    // Media objects the index names join the key file by file, so a
+    // replaced clip under the same hash misses the cache exactly
+    // like an edited block file (task P5.13, fix round finding 3).
+    const mediaRoot = asString(record.mediaRoot);
+    const mediaStore = record.mediaStore;
+    if (
+      mediaRoot !== undefined &&
+      mediaStore !== undefined &&
+      typeof mediaStore === 'object' &&
+      mediaStore !== null &&
+      !Array.isArray(mediaStore)
+    ) {
+      for (const object of Object.values(mediaStore as Record<string, unknown>)) {
+        if (typeof object !== 'object' || object === null) {
+          continue;
+        }
+        const objectPath = (object as Record<string, unknown>).path;
+        if (typeof objectPath === 'string' && objectPath !== '') {
+          register(join(mediaRoot, ...objectPath.split('/')));
+        }
+      }
+    }
     register(runtimeBundlePath());
     return [...files].sort();
   } catch {
@@ -596,6 +641,11 @@ export function createComposeLayersNode(): NodeKind<
             palette,
             captions: params.captions ?? captionsDocument?.captions ?? [],
             ...(params.fontsDir === undefined ? {} : { fontsDir: params.fontsDir }),
+            // Media index and root ride through so a media-variable
+            // cue stages its b-roll instead of failing CR-E8002
+            // (task P5.13, fix round finding 3).
+            ...(params.mediaStore === undefined ? {} : { mediaStore: params.mediaStore }),
+            ...(params.mediaRoot === undefined ? {} : { mediaRoot: params.mediaRoot }),
             // The executor deletes tmpDir after publishing, so the
             // bundle must be the one file the executor carries.
             stageDir: join(ctx.tmpDir, 'stage', layer),

@@ -396,7 +396,7 @@ export interface DevPreviewStaging {
  * @param path - Path to canonicalise, absolute or relative.
  * @returns The canonical absolute path.
  */
-function canonicalPathOf(path: string): string {
+export function canonicalPathOf(path: string): string {
   let currentPath = resolve(path);
   const missingTail: string[] = [];
   for (;;) {
@@ -423,7 +423,7 @@ function canonicalPathOf(path: string): string {
  * @param canonicalPath - Canonical candidate path.
  * @returns True when the candidate is the root or below it.
  */
-function isPathInsideCanonicalRoot(canonicalRoot: string, canonicalPath: string): boolean {
+export function isPathInsideCanonicalRoot(canonicalRoot: string, canonicalPath: string): boolean {
   const relativePath = relative(canonicalRoot, canonicalPath);
   return (
     relativePath === '' ||

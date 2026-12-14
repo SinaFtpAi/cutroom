@@ -17,6 +17,8 @@ import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
 import type { Finding, Rate } from '@cutroom/core';
 import type { BlockManifest } from '@cutroom/schema';
 
+import { maskHtmlComments } from './manifest.js';
+
 /**
  * Block media, block sounds, and font localization (task P5.13):
  *
@@ -755,16 +757,61 @@ const REMOTE_URL_BODY = String.raw`(?:https?:)?//[^\s"'()<>]+`;
 const FONT_URL_PATTERN = /font|googleapis|gstatic|\.(?:woff2?|ttf|otf|css)(?:[?#]|$)/i;
 
 /**
+ * Blanks every CSS block comment (`/* ... *\/`, plus an unterminated
+ * comment running to end of text) with spaces, preserving offsets
+ * and newlines, so a commented-out `url(...)` never counts as a font
+ * fetch while line numbers stay aligned with the original text.
+ *
+ * @param text - Source text to mask.
+ * @returns The masked text, the same length as the input.
+ */
+function maskCssComments(text: string): string {
+  const masked: string[] = [];
+  for (let index = 0; index < text.length; index += 1) {
+    masked.push(text.charAt(index));
+  }
+  const blankRange = (start: number, end: number): void => {
+    for (let index = start; index < end && index < masked.length; index += 1) {
+      if (masked[index] !== '\n') {
+        masked[index] = ' ';
+      }
+    }
+  };
+  let searchFrom = 0;
+  for (;;) {
+    const commentStart = text.indexOf('/*', searchFrom);
+    if (commentStart === -1) {
+      break;
+    }
+    const commentEnd = text.indexOf('*/', commentStart + 2);
+    if (commentEnd === -1) {
+      blankRange(commentStart, text.length);
+      break;
+    }
+    blankRange(commentStart, commentEnd + 2);
+    searchFrom = commentEnd + 2;
+  }
+  return masked.join('');
+}
+
+/**
  * Finds the remote font references of one HTML page: absolute
- * http(s) or protocol-relative URLs in `href`/`src` attributes,
- * `url(...)` values, and `@import`s that name a font or stylesheet.
- * A render may only use fonts localised into the workspace, so every
+ * http(s) or protocol-relative URLs in `href`/`src` attributes
+ * (quoted or unquoted), `url(...)` values, and `@import`s that name
+ * a font or stylesheet. References inside HTML or CSS comments are
+ * inert and never count, and a `url(...)` counts only when it names
+ * a font or stylesheet, so a remote image is not a font fetch. A
+ * render may only use fonts localised into the workspace, so every
  * such reference must be gone before HyperFrames opens the page.
  *
  * @param html - Page or composition source text.
  * @returns The references in document order, de-duplicated by line.
  */
 export function findRemoteFontReferences(html: string): RemoteFontReference[] {
+  // Comment masking reuses the manifest module's HTML mask (offsets
+  // preserved) and adds the CSS block-comment mask, so commented-out
+  // references never count while match offsets still index `html`.
+  const maskedHtml = maskCssComments(maskHtmlComments(html));
   const found: RemoteFontReference[] = [];
   const seen = new Set<string>();
   const record = (url: string, offset: number, force: boolean): void => {
@@ -780,21 +827,23 @@ export function findRemoteFontReferences(html: string): RemoteFontReference[] {
     found.push({ url, line });
   };
   const attributePattern = new RegExp(
-    String.raw`\b(?:href|src)\s*=\s*["'](${REMOTE_URL_BODY})["']`,
+    String.raw`\b(?:href|src)\s*=\s*(?:"(${REMOTE_URL_BODY})"|'(${REMOTE_URL_BODY})'|(${REMOTE_URL_BODY}))`,
     'gi',
   );
-  for (const match of html.matchAll(attributePattern)) {
-    record(match[1] ?? '', match.index, false);
+  for (const match of maskedHtml.matchAll(attributePattern)) {
+    record(match[1] ?? match[2] ?? match[3] ?? '', match.index, false);
   }
   const urlPattern = new RegExp(String.raw`url\(\s*["']?(${REMOTE_URL_BODY})`, 'gi');
-  for (const match of html.matchAll(urlPattern)) {
-    record(match[1] ?? '', match.index, true);
+  for (const match of maskedHtml.matchAll(urlPattern)) {
+    // A `url(...)` is a font fetch only when it names a font or
+    // stylesheet; a remote image must not be refused as a font.
+    record(match[1] ?? '', match.index, false);
   }
   const importPattern = new RegExp(
     String.raw`@import\s+(?:url\(\s*)?["'](${REMOTE_URL_BODY})`,
     'gi',
   );
-  for (const match of html.matchAll(importPattern)) {
+  for (const match of maskedHtml.matchAll(importPattern)) {
     record(match[1] ?? '', match.index, true);
   }
   return found.sort((left, right) => left.line - right.line || left.url.localeCompare(right.url));

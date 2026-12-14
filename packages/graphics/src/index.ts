@@ -85,14 +85,11 @@ export type {
 } from './media.js';
 export {
   componentCompositionText,
-  componentSceneFragment,
   findRegistryComponent,
   isRegistryComponentBlock,
-  mergeComponentIntoScene,
-  prefixComponentIds,
   resolveCaptionStyleComponent,
 } from './components.js';
-export type { CaptionComponentStyle, PrefixedComponentMarkup } from './components.js';
+export type { CaptionComponentStyle } from './components.js';
 export { resolveCueEffects, validateCueEffects } from './effects.js';
 export type {
   ResolveCueEffectsOptions,
@@ -123,9 +120,11 @@ export type {
 export {
   addRegistryBlock,
   buildRegistryManifest,
+  canonicalPathOf,
   checkBlock,
   discoverBlocks,
   findInstalledComposition,
+  isPathInsideCanonicalRoot,
   lintBlock,
   lintBlocks,
   prepareDevPreviewStaging,

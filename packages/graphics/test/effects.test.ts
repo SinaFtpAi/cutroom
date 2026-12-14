@@ -1,19 +1,18 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-import { toFrame } from '@cutroom/core';
+import { CutroomError, toFrame } from '@cutroom/core';
 import type { BlockManifest, Cue } from '@cutroom/schema';
 import { stringifyYamlValue } from '@cutroom/schema';
 import { describe, expect, it } from 'vitest';
 
 import {
   componentCompositionText,
-  componentSceneFragment,
   findRegistryComponent,
   isRegistryComponentBlock,
-  mergeComponentIntoScene,
-  prefixComponentIds,
   resolveCaptionStyleComponent,
 } from '../src/components.js';
 import { resolveCues } from '../src/cues.js';
@@ -151,30 +150,6 @@ function testContext(): CueResolutionContext {
 }
 
 describe('registry components (P5.13)', () => {
-  it('prefixes component ids and every reference to them', () => {
-    const fragment =
-      '<div id="shake-layer"><label for="shake-layer">x</label><style>#shake-layer { color: red; }</style>' +
-      "<script>document.getElementById('shake-layer');</script></div>";
-    const prefixed = prefixComponentIds(fragment, 'cue-0-effect-0-camera-shake-');
-    expect(prefixed.ids).toEqual(['shake-layer']);
-    expect(prefixed.markup).toContain('id="cue-0-effect-0-camera-shake-shake-layer"');
-    expect(prefixed.markup).toContain('for="cue-0-effect-0-camera-shake-shake-layer"');
-    expect(prefixed.markup).toContain('#cue-0-effect-0-camera-shake-shake-layer');
-    expect(prefixed.markup).toContain("getElementById('cue-0-effect-0-camera-shake-shake-layer')");
-    expect(prefixed.markup).not.toContain('id="shake-layer"');
-  });
-
-  it('merges a component scene into the host scene without collisions', () => {
-    const host = '<div id="root" data-composition-id="host"><div id="shake-layer">host</div></div>';
-    const merged = mergeComponentIntoScene(host, SHAKE_COMPOSITION, 'fx-');
-    expect(merged).toContain('id="fx-shake-layer"');
-    // The host's own id stays untouched beside the prefixed component id.
-    expect(merged).toContain('<div id="shake-layer">host</div>');
-    expect(merged.indexOf('id="fx-shake-root"')).toBeGreaterThan(
-      merged.indexOf('data-composition-id="host"'),
-    );
-  });
-
   it('finds an installed registry component by short or full name', async () => {
     await withTempDir((directory) => {
       const blocksRoot = join(directory, 'blocks');
@@ -200,39 +175,6 @@ describe('registry components (P5.13)', () => {
       );
       expect(style?.compositionId).toBe('camera-shake');
     });
-  });
-
-  it('prefixes href, paint, and ARIA references to component ids', () => {
-    const fragment =
-      '<div id="paint"><a href="#paint">x</a><svg fill="url(#paint)"></svg>' +
-      '<span aria-labelledby="paint other">y</span></div>';
-    const prefixed = prefixComponentIds(fragment, 'fx-');
-    expect(prefixed.markup).toContain('href="#fx-paint"');
-    expect(prefixed.markup).toContain('url(#fx-paint)');
-    expect(prefixed.markup).toContain('aria-labelledby="fx-paint other"');
-    expect(prefixed.markup).not.toContain('#paint');
-  });
-
-  it('extracts a scene fragment from a composition with no body element', () => {
-    const fragment = componentSceneFragment(
-      '<!doctype html><html><head><title>t</title></head><div id="a">x</div></html>',
-    );
-    expect(fragment).toContain('<div id="a">x</div>');
-    expect(fragment).not.toContain('title');
-    expect(fragment).not.toContain('doctype');
-  });
-
-  it('merges a component before the body close or at the end when the host has no root', () => {
-    const withBody = mergeComponentIntoScene(
-      '<html><body><p>host</p></body></html>',
-      SHAKE_COMPOSITION,
-      'fx-',
-    );
-    expect(withBody.indexOf('id="fx-shake-root"')).toBeGreaterThan(withBody.indexOf('<p>host</p>'));
-    expect(withBody.indexOf('id="fx-shake-root"')).toBeLessThan(withBody.indexOf('</body>'));
-    const bare = mergeComponentIntoScene('<div>host</div>', SHAKE_COMPOSITION, 'fx-');
-    expect(bare.endsWith('\n')).toBe(true);
-    expect(bare).toContain('id="fx-shake-root"');
   });
 
   it('tells registry component blocks from plain blocks and broken blocks', () => {
@@ -271,6 +213,22 @@ describe('registry components (P5.13)', () => {
       expect(() => {
         componentCompositionText(makeLoadedBlock(SHAKE_MANIFEST, unreadableDirectory));
       }).toThrow(/could not be read/);
+    });
+  });
+
+  it('refuses a composition symlink that escapes its block folder (fix round finding 8)', async () => {
+    await withTempDir((directory) => {
+      const blocksRoot = join(directory, 'blocks');
+      const shakeDirectory = join(blocksRoot, 'registry/camera-shake');
+      const componentDir = join(shakeDirectory, 'compositions/components');
+      mkdirSync(componentDir, { recursive: true });
+      const outsideFile = join(directory, 'outside.html');
+      writeFileSync(outsideFile, '<div>outside</div>\n', 'utf8');
+      symlinkSync(outsideFile, join(componentDir, 'camera-shake.html'));
+      writeFileSync(join(shakeDirectory, 'block.yaml'), 'name: registry/camera-shake\n', 'utf8');
+      expect(() => {
+        componentCompositionText(makeLoadedBlock(SHAKE_MANIFEST, shakeDirectory));
+      }).toThrow(/does not stay inside/);
     });
   });
 
@@ -344,8 +302,9 @@ describe('cue effects (P5.13)', () => {
     expect(effect?.vars).toEqual({ strength: 9 });
     expect(effect?.startFrame).toBe(210);
     expect(effect?.endFrame).toBe(270);
-    expect(effect?.sceneMarkup).toContain('id="cue-0-effect-0-camera-shake-shake-layer"');
-    expect(effect?.sceneMarkup).not.toContain('id="shake-layer"');
+    expect(effect?.compositionSrc).toBe(
+      'blocks/registry/camera-shake/compositions/components/camera-shake.html',
+    );
   });
 
   it('keeps two uses of one component collision-free', () => {
@@ -392,9 +351,7 @@ describe('cue effects (P5.13)', () => {
     });
     expect(resolved.findings).toEqual([]);
     expect(resolved.effects[0]?.compositionId).toBe('camera-shake');
-    expect(resolved.effects[0]?.sceneMarkup).toContain(
-      'id="cue-0-effect-0-camera-shake-plain-layer"',
-    );
+    expect(resolved.effects[0]?.elementId).toBe('cue-0-effect-0-camera-shake');
   });
 
   it('resolves cue effects through resolveCues with defaults merged', () => {
@@ -532,4 +489,283 @@ describe('generator media, effects, and sounds (P5.13)', () => {
       expect(readFileSync(generated.dataFile, 'utf8')).toContain('whoosh');
     });
   });
+
+  it('resolves media-typed effect variables and stages their assets (fix round finding 6)', async () => {
+    await withTempDir((directory) => {
+      const blocksRoot = join(directory, 'blocks');
+      const textureManifest: BlockManifest = {
+        version: 1,
+        name: 'registry/texture-overlay',
+        description: 'Overlays a texture.',
+        layer: ['full'],
+        duration: { min_s: 0.2, default: 1 },
+        variables: [{ id: 'texture', type: 'media' }],
+        composition: 'compositions/components/texture-overlay.html',
+      };
+      const brollSource = writeBlock(blocksRoot, BROLL_MANIFEST, 'index.html', BROLL_COMPOSITION);
+      const textureSource = writeBlock(
+        blocksRoot,
+        textureManifest,
+        textureManifest.composition,
+        SHAKE_COMPOSITION.replaceAll('camera-shake', 'texture-overlay'),
+      );
+      const mediaRoot = join(directory, 'store');
+      mkdirSync(join(mediaRoot, 'broll'), { recursive: true });
+      writeFileSync(join(mediaRoot, 'broll/clip.mp4'), BROLL_BYTES, 'utf8');
+      const generated = generateLayerPage({
+        layer: 'full',
+        width: 1080,
+        height: 1920,
+        rate: { num: 30, den: 1 },
+        totalFrames: 300,
+        cues: [
+          {
+            block: 'series/broll-card',
+            layer: 'full',
+            startFrame: toFrame(210),
+            endFrame: toFrame(270),
+            vars: { brollClip: BROLL_HASH },
+            cueIndex: 0,
+            effects: [{ component: 'texture-overlay', vars: { texture: BROLL_HASH } }],
+          },
+        ],
+        blocks: new Map([
+          [BROLL_MANIFEST.name, brollSource],
+          [textureManifest.name, textureSource],
+        ]),
+        mediaStore: { [BROLL_HASH]: { path: 'broll/clip.mp4' } },
+        mediaRoot,
+        runtimeText: '// runtime\n',
+        stageDir: join(directory, 'stage'),
+      });
+      expect(generated.effects[0]?.vars).toEqual({ texture: `media/${BROLL_HASH}/clip.mp4` });
+      const page = readFileSync(generated.pageFile, 'utf8');
+      expect(page).toContain(`media/${BROLL_HASH}/clip.mp4`);
+      expect(page).not.toContain(`"texture":"${BROLL_HASH}"`);
+      expect(readFileSync(join(directory, 'stage', 'media', BROLL_HASH, 'clip.mp4'), 'utf8')).toBe(
+        BROLL_BYTES,
+      );
+    });
+  });
+
+  it('fails generation when an audio element is missing from manifest sounds or duplicated (fix round finding 5)', async () => {
+    await withTempDir((directory) => {
+      const blocksRoot = join(directory, 'blocks');
+      const unlistedManifest: BlockManifest = { ...BROLL_MANIFEST, sounds: [] };
+      const unlistedSource = writeBlock(
+        blocksRoot,
+        unlistedManifest,
+        'index.html',
+        BROLL_COMPOSITION,
+      );
+      const baseOptions = {
+        layer: 'full' as const,
+        width: 1080,
+        height: 1920,
+        rate: { num: 30, den: 1 },
+        totalFrames: 300,
+        cues: [
+          {
+            block: 'series/broll-card',
+            layer: 'full' as const,
+            startFrame: toFrame(210),
+            endFrame: toFrame(270),
+            cueIndex: 0,
+          },
+        ],
+        runtimeText: '// runtime\n',
+      };
+      let unlistedError: unknown;
+      try {
+        generateLayerPage({
+          ...baseOptions,
+          cues: baseOptions.cues,
+          blocks: new Map([[unlistedManifest.name, unlistedSource]]),
+          stageDir: join(directory, 'stage-unlisted'),
+        });
+      } catch (error) {
+        unlistedError = error;
+      }
+      expect(unlistedError).toBeInstanceOf(CutroomError);
+      if (unlistedError instanceof CutroomError) {
+        expect(unlistedError.finding.code).toBe('CR-E1104');
+        expect(unlistedError.finding.message).toContain('whoosh');
+      }
+      const duplicateComposition = BROLL_COMPOSITION.replace(
+        '<audio id="whoosh" src="whoosh.wav"></audio>',
+        '<audio id="whoosh" src="whoosh.wav"></audio><audio id="whoosh" src="whoosh.wav"></audio>',
+      );
+      const duplicateSource = writeBlock(
+        blocksRoot,
+        BROLL_MANIFEST,
+        'index.html',
+        duplicateComposition,
+      );
+      let duplicateError: unknown;
+      try {
+        generateLayerPage({
+          ...baseOptions,
+          cues: baseOptions.cues,
+          blocks: new Map([[BROLL_MANIFEST.name, duplicateSource]]),
+          stageDir: join(directory, 'stage-duplicate'),
+        });
+      } catch (error) {
+        duplicateError = error;
+      }
+      expect(duplicateError).toBeInstanceOf(CutroomError);
+      if (duplicateError instanceof CutroomError) {
+        expect(duplicateError.finding.code).toBe('CR-E1104');
+        expect(duplicateError.finding.message).toContain('Duplicate audio id');
+      }
+    });
+  });
+
+  it('refuses generation for a composition that fetches a remote font (fix round finding 4)', async () => {
+    await withTempDir((directory) => {
+      const blocksRoot = join(directory, 'blocks');
+      const remoteComposition = BROLL_COMPOSITION.replace(
+        '<head><meta charset="utf-8"></head>',
+        '<head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Inter" rel="stylesheet"></head>',
+      );
+      const brollSource = writeBlock(blocksRoot, BROLL_MANIFEST, 'index.html', remoteComposition);
+      let thrown: unknown;
+      try {
+        generateLayerPage({
+          layer: 'full',
+          width: 1080,
+          height: 1920,
+          rate: { num: 30, den: 1 },
+          totalFrames: 300,
+          cues: [
+            {
+              block: 'series/broll-card',
+              layer: 'full',
+              startFrame: toFrame(210),
+              endFrame: toFrame(270),
+              cueIndex: 0,
+            },
+          ],
+          blocks: new Map([[BROLL_MANIFEST.name, brollSource]]),
+          runtimeText: '// runtime\n',
+          stageDir: join(directory, 'stage'),
+        });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(CutroomError);
+      if (thrown instanceof CutroomError) {
+        expect(thrown.finding.code).toBe('CR-E1104');
+        expect(thrown.finding.message).toContain('remote font');
+      }
+      expect(existsSync(join(directory, 'stage', 'index.html'))).toBe(false);
+    });
+  });
+
+  it('generates an effects page that passes real hyperframes lint (fix round finding 10)', async () => {
+    const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+    execFileSync('pnpm', ['--filter', '@cutroom/graphics', 'run', 'build:runtime'], {
+      cwd: repoRoot,
+      stdio: 'pipe',
+      timeout: 120_000,
+    });
+    const hyperframesBin = join(repoRoot, 'packages/render/node_modules/.bin/hyperframes');
+    expect(existsSync(hyperframesBin), 'pinned hyperframes CLI must be installed').toBe(true);
+    await withTempDir((directory) => {
+      const blocksRoot = join(directory, 'blocks');
+      const counterManifest: BlockManifest = {
+        version: 1,
+        name: 'series/counter',
+        description: 'Counts numbers for the lint test.',
+        layer: ['full'],
+        duration: { min_s: 0.6, default: 2 },
+        variables: [
+          { id: 'from', type: 'number', default: 0 },
+          { id: 'to', type: 'number', default: 0 },
+        ],
+        composition: 'index.html',
+      };
+      const counterComposition = [
+        '<!doctype html>',
+        `<html lang="en" data-composition-variables='[{"id":"from","type":"number","label":"From","default":0},{"id":"to","type":"number","label":"To","default":0}]'>`,
+        '<head><meta charset="utf-8"></head>',
+        '<body>',
+        '<div id="root" data-composition-id="series-counter" data-start="0" data-duration="2" data-width="1080" data-height="1920">',
+        '<span data-var-text="to">0</span>',
+        '</div>',
+        '<script>',
+        'window.__timelines = window.__timelines || {};',
+        'window.__timelines["series-counter"] = { duration: () => 2 };',
+        '</script>',
+        '</body>',
+        '</html>',
+        '',
+      ].join('\n');
+      const shakeLintComposition = [
+        '<!doctype html>',
+        `<html lang="en" data-composition-variables='[{"id":"strength","type":"number","label":"Strength","default":4}]'>`,
+        '<head><meta charset="utf-8"></head>',
+        '<body>',
+        '<div id="shake-root" data-composition-id="camera-shake" data-start="0" data-duration="2" data-width="1080" data-height="1920">',
+        '<div id="shake-layer"></div>',
+        '</div>',
+        '<script>',
+        'window.__timelines = window.__timelines || {};',
+        'window.__timelines["camera-shake"] = { duration: () => 2 };',
+        '</script>',
+        '</body>',
+        '</html>',
+        '',
+      ].join('\n');
+      const counterSource = writeBlock(
+        blocksRoot,
+        counterManifest,
+        counterManifest.composition,
+        counterComposition,
+      );
+      const shakeSource = writeBlock(
+        blocksRoot,
+        SHAKE_MANIFEST,
+        SHAKE_MANIFEST.composition,
+        shakeLintComposition,
+      );
+      const generated = generateLayerPage({
+        layer: 'full',
+        width: 1080,
+        height: 1920,
+        rate: { num: 30, den: 1 },
+        totalFrames: 300,
+        cues: [
+          {
+            block: 'series/counter',
+            layer: 'full',
+            startFrame: toFrame(210),
+            endFrame: toFrame(270),
+            vars: { from: 70, to: 1400 },
+            cueIndex: 0,
+            effects: [{ component: 'camera-shake', vars: { strength: 9 } }],
+          },
+        ],
+        blocks: new Map([
+          [counterManifest.name, counterSource],
+          [SHAKE_MANIFEST.name, shakeSource],
+        ]),
+        stageDir: join(directory, 'stage'),
+      });
+      const stdout = execFileSync(hyperframesBin, ['lint', '--json', generated.pageFile], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        timeout: 120_000,
+      });
+      const report = JSON.parse(stdout) as {
+        ok: boolean;
+        errorCount: number;
+        warningCount: number;
+        findings: unknown[];
+      };
+      expect(report.ok).toBe(true);
+      expect(report.errorCount).toBe(0);
+      expect(report.warningCount).toBe(0);
+      expect(report.findings).toEqual([]);
+    });
+  }, 300_000);
 });

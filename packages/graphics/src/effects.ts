@@ -2,7 +2,6 @@ import { finding } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
 import type { BlockManifest, Cue } from '@cutroom/schema';
 
-import { componentSceneFragment, prefixComponentIds } from './components.js';
 import { findEffectComponentManifest, validateCueEffects } from './cues.js';
 import { compositionIdOf } from './generator.js';
 
@@ -12,12 +11,12 @@ export { validateCueEffects } from './cues.js';
  * Cue effects resolved for the composition generator (task P5.13):
  * a registry component applied to a cue spans the cue's frames, its
  * variables carry the component manifest defaults under the cue
- * values, and its scene markup is merged-ready with every id
- * prefixed by the effect's unique element id, so two uses of one
- * component — even on one cue — never collide. Validation itself
- * lives with the cue lifecycle in `cues.ts` (`validateCueEffects`,
- * re-exported here); this module owns turning a valid cue into the
- * merge facts the generator mounts.
+ * values, and it mounts as a sub-composition under the effect's
+ * unique element id, so two uses of one component — even on one
+ * cue — never collide on the page. Validation itself lives with
+ * the cue lifecycle in `cues.ts` (`validateCueEffects`, re-exported
+ * here); this module owns turning a valid cue into the mount facts
+ * the generator uses.
  */
 
 /** Finding code for a component composition text the caller did not supply. */
@@ -25,8 +24,7 @@ const PATH_NOT_FOUND_CODE = 'CR-E8002';
 
 /**
  * One cue effect resolved for generation: the component, its mount
- * facts, its complete variables, its cue timing, and its prefixed
- * scene markup.
+ * facts, its complete variables, and its cue timing.
  */
 export interface ResolvedCueEffect {
   /** Component name as written in the cue effect. */
@@ -54,8 +52,6 @@ export interface ResolvedCueEffect {
   startFrame: number;
   /** First frame after the effect, exclusive (the cue end). */
   endFrame: number;
-  /** Component scene markup with every id prefixed by `elementId`. */
-  sceneMarkup: string;
 }
 
 /** Outcome of {@link resolveCueEffects}. */
@@ -97,11 +93,10 @@ function componentSlugOf(componentName: string): string {
  * Resolves one cue's registry component effects for the generator:
  * validates them first (unknown components, non-components, and bad
  * variables are findings and resolve nothing), then merges each
- * component's manifest defaults under its cue values, stamps the
- * cue timing on every effect, and prefixes the component scene ids
- * with the effect's unique element id. The generator mounts each
- * resolved effect beside its cue block with that element id, so the
- * ids in the page never collide.
+ * component's manifest defaults under its cue values and stamps the
+ * cue timing and unique element id on every effect. The generator
+ * mounts each resolved effect beside its cue block with that
+ * element id, so the ids in the page never collide.
  *
  * @param options - Cue, timing, manifests, and component texts.
  * @returns The resolved effects, or the findings that stopped them.
@@ -159,8 +154,6 @@ export function resolveCueEffects(options: ResolveCueEffectsOptions): ResolveCue
       vars,
       startFrame: options.startFrame,
       endFrame: options.endFrame,
-      sceneMarkup: prefixComponentIds(componentSceneFragment(componentText), `${elementId}-`)
-        .markup,
     });
   }
   if (resolutionFindings.length > 0) {

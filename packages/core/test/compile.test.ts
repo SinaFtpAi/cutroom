@@ -1803,6 +1803,34 @@ describe('compile params carry frames for anchors, bed and skips', () => {
       sfx: [{ at: { segment: 'L01' }, sound: 'click-soft', gainDb: -18 }],
     });
   });
+
+  it('carries cue effects into the cues node params (fix round finding 2)', () => {
+    const data = storyEditData();
+    data.cues = [
+      {
+        block: 'series/counter',
+        at: { seconds: 1.5 },
+        layer: 'back',
+        vars: { from: 1 },
+        effects: [{ component: 'camera-shake', vars: { strength: 9 } }],
+      },
+    ];
+    const edit = EditSchema.parse(data);
+    const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
+      editDir: '/tmp/cutroom-compile-test',
+    });
+    expect(planNode(plan, 'cues').params).toMatchObject({
+      cues: [
+        {
+          block: 'series/counter',
+          at: { frame: 45 },
+          layer: 'back',
+          vars: { from: 1 },
+          effects: [{ component: 'camera-shake', vars: { strength: 9 } }],
+        },
+      ],
+    });
+  });
 });
 
 describe('compile boundary errors', () => {

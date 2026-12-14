@@ -26,8 +26,10 @@ import { parseBlockName } from './manifest.js';
 import {
   copyMediaAssets,
   extractCompositionAudio,
+  findRemoteFontReferences,
   placeBlockSounds,
   resolveMediaVariables,
+  validateBlockSounds,
 } from './media.js';
 import type { BlockSoundPlacement, MediaStoreIndex, ResolvedMediaAsset } from './media.js';
 import type { CutroomCameraFrame } from '../runtime/src/index.js';
@@ -881,18 +883,31 @@ function mountWithElementId(
  * Builds one effect mount for a resolved cue effect: the component
  * composition mounted natively over the cue timing, carrying the
  * effect's unique prefixed element id so two uses of one component
- * never collide on the page.
+ * never collide on the page. Media-typed effect variables resolve
+ * to staged asset paths exactly like cue media variables (task
+ * P5.13, fix round finding 6), so a mount never carries a bare
+ * store hash a browser cannot open.
  *
  * @param effect - Resolved effect from `resolveCueEffects`.
  * @param trackPosition - Mount order on this page.
  * @param rate - Timeline rate the seconds convert at.
- * @returns The mount markup (one line) and its fact record.
+ * @param manifest - Component manifest declaring the effect variables.
+ * @param mediaStore - Store index for media variables, when wired.
+ * @returns The mount markup (one line), its fact record, and media assets to stage.
+ * @throws {CutroomError} The first media resolution finding.
  */
 function mountForEffect(
   effect: ResolvedCueEffect,
   trackPosition: number,
   rate: Rate,
-): { markup: string; fact: GeneratedLayerEffect } {
+  manifest: BlockManifest,
+  mediaStore: MediaStoreIndex | undefined,
+): { markup: string; fact: GeneratedLayerEffect; mediaAssets: ResolvedMediaAsset[] } {
+  const resolvedMedia = resolveMediaVariables(manifest, effect.vars, mediaStore, effect.cueIndex);
+  const firstFinding = resolvedMedia.findings[0];
+  if (firstFinding !== undefined) {
+    throw new CutroomError(firstFinding);
+  }
   const startSeconds = frameToSeconds(toFrame(effect.startFrame), rate);
   const durationSeconds = frameToSeconds(toFrame(effect.endFrame - effect.startFrame), rate);
   const mount = buildBlockMount({
@@ -900,7 +915,7 @@ function mountForEffect(
     compositionId: effect.compositionId,
     startSeconds,
     durationSeconds,
-    variables: effect.vars,
+    variables: resolvedMedia.values,
     trackIndex: trackPosition,
   });
   const markup = mountWithElementId(
@@ -911,6 +926,7 @@ function mountForEffect(
   );
   return {
     markup,
+    mediaAssets: resolvedMedia.assets,
     fact: {
       component: effect.component,
       blockName: effect.blockName,
@@ -921,7 +937,7 @@ function mountForEffect(
       compositionId: effect.compositionId,
       startFrame: effect.startFrame,
       endFrame: effect.endFrame,
-      vars: effect.vars,
+      vars: resolvedMedia.values,
     },
   };
 }
@@ -1024,6 +1040,38 @@ function defaultTemplateText(): string {
 }
 
 /**
+ * Refuses generation when one composition text still fetches a
+ * remote font (task P5.13, fix round finding 4): the sync generator
+ * owns no `hyperframes-localize-fonts` runner, so a page that would
+ * fetch from the network fails here instead of staging untouched.
+ * Callers localise fonts into the workspace first (see
+ * `localizeStageFonts` in `media.ts`) or copy the font locally.
+ *
+ * @param compositionText - Composition source text to scan.
+ * @param blockName - Block the text belongs to, for the message.
+ * @param compositionFile - Composition path the finding points at.
+ * @throws {CutroomError} `CR-E1104` naming the first remote reference.
+ */
+function refuseRemoteFonts(
+  compositionText: string,
+  blockName: string,
+  compositionFile: string,
+): void {
+  const firstReference = findRemoteFontReferences(compositionText)[0];
+  if (firstReference === undefined) {
+    return;
+  }
+  throw new CutroomError(
+    finding(INVALID_VALUE_CODE, {
+      message: `Composition '${compositionFile}' of block '${blockName}' fetches a remote font ('${firstReference.url}' at line ${String(firstReference.line)}), which makes generation depend on the network.`,
+      hint: `Copy the font into the workspace fonts folder and reference it by a relative path, or localise the composition fonts before generating block '${blockName}'.`,
+      location: { file: compositionFile, line: firstReference.line },
+      data: { block: blockName, url: firstReference.url, line: firstReference.line },
+    }),
+  );
+}
+
+/**
  * Builds one layer page and its mount facts: cues filtered to the
  * layer and ordered, each mounted natively with its block, timing,
  * and variables, fonts declared, and the runtime install script
@@ -1069,6 +1117,26 @@ function buildLayerPageWithFacts(options: BuildLayerPageOptions): {
     facts.push(mount.fact);
     mountLines.push(`  ${mount.markup}\n`);
     mediaAssets.push(...mount.mediaAssets);
+    // Block sounds validate against the read composition text here
+    // (task P5.13, fix round finding 5), exactly as block lint does:
+    // an element missing from manifest `sounds`, a duplicate id, or
+    // a listed sound with no element fails generation instead of
+    // being silently dropped or first-wins in placement.
+    const cueCompositionFile = join(
+      source.directory,
+      ...source.manifest.composition
+        .split('/')
+        .filter((segment) => segment !== '' && segment !== '.'),
+    );
+    const soundFindings = validateBlockSounds(source.manifest, mount.compositionText, {
+      manifestFile: join(source.directory, 'block.yaml'),
+      compositionFile: cueCompositionFile,
+    });
+    const firstSoundFinding = soundFindings[0];
+    if (firstSoundFinding !== undefined) {
+      throw new CutroomError(firstSoundFinding);
+    }
+    refuseRemoteFonts(mount.compositionText, cue.block, cueCompositionFile);
     if (!audioByBlock.has(cue.block)) {
       audioByBlock.set(cue.block, extractCompositionAudio(mount.compositionText));
     }
@@ -1109,8 +1177,38 @@ function buildLayerPageWithFacts(options: BuildLayerPageOptions): {
         throw new CutroomError(firstFinding);
       }
       for (const effect of resolvedEffects.effects) {
-        const effectMount = mountForEffect(effect, nextTrackPosition, options.rate);
+        const effectManifest = manifestsByName.get(effect.blockName);
+        if (effectManifest === undefined) {
+          throw new CutroomError(
+            generatorFinding(
+              CUE_UNKNOWN_BLOCK_CODE,
+              `Cue ${String(cue.cueIndex)} effect '${effect.component}' names unknown component block '${effect.blockName}'.`,
+              `Add block '${effect.blockName}' to a blocks folder the generator scans (cutroom blocks list names every block it finds).`,
+              { block: effect.blockName, component: effect.component, cueIndex: cue.cueIndex },
+            ),
+          );
+        }
+        const effectComponentText = componentTexts.get(effect.blockName) ?? '';
+        const effectSource = options.blocks.get(effect.blockName);
+        const effectCompositionFile =
+          effectSource === undefined
+            ? effect.blockName
+            : join(
+                effectSource.directory,
+                ...effectManifest.composition
+                  .split('/')
+                  .filter((segment) => segment !== '' && segment !== '.'),
+              );
+        refuseRemoteFonts(effectComponentText, effect.blockName, effectCompositionFile);
+        const effectMount = mountForEffect(
+          effect,
+          nextTrackPosition,
+          options.rate,
+          effectManifest,
+          options.mediaStore,
+        );
         nextTrackPosition += 1;
+        mediaAssets.push(...effectMount.mediaAssets);
         effectFacts.push(effectMount.fact);
         mountLines.push(`  ${effectMount.markup}\n`);
       }
@@ -1156,6 +1254,9 @@ function buildLayerPageWithFacts(options: BuildLayerPageOptions): {
     }
     page = page.replaceAll(token, value);
   }
+  // The assembled page itself (template, font faces, mounts) must
+  // not fetch a remote font either (fix round finding 4).
+  refuseRemoteFonts(page, options.layer, 'index.html');
   return { page, cues: facts, sounds: placedSounds.placements, effects: effectFacts, mediaAssets };
 }
 
