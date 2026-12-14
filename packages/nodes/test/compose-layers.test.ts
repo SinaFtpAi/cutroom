@@ -13,7 +13,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
+import { CutroomError, NodeKindRegistry, buildPlan, executePlan } from '@cutroom/core';
+import { materializeLayerProject } from '@cutroom/graphics';
 import { stringifyYamlValue } from '@cutroom/schema';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
@@ -300,20 +301,27 @@ describe('compose-layers node (P5.04)', () => {
     const { params } = wiredFixture();
     const cues = jsonAsset(cuesDocument(), 'cues', 'cues');
     const captions = jsonAsset(captionsDocument(), 'captions', 'captions');
-    const { ctx, outDir } = makeContext(params, { cues, captions });
+    const { ctx, tmpDir } = makeContext(params, { cues, captions });
     const assets = await composeLayersNode.execute(ctx);
     expect(Object.keys(assets).sort()).toEqual(['back', 'front', 'full', 'wall']);
     for (const layer of ['back', 'front', 'wall', 'full'] as const) {
       const asset = assets[layer];
       expect(asset.type).toBe('composition');
-      expect(asset.path).toBe(join(outDir, 'stage', layer, 'index.html'));
+      // The executor publishes only files inside tmpDir, so the node
+      // stamps one bundled page per layer there (fix round, finding 1).
+      expect(asset.path).toBe(join(tmpDir, 'stage', layer, `${layer}.html`));
       expect(existsSync(asset.path)).toBe(true);
       expect(asset.producedBy.kind).toBe('compose-layers');
       expect(asset.producedBy.inputs).toContain(cues.key);
       expect(asset.producedBy.inputs).toContain(captions.key);
       expect(asset.sha256).toMatch(/^[0-9a-f]{64}$/);
-      expect(existsSync(join(outDir, 'stage', layer, 'data.js'))).toBe(true);
-      expect(existsSync(join(outDir, 'stage', layer, 'runtime.js'))).toBe(true);
+      // The page carries the whole project after a cache hit
+      // materialises this one file: materializing restores the stage.
+      const projectDir = join(scratchDir(), 'project', layer);
+      materializeLayerProject(asset.path, projectDir);
+      expect(existsSync(join(projectDir, 'data.js'))).toBe(true);
+      expect(existsSync(join(projectDir, 'runtime.js'))).toBe(true);
+      expect(existsSync(join(projectDir, 'index.html'))).toBe(true);
     }
     const backPage = readFileSync(assets.back.path, 'utf8');
     expect(backPage).toContain('data-composition-id="back-layer"');
@@ -325,11 +333,15 @@ describe('compose-layers node (P5.04)', () => {
     // Empty layers still get valid pages with their own root ids.
     expect(readFileSync(assets.wall.path, 'utf8')).toContain('data-composition-id="wall-layer"');
     expect(readFileSync(assets.full.path, 'utf8')).toContain('data-composition-id="full-layer"');
-    // The timeline and palette ride in data.js for block scripts.
-    const backData = readFileSync(join(outDir, 'stage/back/data.js'), 'utf8');
-    expect(backData).toContain('#ff8800');
-    expect(backData).toContain('۱۴۰۰');
-    expect(backData).toContain('caption group');
+    // The timeline and palette ride in the inlined data for block scripts.
+    expect(backPage).toContain('#ff8800');
+    expect(backPage).toContain('۱۴۰۰');
+    expect(backPage).toContain('caption group');
+    // The payload carries the copied blocks and fonts for P5.09.
+    const backProject = join(scratchDir(), 'back-project');
+    materializeLayerProject(assets.back.path, backProject);
+    expect(existsSync(join(backProject, 'blocks', 'series', 'counter', 'index.html'))).toBe(true);
+    expect(existsSync(join(backProject, 'fonts', 'Vazirmatn-Regular.ttf'))).toBe(true);
   });
 
   it('lets params cues and timeline win over the asset documents', async () => {
@@ -402,6 +414,15 @@ describe('compose-layers node (P5.04)', () => {
     expect(files).toContain(join(blocksRoot, 'series/counter/block.yaml'));
     expect(files).toContain(join(blocksRoot, 'series/counter/index.html'));
     expect(files).toContain(join(fontsDir, 'Vazirmatn-Regular.ttf'));
+    // Generation copies the whole block folder, so an extra file (a
+    // changed CSS, script, image, or font) joins the cache key
+    // (fix round, finding 2).
+    const extraFile = join(blocksRoot, 'series/counter/assets/note.txt');
+    mkdirSync(dirname(extraFile), { recursive: true });
+    writeFileSync(extraFile, 'block-version-1\n', 'utf8');
+    expect(
+      composeLayersNode.paramFilePaths?.({ workspaceBlocksDir: blocksRoot, fontsDir }),
+    ).toContain(extraFile);
     // With no folders in params the built runtime bundle (built in
     // beforeAll above) still hashes; non-object params yield none.
     expect(composeLayersNode.paramFilePaths?.({})).toEqual([
@@ -409,6 +430,103 @@ describe('compose-layers node (P5.04)', () => {
     ]);
     expect(composeLayersNode.paramFilePaths?.('garbage')).toEqual([]);
     expect(composeLayersNode.paramFilePaths?.(undefined)).toEqual([]);
+  });
+
+  it('re-executes after an extra block file changes and serves a cache hit as one bundled page', async () => {
+    const { blocksRoot, params } = wiredFixture();
+    const cues = jsonAsset(cuesDocument(), 'cues', 'cues');
+    const captions = jsonAsset(captionsDocument(), 'captions', 'captions');
+    const root = scratchDir();
+    const editDir = join(root, 'edit');
+    const cacheRootDir = join(root, 'cache');
+    mkdirSync(editDir, { recursive: true });
+    const registry = new NodeKindRegistry([composeLayersNode]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'compose',
+          kind: 'compose-layers',
+          params,
+          inputs: { cues: 'cues-ext', captions: 'captions-ext' },
+        },
+      ],
+      registry,
+      {
+        externalAssets: [
+          { key: 'cues-ext', type: 'cues', sha256: cues.sha256 },
+          { key: 'captions-ext', type: 'captions', sha256: captions.sha256 },
+        ],
+      },
+    );
+    const inputAssets: Readonly<Record<string, Asset>> = {
+      'cues-ext': { ...cues, key: 'cues-ext' },
+      'captions-ext': { ...captions, key: 'captions-ext' },
+    };
+    const silentLogger = {
+      debug: (): void => undefined,
+      info: (): void => undefined,
+      warn: (): void => undefined,
+      error: (): void => undefined,
+    };
+    const runPlan = (workDirName: string, runId: string) =>
+      executePlan(plan, {
+        registry,
+        editDir,
+        workDir: join(root, workDirName),
+        runId,
+        cacheRootDir,
+        jobs: 1,
+        memoryBudgetMb: 1024,
+        rate: { num: 30, den: 1 },
+        log: silentLogger,
+        now: () => '2026-12-14T00:00:00.000Z',
+        inputAssets,
+      });
+
+    const first = await runPlan('work-1', 'compose-run-1');
+    expect(first.exitCode).toBe(0);
+    const firstBack = first.assets['compose:back'];
+    expect(firstBack).toBeDefined();
+    if (firstBack === undefined) {
+      return;
+    }
+    // A real execution publishes the bundled page inside the work
+    // folder, which publishOutputs accepts (fix round, finding 1).
+    expect(firstBack.path.startsWith(join(root, 'work-1'))).toBe(true);
+    expect(readFileSync(firstBack.path, 'utf8')).toContain('cutroom-layer-project');
+
+    // A second run in a fresh work folder is a cache hit: only the
+    // bundled page materializes, and it must still carry the project.
+    const second = await runPlan('work-2', 'compose-run-2');
+    expect(second.exitCode).toBe(0);
+    const secondBack = second.assets['compose:back'];
+    expect(secondBack?.sha256).toBe(firstBack.sha256);
+    if (secondBack !== undefined) {
+      const projectDir = join(root, 'cache-hit-project');
+      materializeLayerProject(secondBack.path, projectDir);
+      expect(existsSync(join(projectDir, 'data.js'))).toBe(true);
+      expect(existsSync(join(projectDir, 'runtime.js'))).toBe(true);
+      expect(existsSync(join(projectDir, 'blocks', 'series', 'counter', 'index.html'))).toBe(true);
+      expect(existsSync(join(projectDir, 'fonts', 'Vazirmatn-Regular.ttf'))).toBe(true);
+      const frontDir = join(root, 'cache-hit-front-project');
+      const secondFront = second.assets['compose:front'];
+      expect(secondFront).toBeDefined();
+      if (secondFront !== undefined) {
+        materializeLayerProject(secondFront.path, frontDir);
+        expect(existsSync(join(frontDir, 'blocks', 'starter', 'stat-counter', 'index.html'))).toBe(
+          true,
+        );
+      }
+    }
+
+    // A changed extra block file changes the cache key, so the third
+    // run executes instead of reusing the stale stage.
+    const extraFile = join(blocksRoot, 'series/counter/assets/note.txt');
+    mkdirSync(dirname(extraFile), { recursive: true });
+    writeFileSync(extraFile, 'block-version-2\n', 'utf8');
+    const third = await runPlan('work-3', 'compose-run-3');
+    expect(third.exitCode).toBe(0);
+    expect(third.assets['compose:back']?.sha256).not.toBe(firstBack.sha256);
   });
 
   it('is deterministic: two runs stamp identical layer pages', async () => {

@@ -4,7 +4,13 @@ import { join } from 'node:path';
 
 import { CutroomError, toFrame } from '@cutroom/core';
 import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
-import { discoverBlocks, generateLayerPage, runtimeBundlePath } from '@cutroom/graphics';
+import {
+  bundleLayerProject,
+  discoverBlocks,
+  generateLayerPage,
+  listFolderFiles,
+  runtimeBundlePath,
+} from '@cutroom/graphics';
 import type { LayerBlockSource, LayerCueInput } from '@cutroom/graphics';
 import { IdSchema, LayerSchema } from '@cutroom/schema';
 import { z } from 'zod';
@@ -17,11 +23,13 @@ import { hashFileSha256 } from './internal/media-helpers.js';
  * 5): a pure TypeScript node, no bridge process, that wraps the
  * graphics layer generator and stages one HyperFrames composition
  * page per graphics layer, stamped as a `composition` asset per
- * layer (`back`, `front`, `wall`, `full`). Each asset's path is the
- * layer page `index.html`; `data.js`, `runtime.js`, copied block
- * folders, and copied fonts sit beside it, so the folder holding
- * the asset is the self-contained HyperFrames project a render
- * node opens.
+ * layer (`back`, `front`, `wall`, `full`). Each asset is the layer's
+ * bundled page: the page inlines its data and runtime and carries
+ * the staged block folders and fonts in a project payload, because
+ * the executor publishes one file per output port and a cache hit
+ * materialises only that file (P5.04 fix round, finding 1). A
+ * renderer calls `materializeLayerProject` to restore the full
+ * HyperFrames project from the page before it opens `index.html`.
  *
  * Inputs follow what compile time can know (constitution C3), the
  * same split as the `cues` node: the `cues` asset carries the
@@ -367,8 +375,8 @@ function discoverSources(params: ComposeLayersParams): Map<string, LayerBlockSou
 
 /**
  * Collects the files whose bytes change this node's output for
- * the cache key: every admitted block's manifest and composition,
- * every font file, and the built runtime bundle. Params arrive
+ * the cache key: every file of every admitted block folder, every
+ * font file, and the built runtime bundle. Params arrive
  * unvalidated here (the executor hashes before schema checks in
  * plan explanation), so anything unexpected simply yields no
  * files instead of throwing.
@@ -421,8 +429,13 @@ function composeParamFilePaths(params: unknown): string[] {
         if (!blockMatchesPatterns(block.name, patterns)) {
           continue;
         }
-        register(block.manifestFile);
-        register(join(block.directory, ...block.manifest.composition.split('/')));
+        // Generation copies the whole block folder, so every file in
+        // it changes the output; hashing only the manifest and the
+        // composition would reuse a stale stage after a CSS, script,
+        // image, or font edit inside the block (fix round, finding 2).
+        for (const blockFile of listFolderFiles(block.directory)) {
+          register(blockFile);
+        }
       }
     }
     if (parsed.fontsDir !== undefined && existsSync(parsed.fontsDir)) {
@@ -441,11 +454,11 @@ function composeParamFilePaths(params: unknown): string[] {
  * Creates the `compose-layers` node kind: it reads cues, palette,
  * rate, and timeline from the input assets (params win), discovers
  * blocks under the wired folders, generates one layer page per
- * graphics layer under `outDir/stage/<layer>/`, and stamps each
- * page as a `composition` asset. Generator failures reach the
- * context findings sink before they throw, so the run reports the
- * registered finding (unknown block, missing composition) exactly
- * as the generator raised it.
+ * graphics layer under `tmpDir/stage/<layer>/`, bundles each page
+ * into one publishable file, and stamps it as a `composition`
+ * asset. Generator failures reach the context findings sink before
+ * they throw, so the run reports the registered finding (unknown
+ * block, missing composition) exactly as the generator raised it.
  *
  * @returns The `compose-layers` node kind.
  */
@@ -575,9 +588,11 @@ export function createComposeLayersNode(): NodeKind<
             palette,
             captions: params.captions ?? captionsDocument?.captions ?? [],
             ...(params.fontsDir === undefined ? {} : { fontsDir: params.fontsDir }),
-            stageDir: join(ctx.outDir, 'stage', layer),
+            // The executor deletes tmpDir after publishing, so the
+            // bundle must be the one file the executor carries.
+            stageDir: join(ctx.tmpDir, 'stage', layer),
           });
-          generatedPage = generated.pageFile;
+          generatedPage = bundleLayerProject(generated);
         } catch (error) {
           if (error instanceof CutroomError) {
             ctx.findings.add(error.finding);

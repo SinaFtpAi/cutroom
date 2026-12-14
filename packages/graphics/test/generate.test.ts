@@ -17,9 +17,12 @@ import type {
 import {
   buildLayerData,
   buildLayerPage,
+  bundleLayerProject,
   discoverLayerFonts,
   generateLayerPage,
   layerDataText,
+  listFolderFiles,
+  materializeLayerProject,
   runtimeBundlePath,
 } from '../src/generate.js';
 
@@ -656,5 +659,104 @@ describe('reel-min snapshot (P5.04)', () => {
     expect(data.timeline.frames).toBe(285);
     expect(data.timeline.durationSeconds).toBe(9.5);
     expect(readdirSync(join(repoRoot, 'assets/fonts')).length).toBeGreaterThan(0);
+  });
+});
+
+describe('bundleLayerProject and materializeLayerProject (P5.04 fix round)', () => {
+  it('carries the whole stage in one page and restores it byte for byte', async () => {
+    await withTempDir((root) => {
+      const blocksRoot = join(root, 'blocks');
+      const block = writeTempBlock(blocksRoot, 'series/counter', ['back'], COUNTER_COMPOSITION, {
+        'assets/note.txt': 'beside the composition',
+      });
+      const fontsDir = join(root, 'assets-fonts');
+      mkdirSync(fontsDir, { recursive: true });
+      writeFileSync(join(fontsDir, 'Vazirmatn-Regular.ttf'), 'fake font bytes');
+      const stageDir = join(root, 'stage', 'back');
+      const generated = generateLayerPage({
+        ...pageOptions({
+          cues: [counterCue()],
+          blocks: new Map([['series/counter', block]]),
+        }),
+        stageDir,
+        fontsDir,
+        runtimeText: '// runtime stub\n',
+      });
+      const bundleFile = bundleLayerProject(generated);
+      expect(bundleFile).toBe(join(stageDir, 'back.html'));
+      const bundled = readFileSync(bundleFile, 'utf8');
+      // data.js is inline and the runtime arrives as a data URL, so the
+      // published page never imports a sibling script.
+      expect(bundled).toContain('window.CUTROOM_LAYER_DATA');
+      expect(bundled).toContain('data:text/javascript;base64,');
+      expect(bundled).not.toContain('<script src="data.js"></script>');
+      expect(bundled).toContain('id="cutroom-layer-project"');
+
+      const projectDir = join(root, 'restored');
+      const pageFile = materializeLayerProject(bundleFile, projectDir);
+      expect(pageFile).toBe(join(projectDir, 'index.html'));
+      expect(readFileSync(pageFile, 'utf8')).toBe(readFileSync(generated.pageFile, 'utf8'));
+      expect(readFileSync(join(projectDir, 'data.js'), 'utf8')).toBe(
+        readFileSync(generated.dataFile, 'utf8'),
+      );
+      expect(readFileSync(join(projectDir, 'runtime.js'), 'utf8')).toBe('// runtime stub\n');
+      expect(readFileSync(join(projectDir, 'blocks/series/counter/assets/note.txt'), 'utf8')).toBe(
+        'beside the composition',
+      );
+      expect(readFileSync(join(projectDir, 'fonts/Vazirmatn-Regular.ttf'), 'utf8')).toBe(
+        'fake font bytes',
+      );
+      // Bundling twice is deterministic (the same cache key bytes).
+      expect(readFileSync(bundleLayerProject(generated), 'utf8')).toBe(bundled);
+      expect(listFolderFiles(join(projectDir, 'blocks')).length).toBeGreaterThan(1);
+    });
+  });
+
+  it('refuses a page without a usable payload and a payload that escapes its folder', async () => {
+    await withTempDir((root) => {
+      const pageFile = join(root, 'plain.html');
+      writeFileSync(pageFile, '<html><body>no payload</body></html>', 'utf8');
+      expect(
+        captureCutroomError(() => materializeLayerProject(pageFile, join(root, 'out'))).finding
+          .code,
+      ).toBe('CR-E8004');
+
+      const escaping = join(root, 'escaping.html');
+      writeFileSync(
+        escaping,
+        [
+          '<html><body>',
+          '<script type="application/json" id="cutroom-layer-project">',
+          JSON.stringify({
+            format: 1,
+            files: { '../escape.txt': Buffer.from('x').toString('base64') },
+          }),
+          '</script>',
+          '</body></html>',
+        ].join(''),
+        'utf8',
+      );
+      expect(
+        captureCutroomError(() => materializeLayerProject(escaping, join(root, 'out'))).finding
+          .code,
+      ).toBe('CR-E8004');
+
+      const noIndex = join(root, 'no-index.html');
+      writeFileSync(
+        noIndex,
+        [
+          '<html><body>',
+          '<script type="application/json" id="cutroom-layer-project">',
+          JSON.stringify({ format: 1, files: { 'data.js': Buffer.from('x').toString('base64') } }),
+          '</script>',
+          '</body></html>',
+        ].join(''),
+        'utf8',
+      );
+      expect(
+        captureCutroomError(() => materializeLayerProject(noIndex, join(root, 'out-2'))).finding
+          .code,
+      ).toBe('CR-E8004');
+    });
   });
 });

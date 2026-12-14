@@ -36,9 +36,12 @@ export type { BlockMountOptions } from './generator.js';
 export {
   buildLayerData,
   buildLayerPage,
+  bundleLayerProject,
   discoverLayerFonts,
   generateLayerPage,
   layerDataText,
+  listFolderFiles,
+  materializeLayerProject,
   runtimeBundlePath,
 } from './generate.js';
 export type {
