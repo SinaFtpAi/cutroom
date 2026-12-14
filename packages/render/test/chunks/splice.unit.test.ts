@@ -3,17 +3,17 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { CutroomError } from '@cutroom/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { CutroomError } from '../../../core/src/index.js';
 import { buildConcatList, buildSpliceArgs, renderChunked } from '../../src/chunks/splice.js';
 
 /**
  * Argument and orchestration units for the chunk splice (task P8.13,
  * F-97): the ffconcat list escapes paths, the splice stream-copies the
- * picture and encodes the mixed audio once, and a chunked render
- * reports cache reuse without spawning ffmpeg when a test runner is
- * injected.
+ * picture and bounds the audio at the exact timeline, bad input throws
+ * a registered finding, and a chunked render reports cache reuse
+ * without spawning ffmpeg when a test runner is injected.
  */
 
 /** Scratch directory for this suite. */
@@ -34,6 +34,8 @@ const settings = {
   preset: 'veryfast',
   pixelFormat: 'yuv420p',
 } as const;
+/** Tool versions every chunk key folds in. */
+const tools = { ffmpeg: '6.1.1', x264: 'core 164 r3107' } as const;
 
 beforeAll(() => {
   scratchDirectory = mkdtempSync(join(tmpdir(), 'cutroom-splice-unit-'));
@@ -56,18 +58,25 @@ describe('buildConcatList', () => {
     );
   });
 
-  it('refuses an empty list', () => {
-    expect(() => buildConcatList({ chunkPaths: [] })).toThrow(RangeError);
+  it('refuses an empty list with a registered finding', () => {
+    expect(() => buildConcatList({ chunkPaths: [] })).toThrow(CutroomError);
+    try {
+      buildConcatList({ chunkPaths: [] });
+    } catch (error) {
+      expect((error as CutroomError).finding.code).toBe('CR-E4102');
+    }
   });
 });
 
 describe('buildSpliceArgs', () => {
+  const argv = buildSpliceArgs({
+    listPath: '/cache/list.ffconcat',
+    audioPath: '/cache/mix.wav',
+    outputPath: '/out/final.mp4',
+    durationSeconds: 3,
+  });
+
   it('stream-copies the picture and encodes the audio once', () => {
-    const argv = buildSpliceArgs({
-      listPath: '/cache/list.ffconcat',
-      audioPath: '/cache/mix.wav',
-      outputPath: '/out/final.mp4',
-    });
     expect(argv).toContain('concat');
     expect(argv[argv.indexOf('-safe') + 1]).toBe('0');
     expect(argv[argv.indexOf('-c:v') + 1]).toBe('copy');
@@ -77,6 +86,24 @@ describe('buildSpliceArgs', () => {
     expect(argv[argv.indexOf('-ac') + 1]).toBe('2');
     expect(argv[argv.indexOf('-movflags') + 1]).toBe('+faststart');
     expect(argv[argv.length - 1]).toBe('/out/final.mp4');
+  });
+
+  it('bounds the audio at the timeline instead of truncating with -shortest', () => {
+    // Finding 8: `-shortest` let a short mix cut the copied picture.
+    expect(argv).not.toContain('-shortest');
+    expect(argv[argv.indexOf('-af') + 1]).toBe('apad');
+    expect(argv[argv.indexOf('-t') + 1]).toBe('3.000000');
+  });
+
+  it('refuses a non-positive timeline duration', () => {
+    expect(() =>
+      buildSpliceArgs({
+        listPath: '/cache/list.ffconcat',
+        audioPath: '/cache/mix.wav',
+        outputPath: '/out/final.mp4',
+        durationSeconds: 0,
+      }),
+    ).toThrow(CutroomError);
   });
 });
 
@@ -97,9 +124,26 @@ describe('renderChunked orchestration', () => {
     };
   }
 
-  it('encodes misses, reuses hits and writes the final output', async () => {
-    const calls: string[][] = [];
-    const options = {
+  /**
+   * Base options every orchestration case shares. Built per test so the
+   * scratch directory from `beforeAll` is already set.
+   *
+   * @returns Fresh options pointing into the suite scratch directory.
+   */
+  function baseOptions(): {
+    sourcePath: string;
+    audioPath: string;
+    outputPath: string;
+    cacheDirectory: string;
+    profile: string;
+    settings: typeof settings;
+    frameRate: { num: number; den: number };
+    frameCount: number;
+    layers: typeof layers;
+    tools: typeof tools;
+    memoryMb: number;
+  } {
+    return {
       sourcePath: join(scratchDirectory, 'source.mp4'),
       audioPath: join(scratchDirectory, 'audio.wav'),
       outputPath: join(scratchDirectory, 'out', 'final.mp4'),
@@ -109,8 +153,18 @@ describe('renderChunked orchestration', () => {
       frameRate: { num: 30, den: 1 },
       frameCount: 90,
       layers,
+      tools,
+      memoryMb: 2048,
+    };
+  }
+
+  it('encodes misses, reuses hits and writes the final output', async () => {
+    const calls: string[][] = [];
+    const options = {
+      ...baseOptions(),
       execute: recordingExecute(calls),
-    } as const;
+      verify: () => Promise.resolve(),
+    };
     const first = await renderChunked(options);
     expect(first.rebuiltChunks).toEqual([0, 1]);
     expect(existsSync(options.outputPath)).toBe(true);
@@ -126,18 +180,62 @@ describe('renderChunked orchestration', () => {
 
   it('removes the staging file and the final path when an encode fails', async () => {
     const failureOptions = {
-      sourcePath: join(scratchDirectory, 'source.mp4'),
-      audioPath: join(scratchDirectory, 'audio.wav'),
+      ...baseOptions(),
       outputPath: join(scratchDirectory, 'failed', 'final.mp4'),
       cacheDirectory: join(scratchDirectory, 'failed-cache'),
       profile: 'final',
-      settings,
-      frameRate: { num: 30, den: 1 },
-      frameCount: 90,
-      layers,
       execute: () => Promise.reject(new Error('encoder exploded')),
-    } as const;
+    };
     await expect(renderChunked(failureOptions)).rejects.toBeInstanceOf(CutroomError);
     expect(existsSync(failureOptions.outputPath)).toBe(false);
+  });
+
+  it('requires a memory cap before it spawns anything', async () => {
+    // Finding 6: no chunk process may run uncapped (constitution C9).
+    const uncapped = { ...baseOptions(), memoryMb: 0 };
+    await expect(renderChunked(uncapped)).rejects.toMatchObject({ finding: { code: 'CR-E4102' } });
+  });
+
+  it('refuses an already-aborted run with CR-E4306 without spawning', async () => {
+    // Finding 3: an abort is not a frame count mismatch.
+    const controller = new AbortController();
+    controller.abort();
+    const calls: string[][] = [];
+    await expect(
+      renderChunked({
+        ...baseOptions(),
+        signal: controller.signal,
+        execute: recordingExecute(calls),
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E4306' } });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('maps an abort during an encode to CR-E4306', async () => {
+    const controller = new AbortController();
+    await expect(
+      renderChunked({
+        ...baseOptions(),
+        signal: controller.signal,
+        execute: () => {
+          controller.abort();
+          return Promise.reject(new Error('killed'));
+        },
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E4306' } });
+  });
+
+  it('reports a failed ffmpeg as CR-E2001, never as a frame count mismatch', async () => {
+    // Finding 3: CR-E3101 means a probed count mismatch, so a process
+    // failure must keep the media runner's CR-E2001 code.
+    await expect(
+      renderChunked({
+        ...baseOptions(),
+        sourcePath: join(scratchDirectory, 'missing-source.mp4'),
+        outputPath: join(scratchDirectory, 'missing', 'final.mp4'),
+        cacheDirectory: join(scratchDirectory, 'missing-cache'),
+        profile: 'final',
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E2001' } });
   });
 });

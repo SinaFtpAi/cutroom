@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { CutroomError } from '@cutroom/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { ChunkCache } from '../../src/chunks/cache.js';
@@ -68,8 +69,13 @@ describe('ChunkCache', () => {
 
   it('rejects a profile or key that could escape the cache', () => {
     const cache = new ChunkCache(cacheDirectory);
-    expect(() => cache.pathFor('../evil', key)).toThrow(RangeError);
-    expect(() => cache.pathFor('final', '../evil')).toThrow(RangeError);
-    expect(() => cache.stagingPath('final', 'short')).toThrow(RangeError);
+    expect(() => cache.pathFor('../evil', key)).toThrow(CutroomError);
+    expect(() => cache.pathFor('final', '../evil')).toThrow(CutroomError);
+    expect(() => cache.stagingPath('final', 'short')).toThrow(CutroomError);
+    try {
+      cache.pathFor('final', 'short');
+    } catch (error) {
+      expect((error as CutroomError).finding.code).toBe('CR-E4504');
+    }
   });
 });

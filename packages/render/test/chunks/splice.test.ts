@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { buildChunkEncodeArgs, seamFramesForChunks } from '../../src/chunks/encode.js';
 import { planRenderChunks } from '../../src/chunks/plan.js';
-import { buildConcatList, buildSpliceArgs, renderChunked } from '../../src/chunks/splice.js';
+import { renderChunked } from '../../src/chunks/splice.js';
 
 /**
  * Whole-versus-chunked parity for the synthetic reel (task P8.13, F-97):
@@ -18,16 +18,17 @@ import { buildConcatList, buildSpliceArgs, renderChunked } from '../../src/chunk
  * whole render. A one-word caption change may rebuild only the chunks
  * that overlap the changed caption frames.
  *
+ * The baseline is one independent single-pass ffmpeg encode with its
+ * own literal arguments, so a bug shared with the chunk argument
+ * builders cannot cancel itself out. Every test writes its own output
+ * and cache directory, so no test depends on another test's files.
+ *
  * The test drives real ffmpeg on a small synthetic pattern, so it runs
  * on CPU in a few seconds under the package's memory cap.
  */
 
 /** Scratch directory for this suite's media and cache. */
 let scratchDirectory = '';
-/** Whole-render baseline (video in chunks of one). */
-let wholePath = '';
-/** Chunked render output. */
-let chunkedPath = '';
 /** Source intermediate every render slices. */
 let sourcePath = '';
 /** Mixed audio muxed into both finals. */
@@ -36,6 +37,10 @@ let audioPath = '';
 const frameRate = { num: 30, den: 1 } as const;
 /** Synthetic reel length: 3 s at 30 fps. */
 const frameCount = 90;
+/** Memory cap every chunked ffmpeg child runs under. */
+const memoryMb = 2048;
+/** Tool versions every chunk key folds in. */
+const tools = { ffmpeg: '6.1.1', x264: 'core 164 r3107' } as const;
 /** Encode settings shared by both renders, near-lossless for the seam check. */
 const settings = {
   width: 360,
@@ -61,6 +66,18 @@ function runMediaTool(command: string, argv: readonly string[]): string {
     );
   }
   return result.stdout;
+}
+
+/**
+ * Creates one test's own output and cache directories.
+ *
+ * @param label - Directory name unique to the test.
+ * @returns The directory path.
+ */
+function isolatedDirectory(label: string): string {
+  const directory = join(scratchDirectory, label);
+  mkdirSync(directory, { recursive: true });
+  return directory;
 }
 
 /**
@@ -123,24 +140,76 @@ function captionFrameHash(frame: number): string {
 }
 
 /**
- * Encodes the whole source as one closed-GOP chunk and muxes audio, the
- * baseline the chunked render must match frame for frame.
+ * Encodes the whole source in one single-pass ffmpeg command, then
+ * muxes the audio with a second literal command. The arguments are
+ * written out here on purpose: the baseline must not share a builder
+ * with the chunked path it is compared against.
+ *
+ * @param outputPath - Final whole render path.
  */
-function renderWholeBaseline(): void {
-  const wholeVideoPath = join(scratchDirectory, 'whole-video.mp4');
+function renderWholeBaseline(outputPath: string): void {
+  const wholeVideoPath = join(isolatedDirectory('baseline-assets'), 'whole-video.mp4');
   runMediaTool('ffmpeg', [
-    ...buildChunkEncodeArgs({
-      inputPath: sourcePath,
-      outputPath: wholeVideoPath,
-      range: { index: 0, startFrame: 0, endFrame: frameCount },
-      frameRate,
-      settings,
-    }),
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-y',
+    '-i',
+    sourcePath,
+    '-map',
+    '0:v:0',
+    '-an',
+    '-vf',
+    'scale=360:640:flags=lanczos,setsar=1',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'veryfast',
+    '-crf',
+    '8',
+    '-pix_fmt',
+    'yuv420p',
+    '-g',
+    '90',
+    '-sc_threshold',
+    '0',
+    '-frames:v',
+    '90',
+    '-r',
+    '30/1',
+    '-fps_mode',
+    'cfr',
+    wholeVideoPath,
   ]);
-  const listPath = join(scratchDirectory, 'whole.ffconcat');
-  const listText = buildConcatList({ chunkPaths: [wholeVideoPath] });
-  writeFileSync(listPath, listText, 'utf8');
-  runMediaTool('ffmpeg', [...buildSpliceArgs({ listPath, audioPath, outputPath: wholePath })]);
+  runMediaTool('ffmpeg', [
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-y',
+    '-i',
+    wholeVideoPath,
+    '-i',
+    audioPath,
+    '-map',
+    '0:v:0',
+    '-map',
+    '1:a:0',
+    '-c:v',
+    'copy',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '320k',
+    '-ar',
+    '48000',
+    '-ac',
+    '2',
+    '-t',
+    '3',
+    '-movflags',
+    '+faststart',
+    outputPath,
+  ]);
 }
 
 /**
@@ -180,12 +249,42 @@ function seamPsnr(chunkedFile: string, wholeFile: string, seams: readonly number
     .map((value) => (value === 'inf' ? Number.POSITIVE_INFINITY : Number(value)));
 }
 
+/**
+ * Renders one chunked output with the shared source, audio and layers.
+ *
+ * @param directory - Isolated directory this render owns.
+ * @param layerHashes - Per-layer frame hashes for the render.
+ * @returns The report and the output path.
+ */
+async function renderInto(
+  directory: string,
+  layerHashes: Readonly<Record<string, readonly string[]>>,
+): Promise<{ outputPath: string; rebuiltChunks: number[]; reusedChunks: number[] }> {
+  const outputPath = join(directory, 'chunked.mp4');
+  const report = await renderChunked({
+    sourcePath,
+    audioPath,
+    outputPath,
+    cacheDirectory: join(directory, 'cache'),
+    profile: 'final',
+    settings,
+    frameRate,
+    frameCount,
+    layers: layerHashes,
+    tools,
+    memoryMb,
+  });
+  return {
+    outputPath,
+    rebuiltChunks: report.rebuiltChunks,
+    reusedChunks: report.reusedChunks,
+  };
+}
+
 beforeAll(() => {
   scratchDirectory = mkdtempSync(join(tmpdir(), 'cutroom-chunks-'));
   sourcePath = join(scratchDirectory, 'reel-source.mp4');
   audioPath = join(scratchDirectory, 'mix.wav');
-  wholePath = join(scratchDirectory, 'whole.mp4');
-  chunkedPath = join(scratchDirectory, 'chunked.mp4');
   runMediaTool('ffmpeg', [
     '-hide_banner',
     '-loglevel',
@@ -220,7 +319,6 @@ beforeAll(() => {
     'pcm_s16le',
     audioPath,
   ]);
-  renderWholeBaseline();
 });
 
 afterAll(() => {
@@ -230,6 +328,11 @@ afterAll(() => {
 });
 
 describe('renderChunked parity', () => {
+  /** Caption layer hashes for the unchanged reel. */
+  const layers = {
+    captions: Array.from({ length: frameCount }, (_unused, frame) => captionFrameHash(frame)),
+  };
+
   it('builds two planned seams for a 3 s reel', () => {
     expect(planRenderChunks({ frameCount, frameRate }).map((chunk) => chunk.startFrame)).toEqual([
       0, 60,
@@ -237,26 +340,18 @@ describe('renderChunked parity', () => {
   });
 
   it('keeps the whole render frame count and presentation times', async () => {
-    const layers = {
-      captions: Array.from({ length: frameCount }, (_unused, frame) => captionFrameHash(frame)),
-    };
-    const report = await renderChunked({
-      sourcePath,
-      audioPath,
-      outputPath: chunkedPath,
-      cacheDirectory: join(scratchDirectory, 'cache'),
-      profile: 'final',
-      settings,
-      frameRate,
-      frameCount,
+    const wholePath = join(isolatedDirectory('parity'), 'whole.mp4');
+    renderWholeBaseline(wholePath);
+    const { outputPath, rebuiltChunks, reusedChunks } = await renderInto(
+      isolatedDirectory('parity-chunked'),
       layers,
-    });
-    expect(report.rebuiltChunks).toEqual([0, 1]);
-    expect(report.reusedChunks).toEqual([]);
+    );
+    expect(rebuiltChunks).toEqual([0, 1]);
+    expect(reusedChunks).toEqual([]);
 
-    expect(probeFrameCount(chunkedPath)).toBe(probeFrameCount(wholePath));
-    expect(probeFrameCount(chunkedPath)).toBe(frameCount);
-    const chunkedTimes = probePresentationTimes(chunkedPath);
+    expect(probeFrameCount(outputPath)).toBe(probeFrameCount(wholePath));
+    expect(probeFrameCount(outputPath)).toBe(frameCount);
+    const chunkedTimes = probePresentationTimes(outputPath);
     const wholeTimes = probePresentationTimes(wholePath);
     expect(chunkedTimes).toHaveLength(frameCount);
     expect(chunkedTimes).toHaveLength(wholeTimes.length);
@@ -268,15 +363,18 @@ describe('renderChunked parity', () => {
     // A full decode without errors is the ffprobe half of the seam
     // contract: ffmpeg exits non-zero and logs on a broken reference.
     expect(() =>
-      runMediaTool('ffmpeg', ['-v', 'error', '-i', chunkedPath, '-f', 'null', '-']),
+      runMediaTool('ffmpeg', ['-v', 'error', '-i', outputPath, '-f', 'null', '-']),
     ).not.toThrow();
   });
 
-  it('keeps every seam neighbour within PSNR 50 dB of the whole render', () => {
+  it('keeps every seam neighbour within PSNR 50 dB of the whole render', async () => {
+    const wholePath = join(isolatedDirectory('seam'), 'whole.mp4');
+    renderWholeBaseline(wholePath);
+    const { outputPath } = await renderInto(isolatedDirectory('seam-chunked'), layers);
     const chunks = planRenderChunks({ frameCount, frameRate });
     const seams = seamFramesForChunks(chunks, frameCount);
     expect(seams).toEqual([59, 60, 61]);
-    const values = seamPsnr(chunkedPath, wholePath, seams);
+    const values = seamPsnr(outputPath, wholePath, seams);
     expect(values).toHaveLength(seams.length);
     for (const value of values) {
       expect(value).toBeGreaterThanOrEqual(50);
@@ -284,23 +382,10 @@ describe('renderChunked parity', () => {
   });
 
   it('rebuilds only the chunk overlapped by a one-word caption change', async () => {
-    const layers = {
-      captions: Array.from({ length: frameCount }, (_unused, frame) => captionFrameHash(frame)),
-    };
-    const cacheDirectory = join(scratchDirectory, 'cache');
-    const reusedRun = await renderChunked({
-      sourcePath,
-      audioPath,
-      outputPath: chunkedPath,
-      cacheDirectory,
-      profile: 'final',
-      settings,
-      frameRate,
-      frameCount,
-      layers,
-    });
-    expect(reusedRun.rebuiltChunks).toEqual([]);
-    expect(reusedRun.reusedChunks).toEqual([0, 1]);
+    const directory = isolatedDirectory('caption-fix');
+    const firstRun = await renderInto(directory, layers);
+    expect(firstRun.rebuiltChunks).toEqual([0, 1]);
+    expect(firstRun.reusedChunks).toEqual([]);
 
     // Frame 70 is inside the second chunk (60-90); chunk 0 keeps its key.
     const changedLayers = {
@@ -310,18 +395,45 @@ describe('renderChunked parity', () => {
           : captionFrameHash(frame),
       ),
     };
-    const fixedRun = await renderChunked({
-      sourcePath,
-      audioPath,
-      outputPath: chunkedPath,
-      cacheDirectory,
-      profile: 'final',
-      settings,
-      frameRate,
-      frameCount,
-      layers: changedLayers,
-    });
+    const fixedRun = await renderInto(directory, changedLayers);
     expect(fixedRun.rebuiltChunks).toEqual([1]);
     expect(fixedRun.reusedChunks).toEqual([0]);
+  });
+
+  it('reports a short source as CR-E3101, not as a process failure', async () => {
+    // Finding 8: the final frame count is probed and a mismatch is a
+    // count error. A 3 s source asked for 4 s must fail verification.
+    const directory = isolatedDirectory('short-source');
+    await expect(
+      renderChunked({
+        sourcePath,
+        audioPath,
+        outputPath: join(directory, 'short.mp4'),
+        cacheDirectory: join(directory, 'cache'),
+        profile: 'final',
+        settings,
+        frameRate,
+        frameCount: 120,
+        targetSeconds: 5,
+        layers: {
+          captions: Array.from({ length: 120 }, (_unused, frame) => captionFrameHash(frame)),
+        },
+        tools,
+        memoryMb,
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E3101' } });
+  });
+
+  it('splits a 3 s source chunked with the chunk encoder arguments', () => {
+    // The chunk builder still frames the exact chunk it plans; the
+    // independent baseline above is what proves parity.
+    const argv = buildChunkEncodeArgs({
+      inputPath: sourcePath,
+      outputPath: join(scratchDirectory, 'unused-chunk.mp4'),
+      range: { index: 1, startFrame: 60, endFrame: 90 },
+      frameRate,
+      settings,
+    });
+    expect(argv[argv.indexOf('-frames:v') + 1]).toBe('30');
   });
 });

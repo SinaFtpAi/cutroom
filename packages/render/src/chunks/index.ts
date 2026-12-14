@@ -10,9 +10,9 @@ export { ChunkCache } from './cache.js';
 export { buildChunkEncodeArgs, seamFramesForChunks } from './encode.js';
 export type { BuildChunkEncodeArgsOptions, ChunkEncodeSettings } from './encode.js';
 export { chunkCacheKey, chunkRangeDigest } from './key.js';
-export type { ChunkCacheKeyOptions } from './key.js';
+export type { ChunkCacheKeyOptions, ChunkToolVersions } from './key.js';
 export { planRenderChunks } from './plan.js';
-export type { ChunkFrameRate, ChunkRange, PlanRenderChunksOptions } from './plan.js';
+export type { ChunkRange, PlanRenderChunksOptions } from './plan.js';
 export { buildConcatList, buildSpliceArgs, renderChunked } from './splice.js';
 export type {
   BuildConcatListOptions,

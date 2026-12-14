@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { invalidCacheKeyError } from './errors.js';
+
 /**
  * On-disk chunk cache (task P8.13, F-97; architecture section 8):
  * closed-GOP chunk files live under
@@ -92,7 +94,7 @@ export class ChunkCache {
    * Ensures the chunk's profile directory exists before an encode.
    *
    * @param profile - Render profile id.
-   * @throws {RangeError} When the profile is malformed.
+   * @throws {CutroomError} CR-E4504 when the profile is malformed.
    */
   async prepare(profile: string): Promise<void> {
     assertProfile(profile);
@@ -138,8 +140,9 @@ export class ChunkCache {
  */
 function assertProfile(profile: string): void {
   if (!PROFILE_PATTERN.test(profile)) {
-    throw new RangeError(
+    throw invalidCacheKeyError(
       `Chunk profile must be letters, digits, dash or underscore; got "${profile}".`,
+      { profile },
     );
   }
 }
@@ -152,6 +155,9 @@ function assertProfile(profile: string): void {
  */
 function assertKey(key: string): void {
   if (!CHUNK_KEY_PATTERN.test(key)) {
-    throw new RangeError(`Chunk key must be a 64 character lowercase hex SHA-256; got "${key}".`);
+    throw invalidCacheKeyError(
+      `Chunk key must be a 64 character lowercase hex SHA-256; got "${key}".`,
+      { key },
+    );
   }
 }

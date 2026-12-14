@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { CutroomError } from '@cutroom/core';
 import { describe, expect, it } from 'vitest';
 
 import { chunkCacheKey, chunkRangeDigest } from '../../src/chunks/key.js';
@@ -29,6 +30,9 @@ const baseHashes = Array.from({ length: 90 }, (_unused, frame) =>
   fakeHash(`base-${String(frame)}`),
 );
 
+/** Tool versions shared by the key tests; both are part of every key. */
+const tools = { ffmpeg: '6.1.1', x264: 'core 164 r3107' } as const;
+
 const settings = {
   width: 1080,
   height: 1920,
@@ -55,13 +59,15 @@ describe('chunkRangeDigest', () => {
   it('refuses a layer with fewer hashes than the range end', () => {
     expect(() =>
       chunkRangeDigest(captionHashes.slice(0, 70), { startFrame: 60, endFrame: 90 }),
-    ).toThrow(RangeError);
+    ).toThrow(CutroomError);
   });
 
   it('refuses a malformed frame hash', () => {
     const malformed = [...captionHashes];
     malformed[75] = 'not-a-hash';
-    expect(() => chunkRangeDigest(malformed, { startFrame: 60, endFrame: 90 })).toThrow(RangeError);
+    expect(() => chunkRangeDigest(malformed, { startFrame: 60, endFrame: 90 })).toThrow(
+      CutroomError,
+    );
   });
 });
 
@@ -76,6 +82,7 @@ describe('chunkCacheKey', () => {
       encode: settings,
       frameRate: { num: 30, den: 1 },
       layers: { captions: captionHashes, base: baseHashes },
+      tools,
     });
     const second = chunkCacheKey({
       profile: 'final',
@@ -83,6 +90,7 @@ describe('chunkCacheKey', () => {
       encode: settings,
       frameRate: { num: 30, den: 1 },
       layers: { base: baseHashes, captions: captionHashes },
+      tools,
     });
     expect(first).toBe(second);
     expect(first).toMatch(/^[0-9a-f]{64}$/);
@@ -97,6 +105,7 @@ describe('chunkCacheKey', () => {
       encode: settings,
       frameRate: { num: 30, den: 1 },
       layers: { captions: captionHashes, base: baseHashes },
+      tools,
     });
     const afterFirst = chunkCacheKey({
       profile: 'final',
@@ -104,6 +113,7 @@ describe('chunkCacheKey', () => {
       encode: settings,
       frameRate: { num: 30, den: 1 },
       layers: { captions: changedCaptions, base: baseHashes },
+      tools,
     });
     const beforeSecond = chunkCacheKey({
       profile: 'final',
@@ -111,6 +121,7 @@ describe('chunkCacheKey', () => {
       encode: settings,
       frameRate: { num: 30, den: 1 },
       layers: { captions: captionHashes, base: baseHashes },
+      tools,
     });
     const afterSecond = chunkCacheKey({
       profile: 'final',
@@ -118,6 +129,7 @@ describe('chunkCacheKey', () => {
       encode: settings,
       frameRate: { num: 30, den: 1 },
       layers: { captions: changedCaptions, base: baseHashes },
+      tools,
     });
     expect(afterFirst).toBe(beforeFirst);
     expect(afterSecond).not.toBe(beforeSecond);
@@ -130,6 +142,7 @@ describe('chunkCacheKey', () => {
       encode: settings,
       frameRate: { num: 30, den: 1 },
       layers: { captions: captionHashes, base: baseHashes },
+      tools,
     } as const;
     const baseKey = chunkCacheKey(baseOptions);
     expect(chunkCacheKey({ ...baseOptions, profile: 'draft' })).not.toBe(baseKey);
@@ -140,6 +153,37 @@ describe('chunkCacheKey', () => {
     expect(chunkCacheKey({ ...baseOptions, encode: { ...settings, crf: 12 } })).not.toBe(baseKey);
   });
 
+  it('keys the ffmpeg and x264 versions, so an upgrade never reuses old chunks', () => {
+    // Finding 10: a new encoder can encode identical frames differently.
+    const baseOptions = {
+      profile: 'final',
+      range: firstChunk,
+      encode: settings,
+      frameRate: { num: 30, den: 1 },
+      layers: { captions: captionHashes },
+      tools,
+    } as const;
+    const baseKey = chunkCacheKey(baseOptions);
+    expect(chunkCacheKey({ ...baseOptions, tools: { ...tools, x264: 'core 165' } })).not.toBe(
+      baseKey,
+    );
+    expect(chunkCacheKey({ ...baseOptions, tools: { ...tools, ffmpeg: '7.0' } })).not.toBe(baseKey);
+  });
+
+  it('rejects an empty layer set that would collide every timeline', () => {
+    // Finding 10: `layers: {}` once keyed unrelated reels alike.
+    expect(() =>
+      chunkCacheKey({
+        profile: 'final',
+        range: firstChunk,
+        encode: settings,
+        frameRate: { num: 30, den: 1 },
+        layers: {},
+        tools,
+      }),
+    ).toThrow(CutroomError);
+  });
+
   it('rejects a malformed range', () => {
     expect(() =>
       chunkCacheKey({
@@ -148,7 +192,8 @@ describe('chunkCacheKey', () => {
         encode: settings,
         frameRate: { num: 30, den: 1 },
         layers: { captions: captionHashes },
+        tools,
       }),
-    ).toThrow(RangeError);
+    ).toThrow(CutroomError);
   });
 });

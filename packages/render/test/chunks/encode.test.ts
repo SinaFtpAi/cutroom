@@ -1,3 +1,4 @@
+import { CutroomError } from '@cutroom/core';
 import { describe, expect, it } from 'vitest';
 
 import { buildChunkEncodeArgs, seamFramesForChunks } from '../../src/chunks/encode.js';
@@ -63,6 +64,31 @@ describe('buildChunkEncodeArgs', () => {
     expect(valueAfter(argv, '-pix_fmt')).toBe('yuv420p');
   });
 
+  it('scales the chunk to the profile canvas so a draft encode is never the source size', () => {
+    // Finding 7: a draft profile over a final-size source must encode at
+    // the profile size; the filter pins width and height explicitly.
+    const draft = buildChunkEncodeArgs({
+      inputPath: '/tmp/source.mp4',
+      outputPath: '/tmp/chunk.mp4',
+      range: { index: 0, startFrame: 0, endFrame: 30 },
+      frameRate: { num: 30, den: 1 },
+      settings: { ...settings, width: 540, height: 960 },
+    });
+    expect(valueAfter(draft, '-vf')).toContain('scale=540:960');
+  });
+
+  it('caps a 4K chunk at two threads', () => {
+    const fourK = buildChunkEncodeArgs({
+      inputPath: '/tmp/source.mp4',
+      outputPath: '/tmp/chunk.mp4',
+      range: { index: 0, startFrame: 0, endFrame: 30 },
+      frameRate: { num: 30, den: 1 },
+      settings: { ...settings, width: 3840, height: 2160 },
+    });
+    expect(valueAfter(fourK, '-threads')).toBe('2');
+    expect(valueAfter(argv, '-threads')).toBeUndefined();
+  });
+
   it('converts a 29.97 start frame to microseconds', () => {
     const ntsc = buildChunkEncodeArgs({
       inputPath: '/tmp/source.mp4',
@@ -84,7 +110,7 @@ describe('buildChunkEncodeArgs', () => {
         frameRate: { num: 30, den: 1 },
         settings,
       }),
-    ).toThrow(RangeError);
+    ).toThrow(CutroomError);
     expect(() =>
       buildChunkEncodeArgs({
         inputPath: 'in',
@@ -93,7 +119,7 @@ describe('buildChunkEncodeArgs', () => {
         frameRate: { num: 30, den: 1 },
         settings,
       }),
-    ).toThrow(RangeError);
+    ).toThrow(CutroomError);
     expect(() =>
       buildChunkEncodeArgs({
         inputPath: 'in',
@@ -102,7 +128,7 @@ describe('buildChunkEncodeArgs', () => {
         frameRate: { num: 30, den: 1 },
         settings: { ...settings, crf: 99 },
       }),
-    ).toThrow(RangeError);
+    ).toThrow(CutroomError);
   });
 });
 

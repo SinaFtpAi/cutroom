@@ -1,4 +1,8 @@
-import type { ChunkFrameRate, ChunkRange } from './plan.js';
+import { frameToSeconds, toFrame } from '@cutroom/core';
+import type { Rate } from '@cutroom/core';
+
+import { malformedTimelineError } from './errors.js';
+import type { ChunkRange } from './plan.js';
 
 /**
  * Closed-GOP chunk encoding (task P8.13, F-97): every chunk starts with
@@ -9,9 +13,9 @@ import type { ChunkFrameRate, ChunkRange } from './plan.js';
 
 /** Encoder settings one render profile fixes for every chunk it encodes. */
 export interface ChunkEncodeSettings {
-  /** Picture width in pixels (the profile canvas, already scaled). */
+  /** Picture width in pixels; the chunk is scaled to it. */
   width: number;
-  /** Picture height in pixels (the profile canvas, already scaled). */
+  /** Picture height in pixels; the chunk is scaled to it. */
   height: number;
   /** x264 constant rate factor; lower is higher quality. */
   crf: number;
@@ -30,7 +34,7 @@ export interface BuildChunkEncodeArgsOptions {
   /** Frame range the chunk renders; `startFrame` seeks the input. */
   range: ChunkRange;
   /** Timeline frame rate, so the output keeps the timeline timing. */
-  frameRate: ChunkFrameRate;
+  frameRate: Rate;
   /** Profile encoder settings. */
   settings: ChunkEncodeSettings;
 }
@@ -38,83 +42,95 @@ export interface BuildChunkEncodeArgsOptions {
 /** Decimal places of the seek seconds: ffmpeg times are microseconds. */
 const SEEK_DECIMALS = 6;
 
-/**
- * Converts a frame number to seconds, rounded to microseconds, for the
- * `-ss` seek of one chunk. Kept local to the chunk encoder because the
- * render package must not depend on the core time module just for a
- * seek offset.
- *
- * @param frame - Timeline frame to seek to.
- * @param frameRate - Timeline rate.
- * @returns The frame's start time in seconds.
- */
-function frameToSeekSeconds(frame: number, frameRate: ChunkFrameRate): number {
-  return (frame * frameRate.den) / frameRate.num;
-}
+/** Thread count for a 4K encode (constitution C9: at most two decoders). */
+const FOUR_K_THREADS = 2;
+
+/** Pixel count at or above which an encode counts as 4K. */
+const FOUR_K_PIXELS = 3840 * 2160;
 
 /**
  * Validates one encode settings object before any argument is built.
  *
  * @param settings - Settings to validate.
- * @throws {RangeError} When a size, CRF or name cannot encode a chunk.
+ * @throws {CutroomError} CR-E4102 when a size, CRF or name cannot encode
+ *   a chunk.
  */
 function assertEncodeSettings(settings: ChunkEncodeSettings): void {
   if (!Number.isInteger(settings.width) || settings.width < 1) {
-    throw new RangeError(
+    throw malformedTimelineError(
       `Chunk width must be a positive whole number; got ${String(settings.width)}.`,
+      { width: settings.width },
     );
   }
   if (!Number.isInteger(settings.height) || settings.height < 1) {
-    throw new RangeError(
+    throw malformedTimelineError(
       `Chunk height must be a positive whole number; got ${String(settings.height)}.`,
+      { height: settings.height },
     );
   }
   if (!Number.isInteger(settings.crf) || settings.crf < 0 || settings.crf > 51) {
-    throw new RangeError(
+    throw malformedTimelineError(
       `Chunk CRF must be a whole number from 0 to 51; got ${String(settings.crf)}.`,
+      { crf: settings.crf },
     );
   }
   if (settings.preset.trim() === '' || settings.pixelFormat.trim() === '') {
-    throw new RangeError('Chunk preset and pixel format must not be empty.');
+    throw malformedTimelineError('Chunk preset and pixel format must not be empty.', {
+      preset: settings.preset,
+      pixelFormat: settings.pixelFormat,
+    });
   }
 }
 
 /**
  * Builds the ffmpeg arguments for one closed-GOP chunk, without the
  * `ffmpeg` executable. Pure: the same options always give the same
- * arguments. The first output frame is forced to an IDR keyframe,
- * scene-cut keyframes are disabled on both x264 and the muxer side, and
- * the chunk stops at the exact frame count, so a later stream-copy
- * concat cannot drift.
+ * arguments. The picture is scaled to the profile canvas, so a draft
+ * profile over a final-size source cannot silently encode at the wrong
+ * size. The first output frame is forced to an IDR keyframe, scene-cut
+ * keyframes are disabled on both x264 and the muxer side, and the chunk
+ * stops at the exact frame count, so a later stream-copy concat cannot
+ * drift.
  *
  * @param options - Input, output, frame range, rate and profile settings.
  * @returns ffmpeg arguments in spawn order.
- * @throws {RangeError} When the range or encoder settings are invalid.
+ * @throws {CutroomError} CR-E4102 when the range or encoder settings are
+ *   invalid.
  */
 export function buildChunkEncodeArgs(options: BuildChunkEncodeArgsOptions): string[] {
   const { range, frameRate, settings } = options;
   if (!Number.isInteger(range.startFrame) || !Number.isInteger(range.endFrame)) {
-    throw new RangeError('Chunk range bounds must be whole frame numbers.');
+    throw malformedTimelineError('Chunk range bounds must be whole frame numbers.', {
+      startFrame: range.startFrame,
+      endFrame: range.endFrame,
+    });
   }
   if (range.startFrame < 0 || range.endFrame <= range.startFrame) {
-    throw new RangeError(
+    throw malformedTimelineError(
       `Chunk range must be a positive frame span; got ${String(range.startFrame)}-${String(range.endFrame)}.`,
+      { startFrame: range.startFrame, endFrame: range.endFrame },
     );
   }
   if (!Number.isInteger(frameRate.num) || !Number.isInteger(frameRate.den)) {
-    throw new RangeError('Chunk frame rate must be a whole-number ratio.');
+    throw malformedTimelineError('Chunk frame rate must be a whole-number ratio.', {
+      num: frameRate.num,
+      den: frameRate.den,
+    });
   }
   if (frameRate.num <= 0 || frameRate.den <= 0) {
-    throw new RangeError('Chunk frame rate parts must be positive.');
+    throw malformedTimelineError('Chunk frame rate parts must be positive.', {
+      num: frameRate.num,
+      den: frameRate.den,
+    });
   }
   assertEncodeSettings(settings);
   const frameCount = range.endFrame - range.startFrame;
-  const seekSeconds = frameToSeekSeconds(range.startFrame, frameRate).toFixed(SEEK_DECIMALS);
+  const seekSeconds = frameToSeconds(toFrame(range.startFrame), frameRate).toFixed(SEEK_DECIMALS);
   const rate = `${String(frameRate.num)}/${String(frameRate.den)}`;
   // The GOP equals the chunk: one keyframe at frame 0, no later
   // keyframe that could depend on a frame a neighbouring chunk owns.
   const gop = String(frameCount);
-  return [
+  const args = [
     '-hide_banner',
     '-loglevel',
     'error',
@@ -126,6 +142,17 @@ export function buildChunkEncodeArgs(options: BuildChunkEncodeArgsOptions): stri
     '-map',
     '0:v:0',
     '-an',
+    // The scale pins the chunk to the profile canvas even when the
+    // intermediate was rendered at another size, so the cache key's
+    // width and height always describe the encoded picture.
+    '-vf',
+    `scale=${String(settings.width)}:${String(settings.height)}:flags=lanczos,setsar=1`,
+  ];
+  if (settings.width * settings.height >= FOUR_K_PIXELS) {
+    // Constitution C9: never let one 4K encode fan out to every core.
+    args.push('-threads', String(FOUR_K_THREADS));
+  }
+  args.push(
     '-c:v',
     'libx264',
     '-preset',
@@ -159,7 +186,8 @@ export function buildChunkEncodeArgs(options: BuildChunkEncodeArgsOptions): stri
     '-map_chapters',
     '-1',
     options.outputPath,
-  ];
+  );
+  return args;
 }
 
 /**

@@ -1,3 +1,8 @@
+import { secondsToFrame } from '@cutroom/core';
+import type { Rate } from '@cutroom/core';
+
+import { malformedTimelineError } from './errors.js';
+
 /**
  * Chunk planner for the chunked render (task P8.13, F-97): splits a
  * timeline into short contiguous frame ranges that each encode as one
@@ -8,14 +13,6 @@
  * inside one, which keeps the cut's encoder context identical whether
  * the reel is rendered whole or in chunks (architecture section 8).
  */
-
-/** A rational frame rate, the shape the render pipeline already uses. */
-export interface ChunkFrameRate {
-  /** Frames per second numerator. */
-  num: number;
-  /** Frames per second denominator. */
-  den: number;
-}
 
 /**
  * One contiguous render chunk. `startFrame` is inclusive and
@@ -35,7 +32,7 @@ export interface PlanRenderChunksOptions {
   /** Total frames of the timeline, at least 1. */
   frameCount: number;
   /** Timeline frame rate; converts the second-based targets to frames. */
-  frameRate: ChunkFrameRate;
+  frameRate: Rate;
   /**
    * Cut frames to snap chunk starts to. Frames outside
    * `1..frameCount-1` are ignored, and duplicates count once.
@@ -48,30 +45,31 @@ export interface PlanRenderChunksOptions {
 }
 
 /**
- * Rounds a second value to whole frames at a frame rate. The value is
- * non-negative, so rounding up at one half frame is the predictable
- * nearest-frame rule F-97 needs for a 2 s target at 29.97 fps.
+ * Rounds a second value to whole frames at a frame rate through the
+ * core converter, so ties round to even like every other timeline
+ * conversion instead of the planner inventing a second rule.
  *
  * @param seconds - Duration in seconds.
  * @param frameRate - Rate to convert at.
  * @returns The nearest whole frame count.
  */
-function secondsToFrameCount(seconds: number, frameRate: ChunkFrameRate): number {
-  return Math.round((seconds * frameRate.num) / frameRate.den);
+function secondsToFrameCount(seconds: number, frameRate: Rate): number {
+  return Number(secondsToFrame(seconds, frameRate, 'nearest'));
 }
 
 /**
  * Validates the planner boundary values before any frame is placed.
  *
  * @param options - Planner options to validate.
- * @throws {RangeError} When the frame count or rate is not a positive
- *   whole number, or a duration is negative or not finite.
+ * @throws {CutroomError} CR-E4102 when the frame count or rate is not a
+ *   positive whole number, or a duration is negative or not finite.
  */
 function assertPlannerOptions(options: PlanRenderChunksOptions): void {
   const { frameCount, frameRate, targetSeconds = 2, snapSeconds = 0.5 } = options;
   if (!Number.isInteger(frameCount) || frameCount < 1) {
-    throw new RangeError(
+    throw malformedTimelineError(
       `Chunk planning needs a positive whole frame count; got ${String(frameCount)}.`,
+      { frameCount },
     );
   }
   const ratePartsValid =
@@ -80,8 +78,9 @@ function assertPlannerOptions(options: PlanRenderChunksOptions): void {
     frameRate.num > 0 &&
     frameRate.den > 0;
   if (!ratePartsValid) {
-    throw new RangeError(
+    throw malformedTimelineError(
       `Chunk planning needs a positive whole-number frame rate; got ${String(frameRate.num)}/${String(frameRate.den)}.`,
+      { frameRate },
     );
   }
   for (const [label, value] of [
@@ -89,7 +88,10 @@ function assertPlannerOptions(options: PlanRenderChunksOptions): void {
     ['snapSeconds', snapSeconds],
   ] as const) {
     if (!Number.isFinite(value) || value < 0) {
-      throw new RangeError(`Chunk planning needs a non-negative ${label}; got ${String(value)}.`);
+      throw malformedTimelineError(
+        `Chunk planning needs a non-negative ${label}; got ${String(value)}.`,
+        { [label]: value },
+      );
     }
   }
 }
@@ -140,7 +142,7 @@ function snapStartToCut(
  * @param options - Frame count, rate, cuts and chunk targets.
  * @returns Contiguous chunks in timeline order; each is at least one
  *   frame, and the ranges together cover exactly `frameCount`.
- * @throws {RangeError} When an option is not a valid positive value.
+ * @throws {CutroomError} CR-E4102 when an option is not a valid value.
  */
 export function planRenderChunks(options: PlanRenderChunksOptions): ChunkRange[] {
   assertPlannerOptions(options);

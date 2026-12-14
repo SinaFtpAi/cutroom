@@ -1,29 +1,45 @@
-import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { CutroomError, finding } from '../../../core/src/index.js';
+import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
+import type { Rate } from '@cutroom/core';
+import { probeMedia, run } from '@cutroom/media';
 
 import { ChunkCache } from './cache.js';
 import { buildChunkEncodeArgs, seamFramesForChunks } from './encode.js';
 import type { ChunkEncodeSettings } from './encode.js';
+import { malformedTimelineError } from './errors.js';
 import { chunkCacheKey } from './key.js';
+import type { ChunkToolVersions } from './key.js';
 import { planRenderChunks } from './plan.js';
-import type { ChunkFrameRate, ChunkRange } from './plan.js';
+import type { ChunkRange } from './plan.js';
 
 /**
  * Final assembly for the chunked render (task P8.13, F-97): chunks are
  * joined by the ffmpeg concat demuxer with `-c copy`, and the mixed
  * audio is encoded once in that same pass and muxed. Joining encoded
  * AAC pieces would click, so only the picture is chunked.
+ *
+ * Every ffmpeg process runs through the media runner, so it carries a
+ * memory cap, an already-aborted check and a SIGTERM-to-SIGKILL
+ * escalation (constitution C9, architecture section 9).
  */
 
-/** Finding code for a chunk encode or splice failure (encode range). */
-const CHUNK_ENCODE_FAILED_CODE = 'CR-E3101';
+/** Finding code for a run interrupted by its abort signal. */
+const CHUNK_ABORTED_CODE = 'CR-E4306';
 
 /** Finding code for a file operation around chunks and splice. */
 const CHUNK_FILE_FAILED_CODE = 'CR-E4303';
+
+/** Finding code for a probed output that does not match the timeline. */
+const CHUNK_MISMATCH_CODE = 'CR-E3101';
+
+/**
+ * Seconds a stream duration may differ from the timeline before it
+ * counts as a mismatch: half a frame at the slowest supported rate.
+ */
+const DURATION_TOLERANCE_SECONDS = 0.05;
 
 /** Options for {@link buildConcatList}. */
 export interface BuildConcatListOptions {
@@ -38,11 +54,13 @@ export interface BuildConcatListOptions {
  *
  * @param options - Chunk files in timeline order.
  * @returns The ffconcat list text.
- * @throws {RangeError} When no chunk path is given.
+ * @throws {CutroomError} CR-E4102 when no chunk path is given.
  */
 export function buildConcatList(options: BuildConcatListOptions): string {
   if (options.chunkPaths.length === 0) {
-    throw new RangeError('The chunk concat list needs at least one chunk.');
+    throw malformedTimelineError('The chunk concat list needs at least one chunk.', {
+      chunkCount: 0,
+    });
   }
   const lines = ['ffconcat version 1.0'];
   for (const chunkPath of options.chunkPaths) {
@@ -59,6 +77,8 @@ export interface BuildSpliceArgsOptions {
   audioPath: string;
   /** Final output path (a temp path when the caller renames it). */
   outputPath: string;
+  /** Exact timeline duration in seconds the output must cover. */
+  durationSeconds: number;
 }
 
 /**
@@ -67,10 +87,22 @@ export interface BuildSpliceArgsOptions {
  * audio is AAC 320 kbit/s at 48 kHz stereo (the delivery audio shape),
  * and `+faststart` puts the MP4 index first for streaming.
  *
- * @param options - Concat list, audio and output paths.
+ * The audio is padded with silence and the output is cut at the exact
+ * timeline duration. A short or late-ending mix therefore cannot
+ * truncate the copied picture the way `-shortest` would; the output
+ * verification then reports a real mismatch instead.
+ *
+ * @param options - Concat list, audio, output and timeline duration.
  * @returns ffmpeg arguments in spawn order.
+ * @throws {CutroomError} CR-E4102 when the duration is not positive.
  */
 export function buildSpliceArgs(options: BuildSpliceArgsOptions): string[] {
+  if (!Number.isFinite(options.durationSeconds) || options.durationSeconds <= 0) {
+    throw malformedTimelineError(
+      `The splice needs a positive timeline duration; got ${String(options.durationSeconds)}.`,
+      { durationSeconds: options.durationSeconds },
+    );
+  }
   return [
     '-hide_banner',
     '-loglevel',
@@ -100,6 +132,12 @@ export function buildSpliceArgs(options: BuildSpliceArgsOptions): string[] {
     '48000',
     '-ac',
     '2',
+    // Silence pads a short mix up to the timeline length; `-t` bounds
+    // both streams at the same exact duration the picture encodes.
+    '-af',
+    'apad',
+    '-t',
+    options.durationSeconds.toFixed(6),
     '-movflags',
     '+faststart',
     '-map_metadata',
@@ -110,7 +148,6 @@ export function buildSpliceArgs(options: BuildSpliceArgsOptions): string[] {
     '-1',
     '-map_chapters',
     '-1',
-    '-shortest',
     options.outputPath,
   ];
 }
@@ -146,13 +183,20 @@ export interface RenderChunkedOptions {
   /** Profile encoder settings. */
   settings: ChunkEncodeSettings;
   /** Timeline frame rate. */
-  frameRate: ChunkFrameRate;
+  frameRate: Rate;
   /** Total timeline frames to render. */
   frameCount: number;
   /** Cut frames the planner may snap chunk starts to. */
   cutFrames?: readonly number[];
   /** Per-layer, whole-timeline frame content hashes keying each chunk. */
   layers: Readonly<Record<string, readonly string[]>>;
+  /** Versions of the tools that encode the chunks; part of every key. */
+  tools: ChunkToolVersions;
+  /**
+   * Memory cap in megabytes for every ffmpeg child. Required, because
+   * an uncapped encode can take the whole machine down (C9).
+   */
+  memoryMb: number;
   /** Target chunk length in seconds; defaults to 2 s. */
   targetSeconds?: number;
   /** Cut snap window in seconds; defaults to 0.5 s. */
@@ -161,70 +205,141 @@ export interface RenderChunkedOptions {
   signal?: AbortSignal;
   /** Test seam: runs one ffmpeg argument list instead of spawning. */
   execute?: ((argv: readonly string[], signal?: AbortSignal) => Promise<void>) | undefined;
+  /** Test seam: checks the spliced output instead of probing it. */
+  verify?:
+    | ((outputPath: string, frameCount: number, durationSeconds: number) => Promise<void>)
+    | undefined;
 }
 
 /**
- * Runs ffmpeg with captured stderr and rejects on a non-zero exit.
+ * Tests whether a signal has aborted, through a helper so the check
+ * cannot be narrowed stale by an earlier guard in the same function.
+ *
+ * @param signal - Caller cancellation signal, when given.
+ * @returns True when the signal is present and aborted.
+ */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
+}
+
+/**
+ * Builds the CR-E4306 error for a render stopped by its signal.
+ *
+ * @param stage - What the render was doing when it stopped.
+ * @param data - Structured detail for the finding.
+ * @returns The error to throw.
+ */
+function abortedError(stage: string, data: Record<string, unknown>): CutroomError {
+  return new CutroomError(
+    finding(CHUNK_ABORTED_CODE, {
+      message: `The chunked render was interrupted while it ${stage}.`,
+      hint: 'Run the render again; finished chunks are reused from the cache.',
+      data,
+    }),
+  );
+}
+
+/**
+ * Runs ffmpeg through the media runner under the render's memory cap.
  *
  * @param argv - ffmpeg arguments (no executable).
+ * @param memoryMb - Memory cap in megabytes.
  * @param signal - Optional cancellation signal.
- * @throws {CutroomError} CR-E3101 when ffmpeg fails or is aborted,
- *   carrying the last stderr lines in the message.
+ * @throws {CutroomError} CR-E4306 when the run was aborted, else the
+ *   media runner's own code (CR-E2001 for a failed process, CR-E9101
+ *   for a cap kill).
  */
-async function runFfmpeg(argv: readonly string[], signal?: AbortSignal): Promise<void> {
-  await new Promise<void>((resolveRun, rejectRun) => {
-    const child = spawn('ffmpeg', argv, { stdio: ['ignore', 'ignore', 'pipe'] });
-    let stderr = '';
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (text: string) => {
-      stderr = `${stderr}${text}`.slice(-4000);
+async function runFfmpeg(
+  argv: readonly string[],
+  memoryMb: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  try {
+    await run('ffmpeg', argv, {
+      memoryMb,
+      ...(signal === undefined ? {} : { signal }),
     });
-    const abortListener = (): void => {
-      child.kill('SIGTERM');
-    };
-    signal?.addEventListener('abort', abortListener, { once: true });
-    child.on('error', (error) => {
-      signal?.removeEventListener('abort', abortListener);
-      rejectRun(
-        new CutroomError(
-          finding(CHUNK_ENCODE_FAILED_CODE, {
-            message: `Could not start ffmpeg for the chunked render: ${error.message}.`,
-            hint: 'Install ffmpeg and check that it is on PATH, then run again.',
-            data: { argv: [...argv] },
-          }),
-          { cause: error },
-        ),
-      );
-    });
-    child.on('close', (code) => {
-      signal?.removeEventListener('abort', abortListener);
-      if (signal?.aborted === true) {
-        rejectRun(
-          new CutroomError(
-            finding(CHUNK_ENCODE_FAILED_CODE, {
-              message: 'The chunked render was interrupted.',
-              hint: 'Run the render again; finished chunks are reused from the cache.',
-              data: { argv: [...argv] },
-            }),
-          ),
-        );
-        return;
-      }
-      if (code !== 0) {
-        rejectRun(
-          new CutroomError(
-            finding(CHUNK_ENCODE_FAILED_CODE, {
-              message: `ffmpeg failed for the chunked render (exit ${String(code)}): ${stderr.trim().split('\n').slice(-3).join(' ')}`,
-              hint: 'Read the ffmpeg message and fix the input or encode settings, then run again.',
-              data: { argv: [...argv], exitCode: code },
-            }),
-          ),
-        );
-        return;
-      }
-      resolveRun();
-    });
-  });
+  } catch (error) {
+    if (isAborted(signal)) {
+      throw abortedError('ran ffmpeg', { argv: [...argv], memoryMb });
+    }
+    throw error;
+  }
+}
+
+/**
+ * Verifies the spliced output against the timeline: the video frame
+ * count and both stream durations must match what the chunks encode.
+ *
+ * @param outputPath - Final output to probe.
+ * @param frameCount - Expected timeline frames.
+ * @param durationSeconds - Expected timeline duration.
+ * @throws {CutroomError} CR-E3101 when the frame count, video duration
+ *   or audio duration does not match.
+ */
+async function verifySplicedOutput(
+  outputPath: string,
+  frameCount: number,
+  durationSeconds: number,
+): Promise<void> {
+  const probe = await probeMedia(outputPath);
+  const video = probe.video;
+  if (video === null) {
+    throw new CutroomError(
+      finding(CHUNK_MISMATCH_CODE, {
+        message: `Spliced output ${outputPath} has no video stream.`,
+        hint: 'Re-encode the chunks, then splice again.',
+        location: { file: outputPath },
+        data: { outputPath },
+      }),
+    );
+  }
+  const actualFrames = Number(video.durationFrames);
+  if (actualFrames !== frameCount) {
+    throw new CutroomError(
+      finding(CHUNK_MISMATCH_CODE, {
+        message: `Encoded frame count mismatch for ${outputPath}: expected ${String(frameCount)}, got ${String(actualFrames)}.`,
+        hint: 'Re-encode the chunks with the exact frame count the timeline expects.',
+        location: { file: outputPath },
+        data: { outputPath, expectedFrames: frameCount, actualFrames },
+      }),
+    );
+  }
+  const videoSeconds = video.durationSeconds ?? probe.durationSeconds;
+  if (
+    videoSeconds === null ||
+    Math.abs(videoSeconds - durationSeconds) > DURATION_TOLERANCE_SECONDS
+  ) {
+    throw new CutroomError(
+      finding(CHUNK_MISMATCH_CODE, {
+        message: `Spliced video duration mismatch for ${outputPath}: expected ${durationSeconds.toFixed(3)} s, got ${String(videoSeconds)} s.`,
+        hint: 'Check the source intermediate and the chunk frame ranges, then run again.',
+        location: { file: outputPath },
+        data: { outputPath, expectedSeconds: durationSeconds, actualSeconds: videoSeconds },
+      }),
+    );
+  }
+  const audioSeconds = probe.audio?.durationSeconds ?? null;
+  if (probe.audio === null || audioSeconds === null) {
+    throw new CutroomError(
+      finding(CHUNK_MISMATCH_CODE, {
+        message: `Spliced output ${outputPath} has no measurable audio stream.`,
+        hint: 'Encode the mixed audio before the splice, then run again.',
+        location: { file: outputPath },
+        data: { outputPath },
+      }),
+    );
+  }
+  if (Math.abs(audioSeconds - durationSeconds) > DURATION_TOLERANCE_SECONDS) {
+    throw new CutroomError(
+      finding(CHUNK_MISMATCH_CODE, {
+        message: `Spliced audio duration mismatch for ${outputPath}: expected ${durationSeconds.toFixed(3)} s, got ${audioSeconds.toFixed(3)} s.`,
+        hint: 'Check that the mixed audio covers the whole timeline, then run again.',
+        location: { file: outputPath },
+        data: { outputPath, expectedSeconds: durationSeconds, actualSeconds: audioSeconds },
+      }),
+    );
+  }
 }
 
 /**
@@ -258,16 +373,26 @@ async function writeConcatList(outputPath: string, content: string): Promise<str
 /**
  * Renders a timeline in cached closed-GOP chunks and splices the final:
  * plans chunks, reuses cache hits, encodes misses, joins the picture by
- * stream copy and muxes the once-encoded audio.
+ * stream copy, muxes the once-encoded audio and verifies the result.
  *
- * @param options - Source, audio, output, cache, profile, hashes and
- *   optional test runner.
+ * @param options - Source, audio, output, cache, profile, hashes, tools
+ *   and memory cap.
  * @returns The final path and which chunks were rebuilt or reused.
- * @throws {RangeError} When a planner or key input is malformed.
- * @throws {CutroomError} CR-E3101 when an encode or splice fails;
- *   CR-E4303 when the output or concat list cannot be written.
+ * @throws {CutroomError} CR-E4102 when a planner or key input is
+ *   malformed; CR-E4306 when the signal aborts; CR-E2001 when ffmpeg
+ *   fails; CR-E3101 when the spliced output does not match; CR-E4303
+ *   when the output or concat list cannot be written.
  */
 export async function renderChunked(options: RenderChunkedOptions): Promise<ChunkedRenderReport> {
+  if (!Number.isFinite(options.memoryMb) || options.memoryMb <= 0) {
+    throw malformedTimelineError(
+      `The chunked render needs a positive memory cap; got ${String(options.memoryMb)}.`,
+      { memoryMb: options.memoryMb },
+    );
+  }
+  if (isAborted(options.signal)) {
+    throw abortedError('started', { outputPath: options.outputPath });
+  }
   const chunks = planRenderChunks({
     frameCount: options.frameCount,
     frameRate: options.frameRate,
@@ -277,7 +402,10 @@ export async function renderChunked(options: RenderChunkedOptions): Promise<Chun
   });
   const cache = new ChunkCache(options.cacheDirectory);
   await cache.prepare(options.profile);
-  const execute = options.execute ?? runFfmpeg;
+  const execute =
+    options.execute ??
+    ((argv: readonly string[], signal?: AbortSignal) => runFfmpeg(argv, options.memoryMb, signal));
+  const verify = options.verify ?? verifySplicedOutput;
   const chunkPaths: string[] = [];
   const reportChunks: ChunkedRenderReport['chunks'] = [];
   const rebuiltChunks: number[] = [];
@@ -291,6 +419,7 @@ export async function renderChunked(options: RenderChunkedOptions): Promise<Chun
         encode: options.settings,
         frameRate: options.frameRate,
         layers: options.layers,
+        tools: options.tools,
       });
       const cachedPath = await cache.lookup(options.profile, key);
       if (cachedPath !== null) {
@@ -326,15 +455,18 @@ export async function renderChunked(options: RenderChunkedOptions): Promise<Chun
       dirname(options.outputPath),
       `.splice-${String(process.pid)}-${randomUUID()}.mp4`,
     );
+    const durationSeconds = frameToSeconds(toFrame(options.frameCount), options.frameRate);
     try {
       await execute(
         buildSpliceArgs({
           listPath,
           audioPath: options.audioPath,
           outputPath: tempOutputPath,
+          durationSeconds,
         }),
         options.signal,
       );
+      await verify(tempOutputPath, options.frameCount, durationSeconds);
       await rename(tempOutputPath, options.outputPath);
     } catch (error) {
       await rm(tempOutputPath, { force: true }).catch(() => undefined);
@@ -345,6 +477,9 @@ export async function renderChunked(options: RenderChunkedOptions): Promise<Chun
   } catch (error) {
     if (error instanceof CutroomError) {
       throw error;
+    }
+    if (isAborted(options.signal)) {
+      throw abortedError('assembled the output', { outputPath: options.outputPath });
     }
     throw new CutroomError(
       finding(CHUNK_FILE_FAILED_CODE, {

@@ -325,6 +325,13 @@ importers:
         version: link:../core
 
   packages/render:
+    dependencies:
+      '@cutroom/core':
+        specifier: workspace:*
+        version: link:../core
+      '@cutroom/media':
+        specifier: workspace:*
+        version: link:../media
     devDependencies:
       hyperframes:
         specifier: 0.10.27
