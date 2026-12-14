@@ -162,6 +162,28 @@ describe('@cutroom/mcp server', () => {
     }
   }, 60_000);
 
+  it('runs examples/story-min through the run command once confirmed', async () => {
+    const calls: string[][] = [];
+    const runner = vi.fn((argv: readonly string[]) => {
+      calls.push([...argv]);
+      return Promise.resolve(okEnvelope('run', { runId: 'story-min-run' }));
+    });
+    const { client, close } = await connectClient({ cwd: repoRoot, runner });
+    try {
+      const result = await client.callTool({
+        name: 'run',
+        arguments: { path: join(repoRoot, 'examples', 'story-min'), confirm: true },
+      });
+      const parsed = envelopeOf(result);
+      expect(result.isError).toBe(false);
+      expect(parsed.command).toBe('run');
+      expect(parsed.ok).toBe(true);
+      expect(calls).toEqual([['run', join(repoRoot, 'examples', 'story-min')]]);
+    } finally {
+      await close();
+    }
+  });
+
   it('refuses a path outside a scoped edit with CR-E8101', async () => {
     const runner = vi.fn(() => Promise.resolve(okEnvelope('run')));
     const { client, close } = await connectClient({
