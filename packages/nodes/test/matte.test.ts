@@ -136,6 +136,9 @@ describe('matte node kind', () => {
       heavy: true,
       gpu: 'optional',
       memoryMb: MATTE_MEMORY_MB,
+      // The Python tool decodes the source itself (constitution C9):
+      // the node holds the one 4K decoder slot while it runs.
+      decoders4k: 1,
     });
     expect(matteNode.deterministic).toBe(true);
   });

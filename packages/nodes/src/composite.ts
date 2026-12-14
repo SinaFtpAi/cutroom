@@ -1,9 +1,9 @@
 import { copyFile, mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
+import type { Asset, FindingSink, NodeContext, NodeKind, Rate } from '@cutroom/core';
 import { CutroomError } from '@cutroom/core';
-import { alphamerge, overlay, run } from '@cutroom/media';
+import { alphamerge, overlay, probeMedia, run } from '@cutroom/media';
 import { z } from 'zod';
 
 import { processFailure } from './internal/bridge-helpers.js';
@@ -25,11 +25,19 @@ import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
  * Without a back layer the composite is the person stream itself,
  * whatever the matte says: there is nothing behind the person to
  * show, so the node copies the input through instead of running
- * ffmpeg to rewrite identical frames. The same holds with a back
- * layer but no matte: no range can show the back, so the person
- * stays opaque everywhere. The full behind-the-person composite
- * (back layer, wall occluder, front layer) is task P6.01; this node
- * is the P8.06 range gate in front of it.
+ * ffmpeg to rewrite identical frames. The same holds when no range
+ * reads the matte: the person is opaque on every frame, which is
+ * the person stream itself. A back layer with ranges but no matte
+ * is refused instead: the ranges declare the back must show, and a
+ * person-only copy would look like a successful composite. Before
+ * encoding, the node probes all three inputs and refuses a rate,
+ * size, or frame-count mismatch, because the gate counts matte
+ * frames by index: a matte at another rate, or a short per-range
+ * matte that was never stitched to full length, would open the
+ * back at the wrong frames or end the picture early, silently.
+ * The full behind-the-person composite (back layer, wall occluder,
+ * front layer) is task P6.01; this node is the P8.06 range gate in
+ * front of it.
  */
 
 /**
@@ -300,6 +308,134 @@ export function buildCompositeArgs(options: BuildCompositeArgsOptions): string[]
 }
 
 /**
+ * Tells whether two rational rates name the same speed.
+ *
+ * @param first - First rate.
+ * @param second - Second rate.
+ * @returns True when the rates are equal as speeds.
+ */
+function ratesMatch(first: Rate, second: Rate): boolean {
+  // Cross-multiplication compares speeds without reducing either
+  // spelling, so 30000/1001 and 60000/2002 match (the overlay node's
+  // rate check does the same).
+  return first.num * second.den === second.num * first.den;
+}
+
+/**
+ * Options for {@link assertCompositeInputsAligned}.
+ */
+interface AssertCompositeInputsAlignedOptions {
+  /** Person video asset: the stream the ranges and the gate count over. */
+  person: Asset;
+  /** Back layer asset shown behind the person inside the ranges. */
+  back: Asset;
+  /** Matte asset whose luma the gate reads. */
+  matte: Asset;
+  /** Validated node params (planned rate and matte ranges). */
+  params: CompositeParams;
+  /** Cancellation signal forwarded to ffprobe. */
+  signal: AbortSignal;
+  /** Sink for probe findings. */
+  findings: FindingSink;
+}
+
+/**
+ * Probes the three composite inputs and refuses every mismatch the
+ * gate cannot survive: a person or matte rate other than the planned
+ * rate (the gate counts matte frames by index, so another rate opens
+ * ranges at the wrong timeline frames), a matte covering different
+ * frames than the person, a matte or back size other than the person
+ * size (the overlay would crop), and a planned range running past
+ * the person stream. Probe failures propagate as their own
+ * `CR-E3001`/`CR-E3002` findings.
+ *
+ * @param options - Input assets, params, signal, and finding sink.
+ * @returns The person frame count the ranges were checked against.
+ * @throws {CutroomError} `CR-E2001` naming the mismatched input.
+ */
+async function assertCompositeInputsAligned(
+  options: AssertCompositeInputsAlignedOptions,
+): Promise<number> {
+  const probes = {
+    person: await probeMedia(options.person.path, { signal: options.signal }),
+    back: await probeMedia(options.back.path, { signal: options.signal }),
+    matte: await probeMedia(options.matte.path, { signal: options.signal }),
+  };
+  for (const probe of [probes.person, probes.back, probes.matte]) {
+    for (const item of probe.findings) {
+      options.findings.add(item);
+    }
+  }
+  const personFrames = Number(probes.person.durationFrames);
+  if (personFrames < 1) {
+    throw processFailure(
+      'The person video has no frames to composite.',
+      'Connect a video asset with at least one frame to the person input of the composite node.',
+      { reason: 'no-person-frames', path: options.person.path },
+    );
+  }
+  if (Number(probes.back.durationFrames) < 1) {
+    throw processFailure(
+      'The back layer video has no frames to show behind the person.',
+      'Connect a back layer video with at least one frame to the composite node.',
+      { reason: 'no-back-frames', path: options.back.path },
+    );
+  }
+  const plannedRate = options.params.rate;
+  if (probes.person.frameRate === null || !ratesMatch(probes.person.frameRate, plannedRate)) {
+    throw processFailure(
+      `The person video frame rate does not match the planned matte range rate of ${String(plannedRate.num)}/${String(plannedRate.den)}.`,
+      'Render the person stream at the timeline rate the matte ranges were planned at.',
+      { reason: 'person-rate-mismatch', path: options.person.path },
+    );
+  }
+  if (probes.matte.frameRate === null || !ratesMatch(probes.matte.frameRate, plannedRate)) {
+    throw processFailure(
+      `The matte clip frame rate does not match the planned matte range rate of ${String(plannedRate.num)}/${String(plannedRate.den)}.`,
+      'Stitch the matte ranges into one full-length alpha clip at the timeline rate, aligned with the person video.',
+      { reason: 'matte-rate-mismatch', path: options.matte.path },
+    );
+  }
+  const matteFrames = Number(probes.matte.durationFrames);
+  if (matteFrames !== personFrames) {
+    throw processFailure(
+      `The matte clip covers ${String(matteFrames)} frames but the person video has ${String(personFrames)} frames.`,
+      'Stitch the per-range mattes into one full-length alpha clip aligned with the person video.',
+      { reason: 'matte-length-mismatch', expectedFrames: personFrames, actualFrames: matteFrames },
+    );
+  }
+  if (probes.matte.width !== probes.person.width || probes.matte.height !== probes.person.height) {
+    throw processFailure(
+      'The matte clip size does not match the person video size.',
+      'Matte the person stream at its own size so the alpha aligns pixel for pixel.',
+      { reason: 'matte-size-mismatch', path: options.matte.path },
+    );
+  }
+  if (probes.back.width !== probes.person.width || probes.back.height !== probes.person.height) {
+    throw processFailure(
+      'The back layer size does not match the person video size.',
+      'Render the back layer at the timeline size so it covers the whole frame behind the person.',
+      { reason: 'back-size-mismatch', path: options.back.path },
+    );
+  }
+  for (const range of options.params.matteRanges) {
+    if (range.endFrame > personFrames) {
+      throw processFailure(
+        `Matte range ${String(range.startFrame)}-${String(range.endFrame)} runs past the person video (${String(personFrames)} frames).`,
+        'Shorten the matte range to end inside the person video, or plan the ranges against the measured timeline length.',
+        {
+          reason: 'range-past-person-end',
+          startFrame: range.startFrame,
+          endFrame: range.endFrame,
+          personFrames,
+        },
+      );
+    }
+  }
+  return personFrames;
+}
+
+/**
  * Stamps the finished composite file as a video asset.
  *
  * @param outputPath - Finished composite inside tmpDir.
@@ -337,12 +473,14 @@ async function stampComposite(outputPath: string, inputKeys: readonly string[]):
 /**
  * Creates the `composite` node kind.
  *
- * Execution: with no back layer, or a back layer but no matte
- * input, the composite is the person stream unchanged (nothing can
- * show behind an opaque person), copied through byte for byte.
- * With both wired it runs {@link buildCompositeArgs} under ffmpeg
- * and stamps the encoded master. A missing person stream is a
- * wiring failure before anything runs.
+ * Execution: with no back layer, or with no matte range, the
+ * composite is the person stream unchanged (nothing can show
+ * behind an opaque person), copied through byte for byte. A back
+ * layer with ranges but no matte is refused, because the ranges
+ * declare the back must show. With back and matte wired it probes
+ * the inputs, runs {@link buildCompositeArgs} under ffmpeg,
+ * verifies the output frame count, and stamps the encoded master.
+ * A missing person stream is a wiring failure before anything runs.
  *
  * @returns The `composite` node kind.
  */
@@ -355,8 +493,10 @@ export function createCompositeNode(): NodeKind<CompositeParams, { video: 'video
     optionalInputs: { back: 'video', matte: 'matte' },
     outputs: { video: 'video' },
     // Mirrors the planned entry in compile.ts: heavy (a full decode
-    // and encode on the shared machine, constitution C9).
-    resources: { heavy: true, memoryMb: COMPOSITE_MEMORY_MB },
+    // and encode on the shared machine, constitution C9). One ffmpeg
+    // pass decodes back, person and matte together, so the node also
+    // holds the one 4K decoder slot (C9) while it runs.
+    resources: { heavy: true, memoryMb: COMPOSITE_MEMORY_MB, decoders4k: 1 },
     deterministic: true,
     async execute(ctx: NodeContext<CompositeParams>): Promise<{ video: Asset }> {
       const person = ctx.inputs.video;
@@ -371,10 +511,11 @@ export function createCompositeNode(): NodeKind<CompositeParams, { video: 'video
       const outputPath = join(ctx.tmpDir, COMPOSITE_OUTPUT_NAME);
       const back = ctx.inputs.back;
       const matte = ctx.inputs.matte;
-      if (back === undefined || matte === undefined) {
+      if (back === undefined || ctx.params.matteRanges.length === 0) {
         // Nothing can show behind the person: no back layer to
-        // reveal, or no matte to cut the person out with. The
-        // composite is the person stream itself.
+        // reveal, or no range reads the matte so the person is
+        // opaque on every frame. The composite is the person
+        // stream itself.
         try {
           await copyFile(person.path, outputPath);
         } catch (error) {
@@ -393,6 +534,24 @@ export function createCompositeNode(): NodeKind<CompositeParams, { video: 'video
           ]),
         };
       }
+      if (matte === undefined) {
+        // A back layer is wired and ranges declare it must show,
+        // but no matte was connected: copying the person through
+        // would stamp a person-only video as a successful composite.
+        throw processFailure(
+          'The composite node has a back layer and matte ranges but no matte input.',
+          'Connect the matte asset that covers the planned ranges, or remove the back layer and the matte ranges.',
+          { reason: 'missing-matte', rangeCount: ctx.params.matteRanges.length },
+        );
+      }
+      const personFrames = await assertCompositeInputsAligned({
+        person,
+        back,
+        matte,
+        params: ctx.params,
+        signal: ctx.signal,
+        findings: ctx.findings,
+      });
       const tempPath = tempSiblingPath(outputPath);
       try {
         await run(
@@ -406,6 +565,24 @@ export function createCompositeNode(): NodeKind<CompositeParams, { video: 'video
           }),
           { memoryMb: COMPOSITE_MEMORY_MB, signal: ctx.signal },
         );
+        // The encoded picture must cover the whole person stream:
+        // a short matte or back that ended the encode early would
+        // otherwise stamp a truncated composite as a success.
+        const outputProbe = await probeMedia(tempPath, { signal: ctx.signal });
+        for (const item of outputProbe.findings) {
+          ctx.findings.add(item);
+        }
+        if (Number(outputProbe.durationFrames) !== personFrames) {
+          throw processFailure(
+            `The composite output has ${String(Number(outputProbe.durationFrames))} frames but the person video has ${String(personFrames)} frames.`,
+            'Check that the back and matte clips cover the whole person video, then run the node again.',
+            {
+              reason: 'output-frame-count-mismatch',
+              expectedFrames: personFrames,
+              actualFrames: Number(outputProbe.durationFrames),
+            },
+          );
+        }
         // No half-written output survives a failure (C4): the temp
         // file renames into place only after ffmpeg succeeds.
         await rename(tempPath, outputPath);

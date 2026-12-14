@@ -150,8 +150,10 @@ export function createMatteNode(
     // Mirrors the planned entry in compile.ts: heavy (one ML decode
     // at a time on the shared machine, constitution C9), GPU
     // optional (the tool takes and releases the GPU lock itself on
-    // cuda runs, and the executor may hand it a GPU slot).
-    resources: { heavy: true, gpu: 'optional', memoryMb: MATTE_MEMORY_MB },
+    // cuda runs, and the executor may hand it a GPU slot). The tool
+    // decodes the source itself, so the node also holds the one 4K
+    // decoder slot (C9) while it runs.
+    resources: { heavy: true, gpu: 'optional', memoryMb: MATTE_MEMORY_MB, decoders4k: 1 },
     deterministic: true,
     async execute(ctx: NodeContext<MatteParams>): Promise<{ matte: Asset }> {
       const video = ctx.inputs.video;

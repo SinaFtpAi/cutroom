@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
+import { CutroomError } from '@cutroom/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { CompositeParams } from '../src/composite.js';
@@ -92,6 +93,72 @@ function fakeContext(
       },
     },
     locks: fakeLocks,
+  };
+}
+
+/**
+ * Runs one composite execution expected to fail and returns the error.
+ *
+ * @param run - The execution promise expected to reject.
+ * @returns The rejection as a CutroomError, asserted by the caller.
+ */
+async function compositeFailure(run: Promise<unknown>): Promise<CutroomError> {
+  let caughtError: unknown = null;
+  try {
+    await run;
+  } catch (error) {
+    caughtError = error;
+  }
+  expect(caughtError).toBeInstanceOf(CutroomError);
+  return caughtError as CutroomError;
+}
+
+/**
+ * Makes one small solid-colour clip with ffmpeg's lavfi source.
+ *
+ * @param name - File name inside the temp folder.
+ * @param color - lavfi colour name.
+ * @param fps - Frame rate of the clip.
+ * @param frames - Exact frame count of the clip.
+ * @returns The clip path.
+ */
+function syntheticClip(name: string, color: string, fps: number, frames: number): string {
+  const path = join(tempDirectory, name);
+  const made = spawnSync(
+    'ffmpeg',
+    [
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      `color=c=${color}:s=64x64:r=${String(fps)}:d=${String(frames / fps)}`,
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      path,
+    ],
+    { encoding: 'utf8', timeout: 60_000 },
+  );
+  expect(made.status).toBe(0);
+  return path;
+}
+
+/**
+ * Builds one asset pointing at an existing media file.
+ *
+ * @param path - Media file path.
+ * @param type - Port type stamped on the asset.
+ * @returns The fake asset.
+ */
+function assetForPath(path: string, type: Asset['type']): Asset {
+  return {
+    key: `key-${path}`,
+    type,
+    path,
+    sha256: 'd'.repeat(64),
+    bytes: 1,
+    producedBy: { node: 'test', kind: 'test', kindVersion: '1', inputs: [] },
   };
 }
 
@@ -199,44 +266,18 @@ describe('composite node kind', () => {
     expect(compositeNode.optionalInputs).toEqual({ back: 'video', matte: 'matte' });
     expect(compositeNode.outputs).toEqual({ video: 'video' });
     expect(compositeNode.resources.heavy).toBe(true);
+    // One ffmpeg pass decodes back, person and matte together
+    // (constitution C9): the node holds the one 4K decoder slot.
+    expect(compositeNode.resources.decoders4k).toBe(1);
   });
 
   it('shows the back layer only inside the matte range on a live ffmpeg run', async () => {
     // Synthetic 64x64 clips: a red back, a blue person, and a black
     // (fully transparent) alpha. Inside the matte range the back
     // must show (red); outside it the person stays opaque (blue).
-    const clip = (name: string, color: string): string => {
-      const path = join(tempDirectory, name);
-      const made = spawnSync(
-        'ffmpeg',
-        [
-          '-y',
-          '-f',
-          'lavfi',
-          '-i',
-          `color=c=${color}:s=64x64:r=10:d=1`,
-          '-c:v',
-          'libx264',
-          '-pix_fmt',
-          'yuv420p',
-          path,
-        ],
-        { encoding: 'utf8', timeout: 60_000 },
-      );
-      expect(made.status).toBe(0);
-      return path;
-    };
-    const backPath = clip('back.mp4', 'red');
-    const personPath = clip('person.mp4', 'blue');
-    const alphaPath = clip('alpha.mp4', 'black');
-    const assetAt = (path: string, type: Asset['type']): Asset => ({
-      key: `key-${path}`,
-      type,
-      path,
-      sha256: 'd'.repeat(64),
-      bytes: 1,
-      producedBy: { node: 'test', kind: 'test', kindVersion: '1', inputs: [] },
-    });
+    const backPath = syntheticClip('back.mp4', 'red', 10, 10);
+    const personPath = syntheticClip('person.mp4', 'blue', 10, 10);
+    const alphaPath = syntheticClip('alpha.mp4', 'black', 10, 10);
     mkdirSync(join(tempDirectory, 'tmp'), { recursive: true });
     const params = CompositeParamsSchema.parse({
       rate: { num: 10, den: 1 },
@@ -244,9 +285,9 @@ describe('composite node kind', () => {
     });
     const result = await compositeNode.execute(
       fakeContext(params, {
-        video: assetAt(personPath, 'video'),
-        back: assetAt(backPath, 'video'),
-        matte: assetAt(alphaPath, 'matte'),
+        video: assetForPath(personPath, 'video'),
+        back: assetForPath(backPath, 'video'),
+        matte: assetForPath(alphaPath, 'matte'),
       }),
     );
     /**
@@ -286,6 +327,108 @@ describe('composite node kind', () => {
     expect(centrePixel(4)[0]).toBeGreaterThan(200);
     expect(centrePixel(4)[2]).toBeLessThan(50);
   }, 120_000);
+
+  it('refuses a back layer with matte ranges but no matte instead of silently keeping the person opaque', async () => {
+    // The ranges declare the back must show; without a matte input
+    // the copy-through would produce a person-only video that looks
+    // like a successful composite.
+    const video = fakeAsset('person.mp4', 'person-bytes', 'video');
+    const back = fakeAsset('back.mp4', 'back-bytes', 'video');
+    const params = CompositeParamsSchema.parse({
+      rate: { num: 30, den: 1 },
+      matteRanges: [{ startFrame: 85, endFrame: 145 }],
+    });
+    const error = await compositeFailure(
+      compositeNode.execute(fakeContext(params, { video, back })),
+    );
+    expect(error.finding.code).toBe('CR-E2001');
+    expect(error.finding.message).toContain('matte');
+  });
+
+  it('passes the person through unchanged when no range reads the matte, even with back and matte wired', async () => {
+    // With an empty range list the person is opaque on every frame,
+    // which is the person stream itself: no ffmpeg pass is needed.
+    const video = fakeAsset('person.mp4', 'person-bytes', 'video');
+    const back = fakeAsset('back.mp4', 'back-bytes', 'video');
+    const matte = fakeAsset('alpha.mp4', 'alpha-bytes', 'matte');
+    const params = CompositeParamsSchema.parse({
+      rate: { num: 30, den: 1 },
+      matteRanges: [],
+    });
+    const result = await compositeNode.execute(fakeContext(params, { video, back, matte }));
+    expect(readFileSync(result.video.path, 'utf8')).toBe('person-bytes');
+  });
+
+  it('refuses a matte range that runs past the person stream', async () => {
+    const backPath = syntheticClip('back.mp4', 'red', 10, 10);
+    const personPath = syntheticClip('person.mp4', 'blue', 10, 10);
+    const alphaPath = syntheticClip('alpha.mp4', 'black', 10, 10);
+    mkdirSync(join(tempDirectory, 'tmp'), { recursive: true });
+    const params = CompositeParamsSchema.parse({
+      rate: { num: 10, den: 1 },
+      matteRanges: [{ startFrame: 3, endFrame: 999 }],
+    });
+    const error = await compositeFailure(
+      compositeNode.execute(
+        fakeContext(params, {
+          video: assetForPath(personPath, 'video'),
+          back: assetForPath(backPath, 'video'),
+          matte: assetForPath(alphaPath, 'matte'),
+        }),
+      ),
+    );
+    expect(error.finding.code).toBe('CR-E2001');
+    expect(error.finding.message).toContain('past the person');
+  }, 60_000);
+
+  it('refuses a matte clip that does not cover the same frames as the person', async () => {
+    // A short (for example per-range, unstitched) matte would gate
+    // the wrong frames or truncate the picture after its last frame.
+    const backPath = syntheticClip('back.mp4', 'red', 10, 10);
+    const personPath = syntheticClip('person.mp4', 'blue', 10, 10);
+    const alphaPath = syntheticClip('alpha.mp4', 'black', 10, 5);
+    mkdirSync(join(tempDirectory, 'tmp'), { recursive: true });
+    const params = CompositeParamsSchema.parse({
+      rate: { num: 10, den: 1 },
+      matteRanges: [{ startFrame: 3, endFrame: 6 }],
+    });
+    const error = await compositeFailure(
+      compositeNode.execute(
+        fakeContext(params, {
+          video: assetForPath(personPath, 'video'),
+          back: assetForPath(backPath, 'video'),
+          matte: assetForPath(alphaPath, 'matte'),
+        }),
+      ),
+    );
+    expect(error.finding.code).toBe('CR-E2001');
+    expect(error.finding.message).toContain('matte');
+  }, 60_000);
+
+  it('refuses a matte clip at a different frame rate than the planned ranges', async () => {
+    // The gate counts matte frames by index, so a matte at another
+    // rate would open and close ranges at the wrong timeline frames.
+    const backPath = syntheticClip('back.mp4', 'red', 10, 10);
+    const personPath = syntheticClip('person.mp4', 'blue', 10, 10);
+    const alphaPath = syntheticClip('alpha.mp4', 'black', 20, 10);
+    mkdirSync(join(tempDirectory, 'tmp'), { recursive: true });
+    const params = CompositeParamsSchema.parse({
+      rate: { num: 10, den: 1 },
+      matteRanges: [{ startFrame: 3, endFrame: 6 }],
+    });
+    const error = await compositeFailure(
+      compositeNode.execute(
+        fakeContext(params, {
+          video: assetForPath(personPath, 'video'),
+          back: assetForPath(backPath, 'video'),
+          matte: assetForPath(alphaPath, 'matte'),
+        }),
+      ),
+    );
+    expect(error.finding.code).toBe('CR-E2001');
+    expect(error.finding.message).toContain('matte');
+    expect(error.finding.message).toContain('rate');
+  }, 60_000);
 
   it('passes the person stream through unchanged when no back layer is wired', async () => {
     // With no back layer there is nothing behind the person to show,

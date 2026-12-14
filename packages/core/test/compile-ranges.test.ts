@@ -10,6 +10,7 @@ import {
   totalMatteFrames,
 } from '../src/compile/ranges.js';
 import type { MatteCueSpan } from '../src/compile/ranges.js';
+import { CutroomError } from '../src/findings.js';
 import { frameRange, toFrame } from '../src/time.js';
 
 /**
@@ -184,6 +185,35 @@ describe('planMatteRanges', () => {
     const plan = planMatteRanges([cueSpan('take-a', 'front', 100, 130)], [], { rate: RATE_30 });
     expect(plan.bySource.size).toBe(0);
     expect(totalMatteFrames(plan)).toBe(0);
+  });
+
+  it('refuses a cue span that starts at or past the known source end instead of dropping it silently', () => {
+    // A span past the source end means the compiler mapped the cue
+    // wrongly; planning nothing for it would composite the person
+    // opaque over the back with no error anywhere.
+    let caughtError: unknown = null;
+    try {
+      planMatteRanges([cueSpan('take-a', 'back', 100, 130)], [], {
+        rate: RATE_30,
+        handleSeconds: 0,
+        sourceLengths: { 'take-a': 100 },
+      });
+    } catch (error) {
+      caughtError = error;
+    }
+    expect(caughtError).toBeInstanceOf(CutroomError);
+    if (caughtError instanceof CutroomError) {
+      expect(caughtError.finding.code).toBe('CR-E1001');
+      expect(caughtError.finding.message).toContain('take-a');
+    }
+    // The same refusal covers a node-declared person range.
+    expect(() =>
+      planMatteRanges([], [{ sourceId: 'take-b', range: frameRange(toFrame(50), toFrame(80)) }], {
+        rate: RATE_30,
+        handleSeconds: 0,
+        sourceLengths: { 'take-b': 50 },
+      }),
+    ).toThrow();
   });
 
   it('refuses a negative handle time', () => {

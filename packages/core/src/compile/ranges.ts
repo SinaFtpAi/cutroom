@@ -240,6 +240,20 @@ export function planMatteRanges(
       return;
     }
     const sourceLength = options.sourceLengths?.[sourceId];
+    if (sourceLength !== undefined) {
+      // A span starting at or past the known source end means the
+      // caller mapped the cue onto the wrong source frames. Planning
+      // nothing for it (the clamp below would collapse it to empty)
+      // would composite the person opaque over the back with no error
+      // anywhere, so refuse it loudly with the source named.
+      const length = validatedSourceLength(sourceId, sourceLength);
+      if (range.start >= length) {
+        throw invalidRangePlanError(
+          `Cue range for source "${sourceId}" starts at frame ${String(range.start)}, at or past the source length of ${String(length)} frames.`,
+          'Map the cue onto frames inside the source, or pass the measured source length that covers it.',
+        );
+      }
+    }
     const expanded = expandFrameRange(range, handleFrames, sourceLength);
     if (rangeLength(expanded) === 0) {
       return;
