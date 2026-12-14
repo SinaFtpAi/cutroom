@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { CLIENT_FAILURE_CODE } from '../src/api/findings.js';
 import { matchRoute, parsePathname, resolveRoute } from '../src/router/router.js';
 import { clearSession, loadSession, saveSession, sessionReducer } from '../src/session/session.js';
 import type { KeyValueStorage } from '../src/session/session.js';
@@ -48,7 +49,7 @@ describe('sessionReducer', () => {
       { status: 'signingIn' },
       {
         type: 'signInFailed',
-        findings: [{ code: 'CR-E9501', message: 'Refused.', hint: 'Try again.' }],
+        findings: [{ code: CLIENT_FAILURE_CODE, message: 'Refused.', hint: 'Try again.' }],
       },
     );
     expect(failed.status).toBe('signInFailed');

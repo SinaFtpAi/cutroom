@@ -180,8 +180,13 @@ export function createEventStreamClient(options: EventStreamOptions): EventStrea
             throw new Error('The event stream could not be opened.');
           }
           options.onState('connected');
-          attempt = 0;
           await readStream(response, signal, (event) => {
+            // The backoff resets only once a stream proves useful by
+            // delivering an event. Resetting on an HTTP-ok reply would
+            // pin every reconnect at the base delay when a server
+            // accepts and immediately closes (a crash loop), so the
+            // doubling would never engage.
+            attempt = 0;
             if (event.id !== undefined) {
               lastEventId = event.id;
             }

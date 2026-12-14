@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 
-import { ApiError, createApiClient } from '../api/client.js';
+import { ApiError, CLIENT_FAILURE_CODE, createApiClient } from '../api/client.js';
 import type { ApiClient, InboxItem } from '../api/client.js';
 import { displayFindings } from '../api/findings.js';
 import type { DisplayFinding } from '../api/findings.js';
@@ -8,7 +8,7 @@ import { createConnectionStore } from '../connection/connection.js';
 import type { ConnectionState } from '../connection/connection.js';
 import { createEventStreamClient } from '../events/stream.js';
 import { languageDirection, resolveLanguage, translate } from '../i18n/messages.js';
-import type { AppLanguage } from '../i18n/messages.js';
+import type { AppLanguage, MessageKey } from '../i18n/messages.js';
 import { parsePathname, resolveRoute } from '../router/router.js';
 import { clearSession, loadSession, saveSession, sessionReducer } from '../session/session.js';
 import type { KeyValueStorage, SessionState } from '../session/session.js';
@@ -60,6 +60,37 @@ function FindingList(props: { findings: readonly DisplayFinding[] }) {
 }
 
 /**
+ * The display findings for one caught failure. An {@link ApiError}
+ * keeps its findings, re-localised into the current language; any
+ * other throwable becomes one localised finding whose message and
+ * hint are the distinct catalogue pair the caller names. No failure
+ * is swallowed by this helper, and no stack text reaches the screen.
+ *
+ * @param caught - The caught value.
+ * @param language - The language to show.
+ * @param messageKey - Fallback message key for a non-API failure.
+ * @param hintKey - Fallback hint key for a non-API failure.
+ * @returns Display findings for the alert region.
+ */
+function displayFindingsForError(
+  caught: unknown,
+  language: AppLanguage,
+  messageKey: MessageKey,
+  hintKey: MessageKey,
+): DisplayFinding[] {
+  if (caught instanceof ApiError) {
+    return displayFindings(caught.findings, language);
+  }
+  return [
+    {
+      code: CLIENT_FAILURE_CODE,
+      message: translate(language, messageKey),
+      hint: translate(language, hintKey),
+    },
+  ];
+}
+
+/**
  * The app shell component.
  *
  * @param props - API client and storage.
@@ -72,16 +103,27 @@ export function App(props: AppProps) {
   const [theme, setTheme] = useState<Theme>(() => resolveTheme());
   const [connectionState, setConnectionState] = useState<ConnectionState>('connecting');
   const [inboxItems, setInboxItems] = useState<InboxItem[]>([]);
+  const [inboxFindings, setInboxFindings] = useState<DisplayFinding[]>([]);
+  const [instanceFindings, setInstanceFindings] = useState<DisplayFinding[]>([]);
+  const [instanceAttempt, setInstanceAttempt] = useState(0);
+  const [signOutFindings, setSignOutFindings] = useState<DisplayFinding[]>([]);
+  const [signingOut, setSigningOut] = useState(false);
   const [pathname, setPathname] = useState(() => parsePathname(window.location.pathname));
   const [nameOrEmail, setNameOrEmail] = useState('');
   const [password, setPassword] = useState('');
   const connectionStoreRef = useRef(createConnectionStore());
+  // Async callbacks (inbox refresh, sign-out) read the language
+  // through this ref, so they localise into the language on screen
+  // without re-running the event-stream effect on every switch.
+  const languageRef = useRef(language);
 
   const signedIn = session.status === 'signedIn';
   const resolvedRoute = resolveRoute(pathname, signedIn);
 
-  // Load the instance once: its theme and default language apply
-  // before any sign-in, and a saved session restores the user.
+  // Load the instance: its theme and default language apply before
+  // any sign-in, and a saved session restores the user. A failure
+  // (including an invalid instance theme) is shown with a retry
+  // instead of silently keeping the default theme and language.
   useEffect(() => {
     let cancelled = false;
     const savedUser = loadSession(storage);
@@ -94,23 +136,32 @@ export function App(props: AppProps) {
         if (cancelled) {
           return;
         }
+        setInstanceFindings([]);
         setTheme(resolveTheme(instance.theme));
-        setLanguage(
-          resolveLanguage(
-            storage.getItem(LANGUAGE_STORAGE_KEY) ?? savedUser?.language,
-            instance.language,
+        const nextLanguage = resolveLanguage(
+          storage.getItem(LANGUAGE_STORAGE_KEY) ?? savedUser?.language,
+          instance.language,
+        );
+        languageRef.current = nextLanguage;
+        setLanguage(nextLanguage);
+      })
+      .catch((caught: unknown) => {
+        if (cancelled) {
+          return;
+        }
+        setInstanceFindings(
+          displayFindingsForError(
+            caught,
+            languageRef.current,
+            'error.requestFailed.message',
+            'error.requestFailed.hint',
           ),
         );
-      })
-      .catch(() => {
-        // No instance config (standalone dev): the default theme and
-        // English stay, and the connection badge reports the state.
       });
     return () => {
       cancelled = true;
     };
-    // The instance is loaded once per mount, on purpose.
-  }, []);
+  }, [api, instanceAttempt, storage]);
 
   // Direction, language and theme variables follow the resolved
   // language and theme on the document root.
@@ -140,14 +191,24 @@ export function App(props: AppProps) {
     }
   }, [resolvedRoute]);
 
+  // An inbox failure is a distinct error state with a retry, never
+  // the empty inbox: an expired session must not look like success.
   const refreshInbox = useCallback(() => {
     void api
       .inbox()
       .then((items) => {
         setInboxItems(items);
+        setInboxFindings([]);
       })
-      .catch(() => {
-        setInboxItems([]);
+      .catch((caught: unknown) => {
+        setInboxFindings(
+          displayFindingsForError(
+            caught,
+            languageRef.current,
+            'error.requestFailed.message',
+            'error.requestFailed.hint',
+          ),
+        );
       });
   }, [api]);
 
@@ -194,35 +255,62 @@ export function App(props: AppProps) {
         saveSession(storage, user);
         dispatch({ type: 'signInSucceeded', user });
         if (user.language !== undefined) {
-          setLanguage(resolveLanguage(storage.getItem(LANGUAGE_STORAGE_KEY), user.language));
+          const nextLanguage = resolveLanguage(
+            storage.getItem(LANGUAGE_STORAGE_KEY),
+            user.language,
+          );
+          languageRef.current = nextLanguage;
+          setLanguage(nextLanguage);
         }
         window.history.replaceState(null, '', '/');
         setPathname('/');
       })
       .catch((caught: unknown) => {
-        const findings =
-          caught instanceof ApiError
-            ? displayFindings(caught.findings)
-            : [
-                {
-                  code: 'CR-E9501',
-                  message: translate(language, 'auth.failed'),
-                  hint: translate(language, 'auth.failed'),
-                },
-              ];
-        dispatch({ type: 'signInFailed', findings });
+        dispatch({
+          type: 'signInFailed',
+          findings: displayFindingsForError(
+            caught,
+            language,
+            'auth.failed.message',
+            'auth.failed.hint',
+          ),
+        });
       });
   }
 
   /**
-   * Signs out and returns to the sign-in page.
+   * Signs out on the server first, then clears the local session and
+   * returns to the sign-in page. A failed sign-out keeps the user
+   * signed in and shows its findings; the sign-out button is the
+   * retry, so the server session is never left alive silently.
    */
   function onSignOut(): void {
-    clearSession(storage);
-    dispatch({ type: 'signOut' });
-    void api.logout().catch(() => undefined);
-    window.history.replaceState(null, '', '/login');
-    setPathname('/login');
+    if (signingOut) {
+      return;
+    }
+    setSigningOut(true);
+    setSignOutFindings([]);
+    void api
+      .logout()
+      .then(() => {
+        clearSession(storage);
+        dispatch({ type: 'signOut' });
+        window.history.replaceState(null, '', '/login');
+        setPathname('/login');
+      })
+      .catch((caught: unknown) => {
+        setSignOutFindings(
+          displayFindingsForError(
+            caught,
+            languageRef.current,
+            'error.requestFailed.message',
+            'error.requestFailed.hint',
+          ),
+        );
+      })
+      .finally(() => {
+        setSigningOut(false);
+      });
   }
 
   /**
@@ -231,6 +319,7 @@ export function App(props: AppProps) {
    * @param nextLanguage - The language to show.
    */
   function onSwitchLanguage(nextLanguage: AppLanguage): void {
+    languageRef.current = nextLanguage;
     setLanguage(nextLanguage);
     storage.setItem(LANGUAGE_STORAGE_KEY, nextLanguage);
   }
@@ -268,12 +357,27 @@ export function App(props: AppProps) {
           {t('language.fa')}
         </button>
         {signedIn ? (
-          <button type="button" onClick={onSignOut}>
+          <button type="button" onClick={onSignOut} disabled={signingOut}>
             {t('auth.signOut')}
           </button>
         ) : null}
       </header>
       <main>
+        {instanceFindings.length > 0 ? (
+          <div data-testid="instance-error">
+            <h2>{t('instance.failedTitle')}</h2>
+            <FindingList findings={instanceFindings} />
+            <button
+              type="button"
+              data-testid="instance-retry"
+              onClick={() => {
+                setInstanceAttempt((attempt) => attempt + 1);
+              }}
+            >
+              {t('common.retry')}
+            </button>
+          </div>
+        ) : null}
         {resolvedRoute.name === 'login' ? (
           <form onSubmit={onSignIn}>
             <h1>{t('auth.signInTitle')}</h1>
@@ -303,14 +407,32 @@ export function App(props: AppProps) {
                 required
               />
             </label>
-            <button type="submit" disabled={session.status === 'signingIn'}>
+            <button
+              type="submit"
+              data-testid="sign-in-submit"
+              disabled={session.status === 'signingIn'}
+            >
               {session.status === 'signingIn' ? t('common.loading') : t('auth.submit')}
             </button>
           </form>
         ) : (
           <section>
             <h1>{t('inbox.title')}</h1>
-            {inboxItems.length === 0 ? (
+            {signOutFindings.length > 0 ? (
+              <div data-testid="sign-out-error">
+                <h2>{t('auth.signOutFailedTitle')}</h2>
+                <FindingList findings={signOutFindings} />
+              </div>
+            ) : null}
+            {inboxFindings.length > 0 ? (
+              <div data-testid="inbox-error">
+                <h2>{t('inbox.failedTitle')}</h2>
+                <FindingList findings={inboxFindings} />
+                <button type="button" data-testid="inbox-retry" onClick={refreshInbox}>
+                  {t('common.retry')}
+                </button>
+              </div>
+            ) : inboxItems.length === 0 ? (
               <div data-testid="inbox-empty">
                 <p>{t('inbox.emptyTitle')}</p>
                 <p>{t('inbox.emptyBody')}</p>

@@ -64,10 +64,11 @@ export type {
 export {
   ApiFindingLocationSchema,
   ApiFindingSchema,
+  CLIENT_FAILURE_KEYS,
   displayFindings,
   toDisplayFinding,
 } from './api/findings.js';
-export type { ApiFinding, DisplayFinding } from './api/findings.js';
+export type { ApiFinding, ClientFailureKind, DisplayFinding } from './api/findings.js';
 export {
   createEventStreamClient,
   nextBackoffMs,

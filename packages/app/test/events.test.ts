@@ -121,6 +121,66 @@ describe('event stream client resume', () => {
     expect(states.at(-1)).toBe('closed');
   });
 
+  it('doubles the delay across immediate closes, with no reset on an HTTP-ok reply', async () => {
+    // A crash-looping server accepts each connection and closes it
+    // before sending any event. The delays must still double
+    // (250, 500, 1000, 2000), never pin at the base delay.
+    const delays: number[] = [];
+    const controller = new AbortController();
+    const fetchFn: FetchLike = () => Promise.resolve(streamResponse([]));
+    const client = createEventStreamClient({
+      url: '/api/events',
+      fetchFn,
+      baseDelayMs: 250,
+      maxDelayMs: 5_000,
+      sleep: (ms) => {
+        delays.push(ms);
+        if (delays.length >= 4) {
+          controller.abort();
+        }
+        return Promise.resolve();
+      },
+      onEvent: () => undefined,
+      onState: () => undefined,
+    });
+    await client.run(controller.signal);
+    expect(delays).toEqual([250, 500, 1_000, 2_000]);
+  });
+
+  it('resets the backoff only after a stream delivers an event', async () => {
+    // First connection closes with no event (delay 250), the second
+    // delivers an event and then closes (delay back to 250), and the
+    // third closes empty again (delay doubles to 500).
+    const delays: number[] = [];
+    let callCount = 0;
+    const fetchFn: FetchLike = () => {
+      callCount += 1;
+      if (callCount === 2) {
+        return Promise.resolve(streamResponse(['id: 9\ndata: {"type":"hold.acquired"}\n\n']));
+      }
+      return Promise.resolve(streamResponse([]));
+    };
+    const controller = new AbortController();
+    const client = createEventStreamClient({
+      url: '/api/events',
+      fetchFn,
+      baseDelayMs: 250,
+      maxDelayMs: 5_000,
+      sleep: (ms) => {
+        delays.push(ms);
+        if (delays.length >= 3) {
+          controller.abort();
+        }
+        return Promise.resolve();
+      },
+      onEvent: () => undefined,
+      onState: () => undefined,
+    });
+    await client.run(controller.signal);
+    expect(delays).toEqual([250, 250, 500]);
+    expect(callCount).toBe(3);
+  });
+
   it('reports reconnecting after a failed fetch, then stops on abort', async () => {
     let calls = 0;
     const fetchFn: FetchLike = () => {

@@ -1,5 +1,7 @@
 import { createRoot } from 'react-dom/client';
 
+import './app.css';
+
 import type { KeyValueStorage } from '../session/session.js';
 import { App, browserApiClient } from './App.js';
 

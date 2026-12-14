@@ -42,6 +42,24 @@ describe('message catalogues', () => {
     expect(persian).not.toMatch(/[—–]/u);
   });
 
+  it('gives every failure kind a distinct message and hint in both languages', () => {
+    const pairs = [
+      ['auth.failed.message', 'auth.failed.hint'],
+      ['error.network.message', 'error.network.hint'],
+      ['error.unreadable.message', 'error.unreadable.hint'],
+      ['error.malformed.message', 'error.malformed.hint'],
+      ['error.noResult.message', 'error.noResult.hint'],
+      ['error.invalidTheme.message', 'error.invalidTheme.hint'],
+      ['error.requestFailed.message', 'error.requestFailed.hint'],
+    ] as const;
+    for (const [messageKey, hintKey] of pairs) {
+      expect(translate('en', messageKey), messageKey).not.toBe(translate('en', hintKey));
+      expect(translate('fa', messageKey), messageKey).not.toBe(translate('fa', hintKey));
+      expect(translate('fa', messageKey), messageKey).not.toBe(translate('en', messageKey));
+      expect(translate('fa', hintKey), hintKey).not.toBe(translate('en', hintKey));
+    }
+  });
+
   it('covers every shell string in Persian', () => {
     const requiredKeys = [
       'app.title',
@@ -53,10 +71,28 @@ describe('message catalogues', () => {
       'inbox.emptyTitle',
       'inbox.emptyBody',
       'inbox.title',
+      'auth.failed.message',
+      'auth.failed.hint',
+      'auth.signOutFailedTitle',
+      'inbox.failedTitle',
+      'instance.failedTitle',
+      'error.network.message',
+      'error.network.hint',
+      'error.unreadable.message',
+      'error.unreadable.hint',
+      'error.malformed.message',
+      'error.malformed.hint',
+      'error.noResult.message',
+      'error.noResult.hint',
+      'error.invalidTheme.message',
+      'error.invalidTheme.hint',
+      'error.requestFailed.message',
+      'error.requestFailed.hint',
       'connection.connected',
       'connection.reconnecting',
       'connection.offline',
       'common.loading',
+      'common.retry',
       'language.en',
       'language.fa',
     ] as const;

@@ -1,11 +1,11 @@
 import { z } from 'zod';
 
-import { isAppLanguage } from '../i18n/messages.js';
+import { isAppLanguage, translate } from '../i18n/messages.js';
 import type { AppLanguage } from '../i18n/messages.js';
 import { parseThemeOverrides } from '../theme/theme.js';
 import type { ThemeOverrides } from '../theme/theme.js';
-import { ApiFindingSchema } from './findings.js';
-import type { ApiFinding } from './findings.js';
+import { ApiFindingSchema, CLIENT_FAILURE_CODE, CLIENT_FAILURE_KEYS } from './findings.js';
+import type { ApiFinding, ClientFailureKind } from './findings.js';
 
 /**
  * The typed client for the server API (task P10.01).
@@ -21,12 +21,12 @@ import type { ApiFinding } from './findings.js';
  */
 
 /**
- * Finding code for a failure this client synthesises itself (the
- * network could not be reached, or the reply was not an envelope).
- * `CR-E95xx` is the reserved server-API range in the finding
- * registry; P9.03 registers this code there.
+ * Finding code for a failure this client synthesises itself. Defined
+ * once in `./findings.js` (the P10 app-side range `CR-E97xx`, not the
+ * P9 server-API range) and re-exported here so every consumer shares
+ * the one value.
  */
-export const CLIENT_FAILURE_CODE = 'CR-E9501' as const;
+export { CLIENT_FAILURE_CODE };
 
 /**
  * A minimal response shape, so tests can fake fetch without a DOM.
@@ -56,17 +56,23 @@ export type FetchLike = (
 
 /**
  * Builds the client-side finding for a failure with no server finding.
+ * The message and hint come from the catalogues for the failure kind
+ * (never hardcoded English), and the kind rides in `data` so the
+ * display layer can re-localise the finding in the language the user
+ * is using when it is shown.
  *
- * @param message - What went wrong, in plain words.
- * @param hint - What the user can do about it.
+ * @param kind - Which local failure happened.
+ * @param language - The language to write the text in.
  * @returns One error finding with {@link CLIENT_FAILURE_CODE}.
  */
-function clientFinding(message: string, hint: string): ApiFinding {
+function clientFinding(kind: ClientFailureKind, language: AppLanguage): ApiFinding {
+  const keys = CLIENT_FAILURE_KEYS[kind];
   return {
     code: CLIENT_FAILURE_CODE,
     severity: 'error',
-    message,
-    hint,
+    message: translate(language, keys.message),
+    hint: translate(language, keys.hint),
+    data: { failureKind: kind },
   };
 }
 
@@ -82,7 +88,7 @@ export class ApiError extends Error {
    * @param findings - Every finding the failure carries.
    */
   constructor(readonly findings: readonly ApiFinding[]) {
-    super(findings[0]?.message ?? 'The request failed.');
+    super(findings[0]?.message ?? translate('en', CLIENT_FAILURE_KEYS.requestFailed.message));
     this.name = 'ApiError';
   }
 }
@@ -173,6 +179,14 @@ export interface ApiClientOptions {
   baseUrl: string;
   /** Fetch to use; the browser `fetch` by default. */
   fetchFn?: FetchLike;
+  /**
+   * Language for the findings this client synthesises itself: a fixed
+   * language, or a getter for the current UI language (the shell's
+   * language changes after sign-in and on a manual switch, so a
+   * getter stays correct). Default English. The display layer can
+   * still re-localise a finding through its `failureKind` data.
+   */
+  language?: AppLanguage | (() => AppLanguage);
 }
 
 /**
@@ -194,6 +208,13 @@ export interface ApiClient {
  * @returns The typed client.
  */
 export function createApiClient(options: ApiClientOptions): ApiClient {
+  // The language of a synthesised finding is read at failure time, not
+  // at construction, because the shell's language can change while
+  // this client lives. An unexpected value falls back to English.
+  const failureLanguage = (): AppLanguage => {
+    const value = typeof options.language === 'function' ? options.language() : options.language;
+    return isAppLanguage(value) ? value : 'en';
+  };
   const fetchFn: FetchLike =
     options.fetchFn ??
     ((url, init) =>
@@ -232,9 +253,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
             }),
       });
     } catch {
-      throw new ApiError([
-        clientFinding('The server could not be reached.', 'Check the connection, then try again.'),
-      ]);
+      throw new ApiError([clientFinding('network', failureLanguage())]);
     }
     let raw: unknown;
     try {
@@ -243,28 +262,24 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       }
       raw = await response.json();
     } catch {
-      throw new ApiError([
-        clientFinding(
-          'The server reply could not be read.',
-          'Try again. If it keeps failing, restart the server.',
-        ),
-      ]);
+      throw new ApiError([clientFinding('unreadable', failureLanguage())]);
     }
     const parsed = envelopeSchema(resultSchema).safeParse(raw);
     if (!parsed.success) {
-      throw new ApiError([
-        clientFinding(
-          'The server reply was not understood.',
-          'Try again. If it keeps failing, restart the server.',
-        ),
-      ]);
+      throw new ApiError([clientFinding('malformed', failureLanguage())]);
     }
     const envelope = parsed.data;
     if (!envelope.ok || envelope.findings.some((finding) => finding.severity === 'error')) {
-      throw new ApiError(envelope.findings);
+      // An error envelope with no finding still needs a message and a
+      // hint the user can act on, so it becomes a localised finding.
+      throw new ApiError(
+        envelope.findings.length === 0
+          ? [clientFinding('requestFailed', failureLanguage())]
+          : envelope.findings,
+      );
     }
     if (envelope.result === undefined) {
-      throw new ApiError([clientFinding('The server reply had no result.', 'Try again.')]);
+      throw new ApiError([clientFinding('noResult', failureLanguage())]);
     }
     return envelope.result;
   }
@@ -306,12 +321,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       try {
         theme = parseThemeOverrides(result.theme);
       } catch {
-        throw new ApiError([
-          clientFinding(
-            'The instance theme is invalid.',
-            'Fix the theme in the instance configuration, then reload.',
-          ),
-        ]);
+        throw new ApiError([clientFinding('invalidTheme', failureLanguage())]);
       }
       return {
         name: result.name,

@@ -1,0 +1,62 @@
+/*
+ * Shell styles (task P10.01): the theme variables App.tsx sets on the
+ * document root are consumed here, so an instance theme override
+ * changes rendered colours and fonts with no code change.
+ */
+
+body {
+  margin: 0;
+  background-color: var(--cutroom-background);
+  color: var(--cutroom-text);
+  font-family: var(--cutroom-font-sans);
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 1rem;
+  background-color: var(--cutroom-surface);
+  border-bottom: 1px solid var(--cutroom-border);
+  color: var(--cutroom-text);
+  font-family: var(--cutroom-font-sans);
+}
+
+main {
+  padding: 1rem;
+  color: var(--cutroom-text);
+  font-family: var(--cutroom-font-sans);
+}
+
+button {
+  font-family: inherit;
+  color: var(--cutroom-text);
+  background-color: var(--cutroom-surface);
+  border: 1px solid var(--cutroom-border);
+  border-radius: 0.375rem;
+  padding: 0.35rem 0.8rem;
+}
+
+button[type='submit'] {
+  background-color: var(--cutroom-primary);
+  border-color: var(--cutroom-primary);
+  color: var(--cutroom-on-primary);
+}
+
+input {
+  font-family: inherit;
+  color: var(--cutroom-text);
+  background-color: var(--cutroom-surface);
+  border: 1px solid var(--cutroom-border);
+  border-radius: 0.375rem;
+  padding: 0.35rem 0.5rem;
+}
+
+[role='alert'] {
+  color: var(--cutroom-danger);
+  background-color: var(--cutroom-surface);
+  border: 1px solid var(--cutroom-danger);
+  border-radius: 0.375rem;
+  padding: 0.5rem 1rem;
+}
