@@ -375,6 +375,100 @@ export const COMMANDS: readonly CliCommand[] = [
   //   Commands: report, issues list, issues show, cache follow-ups, structure; mcp --edit and
   //   --scope flags go on the mcp entry above.
   {
+    name: 'reference fetch',
+    description: 'Download one reference video for pacing study, outside any edit',
+    args: '<url>',
+    flags: [
+      {
+        name: '--name',
+        description: 'File stem for the downloaded reference',
+        takesValue: true,
+        valueName: '<stem>',
+      },
+      {
+        name: '--max-height',
+        description: 'Largest video height to download',
+        takesValue: true,
+        valueName: '<pixels>',
+      },
+    ],
+  },
+  {
+    name: 'reference measure',
+    description: 'Measure cut timing, motion energy and audio onsets of a reference',
+    args: '<file>',
+    flags: [
+      {
+        name: '--labels',
+        description: 'Labels file to compare measured events against',
+        takesValue: true,
+        valueName: '<file>',
+      },
+      {
+        name: '--crop',
+        description: 'Crop for motion measurement, as x,y,w,h',
+        takesValue: true,
+        valueName: 'x,y,w,h',
+      },
+      {
+        name: '--scene-threshold',
+        description: 'Scene-change threshold for cut detection',
+        takesValue: true,
+        valueName: '<n>',
+      },
+      {
+        name: '--onset-db',
+        description: 'Audio onset threshold in decibels',
+        takesValue: true,
+        valueName: '<db>',
+      },
+      {
+        name: '--window',
+        description: 'Label match window in seconds',
+        takesValue: true,
+        valueName: '<seconds>',
+      },
+      {
+        name: '--previews',
+        description: 'Folder to write one preview still per cut',
+        takesValue: true,
+        valueName: '<dir>',
+      },
+    ],
+  },
+  {
+    name: 'broll index',
+    description: 'Index rights-cleared B-roll folders into the workspace',
+    args: '<folders>',
+    flags: [],
+  },
+  {
+    name: 'broll search',
+    description: 'Search the B-roll library for rights-cleared candidates',
+    args: '<query>',
+    flags: [
+      {
+        name: '--folder',
+        description: 'Folder to search instead of the saved index',
+        takesValue: true,
+        valueName: '<dir>',
+        multiple: true,
+      },
+      {
+        name: '--top',
+        description: 'Most candidates to return',
+        takesValue: true,
+        valueName: '<n>',
+      },
+      {
+        name: '--duration',
+        description: 'Trim length wanted per candidate, in seconds',
+        takesValue: true,
+        valueName: '<seconds>',
+      },
+    ],
+  },
+  {
     name: 'report',
     description: 'Add an issue event to the workspace issues file',
     args: '<kind> "<text>"',

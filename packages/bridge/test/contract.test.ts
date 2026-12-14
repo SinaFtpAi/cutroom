@@ -60,6 +60,12 @@ const FindingMirrorSchema = z.strictObject({
   data: z.record(z.string(), z.unknown()).optional(),
 });
 
+/** The common output-file and findings response from the reference and B-roll tools. */
+const ToolResponseMirrorSchema = z.strictObject({
+  outputs: z.record(z.string(), z.string()),
+  findings: z.array(FindingMirrorSchema).default([]),
+});
+
 /**
  * The zod schemas of the echo node kind: the request the runner sends
  * and the response payload the tool returns, before the bridge envelope
@@ -375,6 +381,46 @@ const NODE_SCHEMAS: Record<string, Record<string, { request: unknown; response: 
         outputs: z.record(z.string(), z.string()),
         findings: z.array(FindingMirrorSchema).default([]),
       }),
+    },
+  },
+  broll: {
+    index: {
+      request: z.strictObject({
+        roots: z.array(z.string()).min(1),
+      }),
+      response: ToolResponseMirrorSchema,
+    },
+    search: {
+      request: z.strictObject({
+        query: z.string().min(1),
+        roots: z.array(z.string()).default([]),
+        topK: z.number().int().min(1).max(20).default(3),
+        desiredDurationSeconds: z.number().positive().nullable().optional(),
+      }),
+      response: ToolResponseMirrorSchema,
+    },
+  },
+  reference: {
+    fetch: {
+      request: z.strictObject({
+        url: z.string().min(1),
+        name: z
+          .union([z.string(), z.null().describe('Derive the file stem from the URL.')])
+          .optional(),
+        maxHeight: z.number().int().min(1).default(1080),
+      }),
+      response: ToolResponseMirrorSchema,
+    },
+    measure: {
+      request: z.strictObject({
+        // Python's runtime validator checks the four-item crop after parsing.
+        crop: z.array(z.number().int()).nullable().optional(),
+        sceneThreshold: z.number().min(0).max(1).default(0.3),
+        onsetDb: z.number().default(-40),
+        windowSeconds: z.number().positive().default(0.06),
+        previews: z.boolean().default(false),
+      }),
+      response: ToolResponseMirrorSchema,
     },
   },
 };

@@ -1,6 +1,5 @@
 import { existsSync } from 'node:fs';
-import { appendFile, copyFile, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { appendFile, mkdir, readFile, rm } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
@@ -12,10 +11,15 @@ import type {
   CommandContext,
   CommandOutcome,
   SoundBridgeOptions,
-  SoundBridgeResult,
   SoundBridgeRunner,
 } from '../render.js';
-import { findWorkspace } from './preset.js';
+import {
+  copyFileAtomically,
+  readBridgeJson,
+  resolveWorkspaceDir,
+  runStagedBridgeOperation,
+  toolOutputFinding,
+} from '../render.js';
 
 /**
  * `cutroom sound search "<query>" [--licence cc0,by]` and
@@ -39,8 +43,8 @@ const USAGE_CODE = 'CR-E8001';
 const PATH_NOT_FOUND_CODE = 'CR-E8002';
 /** Finding code for a library file that cannot be written. */
 const FILE_IO_CODE = 'CR-E8004';
-/** Finding code for a tool run that produced no usable output. */
-const PROCESS_CODE = 'CR-E2001';
+/** Hint on every tool-output finding: the fix belongs to the tool log. */
+const TOOL_LOG_HINT = 'Read the openverse tool log for this command, fix the tool, and run again.';
 
 /** Bridge tool directory name of the Openverse tool. */
 const SOUND_TOOL = 'openverse';
@@ -143,90 +147,6 @@ function parseLicences(
 }
 
 /**
- * Builds the process finding for a tool success that carried no usable
- * output file: the tool ran, so the fix belongs to the tool or its log,
- * not to the user's words.
- *
- * @param message - One sentence naming what is missing.
- * @param data - Machine-readable details attached to the finding.
- * @returns The finding.
- */
-function toolOutputFinding(message: string, data: Record<string, unknown>): Finding {
-  return finding(PROCESS_CODE, {
-    message,
-    hint: 'Read the openverse tool log for this command, fix the tool, and run again.',
-    data,
-  });
-}
-
-/**
- * Runs one Openverse operation in a fresh staging folder and reads its
- * result before the staging folder is removed. A thrown
- * `CutroomError` from the runner (a crash, a timeout) becomes its
- * finding; any other throw becomes a generic process finding, because
- * raw exception text must not reach the envelope.
- *
- * @param context - Run context carrying the runner override and signal.
- * @param operation - Bridge operation, such as `search`.
- * @param params - Operation params the tool's model validates.
- * @param inputs - Input files by port name (a saved search for fetch).
- * @returns The bridge result, or the findings that stopped the call.
- */
-async function runSoundOperation(
-  context: CommandContext,
-  operation: string,
-  params: Record<string, unknown>,
-  inputs: Record<string, string>,
-): Promise<{ result: SoundBridgeResult; cleanup: () => Promise<void> } | { findings: Finding[] }> {
-  let stagingDir: string;
-  try {
-    stagingDir = await mkdtemp(join(tmpdir(), 'cutroom-sound-'));
-  } catch {
-    return {
-      findings: [
-        toolOutputFinding('Could not create a staging folder for the sound request.', {
-          operation,
-          reason: 'staging-unwritable',
-        }),
-      ],
-    };
-  }
-  const cleanup = async (): Promise<void> => {
-    await rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
-  };
-  const outDir = join(stagingDir, 'out');
-  const tmpDir = join(stagingDir, 'tmp');
-  const runner = context.soundRunner ?? defaultSoundRunner;
-  try {
-    await mkdir(outDir, { recursive: true });
-    await mkdir(tmpDir, { recursive: true });
-    const result = await runner({
-      tool: SOUND_TOOL,
-      operation,
-      params,
-      inputs,
-      outDir,
-      tmpDir,
-      ...(context.signal === undefined ? {} : { signal: context.signal }),
-    });
-    return { result, cleanup };
-  } catch (error) {
-    await cleanup();
-    if (error instanceof CutroomError) {
-      return { findings: [error.finding] };
-    }
-    return {
-      findings: [
-        toolOutputFinding(`The openverse ${operation} operation failed to run.`, {
-          operation,
-          reason: 'runner-threw',
-        }),
-      ],
-    };
-  }
-}
-
-/**
  * Formats one hit duration for the human lines, mirroring the old
  * tool's fixed-width seconds column.
  *
@@ -271,11 +191,14 @@ export async function soundSearchCommand(
   if ('findings' in parsedLicences) {
     return { command, findings: parsedLicences.findings };
   }
-  const run = await runSoundOperation(
+  const run = await runStagedBridgeOperation(
     context,
+    context.soundRunner ?? defaultSoundRunner,
+    SOUND_TOOL,
     'search',
     { query, licences: parsedLicences.licences, limit: SEARCH_LIMIT },
     {},
+    'cutroom-sound-',
   );
   if ('findings' in run) {
     return { command, findings: run.findings };
@@ -289,7 +212,7 @@ export async function soundSearchCommand(
           result.findings.length > 0
             ? result.findings
             : [
-                toolOutputFinding('The openverse search failed without a finding.', {
+                toolOutputFinding('The openverse search failed without a finding.', TOOL_LOG_HINT, {
                   reason: 'no-finding',
                 }),
               ],
@@ -300,40 +223,22 @@ export async function soundSearchCommand(
       return {
         command,
         findings: [
-          toolOutputFinding('The openverse tool reported success without a hits file.', {
-            reason: 'missing-output',
-            output: 'hits',
-          }),
+          toolOutputFinding(
+            'The openverse tool reported success without a hits file.',
+            TOOL_LOG_HINT,
+            {
+              reason: 'missing-output',
+              output: 'hits',
+            },
+          ),
         ],
       };
     }
-    let hits: SoundHit[];
-    try {
-      const parsedHits: unknown = JSON.parse(await readFile(hitsPath, 'utf8')) as unknown;
-      const validated = SoundHitsFileSchema.safeParse(parsedHits);
-      if (!validated.success) {
-        return {
-          command,
-          findings: [
-            toolOutputFinding('The openverse hits file is not a list of search hits.', {
-              reason: 'invalid-hits-file',
-              path: hitsPath,
-            }),
-          ],
-        };
-      }
-      hits = validated.data;
-    } catch {
-      return {
-        command,
-        findings: [
-          toolOutputFinding('The openverse hits file could not be read.', {
-            reason: 'hits-unreadable',
-            path: hitsPath,
-          }),
-        ],
-      };
+    const hitsRead = await readBridgeJson(hitsPath, SoundHitsFileSchema, SOUND_TOOL, 'hits');
+    if ('findings' in hitsRead) {
+      return { command, findings: hitsRead.findings };
     }
+    const hits: SoundHit[] = hitsRead.value;
     const humanLines =
       hits.length === 0
         ? [`No ${parsedLicences.licences.join(', ')} hits for "${query}".`]
@@ -350,50 +255,6 @@ export async function soundSearchCommand(
   } finally {
     await run.cleanup();
   }
-}
-
-/**
- * Reads and validates one JSON output file of a sound operation. A
- * missing or malformed file is a tool failure, never a user error:
- * the message names the output so the tool log has somewhere to go.
- *
- * @param path - Absolute output file path from the bridge result.
- * @param schema - Boundary schema the parsed JSON must satisfy.
- * @param outputName - Output port name for messages, such as `record`.
- * @returns The parsed value, or the finding that stops the command.
- */
-async function readToolJson<T>(
-  path: string,
-  schema: z.ZodType<T>,
-  outputName: string,
-): Promise<{ value: T } | { findings: Finding[] }> {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(await readFile(path, 'utf8')) as unknown;
-  } catch {
-    return {
-      findings: [
-        toolOutputFinding(`The openverse ${outputName} output could not be read.`, {
-          reason: 'output-unreadable',
-          output: outputName,
-          path,
-        }),
-      ],
-    };
-  }
-  const validated = schema.safeParse(parsed);
-  if (!validated.success) {
-    return {
-      findings: [
-        toolOutputFinding(`The openverse ${outputName} output is malformed.`, {
-          reason: 'output-malformed',
-          output: outputName,
-          path,
-        }),
-      ],
-    };
-  }
-  return { value: validated.data };
 }
 
 /**
@@ -432,13 +293,11 @@ export async function soundFetchCommand(
   if ('findings' in parsedLicences) {
     return { command, findings: parsedLicences.findings };
   }
-  const explicitDir =
-    context.workspaceDir === undefined ? undefined : resolve(context.cwd, context.workspaceDir);
-  const workspaceLoad = findWorkspace(context.cwd, explicitDir, context.env);
-  if (!workspaceLoad.ok) {
+  const workspaceLoad = resolveWorkspaceDir(context);
+  if ('findings' in workspaceLoad) {
     return { command, findings: workspaceLoad.findings };
   }
-  const { workspace } = workspaceLoad;
+  const workspaceDir = workspaceLoad.workspaceDir;
   let inputs: Record<string, string> = {};
   if (args.from !== undefined) {
     const fromPath = resolve(context.cwd, args.from);
@@ -457,11 +316,14 @@ export async function soundFetchCommand(
     }
     inputs = { hits: fromPath };
   }
-  const run = await runSoundOperation(
+  const run = await runStagedBridgeOperation(
     context,
+    context.soundRunner ?? defaultSoundRunner,
+    SOUND_TOOL,
     'fetch',
     { id, licences: parsedLicences.licences },
     inputs,
+    'cutroom-sound-',
   );
   if ('findings' in run) {
     return { command, findings: run.findings };
@@ -475,7 +337,7 @@ export async function soundFetchCommand(
           result.findings.length > 0
             ? result.findings
             : [
-                toolOutputFinding('The openverse fetch failed without a finding.', {
+                toolOutputFinding('The openverse fetch failed without a finding.', TOOL_LOG_HINT, {
                   reason: 'no-finding',
                 }),
               ],
@@ -487,14 +349,18 @@ export async function soundFetchCommand(
       return {
         command,
         findings: [
-          toolOutputFinding('The openverse tool reported success without its file or record.', {
-            reason: 'missing-output',
-            output: filePath === undefined ? 'file' : 'record',
-          }),
+          toolOutputFinding(
+            'The openverse tool reported success without its file or record.',
+            TOOL_LOG_HINT,
+            {
+              reason: 'missing-output',
+              output: filePath === undefined ? 'file' : 'record',
+            },
+          ),
         ],
       };
     }
-    const recordRead = await readToolJson(recordPath, SourceRecordSchema, 'record');
+    const recordRead = await readBridgeJson(recordPath, SourceRecordSchema, SOUND_TOOL, 'record');
     if ('findings' in recordRead) {
       return { command, findings: recordRead.findings };
     }
@@ -502,7 +368,7 @@ export async function soundFetchCommand(
     // The library name is the record file name's basename only: a tool
     // (or a hostile record) must never land a file outside sound/sfx.
     const fileName = basename(record.path);
-    const libraryDir = join(workspace.dir, LIBRARY_RELATIVE_DIR);
+    const libraryDir = join(workspaceDir, LIBRARY_RELATIVE_DIR);
     const destinationPath = join(libraryDir, fileName);
     let createdDestination = false;
     try {
@@ -525,17 +391,12 @@ export async function soundFetchCommand(
           };
         }
       } else {
-        // Copy to a temp sibling first and rename into place, so an
-        // interrupted fetch never leaves a partial file in the library.
+        // Copy to a temp sibling first and rename into place (the shared
+        // atomic copy), so an interrupted fetch never leaves a partial
+        // file in the library.
         await mkdir(libraryDir, { recursive: true });
-        const tempPath = join(libraryDir, `.${fileName}.tmp-${String(process.pid)}`);
-        try {
-          await copyFile(filePath, tempPath);
-          await rename(tempPath, destinationPath);
-          createdDestination = true;
-        } finally {
-          await rm(tempPath, { force: true }).catch(() => undefined);
-        }
+        await copyFileAtomically(filePath, destinationPath);
+        createdDestination = true;
       }
       // One credit line per file, built by the same credits writer the
       // final uses, so the library line and credits.txt never drift.

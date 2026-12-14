@@ -2550,15 +2550,16 @@ function finishRequested(preset: CompletePreset): boolean {
  * after the grade only when the preset sets a `look.finish` key
  * (task P6.11, audit #2 M2), for reels and stories alike.
  * YouTube follows the story shape through the final encode, then adds
- * optional chapter metadata and a thumbnail before export QA.
+ * optional chapter metadata and a thumbnail before export QA. Its
+ * default pipeline omits matte and head tracking.
  *
  * @param edit - Edit spec being compiled.
  * @param preset - Complete resolved preset.
  * @returns Shape entries in execution order.
  */
 function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] {
-  // The head track's MediaPipe engine reads the base picture, so its
-  // planning never depends on `matte.enabled` (task P8.09 finding 2).
+  // The head track's MediaPipe engine reads the base picture, so reels
+  // and stories can plan it with matte off (task P8.09 finding 2).
   // The `matte-head` engine measures the matte node's alpha, so that
   // engine keeps the matte ahead of it even when the preset switch is
   // off: the engine choice itself asks for the matte.
@@ -2611,14 +2612,14 @@ function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] 
       entries.push({ id: 'picks', kind: 'picks' });
     }
     if (entry.kind === 'base') {
-      // The head track is planned for every story too: camera and
-      // reframe read its centre, and the MediaPipe engine needs no
-      // matte ancestor (task P8.09 finding 2). The matte stays a
-      // separate choice, or the `matte-head` engine's own input.
       if (matteEnabled) {
         entries.push({ id: 'matte', kind: 'matte' });
       }
-      entries.push({ id: 'head-track', kind: 'head-track' });
+      // Stories always plan head tracking for camera and reframe (P8.09).
+      // YouTube preserves P14.01's opt-in matte and head-track chain.
+      if (edit.kind === 'story' || matteEnabled) {
+        entries.push({ id: 'head-track', kind: 'head-track' });
+      }
     }
     if (entry.kind === 'encode-final' && edit.kind === 'youtube') {
       if (preset.youtube?.chapters_enabled !== false) {

@@ -61,8 +61,7 @@ grade:
   look: null
   skin_check: true
 
-# The YouTube finish uses the story pipeline, which has no implemented matte
-# or head-track step. Keep matte off until it can run in this pipeline.
+# Keep the optional matte and head-track chain off by default for YouTube.
 matte:
   enabled: false
   engine: mattehq

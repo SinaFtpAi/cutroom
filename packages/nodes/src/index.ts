@@ -468,6 +468,9 @@ export type {
 
 // >>> P7 begin: agent surfaces.
 //   No new node kinds are planned; the executor's issue-event hook lives in core.
+//   The generic bridge runner below serves the reference and broll CLI
+//   tools (P7.12), which call Python tools that are not node kinds.
+export { runToolBridge } from './credits.js';
 // <<< P7 end.
 
 // >>> P8 begin: CPU engines.
