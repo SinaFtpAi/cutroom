@@ -140,6 +140,8 @@ prefixes:
 - [`CR-E9220`](CR-E9220.md): Bench fixture or report data is invalid (error)
 - [`CR-E9221`](CR-E9221.md): Bench report could not be written (error)
 - [`CR-E9301`](CR-E9301.md): Agent changed a file outside its station (error)
+- [`CR-E9601`](CR-E9601.md): Job failed after 3 attempts (error)
+- [`CR-E9602`](CR-E9602.md): Scheduler configuration is invalid (error)
 - [`CR-E9701`](CR-E9701.md): The app could not complete the request (error)
 - [`CR-I2110`](CR-I2110.md): Tool ran on the CPU (info)
 - [`CR-I3001`](CR-I3001.md): Apple Log colour detection is unknown (info)
