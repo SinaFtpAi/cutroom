@@ -123,6 +123,8 @@ prefixes:
 - [`CR-E9301`](CR-E9301.md): Agent changed a file outside its station (error)
 - [`CR-E9601`](CR-E9601.md): Job failed after 3 attempts (error)
 - [`CR-E9602`](CR-E9602.md): Scheduler configuration is invalid (error)
+- [`CR-E9603`](CR-E9603.md): Worker job or configuration is invalid (error)
+- [`CR-E9604`](CR-E9604.md): Worker could not mirror run state (error)
 - [`CR-I2110`](CR-I2110.md): Tool ran on the CPU (info)
 - [`CR-I3001`](CR-I3001.md): Apple Log colour detection is unknown (info)
 - [`CR-I4301`](CR-I4301.md): Stale lock taken over (info)

@@ -22,6 +22,7 @@ import { renderCommand } from './commands/render.js';
 import { runCommand } from './commands/run.js';
 import { schemaCommand } from './commands/schema.js';
 import { stillsCommand } from './commands/stills.js';
+import { workerCommand } from './commands/worker.js';
 import { EXIT_CODES } from './commands.js';
 import { exitCodeForFindings } from './exit.js';
 import { renderOutcome } from './render.js';
@@ -651,6 +652,43 @@ function buildProgram(io: CliIO, state: RunState): Command {
     );
   });
   program.addCommand(runCmd);
+
+  const workerCmd = new Command('worker')
+    .description('Run jobs from a pool until interrupted')
+    .option('--pool <name>', 'Job pool to claim from: heavy, render, light or agent')
+    .option('--slots <N>', 'How many jobs this worker runs at once');
+  addGlobalOptions(workerCmd);
+  workerCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const slotsValue = globals.values.slots;
+    // A malformed `--slots` token is a usage error refused here,
+    // before any database work starts (the run --jobs precedent).
+    if (slotsValue !== undefined && parseJobsToken(slotsValue) === undefined) {
+      recordOutcome(command, {
+        command: 'worker',
+        findings: [
+          finding('CR-E8001', {
+            message: `Worker slots must be a positive whole number; got '${typeof slotsValue === 'string' ? slotsValue : 'non-text value'}'.`,
+            hint: 'Pass --slots with a whole number such as 1 or 2.',
+            data: { slots: typeof slotsValue === 'string' ? slotsValue : null },
+          }),
+        ],
+      });
+      return;
+    }
+    const poolValue = globals.values.pool;
+    recordOutcome(
+      command,
+      await workerCommand(
+        {
+          ...(typeof poolValue === 'string' ? { pool: poolValue } : {}),
+          ...(typeof slotsValue === 'string' ? { slots: Number(slotsValue) } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(workerCmd);
 
   const renderCmd = new Command('render')
     .description('Render one layer or frame range of the final')

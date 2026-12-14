@@ -45,6 +45,41 @@ export type {
 } from './scheduler/index.js';
 
 export {
+  ProgressThrottle,
+  WORKER_INVALID_CODE,
+  WORKER_MIRROR_CODE,
+  WORKER_PROGRESS_INTERVAL_MS,
+  Worker,
+  WorkerJobPayloadSchema,
+  createDatabase,
+  createDatabaseJobReleaser,
+  createDatabaseRunMirror,
+  fallbackPlanHash,
+} from './worker/index.js';
+export type {
+  DatabaseConnection,
+  JobReleaser,
+  ProgressThrottleOptions,
+  ProgressUnit,
+  RunMirrorPort,
+  RunMirrorRecord,
+  WorkerExecutionContext,
+  WorkerExecutionResult,
+  WorkerJobExecutor,
+  WorkerJobOutcome,
+  WorkerJobOutcomeKind,
+  WorkerJobPayload,
+  WorkerJobStreamEvent,
+  WorkerNodeOutcome,
+  WorkerOptions,
+  WorkerProgressEvent,
+  WorkerProgressInput,
+  WorkerSchedulerPort,
+  WorkerStreamEvent,
+  WorkerSummary,
+} from './worker/index.js';
+
+export {
   HOLD_IDLE_TIMEOUT_SECONDS,
   MAX_AUTO_FIX_ROUNDS,
   NOTE_SCOPES,
