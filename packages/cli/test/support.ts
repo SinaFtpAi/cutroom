@@ -41,6 +41,8 @@ export interface CaptureOptions {
   repoRoot?: string;
   /** Fake Openverse bridge runner, when a test injects canned sound results. */
   soundRunner?: CliIO['soundRunner'];
+  /** Fake bridge runner for the reference and broll tools (task P7.12). */
+  toolRunner?: CliIO['toolRunner'];
 }
 
 /**
@@ -80,6 +82,7 @@ export function captureCli(options: CaptureOptions = {}): CliCapture {
     ...(options.doctorFixRunner !== undefined ? { doctorFixRunner: options.doctorFixRunner } : {}),
     ...(options.repoRoot !== undefined ? { repoRoot: options.repoRoot } : {}),
     ...(options.soundRunner !== undefined ? { soundRunner: options.soundRunner } : {}),
+    ...(options.toolRunner !== undefined ? { toolRunner: options.toolRunner } : {}),
   };
   return {
     io,
