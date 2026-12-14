@@ -14,6 +14,7 @@ import {
   saveRunState,
 } from '@cutroom/core';
 import type { RunOutcome } from '@cutroom/core';
+import { finishNode } from '@cutroom/nodes';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { buildRunRegistry, runCommand } from '../src/commands/run.js';
@@ -1099,6 +1100,41 @@ describe('cutroom run (P3.09)', () => {
       }
     }, 120_000);
   }
+
+  it('plans and runs the real finish node when the preset sets look.finish (audit #2 M2)', async () => {
+    // A look.finish block used to fail the completeness check or be
+    // dropped; now it plans the finish node after the grade, the run
+    // registry carries the real finish kind (not a placeholder or a
+    // pass-through), and no pass-through warning or refusal names it.
+    const storyDir = makeTempDir('cutroom-run-story-finish-');
+    try {
+      writeStoryFixture(storyDir, {
+        presetExtraLines: [
+          'look:',
+          '  finish:',
+          '    grain_strength: 0.2',
+          '    vignette_strength: 0.3',
+        ],
+      });
+      let finishParams: unknown;
+      let plannedIds: string[] = [];
+      const context = runContext((plan) => {
+        plannedIds = plan.nodes.map((node) => node.id);
+        finishParams = plan.nodes.find((node) => node.id === 'finish')?.params;
+        const outcome: RunOutcome = { exitCode: 0, state: { nodes: {} }, assets: {}, findings: [] };
+        return Promise.resolve(outcome);
+      });
+      const outcome = await runCommand({ path: storyDir }, context);
+      expect(plannedIds.indexOf('finish')).toBe(plannedIds.indexOf('grade') + 1);
+      expect(finishParams).toEqual({ grainStrength: 0.2, vignetteStrength: 0.3 });
+      const finishFindings = outcome.findings.filter((item) => item.data?.kind === 'finish');
+      expect(finishFindings).toEqual([]);
+      expect(buildRunRegistry('story').get('finish')).toBe(finishNode);
+      expect(buildRunRegistry('reel').get('finish')).toBe(finishNode);
+    } finally {
+      removeTempDir(storyDir);
+    }
+  }, 120_000);
 
   it('does not warn CR-W4309 for a centre camera anchor with the base empty layouts (round 3, finding 6)', async () => {
     // Both base presets always ship empty F/S layouts, so warning on

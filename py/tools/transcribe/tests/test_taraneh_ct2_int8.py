@@ -80,6 +80,18 @@ def _settings() -> Settings:
     return SettingsLoader(DEFAULT_CONFIG).load()
 
 
+@pytest.fixture(autouse=True)
+def _no_recorded_int8_hash(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keeps the engine off the repo's real scripts/models.json.
+
+    The fake checkpoints here write no real weights, so the recorded
+    hash would never match; hash tests point the seam at their own file.
+    """
+    import transcribe.engines.taraneh_ct2_int8 as int8_module
+
+    monkeypatch.setattr(int8_module, "models_json_path", lambda: None)
+
+
 @pytest.mark.parametrize(
     ("kind", "requested", "expected"),
     [
@@ -687,3 +699,145 @@ def test_shipped_config_selects_int8_engine_and_thread_share(tmp_path: Path) -> 
     bad.write_text(text.replace("threads: 0", "threads: -1"), "utf-8")
     with pytest.raises(ValidationError):
         SettingsLoader(bad).load()
+
+
+def _write_models_json(path: Path, digest: str) -> Path:
+    """Writes a models.json recording ``digest`` for taraneh-ct2-int8."""
+    merge_model_record(
+        path,
+        {"id": "taraneh-ct2-int8", "file": "model.bin", "sha256": digest},
+    )
+    return path
+
+
+def _int8_engine_over(
+    folder: Path, models_json: Path | None, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Any, list[Path]]:
+    """An int8 engine whose ensure() returns ``folder``; returns it and the decoders built."""
+    import transcribe.engines.taraneh_ct2_int8 as int8_module
+
+    built: list[Path] = []
+
+    class FakeCheckpoint:
+        def __init__(self, checkpoint: str, cache_dir: Path, quantization: str) -> None:
+            pass
+
+        def ensure(self) -> Path:
+            return folder
+
+    class FakeDecoder:
+        def __init__(self, model_dir: Path, *args: Any, **kwargs: Any) -> None:
+            built.append(model_dir)
+
+    _patch_int8_engine_base(monkeypatch)
+    monkeypatch.setattr(int8_module, "Ct2Checkpoint", FakeCheckpoint)
+    monkeypatch.setattr(int8_module, "Ct2WhisperDecoder", FakeDecoder)
+    monkeypatch.setattr(int8_module, "models_json_path", lambda: models_json)
+    engine = int8_module.TaranehCt2Int8Engine(_taraneh_settings(), "cpu", folder.parent)
+    return engine, built
+
+
+def test_int8_engine_refuses_a_tampered_model_bin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A model.bin whose sha256 differs from models.json raises the typed CR-E2111 error."""
+    from transcribe.engines.taraneh_ct2_int8 import Int8CheckpointMissingError
+
+    folder = tmp_path / "ct2" / "cp-int8"
+    folder.mkdir(parents=True)
+    (folder / "model.bin").write_bytes(b"tampered weights")
+    recorded = hashlib.sha256(MODEL_BYTES).hexdigest()
+    models_json = _write_models_json(tmp_path / "scripts" / "models.json", recorded)
+    engine, built = _int8_engine_over(folder, models_json, monkeypatch)
+
+    with pytest.raises(Int8CheckpointMissingError) as excinfo:
+        engine._ct2_decoder()
+
+    assert "does not match the sha256" in excinfo.value.message
+    assert excinfo.value.hint.startswith("Delete the converted int8 checkpoint folder")
+    assert built == []
+    # The retry keeps the mismatch error, not the generic "creating it failed".
+    with pytest.raises(Int8CheckpointMissingError) as retry:
+        engine._ct2_decoder()
+    assert retry.value is excinfo.value
+
+
+def test_int8_engine_loads_a_model_bin_that_matches_its_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A matching model.bin loads, and the verified hash is cached in the sidecar."""
+    folder = tmp_path / "ct2" / "cp-int8"
+    folder.mkdir(parents=True)
+    (folder / "model.bin").write_bytes(MODEL_BYTES)
+    recorded = hashlib.sha256(MODEL_BYTES).hexdigest()
+    models_json = _write_models_json(tmp_path / "scripts" / "models.json", recorded)
+    engine, built = _int8_engine_over(folder, models_json, monkeypatch)
+
+    engine._ct2_decoder()
+
+    assert built == [folder]
+    sidecar = json.loads((folder / ".verified-sha256").read_text(encoding="utf-8"))
+    assert sidecar["sha256"] == recorded
+    assert sidecar["size"] == len(MODEL_BYTES)
+
+
+def test_int8_engine_skips_verification_without_a_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No models.json entry for the engine means no hash check (and no sidecar)."""
+    folder = tmp_path / "ct2" / "cp-int8"
+    folder.mkdir(parents=True)
+    (folder / "model.bin").write_bytes(b"anything")
+    models_json = tmp_path / "scripts" / "models.json"
+    merge_model_record(models_json, {"id": "other-engine", "sha256": "0" * 64})
+    engine, built = _int8_engine_over(folder, models_json, monkeypatch)
+
+    engine._ct2_decoder()
+
+    assert built == [folder]
+    assert not (folder / ".verified-sha256").exists()
+
+
+def test_cached_sha256_reuses_the_sidecar_until_size_or_mtime_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second check with an unchanged file reads no bytes; a rewrite re-hashes."""
+    import os
+
+    from transcribe import ct2model
+
+    model_bin = tmp_path / "model.bin"
+    model_bin.write_bytes(MODEL_BYTES)
+    hashed: list[Path] = []
+    real_sha256_file = ct2model.sha256_file
+
+    def counting_sha256_file(path: Path) -> str:
+        hashed.append(path)
+        return real_sha256_file(path)
+
+    monkeypatch.setattr(ct2model, "sha256_file", counting_sha256_file)
+
+    first = ct2model.cached_sha256(model_bin)
+    second = ct2model.cached_sha256(model_bin)
+    assert first == second == hashlib.sha256(MODEL_BYTES).hexdigest()
+    assert hashed == [model_bin]
+
+    # Same size, new content and a new mtime: the sidecar no longer applies.
+    model_bin.write_bytes(b"X" * len(MODEL_BYTES))
+    stat = model_bin.stat()
+    os.utime(model_bin, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+    third = ct2model.cached_sha256(model_bin)
+    assert third == hashlib.sha256(b"X" * len(MODEL_BYTES)).hexdigest()
+    assert hashed == [model_bin, model_bin]
+
+
+def test_shipped_models_json_records_the_int8_hash() -> None:
+    """The engine's default seam finds the repo record for taraneh-ct2-int8."""
+    from transcribe.ct2model import recorded_sha256
+    from transcribe.engines.taraneh_ct2_int8 import ENGINE_ID
+
+    models_json = find_models_json(Path(__file__).resolve().parent)
+    assert models_json is not None
+    digest = recorded_sha256(models_json, ENGINE_ID)
+    assert digest is not None
+    assert len(digest) == 64

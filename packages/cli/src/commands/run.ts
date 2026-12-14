@@ -12,6 +12,7 @@ import {
   cutReelNode,
   encodeFinalNode,
   exportQaNode,
+  finishNode,
   hashFileSha256,
   ingestNode,
   punchNode,
@@ -217,6 +218,11 @@ const RUN_REAL_KINDS = [
   cutPlanNode,
   cutReelNode,
   punchNode,
+  // The real finish kind (task P6.11): compile plans it only when the
+  // preset sets a look.finish key, so registering it here makes that
+  // look reach the picture instead of stopping at a planned placeholder
+  // or passing through untouched (audit #2 M2).
+  finishNode,
   captionsNode,
   audioChainNode,
   encodeFinalNode,

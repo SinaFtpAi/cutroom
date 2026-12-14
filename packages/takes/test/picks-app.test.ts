@@ -946,6 +946,102 @@ describe('picks server (P4.02)', () => {
     }
   });
 
+  it('records one picks feedback line per changed line on each choices save', async () => {
+    const dir = scratchDir();
+    const clipsDir = join(dir, 'clips');
+    mkdirSync(clipsDir, { recursive: true });
+    const workspaceDir = join(dir, 'workspace');
+    const feedbackErrors: unknown[] = [];
+    const server = await startPicksServer({
+      manifest: testManifest(),
+      clipsDir,
+      choicesPath: join(dir, 'choices.json'),
+      port: 0,
+      feedback: {
+        workspaceDir,
+        edit: 'reels/demo/edit',
+        onError: (error) => feedbackErrors.push(error),
+      },
+    });
+    const post = (body: Record<string, unknown>): Promise<Response> =>
+      fetch(`${server.url}/choices`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: server.url },
+        body: JSON.stringify(body),
+      });
+    const feedbackLines = (): Record<string, unknown>[] => {
+      const path = join(workspaceDir, '.cutroom', 'feedback.jsonl');
+      return existsSync(path)
+        ? readFileSync(path, 'utf8')
+            .split('\n')
+            .filter((line) => line.trim() !== '')
+            .map((line) => JSON.parse(line) as Record<string, unknown>)
+        : [];
+    };
+    try {
+      // First save: nothing saved before, so both lines are new.
+      expect((await post(validChoices())).status).toBe(204);
+      const first = feedbackLines();
+      expect(first.map((event) => event.topic)).toEqual(['1', '2']);
+      expect(first[0]).toMatchObject({
+        kind: 'direct-change',
+        station: 'takes',
+        edit: 'reels/demo/edit',
+        text: 'Picked take take-2 for line 1.',
+        responseDiff: { lineId: '1', takeId: 'take-2' },
+      });
+      expect(first[1]).toMatchObject({ text: 'Skipped line 2.' });
+
+      // Second save changes only line 2's note: exactly one more line.
+      const edited = validChoices();
+      const editedLines = edited.lines as Record<string, Record<string, unknown>>;
+      editedLines['2'] = { choice: 'skip', note: 'retake later' };
+      expect((await post(edited)).status).toBe(204);
+      const second = feedbackLines();
+      expect(second).toHaveLength(3);
+      expect(second[2]).toMatchObject({ topic: '2', responseDiff: { lineId: '2' } });
+
+      // Saving the same choices again records nothing.
+      expect((await post(edited)).status).toBe(204);
+      expect(feedbackLines()).toHaveLength(3);
+      expect(feedbackErrors).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('still saves choices when the feedback append fails', async () => {
+    const dir = scratchDir();
+    const clipsDir = join(dir, 'clips');
+    mkdirSync(clipsDir, { recursive: true });
+    // A file where the workspace folder should be: every append fails.
+    const blockedWorkspace = join(dir, 'not-a-folder');
+    writeFileSync(blockedWorkspace, 'a file, not a folder');
+    const feedbackErrors: unknown[] = [];
+    const server = await startPicksServer({
+      manifest: testManifest(),
+      clipsDir,
+      choicesPath: join(dir, 'choices.json'),
+      port: 0,
+      feedback: {
+        workspaceDir: blockedWorkspace,
+        onError: (error) => feedbackErrors.push(error),
+      },
+    });
+    try {
+      const saved = await fetch(`${server.url}/choices`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: server.url },
+        body: JSON.stringify(validChoices()),
+      });
+      expect(saved.status).toBe(204);
+      expect(JSON.parse(readFileSync(join(dir, 'choices.json'), 'utf8'))).toEqual(validChoices());
+      expect(feedbackErrors).toHaveLength(2);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('answers a choices write failure with 500 and the finding reason', async () => {
     const dir = scratchDir();
     const clipsDir = join(dir, 'clips');

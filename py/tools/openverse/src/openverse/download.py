@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from openverse.client import OpenverseError
 from openverse.credits import CreditsFile
 
 if TYPE_CHECKING:
@@ -18,6 +19,11 @@ SLUG_MAX_LENGTH = 60
 UNKNOWN_EXTENSION = "bin"
 ID_PREFIX_LENGTH = 8
 PARTIAL_SUFFIX = ".part"
+UNKNOWN_ID = "unknown"
+# Every part of a library file name keeps only these characters. The
+# id, title and file type all come from API records (untrusted), so a
+# value such as ``../../x`` can never become a path separator.
+UNSAFE_NAME_CHARS = re.compile(r"[^a-z0-9]+")
 
 
 class LicenceRefusedError(ValueError):
@@ -62,6 +68,8 @@ class Downloader:
             LicenceRefusedError: When the licence is not allowed and
                 ``allow_any_licence`` is false. Raised before any
                 download starts.
+            OpenverseError: When the file name would land outside
+                ``folder``, or the file cannot be downloaded.
         """
         if not allow_any_licence and hit.license not in self._allowed:
             allowed = ", ".join(sorted(self._allowed))
@@ -71,6 +79,10 @@ class Downloader:
             )
         folder.mkdir(parents=True, exist_ok=True)
         target = folder / self.file_name(hit)
+        # file_name() already strips separators; this guard keeps a future
+        # naming change from ever writing outside the folder.
+        if not target.resolve().is_relative_to(folder.resolve()):
+            raise OpenverseError(f"{hit.id}: file name {target.name!r} leaves {folder}")
         if not target.exists():
             self._save(hit, target)
         CreditsFile(credits_path).add(target.name, hit)
@@ -102,6 +114,12 @@ class Downloader:
         extension = hit.filetype or Path(urllib.parse.urlparse(hit.file_url).path).suffix.lstrip(
             "."
         )
-        slug = re.sub(r"[^a-z0-9]+", "-", hit.title.lower()).strip("-")[:SLUG_MAX_LENGTH]
-        extension = extension.lower() or UNKNOWN_EXTENSION
-        return f"{hit.id[:ID_PREFIX_LENGTH]}-{slug or 'sound'}.{extension}"
+        slug = _safe_part(hit.title)[:SLUG_MAX_LENGTH].strip("-")
+        id_prefix = _safe_part(hit.id)[:ID_PREFIX_LENGTH].strip("-")
+        safe_extension = _safe_part(extension) or UNKNOWN_EXTENSION
+        return f"{id_prefix or UNKNOWN_ID}-{slug or 'sound'}.{safe_extension}"
+
+
+def _safe_part(value: str) -> str:
+    """``value`` lower cased, each run of other characters as one ``-``, no edge dashes."""
+    return UNSAFE_NAME_CHARS.sub("-", value.lower()).strip("-")

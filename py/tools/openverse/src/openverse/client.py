@@ -28,6 +28,10 @@ COMMERCIAL_USE = "commercial"
 # omits it and the local licence filter keeps only the wanted codes.
 COMMERCIAL_CODES = frozenset({"cc0", "by", "by-sa", "pdm"})
 UNKNOWN_CREATOR = "unknown creator"
+# The only URL schemes this tool opens. File URLs come from API records
+# (untrusted), and ``urllib`` would otherwise read ``file://`` paths
+# from disk or fetch ``ftp://`` URLs.
+ALLOWED_URL_SCHEMES = frozenset({"https", "http"})
 
 
 class OpenverseError(RuntimeError):
@@ -241,28 +245,79 @@ class OpenverseClient:
 
         Returns:
             The opened response, usable as a context manager.
+
+        Raises:
+            OpenverseError: When the URL is not ``https`` or ``http``
+                (``file://``, ``ftp://`` and others are refused before
+                any request), or the file cannot be reached.
         """
+        require_web_url(url)
         return self._open(url, ACCEPT_ANY)
 
     def _get_json(self, url: str) -> dict[str, Any]:
         """The JSON object at ``url``. Raises OpenverseError when the reply is not one."""
         with self._open(url, ACCEPT_JSON) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+            body = response.read()
+        try:
+            payload = json.loads(body.decode("utf-8"))
+        except ValueError as error:
+            # json.JSONDecodeError and UnicodeDecodeError are both ValueError.
+            raise OpenverseError(f"{url} did not return valid JSON: {error}") from error
         if not isinstance(payload, dict):
             raise OpenverseError(f"{url} did not return a JSON object")
         return payload
 
     def _open(self, url: str, accept: str) -> Any:
         """Open ``url`` with the user agent set. HTTP 404 is a miss, not a failure."""
+        require_web_url(url)
         request = urllib.request.Request(
             url,
             headers={"User-Agent": self._settings.user_agent, "Accept": accept},
         )
         try:
-            return urllib.request.urlopen(request, timeout=self._settings.timeout_seconds)
+            return _WEB_ONLY_OPENER.open(request, timeout=self._settings.timeout_seconds)
         except urllib.error.HTTPError as error:
             if error.code == 404:
                 raise HitNotFoundError(f"no recording at {url} (HTTP 404)") from error
             raise OpenverseError(f"could not reach {url}: {error}") from error
         except (urllib.error.URLError, OSError) as error:
             raise OpenverseError(f"could not reach {url}: {error}") from error
+
+
+def require_web_url(url: str) -> None:
+    """Refuse any URL whose scheme is not ``https`` or ``http``.
+
+    Args:
+        url: URL about to be opened.
+
+    Raises:
+        OpenverseError: When the scheme is anything else, or missing.
+    """
+    scheme = urllib.parse.urlsplit(url).scheme.lower()
+    if scheme not in ALLOWED_URL_SCHEMES:
+        raise OpenverseError(f"refused to open {url!r}: only https and http URLs are allowed")
+
+
+class _WebOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follows redirects only to ``https`` and ``http`` URLs.
+
+    The stock handler also follows a redirect to ``ftp://``, so a file
+    host could otherwise send the download off the web schemes.
+    """
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        """Refuse the redirect when its target is not a web URL."""
+        require_web_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+# One opener for every request, so the redirect rule always applies.
+_WEB_ONLY_OPENER = urllib.request.build_opener(_WebOnlyRedirectHandler)

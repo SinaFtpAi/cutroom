@@ -414,6 +414,17 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     heavy: true,
     decodes4k: true,
   },
+  // The finish entry mirrors the real finish node's ports and
+  // resources (task P6.11, packages/nodes/src/finish.ts: 2048 MB,
+  // heavy, one 4K decoder, CPU only), so a compiled finish validates
+  // against the run registry that registers the real kind.
+  finish: {
+    inputs: { video: 'video' },
+    outputs: { video: 'video' },
+    memoryMb: 2048,
+    heavy: true,
+    decodes4k: true,
+  },
   base: {
     inputs: { video: 'video' },
     outputs: { video: 'video' },
@@ -580,6 +591,7 @@ const PLANNED_KIND_ORDER = Object.freeze([
   'voice-enhance',
   'tighten',
   'grade',
+  'finish',
   'base',
   'matte',
   'head-track',
@@ -1658,6 +1670,31 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         ...(grade.skin_region === undefined ? {} : { skinRegion: grade.skin_region }),
       };
     }
+    case 'finish': {
+      // Pass through only the look.finish keys the resolved preset
+      // sets (snake_case preset keys to the node's camelCase params),
+      // exactly as for grade: an absent key keeps the finish node's
+      // own default (that treatment off), and declaredShape plans this
+      // node only when at least one key is set.
+      const finish = preset.look?.finish ?? {};
+      return {
+        ...(finish.grain_strength === undefined ? {} : { grainStrength: finish.grain_strength }),
+        ...(finish.grain_seed === undefined ? {} : { grainSeed: finish.grain_seed }),
+        ...(finish.vignette_strength === undefined
+          ? {}
+          : { vignetteStrength: finish.vignette_strength }),
+        ...(finish.sharpen_amount === undefined ? {} : { sharpenAmount: finish.sharpen_amount }),
+        ...(finish.halation_strength === undefined
+          ? {}
+          : { halationStrength: finish.halation_strength }),
+        ...(finish.halation_radius_px === undefined
+          ? {}
+          : { halationRadiusPx: finish.halation_radius_px }),
+        ...(finish.blur_region === undefined ? {} : { blurRegion: finish.blur_region }),
+        ...(finish.blur_sigma_px === undefined ? {} : { blurSigmaPx: finish.blur_sigma_px }),
+        ...(finish.blur_feather_px === undefined ? {} : { blurFeatherPx: finish.blur_feather_px }),
+      };
+    }
     case 'base':
       return {
         format: {
@@ -2346,6 +2383,21 @@ function voiceEnhanceEngine(preset: CompletePreset): string | undefined {
 }
 
 /**
+ * Tests whether the preset asks for finishing treatments (task P6.11,
+ * audit #2 M2): any key set under `look.finish`, by any layer. The
+ * finish node is then planned after the grade, so a finish look is
+ * never dropped silently; with no key set the node stays out of the
+ * plan, because a finish with every treatment off is only a re-encode.
+ *
+ * @param preset - Complete resolved preset.
+ * @returns True when at least one `look.finish` key is set.
+ */
+function finishRequested(preset: CompletePreset): boolean {
+  const finish = preset.look?.finish;
+  return finish !== undefined && Object.values(finish).some((value) => value !== undefined);
+}
+
+/**
  * Selects the declared shape entries for one edit kind and preset
  * (architecture section 5): a reel takes the takes gate and the matte
  * chain, a story skips both unless turned on. The preset turns the
@@ -2367,7 +2419,9 @@ function voiceEnhanceEngine(preset: CompletePreset): string | undefined {
  * `encode-final` is assigned to P3.09 (R-15 in `decisions.md`).
  * The `voice-enhance` entry joins only when the preset names its
  * engine (task P8.11): enhancement is an opt-in step, while
- * `voice-clean` stays on the default chain.
+ * `voice-clean` stays on the default chain. The `finish` entry joins
+ * after the grade only when the preset sets a `look.finish` key
+ * (task P6.11, audit #2 M2), for reels and stories alike.
  *
  * @param edit - Edit spec being compiled.
  * @param preset - Complete resolved preset.
@@ -2377,6 +2431,7 @@ function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] 
   const matteEnabled = preset.matte.enabled;
   const alignEnabled = preset.transcribe.align ?? true;
   const enhanceEngine = voiceEnhanceEngine(preset);
+  const finishPlanned = finishRequested(preset);
   if (edit.kind === 'reel') {
     // A reel keeps its pre-P3.08 shape here: alignment dropping is a
     // story option only (task P3.08 review, finding 8), so no align
@@ -2387,6 +2442,7 @@ function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] 
     return compileReelShape
       .filter((entry) => matteEnabled || (entry.kind !== 'matte' && entry.kind !== 'head-track'))
       .filter((entry) => entry.kind !== 'voice-enhance' || enhanceEngine !== undefined)
+      .filter((entry) => entry.kind !== 'finish' || finishPlanned)
       .map((entry) => ({ id: entry.id, kind: entry.kind }));
   }
   const wantsTakesGate =
@@ -2407,6 +2463,10 @@ function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] 
     // Enhancement is off unless the preset names its engine (task
     // P8.11); voice-clean stays because it is the default chain.
     if (entry.kind === 'voice-enhance' && enhanceEngine === undefined) {
+      continue;
+    }
+    // Finishing joins only when the preset sets a look.finish key.
+    if (entry.kind === 'finish' && !finishPlanned) {
       continue;
     }
     entries.push({ id: entry.id, kind: entry.kind });

@@ -115,9 +115,40 @@ export async function issuesListCommand(context: CommandContext): Promise<Comman
 }
 
 /**
+ * Shortest fingerprint prefix `issues show` accepts. `issues list`
+ * prints 12 characters; 8 keeps short typed ids usable while staying
+ * long enough (32 bits) that an accidental clash is rare.
+ */
+const MIN_FINGERPRINT_PREFIX = 8;
+
+/** Lowercase hex, the alphabet of every issue fingerprint. */
+const HEX_PREFIX_PATTERN = /^[0-9a-f]+$/u;
+
+/**
+ * Finds the groups whose fingerprint starts with `id`. An id shorter
+ * than {@link MIN_FINGERPRINT_PREFIX} or not lowercase hex matches
+ * nothing, so a short word never selects a group by accident.
+ *
+ * @param groups - Every issue group in the workspace.
+ * @param id - Id as typed (case-folded to match the hex fingerprints).
+ * @returns The matching groups; more than one means the prefix is ambiguous.
+ */
+function fingerprintPrefixMatches(groups: readonly IssueGroup[], id: string): IssueGroup[] {
+  const prefix = id.toLowerCase();
+  if (prefix.length < MIN_FINGERPRINT_PREFIX || !HEX_PREFIX_PATTERN.test(prefix)) {
+    return [];
+  }
+  return groups.filter((group) => group.fingerprint.startsWith(prefix));
+}
+
+/**
  * Runs `cutroom issues show <id>`: lists the events of one issue
- * group. The id is a fingerprint (the whole group) or one event's
- * id (that single event, inside its group).
+ * group. The id is a fingerprint (the whole group), a unique
+ * fingerprint prefix of at least 8 hex characters (such as the 12
+ * `issues list` prints), or one event's id (that single event,
+ * inside its group). A full fingerprint wins, then an event id, then
+ * a prefix; a prefix shared by several groups fails with the
+ * candidates listed.
  *
  * @param args - Issue group fingerprint or event id as given.
  * @param context - Run context.
@@ -142,8 +173,30 @@ export async function issuesShowCommand(
     throw error;
   }
   const groups = groupIssueEvents(events);
-  const fingerprintGroup = groups.find((group) => group.fingerprint === args.id);
-  const matchedByEventId = events.find((event) => event.id === args.id);
+  const exactGroup = groups.find((group) => group.fingerprint === args.id);
+  const matchedByEventId =
+    exactGroup === undefined ? events.find((event) => event.id === args.id) : undefined;
+  const prefixMatches =
+    exactGroup === undefined && matchedByEventId === undefined
+      ? fingerprintPrefixMatches(groups, args.id)
+      : [];
+  if (prefixMatches.length > 1) {
+    const candidates = prefixMatches.map((candidate) => candidate.fingerprint);
+    return {
+      command,
+      findings: [
+        finding(ISSUES_ARGUMENT_CODE, {
+          message:
+            `Id '${args.id}' matches ${String(candidates.length)} issue groups: ` +
+            `${candidates.join(', ')}.`,
+          hint: 'Give more characters of the fingerprint so only one group matches.',
+          data: { id: args.id, candidates },
+        }),
+      ],
+    };
+  }
+  // Lookup order: full fingerprint, then event id, then a unique prefix.
+  const fingerprintGroup = exactGroup ?? prefixMatches[0];
   const group =
     fingerprintGroup ??
     (matchedByEventId === undefined
@@ -155,7 +208,9 @@ export async function issuesShowCommand(
       findings: [
         finding(ISSUES_ARGUMENT_CODE, {
           message: `No issue group or event has id '${args.id}'.`,
-          hint: 'Run cutroom issues list to see the issue fingerprints, then show one of them.',
+          hint:
+            'Run cutroom issues list to see the issue fingerprints, then show one of them ' +
+            `(the full fingerprint, or its first ${String(MIN_FINGERPRINT_PREFIX)} or more characters).`,
           data: { id: args.id },
         }),
       ],
