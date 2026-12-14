@@ -54,6 +54,7 @@ def _fake_run_track(
     device: str,
     checkpoint_path: Path,
     sam2_dir: Path,
+    config: str,
 ) -> TrackRunReport:
     """Fake the SAM run: write a placeholder mask and report CPU frames.
 
@@ -66,6 +67,7 @@ def _fake_run_track(
         device: Device the handler resolved (recorded in the report).
         checkpoint_path: SAM checkpoint path (unused by the fake).
         sam2_dir: SAM 2 clone folder (unused by the fake).
+        config: SAM predictor config (unused by the fake).
 
     Returns:
         A report of 300 frames processed on the CPU.
@@ -94,8 +96,13 @@ def _fake_setup(
     checkpoint.write_bytes(content)
     monkeypatch.setattr("segment.cutroom_node.SAM2_DIR", sam2_dir)
     monkeypatch.setattr("segment.cutroom_node.CHECKPOINT_PATH", checkpoint)
+    monkeypatch.setattr("segment.cutroom_node.TINY_CHECKPOINT_PATH", checkpoint)
     monkeypatch.setattr(
         "segment.cutroom_node.EXPECTED_CHECKPOINT_SHA256",
+        hashlib.sha256(content).hexdigest(),
+    )
+    monkeypatch.setattr(
+        "segment.cutroom_node.EXPECTED_TINY_CHECKPOINT_SHA256",
         hashlib.sha256(content).hexdigest(),
     )
     return checkpoint
@@ -155,7 +162,7 @@ def test_track_handler_writes_mask_and_reports_cpu_estimate(
     assert finding.code == CPU_FALLBACK_CODE
     assert finding.data is not None
     assert finding.data["frames"] == 300
-    assert finding.data["estimatedSeconds"] == 300 * 4.0
+    assert finding.data["estimatedSeconds"] == 300 * 2.5
 
 
 def test_track_handler_without_a_video_input_reports_the_missing_input(
@@ -194,6 +201,7 @@ def test_track_handler_reports_a_missing_checkpoint(
         device: str,
         checkpoint_path: Path,
         sam2_dir: Path,
+        config: str,
     ) -> TrackRunReport:
         """Fail the test if tracking runs without its checkpoint.
 
@@ -206,6 +214,7 @@ def test_track_handler_reports_a_missing_checkpoint(
             device: Resolved device.
             checkpoint_path: SAM checkpoint path.
             sam2_dir: SAM 2 clone folder.
+            config: SAM predictor config.
 
         Returns:
             Never returns.
@@ -234,6 +243,7 @@ def test_track_handler_reports_a_checkpoint_with_a_wrong_hash(
     """
     _fake_setup(tmp_path, monkeypatch, content=b"corrupt")
     monkeypatch.setattr("segment.cutroom_node.EXPECTED_CHECKPOINT_SHA256", "0" * 64)
+    monkeypatch.setattr("segment.cutroom_node.EXPECTED_TINY_CHECKPOINT_SHA256", "0" * 64)
     params = TrackRequest(points=[ClickPoint(x=1, y=2)], device="cpu")
 
     result = track_handler(params, _request(tmp_path))

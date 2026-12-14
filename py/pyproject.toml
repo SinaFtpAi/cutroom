@@ -27,3 +27,4 @@ cutroom-py = { workspace = true }
 
 [tool.pytest.ini_options]
 addopts = "--strict-markers"
+markers = ["real: runs real media or ML tools against local fixtures"]

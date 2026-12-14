@@ -196,6 +196,21 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Optional ML stack is not installed',
     hint: 'Install the ml extra for this tool with uv sync --extra ml, then run again.',
   },
+  'CR-E2114': {
+    severity: 'error',
+    title: 'Track prompt frame is not inside every cue range',
+    hint: 'Move the prompt frame so every cue range holds it, or drop the cue ranges to track the whole clip.',
+  },
+  'CR-W2110': {
+    severity: 'warning',
+    title: 'Depth beat is longer than 4 seconds',
+    hint: 'Split the beat into ranges under 4 seconds, or accept the estimated time and run on the CPU.',
+  },
+  'CR-W2111': {
+    severity: 'warning',
+    title: 'Segment beat is longer than 4 seconds',
+    hint: 'Split the beat into ranges under 4 seconds, or accept the estimated time and run on the CPU.',
+  },
   // Music beat-grid codes (E212x, registered by P6.02).
   'CR-E2121': {
     severity: 'error',
