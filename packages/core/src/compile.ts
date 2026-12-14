@@ -105,6 +105,52 @@ export const AUDIO_CHAIN_MIN_LIMITER = 0.0625;
 export const AUDIO_CHAIN_MAX_LIMITER = 1;
 
 /**
+ * Bed placement bounds of the `mix` node schema in loudness units
+ * below the voice (audit #1, major 2): the preset `sound.bed`
+ * fields are unbounded numbers, so compile refuses values the node
+ * would reject instead of failing after the upstream work. The node
+ * schema imports these, the `audio-chain` bounds precedent.
+ */
+export const MIX_MIN_UNDER_VOICE_LU = 0;
+export const MIX_MAX_UNDER_VOICE_LU = 60;
+
+/**
+ * Upper bound of the `mix` bed highpass cutoff in hertz, the top of
+ * the audible band; see {@link MIX_MIN_UNDER_VOICE_LU}.
+ */
+export const MIX_MAX_HIGHPASS_HZ = 20_000;
+
+/**
+ * External asset key of the music bed the `mix` node lays under the
+ * voice (audit #1, major 2): the real mix kind takes the bed on its
+ * own `bed` audio port, so compiled plans declare this external for
+ * it whenever a mix node is planned. The planned `music` kind still
+ * passes the picture through on the video chain, so the bed cannot
+ * come from its output yet; run wiring supplies the edit's
+ * `sound.bed` file here when the mix kind is implemented.
+ */
+export const MUSIC_BED_ASSET_KEY = 'external:music-bed';
+
+/**
+ * ClearVoice model each `voice-enhance` engine runs (audit #1, major
+ * 1): the preset names an engine from the engine registry, while the
+ * node and its bridge tool take the ClearVoice model name. An engine
+ * missing here refuses at compile time instead of reaching the node
+ * as a param its strict schema rejects.
+ */
+const VOICE_ENHANCE_ENGINE_MODELS: Readonly<Record<string, string>> = {
+  mossformer2: 'MossFormer2_SE_48K',
+};
+
+/**
+ * Preset devices the `voice-enhance` node can honour. The node
+ * declares `gpu: 'required'` and its bridge takes no device, so the
+ * executor's GPU lock places it; `auto` and `cuda` say the same, and
+ * any other device would be silently ignored, so it refuses.
+ */
+const VOICE_ENHANCE_DEVICES: ReadonlySet<string> = new Set(['auto', 'cuda']);
+
+/**
  * Export-QA loudness tolerance in LU (task P3.09): the Studio gate
  * allows the finished loudness within 1 LU of the preset master
  * (`DEFAULT_LOUDNESS_TOLERANCE` in system/studio/tools/export_qa.py).
@@ -443,15 +489,23 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     outputs: { video: 'video' },
     memoryMb: 512,
   },
+  // The mix and loudness entries mirror the real kinds' ports and
+  // resources (audit #1, major 2; packages/nodes/src/mix.ts and
+  // loudness.ts): mix takes the music bed on its own `bed` audio
+  // port, loudness writes its report beside the video, and both are
+  // heavy at 1024 MB, so a plan made now budgets the executor the
+  // way the registered kinds will.
   mix: {
-    inputs: { video: 'video' },
+    inputs: { video: 'video', bed: 'audio' },
     outputs: { video: 'video' },
     memoryMb: 1024,
+    heavy: true,
   },
   loudness: {
     inputs: { video: 'video' },
-    outputs: { video: 'video' },
-    memoryMb: 512,
+    outputs: { video: 'video', report: 'json' },
+    memoryMb: 1024,
+    heavy: true,
   },
   encode: {
     inputs: { video: 'video' },
@@ -1518,11 +1572,39 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       if (enhanceChoice?.engine === undefined) {
         throw new Error('internal error: voice-enhance planned without a preset engine');
       }
-      // The device rides along as the preset's compute choice.
-      return {
-        engine: enhanceChoice.engine,
-        ...(enhanceChoice.device === undefined ? {} : { device: enhanceChoice.device }),
-      };
+      // The node's strict params take only the ClearVoice model (audit
+      // #1, major 1), so the engine maps to its model here and every
+      // preset choice the node cannot honour refuses instead of being
+      // dropped or failing CR-E4307 at run time.
+      const model = VOICE_ENHANCE_ENGINE_MODELS[enhanceChoice.engine];
+      if (model === undefined) {
+        throw compileError(
+          `Voice-enhance engine "${enhanceChoice.engine}" has no model the voice-enhance node can run.`,
+          `Set nodes.voice-enhance.engine in the preset to one of: ${Object.keys(VOICE_ENHANCE_ENGINE_MODELS).join(', ')}.`,
+          'nodes.voice-enhance.engine',
+          { engine: enhanceChoice.engine, reason: 'voice-enhance-engine-unknown' },
+        );
+      }
+      if (enhanceChoice.device !== undefined && !VOICE_ENHANCE_DEVICES.has(enhanceChoice.device)) {
+        throw compileError(
+          `Voice-enhance device "${enhanceChoice.device}" is set in the preset, but the voice-enhance node runs on the GPU only.`,
+          'Set nodes.voice-enhance.device to auto or cuda in the preset, or remove it.',
+          'nodes.voice-enhance.device',
+          { device: enhanceChoice.device, reason: 'voice-enhance-device-unsupported' },
+        );
+      }
+      const unsupportedKeys = Object.keys(enhanceChoice).filter(
+        (key) => key !== 'engine' && key !== 'device',
+      );
+      if (unsupportedKeys.length > 0) {
+        throw compileError(
+          `Voice-enhance engine parameters ${unsupportedKeys.join(', ')} are set in the preset, but the voice-enhance node takes none.`,
+          'Remove these keys from nodes.voice-enhance in the preset; only engine and device apply.',
+          `nodes.voice-enhance.${unsupportedKeys[0] ?? ''}`,
+          { keys: unsupportedKeys, reason: 'voice-enhance-params-unsupported' },
+        );
+      }
+      return { model };
     }
     case 'tighten':
       return {
@@ -1842,8 +1924,46 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         declaredShots: declaredShotBlueprint(compiledSegments),
       };
     }
-    case 'mix':
-      return { rate: rateParam };
+    case 'mix': {
+      // The real mix params (audit #1, major 2): the preset bed block
+      // places the bed under the voice. The preset numbers are
+      // unbounded, so values the node schema refuses stop here. No
+      // preset or edit key carries bed EQ bands, dips or bed fades
+      // yet, so the bands and dips are explicitly empty and the fades
+      // stay off rather than inventing values.
+      const bedBounds = [
+        {
+          value: bed.under_voice_lu,
+          min: MIX_MIN_UNDER_VOICE_LU,
+          max: MIX_MAX_UNDER_VOICE_LU,
+          keyPath: 'sound.bed.under_voice_lu',
+          unit: 'LU',
+        },
+        {
+          value: bed.highpass_hz,
+          min: 0,
+          max: MIX_MAX_HIGHPASS_HZ,
+          keyPath: 'sound.bed.highpass_hz',
+          unit: 'Hz',
+        },
+      ];
+      for (const bound of bedBounds) {
+        if (!Number.isFinite(bound.value) || bound.value < bound.min || bound.value > bound.max) {
+          throw compileError(
+            `Preset bed value ${String(bound.value)} (${bound.unit}) at ${bound.keyPath} is outside the mix range ${String(bound.min)}..${String(bound.max)}.`,
+            `Set ${bound.keyPath} in the preset to a value between ${String(bound.min)} and ${String(bound.max)}.`,
+            bound.keyPath,
+            { value: bound.value, min: bound.min, max: bound.max },
+          );
+        }
+      }
+      return {
+        underVoiceLu: bed.under_voice_lu,
+        highpassHz: bed.highpass_hz,
+        eqBands: [],
+        dips: [],
+      };
+    }
     case 'loudness':
       return {
         master: {
@@ -2154,6 +2274,12 @@ function wireChain(
         inputs.video = predecessorOutput(concrete, 'video');
         inputs.timeline = outputOf(nodeIdByKind.get('cut-plan'), 'timeline', concrete.id);
         break;
+      case 'mix':
+        // The picture stays on the chain; the bed is the declared
+        // music-bed external (see MUSIC_BED_ASSET_KEY).
+        inputs.video = predecessorOutput(concrete, 'video');
+        inputs.bed = MUSIC_BED_ASSET_KEY;
+        break;
       case 'encode-final':
         inputs.video = outputOf(nodeIdByKind.get('audio-chain'), 'video', concrete.id);
         inputs.captionsAss = outputOf(nodeIdByKind.get('captions'), 'captionsAss', concrete.id);
@@ -2432,6 +2558,15 @@ export function compile(
       key: HEAD_TRACK_ASSET_KEY,
       type: 'json',
       sha256: externalAssetKeyHash(HEAD_TRACK_ASSET_KEY),
+    });
+  }
+  // The music-bed external for the mix node's `bed` port, declared
+  // whenever a mix node is planned (audit #1, major 2).
+  if (nodes.some((node) => node.kind === 'mix')) {
+    externalAssetByKey.set(MUSIC_BED_ASSET_KEY, {
+      key: MUSIC_BED_ASSET_KEY,
+      type: 'audio',
+      sha256: externalAssetKeyHash(MUSIC_BED_ASSET_KEY),
     });
   }
   const builtPlan = buildPlan(nodes, plannedRegistry, {

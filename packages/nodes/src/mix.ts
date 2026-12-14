@@ -1,7 +1,15 @@
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
+import {
+  CutroomError,
+  MIX_MAX_HIGHPASS_HZ,
+  MIX_MAX_UNDER_VOICE_LU,
+  MIX_MIN_UNDER_VOICE_LU,
+  finding,
+  frameToSeconds,
+  toFrame,
+} from '@cutroom/core';
 import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
 import {
   afade,
@@ -136,13 +144,19 @@ export type MixDipParams = z.infer<typeof MixDipParamsSchema>;
  * `eqBands`, `dips` and `dipRampSeconds` mirror the reel 15
  * `sfx.yaml` bed block (EQ at 300 Hz and 3 kHz, 0.25 s dip ramps).
  * Fades are seconds because they are ffmpeg `afade` durations on the
- * mixed bus (the story chain precedent).
+ * mixed bus (the story chain precedent). The placement and highpass
+ * bounds come from `@cutroom/core`, so the compiler refuses the same
+ * preset values this schema does (audit #1, major 2).
  */
 export const MixParamsSchema = z.strictObject({
   underVoiceLu: z
     .number()
-    .min(0, { error: 'underVoiceLu must be at least 0 loudness units.' })
-    .max(60, { error: 'underVoiceLu must be at most 60 loudness units.' })
+    .min(MIX_MIN_UNDER_VOICE_LU, {
+      error: `underVoiceLu must be at least ${String(MIX_MIN_UNDER_VOICE_LU)} loudness units.`,
+    })
+    .max(MIX_MAX_UNDER_VOICE_LU, {
+      error: `underVoiceLu must be at most ${String(MIX_MAX_UNDER_VOICE_LU)} loudness units.`,
+    })
     .refine((placement) => Number.isFinite(placement), {
       error: 'underVoiceLu must be a finite number of loudness units.',
     })
@@ -150,7 +164,9 @@ export const MixParamsSchema = z.strictObject({
   highpassHz: z
     .number()
     .nonnegative()
-    .max(20000, { error: 'highpassHz must be at most 20000 hertz.' })
+    .max(MIX_MAX_HIGHPASS_HZ, {
+      error: `highpassHz must be at most ${String(MIX_MAX_HIGHPASS_HZ)} hertz.`,
+    })
     .default(40),
   eqBands: z.array(MixEqBandParamsSchema).default([]),
   dips: z.array(MixDipParamsSchema).default([]),
