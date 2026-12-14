@@ -106,6 +106,7 @@ describe('Scheduler claim path', () => {
       owner: 'worker-1',
       now,
       excludeBackground: false,
+      maxActiveSlots: 2,
     });
   });
 
@@ -141,6 +142,7 @@ describe('Scheduler claim path', () => {
       owner: 'worker-1',
       now,
       excludeBackground: true,
+      maxActiveSlots: 1,
     });
   });
 });

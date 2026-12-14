@@ -42,6 +42,26 @@ export interface ClaudeAdapterOptions {
 const LABEL = 'Claude Code';
 
 /**
+ * Bounded read-only shell allow-list, the same commands the agy
+ * adapter allows. Bare `Bash` would let the agent run any shell write
+ * anywhere on the server, because the kit deny list only names a few
+ * dangerous prefixes; file changes go through the sandbox-scoped
+ * `Edit` and `Write` tools instead.
+ */
+const READ_ONLY_BASH_RULES: readonly string[] = [
+  'Bash(ls:*)',
+  'Bash(cat:*)',
+  'Bash(head:*)',
+  'Bash(tail:*)',
+  'Bash(wc:*)',
+  'Bash(grep:*)',
+  'Bash(pwd)',
+  'Bash(git status:*)',
+  'Bash(git diff:*)',
+  'Bash(git log:*)',
+];
+
+/**
  * Parses `claude -p --output-format stream-json` output: the terminal
  * `result` event carries the final text and the usage counts. An
  * `is_error` result is a failure whose text is never echoed, because
@@ -83,10 +103,10 @@ export function parseClaudeOutput(stdout: string): CliOutputParse {
  * with `--mcp-config` plus `--strict-mcp-config`, so no other MCP
  * server from user settings loads. Permissions never prompt
  * (`dontAsk` with an explicit tool allow-list), mirroring the kit
- * dispatch write mode, with the kit Bash deny list and the file
- * tools scoped to the sandbox. A named account runs under its
- * `CLAUDE_CONFIG_DIR` profile folder, and the run fails before
- * spawning when that folder is missing.
+ * dispatch write mode, with read-only Bash commands only, the kit
+ * Bash deny list, and the file tools scoped to the sandbox. A named
+ * account runs under its `CLAUDE_CONFIG_DIR` profile folder, and the
+ * run fails before spawning when that folder is missing.
  *
  * @param options - Binary, runner, home and state overrides.
  * @returns The Claude Code adapter, ready for the agent runner.
@@ -97,7 +117,18 @@ export function createClaudeAdapter(options: ClaudeAdapterOptions = {}): AgentAd
   const homeDir = options.homeDir ?? homedir();
   const accountEnv = async (account: string): Promise<Record<string, string | undefined>> => {
     const profile = await existingProfileDir(homeDir, account, '.claude-');
-    return profile === undefined ? {} : { CLAUDE_CONFIG_DIR: profile };
+    if (profile !== undefined) {
+      return { CLAUDE_CONFIG_DIR: profile };
+    }
+    // The child env no longer inherits the server env, so a default
+    // account keeps an operator-set CLAUDE_CONFIG_DIR only when passed
+    // here; no other variable (ANTHROPIC_API_KEY included) is forwarded.
+    const inheritedConfigDir = process.env.CLAUDE_CONFIG_DIR;
+    return isDefaultAccount(account) &&
+      inheritedConfigDir !== undefined &&
+      inheritedConfigDir !== ''
+      ? { CLAUDE_CONFIG_DIR: inheritedConfigDir }
+      : {};
   };
   return {
     name: 'claude',
@@ -106,7 +137,9 @@ export function createClaudeAdapter(options: ClaudeAdapterOptions = {}): AgentAd
         binary,
         args: ['auth', 'status', '--json'],
         cwd: homeDir,
-        env: {},
+        // The probe checks the default sign-in, so it carries the
+        // default account's profile folder like a default run does.
+        env: await accountEnv(''),
       });
       if (outcome.spawnError !== undefined) {
         return { ok: false, reason: `The ${LABEL} run could not start (${outcome.spawnError}).` };
@@ -152,11 +185,12 @@ export function createClaudeAdapter(options: ClaudeAdapterOptions = {}): AgentAd
         },
       });
       // File tools are scoped to the sandbox (`//` anchors the pattern
-      // at the filesystem root, as in the kit write mode) and Bash
-      // carries the kit deny list, because `dontAsk` alone suppresses
-      // prompts but does not bound shell writes. There is no
-      // `--permission-prompts` flag in the kit dispatch argv, and
-      // `dontAsk` already denies anything not allowed.
+      // at the filesystem root, as in the kit write mode), Bash is
+      // limited to read-only commands, and the kit deny list stays as
+      // a second fence, because `dontAsk` alone suppresses prompts but
+      // does not bound shell writes. There is no `--permission-prompts`
+      // flag in the kit dispatch argv, and `dontAsk` already denies
+      // anything not allowed.
       const sandboxPattern = `/${job.sandboxDir}/**`;
       const allowedTools = [
         'Read',
@@ -164,7 +198,7 @@ export function createClaudeAdapter(options: ClaudeAdapterOptions = {}): AgentAd
         'Glob',
         `Edit(${sandboxPattern})`,
         `Write(${sandboxPattern})`,
-        'Bash',
+        ...READ_ONLY_BASH_RULES,
         'mcp__cutroom__*',
       ].join(',');
       const disallowedTools = deniedCommandPrefixes(job.sandboxDir)

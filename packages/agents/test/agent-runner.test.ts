@@ -164,7 +164,7 @@ describe('agent job runner (P12.01)', () => {
       queue,
       adapter: createFakeAdapter({ scenario: 'fix-caption' }),
     });
-    expect(summary).toEqual({ claimed: 1, completed: 1, failed: 0 });
+    expect(summary).toEqual({ claimed: 1, completed: 1, failed: 0, leaseLost: 0 });
     expect(queue.lastClaimOwner).toBe('test-runner');
     const queuedJob = queue.jobs[0];
     expect(queuedJob?.state).toBe('done');
@@ -200,7 +200,7 @@ describe('agent job runner (P12.01)', () => {
       queue,
       adapter: explodingAdapter,
     });
-    expect(summary).toEqual({ claimed: 2, completed: 1, failed: 1 });
+    expect(summary).toEqual({ claimed: 2, completed: 1, failed: 1, leaseLost: 0 });
     expect(queue.jobs[0]?.state).toBe('failed');
     expect(queue.jobs[0]?.failureReason).toContain('CR-E8004');
     expect(queue.jobs[1]?.state).toBe('done');
@@ -229,7 +229,7 @@ describe('agent job runner (P12.01)', () => {
       queue,
       adapter: escapingAdapter,
     });
-    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1 });
+    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1, leaseLost: 0 });
     expect(queue.jobs[0]?.result).toBeUndefined();
     expect(queue.jobs[0]?.failureReason).toContain('../outside.yaml');
   });
@@ -254,7 +254,7 @@ describe('agent job runner (P12.01)', () => {
       queue,
       adapter: failingAdapter,
     });
-    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1 });
+    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1, leaseLost: 0 });
     expect(queue.jobs[0]?.state).toBe('failed');
     expect(queue.jobs[0]?.failureReason).toContain('The scripted agent failed.');
   });
@@ -266,7 +266,7 @@ describe('agent job runner (P12.01)', () => {
       queue,
       adapter: createFakeAdapter({ scenario: 'fix-caption' }),
     });
-    expect(summary).toEqual({ claimed: 0, completed: 0, failed: 0 });
+    expect(summary).toEqual({ claimed: 0, completed: 0, failed: 0, leaseLost: 0 });
     const single = await claimAndRunOneAgentJob({
       owner: 'test-runner',
       queue,
@@ -285,7 +285,7 @@ describe('agent job runner (P12.01)', () => {
       adapter: createFakeAdapter({ scenario: 'fix-caption' }),
       maxJobs: 1,
     });
-    expect(summary).toEqual({ claimed: 1, completed: 1, failed: 0 });
+    expect(summary).toEqual({ claimed: 1, completed: 1, failed: 0, leaseLost: 0 });
     expect(queue.jobs[1]?.state).toBe('queued');
   });
 
@@ -300,7 +300,7 @@ describe('agent job runner (P12.01)', () => {
       adapter: createFakeAdapter({ scenario: 'fix-caption' }),
       signal: controller.signal,
     });
-    expect(summary).toEqual({ claimed: 0, completed: 0, failed: 0 });
+    expect(summary).toEqual({ claimed: 0, completed: 0, failed: 0, leaseLost: 0 });
     expect(queue.jobs[0]?.state).toBe('queued');
   });
 
@@ -343,7 +343,7 @@ describe('agent job runner (P12.01)', () => {
       adapter: slowAdapter,
     });
     expect(seenAborted).toEqual([true]);
-    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1 });
+    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1, leaseLost: 0 });
   });
 
   it('fails a job past maxSeconds even when the adapter ignores its abort signal', async () => {
@@ -378,7 +378,7 @@ describe('agent job runner (P12.01)', () => {
       } satisfies AgentJobQueue,
       adapter: stuckAdapter,
     });
-    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1 });
+    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1, leaseLost: 0 });
     expect(queue.jobs[0]?.state).toBe('failed');
     expect(queue.jobs[0]?.failureReason).toContain('0.05 second limit');
     expect(signals.map((signal) => signal.aborted)).toEqual([true]);
@@ -400,7 +400,7 @@ describe('agent job runner (P12.01)', () => {
       queue,
       adapter: throwingAdapter,
     });
-    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1 });
+    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1, leaseLost: 0 });
     expect(queue.jobs[0]?.failureReason).toBe('The adapter could not start.');
   });
 
@@ -439,7 +439,7 @@ describe('agent job runner (P12.01)', () => {
           // the next ones or fail the job.
           return renewals.length === 1
             ? Promise.reject(new Error('lease store busy'))
-            : Promise.resolve();
+            : Promise.resolve(true);
         },
       } satisfies AgentJobQueue,
       adapter: longAdapter,
@@ -450,11 +450,202 @@ describe('agent job runner (P12.01)', () => {
     });
     finishRun?.();
     const summary = await run;
-    expect(summary).toEqual({ claimed: 1, completed: 1, failed: 0 });
+    expect(summary).toEqual({ claimed: 1, completed: 1, failed: 0, leaseLost: 0 });
     expect(new Set(renewals)).toEqual(new Set(['job-long-1']));
     // No renewal after the run settled.
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(renewals).toHaveLength(renewalsAtSettle);
+  });
+
+  /**
+   * Builds an adapter that never settles on its own: it resolves only
+   * once its signal aborts, recording that abort, so a test can prove
+   * the runner stopped it.
+   *
+   * @param aborts - Collects one entry per aborted run.
+   * @returns The adapter.
+   */
+  function abortRecordingAdapter(aborts: string[]): AgentAdapter {
+    return {
+      name: 'fake',
+      available: () => Promise.resolve({ ok: true }),
+      usage: () => Promise.resolve([]),
+      run: (job: AgentJob, signal: AbortSignal) =>
+        new Promise<AgentResult>((resolve) => {
+          signal.addEventListener(
+            'abort',
+            () => {
+              aborts.push(job.id);
+              resolve({
+                outcome: 'no-change',
+                changedFiles: [],
+                summary: 'Stopped.',
+                reportEvents: [],
+              });
+            },
+            { once: true },
+          );
+        }),
+    };
+  }
+
+  it('aborts the run and reports nothing when a renewal says the lease is lost', async () => {
+    const queue = new InMemoryAgentQueue();
+    queue.enqueue('job-cancelled-1', sandboxDir);
+    queue.enqueue('job-next-1', otherSandboxDir);
+    const aborts: string[] = [];
+    const reported: string[] = [];
+    const renewals: string[] = [];
+    const outcome = await claimAndRunOneAgentJob({
+      owner: 'test-runner',
+      queue: {
+        claim: (owner: string) => queue.claim(owner),
+        complete: (claimed, result) => {
+          reported.push(`complete:${claimed.jobId}`);
+          return queue.complete(claimed, result);
+        },
+        fail: (claimed, reason) => {
+          reported.push(`fail:${claimed.jobId}`);
+          return queue.fail(claimed, reason);
+        },
+        // The first renewal extends the lease; the second finds the job
+        // cancelled (the server's renewLease answers false).
+        renew: (claimed) => {
+          renewals.push(claimed.jobId);
+          return Promise.resolve(renewals.length < 2);
+        },
+      } satisfies AgentJobQueue,
+      adapter: abortRecordingAdapter(aborts),
+      leaseRenewMs: 5,
+    });
+    expect(aborts).toEqual(['job-cancelled-1']);
+    expect(reported).toEqual([]);
+    expect(outcome?.leaseLost).toBe(true);
+    expect(outcome?.result).toBeUndefined();
+    expect(outcome?.failure).toContain('lost its lease');
+    expect(renewals).toEqual(['job-cancelled-1', 'job-cancelled-1']);
+    // The job row stays as the server left it; this runner never wrote it.
+    expect(queue.jobs[0]?.state).toBe('leased');
+    // No renewal after the lease was found lost.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(renewals).toHaveLength(2);
+  });
+
+  it('treats three renewal errors in a row as a lost lease and counts it apart', async () => {
+    const queue = new InMemoryAgentQueue();
+    queue.enqueue('job-lost-1', sandboxDir);
+    const aborts: string[] = [];
+    const reported: string[] = [];
+    let renewals = 0;
+    const summary = await runAgentJobs({
+      owner: 'test-runner',
+      queue: {
+        claim: (owner: string) => queue.claim(owner),
+        complete: (claimed, result) => {
+          reported.push(`complete:${claimed.jobId}`);
+          return queue.complete(claimed, result);
+        },
+        fail: (claimed, reason) => {
+          reported.push(`fail:${claimed.jobId}`);
+          return queue.fail(claimed, reason);
+        },
+        // Error, success (resets the count), then errors from then on:
+        // the run must stop on the third error in a row, not the fourth
+        // error overall.
+        renew: () => {
+          renewals += 1;
+          return renewals === 2
+            ? Promise.resolve(true)
+            : Promise.reject(new Error('lease store unreachable'));
+        },
+      } satisfies AgentJobQueue,
+      adapter: abortRecordingAdapter(aborts),
+      leaseRenewMs: 5,
+    });
+    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 0, leaseLost: 1 });
+    expect(aborts).toEqual(['job-lost-1']);
+    expect(reported).toEqual([]);
+    expect(renewals).toBe(5);
+    expect(queue.jobs[0]?.state).toBe('leased');
+  });
+
+  it('never overlaps renewals when the lease store answers slower than the interval', async () => {
+    const queue = new InMemoryAgentQueue();
+    queue.enqueue('job-slow-store-1', sandboxDir);
+    const aborts: string[] = [];
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let renewals = 0;
+    const outcome = await claimAndRunOneAgentJob({
+      owner: 'test-runner',
+      queue: {
+        claim: (owner: string) => queue.claim(owner),
+        complete: (claimed, result) => queue.complete(claimed, result),
+        fail: (claimed, reason) => queue.fail(claimed, reason),
+        // Each answer takes 20 ms against a 5 ms interval; the third
+        // reports the lease lost so the run ends.
+        renew: async () => {
+          renewals += 1;
+          const held = renewals < 3;
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          inFlight -= 1;
+          return held;
+        },
+      } satisfies AgentJobQueue,
+      adapter: abortRecordingAdapter(aborts),
+      leaseRenewMs: 5,
+    });
+    expect(outcome?.leaseLost).toBe(true);
+    expect(maxInFlight).toBe(1);
+    expect(renewals).toBe(3);
+  });
+
+  it('skips the report when the lease is lost as the adapter settles', async () => {
+    const queue = new InMemoryAgentQueue();
+    queue.enqueue('job-race-1', sandboxDir);
+    const reported: string[] = [];
+    let finishRun: (() => void) | undefined;
+    const outcome = await claimAndRunOneAgentJob({
+      owner: 'test-runner',
+      queue: {
+        claim: (owner: string) => queue.claim(owner),
+        complete: (claimed, result) => {
+          reported.push(`complete:${claimed.jobId}`);
+          return queue.complete(claimed, result);
+        },
+        fail: (claimed, reason) => {
+          reported.push(`fail:${claimed.jobId}`);
+          return queue.fail(claimed, reason);
+        },
+        // The adapter resolves first, then the lease-lost answer lands
+        // in the same tick, before the runner reports the result.
+        renew: () => {
+          finishRun?.();
+          return Promise.resolve(false);
+        },
+      } satisfies AgentJobQueue,
+      adapter: {
+        name: 'fake',
+        available: () => Promise.resolve({ ok: true }),
+        usage: () => Promise.resolve([]),
+        run: () =>
+          new Promise<AgentResult>((resolve) => {
+            finishRun = () => {
+              resolve({
+                outcome: 'no-change',
+                changedFiles: [],
+                summary: 'Nothing to change.',
+                reportEvents: [],
+              });
+            };
+          }),
+      },
+      leaseRenewMs: 5,
+    });
+    expect(outcome?.leaseLost).toBe(true);
+    expect(reported).toEqual([]);
   });
 
   it('renews every 20 seconds by default', () => {
@@ -495,7 +686,7 @@ describe('agent job runner (P12.01)', () => {
       signal: caller.signal,
     });
     expect(abortedAtEntry).toEqual([true]);
-    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1 });
+    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1, leaseLost: 0 });
   });
 
   it('passes a caller abort that lands during the run to the adapter', async () => {
@@ -535,7 +726,7 @@ describe('agent job runner (P12.01)', () => {
       adapter: waitingAdapter,
       signal: caller.signal,
     });
-    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1 });
+    expect(summary).toEqual({ claimed: 1, completed: 0, failed: 1, leaseLost: 0 });
     expect(queue.jobs[0]?.failureReason).toContain('Aborted by the caller.');
   });
 

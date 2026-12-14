@@ -365,5 +365,46 @@ describe.skipIf(databaseUrl === undefined)(
       expect(await renewLease(database, jobId, 'worker-1')).toBe(false);
       expect(await cancelJob(database, jobId)).toBe(false);
     });
+
+    it('never lets 8 concurrent claimers exceed the pool slots', async () => {
+      // Earlier cases leave live leases in shared pools; the cap counts
+      // them, so the slots sit 3 above what is already leased.
+      const claimNow = new Date();
+      const counted = await database
+        .selectFrom('jobs')
+        .select((builder) => builder.fn.countAll<string>().as('active'))
+        .where('pool', '=', 'light')
+        .where('state', '=', 'leased')
+        .where('lease_expires_at', '>', claimNow)
+        .executeTakeFirstOrThrow();
+      const slots = Number(counted.active) + 3;
+      for (let index = 0; index < 20; index += 1) {
+        await enqueueJob(database, {
+          id: randomUUID(),
+          pool: 'light',
+          kind: 'probe',
+          projectId,
+          notBefore: new Date(claimNow.getTime() - 60_000),
+        });
+      }
+      const claimedIds = await Promise.all(
+        Array.from({ length: 8 }, async (_claimer, claimerIndex) => {
+          const mine: string[] = [];
+          for (;;) {
+            const job = await claimNextJob(database, {
+              pool: 'light',
+              owner: `slot-worker-${String(claimerIndex)}`,
+              now: claimNow,
+              maxActiveSlots: slots,
+            });
+            if (job === null) {
+              return mine;
+            }
+            mine.push(job.id);
+          }
+        }),
+      );
+      expect(claimedIds.flat()).toHaveLength(3);
+    });
   },
 );

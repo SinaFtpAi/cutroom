@@ -42,7 +42,11 @@ export interface CliRunRequest {
   args: string[];
   /** Working directory; adapters run inside the job sandbox. */
   cwd: string;
-  /** Environment overrides over the process env; `undefined` unsets a name. */
+  /**
+   * Explicit environment entries on top of the safe process-env subset
+   * ({@link isSafeInheritedEnvName}); `undefined` unsets a name. Only
+   * these and the safe subset reach the child.
+   */
   env: Record<string, string | undefined>;
   /** Text written to stdin before it closes, when the CLI reads a prompt there. */
   input?: string;
@@ -101,7 +105,11 @@ export interface CliJobSpec {
   binary: string;
   /** Arguments in spawn order. */
   args: string[];
-  /** Environment overrides for the run (account profile selection). */
+  /**
+   * Explicit environment entries for the run (account profile
+   * selection); the child sees only these plus the safe process-env
+   * subset.
+   */
   env: Record<string, string | undefined>;
   /** Prompt on stdin, when the CLI reads it there instead of argv. */
   input?: string;
@@ -109,6 +117,70 @@ export interface CliJobSpec {
   sandboxFiles?: readonly SandboxFile[];
   /** Parses the captured output into a final message or a failure. */
   parse: (outcome: CliRunOutcome) => CliOutputParse;
+}
+
+/**
+ * Process-env names a child CLI inherits as-is: what a CLI needs to
+ * find its binaries, home, locale, terminal, temp folder and CA bundle.
+ * `SHELL` is kept because Claude Code picks the shell for its Bash tool
+ * from it. Everything else (`DATABASE_URL`, `OPENROUTER_API_KEY`,
+ * `ANTHROPIC_API_KEY` and any other server secret) is dropped unless an
+ * adapter passes it explicitly, because an agent CLI can echo or ship
+ * its environment.
+ */
+const SAFE_INHERITED_ENV_NAMES: ReadonlySet<string> = new Set([
+  'PATH',
+  'HOME',
+  'USER',
+  'LOGNAME',
+  'SHELL',
+  'LANG',
+  'TERM',
+  'TMPDIR',
+  'NODE_EXTRA_CA_CERTS',
+]);
+
+/** Process-env name prefixes a child CLI inherits (locale and XDG folders). */
+const SAFE_INHERITED_ENV_PREFIXES: readonly string[] = ['LC_', 'XDG_'];
+
+/**
+ * Whether one process-env name may pass through to a child CLI.
+ *
+ * @param name - Environment variable name from the server process.
+ * @returns True when the name is on the safe inherit list.
+ */
+export function isSafeInheritedEnvName(name: string): boolean {
+  return (
+    SAFE_INHERITED_ENV_NAMES.has(name) ||
+    SAFE_INHERITED_ENV_PREFIXES.some((prefix) => name.startsWith(prefix))
+  );
+}
+
+/**
+ * Builds a child CLI environment: the safe subset of the parent env,
+ * then the explicit request entries on top. An `undefined` entry
+ * unsets the name, so it never reaches the child.
+ *
+ * @param parentEnv - The server process environment.
+ * @param overrides - Explicit adapter-supplied entries (profile folders).
+ * @returns The child environment.
+ */
+export function buildChildEnv(
+  parentEnv: NodeJS.ProcessEnv,
+  overrides: Record<string, string | undefined>,
+): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(parentEnv)) {
+    if (value !== undefined && isSafeInheritedEnvName(name) && !Object.hasOwn(overrides, name)) {
+      env[name] = value;
+    }
+  }
+  for (const [name, value] of Object.entries(overrides)) {
+    if (value !== undefined) {
+      env[name] = value;
+    }
+  }
+  return env;
 }
 
 /** Tail cap per captured stream, so a chatty CLI cannot exhaust memory (C9). */
@@ -144,10 +216,10 @@ export function resolveCliBinary(
 }
 
 /**
- * The default {@link CliRunner}: spawns the real CLI without a shell,
- * feeds `input` to stdin, captures a capped tail of both streams, and
- * kills the process on abort or timeout (SIGTERM, then SIGKILL after a
- * grace period). It never rejects: every failure is outcome data.
+ * The default {@link CliRunner}: spawns the real CLI without a shell
+ * under a minimal environment ({@link buildChildEnv}), feeds `input` to
+ * stdin, captures a capped tail of both streams, and kills the process
+ * on abort or timeout (SIGTERM, then SIGKILL after a grace period). It never rejects: every failure is outcome data.
  *
  * @param request - Command, cwd, env, stdin text, signal and timeout.
  * @returns The captured outcome.
@@ -158,24 +230,10 @@ export const defaultCliRunner: CliRunner = (request) =>
       resolve({ exitCode: null, stdout: '', stderr: '', spawnError: 'aborted' });
       return;
     }
-    // Overrides win over the process env; an `undefined` override unsets
-    // the name, so it is kept out of the merged env from the start.
-    const unset = new Set(
-      Object.entries(request.env)
-        .filter(([, value]) => value === undefined)
-        .map(([name]) => name),
-    );
-    const env: Record<string, string> = {};
-    for (const [name, value] of Object.entries(process.env)) {
-      if (value !== undefined && !unset.has(name)) {
-        env[name] = value;
-      }
-    }
-    for (const [name, value] of Object.entries(request.env)) {
-      if (value !== undefined) {
-        env[name] = value;
-      }
-    }
+    // Never spread the whole server env: secrets such as DATABASE_URL
+    // must not reach an agent CLI. Only the safe subset plus the
+    // adapter's explicit entries pass.
+    const env = buildChildEnv(process.env, request.env);
     let child: ReturnType<typeof spawn>;
     try {
       // `detached` puts the child in its own process group, so a kill

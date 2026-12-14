@@ -7,6 +7,12 @@ import {
   PostgresIntrospector,
   PostgresQueryCompiler,
 } from 'kysely';
+import type {
+  CompiledQuery,
+  DatabaseConnection as DriverConnection,
+  Driver,
+  QueryResult,
+} from 'kysely';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -122,6 +128,233 @@ describe('claimNextJob SQL (section 13)', () => {
     const { database, queries } = dummyDatabase();
     await claimNextJob(database, { pool: 'light', owner: 'worker-1', excludeBackground: true });
     expect(allSql(queries)).toMatch(/background\s*=\s*false/i);
+  });
+});
+
+/**
+ * A one-pool stand-in for PostgreSQL behind the claim: it counts live
+ * leases, leases one queued job per claim statement, and holds the
+ * per-pool advisory lock from `pg_advisory_xact_lock` until the
+ * transaction ends, as PostgreSQL does. Claims on different connections
+ * therefore interleave exactly where real ones could.
+ */
+class SlotPoolDriver implements Driver {
+  /** Jobs still queued in the pool. */
+  queued: number;
+  /** Jobs holding a live lease in the pool. */
+  leased: number;
+  /** Transaction events and statement kinds, oldest first. */
+  readonly events: string[] = [];
+  /** Connection holding the advisory lock, if any. */
+  #lockHolder: DriverConnection | undefined;
+  /** Waiters for the advisory lock, in arrival order. */
+  readonly #lockWaiters: (() => void)[] = [];
+
+  /**
+   * @param queued - Queued jobs at the start.
+   * @param leased - Live leases at the start.
+   */
+  constructor(queued: number, leased: number) {
+    this.queued = queued;
+    this.leased = leased;
+  }
+
+  init(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  acquireConnection(): Promise<DriverConnection> {
+    const connection: DriverConnection = {
+      executeQuery: <R>(query: CompiledQuery): Promise<QueryResult<R>> =>
+        this.#execute(connection, query) as Promise<QueryResult<R>>,
+      streamQuery: () => {
+        throw new Error('streaming is not used by the claim');
+      },
+    };
+    return Promise.resolve(connection);
+  }
+
+  beginTransaction(): Promise<void> {
+    this.events.push('begin');
+    return Promise.resolve();
+  }
+
+  commitTransaction(connection: DriverConnection): Promise<void> {
+    this.events.push('commit');
+    this.#releaseLock(connection);
+    return Promise.resolve();
+  }
+
+  rollbackTransaction(connection: DriverConnection): Promise<void> {
+    this.events.push('rollback');
+    this.#releaseLock(connection);
+    return Promise.resolve();
+  }
+
+  releaseConnection(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  destroy(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  /**
+   * Plays one compiled statement against the pool state.
+   *
+   * @param connection - Connection the statement runs on.
+   * @param query - The compiled statement.
+   * @returns Its rows.
+   */
+  async #execute(
+    connection: DriverConnection,
+    query: CompiledQuery,
+  ): Promise<QueryResult<unknown>> {
+    const text = query.sql.replace(/\s+/gu, ' ').trim().toLowerCase();
+    if (text.includes('pg_advisory_xact_lock')) {
+      this.events.push('lock');
+      while (this.#lockHolder !== undefined && this.#lockHolder !== connection) {
+        await new Promise<void>((resolve) => this.#lockWaiters.push(resolve));
+      }
+      this.#lockHolder = connection;
+      return { rows: [] };
+    }
+    if (text.includes('count(*) as active')) {
+      this.events.push('count');
+      // A turn of the event loop between the read and the claim, where
+      // an unlocked concurrent claim would slip in.
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      return { rows: [{ active: String(this.leased) }] };
+    }
+    if (text.startsWith('update jobs as j')) {
+      this.events.push('claim');
+      if (this.queued === 0) {
+        return { rows: [] };
+      }
+      this.queued -= 1;
+      this.leased += 1;
+      return { rows: [{ id: `job-${String(this.leased)}`, state: 'leased' }] };
+    }
+    throw new Error(`unexpected statement: ${text}`);
+  }
+
+  /**
+   * Releases the advisory lock when this connection holds it.
+   *
+   * @param connection - The connection ending its transaction.
+   */
+  #releaseLock(connection: DriverConnection): void {
+    if (this.#lockHolder === connection) {
+      this.#lockHolder = undefined;
+      this.#lockWaiters.shift()?.();
+    }
+  }
+}
+
+/**
+ * Builds a database over a {@link SlotPoolDriver}, capturing compiled SQL.
+ *
+ * @param driver - The pool stand-in.
+ * @returns The database and the captured queries.
+ */
+function slotPoolDatabase(driver: SlotPoolDriver): {
+  database: Kysely<Database>;
+  queries: CapturedQuery[];
+} {
+  const queries: CapturedQuery[] = [];
+  const database = new Kysely<Database>({
+    dialect: {
+      createAdapter: () => new PostgresAdapter(),
+      createDriver: () => driver,
+      createIntrospector: (instance) => new PostgresIntrospector(instance),
+      createQueryCompiler: () => new PostgresQueryCompiler(),
+    },
+    log: (event) => {
+      if (event.level === 'query') {
+        queries.push({ sql: event.query.sql, parameters: [...event.query.parameters] });
+      }
+    },
+  });
+  return { database, queries };
+}
+
+describe('claimNextJob pool slot cap (section 13 slots)', () => {
+  it('refuses a second claim once live leases reach the slots', async () => {
+    const driver = new SlotPoolDriver(3, 0);
+    const { database, queries } = slotPoolDatabase(driver);
+    const first = await claimNextJob(database, {
+      pool: 'render',
+      owner: 'worker-1',
+      maxActiveSlots: 1,
+    });
+    expect(first?.id).toBe('job-1');
+    const second = await claimNextJob(database, {
+      pool: 'render',
+      owner: 'worker-2',
+      maxActiveSlots: 1,
+    });
+    expect(second).toBeNull();
+    expect(driver.leased).toBe(1);
+    expect(driver.queued).toBe(2);
+    // The refused claim still ran its count inside a committed
+    // transaction under the lock, and never reached the claim update.
+    expect(driver.events).toEqual([
+      'begin',
+      'lock',
+      'count',
+      'claim',
+      'commit',
+      'begin',
+      'lock',
+      'count',
+      'commit',
+    ]);
+    const lockQuery = queries.find((query) => query.sql.includes('pg_advisory_xact_lock'));
+    expect(lockQuery?.sql).toMatch(/pg_advisory_xact_lock\(hashtext\(\$1::text\)\)/u);
+    expect(lockQuery?.parameters).toEqual(['render']);
+    const countQuery = queries.find((query) => query.sql.includes('count(*) as active'));
+    const countSql = countQuery?.sql.replace(/\s+/gu, ' ') ?? '';
+    expect(countSql).toContain('where pool = $1');
+    expect(countSql).toContain("and state = 'leased'");
+    expect(countSql).toContain('and lease_expires_at > $2::timestamptz');
+    expect(countQuery?.parameters[0]).toBe('render');
+  });
+
+  it('lets concurrent workers fill exactly the slots and no more', async () => {
+    const driver = new SlotPoolDriver(10, 0);
+    const { database } = slotPoolDatabase(driver);
+    const claims = await Promise.all(
+      Array.from({ length: 6 }, (_unused, index) =>
+        claimNextJob(database, {
+          pool: 'heavy',
+          owner: `worker-${String(index)}`,
+          maxActiveSlots: 2,
+        }),
+      ),
+    );
+    expect(claims.filter((claim) => claim !== null)).toHaveLength(2);
+    expect(driver.leased).toBe(2);
+    expect(driver.queued).toBe(8);
+  });
+
+  it('counts leases already live before the first claim', async () => {
+    const driver = new SlotPoolDriver(1, 2);
+    const { database } = slotPoolDatabase(driver);
+    await expect(
+      claimNextJob(database, { pool: 'light', owner: 'worker-1', maxActiveSlots: 2 }),
+    ).resolves.toBeNull();
+    await expect(
+      claimNextJob(database, { pool: 'light', owner: 'worker-1', maxActiveSlots: 3 }),
+    ).resolves.toMatchObject({ id: 'job-3' });
+  });
+
+  it('claims without a transaction or lock when no cap is given', async () => {
+    const driver = new SlotPoolDriver(1, 5);
+    const { database } = slotPoolDatabase(driver);
+    await expect(
+      claimNextJob(database, { pool: 'light', owner: 'worker-1' }),
+    ).resolves.toMatchObject({ id: 'job-6' });
+    expect(driver.events).toEqual(['claim']);
   });
 });
 

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCodexAdapter } from '../src/adapters/codex.js';
 import {
@@ -166,9 +166,13 @@ describe('codex adapter (P12.02)', () => {
   beforeEach(async () => {
     sandboxDir = await makeCaptionSandbox();
     homeDir = await mkdtemp(join(tmpdir(), 'cutroom-codex-home-'));
+    // The default account forwards an inherited CODEX_HOME, so the host
+    // shell's own value must not leak into these cases.
+    vi.stubEnv('CODEX_HOME', undefined);
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await removeDir(sandboxDir);
     await removeDir(homeDir);
   });
@@ -222,6 +226,21 @@ describe('codex adapter (P12.02)', () => {
     const adapter = createCodexAdapter({ runner, homeDir });
     await adapter.run(captionJob(sandboxDir, { account: 'work' }), new AbortController().signal);
     expect(calls[0]?.env.CODEX_HOME).toBe(join(homeDir, '.codex-work'));
+  });
+
+  it('forwards an operator-set CODEX_HOME for the default account only', async () => {
+    vi.stubEnv('CODEX_HOME', join(homeDir, 'operator-codex'));
+    await mkdir(join(homeDir, '.codex-work'), { recursive: true });
+    const { runner, calls } = fakeRunner(() => ({ stdout: RECORDED_RUN }));
+    const adapter = createCodexAdapter({ runner, homeDir });
+    await adapter.run(captionJob(sandboxDir), new AbortController().signal);
+    await adapter.run(captionJob(sandboxDir, { account: 'work' }), new AbortController().signal);
+    await adapter.available();
+    expect(calls.map((call) => call.env)).toEqual([
+      { CODEX_HOME: join(homeDir, 'operator-codex') },
+      { CODEX_HOME: join(homeDir, '.codex-work') },
+      { CODEX_HOME: join(homeDir, 'operator-codex') },
+    ]);
   });
 
   it('fails a named account with no profile folder before spawning, naming the missing profile', async () => {

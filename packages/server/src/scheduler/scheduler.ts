@@ -139,6 +139,8 @@ export class Scheduler {
    * Reclaims expired leases, refreshes pressure, then claims the next
    * job in `pool` for `owner`. Under pressure no heavy or background
    * job is claimed (running jobs are untouched and finish normally).
+   * The claim enforces the pool's slots across every worker: once that
+   * many jobs hold a live lease, it returns null.
    *
    * @param pool - The pool to claim from.
    * @param owner - The worker's stable name, recorded as lease owner.
@@ -161,6 +163,9 @@ export class Scheduler {
       // SQL additionally never takes background work while foreground
       // work waits.
       excludeBackground: pressureBlocked,
+      // The slot cap is checked inside the claim transaction, so two
+      // workers racing for the last slot cannot both win it.
+      maxActiveSlots: this.#slotsByPool[pool],
     });
   }
 

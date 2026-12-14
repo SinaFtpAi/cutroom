@@ -434,7 +434,16 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): AgentAdap
   const homeDir = options.homeDir ?? homedir();
   const accountEnv = async (account: string): Promise<Record<string, string | undefined>> => {
     const profile = await existingProfileDir(homeDir, account, '.codex-');
-    return profile === undefined ? {} : { CODEX_HOME: profile };
+    if (profile !== undefined) {
+      return { CODEX_HOME: profile };
+    }
+    // The child env no longer inherits the server env, so a default
+    // account keeps an operator-set CODEX_HOME only when passed here,
+    // the same folder `codexHomeFor` reads usage from.
+    const inheritedHome = process.env.CODEX_HOME;
+    return isDefaultAccount(account) && inheritedHome !== undefined && inheritedHome !== ''
+      ? { CODEX_HOME: inheritedHome }
+      : {};
   };
   const codexHomeFor = async (account: string): Promise<string> => {
     const profile = await existingProfileDir(homeDir, account, '.codex-');
@@ -453,7 +462,9 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): AgentAdap
         binary,
         args: ['login', 'status'],
         cwd: homeDir,
-        env: {},
+        // The probe checks the default sign-in, so it carries the
+        // default account's profile folder like a default run does.
+        env: await accountEnv(''),
       });
       if (outcome.spawnError !== undefined) {
         return { ok: false, reason: `The ${LABEL} run could not start (${outcome.spawnError}).` };

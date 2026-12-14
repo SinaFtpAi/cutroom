@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createClaudeAdapter } from '../src/adapters/claude.js';
 import {
@@ -74,9 +74,13 @@ describe('claude adapter (P12.02)', () => {
     sandboxDir = await makeCaptionSandbox();
     homeDir = await mkdtemp(join(tmpdir(), 'cutroom-claude-home-'));
     stateDir = await mkdtemp(join(tmpdir(), 'cutroom-claude-state-'));
+    // The default account forwards an inherited CLAUDE_CONFIG_DIR, so
+    // the host session's own value must not leak into these cases.
+    vi.stubEnv('CLAUDE_CONFIG_DIR', undefined);
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await removeDir(sandboxDir);
     await removeDir(homeDir);
     await removeDir(stateDir);
@@ -115,8 +119,9 @@ describe('claude adapter (P12.02)', () => {
     expect(call.args).toContain('test-model');
     // The exact argv is pinned: `--permission-prompts` is not a flag
     // the kit dispatch passes (`dontAsk` already suppresses prompts),
-    // file tools are scoped to the sandbox, and Bash carries the kit
-    // deny list (plain verbs plus `git -C <sandbox>` forms).
+    // file tools are scoped to the sandbox, Bash is limited to the
+    // read-only allow-list, and the kit deny list stays (plain verbs
+    // plus `git -C <sandbox>` forms).
     expect(call.args).not.toContain('--permission-prompts');
     const sandboxPattern = `/${sandboxDir}/**`;
     const denied = [
@@ -166,7 +171,24 @@ describe('claude adapter (P12.02)', () => {
       '--permission-mode',
       'dontAsk',
       '--allowedTools',
-      `Read,Grep,Glob,Edit(${sandboxPattern}),Write(${sandboxPattern}),Bash,mcp__cutroom__*`,
+      [
+        'Read',
+        'Grep',
+        'Glob',
+        `Edit(${sandboxPattern})`,
+        `Write(${sandboxPattern})`,
+        'Bash(ls:*)',
+        'Bash(cat:*)',
+        'Bash(head:*)',
+        'Bash(tail:*)',
+        'Bash(wc:*)',
+        'Bash(grep:*)',
+        'Bash(pwd)',
+        'Bash(git status:*)',
+        'Bash(git diff:*)',
+        'Bash(git log:*)',
+        'mcp__cutroom__*',
+      ].join(','),
       '--disallowedTools',
       [
         ...denied.map((command) => `Bash(${command}:*)`),
@@ -196,6 +218,27 @@ describe('claude adapter (P12.02)', () => {
     expect(call.input).toContain('skill.md');
     expect(call.input).toContain('Fix the wording of L01.');
     expect(call.env.CLAUDE_CONFIG_DIR).toBeUndefined();
+    // No bare `Bash` rule: shell access is only the bounded allow-list.
+    const allowedTools = call.args[call.args.indexOf('--allowedTools') + 1] ?? '';
+    expect(allowedTools.split(',')).not.toContain('Bash');
+    expect(allowedTools.split(',').filter((rule) => rule.startsWith('Bash'))).toSatisfy(
+      (rules: string[]) => rules.length > 0 && rules.every((rule) => /^Bash\(.+\)$/u.test(rule)),
+    );
+  });
+
+  it('forwards an operator-set CLAUDE_CONFIG_DIR for the default account only', async () => {
+    vi.stubEnv('CLAUDE_CONFIG_DIR', join(homeDir, 'operator-claude'));
+    await mkdir(join(homeDir, '.claude-work'), { recursive: true });
+    const { runner, calls } = fakeRunner(() => ({ stdout: RECORDED_RUN }));
+    const adapter = createClaudeAdapter({ runner, homeDir, stateDir });
+    await adapter.run(captionJob(sandboxDir), new AbortController().signal);
+    await adapter.run(captionJob(sandboxDir, { account: 'work' }), new AbortController().signal);
+    await adapter.available();
+    expect(calls.map((call) => call.env)).toEqual([
+      { CLAUDE_CONFIG_DIR: join(homeDir, 'operator-claude') },
+      { CLAUDE_CONFIG_DIR: join(homeDir, '.claude-work') },
+      { CLAUDE_CONFIG_DIR: join(homeDir, 'operator-claude') },
+    ]);
   });
 
   it('maps a named account to its CLAUDE_CONFIG_DIR profile folder when it exists', async () => {

@@ -2,9 +2,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import type { DatabaseConnection } from '@cutroom/db';
+import type { ClaimOptions, DatabaseConnection, JobRow } from '@cutroom/db';
 
 import {
   PressureGate,
@@ -21,6 +21,38 @@ import { makeJobView as makeJob } from './fixtures.js';
  * background work waits for foreground work; pressure stops heavy and
  * background claims while already-running jobs are left alone.
  */
+
+/**
+ * An in-memory pool behind the scheduler's claim: the fake
+ * `claimNextJob` leases queued jobs and, like the real claim SQL,
+ * refuses once live leases reach `maxActiveSlots`. Every claim's
+ * options are recorded so a test can see what the scheduler passed.
+ */
+const fakeQueue = vi.hoisted(() => ({
+  queued: [] as string[],
+  leased: [] as string[],
+  claims: [] as ClaimOptions[],
+}));
+
+vi.mock('@cutroom/db', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@cutroom/db')>();
+  return {
+    ...actual,
+    reclaimExpiredLeases: () => Promise.resolve({ requeuedJobIds: [], failedJobIds: [] }),
+    claimNextJob: (_database: DatabaseConnection, options: ClaimOptions) => {
+      fakeQueue.claims.push(options);
+      const slotsFull =
+        options.maxActiveSlots !== undefined && fakeQueue.leased.length >= options.maxActiveSlots;
+      const nextId = fakeQueue.queued[0];
+      if (slotsFull || nextId === undefined) {
+        return Promise.resolve(null);
+      }
+      fakeQueue.queued.shift();
+      fakeQueue.leased.push(nextId);
+      return Promise.resolve({ id: nextId, pool: options.pool, state: 'leased' } as JobRow);
+    },
+  };
+});
 
 /**
  * A database handle that must never be called: the pressure and
@@ -153,5 +185,56 @@ describe('Scheduler with pressure', () => {
     expect(
       () => new Scheduler({ database: dummyDatabase(), slotsByPool: { heavy: 0 } }),
     ).toThrowError(/CR-E9602|Scheduler configuration/);
+  });
+});
+
+describe('Scheduler pool slot cap', () => {
+  /**
+   * Builds a pressure gate reading calm PSI files, so the claim path
+   * runs without depending on the host's real pressure.
+   *
+   * @param root - Folder to write the fake `pressure` files under.
+   * @returns The gate.
+   */
+  async function calmGate(root: string): Promise<PressureGate> {
+    const pressureDirectory = join(root, 'pressure');
+    await mkdir(pressureDirectory, { recursive: true });
+    const calmBody = 'some avg10=0.00 avg60=0 total=0\nfull avg10=0 total=0\n';
+    for (const resource of ['cpu', 'memory', 'io']) {
+      await writeFile(join(pressureDirectory, resource), calmBody, 'utf8');
+    }
+    return new PressureGate({ root });
+  }
+
+  it('refuses a second claim once the pool holds its slots of live leases', async () => {
+    const pressureRoot = await mkdtemp(join(tmpdir(), 'cutroom-scheduler-slots-'));
+    try {
+      fakeQueue.queued.splice(0, Infinity, 'job-1', 'job-2', 'job-3');
+      fakeQueue.leased.splice(0, Infinity);
+      fakeQueue.claims.splice(0, Infinity);
+      const scheduler = new Scheduler({
+        database: dummyDatabase(),
+        slotsByPool: { render: 1, light: 2 },
+        pressureGate: await calmGate(pressureRoot),
+      });
+      await expect(scheduler.claimNext('render', 'worker-1')).resolves.toMatchObject({
+        id: 'job-1',
+      });
+      // A second worker asks while the first job still holds its lease.
+      await expect(scheduler.claimNext('render', 'worker-2')).resolves.toBeNull();
+      expect(fakeQueue.leased).toEqual(['job-1']);
+      expect(fakeQueue.claims.map((claim) => [claim.pool, claim.maxActiveSlots])).toEqual([
+        ['render', 1],
+        ['render', 1],
+      ]);
+      // A pool with more slots takes more work before it refuses.
+      await expect(scheduler.claimNext('light', 'worker-3')).resolves.toMatchObject({
+        id: 'job-2',
+      });
+      await expect(scheduler.claimNext('light', 'worker-4')).resolves.toBeNull();
+      expect(fakeQueue.claims.at(-1)?.maxActiveSlots).toBe(2);
+    } finally {
+      await rm(pressureRoot, { recursive: true, force: true });
+    }
   });
 });

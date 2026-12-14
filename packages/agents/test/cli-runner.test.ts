@@ -4,12 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { CutroomError } from '@cutroom/core';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createAgyAdapter } from '../src/adapters/agy.js';
 import { createClaudeAdapter } from '../src/adapters/claude.js';
 import { createCodexAdapter } from '../src/adapters/codex.js';
-import { defaultCliRunner } from '../src/adapters/cli.js';
+import { buildChildEnv, defaultCliRunner, isSafeInheritedEnvName } from '../src/adapters/cli.js';
 import { createOpencodeAdapter } from '../src/adapters/opencode.js';
 import {
   captionJob,
@@ -25,6 +25,69 @@ import {
  */
 
 describe('default CLI runner (P12.02)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('never leaks server secrets from the process env into the child env', async () => {
+    vi.stubEnv('DATABASE_URL', 'postgres://cutroom-test-db');
+    vi.stubEnv('OPENROUTER_API_KEY', 'test-openrouter-value');
+    vi.stubEnv('ANTHROPIC_API_KEY', 'test-anthropic-value');
+    vi.stubEnv('LC_ALL', 'C.UTF-8');
+    vi.stubEnv('XDG_CONFIG_HOME', '/tmp/cutroom-xdg-config');
+    const outcome = await defaultCliRunner({
+      binary: process.execPath,
+      args: ['-e', 'process.stdout.write(JSON.stringify(process.env))'],
+      cwd: process.cwd(),
+      env: { CLAUDE_CONFIG_DIR: '/tmp/cutroom-profile', USER: undefined },
+      signal: new AbortController().signal,
+      timeoutMs: 15_000,
+    });
+    expect(outcome.exitCode).toBe(0);
+    const childEnv = JSON.parse(outcome.stdout) as Record<string, string>;
+    expect(childEnv.DATABASE_URL).toBeUndefined();
+    expect(childEnv.OPENROUTER_API_KEY).toBeUndefined();
+    expect(childEnv.ANTHROPIC_API_KEY).toBeUndefined();
+    // The safe subset and the explicit adapter entries still arrive,
+    // and an `undefined` entry unsets an inherited name.
+    expect(childEnv.PATH).toBe(process.env.PATH);
+    expect(childEnv.LC_ALL).toBe('C.UTF-8');
+    expect(childEnv.XDG_CONFIG_HOME).toBe('/tmp/cutroom-xdg-config');
+    expect(childEnv.CLAUDE_CONFIG_DIR).toBe('/tmp/cutroom-profile');
+    expect(childEnv.USER).toBeUndefined();
+  });
+
+  it('builds the child env from the safe subset plus explicit entries only', () => {
+    const childEnv = buildChildEnv(
+      {
+        PATH: '/usr/bin',
+        HOME: '/home/operator',
+        LANG: 'en_US.UTF-8',
+        LC_CTYPE: 'en_US.UTF-8',
+        XDG_STATE_HOME: '/home/operator/.local/state',
+        NODE_EXTRA_CA_CERTS: '/etc/ca.pem',
+        DATABASE_URL: 'postgres://cutroom-test-db',
+        OPENROUTER_API_KEY: 'test-openrouter-value',
+        ANTHROPIC_API_KEY: 'test-anthropic-value',
+        TERM: undefined,
+      },
+      { HOME: '/home/operator/.agy-work', ANTHROPIC_API_KEY: 'explicit-value', LANG: undefined },
+    );
+    expect(childEnv).toEqual({
+      PATH: '/usr/bin',
+      HOME: '/home/operator/.agy-work',
+      LC_CTYPE: 'en_US.UTF-8',
+      XDG_STATE_HOME: '/home/operator/.local/state',
+      NODE_EXTRA_CA_CERTS: '/etc/ca.pem',
+      ANTHROPIC_API_KEY: 'explicit-value',
+    });
+    expect(isSafeInheritedEnvName('TMPDIR')).toBe(true);
+    expect(isSafeInheritedEnvName('XDG_RUNTIME_DIR')).toBe(true);
+    expect(isSafeInheritedEnvName('DATABASE_URL')).toBe(false);
+    expect(isSafeInheritedEnvName('CUTROOM_DATABASE_URL')).toBe(false);
+    expect(isSafeInheritedEnvName('PATHEXT_SECRET')).toBe(false);
+  });
+
   it('collects exit code and stdout from a real process', async () => {
     const outcome = await defaultCliRunner({
       binary: process.execPath,

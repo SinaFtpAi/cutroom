@@ -1,10 +1,10 @@
 import { sql } from 'kysely';
-import type { Selectable } from 'kysely';
+import type { Kysely, Selectable } from 'kysely';
 
 import { JOB_LEASE_SECONDS } from './order.js';
 import type { DatabaseConnection } from './connection.js';
 import type { JobPool } from './order.js';
-import type { JobsTable, JsonObject } from '../schema.js';
+import type { Database, JobsTable, JsonObject } from '../schema.js';
 
 /**
  * SQL queue primitives (P9.04, `plan/architecture.md` section 13): the
@@ -88,6 +88,12 @@ export interface ClaimOptions {
    * ordinary "no background while foreground waits" rule always applies.
    */
   excludeBackground?: boolean;
+  /**
+   * The pool's slot count. When set, the claim refuses (returns null)
+   * once this many jobs in the pool hold a live lease, counted under a
+   * per-pool advisory lock so concurrent workers can never exceed it.
+   */
+  maxActiveSlots?: number;
 }
 
 /**
@@ -103,15 +109,60 @@ export interface ClaimOptions {
  * make the shared factor irrelevant to the ordering (see
  * `computeFairShareDebts` in `order.ts`).
  *
+ * With `maxActiveSlots` set, the count and the claim run in one
+ * transaction holding `pg_advisory_xact_lock(hashtext(pool))`: claims in
+ * the same pool queue behind the lock, and each re-counts the live
+ * leases after the previous claim committed, so the pool never holds
+ * more than its slots across every worker and server process.
+ *
  * @param database - The database connection.
- * @param options - Pool, owner, clock and pressure exclusion.
- * @returns The leased job, or null when nothing may be claimed now.
+ * @param options - Pool, owner, clock, pressure exclusion and slot cap.
+ * @returns The leased job, or null when nothing may be claimed now
+ *   (including when the pool's live leases already fill its slots).
  */
 export async function claimNextJob(
   database: DatabaseConnection,
   options: ClaimOptions,
 ): Promise<JobRow | null> {
   const now = options.now ?? new Date();
+  const maxActiveSlots = options.maxActiveSlots;
+  if (maxActiveSlots === undefined) {
+    return await claimStatement(database, options, now);
+  }
+  return await database.transaction().execute(async (transaction) => {
+    // The lock is released at commit or rollback, so a crashed claim
+    // never strands the pool.
+    await sql`select pg_advisory_xact_lock(hashtext(${options.pool}::text))`.execute(transaction);
+    const counted = await sql<{ active: number | string | bigint }>`
+      select count(*) as active
+      from jobs
+      where pool = ${options.pool}
+        and state = 'leased'
+        and lease_expires_at > ${now}::timestamptz
+    `.execute(transaction);
+    // `pg` returns count(*) (a bigint) as a string.
+    const activeLeases = Number(counted.rows[0]?.active ?? 0);
+    if (activeLeases >= maxActiveSlots) {
+      return null;
+    }
+    return await claimStatement(transaction, options, now);
+  });
+}
+
+/**
+ * Runs the single atomic claim statement of {@link claimNextJob} on a
+ * connection or an open transaction.
+ *
+ * @param executor - The connection or transaction to run on.
+ * @param options - Pool, owner, lease length and pressure exclusion.
+ * @param now - The claim instant.
+ * @returns The leased job, or null when nothing may be claimed now.
+ */
+async function claimStatement(
+  executor: Kysely<Database>,
+  options: ClaimOptions,
+  now: Date,
+): Promise<JobRow | null> {
   const leaseExpiresAt = new Date(
     now.getTime() + (options.leaseSeconds ?? JOB_LEASE_SECONDS) * 1000,
   );
@@ -162,7 +213,7 @@ export async function claimNextJob(
               j.deadline, j.background, j.payload, j.state, j.attempts,
               j.lease_owner, j.lease_expires_at, j.not_before,
               j.eta_seconds, j.created_at
-  `.execute(database);
+  `.execute(executor);
   return result.rows[0] ?? null;
 }
 
