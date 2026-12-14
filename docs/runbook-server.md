@@ -223,17 +223,20 @@ up before schema and grants exist on a fresh database.
    the app role gets data access only, no DDL (section 11). Compose
    passes both role passwords into the postgres container environment
    by interpolation, so the shell expands them inside the container,
-   never on the host:
+   never on the host. psql fills in `-v` variables only from a file or
+   stdin, never inside a `-c` string, so the statements stream on stdin
+   through `-f -`:
 
    ```sh
-   docker compose -f deploy/compose.yaml --profile bundled-db exec postgres sh -c \
-     'psql -v ON_ERROR_STOP=1 -v pwapp="$CUTROOM_APP_DB_PASSWORD" -v pwmig="$CUTROOM_MIGRATOR_DB_PASSWORD" \
-       -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
-       -c "CREATE ROLE cutroom_app LOGIN PASSWORD :'\''pwapp'\'' NOSUPERUSER NOCREATEDB NOCREATEROLE;" \
-       -c "CREATE ROLE cutroom_migrator LOGIN PASSWORD :'\''pwmig'\'' NOSUPERUSER NOCREATEDB NOCREATEROLE;" \
-       -c "ALTER DATABASE cutroom OWNER TO cutroom_migrator;" \
-       -c "ALTER SCHEMA public OWNER TO cutroom_migrator;" \
-       -c "GRANT CONNECT ON DATABASE cutroom TO cutroom_app;"'
+   docker compose -f deploy/compose.yaml --profile bundled-db exec -T postgres \
+     sh -c 'psql -v ON_ERROR_STOP=1 -v pwapp="$CUTROOM_APP_DB_PASSWORD" -v pwmig="$CUTROOM_MIGRATOR_DB_PASSWORD" \
+       -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -' <<'SQL'
+   CREATE ROLE cutroom_app LOGIN PASSWORD :'pwapp' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+   CREATE ROLE cutroom_migrator LOGIN PASSWORD :'pwmig' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+   ALTER DATABASE cutroom OWNER TO cutroom_migrator;
+   ALTER SCHEMA public OWNER TO cutroom_migrator;
+   GRANT CONNECT ON DATABASE cutroom TO cutroom_app;
+   SQL
    ```
 
 4. Run the database migration only when the instance owner asks,
@@ -624,11 +627,15 @@ container-side and no host path is involved.
    restore, so the drop can never name the live database:
 
    ```sh
-   docker compose -f deploy/compose.yaml --profile bundled-db exec -e RESTORE_DB postgres sh -c \
-     'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres -v restore_db="$RESTORE_DB" \
-       -c "DROP DATABASE IF EXISTS :\"restore_db\" WITH (FORCE);" \
-       -c "CREATE DATABASE :\"restore_db\" OWNER cutroom_migrator;"'
+   docker compose -f deploy/compose.yaml --profile bundled-db exec -T -e RESTORE_DB postgres \
+     sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres -v restore_db="$RESTORE_DB" -f -' <<'SQL'
+   DROP DATABASE IF EXISTS :"restore_db" WITH (FORCE);
+   CREATE DATABASE :"restore_db" OWNER cutroom_migrator;
+   SQL
    ```
+
+   The SQL streams on stdin because psql does not substitute
+   `:"restore_db"` inside a `-c` string.
 
 5. Stream the dump into the new database:
 
@@ -647,10 +654,11 @@ container-side and no host path is involved.
    `CUTROOM_MIGRATOR_URL` in `deploy/.env` with the `RESTORE_DB`
    value from step 3. Keep the old database until the restored one
    has soaked; repointing back is the container rollback for data.
-7. Prove the restore, then check health before reopening:
+7. Prove the restore, then check health before reopening. `db status`
+   needs the migrator URL, so it runs in the `migrate` service:
 
    ```sh
-   docker compose -f deploy/compose.yaml --profile bundled-db run --rm server cutroom db status
+   docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutroom db status
    ```
 
    `cutroom db status` must show every migration applied. Restore

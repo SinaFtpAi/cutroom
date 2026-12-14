@@ -66,13 +66,13 @@ RUN pnpm install --frozen-lockfile
 
 # Host build trees (node_modules, .git, fetched fonts) stay out: fonts
 # are gitignored artifacts and are fetched below with hash checks. The
-# operator env files and the host Python venv stay out too: the runbook
-# creates deploy/.env before building, and no secret may land in a
-# layer despite the header claim above. The root .dockerignore keeps
-# nested env files out of the context itself; the recursive exclude
-# here is the second line of defence if a context ever arrives without
-# it, so no .env* file at any depth can enter a layer.
-COPY --exclude=node_modules --exclude=.git --exclude='assets/fonts/*.ttf' --exclude=.env --exclude='**/.env*' --exclude=deploy/.env --exclude=py/.venv --exclude=.cutroom-agent . .
+# operator env files and the host Python venv stay out through the root
+# .dockerignore, which filters this build context (including nested
+# env files at any depth). COPY --exclude needs Dockerfile syntax 1.19
+# and the pinned frontend is 1.9, so this line must not use it; the
+# runbook creates deploy/.env before building and no secret may enter
+# a layer.
+COPY . .
 
 # Fonts are pinned by SHA-256 in scripts/fonts.json; the fetch verifies
 # each file before it lands, matching docs/setup.md.

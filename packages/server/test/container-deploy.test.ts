@@ -30,6 +30,25 @@ async function readRepoFile(...parts: readonly string[]): Promise<string> {
 }
 
 /**
+ * Extracts the bodies of fenced code blocks in one Markdown document.
+ *
+ * @param markdown - The Markdown text.
+ * @param language - Info-string language to match (for example `sh`).
+ * @returns Each matching block body, without its fence lines.
+ */
+function fencedCodeBlocks(markdown: string, language: string): string[] {
+  const blocks: string[] = [];
+  const pattern = new RegExp(
+    `^[ \\t]*\`\`\`${language}\\n([\\s\\S]*?)^[ \\t]*\`\`\`[ \\t]*$`,
+    'gm',
+  );
+  for (const match of markdown.matchAll(pattern)) {
+    blocks.push(match[1] ?? '');
+  }
+  return blocks;
+}
+
+/**
  * Extracts the indented block of one compose service (its key line plus the
  * deeper-indented lines under it), so per-service caps can be asserted
  * without a YAML dependency in this package.
@@ -108,11 +127,14 @@ describe('deploy/Containerfile (task P14.02)', () => {
       .find((line) => line.startsWith('COPY ') && line.endsWith(' . .'));
     expect(copyLine, 'full COPY line').toBeDefined();
     // The runbook creates deploy/.env before building with the repo
-    // root as context, so every secret-bearing path must be excluded
-    // on this line or it lands in an image layer.
-    for (const exclude of ['--exclude=.env', '--exclude=deploy/.env', '--exclude=py/.venv']) {
-      expect(copyLine, exclude).toContain(exclude);
+    // root as context. The context filter is .dockerignore, not
+    // COPY --exclude: that flag needs Dockerfile syntax 1.19 and this
+    // file pins 1.9, so --exclude there would fail the build.
+    const dockerignore = await readRepoFile('.dockerignore');
+    for (const pattern of ['**/.env*', 'py/.venv', '**/node_modules']) {
+      expect(dockerignore, pattern).toContain(pattern);
     }
+    expect(copyLine).not.toContain('--exclude');
   });
 
   it('installs curl in the build stage and builds the Vite app there', async () => {
@@ -131,7 +153,7 @@ describe('deploy/Containerfile (task P14.02)', () => {
     // The server serves packages/app/dist, which a clean context does
     // not contain; the app build must run in this stage after the
     // full COPY that brings the app sources in.
-    const copyAt = build.search(/^COPY .* \. \.$/m);
+    const copyAt = build.search(/^COPY .+ \.$/m);
     const appBuildAt = build.indexOf('pnpm --filter @cutroom/app build');
     expect(copyAt).toBeGreaterThan(-1);
     expect(appBuildAt).toBeGreaterThan(copyAt);
@@ -429,7 +451,7 @@ describe('deploy security hardening (task P14.02 fix round)', () => {
     expect(dockerignore).toContain('!.env.example');
     const containerfile = await readRepoFile('deploy', 'Containerfile');
     // The syntax directive must be the first line, or the builder treats
-    // it as a comment and COPY --exclude depends on frontend defaults.
+    // it as a comment and the pinned frontend version is not enforced.
     const firstLine = containerfile.split('\n')[0] ?? '';
     const syntax = /^# syntax=docker\/dockerfile:(\d+)\.(\d+)/.exec(firstLine);
     expect(syntax, firstLine).not.toBeNull();
@@ -439,7 +461,9 @@ describe('deploy security hardening (task P14.02 fix round)', () => {
       .split('\n')
       .find((line) => line.startsWith('COPY ') && line.endsWith(' . .'));
     expect(copyLine, 'full COPY line').toBeDefined();
-    expect(copyLine).toContain('**/.env*');
+    // COPY --exclude arrived in Dockerfile 1.19; the pinned 1.9
+    // frontend rejects it, so .dockerignore carries the exclusion.
+    expect(copyLine).not.toContain('--exclude');
   });
 
   it('pins every base image by digest, never by tag alone', async () => {
@@ -535,5 +559,50 @@ describe('deploy security hardening (task P14.02 fix round)', () => {
     const raw: unknown = JSON.parse(await readFile(join(BENCH_DIR, BENCH_FILE), 'utf8'));
     const report = parseBenchReport(raw);
     expect(report?.host.startsWith('baseline--')).toBe(true);
+  });
+});
+
+describe('deploy targeted fix round (task P14.02)', () => {
+  it('sends psql -v variable SQL on stdin because psql -c does not interpolate', async () => {
+    const runbook = await readRepoFile('docs', 'runbook-server.md');
+    const blocks = fencedCodeBlocks(runbook, 'sh');
+    const roleBlock = blocks.find((block) => block.includes('CREATE ROLE cutroom_app'));
+    const restoreBlock = blocks.find(
+      (block) => block.includes('CREATE DATABASE') && block.includes('restore_db'),
+    );
+    expect(roleBlock, 'role creation block').toBeDefined();
+    expect(restoreBlock, 'restore database block').toBeDefined();
+    // psql substitutes :'var' and :"var" only from files or stdin, never
+    // inside -c strings; both steps must feed the SQL through -f -.
+    for (const [label, block] of [
+      ['role creation', roleBlock ?? ''],
+      ['restore database', restoreBlock ?? ''],
+    ] as const) {
+      expect(block, label).toContain('-f -');
+      expect(block, label).toMatch(/<<'SQL'\n/);
+      expect(block, label).toMatch(/^[ \t]*SQL[ \t]*$/m);
+      expect(block, label).not.toMatch(/psql[\s\S]*?\s-c\s/);
+    }
+    expect(roleBlock).toContain("PASSWORD :'pwapp'");
+    expect(roleBlock).toContain("PASSWORD :'pwmig'");
+    expect(roleBlock).toContain('exec -T postgres');
+    expect(restoreBlock).toContain('exec -T -e RESTORE_DB postgres');
+    expect(restoreBlock).toContain('DROP DATABASE IF EXISTS :"restore_db" WITH (FORCE);');
+    expect(restoreBlock).toContain('CREATE DATABASE :"restore_db" OWNER cutroom_migrator;');
+  });
+
+  it('checks the restored schema through the migrate service, not server', async () => {
+    const runbook = await readRepoFile('docs', 'runbook-server.md');
+    const restoreStart = runbook.indexOf('### Restore with containers');
+    const restoreEnd = runbook.indexOf('\n## Rotating secrets', restoreStart);
+    const restoreSection =
+      restoreStart < 0 || restoreEnd < 0 ? '' : runbook.slice(restoreStart, restoreEnd);
+    expect(restoreSection, 'restore container section').not.toBe('');
+    expect(restoreSection).not.toContain('run --rm server cutroom db status');
+    // db status needs the migrator URL, which only the migrate service
+    // receives; the server service carries the app URL alone.
+    expect(restoreSection).toContain(
+      'docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutroom db status',
+    );
   });
 });
