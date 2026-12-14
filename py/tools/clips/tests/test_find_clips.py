@@ -10,16 +10,16 @@ so no media program or machine state is involved.
 
 import pytest
 
-from clips.find import find_clips
+from clips.find import ClipFindSettings, find_clips
 
 
 def _make_words(
     text: str,
     start: float,
+    *,
     step: float = 0.45,
     gap: float = 0.05,
     score: float = 0.92,
-    aligned: bool = True,
 ) -> tuple[list[dict[str, object]], float]:
     """Build aligned word entries with deterministic spacing.
 
@@ -29,7 +29,6 @@ def _make_words(
         step: Seconds each word spans.
         gap: Silence between consecutive words in seconds.
         score: Alignment score stamped on every word.
-        aligned: Alignment flag stamped on every word.
 
     Returns:
         The word entries and the cursor just past the last word.
@@ -44,7 +43,7 @@ def _make_words(
                 "start": round(cursor, 3),
                 "end": end,
                 "score": score,
-                "aligned": aligned,
+                "aligned": True,
             }
         )
         cursor = round(end + gap, 3)
@@ -147,7 +146,12 @@ def test_strong_transcript_yields_three_nonoverlapping_clips_on_phrase_edges() -
     segments = transcript["segments"]  # type: ignore[attr-defined]
     face_track = {
         "tracks": [
-            {"start": 0.0, "end": segments[0]["end"] + 1.0, "type": "talking_head", "confidence": 0.95},
+            {
+                "start": 0.0,
+                "end": segments[0]["end"] + 1.0,
+                "type": "talking_head",
+                "confidence": 0.95,
+            },
             {
                 "start": segments[1]["start"] - 1.0,
                 "end": segments[1]["end"] + 1.0,
@@ -224,7 +228,6 @@ def test_weak_transcript_yields_no_candidates_with_rejection_reasons() -> None:
         step=1.8,
         gap=0.2,
         score=0.12,
-        aligned=False,
     )
     # Pad the weak material past the minimum duration so the alignment
     # gate, not the length gate, is what rejects it.
@@ -234,8 +237,10 @@ def test_weak_transcript_yields_no_candidates_with_rejection_reasons() -> None:
         step=1.8,
         gap=0.2,
         score=0.12,
-        aligned=False,
     )
+    # The weak take carries no forced alignment on any word.
+    for word in [*words, *words2]:
+        word["aligned"] = False
     all_words = words + words2
     transcript = {
         "source": "weak-take.mov",
@@ -322,4 +327,7 @@ def test_missing_segments_is_a_value_error() -> None:
 def test_inverted_duration_window_is_a_value_error() -> None:
     """min_duration at or past max_duration refuses before any search."""
     with pytest.raises(ValueError, match="min_duration"):
-        find_clips(_strong_transcript(), min_duration=50.0, max_duration=25.0)  # type: ignore[arg-type]
+        find_clips(
+            _strong_transcript(),  # type: ignore[arg-type]
+            settings=ClipFindSettings(min_duration=50.0, max_duration=25.0),
+        )

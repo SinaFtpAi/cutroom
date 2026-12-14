@@ -15,7 +15,6 @@ from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
 
 from clips.cutroom_node import TOOL_VERSION, ClipsRequest, clips_handler
 from clips.find import find_clips
-
 from test_find_clips import _strong_transcript
 
 
@@ -116,7 +115,7 @@ def test_handler_refuses_an_inverted_duration_window(tmp_path: Path) -> None:
         tmp_path: Pytest temp directory for the request folders.
     """
     transcript = _write_transcript(tmp_path)
-    params = ClipsRequest(minDurationSeconds=50.0, maxDurationSeconds=25.0)
+    params = ClipsRequest(min_duration_seconds=50.0, max_duration_seconds=25.0)
     result = clips_handler(params, _request(tmp_path, transcript))
     assert result.outputs == {}
     assert [finding.code for finding in result.findings] == ["CR-E4307"]

@@ -302,7 +302,9 @@ describe('clips node (P14.10)', () => {
       `${JSON.stringify({
         source: 'long.mov',
         duration: cursor + 2,
-        segments: [{ start: 1, end: cursor, text: words.map((word) => word.text).join(' '), words }],
+        segments: [
+          { start: 1, end: cursor, text: words.map((word) => word.text).join(' '), words },
+        ],
         words,
       })}\n`,
       'utf8',
@@ -346,16 +348,19 @@ describe('make-clips builder (P14.10)', () => {
   });
 
   it('falls back to one segment over the candidate range without sentences', () => {
-    const built = buildClipReelEdits(
-      [candidate({ sentences: undefined })],
-      options,
-    );
+    const built = buildClipReelEdits([candidate({ sentences: undefined })], options);
     const edit = EditSchema.parse(built[0]?.edit);
     expect(edit.segments).toEqual([{ id: 'L01', source: 'A', in: 10.0, out: 40.0 }]);
   });
 
   it('sorts chosen candidates by start and keeps their ids', () => {
-    const later = candidate({ id: 'short-02', startSeconds: 100, endSeconds: 130, durationSeconds: 30, sentences: undefined });
+    const later = candidate({
+      id: 'short-02',
+      startSeconds: 100,
+      endSeconds: 130,
+      durationSeconds: 30,
+      sentences: undefined,
+    });
     const built = buildClipReelEdits([later, candidate()], options);
     expect(built.map((entry) => entry.candidateId)).toEqual(['short-01', 'short-02']);
   });
