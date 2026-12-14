@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { listBlockPackManifests, loadExtensions, validateTheme } from '@cutroom/core';
-import type { StorageBackend, Theme } from '@cutroom/core';
+import type { StorageBackend } from '@cutroom/core';
 
 import {
   AuthService,
@@ -56,7 +56,22 @@ async function collect(source: AsyncIterable<Uint8Array>): Promise<Buffer> {
  * @returns An async iterable of one chunk.
  */
 async function* streamOf(bytes: Uint8Array): AsyncGenerator<Uint8Array> {
+  await Promise.resolve();
   yield bytes;
+}
+
+/**
+ * Narrows an optional test value, failing the test with a readable
+ * message when the value is absent instead of asserting past it.
+ *
+ * @param value - The optional value.
+ * @returns The value, defined.
+ */
+function defined<T>(value: T | undefined): T {
+  if (value === undefined) {
+    throw new Error('expected a defined value');
+  }
+  return value;
 }
 
 /**
@@ -73,12 +88,10 @@ async function expectStorageContract(backend: StorageBackend): Promise<void> {
   expect(await backend.has(payloadSha256)).toBe(true);
   const roundTrip = await backend.get(payloadSha256);
   expect(roundTrip).toBeDefined();
-  expect(await collect(roundTrip as AsyncIterable<Uint8Array>)).toEqual(Buffer.from(payload));
+  expect(await collect(defined(roundTrip))).toEqual(Buffer.from(payload));
 
   const ranged = await backend.get(payloadSha256, { start: 6, end: 12 });
-  expect(await collect(ranged as AsyncIterable<Uint8Array>)).toEqual(
-    Buffer.from(payload.subarray(6, 12)),
-  );
+  expect(await collect(defined(ranged))).toEqual(Buffer.from(payload.subarray(6, 12)));
 
   const listed: { sha256: string; bytes: number }[] = [];
   for await (const info of backend.list()) {
@@ -94,9 +107,10 @@ async function expectStorageContract(backend: StorageBackend): Promise<void> {
   ).rejects.toMatchObject({ finding: { code: 'CR-E9903' } });
   expect(await backend.has(partialSha)).toBe(false);
 
-  // Bytes whose hash disagrees with the promised address are refused too.
+  // Bytes whose hash disagrees with the promised address are refused too:
+  // the size matches the promise here, only the digest does not.
   await expect(
-    backend.put(partialSha, streamOf(new TextEncoder().encode('promised')), { bytes: 8 }),
+    backend.put(partialSha, streamOf(new TextEncoder().encode('promised!')), { bytes: 9 }),
   ).rejects.toMatchObject({ finding: { code: 'CR-E9903' } });
   expect(await backend.has(partialSha)).toBe(false);
 
@@ -180,16 +194,15 @@ async function startStubS3(): Promise<{
       return;
     }
     if (request.method === 'HEAD') {
-      response
-        .writeHead(200, { 'content-length': String(object.bytes.length) })
-        .end();
+      response.writeHead(200, { 'content-length': String(object.bytes.length) }).end();
       return;
     }
     const range = request.headers.range;
     if (range !== undefined) {
       const match = /^bytes=(\d+)-(\d*)$/u.exec(range);
       const start = Number(match?.[1] ?? 0);
-      const end = match?.[2] === '' || match?.[2] === undefined ? object.bytes.length - 1 : Number(match[2]);
+      const end =
+        match?.[2] === '' || match?.[2] === undefined ? object.bytes.length - 1 : Number(match[2]);
       response
         .writeHead(206, {
           'content-length': String(end - start + 1),
@@ -234,8 +247,7 @@ describe('S3-compatible storage backend (P14.09b)', () => {
           access_key_env: 'TEST_AK',
           secret_key_env: 'TEST_SK',
         },
-        (name) =>
-          ({ TEST_BUCKET: 'bucket', TEST_AK: 'ak', TEST_SK: 'sk' })[name],
+        (name) => ({ TEST_BUCKET: 'bucket', TEST_AK: 'ak', TEST_SK: 'sk' })[name],
       );
       expect(backend.bucket).toBe('bucket');
       await backend.put(payloadSha256, streamOf(payload), { bytes: payload.length });
@@ -280,7 +292,7 @@ describe('media store mirroring through a storage backend (P14.09b)', () => {
       const record = await store.putBytes(payload, 'application/octet-stream');
       expect(record.sha256).toBe(payloadSha256);
       const mirrored = await backend.get(payloadSha256);
-      expect(await collect(mirrored as AsyncIterable<Uint8Array>)).toEqual(Buffer.from(payload));
+      expect(await collect(defined(mirrored))).toEqual(Buffer.from(payload));
     } finally {
       stub.server.close();
     }
@@ -298,10 +310,15 @@ describe('media store mirroring through a storage backend (P14.09b)', () => {
   it('surfaces a mirror failure and keeps the primary copy retryable', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cutroom-mirror-fail-'));
     const failing = new LocalDiskStorageBackend(join(root, 'no', 'file', 'root'));
-    // A backend whose put always rejects stands in for a dead endpoint.
+    // A backend whose put always rejects stands in for a dead endpoint;
+    // every other method delegates to a real local backend.
     const dead: StorageBackend = {
-      ...failing,
+      name: failing.name,
       put: () => Promise.reject(new Error('endpoint down')),
+      get: (sha256, options) => failing.get(sha256, options),
+      has: (sha256) => failing.has(sha256),
+      list: (options) => failing.list(options),
+      delete: (sha256) => failing.delete(sha256),
     };
     const store = new InMemoryMediaStore({ mirrors: [storageMirror(dead)] });
     await expect(store.putBytes(payload, 'application/octet-stream')).rejects.toMatchObject({
@@ -392,14 +409,16 @@ async function loadSample(
   return loadExtensions([{ package: segment, config }], {
     env,
     loadModule: (specifier) =>
-      import(new URL(`../../../extensions/samples/${specifier}/src/index.ts`, import.meta.url).href) as Promise<unknown>,
+      import(
+        new URL(`../../../extensions/samples/${specifier}/src/index.ts`, import.meta.url).href
+      ) as Promise<unknown>,
   });
 }
 
 describe('sample extensions load from separate packages (P14.09d)', () => {
   it('sample storage passes the storage contract', async () => {
     const registry = await loadSample('storage-memory');
-    const backend = registry.get('storage')?.implementation as StorageBackend;
+    const backend = defined(registry.get('storage')?.implementation);
     expect(backend.name).toBe('memory-sample');
     await expectStorageContract(backend);
   });
@@ -457,16 +476,7 @@ describe('sample extensions load from separate packages (P14.09d)', () => {
     await writeFile(join(source, 'story.format.yaml'), 'name: story\n');
     await writeFile(join(source, 'notes.txt'), 'ignored\n');
     const registry = await loadSample('importer-files');
-    const importer = registry.get('importer')?.implementation as {
-      scan(sourceDir: string): Promise<{
-        rows: { key: string; action: string }[];
-        findings: unknown[];
-      }>;
-      write(
-        plan: Awaited<ReturnType<{ scan(sourceDir: string): Promise<never> }['scan']>>,
-        writer: { apply(action: string, input: unknown): Promise<{ versionId: string }> },
-      ): Promise<{ written: number; unchanged: number }>;
-    };
+    const importer = defined(registry.get('importer')?.implementation);
     const applied: string[] = [];
     const writer = {
       apply: (action: string, input: unknown) => {
@@ -475,9 +485,10 @@ describe('sample extensions load from separate packages (P14.09d)', () => {
       },
     };
     const plan = await importer.scan(source);
+    // Keys are the file stems without the .format.yaml suffix.
     expect(plan.rows.map((row) => [row.key, row.action])).toEqual([
-      ['reel.format', 'create'],
-      ['story.format', 'create'],
+      ['reel', 'create'],
+      ['story', 'create'],
     ]);
     const first = await importer.write(plan, writer);
     expect(first).toMatchObject({ written: 2, unchanged: 0 });
@@ -492,7 +503,7 @@ describe('sample extensions load from separate packages (P14.09d)', () => {
 
   it('sample theme passes theme validation', async () => {
     const registry = await loadSample('theme-sample');
-    const theme = registry.get('theme')?.implementation as Theme;
+    const theme = defined(registry.get('theme')?.implementation);
     expect(validateTheme(theme)).toEqual([]);
   });
 

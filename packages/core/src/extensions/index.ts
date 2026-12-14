@@ -28,8 +28,15 @@ export type {
   AuthRoleGrant,
   AuthVerifyResult,
 } from './auth.js';
+export { listBlockPackManifests } from './blocks.js';
 export type { BlockPack } from './blocks.js';
-export { EXTENSION_API_VERSION, EXTENSION_POINTS, isExtensionPoint } from './extension.js';
+export {
+  EXTENSION_API_VERSION,
+  EXTENSION_CONFIG_INVALID_CODE,
+  EXTENSION_POINTS,
+  EXTENSION_REGISTRATION_CODE,
+  isExtensionPoint,
+} from './extension.js';
 export type {
   CutroomExtension,
   ExtensionApi,
@@ -44,12 +51,33 @@ export type {
   ImportPlanRow,
   ImportResult,
 } from './importer.js';
+export {
+  ExtensionConfigEntrySchema,
+  ExtensionRegistry,
+  parseExtensionConfigEntries,
+} from './extension-registry.js';
+export type { ExtensionConfigEntry, ExtensionRegistration } from './extension-registry.js';
+export {
+  extensionFromModule,
+  loadExtensions,
+  parseExtensionConfig,
+  registerExtension,
+} from './loader.js';
+export type { LoadExtensionsOptions } from './loader.js';
 export type { PublishTarget } from './publish.js';
 export type { RenderBackend, RenderRangeRequest } from './render-backend.js';
+export { STORAGE_OPERATION_CODE } from './storage.js';
 export type {
   StorageBackend,
   StorageGetOptions,
   StorageObjectInfo,
   StoragePutOptions,
 } from './storage.js';
+export {
+  REQUIRED_THEME_TOKENS,
+  RTL_THEME_LANGUAGES,
+  THEME_INVALID_CODE,
+  contrastRatio,
+  validateTheme,
+} from './theme.js';
 export type { Theme, ThemeFont } from './theme.js';

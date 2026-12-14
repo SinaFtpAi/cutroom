@@ -12,6 +12,15 @@ import { configDefaults, defineConfig } from 'vitest/config';
 const enforceCoverage = process.env.COVERAGE_ENFORCE === '1';
 
 export default defineConfig({
+  // Sample extensions under `extensions/samples/` are separate packages
+  // that import `@cutroom/extension-api` by specifier, like a published
+  // extension would; alias it here so the contract tests can load them
+  // without installing the samples as workspace members (P14.09d).
+  resolve: {
+    alias: {
+      '@cutroom/extension-api': new URL('../extension-api/src/index.ts', import.meta.url).pathname,
+    },
+  },
   test: {
     name: '@cutroom/server',
     include: ['test/**/*.test.ts'],

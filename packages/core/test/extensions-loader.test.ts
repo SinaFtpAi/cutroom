@@ -10,8 +10,11 @@ import {
   EXTENSION_API_VERSION,
   ExtensionRegistry,
   contrastRatio,
+  extensionFromModule,
+  finding,
   listBlockPackManifests,
   loadExtensions,
+  parseExtensionConfig,
   registerExtension,
   validateTheme,
 } from '../src/index.js';
@@ -77,13 +80,10 @@ describe('extension loader (P14.09a)', () => {
         api.register('theme', goodTheme);
       },
     };
-    await loadExtensions(
-      [{ package: '@x/ctx', config: { flavor: 'light' } }],
-      {
-        loadModule: () => Promise.resolve({ default: extension }),
-        env: (name) => (name === 'SAMPLE_TOKEN_ENV' ? 'from-env' : undefined),
-      },
-    );
+    await loadExtensions([{ package: '@x/ctx', config: { flavor: 'light' } }], {
+      loadModule: () => Promise.resolve({ default: extension }),
+      env: (name) => (name === 'SAMPLE_TOKEN_ENV' ? 'from-env' : undefined),
+    });
     expect(seenConfig).toEqual({ flavor: 'light' });
     expect(seenEnv).toBe('from-env');
     expect(seenVersion).toBe(EXTENSION_API_VERSION);
@@ -115,9 +115,9 @@ describe('extension loader (P14.09a)', () => {
         api.register('theme', { ...goodTheme, name: 'other' });
       },
     };
-    await expect(
-      registerExtension(twice, new ExtensionRegistry()),
-    ).rejects.toMatchObject({ finding: { code: 'CR-E9902' } });
+    await expect(registerExtension(twice, new ExtensionRegistry())).rejects.toMatchObject({
+      finding: { code: 'CR-E9902' },
+    });
   });
 
   it('rejects a duplicate point across two extensions with the same name', async () => {
@@ -142,13 +142,13 @@ describe('extension loader (P14.09a)', () => {
   });
 
   it('rejects malformed config entries at the boundary', async () => {
-    await expect(
-      loadExtensions([{ package: '' }] as never, {}),
-    ).rejects.toMatchObject({ finding: { code: 'CR-E9901' } });
+    await expect(loadExtensions([{ package: '' }] as never, {})).rejects.toMatchObject({
+      finding: { code: 'CR-E9901' },
+    });
     await expect(
       loadExtensions([{ package: '@x/y', surprise: true }] as never, {}),
     ).rejects.toMatchObject({ finding: { code: 'CR-E9901' } });
-    await expect(loadExtensions('nope' as never, {})).rejects.toMatchObject({
+    await expect(loadExtensions('nope', {})).rejects.toMatchObject({
       finding: { code: 'CR-E9901' },
     });
   });
@@ -216,7 +216,11 @@ describe('theme validation (P14.09c contract helpers)', () => {
 
   it('requires an rtl direction token for a right-to-left default language', () => {
     const persian: Theme = { ...goodTheme, defaultLanguage: 'fa', mode: 'light' };
-    expect(validateTheme(persian).map((entry) => entry.message).join('\n')).toContain('rtl');
+    expect(
+      validateTheme(persian)
+        .map((entry) => entry.message)
+        .join('\n'),
+    ).toContain('rtl');
     const withDirection: Theme = {
       ...persian,
       tokens: { ...persian.tokens, 'layout.direction': 'rtl' },
@@ -248,5 +252,86 @@ describe('block pack listing (P14.09c)', () => {
     await expect(listBlockPackManifests(missing)).rejects.toMatchObject({
       finding: { code: 'CR-E9901' },
     });
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-blocks-file-'));
+    const filePath = join(directory, 'a-file.txt');
+    await writeFile(filePath, 'not a folder');
+    await expect(listBlockPackManifests(filePath)).rejects.toMatchObject({
+      finding: { code: 'CR-E9901' },
+    });
+  });
+});
+
+describe('module shapes and error wrapping (P14.09a branches)', () => {
+  it('accepts the extension itself and a default export as module shapes', () => {
+    const self = themeExtension('@x/self');
+    expect(extensionFromModule(self, '@x/self').name).toBe('@x/self');
+    expect(extensionFromModule({ default: self }, '@x/self').name).toBe('@x/self');
+  });
+
+  it.each([
+    ['no shape', {}],
+    ['missing name', { extension: { points: ['theme'], register: () => undefined } }],
+    ['missing register', { extension: { name: '@x/a', points: ['theme'] } }],
+    ['missing points', { extension: { name: '@x/a', register: () => undefined } }],
+    ['unknown point', { extension: { name: '@x/a', points: ['nope'], register: () => undefined } }],
+    ['unparseable api version', { apiVersion: 'v1', extension: themeExtension('@x/a') }],
+  ])('rejects a module with %s', (_label, moduleValue) => {
+    expect(() => extensionFromModule(moduleValue, '@x/a')).toThrow(CutroomError);
+  });
+
+  it('wraps a load failure with the specifier named', async () => {
+    await expect(
+      loadExtensions([{ package: '@x/missing' }], {
+        loadModule: () => Promise.reject(new Error('not installed')),
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E9901', data: { package: '@x/missing' } } });
+  });
+
+  it('wraps a plain register throw and passes a CutroomError through', async () => {
+    const plainThrower: CutroomExtension = {
+      name: '@x/plain',
+      points: ['theme'],
+      register() {
+        throw new Error('boom');
+      },
+    };
+    await expect(registerExtension(plainThrower, new ExtensionRegistry())).rejects.toMatchObject({
+      finding: { code: 'CR-E9902' },
+    });
+    const findingThrower: CutroomExtension = {
+      name: '@x/finding',
+      points: ['theme'],
+      register() {
+        throw new CutroomError(finding('CR-E9901', { message: 'mine own message.' }));
+      },
+    };
+    await expect(registerExtension(findingThrower, new ExtensionRegistry())).rejects.toMatchObject({
+      finding: { code: 'CR-E9901', message: 'mine own message.' },
+    });
+  });
+
+  it('parses config entries and lists registrations defensively', async () => {
+    expect(parseExtensionConfig([{ package: '@x/a' }])).toEqual([{ package: '@x/a' }]);
+    expect(() => parseExtensionConfig({ nope: true })).toThrow(CutroomError);
+    const registry = await registerExtension(themeExtension('@x/theme'), new ExtensionRegistry());
+    const listed = registry.list('theme');
+    expect(listed).toHaveLength(1);
+    listed.pop();
+    expect(registry.list('theme')).toHaveLength(1);
+  });
+
+  it('flags a sideways layout direction and a low contrast accent', () => {
+    const findings = validateTheme({
+      ...goodTheme,
+      tokens: {
+        'color.surface': '#ffffff',
+        'color.text': '#111827',
+        'color.accent': '#cccccc',
+        'layout.direction': 'sideways',
+      },
+    });
+    const messages = findings.map((entry) => entry.message).join('\n');
+    expect(messages).toContain('layout.direction');
+    expect(messages).toContain('accent');
   });
 });
