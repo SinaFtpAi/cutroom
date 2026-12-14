@@ -483,6 +483,26 @@ describe('discoverLayerFonts (P5.04)', () => {
     });
   });
 
+  it('lists only the fonts folder own files, never a font inside a subfolder', async () => {
+    await withTempDir((fontsDir) => {
+      writeFileSync(join(fontsDir, 'Vazirmatn-Regular.ttf'), 'fake');
+      // Fonts are copied flat by file name, so a nested font would be
+      // listed by its bare name and then fail to copy.
+      mkdirSync(join(fontsDir, 'archive'));
+      writeFileSync(join(fontsDir, 'archive', 'Old-Bold.ttf'), 'fake');
+      expect(discoverLayerFonts(fontsDir)).toEqual([
+        { family: 'Vazirmatn', weight: 400, fileName: 'Vazirmatn-Regular.ttf' },
+      ]);
+      expect(listFolderFiles(fontsDir, { recursive: false })).toEqual([
+        join(fontsDir, 'Vazirmatn-Regular.ttf'),
+      ]);
+      expect(listFolderFiles(fontsDir)).toEqual([
+        join(fontsDir, 'Vazirmatn-Regular.ttf'),
+        join(fontsDir, 'archive', 'Old-Bold.ttf'),
+      ]);
+    });
+  });
+
   it('refuses a fonts folder that does not exist', async () => {
     await withTempDir((root) => {
       const error = captureCutroomError(() => discoverLayerFonts(join(root, 'missing')));

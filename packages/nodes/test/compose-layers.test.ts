@@ -440,7 +440,17 @@ describe('compose-layers node (P5.04)', () => {
     const editDir = join(root, 'edit');
     const cacheRootDir = join(root, 'cache');
     mkdirSync(editDir, { recursive: true });
-    const registry = new NodeKindRegistry([composeLayersNode]);
+    // Counting executions proves the second run is served from the
+    // cache rather than regenerated.
+    let executions = 0;
+    const countingNode: typeof composeLayersNode = {
+      ...composeLayersNode,
+      execute: (ctx) => {
+        executions += 1;
+        return composeLayersNode.execute(ctx);
+      },
+    };
+    const registry = new NodeKindRegistry([countingNode]);
     const plan = buildPlan(
       [
         {
@@ -483,8 +493,17 @@ describe('compose-layers node (P5.04)', () => {
         inputAssets,
       });
 
+    // An extra block file (not block.yaml, not the composition) the
+    // generator copies with the block folder; the third run edits it.
+    const blockStyle = join(blocksRoot, 'series/counter/assets/style.css');
+    mkdirSync(dirname(blockStyle), { recursive: true });
+    writeFileSync(blockStyle, '.counter { color: #111111; }\n', 'utf8');
+
     const first = await runPlan('work-1', 'compose-run-1');
     expect(first.exitCode).toBe(0);
+    expect(executions).toBe(1);
+    const firstKey = first.state.nodes.compose?.cacheKey;
+    expect(firstKey).toMatch(/^[0-9a-f]{64}$/);
     const firstBack = first.assets['compose:back'];
     expect(firstBack).toBeDefined();
     if (firstBack === undefined) {
@@ -499,6 +518,8 @@ describe('compose-layers node (P5.04)', () => {
     // bundled page materializes, and it must still carry the project.
     const second = await runPlan('work-2', 'compose-run-2');
     expect(second.exitCode).toBe(0);
+    expect(executions).toBe(1);
+    expect(second.state.nodes.compose?.cacheKey).toBe(firstKey);
     const secondBack = second.assets['compose:back'];
     expect(secondBack?.sha256).toBe(firstBack.sha256);
     if (secondBack !== undefined) {
@@ -519,14 +540,24 @@ describe('compose-layers node (P5.04)', () => {
       }
     }
 
-    // A changed extra block file changes the cache key, so the third
-    // run executes instead of reusing the stale stage.
-    const extraFile = join(blocksRoot, 'series/counter/assets/note.txt');
-    mkdirSync(dirname(extraFile), { recursive: true });
-    writeFileSync(extraFile, 'block-version-2\n', 'utf8');
+    // Editing the extra block file changes the cache key, so the third
+    // run executes instead of reusing the stale stage (finding 2).
+    writeFileSync(blockStyle, '.counter { color: #222222; }\n', 'utf8');
     const third = await runPlan('work-3', 'compose-run-3');
     expect(third.exitCode).toBe(0);
-    expect(third.assets['compose:back']?.sha256).not.toBe(firstBack.sha256);
+    expect(executions).toBe(2);
+    const thirdKey = third.state.nodes.compose?.cacheKey;
+    expect(thirdKey).toMatch(/^[0-9a-f]{64}$/);
+    expect(thirdKey).not.toBe(firstKey);
+    const thirdBack = third.assets['compose:back'];
+    expect(thirdBack?.sha256).not.toBe(firstBack.sha256);
+    if (thirdBack !== undefined) {
+      const editedDir = join(root, 'edited-project');
+      materializeLayerProject(thirdBack.path, editedDir);
+      expect(
+        readFileSync(join(editedDir, 'blocks', 'series', 'counter', 'assets', 'style.css'), 'utf8'),
+      ).toContain('#222222');
+    }
   });
 
   it('is deterministic: two runs stamp identical layer pages', async () => {

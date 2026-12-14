@@ -624,7 +624,10 @@ export function discoverLayerFonts(fontsDir: string): LayerFont[] {
   }
   let entries: string[];
   try {
-    entries = listFolderFiles(fontsDir).map((filePath) => basename(filePath));
+    // Fonts are copied flat by file name, so only the folder's own
+    // files count: a font inside a subfolder would be listed by its
+    // bare name and then fail to copy from the top of the folder.
+    entries = listFolderFiles(fontsDir, { recursive: false }).map((filePath) => basename(filePath));
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new CutroomError(
@@ -1073,23 +1076,30 @@ export function generateLayerPage(options: GenerateLayerOptions): GeneratedLayer
 const PROJECT_PAYLOAD_ID = 'cutroom-layer-project';
 
 /**
- * Lists every file under one folder, recursively, as absolute paths
- * sorted by path. Symlinks are followed as files; an unreadable
- * folder throws the underlying filesystem error, and callers decide
- * whether that is a finding or a tolerated miss. Cache-key file
- * discovery and font discovery share this walk so a block folder and
- * a fonts folder are listed by one rule.
+ * Lists the files of one folder as absolute paths sorted by path,
+ * walking subfolders unless `recursive` is false. A symlink is listed
+ * as one file entry and never walked, so a link cycle cannot loop; an
+ * unreadable folder throws the underlying filesystem error, and
+ * callers decide whether that is a finding or a tolerated miss.
+ * Cache-key file discovery, font discovery, and bundling share this
+ * listing so a block folder and a fonts folder are listed by one rule.
  *
- * @param folder - Absolute folder to walk.
+ * @param folder - Absolute folder to list.
+ * @param options - `recursive: false` lists only the folder's own
+ *   files, the shape of a flat fonts folder; the default walks every
+ *   subfolder, the shape of a block folder copied whole.
  * @returns Absolute file paths, sorted.
  */
-export function listFolderFiles(folder: string): string[] {
+export function listFolderFiles(folder: string, options: { recursive?: boolean } = {}): string[] {
+  const recursive = options.recursive !== false;
   const files: string[] = [];
   const walk = (directory: string): void => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const entryPath = join(directory, entry.name);
       if (entry.isDirectory()) {
-        walk(entryPath);
+        if (recursive) {
+          walk(entryPath);
+        }
       } else {
         files.push(entryPath);
       }

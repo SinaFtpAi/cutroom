@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -439,8 +439,10 @@ function composeParamFilePaths(params: unknown): string[] {
       }
     }
     if (parsed.fontsDir !== undefined && existsSync(parsed.fontsDir)) {
-      for (const entry of readdirSync(parsed.fontsDir).sort()) {
-        register(join(parsed.fontsDir, entry));
+      // The generator copies only the fonts folder's own files, so
+      // the same flat listing feeds the key; a subfolder is no file.
+      for (const fontFile of listFolderFiles(parsed.fontsDir, { recursive: false })) {
+        register(fontFile);
       }
     }
     register(runtimeBundlePath());
