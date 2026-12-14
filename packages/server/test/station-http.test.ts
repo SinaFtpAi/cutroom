@@ -255,4 +255,121 @@ describe('station routes (P9.09)', () => {
     });
     expect(release.statusCode, release.body).toBe(200);
   });
+
+  it('redo answers 404 for an unknown station before 400 for an empty reason (fix round)', async () => {
+    const app = makeApp();
+    const ids = await seedStoryEdit(app);
+    const approver = await seedAndSignIn(app, 'boss', 'approver');
+    const scriptId = ids.get('script') ?? '';
+    const missing = '00000000-0000-4000-8000-000000000099';
+
+    // Unknown id plus empty reason: not-found wins over the bad body.
+    const unknown = await app.inject({
+      method: 'POST',
+      url: `/api/stations/${missing}/redo`,
+      headers: { cookie: approver.cookie, [CSRF_HEADER_NAME]: approver.csrfToken },
+      payload: { reason: '' },
+    });
+    expect(unknown.statusCode, unknown.body).toBe(404);
+    expect(parseBody(unknown.body).findings[0]?.code).toBe('CR-E9620');
+
+    // Known station plus empty reason: the reason is required.
+    const emptyReason = await app.inject({
+      method: 'POST',
+      url: `/api/stations/${scriptId}/redo`,
+      headers: { cookie: approver.cookie, [CSRF_HEADER_NAME]: approver.csrfToken },
+      payload: { reason: '  ' },
+    });
+    expect(emptyReason.statusCode, emptyReason.body).toBe(400);
+    expect(parseBody(emptyReason.body).findings[0]?.code).toBe('CR-E9625');
+
+    // Known station plus a reason: the draft is thrown away and redrafted.
+    const redone = await app.inject({
+      method: 'POST',
+      url: `/api/stations/${scriptId}/redo`,
+      headers: { cookie: approver.cookie, [CSRF_HEADER_NAME]: approver.csrfToken },
+      payload: { reason: 'wrong opening take' },
+    });
+    expect(redone.statusCode, redone.body).toBe(200);
+    expect(parseBody(redone.body).result.state).toBe('awaiting-approval');
+  });
+
+  it('request-changes over HTTP sends an awaiting station back (fix round)', async () => {
+    const app = makeApp();
+    const ids = await seedStoryEdit(app);
+    const approver = await seedAndSignIn(app, 'boss', 'approver');
+    const scriptId = ids.get('script') ?? '';
+
+    const sent = await app.inject({
+      method: 'POST',
+      url: `/api/stations/${scriptId}/request-changes`,
+      headers: { cookie: approver.cookie, [CSRF_HEADER_NAME]: approver.csrfToken },
+      payload: { reason: 'shorten line 4' },
+    });
+    expect(sent.statusCode, sent.body).toBe(200);
+    expect(parseBody(sent.body).result.state).toBe('changes-requested');
+    const events = await app.stationService.listEvents(scriptId);
+    expect(events.at(-1)?.event).toBe('request-changes');
+    expect(events.at(-1)?.reason).toBe('shorten line 4');
+  });
+
+  it('direct-change confirm resend keeps the second change over HTTP (fix round)', async () => {
+    const app = makeApp();
+    const ids = await seedStoryEdit(app);
+    const first = await seedAndSignIn(app, 'editor-one', 'operator');
+    const second = await seedAndSignIn(app, 'editor-two', 'operator');
+    const scriptId = ids.get('script') ?? '';
+
+    const firstChange = await app.inject({
+      method: 'POST',
+      url: `/api/stations/${scriptId}/direct-change`,
+      headers: { cookie: first.cookie, [CSRF_HEADER_NAME]: first.csrfToken },
+      payload: { change: { kind: 'caption-text', caption: 'L01', text: 'first wording' } },
+    });
+    expect(firstChange.statusCode, firstChange.body).toBe(200);
+
+    const conflict = await app.inject({
+      method: 'POST',
+      url: `/api/stations/${scriptId}/direct-change`,
+      headers: { cookie: second.cookie, [CSRF_HEADER_NAME]: second.csrfToken },
+      payload: { change: { kind: 'caption-text', caption: 'L01', text: 'second wording' } },
+    });
+    expect(conflict.statusCode, conflict.body).toBe(409);
+    expect(parseBody(conflict.body).findings[0]?.code).toBe('CR-E9623');
+
+    const confirmed = await app.inject({
+      method: 'POST',
+      url: `/api/stations/${scriptId}/direct-change`,
+      headers: { cookie: second.cookie, [CSRF_HEADER_NAME]: second.csrfToken },
+      payload: {
+        confirm: true,
+        change: { kind: 'caption-text', caption: 'L01', text: 'second wording' },
+      },
+    });
+    expect(confirmed.statusCode, confirmed.body).toBe(200);
+    expect((parseBody(confirmed.body).result.station as { state: string }).state).toBe(
+      'awaiting-approval',
+    );
+    const versions = await app.stationService.listVersions(EDIT_ID);
+    expect(versions.at(-1)?.spec.captions).toEqual({
+      overrides: { L01: [[2, 'second wording']] },
+    });
+  });
+
+  it('rejects a 0-frame cut nudge at the route with 400 (fix round)', async () => {
+    const app = makeApp();
+    const ids = await seedStoryEdit(app);
+    const operator = await seedAndSignIn(app, 'editor-one', 'operator');
+    const scriptId = ids.get('script') ?? '';
+    const before = await app.stationService.listVersions(EDIT_ID);
+
+    const refused = await app.inject({
+      method: 'POST',
+      url: `/api/stations/${scriptId}/direct-change`,
+      headers: { cookie: operator.cookie, [CSRF_HEADER_NAME]: operator.csrfToken },
+      payload: { change: { kind: 'cut-nudge', cut: 'L01.out', frames: 0 } },
+    });
+    expect(refused.statusCode, refused.body).toBe(400);
+    expect(await app.stationService.listVersions(EDIT_ID)).toHaveLength(before.length);
+  });
 });

@@ -301,7 +301,11 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   app.addHook('onReady', async () => {
     await fanoutReady;
   });
+  // Filled once the station service exists below; the close hook stops
+  // its hold-expiry sweep next to the hub.
+  const stationHoldSweep: { stop?: (() => void) | undefined } = {};
   app.addHook('onClose', () => {
+    stationHoldSweep.stop?.();
     eventHub.close();
   });
 
@@ -336,6 +340,9 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
       ...(options.now !== undefined ? { now: options.now } : {}),
     });
   app.stationService = stationService;
+  // Idle holds expire on their own (10 idle minutes), not only when the
+  // next acquire or release happens to look; the sweep stops on close.
+  stationHoldSweep.stop = stationService.startHoldSweep();
 
   // tus chunks arrive as raw bytes under `application/offset+octet-stream`:
   // hand that payload stream to `appendChunk` so the service's per-piece

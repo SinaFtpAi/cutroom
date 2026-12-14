@@ -129,7 +129,10 @@ const DirectChangeBodySchema = z.strictObject({
     z.strictObject({
       kind: z.literal('cut-nudge'),
       cut: z.string().min(1).max(200),
-      frames: z.number().int(),
+      frames: z
+        .number()
+        .int()
+        .refine((frames) => frames !== 0, { error: 'A cut nudge needs at least one frame.' }),
     }),
     z.strictObject({
       kind: z.literal('cue-toggle'),

@@ -184,6 +184,12 @@ export interface StationStore {
   listNotesForStation(stationId: string): Promise<Note[]>;
   /** Marks every open note of one station resolved by one version. */
   resolveNotesForStation(stationId: string, versionId: string): Promise<void>;
+  /**
+   * Marks only the named open notes of one station resolved by one
+   * version (direct changes resolve the notes naming their own target,
+   * never every note on the station).
+   */
+  resolveNotesById(stationId: string, versionId: string, noteIds: readonly string[]): Promise<void>;
   /** Appends one applied direct-change record. */
   appendDirectChange(record: DirectChangeRecord): Promise<DirectChangeRecord>;
   /** Lists one station's applied direct changes in write order. */
@@ -331,6 +337,21 @@ export class InMemoryStationStore implements StationStore {
   resolveNotesForStation(stationId: string, versionId: string): Promise<void> {
     for (const note of this.#notes.get(stationId) ?? []) {
       note.resolvedByVersionId ??= versionId;
+    }
+    return Promise.resolve();
+  }
+
+  /** Marks only the named open notes of one station resolved by one version. */
+  resolveNotesById(
+    stationId: string,
+    versionId: string,
+    noteIds: readonly string[],
+  ): Promise<void> {
+    const wanted = new Set(noteIds);
+    for (const note of this.#notes.get(stationId) ?? []) {
+      if (wanted.has(note.id)) {
+        note.resolvedByVersionId ??= versionId;
+      }
     }
     return Promise.resolve();
   }

@@ -127,6 +127,16 @@ export interface DirectChangeOutcome {
  * Until P12 station agents exist, drafts come from the manual drafter:
  * it renders the current spec through the same transitions an agent
  * draft would take, so the whole line works with people only.
+ *
+ * File-size budget exception (review P9.09 item 15): this file runs past
+ * the roughly 300-line guide on purpose, because every mutation shares
+ * one transition helper, one per-station lock and one store, and
+ * splitting holds, notes and draft cycles into sibling modules would
+ * scatter that single state machine behind a facade with no gain.
+ * Revisit when P12 station agents replace the manual drafter (the
+ * draft-cycle code is the natural first split then); expires at the
+ * P12 station-agent task or the P10 app integration, whichever lands
+ * first.
  */
 export class StationService {
   /** Station persistence. */
@@ -137,6 +147,12 @@ export class StationService {
   readonly #idFactory: () => string;
   /** Optional hub station events publish to. */
   readonly #eventHub: Pick<EventHub, 'publishStation'> | undefined;
+  /**
+   * Per-station mutation chains: every mutating method runs inside the
+   * chain for its station, so two concurrent changes (or two hold
+   * acquisitions) cannot both read the same prior state and both write.
+   */
+  readonly #stationLocks = new Map<string, Promise<void>>();
 
   /**
    * @param options - Store, clock, id factory and event hub knobs.
@@ -219,6 +235,61 @@ export class StationService {
   }
 
   /**
+   * Runs one mutation inside its station's chain, in registration
+   * order: a second concurrent caller waits for the first to finish, so
+   * a conflict check that reads prior direct changes (or a live hold)
+   * cannot race the first caller's append. The chain entry is dropped
+   * when the last queued mutation settles, so the map stays small.
+   * Callers must not nest this for the same station; the unlocked
+   * private helpers are the inner path.
+   *
+   * @param stationId - Station whose mutations serialize.
+   * @param task - The mutation to run alone for this station.
+   * @returns The task result.
+   */
+  async #withStationLock<T>(stationId: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.#stationLocks.get(stationId) ?? Promise.resolve();
+    const result = previous.then(task, task);
+    const tail: Promise<void> = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.#stationLocks.set(stationId, tail);
+    try {
+      return await result;
+    } finally {
+      if (this.#stationLocks.get(stationId) === tail) {
+        this.#stationLocks.delete(stationId);
+      }
+    }
+  }
+
+  /**
+   * Checks one event against the frozen transition table without
+   * moving anything: callers that write a version before transitioning
+   * (direct changes, revisions) validate here first, so a refused
+   * transition never leaves an orphan version or a wrong draft pointer.
+   *
+   * @param station - The station to check, unmutated.
+   * @param event - The event the caller intends to send.
+   * @returns The state the event would move to.
+   * @throws {CutroomError} `CR-E9621` when the event is not allowed.
+   */
+  #requireTransition(station: StationRecord, event: StationEventKind): StationRecord['state'] {
+    const toState = nextStationState(station.state, event);
+    if (toState === undefined) {
+      throw new CutroomError(
+        finding(STATION_TRANSITION_CODE, {
+          message: `Station ${station.name} is ${station.state}; ${event} is not allowed there.`,
+          hint: 'Send only a change the current state allows (see the state machine of factory.md section 3.2).',
+          data: { stationId: station.id, fromState: station.state, event },
+        }),
+      );
+    }
+    return toState;
+  }
+
+  /**
    * Moves one station by one event: computes the next state from the
    * frozen transition table, saves the station, appends the
    * `station_events` row and publishes `station.changed`. An event the
@@ -242,16 +313,7 @@ export class StationService {
     reason: string,
     changedRanges: FrameRange[] | null = null,
   ): Promise<StationRecord> {
-    const toState = nextStationState(station.state, event);
-    if (toState === undefined) {
-      throw new CutroomError(
-        finding(STATION_TRANSITION_CODE, {
-          message: `Station ${station.name} is ${station.state}; ${event} is not allowed there.`,
-          hint: 'Send only a change the current state allows (see the state machine of factory.md section 3.2).',
-          data: { stationId: station.id, fromState: station.state, event },
-        }),
-      );
-    }
+    const toState = this.#requireTransition(station, event);
     const fromState = station.state;
     station.state = toState;
     const saved = await this.#store.saveStation(station);
@@ -336,7 +398,13 @@ export class StationService {
     }
     const version = await this.#store.getVersion(edit.latestVersionId);
     if (version === undefined) {
-      throw new Error(`latest version ${edit.latestVersionId} of edit ${editId} is missing`);
+      throw new CutroomError(
+        finding(EDIT_NOT_FOUND_CODE, {
+          message: `Edit ${editId} names version ${edit.latestVersionId} as its head, but that version is missing.`,
+          hint: 'Repair the edit so its head names a stored version, then retry.',
+          data: { editId, versionId: edit.latestVersionId },
+        }),
+      );
     }
     return version;
   }
@@ -344,7 +412,12 @@ export class StationService {
   /**
    * Creates one edit's stations from its preset line (or the kind
    * default) plus its first spec version: one queued station per name,
-   * in order, each with its creating event recorded.
+   * in order, each with its creating event recorded. This entry step
+   * runs past the roughly 50-line guide on purpose: the frame-rate and
+   * preset-list refusals, the duplicate-edit refusal, the first version
+   * and every station row with its creating event are one atomic
+   * entry sequence, and splitting it would leave a half-entered edit
+   * visible between modules.
    *
    * @param input - Edit, line and first spec.
    * @returns The created station records in line order.
@@ -492,6 +565,24 @@ export class StationService {
   }
 
   /**
+   * Serializes drafting per station: see {@link runManualDraft}.
+   *
+   * @param stationId - Station to draft.
+   * @param actor - The drafter actor; `server` for the manual drafter.
+   * @param options - Pause at checking for check-round exercises.
+   * @returns The station after drafting, inside the station lock.
+   */
+  async runManualDraft(
+    stationId: string,
+    actor: Actor = 'server',
+    options: StationDraftOptions = {},
+  ): Promise<StationRecord> {
+    return this.#withStationLock(stationId, () =>
+      this.#runManualDraftLocked(stationId, actor, options),
+    );
+  }
+
+  /**
    * Drafts one queued station with the manual drafter: the current spec
    * renders through `drafting`, `rendering` and `checking` to
    * `awaiting-approval`, exactly as an agent draft will in P12.
@@ -502,7 +593,7 @@ export class StationService {
    * @returns The station after drafting.
    * @throws {CutroomError} `CR-E9621` when the station is not queued.
    */
-  async runManualDraft(
+  async #runManualDraftLocked(
     stationId: string,
     actor: Actor = 'server',
     options: StationDraftOptions = {},
@@ -526,6 +617,17 @@ export class StationService {
   }
 
   /**
+   * Serializes check passes per station: see {@link recordChecksPassed}.
+   *
+   * @param stationId - Station to pass.
+   * @param actor - Who ran the checks.
+   * @returns The station awaiting approval, inside the station lock.
+   */
+  async recordChecksPassed(stationId: string, actor: Actor = 'server'): Promise<StationRecord> {
+    return this.#withStationLock(stationId, () => this.#recordChecksPassedLocked(stationId, actor));
+  }
+
+  /**
    * Passes the checks of a station paused in `checking`.
    *
    * @param stationId - Station to pass.
@@ -533,9 +635,23 @@ export class StationService {
    * @returns The station awaiting approval.
    * @throws {CutroomError} `CR-E9621` when the station is not checking.
    */
-  async recordChecksPassed(stationId: string, actor: Actor = 'server'): Promise<StationRecord> {
+  async #recordChecksPassedLocked(
+    stationId: string,
+    actor: Actor = 'server',
+  ): Promise<StationRecord> {
     const station = await this.requireStation(stationId);
     return this.#transition(station, 'checks-passed', actor, 'Checks passed.');
+  }
+
+  /**
+   * Serializes check failures per station: see {@link recordChecksFailed}.
+   *
+   * @param stationId - Station whose checks failed.
+   * @param actor - Who ran the checks.
+   * @returns The station after the failure, inside the station lock.
+   */
+  async recordChecksFailed(stationId: string, actor: Actor = 'server'): Promise<StationRecord> {
+    return this.#withStationLock(stationId, () => this.#recordChecksFailedLocked(stationId, actor));
   }
 
   /**
@@ -549,7 +665,10 @@ export class StationService {
    * @returns The station after the failure.
    * @throws {CutroomError} `CR-E9621` when the station is not checking.
    */
-  async recordChecksFailed(stationId: string, actor: Actor = 'server'): Promise<StationRecord> {
+  async #recordChecksFailedLocked(
+    stationId: string,
+    actor: Actor = 'server',
+  ): Promise<StationRecord> {
     const station = await this.requireStation(stationId);
     if (station.rounds < MAX_AUTO_FIX_ROUNDS) {
       station.rounds += 1;
@@ -560,6 +679,24 @@ export class StationService {
       'checks-passed',
       actor,
       'Fix rounds ran out; draft shown with its findings marked.',
+    );
+  }
+
+  /**
+   * Serializes revisions per station: see {@link reviseStation}.
+   *
+   * @param stationId - Station to revise.
+   * @param actor - The revising actor.
+   * @param options - Pause at checking for check-round exercises.
+   * @returns The station after revision, inside the station lock.
+   */
+  async reviseStation(
+    stationId: string,
+    actor: Actor = 'server',
+    options: StationDraftOptions = {},
+  ): Promise<StationRecord> {
+    return this.#withStationLock(stationId, () =>
+      this.#reviseStationLocked(stationId, actor, options),
     );
   }
 
@@ -575,13 +712,23 @@ export class StationService {
    * @returns The station after revision.
    * @throws {CutroomError} `CR-E9621` outside changes-requested/revising.
    */
-  async reviseStation(
+  async #reviseStationLocked(
     stationId: string,
     actor: Actor = 'server',
     options: StationDraftOptions = {},
   ): Promise<StationRecord> {
     let station = await this.requireStation(stationId);
+    // Validate before writing anything: outside changes-requested and
+    // revising the revision cannot proceed, and appending a version or
+    // a new draft pointer first would leave both orphaned behind a 409.
+    if (station.state !== 'changes-requested' && station.state !== 'revising') {
+      this.#requireTransition(station, 'revised');
+    }
     if (station.state === 'changes-requested') {
+      // A requested-changes revision starts a new draft cycle, so the
+      // fix rounds spent on the previous draft no longer count against
+      // it; the revising path (checks-failed) keeps accumulating.
+      station.rounds = 0;
       station = await this.#transition(station, 'start-revision', actor, 'Revision started.');
     }
     const edit = await this.requireEdit(station.editId);
@@ -612,6 +759,22 @@ export class StationService {
   }
 
   /**
+   * Serializes approvals per station: see {@link approveStation}. The
+   * next station's draft it starts locks that station separately, so
+   * the two stations never wait on each other's locks.
+   *
+   * @param stationId - Station to approve.
+   * @param userId - Approving account id.
+   * @param reason - Optional one-line approval note.
+   * @returns The approved station record, inside the station lock.
+   */
+  async approveStation(stationId: string, userId: string, reason?: string): Promise<StationRecord> {
+    return this.#withStationLock(stationId, () =>
+      this.#approveStationLocked(stationId, userId, reason),
+    );
+  }
+
+  /**
    * Approves one awaiting station: stores the approved version and the
    * output hashes of its spec, then starts the next queued station's
    * manual draft at once (factory section 3.1). Agents never approve
@@ -623,7 +786,11 @@ export class StationService {
    * @returns The approved station record.
    * @throws {CutroomError} `CR-E9621` outside awaiting-approval.
    */
-  async approveStation(stationId: string, userId: string, reason?: string): Promise<StationRecord> {
+  async #approveStationLocked(
+    stationId: string,
+    userId: string,
+    reason?: string,
+  ): Promise<StationRecord> {
     const station = await this.requireStation(stationId);
     const draft =
       station.draftVersionId === null
@@ -649,6 +816,25 @@ export class StationService {
   }
 
   /**
+   * Serializes change requests per station: see
+   * {@link requestChangesStation}.
+   *
+   * @param stationId - Station to send back.
+   * @param userId - Requesting account id.
+   * @param reason - Optional one-line summary.
+   * @returns The station in changes-requested, inside the station lock.
+   */
+  async requestChangesStation(
+    stationId: string,
+    userId: string,
+    reason?: string,
+  ): Promise<StationRecord> {
+    return this.#withStationLock(stationId, () =>
+      this.#requestChangesStationLocked(stationId, userId, reason),
+    );
+  }
+
+  /**
    * Requests changes on one awaiting station, with the notes the person
    * added alongside as the revision brief.
    *
@@ -658,7 +844,7 @@ export class StationService {
    * @returns The station in changes-requested.
    * @throws {CutroomError} `CR-E9621` outside awaiting-approval.
    */
-  async requestChangesStation(
+  async #requestChangesStationLocked(
     stationId: string,
     userId: string,
     reason?: string,
@@ -673,6 +859,20 @@ export class StationService {
   }
 
   /**
+   * Serializes redos per station: see {@link redoStation}.
+   *
+   * @param stationId - Station to redo.
+   * @param userId - Account asking for the redo.
+   * @param reason - Why the draft is thrown away (required).
+   * @returns The redrafted station, inside the station lock.
+   */
+  async redoStation(stationId: string, userId: string, reason: string): Promise<StationRecord> {
+    return this.#withStationLock(stationId, () =>
+      this.#redoStationLocked(stationId, userId, reason),
+    );
+  }
+
+  /**
    * Redoes one awaiting or changes-requested draft from scratch with a
    * one-line reason, then redrafts it with the manual drafter.
    *
@@ -683,7 +883,11 @@ export class StationService {
    * @throws {CutroomError} `CR-E9625` without a reason, `CR-E9621`
    *   outside awaiting-approval/changes-requested.
    */
-  async redoStation(stationId: string, userId: string, reason: string): Promise<StationRecord> {
+  async #redoStationLocked(
+    stationId: string,
+    userId: string,
+    reason: string,
+  ): Promise<StationRecord> {
     // Existence first: an unknown id is a not-found, never a bad-body error.
     const station = await this.requireStation(stationId);
     const text = reason.trim();
@@ -763,6 +967,17 @@ export class StationService {
   }
 
   /**
+   * Serializes hold acquisition per station: see {@link acquireHold}.
+   *
+   * @param stationId - Station to hold.
+   * @param userId - Holding account id.
+   * @returns The hold record, inside the station lock.
+   */
+  async acquireHold(stationId: string, userId: string): Promise<StationHold> {
+    return this.#withStationLock(stationId, () => this.#acquireHoldLocked(stationId, userId));
+  }
+
+  /**
    * Acquires or renews the caller's hold on one station (presence, fact
    * section 4a): a live hold by another person refuses with the holder
    * named; an expired hold is taken over with a visible
@@ -773,7 +988,7 @@ export class StationService {
    * @returns The hold record.
    * @throws {CutroomError} `CR-E9622` while another person holds it.
    */
-  async acquireHold(stationId: string, userId: string): Promise<StationHold> {
+  async #acquireHoldLocked(stationId: string, userId: string): Promise<StationHold> {
     const station = await this.requireStation(stationId);
     const previous = await this.#expireStaleHold(stationId);
     const current = await this.#store.getHold(stationId);
@@ -820,6 +1035,17 @@ export class StationService {
   }
 
   /**
+   * Serializes hold takeover per station: see {@link takeOverHold}.
+   *
+   * @param stationId - Station to take over.
+   * @param userId - New holding account id.
+   * @returns The new hold record, inside the station lock.
+   */
+  async takeOverHold(stationId: string, userId: string): Promise<StationHold> {
+    return this.#withStationLock(stationId, () => this.#takeOverHoldLocked(stationId, userId));
+  }
+
+  /**
    * Takes over one station's hold at once, even while it is live, with
    * the visible `hold.taken-over` notice. The HTTP route exposes only
    * acquire (takeover after expiry); this service method is the force
@@ -829,11 +1055,11 @@ export class StationService {
    * @param userId - New holding account id.
    * @returns The new hold record.
    */
-  async takeOverHold(stationId: string, userId: string): Promise<StationHold> {
+  async #takeOverHoldLocked(stationId: string, userId: string): Promise<StationHold> {
     const station = await this.requireStation(stationId);
     const current = await this.#store.getHold(stationId);
     if (current === undefined || this.#isHoldExpired(current) || current.userId === userId) {
-      return this.acquireHold(stationId, userId);
+      return this.#acquireHoldLocked(stationId, userId);
     }
     const hold = this.#newHold(stationId, userId);
     await this.#store.saveHold(hold);
@@ -847,6 +1073,17 @@ export class StationService {
   }
 
   /**
+   * Serializes hold release per station: see {@link releaseHold}.
+   *
+   * @param stationId - Station to release.
+   * @param userId - Releasing account id.
+   * @returns The station record, inside the station lock.
+   */
+  async releaseHold(stationId: string, userId: string): Promise<StationRecord> {
+    return this.#withStationLock(stationId, () => this.#releaseHoldLocked(stationId, userId));
+  }
+
+  /**
    * Releases the caller's hold. Releasing a station nobody holds (or one
    * whose hold the caller let expire) is a no-op success, so clients can
    * release on page close without a round trip first.
@@ -856,7 +1093,7 @@ export class StationService {
    * @returns The station record.
    * @throws {CutroomError} `CR-E9622` when another person holds it live.
    */
-  async releaseHold(stationId: string, userId: string): Promise<StationRecord> {
+  async #releaseHoldLocked(stationId: string, userId: string): Promise<StationRecord> {
     const station = await this.requireStation(stationId);
     await this.#expireStaleHold(stationId);
     const current = await this.#store.getHold(stationId);
@@ -901,19 +1138,58 @@ export class StationService {
 
   /**
    * Expires every idle hold across stations, publishing `hold.expired`
-   * for each; the scheduler sweeps this periodically in production.
+   * for each; {@link startHoldSweep} runs this periodically in the
+   * server runtime (wired in `build-app.ts`).
    *
    * @returns The hold records that expired.
    */
   async expireStaleHolds(): Promise<StationHold[]> {
     const released: StationHold[] = [];
     for (const hold of await this.#store.listHold()) {
-      const expired = await this.#expireStaleHold(hold.stationId);
+      // Inside the station lock, so a sweep cannot expire the same hold
+      // twice alongside a concurrent acquire or release on that station.
+      const expired = await this.#withStationLock(hold.stationId, () =>
+        this.#expireStaleHold(hold.stationId),
+      );
       if (expired !== undefined) {
         released.push(expired);
       }
     }
     return released;
+  }
+
+  /**
+   * Starts the periodic hold-expiry sweep, so a hold that idles past
+   * its 10 minutes publishes `hold.expired` on its own instead of only
+   * when the next acquire or release happens to look. The timer is
+   * unref'd (it never keeps a process alive alone) and the caller stops
+   * it on shutdown, exactly like the pressure monitor's refresh cycle.
+   *
+   * @param intervalMs - Sweep interval; 60 s in production, so expiry
+   *   notices land within a minute of the 10-minute deadline.
+   * @returns A stop function that clears the timer.
+   */
+  startHoldSweep(intervalMs = 60_000): () => void {
+    const timer = setInterval(() => {
+      void this.expireStaleHolds();
+    }, intervalMs);
+    timer.unref();
+    return () => {
+      clearInterval(timer);
+    };
+  }
+
+  /**
+   * Serializes note adds per station: see {@link addNote}, so a note's
+   * reopen of an approved station cannot race a direct change.
+   *
+   * @param stationId - Station to note on.
+   * @param userId - Author account id.
+   * @param input - The note as written, scope fields included.
+   * @returns The stored note, inside the station lock.
+   */
+  async addNote(stationId: string, userId: string, input: NoteInput): Promise<Note> {
+    return this.#withStationLock(stationId, () => this.#addNoteLocked(stationId, userId, input));
   }
 
   /**
@@ -927,7 +1203,7 @@ export class StationService {
    * @returns The stored note.
    * @throws {CutroomError} `CR-E9625` when the scope fields are invalid.
    */
-  async addNote(stationId: string, userId: string, input: NoteInput): Promise<Note> {
+  async #addNoteLocked(stationId: string, userId: string, input: NoteInput): Promise<Note> {
     const station = await this.requireStation(stationId);
     const parsed = NoteInputSchema.safeParse(input);
     if (!parsed.success) {
@@ -1009,40 +1285,138 @@ export class StationService {
   ): Promise<StationName[]> {
     const latest = await this.latestVersion(editId);
     const invalidated: StationName[] = [];
-    for (const station of await this.#store.listStationsForEdit(editId)) {
-      if (station.state !== 'approved') {
+    for (const listed of await this.#store.listStationsForEdit(editId)) {
+      if (listed.state !== 'approved') {
         continue;
       }
-      const fresh = computeStationOutputHashes(latest.spec, station.name);
-      const changedKeys = changedOutputKeys(station.outputHashes, fresh);
-      if (changedKeys.length === 0) {
-        continue;
-      }
-      // The re-planned spec is the draft now under review, so approval
-      // stores its hashes rather than the superseded draft's.
-      station.draftVersionId = latest.id;
-      await this.#transition(station, 'invalidate', actor, reason, changedRanges);
-      await this.#publish(station.projectId, {
-        type: 'station.invalidated',
-        edit: editId,
-        station: station.id,
-        name: station.name,
-        changedKeys,
-        changedRanges: changedRanges ?? [],
+      // One station at a time inside its lock, re-read there: a caller
+      // holding the lock of the station it just changed never waits on
+      // itself, because that station is no longer approved by now.
+      const reopened = await this.#withStationLock(listed.id, async () => {
+        const station = await this.requireStation(listed.id);
+        if (station.state !== 'approved') {
+          return false;
+        }
+        const fresh = computeStationOutputHashes(latest.spec, station.name);
+        const changedKeys = changedOutputKeys(station.outputHashes, fresh);
+        if (changedKeys.length === 0) {
+          return false;
+        }
+        // The re-planned spec is the draft now under review, so approval
+        // stores its hashes rather than the superseded draft's.
+        station.draftVersionId = latest.id;
+        await this.#transition(station, 'invalidate', actor, reason, changedRanges);
+        await this.#publish(station.projectId, {
+          type: 'station.invalidated',
+          edit: editId,
+          station: station.id,
+          name: station.name,
+          changedKeys,
+          changedRanges: changedRanges ?? [],
+        });
+        return true;
       });
-      invalidated.push(station.name);
+      if (reopened) {
+        invalidated.push(listed.name);
+      }
     }
     return invalidated;
   }
 
   /**
+   * Serializes direct changes per station: see {@link applyDirectChange}.
+   *
+   * @param stationId - Station the change applies at.
+   * @param userId - Author account id.
+   * @param change - The direct change itself.
+   * @param options - Confirm flag for a conflicting earlier change.
+   * @returns The change outcome, inside the station lock.
+   */
+  async applyDirectChange(
+    stationId: string,
+    userId: string,
+    change: DirectChange,
+    options: ApplyDirectChangeOptions = {},
+  ): Promise<DirectChangeOutcome> {
+    return this.#withStationLock(stationId, () =>
+      this.#applyDirectChangeLocked(stationId, userId, change, options),
+    );
+  }
+
+  /**
+   * Resolves only the open notes one direct change answers, by the new
+   * version id: a caption fix resolves caption notes naming that
+   * caption, a take pick resolves take notes naming its line or take,
+   * and a cut nudge or cue toggle resolves the frame notes its changed
+   * ranges overlap (a nudge also resolves caption and take notes naming
+   * its segment). Every other note, such as an unrelated sound note,
+   * stays open for its own answer.
+   *
+   * @param stationId - Station whose notes may resolve.
+   * @param change - The direct change just applied.
+   * @param changedRanges - Timeline ranges the change touched.
+   * @param versionId - The new edit version that answers the notes.
+   */
+  async #resolveMatchingNotes(
+    stationId: string,
+    change: DirectChange,
+    changedRanges: FrameRange[] | null,
+    versionId: string,
+  ): Promise<void> {
+    const notes = await this.#store.listNotesForStation(stationId);
+    /**
+     * Whether one note's frames overlap the ranges this change touched.
+     *
+     * @param note - The note to judge.
+     * @returns True when the note points inside a changed range.
+     */
+    const overlapsChanged = (note: Note): boolean => {
+      const startFrame = note.startFrame;
+      if (startFrame === undefined || changedRanges === null || changedRanges.length === 0) {
+        return false;
+      }
+      const noteEndFrame = note.endFrame ?? startFrame + 1;
+      return changedRanges.some((range) => startFrame < range.end && range.start < noteEndFrame);
+    };
+    let cutSegmentId = '';
+    if (change.kind === 'cut-nudge') {
+      const dot = change.cut.lastIndexOf('.');
+      const suffix = dot >= 0 ? change.cut.slice(dot + 1) : '';
+      cutSegmentId = suffix === 'in' || suffix === 'out' ? change.cut.slice(0, dot) : change.cut;
+    }
+    const matchingIds = notes
+      .filter((note) => {
+        if (note.resolvedByVersionId !== null) {
+          return false;
+        }
+        switch (change.kind) {
+          case 'take':
+            return note.scope === 'take' && (note.ref === change.line || note.ref === change.take);
+          case 'caption-text':
+            return note.scope === 'caption' && note.ref === change.caption;
+          case 'cut-nudge':
+            return (
+              overlapsChanged(note) ||
+              ((note.scope === 'caption' || note.scope === 'take') && note.ref === cutSegmentId)
+            );
+          case 'cue-toggle':
+            return overlapsChanged(note);
+        }
+      })
+      .map((note) => note.id);
+    if (matchingIds.length > 0) {
+      await this.#store.resolveNotesById(stationId, versionId, matchingIds);
+    }
+  }
+
+  /**
    * Applies one direct change (take, caption text, cut nudge by frames,
    * cue toggle) to a new edit version and re-plans: the station
-   * re-renders to awaiting approval, open notes resolve on the new
-   * version, and approved stations whose output hashes moved reopen
-   * with the changed ranges. A second person changing the same target
-   * is refused with the first change shown (`CR-E9623`) unless they
-   * confirm.
+   * re-renders to awaiting approval, the notes matching the change
+   * resolve on the new version, and approved stations whose output
+   * hashes moved reopen with the changed ranges. A second person
+   * changing the same target is refused with the first change shown
+   * (`CR-E9623`) unless they confirm.
    *
    * @param stationId - Station the change applies at.
    * @param userId - Author account id.
@@ -1052,7 +1426,7 @@ export class StationService {
    * @throws {CutroomError} `CR-E9623` on an unconfirmed conflict,
    *   `CR-E9625` for a missing target, `CR-E9621` outside awaiting.
    */
-  async applyDirectChange(
+  async #applyDirectChangeLocked(
     stationId: string,
     userId: string,
     change: DirectChange,
@@ -1084,6 +1458,10 @@ export class StationService {
     }
     const latest = await this.latestVersion(station.editId);
     const applied = applyDirectChangeToSpec(latest.spec, change, edit.fps);
+    // Validate the transition before any write: appending the version
+    // first would advance the edit head to a spec the station then
+    // refuses (409), and the next draft would silently use it.
+    this.#requireTransition(station, 'direct-change');
     const actor = `user:${userId}` as Actor;
     const version = await this.#appendVersion(
       edit,
@@ -1100,7 +1478,7 @@ export class StationService {
       applied.changedRanges,
     );
     const finished = await this.#finishRenderCycle(rendering, 'server', {});
-    await this.#store.resolveNotesForStation(stationId, version.id);
+    await this.#resolveMatchingNotes(stationId, change, applied.changedRanges, version.id);
     await this.#store.appendDirectChange({
       id: this.#idFactory(),
       stationId,

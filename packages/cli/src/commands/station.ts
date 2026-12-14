@@ -5,7 +5,16 @@ import { CSRF_HEADER_NAME } from '@cutroom/server';
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { USER_PASSWORD_ENV } from './user.js';
 
-/** Environment variable carrying the server base URL for station commands. */
+/**
+ * Environment variable carrying the server base URL for station commands.
+ *
+ * File-size budget exception (review P9.09 item 15): this file runs past
+ * the roughly 300-line guide on purpose. Every `station` subcommand
+ * shares one sign-in, envelope and server-finding mapping, and splitting
+ * that agreement across modules would hide the reuse rules the commands
+ * depend on. Revisit when the P10 app replaces most CLI station calls;
+ * expires at the P10 app integration task.
+ */
 export const SERVER_URL_ENV = 'CUTROOM_SERVER_URL';
 
 /** Environment variable carrying the sign-in name for station commands. */

@@ -97,6 +97,10 @@ export const CueSchema = z
       .record(z.string(), z.unknown())
       .describe('Block variable values; each key must be a variable of the block manifest.')
       .optional(),
+    enabled: z
+      .boolean()
+      .describe('Whether this cue renders; false excludes it from the compiled cues.')
+      .optional(),
   })
   .describe('One graphics cue placed by an edit: block, anchor, layer and block variables.');
 

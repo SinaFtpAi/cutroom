@@ -1,19 +1,23 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { CutroomError } from '@cutroom/core';
+import { EditSchema } from '@cutroom/schema';
 
 import {
   DIRECT_CHANGE_CONFLICT_CODE,
   DIRECT_CHANGE_INVALID_CODE,
+  EDIT_NOT_FOUND_CODE,
   HOLD_IDLE_TIMEOUT_SECONDS,
+  InMemoryStationStore,
   STATION_NOT_FOUND_CODE,
   STATION_TRANSITION_CODE,
   StationService,
   applyDirectChangeToSpec,
+  canonicalJson,
   changedOutputKeys,
   computeStationOutputHashes,
 } from '../src/index.js';
-import type { StationName } from '../src/index.js';
+import type { StationName, StationStreamEvent } from '../src/index.js';
 
 /** Fixed edit id every seeded edit in this file uses. */
 const EDIT_ID = '0193b0c4-7a2e-7c3d-8f00-0000000000e1';
@@ -70,6 +74,44 @@ function makeService(): { service: StationService; advanceSeconds: (seconds: num
   });
   return {
     service,
+    advanceSeconds: (seconds: number): void => {
+      now = new Date(now.getTime() + seconds * 1000);
+    },
+  };
+}
+
+/**
+ * Builds a station service on a controllable clock with a fake event
+ * hub that captures every published station event.
+ *
+ * @returns The service, the captured events and a clock advancer.
+ */
+function makeServiceWithHub(): {
+  service: StationService;
+  captured: StationStreamEvent[];
+  advanceSeconds: (seconds: number) => void;
+} {
+  let now = new Date('2026-12-14T10:00:00.000Z');
+  const captured: StationStreamEvent[] = [];
+  const service = new StationService({
+    now: () => now,
+    eventHub: {
+      publishStation: (projectId: string, event: StationStreamEvent) => {
+        captured.push(event);
+        return Promise.resolve({
+          seq: captured.length,
+          at: '2026-12-14T10:00:00.000Z',
+          projectId,
+          editId: event.edit,
+          userId: null,
+          event,
+        });
+      },
+    },
+  });
+  return {
+    service,
+    captured,
     advanceSeconds: (seconds: number): void => {
       now = new Date(now.getTime() + seconds * 1000);
     },
@@ -229,6 +271,19 @@ describe('manual drafter and approval chain (P9.09a)', () => {
     expect(await findingCodeOf(service.getStation('no-such-station'))).toBe(STATION_NOT_FOUND_CODE);
   });
 
+  it('answers a missing head version with CR-E9624, not a plain error (fix round)', async () => {
+    const store = new InMemoryStationStore();
+    const service = new StationService({ store });
+    await seedStory(service);
+    const edit = await store.getEdit(EDIT_ID);
+    if (edit === undefined) {
+      throw new Error('seeded edit missing');
+    }
+    // Point the head at a version the store never wrote.
+    await store.saveEdit({ ...edit, latestVersionId: 'no-such-version' });
+    expect(await findingCodeOf(service.latestVersion(EDIT_ID))).toBe(EDIT_NOT_FOUND_CODE);
+  });
+
   it('runs a story through every station by approvals alone', async () => {
     const { service } = makeService();
     const stations = await seedStory(service);
@@ -266,6 +321,25 @@ describe('change requests, revision, redo and check rounds (P9.09a)', () => {
     const events = await service.listEvents(script.id);
     expect(events.map((event) => event.event)).toContain('start-revision');
     expect(events.map((event) => event.event)).toContain('revised');
+  });
+
+  it('a refused revision writes no version and keeps the draft pointer (fix round)', async () => {
+    const { service } = makeService();
+    const stations = await seedStory(service);
+    const script = stationNamed(stations, 'script');
+    const roughCut = stationNamed(stations, 'rough-cut');
+    await service.runManualDraft(script.id);
+    const before = await service.listVersions(EDIT_ID);
+    const headId = (await service.latestVersion(EDIT_ID)).id;
+
+    // From awaiting-approval and from queued, revise cannot proceed:
+    // neither the appended version nor the draft pointer may move.
+    expect(await findingCodeOf(service.reviseStation(script.id))).toBe(STATION_TRANSITION_CODE);
+    expect(await findingCodeOf(service.reviseStation(roughCut.id))).toBe(STATION_TRANSITION_CODE);
+    expect(await service.listVersions(EDIT_ID)).toHaveLength(before.length);
+    expect((await service.latestVersion(EDIT_ID)).id).toBe(headId);
+    expect((await service.getStation(script.id)).draftVersionId).toBe(before.at(-1)?.id);
+    expect((await service.getStation(roughCut.id)).state).toBe('queued');
   });
 
   it('redoes only with a reason and lands back awaiting approval', async () => {
@@ -306,6 +380,35 @@ describe('change requests, revision, redo and check rounds (P9.09a)', () => {
     const shown = await service.recordChecksFailed(script.id);
     expect(shown.state).toBe('awaiting-approval');
     expect(shown.rounds).toBe(2);
+  });
+
+  it('resets fix rounds on a requested-changes revision, keeping them on revising (fix round)', async () => {
+    const { service } = makeService();
+    const stations = await seedStory(service);
+    const script = stationNamed(stations, 'script');
+    await service.runManualDraft(script.id, 'server', { pauseAtChecking: true });
+
+    // Spend both fix rounds through the revising path (rounds accumulate).
+    await service.recordChecksFailed(script.id);
+    await service.reviseStation(script.id, 'server', { pauseAtChecking: true });
+    const secondFail = await service.recordChecksFailed(script.id);
+    expect(secondFail.rounds).toBe(2);
+    await service.reviseStation(script.id, 'server', { pauseAtChecking: true });
+    const shown = await service.recordChecksFailed(script.id);
+    expect(shown.state).toBe('awaiting-approval');
+    expect(shown.rounds).toBe(2);
+
+    // A person sends it back: the next revision is a new draft cycle.
+    await service.requestChangesStation(script.id, 'approver-1', 'start over');
+    const revising = await service.reviseStation(script.id, 'server', {
+      pauseAtChecking: true,
+    });
+    expect(revising.rounds).toBe(0);
+
+    // One failure now goes back to revising instead of showing at once.
+    const failedAgain = await service.recordChecksFailed(script.id);
+    expect(failedAgain.state).toBe('revising');
+    expect(failedAgain.rounds).toBe(1);
   });
 });
 
@@ -370,6 +473,53 @@ describe('holds with presence and expiry (P9.09b)', () => {
     expect(taken.userId).toBe('nadia-3');
     const versions = await service.listVersions(EDIT_ID);
     expect(versions).toHaveLength(1);
+  });
+
+  it('gives one station to only one of two concurrent holders (fix round)', async () => {
+    const { service } = makeService();
+    const stations = await seedStory(service);
+    const script = stationNamed(stations, 'script');
+
+    const results = await Promise.allSettled([
+      service.acquireHold(script.id, 'sara-1'),
+      service.acquireHold(script.id, 'omid-2'),
+    ]);
+    const fulfilled = results.filter((result) => result.status === 'fulfilled');
+    const rejected = results.filter((result) => result.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    const reason: unknown = rejected[0]?.status === 'rejected' ? rejected[0].reason : undefined;
+    expect(reason).toBeInstanceOf(CutroomError);
+    if (reason instanceof CutroomError) {
+      expect(reason.finding.code).toBe('CR-E9622');
+    }
+    const winner = fulfilled[0]?.status === 'fulfilled' ? fulfilled[0].value.userId : undefined;
+    expect((await service.getHold(script.id))?.userId).toBe(winner);
+  });
+
+  it('publishes hold.expired from the sweep alone, with no further call (fix round)', async () => {
+    const { service, captured, advanceSeconds } = makeServiceWithHub();
+    const stations = await seedStory(service);
+    const script = stationNamed(stations, 'script');
+    await service.acquireHold(script.id, 'sara-1');
+    advanceSeconds(HOLD_IDLE_TIMEOUT_SECONDS + 60);
+
+    const stopSweep = service.startHoldSweep(5);
+    try {
+      await vi.waitFor(() => {
+        expect(
+          captured.some(
+            (event) =>
+              event.type === 'hold.expired' &&
+              event.station === script.id &&
+              event.userId === 'sara-1',
+          ),
+        ).toBe(true);
+      });
+    } finally {
+      stopSweep();
+    }
+    expect(await service.getHold(script.id)).toBeUndefined();
   });
 });
 
@@ -535,6 +685,142 @@ describe('direct changes (P9.09c)', () => {
     ).toBe(DIRECT_CHANGE_INVALID_CODE);
     expect(await service.listVersions(EDIT_ID)).toHaveLength(before.length);
   });
+
+  it('refuses caption-text and take changes to missing segments, writing no version (fix round)', async () => {
+    const { service } = makeService();
+    const captions = await awaitingCaptions(service);
+    const before = await service.listVersions(EDIT_ID);
+
+    expect(
+      await findingCodeOf(
+        service.applyDirectChange(captions.id, 'sara-1', {
+          kind: 'caption-text',
+          caption: 'L99',
+          text: 'words for a segment that is not there',
+        }),
+      ),
+    ).toBe(DIRECT_CHANGE_INVALID_CODE);
+    expect(
+      await findingCodeOf(
+        service.applyDirectChange(captions.id, 'sara-1', {
+          kind: 'take',
+          line: 'L99',
+          take: 'take-2',
+        }),
+      ),
+    ).toBe(DIRECT_CHANGE_INVALID_CODE);
+    expect(await service.listVersions(EDIT_ID)).toHaveLength(before.length);
+  });
+
+  it('a refused direct change leaves the version count and edit head unchanged (fix round)', async () => {
+    const { service } = makeService();
+    const stations = await seedStory(service);
+    await service.runManualDraft(stationNamed(stations, 'script').id);
+    await service.approveStation(stationNamed(stations, 'script').id, 'approver-1');
+    await service.approveStation(stationNamed(stations, 'rough-cut').id, 'approver-1');
+    const captions = stationNamed(stations, 'captions');
+    const final = stationNamed(stations, 'final');
+    const before = await service.listVersions(EDIT_ID);
+    const headId = (await service.latestVersion(EDIT_ID)).id;
+    const finalDraftId = (await service.getStation(final.id)).draftVersionId;
+
+    // Approved and queued stations refuse a direct change; the refused
+    // spec must not become the head the next draft renders.
+    expect(
+      await findingCodeOf(
+        service.applyDirectChange(stationNamed(stations, 'script').id, 'sara-1', {
+          kind: 'caption-text',
+          caption: 'L01',
+          text: 'refused wording',
+        }),
+      ),
+    ).toBe(STATION_TRANSITION_CODE);
+    expect(
+      await findingCodeOf(
+        service.applyDirectChange(final.id, 'sara-1', {
+          kind: 'caption-text',
+          caption: 'L01',
+          text: 'refused wording',
+        }),
+      ),
+    ).toBe(STATION_TRANSITION_CODE);
+    expect(await service.listVersions(EDIT_ID)).toHaveLength(before.length);
+    expect((await service.latestVersion(EDIT_ID)).id).toBe(headId);
+    expect((await service.getStation(final.id)).draftVersionId).toBe(finalDraftId);
+    expect((await service.getStation(captions.id)).state).toBe('awaiting-approval');
+  });
+
+  it('reports timeline ranges for a second-segment nudge and caption (fix round)', async () => {
+    const { service } = makeService();
+    const captions = await awaitingCaptions(service);
+
+    // L01 occupies timeline frames 0-108, so L02 starts at frame 108.
+    const nudged = await service.applyDirectChange(captions.id, 'sara-1', {
+      kind: 'cut-nudge',
+      cut: 'L02.out',
+      frames: 15,
+    });
+    expect(nudged.changedRanges).toEqual([{ start: 108, end: 234 }]);
+    const events = await service.listEvents(captions.id);
+    const directChangeEvent = events.find((event) => event.event === 'direct-change');
+    expect(directChangeEvent?.changedRanges).toEqual([{ start: 108, end: 234 }]);
+  });
+
+  it('derives the caption range from its segment timeline span (fix round)', async () => {
+    const { service } = makeService();
+    const captions = await awaitingCaptions(service);
+    const result = await service.applyDirectChange(captions.id, 'sara-1', {
+      kind: 'caption-text',
+      caption: 'L02',
+      text: 'second line words',
+    });
+    expect(result.changedRanges).toEqual([{ start: 108, end: 219 }]);
+  });
+
+  it('resolves only the caption note naming its caption, leaving other notes open (fix round)', async () => {
+    const { service } = makeService();
+    const captions = await awaitingCaptions(service);
+    await service.addNote(captions.id, 'sara-1', {
+      scope: 'caption',
+      ref: 'L01',
+      text: 'fix this caption word',
+    });
+    await service.addNote(captions.id, 'sara-1', {
+      scope: 'caption',
+      ref: 'L02',
+      text: 'wording on the second line',
+    });
+    await service.addNote(captions.id, 'sara-1', {
+      scope: 'station',
+      topic: 'sound',
+      text: 'the bed is too loud',
+    });
+
+    const result = await service.applyDirectChange(captions.id, 'sara-1', {
+      kind: 'caption-text',
+      caption: 'L01',
+      text: 'fixed caption words',
+    });
+
+    const notes = await service.listNotes(captions.id);
+    expect(notes.map((note) => note.resolvedByVersionId)).toEqual([result.versionId, null, null]);
+  });
+
+  it('rejects a 0-frame cut nudge and writes no version (fix round)', async () => {
+    const { service } = makeService();
+    const captions = await awaitingCaptions(service);
+    const before = await service.listVersions(EDIT_ID);
+    expect(
+      await findingCodeOf(
+        service.applyDirectChange(captions.id, 'sara-1', {
+          kind: 'cut-nudge',
+          cut: 'L01.out',
+          frames: 0,
+        }),
+      ),
+    ).toBe(DIRECT_CHANGE_INVALID_CODE);
+    expect(await service.listVersions(EDIT_ID)).toHaveLength(before.length);
+  });
 });
 
 describe('direct-change conflict on one target (P9.09c)', () => {
@@ -600,6 +886,37 @@ describe('direct-change conflict on one target (P9.09c)', () => {
       frames: 3,
     });
     expect(again.station.state).toBe('awaiting-approval');
+  });
+
+  it('serializes two concurrent changes to one target: one wins, one sees CR-E9623 (fix round)', async () => {
+    const { service } = makeService();
+    const stations = await seedStory(service);
+    await service.runManualDraft(stationNamed(stations, 'script').id);
+    await service.approveStation(stationNamed(stations, 'script').id, 'approver-1');
+    await service.approveStation(stationNamed(stations, 'rough-cut').id, 'approver-1');
+    const captions = stationNamed(stations, 'captions');
+    const before = await service.listVersions(EDIT_ID);
+
+    const results = await Promise.allSettled([
+      service.applyDirectChange(captions.id, 'sara-1', {
+        kind: 'caption-text',
+        caption: 'L01',
+        text: 'first wording',
+      }),
+      service.applyDirectChange(captions.id, 'omid-2', {
+        kind: 'caption-text',
+        caption: 'L01',
+        text: 'second wording',
+      }),
+    ]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const rejected = results.find((result) => result.status === 'rejected');
+    const reason: unknown = rejected?.status === 'rejected' ? rejected.reason : undefined;
+    expect(reason).toBeInstanceOf(CutroomError);
+    if (reason instanceof CutroomError) {
+      expect(reason.finding.code).toBe(DIRECT_CHANGE_CONFLICT_CODE);
+    }
+    expect(await service.listVersions(EDIT_ID)).toHaveLength(before.length + 1);
   });
 });
 
@@ -669,7 +986,57 @@ describe('applyDirectChangeToSpec (pure)', () => {
       30,
     );
     expect(applied.spec.takes).toEqual({ from: [{ line: 'L02', take: 'take-9' }] });
-    expect(applied.changedRanges).toBeNull();
+    // The second segment starts after L01's 108 timeline frames.
+    expect(applied.changedRanges).toEqual([{ start: 108, end: 219 }]);
+  });
+
+  it('cue-toggle writes an enabled flag the edit schema accepts (fix round)', () => {
+    const applied = applyDirectChangeToSpec(
+      storySpec(),
+      { kind: 'cue-toggle', cue: 'card-intro', enabled: false },
+      30,
+    );
+    const parsed = EditSchema.parse(applied.spec);
+    expect(parsed.cues?.[0]?.enabled).toBe(false);
+    expect(parsed.cues?.[1]?.enabled).toBeUndefined();
+  });
+
+  it('refuses a cue-toggle when the block name is used twice (fix round)', () => {
+    const spec = storySpec();
+    spec.cues = [
+      { block: 'card-intro', at: { seconds: 0 }, layer: 'front' },
+      { block: 'card-intro', at: { seconds: 3 }, layer: 'front' },
+    ];
+    let thrown: unknown;
+    try {
+      applyDirectChangeToSpec(spec, { kind: 'cue-toggle', cue: 'card-intro', enabled: false }, 30);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(CutroomError);
+    if (thrown instanceof CutroomError) {
+      expect(thrown.finding.code).toBe(DIRECT_CHANGE_INVALID_CODE);
+    }
+  });
+
+  it('refuses caption and take changes when segments are a file path (fix round)', () => {
+    const spec = storySpec();
+    spec.segments = 'segments.yaml';
+    for (const change of [
+      { kind: 'caption-text', caption: 'L01', text: 'words' },
+      { kind: 'take', line: 'L01', take: 'take-2' },
+    ] as const) {
+      let thrown: unknown;
+      try {
+        applyDirectChangeToSpec(spec, change, 30);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(CutroomError);
+      if (thrown instanceof CutroomError) {
+        expect(thrown.finding.code).toBe(DIRECT_CHANGE_INVALID_CODE);
+      }
+    }
   });
 
   it('refuses a nudge that would invert the segment', () => {
@@ -686,6 +1053,108 @@ describe('applyDirectChangeToSpec (pure)', () => {
     expect(thrown).toBeInstanceOf(CutroomError);
     if (thrown instanceof CutroomError) {
       expect(thrown.finding.code).toBe(DIRECT_CHANGE_INVALID_CODE);
+    }
+  });
+});
+
+describe('station output hashes use the core canonical JSON (fix round)', () => {
+  it('refuses NaN instead of letting it collide with null', () => {
+    expect(canonicalJson({ value: null })).toBe('{"value":null}');
+    let thrown: unknown;
+    try {
+      canonicalJson({ value: Number.NaN });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(CutroomError);
+    if (thrown instanceof CutroomError) {
+      expect(thrown.finding.code).toBe('CR-E4501');
+    }
+    // The same refusal reaches a station hash over a NaN-bearing spec.
+    let hashThrown: unknown;
+    try {
+      computeStationOutputHashes({ cues: [{ enabled: Number.NaN }] }, 'final');
+    } catch (error) {
+      hashThrown = error;
+    }
+    expect(hashThrown).toBeInstanceOf(CutroomError);
+    if (hashThrown instanceof CutroomError) {
+      expect(hashThrown.finding.code).toBe('CR-E4501');
+    }
+  });
+
+  it('refuses a circular spec with CR-E4501 instead of recursing forever', () => {
+    // The cycle must sit inside a hashed key (`segments` for `final`):
+    // keys outside the station slice never reach the serialiser.
+    const spec: Record<string, unknown> = {};
+    spec.segments = spec;
+    let thrown: unknown;
+    try {
+      computeStationOutputHashes(spec, 'final');
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(CutroomError);
+    if (thrown instanceof CutroomError) {
+      expect(thrown.finding.code).toBe('CR-E4501');
+    }
+  });
+});
+
+describe('station events publish to the hub (fix round)', () => {
+  it('publishes station.changed and hold.taken-over with the previous holder named', async () => {
+    const { service, captured, advanceSeconds } = makeServiceWithHub();
+    const stations = await seedStory(service);
+    const script = stationNamed(stations, 'script');
+
+    await service.runManualDraft(script.id);
+    const changed = captured.filter((event) => event.type === 'station.changed');
+    expect(changed.length).toBeGreaterThan(0);
+    expect(
+      changed.some(
+        (event) =>
+          event.event.stationId === script.id && event.event.toState === 'awaiting-approval',
+      ),
+    ).toBe(true);
+
+    await service.acquireHold(script.id, 'sara-1');
+    advanceSeconds(HOLD_IDLE_TIMEOUT_SECONDS + 60);
+    await service.acquireHold(script.id, 'omid-2');
+    const expiryTakeovers = captured.filter((event) => event.type === 'hold.taken-over');
+    expect(expiryTakeovers).toHaveLength(1);
+    expect(expiryTakeovers[0]).toMatchObject({
+      hold: { userId: 'omid-2' },
+      previousUserId: 'sara-1',
+    });
+
+    await service.takeOverHold(script.id, 'nadia-3');
+    const takeovers = captured.filter((event) => event.type === 'hold.taken-over');
+    expect(takeovers).toHaveLength(2);
+    expect(takeovers[1]).toMatchObject({
+      hold: { userId: 'nadia-3' },
+      previousUserId: 'omid-2',
+    });
+  });
+
+  it('publishes station.invalidated with changed ranges for a reopened station', async () => {
+    const { service, captured } = makeServiceWithHub();
+    const stations = await seedStory(service);
+    await service.runManualDraft(stationNamed(stations, 'script').id);
+    await service.approveStation(stationNamed(stations, 'script').id, 'approver-1');
+    await service.approveStation(stationNamed(stations, 'rough-cut').id, 'approver-1');
+    await service.approveStation(stationNamed(stations, 'captions').id, 'approver-1');
+    await service.applyDirectChange(stationNamed(stations, 'graphics-sound').id, 'sara-1', {
+      kind: 'cut-nudge',
+      cut: 'L01.out',
+      frames: 15,
+    });
+
+    const invalidated = captured.filter((event) => event.type === 'station.invalidated');
+    const captionsInvalidation = invalidated.find((event) => event.name === 'captions');
+    expect(captionsInvalidation).toBeDefined();
+    if (captionsInvalidation !== undefined) {
+      expect(captionsInvalidation.changedRanges).toEqual([{ start: 0, end: 123 }]);
+      expect(captionsInvalidation.changedKeys.length).toBeGreaterThan(0);
     }
   });
 });

@@ -1,8 +1,17 @@
-import { createHash } from 'node:crypto';
-
+import { canonicalJson } from '@cutroom/core';
 import type { StationName } from '@cutroom/schema';
 
+import { sha256Hex } from '../auth/service.js';
 import type { StationOutputHashes } from '../contracts/stations.js';
+
+/**
+ * Canonical JSON is the frozen core serialiser
+ * (`@cutroom/core`, `CR-E4501` for non-finite, undefined-array-item,
+ * bigint and circular values): re-exported under the station name so
+ * existing imports keep working without a second implementation that
+ * could let distinct specs collide on one hash.
+ */
+export { canonicalJson };
 
 /**
  * The spec keys each station's output is a function of (P9.09d): a later
@@ -22,41 +31,12 @@ const STATION_SPEC_KEYS: Readonly<Record<StationName, readonly string[]>> = {
 };
 
 /**
- * Serialises one JSON value with object keys sorted at every depth, so
- * two specs that differ only in key order hash identically.
- *
- * @param value - The JSON value to serialise.
- * @returns The canonical JSON text.
- */
-export function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map((entry) => canonicalJson(entry)).join(',')}]`;
-  }
-  if (typeof value === 'object' && value !== null) {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, entry]) => entry !== undefined)
-      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
-    const body = entries
-      .map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`)
-      .join(',');
-    return `{${body}}`;
-  }
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-    return JSON.stringify(value);
-  }
-  return 'null';
-}
-
-/**
  * SHA-256 of one text, as 64 lowercase hex characters (the digest shape
- * `edit_versions.spec_sha256` and `stations.output_hashes` store).
- *
- * @param text - The text to hash.
- * @returns The lowercase hex digest.
+ * `edit_versions.spec_sha256` and `stations.output_hashes` store). This
+ * is the one auth helper (`sha256Hex`) under the station name, so the
+ * package keeps a single SHA-256 implementation.
  */
-export function sha256HexOf(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex');
-}
+export const sha256HexOf: (text: string) => string = sha256Hex;
 
 /**
  * The output hashes of one station over one spec (P9.09d): one hash per
@@ -78,9 +58,9 @@ export function computeStationOutputHashes(
   for (const key of keys) {
     if (Object.hasOwn(spec, key)) {
       slice[key] = spec[key];
-      hashes[key] = sha256HexOf(canonicalJson(spec[key]));
+      hashes[key] = sha256Hex(canonicalJson(spec[key]));
     }
   }
-  hashes.output = sha256HexOf(`${station}\n${canonicalJson(slice)}`);
+  hashes.output = sha256Hex(`${station}\n${canonicalJson(slice)}`);
   return hashes;
 }
