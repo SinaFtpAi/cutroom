@@ -99,9 +99,11 @@ export type CameraEyeTable = z.infer<typeof CameraEyeTableSchema>;
  * offset below the head top at alpha width, the eye x, and the eye
  * tables. An eye table resolves in this order: the explicit `eyeF` /
  * `eyeS` param, then a preset layout's `eye` entry under `layouts`,
- * then the kit defaults above. `defaultLayout` / `defaultZoom` fill
- * tighten timeline shots that declared neither (its shot rows carry
- * nulls there).
+ * then the kit defaults above. Inside one segment a shot inherits
+ * the previous shot's layout and zoom when its own row carries null
+ * there (the architecture section 3.3 zoom-only second shot);
+ * `defaultLayout` / `defaultZoom` fill only a first shot that
+ * declared neither.
  */
 export const CameraParamsSchema = z.strictObject({
   rate: RateSchema.optional(),
@@ -317,7 +319,7 @@ export const CameraDocumentSchema = z.strictObject({
  * @returns The error to throw.
  */
 function cameraFailure(message: string, hint: string, data: Record<string, unknown>): CutroomError {
-  return new CutroomError(finding('CR-E3003', { message, hint, data }));
+  return new CutroomError(finding('CR-E3502', { message, hint, data }));
 }
 
 /**
@@ -357,7 +359,7 @@ export function takeIdForSegment(segmentId: string): string {
  * @param table - Scalar or zoom-to-eye-y map.
  * @param zoom - Shot zoom to resolve.
  * @returns The output eye y in output pixels.
- * @throws {CutroomError} CR-E3003 for an empty map or non-numeric key.
+ * @throws {CutroomError} CR-E3502 for an empty map or non-numeric key.
  */
 function eyeYForZoom(table: CameraEyeTable, zoom: number): number {
   if (typeof table === 'number') {
@@ -399,7 +401,7 @@ function eyeYForZoom(table: CameraEyeTable, zoom: number): number {
  * @param segment - Segment whose take offset maps the second.
  * @param srcSeconds - Source second to read.
  * @returns The head row in alpha pixels.
- * @throws {CutroomError} CR-E3003 when the mapped row falls outside
+ * @throws {CutroomError} CR-E3502 when the mapped row falls outside
  *   the head document.
  */
 function headRowAt(
@@ -439,7 +441,7 @@ function headRowAt(
  *
  * @param input - Geometry, segments and head rows to plan from.
  * @returns The camera document with one row per reel frame.
- * @throws {CutroomError} CR-E3003 for invalid geometry, segments that
+ * @throws {CutroomError} CR-E3502 for invalid geometry, segments that
  *   do not tile the reel from frame 0, a first shot not starting at
  *   its segment, an unknown layout, a window wider than the source,
  *   or a missing head row at a shot start.
@@ -727,7 +729,7 @@ const CameraTakesDocumentSchema = z.looseObject({
  * @param label - Document name for messages, such as `timeline`.
  * @returns The parsed JSON value.
  * @throws {CutroomError} CR-E4303 when the file cannot be read;
- *   CR-E3003 when it is not valid JSON.
+ *   CR-E3502 when it is not valid JSON.
  */
 async function readJsonDocument(path: string, label: string): Promise<unknown> {
   let text: string;
@@ -763,7 +765,7 @@ async function readJsonDocument(path: string, label: string): Promise<unknown> {
  * @param params - Parsed camera params.
  * @param layout - Layout whose table is resolved (`F` group or `S`).
  * @returns The eye table to plan with.
- * @throws {CutroomError} CR-E3003 when a preset layout eye entry is
+ * @throws {CutroomError} CR-E3502 when a preset layout eye entry is
  *   neither a number nor a numeric zoom map.
  */
 function executionEyeTable(params: CameraParams, layout: 'F' | 'S'): CameraEyeTable {
@@ -825,6 +827,16 @@ export function createCameraNode(): NodeKind<CameraParams, { camera: 'json' }> {
     resources: { memoryMb: CAMERA_MEMORY_MB },
     deterministic: true,
     async execute(ctx: NodeContext<CameraParams>): Promise<{ camera: Asset }> {
+      // The planner anchors on the measured head only, so any other
+      // anchor named here must refuse by name instead of silently
+      // head-anchoring (the compile.ts punch-anchor refusal).
+      if (ctx.params.anchor !== 'head') {
+        throw cameraFailure(
+          `Camera anchor "${ctx.params.anchor}" is not supported; this node anchors on the head only.`,
+          'Set the camera anchor to head, or remove it so the head default applies.',
+          { anchor: ctx.params.anchor, reason: 'anchor-not-head' },
+        );
+      }
       const timelineInput = ctx.inputs.timeline;
       if (timelineInput === undefined) {
         throw processFailure(
@@ -886,6 +898,29 @@ export function createCameraNode(): NodeKind<CameraParams, { camera: 'json' }> {
           { headFps: head.fps, expectedFps: fpsFloat, reason: 'head-rate-mismatch' },
         );
       }
+      // Head rows are measured in alpha pixels, so the head document
+      // size must be the source size times the alpha scale: a size
+      // from another scale would silently mis-scale every row by
+      // that ratio. Half a pixel of slack allows the alpha producer
+      // to round an odd scaled size to a whole pixel.
+      const expectedHeadWidth = ctx.params.sourceWidth * ctx.params.alphaScale;
+      const expectedHeadHeight = ctx.params.sourceHeight * ctx.params.alphaScale;
+      if (
+        Math.abs(head.width - expectedHeadWidth) > 0.5 ||
+        Math.abs(head.height - expectedHeadHeight) > 0.5
+      ) {
+        throw cameraFailure(
+          `Head track size ${String(head.width)}x${String(head.height)} does not match the expected ${String(expectedHeadWidth)}x${String(expectedHeadHeight)} (source ${String(ctx.params.sourceWidth)}x${String(ctx.params.sourceHeight)} at alpha scale ${String(ctx.params.alphaScale)}).`,
+          'Re-run the matte head track at the alpha scale the camera params declare, or fix the source size and alpha scale.',
+          {
+            headWidth: head.width,
+            headHeight: head.height,
+            expectedHeadWidth,
+            expectedHeadHeight,
+            reason: 'head-size-mismatch',
+          },
+        );
+      }
       let takesById:
         ReadonlyMap<string, { src0: number; frame0: number; frames: number }> | undefined;
       const takesInput = ctx.inputs.takes;
@@ -933,23 +968,32 @@ export function createCameraNode(): NodeKind<CameraParams, { camera: 'json' }> {
             frames: take.frames,
           };
         }
+        // A partial shot inherits the previous shot's layout and
+        // zoom within this segment (the architecture section 3.3
+        // zoom-only second shot keeps layout S), resolved in shot
+        // order; the params defaults fill only the first shot. An
+        // unknown layout string passes through untouched so the
+        // planner refuses it by name instead of framing it as F.
+        let previousLayout: CameraLayout | undefined;
+        let previousZoom: number | undefined;
+        const shots: CameraSegmentInput['shots'][number][] = segment.shots.map((shot) => {
+          const layout = (shot.layout ?? previousLayout ?? defaultLayout) as CameraLayout;
+          const zoom = shot.zoom ?? previousZoom ?? ctx.params.defaultZoom;
+          previousLayout = layout;
+          previousZoom = zoom;
+          return {
+            srcSeconds: segment.src_in + (shot.f0 - segment.f0) / fpsFloat,
+            layout,
+            zoom,
+            ...(shot.zoom_end == null ? {} : { zoomEnd: shot.zoom_end }),
+          };
+        });
         return {
           id: segment.id,
           f0: segment.f0,
           f1: segment.f1,
           srcInSeconds: segment.src_in,
-          shots: segment.shots.map((shot) => {
-            // An unknown layout string passes through untouched so
-            // the planner refuses it by name instead of framing the
-            // shot as F in silence.
-            const layout = (shot.layout ?? defaultLayout) as CameraLayout;
-            return {
-              srcSeconds: segment.src_in + (shot.f0 - segment.f0) / fpsFloat,
-              layout,
-              zoom: shot.zoom ?? ctx.params.defaultZoom,
-              ...(shot.zoom_end == null ? {} : { zoomEnd: shot.zoom_end }),
-            };
-          }),
+          shots,
           headOffset,
         };
       });

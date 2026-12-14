@@ -312,7 +312,7 @@ describe('planCameraRows refusals', () => {
           segments: [segmentWith({ shots: [{ srcSeconds: 1 / 30, layout: 'S', zoom: 1 }] })],
         }),
       ),
-    ).toBe('CR-E3003');
+    ).toBe('CR-E3502');
   });
 
   it('refuses segments that do not tile the reel contiguously from frame 0', () => {
@@ -323,18 +323,18 @@ describe('planCameraRows refusals', () => {
           headFrames: constantHead(13),
         }),
       ),
-    ).toBe('CR-E3003');
+    ).toBe('CR-E3502');
   });
 
   it('refuses when no head row exists at a shot start', () => {
     const headFrames = constantHead(10).map((row, index) =>
       index === 0 ? ([null, null, null] as MatteHeadRow) : row,
     );
-    expect(codeOf(planWith({ headFrames }))).toBe('CR-E3003');
+    expect(codeOf(planWith({ headFrames }))).toBe('CR-E3502');
   });
 
   it('refuses invalid geometry, an empty eye table and a non-positive zoomEnd', () => {
-    expect(codeOf(planWith({ sourceWidth: 0 }))).toBe('CR-E3003');
+    expect(codeOf(planWith({ sourceWidth: 0 }))).toBe('CR-E3502');
     expect(
       codeOf(
         planWith({
@@ -342,18 +342,18 @@ describe('planCameraRows refusals', () => {
           segments: [segmentWith({ shots: [{ srcSeconds: 0, layout: 'F', zoom: 1 }] })],
         }),
       ),
-    ).toBe('CR-E3003');
+    ).toBe('CR-E3502');
     expect(
       codeOf(
         planWith({
           segments: [segmentWith({ shots: [{ srcSeconds: 0, layout: 'F', zoom: 1, zoomEnd: 0 }] })],
         }),
       ),
-    ).toBe('CR-E3003');
+    ).toBe('CR-E3502');
   });
 
   it('refuses empty shots, a shot starting at the segment end and head rows out of range', () => {
-    expect(codeOf(planWith({ segments: [segmentWith({ shots: [] })] }))).toBe('CR-E3003');
+    expect(codeOf(planWith({ segments: [segmentWith({ shots: [] })] }))).toBe('CR-E3502');
     expect(
       codeOf(
         planWith({
@@ -367,14 +367,14 @@ describe('planCameraRows refusals', () => {
           ],
         }),
       ),
-    ).toBe('CR-E3003');
+    ).toBe('CR-E3502');
     expect(
       codeOf(
         planWith({
           segments: [segmentWith({ headOffset: { src0Seconds: 0, frame0: 50, frames: 10 } })],
         }),
       ),
-    ).toBe('CR-E3003');
+    ).toBe('CR-E3502');
   });
 
   it('refuses an unknown layout and a window wider than the source', () => {
@@ -388,7 +388,7 @@ describe('planCameraRows refusals', () => {
           ],
         }),
       ),
-    ).toBe('CR-E3003');
+    ).toBe('CR-E3502');
     // Zoom 0.4 at alpha scale 0.5 windows 5400 source px wide.
     expect(
       codeOf(
@@ -396,7 +396,7 @@ describe('planCameraRows refusals', () => {
           segments: [segmentWith({ shots: [{ srcSeconds: 0, layout: 'F', zoom: 0.4 }] })],
         }),
       ),
-    ).toBe('CR-E3003');
+    ).toBe('CR-E3502');
   });
 });
 
@@ -593,20 +593,20 @@ describe('cameraNode.execute', () => {
         head: validHead,
         params: { layouts: { S: { eye: 'low' } } },
       }),
-    ).rejects.toMatchObject({ finding: { code: 'CR-E3003' } });
+    ).rejects.toMatchObject({ finding: { code: 'CR-E3502' } });
   });
 
   it('refuses a head track at a different rate and a takes index missing the take', async () => {
     await expect(
       runExecute({ timeline: validTimeline, head: { ...validHead, fps: 25 } }),
-    ).rejects.toMatchObject({ finding: { code: 'CR-E3003' } });
+    ).rejects.toMatchObject({ finding: { code: 'CR-E3502' } });
     await expect(
       runExecute({
         timeline: validTimeline,
         head: validHead,
         takes: { takes: [{ id: 'L99', src0: 0, frame0: 0, frames: 10 }] },
       }),
-    ).rejects.toMatchObject({ finding: { code: 'CR-E3003' } });
+    ).rejects.toMatchObject({ finding: { code: 'CR-E3502' } });
   });
 
   it('refuses a timeline at a different rate than the run', async () => {
@@ -615,7 +615,90 @@ describe('cameraNode.execute', () => {
         timeline: { ...validTimeline, rate: { num: 25, den: 1 } },
         head: validHead,
       }),
-    ).rejects.toMatchObject({ finding: { code: 'CR-E3003' } });
+    ).rejects.toMatchObject({ finding: { code: 'CR-E3502' } });
+  });
+
+  it('inherits the previous shot layout and zoom inside a segment for partial shots', async () => {
+    // Shot 1 declares only a zoom (null layout, the architecture
+    // section 3.3 example) so it keeps shot 0 layout S instead of
+    // the F default; shot 2 declares only a layout so it keeps
+    // shot 1 zoom 1.08 instead of the default zoom 1.
+    const { document } = await runExecute({
+      timeline: {
+        version: 1,
+        rate: { num: 30, den: 1 },
+        frames: 15,
+        segments: [
+          {
+            id: 'L01',
+            f0: 0,
+            f1: 15,
+            src_in: 0,
+            src_out: 15 / 30,
+            shots: [
+              { f0: 0, f1: 5, layout: 'S', zoom: 1.16 },
+              { f0: 5, f1: 10, layout: null, zoom: 1.08 },
+              { f0: 10, f1: 15, layout: 'F', zoom: null },
+            ],
+          },
+        ],
+      },
+      head: { fps: 30, width: 1080, height: 1920, frames: constantHead(15) },
+    });
+    const rows = (document as { rows: { layout: string; shot: number; zoom: number }[] }).rows;
+    expect(rows[5]).toMatchObject({ layout: 'S', shot: 1 });
+    expect(rows[5]?.zoom).toBe(1.08);
+    expect(rows[10]).toMatchObject({ layout: 'F', shot: 2 });
+    expect(rows[10]?.zoom).toBe(1.08);
+  });
+
+  it('refuses a non-head anchor by name instead of silently head-anchoring', async () => {
+    let caught: unknown;
+    try {
+      await runExecute({
+        timeline: validTimeline,
+        head: validHead,
+        params: { anchor: 'centre' },
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(CutroomError);
+    if (caught instanceof CutroomError) {
+      expect(caught.finding.code).toBe('CR-E3502');
+      expect(caught.finding.message).toContain('"centre"');
+      expect(caught.finding.data).toMatchObject({ anchor: 'centre' });
+    }
+  });
+
+  it('refuses a head track whose size disagrees with source times alpha scale', async () => {
+    // Expected head size is 2160x3840 source at alpha scale 0.5, so
+    // 1080x1920; a 720-wide head document would silently mis-scale
+    // every row by 1080/720 if it were accepted.
+    let caught: unknown;
+    try {
+      await runExecute({
+        timeline: validTimeline,
+        head: { ...validHead, width: 720 },
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(CutroomError);
+    if (caught instanceof CutroomError) {
+      expect(caught.finding.code).toBe('CR-E3502');
+      expect(caught.finding.message).toContain('720x1920');
+      expect(caught.finding.message).toContain('1080x1920');
+      expect(caught.finding.data).toMatchObject({
+        headWidth: 720,
+        expectedHeadWidth: 1080,
+        headHeight: 1920,
+        expectedHeadHeight: 1920,
+      });
+    }
+    await expect(
+      runExecute({ timeline: validTimeline, head: { ...validHead, height: 960 } }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E3502' } });
   });
 
   it('refuses a missing timeline input', async () => {

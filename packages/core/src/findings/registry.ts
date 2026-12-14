@@ -551,6 +551,12 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Matte or head track frame count does not match the take',
     hint: 'Re-run the matte so the retimed clip, its alpha and head.json all hold the take frame count.',
   },
+  // Camera planning (E35xx, registered by P4.06).
+  'CR-E3502': {
+    severity: 'error',
+    title: 'Camera plan is invalid',
+    hint: 'Fix the camera geometry, shots, timeline, head track or anchor named in the message, then run again.',
+  },
   'CR-E5201': {
     severity: 'error',
     title: 'Thousands separator inside a Persian number',
