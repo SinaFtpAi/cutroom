@@ -195,6 +195,78 @@ describe('fake agent adapter (P12.01)', () => {
     await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toContain(OLD_CAPTION_WORDING);
   });
 
+  it('applies nothing when a later change writes to a directory', async () => {
+    const before = await readSandboxFile(sandboxDir, 'edit.yaml');
+    await mkdir(join(sandboxDir, 'blocked'), { recursive: true });
+    const scenarioPath = await writeScenarioFile(
+      scenarioDir,
+      'dir-target.yaml',
+      [
+        'scenario: dir-target',
+        'changes:',
+        '  - path: edit.yaml',
+        '    replace:',
+        `      find: "${OLD_CAPTION_WORDING}"`,
+        `      with: "${NEW_CAPTION_WORDING}"`,
+        '  - {path: blocked, write: "never written\\n"}',
+      ].join('\n'),
+    );
+    const adapter = createFakeAdapter({ scenarioPath });
+    const result = await adapter.run(captionJob(sandboxDir), new AbortController().signal);
+    expect(result.outcome).toBe('failed');
+    expect(result.changedFiles).toEqual([]);
+    expect(result.summary).toContain('blocked');
+    // The first, applicable change must not have been written either.
+    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toBe(before);
+  });
+
+  it('applies nothing when a later change appends to a directory', async () => {
+    const before = await readSandboxFile(sandboxDir, 'edit.yaml');
+    await mkdir(join(sandboxDir, 'blocked'), { recursive: true });
+    const scenarioPath = await writeScenarioFile(
+      scenarioDir,
+      'append-dir.yaml',
+      [
+        'scenario: append-dir',
+        'changes:',
+        '  - path: edit.yaml',
+        '    replace:',
+        `      find: "${OLD_CAPTION_WORDING}"`,
+        `      with: "${NEW_CAPTION_WORDING}"`,
+        '  - {path: blocked, append: "never written\\n"}',
+      ].join('\n'),
+    );
+    const adapter = createFakeAdapter({ scenarioPath });
+    const result = await adapter.run(captionJob(sandboxDir), new AbortController().signal);
+    expect(result.outcome).toBe('failed');
+    expect(result.changedFiles).toEqual([]);
+    expect(result.summary).toContain('blocked');
+    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toBe(before);
+  });
+
+  it('applies nothing when a later change path has a file as its parent', async () => {
+    const before = await readSandboxFile(sandboxDir, 'edit.yaml');
+    const scenarioPath = await writeScenarioFile(
+      scenarioDir,
+      'parent-file.yaml',
+      [
+        'scenario: parent-file',
+        'changes:',
+        '  - path: edit.yaml',
+        '    replace:',
+        `      find: "${OLD_CAPTION_WORDING}"`,
+        `      with: "${NEW_CAPTION_WORDING}"`,
+        '  - {path: edit.yaml/inner.txt, write: "never written\\n"}',
+      ].join('\n'),
+    );
+    const adapter = createFakeAdapter({ scenarioPath });
+    const result = await adapter.run(captionJob(sandboxDir), new AbortController().signal);
+    expect(result.outcome).toBe('failed');
+    expect(result.changedFiles).toEqual([]);
+    expect(result.summary).toContain('edit.yaml/inner.txt');
+    await expect(readSandboxFile(sandboxDir, 'edit.yaml')).resolves.toBe(before);
+  });
+
   it('refuses a change path that escapes the sandbox', async () => {
     const scenarioPath = await writeScenarioFile(
       scenarioDir,
@@ -505,6 +577,44 @@ const MALFORMED_SCENARIOS: readonly { name: string; text: string; code: string }
     code: 'CR-E1102',
   },
   { name: 'a fixture that is a list', text: '- just\n- a list\n', code: 'CR-E1102' },
+  {
+    name: 'changed outcome with no changes',
+    text: 'outcome: changed\nchanges: []\n',
+    code: 'CR-E1104',
+  },
+  { name: 'an empty summary', text: 'summary: ""\nchanges: []\n', code: 'CR-E1104' },
+  { name: 'a whitespace-only summary', text: 'summary: "   "\nchanges: []\n', code: 'CR-E1104' },
+  { name: 'a blank scenario name', text: 'scenario: "  "\nchanges: []\n', code: 'CR-E1104' },
+  {
+    name: 'a scenario name that differs from the fixture file',
+    text: 'scenario: other-name\nchanges: []\n',
+    code: 'CR-E1104',
+  },
+  {
+    name: 'a report event with an empty kind',
+    text: 'reportEvents:\n  - {kind: "", text: "t"}\nchanges: []\n',
+    code: 'CR-E1104',
+  },
+  {
+    name: 'a report event with whitespace-only text',
+    text: 'reportEvents:\n  - {kind: slow, text: "  "}\nchanges: []\n',
+    code: 'CR-E1104',
+  },
+  {
+    name: 'an unknown key in a change',
+    text: 'changes:\n  - {path: a.txt, write: "x", surprise: true}\n',
+    code: 'CR-E1101',
+  },
+  {
+    name: 'an unknown key in a replace',
+    text: 'changes:\n  - path: a.txt\n    replace: {find: "a", with: "b", surprise: true}\n',
+    code: 'CR-E1101',
+  },
+  {
+    name: 'an unknown key in a report event',
+    text: 'reportEvents:\n  - {kind: slow, text: "t", surprise: true}\nchanges: []\n',
+    code: 'CR-E1101',
+  },
 ];
 
 describe('fake scenario parsing (P12.01)', () => {

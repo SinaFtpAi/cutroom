@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -74,11 +74,96 @@ function resolveScenarioPath(options: FakeAdapterOptions): string {
 }
 
 /**
+ * Reads the `code` property of a Node filesystem error, when present.
+ *
+ * @param error - Value caught from a filesystem call.
+ * @returns The error code such as `ENOENT`, or undefined.
+ */
+function filesystemErrorCode(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined;
+  }
+  const code: unknown = (error as { code?: unknown }).code;
+  return typeof code === 'string' ? code : undefined;
+}
+
+/**
+ * Names one caught filesystem error in one sentence fragment.
+ *
+ * @param error - Value caught from a filesystem call.
+ * @returns The error message, or a generic reason when there is none.
+ */
+function filesystemErrorReason(error: unknown): string {
+  return error instanceof Error ? error.message : 'unknown filesystem error';
+}
+
+/**
+ * Preflights one change destination against the sandbox and the overlay
+ * planned so far: the destination must not be an existing directory, and
+ * every existing parent segment must be a directory (a missing segment
+ * is creatable). A destination or parent already planned as a file also
+ * blocks the change. Catching these here keeps a later apply step from
+ * failing partway through after earlier files were already written.
+ *
+ * @param sandboxDir - Job sandbox folder.
+ * @param path - Sandbox-relative change path to preflight.
+ * @param planned - Overlay planned so far, in scenario order.
+ * @returns A one-sentence problem naming the path, or undefined when the
+ *   destination can be written.
+ */
+async function destinationProblem(
+  sandboxDir: string,
+  path: string,
+  planned: ReadonlyMap<string, string | null>,
+): Promise<string | undefined> {
+  const segments = path.split('/');
+  for (let index = 1; index < segments.length; index += 1) {
+    const parentPath = segments.slice(0, index).join('/');
+    const plannedParent = planned.get(parentPath);
+    if (plannedParent !== undefined) {
+      // A parent planned as a file can never hold this change; a parent
+      // planned for deletion is removed before this change applies.
+      if (plannedParent !== null) {
+        return `Scenario change to '${path}' cannot apply: parent '${parentPath}' is a file, not a folder.`;
+      }
+      continue;
+    }
+    try {
+      const parentStat = await stat(join(sandboxDir, ...parentPath.split('/')));
+      if (!parentStat.isDirectory()) {
+        return `Scenario change to '${path}' cannot apply: parent '${parentPath}' is not a directory.`;
+      }
+    } catch (error) {
+      const code = filesystemErrorCode(error);
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') {
+        return `Scenario change to '${path}' cannot apply: ${filesystemErrorReason(error)}.`;
+      }
+    }
+  }
+  if (planned.has(path)) {
+    return undefined;
+  }
+  try {
+    const destinationStat = await stat(join(sandboxDir, ...segments));
+    if (destinationStat.isDirectory()) {
+      return `Scenario change to '${path}' cannot apply: '${path}' is a directory in the sandbox.`;
+    }
+  } catch (error) {
+    const code = filesystemErrorCode(error);
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') {
+      return `Scenario change to '${path}' cannot apply: ${filesystemErrorReason(error)}.`;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Plans one scenario against the sandbox without writing: every change
  * is folded into an overlay seeded from the sandbox files it touches, so
  * a later change sees earlier scripted content. The first change that
- * cannot apply (escaping path, missing file, missing find text) stops
- * the plan and names the problem; nothing reaches disk.
+ * cannot apply (escaping path, directory destination, uncreatable
+ * parent, missing file, missing find text) stops the plan and names the
+ * problem; nothing reaches disk.
  *
  * @param sandboxDir - Job sandbox folder.
  * @param changes - Scripted changes in scenario order.
@@ -90,17 +175,27 @@ async function planScenarioChanges(
   changes: readonly FakeScenarioChange[],
 ): Promise<{ planned: Map<string, string | null> } | { problem: string }> {
   const planned = new Map<string, string | null>();
-  const readCurrent = async (path: string): Promise<string | null> => {
+  const readCurrent = async (
+    path: string,
+  ): Promise<{ text: string | null } | { problem: string }> => {
     const alreadyPlanned = planned.get(path);
     if (alreadyPlanned !== undefined) {
-      return alreadyPlanned;
+      return { text: alreadyPlanned };
     }
     try {
       const text = await readFile(join(sandboxDir, ...path.split('/')), 'utf8');
       planned.set(path, text);
-      return text;
-    } catch {
-      return null;
+      return { text };
+    } catch (error) {
+      // Only a missing file is a plain absence; a directory or any other
+      // read failure must not be misread as missing content to append to.
+      const code = filesystemErrorCode(error);
+      if (code === 'ENOENT' || code === 'ENOTDIR') {
+        return { text: null };
+      }
+      return {
+        problem: `Scenario change to '${path}' cannot apply: ${filesystemErrorReason(error)}.`,
+      };
     }
   };
   for (const change of changes) {
@@ -108,18 +203,33 @@ async function planScenarioChanges(
     if (pathProblem !== undefined) {
       return { problem: `Scenario change to '${change.path}' cannot apply: ${pathProblem}.` };
     }
+    const blockedProblem = await destinationProblem(sandboxDir, change.path, planned);
+    if (blockedProblem !== undefined) {
+      return { problem: blockedProblem };
+    }
     if ('write' in change) {
       planned.set(change.path, change.write);
     } else if ('append' in change) {
-      const current = (await readCurrent(change.path)) ?? '';
-      planned.set(change.path, current + change.append);
+      const currentRead = await readCurrent(change.path);
+      if ('problem' in currentRead) {
+        return { problem: currentRead.problem };
+      }
+      planned.set(change.path, (currentRead.text ?? '') + change.append);
     } else if ('delete' in change) {
-      if ((await readCurrent(change.path)) === null) {
+      const currentRead = await readCurrent(change.path);
+      if ('problem' in currentRead) {
+        return { problem: currentRead.problem };
+      }
+      if (currentRead.text === null) {
         return { problem: `Scenario change cannot delete missing file '${change.path}'.` };
       }
       planned.set(change.path, null);
     } else {
-      const current = await readCurrent(change.path);
+      const currentRead = await readCurrent(change.path);
+      if ('problem' in currentRead) {
+        return { problem: currentRead.problem };
+      }
+      const current = currentRead.text;
       if (current === null) {
         return { problem: `Scenario change cannot replace in missing file '${change.path}'.` };
       }
@@ -138,6 +248,96 @@ async function planScenarioChanges(
     }
   }
   return { planned };
+}
+
+/**
+ * Applies a planned scenario, or undoes every file it already touched
+ * when a write fails partway through. Original contents are snapshotted
+ * as bytes before the first write, and folders the apply created are
+ * removed again on rollback, so a failed apply leaves the sandbox
+ * byte-identical instead of half-written.
+ *
+ * @param sandboxDir - Job sandbox folder.
+ * @param planned - Planned final contents per path (`null` means delete).
+ * @returns A one-sentence problem naming the path that failed, or
+ *   undefined when every planned change applied.
+ */
+async function applyPlannedChanges(
+  sandboxDir: string,
+  planned: ReadonlyMap<string, string | null>,
+): Promise<string | undefined> {
+  const originals = new Map<string, Buffer | null>();
+  const createdParents: string[] = [];
+  for (const path of planned.keys()) {
+    const destination = join(sandboxDir, ...path.split('/'));
+    try {
+      originals.set(path, await readFile(destination));
+    } catch (error) {
+      const code = filesystemErrorCode(error);
+      if (code === 'ENOENT' || code === 'ENOTDIR') {
+        originals.set(path, null);
+      } else {
+        return `Scenario change to '${path}' cannot apply: ${filesystemErrorReason(error)}.`;
+      }
+    }
+    const segments = path.split('/');
+    for (let index = 1; index < segments.length; index += 1) {
+      const parentPath = segments.slice(0, index).join('/');
+      const parentAbsolute = join(sandboxDir, ...parentPath.split('/'));
+      try {
+        await stat(parentAbsolute);
+      } catch (error) {
+        const code = filesystemErrorCode(error);
+        if (code === 'ENOENT' || code === 'ENOTDIR') {
+          if (!createdParents.includes(parentPath)) {
+            createdParents.push(parentPath);
+          }
+        } else {
+          return `Scenario change to '${path}' cannot apply: ${filesystemErrorReason(error)}.`;
+        }
+      }
+    }
+  }
+  const appliedPaths: string[] = [];
+  for (const [path, content] of planned) {
+    const destination = join(sandboxDir, ...path.split('/'));
+    try {
+      if (content === null) {
+        await rm(destination, { force: true });
+      } else {
+        await mkdir(dirname(destination), { recursive: true });
+        await writeFile(destination, content, 'utf8');
+      }
+      appliedPaths.push(path);
+    } catch (error) {
+      // Restore earlier files from the byte snapshot, deepest change
+      // last applied first, then drop folders this apply created.
+      for (const appliedPath of [...appliedPaths].reverse()) {
+        const appliedDestination = join(sandboxDir, ...appliedPath.split('/'));
+        const original = originals.get(appliedPath) ?? null;
+        try {
+          if (original === null) {
+            await rm(appliedDestination, { force: true });
+          } else {
+            await mkdir(dirname(appliedDestination), { recursive: true });
+            await writeFile(appliedDestination, original);
+          }
+        } catch {
+          // Rollback is best effort: the failed result below still names
+          // the path that stopped the apply.
+        }
+      }
+      for (const parentPath of [...createdParents].reverse()) {
+        try {
+          await rmdir(join(sandboxDir, ...parentPath.split('/')));
+        } catch {
+          // A folder that still holds a restored file stays in place.
+        }
+      }
+      return `Scenario change to '${path}' cannot apply: ${filesystemErrorReason(error)}.`;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -204,15 +404,11 @@ export function createFakeAdapter(options: FakeAdapterOptions): AgentAdapter {
           summary: 'Aborted before the scripted scenario was applied.',
         };
       }
-      // Apply only after every change planned cleanly (atomic scenario).
-      for (const [path, content] of plan.planned) {
-        const destination = join(job.sandboxDir, ...path.split('/'));
-        if (content === null) {
-          await rm(destination, { force: true });
-        } else {
-          await mkdir(dirname(destination), { recursive: true });
-          await writeFile(destination, content, 'utf8');
-        }
+      // Apply only after every change planned cleanly, and roll back if
+      // an apply step still fails (atomic scenario).
+      const applyProblem = await applyPlannedChanges(job.sandboxDir, plan.planned);
+      if (applyProblem !== undefined) {
+        return { ...baseResult, outcome: 'failed', changedFiles: [], summary: applyProblem };
       }
       const changedFiles = [...new Set(scenario.changes.map((change) => change.path))];
       const outcome: AgentResult['outcome'] =

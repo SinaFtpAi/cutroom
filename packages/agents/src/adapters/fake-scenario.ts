@@ -78,6 +78,15 @@ const SCENARIO_KEYS = new Set([
 /** Outcomes a scenario may script. */
 const SCENARIO_OUTCOMES = new Set(['changed', 'no-change', 'failed']);
 
+/** Keys one scripted change may use; anything else is a typo. */
+const CHANGE_KEYS = new Set(['path', 'write', 'replace', 'append', 'delete']);
+
+/** Keys the nested `replace` operation may use. */
+const REPLACE_KEYS = new Set(['find', 'with']);
+
+/** Keys one report event may use; `data` itself stays free-form. */
+const REPORT_EVENT_KEYS = new Set(['kind', 'text', 'code', 'nodeKind', 'frame', 'data']);
+
 /**
  * Builds the typed error a malformed scenario fixture throws. The codes
  * are the schema loader's (`CR-E1101` unknown key, `CR-E1102` wrong type,
@@ -150,6 +159,59 @@ function requiredStringField(
 }
 
 /**
+ * Rejects keys outside the allowed set for one nested fixture record, so
+ * a mistyped nested key cannot be silently ignored while the rest of the
+ * record applies.
+ *
+ * @param record - Nested record to check.
+ * @param allowedKeys - Keys the record may use.
+ * @param where - Sentence subject naming the record, for messages.
+ * @param file - Fixture file label for errors.
+ * @throws {CutroomError} `CR-E1101` on the first unknown key.
+ */
+function rejectUnknownKeys(
+  record: Record<string, unknown>,
+  allowedKeys: ReadonlySet<string>,
+  where: string,
+  file: string,
+): void {
+  for (const key of Object.keys(record)) {
+    if (!allowedKeys.has(key)) {
+      throw scenarioError(
+        'CR-E1101',
+        `${where} has unknown key '${key}'.`,
+        `Remove '${key}' from ${where} or rename it to a known key.`,
+        file,
+      );
+    }
+  }
+}
+
+/**
+ * Rejects a string field that is empty or only whitespace: such a value
+ * carries no information, so the adapter would report a blank summary or
+ * a blank report event instead of the fixture author seeing the mistake.
+ *
+ * @param value - String field value, already typed by the caller.
+ * @param key - Field name.
+ * @param where - Sentence subject naming the record, for messages.
+ * @param file - Fixture file label for errors.
+ * @returns The value unchanged.
+ * @throws {CutroomError} `CR-E1104` when the value is blank.
+ */
+function requireNonBlankField(value: string, key: string, where: string, file: string): string {
+  if (value.trim() === '') {
+    throw scenarioError(
+      'CR-E1104',
+      `${where} has an empty '${key}'.`,
+      `Set '${key}' in ${where} to non-empty text.`,
+      file,
+    );
+  }
+  return value;
+}
+
+/**
  * Parses one report event of a scenario fixture.
  *
  * @param value - Parsed YAML value for the event.
@@ -169,8 +231,19 @@ function parseReportEvent(value: unknown, index: number, file: string): IssueEve
       file,
     );
   }
-  const kind = requiredStringField(record, 'kind', file, where);
-  const text = requiredStringField(record, 'text', file, where);
+  rejectUnknownKeys(record, REPORT_EVENT_KEYS, where, file);
+  const kind = requireNonBlankField(
+    requiredStringField(record, 'kind', file, where),
+    'kind',
+    where,
+    file,
+  );
+  const text = requireNonBlankField(
+    requiredStringField(record, 'text', file, where),
+    'text',
+    where,
+    file,
+  );
   const optionalString = (key: 'code' | 'nodeKind'): string | undefined => {
     const fieldValue = record[key];
     if (fieldValue === undefined) {
@@ -240,6 +313,7 @@ function parseScenarioChange(value: unknown, index: number, file: string): FakeS
       file,
     );
   }
+  rejectUnknownKeys(record, CHANGE_KEYS, where, file);
   const path = requiredStringField(record, 'path', file, where);
   // Count the operations present as booleans, not names: with exactly one
   // present the branches below need no unchecked index or assertion.
@@ -289,6 +363,7 @@ function parseScenarioChange(value: unknown, index: number, file: string): FakeS
       file,
     );
   }
+  rejectUnknownKeys(replaceRecord, REPLACE_KEYS, `${where}.replace`, file);
   return {
     path,
     replace: {
@@ -380,6 +455,9 @@ export function parseFakeScenario(text: string, file: string): FakeScenario {
       file,
     );
   }
+  if (typeof scenarioName === 'string') {
+    requireNonBlankField(scenarioName, 'scenario', 'The scenario fixture', file);
+  }
   const summary = record.summary;
   if (summary !== undefined && typeof summary !== 'string') {
     throw scenarioError(
@@ -388,6 +466,9 @@ export function parseFakeScenario(text: string, file: string): FakeScenario {
       "Set 'summary' to one sentence as a string.",
       file,
     );
+  }
+  if (typeof summary === 'string') {
+    requireNonBlankField(summary, 'summary', 'The scenario fixture', file);
   }
   const tokenCount = (key: 'tokensIn' | 'tokensOut'): number | undefined => {
     const tokenValue = record[key];
@@ -421,6 +502,28 @@ export function parseFakeScenario(text: string, file: string): FakeScenario {
       'Remove the changes, or remove the outcome so it derives from them.',
       file,
     );
+  }
+  if (outcome === 'changed' && changes.length === 0) {
+    throw scenarioError(
+      'CR-E1104',
+      "The scenario fixture scripts no changes but its outcome is 'changed'.",
+      'Add a change, or remove the outcome so it derives from the changes.',
+      file,
+    );
+  }
+  // The name inside the fixture must match the file it was loaded from, so
+  // a renamed or copied fixture cannot silently replay under the wrong
+  // scenario name. Checked late so shape errors keep their own codes.
+  if (typeof scenarioName === 'string') {
+    const fileScenarioName = basename(file).replace(/\.(?:ya?ml)$/i, '');
+    if (fileScenarioName !== '' && fileScenarioName !== scenarioName) {
+      throw scenarioError(
+        'CR-E1104',
+        `The scenario fixture names scenario '${scenarioName}' but was loaded as '${fileScenarioName}'.`,
+        'Rename the fixture file to match its scenario name, or fix the scenario name.',
+        file,
+      );
+    }
   }
   const tokensIn = tokenCount('tokensIn');
   const tokensOut = tokenCount('tokensOut');

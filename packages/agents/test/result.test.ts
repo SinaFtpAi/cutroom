@@ -38,6 +38,10 @@ describe('agent result validation (P12.01)', () => {
     expect(
       validateAgentResult(agentResult({ outcome: 'no-change', changedFiles: ['edit.yaml'] }))[0],
     ).toContain('changedFiles');
+    expect(
+      validateAgentResult(agentResult({ outcome: 'failed', changedFiles: ['edit.yaml'] }))[0],
+    ).toContain('failed');
+    expect(validateAgentResult(agentResult({ outcome: 'failed', changedFiles: [] }))).toEqual([]);
   });
 
   it('names duplicate changed files and negative token counts', () => {

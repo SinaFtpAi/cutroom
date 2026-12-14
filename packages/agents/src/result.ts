@@ -62,6 +62,9 @@ export function validateAgentResult(result: AgentResult): string[] {
   if (result.outcome === 'no-change' && result.changedFiles.length > 0) {
     problems.push("outcome is 'no-change' but changedFiles is not empty");
   }
+  if (result.outcome === 'failed' && result.changedFiles.length > 0) {
+    problems.push("outcome is 'failed' but changedFiles is not empty");
+  }
   if (result.summary.trim() === '') {
     problems.push('summary is empty');
   }
