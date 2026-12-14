@@ -191,9 +191,12 @@ describe('cutroom serve (P9.03)', () => {
       }
       await new Promise((resolvePromise) => setTimeout(resolvePromise, 100));
     }
+    // P9.10: the dev server wires no database, disk or backup probe, so
+    // its health report is honestly degraded, never a bare ok.
     expect(healthBody, `health never answered (${lastError}); stdout so far: ${stdout}`).toContain(
-      '"status":"ok"',
+      '"status":"degraded"',
     );
+    expect(healthBody).toContain('"database":{"status":"not-configured"}');
 
     controller.abort();
     await expect(running).resolves.toBe(130);

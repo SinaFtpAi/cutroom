@@ -1,0 +1,13 @@
+[Unit]
+Description=Cutroom nightly backup (database dump and media backup log)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=cutroom
+Group=cutroom
+WorkingDirectory=/srv/cutroom/app/current
+EnvironmentFile=-/etc/cutroom/env
+ExecStart=/srv/cutroom/app/current/deploy/backup.sh --config /etc/cutroom/factory.yaml
+NoNewPrivileges=true
+Slice=cutroom.slice

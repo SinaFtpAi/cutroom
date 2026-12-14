@@ -1,0 +1,13 @@
+[Unit]
+Description=Cutroom nightly plain-file export of formats and edits
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=cutroom
+Group=cutroom
+WorkingDirectory=/srv/cutroom/app/current
+EnvironmentFile=-/etc/cutroom/env
+ExecStart=/srv/cutroom/app/current/packages/cli/bin/cutroom export --dir /srv/cutroom/export
+NoNewPrivileges=true
+Slice=cutroom.slice

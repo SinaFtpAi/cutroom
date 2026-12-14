@@ -1,0 +1,57 @@
+# Example factory server configuration (task P9.10, plan/architecture.md
+# sections 17 and 18). Copy to /etc/cutroom/factory.yaml on the server and
+# edit the values for that instance. This file is not the live config and
+# holds no secret: every credential is named by the environment variable
+# that carries its value in /etc/cutroom/env (mode 0600, set by hand).
+version: 1
+instance: { name: demo, language: en, theme: default }
+database:
+  # Environment variable names only; the values live in /etc/cutroom/env.
+  # url_env is the app role (data access only); migrator_url_env is the
+  # migration role and is used only by an explicit, owner-requested
+  # `cutroom db migrate` run (C16).
+  url_env: CUTROOM_DATABASE_URL
+  migrator_url_env: CUTROOM_MIGRATOR_URL
+  pool_size: 8
+  # direct: this process opens its own connection for LISTEN/NOTIFY.
+  # pooled: only a transaction pooler is reachable, so the event stream
+  # polls the event log instead (D-34).
+  listen: direct
+# Resource slice (cutroom.slice): deploy/install.sh renders the day size
+# into the slice and, when a night size is set, the night and day timers
+# that switch between them. Keep this block form: install.sh reads it.
+slice:
+  day:
+    cpu: 8
+    memory_gb: 16
+  # Optional: set to null to keep the day size all day, or give the night
+  # window with 24-hour HH:MM times. The window may cross midnight.
+  night:
+    cpu: 16
+    memory_gb: 32
+    from: '23:00'
+    to: '07:00'
+machine: { gpu_lock: ~/.cache/cutroom/gpu.lock }
+extensions: []
+# PSI thresholds above which heavy and background claims stop.
+pressure: { cpu_some_avg10: 40, memory_some_avg10: 10, io_some_avg10: 30 }
+media_root: /srv/cutroom/media
+# Nightly plain-file export of every format and edit (never media).
+export: { dir: /srv/cutroom/export, git_mirror: null }
+# Nightly backup (deploy/backup.sh, run by cutroom-backup.timer).
+# mode pg_dump: deploy/backup.sh runs pg_dump into dir every night.
+# mode external: the database instance runs its own backups; the script
+# skips the dump and still writes the media backup log.
+backup:
+  mode: pg_dump
+  dir: /srv/cutroom/backups
+  retention_days: 14
+pools: { heavy: { slots: 2 }, render: { slots: 6 }, light: { slots: 8 }, agent: { slots: 4 } }
+disk_reserve_gb: 50
+agents:
+  ladders:
+    # Account names only; each CLI keeps its own credential store.
+    station: [{ adapter: opencode, model: '<provider/model>' }]
+    judge: [{ adapter: claude, model: '<vision model>' }]
+  budgets: { per_edit_runs: 40, per_day_runs: 400 }
+learning: { every_events: 20, schedule: 'weekly sun 03:00', replay_edits: 5 }

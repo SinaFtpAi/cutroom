@@ -81,8 +81,38 @@ const LoginResultSchema = z.strictObject({
 /** Sign-out result: the session is gone (asserted by the logout test). */
 const LogoutResultSchema = z.strictObject({ signedOut: z.literal(true) });
 
-/** Health result: the server answers, nothing more is promised yet. */
-const HealthResultSchema = z.strictObject({ status: z.literal('ok') });
+/**
+ * Health result (P9.10): the collected report from `health.ts`,
+ * section by section. Counts and statuses only, because the route is
+ * public; `pools` and the byte counts stay absent when unwired.
+ */
+const HealthPoolResultSchema = z.strictObject({
+  pool: z.enum(['heavy', 'render', 'light', 'agent']),
+  slots: z.number().int().positive(),
+});
+
+const HealthResultSchema = z.strictObject({
+  status: z.enum(['ok', 'degraded']),
+  database: z.strictObject({
+    status: z.enum(['ok', 'down', 'not-configured']),
+    poolSize: z.number().int().positive().optional(),
+  }),
+  pools: z.array(HealthPoolResultSchema),
+  disk: z.strictObject({
+    status: z.enum(['ok', 'low', 'unknown']),
+    freeBytes: z.number().int().nonnegative().optional(),
+    reserveBytes: z.number().int().nonnegative().optional(),
+  }),
+  agents: z.strictObject({
+    status: z.enum(['ok', 'degraded', 'not-configured']),
+    available: z.number().int().nonnegative(),
+    configured: z.number().int().nonnegative(),
+  }),
+  lastBackup: z.strictObject({
+    status: z.enum(['ok', 'missing', 'stale']),
+    lastBackupAt: z.string().nullable(),
+  }),
+});
 
 /** Create-project body: name required, priority defaults to normal. */
 const ProjectCreateBodySchema = z.strictObject({

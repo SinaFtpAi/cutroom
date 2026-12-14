@@ -1,0 +1,301 @@
+import { readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import type { JobPoolKind } from './agents/pause.js';
+
+/**
+ * The `GET /api/health` report (P9.10, `plan/architecture.md` section
+ * 18): one section per thing an operator checks after an install or an
+ * upgrade: the database, the job pools, the disk reserve, the agent
+ * adapters and the last backup. The endpoint stays public and carries
+ * counts and statuses only, never a secret value, a connection string
+ * or a filesystem path.
+ *
+ * A probe that was never wired (the dev server has no database) reads
+ * `not-configured`, a probe that fails reads `down` or its section's
+ * failure word, and collecting a report never throws: health must
+ * answer precisely when something underneath it is broken.
+ */
+
+/** How long a nightly backup may age before health calls it stale: the nightly run plus a day of grace for a missed window. */
+export const HEALTH_BACKUP_STALE_MS = 36 * 60 * 60 * 1000;
+
+/** The database section word: reachable, unreachable, or unwired. */
+export type HealthDatabaseStatus = 'ok' | 'down' | 'not-configured';
+
+/** The disk section word: headroom above the reserve, at or under it, or unmeasured. */
+export type HealthDiskStatus = 'ok' | 'low' | 'unknown';
+
+/** The agents section word: a ladder step can run, none can, or none is configured. */
+export type HealthAgentsStatus = 'ok' | 'degraded' | 'not-configured';
+
+/** The backup section word: a fresh dump exists, none exists, or the newest is too old. */
+export type HealthBackupStatus = 'ok' | 'missing' | 'stale';
+
+/** The database section of the health report. */
+export interface HealthDatabaseReport {
+  /** Reachable, unreachable, or not wired into this process. */
+  status: HealthDatabaseStatus;
+  /** Process pool size from `factory.yaml`, when a database is wired. */
+  poolSize?: number;
+}
+
+/** One job pool and its configured slot count in the health report. */
+export interface HealthPoolReport {
+  /** The pool name (`heavy`, `render`, `light` or `agent`). */
+  pool: JobPoolKind;
+  /** Slots this pool may run at once. */
+  slots: number;
+}
+
+/** The disk section: free bytes against the reserve every write must stay above. */
+export interface HealthDiskReport {
+  /** Headroom above the reserve, at or under it, or unmeasured. */
+  status: HealthDiskStatus;
+  /** Free bytes on the media filesystem, when measured. */
+  freeBytes?: number;
+  /** Bytes that must always stay free (`disk_reserve_gb`), when known. */
+  reserveBytes?: number;
+}
+
+/** The agents section: how many configured adapters could start a job now. */
+export interface HealthAgentsReport {
+  /** At least one adapter available, none available, or none configured. */
+  status: HealthAgentsStatus;
+  /** Configured adapters that answered available. */
+  available: number;
+  /** Configured adapters in total. */
+  configured: number;
+}
+
+/** The backup section: when the newest database dump finished. */
+export interface HealthBackupReport {
+  /** Fresh, missing, or older than {@link HEALTH_BACKUP_STALE_MS}. */
+  status: HealthBackupStatus;
+  /** ISO time of the newest dump, or null when none exists. */
+  lastBackupAt: string | null;
+}
+
+/** The full `GET /api/health` result. */
+export interface HealthReport {
+  /**
+   * Overall word: `ok` only when the database, disk and backup sections
+   * are all `ok`. Agents stay out of the overall word because manual
+   * stations (P9.09) keep the factory running with no adapter at all;
+   * their section still shows the outage.
+   */
+  status: 'ok' | 'degraded';
+  /** Database reachability and pool size. */
+  database: HealthDatabaseReport;
+  /** Configured slots per pool, sorted by pool name. */
+  pools: HealthPoolReport[];
+  /** Free disk against the reserve. */
+  disk: HealthDiskReport;
+  /** Agent adapter availability. */
+  agents: HealthAgentsReport;
+  /** Newest nightly backup. */
+  lastBackup: HealthBackupReport;
+}
+
+/** What one database probe answers: reachability and the process pool size. */
+export interface HealthDatabaseProbe {
+  /** Reachable or not; an unwired database is the absent probe, not a probe. */
+  status: 'ok' | 'down';
+  /** Pool size for this process (`database.pool_size`). */
+  poolSize?: number;
+}
+
+/** What the disk probe answers, in bytes. */
+export interface HealthDiskProbe {
+  /** Free bytes on the media filesystem right now. */
+  freeBytes: number;
+  /** Bytes that must always stay free (the disk reserve). */
+  reserveBytes: number;
+}
+
+/** What the agents probe answers: available adapters of the configured ones. */
+export interface HealthAgentsProbe {
+  /** Configured adapters that could start a job right now. */
+  available: number;
+  /** Configured adapters in total; zero means agents are not configured. */
+  configured: number;
+}
+
+/**
+ * The probes {@link collectHealthReport} reads. Every field is optional:
+ * an absent probe means that section is not wired into this process
+ * (the dev server wires none), which the report says out loud instead
+ * of pretending the section is healthy.
+ */
+export interface HealthProbes {
+  /** Database reachability probe; the production server wiring supplies it. */
+  database?: () => Promise<HealthDatabaseProbe>;
+  /** Pool slot probe; slots come from `factory.yaml` pools through the scheduler. */
+  pools?: () => Promise<readonly HealthPoolReport[]>;
+  /** Disk probe; production reads the media filesystem with the reserve applied. */
+  disk?: () => Promise<HealthDiskProbe>;
+  /** Agent availability probe; counts adapters, never account secrets. */
+  agents?: () => Promise<HealthAgentsProbe>;
+  /** Newest backup time probe; production reads the backup directory. */
+  lastBackup?: () => Promise<string | null>;
+}
+
+/**
+ * Collects one health report from its probes. A probe that throws is
+ * reported in its own section (database `down`, disk `unknown`, agents
+ * `degraded`, backup `missing`, pools empty) and never escapes: the
+ * health route must answer while the database is down.
+ *
+ * @param probes - The wired probes; unwired sections read honestly.
+ * @param now - Clock for backup staleness; injectable in tests.
+ * @returns The report the health route returns verbatim.
+ */
+export async function collectHealthReport(
+  probes: HealthProbes,
+  now: Date = new Date(),
+): Promise<HealthReport> {
+  const database = await readDatabaseSection(probes.database);
+  const pools = await readPoolSection(probes.pools);
+  const disk = await readDiskSection(probes.disk);
+  const agents = await readAgentsSection(probes.agents);
+  const lastBackup = await readBackupSection(probes.lastBackup, now);
+
+  // Agents are deliberately absent here: with every ladder exhausted the
+  // factory still drafts and renders, so the server is not degraded.
+  const overallStatus =
+    database.status === 'ok' && disk.status === 'ok' && lastBackup.status === 'ok'
+      ? 'ok'
+      : 'degraded';
+
+  return { status: overallStatus, database, pools, disk, agents, lastBackup };
+}
+
+/**
+ * Builds the backup probe for one backup directory: the newest
+ * `db-<stamp>.dump` file `deploy/backup.sh` wrote, by modification
+ * time. A missing or unreadable directory answers null (no backup yet)
+ * rather than throwing, matching the never-throws rule of the report.
+ *
+ * @param directory - The backup directory (`backup.dir` in factory.yaml).
+ * @returns A probe resolving to the newest dump time in ISO, or null.
+ */
+export function backupDirectoryProbe(directory: string): () => Promise<string | null> {
+  return async () => {
+    let fileNames: string[];
+    try {
+      fileNames = await readdir(directory);
+    } catch {
+      return null;
+    }
+    const dumpNames = fileNames.filter((fileName) => /^db-\d{8}T\d{6}Z\.dump$/u.test(fileName));
+    let newestMs: number | undefined;
+    for (const dumpName of dumpNames) {
+      try {
+        const stats = await stat(join(directory, dumpName));
+        if (newestMs === undefined || stats.mtimeMs > newestMs) {
+          newestMs = stats.mtimeMs;
+        }
+      } catch {
+        // A dump deleted mid-scan is simply not the newest backup.
+      }
+    }
+    return newestMs === undefined ? null : new Date(newestMs).toISOString();
+  };
+}
+
+/** Reads the database section; a failed probe is a down database, an absent one unwired. */
+async function readDatabaseSection(probe: HealthProbes['database']): Promise<HealthDatabaseReport> {
+  if (probe === undefined) {
+    return { status: 'not-configured' };
+  }
+  try {
+    const answer = await probe();
+    return answer.poolSize === undefined
+      ? { status: answer.status }
+      : { status: answer.status, poolSize: answer.poolSize };
+  } catch {
+    return { status: 'down' };
+  }
+}
+
+/** Reads the pool section, dropping impossible slot counts and sorting by pool name for a stable answer. */
+async function readPoolSection(probe: HealthProbes['pools']): Promise<HealthPoolReport[]> {
+  if (probe === undefined) {
+    return [];
+  }
+  try {
+    const pools = await probe();
+    return pools
+      .filter((poolReport) => Number.isInteger(poolReport.slots) && poolReport.slots > 0)
+      .map((poolReport) => ({ pool: poolReport.pool, slots: poolReport.slots }))
+      .sort((first, second) => first.pool.localeCompare(second.pool));
+  } catch {
+    return [];
+  }
+}
+
+/** Reads the disk section; at the reserve line there is no headroom left to write into, so the word is low. */
+async function readDiskSection(probe: HealthProbes['disk']): Promise<HealthDiskReport> {
+  if (probe === undefined) {
+    return { status: 'unknown' };
+  }
+  try {
+    const answer = await probe();
+    return {
+      status: answer.freeBytes > answer.reserveBytes ? 'ok' : 'low',
+      freeBytes: answer.freeBytes,
+      reserveBytes: answer.reserveBytes,
+    };
+  } catch {
+    return { status: 'unknown' };
+  }
+}
+
+/** Reads the agents section; a failed probe degrades the section with zero counts rather than hiding it. */
+async function readAgentsSection(probe: HealthProbes['agents']): Promise<HealthAgentsReport> {
+  if (probe === undefined) {
+    return { status: 'not-configured', available: 0, configured: 0 };
+  }
+  try {
+    const answer = await probe();
+    if (answer.configured <= 0) {
+      return { status: 'not-configured', available: 0, configured: 0 };
+    }
+    return {
+      status: answer.available > 0 ? 'ok' : 'degraded',
+      available: answer.available,
+      configured: answer.configured,
+    };
+  } catch {
+    return { status: 'degraded', available: 0, configured: 0 };
+  }
+}
+
+/** Reads the backup section; an unparseable time counts as missing because health must never call a corrupt record fresh. */
+async function readBackupSection(
+  probe: HealthProbes['lastBackup'],
+  now: Date,
+): Promise<HealthBackupReport> {
+  if (probe === undefined) {
+    return { status: 'missing', lastBackupAt: null };
+  }
+  let lastBackupAt: string | null;
+  try {
+    lastBackupAt = await probe();
+  } catch {
+    return { status: 'missing', lastBackupAt: null };
+  }
+  if (lastBackupAt === null) {
+    return { status: 'missing', lastBackupAt: null };
+  }
+  const lastBackupMs = Date.parse(lastBackupAt);
+  if (!Number.isFinite(lastBackupMs)) {
+    return { status: 'missing', lastBackupAt: null };
+  }
+  const normalizedLastBackupAt = new Date(lastBackupMs).toISOString();
+  const ageMs = now.getTime() - lastBackupMs;
+  return {
+    status: ageMs <= HEALTH_BACKUP_STALE_MS ? 'ok' : 'stale',
+    lastBackupAt: normalizedLastBackupAt,
+  };
+}

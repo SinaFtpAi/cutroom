@@ -11,19 +11,24 @@ import { backupDirectoryProbe, collectHealthReport } from '../src/health.js';
 /** Fixed clock so backup staleness arithmetic is pinned to the hour. */
 const NOW = new Date('2026-12-14T12:00:00.000Z');
 
+/** Wraps one probe answer as an immediately resolved probe (lint bans bare async stubs). */
+function resolved<T>(value: T): () => Promise<T> {
+  return () => Promise.resolve(value);
+}
+
 /** Every probe answering healthy, so each test breaks exactly one section. */
 function healthyProbes(overrides: HealthProbes = {}): HealthProbes {
   return {
-    database: async () => ({ status: 'ok', poolSize: 8 }),
-    pools: async () => [
+    database: resolved({ status: 'ok', poolSize: 8 }),
+    pools: resolved([
       { pool: 'heavy', slots: 2 },
       { pool: 'render', slots: 6 },
       { pool: 'light', slots: 8 },
       { pool: 'agent', slots: 4 },
-    ],
-    disk: async () => ({ freeBytes: 200_000_000_000, reserveBytes: 50_000_000_000 }),
-    agents: async () => ({ available: 3, configured: 4 }),
-    lastBackup: async () => '2026-12-14T03:00:00.000Z',
+    ]),
+    disk: resolved({ freeBytes: 200_000_000_000, reserveBytes: 50_000_000_000 }),
+    agents: resolved({ available: 3, configured: 4 }),
+    lastBackup: resolved('2026-12-14T03:00:00.000Z'),
     ...overrides,
   };
 }
@@ -64,9 +69,7 @@ describe('collectHealthReport', () => {
   it('never throws when the database probe fails; it reports the database down', async () => {
     const report = await collectHealthReport(
       healthyProbes({
-        database: async () => {
-          throw new Error('connection refused');
-        },
+        database: () => Promise.reject(new Error('connection refused')),
       }),
       NOW,
     );
@@ -76,7 +79,9 @@ describe('collectHealthReport', () => {
 
   it('marks disk low at or below the reserve and ok above it', async () => {
     const atReserve = await collectHealthReport(
-      healthyProbes({ disk: async () => ({ freeBytes: 50_000_000_000, reserveBytes: 50_000_000_000 }) }),
+      healthyProbes({
+        disk: resolved({ freeBytes: 50_000_000_000, reserveBytes: 50_000_000_000 }),
+      }),
       NOW,
     );
     expect(atReserve.disk.status).toBe('low');
@@ -84,7 +89,7 @@ describe('collectHealthReport', () => {
 
     const aboveReserve = await collectHealthReport(
       healthyProbes({
-        disk: async () => ({ freeBytes: 50_000_000_001, reserveBytes: 50_000_000_000 }),
+        disk: resolved({ freeBytes: 50_000_000_001, reserveBytes: 50_000_000_000 }),
       }),
       NOW,
     );
@@ -94,14 +99,14 @@ describe('collectHealthReport', () => {
 
   it('marks a backup older than the stale window stale and a recent one ok', async () => {
     const stale = await collectHealthReport(
-      healthyProbes({ lastBackup: async () => '2026-12-12T11:00:00.000Z' }),
+      healthyProbes({ lastBackup: resolved('2026-12-12T11:00:00.000Z') }),
       NOW,
     );
     expect(stale.lastBackup).toEqual({ status: 'stale', lastBackupAt: '2026-12-12T11:00:00.000Z' });
     expect(stale.status).toBe('degraded');
 
     const recent = await collectHealthReport(
-      healthyProbes({ lastBackup: async () => '2026-12-13T12:00:01.000Z' }),
+      healthyProbes({ lastBackup: resolved('2026-12-13T12:00:01.000Z') }),
       NOW,
     );
     expect(recent.lastBackup.status).toBe('ok');
@@ -109,7 +114,7 @@ describe('collectHealthReport', () => {
 
   it('treats an unparseable backup time as missing, never as ok', async () => {
     const report = await collectHealthReport(
-      healthyProbes({ lastBackup: async () => 'not-a-date' }),
+      healthyProbes({ lastBackup: resolved('not-a-date') }),
       NOW,
     );
     expect(report.lastBackup).toEqual({ status: 'missing', lastBackupAt: null });
@@ -119,7 +124,7 @@ describe('collectHealthReport', () => {
     // Manual stations work until P12 agents land, so an exhausted ladder
     // must be visible but must not flip the whole server to degraded.
     const report = await collectHealthReport(
-      healthyProbes({ agents: async () => ({ available: 0, configured: 4 }) }),
+      healthyProbes({ agents: resolved({ available: 0, configured: 4 }) }),
       NOW,
     );
     expect(report.agents).toEqual({ status: 'degraded', available: 0, configured: 4 });
@@ -129,12 +134,12 @@ describe('collectHealthReport', () => {
   it('drops pools with impossible slot counts and sorts the rest by name', async () => {
     const report = await collectHealthReport(
       healthyProbes({
-        pools: async () => [
+        pools: resolved([
           { pool: 'render', slots: 6 },
           { pool: 'heavy', slots: 0 },
           { pool: 'agent', slots: 4 },
           { pool: 'light', slots: 2.5 },
-        ],
+        ]),
       }),
       NOW,
     );
@@ -156,8 +161,16 @@ describe('backupDirectoryProbe', () => {
     await writeFile(olderDump, 'older');
     await writeFile(newerDump, 'newer');
     await writeFile(join(directory, 'media-backup.log'), 'not a dump');
-    await utimes(olderDump, new Date('2026-12-13T03:00:00.000Z'), new Date('2026-12-13T03:00:00.000Z'));
-    await utimes(newerDump, new Date('2026-12-14T03:00:00.000Z'), new Date('2026-12-14T03:00:00.000Z'));
+    await utimes(
+      olderDump,
+      new Date('2026-12-13T03:00:00.000Z'),
+      new Date('2026-12-13T03:00:00.000Z'),
+    );
+    await utimes(
+      newerDump,
+      new Date('2026-12-14T03:00:00.000Z'),
+      new Date('2026-12-14T03:00:00.000Z'),
+    );
 
     expect(await backupDirectoryProbe(directory)()).toBe('2026-12-14T03:00:00.000Z');
   });

@@ -1,0 +1,8 @@
+[Unit]
+Description=Apply the Cutroom night slice size
+
+[Service]
+Type=oneshot
+Environment=CUTROOM_SLICE_ENV=/etc/cutroom/slice.env
+ExecStart=/srv/cutroom/app/current/deploy/systemd/cutroom-night.sh night
+Slice=cutroom.slice

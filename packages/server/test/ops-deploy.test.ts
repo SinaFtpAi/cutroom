@@ -23,7 +23,10 @@ interface ScriptRun {
  * exit code without rejecting on a non-zero exit, so usage-error cases
  * can assert on both.
  */
-async function runScript(args: readonly string[], env: Record<string, string> = {}): Promise<ScriptRun> {
+async function runScript(
+  args: readonly string[],
+  env: Record<string, string> = {},
+): Promise<ScriptRun> {
   return await new Promise((resolvePromise) => {
     execFile(
       'bash',
@@ -31,9 +34,7 @@ async function runScript(args: readonly string[], env: Record<string, string> = 
       { cwd: REPO_ROOT, env: { ...process.env, ...env } },
       (error, stdout, stderr) => {
         const code =
-          error !== null && typeof error === 'object' && 'code' in error
-            ? Number(error.code)
-            : 0;
+          error !== null && typeof error === 'object' && 'code' in error ? Number(error.code) : 0;
         resolvePromise({ exitCode: code, output: `${stdout}\n${stderr}` });
       },
     );
@@ -160,9 +161,12 @@ describe('deploy/backup.sh', () => {
       backupMode: 'pg_dump',
     });
     const backupDir = join(directory, 'backups');
-    const run = await runScript([join(DEPLOY_DIR, 'backup.sh'), '--dry-run', '--config', configPath], {
-      CUTROOM_DATABASE_URL: SECRET_SENTINEL,
-    });
+    const run = await runScript(
+      [join(DEPLOY_DIR, 'backup.sh'), '--dry-run', '--config', configPath],
+      {
+        CUTROOM_DATABASE_URL: SECRET_SENTINEL,
+      },
+    );
     expect(run.exitCode).toBe(0);
     expect(run.output).toContain('pg_dump');
     expect(run.output).toMatch(/db-\d{8}T\d{6}Z\.dump/);
@@ -177,7 +181,12 @@ describe('deploy/backup.sh', () => {
       night: 'null',
       backupMode: 'external',
     });
-    const run = await runScript([join(DEPLOY_DIR, 'backup.sh'), '--dry-run', '--config', configPath]);
+    const run = await runScript([
+      join(DEPLOY_DIR, 'backup.sh'),
+      '--dry-run',
+      '--config',
+      configPath,
+    ]);
     expect(run.exitCode).toBe(0);
     expect(run.output).toMatch(/external/i);
     expect(run.output).not.toContain('pg_dump');
@@ -231,7 +240,10 @@ describe('deploy/systemd/cutroom-night.sh', () => {
     );
 
     const dayOnlyEnvFile = join(directory, 'slice-day-only.env');
-    await writeFile(dayOnlyEnvFile, 'CUTROOM_SLICE_DAY_CPU_QUOTA=800%\nCUTROOM_SLICE_DAY_MEMORY_MAX=16G\n');
+    await writeFile(
+      dayOnlyEnvFile,
+      'CUTROOM_SLICE_DAY_CPU_QUOTA=800%\nCUTROOM_SLICE_DAY_MEMORY_MAX=16G\n',
+    );
     const noNight = await runScript([nightScript, 'night'], {
       CUTROOM_SLICE_DRY_RUN: '1',
       CUTROOM_SLICE_ENV: dayOnlyEnvFile,
@@ -295,8 +307,8 @@ describe('deploy units, example config and runbook', () => {
     expect(example).toContain('migrator_url_env: CUTROOM_MIGRATOR_URL');
     expect(example).toMatch(/day:\s*\n\s*cpu: 8\s*\n\s*memory_gb: 16/);
     expect(example).toMatch(/night:\s*\n\s*cpu: 16\s*\n\s*memory_gb: 32/);
-    expect(example).toMatch(/from: "23:00"/);
-    expect(example).toMatch(/to: "07:00"/);
+    expect(example).toMatch(/from: ["']23:00["']/);
+    expect(example).toMatch(/to: ["']07:00["']/);
     expect(example).toContain('mode: pg_dump');
     expect(example).toMatch(/external/);
     expect(example).toContain('disk_reserve_gb: 50');

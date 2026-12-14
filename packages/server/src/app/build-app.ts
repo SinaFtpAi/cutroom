@@ -32,11 +32,14 @@ import {
   parseLastEventId,
 } from '../events/index.js';
 import type { ListenClient, ProjectMembershipProvider } from '../events/index.js';
+import { collectHealthReport } from '../health.js';
+import type { HealthProbes } from '../health.js';
 import {
   InMemoryMediaStore,
   LocalDiskMediaStore,
   isSha256Hex,
   parseRangeHeader,
+  systemDiskSpace,
 } from '../media/index.js';
 import type { DiskSpaceProvider, MediaStore } from '../media/index.js';
 import { InMemoryNotificationStore, NotificationService } from '../notifications/index.js';
@@ -91,6 +94,13 @@ export interface ServerAppOptions {
   diskSpaceProvider?: DiskSpaceProvider;
   /** Declared output bytes of queued jobs, from the scheduler (P9.04). */
   queuedOutputBytes?: () => Promise<number>;
+  /**
+   * Health probes for `GET /api/health` (P9.10). Unset sections read
+   * honestly as not-configured or unknown; a disk probe is built from
+   * `diskSpaceProvider` and `diskReserveBytes` when those are set, and
+   * an explicit provider here always wins over that default.
+   */
+  healthProvider?: HealthProbes;
 }
 
 /**
@@ -316,6 +326,26 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   });
   app.mediaStore = mediaStore;
   app.uploadService = uploadService;
+
+  // P9.10 health: the disk section reuses the admission reader every
+  // deployment already carries (a configured media root reads its own
+  // filesystem); every other section comes from the caller's probes.
+  // An explicit caller probe wins over the disk default.
+  const defaultDiskSpaceProvider =
+    options.diskSpaceProvider ??
+    (options.mediaRoot === undefined ? undefined : systemDiskSpace(options.mediaRoot));
+  const healthProbes: HealthProbes = {
+    ...(defaultDiskSpaceProvider !== undefined
+      ? {
+          disk: async () => ({
+            freeBytes: await defaultDiskSpaceProvider.freeBytes(),
+            reserveBytes: options.diskReserveBytes ?? 0,
+          }),
+        }
+      : {}),
+    ...options.healthProvider,
+  };
+  const healthNow = options.now ?? ((): Date => new Date());
 
   // tus chunks arrive as raw bytes under `application/offset+octet-stream`:
   // hand that payload stream to `appendChunk` so the service's per-piece
@@ -743,7 +773,10 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   ): Promise<FastifyReply> {
     const startedAtMs = performance.now();
     if (route.id === 'health') {
-      return sendEnvelope(reply, 200, route.id, { status: 'ok' }, [], startedAtMs);
+      // Collecting never throws (health.ts), so a down database still
+      // answers here with its section marked down instead of a 500.
+      const healthReport = await collectHealthReport(healthProbes, healthNow());
+      return sendEnvelope(reply, 200, route.id, healthReport, [], startedAtMs);
     }
     if (route.id === 'auth.login') {
       return await handleLogin(route, request, reply, startedAtMs);
