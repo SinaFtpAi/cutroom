@@ -9,7 +9,8 @@
 # Data folders map one-to-one onto the systemd layout of section 18,
 # so media, cache, export and backups survive a container rebuild.
 # Resource caps sum to the day slice of deploy/factory.example.yaml
-# (8 CPUs, 16 GB): edit all five caps together when the slice changes.
+# (8 CPUs, 16 GB) including bundled postgres: edit all six caps
+# together when the slice changes.
 #
 # Secrets live in deploy/.env (created by hand, gitignored, named in
 # docs/runbook-server.md). This file names every variable and carries
@@ -26,7 +27,9 @@ x-app-service: &app-service
   build:
     context: ..
     dockerfile: deploy/Containerfile
-  image: cutroom:local
+  # Upgrade and rollback pick the tag by setting CUTROOM_IMAGE on the
+  # host (docs/runbook-server.md); the default keeps the local build.
+  image: '${CUTROOM_IMAGE:-cutroom:local}'
   env_file: .env
   volumes:
     - cutroom-media:/srv/cutroom/media
@@ -53,6 +56,10 @@ services:
       # DML-only app role right after first start (section 11).
       POSTGRES_USER: ${POSTGRES_USER:-cutroom_migrator}
       POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in deploy/.env}'
+      # The runbook creates the app role with psql inside this
+      # container, reading the password from this environment; an
+      # unset name must fail here instead of expanding empty.
+      CUTROOM_APP_DB_PASSWORD: '${CUTROOM_APP_DB_PASSWORD:?CUTROOM_APP_DB_PASSWORD must be set in deploy/.env}'
     volumes:
       - cutroom-postgres:/var/lib/postgresql/data
     healthcheck:
@@ -86,15 +93,15 @@ services:
     <<: *app-service
     restart: unless-stopped
     command: ['cutroom', 'worker', '--pool', 'heavy']
-    mem_limit: 6g
+    mem_limit: 4g
     cpus: '2.0'
 
   worker-render:
     <<: *app-service
     restart: unless-stopped
     command: ['cutroom', 'worker', '--pool', 'render']
-    mem_limit: 4g
-    cpus: '2.0'
+    mem_limit: 3g
+    cpus: '1.0'
 
   worker-light:
     <<: *app-service

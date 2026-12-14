@@ -24,6 +24,13 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/uv/python
 # pnpm version is pinned by packageManager in package.json (12.28.0).
 RUN corepack enable && corepack prepare pnpm@12.28.0 --activate
 
+# setup.sh --fonts-only (below) fetches fonts with curl and refuses to
+# run without it, so the build stage installs its own client here; the
+# runtime stage's curl arrives too late for this stage.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends curl ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
 # uv itself is copied from its pinned release image (version recorded
 # in scripts/versions.json); no unpinned download floats the build.
 COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /usr/local/bin/uv
@@ -55,19 +62,29 @@ COPY py/pyproject.toml py/uv.lock py/
 RUN pnpm install --frozen-lockfile
 
 # Host build trees (node_modules, .git, fetched fonts) stay out: fonts
-# are gitignored artifacts and are fetched below with hash checks.
-COPY --exclude=node_modules --exclude=.git --exclude='assets/fonts/*.ttf' . .
+# are gitignored artifacts and are fetched below with hash checks. The
+# operator env files and the host Python venv stay out too: the runbook
+# creates deploy/.env before building, and no secret may land in a
+# layer despite the header claim above.
+COPY --exclude=node_modules --exclude=.git --exclude='assets/fonts/*.ttf' --exclude=.env --exclude=deploy/.env --exclude=py/.venv --exclude=.cutroom-agent . .
 
 # Fonts are pinned by SHA-256 in scripts/fonts.json; the fetch verifies
 # each file before it lands, matching docs/setup.md.
 RUN bash setup.sh --fonts-only && (cd py && uv sync --all-packages)
 
+# The server serves the Vite bundle from packages/app/dist
+# (packages/server/src/static.ts); dist is gitignored, so a clean build
+# context never contains it and the bundle is built here, in-image.
+RUN pnpm --filter @cutroom/app build
+
 FROM node:22-trixie-slim
 
 # ffmpeg runs as a separate program (constitution C6), never linked.
-# curl backs the compose healthcheck; git backs the plain-file export.
+# curl backs the compose healthcheck; git backs the plain-file export;
+# postgresql-client gives the runbook backup path its pg_dump/pg_restore
+# inside the app image, where the backups volume is already mounted.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ffmpeg git ca-certificates curl \
+  && apt-get install -y --no-install-recommends ffmpeg git ca-certificates curl postgresql-client \
   && rm -rf /var/lib/apt/lists/*
 
 # The runtime user owns the section 18 data folders; /srv/cutroom/home

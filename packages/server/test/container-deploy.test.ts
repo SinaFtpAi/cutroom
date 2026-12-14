@@ -49,6 +49,37 @@ function serviceBlock(compose: string, service: string): string {
   return block.join('\n');
 }
 
+/**
+ * The build stage of the Containerfile: from its `FROM ... AS build`
+ * line to the next stage's `FROM`. Tool installs that only the build
+ * stage runs (fonts fetch, app build) must be asserted inside this
+ * segment, never against the runtime stage.
+ *
+ * @param containerfile - The Containerfile text.
+ * @returns The build-stage segment, or an empty string when absent.
+ */
+function buildStageSegment(containerfile: string): string {
+  const start = containerfile.search(/^FROM .* AS build$/m);
+  if (start < 0) {
+    return '';
+  }
+  const rest = containerfile.slice(start);
+  const next = rest.slice(1).search(/^FROM /m);
+  return next < 0 ? rest : rest.slice(0, next + 1);
+}
+
+/**
+ * Parses the numeric value of one cap line inside a service block.
+ *
+ * @param block - The service block text.
+ * @param pattern - Pattern whose first capture group is the number.
+ * @returns The parsed number, or `undefined` when the cap is absent.
+ */
+function parseCap(block: string, pattern: RegExp): number | undefined {
+  const match = block.match(pattern);
+  return match?.[1] === undefined ? undefined : Number(match[1]);
+}
+
 describe('deploy/Containerfile (task P14.02)', () => {
   it('pins Node 22, installs ffmpeg as a separate program, and runs as cutroom', async () => {
     const containerfile = await readRepoFile('deploy', 'Containerfile');
@@ -63,6 +94,45 @@ describe('deploy/Containerfile (task P14.02)', () => {
     // No secret value may be baked into the image; names only.
     expect(containerfile).not.toMatch(/PASSWORD=\S+/);
     expect(containerfile).not.toMatch(/_URL=postgres(ql)?:\/\/\S+:\S+@/);
+  });
+
+  it('keeps operator secrets and the host venv out of the full COPY layer', async () => {
+    const containerfile = await readRepoFile('deploy', 'Containerfile');
+    const copyLine = containerfile
+      .split('\n')
+      .find((line) => line.startsWith('COPY ') && line.endsWith(' . .'));
+    expect(copyLine, 'full COPY line').toBeDefined();
+    // The runbook creates deploy/.env before building with the repo
+    // root as context, so every secret-bearing path must be excluded
+    // on this line or it lands in an image layer.
+    for (const exclude of ['--exclude=.env', '--exclude=deploy/.env', '--exclude=py/.venv']) {
+      expect(copyLine, exclude).toContain(exclude);
+    }
+  });
+
+  it('installs curl in the build stage and builds the Vite app there', async () => {
+    const containerfile = await readRepoFile('deploy', 'Containerfile');
+    const build = buildStageSegment(containerfile);
+    expect(build).not.toBe('');
+    // setup.sh --fonts-only exits 1 without curl; the runtime stage's
+    // install is too late, so curl must be installed in this segment,
+    // before the fonts fetch runs.
+    expect(build).toMatch(/apt-get install[^\\]*\bcurl\b/);
+    expect(build).toMatch(/apt-get install[^\\]*ca-certificates/);
+    const fontsAt = build.indexOf('RUN bash setup.sh --fonts-only');
+    const curlAt = build.indexOf('apt-get install');
+    expect(curlAt).toBeGreaterThan(-1);
+    expect(fontsAt).toBeGreaterThan(curlAt);
+    // The server serves packages/app/dist, which a clean context does
+    // not contain; the app build must run in this stage after the
+    // full COPY that brings the app sources in.
+    const copyAt = build.search(/^COPY .* \. \.$/m);
+    const appBuildAt = build.indexOf('pnpm --filter @cutroom/app build');
+    expect(copyAt).toBeGreaterThan(-1);
+    expect(appBuildAt).toBeGreaterThan(copyAt);
+    // pg_dump/pg_restore for the runbook backup path ship in the
+    // runtime stage, next to the mounts they write to.
+    expect(containerfile).toContain('postgresql-client');
   });
 });
 
@@ -110,16 +180,48 @@ describe('deploy/compose.yaml bundled-database install (task P14.02)', () => {
 
   it('caps every service inside the day slice and resumes without bundled postgres', async () => {
     const compose = await readRepoFile('deploy', 'compose.yaml');
-    for (const service of ['server', 'worker-heavy', 'worker-render', 'worker-light', 'agents']) {
+    // The day slice is 8 CPUs / 16 GB across all six services,
+    // bundled postgres included; the numbers, not just their
+    // presence, are the contract.
+    const services = [
+      'postgres',
+      'server',
+      'worker-heavy',
+      'worker-render',
+      'worker-light',
+      'agents',
+    ];
+    let totalCpus = 0;
+    let totalMemGb = 0;
+    for (const service of services) {
       const block = serviceBlock(compose, service);
-      expect(block, service).toContain('mem_limit:');
-      expect(block, service).toMatch(/cpus:/);
+      const cpus = parseCap(block, /cpus:\s*'?(\d+(?:\.\d+)?)'?/);
+      const memGb = parseCap(block, /mem_limit:\s*(\d+(?:\.\d+)?)g\b/);
+      expect(cpus, service).toBeDefined();
+      expect(memGb, service).toBeDefined();
+      totalCpus += cpus ?? 0;
+      totalMemGb += memGb ?? 0;
     }
+    expect(totalCpus).toBeLessThanOrEqual(8);
+    expect(totalMemGb).toBeLessThanOrEqual(16);
     // External database: the app must not hard-depend on the bundled one.
     expect(compose).toContain('required: false');
     expect(compose).toContain('CUTROOM_DATABASE_URL');
     expect(compose).toContain('CUTROOM_MIGRATOR_URL');
     expect(compose).not.toMatch(/:\/\/[^/\s]*:[^/\s*@]+@/);
+  });
+
+  it('passes the app-role password into postgres and parametrizes the image tag', async () => {
+    const compose = await readRepoFile('deploy', 'compose.yaml');
+    // The bundled psql reads CUTROOM_APP_DB_PASSWORD inside the
+    // postgres container; without interpolation it expands empty and
+    // the app role cannot authenticate with the configured password.
+    expect(serviceBlock(compose, 'postgres')).toContain(
+      '${CUTROOM_APP_DB_PASSWORD:?CUTROOM_APP_DB_PASSWORD must be set in deploy/.env}',
+    );
+    // Upgrade and rollback select the image through CUTROOM_IMAGE;
+    // a pinned tag would make both procedures no-ops.
+    expect(compose).toContain('${CUTROOM_IMAGE:-cutroom:local}');
   });
 });
 
@@ -145,18 +247,30 @@ describe('bench report (task P14.02)', () => {
     expect(report.generatedAt).toBeDefined();
     expect(report.entries.length).toBeGreaterThan(0);
     const registryKeys = new Set(ENGINE_REGISTRY.map((spec) => `${spec.node}/${spec.name}`));
-    // A passing verdict must name an engine this base can resolve; a
-    // skipped entry may name an engine registered on a later branch
-    // (the baseline was measured there), where it stays gap evidence.
+    // Every entry with measured evidence (a quality value or a peak
+    // RSS) must name an engine this base can resolve; the shipped
+    // report has zero passing entries, so keying on qualityPass
+    // alone checked nothing. Skipped entries (no measured fields)
+    // stay gap evidence and may name engines from a later branch.
+    // head-track/mediapipe-face is the sole named exception: it was
+    // measured by a runner this base does not register yet.
+    let measuredCount = 0;
     for (const entry of report.entries) {
+      const hasEvidence = entry.qualityValue !== undefined || entry.peakRssMb !== undefined;
+      if (!hasEvidence) {
+        continue;
+      }
+      measuredCount += 1;
+      const key = `${entry.node}/${entry.engine}`;
+      if (key === 'head-track/mediapipe-face') {
+        continue;
+      }
+      expect(registryKeys.has(key), key).toBe(true);
       if (entry.qualityPass === true) {
-        expect(
-          registryKeys.has(`${entry.node}/${entry.engine}`),
-          `${entry.node}/${entry.engine}`,
-        ).toBe(true);
-        expect(entry.qualityMetric, `${entry.node}/${entry.engine}`).toBeDefined();
+        expect(entry.qualityMetric, key).toBeDefined();
       }
     }
+    expect(measuredCount).toBeGreaterThan(0);
     expect(registryKeys.has('transcribe/taraneh')).toBe(true);
     expect(registryKeys.has('align/wav2vec2-persian-ctc')).toBe(true);
   });
@@ -193,6 +307,60 @@ describe('docs/runbook-server.md container install (task P14.02)', () => {
     expect(runbook).not.toMatch(/PASSWORD=\S+/);
     expect(runbook).not.toMatch(/:\/\/[^/\s]*:[^/\s*@]+@/);
     expect(runbook).toContain(join(DEPLOY_DIR, 'Containerfile').slice(REPO_ROOT.length + 1));
+  });
+
+  it('gives exact compose commands: file first, migration before app services, image by variable', async () => {
+    const runbook = await readRepoFile('docs', 'runbook-server.md');
+    // Compose finds no file at the repo root without -f; every
+    // command line must name deploy/compose.yaml. Multi-line
+    // commands keep the flag on the docker compose line itself.
+    for (const line of runbook.split('\n')) {
+      if (line.includes('docker compose')) {
+        expect(line, line).toContain('-f deploy/compose.yaml');
+      }
+    }
+    // A fresh database has no schema yet, so the migration runs as a
+    // one-off container before the app services start, never by exec
+    // into a server that is already crash-looping.
+    expect(runbook).toContain(
+      'docker compose -f deploy/compose.yaml --profile bundled-db run --rm server cutroom db migrate',
+    );
+    expect(runbook).toContain(
+      'docker compose -f deploy/compose.yaml -f deploy/compose.external.yaml run --rm server cutroom db migrate',
+    );
+    const migrateAt = runbook.indexOf('run --rm server cutroom db migrate');
+    const bundledUpAt = runbook.indexOf(
+      'docker compose -f deploy/compose.yaml --profile bundled-db up -d server',
+    );
+    expect(migrateAt).toBeGreaterThan(-1);
+    expect(bundledUpAt).toBeGreaterThan(migrateAt);
+    // The app-role password reaches the postgres container by name,
+    // and the DML grants are exact commands, not prose.
+    expect(runbook).toContain('CUTROOM_APP_DB_PASSWORD');
+    expect(runbook).toContain('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES');
+    expect(runbook).toContain('GRANT USAGE, SELECT ON ALL SEQUENCES');
+    // Upgrade and rollback select the image tag through CUTROOM_IMAGE.
+    expect(runbook).toContain('CUTROOM_IMAGE=cutroom:<new-version>');
+    expect(runbook).toContain('CUTROOM_IMAGE=cutroom:<previous-version>');
+    // The container backup path exists (pg_dump in the app image,
+    // dump in the backups volume) and restore proves itself with
+    // db status afterwards.
+    expect(runbook).toContain('pg_dump');
+    expect(runbook).toContain('cutroom db status');
+    // The P9.10 systemd procedures survive beside the container
+    // sections; this page extends that runbook, never replaces it.
+    for (const systemdTopic of [
+      'install.sh --dry-run',
+      'install.sh --migrate',
+      'cutroom.slice',
+      'cutroom-backup.timer',
+      'cutroom-export.timer',
+      'media-backup.log',
+      'systemd-analyze verify',
+    ]) {
+      expect(runbook, systemdTopic).toContain(systemdTopic);
+    }
+    expect(runbook).not.toContain('://');
   });
 
   it('records how bench evidence sets engine choices and pool slots, with gap rulings', async () => {
