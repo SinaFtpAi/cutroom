@@ -300,20 +300,20 @@ describe('compose-layers node (P5.04)', () => {
     const { params } = wiredFixture();
     const cues = jsonAsset(cuesDocument(), 'cues', 'cues');
     const captions = jsonAsset(captionsDocument(), 'captions', 'captions');
-    const { ctx, tmpDir } = makeContext(params, { cues, captions });
+    const { ctx, outDir } = makeContext(params, { cues, captions });
     const assets = await composeLayersNode.execute(ctx);
     expect(Object.keys(assets).sort()).toEqual(['back', 'front', 'full', 'wall']);
     for (const layer of ['back', 'front', 'wall', 'full'] as const) {
       const asset = assets[layer];
       expect(asset.type).toBe('composition');
-      expect(asset.path).toBe(join(tmpDir, 'stage', layer, 'index.html'));
+      expect(asset.path).toBe(join(outDir, 'stage', layer, 'index.html'));
       expect(existsSync(asset.path)).toBe(true);
       expect(asset.producedBy.kind).toBe('compose-layers');
       expect(asset.producedBy.inputs).toContain(cues.key);
       expect(asset.producedBy.inputs).toContain(captions.key);
       expect(asset.sha256).toMatch(/^[0-9a-f]{64}$/);
-      expect(existsSync(join(tmpDir, 'stage', layer, 'data.js'))).toBe(true);
-      expect(existsSync(join(tmpDir, 'stage', layer, 'runtime.js'))).toBe(true);
+      expect(existsSync(join(outDir, 'stage', layer, 'data.js'))).toBe(true);
+      expect(existsSync(join(outDir, 'stage', layer, 'runtime.js'))).toBe(true);
     }
     const backPage = readFileSync(assets.back.path, 'utf8');
     expect(backPage).toContain('data-composition-id="back-layer"');
@@ -326,7 +326,7 @@ describe('compose-layers node (P5.04)', () => {
     expect(readFileSync(assets.wall.path, 'utf8')).toContain('data-composition-id="wall-layer"');
     expect(readFileSync(assets.full.path, 'utf8')).toContain('data-composition-id="full-layer"');
     // The timeline and palette ride in data.js for block scripts.
-    const backData = readFileSync(join(tmpDir, 'stage/back/data.js'), 'utf8');
+    const backData = readFileSync(join(outDir, 'stage/back/data.js'), 'utf8');
     expect(backData).toContain('#ff8800');
     expect(backData).toContain('۱۴۰۰');
     expect(backData).toContain('caption group');

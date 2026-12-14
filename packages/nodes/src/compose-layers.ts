@@ -441,7 +441,7 @@ function composeParamFilePaths(params: unknown): string[] {
  * Creates the `compose-layers` node kind: it reads cues, palette,
  * rate, and timeline from the input assets (params win), discovers
  * blocks under the wired folders, generates one layer page per
- * graphics layer under `tmpDir/stage/<layer>/`, and stamps each
+ * graphics layer under `outDir/stage/<layer>/`, and stamps each
  * page as a `composition` asset. Generator failures reach the
  * context findings sink before they throw, so the run reports the
  * registered finding (unknown block, missing composition) exactly
@@ -575,7 +575,7 @@ export function createComposeLayersNode(): NodeKind<
             palette,
             captions: params.captions ?? captionsDocument?.captions ?? [],
             ...(params.fontsDir === undefined ? {} : { fontsDir: params.fontsDir }),
-            stageDir: join(ctx.tmpDir, 'stage', layer),
+            stageDir: join(ctx.outDir, 'stage', layer),
           });
           generatedPage = generated.pageFile;
         } catch (error) {
