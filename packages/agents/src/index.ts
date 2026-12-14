@@ -33,6 +33,7 @@ export type {
 export { sandboxPathProblem, validateAgentResult } from './result.js';
 export {
   AGENT_LEASE_RENEW_MS,
+  AGENT_TIMEOUT_GRACE_MS,
   buildAgentJob,
   claimAndRunOneAgentJob,
   runAgentJobs,
@@ -49,13 +50,19 @@ export { createFakeAdapter, loadFakeScenario, parseFakeScenario } from './adapte
 export type { FakeAdapterOptions, FakeScenario, FakeScenarioChange } from './adapters/fake.js';
 export {
   AGENT_STATION_ALLOWED_FILES,
+  SANDBOX_AUTHORED_FILES,
   SANDBOX_BUNDLE_DIR,
+  SANDBOX_MAX_FILE_BYTES,
+  SANDBOX_MAX_FILES,
+  SANDBOX_MAX_TOTAL_BYTES,
   SANDBOX_TEXT_EXTENSIONS,
+  agentFacingFinding,
   checkAgentOutput,
   createSandbox,
   disposeSandbox,
   isStationAllowedFile,
   listSandboxChangedFiles,
+  readContainedSandboxFile,
   scanSandboxFiles,
 } from './sandbox/index.js';
 export type {
@@ -67,5 +74,7 @@ export type {
   SandboxBundleContents,
   SandboxBundleExample,
   SandboxBundleStill,
+  SandboxScan,
+  ScanSandboxFilesOptions,
   ScannedFile,
 } from './sandbox/index.js';

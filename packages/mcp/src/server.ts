@@ -5,7 +5,12 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 
 import type { CommandRunner } from './runner.js';
 import type { EditScope } from './scope.js';
-import { confirmFinding, resolveScopedPath, stationToolWriteFinding } from './scope.js';
+import {
+  confirmFinding,
+  resolveScopedPath,
+  scopedEditReferenceFinding,
+  stationToolWriteFinding,
+} from './scope.js';
 import { MCP_TOOLS } from './tools.js';
 import type { McpToolSpec } from './tools.js';
 
@@ -47,6 +52,14 @@ function refusalResult(toolName: string, findings: readonly Finding[]): McpToolR
 }
 
 /**
+ * Tools that load an edit and therefore follow its `script`,
+ * `choices` and `segments` references. A scoped server validates
+ * those references against the edit boundary before the runner
+ * starts, because the direct-path guard alone cannot see them.
+ */
+const EDIT_LOADING_TOOLS = new Set(['lint', 'check', 'plan', 'run', 'stills']);
+
+/**
  * Registers one tool on the server: the guard chain (edit scope with
  * missing-path injection, station scope, confirm), then the command,
  * then the envelope as text content. Guards run before the command so a
@@ -86,6 +99,15 @@ function registerTool(server: McpServer, tool: McpToolSpec, options: McpServerOp
             // Resolve every path through the guard first: a scoped server
             // must refuse an escaped path before the command sees it.
             resolveScopedPath(options.scope ?? {}, value, options.cwd);
+          }
+        }
+        if (options.scope?.editDir !== undefined && EDIT_LOADING_TOOLS.has(tool.name)) {
+          // The command would follow the edit's own references; refuse
+          // an escaping one here so no referenced file outside the
+          // scoped edit is ever opened by the tool call.
+          const referenceRefusal = await scopedEditReferenceFinding(options.scope);
+          if (referenceRefusal !== undefined) {
+            return refusalResult(tool.name, [referenceRefusal]);
           }
         }
         const writes = tool.mode === 'write' || tool.writesWhen?.(effectiveInput) === true;

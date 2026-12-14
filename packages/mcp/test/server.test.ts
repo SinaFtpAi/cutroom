@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -123,6 +123,61 @@ describe('@cutroom/mcp server', () => {
       expect(runner).not.toHaveBeenCalled();
     } finally {
       await close();
+    }
+  });
+
+  it('refuses a scoped lint whose edit references a file outside the edit', async () => {
+    const refScratch = mkdtempSync(join(tmpdir(), 'cutroom-mcp-ref-'));
+    try {
+      const refEditDir = join(refScratch, 'edit');
+      mkdirSync(refEditDir, { recursive: true });
+      writeFileSync(join(refScratch, 'outside.yaml'), 'lines: []\n');
+      writeFileSync(join(refEditDir, 'edit.yaml'), 'version: 1\nscript: ../outside.yaml\n');
+      const runner = vi.fn(() => Promise.resolve(okEnvelope('lint')));
+      const { client, close } = await connectClient({
+        cwd: repoRoot,
+        scope: { editDir: refEditDir },
+        runner,
+      });
+      try {
+        const result = await client.callTool({ name: 'lint', arguments: { path: refEditDir } });
+        expect(result.isError).toBe(true);
+        const parsed = envelopeOf(result);
+        expect(parsed.findings.map((item) => item.code)).toContain('CR-E8101');
+        expect(runner).not.toHaveBeenCalled();
+      } finally {
+        await close();
+      }
+    } finally {
+      rmSync(refScratch, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a scoped lint whose edit.yaml is a symlink to outside the edit', async () => {
+    const refScratch = mkdtempSync(join(tmpdir(), 'cutroom-mcp-ref-'));
+    try {
+      const refEditDir = join(refScratch, 'edit');
+      mkdirSync(refEditDir, { recursive: true });
+      const outsideEditFile = join(refScratch, 'outside-edit.yaml');
+      writeFileSync(outsideEditFile, 'version: 1\nscript: ../outside.yaml\n');
+      symlinkSync(outsideEditFile, join(refEditDir, 'edit.yaml'));
+      const runner = vi.fn(() => Promise.resolve(okEnvelope('lint')));
+      const { client, close } = await connectClient({
+        cwd: repoRoot,
+        scope: { editDir: refEditDir },
+        runner,
+      });
+      try {
+        const result = await client.callTool({ name: 'lint', arguments: { path: refEditDir } });
+        expect(result.isError).toBe(true);
+        const parsed = envelopeOf(result);
+        expect(parsed.findings.map((item) => item.code)).toContain('CR-E8101');
+        expect(runner).not.toHaveBeenCalled();
+      } finally {
+        await close();
+      }
+    } finally {
+      rmSync(refScratch, { recursive: true, force: true });
     }
   });
 

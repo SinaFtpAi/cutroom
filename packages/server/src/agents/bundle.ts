@@ -1,9 +1,11 @@
-import { readFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, open, realpath } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
-import { STATION_NAMES, loadYaml, stringifyYamlValue } from '@cutroom/schema';
+import { PresetSchema, STATION_NAMES, loadYaml, stringifyYamlValue } from '@cutroom/schema';
 import type { Note, StationName } from '@cutroom/schema';
 
 /**
@@ -28,6 +30,119 @@ import type { Note, StationName } from '@cutroom/schema';
  * an agent without its skill.
  */
 export type StationSkillManifest = Readonly<Record<StationName, string>>;
+
+/**
+ * Largest bundle part (skill, playbook section, preset, one example,
+ * one still, transcript) the builder accepts, in bytes (5 MiB, the
+ * constitution's per-file ceiling). Past this the part is refused
+ * before it is serialized or copied anywhere.
+ */
+export const BUNDLE_MAX_PART_BYTES = 5 * 1024 * 1024;
+
+/** Most worked examples one bundle may carry. */
+export const BUNDLE_MAX_EXAMPLES = 100;
+
+/** Most stills one bundle may carry. */
+export const BUNDLE_MAX_STILLS = 100;
+
+/** Most open notes one bundle may carry. */
+export const BUNDLE_MAX_NOTES = 500;
+
+/** Most findings one bundle may carry. */
+export const BUNDLE_MAX_FINDINGS = 500;
+
+/**
+ * Refuses one oversized bundle part.
+ *
+ * @param label - Part name for the message.
+ * @param byteLength - Part size in bytes.
+ * @throws {CutroomError} `CR-E1104` when the part exceeds the limit.
+ */
+function checkBundlePartSize(label: string, byteLength: number): void {
+  if (byteLength > BUNDLE_MAX_PART_BYTES) {
+    throw new CutroomError(
+      finding('CR-E1104', {
+        message: `The bundle ${label} is ${String(byteLength)} bytes, over the ${String(BUNDLE_MAX_PART_BYTES)} byte limit.`,
+        hint: 'Shrink the bundle part or raise the bundle size limit deliberately.',
+      }),
+    );
+  }
+}
+
+/**
+ * Projects one finding to the fields an agent may see: code,
+ * severity, message, hint and location. The `data` payload (host
+ * paths, counts) never crosses into a bundle handed to an agent CLI.
+ *
+ * @param item - Finding to project.
+ * @returns The agent-facing finding.
+ */
+function agentFacingBundleFinding(item: Finding): Finding {
+  return {
+    code: item.code,
+    severity: item.severity,
+    message: item.message,
+    hint: item.hint,
+    ...(item.location === undefined ? {} : { location: { ...item.location } }),
+  };
+}
+
+/**
+ * Projects a resolved preset to its top-level schema sections. Only
+ * keys `PresetSchema` names may enter a bundle; any other key (a
+ * stray credential-shaped field merged over the preset, a host path
+ * a layer happened to carry) is dropped instead of serialized
+ * verbatim for an agent.
+ *
+ * @param preset - Resolved preset object.
+ * @returns The projected preset with only schema sections.
+ */
+function agentFacingPreset(preset: Record<string, unknown>): Record<string, unknown> {
+  const projected: Record<string, unknown> = {};
+  for (const key of Object.keys(PresetSchema.shape)) {
+    if (Object.hasOwn(preset, key)) {
+      projected[key] = preset[key];
+    }
+  }
+  return projected;
+}
+
+/**
+ * Reads one open file handle to text under a byte limit, in bounded
+ * chunks, so a file replaced by a special file cannot hang the read.
+ *
+ * @param handle - Open file handle.
+ * @param maxBytes - Largest byte count accepted.
+ * @param label - Path named in the refusal message.
+ * @returns The decoded UTF-8 text.
+ * @throws {CutroomError} `CR-E1104` when the file exceeds the limit.
+ */
+async function readHandleTextBounded(
+  handle: FileHandle,
+  maxBytes: number,
+  label: string,
+): Promise<string> {
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  const scratch = Buffer.alloc(64 * 1024);
+  for (;;) {
+    const { bytesRead } = await handle.read(scratch, 0, scratch.length, null);
+    if (bytesRead === 0) {
+      break;
+    }
+    totalBytes += bytesRead;
+    if (totalBytes > maxBytes) {
+      throw new CutroomError(
+        finding('CR-E1104', {
+          message: `The bundle file ${label} is larger than the ${String(maxBytes)} byte limit.`,
+          hint: 'Shrink the bundle file or raise the bundle size limit deliberately.',
+        }),
+      );
+    }
+    chunks.push(Buffer.from(scratch.subarray(0, bytesRead)));
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
 
 /**
  * Builds a typed bundle failure in the one shape callers here throw.
@@ -144,8 +259,49 @@ export async function readStationSkillText(
     );
   }
   try {
-    return await readFile(skillPath, 'utf8');
+    // Containment is enforced at open time, not only lexically: a
+    // symlink under the skills folder can point outside it, so the
+    // canonical path must stay inside the canonical root, the open
+    // refuses to follow a final symlink (`O_NOFOLLOW`), and the
+    // opened inode must match the `lstat`. The checks run in order
+    // (`lstat`, then canonical paths, then open) so a replacement
+    // between steps is caught by the next step instead of slipping
+    // between parallel checks.
+    const stated = await lstat(skillPath);
+    const canonicalRoot = await realpath(skillsRoot);
+    const canonicalFile = await realpath(skillPath);
+    if (canonicalFile !== canonicalRoot && !canonicalFile.startsWith(`${canonicalRoot}${sep}`)) {
+      throw bundleError(
+        'CR-E1104',
+        `Station skill '${skillFile}' for station '${station}' escapes the skills folder.`,
+        'Name skill files inside the skills folder.',
+      );
+    }
+    if (stated.isSymbolicLink() || !stated.isFile()) {
+      throw bundleError(
+        'CR-E1104',
+        `Station skill '${skillFile}' for station '${station}' is not a regular file.`,
+        'Replace the skill entry with a regular file inside the skills folder.',
+      );
+    }
+    const handle = await open(skillPath, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const opened = await handle.stat();
+      if (!opened.isFile() || opened.dev !== stated.dev || opened.ino !== stated.ino) {
+        throw bundleError(
+          'CR-E1104',
+          `Station skill '${skillFile}' for station '${station}' changed while it was opened.`,
+          'Run bundle building again so the skill file is stable.',
+        );
+      }
+      return await readHandleTextBounded(handle, BUNDLE_MAX_PART_BYTES, skillPath);
+    } finally {
+      await handle.close();
+    }
   } catch (error) {
+    if (error instanceof CutroomError) {
+      throw error;
+    }
     const reason = error instanceof Error ? error.message : 'unknown filesystem error';
     throw bundleError(
       'CR-E1103',
@@ -241,7 +397,7 @@ export interface BuildStationBundleInput {
   stills?: readonly StationBundleStillInput[];
   /** Transcript text, when the edit has one. */
   transcriptText?: string;
-  /** Current lint, check and QA findings, carried unchanged. */
+  /** Current lint, check and QA findings; only agent-facing fields enter the bundle. */
   findings: Finding[];
 }
 
@@ -264,7 +420,7 @@ export interface StationBundleContents {
   transcriptText?: string;
   /** Open notes only, oldest first. */
   notes: Note[];
-  /** Current findings, unchanged. */
+  /** Current findings, projected to code, severity, message, hint and location. */
   findings: Finding[];
 }
 
@@ -310,8 +466,8 @@ function stillCoversNote(
  * @param input - Station, skill, playbook, preset and job context.
  * @returns The selected bundle contents for the sandbox writer.
  * @throws {CutroomError} `CR-E1103` when the skill text is empty;
- *   `CR-E1104` for a duplicate example name or a still whose end is
- *   not after its start.
+ *   `CR-E1104` for a part or part list past its limit, a duplicate
+ *   example name, or a still whose end is not after its start.
  */
 export function buildStationBundleContents(input: BuildStationBundleInput): StationBundleContents {
   if (input.skillText.trim() === '') {
@@ -319,6 +475,30 @@ export function buildStationBundleContents(input: BuildStationBundleInput): Stat
       'CR-E1103',
       `The bundle for station '${input.station}' has no skill text.`,
       'Read the station skill through the manifest before building the bundle.',
+    );
+  }
+  // Limits first: a part past its byte limit, or a part list past its
+  // count limit, refuses before anything is serialized for copying.
+  checkBundlePartSize('skill text', Buffer.byteLength(input.skillText, 'utf8'));
+  checkBundlePartSize('playbook text', Buffer.byteLength(input.playbookText, 'utf8'));
+  if (input.transcriptText !== undefined) {
+    checkBundlePartSize('transcript text', Buffer.byteLength(input.transcriptText, 'utf8'));
+  }
+  if ((input.examples ?? []).length > BUNDLE_MAX_EXAMPLES) {
+    throw bundleError(
+      'CR-E1104',
+      `The bundle for station '${input.station}' has more than ${String(BUNDLE_MAX_EXAMPLES)} examples.`,
+      'Trim the worked examples to the ones this station needs.',
+    );
+  }
+  for (const example of input.examples ?? []) {
+    checkBundlePartSize(`example '${example.name}'`, Buffer.byteLength(example.text, 'utf8'));
+  }
+  if (input.findings.length > BUNDLE_MAX_FINDINGS) {
+    throw bundleError(
+      'CR-E1104',
+      `The bundle for station '${input.station}' has more than ${String(BUNDLE_MAX_FINDINGS)} findings.`,
+      'Trim the current findings to the ones this station must fix.',
     );
   }
   const exampleNames = new Set<string>();
@@ -341,6 +521,13 @@ export function buildStationBundleContents(input: BuildStationBundleInput): Stat
       const byTime = left.createdAt.localeCompare(right.createdAt);
       return byTime !== 0 ? byTime : left.id.localeCompare(right.id);
     });
+  if (openNotes.length > BUNDLE_MAX_NOTES) {
+    throw bundleError(
+      'CR-E1104',
+      `The bundle for station '${input.station}' has more than ${String(BUNDLE_MAX_NOTES)} open notes.`,
+      'Resolve or trim the open notes before building the bundle.',
+    );
+  }
   const stills: StationBundleContents['stills'] = [];
   for (const still of input.stills ?? []) {
     if (still.endFrame <= still.startFrame) {
@@ -351,19 +538,33 @@ export function buildStationBundleContents(input: BuildStationBundleInput): Stat
       );
     }
     if (openNotes.some((note) => stillCoversNote(still, note))) {
+      const stillBytes =
+        typeof still.data === 'string'
+          ? Buffer.byteLength(still.data, 'utf8')
+          : still.data.byteLength;
+      checkBundlePartSize(`still '${still.name}'`, stillBytes);
       stills.push({ name: still.name, data: still.data });
     }
   }
+  if (stills.length > BUNDLE_MAX_STILLS) {
+    throw bundleError(
+      'CR-E1104',
+      `The bundle for station '${input.station}' has more than ${String(BUNDLE_MAX_STILLS)} stills.`,
+      'Trim the stills to the ranges open notes point at.',
+    );
+  }
+  const presetText = stringifyYamlValue(agentFacingPreset(input.preset));
+  checkBundlePartSize('preset text', Buffer.byteLength(presetText, 'utf8'));
   return {
     skillText: input.skillText,
     playbookText: playbookSectionFor(input.playbookText, input.station),
-    presetText: stringifyYamlValue(input.preset),
+    presetText,
     examples: examples.map((example) => ({ name: example.name, text: example.text })),
     stills,
     ...(input.transcriptText === undefined || input.transcriptText === ''
       ? {}
       : { transcriptText: input.transcriptText }),
     notes: openNotes,
-    findings: [...input.findings],
+    findings: input.findings.map(agentFacingBundleFinding),
   };
 }

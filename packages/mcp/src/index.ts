@@ -3,7 +3,7 @@
  * `cutroom` commands, plus the edit and station scope that bounds what a
  * scoped server may read and write (task P7.04, feature F-63).
  */
-export { createSpawnRunner } from './runner.js';
+export { MCP_CHILD_ENV_KEYS, agentChildEnvironment, createSpawnRunner } from './runner.js';
 export type { CommandEnvelope, CommandRunner } from './runner.js';
 export {
   PATH_OUTSIDE_EDIT_CODE,
@@ -14,6 +14,7 @@ export {
   editFolderFinding,
   parseStationScope,
   resolveScopedPath,
+  scopedEditReferenceFinding,
   stationToolWriteFinding,
   stationWriteFinding,
 } from './scope.js';

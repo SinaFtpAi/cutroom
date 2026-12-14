@@ -137,14 +137,13 @@ describe('agent sandbox (P12.03)', () => {
     return sandbox;
   }
 
-  it('copies only the edit text files and writes every bundle part inside the sandbox', async () => {
+  it('copies only the authored edit files and writes every bundle part inside the sandbox', async () => {
     const sandbox = await makeSandbox();
-    expect(sandbox.copiedFiles).toEqual([
-      'edit.yaml',
-      'edit/choices.json',
-      'refs/guide.md',
-      'script.yaml',
-    ]);
+    // Selection is explicit (the authored list plus files edit.yaml
+    // references): refs/guide.md is text, but the edit never names it,
+    // so it stays outside like every other unreferenced file.
+    expect(sandbox.copiedFiles).toEqual(['edit.yaml', 'edit/choices.json', 'script.yaml']);
+    expect(existsSync(join(sandbox.dir, 'refs', 'guide.md'))).toBe(false);
     expect(existsSync(join(sandbox.dir, 'footage.mp4'))).toBe(false);
     expect(existsSync(join(sandbox.dir, 'LICENSE'))).toBe(false);
     expect(existsSync(join(sandbox.dir, '.cutroom', 'state.yaml'))).toBe(false);
@@ -340,14 +339,75 @@ describe('agent sandbox (P12.03)', () => {
   it('deletes the sandbox on dispose and refuses a folder it did not create', async () => {
     const sandbox = await makeSandbox();
     const sandboxDir = sandbox.dir;
-    await disposeSandbox(sandbox);
-    expect(existsSync(sandboxDir)).toBe(false);
-
-    const plainDir = await mkdtemp(join(tmpdir(), 'cutroom-plain-folder-'));
+    // A forged record with an empty prefix, or a matching basename
+    // over a different folder identity, must never delete anything.
+    await expect(disposeSandbox({ ...sandbox, prefix: '' })).rejects.toBeInstanceOf(CutroomError);
+    expect(existsSync(sandboxDir)).toBe(true);
+    const plainDir = await mkdtemp(join(tmpdir(), 'cutroom-sandbox-plain-'));
     sandboxes.push({ dir: plainDir } as AgentSandbox);
     await expect(disposeSandbox({ ...sandbox, dir: plainDir })).rejects.toBeInstanceOf(
       CutroomError,
     );
     expect(existsSync(plainDir)).toBe(true);
+
+    await disposeSandbox(sandbox);
+    expect(existsSync(sandboxDir)).toBe(false);
+  });
+
+  it('refuses a hidden bundle file name the audit hash could not see', async () => {
+    await expect(
+      createSandbox({
+        sourceEditDir: sourceDir,
+        contents: bundleContents({ examples: [{ name: '.hidden.md', text: 'x\n' }] }),
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E1104' } });
+  });
+
+  it('refuses an oversized bundle part before creating a temp folder', async () => {
+    await expect(
+      createSandbox({
+        sourceEditDir: sourceDir,
+        contents: bundleContents({ skillText: 'x'.repeat(5 * 1024 * 1024 + 1) }),
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E1104' } });
+  });
+
+  it('leaves credential-like exports and unreferenced files outside the sandbox', async () => {
+    await writeFile(join(sourceDir, 'api-secret.yaml'), 'token: not-for-agents\n', 'utf8');
+    await mkdir(join(sourceDir, 'edit'), { recursive: true });
+    await writeFile(join(sourceDir, 'edit', 'words.json'), '[]\n', 'utf8');
+    const sandbox = await makeSandbox();
+    expect(sandbox.copiedFiles).toContain('edit/words.json');
+    expect(sandbox.copiedFiles).not.toContain('api-secret.yaml');
+    expect(existsSync(join(sandbox.dir, 'api-secret.yaml'))).toBe(false);
+  });
+
+  it('does not copy a sensitive file even when edit.yaml references it', async () => {
+    const referencedSource = await mkdtemp(join(tmpdir(), 'cutroom-sandbox-ref-'));
+    sandboxes.push({ dir: referencedSource } as AgentSandbox);
+    try {
+      await writeFile(
+        join(referencedSource, 'edit.yaml'),
+        'version: 1\ntitle: Demo\nscript: token-export.yaml\n',
+        'utf8',
+      );
+      await writeFile(join(referencedSource, 'token-export.yaml'), '- hello\n', 'utf8');
+      const sandbox = await createSandbox({
+        sourceEditDir: referencedSource,
+        contents: bundleContents(),
+      });
+      sandboxes.push(sandbox);
+      expect(sandbox.copiedFiles).toEqual(['edit.yaml']);
+      expect(existsSync(join(sandbox.dir, 'token-export.yaml'))).toBe(false);
+    } finally {
+      await rm(referencedSource, { recursive: true, force: true });
+    }
+  });
+
+  it('never copies a symlink standing at an authored path', async () => {
+    await symlink(join(outsideDir, 'secret.yaml'), join(sourceDir, 'edit', 'words.json'));
+    const sandbox = await makeSandbox();
+    expect(sandbox.copiedFiles).not.toContain('edit/words.json');
+    expect(existsSync(join(sandbox.dir, 'edit', 'words.json'))).toBe(false);
   });
 });

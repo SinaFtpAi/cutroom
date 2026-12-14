@@ -43,6 +43,11 @@ export type {
   StationStreamEvent,
 } from './contracts/index.js';
 export {
+  BUNDLE_MAX_EXAMPLES,
+  BUNDLE_MAX_FINDINGS,
+  BUNDLE_MAX_NOTES,
+  BUNDLE_MAX_PART_BYTES,
+  BUNDLE_MAX_STILLS,
   buildStationBundleContents,
   parseStationSkillManifest,
   playbookSectionFor,

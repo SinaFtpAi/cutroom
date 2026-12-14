@@ -5,10 +5,16 @@
  * lints clean and stores as a new edit version.
  */
 export {
+  SANDBOX_AUTHORED_FILES,
   SANDBOX_BUNDLE_DIR,
+  SANDBOX_MAX_FILE_BYTES,
+  SANDBOX_MAX_FILES,
+  SANDBOX_MAX_TOTAL_BYTES,
   SANDBOX_TEXT_EXTENSIONS,
+  agentFacingFinding,
   createSandbox,
   disposeSandbox,
+  readContainedSandboxFile,
   scanSandboxFiles,
 } from './sandbox.js';
 export type {
@@ -17,6 +23,8 @@ export type {
   SandboxBundleContents,
   SandboxBundleExample,
   SandboxBundleStill,
+  SandboxScan,
+  ScanSandboxFilesOptions,
   ScannedFile,
 } from './sandbox.js';
 export {

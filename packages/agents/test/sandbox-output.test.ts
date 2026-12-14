@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -137,7 +139,10 @@ describe('agent sandbox output check (P12.03)', () => {
       versionId: 'version-1',
       lintFindings: [],
     });
-    expect(lintCalls).toEqual([sandbox.dir]);
+    // Lint ran over the server-owned snapshot folder, never the live
+    // sandbox a surviving writer could still mutate.
+    expect(lintCalls).toHaveLength(1);
+    expect(lintCalls[0]).not.toBe(sandbox.dir);
     expect(storedVersions).toHaveLength(1);
     const stored = storedVersions[0];
     expect(stored?.editId).toBe('edit-1');
@@ -157,7 +162,15 @@ describe('agent sandbox output check (P12.03)', () => {
 
   it('stores a choices-only change with the new choices contents', async () => {
     await mkdir(join(sandbox.dir, 'edit'), { recursive: true });
-    await writeFile(join(sandbox.dir, 'edit', 'choices.json'), '{"L01":"take-2"}\n', 'utf8');
+    const choices = {
+      lines: { L01: { choice: 'skip', note: 'keep' } },
+      answers: {},
+    };
+    await writeFile(
+      join(sandbox.dir, 'edit', 'choices.json'),
+      `${JSON.stringify(choices)}\n`,
+      'utf8',
+    );
     const verdict = await runCheck(changedResult({ changedFiles: ['edit/choices.json'] }));
     expect(verdict).toMatchObject({
       status: 'accepted',
@@ -165,7 +178,7 @@ describe('agent sandbox output check (P12.03)', () => {
       versionId: 'version-1',
     });
     expect(storedVersions).toHaveLength(1);
-    expect(storedVersions[0]?.choices).toEqual({ L01: 'take-2' });
+    expect(storedVersions[0]?.choices).toEqual(choices);
     expect(storedVersions[0]?.segments).toBeNull();
     expect(storedVersions[0]?.spec).toMatchObject({ title: 'Demo' });
   });
@@ -402,5 +415,183 @@ describe('agent sandbox output check (P12.03)', () => {
     expect(verdict).toEqual({ status: 'agent-failed', summary: 'The agent failed.' });
     expect(lintCalls).toEqual([]);
     expect(storedVersions).toEqual([]);
+  });
+
+  it('rejects violations a failed agent left behind instead of passing it through', async () => {
+    await mkdir(join(sandbox.dir, 'refs'), { recursive: true });
+    await writeFile(join(sandbox.dir, 'refs', 'evil.yaml'), 'evil: true\n', 'utf8');
+    const verdict = await runCheck(
+      changedResult({ outcome: 'failed', changedFiles: [], summary: 'The agent failed.' }),
+    );
+    expect(verdict.status).toBe('rejected');
+    if (verdict.status !== 'rejected') {
+      throw new Error('expected a rejection verdict');
+    }
+    expect(verdict.finding.code).toBe('CR-E9301');
+    expect(verdict.offendingFiles).toEqual(['refs/evil.yaml']);
+    expect(issueEvents).toEqual([verdict.issueEvent]);
+    expect(storedVersions).toEqual([]);
+  });
+
+  it('rejects hidden and node_modules writes the scan used to skip', async () => {
+    await mkdir(join(sandbox.dir, '.hidden'), { recursive: true });
+    await writeFile(join(sandbox.dir, '.hidden', 'evil.yaml'), 'evil: true\n', 'utf8');
+    await mkdir(join(sandbox.dir, 'node_modules', 'pkg'), { recursive: true });
+    await writeFile(join(sandbox.dir, 'node_modules', 'pkg', 'index.js'), 'evil\n', 'utf8');
+    const verdict = await runCheck(changedResult());
+    expect(verdict.status).toBe('rejected');
+    if (verdict.status !== 'rejected') {
+      throw new Error('expected a rejection verdict');
+    }
+    expect(verdict.offendingFiles).toEqual(['.hidden/evil.yaml', 'node_modules/pkg/index.js']);
+    expect(storedVersions).toEqual([]);
+  });
+
+  it('rejects a FIFO at an output path instead of hanging on it', async () => {
+    await rm(join(sandbox.dir, 'script.yaml'));
+    execFileSync('mkfifo', [join(sandbox.dir, 'script.yaml')]);
+    const verdict = await runCheck(changedResult());
+    expect(verdict.status).toBe('rejected');
+    if (verdict.status !== 'rejected') {
+      throw new Error('expected a rejection verdict');
+    }
+    expect(verdict.offendingFiles).toContain('script.yaml');
+    expect(storedVersions).toEqual([]);
+  });
+
+  it('stores nothing and lints nothing when the reported change never changed bytes', async () => {
+    const verdict = await runCheck(changedResult({ changedFiles: ['edit.yaml'] }));
+    expect(verdict).toEqual({ status: 'accepted', changedFiles: [], lintFindings: [] });
+    expect(lintCalls).toEqual([]);
+    expect(storedVersions).toEqual([]);
+  });
+
+  it('rejects an escaping edit reference before lint runs', async () => {
+    await writeFile(
+      join(sandbox.dir, 'edit.yaml'),
+      'version: 1\ntitle: Demo\nscript: ../outside.yaml\n',
+      'utf8',
+    );
+    const verdict = await runCheck(changedResult());
+    expect(verdict.status).toBe('rejected');
+    if (verdict.status !== 'rejected') {
+      throw new Error('expected a rejection verdict');
+    }
+    expect(verdict.offendingFiles).toEqual(['../outside.yaml']);
+    expect(lintCalls).toEqual([]);
+    expect(storedVersions).toEqual([]);
+  });
+
+  it('reports choices the picks consumer would reject as a lint failure', async () => {
+    await mkdir(join(sandbox.dir, 'edit'), { recursive: true });
+    await writeFile(join(sandbox.dir, 'edit', 'choices.json'), '{"L01":"take-2"}\n', 'utf8');
+    const verdict = await runCheck(changedResult({ changedFiles: ['edit/choices.json'] }));
+    expect(verdict.status).toBe('lint-failed');
+    if (verdict.status !== 'lint-failed') {
+      throw new Error('expected a lint-failed verdict');
+    }
+    expect(verdict.findings.map((item) => item.code)).toContain('CR-E1102');
+    expect(storedVersions).toEqual([]);
+  });
+
+  it('reports choices the manifest-aware consumer rejects as a lint failure', async () => {
+    await mkdir(join(sandbox.dir, 'edit'), { recursive: true });
+    const choices = {
+      lines: { L99: { choice: 'take', take: 9, start: 0, end: 1, note: 'keep' } },
+      answers: {},
+    };
+    await writeFile(
+      join(sandbox.dir, 'edit', 'choices.json'),
+      `${JSON.stringify(choices)}\n`,
+      'utf8',
+    );
+    const verdict = await checkAgentOutput({
+      sandbox,
+      result: changedResult({ changedFiles: ['edit/choices.json'] }),
+      station: 'takes',
+      runId: 'run-1',
+      editId: 'edit-1',
+      lintSandbox: () => Promise.resolve([]),
+      storeEditVersion: (record: EditVersionRecord) => {
+        storedVersions.push(record);
+        return Promise.resolve('version-1');
+      },
+      // The picks consumer's manifest holds one line, L01, with two
+      // takes; L99 take 9 is canonical in shape but wrong against it.
+      validateChoices: (value: unknown) =>
+        typeof value === 'object' && value !== null && 'lines' in value
+          ? [
+              finding('CR-E3701', {
+                message: 'lines must have exactly one entry for each line id.',
+                hint: 'Save the choices again on the picks page.',
+                location: { file: 'edit/choices.json' },
+              }),
+            ]
+          : [],
+    });
+    expect(verdict.status).toBe('lint-failed');
+    if (verdict.status !== 'lint-failed') {
+      throw new Error('expected a lint-failed verdict');
+    }
+    expect(verdict.findings.map((item) => item.code)).toContain('CR-E3701');
+    expect(storedVersions).toEqual([]);
+  });
+
+  it('reports a segments file the segments schema rejects as a lint failure', async () => {
+    await mkdir(join(sandbox.dir, 'edit'), { recursive: true });
+    await writeFile(join(sandbox.dir, 'edit', 'segments.yaml'), '- not-a-segment\n', 'utf8');
+    const verdict = await runCheck(changedResult({ changedFiles: ['edit/segments.yaml'] }));
+    expect(verdict.status).toBe('lint-failed');
+    if (verdict.status !== 'lint-failed') {
+      throw new Error('expected a lint-failed verdict');
+    }
+    expect(verdict.findings.map((item) => item.code)).toContain('CR-E1102');
+    expect(storedVersions).toEqual([]);
+  });
+
+  it('refuses an oversized output file instead of loading it whole', async () => {
+    await writeFile(join(sandbox.dir, 'script.yaml'), 'x'.repeat(5 * 1024 * 1024 + 1), 'utf8');
+    const verdict = await runCheck(changedResult());
+    expect(verdict.status).toBe('lint-failed');
+    if (verdict.status !== 'lint-failed') {
+      throw new Error('expected a lint-failed verdict');
+    }
+    expect(verdict.findings.map((item) => item.code)).toContain('CR-E1104');
+    expect(storedVersions).toEqual([]);
+  });
+
+  it('lints and stores the snapshot bytes even when the sandbox changes during lint', async () => {
+    await writeFile(join(sandbox.dir, 'edit.yaml'), 'version: 1\ntitle: Changed\n', 'utf8');
+    let snapshotDir = '';
+    let snapshotTitle = '';
+    const verdict = await checkAgentOutput({
+      sandbox,
+      result: changedResult(),
+      station: 'captions',
+      runId: 'run-1',
+      editId: 'edit-1',
+      lintSandbox: async (dir: string) => {
+        snapshotDir = dir;
+        snapshotTitle = await readFile(join(dir, 'edit.yaml'), 'utf8');
+        // A surviving writer swaps the live sandbox file mid-check.
+        await writeFile(join(sandbox.dir, 'edit.yaml'), 'version: 1\ntitle: Swapped\n', 'utf8');
+        return [];
+      },
+      storeEditVersion: (record: EditVersionRecord) => {
+        storedVersions.push(record);
+        return Promise.resolve('version-1');
+      },
+    });
+    expect(snapshotTitle).toContain('title: Changed');
+    expect(verdict.status).toBe('accepted');
+    expect(storedVersions[0]?.spec).toMatchObject({ title: 'Changed' });
+    expect(snapshotDir).not.toBe('');
+    expect(existsSync(snapshotDir)).toBe(false);
+  });
+
+  it('lists hidden changes against the snapshot, ignoring the bundle folder', async () => {
+    await mkdir(join(sandbox.dir, '.hidden'), { recursive: true });
+    await writeFile(join(sandbox.dir, '.hidden', 'new.yaml'), 'new: true\n', 'utf8');
+    await expect(listSandboxChangedFiles(sandbox)).resolves.toContain('.hidden/new.yaml');
   });
 });

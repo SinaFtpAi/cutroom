@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 
 import {
@@ -14,13 +14,12 @@ import {
   EditSchema,
   PresetSchema,
   ScriptFileSchema,
-  SegmentSchema,
+  SegmentsFileSchema,
   loadYamlWithSchema,
 } from '@cutroom/schema';
 import type { Edit, YamlSourceLocation } from '@cutroom/schema';
 import { lintPersianText } from '@cutroom/text';
 import type { HighlightSpan } from '@cutroom/text';
-import { z } from 'zod';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { sortFindings } from '../render.js';
@@ -137,8 +136,61 @@ export function locateEditTarget(
   return { ok: true, editFile, editDir: targetPath };
 }
 
-/** External segment files hold a list of segments (architecture 3.3). */
-const SegmentsFileSchema = z.array(SegmentSchema);
+/**
+ * Resolves one `edit.yaml` file reference (`script`, a string
+ * `segments`) against the edit folder and refuses it when it resolves
+ * outside that folder, lexically or through a symlink. Lint follows
+ * these references, so without this check an edit could make lint
+ * read any file on the machine by naming it. A missing file inside
+ * the edit is not this check's business: the caller reports it with
+ * the not-found finding as before.
+ *
+ * @param editDir - Absolute edit folder.
+ * @param reference - Reference exactly as written in `edit.yaml`.
+ * @param keyPath - Edit key naming the reference, for the finding.
+ * @param editFile - Absolute `edit.yaml` path, for the finding.
+ * @returns The resolved path, plus the refusal finding when escaping.
+ */
+function containedEditReference(
+  editDir: string,
+  reference: string,
+  keyPath: string,
+  editFile: string,
+): { path: string; finding?: Finding } {
+  const resolvedPath = resolve(editDir, reference);
+  const canonicalEditDir = existsSync(editDir) ? realpathSync(editDir) : resolve(editDir);
+  const lexicalInside =
+    resolvedPath === resolve(editDir) || resolvedPath.startsWith(`${resolve(editDir)}${sep}`);
+  if (!lexicalInside) {
+    return {
+      path: resolvedPath,
+      finding: finding(INVALID_VALUE_CODE, {
+        message: `The ${keyPath} file '${reference}' resolves outside the edit folder.`,
+        hint: 'Point the reference at a file inside the edit folder.',
+        location: { file: editFile, keyPath },
+        data: { path: resolvedPath },
+      }),
+    };
+  }
+  if (existsSync(resolvedPath)) {
+    const canonicalPath = realpathSync(resolvedPath);
+    if (
+      canonicalPath !== canonicalEditDir &&
+      !canonicalPath.startsWith(`${canonicalEditDir}${sep}`)
+    ) {
+      return {
+        path: resolvedPath,
+        finding: finding(INVALID_VALUE_CODE, {
+          message: `The ${keyPath} file '${reference}' resolves outside the edit folder.`,
+          hint: 'Point the reference at a file inside the edit folder.',
+          location: { file: editFile, keyPath },
+          data: { path: resolvedPath },
+        }),
+      };
+    }
+  }
+  return { path: resolvedPath };
+}
 
 /**
  * Result of loading one edit with any external segments file merged in:
@@ -187,7 +239,17 @@ export function loadEditWithSegments(
   if (typeof edit.segments !== 'string') {
     return { ok: true, edit, editFile, editDir, locations: loaded.locations };
   }
-  const segmentsFile = resolve(editDir, edit.segments);
+  const containedSegments = containedEditReference(editDir, edit.segments, 'segments', editFile);
+  const segmentsFile = containedSegments.path;
+  if (containedSegments.finding !== undefined) {
+    return {
+      ok: false,
+      findings: [containedSegments.finding],
+      editFile,
+      editDir,
+      segmentsFile,
+    };
+  }
   if (!existsSync(segmentsFile)) {
     return {
       ok: false,
@@ -583,8 +645,11 @@ function lintEditFile(editFile: string, context: CommandContext, state: LintStat
   }
   const { edit, editDir } = loaded;
   if (edit.script !== undefined) {
-    const scriptFile = resolve(editDir, edit.script);
-    if (!existsSync(scriptFile)) {
+    const containedScript = containedEditReference(editDir, edit.script, 'script', editFile);
+    const scriptFile = containedScript.path;
+    if (containedScript.finding !== undefined) {
+      state.findings.push(containedScript.finding);
+    } else if (!existsSync(scriptFile)) {
       state.findings.push(
         finding(PATH_NOT_FOUND_CODE, {
           message: `Script file '${edit.script}' was not found.`,

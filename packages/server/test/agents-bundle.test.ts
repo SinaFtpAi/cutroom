@@ -1,4 +1,5 @@
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -9,6 +10,8 @@ import type { Note, StationName } from '@cutroom/schema';
 import { describe, expect, it } from 'vitest';
 
 import {
+  BUNDLE_MAX_FINDINGS,
+  BUNDLE_MAX_PART_BYTES,
   buildStationBundleContents,
   parseStationSkillManifest,
   playbookSectionFor,
@@ -135,7 +138,7 @@ describe('station bundle (P12.03)', () => {
         station,
         skillText,
         playbookText: fullPlaybook(),
-        preset: { marker: `PRESET-${station}` },
+        preset: { format: { marker: `PRESET-${station}` } },
         examples: [
           { name: 'golden-b.yaml', text: 'title: B\n' },
           { name: 'golden-a.yaml', text: 'title: A\n' },
@@ -314,6 +317,80 @@ describe('station bundle (P12.03)', () => {
           preset: {},
           findings: [],
           stills: [{ name: 'bad.png', data: 'bytes', startFrame: 240, endFrame: 240 }],
+        }),
+      ),
+    ).toBe('CR-E1104');
+  });
+
+  it('drops non-preset keys and finding data from the agent bundle', () => {
+    const contents = buildStationBundleContents({
+      station: 'captions',
+      skillText: 'skill\n',
+      playbookText: '# Playbook\n',
+      preset: { format: { profile: 'reel' }, apiSecret: 'do-not-leak' },
+      findings: [
+        {
+          code: 'CR-W2103',
+          severity: 'warning',
+          message: 'A caption is long.',
+          hint: 'Split it.',
+          data: { hostPath: '/private/host/path' },
+        },
+      ],
+    });
+    expect(contents.presetText).toContain('profile');
+    expect(contents.presetText).not.toContain('do-not-leak');
+    expect(contents.presetText).not.toContain('apiSecret');
+    expect(contents.findings).toEqual([
+      {
+        code: 'CR-W2103',
+        severity: 'warning',
+        message: 'A caption is long.',
+        hint: 'Split it.',
+      },
+    ]);
+  });
+
+  it('refuses a skill symlink that points outside the skills folder', async () => {
+    const skillsRoot = await mkdtemp(join(tmpdir(), 'cutroom-bundle-skills-'));
+    const outsideFile = join(tmpdir(), `cutroom-bundle-outside-${String(process.pid)}.md`);
+    try {
+      await writeFile(outsideFile, 'OUTSIDE-SECRET-SKILL\n', 'utf8');
+      await symlink(outsideFile, join(skillsRoot, 'look.md'));
+      const manifest = { look: 'look.md' } as StationSkillManifest;
+      await expect(readStationSkillText(manifest, 'look', skillsRoot)).rejects.toMatchObject({
+        finding: { code: 'CR-E1104' },
+      });
+    } finally {
+      await rm(skillsRoot, { recursive: true, force: true });
+      await rm(outsideFile, { force: true });
+    }
+  });
+
+  it('refuses an oversized skill text', () => {
+    expect(
+      thrownFindingCode(() =>
+        buildStationBundleContents({
+          station: 'captions',
+          skillText: 'x'.repeat(BUNDLE_MAX_PART_BYTES + 1),
+          playbookText: '# Playbook\n',
+          preset: {},
+          findings: [],
+        }),
+      ),
+    ).toBe('CR-E1104');
+  });
+
+  it('refuses more findings than the bundle limit allows', () => {
+    const findings = Array.from({ length: BUNDLE_MAX_FINDINGS + 1 }, () => SAMPLE_FINDING);
+    expect(
+      thrownFindingCode(() =>
+        buildStationBundleContents({
+          station: 'captions',
+          skillText: 'skill\n',
+          playbookText: '# Playbook\n',
+          preset: {},
+          findings,
         }),
       ),
     ).toBe('CR-E1104');
