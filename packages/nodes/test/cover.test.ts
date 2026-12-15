@@ -12,8 +12,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   COVER_MEMORY_MB,
+  COVER_SNAPSHOT_ENV,
   CoverParamsSchema,
   DEFAULT_COVER_BLOCKS_DIR,
+  buildCoverSnapshotEnv,
   createCoverNode,
   injectCoverVars,
   resolveCoverBlock,
@@ -270,6 +272,27 @@ describe('resolveCoverVars and injectCoverVars', () => {
     expect(wrongType.finding.code).toBe('CR-E1104');
   });
 
+  it('supplies the node-owned background before validating a required variable', () => {
+    const dir = makeScratch('required-bg');
+    const blockDir = join(dir, 'blocks', 'covers', 'req-bg');
+    mkdirSync(blockDir, { recursive: true });
+    writeFileSync(join(blockDir, 'index.html'), '<!doctype html><html></html>\n');
+    writeFileSync(
+      join(blockDir, 'block.yaml'),
+      'version: 1\nname: covers/req-bg\ndescription: x\nlayer: [full]\nduration: {min_s: 0.6, default: 1}\nvariables:\n  - {id: background, type: string, description: Background}\n  - {id: title, type: string, default: "T", description: Title}\ncomposition: index.html\n',
+    );
+    const block = resolveCoverBlock(join(dir, 'blocks'), 'covers/req-bg');
+    expect(resolveCoverVars(block.manifest, {})).toEqual({
+      background: 'background.png',
+      title: 'T',
+    });
+    // A caller background override is replaced before validation, not validated and discarded.
+    expect(resolveCoverVars(block.manifest, { background: 42 })).toEqual({
+      background: 'background.png',
+      title: 'T',
+    });
+  });
+
   it('refuses a missing required variable and non-primitive values', async () => {
     const dir = makeScratch('manifest');
     const blockDir = join(dir, 'blocks', 'covers', 'req');
@@ -301,6 +324,25 @@ describe('resolveCoverVars and injectCoverVars', () => {
 
     const noHead = injectCoverVars('<html><body>x</body></html>', { background: 'background.png' });
     expect(noHead.startsWith('<script>')).toBe(true);
+  });
+});
+
+describe('cover snapshot environment', () => {
+  it('disables GPU and HyperFrames telemetry even when the host sets them', () => {
+    expect(COVER_SNAPSHOT_ENV).toMatchObject({
+      PRODUCER_DISABLE_GPU: '1',
+      HYPERFRAMES_NO_TELEMETRY: '1',
+      DO_NOT_TRACK: '1',
+    });
+    const env = buildCoverSnapshotEnv({
+      PATH: '/usr/bin',
+      HYPERFRAMES_NO_TELEMETRY: '0',
+      DO_NOT_TRACK: '0',
+    });
+    expect(env.PATH).toBe('/usr/bin');
+    expect(env.PRODUCER_DISABLE_GPU).toBe('1');
+    expect(env.HYPERFRAMES_NO_TELEMETRY).toBe('1');
+    expect(env.DO_NOT_TRACK).toBe('1');
   });
 });
 
@@ -347,6 +389,44 @@ describe('cover node execution', () => {
     const patched = readFileSync(join(projectDir, 'index.html'), 'utf8');
     expect(patched).toContain('"background":"background.png"');
     expect(patched).toContain('بیست برابر سریع‌تر،');
+  });
+
+  it('patches the manifest composition file and stages it as the project index.html', async () => {
+    const dir = makeScratch('composition');
+    const blockDir = join(dir, 'blocks', 'covers', 'alt');
+    mkdirSync(blockDir, { recursive: true });
+    writeFileSync(
+      join(blockDir, 'block.yaml'),
+      'version: 1\nname: covers/alt\ndescription: x\nlayer: [full]\nduration: {min_s: 0.6, default: 1}\nvariables:\n  - {id: background, type: string, default: "", description: Background}\n  - {id: title, type: string, default: "Default title", description: Title}\ncomposition: cover.html\n',
+    );
+    writeFileSync(
+      join(blockDir, 'cover.html'),
+      '<!doctype html><html><head><title>alt</title></head><body><div id="cover"></div></body></html>\n',
+    );
+    const requests: CoverSnapshotRequest[] = [];
+    const node = createCoverNode((request) => {
+      requests.push(request);
+      const outputPath = join(request.outputDir, 'at-0.5s.png');
+      writeFileSync(outputPath, Buffer.from(TINY_PNG_BASE64, 'base64'));
+      return Promise.resolve(outputPath);
+    });
+    const { ctx } = makeContext(
+      {
+        frame: 0,
+        block: 'covers/alt',
+        blocksDir: join(dir, 'blocks'),
+        vars: { title: 'Alt title' },
+      },
+      { video: videoAsset() },
+    );
+    const result = await node.execute(ctx);
+    expect(existsSync(result.cover.path)).toBe(true);
+    const projectDir = requests[0]?.projectDir ?? '';
+    const staged = readFileSync(join(projectDir, 'index.html'), 'utf8');
+    expect(staged).toContain('window.__CUTROOM__ = { vars:');
+    expect(staged).toContain('"title":"Alt title"');
+    expect(staged).toContain('"background":"background.png"');
+    expect(existsSync(join(projectDir, 'background.png'))).toBe(true);
   });
 
   it('stages without rendersDir and uses the default cover block', async () => {

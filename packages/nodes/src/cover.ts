@@ -157,9 +157,37 @@ function coverFailure(
   return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
 }
 
+/** Environment overrides applied to every HyperFrames cover snapshot (C15). */
+export const COVER_SNAPSHOT_ENV = {
+  PRODUCER_DISABLE_GPU: '1',
+  HYPERFRAMES_NO_TELEMETRY: '1',
+  DO_NOT_TRACK: '1',
+} as const;
+
+/**
+ * Builds the child environment for a HyperFrames cover snapshot: inherits
+ * the host environment, then forces the GPU and telemetry switches off
+ * (C15) so a host value cannot re-enable either.
+ *
+ * @param hostEnv - Parent environment; defaults to `process.env`.
+ * @returns A child environment with the Cutroom overrides applied last.
+ */
+export function buildCoverSnapshotEnv(
+  hostEnv: Readonly<Record<string, string | undefined>> = process.env,
+): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(hostEnv)) {
+    if (value !== undefined) {
+      env[name] = value;
+    }
+  }
+  return { ...env, ...COVER_SNAPSHOT_ENV };
+}
+
 /**
  * Default snapshot runner: the pinned HyperFrames CLI under the capped
- * media runner, headless without GPU, at the block's 0.5 s midpoint.
+ * media runner, headless without GPU, telemetry disabled (C15), at the
+ * block's 0.5 s midpoint.
  *
  * @param request - Project folder, output folder, signal and cap.
  * @returns Path of the produced PNG still.
@@ -183,7 +211,7 @@ const defaultCoverSnapshotRunner: CoverSnapshotRunner = async (request) => {
     {
       memoryMb: request.memoryMb,
       signal: request.signal,
-      env: { ...process.env, PRODUCER_DISABLE_GPU: '1' },
+      env: buildCoverSnapshotEnv(),
     },
   );
   const stillPath = join(request.outputDir, 'at-0.5s.png');
@@ -276,11 +304,11 @@ export function resolveCoverBlock(blocksDir: string, blockName: string): Resolve
 }
 
 /**
- * Merges manifest variable defaults with caller overrides, validates the
- * merged values through the graphics cue-variable validator, and adds the
- * chosen frame's background variable last. Runs past 50 lines because
- * default merging, shared validation and background pinning share one
- * ordered variable resolution.
+ * Merges manifest variable defaults with caller overrides, sets the
+ * node-owned `background` value before validation (C4), validates the
+ * merged values through the graphics cue-variable validator and returns
+ * the validated map. Runs past 50 lines because default merging, shared
+ * validation and background pinning share one ordered variable resolution.
  *
  * @param manifest - Cover block manifest.
  * @param overrides - Variable values from node params.
@@ -300,6 +328,13 @@ export function resolveCoverVars(
   }
   for (const [key, value] of Object.entries(overrides)) {
     merged[key] = value;
+  }
+  // The block's background variable always means the frame extracted by
+  // this node. Set it before validation so a required background passes
+  // and a caller override is replaced, not validated and then discarded.
+  const declaresBackground = manifest.variables.some((variable) => variable.id === 'background');
+  if (declaresBackground) {
+    merged.background = 'background.png';
   }
   const firstLayer = manifest.layer[0] ?? 'full';
   const findings = validateCueVariables(
@@ -321,16 +356,16 @@ export function resolveCoverVars(
       { ...(first.data ?? {}), block: manifest.name },
     );
   }
-  // The block's background variable is always the frame extracted by
-  // this node; a caller override is replaced rather than honoured.
-  const finalVars: Record<string, string | number | boolean> = { background: 'background.png' };
+  const finalVars: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(merged)) {
-    if (key === 'background') {
-      continue;
-    }
     if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
       finalVars[key] = value;
     }
+  }
+  if (!declaresBackground) {
+    // Blocks without a background variable still receive the chosen frame
+    // path; adding it before validation would report an unknown variable.
+    finalVars.background = 'background.png';
   }
   return finalVars;
 }
@@ -454,7 +489,11 @@ export function createCoverNode(
           );
         }
         await copyFile(still.path, join(projectDir, 'background.png'));
-        const compositionText = await readFile(join(projectDir, 'index.html'), 'utf8');
+        // HyperFrames snapshots the project root index.html, so read the
+        // manifest's composition (for example cover.html) and stage the
+        // patched copy under that fixed entry name.
+        const compositionRelative = relative(block.directory, block.compositionFile);
+        const compositionText = await readFile(join(projectDir, compositionRelative), 'utf8');
         await writeFile(
           join(projectDir, 'index.html'),
           injectCoverVars(compositionText, vars),
