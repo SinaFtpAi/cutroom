@@ -363,16 +363,16 @@ describe('triage output validation', () => {
     ).toContain('taskDrafts[0].unexpected');
   });
 
-  it('rejects a fix candidate without a failing edit as regression fixture', () => {
+  it('keeps a crash issue with a null editId group-only instead of a fix candidate', () => {
     const issue = makeIssue('issue-no-edit');
-    const event = makeEvent('event-no-edit', issue.id, { editId: null });
+    const event = makeEvent('event-no-edit', issue.id, { kind: 'crash', editId: null });
     const bundle = buildTriageBundle([issue], [event]);
-    const result = validateTriageOutput(makeValidOutput([issue.id], [issue.id]), bundle);
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.issues.map((item) => item.message).join(' ')).toContain(
-        'no failing edit to use as the regression fixture',
-      );
+    expect(bundle.issues[0]?.fixCandidate).toBe(false);
+    expect(bundle.fixCandidateIssueIds).toEqual([]);
+    const result = validateTriageOutput(makeValidOutput([issue.id], []), bundle);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.taskDrafts).toEqual([]);
     }
   });
 });

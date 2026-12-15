@@ -1,6 +1,8 @@
+import { finding } from '../../../core/src/findings.js';
 import { buildTriageBundle } from './bundle.js';
 import { parseTriageOutputText } from './output.js';
 import { renderTriageTaskDraft } from './task-draft.js';
+import { TRIAGE_OUTPUT_INVALID_CODE } from './types.js';
 import type {
   IssueTriageDraft,
   RunTriageOptions,
@@ -8,6 +10,7 @@ import type {
   TriageGroupProposal,
   TriageMergeSuggestion,
   TriageMergeSuggestionProposal,
+  TriageOutputIssue,
   TriageRunResult,
   TriageTaskDraftProposal,
 } from './types.js';
@@ -65,6 +68,24 @@ function mergeSuggestionOf(proposal: TriageMergeSuggestionProposal): TriageMerge
 }
 
 /**
+ * Builds the invalid result for a triage run: every validation issue plus
+ * the registered finding code and its default hint, so callers surface
+ * an actionable finding instead of raw validation text.
+ *
+ * @param validationIssues - Problems found in the agent reply.
+ * @returns The invalid run result carrying code and hint.
+ */
+function invalidResult(validationIssues: TriageOutputIssue[]): TriageRunResult {
+  const invalidFinding = finding(TRIAGE_OUTPUT_INVALID_CODE);
+  return {
+    status: 'invalid',
+    code: TRIAGE_OUTPUT_INVALID_CODE,
+    hint: invalidFinding.hint,
+    validationIssues,
+  };
+}
+
+/**
  * Builds the draft for one bundle issue from the validated agent output.
  *
  * @param bundleIssue - Issue entering the run.
@@ -116,7 +137,7 @@ export async function runTriage(options: RunTriageOptions): Promise<TriageRunRes
   }
   const validation = parseTriageOutputText(replyText, bundle);
   if (!validation.ok) {
-    return { status: 'invalid', validationIssues: validation.issues };
+    return invalidResult(validation.issues);
   }
   const output = validation.value;
   const groupsByIssue = new Map<string, TriageGroupProposal>();
@@ -135,10 +156,9 @@ export async function runTriage(options: RunTriageOptions): Promise<TriageRunRes
     if (group === undefined) {
       // Validation guarantees one group per issue; this guard keeps the
       // draft shape total if the validator ever drifts.
-      return {
-        status: 'invalid',
-        validationIssues: [{ path: 'groups', message: `Issue '${issueId}' is not in any group.` }],
-      };
+      return invalidResult([
+        { path: 'groups', message: `Issue '${issueId}' is not in any group.` },
+      ]);
     }
     drafts.push(
       draftForIssue(

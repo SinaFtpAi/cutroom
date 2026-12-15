@@ -20,7 +20,7 @@ The triage agent runs before each weekly issues audit (`plan/factory.md` section
    Done when: every issue in the bundle is in exactly one group with a short title and a one-sentence reason.
 2. Suggest merges for near-duplicates. Use the issue near-duplicate links and the events, and merge only when both issues describe the same failure.
    Done when: at most one merge suggestion per issue, the target is another issue in the bundle, and no target is itself a suggestion source.
-3. Choose fix candidates. Any `fix` or `regressed` issue is a candidate; an `open` issue is a candidate unless all its events are `idea`. Idea events always wait for the owner.
+3. Choose fix candidates. Any `fix` or `regressed` issue is a candidate; an `open` issue is a candidate unless all its events are `idea`. A candidate also needs at least one event that names an edit for the regression fixture; an issue with no edit id stays group-only. Idea events always wait for the owner.
    Done when: each fix candidate has a task draft and every other issue has none.
 4. Draft each fix task in Cutroom's task shape from `plan/templates/task.md`: Lane, Deps, Features, Size, Read, Files, Do, Tests, Commands, Done when and Not. The failing edit from the issue events is the regression fixture in Tests, named with its edit id and event ids. Files names only the fix and its regression test. Steps stay as a draft for the normal Cutroom development flow; nothing is applied here.
    Done when: every task draft carries all task shape fields, the regression fixture, and no instruction to run on a live server or production database.

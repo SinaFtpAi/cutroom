@@ -1190,6 +1190,12 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   // >>> P13 begin: feedback, judge, issues audit, learning pass, proposals, metrics.
   //   Reserved: CR-E98xx feedback events on the server, judge, issues audit, learning pass, replay
   //   and proposals.
+  // Triage output validation (CR-E9805, registered by P13.04).
+  'CR-E9805': {
+    severity: 'error',
+    title: 'Triage agent output is invalid',
+    hint: 'Reply with one JSON object matching the triage bundle contract: group every issue once, give canonical merge suggestions, and draft one task with a failing edit for each fix candidate.',
+  },
   // <<< P13 end.
 
   // >>> P14 begin: YouTube kind, self-hosting, extensions, genericity check, clip finder.

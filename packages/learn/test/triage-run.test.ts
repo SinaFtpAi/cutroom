@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { InMemoryTriageDraftStore, runTriage } from '../src/triage/index.js';
+import {
+  InMemoryTriageDraftStore,
+  TRIAGE_OUTPUT_INVALID_CODE,
+  runTriage,
+} from '../src/triage/index.js';
 import type {
   IssueTriageDraft,
   TriageAgentOutput,
@@ -9,7 +13,13 @@ import type {
   TriageIssueEventRow,
   TriageIssueRow,
 } from '../src/triage/index.js';
-import { makeEvent, makeIssue, makeTaskProposal, scriptedTriageAgent } from './triage-helpers.js';
+import {
+  makeEvent,
+  makeIssue,
+  makeTaskProposal,
+  makeValidOutput,
+  scriptedTriageAgent,
+} from './triage-helpers.js';
 
 /** Fixed clock for deterministic draft stamps. */
 const NOW = (): Date => new Date('2026-12-15T09:00:00.000Z');
@@ -248,11 +258,38 @@ describe('runTriage', () => {
     const result = await runTriage({ issues, events, agent, store, now: NOW });
     expect(result.status).toBe('invalid');
     if (result.status === 'invalid') {
+      expect(result.code).toBe(TRIAGE_OUTPUT_INVALID_CODE);
+      expect(result.hint.length).toBeGreaterThan(0);
       expect(result.validationIssues.some((issue) => issue.message.includes('issue-fix'))).toBe(
         true,
       );
     }
     expect(await store.list()).toEqual([]);
+  });
+
+  it('triages a crash issue with a null editId as group-only instead of invalid', async () => {
+    const issue = makeIssue('issue-no-edit', { title: 'Crash with no edit id' });
+    const event = makeEvent('event-no-edit', issue.id, { kind: 'crash', editId: null });
+    const output = makeValidOutput([issue.id], []);
+    const { agent, lastBundle } = scriptedTriageAgent(JSON.stringify(output));
+    const store = new InMemoryTriageDraftStore();
+    const result = await runTriage({
+      issues: [issue],
+      events: [event],
+      agent,
+      store,
+      now: NOW,
+    });
+    expect(lastBundle()?.fixCandidateIssueIds).toEqual([]);
+    expect(lastBundle()?.issues[0]?.fixCandidate).toBe(false);
+    expect(result.status).toBe('done');
+    if (result.status === 'done') {
+      expect(result.consideredIssueIds).toEqual(['issue-no-edit']);
+      expect(result.drafts).toHaveLength(1);
+      expect(result.drafts[0]?.groupTitle).toBe('Related failures');
+      expect(result.drafts[0]?.taskDraft).toBeNull();
+    }
+    expect((await store.get('issue-no-edit'))?.taskDraft).toBeNull();
   });
 
   it('does not call the agent when there is nothing new to triage', async () => {

@@ -248,6 +248,12 @@ export interface TriageAgentOutput {
 }
 
 /**
+ * Registered finding code carried when the triage agent reply fails
+ * validation or cannot be turned into drafts.
+ */
+export const TRIAGE_OUTPUT_INVALID_CODE = 'CR-E9805' as const;
+
+/**
  * One validation problem found in triage output.
  */
 export interface TriageOutputIssue {
@@ -385,5 +391,10 @@ export type TriageRunResult =
       groups: TriageGroupProposal[];
       drafts: IssueTriageDraft[];
     }
-  | { status: 'invalid'; validationIssues: TriageOutputIssue[] }
+  | {
+      status: 'invalid';
+      code: typeof TRIAGE_OUTPUT_INVALID_CODE;
+      hint: string;
+      validationIssues: TriageOutputIssue[];
+    }
   | { status: 'aborted' };

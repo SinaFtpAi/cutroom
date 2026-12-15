@@ -12,6 +12,7 @@ export { renderTriageTaskDraft, validateTaskDraftShape } from './task-draft.js';
 export {
   TRIAGE_CANDIDATE_STATES,
   TRIAGE_ISSUE_STATES,
+  TRIAGE_OUTPUT_INVALID_CODE,
   TRIAGE_TASK_SHAPE_FIELDS,
   TRIAGE_TASK_SIZES,
 } from './types.js';

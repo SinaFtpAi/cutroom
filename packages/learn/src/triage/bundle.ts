@@ -18,7 +18,9 @@ import type {
  * Whether one issue is a fix candidate: owner-marked `fix`, reopened
  * `regressed`, or a new `open` issue whose events are not all `idea`.
  * Idea events always wait for the owner's verdict (factory section 7),
- * so an idea-only issue still gets a group but no task draft.
+ * so an idea-only issue still gets a group but no task draft. The bundle
+ * also requires a failing edit before marking the issue a fix candidate,
+ * so an issue with no replayable edit is group-only too.
  *
  * @param issue - Issue row to classify.
  * @param events - Events of that issue.
@@ -148,10 +150,14 @@ export function buildTriageBundle(
       failingEdit === null
         ? []
         : issueEvents.filter((event) => event.editId === failingEdit).map((event) => event.id);
+    // An issue with no replayable edit stays group-only: no task draft can
+    // name the regression fixture, so treating it as a fix candidate would
+    // make every agent reply invalid for the whole batch.
+    const fixCandidate = failingEdit !== null && isFixCandidate(issue, issueEvents);
     return {
       issue,
       events: issueEvents,
-      fixCandidate: isFixCandidate(issue, issueEvents),
+      fixCandidate,
       failingEdit,
       failingEventIds,
     };
