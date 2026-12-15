@@ -1,5 +1,4 @@
-import { canonicalJson } from '../../../core/src/canonical.js';
-
+import { canonicalJson } from './canonical-json.js';
 import { PROPOSAL_KINDS } from './types.js';
 import type {
   LearningBundle,
@@ -127,7 +126,7 @@ function buildPromptText(
     '- Every proposal cites one or more open feedback event ids from this bundle.',
     '- A proposal matching a rejected proposal must not be written again.',
     '- Write proposals only; never edit the preset, playbook, skill, format or code directly.',
-    '- Engine-issue proposals are handed to the issue loop as issue events.',
+    '- Engine-issue proposals are stored and handed to the issue loop as issue events.',
     'Input:',
     canonicalJson(payload),
   ].join('\n');

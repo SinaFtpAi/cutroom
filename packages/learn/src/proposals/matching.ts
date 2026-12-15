@@ -1,5 +1,4 @@
-import { canonicalJson } from '../../../core/src/canonical.js';
-
+import { canonicalJson } from './canonical-json.js';
 import type {
   LearningProposalCandidate,
   LearningRejectedProposal,

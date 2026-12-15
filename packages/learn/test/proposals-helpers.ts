@@ -1,3 +1,4 @@
+import { LearningError } from '../src/proposals/index.js';
 import type {
   LearningAgentRunner,
   LearningBundle,
@@ -7,6 +8,24 @@ import type {
   LearningProposalCandidate,
   ProposalRow,
 } from '../src/proposals/index.js';
+
+/**
+ * Captures the learning finding error a call is expected to throw.
+ *
+ * @param action - Call expected to throw a LearningError.
+ * @returns The thrown LearningError.
+ */
+export function expectLearningError(action: () => unknown): LearningError {
+  try {
+    action();
+  } catch (error) {
+    if (error instanceof LearningError) {
+      return error;
+    }
+    throw error;
+  }
+  throw new Error('Expected the call to throw a LearningError.');
+}
 
 /**
  * Builds one seeded feedback event row for learning-pass tests.

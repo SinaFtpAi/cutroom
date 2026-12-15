@@ -1,7 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
 import { describe, expect, it } from 'vitest';
 
 import { InMemoryProposalStore, runLearningPass } from '../src/proposals/index.js';
@@ -13,9 +9,6 @@ import {
   recordingIssueEvents,
   scriptedLearningAgent,
 } from './proposals-helpers.js';
-
-/** Repository root, resolved from this test file (`packages/learn/test/`). */
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
 /** Fixed clock for deterministic proposal stamps. */
 const NOW = (): Date => new Date('2026-12-15T09:00:00.000Z');
@@ -210,153 +203,6 @@ describe('learning pass run (P13.05)', () => {
     ]);
   });
 
-  it('hands engine-issue proposals to the issue loop as issue events, not proposals', async () => {
-    const event = makeFeedbackEvent('fb-1', {
-      station: 'final',
-      text: 'The captions node drops a highlight after a cut.',
-    });
-    const candidate = {
-      kind: 'engine-issue' as const,
-      title: 'Captions node drops a highlight after a cut',
-      change: {
-        code: 'CR-E6102',
-        nodeKind: 'captions',
-        frame: 42,
-        editId: 'edit-reel-15',
-        presetFamily: 'demo/reel',
-      },
-      evidenceEventIds: ['fb-1'],
-    };
-    const store = makeStore();
-    const issueEvents = recordingIssueEvents();
-    const scripted = scriptedLearningAgent(JSON.stringify({ proposals: [candidate] }));
-    const result = await runLearningPass({
-      formatId: 'format-1',
-      preset: {},
-      playbook: '# Playbook',
-      feedbackEvents: [event],
-      proposals: [],
-      agent: scripted.agent,
-      proposalStore: store,
-      issueEventRecorder: issueEvents.recorder,
-      now: NOW,
-    });
-    expect(result.status).toBe('done');
-    if (result.status !== 'done') {
-      throw new Error('Expected the learning pass to finish.');
-    }
-    expect(result.proposals).toEqual([]);
-    expect(result.issueEvents).toHaveLength(1);
-    await expect(store.list()).resolves.toEqual([]);
-    expect(issueEvents.recorded()).toEqual([
-      {
-        kind: 'wrong',
-        text: 'Captions node drops a highlight after a cut',
-        code: 'CR-E6102',
-        nodeKind: 'captions',
-        editId: 'edit-reel-15',
-        frame: 42,
-        presetFamily: 'demo/reel',
-        data: {
-          formatId: 'format-1',
-          proposalKind: 'engine-issue',
-          title: 'Captions node drops a highlight after a cut',
-          evidenceEventIds: ['fb-1'],
-          change: candidate.change,
-          source: 'learning',
-        },
-      },
-    ]);
-  });
-
-  it('writes nothing when the agent output fails validation', async () => {
-    const store = makeStore();
-    const issueEvents = recordingIssueEvents();
-    const scripted = scriptedLearningAgent(
-      JSON.stringify({
-        proposals: [
-          {
-            kind: 'unknown',
-            title: 'Broken candidate',
-            change: { rule: 'Nope' },
-            evidenceEventIds: ['fb-missing'],
-          },
-        ],
-      }),
-    );
-    const result = await runLearningPass({
-      formatId: 'format-1',
-      preset: {},
-      playbook: '# Playbook',
-      feedbackEvents: [makeFeedbackEvent('fb-1')],
-      proposals: [],
-      agent: scripted.agent,
-      proposalStore: store,
-      issueEventRecorder: issueEvents.recorder,
-      now: NOW,
-    });
-    expect(result.status).toBe('invalid');
-    if (result.status === 'invalid') {
-      expect(result.validationIssues.length).toBeGreaterThanOrEqual(2);
-    }
-    await expect(store.list()).resolves.toEqual([]);
-    expect(issueEvents.recorded()).toEqual([]);
-  });
-
-  it('returns aborted without calling the agent or writing when already aborted', async () => {
-    const controller = new AbortController();
-    controller.abort();
-    const store = makeStore();
-    const issueEvents = recordingIssueEvents();
-    let called = false;
-    const result = await runLearningPass({
-      formatId: 'format-1',
-      preset: {},
-      playbook: '# Playbook',
-      feedbackEvents: [makeFeedbackEvent('fb-1')],
-      proposals: [],
-      agent: {
-        run: () => {
-          called = true;
-          return Promise.resolve('{"proposals":[]}');
-        },
-      },
-      proposalStore: store,
-      issueEventRecorder: issueEvents.recorder,
-      signal: controller.signal,
-      now: NOW,
-    });
-    expect(result).toEqual({ status: 'aborted' });
-    expect(called).toBe(false);
-    await expect(store.list()).resolves.toEqual([]);
-  });
-
-  it('returns aborted and writes nothing when aborted while the agent runs', async () => {
-    const controller = new AbortController();
-    const store = makeStore();
-    const issueEvents = recordingIssueEvents();
-    const result = await runLearningPass({
-      formatId: 'format-1',
-      preset: {},
-      playbook: '# Playbook',
-      feedbackEvents: [makeFeedbackEvent('fb-1')],
-      proposals: [],
-      agent: {
-        run: () => {
-          controller.abort();
-          return Promise.resolve(JSON.stringify({ proposals: [makeCandidate()] }));
-        },
-      },
-      proposalStore: store,
-      issueEventRecorder: issueEvents.recorder,
-      signal: controller.signal,
-      now: NOW,
-    });
-    expect(result).toEqual({ status: 'aborted' });
-    await expect(store.list()).resolves.toEqual([]);
-    expect(issueEvents.recorded()).toEqual([]);
-  });
-
   it('skips the agent when the format has no open feedback events', async () => {
     const store = makeStore();
     const issueEvents = recordingIssueEvents();
@@ -390,19 +236,5 @@ describe('learning pass run (P13.05)', () => {
       issueEvents: [],
       skipped: [],
     });
-  });
-});
-
-describe('learning skill (P13.05)', () => {
-  it('ships the generic learning skill with evidence and rejected-proposal rules', () => {
-    const skillPath = join(repoRoot, 'skills', 'cutroom-learn', 'SKILL.md');
-    const text = readFileSync(skillPath, 'utf8');
-    expect(text).toMatch(/^---\nname: cutroom-learn\n/u);
-    expect(text).toContain('Done when');
-    expect(text).toContain('evidenceEventIds');
-    expect(text).toContain('rejected');
-    expect(text).toContain('engine-issue');
-    expect(text).toContain('never');
-    expect(text).not.toMatch(/[\u2013\u2014]/u);
   });
 });

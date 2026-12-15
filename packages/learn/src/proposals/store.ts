@@ -1,5 +1,4 @@
-import { CutroomError, finding } from '../../../core/src/findings.js';
-
+import { LearningError, learningFinding } from './errors.js';
 import type { ProposalRow, ProposalStore } from './types.js';
 
 /**
@@ -19,13 +18,13 @@ export class InMemoryProposalStore implements ProposalStore {
    *
    * @param proposal - Complete row to store.
    * @returns A copy of the stored row.
-   * @throws {CutroomError} CR-E1104 when the proposal id is already stored.
+   * @throws {LearningError} CR-E1104 when the proposal id is already stored.
    */
   insert(proposal: ProposalRow): Promise<ProposalRow> {
     if (this.#rows.has(proposal.id)) {
       return Promise.reject(
-        new CutroomError(
-          finding('CR-E1104', {
+        new LearningError(
+          learningFinding('CR-E1104', {
             message: `A proposal with id '${proposal.id}' already exists.`,
             hint: 'Let the store mint a fresh proposal id instead of inserting a duplicate.',
           }),

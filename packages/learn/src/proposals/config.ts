@@ -1,4 +1,4 @@
-import { CutroomError, finding } from '../../../core/src/findings.js';
+import { LearningError, learningFinding } from './errors.js';
 
 /**
  * Learning configuration and weekly schedule arithmetic (P13.05;
@@ -68,9 +68,9 @@ function learningConfigError(
   keyPath: string,
   message: string,
   hint: string,
-): CutroomError {
-  return new CutroomError(
-    finding(code, {
+): LearningError {
+  return new LearningError(
+    learningFinding(code, {
       message,
       hint,
       location: { file: 'factory.yaml', keyPath },
@@ -137,7 +137,7 @@ function positiveIntegerField(
  *
  * @param schedule - Schedule string from `factory.yaml`.
  * @returns The parsed weekday and UTC time.
- * @throws {CutroomError} CR-E1104 at `learning.schedule` when malformed.
+ * @throws {LearningError} CR-E1104 at `learning.schedule` when malformed.
  */
 export function parseLearningSchedule(schedule: string): LearningSchedule {
   const match = WEEKLY_SCHEDULE_PATTERN.exec(schedule.trim().toLowerCase());
@@ -173,7 +173,7 @@ export function parseLearningSchedule(schedule: string): LearningSchedule {
  *
  * @param value - Parsed `learning` block, or undefined for defaults.
  * @returns The validated learning config.
- * @throws {CutroomError} CR-E1101 unknown key, CR-E1102 wrong type,
+ * @throws {LearningError} CR-E1101 unknown key, CR-E1102 wrong type,
  *   CR-E1104 invalid value, each at its `factory.yaml` key path.
  */
 export function parseLearningConfig(value: unknown = {}): LearningConfig {

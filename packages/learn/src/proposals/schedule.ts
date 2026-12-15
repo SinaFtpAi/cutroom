@@ -1,8 +1,7 @@
-import { CutroomError, finding } from '../../../core/src/findings.js';
-
 import { selectOpenFeedbackEvents } from './bundle.js';
 import { nextScheduledLearningRun, previousScheduledLearningRun } from './config.js';
 import type { LearningConfig } from './config.js';
+import { LearningError, learningFinding } from './errors.js';
 import type { LearningFeedbackEvent, ProposalRow } from './types.js';
 
 /**
@@ -65,11 +64,41 @@ export interface LearningPassJob {
 }
 
 /**
+ * Counts open events created after the previous pass, or every open event
+ * before the first pass. Open events left uncited by a pass (invalid
+ * output, skipped rejected ideas) must not retrigger the event threshold
+ * until fresh events arrive; an unreadable pass time counts no new events
+ * to match the schedule branch, which treats it as not due.
+ *
+ * @param openEvents - Open feedback events of the format.
+ * @param lastPassAt - Previous pass time (ISO 8601), when any.
+ * @returns How many open events count as new since the previous pass.
+ */
+function countNewOpenEvents(
+  openEvents: readonly LearningFeedbackEvent[],
+  lastPassAt: string | null | undefined,
+): number {
+  if (lastPassAt === undefined || lastPassAt === null) {
+    return openEvents.length;
+  }
+  const lastPassTime = Date.parse(lastPassAt);
+  if (Number.isNaN(lastPassTime)) {
+    return 0;
+  }
+  return openEvents.filter((event) => {
+    const createdAt = Date.parse(event.createdAt);
+    return !Number.isNaN(createdAt) && createdAt > lastPassTime;
+  }).length;
+}
+
+/**
  * Checks whether one format is due a learning pass: after
- * `config.everyEvents` open feedback events, or at the weekly schedule
- * once a prior pass is older than the latest occurrence. A format with
- * no open feedback events is never due, so a quiet format spends no
- * agent usage.
+ * `config.everyEvents` open feedback events created after the previous
+ * pass (all open events before the first pass), or at the weekly
+ * schedule once a prior pass is older than the latest occurrence. A
+ * format with no open feedback events is never due, and open events left
+ * uncited by a pass do not retrigger the threshold until new ones arrive,
+ * so a quiet format spends no agent usage.
  *
  * @param input - Format, config, events, proposals, pass history and clock.
  * @returns Whether due, the trigger, open event ids and next schedule time.
@@ -86,7 +115,8 @@ export function checkLearningPassDue(input: LearningPassDueInput): LearningPassC
   if (openEvents.length === 0) {
     return { due: false, openEventIds, nextScheduledAt };
   }
-  if (openEvents.length >= input.config.everyEvents) {
+  const newOpenEventCount = countNewOpenEvents(openEvents, input.lastPassAt);
+  if (newOpenEventCount >= input.config.everyEvents) {
     return { due: true, trigger: 'events', openEventIds, nextScheduledAt };
   }
   const latestOccurrence = previousScheduledLearningRun(input.config.schedule, now).getTime();
@@ -114,15 +144,15 @@ export function checkLearningPassDue(input: LearningPassDueInput): LearningPassC
  * @param formatId - Format to learn for.
  * @param trigger - Whether the weekly schedule or the event threshold triggered it.
  * @returns The background job descriptor.
- * @throws {CutroomError} CR-E1104 when the format id is blank.
+ * @throws {LearningError} CR-E1104 when the format id is blank.
  */
 export function buildLearningPassJob(
   formatId: string,
   trigger: LearningPassTrigger,
 ): LearningPassJob {
   if (formatId.trim() === '') {
-    throw new CutroomError(
-      finding('CR-E1104', {
+    throw new LearningError(
+      learningFinding('CR-E1104', {
         message: 'A learning pass job needs a format id.',
         hint: 'Pass the format id the learning pass runs for.',
       }),

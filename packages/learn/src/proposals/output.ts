@@ -1,5 +1,4 @@
-import { canonicalJson } from '../../../core/src/canonical.js';
-
+import { canonicalJson } from './canonical-json.js';
 import { LEARNING_PROPOSAL_TITLE_MAX, PROPOSAL_KINDS } from './types.js';
 import type {
   LearningAgentOutput,

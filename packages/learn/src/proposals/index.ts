@@ -19,6 +19,12 @@ export {
   parseLearningSchedule,
   previousScheduledLearningRun,
 } from './config.js';
+export { LearningError, learningFinding } from './errors.js';
+export type {
+  LearningFinding,
+  LearningFindingLocation,
+  LearningFindingOverrides,
+} from './errors.js';
 export { filterProposedChanges, proposalsMatch } from './matching.js';
 export { parseLearningOutputText, validateLearningOutput } from './output.js';
 export { runLearningPass } from './run-learning.js';
@@ -31,6 +37,11 @@ export {
   PROPOSAL_KINDS,
   PROPOSAL_STATES,
 } from './types.js';
+export {
+  LEARNING_ISSUE_REPORT_KINDS,
+  LEARNING_NOTE_TOPICS,
+  LEARNING_STATIONS,
+} from './vocabularies.js';
 export type { LearningConfig, LearningSchedule, LearningScheduleDay } from './config.js';
 export type { MatchableProposal } from './matching.js';
 export type {
@@ -62,3 +73,8 @@ export type {
   RunLearningOptions,
   SkippedLearningProposal,
 } from './types.js';
+export type {
+  LearningIssueReportKind,
+  LearningNoteTopic,
+  LearningStation,
+} from './vocabularies.js';

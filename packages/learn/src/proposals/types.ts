@@ -1,11 +1,16 @@
-import type { IssueReportKind, NoteTopic, StationName } from '../../../schema/src/index.js';
+import type {
+  LearningIssueReportKind,
+  LearningNoteTopic,
+  LearningStation,
+} from './vocabularies.js';
 
 /**
  * Learning-pass and proposal value types (P13.05; `plan/architecture.md`
  * section 11 `proposals`, `plan/factory.md` section 6). `@cutroom/learn`
  * has no workspace dependencies, so the rows it reads and writes are
  * declared here in camelCase, matching the database columns and the
- * other P13 learn types.
+ * other P13 learn types, and the station, topic and issue-report
+ * vocabularies mirror the frozen `@cutroom/schema` lists locally.
  */
 
 /**
@@ -84,7 +89,7 @@ export interface LearningFeedbackEvent {
   /** Format the event belongs to, when known. */
   formatId: string | null;
   /** Station the event was recorded at, when known. */
-  station: StationName | null;
+  station: LearningStation | null;
   /** What kind of feedback this is. */
   kind: LearningFeedbackKind;
   /** Author account id of the note or change, when known. */
@@ -92,7 +97,7 @@ export interface LearningFeedbackEvent {
   /** Timeline frame range the event points at, when known (`end` exclusive). */
   range: { start: number; end: number } | null;
   /** Short topic of the note or change, when known. */
-  topic: NoteTopic | null;
+  topic: LearningNoteTopic | null;
   /** Note or change text; empty when the row carries none. */
   text: string;
   /** Structured spec diff or open response detail, when known. */
@@ -247,12 +252,12 @@ export interface SkippedLearningProposal {
 
 /**
  * One issue event input shaped for the engine issue loop (`P13.03`,
- * `IssueTable.recordAgentReport`): the learning pass hands engine
- * issues to the issue loop instead of writing a proposal row.
+ * `IssueTable.recordAgentReport`): the learning pass records engine
+ * issues as issue events in addition to storing their proposal rows.
  */
 export interface LearningIssueEventInput {
   /** Report kind; `wrong` for an engine-issue proposal. */
-  kind: IssueReportKind;
+  kind: LearningIssueReportKind;
   /** What is wrong, in plain words. */
   text: string;
   /** Edit the issue came from, when known. */
