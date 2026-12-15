@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { finding } from '../../core/src/findings.js';
 import type { Finding } from '../../core/src/findings.js';
+import { toFrame } from '../../core/src/time.js';
 import {
   ISSUE_CLOSED_STATES,
   ISSUE_INVALID_VERDICT_CODE,
@@ -16,11 +17,7 @@ import {
   ISSUE_WEEKLY_AUDIT_DAYS,
   IssueTable,
 } from '../src/issues/index.js';
-import type {
-  IssueActor,
-  IssueRecordEventInput,
-  IssueTableOptions,
-} from '../src/issues/index.js';
+import type { IssueActor, IssueRecordEventInput, IssueTableOptions } from '../src/issues/index.js';
 
 /** Fixed clock start for deterministic issue times. */
 const BASE_TIME = '2026-12-15T09:00:00.000Z';
@@ -258,7 +255,7 @@ describe('automatic issue sources (P13.03 a)', () => {
     const failingFindings: Finding[] = [
       finding('CR-E5201', {
         message: 'Caption line exceeds the safe width.',
-        location: { frame: 42 },
+        location: { frame: toFrame(42) },
       }),
       finding('CR-E5201', {
         message: 'Another caption line exceeds the safe width.',
@@ -415,7 +412,11 @@ describe('near-duplicates, merge and verdicts (P13.03 b)', () => {
   it('merges a duplicate issue into its primary and hides it from the open audit', async () => {
     const table = makeTable();
     const primary = await record(table, { text: 'Caption clips.', code: 'CR-E5201' });
-    await record(table, { text: 'Caption clips.', code: 'CR-E5201', at: '2026-12-15T10:00:00.000Z' });
+    await record(table, {
+      text: 'Caption clips.',
+      code: 'CR-E5201',
+      at: '2026-12-15T10:00:00.000Z',
+    });
     const duplicate = await record(table, {
       text: 'Caption clips the frame.',
       code: 'CR-E5202',
@@ -524,6 +525,26 @@ describe('near-duplicates, merge and verdicts (P13.03 b)', () => {
     await expect(
       table.verdict('missing-issue', { verdict: 'fix', actor: OWNER_ACTOR }),
     ).rejects.toMatchObject({ finding: { code: ISSUE_NOT_FOUND_CODE } });
+  });
+
+  it('clears stale fix fields when a fixed issue gets a new verdict', async () => {
+    const table = makeTable();
+    const issue = await record(table, { text: 'Fixed then reopened work.', code: 'CR-E4307' });
+    await table.markFixed(issue.issue.id, {
+      actor: OWNER_ACTOR,
+      fixCommit: 'abc1234',
+      fixTest: 'packages/learn/test/issues.test.ts',
+    });
+    const reopened = await table.verdict(issue.issue.id, {
+      verdict: 'needs-info',
+      actor: OWNER_ACTOR,
+      note: 'The fix did not hold.',
+    });
+    expect(reopened).toMatchObject({
+      state: 'needs-info',
+      fixCommit: null,
+      fixTest: null,
+    });
   });
 });
 
@@ -725,5 +746,22 @@ describe('fixed rule, regression reopen, prune and weekly audit (P13.03 c)', () 
     });
     expect(nextWeek.due).toBe(true);
     expect(nextWeek.notifications).toHaveLength(1);
+  });
+
+  it('does not consume the weekly reminder when no owner is named yet', async () => {
+    const table = makeTable();
+    await record(table, { text: 'Open issue one.', code: 'CR-E4301' });
+    const noOwners = await table.weeklyAuditReminder({
+      ownerIds: ['', '  '],
+      now: new Date('2026-12-15T09:00:00.000Z'),
+    });
+    expect(noOwners.due).toBe(false);
+    expect(noOwners.notifications).toEqual([]);
+    const withOwners = await table.weeklyAuditReminder({
+      ownerIds: ['owner-1'],
+      now: new Date('2026-12-15T10:00:00.000Z'),
+    });
+    expect(withOwners.due).toBe(true);
+    expect(withOwners.notifications).toHaveLength(1);
   });
 });

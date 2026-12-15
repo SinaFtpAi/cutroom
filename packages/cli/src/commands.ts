@@ -1,5 +1,7 @@
 import { STATION_NAMES } from '@cutroom/schema';
 
+import { ISSUE_VERDICTS } from '../../learn/src/issues/index.js';
+
 /**
  * One command-line flag as data: its spelling, whether it takes a value,
  * the value placeholder shown in help, any fixed choices, and whether it
@@ -736,7 +738,63 @@ export const COMMANDS: readonly CliCommand[] = [
   // <<< P12 end.
 
   // >>> P13 begin: learning.
-  //   Commands: learn and judge commands, as P13 names them.
+  //   Commands: issues audit, issues close and the learn and judge commands, as P13 names them.
+  {
+    name: 'issues audit',
+    description: 'List open issues grouped and ordered (regressed first)',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL for the server issues audit',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
+  {
+    name: 'issues close',
+    description: 'Record a verdict on one issue on the server',
+    args: '<id>',
+    flags: [
+      {
+        name: '--verdict',
+        description: 'Verdict: fix, wontfix, duplicate, needs-info or fixed',
+        takesValue: true,
+        valueName: '<verdict>',
+        choices: [...ISSUE_VERDICTS, 'fixed'],
+      },
+      {
+        name: '--note',
+        description: 'Verdict reason or note',
+        takesValue: true,
+        valueName: '<text>',
+      },
+      {
+        name: '--duplicate-of',
+        description: 'Primary issue id for a duplicate verdict',
+        takesValue: true,
+        valueName: '<id>',
+      },
+      {
+        name: '--fix-commit',
+        description: 'Commit that fixed the issue',
+        takesValue: true,
+        valueName: '<sha>',
+      },
+      {
+        name: '--fix-test',
+        description: 'Regression test path for the fix',
+        takesValue: true,
+        valueName: '<path>',
+      },
+      {
+        name: '--server',
+        description: 'Server base URL for the issue verdict',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
   // <<< P13 end.
 
   // >>> P14 begin: self-hosting and extensions.

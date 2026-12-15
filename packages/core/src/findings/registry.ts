@@ -1169,6 +1169,27 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   // >>> P13 begin: feedback, judge, issues audit, learning pass, proposals, metrics.
   //   Reserved: CR-E98xx feedback events on the server, judge, issues audit, learning pass, replay
   //   and proposals.
+  // Issues audit and verdicts (CR-E9801 to CR-E9804, registered by P13.03).
+  'CR-E9801': {
+    severity: 'error',
+    title: 'Issue not found',
+    hint: 'Run cutroom issues audit or cutroom issues list to see the existing issue ids, then pass a matching id.',
+  },
+  'CR-E9802': {
+    severity: 'error',
+    title: 'Issue request is invalid',
+    hint: 'Fix the named field: a wontfix verdict needs a reason, a duplicate needs a different primary issue, and fixed needs a commit and a regression test path.',
+  },
+  'CR-E9803': {
+    severity: 'error',
+    title: 'Idea issue needs the owner verdict',
+    hint: 'Ask a project owner to decide this idea; agents never apply ideas alone.',
+  },
+  'CR-E9804': {
+    severity: 'error',
+    title: 'Issue audit request failed',
+    hint: 'Pass --server with the factory server URL, set CUTROOM_TOKEN for a signed-in account with viewer access, and check the server is reachable.',
+  },
   // <<< P13 end.
 
   // >>> P14 begin: YouTube kind, self-hosting, extensions, genericity check, clip finder.

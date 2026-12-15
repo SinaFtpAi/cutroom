@@ -1,5 +1,3 @@
-import { join } from 'node:path';
-
 import { describe, expect, it } from 'vitest';
 
 import { IssueStore, makeIssueEvent } from '@cutroom/core';
@@ -8,11 +6,7 @@ import {
   ISSUE_INVALID_VERDICT_CODE,
   ISSUE_SERVER_AUDIT_CODE,
 } from '../../learn/src/issues/index.js';
-import {
-  IssuesAuditResultSchema,
-  IssuesCloseResultSchema,
-  runCli,
-} from '../src/index.js';
+import { IssuesAuditResultSchema, IssuesCloseResultSchema, runCli } from '../src/index.js';
 import {
   captureCli,
   makeTempDir,
@@ -52,6 +46,33 @@ function jsonResponse(body: unknown, status = 200): Response {
     status,
     headers: { 'content-type': 'application/json' },
   });
+}
+
+/**
+ * Reads the URL of a fetch input without stringifying a Request object.
+ *
+ * @param input - Fetch input as received by the fake fetch.
+ * @returns The URL string.
+ */
+function fetchUrl(input: Parameters<typeof fetch>[0]): string {
+  if (typeof input === 'string') {
+    return input;
+  }
+  if (input instanceof URL) {
+    return input.href;
+  }
+  return input.url;
+}
+
+/**
+ * Reads a string request body from fetch init for assertions.
+ *
+ * @param init - Fetch init.
+ * @returns The body string, or empty when the body is not a string.
+ */
+function fetchBody(init: RequestInit | undefined): string {
+  const body = init?.body;
+  return typeof body === 'string' ? body : '';
 }
 
 /**
@@ -149,7 +170,7 @@ describe('cutroom issues audit (P13.03)', () => {
     try {
       const calls: { url: string; init: RequestInit | undefined }[] = [];
       const fakeFetch: typeof fetch = (input, init) => {
-        calls.push({ url: String(input), init });
+        calls.push({ url: fetchUrl(input), init });
         return Promise.resolve(
           jsonResponse({
             ok: true,
@@ -229,9 +250,48 @@ describe('cutroom issues audit (P13.03)', () => {
       const exitCode = await runCli(['issues', 'audit'], captured.io);
       expect(exitCode).toBe(0);
       const lines = captured.stdoutText().trim().split('\n');
-      expect(lines).toHaveLength(2);
-      expect(lines[0]).toContain('x2');
-      expect(lines[0]).toContain('CR-E4304');
+      const groupLines = lines.filter(
+        (line) => !line.startsWith('  ') && !line.startsWith('issues audit:'),
+      );
+      expect(groupLines).toHaveLength(2);
+      expect(groupLines[0]).toContain('x2');
+      expect(groupLines[0]).toContain('CR-E4304');
+    } finally {
+      removeTempDir(workspaceDirectory);
+    }
+  });
+
+  it('prints the server issue id in human audit lines so close can use it', async () => {
+    const workspaceDirectory = makeTempDir('cutroom-audit-human-server-');
+    try {
+      const fakeFetch: typeof fetch = () =>
+        Promise.resolve(
+          jsonResponse({
+            ok: true,
+            command: 'issues.list',
+            result: {
+              issues: [
+                {
+                  id: 'issue-regressed',
+                  fingerprint: REGRESSED_FINGERPRINT,
+                  title: 'Regressed issue.',
+                  state: 'regressed',
+                  count: 1,
+                  lastSeen: '2026-12-13T09:00:00.000Z',
+                },
+              ],
+            },
+          }),
+        );
+      const { exitCode, captured } = await runWithFetch(
+        ['issues', 'audit', '--server', SERVER_URL],
+        workspaceDirectory,
+        fakeFetch,
+        { CUTROOM_TOKEN: TEST_TOKEN },
+      );
+      expect(exitCode).toBe(0);
+      expect(captured.stdoutText()).toContain('REGRESSED');
+      expect(captured.stdoutText()).toContain('issue-regressed');
     } finally {
       removeTempDir(workspaceDirectory);
     }
@@ -268,6 +328,104 @@ describe('cutroom issues audit (P13.03)', () => {
       removeTempDir(workspaceDirectory);
     }
   });
+
+  it('maps server transport, envelope and result failures to CR-E9804', async () => {
+    const workspaceDirectory = makeTempDir('cutroom-audit-failures-');
+    try {
+      const unreachable = await runWithFetch(
+        ['issues', 'audit', '--server', `${SERVER_URL}/`, '--json'],
+        workspaceDirectory,
+        () => Promise.reject(new Error('network down')),
+        { CUTROOM_TOKEN: TEST_TOKEN },
+      );
+      expect(unreachable.exitCode).toBe(1);
+      expect(parseEnvelopeJson(unreachable.captured.stdoutText()).findings[0]?.code).toBe(
+        ISSUE_SERVER_AUDIT_CODE,
+      );
+
+      const badEnvelope = await runWithFetch(
+        ['issues', 'audit', '--server', SERVER_URL, '--json'],
+        workspaceDirectory,
+        () => Promise.resolve(jsonResponse({ hello: 'world' })),
+        { CUTROOM_TOKEN: TEST_TOKEN },
+      );
+      expect(badEnvelope.exitCode).toBe(1);
+      expect(parseEnvelopeJson(badEnvelope.captured.stdoutText()).findings[0]?.code).toBe(
+        ISSUE_SERVER_AUDIT_CODE,
+      );
+
+      const badResult = await runWithFetch(
+        ['issues', 'audit', '--server', SERVER_URL, '--json'],
+        workspaceDirectory,
+        () =>
+          Promise.resolve(
+            jsonResponse({ ok: true, command: 'issues.list', result: { issues: 'nope' } }),
+          ),
+        { CUTROOM_TOKEN: TEST_TOKEN },
+      );
+      expect(badResult.exitCode).toBe(1);
+      expect(parseEnvelopeJson(badResult.captured.stdoutText()).findings[0]?.code).toBe(
+        ISSUE_SERVER_AUDIT_CODE,
+      );
+
+      const refused = await runWithFetch(
+        ['issues', 'audit', '--server', SERVER_URL, '--json'],
+        workspaceDirectory,
+        () =>
+          Promise.resolve(
+            jsonResponse({
+              ok: false,
+              findings: [{ code: 'CR-E9801', message: 'No such issue.', hint: 'Check the id.' }],
+            }),
+          ),
+        { CUTROOM_TOKEN: TEST_TOKEN },
+      );
+      expect(refused.exitCode).toBe(1);
+      const refusedEnvelope = parseEnvelopeJson(refused.captured.stdoutText());
+      expect(refusedEnvelope.findings[0]).toMatchObject({
+        code: 'CR-E9801',
+        message: 'No such issue.',
+        hint: 'Check the id.',
+      });
+    } finally {
+      removeTempDir(workspaceDirectory);
+    }
+  });
+
+  it('flags local idea groups as needing the owner verdict in json and human audit', async () => {
+    const workspaceDirectory = makeTempDir('cutroom-audit-idea-');
+    try {
+      writeWorkspaceFixture(workspaceDirectory);
+      const seeded = await seedWorkspaceIssues(workspaceDirectory);
+      const store = new IssueStore(workspaceDirectory);
+      const idea = makeIssueEvent(
+        { source: 'agent', kind: 'idea', text: 'Add a soft shadow to lower thirds.', data: {} },
+        { id: 'seed-idea', at: '2026-04-01T00:00:00.000Z' },
+      );
+      await store.appendAll([idea]);
+
+      const captured = captureCli({ cwd: workspaceDirectory });
+      const exitCode = await runCli(['issues', 'audit', '--json'], captured.io);
+      expect(exitCode).toBe(0);
+      const parsed = IssuesAuditResultSchema.parse(
+        resultRecord(parseEnvelopeJson(captured.stdoutText())),
+      );
+      const ideaEntry = parsed.issues.find((issue) => issue.isIdea);
+      expect(ideaEntry).toMatchObject({ needsOwnerVerdict: true, state: 'open' });
+      const sharedEntry = parsed.issues.find(
+        (issue) => issue.fingerprint === seeded.sharedFingerprint,
+      );
+      expect(sharedEntry?.nearDuplicates).toHaveLength(1);
+      expect(sharedEntry?.nearDuplicates[0]?.fingerprint).toBe(seeded.otherFingerprint);
+      expect(sharedEntry?.nearDuplicates[0]?.ratio).toBeGreaterThan(0);
+
+      const human = captureCli({ cwd: workspaceDirectory });
+      expect(await runCli(['issues', 'audit'], human.io)).toBe(0);
+      expect(human.stdoutText()).toContain('needs the owner verdict (idea)');
+    } finally {
+      removeTempDir(workspaceDirectory);
+    }
+  });
 });
 
 describe('cutroom issues close (server mode, P13.03)', () => {
@@ -276,7 +434,7 @@ describe('cutroom issues close (server mode, P13.03)', () => {
     try {
       const calls: { url: string; init: RequestInit | undefined }[] = [];
       const fakeFetch: typeof fetch = (input, init) => {
-        calls.push({ url: String(input), init });
+        calls.push({ url: fetchUrl(input), init });
         return Promise.resolve(
           jsonResponse({
             ok: true,
@@ -312,7 +470,7 @@ describe('cutroom issues close (server mode, P13.03)', () => {
       expect(calls).toHaveLength(1);
       expect(calls[0]?.url).toBe(`${SERVER_URL}/api/issues/issue-1/verdict`);
       expect(calls[0]?.init?.method).toBe('POST');
-      expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
+      expect(JSON.parse(fetchBody(calls[0]?.init))).toEqual({
         verdict: 'fix',
         note: 'Turn this into a task.',
       });
@@ -370,6 +528,131 @@ describe('cutroom issues close (server mode, P13.03)', () => {
       );
       expect(missingFixTest.exitCode).toBe(1);
       expect(called).toBe(false);
+    } finally {
+      removeTempDir(workspaceDirectory);
+    }
+  });
+
+  it('posts duplicate and fixed verdicts with their required extras', async () => {
+    const workspaceDirectory = makeTempDir('cutroom-close-extras-');
+    try {
+      const bodies: unknown[] = [];
+      const fakeFetch: typeof fetch = (_input, init) => {
+        bodies.push(JSON.parse(fetchBody(init)) as unknown);
+        return Promise.resolve(
+          jsonResponse({
+            ok: true,
+            command: 'issues.verdict',
+            result: {
+              id: 'issue-1',
+              fingerprint: REGRESSED_FINGERPRINT,
+              title: 'Caption clipped.',
+              state: 'duplicate',
+              count: 2,
+            },
+          }),
+        );
+      };
+      const duplicate = await runWithFetch(
+        [
+          'issues',
+          'close',
+          'issue-1',
+          '--verdict',
+          'duplicate',
+          '--duplicate-of',
+          'issue-2',
+          '--server',
+          SERVER_URL,
+          '--json',
+        ],
+        workspaceDirectory,
+        fakeFetch,
+        { CUTROOM_TOKEN: TEST_TOKEN },
+      );
+      expect(duplicate.exitCode).toBe(0);
+      expect(bodies[0]).toEqual({ verdict: 'duplicate', duplicateOf: 'issue-2' });
+
+      const fixed = await runWithFetch(
+        [
+          'issues',
+          'close',
+          'issue-1',
+          '--verdict',
+          'fixed',
+          '--fix-commit',
+          'abc1234',
+          '--fix-test',
+          'packages/learn/test/issues.test.ts',
+          '--server',
+          SERVER_URL,
+          '--json',
+        ],
+        workspaceDirectory,
+        fakeFetch,
+        { CUTROOM_TOKEN: TEST_TOKEN },
+      );
+      expect(fixed.exitCode).toBe(0);
+      expect(bodies[1]).toEqual({
+        verdict: 'fixed',
+        fixCommit: 'abc1234',
+        fixTest: 'packages/learn/test/issues.test.ts',
+      });
+    } finally {
+      removeTempDir(workspaceDirectory);
+    }
+  });
+
+  it('maps close transport, refusal and bad-answer failures to findings', async () => {
+    const workspaceDirectory = makeTempDir('cutroom-close-failures-');
+    try {
+      const noServer = await runWithFetch(
+        ['issues', 'close', 'issue-1', '--verdict', 'fix', '--json'],
+        workspaceDirectory,
+        () => Promise.reject(new Error('must not be called')),
+        { CUTROOM_TOKEN: TEST_TOKEN },
+      );
+      expect(noServer.exitCode).toBe(1);
+      expect(parseEnvelopeJson(noServer.captured.stdoutText()).findings[0]?.code).toBe(
+        ISSUE_SERVER_AUDIT_CODE,
+      );
+
+      const unreachable = await runWithFetch(
+        ['issues', 'close', 'issue-1', '--verdict', 'fix', '--server', SERVER_URL, '--json'],
+        workspaceDirectory,
+        () => Promise.reject(new Error('network down')),
+        { CUTROOM_TOKEN: TEST_TOKEN },
+      );
+      expect(unreachable.exitCode).toBe(1);
+      expect(parseEnvelopeJson(unreachable.captured.stdoutText()).findings[0]?.code).toBe(
+        ISSUE_SERVER_AUDIT_CODE,
+      );
+
+      const badAnswer = await runWithFetch(
+        ['issues', 'close', 'issue-1', '--verdict', 'fix', '--server', SERVER_URL, '--json'],
+        workspaceDirectory,
+        () => Promise.resolve(jsonResponse({ ok: true, command: 'issues.verdict', result: {} })),
+        { CUTROOM_TOKEN: TEST_TOKEN },
+      );
+      expect(badAnswer.exitCode).toBe(1);
+      expect(parseEnvelopeJson(badAnswer.captured.stdoutText()).findings[0]?.code).toBe(
+        ISSUE_SERVER_AUDIT_CODE,
+      );
+
+      const refused = await runWithFetch(
+        ['issues', 'close', 'issue-1', '--verdict', 'fix', '--server', SERVER_URL, '--json'],
+        workspaceDirectory,
+        () =>
+          Promise.resolve(
+            jsonResponse({
+              ok: false,
+              findings: [{ code: 'CR-E9803', message: 'An idea needs the owner.' }],
+            }),
+          ),
+        { CUTROOM_TOKEN: TEST_TOKEN },
+      );
+      expect(refused.exitCode).toBe(1);
+      expect(parseEnvelopeJson(refused.captured.stdoutText()).findings[0]?.code).toBe('CR-E9803');
     } finally {
       removeTempDir(workspaceDirectory);
     }
