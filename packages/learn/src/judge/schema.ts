@@ -158,9 +158,11 @@ export function validateJudgeOutput(value: unknown): JudgeOutputValidation {
 
 /**
  * Extracts the JSON text from a judge final message: the bare message
- * when it is already JSON, else the first fenced JSON block, else the
- * span from the first `{` to the last `}` so a model's short prose
- * around one object still parses.
+ * when it is already JSON, else the first JSON-labeled fence whose
+ * content parses, else the span from the first `{` to the last `}` so a
+ * model's short prose around one object still parses. Non-JSON fences
+ * before the JSON block are skipped, and a space between the backticks
+ * and the `json` tag is accepted.
  *
  * @param text - The judge's final message.
  * @returns The candidate JSON text, or undefined when none is found.
@@ -174,11 +176,20 @@ function extractJsonText(text: string): string | undefined {
     JSON.parse(trimmed);
     return trimmed;
   } catch {
-    // Fall through to the fenced block and braced object forms.
+    // Fall through to the JSON fences and braced object forms.
   }
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/iu.exec(text);
-  if (fenced?.[1] !== undefined && fenced[1].trim() !== '') {
-    return fenced[1].trim();
+  const jsonFencePattern = /```[ \t]*json(?![A-Za-z0-9_-])\s*([\s\S]*?)```/giu;
+  for (const match of text.matchAll(jsonFencePattern)) {
+    const candidate = match[1]?.trim();
+    if (candidate === undefined || candidate === '') {
+      continue;
+    }
+    try {
+      JSON.parse(candidate);
+      return candidate;
+    } catch {
+      // Keep looking: an earlier broken fence must not hide a later valid one.
+    }
   }
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');

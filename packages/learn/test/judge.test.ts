@@ -219,6 +219,47 @@ describe('judge output schema (P13.02)', () => {
     });
   });
 
+  it('skips a non-JSON fence before the fenced JSON block', () => {
+    const text = [
+      'Notes from the judge:',
+      '```text',
+      'The counter covers the face.',
+      '```',
+      '```json',
+      '{"score": 7, "problems": []}',
+      '```',
+    ].join('\n');
+    expect(parseJudgeOutputText(text)).toEqual({
+      ok: true,
+      value: { score: 7, problems: [] },
+    });
+  });
+
+  it('accepts a JSON fence with a space before the language tag', () => {
+    const text = 'Here is the result.\n\n``` json\n{"score": 9, "problems": []}\n```';
+    expect(parseJudgeOutputText(text)).toEqual({
+      ok: true,
+      value: { score: 9, problems: [] },
+    });
+  });
+
+  it('tries each JSON fence until one parses', () => {
+    const text = [
+      'First attempt:',
+      '```json',
+      '{not valid json}',
+      '```',
+      'Corrected:',
+      '```JSON',
+      '{"score": 6, "problems": []}',
+      '```',
+    ].join('\n');
+    expect(parseJudgeOutputText(text)).toEqual({
+      ok: true,
+      value: { score: 6, problems: [] },
+    });
+  });
+
   it('accepts the score boundaries and rejects non-JSON text', () => {
     expect(validateJudgeOutput({ score: 0, problems: [] })).toEqual({
       ok: true,
