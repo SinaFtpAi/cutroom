@@ -25,6 +25,8 @@ export interface StationEditRecord {
   title: string;
   /** Edit kind, which picks the default station line. */
   kind: StationKind;
+  /** Owning format id, when known, for feedback events. */
+  formatId?: string | null | undefined;
   /** Frame rate of the edit, for direct-change frame math at the edge. */
   fps: number;
   /** Id of the newest `edit_versions` row, or null before the first. */

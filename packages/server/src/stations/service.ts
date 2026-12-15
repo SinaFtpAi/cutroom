@@ -28,7 +28,23 @@ import {
   STATION_TRANSITION_CODE,
 } from './codes.js';
 import { applyDirectChangeToSpec, directChangeSummary } from './direct-change.js';
+import {
+  FeedbackEventTable,
+  buildResponseDiff,
+  feedbackRangeForDirectChange,
+  feedbackRangeForNote,
+  feedbackTopicForDirectChange,
+} from './feedback.js';
+import type {
+  FeedbackDiffChange,
+  FeedbackEventKind,
+  FeedbackFrameRange,
+  FeedbackTopic,
+  StationDecision,
+  StationFeedbackSink,
+} from './feedback.js';
 import { canonicalJson, computeStationOutputHashes, sha256HexOf } from './hashes.js';
+import { diffSpecs } from '../versions/diff.js';
 import { InMemoryStationStore } from './store.js';
 import type {
   StationEditRecord,
@@ -52,6 +68,11 @@ export interface StationServiceOptions {
   idFactory?: () => string;
   /** Hub station, hold and note events publish to; silent when unset. */
   eventHub?: Pick<EventHub, 'publishStation'>;
+  /**
+   * Feedback table the station hooks write to (P13.01); an in-memory
+   * table over the same clock when unset.
+   */
+  feedbackEvents?: StationFeedbackSink;
 }
 
 /**
@@ -69,6 +90,8 @@ export interface CreateEditStationsInput {
   kind: StationKind;
   /** Preset `stations:` list, when the format sets one. */
   presetStations?: readonly StationName[] | undefined;
+  /** Owning format id, when known, recorded on feedback events. */
+  formatId?: string | null | undefined;
   /** The full first edit spec. */
   spec: Readonly<Record<string, unknown>>;
   /** Frame rate of the edit; defaults to 30 (the reel/story presets). */
@@ -147,6 +170,8 @@ export class StationService {
   readonly #idFactory: () => string;
   /** Optional hub station events publish to. */
   readonly #eventHub: Pick<EventHub, 'publishStation'> | undefined;
+  /** Feedback event table every station hook writes to. */
+  readonly #feedbackEvents: StationFeedbackSink;
   /**
    * Per-station mutation chains: every mutating method runs inside the
    * chain for its station, so two concurrent changes (or two hold
@@ -162,6 +187,7 @@ export class StationService {
     this.#now = options.now ?? ((): Date => new Date());
     this.#idFactory = options.idFactory ?? ((): string => randomUUID());
     this.#eventHub = options.eventHub;
+    this.#feedbackEvents = options.feedbackEvents ?? new FeedbackEventTable({ now: this.#now });
   }
 
   /** The current time as an ISO 8601 stamp. */
@@ -232,6 +258,80 @@ export class StationService {
     if (this.#eventHub !== undefined) {
       await this.#eventHub.publishStation(projectId, event);
     }
+  }
+
+  /**
+   * Records one feedback row for a station action (P13.01), taking the
+   * edit's format id from the stored edit so every row carries format,
+   * station, author and the action's own fields.
+   *
+   * @param station - Station the action happened at.
+   * @param fields - Kind, author and optional range/topic/text/diff.
+   */
+  async #recordStationFeedback(
+    station: StationRecord,
+    fields: {
+      kind: FeedbackEventKind;
+      authorId: string;
+      range?: FeedbackFrameRange | null | undefined;
+      topic?: FeedbackTopic | null | undefined;
+      text?: string | undefined;
+      responseDiff?: Readonly<Record<string, unknown>> | null | undefined;
+      createdAt?: string | undefined;
+    },
+  ): Promise<void> {
+    const edit = await this.requireEdit(station.editId);
+    await this.#feedbackEvents.record({
+      editId: edit.id,
+      formatId: edit.formatId ?? null,
+      station: station.name,
+      kind: fields.kind,
+      authorId: fields.authorId,
+      range: fields.range ?? null,
+      topic: fields.topic ?? null,
+      text: fields.text ?? '',
+      responseDiff: fields.responseDiff ?? null,
+      ...(fields.createdAt === undefined ? {} : { createdAt: fields.createdAt }),
+    });
+  }
+
+  /**
+   * Settles earlier pending feedback rows of one station after a decision
+   * happens there (P13.01).
+   *
+   * @param station - Station the decision happened on.
+   * @param decision - The decision that happened.
+   */
+  async #settleStationFeedback(station: StationRecord, decision: StationDecision): Promise<void> {
+    await this.#feedbackEvents.settleDecision({
+      editId: station.editId,
+      station: station.name,
+      decision,
+    });
+  }
+
+  /**
+   * Attaches one landed revision's spec diff to the pending feedback
+   * rows of its station (P13.01).
+   *
+   * @param station - Station the revision belongs to.
+   * @param fromVersionId - Version the revision started from.
+   * @param toVersionId - Version the revision produced.
+   * @param changes - Deterministic leaf changes of the revision.
+   */
+  async #attachStationRevisionResponse(
+    station: StationRecord,
+    fromVersionId: string,
+    toVersionId: string,
+    changes: readonly FeedbackDiffChange[],
+  ): Promise<void> {
+    await this.#feedbackEvents.attachRevisionResponse({
+      editId: station.editId,
+      station: station.name,
+      fromVersionId,
+      toVersionId,
+      changes,
+    });
   }
 
   /**
@@ -462,6 +562,7 @@ export class StationService {
       projectId: input.projectId,
       title: input.title,
       kind: input.kind,
+      formatId: input.formatId ?? null,
       fps,
       latestVersionId: null,
       createdAt: this.nowIso(),
@@ -747,6 +848,14 @@ export class StationService {
       actor,
       'Revision written; render started.',
     );
+    // The revision landed: attach its spec diff to every pending feedback
+    // row of this station that still waited for the response.
+    await this.#attachStationRevisionResponse(
+      station,
+      latest.id,
+      version.id,
+      diffSpecs(latest.spec, version.spec),
+    );
     const finished = await this.#finishRenderCycle(rendering, actor, options);
     // Collect the open note ids before resolving: afterwards every note
     // looks resolved, so the ids the stream must announce would be lost.
@@ -815,12 +924,21 @@ export class StationService {
     const version = draft ?? (await this.latestVersion(station.editId));
     station.approvedVersionId = version.id;
     station.outputHashes = computeStationOutputHashes(version.spec, station.name);
+    const approvalText = reason?.trim() ? reason.trim() : 'Approved.';
     const approved = await this.#transition(
       station,
       'approve',
       `user:${userId}` as Actor,
-      reason?.trim() ? reason.trim() : 'Approved.',
+      approvalText,
     );
+    // Approval is the next decision on this station: settle the pending
+    // feedback it accepted, then record the approval itself.
+    await this.#settleStationFeedback(station, 'approve');
+    await this.#recordStationFeedback(station, {
+      kind: 'approve',
+      authorId: userId,
+      text: approvalText,
+    });
     const siblings = await this.#store.listStationsForEdit(station.editId);
     const next = siblings.find(
       (sibling) => sibling.ordinal === station.ordinal + 1 && sibling.state === 'queued',
@@ -866,12 +984,16 @@ export class StationService {
     reason?: string,
   ): Promise<StationRecord> {
     const station = await this.requireStation(stationId);
-    return this.#transition(
+    const requested = await this.#transition(
       station,
       'request-changes',
       `user:${userId}` as Actor,
       reason?.trim() ? reason.trim() : 'Changes requested.',
     );
+    // Requesting changes is the next decision on responded feedback;
+    // unanswered notes stay pending for the revision it starts.
+    await this.#settleStationFeedback(station, 'request-changes');
+    return requested;
   }
 
   /**
@@ -920,6 +1042,14 @@ export class StationService {
     const latest = await this.latestVersion(station.editId);
     station.draftVersionId = latest.id;
     const drafting = await this.#transition(station, 'redo', `user:${userId}` as Actor, text);
+    // Redo throws the draft away: pending feedback on it changed again,
+    // and the redo reason itself becomes a new pending feedback row.
+    await this.#settleStationFeedback(station, 'redo');
+    await this.#recordStationFeedback(station, {
+      kind: 'redo',
+      authorId: userId,
+      text,
+    });
     const rendering = await this.#transition(
       drafting,
       'drafted',
@@ -1262,7 +1392,18 @@ export class StationService {
         `user:${userId}` as Actor,
         `Note: ${saved.text.slice(0, 120)}`,
       );
+      // Reopening an approved station changes its output again: earlier
+      // pending feedback, including the approval row, is changed-again.
+      await this.#settleStationFeedback(station, 'reopen');
     }
+    await this.#recordStationFeedback(station, {
+      kind: 'note',
+      authorId: userId,
+      range: feedbackRangeForNote(saved),
+      topic: saved.topic ?? null,
+      text: saved.text,
+      createdAt: saved.createdAt,
+    });
     return saved;
   }
 
@@ -1322,6 +1463,8 @@ export class StationService {
         // stores its hashes rather than the superseded draft's.
         station.draftVersionId = latest.id;
         await this.#transition(station, 'invalidate', actor, reason, changedRanges);
+        // An invalidated approval did not hold: settle its pending rows.
+        await this.#settleStationFeedback(station, 'invalidate');
         await this.#publish(station.projectId, {
           type: 'station.invalidated',
           edit: editId,
@@ -1507,6 +1650,21 @@ export class StationService {
       applied.changedRanges,
     );
     const finished = await this.#finishRenderCycle(rendering, 'server', {});
+    // A direct change answers waiting notes with its own spec diff and is
+    // itself a feedback row; earlier responded rows changed again.
+    const directChanges = diffSpecs(latest.spec, applied.spec);
+    const directResponseDiff = buildResponseDiff(latest.id, version.id, directChanges);
+    await this.#settleStationFeedback(station, 'direct-change');
+    await this.#attachStationRevisionResponse(station, latest.id, version.id, directChanges);
+    await this.#recordStationFeedback(station, {
+      kind: 'direct-change',
+      authorId: userId,
+      range: feedbackRangeForDirectChange(applied.changedRanges),
+      topic: feedbackTopicForDirectChange(change),
+      text: directChangeSummary(change),
+      responseDiff: directResponseDiff,
+      createdAt: version.createdAt,
+    });
     await this.#resolveMatchingNotes(finished, change, applied.changedRanges, version.id);
     await this.#store.appendDirectChange({
       id: this.#idFactory(),
