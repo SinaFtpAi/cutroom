@@ -32,11 +32,14 @@ import {
   parseLastEventId,
 } from '../events/index.js';
 import type { ListenClient, ProjectMembershipProvider } from '../events/index.js';
+import { collectHealthReport, shareProbe } from '../health.js';
+import type { HealthBackupMode, HealthProbes } from '../health.js';
 import {
   InMemoryMediaStore,
   LocalDiskMediaStore,
   isSha256Hex,
   parseRangeHeader,
+  systemDiskSpace,
 } from '../media/index.js';
 import type { DiskSpaceProvider, MediaStore } from '../media/index.js';
 import { InMemoryNotificationStore, NotificationService } from '../notifications/index.js';
@@ -50,7 +53,7 @@ import { StationService } from '../stations/index.js';
 import type { StationRecord } from '../stations/index.js';
 import { ROUTES } from '../routes/route-table.js';
 import type { RouteDefinition } from '../routes/route-table.js';
-import { InMemoryUploadStore, UploadService } from '../uploads/index.js';
+import { FileUploadStore, InMemoryUploadStore, UploadService } from '../uploads/index.js';
 import type { ChunkChecksum, UploadRecord, UploadStore } from '../uploads/index.js';
 import { InMemorySyncEventStore } from '../sync/index.js';
 import type { SyncEventStore } from '../sync/index.js';
@@ -131,6 +134,19 @@ export interface ServerAppOptions {
    * address (audit m3).
    */
   trustProxy?: boolean;
+  /**
+   * Health probes for `GET /api/health` (P9.10). Unset sections read
+   * honestly as not-configured or unknown; a disk probe is built from
+   * `diskSpaceProvider` and `diskReserveBytes` when those are set, and
+   * an explicit provider here always wins over that default.
+   */
+  healthProvider?: HealthProbes;
+  /**
+   * Who produces the database backup (`backup.mode`). `external`
+   * marks the health backup section `unverified` instead of missing
+   * or stale; production passes the factory.yaml value.
+   */
+  backupMode?: HealthBackupMode;
 }
 
 /**
@@ -553,6 +569,18 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     stationHoldSweep.stop?.();
     eventHub.close();
   });
+  // Live SSE closers, ended at preClose so SIGTERM shutdown does not
+  // wait on open streams (fix round): Fastify awaits open responses
+  // before onClose, and a stream that never ends hangs close().
+  const activeEventStreams = new Set<() => void>();
+  let shuttingDown = false;
+  app.addHook('preClose', () => {
+    shuttingDown = true;
+    for (const closeStream of [...activeEventStreams]) {
+      closeStream();
+    }
+    activeEventStreams.clear();
+  });
 
   // P9.06: the media store and upload service every deployment carries,
   // disk-backed when a media root is configured, in-memory otherwise.
@@ -560,6 +588,22 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     options.mediaRoot === undefined
       ? new InMemoryMediaStore()
       : new LocalDiskMediaStore(options.mediaRoot);
+  // A disk media root gets durable upload sessions too (fix round):
+  // records persist beside the staging files under the media root, so
+  // a restart resumes in-flight tus uploads instead of stranding
+  // staged bytes. The per-process temp staging default remains for
+  // the in-memory dev store only.
+  const uploadStagingDir =
+    options.uploadStagingDir ??
+    (options.mediaRoot !== undefined
+      ? join(options.mediaRoot, '.staging')
+      : join(tmpdir(), `cutroom-upload-staging-${String(process.pid)}`));
+  const baseUploadStore: UploadStore =
+    options.mediaRoot === undefined
+      ? new InMemoryUploadStore()
+      : new FileUploadStore(join(options.mediaRoot, '.uploads', 'uploads.json'), {
+          stagingDir: uploadStagingDir,
+        });
   // Audit M1: a completed upload runs intake through the wrapped
   // store, so finishing a tus upload queues the edit's intake jobs
   // with no second call. An injected intake service or store is used
@@ -571,8 +615,8 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     options.intake ?? new IntakeService(intakeStore ?? new InMemoryIntakeStore());
   const uploadStore: UploadStore =
     options.intake === undefined && options.intakeStore === undefined
-      ? new DefaultIntakeUploadStore(new InMemoryUploadStore(), intakeService)
-      : new IntakeUploadStore(new InMemoryUploadStore(), intakeService);
+      ? new DefaultIntakeUploadStore(baseUploadStore, intakeService)
+      : new IntakeUploadStore(baseUploadStore, intakeService);
   app.intakeService = intakeService;
   app.intakeStore = intakeStore;
   // Edit each completed upload's media belongs to, by content hash:
@@ -582,8 +626,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   // stay readable by any signed-in viewer, as before.
   const editIdByMediaSha256 = new Map<string, string>();
   const uploadService = new UploadService(mediaStore, uploadStore, {
-    stagingDir:
-      options.uploadStagingDir ?? join(tmpdir(), `cutroom-upload-staging-${String(process.pid)}`),
+    stagingDir: uploadStagingDir,
     ...(options.mediaRoot !== undefined ? { mediaRoot: options.mediaRoot } : {}),
     ...(options.diskSpaceProvider !== undefined ? { diskSpace: options.diskSpaceProvider } : {}),
     ...(options.diskReserveBytes !== undefined
@@ -609,6 +652,34 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   // Idle holds expire on their own (10 idle minutes), not only when the
   // next acquire or release happens to look; the sweep stops on close.
   stationHoldSweep.stop = stationService.startHoldSweep();
+
+  // P9.10 health: the disk section reuses the admission reader every
+  // deployment already carries (a configured media root reads its own
+  // filesystem); every other section comes from the caller's probes.
+  // An explicit caller probe wins over the disk default.
+  const defaultDiskSpaceProvider =
+    options.diskSpaceProvider ??
+    (options.mediaRoot === undefined ? undefined : systemDiskSpace(options.mediaRoot));
+  const healthProbes: HealthProbes = {
+    ...(defaultDiskSpaceProvider !== undefined
+      ? {
+          disk: async () => ({
+            freeBytes: await defaultDiskSpaceProvider.freeBytes(),
+            reserveBytes: options.diskReserveBytes ?? 0,
+          }),
+        }
+      : {}),
+    ...options.healthProvider,
+    // One shared database probe for every health request: during an
+    // outage each request used to queue fresh pool work that neither
+    // the probe timeout nor the finished HTTP response could cancel,
+    // so a burst built an unbounded queue (fix round). Sharing bounds
+    // in-flight database work to one probe plus its cached answer.
+    ...(options.healthProvider?.database !== undefined
+      ? { database: shareProbe(options.healthProvider.database) }
+      : {}),
+  };
+  const healthNow = options.now ?? ((): Date => new Date());
 
   // tus chunks arrive as raw bytes under `application/offset+octet-stream`:
   // hand that payload stream to `appendChunk` so the service's per-piece
@@ -1117,7 +1188,12 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   ): Promise<FastifyReply> {
     const startedAtMs = performance.now();
     if (route.id === 'health') {
-      return sendEnvelope(reply, 200, route.id, { status: 'ok' }, [], startedAtMs);
+      // Collecting never throws (health.ts), so a down database still
+      // answers here with its section marked down instead of a 500.
+      const healthReport = await collectHealthReport(healthProbes, healthNow(), {
+        ...(options.backupMode !== undefined ? { backupMode: options.backupMode } : {}),
+      });
+      return sendEnvelope(reply, 200, route.id, healthReport, [], startedAtMs);
     }
     if (route.id === 'auth.login') {
       return await handleLogin(route, request, reply, startedAtMs);
@@ -1215,7 +1291,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
         }
         throw error;
       }
-      await attachEventStream(
+      const closeStream = await attachEventStream(
         reply.raw,
         eventHub,
         { userId: session.user.id, isAdmin: session.user.isAdmin },
@@ -1228,6 +1304,24 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
           },
         },
       );
+      // attachEventStream awaits the membership read, so preClose may
+      // have drained the set before this handler resumes. When shutdown
+      // has already begun, close the stream at once instead of
+      // registering it after the drain and keeping Fastify open.
+      if (shuttingDown) {
+        closeStream();
+        return reply;
+      }
+      // Tracked until the client disconnects (the closer runs then,
+      // via the raw response hook inside attachEventStream) or
+      // preClose ends it at shutdown; the wrapped closer removes
+      // itself either way, so the set cannot grow without bound.
+      const trackedClose = (): void => {
+        activeEventStreams.delete(trackedClose);
+        closeStream();
+      };
+      activeEventStreams.add(trackedClose);
+      reply.raw.on('close', trackedClose);
       return reply;
     }
     if (route.id === 'auth.logout') {

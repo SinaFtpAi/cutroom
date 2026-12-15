@@ -1,3 +1,4 @@
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -13,6 +14,7 @@ import {
   parseEnvelopeJson,
   removeTempDir,
   resultRecord,
+  writeTextFile,
 } from './support.js';
 
 /** Temp directories created by these tests, removed after each one. */
@@ -71,6 +73,27 @@ describe('cutroom user (P9.03)', () => {
     expect(users.map((user) => user.name)).toEqual(['nadia']);
     expect(listCapture.stdoutText()).not.toContain('argon2id');
     expect(listCapture.stdoutText()).not.toContain('a-password-that-is-long-enough');
+  });
+
+  it('keeps accounts in CUTROOM_STATE_DIR when set, outside any release folder', async () => {
+    const directory = tempDir();
+    const stateDir = join(directory, 'state');
+    const env = {
+      CUTROOM_STATE_DIR: stateDir,
+      CUTROOM_USER_PASSWORD: 'a-password-that-is-long-enough',
+    };
+    const add = captureCli({ cwd: directory, env });
+    expect(await runCli(['user', 'add', 'nadia', '--json'], add.io)).toBe(0);
+    // The store landed in the state directory, not under the cwd
+    // release-style `.cutroom` folder (fix round).
+    const { existsSync } = await import('node:fs');
+    expect(existsSync(join(stateDir, 'accounts.json'))).toBe(true);
+    expect(existsSync(join(directory, '.cutroom', 'accounts.json'))).toBe(false);
+
+    const list = captureCli({ cwd: directory, env: { CUTROOM_STATE_DIR: stateDir } });
+    expect(await runCli(['user', 'list', '--json'], list.io)).toBe(0);
+    const users = parseEnvelopeJson(list.stdoutText()).result as { name: string }[];
+    expect(users.map((user) => user.name)).toEqual(['nadia']);
   });
 
   it('refuses a duplicate user name with CR-E9508', async () => {
@@ -140,6 +163,48 @@ describe('cutroom user (P9.03)', () => {
   });
 });
 
+/**
+ * Writes one factory.yaml for a production `serve --config` run inside
+ * `directory`: media and backup folders included, one fresh dump in
+ * the backup directory so the backup probe can answer ok.
+ *
+ * @param directory - Fixture folder holding the config and its dirs.
+ * @returns The config path and the folders it points at.
+ */
+function writeProdFactoryConfig(directory: string): {
+  configPath: string;
+  mediaDir: string;
+  backupDir: string;
+} {
+  const mediaDir = join(directory, 'media');
+  const backupDir = join(directory, 'backups');
+  mkdirSync(mediaDir, { recursive: true });
+  mkdirSync(backupDir, { recursive: true });
+  const stamp = new Date()
+    .toISOString()
+    .replaceAll(/[-:]/gu, '')
+    .replace(/\.\d+Z$/u, 'Z');
+  writeTextFile(join(backupDir, `db-${stamp}.dump`), 'fresh-dump');
+  const configPath = join(directory, 'factory.yaml');
+  writeTextFile(
+    configPath,
+    [
+      'version: 1',
+      'database:',
+      '  url_env: CUTROOM_TEST_DATABASE_URL',
+      '  pool_size: 3',
+      `media_root: ${mediaDir}`,
+      'disk_reserve_gb: 0',
+      'backup:',
+      '  mode: pg_dump',
+      `  dir: ${backupDir}`,
+      'pools: {heavy: {slots: 2}, render: {slots: 6}, light: {slots: 8}, agent: {slots: 4}}',
+      '',
+    ].join('\n'),
+  );
+  return { configPath, mediaDir, backupDir };
+}
+
 describe('cutroom serve (P9.03)', () => {
   it('refuses to start without --dev or --config', async () => {
     const directory = tempDir();
@@ -191,9 +256,134 @@ describe('cutroom serve (P9.03)', () => {
       }
       await new Promise((resolvePromise) => setTimeout(resolvePromise, 100));
     }
+    // P9.10: the dev server wires no database, disk or backup probe, so
+    // its health report is honestly degraded, never a bare ok.
     expect(healthBody, `health never answered (${lastError}); stdout so far: ${stdout}`).toContain(
-      '"status":"ok"',
+      '"status":"degraded"',
     );
+    expect(healthBody).toContain('"database":{"status":"not-configured"}');
+
+    controller.abort();
+    await expect(running).resolves.toBe(130);
+  }, 30_000);
+
+  it('refuses production serving when the config file is missing', async () => {
+    const directory = tempDir();
+    const { capture } = accountsCapture(directory);
+    const exit = await runCli(
+      ['serve', '--config', join(directory, 'no-such-factory.yaml'), '--json'],
+      capture.io,
+    );
+    expect(exit).toBe(1);
+    const envelope = parseEnvelopeJson(capture.stdoutText());
+    expect(envelope.findings[0]?.code).toBe('CR-E9505');
+    expect(envelope.findings[0]?.hint).toContain('--config');
+  });
+
+  it('refuses production serving when factory.yaml has no media_root', async () => {
+    const directory = tempDir();
+    const configPath = join(directory, 'factory.yaml');
+    writeTextFile(
+      configPath,
+      ['version: 1', 'database:', '  url_env: CUTROOM_TEST_DATABASE_URL', ''].join('\n'),
+    );
+    const capture = captureCli({
+      cwd: directory,
+      env: { CUTROOM_TEST_DATABASE_URL: 'postgres://127.0.0.1:1/cutroom' },
+    });
+    const exit = await runCli(['serve', '--config', configPath, '--json'], capture.io);
+    expect(exit).toBe(1);
+    const envelope = parseEnvelopeJson(capture.stdoutText());
+    expect(envelope.findings[0]?.code).toBe('CR-E9505');
+    expect(envelope.findings[0]?.message).toContain('media_root');
+  });
+
+  it('refuses production serving when the named database env var is unset', async () => {
+    const directory = tempDir();
+    const { configPath } = writeProdFactoryConfig(directory);
+    const capture = captureCli({ cwd: directory, env: {} });
+    const exit = await runCli(['serve', '--config', configPath, '--json'], capture.io);
+    expect(exit).toBe(1);
+    const envelope = parseEnvelopeJson(capture.stdoutText());
+    expect(envelope.findings[0]?.code).toBe('CR-E9505');
+    // The env var is named, its (absent) value never printed.
+    expect(envelope.findings[0]?.message).toContain('CUTROOM_TEST_DATABASE_URL');
+  });
+
+  it('serves production health from factory.yaml: pools, disk reserve and backup probe are real', async () => {
+    const directory = tempDir();
+    const accountsFile = join(directory, '.cutroom', 'accounts.json');
+    const { configPath } = writeProdFactoryConfig(directory);
+    const port = 43992;
+    const controller = new AbortController();
+    let stdout = '';
+    const io: CliIO = {
+      writeOut: (text: string): void => {
+        stdout += text;
+      },
+      writeErr: (): void => {
+        // The production server itself is the system under test.
+      },
+      cwd: directory,
+      env: {
+        CUTROOM_ACCOUNTS_FILE: accountsFile,
+        CUTROOM_SERVE_PORT: String(port),
+        CUTROOM_SERVE_HOST: '127.0.0.1',
+        // Closed port: the database probe must answer down, fast, and
+        // the connection secret must never reach the health body.
+        CUTROOM_TEST_DATABASE_URL: 'postgres://cutroom:test-password@127.0.0.1:1/cutroom',
+      },
+      signal: controller.signal,
+    };
+    const running = runCli(['serve', '--config', configPath, '--json'], io);
+
+    const healthUrl = `http://127.0.0.1:${String(port)}/api/health`;
+    let healthBody = '';
+    const deadline = Date.now() + 15_000;
+    let lastError = 'never requested';
+    while (Date.now() < deadline) {
+      try {
+        const response = await fetch(healthUrl);
+        healthBody = await response.text();
+        if (response.status === 200) {
+          break;
+        }
+        lastError = `status ${String(response.status)}`;
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : String(error);
+      }
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 100));
+    }
+    expect(healthBody, `health never answered (${lastError}); stdout so far: ${stdout}`).not.toBe(
+      '',
+    );
+    const envelope = JSON.parse(healthBody) as {
+      result: {
+        status: string;
+        database: { status: string; poolSize?: number };
+        pools: { pool: string; slots: number }[];
+        disk: { status: string; freeBytes?: number; reserveBytes?: number };
+        lastBackup: { status: string; lastBackupAt: string | null };
+      };
+    };
+    // No database on the closed port: the probe rejects, so the section
+    // reads down (poolSize only rides a resolved ok answer).
+    expect(envelope.result.database).toEqual({ status: 'down' });
+    expect(envelope.result.status).toBe('degraded');
+    // Real probes from factory.yaml: configured slots, measured disk
+    // against the zero reserve, and the fresh dump in backup.dir.
+    expect(envelope.result.pools).toEqual([
+      { pool: 'agent', slots: 4 },
+      { pool: 'heavy', slots: 2 },
+      { pool: 'light', slots: 8 },
+      { pool: 'render', slots: 6 },
+    ]);
+    expect(envelope.result.disk.status).toBe('ok');
+    expect(envelope.result.disk.reserveBytes).toBe(0);
+    expect(envelope.result.disk.freeBytes).toBeGreaterThan(0);
+    expect(envelope.result.lastBackup.status).toBe('ok');
+    expect(envelope.result.lastBackup.lastBackupAt).not.toBeNull();
+    expect(healthBody).not.toContain('test-password');
 
     controller.abort();
     await expect(running).resolves.toBe(130);

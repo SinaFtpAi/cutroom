@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,8 +7,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { CutroomError } from '@cutroom/core';
 
-import { InMemoryUploadStore, LocalDiskMediaStore, UploadService } from '../src/index.js';
-import type { DiskSpaceProvider, MediaMirror } from '../src/index.js';
+import {
+  FileUploadStore,
+  InMemoryUploadStore,
+  LocalDiskMediaStore,
+  UploadService,
+} from '../src/index.js';
+import type { DiskSpaceProvider, MediaMirror, UploadStore } from '../src/index.js';
 
 /** One edit id; the service trusts the declared edit until P9.11 owns projects. */
 const EDIT_ID = '00000000-0000-4000-8000-0000000000aa';
@@ -637,5 +642,187 @@ describe('UploadService', () => {
     if (object !== undefined) {
       expect((await readFile(join(root, object.path))).equals(content)).toBe(true);
     }
+  });
+});
+
+describe('FileUploadStore across a restart', () => {
+  it('resumes an in-flight tus session from the persisted record and sweeps orphans', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-upload-restart-'));
+    const stagingDir = join(directory, 'staging');
+    const filesPath = join(directory, 'uploads.json');
+    const media = new LocalDiskMediaStore(join(directory, 'media'));
+    const disk = new FakeDiskSpace();
+    const makeService = (): UploadService =>
+      new UploadService(media, new FileUploadStore(filesPath, { stagingDir }), {
+        stagingDir,
+        diskSpace: disk,
+      });
+
+    const chunkA = patternBytes(400);
+    const chunkB = patternBytes(600, 41);
+    const whole = Buffer.concat([chunkA, chunkB]);
+    const first = makeService();
+    const upload = await first.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: whole.length,
+    });
+    await first.appendChunk(upload.tusId, 0, chunkA);
+    // Debris from an older crashed process: an orphan staged file and
+    // a receiving record whose staged file is gone.
+    await writeFile(join(stagingDir, 'orphan-session.part'), 'leftover');
+    const lostStore = new FileUploadStore(filesPath, { stagingDir });
+    const lost = await lostStore.create({
+      id: randomUUID(),
+      editId: EDIT_ID,
+      userId: USER_ID,
+      tusId: randomUUID(),
+      bytesExpected: 10,
+      bytesReceived: 0,
+      mediaSha256: null,
+      state: 'receiving',
+      createdAt: new Date(),
+    });
+    expect(lost.state).toBe('receiving');
+
+    // Restart: a fresh service over the same files sees the session,
+    // removes the orphan, and fails the record with no staged bytes.
+    const restarted = makeService();
+    expect(await restarted.getOffset(upload.tusId)).toBe(chunkA.length);
+    await expect(stat(join(stagingDir, 'orphan-session.part'))).rejects.toThrow();
+    const lostAfter = await new FileUploadStore(filesPath, { stagingDir }).getByTusId(lost.tusId);
+    expect(lostAfter?.state).toBe('failed');
+
+    const finished = await restarted.appendChunk(upload.tusId, chunkA.length, chunkB);
+    expect(finished.state).toBe('complete');
+    expect(finished.mediaSha256).toBe(sha256Of(whole));
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it('completes a promotion that stored media and deleted staging before the record committed', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-upload-crash-'));
+    const stagingDir = join(directory, 'staging');
+    const filesPath = join(directory, 'uploads.json');
+    const mediaRoot = join(directory, 'media');
+    const disk = new FakeDiskSpace();
+    const media = new LocalDiskMediaStore(mediaRoot);
+    const inner = new FileUploadStore(filesPath, { stagingDir });
+    const crashing: UploadStore = {
+      create: (record) => inner.create(record),
+      getByTusId: (tusId) => inner.getByTusId(tusId),
+      getById: (id) => inner.getById(id),
+      listForEdit: (editId) => inner.listForEdit(editId),
+      listReceiving: () => inner.listReceiving(),
+      update: async (tusId, patch) => {
+        if (patch.state === 'complete') {
+          throw new Error('simulated process exit before upload commit');
+        }
+        return inner.update(tusId, patch);
+      },
+    };
+    const first = new UploadService(media, crashing, { stagingDir, diskSpace: disk });
+    const content = patternBytes(500);
+    const upload = await first.createUpload({
+      editId: EDIT_ID,
+      userId: USER_ID,
+      bytesExpected: content.length,
+    });
+    await expect(first.appendChunk(upload.tusId, 0, content)).rejects.toThrow(
+      'simulated process exit before upload commit',
+    );
+    // The exact reviewed crash window: media stored and staging gone,
+    // upload record still receiving with its persisted hash intent.
+    const beforeRestart = await inner.getByTusId(upload.tusId);
+    expect(beforeRestart?.state).toBe('receiving');
+    expect(beforeRestart?.mediaSha256).toBe(sha256Of(content));
+    await expect(stat(join(stagingDir, `${upload.tusId}.part`))).rejects.toThrow();
+    expect((await media.get(sha256Of(content)))?.refCount).toBe(1);
+
+    // Restart over the same files: the sweep completes the upload instead
+    // of marking it failed, and the media stays readable with one reference.
+    const restarted = new UploadService(
+      new LocalDiskMediaStore(mediaRoot),
+      new FileUploadStore(filesPath, { stagingDir }),
+      { stagingDir, diskSpace: disk },
+    );
+    const recovered = await restarted.getUpload(upload.tusId);
+    expect(recovered.state).toBe('complete');
+    expect(recovered.mediaSha256).toBe(sha256Of(content));
+    const recoveredMedia = new LocalDiskMediaStore(mediaRoot);
+    expect((await recoveredMedia.get(sha256Of(content)))?.refCount).toBe(1);
+    const storedBytes = await recoveredMedia.readRange(sha256Of(content), 0, content.length);
+    expect(Buffer.from(storedBytes).equals(content)).toBe(true);
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it('persists every record when creates land in parallel', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-upload-parallel-'));
+    const filesPath = join(directory, 'uploads.json');
+    const store = new FileUploadStore(filesPath, { stagingDir: join(directory, 'staging') });
+    const tusIds = Array.from({ length: 12 }, () => randomUUID());
+    // Parallel creates race their record-file writes; serialized
+    // persists mean the file a restart reads holds all twelve.
+    await Promise.all(
+      tusIds.map((tusId) =>
+        store.create({
+          id: randomUUID(),
+          editId: EDIT_ID,
+          userId: USER_ID,
+          tusId,
+          bytesExpected: 10,
+          bytesReceived: 0,
+          mediaSha256: null,
+          state: 'receiving',
+          createdAt: new Date(),
+        }),
+      ),
+    );
+    const restarted = new FileUploadStore(filesPath, {
+      stagingDir: join(directory, 'staging'),
+    });
+    for (const tusId of tusIds) {
+      expect(await restarted.getByTusId(tusId)).toBeDefined();
+    }
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it('fails loudly with CR-E9618 on corrupt records and leaves staged bytes untouched', async () => {
+    for (const corruptText of ['[{"tusId": "broken', '{"records": []}']) {
+      const directory = await mkdtemp(join(tmpdir(), 'cutroom-upload-corrupt-'));
+      const stagingDir = join(directory, 'staging');
+      const filesPath = join(directory, 'uploads.json');
+      await mkdir(stagingDir, { recursive: true });
+      const tusId = randomUUID();
+      const partPath = join(stagingDir, `${tusId}.part`);
+      await writeFile(partPath, 'resumable-bytes');
+      await writeFile(filesPath, corruptText);
+
+      const store = new FileUploadStore(filesPath, { stagingDir });
+      const expected = await thrownFinding(() => store.listReceiving());
+      expect(expected.code).toBe('CR-E9618');
+      // The sweep must not delete staged bytes against the empty
+      // record set a silent fallback would have produced.
+      await expect(readFile(partPath, 'utf8')).resolves.toBe('resumable-bytes');
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('fails loudly with CR-E9618 when the records path is unreadable and keeps staged bytes', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cutroom-upload-unreadable-'));
+    const stagingDir = join(directory, 'staging');
+    const filesPath = join(directory, 'uploads.json');
+    await mkdir(stagingDir, { recursive: true });
+    // A directory at the records path makes readFile fail with EISDIR,
+    // a non-ENOENT read error that must not look like an empty store.
+    await mkdir(filesPath);
+    const tusId = randomUUID();
+    const partPath = join(stagingDir, `${tusId}.part`);
+    await writeFile(partPath, 'resumable-bytes');
+
+    const store = new FileUploadStore(filesPath, { stagingDir });
+    const expected = await thrownFinding(() => store.listReceiving());
+    expect(expected.code).toBe('CR-E9618');
+    await expect(readFile(partPath, 'utf8')).resolves.toBe('resumable-bytes');
+    await rm(directory, { recursive: true, force: true });
   });
 });

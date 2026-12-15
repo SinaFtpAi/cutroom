@@ -53,6 +53,20 @@ export interface SseRawResponse {
    * @param listener - Called when the client disconnects or the socket errors.
    */
   on(event: 'close' | 'error', listener: () => void): void;
+  /**
+   * Ends the response, when the underlying response supports it
+   * (Node's `ServerResponse` does): closing the stream during app
+   * shutdown ends the response so `app.close()` can finish instead
+   * of waiting for systemd to kill the process (fix round).
+   */
+  end?(): void;
+  /**
+   * The underlying socket, when the response exposes it: ending it
+   * after the response closes an idle keep-alive connection that
+   * began its response after `server.close()` started, so graceful
+   * shutdown does not wait for the keep-alive timeout.
+   */
+  socket?: { end?(): void } | null;
 }
 
 /**
@@ -182,6 +196,16 @@ export async function attachEventStream(
       streamState.heartbeat = undefined;
     }
     streamState.subscription?.unsubscribe();
+    // Ending the response is what lets a graceful shutdown finish:
+    // an open stream with only the subscription closed would still
+    // hold Fastify's server open. A dead socket makes end() a no-op
+    // or a throw the caller never needs to see.
+    try {
+      raw.end?.();
+      raw.socket?.end?.();
+    } catch {
+      // The socket is already gone; the goal state is reached.
+    }
   }
   // Register before the membership await: a disconnect during the
   // lookup must not leak the subscription or the heartbeat.

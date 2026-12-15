@@ -548,6 +548,40 @@ export const COMMANDS: readonly CliCommand[] = [
   //   Commands: db migrate, db status, serve, user, worker, station, project, sync push, sync pull,
   //   pull, push, export.
   {
+    name: 'db migrate',
+    description: 'Apply pending database migrations with the migrator role',
+    flags: [
+      {
+        name: '--config',
+        description: 'Factory config file',
+        takesValue: true,
+        valueName: '<file>',
+      },
+      {
+        name: '--dry-run',
+        description: 'Report pending migrations and apply nothing',
+        takesValue: false,
+      },
+    ],
+  },
+  {
+    name: 'db status',
+    description: 'Report applied and pending database migrations',
+    flags: [
+      {
+        name: '--config',
+        description: 'Factory config file',
+        takesValue: true,
+        valueName: '<file>',
+      },
+      {
+        name: '--dry-run',
+        description: 'Report migration status without changing the database',
+        takesValue: false,
+      },
+    ],
+  },
+  {
     name: 'serve',
     description: 'Run the factory HTTP API server',
     flags: [

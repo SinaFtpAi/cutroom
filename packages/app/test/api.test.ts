@@ -166,6 +166,26 @@ describe('ApiClient login and inbox', () => {
     await expect(client.health()).rejects.toBeInstanceOf(ApiError);
   });
 
+  it('accepts an externally managed backup reported as unverified in GET /api/health', async () => {
+    const { fetchFn, calls } = fakeFetch(() =>
+      envelopeJson(
+        true,
+        {
+          status: 'ok',
+          database: { status: 'ok', poolSize: 8 },
+          pools: [],
+          disk: { status: 'ok' },
+          agents: { status: 'not-configured', available: 0, configured: 0 },
+          lastBackup: { status: 'unverified', lastBackupAt: null },
+        },
+        [],
+      ),
+    );
+    const client = createApiClient({ baseUrl: '', fetchFn });
+    await expect(client.health()).resolves.toBe(true);
+    expect(calls[0]?.url).toBe('/api/health');
+  });
+
   it('signs out through POST /api/auth/logout', async () => {
     const { fetchFn, calls } = fakeFetch(() => envelopeJson(true, { loggedOut: true }, []));
     const client = createApiClient({ baseUrl: 'https://factory.example.test', fetchFn });

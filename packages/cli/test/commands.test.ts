@@ -77,6 +77,8 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
       'issues list',
       'issues show',
       'bench',
+      'db migrate',
+      'db status',
       'serve',
       'user add',
       'user list',
@@ -162,6 +164,12 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
     const worker = commandNamed('worker');
     expect(flagNamed(worker, '--pool').choices).toEqual(['heavy', 'render', 'light', 'agent']);
     expect(flagNamed(worker, '--slots').valueName).toBe('N');
+  });
+
+  it('records the frozen --dry-run flag on both db commands', () => {
+    for (const name of ['db migrate', 'db status']) {
+      expect(flagNamed(commandNamed(name), '--dry-run').takesValue).toBe(false);
+    }
   });
 
   it('records the frozen global flags', () => {

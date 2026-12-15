@@ -1,0 +1,14 @@
+[Unit]
+Description=Cutroom factory resource slice
+Before=slices.target
+
+[Slice]
+# Day size from factory.yaml slice.day in deploy/factory.example.yaml
+# (8 CPUs as an 800 percent quota, 16 GB). deploy/install.sh re-renders
+# this file from /etc/cutroom/factory.yaml; editing only one of the two
+# leaves the host and the repo disagreeing, so edit the factory config.
+CPUQuota=800%
+MemoryMax=16G
+# Swap stays off inside the slice: a swapped worker looks alive while
+# making no progress, which hides the memory pressure health must show.
+MemorySwapMax=0

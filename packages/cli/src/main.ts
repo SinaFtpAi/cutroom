@@ -16,6 +16,7 @@ import {
   blocksSearchCommand,
 } from './commands/blocks.js';
 import { brollIndexCommand, brollSearchCommand } from './commands/broll.js';
+import { dbMigrateCommand, dbStatusCommand } from './commands/db.js';
 import { doctorCommand } from './commands/doctor.js';
 import { initCommand } from './commands/init.js';
 import { issuesListCommand, issuesShowCommand } from './commands/issues.js';
@@ -231,7 +232,8 @@ function commandNameFromArgs(args: readonly string[]): string {
       first === 'user' ||
       first === 'reference' ||
       first === 'broll' ||
-      first === 'station') &&
+      first === 'station' ||
+      first === 'db') &&
     second !== undefined
   ) {
     return `${first} ${second}`;
@@ -1115,6 +1117,50 @@ function buildProgram(io: CliIO, state: RunState): Command {
     );
   });
   program.addCommand(serveCmd);
+
+  const dbCmd = new Command('db').description('Database migration helpers');
+  const dbMigrateCmd = new Command('migrate')
+    .description('Apply pending database migrations with the migrator role')
+    .option('--config <file>', 'Factory config file')
+    .option('--dry-run', 'Report pending migrations and apply nothing');
+  addGlobalOptions(dbMigrateCmd);
+  dbMigrateCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const configValue = globals.values.config;
+    recordOutcome(
+      command,
+      await dbMigrateCommand(
+        {
+          ...(typeof configValue === 'string' ? { config: configValue } : {}),
+          dryRun: globals.values.dryRun === true,
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  dbCmd.addCommand(dbMigrateCmd);
+
+  const dbStatusCmd = new Command('status')
+    .description('Report applied and pending database migrations')
+    .option('--config <file>', 'Factory config file')
+    .option('--dry-run', 'Report migration status without changing the database');
+  addGlobalOptions(dbStatusCmd);
+  dbStatusCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const configValue = globals.values.config;
+    recordOutcome(
+      command,
+      await dbStatusCommand(
+        {
+          ...(typeof configValue === 'string' ? { config: configValue } : {}),
+          dryRun: globals.values.dryRun === true,
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  dbCmd.addCommand(dbStatusCmd);
+  program.addCommand(dbCmd);
 
   const userCmd = new Command('user').description('User account helpers');
   const userAddCmd = new Command('add')

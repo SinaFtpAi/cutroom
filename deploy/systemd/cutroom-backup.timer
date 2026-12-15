@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the Cutroom nightly backup at 03:30
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+Unit=cutroom-backup.service
+
+[Install]
+WantedBy=timers.target

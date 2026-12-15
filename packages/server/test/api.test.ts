@@ -69,7 +69,16 @@ describe('envelope and health', () => {
     const parsed = EnvelopeSchema.safeParse(JSON.parse(response.body));
     expect(parsed.success).toBe(true);
     expect(parsed.data?.ok).toBe(true);
-    expect(parsed.data?.result).toEqual({ status: 'ok' });
+    // P9.10: health reports every section; an unwired dev server is
+    // degraded (not-configured database), never a bare ok.
+    expect(parsed.data?.result).toMatchObject({
+      status: 'degraded',
+      database: { status: 'not-configured' },
+      disk: { status: 'unknown' },
+      agents: { status: 'not-configured', available: 0, configured: 0 },
+      lastBackup: { status: 'missing', lastBackupAt: null },
+      pools: [],
+    });
     await app.close();
   });
 
