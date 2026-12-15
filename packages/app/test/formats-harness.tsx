@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ProjectRole } from '@cutroom/schema';
 
 import { CreatorPage, CreatorsPage } from '../src/creators/index.js';
 import { FormatPage, FormatsPage, createFormatsApiClient } from '../src/formats/index.js';
+import type { AppLanguage } from '../src/i18n/messages.js';
 
 /**
  * Browser harness for the creators and formats journeys (task P10.14):
@@ -16,7 +17,7 @@ import { FormatPage, FormatsPage, createFormatsApiClient } from '../src/formats/
  */
 
 const params = new URLSearchParams(window.location.search);
-const language = params.get('lang') === 'fa' ? 'fa' : 'en';
+const initialLanguage: AppLanguage = params.get('lang') === 'fa' ? 'fa' : 'en';
 const rawRole = params.get('role');
 const role: ProjectRole =
   rawRole === 'owner' || rawRole === 'approver' || rawRole === 'operator' || rawRole === 'viewer'
@@ -51,7 +52,13 @@ function initialPath(search: URLSearchParams): string {
  * @returns The harness element.
  */
 function HarnessRoot() {
-  const api = useMemo(() => createFormatsApiClient({ baseUrl: '', language }), []);
+  const [language, setLanguage] = useState<AppLanguage>(initialLanguage);
+  const languageRef = useRef(language);
+  languageRef.current = language;
+  const api = useMemo(
+    () => createFormatsApiClient({ baseUrl: '', language: () => languageRef.current }),
+    [],
+  );
   const [path, setPath] = useState(() => initialPath(params));
   const [askedAgentFor, setAskedAgentFor] = useState('');
 
@@ -93,6 +100,15 @@ function HarnessRoot() {
   return (
     <>
       {content}
+      <button
+        type="button"
+        data-testid="harness-switch-language"
+        onClick={() => {
+          setLanguage((current) => (current === 'en' ? 'fa' : 'en'));
+        }}
+      >
+        Switch language
+      </button>
       <p data-testid="harness-asked-agent">{askedAgentFor}</p>
     </>
   );

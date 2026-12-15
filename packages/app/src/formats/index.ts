@@ -25,6 +25,7 @@ export {
   effectiveVersionStations,
   emptyVersionDraft,
   formatDiffValue,
+  formatDraftSourceKey,
   formatPath,
   formatVersionAuthorText,
   formatsPath,

@@ -108,6 +108,23 @@ export function latestFormatVersion(
 }
 
 /**
+ * Identifies the format content a draft was seeded from: the format
+ * id and the latest version id. A reload that returns the same key
+ * keeps the owner's unsaved edits; another format or newest version
+ * seeds a fresh draft.
+ *
+ * @param formatId - The loaded format id.
+ * @param versions - The format's versions in write order.
+ * @returns The stable draft source key.
+ */
+export function formatDraftSourceKey(
+  formatId: string,
+  versions: readonly FormatVersionView[],
+): string {
+  return `${formatId}\u0000${latestFormatVersion(versions)?.id ?? ''}`;
+}
+
+/**
  * The 1-based number of one version in write order (v1 is the first),
  * or null when the id is not in the list.
  *

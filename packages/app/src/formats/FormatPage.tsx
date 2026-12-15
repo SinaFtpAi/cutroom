@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ProjectRole } from '@cutroom/schema';
 
 import type { DisplayFinding } from '../api/findings.js';
@@ -18,6 +18,7 @@ import {
   canEditFormat,
   draftFromVersion,
   emptyVersionDraft,
+  formatDraftSourceKey,
   formatsPath,
   latestFormatVersion,
   parentVersion,
@@ -110,6 +111,13 @@ export function FormatPage(props: FormatPageProps) {
       ? initialDraftFor(props.initialFormat, props.initialVersions)
       : undefined,
   );
+  // Source of the current draft: a reload caused by a language or API
+  // change with the same format and latest version keeps unsaved edits.
+  const draftSourceRef = useRef<string | null>(
+    props.initialFormat !== undefined && props.initialVersions !== undefined
+      ? formatDraftSourceKey(props.initialFormat.id, props.initialVersions)
+      : null,
+  );
   const [saving, setSaving] = useState(false);
   const [undoingId, setUndoingId] = useState<string | null>(null);
   const [formError, setFormError] = useState<FormatsMessageKey | null>(null);
@@ -140,7 +148,11 @@ export function FormatPage(props: FormatPageProps) {
         }
         setFormat(found);
         setVersions(loadedVersions);
-        setDraft(initialDraftFor(found, loadedVersions));
+        const nextDraftSource = formatDraftSourceKey(found.id, loadedVersions);
+        if (draftSourceRef.current !== nextDraftSource) {
+          draftSourceRef.current = nextDraftSource;
+          setDraft(initialDraftFor(found, loadedVersions));
+        }
         setFindings([]);
         setLoadFailed(false);
         setNotFound(false);
@@ -247,6 +259,7 @@ export function FormatPage(props: FormatPageProps) {
         setFormat((current) =>
           current === undefined ? current : { ...current, currentVersionId: published.id },
         );
+        draftSourceRef.current = formatDraftSourceKey(loadedFormat.id, [published]);
         setDraft(draftFromVersion(published, loadedFormat.kind));
         setStatusText(tf('formats.versionSaved'));
       })
@@ -295,6 +308,7 @@ export function FormatPage(props: FormatPageProps) {
         setFormat((current) =>
           current === undefined ? current : { ...current, currentVersionId: published.id },
         );
+        draftSourceRef.current = formatDraftSourceKey(loadedFormat.id, [published]);
         setDraft(draftFromVersion(published, loadedFormat.kind));
         setOpenDiffId((current) => (current === versionId ? null : current));
         setStatusText(tf('formats.versionSaved'));

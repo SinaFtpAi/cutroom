@@ -13,6 +13,7 @@ import {
   effectiveVersionStations,
   emptyVersionDraft,
   formatDiffValue,
+  formatDraftSourceKey,
   formatVersionAuthorText,
   latestFormatVersion,
   parentVersion,
@@ -424,6 +425,17 @@ describe('version history, undo and drafts', () => {
     expect(
       effectiveVersionStations(versionView({ stations: [], preset: { version: 1 } }), 'story'),
     ).toEqual(['script', 'rough-cut', 'captions', 'graphics-sound', 'final']);
+  });
+
+  it('keys a draft source by format and latest version so a refresh keeps the draft', () => {
+    const first = versionView();
+    const second = versionView({ id: 'v-2', parentId: 'v-1' });
+    expect(formatDraftSourceKey('f-1', [first])).toBe(formatDraftSourceKey('f-1', [first]));
+    expect(formatDraftSourceKey('f-1', [first])).not.toBe(formatDraftSourceKey('f-2', [first]));
+    expect(formatDraftSourceKey('f-1', [first])).not.toBe(
+      formatDraftSourceKey('f-1', [first, second]),
+    );
+    expect(formatDraftSourceKey('f-1', [])).toBe(formatDraftSourceKey('f-1', []));
   });
 
   it('builds a draft from the latest version without sharing its arrays', () => {

@@ -243,6 +243,44 @@ test('editing a playbook rule shows a new version and diff; undo restores the or
   await expect(page.locator('[data-testid="version-row"][data-version-id="v-2"]')).toHaveCount(1);
 });
 
+test('switching the interface language keeps unsaved owner edits', async ({ page }) => {
+  await installFakeApi(page);
+  await openHarness(page, { page: 'format', format: 'f-1', lang: 'en' });
+  await expect(page.getByTestId('format-page')).toBeVisible();
+
+  // Edit every hand-edit field, including a station, without saving.
+  await page.getByTestId('format-playbook-input').fill('Keep every sentence short.\nDraft edit.');
+  await page.getByTestId('format-rubric-input').fill('Draft rubric.');
+  await page.getByTestId('format-reason').fill('Draft reason.');
+  await page.getByTestId('format-station-takes').uncheck();
+
+  // Switch the language prop; the page reloads its data in the new language.
+  const reloaded = page.waitForResponse(
+    (response) =>
+      response.url().includes('/api/formats/f-1/versions') && response.request().method() === 'GET',
+  );
+  await page.getByTestId('harness-switch-language').click();
+  await reloaded;
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
+  );
+
+  await expect(page.getByTestId('format-page')).toContainText('قالب: ریل');
+  await expect(page.getByTestId('format-playbook-input')).toHaveValue(
+    'Keep every sentence short.\nDraft edit.',
+  );
+  await expect(page.getByTestId('format-rubric-input')).toHaveValue('Draft rubric.');
+  await expect(page.getByTestId('format-reason')).toHaveValue('Draft reason.');
+  await expect(page.getByTestId('format-station-takes')).not.toBeChecked();
+});
+
 test('a creator page shows the profile and opens its formats', async ({ page }) => {
   await installFakeApi(page);
   await openHarness(page, { page: 'creators', lang: 'en' });
