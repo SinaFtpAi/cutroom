@@ -12,8 +12,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { enqueueJob, readMigrations } from '@cutroom/db';
 import type { Database, JobRow } from '@cutroom/db';
+import { EventHub, StaticProjectMemberships } from '@cutroom/server';
+import type { StoredStreamEvent } from '@cutroom/server';
 
-import { createWorkerRunExecutor, workerCommand } from '../src/commands/worker.js';
+import {
+  createWorkerRunExecutor,
+  wireWorkerEventsToHub,
+  workerCommand,
+} from '../src/commands/worker.js';
 import { runCli } from '../src/index.js';
 import type { CommandContext } from '../src/index.js';
 import {
@@ -186,6 +192,88 @@ describe('worker command validation', () => {
     const envelope = parseEnvelopeJson(refused.stdoutText());
     expect(envelope.command).toBe('worker');
     expect(envelope.ok).toBe(false);
+  });
+});
+
+describe('worker events reaching the EventHub (audit #5b M3)', () => {
+  it('publishes progress and job-state events under the job project, keeping stderr lines', async () => {
+    const hub = new EventHub({
+      memberships: new StaticProjectMemberships({ 'viewer-1': ['project-a'] }),
+    });
+    const received: StoredStreamEvent[] = [];
+    const subscription = await hub.subscribe({ userId: 'viewer-1', isAdmin: false }, (stored) => {
+      received.push(stored);
+    });
+    const stderrLines: string[] = [];
+    let resolveCalls = 0;
+    const wired = wireWorkerEventsToHub({
+      eventHub: hub,
+      pool: 'light',
+      writeErr: (text) => {
+        stderrLines.push(text);
+      },
+      resolveRoute: ({ editId }) => {
+        resolveCalls += 1;
+        return Promise.resolve({ projectId: 'project-a', editId: editId ?? 'edit-1' });
+      },
+    });
+
+    wired.onProgress({
+      type: 'progress',
+      job: 'job-1',
+      edit: 'edit-1',
+      node: 'encode',
+      stage: 'encode',
+      done: 5,
+      total: 10,
+      unit: 'frames',
+    });
+    wired.onJobEvent({ type: 'job', job: 'job-1', state: 'done' });
+    await wired.flush();
+
+    expect(received.map((stored) => stored.projectId)).toEqual(['project-a', 'project-a']);
+    expect(received.map((stored) => stored.event)).toEqual([
+      expect.objectContaining({ type: 'progress', job: 'job-1', edit: 'edit-1', node: 'encode' }),
+      expect.objectContaining({ type: 'job', job: 'job-1', state: 'done', pool: 'light' }),
+    ]);
+    expect(hub.log.readAfter(0).events).toHaveLength(2);
+    expect(stderrLines.join('')).toContain('"type":"progress"');
+    expect(stderrLines.join('')).toContain('"type":"job"');
+    // One cached route lookup serves both events of the job.
+    expect(resolveCalls).toBe(1);
+    subscription.unsubscribe();
+    hub.close();
+  });
+
+  it('still writes stderr and publishes nothing when the job has no project route', async () => {
+    const hub = new EventHub({
+      memberships: new StaticProjectMemberships({ 'viewer-1': ['project-a'] }),
+    });
+    const stderrLines: string[] = [];
+    const wired = wireWorkerEventsToHub({
+      eventHub: hub,
+      pool: 'light',
+      writeErr: (text) => {
+        stderrLines.push(text);
+      },
+      resolveRoute: () => Promise.resolve(null),
+    });
+
+    wired.onProgress({
+      type: 'progress',
+      job: 'job-unrouted',
+      edit: 'edit-1',
+      node: 'encode',
+      stage: 'encode',
+      unit: 'frames',
+    });
+    wired.onJobEvent({ type: 'job', job: 'job-unrouted', state: 'done' });
+    await wired.flush();
+
+    expect(hub.log.readAfter(0).events).toEqual([]);
+    expect(stderrLines.join('')).toContain('"type":"progress"');
+    expect(stderrLines.join('')).toContain('"type":"job"');
+    hub.close();
   });
 });
 

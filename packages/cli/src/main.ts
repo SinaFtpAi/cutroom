@@ -652,6 +652,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
     .option('--from <node>', 'Run from this node, ancestors done or cached')
     .option('--force <node>', 'Ignore the cache for this node')
     .option('--jobs <N>', 'How many nodes may run at once')
+    .option('--profile <profile>', 'Render profile: draft or final (default final)')
     .option('--no-cache', 'Ignore cached node results');
   addGlobalOptions(runCmd);
   runCmd.action(async (pathArg: unknown, _options: unknown, command: Command) => {
@@ -672,6 +673,20 @@ function buildProgram(io: CliIO, state: RunState): Command {
       });
       return;
     }
+    const profileValue = globals.values.profile;
+    if (profileValue !== undefined && profileValue !== 'draft' && profileValue !== 'final') {
+      recordOutcome(command, {
+        command: 'run',
+        findings: [
+          finding('CR-E8001', {
+            message: `Unknown render profile '${typeof profileValue === 'string' ? profileValue : 'non-text value'}'.`,
+            hint: 'Pass --profile with one of draft or final.',
+            data: { profile: typeof profileValue === 'string' ? profileValue : null },
+          }),
+        ],
+      });
+      return;
+    }
     recordOutcome(
       command,
       await runCommand(
@@ -681,6 +696,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
           ...(typeof globals.values.from === 'string' ? { from: globals.values.from } : {}),
           ...(typeof globals.values.force === 'string' ? { force: globals.values.force } : {}),
           ...(typeof jobsValue === 'string' ? { jobs: Number(jobsValue) } : {}),
+          ...(typeof profileValue === 'string' ? { profile: profileValue } : {}),
           noCache: globals.values.cache === false,
         },
         buildContext(io, globals),
@@ -730,7 +746,8 @@ function buildProgram(io: CliIO, state: RunState): Command {
     .description('Render one layer or frame range of the final')
     .argument('[path]', 'Edit folder or edit.yaml to render from')
     .option('--layer <layer>', 'Layer to render: back, front, wall or full')
-    .option('--frames <a-b>', 'Frame range to render, as a-b');
+    .option('--frames <a-b>', 'Frame range to render, as a-b')
+    .option('--profile <profile>', 'Render profile: draft or final (default final)');
   addGlobalOptions(renderCmd);
   renderCmd.action(async (pathArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
@@ -741,6 +758,9 @@ function buildProgram(io: CliIO, state: RunState): Command {
           ...(typeof pathArg === 'string' ? { path: pathArg } : {}),
           ...(typeof globals.values.layer === 'string' ? { layer: globals.values.layer } : {}),
           ...(typeof globals.values.frames === 'string' ? { frames: globals.values.frames } : {}),
+          ...(typeof globals.values.profile === 'string'
+            ? { profile: globals.values.profile }
+            : {}),
         },
         buildContext(io, globals),
       ),
@@ -911,14 +931,18 @@ function buildProgram(io: CliIO, state: RunState): Command {
 
   const migrateCmd = new Command('migrate')
     .description('Turn an old Studio edit folder into an edit spec')
-    .argument('<old-edit-dir>', 'Old reel folder or its edit folder');
+    .argument('<old-edit-dir>', 'Old reel folder or its edit folder')
+    .option('--force', 'Overwrite an existing edit.yaml', false);
   addGlobalOptions(migrateCmd);
   migrateCmd.action(async (oldDirArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
     recordOutcome(
       command,
       await migrateCommand(
-        { path: typeof oldDirArg === 'string' ? oldDirArg : '' },
+        {
+          path: typeof oldDirArg === 'string' ? oldDirArg : '',
+          force: globals.values.force === true,
+        },
         buildContext(io, globals),
       ),
     );

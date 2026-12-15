@@ -255,12 +255,13 @@ export type {
 } from './sync/index.js';
 export { CompletePresetSchema, explainPreset, resolvePreset } from './preset.js';
 export type { PresetExplanation, PresetExplanationEntry, Resolved } from './preset.js';
-export { OldCutSchema, readOldCut } from './migrate/cut.js';
+export { OldCutSchema, readOldCut, resolveMigrateSourceDir } from './migrate/cut.js';
 export type {
   CutMigration,
   CutMigrationResult,
   MigrationReportEntry,
   OldCut,
+  ReadOldCutOptions,
 } from './migrate/cut.js';
 export {
   OldChoicesSchema,
@@ -272,6 +273,7 @@ export {
 export type {
   MigratedTakeAssignment,
   OldTakes,
+  ReadOldTakesOptions,
   TakesMigration,
   TakesMigrationResult,
 } from './migrate/takes.js';

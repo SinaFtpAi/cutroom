@@ -121,6 +121,19 @@ export const MIX_MAX_UNDER_VOICE_LU = 60;
 export const MIX_MAX_HIGHPASS_HZ = 20_000;
 
 /**
+ * Draft render defaults of task P8.08: the proxy height and the
+ * draft and final x264 encode presets. Keep in step with
+ * `DRAFT_DEFAULT_HEIGHT_PX`, `DRAFT_DEFAULT_ENCODE_PRESET` and
+ * `FINAL_DEFAULT_ENCODE_PRESET` in `packages/render/src/profile.ts`
+ * (and the defaults in `packages/nodes/src/encode.ts`): core must
+ * mirror `resolveRenderProfile` here because `@cutroom/render`
+ * depends on core, so core cannot import the resolver itself.
+ */
+const RENDER_DRAFT_HEIGHT_PX = 720;
+const RENDER_DRAFT_DEFAULT_ENCODE_PRESET = 'veryfast';
+const RENDER_FINAL_DEFAULT_ENCODE_PRESET = 'slow';
+
+/**
  * External asset key of the music bed the `mix` node lays under the
  * voice (audit #1, major 2): the real mix kind takes the bed on its
  * own `bed` audio port, so compiled plans declare this external for
@@ -198,6 +211,13 @@ export interface CompileOptions {
    * misses the cache exactly like a params change.
    */
   fontsManifest?: Readonly<Record<string, string>>;
+  /**
+   * Render profile to compile for (task P8.08): `draft` renders the
+   * reel `encode` node at proxy scale with the draft encode preset,
+   * `final` at the preset size. Defaults to `final`, the behaviour
+   * every caller had before profiles were wired through the CLI.
+   */
+  renderProfile?: 'draft' | 'final';
 }
 
 /**
@@ -1429,6 +1449,8 @@ interface NodeParamsContext {
   fontsDir?: string;
   /** Sorted font-content manifest of `fontsDir`, for the encode cache key. */
   fontsManifest?: Readonly<Record<string, string>>;
+  /** Render profile chosen by the caller, for the `encode` params. */
+  renderProfile?: 'draft' | 'final';
   /**
    * Per-key-path preset layer origins from the resolved preset, so a
    * value a creator or edit layer set can be told apart from the same
@@ -1479,6 +1501,64 @@ function nodeEngineNumberParam(
     }
   }
   return undefined;
+}
+
+/**
+ * Rounds a pixel count to the nearest even number, at least 2:
+ * yuv420p pictures need even sides. Mirrors the same rounding in
+ * `resolveRenderProfile` (`packages/render/src/profile.ts`); keep in
+ * step with it.
+ *
+ * @param pixels - Pixel count to round.
+ * @returns The nearest even pixel count.
+ */
+function roundToEvenPixels(pixels: number): number {
+  return Math.max(2, Math.round(pixels / 2) * 2);
+}
+
+/**
+ * Resolves the `encode` node params of one render profile (task
+ * P8.08, audit #5b M4), matching `EncodeParamsSchema` in
+ * `packages/nodes/src/encode.ts`: a draft scales the preset format
+ * down to the preset draft height (720 px when unset, never up),
+ * a final keeps the preset size, and each profile takes its x264
+ * encode preset from the preset `render` section or the profile
+ * default. This mirrors `resolveRenderProfile(profile, format,
+ * preset.render)` in `packages/render/src/profile.ts` because core
+ * cannot import that package (render depends on core).
+ *
+ * @param profile - Render profile chosen by the caller.
+ * @param format - Preset format size in pixels.
+ * @param renderPreset - Preset `render` section, when set.
+ * @returns Params the `encode` node schema accepts unchanged.
+ */
+function resolveProfileEncodeParams(
+  profile: 'draft' | 'final',
+  format: { width: number; height: number },
+  renderPreset: CompletePreset['render'],
+): { profile: 'draft' | 'final'; width: number; height: number; encodePreset: string } {
+  if (profile === 'draft') {
+    const draftHeightPx = renderPreset?.draft?.height ?? RENDER_DRAFT_HEIGHT_PX;
+    const size =
+      format.height <= draftHeightPx
+        ? { width: format.width, height: format.height }
+        : {
+            width: roundToEvenPixels(format.width * (draftHeightPx / format.height)),
+            height: roundToEvenPixels(format.height * (draftHeightPx / format.height)),
+          };
+    return {
+      profile,
+      width: size.width,
+      height: size.height,
+      encodePreset: renderPreset?.draft?.encode ?? RENDER_DRAFT_DEFAULT_ENCODE_PRESET,
+    };
+  }
+  return {
+    profile,
+    width: format.width,
+    height: format.height,
+    encodePreset: renderPreset?.final?.encode ?? RENDER_FINAL_DEFAULT_ENCODE_PRESET,
+  };
 }
 
 /**
@@ -2087,12 +2167,15 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         },
       };
     case 'encode':
-      return {
-        format: format.export,
-        exports: (edit.export ?? []).map((entry) =>
-          typeof entry === 'string' ? entry : entry.preset,
-        ),
-      };
+      // Profile params the real `encode` kind accepts (audit #5b
+      // M4): the chosen profile resolved against the preset format
+      // and `render` section, replacing the old format/exports pair
+      // the node's strict schema refused.
+      return resolveProfileEncodeParams(
+        context.renderProfile ?? 'final',
+        { width: format.width, height: format.height },
+        preset.render,
+      );
     case 'encode-final': {
       // Fail early (constitution C4): an export profile the node does
       // not implement, or a libass engine without the fonts directory
@@ -2735,6 +2818,7 @@ export function compile(
     presetOrigin: resolvedPreset.origin,
     ...(options.fontsDir === undefined ? {} : { fontsDir: options.fontsDir }),
     ...(options.fontsManifest === undefined ? {} : { fontsManifest: options.fontsManifest }),
+    ...(options.renderProfile === undefined ? {} : { renderProfile: options.renderProfile }),
   });
 
   const lastNode = nodes[nodes.length - 1];

@@ -11,6 +11,7 @@ import {
   chaptersNode,
   cutPlanNode,
   cutReelNode,
+  encodeNode,
   encodeFinalNode,
   exportQaNode,
   finishNode,
@@ -71,6 +72,8 @@ import { resolveAssetTarget } from './plan.js';
 const PATH_NOT_FOUND_CODE = 'CR-E8002';
 /** Finding code for an invalid run option, such as a job count below one. */
 const RUN_ARGUMENT_CODE = 'CR-E4305';
+/** Finding code for a malformed command line (the frozen usage code). */
+const USAGE_FINDING_CODE = 'CR-E8001';
 /**
  * Finding code for a `--from` ancestor whose recomputed cache key no
  * longer matches its recorded key (or whose output bytes no longer
@@ -229,6 +232,10 @@ const RUN_REAL_KINDS = [
   headTrackNode,
   captionsNode,
   audioChainNode,
+  // The real profile encode (task P8.08, audit #5b M4): compiled
+  // reel plans carry its params, so a reel tail encodes for real
+  // instead of stopping at the planned placeholder.
+  encodeNode,
   encodeFinalNode,
   chaptersNode,
   thumbnailNode,
@@ -569,10 +576,29 @@ export async function runCommand(
     force?: string;
     jobs?: number;
     noCache?: boolean;
+    /**
+     * Render profile (task P8.08, audit #5b M4): `draft` compiles
+     * the reel `encode` node at proxy scale, `final` at the preset
+     * size. Defaults to `final`, the behaviour every caller had
+     * before profiles were wired through the CLI.
+     */
+    profile?: string;
   },
   context: CommandContext,
 ): Promise<CommandOutcome> {
   const command = 'run';
+  if (args.profile !== undefined && args.profile !== 'draft' && args.profile !== 'final') {
+    return {
+      command,
+      findings: [
+        finding(USAGE_FINDING_CODE, {
+          message: `Unknown render profile '${args.profile}'.`,
+          hint: 'Pass --profile with one of draft or final.',
+          data: { profile: args.profile },
+        }),
+      ],
+    };
+  }
   // Programmatic job counts validate before anything is located or
   // loaded (finding 13); the `--jobs` token itself is validated as a
   // positive safe decimal integer in `main` before this is called.
@@ -671,6 +697,12 @@ export async function runCommand(
           fontsDir,
           fontsManifest,
           ...(workspaceLoad.ok ? { workspace: { paths: workspaceLoad.workspace.data.paths } } : {}),
+          // Task P8.08 (audit #5b M4): the CLI profile reaches the
+          // compiler, which resolves the `encode` node params from
+          // it; unset keeps the compile default (`final`).
+          ...(args.profile === undefined
+            ? {}
+            : { renderProfile: args.profile as 'draft' | 'final' }),
         });
       } catch (error) {
         if (error instanceof CutroomError) {

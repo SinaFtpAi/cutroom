@@ -117,6 +117,9 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
     expect(flagNamed(run, '--force').takesValue).toBe(true);
     expect(flagNamed(run, '--jobs').valueName).toBe('N');
     expect(flagNamed(run, '--no-cache').takesValue).toBe(false);
+    // Task P8.08 (audit #5b M4): the render profile flag on run.
+    expect(flagNamed(run, '--profile').choices).toEqual(['draft', 'final']);
+    expect(flagNamed(run, '--profile').valueName).toBe('<profile>');
   });
 
   it('records render layer choices and the cache prune flags', () => {
@@ -127,6 +130,9 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
       'full',
     ]);
     expect(flagNamed(commandNamed('render'), '--frames').valueName).toBe('a-b');
+    // Task P8.08 (audit #5b M4): the render profile flag on render.
+    expect(flagNamed(commandNamed('render'), '--profile').choices).toEqual(['draft', 'final']);
+    expect(flagNamed(commandNamed('migrate'), '--force').takesValue).toBe(false);
     const prune = commandNamed('cache prune');
     expect(flagNamed(prune, '--max-size').valueName).toBe('20G');
     expect(flagNamed(prune, '--yes').takesValue).toBe(false);

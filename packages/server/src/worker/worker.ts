@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { CutroomError, EXECUTOR_INTERRUPTED_CODE, finding } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
-import { JOB_LEASE_RENEW_SECONDS } from '@cutroom/db';
+import { JOB_LEASE_RENEW_SECONDS, JOB_LEASE_SECONDS } from '@cutroom/db';
 import type { DatabaseConnection, FailJobResult, JobPool, JobRow } from '@cutroom/db';
 
 import {
@@ -216,6 +216,12 @@ export interface WorkerOptions {
   pollIntervalMs?: number;
   /** Lease renewal interval in milliseconds; defaults to 20 s (section 13). */
   renewIntervalMs?: number;
+  /**
+   * Lease length in milliseconds, as granted by a claim (section 13:
+   * 60 s). A renewal that throws is transient until this deadline
+   * passes since the last successful renewal; defaults to 60 s.
+   */
+  leaseMs?: number;
   /** Progress throttle interval in milliseconds; defaults to 500. */
   progressIntervalMs?: number;
   /** Clock for mirror times and progress derivation. */
@@ -385,6 +391,7 @@ export class Worker {
   readonly #signal: AbortSignal | undefined;
   readonly #pollIntervalMs: number;
   readonly #renewIntervalMs: number;
+  readonly #leaseMs: number;
   readonly #progressIntervalMs: number;
   readonly #now: () => Date;
   readonly #idFactory: () => string;
@@ -419,6 +426,15 @@ export class Worker {
     this.#signal = options.signal;
     this.#pollIntervalMs = options.pollIntervalMs ?? 1000;
     this.#renewIntervalMs = options.renewIntervalMs ?? JOB_LEASE_RENEW_SECONDS * 1000;
+    const leaseMs = options.leaseMs ?? JOB_LEASE_SECONDS * 1000;
+    if (!Number.isFinite(leaseMs) || leaseMs < 1) {
+      throw new CutroomError(
+        workerInvalidFinding(`leaseMs must be a positive number, got ${String(leaseMs)}.`, {
+          leaseMs,
+        }),
+      );
+    }
+    this.#leaseMs = leaseMs;
     this.#progressIntervalMs = options.progressIntervalMs ?? 500;
     this.#now = options.now ?? ((): Date => new Date());
     this.#idFactory = options.idFactory ?? ((): string => randomUUID());
@@ -475,7 +491,11 @@ export class Worker {
         await sleepUnlessAborted(this.#pollIntervalMs, this.#signal);
         continue;
       }
-      await Promise.race(active);
+      // Race the running jobs against one poll interval (audit #5b
+      // M1): when a claim just returned null, a free slot must keep
+      // polling for newly queued work instead of starving until the
+      // longest running job finishes.
+      await Promise.race([...active, sleepUnlessAborted(this.#pollIntervalMs, this.#signal)]);
     }
     // Shutdown: per-job controllers abort with the stop signal (wired
     // in #processJob), so settling here waits for clean releases.
@@ -571,14 +591,34 @@ export class Worker {
       },
     });
 
+    // Lease deadline tracking (audit #5b M2): the claim granted the
+    // lease at job start, so `lastRenewedAtMs` starts there and moves
+    // only on a successful renewal. A thrown renewal (one transient
+    // database error) retries on the next tick; the job aborts only
+    // when a renewal reports the lease gone, or when errors persist
+    // past the last successful renewal plus the lease length.
+    const leaseState = { lastRenewedAtMs: startedAt.getTime() };
+    const markLeaseLost = (): void => {
+      leaseLostRef.lost = true;
+      controller.abort();
+    };
     const renewTimer = setInterval(() => {
-      void this.#renewLease(job.id, () => {
-        leaseLostRef.lost = true;
-        controller.abort();
-      }).catch(() => {
-        leaseLostRef.lost = true;
-        controller.abort();
-      });
+      void (async (): Promise<void> => {
+        let renewed: boolean;
+        try {
+          renewed = await this.#scheduler.renewLease(job.id, this.#owner);
+        } catch {
+          if (this.#now().getTime() >= leaseState.lastRenewedAtMs + this.#leaseMs) {
+            markLeaseLost();
+          }
+          return;
+        }
+        if (!renewed) {
+          markLeaseLost();
+          return;
+        }
+        leaseState.lastRenewedAtMs = this.#now().getTime();
+      })();
     }, this.#renewIntervalMs);
 
     const mirrorTrackedNodes = (unfinishedStatus: 'pending' | 'failed'): WorkerNodeOutcome[] =>
@@ -705,19 +745,6 @@ export class Worker {
     } finally {
       clearInterval(renewTimer);
       this.#signal?.removeEventListener('abort', onStopAbort);
-    }
-  }
-
-  /**
-   * Renews one lease, reporting loss to the job controller.
-   *
-   * @param jobId - The leased job.
-   * @param onLost - Called when the renewal reports the lease gone.
-   */
-  async #renewLease(jobId: string, onLost: () => void): Promise<void> {
-    const renewed = await this.#scheduler.renewLease(jobId, this.#owner);
-    if (!renewed) {
-      onLost();
     }
   }
 

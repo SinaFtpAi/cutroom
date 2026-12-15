@@ -230,6 +230,16 @@ describe('cutroom render (P3.09)', () => {
     expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E8001');
   });
 
+  it('stamps the render profile on the result and refuses an unknown one (audit #5b M4)', async () => {
+    const draft = await runRender(['render', '--json', editDir, '--profile', 'draft']);
+    expect(draft.exitCode).toBe(0);
+    expect(resultRecord(parseEnvelopeJson(draft.stdout)).profile).toBe('draft');
+
+    const bogus = await runRender(['render', '--json', editDir, '--profile', 'fast']);
+    expect(bogus.exitCode).toBe(2);
+    expect(parseEnvelopeJson(bogus.stdout).findings[0]?.code).toBe('CR-E8001');
+  });
+
   it('refuses a malformed frame range as a usage error', async () => {
     const { exitCode, stdout } = await runRender([
       'render',
