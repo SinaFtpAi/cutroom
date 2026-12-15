@@ -153,7 +153,7 @@
     if (!hasRightToLeftScript(text)) return text;
     return text
       .replace(/[\u2066-\u2069]/g, '')
-      .replace(/[A-Za-z][A-Za-z0-9._%+\/-]*/g, '\u2068$&\u2069');
+      .replace(/[A-Za-z][A-Za-z0-9._%+/-]*/g, '\u2068$&\u2069');
   }
 
   /**
