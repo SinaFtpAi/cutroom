@@ -202,6 +202,8 @@ prefixes:
 - [`CR-E9635`](CR-E9635.md): Git mirror export failed (error)
 - [`CR-E9636`](CR-E9636.md): Pulled edit folder not found or ambiguous (error)
 - [`CR-E9701`](CR-E9701.md): The app could not complete the request (error)
+- [`CR-E9801`](CR-E9801.md): Judge output is invalid (error)
+- [`CR-E9802`](CR-E9802.md): The judge found a problem in the draft (error)
 - [`CR-E9901`](CR-E9901.md): Extension configuration or module is invalid (error)
 - [`CR-E9902`](CR-E9902.md): Extension registration was refused (error)
 - [`CR-E9903`](CR-E9903.md): Storage backend operation failed (error)

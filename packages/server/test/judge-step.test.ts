@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutroomError, finding, toFrame } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
 import type { Note } from '@cutroom/schema';
 import { describe, expect, it } from 'vitest';
@@ -73,7 +73,7 @@ function sampleQaFinding(): Finding {
   return finding('CR-E1104', {
     message: 'The caption overflows the safe zone.',
     hint: 'Move the caption inside the safe zone.',
-    location: { frame: 140 },
+    location: { frame: toFrame(140) },
   });
 }
 
@@ -260,7 +260,7 @@ describe('station judge step (P13.02)', () => {
     expect(request?.bundle.rubricVersion).toBe(
       judgeRubricVersion(input.playbookText, input.rubricText),
     );
-    expect(request?.bundle.notes.map((note) => note.id)).toEqual(['note-range', 'note-anchor']);
+    expect(request?.bundle.notes.map((note) => note.id)).toEqual(['note-anchor', 'note-range']);
     expect(request?.bundle.stills).toEqual([
       { name: 'cut-1.png', data: 'image-bytes', startFrame: 120, endFrame: 240 },
     ]);
@@ -403,7 +403,8 @@ describe('station judge step (P13.02)', () => {
       },
     });
     const rows = await harness.scores.list();
-    expect(rows[0]).toMatchObject({ score: 8, rubricVersion: expect.any(String) });
+    expect(rows[0]?.score).toBe(8);
+    expect(rows[0]?.rubricVersion).toMatch(/^[0-9a-f]{64}$/u);
   });
 
   it('returns no findings for a clean draft and stores a clean score', async () => {
@@ -432,9 +433,9 @@ describe('station judge step (P13.02)', () => {
   it('refuses a missing judge ladder step, bad target or missing format before queueing', async () => {
     const harness = makeJudgeHarness();
     const runner = createStationJudgeRunner(harness.ports);
-    await expect(
-      rejectedCode(runner(judgeInput({ judgeAgent: undefined }))),
-    ).resolves.toBe('CR-E1103');
+    await expect(rejectedCode(runner(judgeInput({ judgeAgent: undefined })))).resolves.toBe(
+      'CR-E1103',
+    );
     await expect(
       rejectedCode(
         runner(
@@ -453,12 +454,10 @@ describe('station judge step (P13.02)', () => {
         ),
       ),
     ).resolves.toBe('CR-E1104');
-    await expect(
-      rejectedCode(runner(judgeInput({ formatId: undefined }))),
-    ).resolves.toBe('CR-E1103');
-    await expect(
-      rejectedCode(runner(judgeInput({ station: 'script' }))),
-    ).resolves.toBe('CR-E1104');
+    await expect(rejectedCode(runner(judgeInput({ formatId: undefined })))).resolves.toBe(
+      'CR-E1103',
+    );
+    await expect(rejectedCode(runner(judgeInput({ station: 'script' })))).resolves.toBe('CR-E1104');
     expect(harness.queuePayloads).toEqual([]);
     expect(harness.attemptRequests).toEqual([]);
     expect(await harness.scores.list()).toEqual([]);

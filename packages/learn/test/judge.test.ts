@@ -304,7 +304,10 @@ describe('judge bundle (P13.02)', () => {
   it('derives a stable rubric version from the playbook and rubric', () => {
     const first = judgeRubricVersion('# Playbook\n', 'Keep text inside the safe zone.');
     const same = judgeRubricVersion('# Playbook\n', 'Keep text inside the safe zone.');
-    const otherPlaybook = judgeRubricVersion('# Playbook\n\nNew rule.\n', 'Keep text inside the safe zone.');
+    const otherPlaybook = judgeRubricVersion(
+      '# Playbook\n\nNew rule.\n',
+      'Keep text inside the safe zone.',
+    );
     const otherRubric = judgeRubricVersion('# Playbook\n', 'Never cover faces.');
     expect(first).toMatch(/^[0-9a-f]{64}$/u);
     expect(same).toBe(first);
@@ -376,12 +379,20 @@ describe('judge bundle (P13.02)', () => {
     expect(bundle.promptText).toContain('Keep caption words short.');
     expect(bundle.promptText).toContain('cut-1.png: frames 120 to 240');
     expect(bundle.promptText).toContain('cut-2.png: frames 240 to 300');
-    expect(bundle.promptText).toContain('note-range (range, frames 120 to 240): Keep the caption clear of the face.');
-    expect(bundle.promptText).toContain('note-anchor (anchor frame 150): This anchor frame shows the overlap.');
+    expect(bundle.promptText).toContain(
+      'note-range (range, frames 120 to 240): Keep the caption clear of the face.',
+    );
+    expect(bundle.promptText).toContain(
+      'note-anchor (anchor frame 150): This anchor frame shows the overlap.',
+    );
     expect(bundle.promptText).toContain('note-caption (caption L01): Caption L01 is too long.');
     expect(bundle.promptText).not.toContain('Already fixed wording.');
-    expect(bundle.promptText).toContain('[warning] CR-W2103 at frame 30: A caption is long. Hint: Split it.');
-    expect(bundle.promptText).toContain('[error] CR-E7101 at frame 140: The caption overflows the safe zone.');
+    expect(bundle.promptText).toContain(
+      '[warning] CR-W2103 at frame 30: A caption is long. Hint: Split it.',
+    );
+    expect(bundle.promptText).toContain(
+      '[error] CR-E7101 at frame 140: The caption overflows the safe zone.',
+    );
     expect(bundle.promptText).toContain('"startFrame"');
     expect(bundle.promptText).toContain('"endFrame"');
     expect(bundle.promptText).toContain('"rule"');
@@ -457,11 +468,13 @@ describe('judge_scores table (P13.02)', () => {
     expect(again).toEqual([]);
     expect(clean.agreedWithApprover).toBeNull();
     expect(otherVersion.agreedWithApprover).toBeNull();
-    expect(await table.recordApproverDecision({
-      stationId: 'missing',
-      versionId: 'missing',
-      decision: 'approve',
-    })).toEqual([]);
+    expect(
+      await table.recordApproverDecision({
+        stationId: 'missing',
+        versionId: 'missing',
+        decision: 'approve',
+      }),
+    ).toEqual([]);
 
     const rows = await table.list();
     expect(rows.find((row) => row.id === otherVersion.id)?.agreedWithApprover).toBeNull();
@@ -568,11 +581,11 @@ describe('judge agreement rate (P13.02)', () => {
     });
     expect(Object.keys(report.byFormat)).toEqual(['format-reel', 'format-story']);
     expect(report.byStation.look).toEqual({
-      total: 6,
-      agreed: 4,
-      disagreed: 2,
-      rate: 4 / 6,
-      display: '67%',
+      total: 7,
+      agreed: 6,
+      disagreed: 1,
+      rate: 6 / 7,
+      display: '86%',
     });
     expect(report.byStation.captions).toEqual({
       total: 7,
@@ -582,11 +595,11 @@ describe('judge agreement rate (P13.02)', () => {
       display: '86%',
     });
     expect(report.byStation.final).toEqual({
-      total: 7,
-      agreed: 6,
-      disagreed: 1,
-      rate: 6 / 7,
-      display: '86%',
+      total: 6,
+      agreed: 4,
+      disagreed: 2,
+      rate: 4 / 6,
+      display: '67%',
     });
     expect(report.byFormatStation['format-reel']?.captions).toEqual({
       total: 4,

@@ -16,6 +16,7 @@ import type {
   StationDraftInput,
   StationDraftOutcome,
   StationDrafterPorts,
+  StationJudgeInput,
   StationRedoInput,
   StationRenderProfile,
   StationTransitionRecord,
@@ -204,6 +205,39 @@ function buildAttemptBundle(input: StationDraftInput, findings: Finding[]): Stat
     ...(input.transcriptText === undefined ? {} : { transcriptText: input.transcriptText }),
     findings,
   });
+}
+
+/**
+ * Builds the judge request for one rendered and checked draft, passing
+ * the judge everything it reads: stills at cuts, notes with their
+ * ranges and anchors, the QA findings that just ran, the format rubric
+ * and the judge-role ladder step.
+ *
+ * @param input - Pass input carrying the draft context.
+ * @param versionId - Draft version that was rendered and checked.
+ * @param qaFindings - QA findings from the checks that just ran.
+ * @returns The judge input for the hook.
+ */
+function buildJudgeInput(
+  input: StationDraftInput,
+  versionId: string,
+  qaFindings: Finding[],
+): StationJudgeInput {
+  return {
+    editId: input.editId,
+    stationId: input.stationId,
+    station: input.station,
+    versionId,
+    playbookText: input.playbookText,
+    rubricText: input.rubricText ?? '',
+    notes: input.notes ?? [],
+    stills: input.stills ?? [],
+    qaFindings,
+    sourceEditDir: input.sourceEditDir,
+    ...(input.formatId === undefined ? {} : { formatId: input.formatId }),
+    ...(input.rubricVersion === undefined ? {} : { rubricVersion: input.rubricVersion }),
+    ...(input.judgeAgent === undefined ? {} : { judgeAgent: input.judgeAgent }),
+  };
 }
 
 /**
@@ -491,12 +525,7 @@ async function runStationPass(
       const resumedJudgeFindings =
         ports.judge !== undefined && judgeAppliesTo(input.station)
           ? await ports.judge(
-              {
-                editId: input.editId,
-                stationId: input.stationId,
-                station: input.station,
-                versionId: position.draftVersionId,
-              },
+              buildJudgeInput(input, position.draftVersionId, resumedCheckFindings),
               signal,
             )
           : [];
@@ -829,15 +858,7 @@ async function runStationPass(
       try {
         judgeFindings =
           ports.judge !== undefined && judgeAppliesTo(input.station)
-            ? await ports.judge(
-                {
-                  editId: input.editId,
-                  stationId: input.stationId,
-                  station: input.station,
-                  versionId: roundVersionId,
-                },
-                signal,
-              )
+            ? await ports.judge(buildJudgeInput(input, roundVersionId, checkFindings), signal)
             : [];
       } catch (error: unknown) {
         return {

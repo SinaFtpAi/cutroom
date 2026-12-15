@@ -1169,6 +1169,16 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   // >>> P13 begin: feedback, judge, issues audit, learning pass, proposals, metrics.
   //   Reserved: CR-E98xx feedback events on the server, judge, issues audit, learning pass, replay
   //   and proposals.
+  'CR-E9801': {
+    severity: 'error',
+    title: 'Judge output is invalid',
+    hint: 'Return one JSON object with score from 0 to 10 and problems naming startFrame, endFrame and the rule each breaks.',
+  },
+  'CR-E9802': {
+    severity: 'error',
+    title: 'The judge found a problem in the draft',
+    hint: 'Fix what breaks the playbook rule named in the finding, then draft the station again.',
+  },
   // <<< P13 end.
 
   // >>> P14 begin: YouTube kind, self-hosting, extensions, genericity check, clip finder.
