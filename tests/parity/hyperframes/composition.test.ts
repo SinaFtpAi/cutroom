@@ -32,21 +32,23 @@ describe('hyperframes parity: composition and native variables', () => {
   it('renders a block with a timed sub-composition through Cutroom blocks dev', async () => {
     await withTempDir(async (workspaceDir) => {
       prepareWorkspaceBlocks(workspaceDir, ['parity/composition']);
-      const outcome = await runCutroomCli(
-        ['blocks', 'dev', 'parity/composition', '--snapshot', '--json'],
-        workspaceDir,
-      );
-      expect(outcome.exitCode, outcome.stdout + outcome.stderr).toBe(0);
-      const envelope = parseEnvelope(outcome.stdout);
-      const result = envelope.result as Record<string, unknown>;
-      const stagingDir = requireString(result, 'stagingDir');
-      const stills = listSnapshotStills(stagingDir);
-      expect(stills.length).toBeGreaterThan(0);
-      const still = stills[0];
-      if (still === undefined) {
-        throw new Error('expected a snapshot still');
-      }
       await withHeavyProcessGuards(async (runGuarded) => {
+        // The CLI launches HyperFrames snapshot in-process, so the
+        // heavy lock must be held around the CLI call itself (C9).
+        const outcome = await runCutroomCli(
+          ['blocks', 'dev', 'parity/composition', '--snapshot', '--json'],
+          workspaceDir,
+        );
+        expect(outcome.exitCode, outcome.stdout + outcome.stderr).toBe(0);
+        const envelope = parseEnvelope(outcome.stdout);
+        const result = envelope.result as Record<string, unknown>;
+        const stagingDir = requireString(result, 'stagingDir');
+        const stills = listSnapshotStills(stagingDir);
+        expect(stills.length).toBeGreaterThan(0);
+        const still = stills[0];
+        if (still === undefined) {
+          throw new Error('expected a snapshot still');
+        }
         const rgb = await averageRgbOfStill(runGuarded, still, workspaceDir);
         // The sub-composition paints a green box over the dark root;
         // the green channel rises above the dark background when the

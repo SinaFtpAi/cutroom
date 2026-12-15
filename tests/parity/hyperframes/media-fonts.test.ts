@@ -19,6 +19,7 @@ import type { BlockManifest } from '../../../packages/schema/src/index.js';
 import {
   averageRgbOfStill,
   createColorVideo,
+  createToneWav,
   ensureRuntimeBuilt,
   prepareWorkspaceBlocks,
   REPO_ROOT,
@@ -127,57 +128,66 @@ describe('hyperframes parity: media and audio', () => {
   it('places a block audio element in the mix at the exact cue frame', async () => {
     ensureRuntimeBuilt();
     await withTempDir(async (workspaceDir) => {
-      prepareWorkspaceBlocks(workspaceDir, ['parity/audio-card']);
-      const discovered = discoverBlocks({ workspaceBlocksDir: join(workspaceDir, 'blocks') }, {});
-      const block = discovered.blocks.find((candidate) => candidate.name === 'parity/audio-card');
-      if (block?.manifest === undefined) {
-        throw new Error('expected the audio-card manifest');
+      const installed = prepareWorkspaceBlocks(workspaceDir, ['parity/audio-card']);
+      const blockDir = installed.get('parity/audio-card');
+      if (blockDir === undefined) {
+        throw new Error('expected the audio-card block folder');
       }
-      const blockSource: LayerBlockSource = {
-        manifest: block.manifest,
-        directory: block.directory,
-      };
-      const rate = { num: 30, den: 1 };
-      const generated = generateLayerPage({
-        layer: 'front',
-        width: 640,
-        height: 360,
-        rate,
-        totalFrames: 30,
-        cues: [
-          {
-            block: 'parity/audio-card',
-            layer: 'front',
-            startFrame: toFrame(9),
-            endFrame: toFrame(24),
-            cueIndex: 0,
-          },
-        ],
-        blocks: new Map([['parity/audio-card', blockSource]]),
-        stageDir: join(workspaceDir, 'stage'),
+      await withHeavyProcessGuards(async (runGuarded) => {
+        // The WAV is synthetic and gitignored, so generate it here instead
+        // of depending on a local untracked file; a clean checkout passes.
+        await createToneWav(runGuarded, join(blockDir, 'whoosh.wav'), 1);
+        const discovered = discoverBlocks({ workspaceBlocksDir: join(workspaceDir, 'blocks') }, {});
+        const block = discovered.blocks.find((candidate) => candidate.name === 'parity/audio-card');
+        if (block?.manifest === undefined) {
+          throw new Error('expected the audio-card manifest');
+        }
+        const blockSource: LayerBlockSource = {
+          manifest: block.manifest,
+          directory: block.directory,
+        };
+        const rate = { num: 30, den: 1 };
+        const generated = generateLayerPage({
+          layer: 'front',
+          width: 640,
+          height: 360,
+          rate,
+          totalFrames: 30,
+          cues: [
+            {
+              block: 'parity/audio-card',
+              layer: 'front',
+              startFrame: toFrame(9),
+              endFrame: toFrame(24),
+              cueIndex: 0,
+            },
+          ],
+          blocks: new Map([['parity/audio-card', blockSource]]),
+          stageDir: join(workspaceDir, 'stage'),
+        });
+        expect(generated.sounds).toHaveLength(1);
+        const placement = generated.sounds[0];
+        if (placement === undefined) {
+          throw new Error('expected a sound placement');
+        }
+        expect(placement.soundId).toBe('whoosh');
+        expect(placement.startFrame).toBe(9);
+        expect(placement.gainDb).toBe(-12);
+        expect(placement.src).toBe('blocks/parity/audio-card/whoosh.wav');
+        // The placement lands within 1 ms of the cue's frame time.
+        const cueSeconds = frameToSeconds(toFrame(9), rate);
+        expect(Math.abs(placement.startSeconds - cueSeconds) * 1000).toBeLessThan(1);
+        const stagedPage = readFileSync(generated.pageFile, 'utf8');
+        const stagedBlock = readFileSync(
+          join(workspaceDir, 'stage', 'blocks', 'parity', 'audio-card', 'index.html'),
+          'utf8',
+        );
+        expect(stagedPage).toContain('data');
+        expect(stagedBlock).toContain('<audio id="whoosh"');
+        const stagedWav = join(workspaceDir, 'stage', 'blocks/parity/audio-card/whoosh.wav');
+        expect(existsSync(stagedWav)).toBe(true);
+        expect(sha256File(stagedWav)).toBe(sha256File(join(blockDir, 'whoosh.wav')));
       });
-      expect(generated.sounds).toHaveLength(1);
-      const placement = generated.sounds[0];
-      if (placement === undefined) {
-        throw new Error('expected a sound placement');
-      }
-      expect(placement.soundId).toBe('whoosh');
-      expect(placement.startFrame).toBe(9);
-      expect(placement.gainDb).toBe(-12);
-      expect(placement.src).toBe('blocks/parity/audio-card/whoosh.wav');
-      // The placement lands within 1 ms of the cue's frame time.
-      const cueSeconds = frameToSeconds(toFrame(9), rate);
-      expect(Math.abs(placement.startSeconds - cueSeconds) * 1000).toBeLessThan(1);
-      const stagedPage = readFileSync(generated.pageFile, 'utf8');
-      const stagedBlock = readFileSync(
-        join(workspaceDir, 'stage', 'blocks', 'parity', 'audio-card', 'index.html'),
-        'utf8',
-      );
-      expect(stagedPage).toContain('data');
-      expect(stagedBlock).toContain('<audio id="whoosh"');
-      expect(existsSync(join(workspaceDir, 'stage', 'blocks/parity/audio-card/whoosh.wav'))).toBe(
-        true,
-      );
     });
   });
 });

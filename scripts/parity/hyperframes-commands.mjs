@@ -146,7 +146,12 @@ async function capturePinnedHelp() {
   // Telemetry stays off in every HyperFrames call Cutroom makes (C15);
   // the env switch is honoured by every pinned version this check has
   // been run against (0.10.27 and 0.10.42 both report it as the source).
-  const env = { ...process.env, HYPERFRAMES_NO_TELEMETRY: '1' };
+  const env = {
+    ...process.env,
+    HYPERFRAMES_NO_TELEMETRY: '1',
+    DO_NOT_TRACK: '1',
+    HYPERFRAMES_NO_UPDATE_CHECK: '1',
+  };
   if (existsSync(pinnedBinPath)) {
     const { stdout } = await execFileAsync(process.execPath, [pinnedBinPath, '--help'], {
       env,

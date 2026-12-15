@@ -45,9 +45,9 @@
       "id": "layout",
       "capability": "Safe-area guides, `data-layout-allow-overflow/overlap`",
       "home": "Block layout checks and allow markers are validated through `cutroom blocks check` (P5.14)",
-      "test": "checking.test.ts > passes cutroom blocks check for intentional overflow and overlap markers; maps a check failure to a finding with the Fix line",
+      "test": "checking.test.ts > passes cutroom blocks check for intentional overflow and overlap markers; refuses an unmarked layout overflow with a CR-E1104 finding and Fix hint",
       "fixture": "fixtures/blocks/parity/layout-allowed; fixtures/blocks/parity/layout-bad",
-      "evidence": "passing and failing check findings"
+      "evidence": "passing layout check and failing CR-E1104 layout finding with Fix line"
     },
     {
       "id": "shader-transition",
@@ -63,7 +63,7 @@
       "home": "Per-block and per-layer page motion blur, off by default (P5.09)",
       "test": "transitions-snapshot.test.ts > renders an authored motion-blur block and accepts the page switch",
       "fixture": "fixtures/blocks/parity/motion-blur-card",
-      "evidence": "rendered still measured; `data-motion-blur=\"on\"` accepted by lint"
+      "evidence": "blurred and unblurred rendered frames differ; `data-motion-blur=\"on\"` accepted by lint and check"
     },
     {
       "id": "output-formats",
@@ -110,7 +110,7 @@
       "capability": "`check` (lint, runtime, layout, contrast, `sweep_static`, unmounted compositions, final resting frame, edge-cropped text pills, SVG strokes across labels, text over faces)",
       "home": "`blocks check` maps HyperFrames check findings onto Cutroom findings carrying the `Fix:` line (P5.14)",
       "test": "checking.test.ts > maps a check failure to a finding with the Fix line",
-      "fixture": "fixtures/blocks/parity/layout-bad",
+      "fixture": "fixtures/blocks/parity/lint-bad",
       "evidence": "mapped CR-E1104 finding with `Fix:` hint and HyperFrames rule code"
     },
     {
@@ -133,9 +133,9 @@
       "id": "telemetry",
       "capability": "`telemetry`, `feedback`, `events` (off in Cutroom)",
       "home": "Telemetry and feedback switches forced in every call, checked by doctor (P5.12)",
-      "test": "telemetry.test.ts > switches telemetry off in the pinned CLI and passes the doctor check",
+      "test": "telemetry.test.ts > switches telemetry off in the pinned CLI and passes the doctor check; passes Cutroom telemetry switches to HyperFrames CLI children",
       "fixture": "pinned HyperFrames CLI telemetry status",
-      "evidence": "measured enabled:false with source HYPERFRAMES_NO_TELEMETRY"
+      "evidence": "doctor telemetry check passes through Cutroom; child environment carries HYPERFRAMES_NO_TELEMETRY=1 and DO_NOT_TRACK=1"
     }
   ]
 }

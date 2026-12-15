@@ -51,6 +51,8 @@ function healthyProbes(): DoctorProbes {
         browserPath: '/fake/chrome-headless-shell',
         browserLaunches: true,
       }),
+    hyperframesTelemetry: () =>
+      Promise.resolve({ enabled: false, source: 'HYPERFRAMES_NO_TELEMETRY' }),
     nvidiaDriverVersion: () => Promise.resolve('616.56'),
     torchCuda: () => Promise.resolve({ status: 'available', torchVersion: '2.11.0' }),
     memoryCapKind: () => Promise.resolve('systemd-run'),
@@ -85,7 +87,7 @@ describe('runDoctorCommand without --fix', () => {
     expect(result.envelope.ok).toBe(true);
     expect(result.envelope.command).toBe('doctor');
     expect(result.envelope.findings).toEqual([]);
-    expect(result.report.checks).toHaveLength(16);
+    expect(result.report.checks).toHaveLength(17);
     expect(EnvelopeSchema.parse(result.envelope)).toBeDefined();
     expect(result.text).toContain('doctor');
     expect(result.appliedFixes).toEqual([]);
@@ -265,7 +267,7 @@ describe('cutroom doctor (CLI envelope over the media checks)', () => {
     expect(capturedEnvelope.findings).toEqual([]);
     const result = resultRecord(capturedEnvelope);
     expect(result.ok).toBe(true);
-    expect(result.checks).toHaveLength(16);
+    expect(result.checks).toHaveLength(17);
   });
 
   it('reports a missing optional GPU tool as a warning, not failure', async () => {

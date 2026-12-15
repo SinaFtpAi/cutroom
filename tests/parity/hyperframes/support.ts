@@ -16,12 +16,11 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CutroomError, FileLocks } from '../../../packages/core/src/index.js';
-import { run as runCappedProcess } from '../../../packages/media/src/index.js';
+import {
+  hyperframesTelemetryEnv,
+  run as runCappedProcess,
+} from '../../../packages/media/src/index.js';
 import type { SpawnResult } from '../../../packages/media/src/index.js';
-import type {
-  HyperframesCheckFinding,
-  HyperframesCheckOutcome,
-} from '../../../packages/graphics/src/index.js';
 
 /**
  * Shared support for the P5.12 HyperFrames parity suite: guarded
@@ -145,10 +144,10 @@ export function hyperframesOfflineEnv(
     }
   }
   merged.PRODUCER_DISABLE_GPU = '1';
-  merged.HYPERFRAMES_NO_TELEMETRY = '1';
   merged.HYPERFRAMES_NO_UPDATE_CHECK = '1';
-  merged.DO_NOT_TRACK = '1';
-  return merged;
+  // Reuse Cutroom's own telemetry helper so the suite exercises the
+  // same switches every product spawn uses (constitution C15).
+  return hyperframesTelemetryEnv(merged);
 }
 
 /** Outcome of one raw HyperFrames CLI invocation, including failures. */
@@ -220,9 +219,14 @@ export interface CliRun {
  *
  * @param args - Arguments after `cutroom`.
  * @param cwd - Working directory (the fixture workspace).
+ * @param env - Environment for the CLI command (defaults to the test process).
  * @returns Exit code and captured streams.
  */
-export async function runCutroomCli(args: readonly string[], cwd: string): Promise<CliRun> {
+export async function runCutroomCli(
+  args: readonly string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<CliRun> {
   const { runCli } = await import('../../../packages/cli/src/index.js');
   let stdout = '';
   let stderr = '';
@@ -234,7 +238,7 @@ export async function runCutroomCli(args: readonly string[], cwd: string): Promi
       stderr += text;
     },
     cwd,
-    env: process.env,
+    env,
     isTTY: false,
     repoRoot: REPO_ROOT,
   });
@@ -423,6 +427,25 @@ export function copyBundledGsap(blockDirectory: string): string {
     'packages/render/node_modules/hyperframes/dist/vendor/npm/gsap@3.15.0/dist/gsap.min.js',
   );
   const destination = join(blockDirectory, 'assets/vendor/gsap.min.js');
+  mkdirSync(dirname(destination), { recursive: true });
+  cpSync(source, destination);
+  return destination;
+}
+
+/**
+ * Copies one pinned offline runtime library from the committed vendor
+ * fixture folder into a block's `assets/vendor/` folder. The files are
+ * stored with a `.txt` suffix so formatting and lint gates never touch
+ * minified third-party code; see `fixtures/vendor/README.md` for the
+ * pinned versions, upstream URLs and licences.
+ *
+ * @param blockDirectory - Fixture block folder in the temp workspace.
+ * @param fileName - Runtime file name, for example `lottie_light.min.js`.
+ * @returns The copied vendor script path.
+ */
+export function copyVendoredRuntime(blockDirectory: string, fileName: string): string {
+  const source = join(FIXTURES_DIR, 'vendor', `${fileName}.txt`);
+  const destination = join(blockDirectory, 'assets/vendor', fileName);
   mkdirSync(dirname(destination), { recursive: true });
   cpSync(source, destination);
   return destination;
@@ -660,16 +683,3 @@ export function requireString(record: Record<string, unknown>, key: string): str
   }
   return value;
 }
-
-/** Outcome shape check helper matching the graphics check runner contract. */
-export function isCheckOutcome(value: unknown): value is HyperframesCheckOutcome {
-  return typeof value === 'object' && value !== null && 'status' in value;
-}
-
-/** Narrowed check finding list returned by the CLI envelope. */
-export type MappedCheckFinding = HyperframesCheckFinding & {
-  /** Cutroom finding code (CR-E1104 for HyperFrames check findings). */
-  cutroomCode: string;
-  /** Cutroom hint carrying the HyperFrames Fix line. */
-  cutroomHint: string;
-};

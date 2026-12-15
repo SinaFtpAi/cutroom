@@ -7,6 +7,7 @@ import { discoverBlocks, prepareDevPreviewStaging } from '../../../packages/grap
 import {
   averageRgbOfStill,
   copyBundledGsap,
+  copyVendoredRuntime,
   prepareWorkspaceBlocks,
   snapshotProject,
   withHeavyProcessGuards,
@@ -102,6 +103,23 @@ describe('hyperframes parity: runtimes', () => {
       // The pinned HyperFrames package bundles GSAP; copy it into the
       // fixture so the block stays offline without adding a dependency.
       copyBundledGsap(gsapBlockDir);
+      const vendoredRuntimes: readonly { block: string; files: readonly string[] }[] = [
+        { block: 'parity/runtime-lottie', files: ['lottie_light.min.js'] },
+        { block: 'parity/runtime-anime', files: ['anime.iife.min.js'] },
+        {
+          block: 'parity/runtime-three',
+          files: ['three.module.min.js', 'three.core.min.js'],
+        },
+      ];
+      for (const entry of vendoredRuntimes) {
+        const blockDir = installed.get(entry.block);
+        if (blockDir === undefined) {
+          throw new Error(`expected the ${entry.block} fixture block folder`);
+        }
+        for (const file of entry.files) {
+          copyVendoredRuntime(blockDir, file);
+        }
+      }
       const discovered = discoverBlocks({ workspaceBlocksDir: join(workspaceDir, 'blocks') }, {});
       expect(discovered.findings).toEqual([]);
 

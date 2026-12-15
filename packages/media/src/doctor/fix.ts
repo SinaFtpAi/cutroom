@@ -1,6 +1,7 @@
 import { CutroomError } from '@cutroom/core';
 
 import { run } from '../spawn.js';
+import { hyperframesTelemetryEnv } from './checks.js';
 import type { DoctorFixAction, DoctorReport } from './types.js';
 
 /**
@@ -70,7 +71,14 @@ async function defaultFixRunner(
   cwd: string | undefined,
 ): Promise<number> {
   try {
-    const result = await run(command, args, cwd === undefined ? {} : { cwd });
+    // The browser-download fix spawns the pinned HyperFrames CLI, so it
+    // carries the telemetry switches like every other HyperFrames child
+    // Cutroom makes (constitution C15).
+    const env = args.includes('hyperframes') ? hyperframesTelemetryEnv(process.env) : undefined;
+    const result = await run(command, args, {
+      ...(cwd === undefined ? {} : { cwd }),
+      ...(env === undefined ? {} : { env }),
+    });
     return result.exitCode ?? 1;
   } catch (error) {
     if (error instanceof CutroomError) {

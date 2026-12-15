@@ -11,15 +11,14 @@ import {
   resolveCaptionStyleComponent,
 } from '../../../packages/graphics/src/index.js';
 import type { LayerBlockSource } from '../../../packages/graphics/src/index.js';
-import { blocksSearchCommand } from '../../../packages/cli/src/commands/blocks.js';
-import type { CommandContext } from '../../../packages/cli/src/index.js';
 
 import {
   averageRgbOfStill,
   ensureRuntimeBuilt,
   FIXTURES_DIR,
+  parseEnvelope,
   prepareWorkspaceBlocks,
-  REPO_ROOT,
+  runCutroomCli,
   snapshotProject,
   withHeavyProcessGuards,
   withTempDir,
@@ -51,14 +50,17 @@ describe('hyperframes parity: registry authoring', () => {
         'utf8',
       );
       chmodSync(pnpmPath, 0o755);
-      const context: CommandContext = {
-        cwd: workspaceDir,
-        env: { PATH: `${binDir}:${process.env.PATH ?? ''}` },
-        repoRoot: REPO_ROOT,
-      };
-      const outcome = await blocksSearchCommand({ query: 'lower third' }, context);
-      expect(outcome.findings).toEqual([]);
-      const result = outcome.result as Record<string, unknown>;
+      // Call the public CLI path so the test cannot bypass the package
+      // boundary or the envelope the user sees.
+      const outcome = await runCutroomCli(
+        ['blocks', 'search', 'lower third', '--json'],
+        workspaceDir,
+        { PATH: `${binDir}:${process.env.PATH ?? ''}` },
+      );
+      expect(outcome.exitCode, outcome.stdout + outcome.stderr).toBe(0);
+      const envelope = parseEnvelope(outcome.stdout);
+      expect(envelope.ok).toBe(true);
+      const result = envelope.result as Record<string, unknown>;
       expect(result.tier).toBe('words');
       expect(result.total).toBe(1);
       const items = result.items as { name: string }[];

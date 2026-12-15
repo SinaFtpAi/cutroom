@@ -23,6 +23,10 @@ export default defineConfig({
     projects: [
       'packages/*/vitest.config.ts',
       'scripts/vitest.config.ts',
+      // The HyperFrames parity suite is part of every phase gate from
+      // P5 on (plan/testing.md section 7), so the root test run includes
+      // its standalone serial project too.
+      'tests/parity/hyperframes/vitest.config.ts',
       defineProject({
         test: {
           name: 'real',

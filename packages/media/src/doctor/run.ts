@@ -7,6 +7,7 @@ import {
   checkFonts,
   checkFfmpeg,
   checkHyperframesAll,
+  checkHyperframesTelemetry,
   checkNode,
   checkPnpm,
   checkPythonSync,
@@ -142,6 +143,7 @@ function mergeProbes(
     uvSyncCheck: overrides.uvSyncCheck ?? realProbes.uvSyncCheck,
     ffmpeg: overrides.ffmpeg ?? realProbes.ffmpeg,
     hyperframes: overrides.hyperframes ?? realProbes.hyperframes,
+    hyperframesTelemetry: overrides.hyperframesTelemetry ?? realProbes.hyperframesTelemetry,
     nvidiaDriverVersion: overrides.nvidiaDriverVersion ?? realProbes.nvidiaDriverVersion,
     torchCuda: overrides.torchCuda ?? realProbes.torchCuda,
     memoryCapKind: overrides.memoryCapKind ?? realProbes.memoryCapKind,
@@ -234,6 +236,7 @@ async function runAllChecks(context: DoctorCheckContext): Promise<readonly Docto
   outcomes.push(await checkPythonSync(context));
   outcomes.push(...(await checkFfmpeg(context)));
   outcomes.push(...(await checkHyperframesAll(context)));
+  outcomes.push(await checkHyperframesTelemetry(async () => context.probes.hyperframesTelemetry()));
   outcomes.push(await checkFonts(context));
   outcomes.push(await checkGpu(context));
   outcomes.push(await checkTorchCuda(context));

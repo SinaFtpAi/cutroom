@@ -23,6 +23,21 @@ const docsPath = join(repoRoot, 'docs', 'parity.md');
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
 
 function buildDocs() {
+  // Prettier (the repository format gate) pads markdown table columns to
+  // their widest cell, so the generator pads the same way: a generated
+  // file that is not already padded would fail `prettier --check`, and a
+  // padded file would fail this generator's own `--check` comparison.
+  const header = ['Row', 'Capability', 'Cutroom home', 'Test', 'Fixture', 'Evidence'];
+  const body = manifest.rows.map((row) =>
+    [row.id, row.capability, row.home, row.test, row.fixture, row.evidence].map((cell) =>
+      String(cell).replaceAll('|', '\\|'),
+    ),
+  );
+  const widths = header.map((cell, columnIndex) =>
+    Math.max(cell.length, ...body.map((row) => row[columnIndex].length)),
+  );
+  const padRow = (cells) =>
+    `| ${cells.map((cell, columnIndex) => cell.padEnd(widths[columnIndex])).join(' | ')} |`;
   const lines = [
     '# HyperFrames parity suite',
     '',
@@ -35,7 +50,7 @@ function buildDocs() {
     'with:',
     '',
     '```bash',
-    'pnpm exec vitest run --config tests/parity/hyperframes/vitest.config.ts',
+    'pnpm test:parity',
     '```',
     '',
     'The P5.00 command-table check (`scripts/parity/hyperframes-commands.mjs`) runs',
@@ -44,14 +59,11 @@ function buildDocs() {
     '',
     '## Suite rows',
     '',
-    '| Row | Capability | Cutroom home | Test | Fixture | Evidence |',
-    '| --- | --- | --- | --- | --- | --- |',
+    padRow(header),
+    `| ${widths.map((width) => '-'.repeat(width)).join(' | ')} |`,
   ];
-  for (const row of manifest.rows) {
-    const cells = [row.id, row.capability, row.home, row.test, row.fixture, row.evidence].map(
-      (cell) => String(cell).replaceAll('|', '\\|'),
-    );
-    lines.push(`| ${cells.join(' | ')} |`);
+  for (const row of body) {
+    lines.push(padRow(row));
   }
   lines.push('');
   return lines.join('\n');
@@ -60,7 +72,7 @@ function buildDocs() {
 const generated = buildDocs();
 if (process.argv.includes('--check')) {
   if (!existsSync(docsPath)) {
-    console.error(`docs/parity.md is missing; run ${manifestPath} generator`);
+    console.error('docs/parity.md is missing; run node tests/parity/hyperframes/generate-docs.mjs');
     process.exit(1);
   }
   const current = readFileSync(docsPath, 'utf8');

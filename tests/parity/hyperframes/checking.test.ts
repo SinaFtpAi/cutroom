@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseEnvelope, prepareWorkspaceBlocks, runCutroomCli, withTempDir } from './support.js';
+import {
+  parseEnvelope,
+  prepareWorkspaceBlocks,
+  runCutroomCli,
+  withHeavyProcessGuards,
+  withTempDir,
+} from './support.js';
 
 /**
  * Parity rows for `lint`, `check` and the layout allow attributes:
@@ -46,38 +52,66 @@ describe('hyperframes parity: lint and check', () => {
     });
   }, 300_000);
 
-  it('passes cuts room blocks check for intentional overflow and overlap markers', async () => {
+  it('passes cutroom blocks check for intentional overflow and overlap markers', async () => {
     await withTempDir(async (workspaceDir) => {
       prepareWorkspaceBlocks(workspaceDir, ['parity/layout-allowed']);
-      const outcome = await runCutroomCli(
-        ['blocks', 'check', 'parity/layout-allowed', '--json'],
-        workspaceDir,
-      );
-      expect(outcome.exitCode, outcome.stdout + outcome.stderr).toBe(0);
-      const findings = findingsOf(parseEnvelope(outcome.stdout));
-      expect(findings.filter((finding) => finding.severity === 'error')).toEqual([]);
+      await withHeavyProcessGuards(async () => {
+        const outcome = await runCutroomCli(
+          ['blocks', 'check', 'parity/layout-allowed', '--json'],
+          workspaceDir,
+        );
+        expect(outcome.exitCode, outcome.stdout + outcome.stderr).toBe(0);
+        const findings = findingsOf(parseEnvelope(outcome.stdout));
+        expect(findings.filter((finding) => finding.severity === 'error')).toEqual([]);
+      });
+    });
+  }, 300_000);
+
+  it('refuses an unmarked layout overflow with a CR-E1104 finding and Fix hint', async () => {
+    await withTempDir(async (workspaceDir) => {
+      prepareWorkspaceBlocks(workspaceDir, ['parity/layout-bad']);
+      await withHeavyProcessGuards(async () => {
+        const outcome = await runCutroomCli(
+          ['blocks', 'check', 'parity/layout-bad', '--json'],
+          workspaceDir,
+        );
+        expect(outcome.exitCode).toBe(1);
+        const findings = findingsOf(parseEnvelope(outcome.stdout));
+        const layoutFinding = findings.find(
+          (finding) =>
+            finding.code === 'CR-E1104' &&
+            finding.severity === 'error' &&
+            finding.hint.startsWith('Fix: ') &&
+            finding.data?.section === 'layout',
+        );
+        expect(layoutFinding).toBeDefined();
+        expect(layoutFinding?.severity).toBe('error');
+        expect(layoutFinding?.data?.hyperframesCode).toBeDefined();
+      });
     });
   }, 300_000);
 
   it('maps a check failure to a finding with the Fix line', async () => {
     await withTempDir(async (workspaceDir) => {
       prepareWorkspaceBlocks(workspaceDir, ['parity/lint-bad']);
-      const outcome = await runCutroomCli(
-        ['blocks', 'check', 'parity/lint-bad', '--json'],
-        workspaceDir,
-      );
-      expect(outcome.exitCode).toBe(1);
-      const findings = findingsOf(parseEnvelope(outcome.stdout));
-      const checkFinding = findings.find(
-        (finding) =>
-          finding.code === 'CR-E1104' &&
-          finding.hint.startsWith('Fix: ') &&
-          finding.data?.hyperframesCode !== undefined,
-      );
-      expect(checkFinding).toBeDefined();
-      expect(checkFinding?.severity).toBe('error');
-      expect(checkFinding?.data?.section).toBe('lint');
-      expect(checkFinding?.data?.hyperframesCode).toBe('non_deterministic_code');
+      await withHeavyProcessGuards(async () => {
+        const outcome = await runCutroomCli(
+          ['blocks', 'check', 'parity/lint-bad', '--json'],
+          workspaceDir,
+        );
+        expect(outcome.exitCode).toBe(1);
+        const findings = findingsOf(parseEnvelope(outcome.stdout));
+        const checkFinding = findings.find(
+          (finding) =>
+            finding.code === 'CR-E1104' &&
+            finding.hint.startsWith('Fix: ') &&
+            finding.data?.hyperframesCode !== undefined,
+        );
+        expect(checkFinding).toBeDefined();
+        expect(checkFinding?.severity).toBe('error');
+        expect(checkFinding?.data?.section).toBe('lint');
+        expect(checkFinding?.data?.hyperframesCode).toBe('non_deterministic_code');
+      });
     });
   }, 300_000);
 });

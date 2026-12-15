@@ -8,6 +8,7 @@ import type { Frame, Rate } from '@cutroom/core';
 import {
   buildCappedCommand,
   detectMemoryCapKind,
+  hyperframesTelemetryEnv,
   isOutOfMemoryOutcome,
   probeMedia,
   run as runMediaProcess,
@@ -231,19 +232,14 @@ function frameSecondsText(frame: number, rate: Rate): string {
 export function hyperframesChildEnv(
   baseEnv: Readonly<Record<string, string | undefined>> = process.env,
 ): Record<string, string> {
-  const merged: Record<string, string> = {};
-  for (const [name, value] of Object.entries(baseEnv)) {
-    if (typeof value === 'string') {
-      merged[name] = value;
-    }
-  }
-  merged.HYPERFRAMES_NO_TELEMETRY = '1';
-  // The pinned CLI schedules background update/skills checks on any
-  // invocation without `--json` (the render here has none); that can
-  // install over the pinned package and break pinned determinism.
-  merged.HYPERFRAMES_NO_UPDATE_CHECK = '1';
-  merged.PRODUCER_DISABLE_GPU = '1';
-  return merged;
+  return {
+    ...hyperframesTelemetryEnv(baseEnv),
+    // The pinned CLI schedules background update/skills checks on any
+    // invocation without `--json` (the render here has none); that can
+    // install over the pinned package and break pinned determinism.
+    HYPERFRAMES_NO_UPDATE_CHECK: '1',
+    PRODUCER_DISABLE_GPU: '1',
+  };
 }
 
 /**

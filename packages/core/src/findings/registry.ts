@@ -480,6 +480,11 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'OPENROUTER_API_KEY is not set',
     hint: 'Set OPENROUTER_API_KEY in the environment or in the repo .env file; local transcription engines need no key.',
   },
+  'CR-E9127': {
+    severity: 'error',
+    title: 'HyperFrames telemetry is not switched off',
+    hint: 'Check that Cutroom passes HYPERFRAMES_NO_TELEMETRY=1 and DO_NOT_TRACK=1 in every HyperFrames child environment, then run cutroom doctor again.',
+  },
   // Text and caption codes (5xxx, registered by the P2 gate).
   'CR-W5101': {
     severity: 'warning',

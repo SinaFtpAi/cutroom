@@ -37,7 +37,13 @@ if [[ "${COVERAGE_ENFORCE}" == "1" ]]; then
   # runs plus the scripts project (which is not a pnpm package).
   pnpm -r test
   pnpm exec vitest run --project scripts
+  # The per-package configs do not include the parity suite, so every
+  # coverage-enabled phase gate runs its serial project explicitly.
+  echo "==> parity suite (COVERAGE_ENFORCE=1)"
+  pnpm test:parity
 else
+  # Root Vitest projects include tests/parity/hyperframes, so the
+  # normal phase gate runs the parity suite here too.
   pnpm test
 fi
 

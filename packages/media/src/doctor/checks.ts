@@ -3,19 +3,27 @@ import { join } from 'node:path';
 import type { Finding, Severity } from '@cutroom/core';
 
 import { parseDottedVersion, versionAtLeast } from './parsers.js';
-import type { DoctorCheckResult, DoctorFixAction, DoctorProbes } from './types.js';
+import type {
+  DoctorCheckResult,
+  DoctorFixAction,
+  DoctorProbes,
+  HyperframesTelemetryProbe,
+} from './types.js';
 import {
   FFMPEG_ENCODER_CODE,
   FFMPEG_VERSION_CODE,
   FONTS_CODE,
   HYPERFRAMES_BROWSER_CODE,
   HYPERFRAMES_CODE,
+  HYPERFRAMES_TELEMETRY_CODE,
   NODE_CHECK_CODE,
   PNPM_CHECK_CODE,
   PYTHON_SYNC_CODE,
   REQUIRED_FFMPEG_ENCODERS,
   UV_CHECK_CODE,
 } from './types.js';
+
+export type { HyperframesTelemetryObservation, HyperframesTelemetryProbe } from './types.js';
 
 /**
  * Tool doctor checks of task P2.11 (node, pnpm, uv, Python sync,
@@ -595,20 +603,9 @@ export const HYPERFRAMES_TELEMETRY_ENV: Readonly<Record<string, string>> = {
   DO_NOT_TRACK: '1',
 };
 
-/** What one HyperFrames telemetry status probe observed. */
-export interface HyperframesTelemetryObservation {
-  /** Effective telemetry setting reported by the pinned CLI. */
-  enabled: boolean;
-  /** Why the CLI chose that setting, such as `HYPERFRAMES_NO_TELEMETRY`. */
-  source: string;
-}
-
-/**
- * Reads the pinned HyperFrames telemetry status for the doctor check.
- * The CLI supplies the real probe (`hyperframes telemetry status
- * --json` with the switches applied); tests inject a canned one.
- */
-export type HyperframesTelemetryProbe = () => Promise<HyperframesTelemetryObservation>;
+/** Hint shared by the registry entry and both telemetry failure findings. */
+export const HYPERFRAMES_TELEMETRY_HINT =
+  'Check that Cutroom passes HYPERFRAMES_NO_TELEMETRY=1 and DO_NOT_TRACK=1 in every HyperFrames child environment, then run cutroom doctor again.';
 
 /**
  * Merges {@link HYPERFRAMES_TELEMETRY_ENV} over an inherited child
@@ -655,10 +652,10 @@ export async function checkHyperframesTelemetry(
       true,
       `telemetry status probe failed: ${attemptResult.errorText}`,
       doctorFinding(
-        HYPERFRAMES_CODE,
+        HYPERFRAMES_TELEMETRY_CODE,
         'error',
         `HyperFrames telemetry status could not be read (${attemptResult.errorText}).`,
-        'Run pnpm install --frozen-lockfile so the pinned HyperFrames CLI is present, then run cutroom doctor again.',
+        HYPERFRAMES_TELEMETRY_HINT,
       ),
     );
   }
@@ -672,10 +669,10 @@ export async function checkHyperframesTelemetry(
       true,
       `enabled: ${String(status.enabled)} (source ${status.source})`,
       doctorFinding(
-        HYPERFRAMES_CODE,
+        HYPERFRAMES_TELEMETRY_CODE,
         'error',
         `HyperFrames telemetry is not switched off by the environment override (enabled ${String(status.enabled)}, source ${status.source}).`,
-        'Check that Cutroom passes HYPERFRAMES_NO_TELEMETRY=1 in every HyperFrames child environment and that the pinned CLI honours it.',
+        HYPERFRAMES_TELEMETRY_HINT,
         { enabled: status.enabled, source: status.source },
       ),
     );

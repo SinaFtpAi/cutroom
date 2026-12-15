@@ -43,20 +43,28 @@
     >
       <canvas id="scene" width="640" height="360" data-layout-allow-overflow></canvas>
     </div>
-    <script>
-      window.THREE = {
-        DefaultLoadingManager: { itemsLoaded: 0, itemsTotal: 0, onStart: null, onLoad: null },
-      };
+    <script type="module">
+      import * as THREE from './assets/vendor/three.module.min.js';
+
       const canvas = document.getElementById('scene');
-      const gl = canvas && canvas.getContext ? canvas.getContext('webgl') : null;
-      function draw(timeSeconds) {
-        if (!gl) {
-          return;
-        }
-        gl.viewport(0, 0, 640, 360);
-        gl.clearColor(0.1, 0.2 + 0.5 * timeSeconds, 0.7, 1);
-        gl.clear(gl.COLOR_BUFFER_BIT);
-      }
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+      renderer.setPixelRatio(1);
+      renderer.setSize(640, 360, false);
+      const scene = new THREE.Scene();
+      const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      const material = new THREE.MeshBasicMaterial({ color: 0x2244cc });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+      scene.add(mesh);
+
+      const draw = (timeSeconds) => {
+        const clamped = Math.max(0, Math.min(1, timeSeconds));
+        material.color.setRGB(0.1, 0.2 + 0.5 * clamped, 0.7);
+        renderer.render(scene, camera);
+      };
+
+      window.__hf = window.__hf || {};
+      window.__hf.buildReady = window.__hf.buildReady || {};
+      window.__hf.buildReady['three'] = Promise.resolve().then(() => draw(0));
       window.addEventListener('hf-seek', (event) => {
         draw(event.detail.time);
       });

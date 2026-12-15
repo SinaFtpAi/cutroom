@@ -8,11 +8,12 @@
     "pnpm": ">=10"
   },
   "scripts": {
-    "typecheck": "pnpm -r typecheck && tsc --noEmit -p tsconfig.json",
+    "typecheck": "pnpm -r typecheck && tsc --noEmit -p tsconfig.json && tsc --noEmit -p tests/parity/hyperframes/tsconfig.json",
     "lint": "NODE_OPTIONS=--max-old-space-size=6144 eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
+    "test:parity": "vitest run --config tests/parity/hyperframes/vitest.config.ts",
     "test:real": "vitest run --project real --passWithNoTests",
     "ci": "bash scripts/ci.sh"
   },
