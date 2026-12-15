@@ -168,6 +168,16 @@ describe('scanText and scanPath', () => {
     expect(JSON.stringify(findings)).not.toContain(fakeTerm);
   });
 
+  it('matches a literal only on word edges, not inside a longer identifier', async () => {
+    const { checker, entries } = await checkerWithFakeList();
+    expect(
+      checker.scanText(`x${fakeTerm}y\n${fakeTerm}_codes\n`, 'docs/example.md', entries),
+    ).toEqual([]);
+    expect(checker.scanText(`${fakeTerm}/reel\n`, 'docs/example.md', entries)).toEqual([
+      { filePath: 'docs/example.md', lineNumber: 1, patternIndex: 1 },
+    ]);
+  });
+
   it('flags a private path pattern in text and in the file path itself', async () => {
     const { checker, entries } = await checkerWithFakeList();
     const textFindings = checker.scanText(

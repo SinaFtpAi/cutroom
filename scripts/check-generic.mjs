@@ -6,10 +6,11 @@
  * banned list itself therefore lives outside this repository, in the
  * plain text file named by the `CUTROOM_BANNED_FILE` environment
  * variable on the build machine and in CI. One entry per line: a plain
- * line is a literal banned string matched case-insensitively, a line
- * starting with `re:` is a regular expression (also case-insensitive,
- * for private path shapes), blank lines and lines starting with `#`
- * are ignored.
+ * line is a literal banned string matched case-insensitively on word
+ * edges (so `name` matches `name/reel` but not inside `isNamed`), a
+ * line starting with `re:` is a regular expression (also
+ * case-insensitive, for private path shapes), blank lines and lines
+ * starting with `#` are ignored.
  *
  * Without `CUTROOM_BANNED_FILE` the check reports SKIP and exits 0: it
  * never reports PASS on an absent list, because that would claim a
@@ -114,10 +115,15 @@ export function parseBannedList(text) {
       }
       entries.push({ patternIndex, kind: 'regex', regex });
     } else {
+      // Plain words match on edge boundaries so a banned name cannot
+      // flag a longer innocent identifier that contains it; a literal
+      // starting or ending in punctuation (a path) keeps its shape.
+      const leading = /^[\p{L}\p{N}_]/u.test(trimmed) ? '(?<![\\p{L}\\p{N}_])' : '';
+      const trailing = /[\p{L}\p{N}_]$/u.test(trimmed) ? '(?![\\p{L}\\p{N}_])' : '';
       entries.push({
         patternIndex,
         kind: 'literal',
-        regex: new RegExp(escapeRegExp(trimmed), 'i'),
+        regex: new RegExp(`${leading}${escapeRegExp(trimmed)}${trailing}`, 'iu'),
       });
     }
   }
