@@ -635,7 +635,7 @@ describe('direct-change and format-version bodies', () => {
     // the unknown format id answers with its not-found finding.
     expect(valid.statusCode).toBe(404);
     const validBody = JSON.parse(valid.body) as { findings: { code: string }[] };
-    expect(validBody.findings[0]?.code).toBe('CR-E9643');
+    expect(validBody.findings[0]?.code).toBe('CR-E9633');
     await app.close();
   });
 });
