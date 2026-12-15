@@ -365,7 +365,11 @@ importers:
         specifier: workspace:*
         version: link:../media
 
-  packages/learn: {}
+  packages/learn:
+    dependencies:
+      '@cutroom/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/mcp:
     dependencies:
