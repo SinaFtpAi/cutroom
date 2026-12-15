@@ -103,7 +103,7 @@ Cues have no duration key. The block manifest owns the rule:
 
 ## Worked scene
 
-A two-prop scene on the back layer followed by a front card, with a surface effect on the card:
+A back chip and a front flow line followed by a front callout card, with a surface effect on the card:
 
 ```yaml
 markers:
@@ -116,7 +116,7 @@ cues:
     vars: { label: 'Queue', tone: blue, width: 360, height: 152, x: 540, y: 435 }
   - block: series/flow
     at: { word: 'signal', segment: L04 }
-    layer: back
+    layer: front
     vars: { x: 240, y: 560, x2: 840, y2: 560, tone: blue }
   - block: starter/callout-card
     at: { word: 'clear', segment: L05 }
@@ -124,10 +124,10 @@ cues:
     vars: { label: 'Takeaway', text: 'Keep the face visible while the idea lands' }
     effects:
       - component: camera-shake
-        vars: { intensity: 20 }
+        vars: { shakeIntensity: 1.5 }
 ```
 
-The two back cues overlap on purpose (the chip holds while the flow line enters) and each carries its own anchored moment; if both were on `front` they would raise `CR-E6107`, so split them or move one cue. The callout uses a registry component installed with `cutroom blocks add camera-shake`; without that install, the effect fails as an unknown component (`CR-E6110`).
+The chip on `back` and the flow line on `front` overlap in time on purpose (the chip holds while the flow line enters) and each carries its own anchored moment. Same-layer overlap raises `CR-E6107` on any layer by default; cue QA skips a layer only when the caller passes it in `allowOverlappingLayers`. So split overlapping cues across layers or sequence their frames. The callout uses a registry component installed with `cutroom blocks add camera-shake`; without that install, the effect fails as an unknown component (`CR-E6110`). Effect variable names, types and ranges come from the installed component manifest in its `block.yaml`; check there before setting `vars`.
 
 ## Checklist before render
 

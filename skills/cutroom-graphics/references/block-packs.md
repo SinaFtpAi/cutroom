@@ -17,7 +17,7 @@ Rules of the pack:
 
 - A block folder is self-contained: manifest, composition, scripts, fonts and assets stay inside its folder. Its manifest `name` must match `<group>/<name>` from the folder path.
 - A workspace block claim shadows a built-in block of the same name silently. Two claims of one name on the same side fail with `CR-E1104` duplicate block name. Keep names unique.
-- `blocks list` reports each block's `source`, `directory`, layers, duration and variables. Broken manifests show as findings and stay out of the summary; `blocks lint` names the fix.
+- `blocks list` reports each block's `name`, `description`, `layers`, `variables`, `source`, `directory`, `manifestFile` and `composition` (the human line prints name, description, layers, variables and source). It does not report duration; read `duration.min_s` and `duration.default` from the block's `block.yaml`. Broken manifests show as findings and stay out of the summary; `blocks lint` names the fix.
 - Registry installs stay under `blocks/registry/`. Never copy a registry item into another group: the registry group records where the block came from. The reserved `registry` group cannot be scaffolded with `blocks new`; use `blocks add`.
 - `cutroom blocks add <registry-name>` installs one registry block or component at a time; a tag install of several items is refused. It creates the folder, finds the installed composition, and writes a `block.yaml` with description, layers, duration and variables to complete. Components install under `compositions/components/` and can serve as caption styles or cue `effects`; see `cutroom-blocks`.
 - Generic built-in packs carry no creator name, company, private path or creator taste (constitution C17). A creator's own pack belongs in the workspace or an instance extension, and its taste still lives in the format playbook and preset.
@@ -38,7 +38,7 @@ The filter applies to the compose node and to `cutroom check`, so both admit the
 
 ## Choosing a block
 
-1. Run `cutroom blocks list --json` (or read the manifest files from the workspace and built-in folders). Read the description, layers, duration, variables and source.
+1. Run `cutroom blocks list --json` (or read the manifest files from the workspace and built-in folders). Read the description, layers, variables and source from the list; read `duration.min_s` and `duration.default` from the block's `block.yaml`, because `blocks list --json` does not report duration.
 2. Pick by the job, not the name:
    - Lower thirds and name plates: `starter/lt-accent-rule`, `starter/lt-clean-bar`, `starter/lt-dark-card`, `starter/lt-kicker-name`.
    - Numbers, stats and comparisons: `starter/stat-counter`, `starter/trend-card`, `series/counter`, `series/bar-compare`, `series/spark`.
