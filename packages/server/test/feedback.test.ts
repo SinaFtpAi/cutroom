@@ -139,19 +139,21 @@ function rowsAtStation(
 
 /**
  * Sync store that also ingests accepted feedback events into the shared
- * feedback table (the P13.01 wiring seam for P9.12).
+ * feedback table through the station service (the P13.01 wiring seam
+ * for P9.12: the app owns one station service, so the sync accept path
+ * delegates to its `ingestSyncedFeedbackEvent`).
  */
 class SharedFeedbackSyncStore extends InMemorySyncEventStore {
-  /** Feedback table the accepted sync events land in. */
-  readonly #feedback: FeedbackEventTable;
+  /** Station service whose feedback table accepted sync events land in. */
+  readonly #stationService: StationService;
 
   /**
-   * @param feedback - Feedback table to ingest accepted events into.
+   * @param stationService - Service to ingest accepted events through.
    * @param now - Clock for server-stamped event times.
    */
-  constructor(feedback: FeedbackEventTable, now: () => Date) {
+  constructor(stationService: StationService, now: () => Date) {
     super(now);
-    this.#feedback = feedback;
+    this.#stationService = stationService;
   }
 
   /**
@@ -165,7 +167,7 @@ class SharedFeedbackSyncStore extends InMemorySyncEventStore {
     const id = await super.insertFeedbackEvent(input);
     const stored = this.listFeedbackEvents().find((event) => event.id === id);
     if (stored !== undefined) {
-      await this.#feedback.ingestSynced({
+      await this.#stationService.ingestSyncedFeedbackEvent({
         id: stored.id,
         kind: stored.kind,
         authorId: stored.authorId,
@@ -463,6 +465,31 @@ describe('station feedback events (P13.01)', () => {
       outcome: 'pending',
     });
   });
+
+  it('exposes a default service feedback table through listFeedbackEvents', async () => {
+    const service = new StationService({ now: () => new Date(FIXED_NOW) });
+    const stations = await seedStory(service);
+    const script = stationNamed(stations, 'script');
+    await service.runManualDraft(script.id);
+    await service.addNote(script.id, 'approver-1', {
+      scope: 'station',
+      text: 'A note on the default table.',
+    });
+    await service.approveStation(script.id, 'approver-1');
+
+    const rows = await service.listFeedbackEvents();
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      editId: EDIT_ID,
+      formatId: FORMAT_ID,
+      station: 'script',
+      kind: 'note',
+      authorId: 'approver-1',
+      text: 'A note on the default table.',
+      outcome: 'approved-next',
+    });
+    expect(rows[1]).toMatchObject({ kind: 'approve', authorId: 'approver-1' });
+  });
 });
 
 describe('synced standalone feedback events (P13.01 with P9.12)', () => {
@@ -474,7 +501,7 @@ describe('synced standalone feedback events (P13.01 with P9.12)', () => {
       idFactory: () => `fb-${String(++idCount)}`,
     });
     const stationService = new StationService({ now, feedbackEvents: feedback });
-    const syncEventStore = new SharedFeedbackSyncStore(feedback, now);
+    const syncEventStore = new SharedFeedbackSyncStore(stationService, now);
     const app = createServerApp({ now, stationService, syncEventStore });
     try {
       await app.serverService.createUser({
@@ -536,7 +563,7 @@ describe('synced standalone feedback events (P13.01 with P9.12)', () => {
         text: 'Station note.',
       });
 
-      const rows = await feedback.list();
+      const rows = await stationService.listFeedbackEvents();
       expect(rows).toHaveLength(2);
       expect(rows[0]).toMatchObject({
         id: SYNC_EVENT_ID,

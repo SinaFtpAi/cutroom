@@ -15,6 +15,7 @@ import type {
   StationDecision,
   StationDecisionInput,
   SyncedFeedbackEventInput,
+  SyncedIngestResult,
 } from '../../../learn/src/feedback/index.js';
 
 /**
@@ -38,17 +39,21 @@ export type {
   StationDecision,
   StationDecisionInput,
   SyncedFeedbackEventInput,
+  SyncedIngestResult,
 };
 
 /**
- * The three port methods the station service calls on the feedback
- * table: record one event, attach a revision response, settle outcomes.
- * A fake can implement this subset for tests, and the server service
+ * The port methods the station service calls on the feedback table:
+ * record one event, attach a revision response, settle outcomes, ingest
+ * a synced standalone event and list the stored rows. The full table
+ * surface is required so the station service's feedback readers never
+ * call a method an injected sink lacks;
+ * a fake can implement every method for tests, and the server service
  * option accepts any matching sink.
  */
 export type StationFeedbackSink = Pick<
   FeedbackEventTable,
-  'record' | 'attachRevisionResponse' | 'settleDecision'
+  'record' | 'attachRevisionResponse' | 'settleDecision' | 'ingestSynced' | 'list'
 >;
 
 /**

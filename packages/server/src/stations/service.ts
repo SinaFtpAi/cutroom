@@ -38,10 +38,13 @@ import {
 import type {
   FeedbackDiffChange,
   FeedbackEventKind,
+  FeedbackEventRow,
   FeedbackFrameRange,
   FeedbackTopic,
   StationDecision,
   StationFeedbackSink,
+  SyncedFeedbackEventInput,
+  SyncedIngestResult,
 } from './feedback.js';
 import { canonicalJson, computeStationOutputHashes, sha256HexOf } from './hashes.js';
 import { diffSpecs } from '../versions/diff.js';
@@ -642,6 +645,30 @@ export class StationService {
   async listEvents(stationId: string): Promise<StationEventRecord[]> {
     await this.requireStation(stationId);
     return this.#store.listEventsForStation(stationId);
+  }
+
+  /**
+   * Lists every feedback row the station hooks wrote (P13.01), in write
+   * order. The app exposes this service, so readers (the learning pass,
+   * diagnostics) reach the default table without a separate handle.
+   *
+   * @returns A copy of the stored feedback rows.
+   */
+  async listFeedbackEvents(): Promise<FeedbackEventRow[]> {
+    return this.#feedbackEvents.list();
+  }
+
+  /**
+   * Ingests one already-validated synced standalone feedback event
+   * (P9.12) into the same table the station hooks write to (P13.01), so
+   * synced and station events are one `feedback_events` history. A
+   * repeated event id keeps the first row, matching the sync contract.
+   *
+   * @param input - The synced event with its verified session author.
+   * @returns The stored id and whether this call inserted the row.
+   */
+  async ingestSyncedFeedbackEvent(input: SyncedFeedbackEventInput): Promise<SyncedIngestResult> {
+    return this.#feedbackEvents.ingestSynced(input);
   }
 
   /**

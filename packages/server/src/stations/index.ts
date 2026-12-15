@@ -42,6 +42,7 @@ export type {
   StationDecisionInput,
   StationFeedbackSink,
   SyncedFeedbackEventInput,
+  SyncedIngestResult,
 } from './feedback.js';
 export { canonicalJson, computeStationOutputHashes, sha256HexOf } from './hashes.js';
 export {
