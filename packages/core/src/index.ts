@@ -174,6 +174,7 @@ export {
   MIX_MAX_UNDER_VOICE_LU,
   MIX_MIN_UNDER_VOICE_LU,
   MUSIC_BED_ASSET_KEY,
+  OVERLAY_CARD_ASSET_KEY,
   compile,
   compileReelShape,
   compileStoryShape,
@@ -185,6 +186,8 @@ export {
   sourceAudioAssetKey,
 } from './compile.js';
 export type { CompileOptions, CompileShapeEntry } from './compile.js';
+export { summarizePlan } from './compile/reel.js';
+export type { PlanHeavyStep, PlanSummary } from './compile/reel.js';
 export {
   EDIT_RUNNING_CODE,
   EXECUTOR_ARGUMENT_CODE,

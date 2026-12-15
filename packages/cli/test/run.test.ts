@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -8,14 +8,17 @@ import {
   ContentStore,
   CutroomError,
   IssueStore,
+  MUSIC_BED_ASSET_KEY,
+  NodeKindRegistry,
   cacheKey,
   executePlan,
   finding,
   makeIssueEvent,
   saveRunState,
 } from '@cutroom/core';
-import type { RunOutcome } from '@cutroom/core';
-import { finishNode } from '@cutroom/nodes';
+import type { Asset, NodeContext, RunOutcome } from '@cutroom/core';
+import { buildCutTimeline, finishNode } from '@cutroom/nodes';
+import type { PlannedSegment } from '@cutroom/nodes';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { buildRunRegistry, runCommand } from '../src/commands/run.js';
@@ -254,6 +257,9 @@ describe('cutroom run (P3.09)', () => {
       nodesToRun: ['ingest:source-A'],
       cached: [],
       estimatedDiskBytes: Buffer.byteLength(SOURCE_BYTES),
+      estimatedMemoryMb: expect.any(Number) as number,
+      memoryBudgetMb: expect.any(Number) as number,
+      heavySteps: expect.any(Array) as unknown[],
     });
     // Finding 14: the summary is a structured stderr event emitted
     // before execution, never part of the final human lines.
@@ -261,6 +267,7 @@ describe('cutroom run (P3.09)', () => {
     const summaryEvent = JSON.parse(stderrLines[0] ?? '{}') as Record<string, unknown>;
     expect(summaryEvent.type).toBe('plan-summary');
     expect(summaryEvent.nodesToRun).toEqual(['ingest:source-A']);
+    expect(summaryEvent.memoryBudgetMb).toBe(summaryEvent.estimatedMemoryMb);
     expect(outcome.humanLines?.join('\n')).not.toContain('Plan summary');
     expect(outcome.humanLines?.join('\n')).toContain('ingest:source-A done');
     // Fix round, finding 16: an `--until ingest` partial run must not
@@ -272,6 +279,90 @@ describe('cutroom run (P3.09)', () => {
     expect(result.finalPath).toBeUndefined();
     expect(stderrLines.join('')).toContain('ingest:source-A');
   }, 120_000);
+
+  it('hashes the music bed the reel music build reads (P6.09)', async () => {
+    const bedBytes = 'fake music bed bytes for the run command fixture';
+    writeWorkspaceFixture(editDir, {
+      editYaml: [
+        'version: 1',
+        'kind: reel',
+        'preset: sina/reel',
+        'title: CLI fixture reel',
+        'sources:',
+        '  - id: A',
+        '    path: footage/fixture.mov',
+        'script: script.yaml',
+        'takes:',
+        '  from: auto',
+        'segments:',
+        '  - id: L01',
+        '    source: A',
+        '    in: 0.0',
+        '    out: 4.2',
+        'sound:',
+        '  bed:',
+        '    path: audio/music/bed.wav',
+        'export:',
+        '  - reel',
+        '',
+      ].join('\n'),
+    });
+    const bedPath = join(editDir, 'audio/music/bed.wav');
+    writeTextFile(bedPath, bedBytes);
+    let capturedInputs: Readonly<Record<string, { path: string; sha256: string }>> | undefined;
+    const context = runContext((_plan, options) => {
+      capturedInputs = options.inputAssets;
+      const outcome: RunOutcome = { exitCode: 0, state: { nodes: {} }, assets: {}, findings: [] };
+      return Promise.resolve(outcome);
+    });
+    const outcome = await runCommand({ path: editDir, until: 'music' }, context);
+    expect(outcome.findings.filter((item) => item.severity === 'error')).toEqual([]);
+    const bedAsset = capturedInputs?.[MUSIC_BED_ASSET_KEY];
+    expect(bedAsset).toMatchObject({
+      path: bedPath,
+      sha256: createHash('sha256').update(bedBytes).digest('hex'),
+    });
+  });
+
+  it('does not require the music bed for a slice before the sound tail (P6.09)', async () => {
+    // The compile keeps the music build out of a slice that stops at
+    // ingest, so a not-yet-placed bed must not fail the run before any
+    // work starts.
+    writeWorkspaceFixture(editDir, {
+      editYaml: [
+        'version: 1',
+        'kind: reel',
+        'preset: sina/reel',
+        'title: CLI fixture reel',
+        'sources:',
+        '  - id: A',
+        '    path: footage/fixture.mov',
+        'script: script.yaml',
+        'takes:',
+        '  from: auto',
+        'segments:',
+        '  - id: L01',
+        '    source: A',
+        '    in: 0.0',
+        '    out: 4.2',
+        'sound:',
+        '  bed:',
+        '    path: audio/music/not-placed-yet.wav',
+        'export:',
+        '  - reel',
+        '',
+      ].join('\n'),
+    });
+    let executed = false;
+    const context = runContext(() => {
+      executed = true;
+      const outcome: RunOutcome = { exitCode: 0, state: { nodes: {} }, assets: {}, findings: [] };
+      return Promise.resolve(outcome);
+    });
+    const outcome = await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
+    expect(outcome.findings).toEqual([]);
+    expect(executed).toBe(true);
+  });
 
   it('publishes renders/final.mp4 only for an encode target', async () => {
     const videoPath = stubVideoPath();
@@ -892,10 +983,11 @@ describe('cutroom run (P3.09)', () => {
       // folder carries its own workspace file, located from the path.
       const outcome = await runCommand({ path: storyDir }, context);
       const codes = outcome.findings.map((item) => item.code);
-      // Pass-through kinds warn CR-W4308 per skipped kind (finding 3)
-      // and the base camera warns CR-W4309 (finding 7); neither is an
-      // error, so the final still publishes.
-      expect(codes).toContain('CR-W4308');
+      // Every story kind before export-qa is real now, so no
+      // CR-W4308 pass-through warning remains; the base camera still
+      // warns CR-W4309 (finding 7) and neither is an error, so the
+      // final still publishes.
+      expect(codes).not.toContain('CR-W4308');
       expect(codes).toContain('CR-W4309');
       expect(outcome.findings.every((item) => item.severity !== 'error')).toBe(true);
       // Finding 5: one generation pointer pairs the final video with
@@ -987,18 +1079,18 @@ describe('cutroom run (P3.09)', () => {
   }, 120_000);
 
   it('executes a story pass-through kind as an unchanged copy (finding 3)', async () => {
-    // Execution pin, not just registry shape: the lifted voice-clean
-    // kind copies its input bytes to its output unchanged.
+    // Execution pin, not just registry shape: a still-planned review
+    // tail kind (contact-sheet) copies its single-port input unchanged.
     const registry = buildRunRegistry('story');
-    const kind = registry.get('voice-clean');
+    const kind = registry.get('contact-sheet');
     expect(kind).toBeDefined();
     if (kind === undefined) {
-      throw new Error('story registry must carry voice-clean');
+      throw new Error('story registry must carry contact-sheet');
     }
     const dir = makeTempDir('cutroom-run-passthrough-');
     try {
-      const inputPath = join(dir, 'voice.wav');
-      writeTextFile(inputPath, 'voice bytes');
+      const inputPath = join(dir, 'sheet.png');
+      writeTextFile(inputPath, 'sheet bytes');
       await mkdir(join(dir, 'tmp'), { recursive: true });
       const silent = (): void => undefined;
       const lock = (): Promise<{ path: string; release: () => Promise<void> }> =>
@@ -1007,9 +1099,9 @@ describe('cutroom run (P3.09)', () => {
       const result = await kind.execute({
         params: {},
         inputs: {
-          video: {
-            key: 'video-in',
-            type: 'video',
+          image: {
+            key: 'image-in',
+            type: 'image',
             path: inputPath,
             sha256: 'a'.repeat(64),
             bytes: 11,
@@ -1029,7 +1121,7 @@ describe('cutroom run (P3.09)', () => {
       if (output === undefined) {
         throw new Error('pass-through must produce one output');
       }
-      expect(readFileSync(output.path, 'utf8')).toBe('voice bytes');
+      expect(readFileSync(output.path, 'utf8')).toBe('sheet bytes');
     } finally {
       removeTempDir(dir);
     }
@@ -1057,9 +1149,10 @@ describe('cutroom run (P3.09)', () => {
     }
   }, 120_000);
 
-  // Round 3, finding 2: every requested-processing branch refuses
-  // CR-E4401 before executing. Only the music branch was pinned before;
-  // the rest silently warned and shipped unprocessed stories.
+  // Task P6.09 fix round, finding 1: every implemented reel kind is
+  // real in the run registry now, so requesting its processing no
+  // longer refuses CR-E4401 before execution; only the absent music
+  // story path keeps the early refusal (pinned above).
   const requestedProcessingCases: readonly {
     label: string;
     options: Parameters<typeof writeStoryFixture>[1];
@@ -1170,7 +1263,9 @@ describe('cutroom run (P3.09)', () => {
           "    brand: '#ffd166'",
         ],
       },
-      expectedKinds: ['compose-layers', 'render-layer', 'composite'],
+      // Composite is a real kind since P6.09, so only the still-passed-
+      // through compose layers refuse.
+      expectedKinds: ['compose-layers', 'render-layer'],
     },
     {
       // Audit #1, major 1: naming an enhancement engine plans the
@@ -1196,21 +1291,30 @@ describe('cutroom run (P3.09)', () => {
     },
   ];
   for (const requestedCase of requestedProcessingCases) {
-    it(`refuses requested pass-through processing: ${requestedCase.label} (round 3, finding 2)`, async () => {
+    it(`runs requested real kind processing: ${requestedCase.label} (P6.09 fix round)`, async () => {
       const storyDir = makeTempDir('cutroom-run-story-requested-');
       try {
         writeStoryFixture(storyDir, requestedCase.options);
         let executed = false;
         const context = runContext(() => {
           executed = true;
-          throw new Error('executor must not run');
+          const outcome: RunOutcome = {
+            exitCode: 0,
+            state: { nodes: {} },
+            assets: {},
+            findings: [],
+          };
+          return Promise.resolve(outcome);
         });
         const outcome = await runCommand({ path: storyDir }, context);
-        expect(executed).toBe(false);
+        expect(executed).toBe(true);
         const refusedKinds = outcome.findings
           .filter((item) => item.code === 'CR-E4401')
           .map((item) => item.data?.kind);
-        expect(refusedKinds).toEqual(expect.arrayContaining([...requestedCase.expectedKinds]));
+        expect(refusedKinds).toEqual([]);
+        for (const kindName of requestedCase.expectedKinds) {
+          expect(buildRunRegistry('story').get(kindName)?.version).not.toBe('0');
+        }
       } finally {
         removeTempDir(storyDir);
       }
@@ -1270,7 +1374,7 @@ describe('cutroom run (P3.09)', () => {
       const outcome = await runCommand({ path: storyDir }, context);
       const codes = outcome.findings.map((item) => item.code);
       expect(codes).not.toContain('CR-W4309');
-      expect(codes).toContain('CR-W4308');
+      expect(codes).not.toContain('CR-W4308');
     } finally {
       removeTempDir(storyDir);
     }
@@ -1605,16 +1709,51 @@ describe('cutroom run (P3.09)', () => {
     expect(registry.get('cut-reel')?.version).toBe('3');
     expect(registry.get('captions')?.inputs).toEqual({ words: 'words', timeline: 'timeline' });
     expect(registry.get('export-qa')?.outputs).toEqual({ report: 'report' });
-    // Kinds with no real node yet stay planned, so a reel run stops honestly.
-    expect(registry.get('tighten')?.version).toBe('0');
+    // Task P6.09: the P6 finish and compositor kinds are registered
+    // with their real ports and resources so a reel run executes them.
+    expect(registry.get('mix')?.inputs).toEqual({ video: 'video', bed: 'audio' });
+    // The processed voice enters the sound tail at sfx (finding 2).
+    expect(registry.get('sfx')?.optionalInputs).toEqual({ voice: 'audio' });
+    expect(registry.get('loudness')?.outputs).toEqual({ video: 'video', report: 'json' });
+    expect(registry.get('encode')?.optionalInputs).toEqual({ windows: 'json' });
+    expect(registry.get('composite')?.optionalInputs).toMatchObject({
+      back: 'video',
+      front: 'video',
+    });
+    expect(registry.get('mix')?.version).not.toBe('0');
+    // Task P6.09 fix round: every implemented reel kind resolves to a
+    // real version; only the absent P6.07/P6.08 review-tail kinds stay
+    // planned.
+    for (const kindName of [
+      'match-takes',
+      'picks',
+      'voice-clean',
+      'voice-enhance',
+      'tighten',
+      'grade',
+      'base',
+      'matte',
+      'camera',
+      'reframe',
+      'cues',
+      'compose-layers',
+      'render-layer',
+      'sfx',
+      'overlay',
+    ]) {
+      expect(registry.get(kindName)?.version, kindName).not.toBe('0');
+    }
+    for (const kindName of ['stills', 'contact-sheet', 'cover', 'review-pack', 'cue-qa']) {
+      expect(registry.get(kindName)?.version, kindName).toBe('0');
+    }
 
-    // Story runs pass single-port planned kinds through unchanged so
-    // the implemented finish can complete (fix round, findings 1-2);
-    // the human gate never passes through.
+    // Story runs register the same real kinds; the reel-only music build
+    // stays planned for stories so a bed refuses CR-E4401 early.
     const storyRegistry = buildRunRegistry('story');
-    expect(storyRegistry.get('tighten')?.version).toBe('1');
-    expect(storyRegistry.get('picks')?.version).toBe('0');
+    expect(storyRegistry.get('tighten')?.version).not.toBe('0');
+    expect(storyRegistry.get('picks')?.version).not.toBe('0');
     expect(storyRegistry.get('picks')?.humanGate).toBe(true);
+    expect(storyRegistry.get('music')?.version).toBe('0');
   });
 
   it('hands the executor a workspace issue sink and the preset family (P7.09)', async () => {
@@ -1643,4 +1782,433 @@ describe('cutroom run (P3.09)', () => {
     expect(events[0]?.kind).toBe('crash');
     expect(events[0]?.data).toMatchObject({ node: 'ingest' });
   });
+
+  it('resolves every implemented reel plan kind to a real version and executes a synthetic fixture (P6.09 fix round, finding 1)', async () => {
+    writeWorkspaceFixture(editDir, {
+      editYaml: [
+        'version: 1',
+        'kind: reel',
+        'preset: sina/reel',
+        'title: Synthetic reel fixture',
+        'sources:',
+        '  - id: A',
+        '    path: footage/fixture.mov',
+        'script: script.yaml',
+        'takes:',
+        '  from: auto',
+        'segments:',
+        '  - id: L01',
+        '    source: A',
+        '    in: 0.0',
+        '    out: 4.2',
+        'cues:',
+        '  - block: series/counter',
+        '    at: {segment: L01}',
+        '    layer: front',
+        '    vars: {value: "1400"}',
+        'overlay:',
+        '  card: cards/stat.png',
+        '  start_s: 0.0',
+        '  end_s: 1.0',
+        '  x: 0',
+        '  y: 0',
+        '  width: 32',
+        '  height: 32',
+        'sound:',
+        '  bed:',
+        '    path: audio/music/bed.wav',
+        '  sfx:',
+        '    - {at: {segment: L01}, sound: click-soft, gain_db: -12}',
+        'export:',
+        '  - reel',
+        '',
+      ].join('\n'),
+    });
+    writeTextFile(join(editDir, 'footage/fixture.mov'), SOURCE_BYTES);
+    writeTextFile(join(editDir, 'audio/music/bed.wav'), 'synthetic music bed bytes');
+    mkdirSync(join(editDir, 'edit'), { recursive: true });
+    writeTextFile(join(editDir, 'edit/choices.json'), '{"lines":[]}\n');
+
+    // Real media the real nodes read (finding 4): a silent 1 s
+    // picture at the timeline rate (the shape base/composite emit,
+    // with no audio stream), a mono voice tone, a bed tone, an
+    // overlay card and one credited library click. The nodes under
+    // test (captions, cues, compose-layers, overlay, composite,
+    // sfx, mix, loudness) run for real against these files; the
+    // remaining kinds stub to copies of them.
+    const fixtureDir = join(editDir, 'fixture-media');
+    mkdirSync(fixtureDir, { recursive: true });
+    const generateFixture = (args: readonly string[], label: string): string => {
+      const outPath = args[args.length - 1] ?? '';
+      const run = spawnSync(
+        'ffmpeg',
+        ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...args],
+        {
+          encoding: 'utf8',
+          timeout: 60_000,
+        },
+      );
+      expect(run.status, `${label} generation failed: ${run.stderr}`).toBe(0);
+      return outPath;
+    };
+    const silentVideo = generateFixture(
+      [
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=blue:s=160x160:r=30:d=1',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        join(fixtureDir, 'silent.mp4'),
+      ],
+      'silent picture',
+    );
+    const voiceTone = generateFixture(
+      [
+        '-f',
+        'lavfi',
+        '-i',
+        'aevalsrc=0.5*sin(2*PI*440*t):d=1:s=48000:c=mono',
+        '-c:a',
+        'pcm_s16le',
+        join(fixtureDir, 'voice.wav'),
+      ],
+      'voice tone',
+    );
+    const bedTone = generateFixture(
+      [
+        '-f',
+        'lavfi',
+        '-i',
+        'aevalsrc=0.4*sin(2*PI*220*t):d=1:s=48000:c=mono',
+        '-c:a',
+        'pcm_s16le',
+        join(fixtureDir, 'bed-tone.wav'),
+      ],
+      'bed tone',
+    );
+    mkdirSync(join(editDir, 'cards'), { recursive: true });
+    const cardPath = generateFixture(
+      [
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=red:s=64x64:d=0.04:r=30',
+        '-frames:v',
+        '1',
+        join(editDir, 'cards', 'stat.png'),
+      ],
+      'overlay card',
+    );
+    expect(cardPath).toBe(join(editDir, 'cards', 'stat.png'));
+    mkdirSync(join(editDir, 'sound', 'sfx'), { recursive: true });
+    copyFileSync(voiceTone, join(editDir, 'sound', 'sfx', 'click-soft.wav'));
+    writeTextFile(join(editDir, 'sound', 'sfx', 'credits.txt'), 'click-soft: fixture click\n');
+
+    // The words and measured-timeline documents the stubbed align
+    // and cut-plan kinds hand the real captions node: four words
+    // inside L01's source span, one clip measured 0 to 4.2 s.
+    const wordsDocument = {
+      words: [
+        { text: 'alpha', start: 0.5, end: 0.9 },
+        { text: 'beta', start: 1.0, end: 1.4 },
+        { text: 'gamma', start: 1.5, end: 1.9 },
+        { text: 'delta', start: 2.0, end: 2.4 },
+      ],
+    };
+    const plannedSegment: PlannedSegment = {
+      id: 'L01',
+      source: 'A',
+      sourcePath: 'footage/fixture.mov',
+      inFrame: 0,
+      outFrame: 126,
+      inSeconds: 0,
+      outSeconds: 4.2,
+      inPinned: false,
+      outPinned: false,
+      firstOnsetSeconds: 0,
+      lastOffsetSeconds: 4.2,
+      windowStartFrame: 0,
+      windowEndFrame: 126,
+      skipBeforeFrames: 0,
+      skipAfterFrames: 0,
+    };
+    const timelineDocument = buildCutTimeline([plannedSegment], { num: 30, den: 1 });
+    const wordsDocPath = join(fixtureDir, 'words.json');
+    const timelineDocPath = join(fixtureDir, 'timeline.json');
+    writeTextFile(wordsDocPath, `${JSON.stringify(wordsDocument)}\n`);
+    writeTextFile(timelineDocPath, `${JSON.stringify(timelineDocument)}\n`);
+
+    // Finding 4: the kinds whose input contracts the fix round
+    // changed run their REAL execute here; every other kind stubs to
+    // a copy of the generated fixture media (or a words/timeline
+    // document in the real shape), so a wiring break in captions,
+    // cues, compose-layers, overlay, composite, sfx, mix or loudness
+    // fails this run instead of passing behind synthetic bytes.
+    const realKinds = new Set([
+      'captions',
+      'cues',
+      'compose-layers',
+      'overlay',
+      'composite',
+      'sfx',
+      'mix',
+      'loudness',
+    ]);
+    const executedKinds: string[] = [];
+    const executedRealKinds: string[] = [];
+    const context = runContext((plan, options) => {
+      const registry = options.registry;
+      const plannedKinds = new Set(['cue-qa', 'stills', 'contact-sheet', 'cover', 'review-pack']);
+      for (const node of plan.nodes) {
+        if (!plannedKinds.has(node.kind)) {
+          expect(registry.get(node.kind)?.version, node.kind).not.toBe('0');
+          expect(registry.get(node.kind)?.params.safeParse(node.params).success, node.kind).toBe(
+            true,
+          );
+        }
+      }
+      // The compiled wiring under test (findings 1-3): cues resolves
+      // against the captions asset, the processed voice reaches sfx,
+      // and the overlay card arrives on its external.
+      const sfxNode = plan.nodes.find((node) => node.kind === 'sfx');
+      expect(sfxNode?.inputs).toMatchObject({ voice: 'voice-clean:cleaned' });
+      const overlayNode = plan.nodes.find((node) => node.kind === 'overlay');
+      expect(overlayNode?.inputs).toMatchObject({ card: 'external:overlay-card' });
+      const cuesNode = plan.nodes.find((node) => node.kind === 'cues');
+      const cuesParams = cuesNode?.params as { manifests?: { name: string }[] };
+      expect(cuesParams.manifests?.map((entry) => entry.name)).toContain('series/counter');
+
+      let outputCounter = 0;
+      const wrappedKinds = registry.list().map((kind) => {
+        if (realKinds.has(kind.kind)) {
+          return {
+            ...kind,
+            execute: async (
+              ctx: NodeContext<Record<string, unknown>>,
+            ): Promise<Record<string, Asset>> => {
+              executedRealKinds.push(kind.kind);
+              return kind.execute(ctx);
+            },
+          };
+        }
+        return {
+          ...kind,
+          execute: async (
+            ctx: NodeContext<Record<string, unknown>>,
+          ): Promise<Record<string, Asset>> => {
+            executedKinds.push(kind.kind);
+            outputCounter += 1;
+            await mkdir(ctx.tmpDir, { recursive: true });
+            const outputs: Record<string, Asset> = {};
+            for (const [portName, portType] of Object.entries(kind.outputs)) {
+              // Each stubbed port copies the fixture file its real
+              // kind would emit: silent picture for video-shaped
+              // ports, the voice tone for audio, real words and
+              // timeline documents, '{}' for plain JSON reports.
+              let sourcePath = '';
+              let extension = '.bin';
+              if (portType === 'video' || portType === 'matte' || portType === 'frames') {
+                sourcePath = silentVideo;
+                extension = '.mp4';
+              } else if (portType === 'audio') {
+                sourcePath = kind.kind === 'music' ? bedTone : voiceTone;
+                extension = '.wav';
+              } else if (portType === 'words') {
+                sourcePath = wordsDocPath;
+                extension = '.json';
+              } else if (portType === 'timeline') {
+                sourcePath = timelineDocPath;
+                extension = '.json';
+              }
+              const outputPath = join(
+                ctx.tmpDir,
+                `synthetic-${String(outputCounter)}-${portName}${extension}`,
+              );
+              if (sourcePath !== '') {
+                copyFileSync(sourcePath, outputPath);
+              } else {
+                writeFileSync(outputPath, '{}\n');
+              }
+              const bytes = statSync(outputPath).size;
+              const sha256 = createHash('sha256').update(readFileSync(outputPath)).digest('hex');
+              outputs[portName] = {
+                key: `${kind.kind}:${portName}`,
+                type: portType,
+                path: outputPath,
+                sha256,
+                bytes,
+                producedBy: {
+                  node: kind.kind,
+                  kind: kind.kind,
+                  kindVersion: kind.version,
+                  inputs: [],
+                },
+              };
+            }
+            return outputs;
+          },
+        };
+      });
+      return executePlan(plan, {
+        ...options,
+        registry: new NodeKindRegistry(wrappedKinds),
+      });
+    });
+    const outcome = await runCommand({ path: editDir, until: 'export-qa' }, context);
+    expect(outcome.findings.filter((item) => item.severity === 'error')).toEqual([]);
+    const result = asRecord(outcome.result, 'reel run result');
+    expect(result.state).toMatchObject({ 'export-qa': 'done' });
+    expect(executedKinds).toContain('match-takes');
+    expect(executedKinds).toContain('tighten');
+    expect(executedKinds).toContain('camera');
+    expect(executedKinds).toContain('encode');
+    // The real-node chain actually ran end to end on the fixture.
+    for (const kindName of realKinds) {
+      expect(executedRealKinds, kindName).toContain(kindName);
+    }
+  }, 120_000);
+
+  it('reports peak memory and the jobs-aware budget in the run summary (fix round, finding 5)', async () => {
+    writeWorkspaceFixture(editDir, {
+      editYaml: [
+        'version: 1',
+        'kind: reel',
+        'preset: sina/reel',
+        'title: Synthetic summary fixture',
+        'sources:',
+        '  - id: A',
+        '    path: footage/fixture.mov',
+        'script: script.yaml',
+        'takes:',
+        '  from: auto',
+        'segments:',
+        '  - id: L01',
+        '    source: A',
+        '    in: 0.0',
+        '    out: 4.2',
+        'sound:',
+        '  bed:',
+        '    path: audio/music/bed.wav',
+        'export:',
+        '  - reel',
+        '',
+      ].join('\n'),
+    });
+    writeTextFile(join(editDir, 'footage/fixture.mov'), SOURCE_BYTES);
+    writeTextFile(join(editDir, 'audio/music/bed.wav'), 'synthetic music bed bytes');
+    mkdirSync(join(editDir, 'edit'), { recursive: true });
+    writeTextFile(join(editDir, 'edit/choices.json'), '{"lines":[]}\n');
+    const stderrLines: string[] = [];
+    let peak = 0;
+    let total = 0;
+    const context = runContext((plan, options) => {
+      const registry = options.registry;
+      for (const node of plan.nodes) {
+        const memoryMb = registry.get(node.kind)?.resources.memoryMb ?? 0;
+        peak = Math.max(peak, memoryMb);
+        total += memoryMb;
+      }
+      const outcome: RunOutcome = { exitCode: 0, state: { nodes: {} }, assets: {}, findings: [] };
+      return Promise.resolve(outcome);
+    }, stderrLines);
+    const outcome = await runCommand({ path: editDir, until: 'composite', jobs: 2 }, context);
+    expect(outcome.findings.filter((item) => item.severity === 'error')).toEqual([]);
+    const summaryEvent = JSON.parse(stderrLines[0] ?? '{}') as Record<string, unknown>;
+    expect(summaryEvent.type).toBe('plan-summary');
+    expect(summaryEvent.estimatedMemoryMb).toBe(peak);
+    expect(summaryEvent.memoryBudgetMb).toBe(peak * 2);
+    expect(Number(summaryEvent.estimatedMemoryMb)).toBeLessThan(total);
+    // No kind declares a time budget yet: the estimate is an explicit
+    // null in the summary event, not an invented number (finding 5).
+    expect(summaryEvent.estimatedTimeSeconds).toBeNull();
+  });
+
+  it('runs the compiled story tail through the real executor with no bed and refuses a bed early (fix round, finding 2)', async () => {
+    const storyDir = makeTempDir('cutroom-run-story-bed-fix-');
+    try {
+      writeStoryFixture(storyDir);
+      const masteredVideo = join(storyDir, 'mastered.mp4');
+      const generated = spawnSync(
+        'ffmpeg',
+        [
+          '-nostdin',
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'testsrc2=size=320x180:rate=30:duration=1',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=frequency=1000:duration=1:sample_rate=48000',
+          '-c:v',
+          'libx264',
+          '-pix_fmt',
+          'yuv420p',
+          '-c:a',
+          'aac',
+          '-ac',
+          '2',
+          masteredVideo,
+        ],
+        { encoding: 'utf8', timeout: 30_000 },
+      );
+      expect(generated.status, generated.stderr).toBe(0);
+      const context = runContext((plan, options) => {
+        expect(plan.nodes.map((node) => node.kind)).not.toContain('music');
+        const tailNodes = plan.nodes.filter((node) => node.kind === 'sfx');
+        expect(tailNodes).toHaveLength(1);
+        const video: Asset = {
+          key: 'composite:video',
+          type: 'video',
+          path: masteredVideo,
+          sha256: createHash('sha256').update(readFileSync(masteredVideo)).digest('hex'),
+          bytes: statSync(masteredVideo).size,
+          producedBy: { node: 'composite', kind: 'composite', kindVersion: '1', inputs: [] },
+        };
+        // The compiled sfx also takes the processed voice on its
+        // voice port (finding 2); the mastered file carries that
+        // soundtrack here, as the voice-clean output would.
+        const voice: Asset = {
+          key: 'voice-clean:cleaned',
+          type: 'audio',
+          path: masteredVideo,
+          sha256: video.sha256,
+          bytes: video.bytes,
+          producedBy: { node: 'voice-clean', kind: 'voice-clean', kindVersion: '1', inputs: [] },
+        };
+        return executePlan(
+          {
+            nodes: tailNodes,
+            edges: [],
+            targets: ['sfx'],
+          },
+          { ...options, inputAssets: { [video.key]: video, [voice.key]: voice } },
+        );
+      });
+      const outcome = await runCommand({ path: storyDir, until: 'export-qa' }, context);
+      expect(outcome.findings.filter((item) => item.severity === 'error')).toEqual([]);
+      expect(asRecord(outcome.result, 'story run result').state).toMatchObject({ sfx: 'done' });
+
+      writeStoryFixture(join(storyDir, 'with-bed'), { withMusicBed: true });
+      const realContext: CommandContext = {
+        cwd: storyDir,
+        env: {},
+        repoRoot: new URL('../../../', import.meta.url).pathname,
+        json: true,
+        writeErr: (): void => undefined,
+      };
+      const refused = await runCommand({ path: join(storyDir, 'with-bed') }, realContext);
+      expect(refused.findings.map((item) => item.code)).toContain('CR-E4401');
+      expect(refused.findings.find((item) => item.code === 'CR-E4401')?.data).toMatchObject({
+        kind: 'music',
+      });
+    } finally {
+      removeTempDir(storyDir);
+    }
+  }, 120_000);
 });

@@ -1,7 +1,14 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, finding, frameRange, frameToSeconds, toFrame } from '@cutroom/core';
+import {
+  CutroomError,
+  finding,
+  frameRange,
+  frameToSeconds,
+  secondsToFrame,
+  toFrame,
+} from '@cutroom/core';
 import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
 import {
   buildAssScript,
@@ -22,9 +29,15 @@ import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
  * consumes. For the `libass` engine that asset is the ASS script
  * (`@cutroom/text` generator, task P3.05) which `encode-final` burns;
  * for other engines it is a JSON document of the same timed groups,
- * which the HyperFrames caption block path (P5/P6) will consume
+ * which the HyperFrames caption block path (P5/P6) consumes
  * instead - the chunking and timing are engine-independent, so both
- * engines share them here.
+ * engines share them here. The JSON document also carries the
+ * measured timeline segments and words in frame space (plus the
+ * groups again under `captions`): compile time cannot know the
+ * aligned words or the tightened segment frames, so the `cues`
+ * and `compose-layers` nodes read their timeline from this asset,
+ * exactly as their params docs promise (task P6.09 fix round,
+ * finding 1).
  *
  * Placement follows the measured timeline, never the declared edit
  * spans: each measured clip of the timeline (segment id, source
@@ -50,7 +63,7 @@ import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
 export const CAPTIONS_MEMORY_MB = 512;
 
 /** Version of this node kind; bumped when its output can change. */
-const CAPTIONS_NODE_VERSION = '2' as const;
+const CAPTIONS_NODE_VERSION = '3' as const;
 
 /** A rational frame rate at a params boundary, as the compiler emits it. */
 const RateSchema = z.strictObject({
@@ -410,6 +423,37 @@ export function createCaptionsNode(): NodeKind<CaptionsParams, { captionsAss: 'c
       const outputName = isLibass ? 'captions.ass' : 'captions.json';
       const outputPath = join(ctx.tmpDir, outputName);
       const tempPath = tempSiblingPath(outputPath);
+      // The JSON form carries the measured timeline beside the
+      // groups (finding 1): `segments` and `words` in timeline
+      // frames are what the cues and compose-layers nodes resolve
+      // against, and `captions` repeats the groups under the key
+      // compose-layers reads its caption data from. Words convert
+      // from their reel-timeline seconds to frames once, here at
+      // the rate the groups were timed at.
+      const captionGroups = timed.map((group) => ({
+        segmentId: group.segmentId,
+        startWordIndex: group.startWordIndex,
+        wordCount: group.wordCount,
+        text: group.text,
+        highlights: group.highlights,
+        range: {
+          startFrame: Number(group.range.start),
+          endFrame: Number(group.range.end),
+        },
+      }));
+      const timelineSegments = timingSegments.map((segment) => ({
+        id: segment.id,
+        startFrame: Number(segment.range.start),
+        endFrame: Number(segment.range.end),
+      }));
+      const timelineWords = timingSegments.flatMap((segment) =>
+        segment.words.map((word) => ({
+          segmentId: segment.id,
+          text: word.text,
+          startFrame: Number(secondsToFrame(word.startSeconds, rate, 'nearest')),
+          endFrame: Number(secondsToFrame(word.endSeconds, rate, 'nearest')),
+        })),
+      );
       try {
         await mkdir(ctx.tmpDir, { recursive: true });
         const content = isLibass
@@ -433,17 +477,10 @@ export function createCaptionsNode(): NodeKind<CaptionsParams, { captionsAss: 'c
                 engine: ctx.params.engine,
                 style: ctx.params.style,
                 rate: { num: rate.num, den: rate.den },
-                groups: timed.map((group) => ({
-                  segmentId: group.segmentId,
-                  startWordIndex: group.startWordIndex,
-                  wordCount: group.wordCount,
-                  text: group.text,
-                  highlights: group.highlights,
-                  range: {
-                    startFrame: Number(group.range.start),
-                    endFrame: Number(group.range.end),
-                  },
-                })),
+                groups: captionGroups,
+                captions: captionGroups,
+                segments: timelineSegments,
+                words: timelineWords,
               },
               null,
               2,

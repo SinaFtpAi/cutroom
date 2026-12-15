@@ -41,7 +41,11 @@ export interface CompileShapeEntry {
  *
  * `finish` (task P6.11) sits after the grade and before the base, and
  * `declaredShape` keeps it only when the preset sets a `look.finish`
- * key, so a plan without a finish look is unchanged.
+ * key, so a plan without a finish look is unchanged. `overlay` sits
+ * after the captions (architecture section 5), and `declaredShape`
+ * keeps it only when the edit names a card in its `overlay` block
+ * (task P6.09 fix round, finding 3), so a plan without a card is
+ * unchanged too.
  */
 export const compileStoryShape: readonly CompileShapeEntry[] = [
   { id: 'ingest:source-A', kind: 'ingest' },

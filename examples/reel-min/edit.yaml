@@ -18,5 +18,8 @@ segments:
     source: A
     in: 5.0
     out: 9.5
+sound:
+  bed:
+    path: audio/music/bed.wav
 export:
   - reel

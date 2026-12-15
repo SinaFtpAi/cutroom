@@ -39,6 +39,7 @@ import { sortFindings } from '../render.js';
 import {
   WORKSPACE_FILE_NAME,
   findWorkspace,
+  loadBlockManifestsForCompile,
   loadWorkspaceAt,
   readTextFileOrFinding,
   resolveNamedPreset,
@@ -867,6 +868,22 @@ function lintEditFile(editFile: string, context: CommandContext, state: LintStat
       // the install checkout, so the folder is repoRoot/assets/fonts.
       fontsDir,
       ...(workspaceLoad.ok ? { workspace: { paths: workspaceLoad.workspace.data.paths } } : {}),
+      // Loaded block manifests for the cues node (finding 1), so
+      // lint compiles the same cues params a run executes.
+      blockManifests: loadBlockManifestsForCompile(
+        {
+          builtinBlocksDir: join(context.repoRoot, 'blocks'),
+          ...(workspaceLoad.ok
+            ? {
+                workspaceBlocksDir: join(
+                  workspaceLoad.workspace.dir,
+                  workspaceLoad.workspace.data.paths.blocks,
+                ),
+              }
+            : {}),
+        },
+        context.env,
+      ),
     });
   } catch (error) {
     if (error instanceof CutroomError) {

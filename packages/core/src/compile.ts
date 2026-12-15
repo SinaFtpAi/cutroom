@@ -145,6 +145,14 @@ const RENDER_FINAL_DEFAULT_ENCODE_PRESET = 'slow';
 export const MUSIC_BED_ASSET_KEY = 'external:music-bed';
 
 /**
+ * External asset key of the overlay card image the `overlay` node's
+ * `card` port reads (task P6.09 fix round, finding 3): run wiring
+ * resolves the edit's `overlay.card` file here and hashes its bytes,
+ * exactly like the music bed external above.
+ */
+export const OVERLAY_CARD_ASSET_KEY = 'external:overlay-card';
+
+/**
  * ClearVoice model each `voice-enhance` engine runs (audit #1, major
  * 1): the preset names an engine from the engine registry, while the
  * node and its bridge tool take the ClearVoice model name. An engine
@@ -195,6 +203,19 @@ export interface CompileOptions {
    */
   workspace?: { paths: { presets: string; blocks: string } };
   /**
+   * Absolute workspace folder, when known. The compose-layers and sfx
+   * params need absolute block and sound-library folders; callers that
+   * know the workspace root pass it here and compilation joins it with
+   * the workspace `paths`.
+   */
+  workspaceDir?: string;
+  /**
+   * Absolute built-in `blocks/` folder of the Cutroom checkout, when
+   * known, so compose-layers discovers the shipped blocks beside the
+   * workspace blocks.
+   */
+  builtinBlocksDir?: string;
+  /**
    * Absolute folder holding the caption fonts (`assets/fonts` of the
    * install), supplied by run wiring. Required to compile a preset
    * whose caption engine is `libass`: the compiler emits it into the
@@ -218,6 +239,17 @@ export interface CompileOptions {
    * every caller had before profiles were wired through the CLI.
    */
   renderProfile?: 'draft' | 'final';
+  /**
+   * Loaded block manifests (plain JSON objects) the `cues` node
+   * validates and times cues against, discovered by the CLI boundary
+   * from the built-in and workspace blocks folders (task P6.09 fix
+   * round, finding 1). Core cannot import the graphics discovery
+   * code the manifests are parsed with, so callers that know the
+   * blocks folders pass the loaded manifests here, the
+   * `fontsManifest` precedent; the compiler emits them into the
+   * cues params verbatim.
+   */
+  blockManifests?: readonly unknown[];
 }
 
 /**
@@ -363,22 +395,26 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     heavy: true,
     gpu: 'optional',
   },
+  // The match-takes and picks entries mirror the real P4.01/P4.02
+  // kinds (packages/nodes/src/{match-takes,picks}.ts): takes matching
+  // reads both aligned words and the source audio, and the human gate
+  // validates the saved choices against the takes report.
   'match-takes': {
-    inputs: { words: 'words' },
-    outputs: { words: 'words' },
+    inputs: { words: 'words', audio: 'audio' },
+    outputs: { takes: 'report', scores: 'json' },
     memoryMb: 512,
   },
   picks: {
-    inputs: { words: 'words' },
-    outputs: { words: 'words' },
+    inputs: { takes: 'report' },
+    outputs: { choices: 'json' },
     memoryMb: 256,
     humanGate: true,
   },
   'cut-plan': {
-    // The `gate` words input is the takes-gate ordering edge (fix
-    // round, finding 4): the cut work must not start until the human
-    // gate after alignment has passed, so `gate` wires the picks
-    // output when gated and the alignment words otherwise.
+    // The `gate` words input carries the alignment words (fix round,
+    // finding 4): the cut work must not start until the human gate
+    // after alignment has passed, so `wireChain` adds an ordering
+    // edge from `picks` to `cut-plan` whenever the gate is planned.
     inputs: { video: 'video', gate: 'words' },
     outputs: { timeline: 'timeline', report: 'report' },
     memoryMb: 512,
@@ -401,21 +437,29 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     heavy: true,
     decodes4k: true,
   },
+  // The voice tools mirror the real P8.11 kinds: both consume the cut
+  // audio asset and emit the cleaned/enhanced audio asset.
   'voice-clean': {
-    inputs: { video: 'video' },
-    outputs: { video: 'video' },
-    memoryMb: 1024,
+    inputs: { audio: 'audio' },
+    outputs: { cleaned: 'audio' },
+    memoryMb: 16_384,
+    heavy: true,
   },
   'voice-enhance': {
-    inputs: { video: 'video' },
-    outputs: { video: 'video' },
-    memoryMb: 1024,
-    gpu: 'optional',
+    inputs: { audio: 'audio' },
+    outputs: { enhanced: 'audio' },
+    memoryMb: 8192,
+    heavy: true,
+    gpu: 'required',
   },
+  // The tighten entry mirrors the real P4.04 kind: it reads the cut
+  // video, measured timeline and aligned words, and writes the
+  // tightened voice audio, words and timeline.
   tighten: {
-    inputs: { video: 'video' },
-    outputs: { video: 'video' },
+    inputs: { video: 'video', timeline: 'timeline', words: 'words' },
+    outputs: { voice: 'audio', words: 'words', timeline: 'timeline' },
     memoryMb: 512,
+    heavy: true,
   },
   // The planned grade entry mirrors the real grade node's declared
   // resources (2048 MB, heavy, one 4K decoder, no GPU) so a plan made
@@ -445,16 +489,22 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     heavy: true,
     decodes4k: true,
   },
+  // The base entry mirrors the real P4.07 kind: graded picture plus
+  // camera rows (and optional alpha matte) in, the warped base video
+  // out, heavy with one 4K decoder at the three-child 6144 MB cap.
   base: {
-    inputs: { video: 'video' },
-    outputs: { video: 'video' },
-    memoryMb: 1024,
+    inputs: { video: 'video', camera: 'json' },
+    optionalInputs: { alpha: 'matte' },
+    outputs: { base: 'video' },
+    memoryMb: 6144,
+    heavy: true,
+    decodes4k: true,
   },
-  // The matte chain passes the picture through until the real matte
-  // kinds (P4) declare their matte ports.
+  // The matte entry mirrors the real P4.08 kind: video in, the person
+  // alpha matte out.
   matte: {
     inputs: { video: 'video' },
-    outputs: { video: 'video' },
+    outputs: { matte: 'matte' },
     memoryMb: 4096,
     heavy: true,
     decodes4k: true,
@@ -467,20 +517,25 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     // The `head` JSON output is what camera and reframe consume (task
     // P8.09); the video pass-through keeps the declared chain wired.
     outputs: { video: 'video', head: 'json' },
-    memoryMb: 1024,
+    memoryMb: 2048,
     heavy: true,
     decodes4k: true,
     // The matte tool's head operation is CPU-only and takes no GPU
     // lock; declaring GPU here would serialize it with real GPU work.
   },
+  // The camera and reframe entries mirror the real P4.06/P4.09 kinds:
+  // camera reads the tightened timeline and head JSON to write camera
+  // rows, and reframe reads the picture and head JSON to write crop
+  // windows.
   camera: {
-    inputs: { video: 'video' },
-    outputs: { video: 'video' },
+    inputs: { timeline: 'timeline', headTrack: 'json' },
+    optionalInputs: { takes: 'json' },
+    outputs: { camera: 'json' },
     memoryMb: 1024,
   },
   reframe: {
-    inputs: { video: 'video' },
-    outputs: { video: 'video' },
+    inputs: { video: 'video', headTrack: 'json' },
+    outputs: { windows: 'json' },
     memoryMb: 1024,
   },
   captions: {
@@ -488,43 +543,78 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     outputs: { captionsAss: 'captions' },
     memoryMb: 512,
   },
+  // The overlay entry mirrors the real P3.03 kind: picture plus the
+  // card image in, the picture with the card out.
   overlay: {
-    inputs: { video: 'video' },
+    inputs: { video: 'video', card: 'image' },
     outputs: { video: 'video' },
-    memoryMb: 512,
+    memoryMb: 2048,
+    heavy: true,
+    decodes4k: true,
   },
-  // The cue and compose kinds pass the picture through until the
-  // HyperFrames kinds land (P5/P6); a libass story skips the compose
-  // chain entirely (see `declaredShape`).
+  // The cue and compose entries mirror the real P5.03/P5.04 kinds:
+  // cues resolves against the captions asset, and compose-layers
+  // generates one composition per graphics layer from cues and
+  // captions. A libass story skips the compose chain entirely (see
+  // `declaredShape`).
   cues: {
-    inputs: { video: 'video' },
-    outputs: { video: 'video' },
+    inputs: { captions: 'captions' },
+    outputs: { cues: 'cues' },
     memoryMb: 512,
   },
   'compose-layers': {
-    inputs: { video: 'video' },
-    outputs: { video: 'video' },
+    inputs: { cues: 'cues', captions: 'captions' },
+    outputs: {
+      back: 'composition',
+      front: 'composition',
+      wall: 'composition',
+      full: 'composition',
+    },
     memoryMb: 512,
   },
+  // The render-layer entry mirrors the real P5.09/P8.08 kind: one
+  // composition (or optional profile video) in, a rendered video out.
   'render-layer': {
-    inputs: { video: 'video' },
+    inputs: { composition: 'composition' },
+    optionalInputs: { video: 'video' },
     outputs: { video: 'video' },
     memoryMb: 2048,
     heavy: true,
+    decodes4k: true,
   },
+  // The composite entry mirrors the real P6.01 kind: one base video
+  // plus the optional layer and matte sockets, heavy with the single
+  // 4K decoder slot at 2048 MB.
   composite: {
     inputs: { video: 'video' },
+    optionalInputs: {
+      back: 'video',
+      matte: 'matte',
+      wall: 'video',
+      occluder: 'matte',
+      front: 'video',
+      full: 'video',
+    },
     outputs: { video: 'video' },
     memoryMb: 2048,
     heavy: true,
+    decodes4k: true,
   },
+  // The music entry mirrors the real P6.02 kind: it reads the music
+  // source on its audio port and writes the prepared bed plus its
+  // beat hits as a side branch feeding mix, never the picture chain.
   music: {
-    inputs: { video: 'video' },
-    outputs: { video: 'video' },
-    memoryMb: 512,
+    inputs: { audio: 'audio' },
+    outputs: { bed: 'audio', hits: 'json' },
+    memoryMb: 2048,
+    heavy: true,
   },
   sfx: {
     inputs: { video: 'video' },
+    // The optional voice port mirrors the real kind (finding 2):
+    // compiled plans wire the processed voice track here because
+    // the picture chain carries no audio to mix effects onto.
+    optionalInputs: { voice: 'audio' },
     outputs: { video: 'video' },
     memoryMb: 512,
   },
@@ -548,6 +638,7 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
   },
   encode: {
     inputs: { video: 'video' },
+    optionalInputs: { windows: 'json' },
     outputs: { video: 'video' },
     memoryMb: 2048,
     heavy: true,
@@ -1451,6 +1542,14 @@ interface NodeParamsContext {
   fontsManifest?: Readonly<Record<string, string>>;
   /** Render profile chosen by the caller, for the `encode` params. */
   renderProfile?: 'draft' | 'final';
+  /** Absolute workspace folder, when known, for block and sound paths. */
+  workspaceDir?: string;
+  /** Workspace-relative blocks folder from the workspace paths. */
+  workspaceBlocksPath?: string;
+  /** Absolute built-in blocks folder, when known, for compose-layers. */
+  builtinBlocksDir?: string;
+  /** Loaded block manifests for the cues params, from {@link CompileOptions}. */
+  blockManifests?: readonly unknown[];
   /**
    * Per-key-path preset layer origins from the resolved preset, so a
    * value a creator or edit layer set can be told apart from the same
@@ -1573,12 +1672,93 @@ function resolveProfileEncodeParams(
  * @param context - Everything a params builder reads.
  * @returns The node's params.
  */
+/**
+ * Computes the declared timeline length in frames from the compiled
+ * segments: each segment's declared span after its head and tail skips.
+ * The music build needs the target reel duration so the bed loops whole
+ * bars to the timeline instead of stopping at its picked section, and
+ * the matte range needs a nonzero end frame at compile time before the
+ * measured edges exist.
+ *
+ * @param compiledSegments - Segments already converted to frames.
+ * @returns Total declared timeline frames, at least one.
+ */
+function compiledTimelineFrames(compiledSegments: readonly CompiledSegment[]): number {
+  let frames = 0;
+  for (const segment of compiledSegments) {
+    const span =
+      segment.endFrame - segment.startFrame - segment.skipBeforeFrames - segment.skipAfterFrames;
+    frames += Math.max(0, span);
+  }
+  return Math.max(1, frames);
+}
+
+/**
+ * Refuses a music bed section whose end is not after its start at
+ * compile time (task P6.09 fix round, finding 4): the edit schema
+ * accepts any seconds pair, and the music node schema would reject the
+ * inverted range only after all upstream work. The error carries the
+ * `sound.bed.section` key path so lint and run point at the edit line.
+ *
+ * @param edit - Edit spec being compiled.
+ * @throws {CutroomError} `CR-E4601` at `sound.bed.section` when the
+ *   section is zero-length or reversed.
+ */
+function validateBedSection(edit: Edit): void {
+  const section = edit.sound?.bed?.section;
+  if (section === undefined) {
+    return;
+  }
+  if (section[1] <= section[0]) {
+    throw compileError(
+      `Music bed section [${String(section[0])}, ${String(section[1])}] must end after it starts.`,
+      'Set sound.bed.section to a [from, to] pair in seconds with the second value larger than the first.',
+      'sound.bed.section',
+      { section, reason: 'bed-section-inverted' },
+    );
+  }
+}
+
 function nodeParams(kind: string, context: NodeParamsContext): Record<string, unknown> {
   const { edit, preset, rate, editDir, compiledSegments, sourcePathsById } = context;
-  const { cut, transcribe, sound, matte, captions, graphics, review, grade, camera, format } =
-    preset;
+  const {
+    cut,
+    transcribe,
+    sound,
+    matte,
+    captions,
+    graphics,
+    review,
+    grade,
+    camera,
+    format,
+    render,
+  } = preset;
   const master = sound.master;
   const bed = sound.bed;
+  const firstSourceId = edit.sources[0]?.id ?? '';
+  const firstSourcePath = edit.sources[0]?.path ?? '';
+  const totalTimelineFrames = compiledTimelineFrames(compiledSegments);
+  const timelineSeconds = frameToSeconds(toFrame(totalTimelineFrames), rate);
+  const workspaceBlocksDir =
+    context.workspaceDir === undefined || context.workspaceBlocksPath === undefined
+      ? undefined
+      : join(context.workspaceDir, context.workspaceBlocksPath);
+  const sfxLibraryDir =
+    context.workspaceDir === undefined ? 'sound/sfx' : join(context.workspaceDir, 'sound', 'sfx');
+  const timelineSegmentSpans: { id: string; startFrame: number; endFrame: number }[] = [];
+  let spanCursor = 0;
+  for (const segment of compiledSegments) {
+    const span =
+      segment.endFrame - segment.startFrame - segment.skipBeforeFrames - segment.skipAfterFrames;
+    const frames = Math.max(1, span);
+    timelineSegmentSpans.push({
+      id: segment.id,
+      startFrame: spanCursor,
+      endFrame: spanCursor + frames,
+    });
+    spanCursor += frames;
+  }
 
   const segmentParams = compiledSegments.map((segment) => ({
     id: segment.id,
@@ -1622,11 +1802,28 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       // The align kind's strict params take no timeline rate (the P3
       // gate's story run failed CR-E4307 on it); defaults apply.
       return {};
-    case 'match-takes':
+    case 'match-takes': {
+      // Real match-takes params (task P6.09 fix round, finding 1): the
+      // node refuses to write takes.yaml without the presentation
+      // fields, so they are derived from the edit itself (title, a
+      // filename-safe draft key, the first source and the script path).
+      // Picks resolves the proxy relative to reelRoot, so the source
+      // path stays edit-relative.
+      const titleKey =
+        edit.title
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '') || 'edit';
       return {
         ...(edit.script === undefined ? {} : { scriptPath: resolveEditPath(editDir, edit.script) }),
         takes: edit.takes === undefined ? { from: 'auto' } : { from: edit.takes.from },
+        title: edit.title,
+        key: titleKey,
+        source: firstSourcePath,
+        proxy: firstSourcePath,
+        transcript: edit.script ?? firstSourcePath,
       };
+    }
     case 'picks':
       return {
         choicesPath:
@@ -1706,7 +1903,10 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         declaredShots: declaredPunchBlueprint(compiledSegments),
       };
     case 'voice-clean':
-      return { engine: sound.voice.clean };
+      // The real voice-clean node's strict params carry only its loudnorm
+      // switch; the preset clean engine is resolved into the node's
+      // existing implementation, so no unknown `engine` key reaches it.
+      return { loudnorm: false };
     case 'voice-enhance': {
       // Enhancement is off unless the preset names its engine (task
       // P8.11): declaredShape only plans this node when `preset.nodes`
@@ -1750,9 +1950,33 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       return { model };
     }
     case 'tighten':
+      // Real tighten params (task P6.09 fix round, finding 1): preset
+      // gap ranges, chapter gaps, setup tempo, join fade, silence
+      // threshold, per-segment blueprint extras and source-second
+      // markers, so the tighten node shrinks real speech spans instead
+      // of falling back to its schema defaults.
       return {
+        rate: rateParam,
         gapFrames: durationPairToFrames(cut.gap_s, rate),
-        joinFadeFrames: durationToFrames(cut.join_fade_s, rate),
+        chapterGapFrames: durationPairToFrames(cut.chapter_gap_s, rate),
+        setupAtempo: cut.setup_atempo,
+        joinFadeSeconds: cut.join_fade_s,
+        silenceDb: cut.silence_db,
+        silenceMinSeconds: cut.silence_min_s,
+        segments: compiledSegments.map((segment) => ({
+          id: segment.id,
+          ...(segment.setup === undefined ? {} : { setup: segment.setup }),
+          ...(segment.atempo === undefined ? {} : { atempo: segment.atempo }),
+          shots: segment.shots.map((shot) => ({
+            startFrame: shot.startFrame,
+            ...(shot.layout === undefined ? {} : { layout: shot.layout }),
+            ...(shot.zoom === undefined ? {} : { zoom: shot.zoom }),
+          })),
+        })),
+        markers: (edit.markers ?? []).map((marker) => ({
+          name: marker.name,
+          atSeconds: marker.at,
+        })),
       };
     case 'grade': {
       // Pass through only the numeric look keys the resolved preset
@@ -1827,19 +2051,34 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       };
     }
     case 'base':
+      // The base node reads the preset final render profile (P8.08):
+      // the final x264 preset rides into encodePreset while the output
+      // size stays the preset format.
       return {
         format: {
           width: format.width,
           height: format.height,
           fps: rate.num / rate.den,
         },
+        profile: 'final',
+        ...(render?.final?.encode === undefined ? {} : { encodePreset: render.final.encode }),
       };
     case 'matte':
+      // Real matte params (task P6.09 fix round, finding 1): preset
+      // engine/edge values plus the planned range the node requires.
+      // The declared timeline span is the compile-time range; P8.06
+      // narrows it once cue ranges are planned.
       return {
+        enabled: matte.enabled,
         engine: matte.engine,
         device: matte.device,
+        allowCpuFallback: true,
         erodePx: matte.erode_px,
         featherPx: matte.feather_px,
+        rate: rateParam,
+        sourceId: firstSourceId,
+        startFrame: 0,
+        endFrame: totalTimelineFrames,
       };
     case 'head-track': {
       // Only the keys the head-track kind's strict params accept (task
@@ -1868,6 +2107,7 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
     }
     case 'camera':
       return {
+        rate: rateParam,
         layouts: camera.layouts,
         drift: {
           rate: camera.drift.rate,
@@ -1876,7 +2116,10 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         anchor: camera.anchor,
       };
     case 'reframe':
-      return { rate: rateParam };
+      // The real reframe schema accepts the default feed 4:5 and 3:4
+      // preset windows; the export preset list is wired once the
+      // exports manifest is readable from core.
+      return {};
     case 'captions': {
       // Real captions params (fix round, findings 4 and 13): the node
       // chunks the words of `wordsSourceId` (the first source; the
@@ -1990,8 +2233,40 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         })),
       };
     }
-    case 'overlay':
-      return { rate: rateParam };
+    case 'overlay': {
+      // Real overlay params (finding 3): the edit's `overlay` block
+      // carries the card window in output-timeline seconds (the
+      // compiler converts once, constitution C3) and its pixel
+      // geometry; the card image itself arrives on the wired
+      // external asset, never as a param path. An end at or before
+      // the start would show the card nowhere, so it refuses here
+      // at `overlay` instead of after the picture work.
+      const overlay = edit.overlay;
+      if (overlay === undefined) {
+        throw new Error('internal error: overlay planned without an edit overlay block');
+      }
+      const startFrame = secondsToFrame(overlay.start_s ?? 0, rate, 'nearest');
+      const endFrame =
+        overlay.end_s === undefined
+          ? totalTimelineFrames
+          : secondsToFrame(overlay.end_s, rate, 'nearest');
+      if (endFrame <= startFrame) {
+        throw compileError(
+          `Overlay window must end after it starts; got ${String(overlay.start_s ?? 0)} to ${String(overlay.end_s)} seconds.`,
+          'Set overlay.end_s to a second after overlay.start_s in edit.yaml.',
+          'overlay',
+          { startFrame, endFrame, reason: 'overlay-window-inverted' },
+        );
+      }
+      return {
+        startFrame,
+        endFrame,
+        ...(overlay.x === undefined ? {} : { x: overlay.x }),
+        ...(overlay.y === undefined ? {} : { y: overlay.y }),
+        ...(overlay.width === undefined ? {} : { width: overlay.width }),
+        ...(overlay.height === undefined ? {} : { height: overlay.height }),
+      };
+    }
     case 'cues':
       return {
         cues: (edit.cues ?? [])
@@ -2010,37 +2285,72 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         rate: rateParam,
         palette: graphics.palette,
         safeZone: graphics.safe_zone,
+        // Loaded block manifests from run wiring (finding 1): the
+        // cues node resolves every cue against them and refuses
+        // with `missing-manifests` when a compiled plan carries
+        // none, so a caller that knows the blocks folders must
+        // supply them (see {@link CompileOptions.blockManifests}).
+        ...(context.blockManifests === undefined || context.blockManifests.length === 0
+          ? {}
+          : { manifests: context.blockManifests }),
       };
     case 'compose-layers':
-      return { blocks: graphics.blocks, palette: graphics.palette };
+      return {
+        blocks: graphics.blocks,
+        palette: graphics.palette,
+        width: format.width,
+        height: format.height,
+        rate: rateParam,
+        totalFrames: totalTimelineFrames,
+        // Markers ride in params (finding 1): blocks may anchor to
+        // them, and compile time knows their frames. The timeline
+        // segments, words and caption groups themselves arrive at
+        // run time in the captions asset the node reads.
+        markers: (edit.markers ?? []).map((marker) => ({
+          name: marker.name,
+          frame: secondsToFrame(marker.at, rate, 'nearest'),
+        })),
+        ...(context.fontsDir === undefined ? {} : { fontsDir: context.fontsDir }),
+        ...(context.builtinBlocksDir === undefined
+          ? {}
+          : { builtinBlocksDir: context.builtinBlocksDir }),
+        ...(workspaceBlocksDir === undefined ? {} : { workspaceBlocksDir }),
+      };
     case 'render-layer':
-      return { rate: rateParam };
+      // One execution renders one layer; the declared front layer
+      // carries the caption/graphics picture over the base unless a
+      // later layer plan expands the other three.
+      return { layer: 'front', rate: rateParam };
     case 'composite':
       return { rate: rateParam };
-    case 'music':
+    case 'music': {
+      // Real music params (task P6.09): the P6.02 node takes the picked
+      // section in source seconds (it crosses the bridge edge to the
+      // Python tool), stamps the edit frame rate for its hit frames, and
+      // receives the compiled timeline duration so the bed loops whole
+      // bars to the reel instead of ending mid-reel (fix round, finding
+      // 3); the source audio arrives on its wired audio port.
+      const bedSection = edit.sound?.bed?.section;
       return {
-        underVoiceLu: bed.under_voice_lu,
-        highpassHz: bed.highpass_hz,
-        ...(edit.sound?.bed === undefined
+        fps: rate.num / rate.den,
+        durationSeconds: timelineSeconds,
+        ...(bedSection === undefined
           ? {}
-          : {
-              bedPath: resolveEditPath(editDir, edit.sound.bed.path),
-              ...(edit.sound.bed.section === undefined
-                ? {}
-                : {
-                    sectionFrames: {
-                      startFrame: secondsToFrame(edit.sound.bed.section[0], rate, 'nearest'),
-                      endFrame: secondsToFrame(edit.sound.bed.section[1], rate, 'nearest'),
-                    },
-                  }),
-            }),
+          : { sectionStartSeconds: bedSection[0], sectionEndSeconds: bedSection[1] }),
       };
+    }
     case 'sfx':
       return {
         sfx: (edit.sound?.sfx ?? []).map((effect) => ({
           at: compileAnchor(effect.at, rate),
           sound: effect.sound,
           gainDb: effect.gain_db,
+        })),
+        libraryDir: sfxLibraryDir,
+        segments: timelineSegmentSpans,
+        markers: (edit.markers ?? []).map((marker) => ({
+          name: marker.name,
+          frame: secondsToFrame(marker.at, rate, 'nearest'),
         })),
       };
     case 'audio-chain': {
@@ -2326,17 +2636,6 @@ function expandEntries(
 }
 
 /**
- * The node a chain position wires from: its id (for the asset key) and
- * its kind (for the output port that key names).
- */
-interface ChainPredecessor {
-  /** Preceding node id. */
-  nodeId: string;
-  /** Preceding node kind. */
-  kind: string;
-}
-
-/**
  * Wires expanded shape entries into node specs (task P3.09 multi-input
  * wiring): kinds with real nodes wire every declared input to its
  * producer's output ({@link outputAssetKey}, ruling LA-7) or to a
@@ -2365,24 +2664,40 @@ function wireChain(
 ): { nodes: NodeSpec<unknown>[]; orderingEdges: [from: string, to: string][] } {
   const nodes: NodeSpec<unknown>[] = [];
   const orderingEdges: [from: string, to: string][] = [];
-  const previousBySource = new Map<string, ChainPredecessor>();
-  let previousSingle: ChainPredecessor | undefined;
-  let lastTemplated: ChainPredecessor | undefined;
-  let sawSingleNode = false;
+  const expandedEntries = expandEntries(entries, sourceIds);
+  const firstSourceId = sourceIds[0] ?? '';
+  // Precompute every concrete node id by kind so cross-branch inputs
+  // (music feeds mix, head-track feeds camera, tighten voice feeds the
+  // voice tools) can be wired in one pass regardless of table order.
   const nodeIdByKind = new Map<string, string>();
+  for (const concrete of expandedEntries) {
+    if (!nodeIdByKind.has(concrete.kind)) {
+      nodeIdByKind.set(concrete.kind, concrete.id);
+    }
+  }
   const ingestBySourceId = new Map<string, string>();
   const transcribeBySourceId = new Map<string, string>();
   const alignBySourceId = new Map<string, string>();
-  const firstSourceId = sourceIds[0] ?? '';
+  for (const concrete of expandedEntries) {
+    if (concrete.sourceId === undefined) {
+      continue;
+    }
+    if (concrete.kind === 'ingest') {
+      ingestBySourceId.set(concrete.sourceId, concrete.id);
+    } else if (concrete.kind === 'transcribe') {
+      transcribeBySourceId.set(concrete.sourceId, concrete.id);
+    } else if (concrete.kind === 'align') {
+      alignBySourceId.set(concrete.sourceId, concrete.id);
+    }
+  }
+  const firstSourceNodeId = (kind: string): string | undefined =>
+    expandedEntries.find(
+      (concrete) => concrete.kind === kind && concrete.sourceId === firstSourceId,
+    )?.id ?? nodeIdByKind.get(kind);
 
   /**
    * Keys one earlier node's output port, failing as an internal error
    * when the declared shape did not produce that node first.
-   *
-   * @param nodeId - Producing node id, when the shape emitted it.
-   * @param outputPort - Output port to key.
-   * @param consumerId - Node being wired, for the error message.
-   * @returns The output asset key.
    */
   const outputOf = (nodeId: string | undefined, outputPort: string, consumerId: string): string => {
     if (nodeId === undefined) {
@@ -2393,37 +2708,38 @@ function wireChain(
     return outputAssetKey(nodeId, outputPort);
   };
 
-  /**
-   * Keys the chain predecessor's output of the wanted type: the
-   * single-chain predecessor for single nodes, the same-source
-   * predecessor for per-source nodes.
-   *
-   * @param concrete - Node being wired.
-   * @param expectedType - Output port type it consumes.
-   * @returns The predecessor output asset key.
-   */
-  const predecessorOutput = (concrete: ConcreteNode, expectedType: PortType): string => {
-    const predecessor =
-      concrete.sourceId === undefined
-        ? (previousSingle ?? lastTemplated)
-        : previousBySource.get(concrete.sourceId);
-    if (predecessor === undefined) {
-      throw new Error(`internal error: chain node "${concrete.id}" has no predecessor`);
+  /** Keys one kind's output port in the precomputed id map. */
+  const kindOutput = (kind: string, outputPort: string, consumerId: string): string =>
+    outputOf(nodeIdByKind.get(kind), outputPort, consumerId);
+
+  /** The first source's aligned words (or transcript when align is off). */
+  const wordsOutput = (consumerId: string): string => {
+    const alignId = firstSourceNodeId('align');
+    if (alignId !== undefined) {
+      return outputAssetKey(alignId, 'words');
     }
-    const outputPort = Object.entries(plannedPorts(predecessor.kind).outputs).find(
-      ([, portType]) => portType === expectedType,
-    )?.[0];
-    if (outputPort === undefined) {
-      throw new Error(
-        `internal error: predecessor "${predecessor.nodeId}" of "${concrete.id}" has no ${expectedType} output`,
-      );
-    }
-    return outputAssetKey(predecessor.nodeId, outputPort);
+    return outputOf(
+      firstSourceNodeId('transcribe') ?? transcribeBySourceId.get(firstSourceId),
+      'transcript',
+      consumerId,
+    );
   };
 
-  /** Wires one concrete node after its chain predecessor. */
-  const pushNode = (concrete: ConcreteNode): void => {
-    const ports = plannedPorts(concrete.kind);
+  /** The picture output after compositing (or the base when absent). */
+  const pictureOutput = (consumerId: string): string =>
+    nodeIdByKind.has('composite')
+      ? kindOutput('composite', 'video', consumerId)
+      : nodeIdByKind.has('overlay')
+        ? kindOutput('overlay', 'video', consumerId)
+        : kindOutput('base', 'base', consumerId);
+
+  const templateExportName = context.preset.format.export;
+  const needsReframeWindows = (context.edit.export ?? []).some((entry) => {
+    const exportName = typeof entry === 'string' ? entry : entry.preset;
+    return exportName !== templateExportName;
+  });
+
+  for (const concrete of expandedEntries) {
     const source = concrete.sourceId === undefined ? undefined : sourcesById.get(concrete.sourceId);
     if (concrete.sourceId !== undefined && source === undefined) {
       throw new Error(
@@ -2452,135 +2768,232 @@ function wireChain(
       case 'align':
         inputs.audio = sourceAudioAssetKey(concrete.sourceId ?? firstSourceId);
         inputs.transcript = outputOf(
-          transcribeBySourceId.get(concrete.sourceId ?? ''),
+          transcribeBySourceId.get(concrete.sourceId ?? firstSourceId),
           'transcript',
           concrete.id,
         );
         break;
-      case 'cut-plan': {
+      case 'match-takes':
+        inputs.words = wordsOutput(concrete.id);
+        inputs.audio = sourceAudioAssetKey(firstSourceId);
+        break;
+      case 'picks':
+        inputs.takes = kindOutput('match-takes', 'takes', concrete.id);
+        break;
+      case 'cut-plan':
         inputs.video = outputOf(ingestBySourceId.get(firstSourceId), 'video', concrete.id);
-        // The gate edge (fix round, finding 4): cut work waits for the
-        // takes gate when the shape carries one, and for alignment
-        // (or transcription, when alignment is dropped) otherwise, so
-        // a human gate stops the run before any cut node starts.
-        const picksNodeIdForCutPlan = nodeIdByKind.get('picks');
-        if (picksNodeIdForCutPlan !== undefined) {
-          inputs.gate = outputAssetKey(picksNodeIdForCutPlan, 'words');
-        } else {
-          const alignNodeIdForCutPlan = alignBySourceId.get(firstSourceId);
-          inputs.gate =
-            alignNodeIdForCutPlan === undefined
-              ? outputOf(transcribeBySourceId.get(firstSourceId), 'transcript', concrete.id)
-              : outputAssetKey(alignNodeIdForCutPlan, 'words');
+        inputs.gate = wordsOutput(concrete.id);
+        // Keep every additional source in the target ancestry even
+        // though the single gate port carries only the first source's
+        // words: each other source's terminal align/transcribe node
+        // orders before the shared cut plan.
+        for (const sourceId of sourceIds) {
+          if (sourceId === firstSourceId) {
+            continue;
+          }
+          const terminalId = alignBySourceId.get(sourceId) ?? transcribeBySourceId.get(sourceId);
+          if (terminalId !== undefined) {
+            orderingEdges.push([terminalId, concrete.id]);
+          }
+        }
+        break;
+      case 'cut-reel':
+        inputs.timeline = kindOutput('cut-plan', 'timeline', concrete.id);
+        break;
+      case 'punch':
+        inputs.video = kindOutput('cut-reel', 'video', concrete.id);
+        inputs.headTrack = HEAD_TRACK_ASSET_KEY;
+        inputs.timeline = kindOutput('cut-plan', 'timeline', concrete.id);
+        break;
+      case 'tighten':
+        inputs.video = kindOutput('punch', 'video', concrete.id);
+        inputs.timeline = kindOutput('cut-plan', 'timeline', concrete.id);
+        inputs.words = wordsOutput(concrete.id);
+        break;
+      case 'voice-clean':
+        inputs.audio = kindOutput('tighten', 'voice', concrete.id);
+        break;
+      case 'voice-enhance':
+        inputs.audio = kindOutput('voice-clean', 'cleaned', concrete.id);
+        break;
+      case 'grade':
+        inputs.video = kindOutput('punch', 'video', concrete.id);
+        break;
+      case 'finish':
+        inputs.video = kindOutput('grade', 'graded', concrete.id);
+        break;
+      case 'head-track':
+        inputs.video = kindOutput('punch', 'video', concrete.id);
+        break;
+      case 'matte':
+        inputs.video = kindOutput('punch', 'video', concrete.id);
+        break;
+      case 'camera':
+        inputs.timeline = kindOutput('tighten', 'timeline', concrete.id);
+        inputs.headTrack = nodeIdByKind.has('head-track')
+          ? kindOutput('head-track', 'head', concrete.id)
+          : HEAD_TRACK_ASSET_KEY;
+        break;
+      case 'base':
+        inputs.video = nodeIdByKind.has('finish')
+          ? kindOutput('finish', 'video', concrete.id)
+          : kindOutput('grade', 'graded', concrete.id);
+        inputs.camera = kindOutput('camera', 'camera', concrete.id);
+        if (nodeIdByKind.has('matte')) {
+          inputs.alpha = kindOutput('matte', 'matte', concrete.id);
+        }
+        break;
+      case 'reframe':
+        inputs.video = kindOutput('base', 'base', concrete.id);
+        inputs.headTrack = nodeIdByKind.has('head-track')
+          ? kindOutput('head-track', 'head', concrete.id)
+          : HEAD_TRACK_ASSET_KEY;
+        break;
+      case 'captions':
+        inputs.words = wordsOutput(concrete.id);
+        inputs.timeline = kindOutput('cut-plan', 'timeline', concrete.id);
+        break;
+      case 'overlay':
+        // The card composes over the base picture (architecture
+        // section 5 order: captions, overlay, cues); downstream
+        // composite/sfx take the overlay output as their picture.
+        inputs.video = kindOutput('base', 'base', concrete.id);
+        inputs.card = OVERLAY_CARD_ASSET_KEY;
+        break;
+      case 'cues':
+        inputs.captions = kindOutput('captions', 'captionsAss', concrete.id);
+        break;
+      case 'compose-layers':
+        inputs.cues = kindOutput('cues', 'cues', concrete.id);
+        inputs.captions = kindOutput('captions', 'captionsAss', concrete.id);
+        break;
+      case 'render-layer':
+        inputs.composition = kindOutput('compose-layers', 'front', concrete.id);
+        break;
+      case 'composite': {
+        inputs.video = nodeIdByKind.has('overlay')
+          ? kindOutput('overlay', 'video', concrete.id)
+          : kindOutput('base', 'base', concrete.id);
+        if (nodeIdByKind.has('matte')) {
+          inputs.matte = kindOutput('matte', 'matte', concrete.id);
+        }
+        if (nodeIdByKind.has('render-layer')) {
+          inputs.front = kindOutput('render-layer', 'video', concrete.id);
         }
         break;
       }
-      case 'punch':
-        inputs.video = outputOf(nodeIdByKind.get('cut-reel'), 'video', concrete.id);
-        inputs.headTrack = HEAD_TRACK_ASSET_KEY;
-        inputs.timeline = outputOf(nodeIdByKind.get('cut-plan'), 'timeline', concrete.id);
+      case 'music':
+        inputs.audio = MUSIC_BED_ASSET_KEY;
         break;
-      case 'captions': {
-        // Gated edits caption the picks output (the matched takes the
-        // human approved), ungated edits the alignment words.
-        const picksNodeId = nodeIdByKind.get('picks');
-        const alignNodeId = alignBySourceId.get(firstSourceId);
-        inputs.words =
-          picksNodeId !== undefined
-            ? outputAssetKey(picksNodeId, 'words')
-            : alignNodeId === undefined
-              ? outputOf(transcribeBySourceId.get(firstSourceId), 'transcript', concrete.id)
-              : outputAssetKey(alignNodeId, 'words');
-        inputs.timeline = outputOf(nodeIdByKind.get('cut-plan'), 'timeline', concrete.id);
-        break;
-      }
-      case 'overlay':
-        // The planned overlay passes the reframed picture through;
-        // its chain predecessor is captions, whose only output is the
-        // ASS asset for the final encode.
-        inputs.video = outputOf(nodeIdByKind.get('reframe'), 'video', concrete.id);
-        break;
-      case 'audio-chain':
-        inputs.video = predecessorOutput(concrete, 'video');
-        inputs.timeline = outputOf(nodeIdByKind.get('cut-plan'), 'timeline', concrete.id);
+      case 'sfx':
+        inputs.video = pictureOutput(concrete.id);
+        // The processed voice joins the tail here (finding 2): the
+        // picture chain drops audio, so the tighten voice (cleaned,
+        // then enhanced when planned) is muxed by sfx, the first
+        // sound-tail node, and rides its output through mix and
+        // loudness (reel) or audio-chain (story).
+        if (nodeIdByKind.has('voice-enhance')) {
+          inputs.voice = kindOutput('voice-enhance', 'enhanced', concrete.id);
+        } else if (nodeIdByKind.has('voice-clean')) {
+          inputs.voice = kindOutput('voice-clean', 'cleaned', concrete.id);
+        } else if (nodeIdByKind.has('tighten')) {
+          inputs.voice = kindOutput('tighten', 'voice', concrete.id);
+        }
         break;
       case 'mix':
-        // The picture stays on the chain; the bed is the declared
-        // music-bed external (see MUSIC_BED_ASSET_KEY).
-        inputs.video = predecessorOutput(concrete, 'video');
-        inputs.bed = MUSIC_BED_ASSET_KEY;
+        inputs.video = kindOutput('sfx', 'video', concrete.id);
+        inputs.bed = kindOutput('music', 'bed', concrete.id);
+        break;
+      case 'loudness':
+        inputs.video = nodeIdByKind.has('mix')
+          ? kindOutput('mix', 'video', concrete.id)
+          : kindOutput('sfx', 'video', concrete.id);
+        break;
+      case 'encode':
+        inputs.video = kindOutput('loudness', 'video', concrete.id);
+        if (needsReframeWindows && nodeIdByKind.has('reframe')) {
+          inputs.windows = kindOutput('reframe', 'windows', concrete.id);
+        }
+        break;
+      case 'audio-chain':
+        inputs.video = kindOutput('sfx', 'video', concrete.id);
+        inputs.timeline = kindOutput('cut-plan', 'timeline', concrete.id);
         break;
       case 'encode-final':
-        inputs.video = outputOf(nodeIdByKind.get('audio-chain'), 'video', concrete.id);
-        inputs.captionsAss = outputOf(nodeIdByKind.get('captions'), 'captionsAss', concrete.id);
+        inputs.video = kindOutput('audio-chain', 'video', concrete.id);
+        inputs.captionsAss = kindOutput('captions', 'captionsAss', concrete.id);
+        break;
+      case 'chapters':
+        inputs.video = kindOutput('encode-final', 'video', concrete.id);
         break;
       case 'thumbnail':
-        inputs.video = outputOf(
-          nodeIdByKind.get('chapters') ?? nodeIdByKind.get('encode-final'),
-          'video',
-          concrete.id,
-        );
+        inputs.video = nodeIdByKind.has('chapters')
+          ? kindOutput('chapters', 'video', concrete.id)
+          : kindOutput('encode-final', 'video', concrete.id);
         break;
       case 'export-qa': {
-        const thumbnailId = nodeIdByKind.get('thumbnail');
-        if (thumbnailId === undefined) {
-          inputs.video = predecessorOutput(concrete, 'video');
-        } else {
-          inputs.video = outputOf(
-            nodeIdByKind.get('chapters') ?? nodeIdByKind.get('encode-final'),
-            'video',
-            concrete.id,
-          );
-          // Targeting QA must finish the thumbnail too, even though QA reads only video.
-          orderingEdges.push([thumbnailId, concrete.id]);
+        const priorVideoKind = nodeIdByKind.has('thumbnail')
+          ? nodeIdByKind.has('chapters')
+            ? 'chapters'
+            : 'encode-final'
+          : nodeIdByKind.has('encode')
+            ? 'encode'
+            : 'encode-final';
+        inputs.video = kindOutput(priorVideoKind, 'video', concrete.id);
+        if (nodeIdByKind.has('thumbnail')) {
+          orderingEdges.push([kindOutputId(nodeIdByKind, 'thumbnail'), concrete.id]);
         }
         break;
       }
-      default: {
-        const onlyInput = Object.entries(ports.inputs)[0];
-        if (onlyInput === undefined) {
-          throw new Error(`internal error: kind "${concrete.kind}" declares no inputs`);
-        }
-        inputs[onlyInput[0]] = predecessorOutput(concrete, onlyInput[1]);
+      case 'cue-qa':
+        inputs.report = kindOutput('export-qa', 'report', concrete.id);
         break;
-      }
+      case 'stills':
+        inputs.report = kindOutput('cue-qa', 'report', concrete.id);
+        break;
+      case 'contact-sheet':
+        inputs.image = kindOutput('stills', 'image', concrete.id);
+        break;
+      case 'cover':
+        inputs.image = kindOutput('contact-sheet', 'image', concrete.id);
+        break;
+      case 'review-pack':
+        inputs.image = kindOutput('cover', 'image', concrete.id);
+        break;
+      default:
+        throw new Error(`internal error: compiler has no wiring for kind "${concrete.kind}"`);
     }
     nodes.push({ id: concrete.id, kind: concrete.kind, params, inputs });
-    nodeIdByKind.set(concrete.kind, concrete.id);
-    if (concrete.kind === 'ingest' && concrete.sourceId !== undefined) {
-      ingestBySourceId.set(concrete.sourceId, concrete.id);
+    // Ordering edges keep the human gate ahead of all cut work and the
+    // music side branch inside its declared place without inventing an
+    // input port the consuming kinds do not declare.
+    if (concrete.kind === 'cut-plan' && nodeIdByKind.has('picks')) {
+      orderingEdges.push([kindOutputId(nodeIdByKind, 'picks'), concrete.id]);
     }
-    if (concrete.kind === 'transcribe' && concrete.sourceId !== undefined) {
-      transcribeBySourceId.set(concrete.sourceId, concrete.id);
+    if (concrete.kind === 'music' && nodeIdByKind.has('composite')) {
+      orderingEdges.push([kindOutputId(nodeIdByKind, 'composite'), concrete.id]);
     }
-    if (concrete.kind === 'align' && concrete.sourceId !== undefined) {
-      alignBySourceId.set(concrete.sourceId, concrete.id);
+    if (concrete.kind === 'sfx' && nodeIdByKind.has('music')) {
+      orderingEdges.push([kindOutputId(nodeIdByKind, 'music'), concrete.id]);
     }
-    const current: ChainPredecessor = { nodeId: concrete.id, kind: concrete.kind };
-    if (concrete.sourceId === undefined && !sawSingleNode) {
-      // First shared node: fan in every per-source terminal recorded
-      // so far, in edit order, so earlier sources stay ancestors of
-      // the downstream chain instead of only the last one feeding it.
-      for (const fanInSourceId of sourceIds) {
-        const terminal = previousBySource.get(fanInSourceId);
-        if (terminal !== undefined) {
-          orderingEdges.push([terminal.nodeId, concrete.id]);
-        }
-      }
-      sawSingleNode = true;
-    }
-    if (concrete.sourceId === undefined) {
-      previousSingle = current;
-    } else {
-      previousBySource.set(concrete.sourceId, current);
-      lastTemplated = current;
-    }
-  };
-
-  for (const concrete of expandEntries(entries, sourceIds)) {
-    pushNode(concrete);
   }
   return { nodes, orderingEdges };
+}
+
+/**
+ * Reads one precomputed node id from the kind map, failing as an
+ * internal error when the entry is missing.
+ *
+ * @param nodeIdByKind - Concrete node id per kind.
+ * @param kind - Node kind to read.
+ * @returns The node id.
+ */
+function kindOutputId(nodeIdByKind: ReadonlyMap<string, string>, kind: string): string {
+  const nodeId = nodeIdByKind.get(kind);
+  if (nodeId === undefined) {
+    throw new Error(`internal error: no node id for kind "${kind}"`);
+  }
+  return nodeId;
 }
 
 /**
@@ -2639,7 +3052,9 @@ function finishRequested(preset: CompletePreset): boolean {
  * engine (task P8.11): enhancement is an opt-in step, while
  * `voice-clean` stays on the default chain. The `finish` entry joins
  * after the grade only when the preset sets a `look.finish` key
- * (task P6.11, audit #2 M2), for reels and stories alike.
+ * (task P6.11, audit #2 M2), for reels and stories alike. The
+ * `overlay` entry joins only when the edit names a card in its
+ * `overlay` block (task P6.09 fix round, finding 3), likewise.
  * YouTube follows the story shape through the final encode, then adds
  * optional chapter metadata and a thumbnail before export QA. Its
  * default pipeline omits matte and head tracking.
@@ -2667,11 +3082,23 @@ function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] 
     // preset names its engine (task P8.11), and both voice tools sit
     // after cut-reel, so they clean the cut audio rather than the raw
     // takes.
-    return compileReelShape
-      .filter((entry) => entry.kind !== 'matte' || matteEnabled)
-      .filter((entry) => entry.kind !== 'voice-enhance' || enhanceEngine !== undefined)
-      .filter((entry) => entry.kind !== 'finish' || finishPlanned)
-      .map((entry) => ({ id: entry.id, kind: entry.kind }));
+    return (
+      compileReelShape
+        .filter((entry) => entry.kind !== 'matte' || matteEnabled)
+        .filter((entry) => entry.kind !== 'voice-enhance' || enhanceEngine !== undefined)
+        .filter((entry) => entry.kind !== 'finish' || finishPlanned)
+        // The overlay card joins only when the edit names one
+        // (finding 3): with no card there is nothing to composite.
+        .filter((entry) => entry.kind !== 'overlay' || edit.overlay !== undefined)
+        // A reel with no music bed skips the music build and the mix
+        // step: mix places a bed under the voice and the real mix kind
+        // refuses a silent bed, so loudness masters the voice directly.
+        .filter(
+          (entry) =>
+            (entry.kind !== 'music' && entry.kind !== 'mix') || edit.sound?.bed !== undefined,
+        )
+        .map((entry) => ({ id: entry.id, kind: entry.kind }))
+    );
   }
   const wantsTakesGate =
     edit.choices !== undefined || (edit.takes !== undefined && edit.takes.from !== 'auto');
@@ -2695,6 +3122,17 @@ function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] 
     }
     // Finishing joins only when the preset sets a look.finish key.
     if (entry.kind === 'finish' && !finishPlanned) {
+      continue;
+    }
+    // The overlay card joins only when the edit names one (finding 3).
+    if (entry.kind === 'overlay' && edit.overlay === undefined) {
+      continue;
+    }
+    // A non-reel shape carries the music build only when the edit names
+    // a bed: with no bed the story/youtube plan must not stop at a
+    // multi-port planned music kind (task P6.09 fix round, finding 2).
+    // With a bed the music node stays so `run` refuses CR-E4401 early.
+    if (entry.kind === 'music' && edit.sound?.bed === undefined) {
       continue;
     }
     entries.push({ id: entry.id, kind: entry.kind });
@@ -2799,6 +3237,7 @@ export function compile(
     compileSegment(segment, rate, index),
   );
   validateAnchors(edit, seenSegmentIds);
+  validateBedSection(edit);
 
   const entries = declaredShape(edit, preset);
   const sourcePathsById = new Map<string, string>();
@@ -2819,6 +3258,14 @@ export function compile(
     ...(options.fontsDir === undefined ? {} : { fontsDir: options.fontsDir }),
     ...(options.fontsManifest === undefined ? {} : { fontsManifest: options.fontsManifest }),
     ...(options.renderProfile === undefined ? {} : { renderProfile: options.renderProfile }),
+    ...(options.workspaceDir === undefined ? {} : { workspaceDir: options.workspaceDir }),
+    ...(options.workspace === undefined
+      ? {}
+      : { workspaceBlocksPath: options.workspace.paths.blocks }),
+    ...(options.builtinBlocksDir === undefined
+      ? {}
+      : { builtinBlocksDir: options.builtinBlocksDir }),
+    ...(options.blockManifests === undefined ? {} : { blockManifests: options.blockManifests }),
   });
 
   const lastNode = nodes[nodes.length - 1];
@@ -2861,13 +3308,24 @@ export function compile(
       sha256: externalAssetKeyHash(HEAD_TRACK_ASSET_KEY),
     });
   }
-  // The music-bed external for the mix node's `bed` port, declared
-  // whenever a mix node is planned (audit #1, major 2).
-  if (nodes.some((node) => node.kind === 'mix')) {
+  // The music-source external for the music build's `audio` port,
+  // declared whenever a music or mix node is planned (audit #1, major
+  // 2; task P6.09 side-branch wiring).
+  if (nodes.some((node) => node.kind === 'music' || node.kind === 'mix')) {
     externalAssetByKey.set(MUSIC_BED_ASSET_KEY, {
       key: MUSIC_BED_ASSET_KEY,
       type: 'audio',
       sha256: externalAssetKeyHash(MUSIC_BED_ASSET_KEY),
+    });
+  }
+  // The overlay card external, declared whenever an overlay node is
+  // planned (finding 3): run wiring resolves the edit's
+  // `overlay.card` file to this key and hashes its bytes.
+  if (nodes.some((node) => node.kind === 'overlay')) {
+    externalAssetByKey.set(OVERLAY_CARD_ASSET_KEY, {
+      key: OVERLAY_CARD_ASSET_KEY,
+      type: 'image',
+      sha256: externalAssetKeyHash(OVERLAY_CARD_ASSET_KEY),
     });
   }
   const builtPlan = buildPlan(nodes, plannedRegistry, {

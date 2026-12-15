@@ -2,25 +2,45 @@ import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
-import { extname, join, resolve, sep } from 'node:path';
+import { extname, isAbsolute, join, resolve, sep } from 'node:path';
 
 import {
   alignNode,
   audioChainNode,
+  baseNode,
+  cameraNode,
   captionsNode,
   chaptersNode,
+  composeLayersNode,
+  compositeNode,
+  cuesNode,
   cutPlanNode,
   cutReelNode,
   encodeNode,
   encodeFinalNode,
+  exportNode,
   exportQaNode,
   finishNode,
+  gradeNode,
   hashFileSha256,
   headTrackNode,
   ingestNode,
+  loudnessNode,
+  matchTakesNode,
+  matteNode,
+  mixNode,
+  musicNode,
+  overlayNode,
+  picksNode,
   punchNode,
+  reframeNode,
+  renderLayerNode,
+  sfxNode,
   thumbnailNode,
+  tightenNode,
   transcribeNode,
+  voiceCleanNode,
+  voiceEnhanceNode,
 } from '@cutroom/nodes';
 import {
   ContentStore,
@@ -28,6 +48,8 @@ import {
   FileLocks,
   IssueStore,
   HEAD_TRACK_ASSET_KEY,
+  MUSIC_BED_ASSET_KEY,
+  OVERLAY_CARD_ASSET_KEY,
   NodeKindRegistry,
   cacheKey,
   compile,
@@ -35,6 +57,7 @@ import {
   explainPlan,
   finding,
   fontManifestForDir,
+  summarizePlan,
   loadRunState,
   outputAssetKey,
   plannedRegistry,
@@ -46,6 +69,7 @@ import {
 import type {
   AnyNodeKind,
   Asset,
+  CompileOptions,
   ExecutePlanOptions,
   Finding,
   LockHandle,
@@ -60,11 +84,10 @@ import type {
   RunOutcome,
   RunState,
 } from '@cutroom/core';
-import type { Preset } from '@cutroom/schema';
 import { z } from 'zod';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
-import { findWorkspace, resolveNamedPreset } from './preset.js';
+import { findWorkspace, loadBlockManifestsForCompile, resolveNamedPreset } from './preset.js';
 import { installFontsFinding, loadEditWithSegments, locateEditTarget } from './lint.js';
 import { resolveAssetTarget } from './plan.js';
 
@@ -240,11 +263,42 @@ const RUN_REAL_KINDS = [
   chaptersNode,
   thumbnailNode,
   exportQaNode,
+  // P6.09 reel wiring: every implemented reel kind from @cutroom/nodes
+  // is registered so a compiled reel plan executes its real node
+  // instead of stopping at a planned placeholder (fix round, finding
+  // 1). Only the absent P6.07/P6.08 review-tail kinds stay planned.
+  matchTakesNode,
+  picksNode,
+  voiceCleanNode,
+  voiceEnhanceNode,
+  tightenNode,
+  gradeNode,
+  baseNode,
+  matteNode,
+  cameraNode,
+  reframeNode,
+  cuesNode,
+  composeLayersNode,
+  renderLayerNode,
+  overlayNode,
+  sfxNode,
+  exportNode,
+  mixNode,
+  loudnessNode,
+  compositeNode,
 ];
 
-/** Names of the implemented kinds in {@link RUN_REAL_KINDS}. */
+/**
+ * Implemented kinds registered only for reel runs (task P6.09): the
+ * music build feeds the reel mix tail, while a story still treats its
+ * music kind as a planned pass-through placeholder until the story
+ * sound path lands (the P4.02-style refusal test pins that contract).
+ */
+const RUN_REEL_ONLY_KINDS = [musicNode];
+
+/** Names of the implemented kinds in {@link RUN_REAL_KINDS} and the reel-only kinds. */
 export const RUN_IMPLEMENTED_KIND_NAMES: ReadonlySet<string> = new Set(
-  RUN_REAL_KINDS.map((kind) => kind.kind),
+  [...RUN_REAL_KINDS, ...RUN_REEL_ONLY_KINDS].map((kind) => kind.kind),
 );
 
 /**
@@ -261,7 +315,10 @@ export const RUN_IMPLEMENTED_KIND_NAMES: ReadonlySet<string> = new Set(
  * @returns The run registry.
  */
 export function buildRunRegistry(editKind?: string): NodeKindRegistry {
-  const realKinds = RUN_REAL_KINDS;
+  const realKinds =
+    editKind === 'story' || editKind === 'youtube'
+      ? RUN_REAL_KINDS
+      : [...RUN_REAL_KINDS, ...RUN_REEL_ONLY_KINDS];
   const realKindNames = new Set(realKinds.map((kind) => kind.kind));
   const plannedKinds = plannedRegistry.list().filter((kind) => !realKindNames.has(kind.kind));
   const effectivePlanned =
@@ -291,7 +348,9 @@ export function buildRunRegistry(editKind?: string): NodeKindRegistry {
  * @returns True when executing the kind would only copy its input.
  */
 function isPassThroughKind(kindName: string, registry: NodeKindRegistry): boolean {
-  if (RUN_REAL_KINDS.some((kind) => kind.kind === kindName)) {
+  // A real kind executes, so it never passes through, including the
+  // reel-only music build registered beside the shared kinds (P6.09).
+  if (RUN_IMPLEMENTED_KIND_NAMES.has(kindName)) {
     return false;
   }
   const plannedKind = plannedRegistry.get(kindName);
@@ -302,125 +361,26 @@ function isPassThroughKind(kindName: string, registry: NodeKindRegistry): boolea
 }
 
 /**
- * Tests whether one preset key path was set beyond the base preset: the
- * base layers are named `base` or `base/<kind>`, a creator layer carries
- * the preset name, and edit overrides carry `edit`. A base value is the
- * v0 expectation a warning covers; a beyond-base value is an explicit
- * request (fix round, finding 3, mirroring the compiler's camera rule).
+ * Tests whether the edit requests processing of one planned pass-through
+ * kind (fix round, finding 3). Every implemented reel kind is real now
+ * (P6.09 fix round, finding 1), so only the story music build remains
+ * planned and its bed request is the one request the pass-through would
+ * silently drop.
  *
- * @param origin - Per-key-path layer origins of the resolved preset.
- * @param keyPath - Key path to test, such as `sound.voice.clean`.
- * @returns True when a non-base layer set the key path.
- */
-function presetKeySetBeyondBase(
-  origin: Readonly<Record<string, string>>,
-  keyPath: string,
-): boolean {
-  const layer = origin[keyPath];
-  return layer !== undefined && layer !== 'base' && !layer.startsWith('base/');
-}
-
-/**
- * Tests whether the preset or edit actually requests the processing of
- * one pass-through kind (fix round, finding 3): a creator or edit layer
- * naming the kind's engine or look, matte switched on, or an edit music
- * bed or sound effect the pass-through would silently drop. Base preset
- * defaults alone never request: they are what the warning covers until
- * each kind's own task lands its implementation.
- *
- * @param kindName - Pass-through kind name.
- * @param editPayload - The edit's sound and cue payloads, when declared.
- * @param presetValue - Effective preset values for the kind's keys.
- * @param origin - Per-key-path layer origins of the resolved preset.
+ * @param kindName - Planned pass-through kind name.
+ * @param editPayload - The edit's sound payload, when declared.
  * @returns True when skipping the kind would drop requested work.
  */
 function passThroughProcessingRequested(
   kindName: string,
   editPayload: {
     sound?: { bed?: unknown; sfx?: readonly unknown[] | undefined } | undefined;
-    cues?: readonly unknown[] | undefined;
   },
-  presetValue: Preset,
-  origin: Readonly<Record<string, string>>,
 ): boolean {
-  const editSound = editPayload.sound;
-  switch (kindName) {
-    case 'voice-clean': {
-      const cleanEngine = presetValue.sound?.voice?.clean;
-      return (
-        cleanEngine !== undefined &&
-        cleanEngine !== '' &&
-        cleanEngine !== 'none' &&
-        presetKeySetBeyondBase(origin, 'sound.voice.clean')
-      );
-    }
-    case 'grade': {
-      const grade = presetValue.grade;
-      const lookRequested =
-        grade !== undefined &&
-        (grade.lut !== null ||
-          grade.look !== null ||
-          (grade.input !== 'auto' && grade.input !== ''));
-      return (
-        lookRequested &&
-        (presetKeySetBeyondBase(origin, 'grade.lut') ||
-          presetKeySetBeyondBase(origin, 'grade.look') ||
-          presetKeySetBeyondBase(origin, 'grade.input'))
-      );
-    }
-    case 'camera':
-      return (
-        presetKeySetBeyondBase(origin, 'camera.drift.rate') ||
-        presetKeySetBeyondBase(origin, 'camera.drift.cap')
-      );
-    case 'matte':
-      return presetValue.matte?.enabled === true;
-    case 'music':
-      return editSound?.bed !== undefined;
-    case 'sfx':
-      return (editSound?.sfx?.length ?? 0) > 0;
-    case 'cues':
-      // Declared cues would vanish with the pass-through (round 3,
-      // finding 2): any cue in the edit requests the cues kind.
-      return (editPayload.cues?.length ?? 0) > 0;
-    case 'compose-layers':
-    case 'render-layer':
-    case 'composite':
-      // The HyperFrames compose chain only runs when the caption
-      // engine asks for it beyond the base preset (round 3, finding
-      // 2); the base story engine alone warns instead of refusing.
-      return (
-        presetValue.captions?.engine === 'hyperframes' &&
-        presetKeySetBeyondBase(origin, 'captions.engine')
-      );
-    case 'voice-enhance':
-      // The preset `nodes.voice-enhance.engine` key (task P8.01) turns
-      // enhancement on, and the compiler only plans the node when it
-      // is set (audit #1, major 1). Base presets name no enhancement
-      // engine, so the beyond-base test mirrors the other kinds: a
-      // creator or edit layer naming the engine asked for the work,
-      // and a pass-through would silently drop it.
-      return (
-        presetValue.nodes?.['voice-enhance']?.engine !== undefined &&
-        presetKeySetBeyondBase(origin, 'nodes.voice-enhance.engine')
-      );
-    case 'tighten':
-    case 'base':
-    case 'reframe':
-    case 'overlay':
-      // Decided (round 3, finding 2): no preset or edit schema key
-      // requests these kinds. There is no tighten/base/reframe switch
-      // (`cut.*` is honoured by the real cut-plan, the format by
-      // punch/encode-final), and the compiler emits no overlay card
-      // or timing (the real overlay node needs a card input the
-      // planned ports do not carry). With no expressible request,
-      // they warn-and-pass-through like the base defaults; when a
-      // schema key or compiler wiring lands for one, it must join
-      // the requested check above in the same change.
-      return false;
-    default:
-      return false;
+  if (kindName === 'music') {
+    return editPayload.sound?.bed !== undefined;
   }
+  return false;
 }
 
 /**
@@ -692,18 +652,40 @@ export async function runCommand(
 
       let compiledPlan;
       try {
-        compiledPlan = compile(edit, resolution.resolved, {
+        const compileOptions: CompileOptions = {
           editDir,
           fontsDir,
           fontsManifest,
-          ...(workspaceLoad.ok ? { workspace: { paths: workspaceLoad.workspace.data.paths } } : {}),
+          builtinBlocksDir: join(context.repoRoot, 'blocks'),
+          // Loaded block manifests for the cues node (finding 1):
+          // discovery lives in graphics, so the CLI boundary loads
+          // them here and the compiler emits them into cues params.
+          blockManifests: loadBlockManifestsForCompile(
+            {
+              builtinBlocksDir: join(context.repoRoot, 'blocks'),
+              ...(workspaceLoad.ok
+                ? {
+                    workspaceBlocksDir: join(
+                      workspaceLoad.workspace.dir,
+                      workspaceLoad.workspace.data.paths.blocks,
+                    ),
+                  }
+                : {}),
+            },
+            context.env,
+          ),
           // Task P8.08 (audit #5b M4): the CLI profile reaches the
           // compiler, which resolves the `encode` node params from
           // it; unset keeps the compile default (`final`).
           ...(args.profile === undefined
             ? {}
             : { renderProfile: args.profile as 'draft' | 'final' }),
-        });
+        };
+        if (workspaceLoad.ok) {
+          compileOptions.workspace = { paths: workspaceLoad.workspace.data.paths };
+          compileOptions.workspaceDir = workspaceLoad.workspace.dir;
+        }
+        compiledPlan = compile(edit, resolution.resolved, compileOptions);
       } catch (error) {
         if (error instanceof CutroomError) {
           return { command, findings: [error.finding] };
@@ -781,17 +763,17 @@ export async function runCommand(
       const passThroughWarnings: Finding[] = [];
       const requestedPassThroughFindings: Finding[] = [];
       for (const node of selectedPlan.nodes) {
-        if (!isPassThroughKind(node.kind, registry)) {
+        const passThrough = isPassThroughKind(node.kind, registry);
+        // A planned multi-port kind (the P6.09 story music build, for
+        // example) cannot be passed through unchanged, but a request
+        // for its processing still refuses before execution instead of
+        // failing mid-run at the executor.
+        const plannedOnly = node.kind === 'music' && registry.get(node.kind)?.version === '0';
+        if (!passThrough && !plannedOnly) {
           continue;
         }
-        if (
-          passThroughProcessingRequested(
-            node.kind,
-            edit,
-            resolution.resolved.value,
-            resolution.resolved.origin,
-          )
-        ) {
+        const requested = passThroughProcessingRequested(node.kind, edit);
+        if (requested) {
           requestedPassThroughFindings.push(
             finding(PASS_THROUGH_REQUESTED_CODE, {
               message: `Node kind "${node.kind}" is planned but not implemented yet, and the preset or edit requests its processing.`,
@@ -800,7 +782,7 @@ export async function runCommand(
               data: { kind: node.kind, node: node.id },
             }),
           );
-        } else {
+        } else if (passThrough) {
           passThroughWarnings.push(
             finding(PASS_THROUGH_WARNING_CODE, {
               message: `Node kind "${node.kind}" is not implemented yet; the run passes its input through unchanged.`,
@@ -921,6 +903,78 @@ export async function runCommand(
           producedBy: { node: 'run-external', kind: 'external', kindVersion: '1', inputs: [] },
         };
         externalHashes[HEAD_TRACK_ASSET_KEY] = headTrackHash.sha256;
+        // The music-source external the music build's audio port reads
+        // (task P6.09): resolve the edit's bed path and hash its bytes
+        // so the prepared bed and mix cache keys follow the file. Only
+        // a slice that keeps the music build or the mix needs the file:
+        // a partial run before the sound tail must not fail on a bed it
+        // never reads.
+        const bedPath = edit.sound?.bed?.path;
+        const selectedPlanNeedsMusicBed = selectedPlan.nodes.some(
+          (node) => node.kind === 'music' || node.kind === 'mix',
+        );
+        if (bedPath !== undefined && selectedPlanNeedsMusicBed) {
+          const resolvedBedPath = isAbsolute(bedPath) ? bedPath : join(editDir, bedPath);
+          if (!existsSync(resolvedBedPath)) {
+            return {
+              command,
+              findings: [
+                finding(PATH_NOT_FOUND_CODE, {
+                  message: `Music bed was not found: ${resolvedBedPath}.`,
+                  hint: 'Place the music bed file at that path, or fix sound.bed.path in edit.yaml.',
+                  location: { file: resolvedBedPath, keyPath: 'sound.bed.path' },
+                  data: { path: resolvedBedPath },
+                }),
+              ],
+            };
+          }
+          const bedHash = await hashFileSha256(resolvedBedPath);
+          inputAssets[MUSIC_BED_ASSET_KEY] = {
+            key: MUSIC_BED_ASSET_KEY,
+            type: 'audio',
+            path: resolvedBedPath,
+            sha256: bedHash.sha256,
+            bytes: bedHash.bytes,
+            producedBy: { node: 'run-external', kind: 'external', kindVersion: '1', inputs: [] },
+          };
+          externalHashes[MUSIC_BED_ASSET_KEY] = bedHash.sha256;
+        }
+        // The overlay card external the overlay node's `card` port
+        // reads (finding 3): resolve the edit's `overlay.card` path
+        // and hash its bytes so the overlay cache key follows the
+        // image. Only a slice keeping the overlay node needs it.
+        const overlayCardPath = edit.overlay?.card;
+        const selectedPlanNeedsOverlayCard = selectedPlan.nodes.some(
+          (node) => node.kind === 'overlay',
+        );
+        if (overlayCardPath !== undefined && selectedPlanNeedsOverlayCard) {
+          const resolvedCardPath = isAbsolute(overlayCardPath)
+            ? overlayCardPath
+            : join(editDir, overlayCardPath);
+          if (!existsSync(resolvedCardPath)) {
+            return {
+              command,
+              findings: [
+                finding(PATH_NOT_FOUND_CODE, {
+                  message: `Overlay card was not found: ${resolvedCardPath}.`,
+                  hint: 'Place the card image at that path, or fix overlay.card in edit.yaml.',
+                  location: { file: resolvedCardPath, keyPath: 'overlay.card' },
+                  data: { path: resolvedCardPath },
+                }),
+              ],
+            };
+          }
+          const cardHash = await hashFileSha256(resolvedCardPath);
+          inputAssets[OVERLAY_CARD_ASSET_KEY] = {
+            key: OVERLAY_CARD_ASSET_KEY,
+            type: 'image',
+            path: resolvedCardPath,
+            sha256: cardHash.sha256,
+            bytes: cardHash.bytes,
+            producedBy: { node: 'run-external', kind: 'external', kindVersion: '1', inputs: [] },
+          };
+          externalHashes[OVERLAY_CARD_ASSET_KEY] = cardHash.sha256;
+        }
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         return {
@@ -1245,16 +1299,36 @@ export async function runCommand(
       const cachedNodes = explanation
         .filter((entry) => entry.decision === 'cached')
         .map((entry) => entry.nodeId);
-      const summaryHumanLine = `Plan summary: ${String(nodesToRun.length)} node(s) to run, ${String(cachedNodes.length)} cached; estimated disk at least ${String(estimatedDiskBytes)} bytes (source footage).`;
+      // Task P6.09: the summary names the heavy steps and the peak
+      // per-process reservation, with the jobs-aware executor budget,
+      // before any work starts (fix round, finding 5: a sum across all
+      // nodes overstated the plan by more than 100 GB).
+      const jobs = args.jobs ?? 1;
+      const planSummary = summarizePlan(selectedPlanWithHashes, registry);
+      const memoryBudgetMb = planSummary.estimatedMemoryMb * jobs;
+      const heavyKinds = [...new Set(planSummary.heavySteps.map((step) => step.kind))];
+      const heavySummary = `${String(planSummary.heavySteps.length)} heavy step(s): ${heavyKinds.join(', ') || 'none'}`;
+      const estimatedTimeText =
+        planSummary.estimatedTimeSeconds === null
+          ? 'estimated time unknown (no kind declares a time budget)'
+          : `estimated time about ${String(planSummary.estimatedTimeSeconds)} seconds`;
+      const summaryHumanLine = `Plan summary: ${String(nodesToRun.length)} node(s) to run, ${String(cachedNodes.length)} cached; ${heavySummary}; peak memory ${String(planSummary.estimatedMemoryMb)} MB (budget ${String(memoryBudgetMb)} MB at ${String(jobs)} job(s)); ${estimatedTimeText}; estimated disk at least ${String(estimatedDiskBytes)} bytes (source footage).`;
+      const summaryPayload = {
+        nodesToRun,
+        cached: cachedNodes,
+        estimatedDiskBytes,
+        heavySteps: planSummary.heavySteps,
+        estimatedMemoryMb: planSummary.estimatedMemoryMb,
+        estimatedTimeSeconds: planSummary.estimatedTimeSeconds,
+        memoryBudgetMb,
+      };
       // The summary is emitted before any execution starts (finding
       // 14): human mode streams it to stderr ahead of progress lines,
       // JSON mode as one structured stderr event, while stdout stays
       // reserved for the single final envelope.
       if (context.writeErr !== undefined) {
         if (context.json === true) {
-          context.writeErr(
-            `${JSON.stringify({ type: 'plan-summary', nodesToRun, cached: cachedNodes, estimatedDiskBytes })}\n`,
-          );
+          context.writeErr(`${JSON.stringify({ type: 'plan-summary', ...summaryPayload })}\n`);
         } else {
           context.writeErr(`${summaryHumanLine}\n`);
         }
@@ -1289,14 +1363,6 @@ export async function runCommand(
           findings: [...passThroughWarnings, sidecarFinding],
         };
       }
-
-      const jobs = args.jobs ?? 1;
-      let memoryBudgetMb = 0;
-      for (const node of selectedPlanWithHashes.nodes) {
-        const kind = registry.get(node.kind);
-        memoryBudgetMb = Math.max(memoryBudgetMb, kind?.resources.memoryMb ?? 0);
-      }
-      memoryBudgetMb *= jobs;
 
       const progressEvents: ProgressEvent[] = [];
       const lastProgressLineAtByNode = new Map<string, number>();
@@ -1426,7 +1492,7 @@ export async function runCommand(
         edit: located.editFile,
         preset: edit.preset,
         runId: RUN_ID,
-        summary: { nodesToRun, cached: cachedNodes, estimatedDiskBytes },
+        summary: summaryPayload,
         selectedNodes: selectedPlanWithHashes.nodes.map((node) => node.id),
         state: statusByNode,
         assets,

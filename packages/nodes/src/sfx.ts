@@ -11,7 +11,12 @@ import { DURATION_DECIMALS, hashFileSha256, tempSiblingPath } from './internal/m
 
 /**
  * The `sfx` node kind (task P6.03): anchored sound-effect cues mixed
- * onto the input soundtrack. Each cue lands where its anchor resolves
+ * onto the soundtrack. The soundtrack is the wired `voice` audio
+ * asset when one is connected (the tighten/voice-clean chain, task
+ * P6.09 fix round finding 2: the picture nodes drop audio, so the
+ * processed voice travels on its own port and is muxed here, the
+ * first node of the sound tail), otherwise the input video's own
+ * audio stream. Each cue lands where its anchor resolves
  * in timeline frames (the same anchor kinds a graphics cue carries:
  * a frame, a segment start or end, a named marker, or a word occurrence
  * in a segment), and the sample is placed by its measured peak, never
@@ -273,8 +278,13 @@ export interface SfxPlacement {
  * Options for {@link buildSfxArgs}.
  */
 export interface BuildSfxArgsOptions {
-  /** Video file carrying the soundtrack to mix onto. */
+  /** Video file carrying the picture (and the soundtrack when no voice is wired). */
   videoPath: string;
+  /**
+   * Processed voice audio file to mix onto instead of the video's
+   * own soundtrack (input 1); the picture still copies from input 0.
+   */
+  voicePath?: string | undefined;
   /** Output file path (the temp path when called from the node). */
   outputPath: string;
   /** Resolved placements, one per cue, in cue order. */
@@ -897,9 +907,15 @@ export function buildSfxArgs(options: BuildSfxArgsOptions): string[] {
 
   const layout = options.channels === 1 ? 'mono' : 'stereo';
   const shapeChain = `${aresample(options.sampleRate)},${aformat({ channelLayouts: [layout] })}`;
-  const parts: string[] = [`[0:a]${asetpts('PTS-STARTPTS')},${shapeChain}[voice]`];
+  // The soundtrack branch reads the wired voice file (input 1) when
+  // present, else the video's own audio (input 0); placement inputs
+  // follow whichever soundtrack input came first.
+  const soundtrackIndex = options.voicePath === undefined ? 0 : 1;
+  const parts: string[] = [
+    `[${String(soundtrackIndex)}:a]${asetpts('PTS-STARTPTS')},${shapeChain}[voice]`,
+  ];
   options.placements.forEach((placement, placementIndex) => {
-    const inputIndex = placementIndex + 1;
+    const inputIndex = placementIndex + soundtrackIndex + 1;
     const chain: string[] = [];
     if (placement.trimStartSeconds > 0) {
       chain.push(atrim({ startSeconds: placement.trimStartSeconds }));
@@ -927,6 +943,9 @@ export function buildSfxArgs(options: BuildSfxArgsOptions): string[] {
   const graph = parts.join(';');
 
   const args: string[] = ['-hide_banner', '-loglevel', 'error', '-y', '-i', options.videoPath];
+  if (options.voicePath !== undefined) {
+    args.push('-i', options.voicePath);
+  }
   for (const placement of options.placements) {
     args.push('-i', placement.filePath);
   }
@@ -1096,6 +1115,11 @@ export function createSfxNode(): NodeKind<SfxParams, { video: 'video' }> {
     version: SFX_NODE_VERSION,
     params: SfxParamsSchema,
     inputs: { video: 'video' },
+    // The optional voice port carries the processed voice track
+    // (tighten/voice-clean output) onto a picture the picture nodes
+    // left silent: wired plans mux that soundtrack here instead of
+    // the video's own audio (finding 2).
+    optionalInputs: { voice: 'audio' },
     outputs: { video: 'video' },
     resources: { memoryMb: SFX_MEMORY_MB },
     deterministic: true,
@@ -1109,11 +1133,30 @@ export function createSfxNode(): NodeKind<SfxParams, { video: 'video' }> {
           { reason: 'missing-input', input: 'video' },
         );
       }
+      const voice = ctx.inputs.voice;
       const probe = await probeMedia(video.path, { signal: ctx.signal });
       for (const item of probe.findings) {
         ctx.findings.add(item);
       }
-      if (probe.audio === null) {
+      // The soundtrack is the wired voice when present: the picture
+      // chain (base, composite) carries no audio, so the video's own
+      // stream is silent by construction on a compiled plan.
+      const soundtrackProbe =
+        voice === undefined ? probe : await probeMedia(voice.path, { signal: ctx.signal });
+      if (voice !== undefined) {
+        for (const item of soundtrackProbe.findings) {
+          ctx.findings.add(item);
+        }
+      }
+      if (soundtrackProbe.audio === null) {
+        if (voice !== undefined) {
+          throw sfxFailure(
+            'CR-E3002',
+            `Voice file has no audio stream to mix sound effects onto: ${voice.path}.`,
+            'Check that the voice file is a complete audio file with sound, or re-export it and try again.',
+            { path: voice.path, reason: 'no-voice-audio-stream' },
+          );
+        }
         throw sfxFailure(
           'CR-E3002',
           `Media file has no audio stream to mix sound effects onto: ${video.path}.`,
@@ -1152,8 +1195,8 @@ export function createSfxNode(): NodeKind<SfxParams, { video: 'video' }> {
           },
         );
       }
-      const sampleRate = probe.audio.sampleRate;
-      const channels = probe.audio.channels;
+      const sampleRate = soundtrackProbe.audio.sampleRate;
+      const channels = soundtrackProbe.audio.channels;
       if (sampleRate === null || channels === null) {
         throw sfxFailure(
           'CR-E3002',
@@ -1264,6 +1307,7 @@ export function createSfxNode(): NodeKind<SfxParams, { video: 'video' }> {
           'ffmpeg',
           buildSfxArgs({
             videoPath: video.path,
+            ...(voice === undefined ? {} : { voicePath: voice.path }),
             outputPath: tempPath,
             placements,
             sampleRate,
@@ -1329,7 +1373,7 @@ export function createSfxNode(): NodeKind<SfxParams, { video: 'video' }> {
             node: 'sfx',
             kind: 'sfx',
             kindVersion: SFX_NODE_VERSION,
-            inputs: [video.key],
+            inputs: [video.key, ...(voice === undefined ? [] : [voice.key])],
           },
         },
       };

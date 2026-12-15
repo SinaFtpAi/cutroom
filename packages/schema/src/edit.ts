@@ -329,6 +329,40 @@ export const EditSoundSchema = z
 export type EditSound = z.infer<typeof EditSoundSchema>;
 
 /**
+ * A still-image card composited over the picture for a window of the
+ * timeline (task P6.09 fix round, finding 3): the card file path plus
+ * its placement. Times are output-timeline seconds at this edge (the
+ * compiler converts them to frames once, constitution C3); geometry
+ * is output pixels. The node needs both a window and a position the
+ * card fits in, so the compiler refuses a window ending at or before
+ * its start.
+ */
+export const EditOverlaySchema = z
+  .strictObject({
+    card: PathSchema.describe(
+      'Card image file path, relative to the edit file, composited over the picture.',
+    ),
+    start_s: SecondsSchema.describe(
+      'First output-timeline second the card shows; defaults to 0.',
+    ).optional(),
+    end_s: SecondsSchema.describe(
+      'First output-timeline second after the card stops showing; defaults to the timeline end.',
+    ).optional(),
+    x: z.number().int().nonnegative().describe('Card left edge in output pixels.').optional(),
+    y: z.number().int().nonnegative().describe('Card top edge in output pixels.').optional(),
+    width: z.number().int().positive().describe('Card width in output pixels.').optional(),
+    height: z.number().int().positive().describe('Card height in output pixels.').optional(),
+  })
+  .describe(
+    'One still-image overlay card: a card file over the picture between two output-timeline seconds.',
+  );
+
+/**
+ * Inferred edit-overlay type.
+ */
+export type EditOverlay = z.infer<typeof EditOverlaySchema>;
+
+/**
  * One YouTube chapter of an edit (task P14.01, feature F-140): a
  * title and its start time on the output timeline in seconds at this
  * edge. Chapters sit on the rough cut and land in the export
@@ -449,6 +483,9 @@ export const EditSchema = z
       .describe('Graphics cues placed by this edit.')
       .optional(),
     sound: EditSoundSchema.describe('Music bed and anchored sound effects.').optional(),
+    overlay: EditOverlaySchema.describe(
+      'Still-image card composited over the picture for part of the timeline.',
+    ).optional(),
     chapters: z
       .array(ChapterSchema.describe('One YouTube chapter: title and output-timeline start.'))
       .min(1)

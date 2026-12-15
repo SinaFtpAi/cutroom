@@ -9,11 +9,12 @@ import {
   fontManifestForDir,
   plannedRegistry,
   selectTargets,
+  summarizePlan,
 } from '@cutroom/core';
-import type { Finding, Plan } from '@cutroom/core';
+import type { CompileOptions, Finding, Plan } from '@cutroom/core';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
-import { findWorkspace, resolveNamedPreset } from './preset.js';
+import { findWorkspace, loadBlockManifestsForCompile, resolveNamedPreset } from './preset.js';
 import { installFontsFinding, loadEditWithSegments, locateEditTarget } from './lint.js';
 
 /** Finding code for a plan target that does not exist. */
@@ -129,15 +130,36 @@ export function planCommand(
 
   let compiledPlan: Plan;
   try {
-    compiledPlan = compile(edit, resolution.resolved, {
+    const compileOptions: CompileOptions = {
       editDir,
       // The install fonts folder (task P3.08 review, finding 4): a
       // libass preset needs it to compile at all, and plan runs from
       // the install checkout, so the folder is repoRoot/assets/fonts.
       fontsDir,
       fontsManifest: fontManifestForDir(fontsDir),
-      ...(workspaceLoad.ok ? { workspace: { paths: workspaceLoad.workspace.data.paths } } : {}),
-    });
+      builtinBlocksDir: join(context.repoRoot, 'blocks'),
+      // Loaded block manifests for the cues node (finding 1), so a
+      // plan shows the same cues params a run executes.
+      blockManifests: loadBlockManifestsForCompile(
+        {
+          builtinBlocksDir: join(context.repoRoot, 'blocks'),
+          ...(workspaceLoad.ok
+            ? {
+                workspaceBlocksDir: join(
+                  workspaceLoad.workspace.dir,
+                  workspaceLoad.workspace.data.paths.blocks,
+                ),
+              }
+            : {}),
+        },
+        context.env,
+      ),
+    };
+    if (workspaceLoad.ok) {
+      compileOptions.workspace = { paths: workspaceLoad.workspace.data.paths };
+      compileOptions.workspaceDir = workspaceLoad.workspace.dir;
+    }
+    compiledPlan = compile(edit, resolution.resolved, compileOptions);
   } catch (error) {
     if (error instanceof CutroomError) {
       return { command, findings: [error.finding] };
@@ -164,9 +186,16 @@ export function planCommand(
 
   const explanation =
     args.explain === true ? explainPlan(shownPlan, { registry: plannedRegistry }) : undefined;
+  // Task P6.09: the plan summary names the heavy steps and the
+  // estimated memory budget, so a dry plan shows the expensive nodes
+  // before any work starts.
+  const planSummary = summarizePlan(shownPlan, plannedRegistry);
+  const heavyKinds = [...new Set(planSummary.heavySteps.map((step) => step.kind))];
+  const heavySummary = `${String(planSummary.heavySteps.length)} heavy step(s): ${heavyKinds.join(', ') || 'none'}`;
 
   const humanLines: string[] = [
     `Plan for ${located.editFile}: ${String(shownPlan.nodes.length)} nodes.`,
+    `Heavy steps: ${heavySummary}; peak memory ${String(planSummary.estimatedMemoryMb)} MB; estimated time unknown (no kind declares a time budget).`,
     ...shownPlan.nodes.map((node, index) => `${String(index + 1)}. ${node.id} (${node.kind})`),
   ];
   if (explanation !== undefined) {
@@ -186,6 +215,7 @@ export function planCommand(
       nodes: shownPlan.nodes.map((node) => ({ id: node.id, kind: node.kind, params: node.params })),
       edges: shownPlan.edges,
       targets: shownPlan.targets,
+      summary: planSummary,
       ...(selectedNodes !== undefined ? { selectedNodes } : {}),
       ...(explanation !== undefined ? { explanation } : {}),
     },

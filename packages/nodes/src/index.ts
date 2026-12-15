@@ -526,6 +526,16 @@ export {
 } from './review-pack.js';
 export type { ReviewPackManifest, ReviewPackParams, ReviewPackStillEntry } from './review-pack.js';
 export {
+  COMPOSITE_MEMORY_MB,
+  CompositeParamsSchema,
+  alphaModeAtFrame,
+  buildCompositeArgs,
+  compositeNode,
+  compositeSegments,
+  createCompositeNode,
+} from './composite.js';
+export type { CompositeParams, CompositeSegment } from './composite.js';
+export {
   ASSET_KINDS,
   AssetSourceParamsSchema,
   CREDITS_MEMORY_MB,
