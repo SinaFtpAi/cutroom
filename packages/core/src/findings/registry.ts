@@ -1249,6 +1249,11 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   // >>> P13 begin: feedback, judge, issues audit, learning pass, proposals, metrics.
   //   Reserved: CR-E98xx feedback events on the server, judge, issues audit, learning pass, replay
   //   and proposals.
+  'CR-E9804': {
+    severity: 'error',
+    title: 'The proposal has no replay evaluations',
+    hint: 'Run the replay test for this proposal and review its numbers before approving it.',
+  },
   // <<< P13 end.
 
   // >>> P14 begin: YouTube kind, self-hosting, extensions, genericity check, clip finder.
