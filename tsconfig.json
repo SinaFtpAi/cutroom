@@ -4,6 +4,7 @@
     "vitest.config.ts",
     "scripts/vitest.config.ts",
     "scripts/test/**/*.ts",
+    "bench/**/*.ts",
     "tests/**/*.ts"
   ],
   "exclude": ["scripts/test/fixtures"]

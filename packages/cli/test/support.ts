@@ -300,6 +300,84 @@ export function writeWorkspaceFixture(
 }
 
 /**
+ * Builds a two-minute-plus reel workspace in a directory: thirty segments
+ * of five seconds each (150 seconds of timeline), the budget fixture the
+ * performance tests in `bench/*.bench.ts` measure.
+ *
+ * @param directory - Fixture root to create.
+ */
+export function writeTwoMinuteFixture(directory: string): void {
+  const segmentLines: string[] = [];
+  const scriptLines: string[] = [];
+  for (let index = 0; index < 30; index += 1) {
+    const startSeconds = index * 6;
+    segmentLines.push(
+      `  - id: L${String(index + 1).padStart(2, '0')}`,
+      '    source: A',
+      `    in: ${startSeconds.toFixed(1)}`,
+      `    out: ${(startSeconds + 5).toFixed(1)}`,
+    );
+    scriptLines.push(`- Spoken line number ${String(index + 1)} of the budget fixture script.`);
+  }
+  writeWorkspaceFixture(directory, {
+    editYaml: [
+      'version: 1',
+      'kind: reel',
+      'preset: sina/reel',
+      'title: Two minute budget reel',
+      'sources:',
+      '  - id: A',
+      '    path: footage/fixture.mov',
+      'script: script.yaml',
+      'segments:',
+      ...segmentLines,
+      'export:',
+      '  - reel',
+      '',
+    ].join('\n'),
+    scriptYaml: `${scriptLines.join('\n')}\n`,
+  });
+}
+
+/**
+ * Durations and median of one repeated timing run, in milliseconds.
+ */
+export interface MedianDuration {
+  /** Every run's wall time, in run order. */
+  durationsMs: number[];
+  /** Median wall time across the runs. */
+  medianMs: number;
+}
+
+/**
+ * Times one repeated action and returns its raw durations plus the
+ * median, so a performance budget ignores a single slow outlier. Callers
+ * run one warm-up outside this helper when module loading should not
+ * count against the budget.
+ *
+ * @param runOnce - The action to time; it must throw or fail when wrong.
+ * @param runs - Number of timed runs, at least one.
+ * @returns The raw durations and their median in milliseconds.
+ */
+export async function measureMedianDurationMs(
+  runOnce: () => Promise<void>,
+  runs = 5,
+): Promise<MedianDuration> {
+  const durationsMs: number[] = [];
+  for (let runIndex = 0; runIndex < runs; runIndex += 1) {
+    const startedAt = performance.now();
+    await runOnce();
+    durationsMs.push(performance.now() - startedAt);
+  }
+  const sortedDurations = [...durationsMs].sort((left, right) => left - right);
+  const middleIndex = Math.floor(sortedDurations.length / 2);
+  const lower = sortedDurations[middleIndex - 1] ?? sortedDurations[middleIndex] ?? 0;
+  const upper = sortedDurations[middleIndex] ?? lower;
+  const medianMs = sortedDurations.length % 2 === 1 ? upper : (lower + upper) / 2;
+  return { durationsMs, medianMs };
+}
+
+/**
  * One finished run of the real `cutroom` binary, as spawned by a test.
  */
 export interface BinRun {

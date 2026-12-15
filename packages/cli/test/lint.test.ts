@@ -564,75 +564,7 @@ describe('cutroom lint: script files validate against the script schema', () => 
   });
 });
 
-/**
- * Builds a two-minute-plus reel workspace in a directory: thirty segments
- * of five seconds each (150 seconds of timeline), the budget fixture the
- * lint performance test lints.
- *
- * @param directory - Fixture root to create.
- */
-function writeTwoMinuteFixture(directory: string): void {
-  const segmentLines: string[] = [];
-  const scriptLines: string[] = [];
-  for (let index = 0; index < 30; index += 1) {
-    const startSeconds = index * 6;
-    segmentLines.push(
-      `  - id: L${String(index + 1).padStart(2, '0')}`,
-      '    source: A',
-      `    in: ${startSeconds.toFixed(1)}`,
-      `    out: ${(startSeconds + 5).toFixed(1)}`,
-    );
-    scriptLines.push(`- Spoken line number ${String(index + 1)} of the budget fixture script.`);
-  }
-  writeWorkspaceFixture(directory, {
-    editYaml: [
-      'version: 1',
-      'kind: reel',
-      'preset: sina/reel',
-      'title: Two minute budget reel',
-      'sources:',
-      '  - id: A',
-      '    path: footage/fixture.mov',
-      'script: script.yaml',
-      'segments:',
-      ...segmentLines,
-      'export:',
-      '  - reel',
-      '',
-    ].join('\n'),
-    scriptYaml: `${scriptLines.join('\n')}\n`,
-  });
-}
-
-describe('cutroom lint: performance budget', () => {
-  it('lints a 2-minute spec with a median under 1000 ms', async () => {
-    const fixtureDir = makeTempDir();
-    try {
-      writeTwoMinuteFixture(fixtureDir);
-
-      // One warm-up run so module loading is not timed as lint work.
-      const warmCaptured = captureCli({ cwd: fixtureDir });
-      expect(await runCli(['lint', fixtureDir, '--quiet'], warmCaptured.io)).toBe(0);
-
-      const durationsMs: number[] = [];
-      for (let runIndex = 0; runIndex < 5; runIndex += 1) {
-        const captured = captureCli({ cwd: fixtureDir });
-        const startedAt = performance.now();
-        const exitCode = await runCli(['lint', fixtureDir, '--quiet'], captured.io);
-        durationsMs.push(performance.now() - startedAt);
-        expect(exitCode).toBe(0);
-      }
-      const sortedDurations = [...durationsMs].sort((left, right) => left - right);
-      const medianMs = sortedDurations[2] ?? Number.POSITIVE_INFINITY;
-      expect(
-        medianMs,
-        `lint durations ${durationsMs.map((value) => Math.round(value)).join(', ')} ms`,
-      ).toBeLessThan(1000);
-    } finally {
-      removeTempDir(fixtureDir);
-    }
-  }, 60_000);
-
+describe('cutroom lint: file roles', () => {
   it('lints single script, workspace and preset files by role', async () => {
     const fixtureDir = makeTempDir();
     try {

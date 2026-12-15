@@ -1,0 +1,306 @@
+import { createHash } from 'node:crypto';
+import { existsSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { ContentStore } from '@cutroom/core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { runCli } from '../src/index.js';
+
+import {
+  captureCli,
+  makeTempDir,
+  parseEnvelopeJson,
+  removeTempDir,
+  resultRecord,
+  writeWorkspaceFixture,
+} from './support.js';
+
+/**
+ * Tests for `cutroom cache stats|prune|verify` (task P7.08, feature
+ * F-04): the commands expose the workspace content-addressed cache,
+ * refuse a destructive prune without `--yes`, parse the size limit,
+ * and report corrupt or missing entries as `CR-E4502` findings.
+ */
+
+/** Scratch workspace folder for one test. */
+let workspaceDir = '';
+
+beforeEach(() => {
+  workspaceDir = makeTempDir('cutroom-cache-cli-');
+  writeWorkspaceFixture(workspaceDir);
+});
+
+afterEach(() => {
+  removeTempDir(workspaceDir);
+});
+
+/**
+ * Builds one valid lowercase hex cache key for a test action entry.
+ *
+ * @param label - Distinct label hashed into the key.
+ * @returns A 64 character lowercase hex key.
+ */
+function fixtureCacheKey(label: string): string {
+  return createHash('sha256').update(label).digest('hex');
+}
+
+/**
+ * Runs one `cache` subcommand in `--json` mode and returns its exit
+ * code, validated envelope and result record.
+ *
+ * @param args - Arguments after `cache`, without `--json`.
+ * @param cwd - Working directory for the command.
+ * @returns The exit code, envelope and result record ({} when absent).
+ */
+async function runCacheJson(
+  args: readonly string[],
+  cwd: string = workspaceDir,
+): Promise<{
+  exitCode: number;
+  envelope: ReturnType<typeof parseEnvelopeJson>;
+  result: Record<string, unknown>;
+}> {
+  const captured = captureCli({ cwd });
+  const exitCode = await runCli(['cache', ...args, '--json'], captured.io);
+  const envelope = parseEnvelopeJson(captured.stdoutText());
+  const result = envelope.result === undefined ? {} : resultRecord(envelope);
+  return { exitCode, envelope, result };
+}
+
+describe('cutroom cache (P7.08)', () => {
+  it('reports zero counts for a fresh workspace cache and names its folder', async () => {
+    const { exitCode, envelope, result } = await runCacheJson(['stats']);
+    expect(exitCode).toBe(0);
+    expect(envelope.ok).toBe(true);
+    expect(envelope.command).toBe('cache stats');
+    expect(result).toEqual({
+      cacheDir: join(workspaceDir, '.cutroom', 'cache'),
+      blobs: 0,
+      blobBytes: 0,
+      actions: 0,
+      indexBytes: 0,
+      totalBytes: 0,
+    });
+  });
+
+  it('counts unique blobs, action entries and their bytes, ignoring foreign files', async () => {
+    const store = new ContentStore(workspaceDir);
+    const firstBlob = await store.putBlob('alpha payload');
+    const secondBlob = await store.putBlob('beta payload');
+    // Storing existing content twice must not inflate the blob count.
+    await store.putBlob('alpha payload');
+    const firstKey = fixtureCacheKey('action-one');
+    const secondKey = fixtureCacheKey('action-two');
+    await store.putAction(firstKey, { out: firstBlob.sha256 });
+    await store.putAction(secondKey, { out: secondBlob.sha256 });
+    // Foreign files inside the cache folders are not store entries.
+    writeFileSync(join(store.cacheDirectory, 'index', 'not-a-key.json'), 'foreign');
+    writeFileSync(join(store.cacheDirectory, 'index', '.tmp-foreign'), 'foreign');
+    writeFileSync(join(store.cacheDirectory, 'tmp', 'unrelated'), 'foreign');
+    const indexBytes =
+      statSync(store.actionPath(firstKey)).size + statSync(store.actionPath(secondKey)).size;
+
+    const { exitCode, result } = await runCacheJson(['stats']);
+    expect(exitCode).toBe(0);
+    expect(result).toEqual({
+      cacheDir: store.cacheDirectory,
+      blobs: 2,
+      blobBytes: firstBlob.bytes + secondBlob.bytes,
+      actions: 2,
+      indexBytes,
+      totalBytes: firstBlob.bytes + secondBlob.bytes + indexBytes,
+    });
+  });
+
+  it('requires a workspace and accepts an explicit --workspace folder', async () => {
+    const outsideDir = makeTempDir('cutroom-cache-outside-');
+    try {
+      const missing = await runCacheJson(['stats'], outsideDir);
+      expect(missing.exitCode).toBe(1);
+      expect(missing.envelope.command).toBe('cache stats');
+      expect(missing.envelope.findings.map((item) => item.code)).toContain('CR-E8002');
+
+      const captured = captureCli({ cwd: outsideDir });
+      const exitCode = await runCli(
+        ['cache', 'stats', '--workspace', workspaceDir, '--json'],
+        captured.io,
+      );
+      expect(exitCode).toBe(0);
+      const envelope = parseEnvelopeJson(captured.stdoutText());
+      expect(resultRecord(envelope).cacheDir).toBe(join(workspaceDir, '.cutroom', 'cache'));
+    } finally {
+      removeTempDir(outsideDir);
+    }
+  });
+
+  it('refuses prune without --yes and leaves the cache untouched', async () => {
+    const store = new ContentStore(workspaceDir);
+    const blob = await store.putBlob('keep me');
+    const key = fixtureCacheKey('keep-action');
+    await store.putAction(key, { out: blob.sha256 });
+
+    const { exitCode, envelope, result } = await runCacheJson(['prune']);
+    expect(exitCode).toBe(2);
+    expect(envelope.ok).toBe(false);
+    expect(envelope.command).toBe('cache prune');
+    expect(envelope.findings[0]?.code).toBe('CR-E8001');
+    expect(envelope.findings[0]?.message).toContain('--yes');
+    expect(result).toEqual({});
+    expect(existsSync(store.actionPath(key))).toBe(true);
+    expect(existsSync(store.blobPath(blob.sha256))).toBe(true);
+  });
+
+  it('prunes the least recently used action and its unreferenced blob down to the limit', async () => {
+    const store = new ContentStore(workspaceDir);
+    const olderBlob = await store.putBlob('older-payload');
+    const newerBlob = await store.putBlob('newer-payload');
+    const olderKey = fixtureCacheKey('older-action');
+    const newerKey = fixtureCacheKey('newer-action');
+    await store.putAction(olderKey, { out: olderBlob.sha256 });
+    await store.putAction(newerKey, { out: newerBlob.sha256 });
+    const olderTime = new Date('2020-01-01T00:00:00.000Z');
+    const newerTime = new Date('2021-01-01T00:00:00.000Z');
+    utimesSync(store.actionPath(olderKey), olderTime, olderTime);
+    utimesSync(store.actionPath(newerKey), newerTime, newerTime);
+
+    const { exitCode, envelope, result } = await runCacheJson([
+      'prune',
+      '--max-size',
+      `${String(newerBlob.bytes)}B`,
+      '--yes',
+    ]);
+    expect(exitCode).toBe(0);
+    expect(envelope.command).toBe('cache prune');
+    expect(result).toEqual({
+      cacheDir: store.cacheDirectory,
+      maxBytes: newerBlob.bytes,
+      removedActions: [olderKey],
+      removedBlobs: [olderBlob.sha256],
+      bytesFreed: olderBlob.bytes,
+      remainingBytes: newerBlob.bytes,
+    });
+    expect(existsSync(store.actionPath(olderKey))).toBe(false);
+    expect(existsSync(store.blobPath(olderBlob.sha256))).toBe(false);
+    expect(existsSync(store.actionPath(newerKey))).toBe(true);
+    expect(existsSync(store.blobPath(newerBlob.sha256))).toBe(true);
+  });
+
+  it('parses size units, accepts zero, and rejects malformed --max-size values', async () => {
+    const store = new ContentStore(workspaceDir);
+    const blob = await store.putBlob('unit payload');
+    const key = fixtureCacheKey('unit-action');
+    await store.putAction(key, { out: blob.sha256 });
+
+    const malformed = await runCacheJson(['prune', '--max-size', '20X', '--yes']);
+    expect(malformed.exitCode).toBe(2);
+    expect(malformed.envelope.command).toBe('cache prune');
+    expect(malformed.envelope.findings[0]?.code).toBe('CR-E8001');
+    expect(existsSync(store.actionPath(key))).toBe(true);
+
+    const loose = await runCacheJson(['prune', '--max-size', '1K', '--yes']);
+    expect(loose.exitCode).toBe(0);
+    expect(loose.result.maxBytes).toBe(1024);
+    expect(loose.result.removedActions).toEqual([]);
+    expect(existsSync(store.actionPath(key))).toBe(true);
+
+    const empty = await runCacheJson(['prune', '--max-size', '0', '--yes']);
+    expect(empty.exitCode).toBe(0);
+    expect(empty.result.removedActions).toEqual([key]);
+    expect(empty.result.removedBlobs).toEqual([blob.sha256]);
+    expect(empty.result.remainingBytes).toBe(0);
+    expect(existsSync(store.actionPath(key))).toBe(false);
+    expect(existsSync(store.blobPath(blob.sha256))).toBe(false);
+  });
+
+  it('verifies a clean cache and reports counts without findings', async () => {
+    const store = new ContentStore(workspaceDir);
+    const blob = await store.putBlob('clean payload');
+    const key = fixtureCacheKey('clean-action');
+    await store.putAction(key, { out: blob.sha256 });
+
+    const { exitCode, envelope, result } = await runCacheJson(['verify']);
+    expect(exitCode).toBe(0);
+    expect(envelope.ok).toBe(true);
+    expect(envelope.command).toBe('cache verify');
+    expect(envelope.findings).toEqual([]);
+    expect(result).toEqual({
+      cacheDir: store.cacheDirectory,
+      blobsChecked: 1,
+      actionsChecked: 1,
+      corruptBlobs: [],
+      corruptActions: [],
+      missingBlobs: [],
+    });
+  });
+
+  it('reports corrupt blobs, corrupt actions and missing blobs as CR-E4502', async () => {
+    const store = new ContentStore(workspaceDir);
+    const corruptBlob = await store.putBlob('corrupt me');
+    const corruptKey = fixtureCacheKey('corrupt-blob-action');
+    await store.putAction(corruptKey, { out: corruptBlob.sha256 });
+    const missingBlob = await store.putBlob('missing me');
+    const missingKey = fixtureCacheKey('missing-blob-action');
+    await store.putAction(missingKey, { out: missingBlob.sha256 });
+    const badIndexKey = fixtureCacheKey('bad-index-action');
+    writeFileSync(join(store.cacheDirectory, 'index', `${badIndexKey}.json`), '{not json');
+
+    // Corrupt the blob content and remove the referenced missing blob.
+    writeFileSync(store.blobPath(corruptBlob.sha256), 'tampered content');
+    rmSync(store.blobPath(missingBlob.sha256));
+
+    const { exitCode, envelope, result } = await runCacheJson(['verify']);
+    expect(exitCode).toBe(1);
+    expect(envelope.ok).toBe(false);
+    expect(envelope.command).toBe('cache verify');
+    expect(envelope.findings.map((item) => item.code)).toContain('CR-E4502');
+    expect(result).toEqual({
+      cacheDir: store.cacheDirectory,
+      blobsChecked: 1,
+      actionsChecked: 3,
+      corruptBlobs: [corruptBlob.sha256],
+      corruptActions: [badIndexKey],
+      missingBlobs: [missingBlob.sha256],
+    });
+  });
+
+  it('prints human stats and prune summaries without JSON', async () => {
+    const statsCapture = captureCli({ cwd: workspaceDir });
+    expect(await runCli(['cache', 'stats'], statsCapture.io)).toBe(0);
+    expect(statsCapture.stdoutText()).toContain(join(workspaceDir, '.cutroom', 'cache'));
+    expect(statsCapture.stdoutText()).toContain('Blobs: 0');
+    expect(statsCapture.stdoutText()).toContain('cache stats: ok');
+
+    const pruneCapture = captureCli({ cwd: workspaceDir });
+    expect(await runCli(['cache', 'prune', '--max-size', '1M', '--yes'], pruneCapture.io)).toBe(0);
+    expect(pruneCapture.stdoutText()).toContain('Pruned');
+    expect(pruneCapture.stdoutText()).toContain('cache prune: ok');
+  });
+
+  it('reports an unreadable cache folder for all three subcommands', async () => {
+    // A regular file where the `.cutroom` folder belongs makes cache
+    // access fail with a non-ENOENT filesystem error: stats reports
+    // CR-E4503, while prune and verify take the cache lock first and
+    // report the lock IO code CR-E4303.
+    writeFileSync(join(workspaceDir, '.cutroom'), 'not a folder');
+
+    const stats = await runCacheJson(['stats']);
+    expect(stats.exitCode).toBe(1);
+    expect(stats.envelope.findings.map((item) => item.code)).toContain('CR-E4503');
+
+    for (const args of [['prune', '--yes'], ['verify']]) {
+      const { exitCode, envelope } = await runCacheJson(args);
+      expect(exitCode, JSON.stringify(args)).toBe(1);
+      expect(envelope.findings.map((item) => item.code)).toContain('CR-E4303');
+    }
+  });
+
+  it('names two-word cache commands in usage-error envelopes', async () => {
+    const captured = captureCli({ cwd: workspaceDir });
+    const exitCode = await runCli(['cache', 'prune', '--unknown-flag', '--json'], captured.io);
+    expect(exitCode).toBe(2);
+    const envelope = parseEnvelopeJson(captured.stdoutText());
+    expect(envelope.command).toBe('cache prune');
+    expect(envelope.findings[0]?.code).toBe('CR-E8001');
+  });
+});
