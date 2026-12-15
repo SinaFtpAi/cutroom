@@ -79,6 +79,7 @@ function makeHarness(
   options: {
     evals?: readonly { proposalId: string }[];
     currentFormat?: ProposalFormatSnapshot;
+    missingCurrent?: boolean;
     sendBack?: LearningChangesPort['sendBack'];
   } = {},
 ): {
@@ -96,27 +97,34 @@ function makeHarness(
   const learningRequests: LearningChangesRequest[] = [];
 
   const store: DecisionProposalStore = {
-    findById: async (id) => {
+    findById: (id) => {
       const row = rows.get(id);
-      return row === undefined ? undefined : structuredClone(row);
+      return Promise.resolve(row === undefined ? undefined : structuredClone(row));
     },
-    updateDecision: async (id, patch) => {
+    updateDecision: (id, patch) => {
       const row = rows.get(id);
       if (row === undefined) {
-        throw new Error(`Unknown proposal ${id}`);
+        return Promise.reject(new Error(`Unknown proposal ${id}`));
       }
       const updated: DecisionProposalRow = { ...row, ...patch };
       rows.set(id, structuredClone(updated));
-      return structuredClone(updated);
+      return Promise.resolve(structuredClone(updated));
     },
-    listProposalEvals: async (id) =>
-      (options.evals ?? [{ proposalId: proposal.id }]).filter((row) => row.proposalId === id),
+    listProposalEvals: (id) =>
+      Promise.resolve(
+        (options.evals ?? [{ proposalId: proposal.id }]).filter((row) => row.proposalId === id),
+      ),
   };
 
   const formatVersions: ProposalFormatVersions = {
-    getCurrentFormatVersion: async () => structuredClone(current),
-    publishFormatVersion: async (formatId, input) => {
-      const stored: PublishedVersion = { formatId, input: structuredClone(input), id: `version-${String(nextVersion)}` };
+    getCurrentFormatVersion: () =>
+      Promise.resolve(options.missingCurrent === true ? undefined : structuredClone(current)),
+    publishFormatVersion: (formatId, input) => {
+      const stored: PublishedVersion = {
+        formatId,
+        input: structuredClone(input),
+        id: `version-${String(nextVersion)}`,
+      };
       nextVersion += 1;
       published.push(stored);
       current = {
@@ -125,15 +133,16 @@ function makeHarness(
         rubric: input.rubric,
         stations: [...input.stations],
       };
-      return { id: stored.id };
+      return Promise.resolve({ id: stored.id });
     },
   };
 
   const learningAgent: LearningChangesPort = {
     sendBack:
       options.sendBack ??
-      (async (request) => {
+      ((request) => {
         learningRequests.push(structuredClone(request));
+        return Promise.resolve();
       }),
   };
 
@@ -468,9 +477,7 @@ describe('deciding proposals (P13.08)', () => {
     expect(missing.learningRequests).toHaveLength(0);
 
     const failing = makeHarness(makeProposal(), {
-      sendBack: async () => {
-        throw new Error('learning agent unavailable');
-      },
+      sendBack: () => Promise.reject(new Error('learning agent unavailable')),
     });
     await expect(
       decideProposal({
@@ -495,7 +502,13 @@ describe('deciding proposals (P13.08)', () => {
     );
     const decided = makeHarness(makeProposal('proposal-done', { state: 'approved' }));
     await expectDecisionError(
-      { ...decided.input, proposalId: 'proposal-done', decision: 'rejected', actor: OWNER, note: 'No' },
+      {
+        ...decided.input,
+        proposalId: 'proposal-done',
+        decision: 'rejected',
+        actor: OWNER,
+        note: 'No',
+      },
       PROPOSAL_DECISION_INVALID_CODE,
     );
     expect(decided.published).toHaveLength(0);
@@ -513,5 +526,237 @@ describe('deciding proposals (P13.08)', () => {
     });
     expect(result).toEqual({ status: 'aborted' });
     expect(harness.published).toHaveLength(0);
+  });
+
+  it('creates missing preset sections and approves whole preset, playbook and rubric replacements', async () => {
+    const nested = makeHarness(
+      makeProposal('proposal-nested', {
+        kind: 'preset',
+        change: { path: 'captions.colors.good', value: '#00aa00' },
+        evidenceEventIds: [],
+      }),
+    );
+    const nestedResult = await decideProposal({
+      ...nested.input,
+      proposalId: 'proposal-nested',
+      decision: 'approved',
+      actor: OWNER,
+    });
+    expect(nestedResult.status).toBe('approved');
+    expect(nested.currentFormat().preset).toEqual({
+      format: { fps: 30 },
+      captions: { highlights: { bad: '#111111' }, colors: { good: '#00aa00' } },
+    });
+    if (nestedResult.status === 'approved') {
+      expect(nestedResult.reason).toContain('no evidence ids');
+    }
+
+    const presetReplace = makeHarness(
+      makeProposal('proposal-preset-replace', {
+        kind: 'preset',
+        change: { preset: { format: { fps: 24 } } },
+      }),
+    );
+    const presetResult = await decideProposal({
+      ...presetReplace.input,
+      proposalId: 'proposal-preset-replace',
+      decision: 'approved',
+      actor: OWNER,
+      note: '   ',
+    });
+    expect(presetResult.status).toBe('approved');
+    if (presetResult.status === 'approved') {
+      expect(presetResult.proposal.decidedNote).toBeNull();
+    }
+    expect(presetReplace.currentFormat().preset).toEqual({ format: { fps: 24 } });
+
+    const playbookReplace = makeHarness(
+      makeProposal('proposal-playbook-replace', { change: { playbook: '# New\n- Rule\n' } }),
+    );
+    expect(
+      (
+        await decideProposal({
+          ...playbookReplace.input,
+          proposalId: 'proposal-playbook-replace',
+          decision: 'approved',
+          actor: OWNER,
+        })
+      ).status,
+    ).toBe('approved');
+    expect(playbookReplace.currentFormat().playbook).toBe('# New\n- Rule\n');
+
+    const rubricReplace = makeHarness(
+      makeProposal('proposal-rubric-replace', {
+        kind: 'judge-rubric',
+        change: { rubric: '# Rubric\n- New rule\n' },
+      }),
+    );
+    await decideProposal({
+      ...rubricReplace.input,
+      proposalId: 'proposal-rubric-replace',
+      decision: 'approved',
+      actor: OWNER,
+    });
+    expect(rubricReplace.currentFormat().rubric).toBe('# Rubric\n- New rule\n');
+
+    const golden = makeHarness(
+      makeProposal('proposal-golden', {
+        kind: 'golden',
+        change: { why: 'Sets the bar.' },
+      }),
+    );
+    const goldenResult = await decideProposal({
+      ...golden.input,
+      proposalId: 'proposal-golden',
+      decision: 'approved',
+      actor: OWNER,
+    });
+    expect(goldenResult.status).toBe('approved');
+    expect(golden.currentFormat().playbook).toBe(CURRENT_FORMAT.playbook);
+  });
+
+  it('inserts a rule between station sections and adds a missing section', async () => {
+    const playbook =
+      '# Playbook\n\n## script\n- Open on the map.\n\n## captions\n- Keep lines short.\n\n## final\n- Loudness stays at -14.\n';
+    const between = makeHarness(makeProposal('proposal-between'), {
+      currentFormat: { ...CURRENT_FORMAT, playbook },
+    });
+    await decideProposal({
+      ...between.input,
+      proposalId: 'proposal-between',
+      decision: 'approved',
+      actor: OWNER,
+    });
+    const updated = between.currentFormat().playbook;
+    expect(stationBundlePlaybook(updated, 'captions')).toContain('Highlight numbers in red.');
+    expect(updated.indexOf('Highlight numbers in red.')).toBeLessThan(updated.indexOf('## final'));
+
+    const missingSection = makeHarness(
+      makeProposal('proposal-look', {
+        change: { station: 'look', rule: 'Keep skin tones warm.' },
+      }),
+      {
+        currentFormat: {
+          ...CURRENT_FORMAT,
+          playbook: '# Playbook\n\n## captions\n- Keep lines short.\n',
+        },
+      },
+    );
+    await decideProposal({
+      ...missingSection.input,
+      proposalId: 'proposal-look',
+      decision: 'approved',
+      actor: OWNER,
+    });
+    expect(stationBundlePlaybook(missingSection.currentFormat().playbook, 'look')).toContain(
+      'Keep skin tones warm.',
+    );
+
+    const empty = makeHarness(
+      makeProposal('proposal-empty', { change: { rule: 'No words on cards.' } }),
+      {
+        currentFormat: { ...CURRENT_FORMAT, playbook: '' },
+      },
+    );
+    await decideProposal({
+      ...empty.input,
+      proposalId: 'proposal-empty',
+      decision: 'approved',
+      actor: OWNER,
+    });
+    expect(empty.currentFormat().playbook).toBe('- No words on cards.\n');
+  });
+
+  it('refuses bad preset paths, missing preset values, missing rubric rules, blank formats and missing current versions', async () => {
+    const notObject = makeHarness(
+      makeProposal('proposal-not-object', {
+        kind: 'preset',
+        change: { path: 'format.fps.value', value: 60 },
+      }),
+    );
+    await expectDecisionError(
+      { ...notObject.input, proposalId: 'proposal-not-object', decision: 'approved', actor: OWNER },
+      PROPOSAL_DECISION_INVALID_CODE,
+    );
+
+    const missingValue = makeHarness(
+      makeProposal('proposal-missing-value', {
+        kind: 'preset',
+        change: { path: 'format.fps' },
+      }),
+    );
+    await expectDecisionError(
+      {
+        ...missingValue.input,
+        proposalId: 'proposal-missing-value',
+        decision: 'approved',
+        actor: OWNER,
+      },
+      PROPOSAL_DECISION_INVALID_CODE,
+    );
+
+    const rubric = makeHarness(
+      makeProposal('proposal-rubric-bad', {
+        kind: 'judge-rubric',
+        change: { station: 'captions' },
+      }),
+    );
+    await expectDecisionError(
+      { ...rubric.input, proposalId: 'proposal-rubric-bad', decision: 'approved', actor: OWNER },
+      PROPOSAL_DECISION_INVALID_CODE,
+    );
+
+    const blankFormat = makeHarness(makeProposal('proposal-no-format', { formatId: null }));
+    await expectDecisionError(
+      {
+        ...blankFormat.input,
+        proposalId: 'proposal-no-format',
+        decision: 'approved',
+        actor: OWNER,
+      },
+      PROPOSAL_DECISION_INVALID_CODE,
+    );
+
+    const noVersion = makeHarness(makeProposal('proposal-no-version'), { missingCurrent: true });
+    await expectDecisionError(
+      { ...noVersion.input, proposalId: 'proposal-no-version', decision: 'approved', actor: OWNER },
+      PROPOSAL_DECISION_INVALID_CODE,
+    );
+    expect(noVersion.published).toHaveLength(0);
+  });
+
+  it('returns aborted when a port aborts the signal mid-decision', async () => {
+    const afterFind = makeHarness();
+    const findController = new AbortController();
+    afterFind.input.store.findById = () => {
+      findController.abort();
+      return Promise.resolve(makeProposal());
+    };
+    expect(
+      await decideProposal({
+        ...afterFind.input,
+        decision: 'approved',
+        actor: OWNER,
+        signal: findController.signal,
+      }),
+    ).toEqual({ status: 'aborted' });
+
+    const sendController = new AbortController();
+    const afterChangesSend = makeHarness(makeProposal(), {
+      sendBack: () => {
+        sendController.abort();
+        return Promise.resolve();
+      },
+    });
+    expect(
+      await decideProposal({
+        ...afterChangesSend.input,
+        decision: 'changes',
+        actor: OWNER,
+        note: 'Clarify.',
+        signal: sendController.signal,
+      }),
+    ).toEqual({ status: 'aborted' });
+    expect(afterChangesSend.currentProposal().state).toBe('ready');
   });
 });
