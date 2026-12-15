@@ -6,7 +6,7 @@
  */
 export { CommandBox } from './CommandBox.js';
 export type { CommandBoxProps } from './CommandBox.js';
-export { commandContextForRoute } from './context.js';
+export { commandContextForRoute, commandEditsForProject } from './context.js';
 export {
   commandCatalogues,
   commandEnglishMessages,

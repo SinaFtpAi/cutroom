@@ -1,4 +1,5 @@
-import type { CommandPageContext } from '../actions/api.js';
+import type { CommandEditContext, CommandPageContext } from '../actions/api.js';
+import type { EditSummary } from '../api/client.js';
 import type { ResolvedRoute } from '../router/router.js';
 import { stationEditIdFromSearch } from '../router/router.js';
 
@@ -10,13 +11,31 @@ import { stationEditIdFromSearch } from '../router/router.js';
  */
 
 /**
- * Builds the command-box page context for one resolved route.
+ * Projects one loaded project's edits into the edit references the
+ * command parser resolves reel titles and numbers against.
+ *
+ * @param project - The loaded project detail with its edits.
+ * @returns Edit references in the project's loaded order.
+ */
+export function commandEditsForProject(project: {
+  id: string;
+  edits: readonly Pick<EditSummary, 'id' | 'title' | 'projectId'>[];
+}): CommandEditContext[] {
+  return project.edits.map((edit) => ({
+    id: edit.id,
+    title: edit.title,
+    projectId: edit.projectId === '' ? project.id : edit.projectId,
+  }));
+}
+
+/**
+ * Builds the context ids for one route, before loaded edits attach.
  *
  * @param route - The route the shell resolved.
  * @param search - The address bar query string, such as `?edit=edit-1`.
- * @returns The page context, with absent ids omitted.
+ * @returns The route's page context.
  */
-export function commandContextForRoute(route: ResolvedRoute, search: string): CommandPageContext {
+function routeContext(route: ResolvedRoute, search: string): CommandPageContext {
   switch (route.name) {
     case 'project':
       return { projectId: route.projectId };
@@ -38,4 +57,22 @@ export function commandContextForRoute(route: ResolvedRoute, search: string): Co
     case 'redirect':
       return {};
   }
+}
+
+/**
+ * Builds the command-box page context for one resolved route and the
+ * page's loaded project edits.
+ *
+ * @param route - The route the shell resolved.
+ * @param search - The address bar query string, such as `?edit=edit-1`.
+ * @param edits - Loaded edits from {@link commandEditsForProject}, when any.
+ * @returns The page context, with absent ids and empty edits omitted.
+ */
+export function commandContextForRoute(
+  route: ResolvedRoute,
+  search: string,
+  edits: readonly CommandEditContext[] = [],
+): CommandPageContext {
+  const context = routeContext(route, search);
+  return edits.length === 0 ? context : { ...context, edits };
 }

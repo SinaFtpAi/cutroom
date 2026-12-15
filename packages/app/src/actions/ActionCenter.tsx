@@ -18,6 +18,7 @@ import type {
 import { parseActionStreamEvent, parseActionStreamText } from './stream.js';
 import type { ActionStreamEventView } from './stream.js';
 import {
+  applyActionConfirmation,
   applyActionStreamEvent,
   createActionTrackerState,
   markActionVersionUndone,
@@ -45,6 +46,8 @@ export interface ActionCenterValue {
     input: Record<string, unknown>,
     options?: DispatchActionOptions,
   ): Promise<ActionSubmission>;
+  /** Confirms one proposed action and applies its reply to the tracker. */
+  confirmAction(pendingActionId: string): Promise<ActionSubmission>;
   /** Runs `undo-version` for one version and marks it undone on its card. */
   undoVersion(actionId: string, versionId: string): Promise<ActionSubmission>;
 }
@@ -54,6 +57,11 @@ const ActionCenterContext = createContext<ActionCenterValue | undefined>(undefin
 /** Reducer actions of the tracker. */
 type CenterReducerAction =
   | { type: 'dispatched'; submission: ActionSubmission }
+  | {
+      type: 'confirmed';
+      pendingActionId: string;
+      submission: ActionSubmission;
+    }
   | { type: 'streamEvent'; event: ActionStreamEventView }
   | { type: 'versionUndone'; actionId: string; versionId: string };
 
@@ -68,6 +76,8 @@ function centerReducer(state: ActionTrackerState, action: CenterReducerAction): 
   switch (action.type) {
     case 'dispatched':
       return trackDispatchedAction(state, action.submission);
+    case 'confirmed':
+      return applyActionConfirmation(state, action.pendingActionId, action.submission);
     case 'streamEvent':
       return applyActionStreamEvent(state, action.event);
     case 'versionUndone':
@@ -174,6 +184,22 @@ export function ActionCenterProvider(props: ActionCenterProviderProps) {
   );
 
   /**
+   * Confirms one proposed action through the server action and folds
+   * its reply into the tracker.
+   *
+   * @param pendingActionId - Proposed action row id waiting for confirmation.
+   * @returns The confirmation reply.
+   */
+  const confirmAction = useCallback(
+    async (pendingActionId: string): Promise<ActionSubmission> => {
+      const submission = await api.confirmAction(pendingActionId);
+      dispatch({ type: 'confirmed', pendingActionId, submission });
+      return submission;
+    },
+    [api],
+  );
+
+  /**
    * Runs `undo-version` for one version and marks it undone on its card.
    *
    * @param actionId - Action card that wrote the version.
@@ -190,8 +216,8 @@ export function ActionCenterProvider(props: ActionCenterProviderProps) {
   );
 
   const value = useMemo<ActionCenterValue>(
-    () => ({ actions: state.actions, propose, runAction, undoVersion }),
-    [propose, runAction, state.actions, undoVersion],
+    () => ({ actions: state.actions, propose, runAction, confirmAction, undoVersion }),
+    [confirmAction, propose, runAction, state.actions, undoVersion],
   );
 
   return (

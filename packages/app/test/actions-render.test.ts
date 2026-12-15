@@ -30,6 +30,7 @@ import {
 const UNUSED_API: ActionApi = {
   proposeCommand: () => Promise.resolve([]),
   dispatchAction: () => Promise.reject(new Error('A static render must not dispatch.')),
+  confirmAction: () => Promise.reject(new Error('A static render must not confirm.')),
 };
 
 /**
@@ -203,6 +204,28 @@ describe('ActionStatusCard render', () => {
     expect(cardHtml).toContain('data-testid="version-undo-version-1"');
     expect(cardHtml).not.toContain('data-testid="version-undo-version-2"');
     expect(cardHtml).toContain('Undone');
+  });
+
+  it('shows the awaiting-confirmation state with its pending action id and confirm button', () => {
+    const cardHtml = renderToStaticMarkup(
+      createElement(ActionStatusCard, {
+        action: trackedAction({
+          id: 'action-import',
+          name: 'import-shoots',
+          state: 'proposed',
+          pendingActionId: 'pending-delete',
+        }),
+        language: 'en',
+        onConfirm: () => Promise.resolve(),
+      }),
+    );
+    expect(cardHtml).toContain('data-state="proposed"');
+    expect(cardHtml).toContain('data-pending-action-id="pending-delete"');
+    expect(cardHtml).toContain('Waiting for your confirmation.');
+    expect(cardHtml).toContain('data-testid="action-pending-id"');
+    expect(cardHtml).toContain('pending-delete');
+    expect(cardHtml).toContain('data-testid="action-confirm-pending-delete"');
+    expect(cardHtml).toContain('Confirm import-shoots');
   });
 
   it('shows a failed action result with its code and message', () => {

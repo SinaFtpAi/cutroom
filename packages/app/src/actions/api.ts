@@ -26,8 +26,20 @@ import type { ActionRecordView, ActionSubmission } from './types.js';
  * findings, so no stack trace reaches the caller.
  */
 
+/** One edit reference the command parser may resolve a reel number to. */
+export interface CommandEditContext {
+  /** Edit row id. */
+  id: string;
+  /** Title shown to the person, for example `reel 16`. */
+  title: string;
+  /** Project id whose priority or order the edit number addresses. */
+  projectId: string;
+}
+
 /** Page context sent with command-box text to `POST /api/command`. */
 export interface CommandPageContext {
+  /** Known edits the text may name, for title or number resolution. */
+  edits?: readonly CommandEditContext[] | undefined;
   /** Current project id from the page, when any. */
   projectId?: string | undefined;
   /** Current edit id from the page, when any. */
@@ -66,6 +78,8 @@ export interface ActionApi {
     input: Record<string, unknown>,
     options?: DispatchActionOptions,
   ): Promise<ActionSubmission>;
+  /** Confirms one proposed destructive or publish action as a person. */
+  confirmAction(actionId: string): Promise<ActionSubmission>;
 }
 
 /** Options for {@link createActionApiClient}. */
@@ -273,13 +287,22 @@ function normalizeDispatchResult(
 }
 
 /**
- * Builds the compact context body, omitting absent page ids.
+ * Builds the compact context body, omitting absent page ids and empty
+ * edit lists. The edit references travel with the ids because the
+ * parser resolves "reel 16" from them rather than from the page state.
  *
  * @param context - Page context from the command box.
- * @returns A plain object with only present non-empty ids.
+ * @returns A plain object with only present non-empty ids and edits.
  */
-function compactContext(context: CommandPageContext): Record<string, string> {
-  const compact: Record<string, string> = {};
+function compactContext(context: CommandPageContext): Record<string, unknown> {
+  const compact: Record<string, unknown> = {};
+  if (context.edits !== undefined && context.edits.length > 0) {
+    compact.edits = context.edits.map((edit) => ({
+      id: edit.id,
+      title: edit.title,
+      projectId: edit.projectId,
+    }));
+  }
   if (context.projectId !== undefined && context.projectId !== '') {
     compact.projectId = context.projectId;
   }
@@ -402,6 +425,20 @@ export function createActionApiClient(options: ActionApiClientOptions): ActionAp
         body,
       });
       const submission = normalizeDispatchResult(result, name, input);
+      if (submission === undefined) {
+        throw new ApiError([clientFinding('malformed', failureLanguage())]);
+      }
+      return submission;
+    },
+    async confirmAction(actionId) {
+      // The server derives the confirming person and role from the
+      // session; the path names the proposed action row to confirm.
+      const result = await call(
+        `/api/actions/${encodeURIComponent(actionId)}/confirm`,
+        z.unknown(),
+        { method: 'POST', body: {} },
+      );
+      const submission = normalizeDispatchResult(result, 'confirm', {});
       if (submission === undefined) {
         throw new ApiError([clientFinding('malformed', failureLanguage())]);
       }

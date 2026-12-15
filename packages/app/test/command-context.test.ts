@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { commandContextForRoute } from '../src/command/context.js';
+import { commandContextForRoute, commandEditsForProject } from '../src/command/context.js';
 
 /**
  * Page context of the command box (task P12.09): every route sends the
- * ids its page owns to `POST /api/command`, without empty keys.
+ * ids its page owns to `POST /api/command`, without empty keys, and
+ * the loaded project's edits travel with them so the parser resolves
+ * reel titles and numbers.
  */
 describe('commandContextForRoute', () => {
   it('maps project, edit, upload and station routes to their page ids', () => {
@@ -35,5 +37,24 @@ describe('commandContextForRoute', () => {
     expect(commandContextForRoute({ name: 'station', stationId: 'station-1' }, '')).toEqual({
       stationId: 'station-1',
     });
+  });
+
+  it('maps a loaded project edits list and attaches it to every route context', () => {
+    const edits = commandEditsForProject({
+      id: 'project-16',
+      edits: [
+        { id: 'edit-16', title: 'reel 16', projectId: 'project-16' },
+        { id: 'edit-17', title: 'reel 17', projectId: 'project-16' },
+      ],
+    });
+    expect(edits).toEqual([
+      { id: 'edit-16', title: 'reel 16', projectId: 'project-16' },
+      { id: 'edit-17', title: 'reel 17', projectId: 'project-16' },
+    ]);
+    expect(commandContextForRoute({ name: 'edit', editId: 'edit-16' }, '', edits)).toEqual({
+      editId: 'edit-16',
+      edits,
+    });
+    expect(commandContextForRoute({ name: 'projects' }, '', [])).toEqual({});
   });
 });

@@ -33,6 +33,19 @@ export interface CommandBoxProps {
 }
 
 /**
+ * One proposal row with the pending confirmation state, when the
+ * server kept the dispatched action proposed until a person confirms.
+ */
+interface ProposalEntry {
+  /** Proposal returned by the command parser. */
+  proposal: CommandProposal;
+  /** Row id the dispatch reply tracked before confirmation. */
+  actionId?: string | undefined;
+  /** Proposed action row id waiting for confirmation. */
+  pendingActionId?: string | undefined;
+}
+
+/**
  * The command box and its proposal and action panels.
  *
  * @param props - Language and current page context.
@@ -46,7 +59,7 @@ export function CommandBox(props: CommandBoxProps) {
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [searched, setSearched] = useState(false);
-  const [proposals, setProposals] = useState<CommandProposal[]>([]);
+  const [proposals, setProposals] = useState<ProposalEntry[]>([]);
   const [armedIndex, setArmedIndex] = useState<number | undefined>(undefined);
   const [runningIndex, setRunningIndex] = useState<number | undefined>(undefined);
   const [findings, setFindings] = useState<DisplayFinding[]>([]);
@@ -96,7 +109,7 @@ export function CommandBox(props: CommandBoxProps) {
     void center
       .propose(trimmed, context)
       .then((items) => {
-        setProposals(items);
+        setProposals(items.map((proposal) => ({ proposal })));
         setSearched(true);
       })
       .catch((caught: unknown) => {
@@ -115,13 +128,66 @@ export function CommandBox(props: CommandBoxProps) {
   }
 
   /**
+   * Adds action ids to the tracked list without duplicates.
+   *
+   * @param actionIds - Action row ids now shown as cards.
+   */
+  function trackActionIds(actionIds: readonly string[]): void {
+    setTrackedIds((previous) => {
+      let next = previous;
+      for (const actionId of actionIds) {
+        if (!next.includes(actionId)) {
+          next = [...next, actionId];
+        }
+      }
+      return next;
+    });
+  }
+
+  /**
    * Runs one proposal, arming a destructive or publish action first so
-   * its second click is the person's confirmation.
+   * its second click is the person's confirmation. A reply that keeps
+   * the action awaiting confirmation keeps the proposal row and turns
+   * its next click into the server confirmation request.
    *
    * @param index - Proposal position in the list.
-   * @param proposal - Proposal to run.
+   * @param entry - Proposal entry with its pending confirmation state.
    */
-  async function runProposal(index: number, proposal: CommandProposal): Promise<void> {
+  async function runProposal(index: number, entry: ProposalEntry): Promise<void> {
+    const { proposal } = entry;
+    if (entry.pendingActionId !== undefined) {
+      setRunningIndex(index);
+      setFindings([]);
+      try {
+        const confirmed = await center.confirmAction(entry.pendingActionId);
+        if (confirmed.status === 'awaiting-confirmation' || confirmed.state === 'proposed') {
+          const pendingActionId = confirmed.pendingActionId ?? confirmed.actionId;
+          setProposals((previous) =>
+            previous.map((item, position) =>
+              position === index ? { ...item, pendingActionId } : item,
+            ),
+          );
+          return;
+        }
+        trackActionIds([
+          ...(entry.actionId === undefined ? [] : [entry.actionId]),
+          confirmed.actionId,
+        ]);
+        setProposals((previous) => previous.filter((_, position) => position !== index));
+      } catch (caught: unknown) {
+        setFindings(
+          displayFindingsForError(
+            caught,
+            language,
+            'error.requestFailed.message',
+            'error.requestFailed.hint',
+          ),
+        );
+      } finally {
+        setRunningIndex(undefined);
+      }
+      return;
+    }
     if (proposal.requiresConfirmation && armedIndex !== index) {
       setArmedIndex(index);
       return;
@@ -135,9 +201,16 @@ export function CommandBox(props: CommandBoxProps) {
         proposal.input,
         proposal.requiresConfirmation ? { confirmed: true } : undefined,
       );
-      setTrackedIds((previous) =>
-        previous.includes(submission.actionId) ? previous : [...previous, submission.actionId],
-      );
+      if (submission.status === 'awaiting-confirmation' || submission.state === 'proposed') {
+        const pendingActionId = submission.pendingActionId ?? submission.actionId;
+        setProposals((previous) =>
+          previous.map((item, position) =>
+            position === index ? { ...item, actionId: submission.actionId, pendingActionId } : item,
+          ),
+        );
+        return;
+      }
+      trackActionIds([submission.actionId]);
       setProposals((previous) => previous.filter((_, position) => position !== index));
     } catch (caught: unknown) {
       setFindings(
@@ -190,10 +263,13 @@ export function CommandBox(props: CommandBoxProps) {
         <section data-testid="command-proposals" aria-label={t('command.proposalsTitle')}>
           <h3>{t('command.proposalsTitle')}</h3>
           <ul>
-            {proposals.map((proposal, index) => {
+            {proposals.map((entry, index) => {
+              const { proposal } = entry;
               const armed = armedIndex === index;
+              const pending = entry.pendingActionId !== undefined;
+              const needsClick = armed || pending;
               const label = proposal.title ?? proposal.action;
-              const runLabel = armed
+              const runLabel = needsClick
                 ? t('command.confirm', { action: proposal.action })
                 : `${t('command.run')} ${proposal.action}`;
               return (
@@ -201,6 +277,9 @@ export function CommandBox(props: CommandBoxProps) {
                   key={`${proposal.action}-${String(index)}`}
                   data-testid="command-proposal"
                   data-action={proposal.action}
+                  {...(entry.pendingActionId === undefined
+                    ? {}
+                    : { 'data-pending-action-id': entry.pendingActionId })}
                 >
                   <strong data-testid="command-proposal-title">{label}</strong>{' '}
                   <code dir="ltr">{proposal.action}</code>{' '}
@@ -216,13 +295,18 @@ export function CommandBox(props: CommandBoxProps) {
                     disabled={runningIndex !== undefined}
                     aria-label={runLabel}
                     onClick={() => {
-                      void runProposal(index, proposal);
+                      void runProposal(index, entry);
                     }}
                   >
-                    {armed ? t('command.confirm', { action: proposal.action }) : t('command.run')}
+                    {needsClick
+                      ? t('command.confirm', { action: proposal.action })
+                      : t('command.run')}
                   </button>
                   {armed ? (
                     <p data-testid="command-confirm-hint">{t('command.confirmHint')}</p>
+                  ) : null}
+                  {pending ? (
+                    <p data-testid="command-pending-hint">{t('command.awaitingConfirmation')}</p>
                   ) : null}
                 </li>
               );
@@ -239,6 +323,7 @@ export function CommandBox(props: CommandBoxProps) {
               key={action.id}
               action={action}
               language={language}
+              onConfirm={(pendingActionId) => center.confirmAction(pendingActionId)}
               onUndo={(versionId) => center.undoVersion(action.id, versionId)}
             />
           ))}

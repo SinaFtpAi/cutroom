@@ -42,6 +42,8 @@ export interface TrackedAction {
   undoneVersionIds: string[];
   /** Final result payload, or null while running. */
   result: unknown;
+  /** Proposed action id waiting for a person's confirmation, when any. */
+  pendingActionId?: string | undefined;
   /** Agent run id, or null when none. */
   agentRunId: string | null;
   /** Creation time, ISO 8601, when the server named one. */
@@ -80,6 +82,10 @@ const TERMINAL_STATES: ReadonlySet<ActionState> = new Set(['done', 'failed', 'ca
 /**
  * Keeps the later lifecycle state when an older reply or a replay
  * arrives out of order, so a finished card never returns to queued.
+ * The lifecycle is not monotonic: a running agent plan pauses for a
+ * person's confirmation as `proposed`, so `proposed` wins over
+ * queued/running while a later `running` after confirmation resumes
+ * the card.
  *
  * @param current - State already held, when any.
  * @param incoming - State from the newer payload.
@@ -98,6 +104,12 @@ function preferState(
   if (TERMINAL_STATES.has(current)) {
     return current;
   }
+  if (incoming === 'proposed') {
+    return 'proposed';
+  }
+  if (current === 'proposed' && incoming === 'queued') {
+    return 'proposed';
+  }
   const rank: Readonly<Record<ActionState, number>> = {
     proposed: 0,
     queued: 1,
@@ -107,6 +119,36 @@ function preferState(
     cancelled: 3,
   };
   return rank[incoming] >= rank[current] ? incoming : current;
+}
+
+/**
+ * Reads the proposed child action id a paused plan stores in its
+ * result (`awaitingActionId`), the token P12.08 resumes the plan by.
+ *
+ * @param result - Stored action result payload.
+ * @returns The pending action id, or undefined when the result has none.
+ */
+function awaitingActionIdFromResult(result: unknown): string | undefined {
+  if (typeof result !== 'object' || result === null || Array.isArray(result)) {
+    return undefined;
+  }
+  const value = (result as { awaitingActionId?: unknown }).awaitingActionId;
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+/**
+ * The proposed action id a proposed row waits on: the child action
+ * named in a paused plan result, else the row itself for a direct
+ * destructive action.
+ *
+ * @param record - Server action row.
+ * @returns The pending action id when the row is proposed, else undefined.
+ */
+function pendingActionIdFromRecord(record: ActionRecordView): string | undefined {
+  if (record.state !== 'proposed') {
+    return undefined;
+  }
+  return awaitingActionIdFromResult(record.result) ?? record.id;
 }
 
 /**
@@ -155,6 +197,17 @@ function placeholderAction(id: string, name: string): TrackedAction {
 }
 
 /**
+ * Sets or clears the pending confirmation id that belongs to one state.
+ *
+ * @param state - State the merged card now holds.
+ * @param candidate - Pending id from the payload, when any.
+ * @returns The pending id only while the card is proposed.
+ */
+function pendingForState(state: ActionState, candidate: string | undefined): string | undefined {
+  return state === 'proposed' ? candidate : undefined;
+}
+
+/**
  * Replaces or appends one action card in dispatch order.
  *
  * @param actions - Existing cards.
@@ -189,10 +242,16 @@ function mergeRecordIntoAction(
   const name = record.name !== '' ? record.name : base.name !== '' ? base.name : fallbackName;
   const recordHasInput = Object.keys(record.input).length > 0;
   const hasResult = record.result !== null && record.result !== undefined;
+  const nextState = preferState(existing?.state, record.state);
+  const recordPending = pendingActionIdFromRecord(record);
+  const nextPending = pendingForState(
+    nextState,
+    recordPending ?? base.pendingActionId ?? (record.state === 'proposed' ? record.id : undefined),
+  );
   return {
     ...base,
     name,
-    state: preferState(existing?.state, record.state),
+    state: nextState,
     input: recordHasInput
       ? record.input
       : Object.keys(base.input).length > 0
@@ -201,6 +260,7 @@ function mergeRecordIntoAction(
     plan: record.plan ?? base.plan,
     versions: mergeVersions(base.versions, versionsFromActionResult(record.result)),
     result: hasResult ? record.result : base.result,
+    pendingActionId: nextPending,
     ...(record.mode === undefined
       ? base.mode === undefined
         ? {}
@@ -220,6 +280,23 @@ function mergeRecordIntoAction(
 }
 
 /**
+ * Derives the incoming state of a dispatch reply, ignoring an unknown
+ * status so an existing running card never drops back to queued.
+ *
+ * @param submission - Normalised dispatch reply.
+ * @returns The state to prefer, or undefined when the reply names none.
+ */
+function submissionState(submission: ActionSubmission): ActionState | undefined {
+  if (submission.state !== undefined) {
+    return submission.state;
+  }
+  if (submission.status === undefined || submission.status === 'unknown') {
+    return undefined;
+  }
+  return deriveStateFromStatus(submission.status);
+}
+
+/**
  * Records a dispatch reply in the tracker, creating the card when the
  * action was not already announced by the stream.
  *
@@ -232,18 +309,19 @@ export function trackDispatchedAction(
   submission: ActionSubmission,
 ): ActionTrackerState {
   const existing = actionById(state, submission.actionId);
+  const incomingState = submissionState(submission);
   let next: TrackedAction;
   if (submission.record !== undefined) {
     next = mergeRecordIntoAction(existing, submission.record, submission.name, submission.input);
-    if (submission.state !== undefined) {
-      next = { ...next, state: preferState(existing?.state, submission.state) };
+    if (incomingState !== undefined) {
+      next = { ...next, state: preferState(existing?.state, incomingState) };
     }
   } else if (existing !== undefined) {
     next = {
       ...existing,
       name: existing.name !== '' ? existing.name : submission.name,
       input: Object.keys(existing.input).length > 0 ? existing.input : submission.input,
-      state: preferState(existing.state, submission.state),
+      state: preferState(existing.state, incomingState),
     };
   } else {
     const base = placeholderAction(submission.actionId, submission.name);
@@ -251,10 +329,46 @@ export function trackDispatchedAction(
       ...base,
       name: submission.name,
       input: submission.input,
-      state: preferState(undefined, submission.state ?? deriveStateFromStatus(submission.status)),
+      state: preferState(undefined, incomingState ?? deriveStateFromStatus(submission.status)),
     };
   }
+  const pendingCandidate =
+    submission.pendingActionId ?? next.pendingActionId ?? submission.actionId;
+  next = {
+    ...next,
+    pendingActionId: pendingForState(next.state, pendingCandidate),
+  };
   return { actions: upsertAction(state.actions, next) };
+}
+
+/**
+ * Records a successful confirmation reply and clears the pending
+ * marker from any parent card whose paused plan waited on that action,
+ * so its confirm button cannot be clicked a second time before the
+ * stream catches up.
+ *
+ * @param state - Current tracker state.
+ * @param pendingActionId - Proposed action id that was confirmed.
+ * @param submission - Confirmation dispatch reply.
+ * @returns The next tracker state.
+ */
+export function applyActionConfirmation(
+  state: ActionTrackerState,
+  pendingActionId: string,
+  submission: ActionSubmission,
+): ActionTrackerState {
+  const tracked = trackDispatchedAction(state, submission);
+  const actions = tracked.actions.map((action) => {
+    if (action.id === submission.actionId || action.pendingActionId !== pendingActionId) {
+      return action;
+    }
+    return {
+      ...action,
+      state: action.state === 'proposed' ? 'running' : action.state,
+      pendingActionId: undefined,
+    };
+  });
+  return { actions };
 }
 
 /**

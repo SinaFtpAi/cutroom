@@ -112,6 +112,25 @@ describe('command proposals', () => {
     });
   });
 
+  it('forwards loaded project edits in the command context and omits an empty edit list', async () => {
+    const { fetchFn, calls } = fakeFetch(() => envelopeJson({ proposals: [] }));
+    const client = clientWith(fetchFn);
+    const edits = [
+      { id: 'edit-16', title: 'reel 16', projectId: 'project-16' },
+      { id: 'edit-17', title: 'reel 17', projectId: 'project-16' },
+    ];
+    await client.proposeCommand('make reel 16 urgent', { editId: 'edit-16', edits });
+    expect(calls[0]?.body).toEqual({
+      text: 'make reel 16 urgent',
+      context: { editId: 'edit-16', edits },
+    });
+    await client.proposeCommand('make reel 16 urgent', { projectId: 'project-16', edits: [] });
+    expect(calls[1]?.body).toEqual({
+      text: 'make reel 16 urgent',
+      context: { projectId: 'project-16' },
+    });
+  });
+
   it('accepts the actions wrapper, a bare list and a name field with destructive defaults', async () => {
     const replies = [
       envelopeJson({
@@ -272,6 +291,37 @@ describe('action dispatch', () => {
       state: 'proposed',
       status: 'awaiting-confirmation',
       pendingActionId: 'pending-1',
+    });
+  });
+
+  it('confirms one proposed action at POST /api/actions/:id/confirm with an empty body', async () => {
+    const { fetchFn, calls } = fakeFetch(() =>
+      envelopeJson({
+        status: 'done',
+        action: {
+          id: 'pending-1',
+          name: 'delete-edit',
+          state: 'done',
+          mode: 'direct',
+          input: { editId: 'edit-16' },
+          plan: null,
+          result: { deleted: true },
+        },
+      }),
+    );
+    const client = clientWith(fetchFn);
+    const submission = await client.confirmAction('pending-1');
+    expect(submission).toMatchObject({
+      actionId: 'pending-1',
+      name: 'delete-edit',
+      status: 'done',
+      state: 'done',
+      record: { id: 'pending-1', state: 'done', result: { deleted: true } },
+    });
+    expect(calls[0]).toEqual({
+      url: 'https://factory.example.test/api/actions/pending-1/confirm',
+      method: 'POST',
+      body: {},
     });
   });
 

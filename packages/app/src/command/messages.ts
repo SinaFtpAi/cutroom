@@ -32,6 +32,7 @@ export const commandEnglishMessages = {
   'command.confirm': 'Confirm {action}',
   'command.confirmHint': 'This action waits for your confirmation. Click confirm to run it.',
   'command.needsConfirmation': 'Needs confirmation',
+  'command.awaitingConfirmation': 'Waiting for your confirmation before this action runs.',
   'command.actionsTitle': 'Actions',
   'command.failedTitle': 'The command did not work.',
 } as const;
@@ -56,6 +57,7 @@ export const commandPersianMessages: Record<CommandMessageKey, string> = {
   'command.confirm': 'تایید {action}',
   'command.confirmHint': 'این کار منتظر تایید شماست. برای اجرا تایید را بزنید.',
   'command.needsConfirmation': 'نیاز به تایید',
+  'command.awaitingConfirmation': 'در انتظار تایید شما پیش از اجرای این کار.',
   'command.actionsTitle': 'کارها',
   'command.failedTitle': 'فرمان انجام نشد.',
 };

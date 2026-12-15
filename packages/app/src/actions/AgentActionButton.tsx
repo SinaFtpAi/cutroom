@@ -207,6 +207,7 @@ export function AgentActionButton(props: AgentActionButtonProps) {
         <ActionStatusCard
           action={tracked}
           language={language}
+          onConfirm={(pendingActionId) => center.confirmAction(pendingActionId)}
           onUndo={(versionId) => center.undoVersion(actionId, versionId)}
         />
       ) : null}

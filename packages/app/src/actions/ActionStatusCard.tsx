@@ -26,6 +26,8 @@ export interface ActionStatusCardProps {
   action: TrackedAction;
   /** The interface language. */
   language: AppLanguage;
+  /** Confirms one proposed action; the button stays disabled without it. */
+  onConfirm?: ((pendingActionId: string) => unknown) | undefined;
   /** Runs undo for one version; the button stays disabled without it. */
   onUndo?: ((versionId: string) => unknown) | undefined;
 }
@@ -66,12 +68,15 @@ function progressLine(
  * @returns The action card element.
  */
 export function ActionStatusCard(props: ActionStatusCardProps) {
-  const { action, language, onUndo } = props;
+  const { action, language, onConfirm, onUndo } = props;
+  const [confirming, setConfirming] = useState(false);
   const [undoingVersionId, setUndoingVersionId] = useState<string | undefined>(undefined);
   const [findings, setFindings] = useState<DisplayFinding[]>([]);
   const t = (key: ActionMessageKey, slots?: Readonly<Record<string, string>>): string =>
     translateAction(language, key, slots);
 
+  const pendingActionId =
+    action.state === 'proposed' ? (action.pendingActionId ?? action.id) : undefined;
   const resultError = actionResultError(action.result);
   const summary = actionResultSummary(action.result);
   const output = actionResultOutput(action.result);
@@ -81,6 +86,33 @@ export function ActionStatusCard(props: ActionStatusCardProps) {
     summary === undefined &&
     output === undefined &&
     action.state !== 'failed';
+
+  /**
+   * Confirms the proposed action and shows a refusal as findings.
+   *
+   * @param proposalId - Proposed action row to confirm.
+   */
+  async function confirmPending(proposalId: string): Promise<void> {
+    if (onConfirm === undefined || confirming) {
+      return;
+    }
+    setConfirming(true);
+    setFindings([]);
+    try {
+      await onConfirm(proposalId);
+    } catch (caught: unknown) {
+      setFindings(
+        displayFindingsForError(
+          caught,
+          language,
+          'error.requestFailed.message',
+          'error.requestFailed.hint',
+        ),
+      );
+    } finally {
+      setConfirming(false);
+    }
+  }
 
   /**
    * Runs undo for one version and shows a refusal as findings.
@@ -113,12 +145,35 @@ export function ActionStatusCard(props: ActionStatusCardProps) {
     <section
       data-testid={`action-status-${action.id}`}
       data-state={action.state}
+      {...(pendingActionId === undefined ? {} : { 'data-pending-action-id': pendingActionId })}
       aria-label={action.name}
     >
       <header>
         <strong dir="ltr">{action.name}</strong>{' '}
         <span data-testid="action-state">{t(actionStateMessageKey(action.state))}</span>
       </header>
+
+      {pendingActionId !== undefined ? (
+        <div data-testid="action-confirmation">
+          <p data-testid="action-awaiting-confirmation">
+            {t('actions.awaitingConfirmation')}{' '}
+            <code dir="ltr" data-testid="action-pending-id">
+              {pendingActionId}
+            </code>
+          </p>
+          <button
+            type="button"
+            data-testid={`action-confirm-${pendingActionId}`}
+            disabled={onConfirm === undefined || confirming}
+            aria-label={`${t('actions.confirm')} ${action.name}`}
+            onClick={() => {
+              void confirmPending(pendingActionId);
+            }}
+          >
+            {t('actions.confirm')}
+          </button>
+        </div>
+      ) : null}
 
       {action.plan !== null ? (
         <div data-testid="action-plan">

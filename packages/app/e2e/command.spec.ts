@@ -1,15 +1,24 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 
+import {
+  CommandRequestSchema,
+  ConfirmBodySchema,
+  parseActionDispatch,
+  proposalsForCommand,
+} from './contract-fixture.js';
+
 /**
  * Command box and agent button journeys (task P12.09): the user types
  * "make reel 16 urgent and move it before 17" and sees the two actions
  * proposed, runs them and undoes the version written; a destructive
- * action needs a second click; and the new-project agent button creates
- * a project through the fake adapter with plan, progress, result and
- * undo shown in place. The harness mounts the real components and the
- * fake server speaks the frozen API with action stream events, as the
- * station and page specs do before the P9 routes are built.
+ * action needs a second click; an agent plan that pauses before a
+ * destructive step can be confirmed from its card; and the new-project
+ * agent button creates a project through the fake adapter with plan,
+ * progress, result and undo shown in place. The harness mounts the real
+ * components and the fake server validates the frozen API contracts
+ * and action routes, as the station and page specs do before the P9
+ * routes are built.
  */
 
 /**
@@ -30,11 +39,67 @@ function envelope(result: unknown): string {
 }
 
 /**
+ * One error envelope body as the server returns it.
+ *
+ * @param code - Registry finding code.
+ * @param message - Plain error message.
+ * @returns The JSON text.
+ */
+function errorEnvelope(code: string, message: string): string {
+  return JSON.stringify({
+    ok: false,
+    command: 'test',
+    version: '0.1.0',
+    durationMs: 1,
+    findings: [
+      {
+        code,
+        severity: 'error',
+        message,
+        hint: 'Fix the request body to match the frozen action contract.',
+      },
+    ],
+  });
+}
+
+/**
+ * Reads one JSON request body without throwing on malformed text.
+ *
+ * @param route - Playwright route being handled.
+ * @returns The parsed JSON value, or undefined when absent or malformed.
+ */
+function requestBody(route: Route): unknown {
+  const rawText = route.request().postData();
+  if (rawText === null || rawText === '') {
+    return undefined;
+  }
+  try {
+    return JSON.parse(rawText) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * One recorded action request, including the exact route used.
+ */
+interface RecordedDispatch {
+  /** HTTP method used. */
+  method: string;
+  /** Exact route pathname used. */
+  path: string;
+  /** Action name, or `confirm` for a confirmation request. */
+  name: string;
+  /** Parsed request body. */
+  body: unknown;
+}
+
+/**
  * One shared fake backend recording calls and queuing stream events.
  */
 interface FakeBackend {
-  /** Every action dispatch body by action name, in order. */
-  dispatches: { name: string; body: unknown }[];
+  /** Every action request by action name or confirm, in order. */
+  dispatches: RecordedDispatch[];
   /** Every command box body, in order. */
   commands: unknown[];
   /** Stream event JSON payloads in order. */
@@ -67,6 +132,14 @@ function broadcast(backend: FakeBackend, event: unknown): void {
   }
 }
 
+/** Optional fake scenarios. */
+interface FakeOptions {
+  /** Return awaiting-confirmation for a delete-edit dispatch even after confirmation. */
+  deferDeleteConfirmation?: boolean;
+  /** Pause the new-project agent plan before a destructive delete-edit step. */
+  planPausesForConfirmation?: boolean;
+}
+
 const PROJECT_VERSION = {
   versionId: 'version-project',
   targetKind: 'format',
@@ -87,55 +160,175 @@ const MOVE_VERSION = {
   undoable: true,
 };
 
+const DELETE_VERSION = {
+  versionId: 'version-delete',
+  targetKind: 'edit',
+  targetId: 'edit-16',
+  parentVersionId: null,
+  author: 'user:owner-1',
+  reason: 'Deleted reel 16.',
+  undoable: false,
+};
+
 /**
  * Installs the fake command, action and event-stream API on one page.
  *
  * @param page - The page to intercept.
  * @param backend - The shared fake backend.
- * @param options - Command proposal options.
+ * @param options - Optional confirmation scenarios.
  */
 async function installFakeApi(
   page: Page,
   backend: FakeBackend,
-  options: { destructive?: boolean } = {},
+  options: FakeOptions = {},
 ): Promise<void> {
+  let pausedPlanInput: Record<string, unknown> = { name: 'Demo Series', priority: 'high' };
+
   await page.route('**/api/command', async (route) => {
-    const body = route.request().postDataJSON() as { text: string; context: unknown };
-    backend.commands.push(body);
-    const proposals = options.destructive
-      ? [
-          {
-            action: 'delete-edit',
-            input: { editId: 'edit-16' },
-            requiresConfirmation: true,
-          },
-        ]
-      : [
-          {
-            action: 'set-priority',
-            input: { projectId: 'project-16', priority: 'urgent' },
-            requiresConfirmation: false,
-          },
-          {
-            action: 'move-edit',
-            input: { editId: 'edit-16', beforeEditId: 'edit-17' },
-            requiresConfirmation: false,
-          },
-        ];
+    const raw = requestBody(route);
+    backend.commands.push(raw);
+    const parsed = CommandRequestSchema.safeParse(raw);
+    if (!parsed.success) {
+      await route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: errorEnvelope('CR-E9351', 'Invalid command request body.'),
+      });
+      return;
+    }
+    const proposals = proposalsForCommand(parsed.data);
     await route.fulfill({ contentType: 'application/json', body: envelope({ proposals }) });
   });
 
-  await page.route('**/api/actions/*', async (route) => {
-    const name = route.request().url().split('/').at(-1) ?? '';
-    const body = route.request().postDataJSON() as { input: Record<string, unknown> };
-    backend.dispatches.push({ name, body });
-    if (name === 'new-project') {
+  await page.route(/\/api\/actions\/[^/]+(?:\/confirm)?$/u, async (route) => {
+    const url = new URL(route.request().url());
+    const method = route.request().method();
+    const segments = url.pathname.split('/').filter((segment) => segment !== '');
+    const actionSegment = decodeURIComponent(segments[2] ?? '');
+    const isConfirm = segments.length === 4 && segments[3] === 'confirm';
+    const raw = requestBody(route);
+    if (method !== 'POST') {
+      await route.fulfill({
+        status: 405,
+        contentType: 'application/json',
+        body: errorEnvelope('CR-E9350', 'Action routes accept POST only.'),
+      });
+      return;
+    }
+
+    if (isConfirm) {
+      const body = ConfirmBodySchema.safeParse(raw);
+      if (!body.success) {
+        await route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: errorEnvelope('CR-E9351', 'Invalid confirmation body.'),
+        });
+        return;
+      }
+      backend.dispatches.push({ method, path: url.pathname, name: 'confirm', body: raw });
+      if (actionSegment === 'action-delete') {
+        await route.fulfill({
+          contentType: 'application/json',
+          body: envelope({
+            status: 'done',
+            action: {
+              id: 'action-delete',
+              name: 'delete-edit',
+              state: 'done',
+              mode: 'direct',
+              input: { editId: 'edit-16' },
+              plan: null,
+              result: { editId: 'edit-16', deleted: true },
+            },
+          }),
+        });
+        return;
+      }
+      if (actionSegment === 'pending-delete') {
+        await route.fulfill({
+          contentType: 'application/json',
+          body: envelope({
+            status: 'done',
+            action: {
+              id: 'pending-delete',
+              name: 'delete-edit',
+              state: 'done',
+              mode: 'direct',
+              input: { editId: 'edit-16' },
+              plan: null,
+              result: { editId: 'edit-16', deleted: true, versions: [DELETE_VERSION] },
+            },
+          }),
+        });
+        const plan = {
+          summary: 'Create the project, then delete the old edit.',
+          steps: [
+            {
+              action: 'create-project',
+              input: pausedPlanInput,
+              reason: 'Create the requested project.',
+            },
+            { action: 'delete-edit', input: { editId: 'edit-16' }, reason: 'Delete the old edit.' },
+          ],
+        };
+        broadcast(backend, {
+          type: 'action.changed',
+          action: {
+            id: 'action-project',
+            name: 'new-project',
+            state: 'done',
+            mode: 'agent',
+            input: pausedPlanInput,
+            plan,
+            result: {
+              summary: 'Deleted the old edit and resumed the plan.',
+              steps: [
+                {
+                  action: 'create-project',
+                  actionId: 'child-project',
+                  result: { projectId: 'project-9' },
+                },
+                {
+                  action: 'delete-edit',
+                  actionId: 'pending-delete',
+                  result: { deleted: true },
+                },
+              ],
+              versions: [DELETE_VERSION],
+              output: { deleted: true },
+            },
+            agentRunId: 'run-1',
+          },
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: errorEnvelope('CR-E9355', 'That action is not waiting for confirmation.'),
+      });
+      return;
+    }
+
+    const dispatch = parseActionDispatch(actionSegment, raw);
+    if (dispatch === undefined) {
+      await route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: errorEnvelope('CR-E9351', 'Invalid or unknown action request.'),
+      });
+      return;
+    }
+    backend.dispatches.push({ method, path: url.pathname, name: actionSegment, body: raw });
+
+    if (actionSegment === 'new-project') {
       const action = {
         id: 'action-project',
         name: 'new-project',
         state: 'queued',
         mode: 'agent',
-        input: body.input,
+        input: dispatch.input,
         plan: null,
         result: null,
         agentRunId: 'run-1',
@@ -144,6 +337,54 @@ async function installFakeApi(
         contentType: 'application/json',
         body: envelope({ status: 'queued', jobId: 'job-1', action }),
       });
+      if (options.planPausesForConfirmation === true) {
+        pausedPlanInput = dispatch.input;
+        const plan = {
+          summary: 'Create the project, then delete the old edit.',
+          steps: [
+            {
+              action: 'create-project',
+              input: dispatch.input,
+              reason: 'Create the requested project.',
+            },
+            { action: 'delete-edit', input: { editId: 'edit-16' }, reason: 'Delete the old edit.' },
+          ],
+        };
+        broadcast(backend, {
+          type: 'action.plan',
+          actionId: 'action-project',
+          action: 'new-project',
+          plan,
+        });
+        broadcast(backend, {
+          type: 'action.changed',
+          action: {
+            id: 'pending-delete',
+            name: 'delete-edit',
+            state: 'proposed',
+            mode: 'direct',
+            input: { editId: 'edit-16' },
+            plan: null,
+            result: null,
+          },
+        });
+        broadcast(backend, {
+          type: 'action.changed',
+          action: {
+            ...action,
+            state: 'proposed',
+            plan,
+            result: {
+              awaitingActionId: 'pending-delete',
+              planStepIndex: 1,
+              projectRole: 'owner',
+              steps: [],
+              versions: [],
+            },
+          },
+        });
+        return;
+      }
       broadcast(backend, {
         type: 'action.plan',
         actionId: 'action-project',
@@ -153,7 +394,7 @@ async function installFakeApi(
           steps: [
             {
               action: 'create-project',
-              input: body.input,
+              input: dispatch.input,
               reason: 'Create the requested project.',
             },
             {
@@ -200,7 +441,7 @@ async function installFakeApi(
       });
       return;
     }
-    if (name === 'move-edit') {
+    if (actionSegment === 'move-edit') {
       await route.fulfill({
         contentType: 'application/json',
         body: envelope({
@@ -210,7 +451,7 @@ async function installFakeApi(
             name: 'move-edit',
             state: 'done',
             mode: 'direct',
-            input: body.input,
+            input: dispatch.input,
             plan: null,
             result: {
               editId: 'edit-16',
@@ -222,7 +463,7 @@ async function installFakeApi(
       });
       return;
     }
-    if (name === 'undo-version') {
+    if (actionSegment === 'undo-version') {
       await route.fulfill({
         contentType: 'application/json',
         body: envelope({
@@ -232,7 +473,7 @@ async function installFakeApi(
             name: 'undo-version',
             state: 'done',
             mode: 'direct',
-            input: body.input,
+            input: dispatch.input,
             plan: null,
             result: { undone: true, currentVersionId: 'version-restored' },
           },
@@ -240,7 +481,28 @@ async function installFakeApi(
       });
       return;
     }
-    if (name === 'delete-edit') {
+    if (actionSegment === 'delete-edit') {
+      if (options.deferDeleteConfirmation === true || dispatch.confirmed !== true) {
+        await route.fulfill({
+          contentType: 'application/json',
+          body: envelope({
+            status: 'awaiting-confirmation',
+            ...(options.deferDeleteConfirmation === true
+              ? { pendingActionId: 'action-delete' }
+              : {}),
+            action: {
+              id: 'action-delete',
+              name: 'delete-edit',
+              state: 'proposed',
+              mode: 'direct',
+              input: dispatch.input,
+              plan: null,
+              result: null,
+            },
+          }),
+        });
+        return;
+      }
       await route.fulfill({
         contentType: 'application/json',
         body: envelope({
@@ -250,7 +512,7 @@ async function installFakeApi(
             name: 'delete-edit',
             state: 'done',
             mode: 'direct',
-            input: body.input,
+            input: dispatch.input,
             plan: null,
             result: { editId: 'edit-16', deleted: true },
           },
@@ -258,25 +520,33 @@ async function installFakeApi(
       });
       return;
     }
+    if (actionSegment === 'set-priority') {
+      await route.fulfill({
+        contentType: 'application/json',
+        body: envelope({
+          status: 'done',
+          action: {
+            id: 'action-priority',
+            name: 'set-priority',
+            state: 'done',
+            mode: 'direct',
+            input: dispatch.input,
+            plan: null,
+            result: dispatch.input,
+          },
+        }),
+      });
+      return;
+    }
     await route.fulfill({
+      status: 404,
       contentType: 'application/json',
-      body: envelope({
-        status: 'done',
-        action: {
-          id: 'action-priority',
-          name,
-          state: 'done',
-          mode: 'direct',
-          input: body.input,
-          plan: null,
-          result: body.input,
-        },
-      }),
+      body: errorEnvelope('CR-E9350', 'Unknown action.'),
     });
   });
 
   let deliveredCount = 0;
-  await page.route('**/api/events', async (route: Route) => {
+  await page.route('**/api/events', async (route) => {
     while (deliveredCount >= backend.events.length) {
       await new Promise<void>((resolve) => {
         backend.waiters.push(resolve);
@@ -311,6 +581,11 @@ async function openHarness(page: Page, pageName: 'projects' | 'edit'): Promise<v
   await expect(page.getByTestId('command-box')).toBeVisible();
 }
 
+const LOADED_EDITS = [
+  { id: 'edit-16', title: 'reel 16', projectId: 'project-16' },
+  { id: 'edit-17', title: 'reel 17', projectId: 'project-16' },
+];
+
 test('types the two-action sentence, runs both proposed actions and undoes the version, with Ctrl K on another page', async ({
   page,
 }) => {
@@ -336,7 +611,7 @@ test('types the two-action sentence, runs both proposed actions and undoes the v
   );
   expect(backend.commands[0]).toEqual({
     text: 'make reel 16 urgent and move it before 17',
-    context: { editId: 'edit-16' },
+    context: { editId: 'edit-16', edits: LOADED_EDITS },
   });
 
   await page.getByRole('button', { name: 'Run set-priority' }).click();
@@ -347,17 +622,26 @@ test('types the two-action sentence, runs both proposed actions and undoes the v
   await page.getByRole('button', { name: 'Run move-edit' }).click();
   await expect(page.getByTestId('command-proposal')).toHaveCount(0);
   await expect(page.getByTestId('version-undo-version-move')).toBeVisible();
-  expect(backend.dispatches.map((call) => call.name)).toEqual(['set-priority', 'move-edit']);
-  expect(backend.dispatches[0]?.body).toEqual({
-    input: { projectId: 'project-16', priority: 'urgent' },
-  });
-  expect(backend.dispatches[1]?.body).toEqual({
-    input: { editId: 'edit-16', beforeEditId: 'edit-17' },
-  });
+  expect(backend.dispatches).toEqual([
+    {
+      method: 'POST',
+      path: '/api/actions/set-priority',
+      name: 'set-priority',
+      body: { input: { projectId: 'project-16', priority: 'urgent' } },
+    },
+    {
+      method: 'POST',
+      path: '/api/actions/move-edit',
+      name: 'move-edit',
+      body: { input: { editId: 'edit-16', beforeEditId: 'edit-17' } },
+    },
+  ]);
 
   await page.getByTestId('version-undo-version-move').click();
   await expect(page.getByTestId('command-actions')).toContainText('Undone');
   expect(backend.dispatches[2]).toEqual({
+    method: 'POST',
+    path: '/api/actions/undo-version',
     name: 'undo-version',
     body: { input: { versionId: 'version-move' } },
   });
@@ -365,7 +649,7 @@ test('types the two-action sentence, runs both proposed actions and undoes the v
 
 test('asks for a second click before running a destructive proposed action', async ({ page }) => {
   const backend = makeBackend();
-  await installFakeApi(page, backend, { destructive: true });
+  await installFakeApi(page, backend);
   await openHarness(page, 'projects');
   await page.getByTestId('command-input').fill('delete reel 16');
   await page.getByTestId('command-input').press('Enter');
@@ -377,7 +661,50 @@ test('asks for a second click before running a destructive proposed action', asy
   await page.getByRole('button', { name: 'Confirm delete-edit' }).click();
   await expect(page.getByTestId('command-proposal')).toHaveCount(0);
   expect(backend.dispatches).toEqual([
-    { name: 'delete-edit', body: { input: { editId: 'edit-16' }, confirmed: true } },
+    {
+      method: 'POST',
+      path: '/api/actions/delete-edit',
+      name: 'delete-edit',
+      body: { input: { editId: 'edit-16' }, confirmed: true },
+    },
+  ]);
+});
+
+test('keeps an awaiting-confirmation proposal and confirms it through the server action', async ({
+  page,
+}) => {
+  const backend = makeBackend();
+  await installFakeApi(page, backend, { deferDeleteConfirmation: true });
+  await openHarness(page, 'projects');
+  await page.getByTestId('command-input').fill('delete reel 16');
+  await page.getByTestId('command-input').press('Enter');
+  await page.getByRole('button', { name: 'Run delete-edit' }).click();
+  await page.getByRole('button', { name: 'Confirm delete-edit' }).click();
+
+  await expect(page.getByTestId('command-proposal')).toHaveCount(1);
+  await expect(page.getByTestId('command-proposal')).toHaveAttribute(
+    'data-pending-action-id',
+    'action-delete',
+  );
+  await expect(page.getByTestId('command-pending-hint')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Confirm delete-edit' }).click();
+  await expect(page.getByTestId('command-proposal')).toHaveCount(0);
+  await expect(page.getByTestId('command-actions')).toContainText('delete-edit');
+  await expect(page.getByTestId('command-actions')).toContainText('Done');
+  expect(backend.dispatches).toEqual([
+    {
+      method: 'POST',
+      path: '/api/actions/delete-edit',
+      name: 'delete-edit',
+      body: { input: { editId: 'edit-16' }, confirmed: true },
+    },
+    {
+      method: 'POST',
+      path: '/api/actions/action-delete/confirm',
+      name: 'confirm',
+      body: {},
+    },
   ]);
 });
 
@@ -406,6 +733,8 @@ test('an agent button creates a project through the fake adapter with plan, prog
   await expect(card).toContainText('project-9');
   await expect(card).toContainText('Created the project and its first format.');
   expect(backend.dispatches[0]).toEqual({
+    method: 'POST',
+    path: '/api/actions/new-project',
     name: 'new-project',
     body: { input: { name: 'Demo Series', priority: 'high' } },
   });
@@ -413,7 +742,46 @@ test('an agent button creates a project through the fake adapter with plan, prog
   await page.getByTestId('version-undo-version-project').click();
   await expect(card).toContainText('Undone');
   expect(backend.dispatches[1]).toEqual({
+    method: 'POST',
+    path: '/api/actions/undo-version',
     name: 'undo-version',
     body: { input: { versionId: 'version-project' } },
   });
+});
+
+test('confirms a destructive step of a paused agent plan from its card', async ({ page }) => {
+  const backend = makeBackend();
+  await installFakeApi(page, backend, { planPausesForConfirmation: true });
+  await openHarness(page, 'projects');
+
+  await page.getByTestId('agent-new-project').click();
+  const form = page.getByTestId('agent-new-project-form');
+  await form.getByLabel('Project name').fill('Demo Series');
+  await form.getByLabel('Priority').selectOption('high');
+  await form.getByRole('button', { name: 'Run' }).click();
+
+  const card = page.getByTestId('action-status-action-project');
+  await expect(card).toBeVisible();
+  await expect(card).toHaveAttribute('data-state', 'proposed');
+  await expect(card).toContainText('Waiting for your confirmation.');
+  await expect(card).toContainText('pending-delete');
+  await expect(card).toHaveAttribute('data-pending-action-id', 'pending-delete');
+
+  await page.getByTestId('action-confirm-pending-delete').click();
+  await expect(card).toHaveAttribute('data-state', 'done');
+  await expect(card).toContainText('Deleted the old edit and resumed the plan.');
+  expect(backend.dispatches).toEqual([
+    {
+      method: 'POST',
+      path: '/api/actions/new-project',
+      name: 'new-project',
+      body: { input: { name: 'Demo Series', priority: 'high' } },
+    },
+    {
+      method: 'POST',
+      path: '/api/actions/pending-delete/confirm',
+      name: 'confirm',
+      body: {},
+    },
+  ]);
 });

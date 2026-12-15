@@ -9,6 +9,7 @@ export { createActionApiClient } from './api.js';
 export type {
   ActionApi,
   ActionApiClientOptions,
+  CommandEditContext,
   CommandPageContext,
   CommandProposal,
   DispatchActionOptions,
@@ -47,6 +48,7 @@ export type {
 } from './specs.js';
 export {
   actionById,
+  applyActionConfirmation,
   applyActionStreamEvent,
   createActionTrackerState,
   markActionVersionUndone,

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   actionById,
+  applyActionConfirmation,
   applyActionStreamEvent,
   createActionTrackerState,
   markActionVersionUndone,
@@ -278,6 +279,140 @@ describe('dispatching an action into the tracker', () => {
     ]);
     expect(versionsFromActionResult({ versions: 'nope' })).toEqual([]);
     expect(versionsFromActionResult(null)).toEqual([]);
+  });
+
+  it('moves a running agent plan back to proposed with its pending child id and resumes on running', () => {
+    let state = trackDispatchedAction(createActionTrackerState(), {
+      actionId: 'action-agent',
+      name: 'import-shoots',
+      input: {},
+      state: 'queued',
+      record: {
+        id: 'action-agent',
+        name: 'import-shoots',
+        state: 'queued',
+        mode: 'agent',
+        input: {},
+        plan: null,
+        result: null,
+        agentRunId: 'run-1',
+      },
+    });
+    state = applyActionStreamEvent(
+      state,
+      parsedEvent({
+        type: 'action.progress',
+        actionId: 'action-agent',
+        action: 'import-shoots',
+        stage: 'step',
+        done: 1,
+        total: 2,
+      }),
+    );
+    expect(actionById(state, 'action-agent')?.state).toBe('running');
+
+    state = applyActionStreamEvent(
+      state,
+      parsedEvent({
+        type: 'action.changed',
+        action: {
+          ...ACTION_RECORD,
+          id: 'action-agent',
+          name: 'import-shoots',
+          state: 'proposed',
+          result: {
+            awaitingActionId: 'pending-delete',
+            planStepIndex: 1,
+            projectRole: 'owner',
+            steps: [],
+            versions: [],
+          },
+        },
+      }),
+    );
+    expect(actionById(state, 'action-agent')).toMatchObject({
+      state: 'proposed',
+      pendingActionId: 'pending-delete',
+    });
+
+    // A stale queued event cannot hide the pending confirmation.
+    state = applyActionStreamEvent(
+      state,
+      parsedEvent({
+        type: 'action.changed',
+        action: {
+          ...ACTION_RECORD,
+          id: 'action-agent',
+          name: 'import-shoots',
+          state: 'queued',
+        },
+      }),
+    );
+    expect(actionById(state, 'action-agent')).toMatchObject({
+      state: 'proposed',
+      pendingActionId: 'pending-delete',
+    });
+
+    state = applyActionStreamEvent(
+      state,
+      parsedEvent({
+        type: 'action.changed',
+        action: {
+          ...ACTION_RECORD,
+          id: 'action-agent',
+          name: 'import-shoots',
+          state: 'running',
+        },
+      }),
+    );
+    expect(actionById(state, 'action-agent')).toMatchObject({
+      state: 'running',
+      pendingActionId: undefined,
+    });
+  });
+
+  it('tracks an awaiting-confirmation dispatch reply and clears the parent pending id on confirm', () => {
+    let state = trackDispatchedAction(createActionTrackerState(), {
+      actionId: 'action-delete',
+      name: 'delete-edit',
+      input: { editId: 'edit-16' },
+      status: 'awaiting-confirmation',
+      pendingActionId: 'pending-delete',
+      record: {
+        id: 'action-delete',
+        name: 'delete-edit',
+        state: 'proposed',
+        mode: 'direct',
+        input: { editId: 'edit-16' },
+        plan: null,
+        result: null,
+      },
+    });
+    expect(actionById(state, 'action-delete')).toMatchObject({
+      state: 'proposed',
+      pendingActionId: 'pending-delete',
+    });
+
+    state = applyActionConfirmation(state, 'pending-delete', {
+      actionId: 'pending-delete',
+      name: 'delete-edit',
+      input: { editId: 'edit-16' },
+      status: 'done',
+      state: 'done',
+      record: {
+        id: 'pending-delete',
+        name: 'delete-edit',
+        state: 'done',
+        input: { editId: 'edit-16' },
+        plan: null,
+        result: { deleted: true },
+      },
+    });
+    expect(actionById(state, 'action-delete')?.pendingActionId).toBeUndefined();
+    expect(actionById(state, 'pending-delete')).toMatchObject({
+      state: 'done',
+      pendingActionId: undefined,
+    });
   });
 
   it('keeps actions in dispatch order and ignores unknown action lookups', () => {

@@ -7,7 +7,8 @@ import {
   NEW_PROJECT_ACTION,
   createActionApiClient,
 } from '../src/actions/index.js';
-import { CommandBox } from '../src/command/index.js';
+import { CommandBox, commandEditsForProject } from '../src/command/index.js';
+import type { CommandPageContext } from '../src/actions/index.js';
 import { createEventStreamClient } from '../src/events/stream.js';
 
 /**
@@ -22,6 +23,18 @@ import { createEventStreamClient } from '../src/events/stream.js';
 const params = new URLSearchParams(window.location.search);
 const language = params.get('lang') === 'fa' ? 'fa' : 'en';
 const page = params.get('page') ?? 'projects';
+
+/**
+ * The loaded project fixture whose edits the page sends with command
+ * text, matching the reel titles the parser resolves.
+ */
+const LOADED_PROJECT = {
+  id: 'project-16',
+  edits: [
+    { id: 'edit-16', title: 'reel 16', projectId: 'project-16' },
+    { id: 'edit-17', title: 'reel 17', projectId: 'project-16' },
+  ],
+};
 
 /**
  * The harness root: one persistent command box in the shell position,
@@ -49,7 +62,9 @@ function HarnessRoot() {
     };
   }, []);
 
-  const context = page === 'edit' ? { editId: 'edit-16' } : { projectId: 'project-16' };
+  const edits = commandEditsForProject(LOADED_PROJECT);
+  const context: CommandPageContext =
+    page === 'edit' ? { editId: 'edit-16', edits } : { projectId: 'project-16', edits };
 
   return (
     <ActionCenterProvider api={api} streamEvents={streamEvents}>
