@@ -199,7 +199,7 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   'CR-E2114': {
     severity: 'error',
     title: 'Track prompt frame is not inside every cue range',
-    hint: 'Move the prompt frame so every cue range holds it, or drop the cue ranges to track the whole clip.',
+    hint: 'Move the prompt frame so every cue range holds it, or drop the cue ranges to track the whole segment.',
   },
   'CR-W2110': {
     severity: 'warning',
@@ -769,7 +769,7 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   'CR-W6202': {
     severity: 'warning',
     title: 'Render cache cleanup is incomplete',
-    hint: 'Delete the cache folder named in the finding by hand; it is a temp cache and holds no project files.',
+    hint: 'Delete the cache folder named in the finding by hand; it is a temp cache and holds no edit files.',
   },
   'CR-W6201': {
     severity: 'warning',

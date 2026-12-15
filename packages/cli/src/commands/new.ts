@@ -3,12 +3,15 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join, resolve } from 'node:path';
 
 import { finding } from '@cutroom/core';
+import { suggest } from '@cutroom/schema';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { findWorkspace } from './preset.js';
 
 /** Finding code for a malformed command line (the frozen usage code). */
 const USAGE_FINDING_CODE = 'CR-E8001';
+/** Finding code for a value the command refuses (for example an unknown creator). */
+const INVALID_VALUE_CODE = 'CR-E1104';
 /** Finding code for an edit folder that already exists. */
 const EDIT_EXISTS_CODE = 'CR-E8003';
 /** Finding code for a file that cannot be read or written. */
@@ -147,6 +150,29 @@ export function newCommand(
     return { command, findings: workspaceLoad.findings };
   }
   const workspace = workspaceLoad.workspace;
+
+  // A non-empty workspace creator list is the declared roster. Refuse an
+  // unlisted creator before scaffolding so a typo gets a did-you-mean hint
+  // instead of creating an orphan preset folder (quality section 2 rule 3).
+  if (workspace.data.creators.length > 0 && !workspace.data.creators.includes(args.creator)) {
+    const suggestions = suggest(args.creator, workspace.data.creators);
+    const [firstSuggestion] = suggestions;
+    const roster = workspace.data.creators.join(', ');
+    return {
+      command,
+      findings: [
+        finding(INVALID_VALUE_CODE, {
+          message: `Creator '${args.creator}' is not listed in this workspace.`,
+          hint:
+            firstSuggestion !== undefined
+              ? `Did you mean '${firstSuggestion}'? Use one of: ${roster}; or add '${args.creator}' to creators in ${workspace.file}.`
+              : `Use one of: ${roster}; or add '${args.creator}' to creators in ${workspace.file}.`,
+          location: { file: workspace.file, keyPath: 'creators' },
+          data: { creator: args.creator, suggestions },
+        }),
+      ],
+    };
+  }
 
   const kindFolder = args.kind === 'reel' ? 'reels' : 'stories';
   const editDir = join(workspace.dir, 'creators', args.creator, kindFolder, args.slug);

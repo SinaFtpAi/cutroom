@@ -65,4 +65,11 @@ else
   echo "==> secret scan skipped (no scripts/scan-secrets.mjs yet)"
 fi
 
+if [[ -f "scripts/check-glossary.mjs" ]]; then
+  echo "==> glossary check"
+  node scripts/check-glossary.mjs
+else
+  echo "==> glossary check skipped (no scripts/check-glossary.mjs yet)"
+fi
+
 echo "==> ci green"

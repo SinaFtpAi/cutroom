@@ -32,6 +32,7 @@ import type {
 } from '@cutroom/graphics';
 import { buildCappedCommand, detectMemoryCapKind, isOutOfMemoryOutcome } from '@cutroom/media';
 import type { MemoryCapProbes } from '@cutroom/media';
+import { suggest } from '@cutroom/schema';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { sortFindings } from '../render.js';
@@ -404,16 +405,23 @@ export async function blocksAddCommand(
 /**
  * Builds the finding for a block name no discovered block carries, so
  * `blocks check` and `blocks dev` name the same fix for the same
- * mistake.
+ * mistake, including the nearest known block name when one is close
+ * (quality section 2 rule 3).
  *
  * @param name - Requested block name.
+ * @param knownNames - Discovered block names to suggest from.
  * @returns The not-found finding.
  */
-function blockNotFoundFinding(name: string): Finding {
+function blockNotFoundFinding(name: string, knownNames: readonly string[]): Finding {
+  const suggestions = suggest(name, knownNames);
+  const [firstSuggestion] = suggestions;
   return finding('CR-E1104', {
     message: `Block '${name}' was not found.`,
-    hint: 'Run cutroom blocks list to see known block names, then pass one exactly.',
-    data: { block: name },
+    hint:
+      firstSuggestion !== undefined
+        ? `Did you mean '${firstSuggestion}'? Run cutroom blocks list to see known block names.`
+        : 'Run cutroom blocks list to see known block names, then pass one exactly.',
+    data: { block: name, suggestions },
   });
 }
 
@@ -502,7 +510,15 @@ export async function blocksCheckCommand(
       ? discovered.blocks
       : discovered.blocks.filter((block) => block.name === requestedName);
   if (requestedName !== '' && selected.length === 0) {
-    return { command, findings: [blockNotFoundFinding(requestedName)] };
+    return {
+      command,
+      findings: [
+        blockNotFoundFinding(
+          requestedName,
+          discovered.blocks.map((block) => block.name),
+        ),
+      ],
+    };
   }
   const findings: Finding[] = [...discovered.findings];
   for (const block of selected) {
@@ -568,7 +584,15 @@ export async function blocksDevCommand(
   );
   const block = discovered.blocks.find((candidate) => candidate.name === args.name);
   if (block === undefined) {
-    return { command, findings: [blockNotFoundFinding(args.name)] };
+    return {
+      command,
+      findings: [
+        blockNotFoundFinding(
+          args.name,
+          discovered.blocks.map((candidate) => candidate.name),
+        ),
+      ],
+    };
   }
   const mode: BlockDevMode =
     args.snapshot === true ? 'snapshot' : args.keyframes === true ? 'keyframes' : 'preview';
@@ -580,7 +604,7 @@ export async function blocksDevCommand(
   // Only a kept staging folder is worth reporting: keyframes answers
   // with its payload instead and has already removed its folder.
   if (mode !== 'keyframes') {
-    humanLines.push(`Staging project: ${dev.stagingDir}`);
+    humanLines.push(`Staging folder: ${dev.stagingDir}`);
   }
   if (mode === 'preview') {
     // The printed Studio URL is the whole point of a preview: surface

@@ -49,6 +49,9 @@ import { exitCodeForFindings } from './exit.js';
 import { renderOutcome } from './render.js';
 import type { CliIO, CommandContext, CommandOutcome } from './render.js';
 
+/** Exact fix shown for every command-line usage finding (quality section 2 rule 2). */
+const USAGE_HINT = 'Run cutroom <command> --help for the exact arguments and flags.';
+
 /**
  * Global flags merged from every level of the command chain, plus the raw
  * option values command handlers read their own switches (`--key`,
@@ -85,6 +88,12 @@ interface RunState {
    * of breaking it with plain text (R5b P1 major 10).
    */
   commanderText?: string;
+  /**
+   * Commander usage-error text captured for both modes, so handleRunError
+   * renders it once with the finding code and hint instead of commander's
+   * raw duplicate line.
+   */
+  commanderErrorText?: string;
 }
 
 /**
@@ -340,21 +349,31 @@ function handleRunError(
       }
       return error.exitCode;
     }
+    const errorText = error.message === '' ? (state.commanderErrorText ?? '') : error.message;
+    const rawFirstLine = (errorText.split('\n')[0] ?? 'Invalid command line.').replace(
+      /^error: /,
+      '',
+    );
+    // A missing subcommand surfaces from commander as the bare internal
+    // marker `(outputHelp)`; say what the user actually did wrong. A bare
+    // root argument arrives as excess arguments on the root command, which
+    // means the user typed an unknown command name.
+    const firstLine = rawFirstLine.startsWith('(')
+      ? 'No subcommand given.'
+      : (() => {
+          const excessRoot = /^too many arguments\. Expected 0 arguments but got 1: (.+)\.$/.exec(
+            rawFirstLine,
+          );
+          return excessRoot === null ? rawFirstLine : `Unknown command '${excessRoot[1] ?? ''}'.`;
+        })();
     if (fallbackGlobals.json) {
-      const rawFirstLine = (error.message.split('\n')[0] ?? 'Invalid command line.').replace(
-        /^error: /,
-        '',
-      );
-      // A missing subcommand surfaces from commander as the bare internal
-      // marker `(outputHelp)`; say what the user actually did wrong.
-      const firstLine = rawFirstLine.startsWith('(') ? 'No subcommand given.' : rawFirstLine;
       return finishOutcome(
         {
           command: commandNameFromArgs(args),
           findings: [
             finding('CR-E8001', {
               message: firstLine,
-              hint: 'Run cutroom <command> --help for the exact arguments and flags.',
+              hint: USAGE_HINT,
             }),
           ],
         },
@@ -363,6 +382,9 @@ function handleRunError(
         startedAtMs,
       );
     }
+    // Human mode prints the same typed finding with its hint, never just
+    // commander's raw line, then exits 2 (architecture section 7).
+    io.writeErr(`error CR-E8001: ${firstLine}\nHint: ${USAGE_HINT}\n`);
     // Commander exits 1 for its own usage errors; the frozen table
     // (architecture section 7) gives usage errors code 2, so translate.
     return EXIT_CODES.usageError;
@@ -421,9 +443,10 @@ function configureCommand(command: Command, io: CliIO, jsonMode: boolean, state:
       }
     },
     writeErr: (text: string): void => {
-      if (!jsonMode) {
-        io.writeErr(text);
-      }
+      // Usage errors are rendered once by handleRunError with a finding
+      // code and hint; capturing commander's text keeps that one path
+      // able to quote the exact mistake without printing a duplicate.
+      state.commanderErrorText = `${state.commanderErrorText ?? ''}${text}`;
     },
   });
   command.exitOverride();

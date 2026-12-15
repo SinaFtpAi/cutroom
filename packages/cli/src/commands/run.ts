@@ -121,6 +121,112 @@ const RUN_ID = 'run-current';
 const DUMMY_HEAD_TRACK_JSON = '{"version":1,"frames":[{"frame":0,"x_share":0.5,"y_share":0.5}]}\n';
 
 /**
+ * Minimum gap between two human progress repaints of one node, in
+ * milliseconds, so frame callbacks cannot bury the terminal while the
+ * line still updates at most twice a second (quality section 2 rule 5).
+ */
+const PROGRESS_REPAINT_INTERVAL_MS = 500;
+
+/**
+ * Coarse pre-run time allowances for the plan summary (quality section 2
+ * rule 4): a fixed cost per node plus half the edited timeline length.
+ * Bench-calibrated ETAs live in the server scheduler (P9.04); this floor
+ * tells a user the order of magnitude before heavy work starts.
+ */
+const ESTIMATE_SECONDS_PER_NODE = 2;
+/** Seconds of estimate added per second of edited timeline. */
+const ESTIMATE_SECONDS_PER_TIMELINE_SECOND = 0.5;
+
+/**
+ * Sums the source seconds of every edit segment, for the coarse pre-run
+ * estimate. Non-array segments (an unresolved external file path) count
+ * as zero so the summary never invents a duration.
+ *
+ * @param segments - The edit's segment list, when loaded as an array.
+ * @returns Total edited duration in seconds.
+ */
+function editedTimelineSeconds(segments: unknown): number {
+  if (!Array.isArray(segments)) {
+    return 0;
+  }
+  let total = 0;
+  for (const segment of segments) {
+    if (typeof segment === 'object' && segment !== null) {
+      const record = segment as { in?: unknown; out?: unknown };
+      if (typeof record.in === 'number' && typeof record.out === 'number') {
+        total += Math.max(0, record.out - record.in);
+      }
+    }
+  }
+  return total;
+}
+
+/**
+ * Establishes a coarse pre-run time estimate in whole seconds from the
+ * selected node count and edited timeline length.
+ *
+ * @param nodeCount - Nodes the plan will run.
+ * @param timelineSeconds - Total edited duration in seconds.
+ * @returns The estimated run time in seconds.
+ */
+function estimateRunSeconds(nodeCount: number, timelineSeconds: number): number {
+  return Math.max(
+    0,
+    Math.round(
+      nodeCount * ESTIMATE_SECONDS_PER_NODE +
+        timelineSeconds * ESTIMATE_SECONDS_PER_TIMELINE_SECOND,
+    ),
+  );
+}
+
+/**
+ * Formats the ETA suffix of one human progress line from the elapsed
+ * time and frames completed so far. With no elapsed time or completed
+ * frame yet the estimate is unknown rather than a misleading zero.
+ *
+ * @param framesDone - Frames finished so far.
+ * @param framesTotal - Total frames expected.
+ * @param startedAtMs - When the node started, epoch milliseconds.
+ * @param nowMs - Current epoch milliseconds.
+ * @returns The `ETA <n>s` or `ETA unknown` text.
+ */
+function progressEtaText(
+  framesDone: number,
+  framesTotal: number,
+  startedAtMs: number | undefined,
+  nowMs: number,
+): string {
+  if (framesDone <= 0 || startedAtMs === undefined) {
+    return 'ETA unknown';
+  }
+  const elapsedSeconds = Math.max(0, nowMs - startedAtMs) / 1000;
+  const remainingFrames = Math.max(0, framesTotal - framesDone);
+  const etaSeconds = Math.max(0, Math.round(elapsedSeconds * (remainingFrames / framesDone)));
+  return `ETA ${String(etaSeconds)}s`;
+}
+
+/**
+ * Formats one human progress update as the single updating line of a
+ * node: node id, frames done of total, and ETA (quality section 2 rule
+ * 5). No trailing newline is included so a carriage return repaints it.
+ *
+ * @param event - Progress event carrying node id and frame counts.
+ * @param startedAtMs - When the node started, epoch milliseconds.
+ * @param nowMs - Current epoch milliseconds.
+ * @returns The line text without a newline.
+ */
+function formatProgressUpdate(
+  event: ProgressEvent,
+  startedAtMs: number | undefined,
+  nowMs: number,
+): string {
+  const framesDone = event.framesDone ?? 0;
+  const framesTotal = event.framesTotal ?? 0;
+  const etaText = progressEtaText(framesDone, framesTotal, startedAtMs, nowMs);
+  return `${event.nodeId} ${String(framesDone)}/${String(framesTotal)} frames, ${etaText}`;
+}
+
+/**
  * Builds one story pass-through kind over a planned placeholder: a
  * single-input/single-output kind whose ports carry the same type
  * copies its input file unchanged (and says so in its log), so a
@@ -553,10 +659,11 @@ async function publishFileAtomic(
 /**
  * Runs `cutroom run [path] [--until <node>] [--from <node>] [--force
  * <node>] [--jobs N] [--no-cache]`: loads and compiles the edit,
- * prints the plan summary (nodes to run, cached, estimated disk from
- * the source footage size), executes the selected plan with a
- * progress sink, and copies the finished video into `renders/`. At a
- * human gate the outcome exits 3 with the exact next command.
+ * prints the plan summary (nodes to run, cached, estimated time and
+ * estimated disk from the source footage size), executes the selected
+ * plan with a progress sink, and copies the finished video into
+ * `renders/`. At a human gate the outcome exits 3 with the exact next
+ * command.
  *
  * This function runs long on purpose (quality section 1): target
  * resolution, selection, source hashing, snapshot explanation,
@@ -1245,7 +1352,11 @@ export async function runCommand(
       const cachedNodes = explanation
         .filter((entry) => entry.decision === 'cached')
         .map((entry) => entry.nodeId);
-      const summaryHumanLine = `Plan summary: ${String(nodesToRun.length)} node(s) to run, ${String(cachedNodes.length)} cached; estimated disk at least ${String(estimatedDiskBytes)} bytes (source footage).`;
+      const estimatedSeconds = estimateRunSeconds(
+        nodesToRun.length,
+        editedTimelineSeconds(edit.segments),
+      );
+      const summaryHumanLine = `Plan summary: ${String(nodesToRun.length)} node(s) to run, ${String(cachedNodes.length)} cached; estimated time at least ${String(estimatedSeconds)}s; estimated disk at least ${String(estimatedDiskBytes)} bytes (source footage).`;
       // The summary is emitted before any execution starts (finding
       // 14): human mode streams it to stderr ahead of progress lines,
       // JSON mode as one structured stderr event, while stdout stays
@@ -1253,7 +1364,7 @@ export async function runCommand(
       if (context.writeErr !== undefined) {
         if (context.json === true) {
           context.writeErr(
-            `${JSON.stringify({ type: 'plan-summary', nodesToRun, cached: cachedNodes, estimatedDiskBytes })}\n`,
+            `${JSON.stringify({ type: 'plan-summary', nodesToRun, cached: cachedNodes, estimatedSeconds, estimatedDiskBytes })}\n`,
           );
         } else {
           context.writeErr(`${summaryHumanLine}\n`);
@@ -1300,6 +1411,7 @@ export async function runCommand(
 
       const progressEvents: ProgressEvent[] = [];
       const lastProgressLineAtByNode = new Map<string, number>();
+      const progressStartedAtByNode = new Map<string, number>();
       const progress = {
         emit: (event: ProgressEvent): void => {
           progressEvents.push(event);
@@ -1310,23 +1422,26 @@ export async function runCommand(
             context.writeErr(`${JSON.stringify(event)}\n`);
             return;
           }
-          // Human mode streams one updating line per node as work happens
-          // (finding 16), throttled so frame-progress floods cannot bury
-          // the terminal: starts and ends always print, progress prints
-          // at most twice a second per node.
+          // Human mode repaints one updating line per node as work happens
+          // (finding 16, quality section 2 rule 5): starts and ends always
+          // print, progress repaints at most twice a second with a carriage
+          // return so it stays on the same line, and node-end overwrites
+          // that line with the done line.
           if (event.type === 'node-start') {
+            progressStartedAtByNode.set(event.nodeId, Date.now());
             context.writeErr(`${event.nodeId} running\n`);
           } else if (event.type === 'node-progress') {
             const now = Date.now();
             const lastLineAt = lastProgressLineAtByNode.get(event.nodeId) ?? 0;
-            if (now - lastLineAt >= 500) {
+            if (now - lastLineAt >= PROGRESS_REPAINT_INTERVAL_MS) {
               context.writeErr(
-                `${event.nodeId} ${String(event.framesDone)}/${String(event.framesTotal)} frames\n`,
+                `\r${formatProgressUpdate(event, progressStartedAtByNode.get(event.nodeId), now)}`,
               );
               lastProgressLineAtByNode.set(event.nodeId, now);
             }
           } else {
-            context.writeErr(`${event.nodeId} done\n`);
+            progressStartedAtByNode.delete(event.nodeId);
+            context.writeErr(`\r${event.nodeId} done\n`);
           }
         },
       };
@@ -1426,7 +1541,7 @@ export async function runCommand(
         edit: located.editFile,
         preset: edit.preset,
         runId: RUN_ID,
-        summary: { nodesToRun, cached: cachedNodes, estimatedDiskBytes },
+        summary: { nodesToRun, cached: cachedNodes, estimatedSeconds, estimatedDiskBytes },
         selectedNodes: selectedPlanWithHashes.nodes.map((node) => node.id),
         state: statusByNode,
         assets,
