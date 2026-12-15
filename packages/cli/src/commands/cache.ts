@@ -23,7 +23,7 @@ import { resolveWorkspaceDir, usageFinding } from '../render.js';
  * prune deletes least-recently-used action entries and unreferenced
  * blobs down to a size limit and refuses to run without `--yes`
  * (quality section 2 rule 4); verify re-hashes blobs and reports damage
- * as `CR-E4502` findings while leaving repairs to prune.
+ * as `CR-E4502` findings with the files to delete for repair.
  */
 
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
@@ -351,7 +351,10 @@ export async function cacheVerifyCommand(context: CommandContext): Promise<Comma
             `Cache verification found ${countLabel(report.corruptBlobs.length, 'corrupt blob', 'corrupt blobs')}, ` +
             `${countLabel(report.corruptActions.length, 'corrupt action', 'corrupt actions')} and ` +
             `${countLabel(report.missingBlobs.length, 'missing blob', 'missing blobs')}.`,
-          hint: 'Run cutroom cache prune --max-size 20G --yes to remove corrupt entries, then run the command that used them again.',
+          hint:
+            `Delete each corrupt blob under ${store.cacheDirectory}/<shard>/ and every action file under ` +
+            `${store.cacheDirectory}/index/ that is corrupt or refers to a corrupt or missing blob, ` +
+            'then run the command that used them again.',
           location: { file: store.cacheDirectory },
           data: {
             corruptBlobs: report.corruptBlobs,

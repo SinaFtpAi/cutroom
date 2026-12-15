@@ -1,54 +1,27 @@
+import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { Command, CommanderError } from 'commander';
 
-import { CutroomError, ENVELOPE_VERSION, finding } from '@cutroom/core';
-
-import { benchCommand } from './commands/bench.js';
-import {
-  blocksAddCommand,
-  blocksCheckCommand,
-  blocksDevCommand,
-  blocksLintCommand,
-  blocksListCommand,
-  blocksNewCommand,
-  blocksSearchCommand,
-} from './commands/blocks.js';
-import { brollIndexCommand, brollSearchCommand } from './commands/broll.js';
-import { cachePruneCommand, cacheStatsCommand, cacheVerifyCommand } from './commands/cache.js';
-import { doctorCommand } from './commands/doctor.js';
-import { initCommand } from './commands/init.js';
-import { issuesListCommand, issuesShowCommand } from './commands/issues.js';
-import { lintCommand } from './commands/lint.js';
-import { mcpCommand } from './commands/mcp.js';
-import { migrateCommand } from './commands/migrate.js';
-import { newCommand } from './commands/new.js';
-import { picksCommand } from './commands/picks.js';
-import { planCommand } from './commands/plan.js';
-import { presetExplainCommand } from './commands/preset.js';
-import { qaCommand } from './commands/qa.js';
-import { referenceFetchCommand, referenceMeasureCommand } from './commands/reference.js';
-import { renderCommand } from './commands/render.js';
-import { reportCommand } from './commands/report.js';
-import { runCommand } from './commands/run.js';
-import { schemaCommand } from './commands/schema.js';
-import { serveCommand } from './commands/serve.js';
-import {
-  stationApproveCommand,
-  stationNoteCommand,
-  stationStatusCommand,
-} from './commands/station.js';
-import { soundFetchCommand, soundSearchCommand } from './commands/sound.js';
-import { stillsCommand } from './commands/stills.js';
-import { syncPullCommand, syncPushCommand } from './commands/sync.js';
 import type { SyncArgs } from './commands/sync.js';
-import { userAddCommand, userListCommand, userPasswordCommand } from './commands/user.js';
-import { workerCommand } from './commands/worker.js';
-import { EXIT_CODES } from './commands.js';
-import { exitCodeForFindings } from './exit.js';
-import { renderOutcome } from './render.js';
 import type { CliIO, CommandContext, CommandOutcome } from './render.js';
+
+/**
+ * Reads the envelope version from the core package file. Startup and
+ * `--version` need this value before any command module is loaded, so
+ * reading one small JSON file avoids importing the core module graph.
+ *
+ * @returns The version text, for example `0.1.0`.
+ */
+function readEnvelopeVersion(): string {
+  const packagePath = fileURLToPath(new URL('../../core/package.json', import.meta.url));
+  const parsed = JSON.parse(readFileSync(packagePath, 'utf8')) as { version?: unknown };
+  if (typeof parsed.version !== 'string' || parsed.version === '') {
+    throw new Error('Reading the Cutroom version from packages/core/package.json failed.');
+  }
+  return parsed.version;
+}
 
 /**
  * Global flags merged from every level of the command chain, plus the raw
@@ -273,14 +246,18 @@ function globalsFromArgs(args: readonly string[]): MergedGlobals {
  * @param globals - Global switches for this run.
  * @param io - Host IO to write through.
  * @param startedAtMs - `performance.now()` reading when the run began.
- * @returns The process exit code.
+ * @returns Resolves to the process exit code.
  */
-function finishOutcome(
+async function finishOutcome(
   outcome: CommandOutcome,
   globals: MergedGlobals,
   io: CliIO,
   startedAtMs: number,
-): number {
+): Promise<number> {
+  // Rendering and exit-code mapping import core and media, so load them
+  // only after commander has matched a command that needs an outcome.
+  const { exitCodeForFindings } = await import('./exit.js');
+  const { renderOutcome } = await import('./render.js');
   const exitCode =
     outcome.exitCode ?? exitCodeForFindings(outcome.findings, io.signal?.aborted === true);
   renderOutcome(
@@ -309,15 +286,15 @@ function finishOutcome(
  * @param io - Host IO to write through.
  * @param state - Globals captured before the failure, when any.
  * @param startedAtMs - Run start reading for the envelope duration.
- * @returns The process exit code.
+ * @returns Resolves to the process exit code.
  */
-function handleRunError(
+async function handleRunError(
   error: unknown,
   args: readonly string[],
   io: CliIO,
   state: RunState,
   startedAtMs: number,
-): number {
+): Promise<number> {
   const fallbackGlobals = state.globals ?? globalsFromArgs(args);
   if (error instanceof CommanderError) {
     if (error.code === 'commander.helpDisplayed' || error.code === 'commander.version') {
@@ -327,11 +304,11 @@ function handleRunError(
         // the envelope like every other response, at the same code.
         const capturedText = (state.commanderText ?? '').trim();
         const isVersion = error.code === 'commander.version';
-        return finishOutcome(
+        return await finishOutcome(
           {
             command: commandNameFromArgs(args),
             result: isVersion
-              ? { version: capturedText === '' ? ENVELOPE_VERSION : capturedText }
+              ? { version: capturedText === '' ? readEnvelopeVersion() : capturedText }
               : { help: capturedText },
             findings: [],
           },
@@ -350,7 +327,8 @@ function handleRunError(
       // A missing subcommand surfaces from commander as the bare internal
       // marker `(outputHelp)`; say what the user actually did wrong.
       const firstLine = rawFirstLine.startsWith('(') ? 'No subcommand given.' : rawFirstLine;
-      return finishOutcome(
+      const { finding } = await import('@cutroom/core');
+      return await finishOutcome(
         {
           command: commandNameFromArgs(args),
           findings: [
@@ -367,13 +345,15 @@ function handleRunError(
     }
     // Commander exits 1 for its own usage errors; the frozen table
     // (architecture section 7) gives usage errors code 2, so translate.
+    const { EXIT_CODES } = await import('./commands.js');
     return EXIT_CODES.usageError;
   }
+  const { CutroomError, finding } = await import('@cutroom/core');
   if (error instanceof CutroomError) {
     if (fallbackGlobals.debug && error.stack !== undefined) {
       io.writeErr(`${error.stack}\n`);
     }
-    return finishOutcome(
+    return await finishOutcome(
       { command: commandNameFromArgs(args), findings: [error.finding] },
       fallbackGlobals,
       io,
@@ -384,7 +364,7 @@ function handleRunError(
   if (fallbackGlobals.debug && error instanceof Error && error.stack !== undefined) {
     io.writeErr(`${error.stack}\n`);
   }
-  return finishOutcome(
+  return await finishOutcome(
     {
       command: commandNameFromArgs(args),
       findings: [
@@ -457,10 +437,11 @@ function parseJobsToken(token: unknown): number | undefined {
  * implemented commands (one file each, per architecture section 1),
  * and a root action that turns a bare invocation into a usage finding.
  * Actions only record their outcome in `state`; rendering and exit codes
- * stay in {@link runCli} so help and version behave uniformly. This
- * builder runs long because every command shares the same global-flag,
- * context and outcome wiring; splitting it would repeat that wiring once
- * per command.
+ * stay in {@link runCli} so help and version behave uniformly. Each
+ * action imports its command module when invoked, so startup and
+ * `--version` never load the command graph. This builder runs long
+ * because every command shares the same global-flag, context and outcome
+ * wiring; splitting it would repeat that wiring once per command.
  *
  * @param io - Host IO for the run.
  * @param state - Hand-off slot actions write their outcome into.
@@ -482,9 +463,10 @@ function buildProgram(io: CliIO, state: RunState): Command {
   program
     .name('cutroom')
     .description('Edit reels and stories from data files, with no code per reel.')
-    .version(ENVELOPE_VERSION);
+    .version(readEnvelopeVersion());
   addGlobalOptions(program);
-  program.action((_options: unknown, command: Command) => {
+  program.action(async (_options: unknown, command: Command) => {
+    const { finding } = await import('@cutroom/core');
     recordOutcome(command, {
       command: 'cutroom',
       findings: [
@@ -500,8 +482,9 @@ function buildProgram(io: CliIO, state: RunState): Command {
     .description('Create a workspace')
     .argument('[dir]', 'Folder to create the workspace in (the current folder when omitted)');
   addGlobalOptions(initCmd);
-  initCmd.action((dirArg: unknown, _options: unknown, command: Command) => {
+  initCmd.action(async (dirArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { initCommand } = await import('./commands/init.js');
     recordOutcome(
       command,
       initCommand(typeof dirArg === 'string' ? { dir: dirArg } : {}, buildContext(io, globals)),
@@ -513,7 +496,8 @@ function buildProgram(io: CliIO, state: RunState): Command {
     .description('Print the JSON Schema of a user file kind')
     .argument('<kind>', 'workspace, preset, edit, block or cues');
   addGlobalOptions(schemaCmd);
-  schemaCmd.action((kindArg: unknown, _options: unknown, command: Command) => {
+  schemaCmd.action(async (kindArg: unknown, _options: unknown, command: Command) => {
+    const { schemaCommand } = await import('./commands/schema.js');
     recordOutcome(command, schemaCommand({ kind: typeof kindArg === 'string' ? kindArg : '' }));
   });
   program.addCommand(schemaCmd);
@@ -522,8 +506,9 @@ function buildProgram(io: CliIO, state: RunState): Command {
     .description('Statically check a workspace, edit or file')
     .argument('[path]', 'Workspace folder, edit folder or file to check');
   addGlobalOptions(lintCmd);
-  lintCmd.action((pathArg: unknown, _options: unknown, command: Command) => {
+  lintCmd.action(async (pathArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { lintCommand } = await import('./commands/lint.js');
     recordOutcome(
       command,
       lintCommand(typeof pathArg === 'string' ? { path: pathArg } : {}, buildContext(io, globals)),
@@ -537,9 +522,10 @@ function buildProgram(io: CliIO, state: RunState): Command {
     .argument('<creator>/<kind>', 'Preset name, for example sina/reel')
     .option('--key <keyPath>', 'Show only this key path');
   addGlobalOptions(explainCmd);
-  explainCmd.action((presetArg: unknown, _options: unknown, command: Command) => {
+  explainCmd.action(async (presetArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
     const keyValue = globals.values.key;
+    const { presetExplainCommand } = await import('./commands/preset.js');
     recordOutcome(
       command,
       presetExplainCommand(
@@ -560,9 +546,10 @@ function buildProgram(io: CliIO, state: RunState): Command {
     .option('--explain', 'Explain cache hits and misses')
     .option('--target <node|asset>', 'Plan up to one node or asset');
   addGlobalOptions(planCmd);
-  planCmd.action((pathArg: unknown, _options: unknown, command: Command) => {
+  planCmd.action(async (pathArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
     const targetValue = globals.values.target;
+    const { planCommand } = await import('./commands/plan.js');
     recordOutcome(
       command,
       planCommand(
@@ -589,6 +576,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(picksCmd);
   picksCmd.action(async (pathArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { picksCommand } = await import('./commands/picks.js');
     recordOutcome(
       command,
       await picksCommand(
@@ -610,6 +598,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(doctorCmd);
   doctorCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { doctorCommand } = await import('./commands/doctor.js');
     recordOutcome(
       command,
       await doctorCommand({ fix: globals.values.fix === true }, buildContext(io, globals)),
@@ -624,7 +613,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
     .argument('<slug>', 'Folder slug, such as first-story');
   addGlobalOptions(newCmd);
   newCmd.action(
-    (
+    async (
       kindArg: unknown,
       creatorArg: unknown,
       slugArg: unknown,
@@ -632,6 +621,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
       command: Command,
     ) => {
       const globals = mergedOptions(command);
+      const { newCommand } = await import('./commands/new.js');
       recordOutcome(
         command,
         newCommand(
@@ -663,6 +653,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
     // A malformed `--jobs` token is a usage error refused here,
     // before the edit is even located or loaded (finding 13).
     if (jobsValue !== undefined && parseJobsToken(jobsValue) === undefined) {
+      const { finding } = await import('@cutroom/core');
       recordOutcome(command, {
         command: 'run',
         findings: [
@@ -677,6 +668,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
     }
     const profileValue = globals.values.profile;
     if (profileValue !== undefined && profileValue !== 'draft' && profileValue !== 'final') {
+      const { finding } = await import('@cutroom/core');
       recordOutcome(command, {
         command: 'run',
         findings: [
@@ -689,6 +681,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
       });
       return;
     }
+    const { runCommand } = await import('./commands/run.js');
     recordOutcome(
       command,
       await runCommand(
@@ -718,6 +711,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
     // A malformed `--slots` token is a usage error refused here,
     // before any database work starts (the run --jobs precedent).
     if (slotsValue !== undefined && parseJobsToken(slotsValue) === undefined) {
+      const { finding } = await import('@cutroom/core');
       recordOutcome(command, {
         command: 'worker',
         findings: [
@@ -731,6 +725,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
       return;
     }
     const poolValue = globals.values.pool;
+    const { workerCommand } = await import('./commands/worker.js');
     recordOutcome(
       command,
       await workerCommand(
@@ -753,6 +748,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(renderCmd);
   renderCmd.action(async (pathArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { renderCommand } = await import('./commands/render.js');
     recordOutcome(
       command,
       await renderCommand(
@@ -783,6 +779,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   stillsCmd.action(async (pathArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
     const atValue = globals.values.at;
+    const { stillsCommand } = await import('./commands/stills.js');
     recordOutcome(
       command,
       await stillsCommand(
@@ -804,6 +801,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(qaCmd);
   qaCmd.action(async (pathArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { qaCommand } = await import('./commands/qa.js');
     recordOutcome(
       command,
       await qaCommand(
@@ -817,8 +815,9 @@ function buildProgram(io: CliIO, state: RunState): Command {
   const blocksCmd = new Command('blocks').description('Graphics block helpers');
   const blocksListCmd = new Command('list').description('List known graphics blocks');
   addGlobalOptions(blocksListCmd);
-  blocksListCmd.action((_options: unknown, command: Command) => {
+  blocksListCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { blocksListCommand } = await import('./commands/blocks.js');
     recordOutcome(command, blocksListCommand(buildContext(io, globals)));
   });
   blocksCmd.addCommand(blocksListCmd);
@@ -827,6 +826,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(blocksLintCmd);
   blocksLintCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { blocksLintCommand } = await import('./commands/blocks.js');
     recordOutcome(command, await blocksLintCommand(buildContext(io, globals)));
   });
   blocksCmd.addCommand(blocksLintCmd);
@@ -837,6 +837,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(blocksAddCmd);
   blocksAddCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { blocksAddCommand } = await import('./commands/blocks.js');
     recordOutcome(
       command,
       await blocksAddCommand(
@@ -851,8 +852,9 @@ function buildProgram(io: CliIO, state: RunState): Command {
     .description('Scaffold a new block')
     .argument('<name>', 'Block name, for example series/counter');
   addGlobalOptions(blocksNewCmd);
-  blocksNewCmd.action((nameArg: unknown, _options: unknown, command: Command) => {
+  blocksNewCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { blocksNewCommand } = await import('./commands/blocks.js');
     recordOutcome(
       command,
       blocksNewCommand(
@@ -879,6 +881,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
       : typeof queryArg === 'string'
         ? [queryArg]
         : [];
+    const { blocksSearchCommand } = await import('./commands/blocks.js');
     recordOutcome(
       command,
       await blocksSearchCommand(
@@ -898,6 +901,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(blocksCheckCmd);
   blocksCheckCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { blocksCheckCommand } = await import('./commands/blocks.js');
     recordOutcome(
       command,
       await blocksCheckCommand(
@@ -916,6 +920,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(blocksDevCmd);
   blocksDevCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { blocksDevCommand } = await import('./commands/blocks.js');
     recordOutcome(
       command,
       await blocksDevCommand(
@@ -938,6 +943,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(migrateCmd);
   migrateCmd.action(async (oldDirArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { migrateCommand } = await import('./commands/migrate.js');
     recordOutcome(
       command,
       await migrateCommand(
@@ -961,6 +967,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   reportCmd.action(
     async (kindArg: unknown, textArg: unknown, _options: unknown, command: Command) => {
       const globals = mergedOptions(command);
+      const { reportCommand } = await import('./commands/report.js');
       recordOutcome(
         command,
         await reportCommand(
@@ -982,6 +989,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(issuesListCmd);
   issuesListCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { issuesListCommand } = await import('./commands/issues.js');
     recordOutcome(command, await issuesListCommand(buildContext(io, globals)));
   });
   issuesCmd.addCommand(issuesListCmd);
@@ -991,6 +999,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(issuesShowCmd);
   issuesShowCmd.action(async (idArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { issuesShowCommand } = await import('./commands/issues.js');
     recordOutcome(
       command,
       await issuesShowCommand(
@@ -1010,6 +1019,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(mcpCmd);
   mcpCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { mcpCommand } = await import('./commands/mcp.js');
     recordOutcome(
       command,
       await mcpCommand(
@@ -1033,6 +1043,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   soundSearchCmd.action(async (queryArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
     const licenceValue = globals.values.licence;
+    const { soundSearchCommand } = await import('./commands/sound.js');
     recordOutcome(
       command,
       await soundSearchCommand(
@@ -1058,6 +1069,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
     const globals = mergedOptions(command);
     const licenceValue = globals.values.licence;
     const fromValue = globals.values.from;
+    const { soundFetchCommand } = await import('./commands/sound.js');
     recordOutcome(
       command,
       await soundFetchCommand(
@@ -1081,6 +1093,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(benchCmd);
   benchCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { benchCommand } = await import('./commands/bench.js');
     recordOutcome(
       command,
       await benchCommand(
@@ -1105,6 +1118,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   serveCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);
     const configValue = globals.values.config;
+    const { serveCommand } = await import('./commands/serve.js');
     recordOutcome(
       command,
       await serveCommand(
@@ -1125,6 +1139,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(userAddCmd);
   userAddCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { userAddCommand } = await import('./commands/user.js');
     recordOutcome(
       command,
       await userAddCommand(typeof nameArg === 'string' ? nameArg : '', buildContext(io, globals)),
@@ -1136,6 +1151,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(userListCmd);
   userListCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { userListCommand } = await import('./commands/user.js');
     recordOutcome(command, await userListCommand(buildContext(io, globals)));
   });
   userCmd.addCommand(userListCmd);
@@ -1146,6 +1162,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(userPasswordCmd);
   userPasswordCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { userPasswordCommand } = await import('./commands/user.js');
     recordOutcome(
       command,
       await userPasswordCommand(
@@ -1169,6 +1186,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(syncPushCmd);
   syncPushCmd.action(async (options: SyncArgs, command: Command) => {
     const globals = mergedOptions(command);
+    const { syncPushCommand } = await import('./commands/sync.js');
     recordOutcome(
       command,
       await syncPushCommand(
@@ -1184,6 +1202,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(syncPullCmd);
   syncPullCmd.action(async (options: SyncArgs, command: Command) => {
     const globals = mergedOptions(command);
+    const { syncPullCommand } = await import('./commands/sync.js');
     recordOutcome(
       command,
       await syncPullCommand(
@@ -1208,6 +1227,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
     const globals = mergedOptions(command);
     const nameValue = globals.values.name;
     const maxHeightValue = globals.values.maxHeight;
+    const { referenceFetchCommand } = await import('./commands/reference.js');
     recordOutcome(
       command,
       await referenceFetchCommand(
@@ -1239,6 +1259,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
     const onsetDbValue = globals.values.onsetDb;
     const windowValue = globals.values.window;
     const previewsValue = globals.values.previews;
+    const { referenceMeasureCommand } = await import('./commands/reference.js');
     recordOutcome(
       command,
       await referenceMeasureCommand(
@@ -1272,6 +1293,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
     const folders = Array.isArray(foldersArg)
       ? foldersArg.filter((item): item is string => typeof item === 'string')
       : [];
+    const { brollIndexCommand } = await import('./commands/broll.js');
     recordOutcome(command, await brollIndexCommand({ folders }, buildContext(io, globals)));
   });
   brollCmd.addCommand(brollIndexCmd);
@@ -1292,6 +1314,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
     const foldersValue = globals.values.folder;
     const topValue = globals.values.top;
     const durationValue = globals.values.duration;
+    const { brollSearchCommand } = await import('./commands/broll.js');
     recordOutcome(
       command,
       await brollSearchCommand(
@@ -1318,6 +1341,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(stationStatusCmd);
   stationStatusCmd.action(async (editArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { stationStatusCommand } = await import('./commands/station.js');
     recordOutcome(
       command,
       await stationStatusCommand(
@@ -1342,6 +1366,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   stationApproveCmd.action(
     async (editArg: unknown, stationArg: unknown, _options: unknown, command: Command) => {
       const globals = mergedOptions(command);
+      const { stationApproveCommand } = await import('./commands/station.js');
       recordOutcome(
         command,
         await stationApproveCommand(
@@ -1377,6 +1402,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
       command: Command,
     ) => {
       const globals = mergedOptions(command);
+      const { stationNoteCommand } = await import('./commands/station.js');
       recordOutcome(
         command,
         await stationNoteCommand(
@@ -1405,6 +1431,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(cacheStatsCmd);
   cacheStatsCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { cacheStatsCommand } = await import('./commands/cache.js');
     recordOutcome(command, await cacheStatsCommand(buildContext(io, globals)));
   });
   cacheCmd.addCommand(cacheStatsCmd);
@@ -1416,6 +1443,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   cachePruneCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);
     const maxSizeValue = globals.values.maxSize;
+    const { cachePruneCommand } = await import('./commands/cache.js');
     recordOutcome(
       command,
       await cachePruneCommand(
@@ -1434,6 +1462,7 @@ function buildProgram(io: CliIO, state: RunState): Command {
   addGlobalOptions(cacheVerifyCmd);
   cacheVerifyCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);
+    const { cacheVerifyCommand } = await import('./commands/cache.js');
     recordOutcome(command, await cacheVerifyCommand(buildContext(io, globals)));
   });
   cacheCmd.addCommand(cacheVerifyCmd);
@@ -1472,13 +1501,13 @@ export async function runCli(args: readonly string[], io: CliIO): Promise<number
   try {
     await program.parseAsync([...args], { from: 'user' });
   } catch (error) {
-    return handleRunError(error, args, io, state, startedAtMs);
+    return await handleRunError(error, args, io, state, startedAtMs);
   }
   if (state.outcome === undefined || state.globals === undefined) {
     // Commander showed help or the version without an action outcome.
     return 0;
   }
-  return finishOutcome(state.outcome, state.globals, io, startedAtMs);
+  return await finishOutcome(state.outcome, state.globals, io, startedAtMs);
 }
 
 /**

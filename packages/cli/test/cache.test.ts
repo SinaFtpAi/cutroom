@@ -1,5 +1,13 @@
 import { createHash } from 'node:crypto';
-import { existsSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 import { ContentStore } from '@cutroom/core';
@@ -8,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli } from '../src/index.js';
 
 import {
+  asArray,
   captureCli,
   makeTempDir,
   parseEnvelopeJson,
@@ -43,6 +52,67 @@ afterEach(() => {
  */
 function fixtureCacheKey(label: string): string {
   return createHash('sha256').update(label).digest('hex');
+}
+
+/**
+ * Tests whether one action index file names any of `hashes` in its
+ * outputs. Unreadable entries count as false because the reported
+ * corrupt action list already covers them.
+ *
+ * @param actionPath - Absolute path of one index file.
+ * @param hashes - Blob hashes that make the action removable.
+ * @returns True when the action refers to a hash in the set.
+ */
+function actionRefersToHash(actionPath: string, hashes: ReadonlySet<string>): boolean {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(actionPath, 'utf8'));
+  } catch {
+    return false;
+  }
+  if (typeof parsed !== 'object' || parsed === null) {
+    return false;
+  }
+  const outputs = (parsed as { outputs?: unknown }).outputs;
+  if (typeof outputs !== 'object' || outputs === null) {
+    return false;
+  }
+  return Object.values(outputs).some((value) => typeof value === 'string' && hashes.has(value));
+}
+
+/**
+ * Performs the manual repair promised by the `cache verify` hint:
+ * deletes every corrupt blob file under its shard folder and every
+ * action index file that is corrupt or refers to a corrupt or missing
+ * blob.
+ *
+ * @param cacheDir - The cache folder from the verify report.
+ * @param damage - The three damage lists from the verify result.
+ */
+function applyVerifyRepairHint(
+  cacheDir: string,
+  damage: {
+    corruptBlobs: readonly string[];
+    corruptActions: readonly string[];
+    missingBlobs: readonly string[];
+  },
+): void {
+  for (const sha256 of damage.corruptBlobs) {
+    rmSync(join(cacheDir, sha256.slice(0, 2), sha256), { force: true });
+  }
+  const damagedHashes = new Set([...damage.corruptBlobs, ...damage.missingBlobs]);
+  const actionPaths = new Set(
+    damage.corruptActions.map((key) => join(cacheDir, 'index', `${key}.json`)),
+  );
+  for (const fileName of readdirSync(join(cacheDir, 'index'))) {
+    const actionPath = join(cacheDir, 'index', fileName);
+    if (fileName.endsWith('.json') && actionRefersToHash(actionPath, damagedHashes)) {
+      actionPaths.add(actionPath);
+    }
+  }
+  for (const actionPath of actionPaths) {
+    rmSync(actionPath, { force: true });
+  }
 }
 
 /**
@@ -262,6 +332,46 @@ describe('cutroom cache (P7.08)', () => {
       corruptActions: [badIndexKey],
       missingBlobs: [missingBlob.sha256],
     });
+  });
+
+  it('names the files to delete for verify damage and the hinted repair makes the next verify clean', async () => {
+    const store = new ContentStore(workspaceDir);
+    const healthyBlob = await store.putBlob('healthy payload');
+    const healthyKey = fixtureCacheKey('healthy-action');
+    await store.putAction(healthyKey, { out: healthyBlob.sha256 });
+    const corruptBlob = await store.putBlob('corrupt payload');
+    const corruptKey = fixtureCacheKey('corrupt-blob-action');
+    await store.putAction(corruptKey, { out: corruptBlob.sha256 });
+    const missingBlob = await store.putBlob('missing payload');
+    const missingKey = fixtureCacheKey('missing-blob-action');
+    await store.putAction(missingKey, { out: missingBlob.sha256 });
+    const badIndexKey = fixtureCacheKey('bad-index-action');
+    writeFileSync(join(store.cacheDirectory, 'index', `${badIndexKey}.json`), '{not json');
+
+    writeFileSync(store.blobPath(corruptBlob.sha256), 'tampered content');
+    rmSync(store.blobPath(missingBlob.sha256));
+
+    const first = await runCacheJson(['verify']);
+    expect(first.exitCode).toBe(1);
+    const damageFinding = first.envelope.findings.find((item) => item.code === 'CR-E4502');
+    expect(damageFinding?.hint).toContain(store.cacheDirectory);
+    expect(damageFinding?.hint).toContain('index');
+    expect(damageFinding?.hint).not.toContain('prune');
+
+    const asStrings = (value: unknown, label: string): string[] =>
+      asArray(value, label).filter((item): item is string => typeof item === 'string');
+    applyVerifyRepairHint(store.cacheDirectory, {
+      corruptBlobs: asStrings(first.result.corruptBlobs, 'corruptBlobs'),
+      corruptActions: asStrings(first.result.corruptActions, 'corruptActions'),
+      missingBlobs: asStrings(first.result.missingBlobs, 'missingBlobs'),
+    });
+
+    const second = await runCacheJson(['verify']);
+    expect(second.exitCode).toBe(0);
+    expect(second.envelope.ok).toBe(true);
+    expect(second.envelope.findings).toEqual([]);
+    expect(existsSync(store.actionPath(healthyKey))).toBe(true);
+    expect(existsSync(store.blobPath(healthyBlob.sha256))).toBe(true);
   });
 
   it('prints human stats and prune summaries without JSON', async () => {
