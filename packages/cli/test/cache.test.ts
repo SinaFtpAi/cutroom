@@ -356,6 +356,17 @@ describe('cutroom cache (P7.08)', () => {
     const damageFinding = first.envelope.findings.find((item) => item.code === 'CR-E4502');
     expect(damageFinding?.hint).toContain(store.cacheDirectory);
     expect(damageFinding?.hint).toContain('index');
+    // The hint names the exact files to delete, not just their folders.
+    expect(damageFinding?.hint).toContain(
+      join(store.cacheDirectory, corruptBlob.sha256.slice(0, 2), corruptBlob.sha256),
+    );
+    expect(damageFinding?.hint).toContain(
+      join(store.cacheDirectory, 'index', `${badIndexKey}.json`),
+    );
+    // Actions referring to damaged blobs are found by searching the
+    // index folder for the damaged hashes, including the missing one.
+    expect(damageFinding?.hint).toContain(corruptBlob.sha256);
+    expect(damageFinding?.hint).toContain(missingBlob.sha256);
     expect(damageFinding?.hint).not.toContain('prune');
 
     const asStrings = (value: unknown, label: string): string[] =>

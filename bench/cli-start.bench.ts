@@ -6,8 +6,10 @@ import { measureMedianDurationMs, repoRoot, runCutroomBin } from '../packages/cl
  * CLI start performance budget from `plan/quality.md` section 2.9: the
  * spawned `cutroom` binary must finish `--version` with a median under
  * 300 ms. Timing the real process covers its shebang, loader
- * registration, module startup, argument parsing and dispatch, so lazy
- * command loading is what keeps it inside the budget.
+ * registration, module startup, argument parsing and dispatch, so
+ * answering `--version` without loading the command graph (lazy command
+ * loading in `main.ts`, plus the bin fast path) is what keeps it inside
+ * the budget.
  */
 describe('performance budget: CLI start', () => {
   it('spawns the cutroom binary for --version with a median under 300 ms', async () => {

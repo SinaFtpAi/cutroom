@@ -1495,6 +1495,14 @@ function collectValues(value: string, previous: string[]): string[] {
  */
 export async function runCli(args: readonly string[], io: CliIO): Promise<number> {
   const startedAtMs = performance.now();
+  // A bare `--version` needs no command program: answer directly so the
+  // startup path never builds the full command table (quality section
+  // 2.9). Every other shape, including `--json --version`, keeps the
+  // commander path below unchanged.
+  if (args.length === 1 && (args[0] === '--version' || args[0] === '-V')) {
+    io.writeOut(`${readEnvelopeVersion()}\n`);
+    return 0;
+  }
   const state: RunState = {};
   const program = buildProgram(io, state);
   configureCommand(program, io, args.includes('--json'), state);

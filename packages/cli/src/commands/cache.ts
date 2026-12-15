@@ -345,16 +345,35 @@ export async function cacheVerifyCommand(context: CommandContext): Promise<Comma
       report.corruptActions.length > 0 ||
       report.missingBlobs.length > 0
     ) {
+      // Name the exact blob and corrupt-action files to delete, so the
+      // repair needs no knowledge of the shard layout. Actions that
+      // refer to a corrupt or missing blob are not listed by key in the
+      // report, so the hint names the damaged hashes to search the
+      // index folder for instead. Prune cannot do this repair: below
+      // its size limit it leaves referenced corrupt blobs and actions
+      // pointing at missing blobs in place.
+      const filesToDelete = [
+        ...report.corruptBlobs.map((sha256) =>
+          join(store.cacheDirectory, sha256.slice(0, 2), sha256),
+        ),
+        ...report.corruptActions.map((key) => join(store.cacheDirectory, 'index', `${key}.json`)),
+      ];
+      const damagedHashes = [...report.corruptBlobs, ...report.missingBlobs];
+      const hintParts = [
+        filesToDelete.length > 0 ? `Delete these files: ${filesToDelete.join(', ')}.` : '',
+        damagedHashes.length > 0
+          ? `Also delete every action file under ${join(store.cacheDirectory, 'index')}/ ` +
+            `whose contents name one of these damaged blob hashes: ${damagedHashes.join(', ')}.`
+          : '',
+        'Then run the command that used them again.',
+      ];
       findings.push(
         finding(CACHE_CORRUPT_CODE, {
           message:
             `Cache verification found ${countLabel(report.corruptBlobs.length, 'corrupt blob', 'corrupt blobs')}, ` +
             `${countLabel(report.corruptActions.length, 'corrupt action', 'corrupt actions')} and ` +
             `${countLabel(report.missingBlobs.length, 'missing blob', 'missing blobs')}.`,
-          hint:
-            `Delete each corrupt blob under ${store.cacheDirectory}/<shard>/ and every action file under ` +
-            `${store.cacheDirectory}/index/ that is corrupt or refers to a corrupt or missing blob, ` +
-            'then run the command that used them again.',
+          hint: hintParts.filter((part) => part !== '').join(' '),
           location: { file: store.cacheDirectory },
           data: {
             corruptBlobs: report.corruptBlobs,
