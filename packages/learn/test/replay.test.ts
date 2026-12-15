@@ -253,6 +253,137 @@ describe('replay validation and selection', () => {
     expect(source.calls()).toBe(0);
   });
 
+  it.each(['approved', 'rejected', 'evaluating'] as const)(
+    'returns invalid and leaves the row unchanged for a %s proposal',
+    async (state) => {
+      const edits = seededEdits(1);
+      const source = fixedSource(edits);
+      const { runner, requests } = makeStationRunner(
+        () => makeBaselineDraft(0),
+        () => makeApprovedDraft(0),
+      );
+      const { judge, inputs } = fixedJudge('candidate');
+      const proposal = makeReplayProposal('proposal-1', {
+        state,
+        decidedBy: state === 'evaluating' ? null : 'owner-1',
+        decidedNote: state === 'evaluating' ? null : 'Decided before the replay ran.',
+      });
+      const store = await seededStore(proposal);
+      const oldEval = {
+        id: 'old-eval',
+        proposalId: 'proposal-1',
+        editId: 'edit-old',
+        station: 'captions' as const,
+        metric: 'cut-frames-off' as const,
+        baseline: 1,
+        candidate: 1,
+        judgePreference: null,
+      };
+      await store.replaceProposalEvals('proposal-1', [oldEval]);
+      const outcome = await runReplayTest({
+        proposalId: 'proposal-1',
+        source: source.source,
+        store,
+        runStation: runner,
+        judge,
+      });
+      expect(outcome.status).toBe('invalid');
+      if (outcome.status === 'invalid') {
+        expect(outcome.issues).toHaveLength(1);
+        expect(outcome.issues[0]?.code).toBe(REPLAY_SPEC_INVALID_CODE);
+        expect(outcome.issues[0]?.path).toBe('proposal.state');
+      }
+      expect(await store.findProposal('proposal-1')).toEqual(proposal);
+      expect(await store.listProposalEvals('proposal-1')).toEqual([oldEval]);
+      expect(source.calls()).toBe(0);
+      expect(requests).toEqual([]);
+      expect(inputs).toEqual([]);
+    },
+  );
+
+  it('refuses to write when a decision lands after validation and before evaluation', async () => {
+    const store = await seededStore();
+    const edits = seededEdits(1);
+    const source: ReplaySourcePort = {
+      listApprovedEdits: async () => {
+        const current = await store.findProposal('proposal-1');
+        if (current !== undefined) {
+          await store.insertProposal({
+            ...current,
+            state: 'approved',
+            decidedBy: 'owner-1',
+            decidedNote: 'Approved while the replay waited.',
+          });
+        }
+        return edits;
+      },
+    };
+    const { runner, requests } = makeStationRunner(
+      () => makeBaselineDraft(0),
+      () => makeApprovedDraft(0),
+    );
+    const { judge, inputs } = fixedJudge('candidate');
+    const outcome = await runReplayTest({
+      proposalId: 'proposal-1',
+      source,
+      store,
+      runStation: runner,
+      judge,
+    });
+    expect(outcome.status).toBe('invalid');
+    if (outcome.status === 'invalid') {
+      expect(outcome.issues.map((issue) => issue.code)).toContain(REPLAY_SPEC_INVALID_CODE);
+      expect(outcome.issues.map((issue) => issue.path)).toContain('proposal.state');
+    }
+    expect(await store.findProposal('proposal-1')).toMatchObject({
+      state: 'approved',
+      decidedBy: 'owner-1',
+      decidedNote: 'Approved while the replay waited.',
+    });
+    expect(await store.listProposalEvals('proposal-1')).toEqual([]);
+    expect(requests).toEqual([]);
+    expect(inputs).toEqual([]);
+  });
+
+  it('does not overwrite a decision or stored evals that land while the replay is evaluating', async () => {
+    const store = await seededStore();
+    const oldEval = {
+      id: 'old-eval',
+      proposalId: 'proposal-1',
+      editId: 'edit-old',
+      station: 'captions' as const,
+      metric: 'cut-frames-off' as const,
+      baseline: 1,
+      candidate: 1,
+      judgePreference: null,
+    };
+    await store.replaceProposalEvals('proposal-1', [oldEval]);
+    const source = fixedSource(seededEdits(1));
+    const runner: ReplayStationRunner = async (request) => {
+      if (request.variant === 'baseline') {
+        await store.transitionProposalState('proposal-1', 'rejected', ['evaluating']);
+        return makeBaselineDraft(0);
+      }
+      return makeApprovedDraft(0);
+    };
+    const { judge } = fixedJudge('candidate');
+    const outcome = await runReplayTest({
+      proposalId: 'proposal-1',
+      source: source.source,
+      store,
+      runStation: runner,
+      judge,
+      idFactory: evalIds(),
+    });
+    expect(outcome.status).toBe('invalid');
+    if (outcome.status === 'invalid') {
+      expect(outcome.issues.map((issue) => issue.code)).toContain(REPLAY_SPEC_INVALID_CODE);
+      expect(outcome.issues.map((issue) => issue.path)).toContain('proposal.state');
+    }
+    expect((await store.findProposal('proposal-1'))?.state).toBe('rejected');
+    expect(await store.listProposalEvals('proposal-1')).toEqual([oldEval]);
+  });
+
   it('replays only the last N approved edits of the format and station, newest first', async () => {
     const edits = [
       makeApprovedEdit('edit-0', 0, { approvedAt: '2026-12-10T10:00:00.000Z' }),
@@ -564,7 +695,7 @@ describe('proposal approval rule and in-memory replay store', () => {
     });
   });
 
-  it('clones proposal and evaluation rows in and out of the in-memory store', async () => {
+  it('clones rows and applies conditional transitions in the in-memory store', async () => {
     const store = new InMemoryReplayStore();
     const proposal = makeReplayProposal('proposal-1');
     await store.insertProposal(proposal);
@@ -592,8 +723,14 @@ describe('proposal approval rule and in-memory replay store', () => {
     }
     expect((await store.listProposalEvals('proposal-1'))[0]?.baseline).toBe(2);
     expect(await store.listProposalEvals('missing')).toEqual([]);
-    await store.setProposalState('proposal-1', 'evaluating');
+    expect(await store.transitionProposalState('proposal-1', 'evaluating', ['draft'])).toBe(true);
     expect((await store.findProposal('proposal-1'))?.state).toBe('evaluating');
-    await store.setProposalState('missing', 'ready');
+    expect(await store.transitionProposalState('proposal-1', 'ready', ['draft'])).toBe(false);
+    expect((await store.findProposal('proposal-1'))?.state).toBe('evaluating');
+    expect(await store.commitProposalEvals('proposal-1', [])).toBe(true);
+    expect((await store.findProposal('proposal-1'))?.state).toBe('ready');
+    expect(await store.listProposalEvals('proposal-1')).toEqual([]);
+    expect(await store.commitProposalEvals('proposal-1', rows)).toBe(false);
+    expect(await store.transitionProposalState('missing', 'ready', ['draft'])).toBe(false);
   });
 });

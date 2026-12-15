@@ -1,13 +1,22 @@
 import { REPLAYABLE_PROPOSAL_KINDS, REPLAY_SPEC_INVALID_CODE, REPLAY_STATIONS } from './types.js';
 import type { ReplayApprovedEdit } from './ports.js';
-import type { ReplayIssue, ReplayProposalRow, ReplayStation } from './types.js';
+import type { ProposalState, ReplayIssue, ReplayProposalRow, ReplayStation } from './types.js';
 
 /**
  * Replay target validation and approved-edit selection (P13.06): decides
- * which proposal can be replayed, which station it affects, and which last
- * N approved edits of the format are re-run. Kept separate from the runner
- * so request validation is pure and every rule is testable on its own.
+ * which proposal can be replayed, which proposal states may start a replay,
+ * which station it affects, and which last N approved edits of the format
+ * are re-run. Kept separate from the runner so request validation is pure
+ * and every rule is testable on its own.
  */
+
+/**
+ * Proposal states a replay test may start from: undecided proposals only.
+ * Approved, rejected and evaluating proposals are refused so a background
+ * job that waited in the queue never overwrites an owner decision or
+ * another run's evaluations.
+ */
+const REPLAYABLE_PROPOSAL_STATES: readonly ProposalState[] = ['draft', 'ready', 'changes'];
 
 /** A validated replay target with every field the runner needs. */
 export interface ValidatedTarget {
@@ -97,6 +106,14 @@ export function validateTarget(
       path: 'proposal.kind',
       message: `Proposal kind "${proposal.kind}" is not replay-tested; only preset, playbook, skill and judge-rubric proposals are.`,
       hint: 'Send golden items, block requests and engine issues to their own loops.',
+    });
+  }
+  if (!REPLAYABLE_PROPOSAL_STATES.includes(proposal.state)) {
+    issues.push({
+      code: REPLAY_SPEC_INVALID_CODE,
+      path: 'proposal.state',
+      message: `Proposal state "${proposal.state}" cannot be replay-tested; only draft, ready and changes proposals can.`,
+      hint: 'Run the replay test before the owner decides the proposal, and wait for a running replay to finish first.',
     });
   }
   const formatId = proposal.formatId?.trim() ?? '';

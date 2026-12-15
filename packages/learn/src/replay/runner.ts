@@ -12,7 +12,11 @@ import type {
 } from './ports.js';
 import { selectLastApprovedEdits, validateTarget } from './selection.js';
 import type { ValidatedTarget } from './selection.js';
-import { DEFAULT_REPLAY_EDIT_COUNT, REPLAY_RUN_FAILED_CODE } from './types.js';
+import {
+  DEFAULT_REPLAY_EDIT_COUNT,
+  REPLAY_RUN_FAILED_CODE,
+  REPLAY_SPEC_INVALID_CODE,
+} from './types.js';
 import type { ProposalEvalRow, ReplayIssue, ReplayProposalRow, ReplayStation } from './types.js';
 
 /**
@@ -23,7 +27,8 @@ import type { ProposalEvalRow, ReplayIssue, ReplayProposalRow, ReplayStation } f
  * with the approved version, stores `proposal_evals`, and marks the
  * proposal `ready`. A run with no approved edits, an invalid request, an
  * abort or a port failure stores nothing and leaves the proposal state
- * unchanged.
+ * unchanged; a proposal decided or replayed while the job waited is
+ * refused so neither an owner decision nor a running replay is overwritten.
  */
 
 /** Inputs of one replay-test run. */
@@ -133,8 +138,10 @@ function runFailureIssue(proposalId: string, error: unknown): ReplayIssue {
 
 /**
  * Restores a proposal to its original state after an aborted or failed run.
- * A rollback failure is deliberately swallowed because the run already
- * has a typed outcome to report and the state stays recoverable by a retry.
+ * Only a row still in `evaluating` is restored, so a decision that landed
+ * during the run is not overwritten. A rollback failure is deliberately
+ * swallowed because the run already has a typed outcome to report and the
+ * state stays recoverable by a retry.
  *
  * @param store - Proposal store to restore.
  * @param proposalId - Proposal to restore.
@@ -145,7 +152,49 @@ async function restoreProposalState(
   proposalId: string,
   state: ReplayProposalRow['state'],
 ): Promise<void> {
-  await store.setProposalState(proposalId, state).catch(() => undefined);
+  await store.transitionProposalState(proposalId, state, ['evaluating']).catch(() => undefined);
+}
+
+/**
+ * Builds the invalid outcome for a proposal whose state moved after the
+ * run loaded it. Re-reads the row so the issue names the state that now
+ * blocks the run, and stops before any evaluation or state write.
+ *
+ * @param input - Replay run inputs with its store and signal.
+ * @param proposalId - Proposal whose state changed.
+ * @param editLimit - Validated edit limit, reused for target validation.
+ * @returns The invalid outcome with the state issue, or a failed outcome
+ *   when the store read fails.
+ */
+async function staleProposalStateOutcome(
+  input: RunReplayTestInput,
+  proposalId: string,
+  editLimit: number,
+): Promise<ReplayTestOutcome> {
+  let current: ReplayProposalRow | undefined;
+  try {
+    current = await input.store.findProposal(proposalId, input.signal);
+  } catch (error) {
+    return { status: 'failed', proposalId, issue: runFailureIssue(proposalId, error) };
+  }
+  if (current !== undefined) {
+    const validation = validateTarget(current, proposalId, editLimit);
+    if (!validation.ok) {
+      return { status: 'invalid', proposalId, issues: validation.issues };
+    }
+  }
+  return {
+    status: 'invalid',
+    proposalId,
+    issues: [
+      {
+        code: REPLAY_SPEC_INVALID_CODE,
+        path: 'proposal.state',
+        message: `Proposal "${proposalId}" changed state while the replay test was waiting.`,
+        hint: 'Run the replay test again after the current proposal state settles.',
+      },
+    ],
+  };
 }
 
 /**
@@ -218,10 +267,11 @@ async function prepareRun(
 }
 
 /**
- * Marks the proposal `evaluating`, drafts and judges every selected edit
- * with and without the proposal, and rolls the state back on abort or
- * failure. One function keeps the baseline-then-candidate order and the
- * abort check after every await in one place.
+ * Marks the proposal `evaluating` only while it still holds its validated
+ * state, drafts and judges every selected edit with and without the
+ * proposal, and rolls the state back on abort or failure. One function
+ * keeps the baseline-then-candidate order and the abort check after every
+ * await in one place.
  *
  * @param input - Replay run inputs with its ports and signal.
  * @param target - Validated proposal, station and edit limit.
@@ -235,12 +285,27 @@ async function evaluateEdits(
 ): Promise<EvaluateResult> {
   const proposalId = target.proposal.id;
   const originalState = target.proposal.state;
+  if (signalAborted(input.signal)) {
+    return { kind: 'outcome', outcome: { status: 'aborted', proposalId } };
+  }
+  let transitioned: boolean;
   try {
-    await input.store.setProposalState(proposalId, 'evaluating', input.signal);
+    transitioned = await input.store.transitionProposalState(
+      proposalId,
+      'evaluating',
+      [originalState],
+      input.signal,
+    );
   } catch (error) {
     return {
       kind: 'outcome',
       outcome: { status: 'failed', proposalId, issue: runFailureIssue(proposalId, error) },
+    };
+  }
+  if (!transitioned) {
+    return {
+      kind: 'outcome',
+      outcome: await staleProposalStateOutcome(input, proposalId, target.editLimit),
     };
   }
   const idFactory = input.idFactory ?? randomUUID;
@@ -315,9 +380,10 @@ async function evaluateEdits(
 }
 
 /**
- * Stores the evaluation rows, marks the proposal `ready` and builds the
- * aggregate comparison. Restores the original state if the store or the
- * signal fails before the rows are committed.
+ * Stores the evaluation rows and marks the proposal `ready` in one
+ * conditional write, then builds the aggregate comparison. Restores the
+ * original state if the store or the signal fails before the rows are
+ * committed, and refuses to commit when a decision landed mid-run.
  *
  * @param input - Replay run inputs with its ports and signal.
  * @param target - Validated proposal, station and edit limit.
@@ -335,8 +401,14 @@ async function storeEvaluation(
     return { status: 'aborted', proposalId };
   }
   try {
-    await input.store.replaceProposalEvals(proposalId, evaluated.evals, input.signal);
-    await input.store.setProposalState(proposalId, 'ready', input.signal);
+    const committed = await input.store.commitProposalEvals(
+      proposalId,
+      evaluated.evals,
+      input.signal,
+    );
+    if (!committed) {
+      return await staleProposalStateOutcome(input, proposalId, target.editLimit);
+    }
   } catch (error) {
     await restoreProposalState(input.store, proposalId, target.proposal.state);
     return { status: 'failed', proposalId, issue: runFailureIssue(proposalId, error) };

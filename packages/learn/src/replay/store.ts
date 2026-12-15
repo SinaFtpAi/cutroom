@@ -47,19 +47,47 @@ export class InMemoryReplayStore implements ReplayStorePort {
   }
 
   /**
-   * Updates one proposal's state; a missing proposal is a no-op because
-   * the runner already validated its existence.
+   * Updates one proposal's state only while it still has one of the
+   * expected states; a missing proposal is a false result.
    *
    * @param proposalId - Proposal id to update.
    * @param state - New proposal state.
-   * @returns A resolved promise when updated.
+   * @param expectedStates - States the stored row must currently have.
+   * @returns True when updated; false when the row had moved on or is missing.
    */
-  setProposalState(proposalId: string, state: ProposalState): Promise<void> {
+  transitionProposalState(
+    proposalId: string,
+    state: ProposalState,
+    expectedStates: readonly ProposalState[],
+  ): Promise<boolean> {
     const proposal = this.proposals.get(proposalId);
-    if (proposal !== undefined) {
-      this.proposals.set(proposalId, { ...proposal, state });
+    if (proposal === undefined || !expectedStates.includes(proposal.state)) {
+      return Promise.resolve(false);
     }
-    return Promise.resolve();
+    this.proposals.set(proposalId, { ...proposal, state });
+    return Promise.resolve(true);
+  }
+
+  /**
+   * Replaces one proposal's evaluation rows and marks it ready, only while
+   * the proposal is still `evaluating`. The state check and both writes
+   * stay in one call so a concurrent owner decision is never overwritten.
+   *
+   * @param proposalId - Proposal whose run finished.
+   * @param evals - New evaluation rows.
+   * @returns True when stored and marked ready; false when not evaluating.
+   */
+  commitProposalEvals(proposalId: string, evals: readonly ProposalEvalRow[]): Promise<boolean> {
+    const proposal = this.proposals.get(proposalId);
+    if (proposal?.state !== 'evaluating') {
+      return Promise.resolve(false);
+    }
+    this.proposals.set(proposalId, { ...proposal, state: 'ready' });
+    this.evals.set(
+      proposalId,
+      evals.map((row) => structuredClone(row)),
+    );
+    return Promise.resolve(true);
   }
 
   /**

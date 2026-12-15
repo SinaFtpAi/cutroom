@@ -144,20 +144,44 @@ export interface ReplayStorePort {
    */
   findProposal(proposalId: string, signal?: AbortSignal): Promise<ReplayProposalRow | undefined>;
   /**
-   * Moves a proposal to a new state (`evaluating`, `ready`; restore on
-   * abort or failure).
+   * Moves a proposal to a new state only while its stored state is still
+   * one of `expectedStates`. The conditional check keeps a stale replay
+   * run from overwriting an owner decision or a concurrent run's state.
    *
    * @param proposalId - Proposal id to update.
    * @param state - New proposal state.
+   * @param expectedStates - States the stored row must currently have.
    * @param signal - Caller cancellation, when given.
+   * @returns True when the row was updated; false when its state had moved on.
    */
-  setProposalState(proposalId: string, state: ProposalState, signal?: AbortSignal): Promise<void>;
+  transitionProposalState(
+    proposalId: string,
+    state: ProposalState,
+    expectedStates: readonly ProposalState[],
+    signal?: AbortSignal,
+  ): Promise<boolean>;
   /**
-   * Replaces every `proposal_evals` row of one proposal with the new run's
+   * Replaces one proposal's `proposal_evals` rows and moves it from
+   * `evaluating` to `ready` in one conditional write, so an owner decision
+   * that landed during the run is never overwritten.
+   *
+   * @param proposalId - Proposal whose run finished.
+   * @param evals - The evaluation rows of this replay run.
+   * @param signal - Caller cancellation, when given.
+   * @returns True when stored and marked `ready`; false when the proposal
+   *   was no longer `evaluating`.
+   */
+  commitProposalEvals(
+    proposalId: string,
+    evals: readonly ProposalEvalRow[],
+    signal?: AbortSignal,
+  ): Promise<boolean>;
+  /**
+   * Replaces every `proposal_evals` row of one proposal with the given
    * rows, so a replayed proposal never carries stale numbers.
    *
    * @param proposalId - Proposal whose rows are replaced.
-   * @param evals - The evaluation rows of this replay run.
+   * @param evals - Replacement evaluation rows.
    * @param signal - Caller cancellation, when given.
    */
   replaceProposalEvals(
