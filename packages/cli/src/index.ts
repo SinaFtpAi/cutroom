@@ -16,8 +16,20 @@ export type {
   ActionCliExecutorResult,
   ActionCommandArgs,
 } from './commands/action.js';
-export { issuesListCommand, issuesShowCommand } from './commands/issues.js';
-export { IssueShowResultSchema, IssuesListResultSchema } from './commands/issues.js';
+export {
+  issuesAuditCommand,
+  issuesCloseCommand,
+  issuesListCommand,
+  issuesShowCommand,
+} from './commands/issues.js';
+export {
+  IssueAuditEntrySchema,
+  IssueShowResultSchema,
+  IssuesAuditResultSchema,
+  IssuesCloseResultSchema,
+  IssuesListResultSchema,
+} from './commands/issues.js';
+export type { IssueAuditEntry, IssuesAuditArgs, IssuesCloseArgs } from './commands/issues.js';
 export { exportTimelineCommand } from './commands/export-timeline.js';
 export type {
   ExportTimelineArgs,

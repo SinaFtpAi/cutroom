@@ -1,64 +1,31 @@
-import { resolve } from 'node:path';
-
-import {
-  CutroomError,
-  ISSUES_ARGUMENT_CODE,
-  IssueGroupSchema,
-  IssueStore,
-  finding,
-  groupIssueEvents,
-} from '@cutroom/core';
+import { CutroomError, ISSUES_ARGUMENT_CODE, finding, groupIssueEvents } from '@cutroom/core';
 import type { Finding, IssueGroup } from '@cutroom/core';
-import { IssueEventSchema } from '@cutroom/schema';
 import type { IssueEvent } from '@cutroom/schema';
-import { z } from 'zod';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
-import { findWorkspace } from './preset.js';
+import { compareIssueTimestamps } from './issues-time.js';
+import { resolveIssueStore } from './issues-store.js';
+import type { IssueStoreResolution } from './issues-store.js';
+
+export { issuesAuditCommand } from './issues-audit.js';
+export type { IssuesAuditArgs } from './issues-audit.js';
+export { issuesCloseCommand } from './issues-close.js';
+export type { IssuesCloseArgs } from './issues-close.js';
+export {
+  IssueAuditEntrySchema,
+  IssuesAuditResultSchema,
+  IssuesCloseResultSchema,
+  IssuesListResultSchema,
+  IssueShowResultSchema,
+  type IssueAuditEntry,
+} from './issues-schemas.js';
+export { resolveIssueStore };
+export type { IssueStoreResolution };
 
 /**
- * Result of `cutroom issues list --json`: the fingerprint groups.
- * The envelope test validates command output against this schema
- * (task P7.09 done criteria).
+ * `cutroom issues list` and `cutroom issues show` (P7.09): local
+ * workspace issue grouping, fingerprint lookup and event listing.
  */
-export const IssuesListResultSchema = z.strictObject({
-  issues: z.array(IssueGroupSchema),
-});
-
-/**
- * Result of `cutroom issues show --json`: one group plus the events
- * the id matched (the whole group by fingerprint, one event by id).
- */
-export const IssueShowResultSchema = z.strictObject({
-  issue: IssueGroupSchema,
-  events: z.array(IssueEventSchema),
-});
-
-/**
- * Result of locating the workspace issue store: the store, or every
- * finding that stopped the workspace search.
- */
-export type IssueStoreResolution =
-  { ok: true; store: IssueStore } | { ok: false; findings: Finding[] };
-
-/**
- * Finds the workspace for issue commands and opens its store: the
- * `--workspace` folder when given, otherwise the first workspace at
- * or above the working directory. Shared by `report` and `issues` so
- * both read and write the same file.
- *
- * @param context - Run context (cwd, workspace, environment).
- * @returns The store, or the findings that stopped the search.
- */
-export function resolveIssueStore(context: CommandContext): IssueStoreResolution {
-  const explicitDir =
-    context.workspaceDir === undefined ? undefined : resolve(context.cwd, context.workspaceDir);
-  const workspaceLoad = findWorkspace(context.cwd, explicitDir, context.env);
-  if (!workspaceLoad.ok) {
-    return workspaceLoad;
-  }
-  return { ok: true, store: new IssueStore(workspaceLoad.workspace.dir) };
-}
 
 /**
  * Formats one issue group as its human list lines: fingerprint,
@@ -142,6 +109,99 @@ function fingerprintPrefixMatches(groups: readonly IssueGroup[], id: string): Is
 }
 
 /**
+ * Builds the finding for a fingerprint prefix shared by several groups.
+ *
+ * @param id - Id as typed.
+ * @param candidates - Matching fingerprints.
+ * @returns The refusal finding.
+ */
+function ambiguousIdFinding(id: string, candidates: readonly string[]): Finding {
+  return finding(ISSUES_ARGUMENT_CODE, {
+    message:
+      `Id '${id}' matches ${String(candidates.length)} issue groups: ` +
+      `${candidates.join(', ')}.`,
+    hint: 'Give more characters of the fingerprint so only one group matches.',
+    data: { id, candidates },
+  });
+}
+
+/**
+ * Builds the finding for an id that matches no group or event.
+ *
+ * @param id - Id as typed.
+ * @returns The refusal finding.
+ */
+function missingIdFinding(id: string): Finding {
+  return finding(ISSUES_ARGUMENT_CODE, {
+    message: `No issue group or event has id '${id}'.`,
+    hint:
+      'Run cutroom issues list to see the issue fingerprints, then show one of them ' +
+      `(the full fingerprint, or its first ${String(MIN_FINGERPRINT_PREFIX)} or more characters).`,
+    data: { id },
+  });
+}
+
+/** Selection of one issue group and the events `issues show` prints. */
+interface IssueShowSelection {
+  /** Matching group. */
+  group: IssueGroup;
+  /** Events to print, oldest first by instant. */
+  events: IssueEvent[];
+}
+
+/**
+ * Resolves one `issues show` id in order: full fingerprint, then event
+ * id, then a unique fingerprint prefix.
+ *
+ * @param events - Every workspace issue event.
+ * @param groups - Every workspace issue group.
+ * @param id - Id as typed.
+ * @returns The selected group and events, or refusal findings.
+ */
+function selectIssueShow(
+  events: readonly IssueEvent[],
+  groups: readonly IssueGroup[],
+  id: string,
+): IssueShowSelection | { findings: Finding[] } {
+  const exactGroup = groups.find((group) => group.fingerprint === id);
+  const matchedByEventId =
+    exactGroup === undefined ? events.find((event) => event.id === id) : undefined;
+  const prefixMatches =
+    exactGroup === undefined && matchedByEventId === undefined
+      ? fingerprintPrefixMatches(groups, id)
+      : [];
+  if (prefixMatches.length > 1) {
+    return {
+      findings: [
+        ambiguousIdFinding(
+          id,
+          prefixMatches.map((group) => group.fingerprint),
+        ),
+      ],
+    };
+  }
+  // Lookup order: full fingerprint, then event id, then a unique prefix.
+  const fingerprintGroup = exactGroup ?? prefixMatches[0];
+  const group =
+    fingerprintGroup ??
+    (matchedByEventId === undefined
+      ? undefined
+      : groups.find((candidate) => candidate.fingerprint === matchedByEventId.fingerprint));
+  if (group === undefined) {
+    return { findings: [missingIdFinding(id)] };
+  }
+  const matchedEvents =
+    fingerprintGroup !== undefined
+      ? events
+          .filter((event) => event.fingerprint === group.fingerprint)
+          .sort((left, right) => compareIssueTimestamps(left.at, right.at))
+      : matchedByEventId === undefined
+        ? []
+        : [matchedByEventId];
+  return { group, events: matchedEvents };
+}
+
+/**
  * Runs `cutroom issues show <id>`: lists the events of one issue
  * group. The id is a fingerprint (the whole group), a unique
  * fingerprint prefix of at least 8 hex characters (such as the 12
@@ -172,58 +232,11 @@ export async function issuesShowCommand(
     }
     throw error;
   }
-  const groups = groupIssueEvents(events);
-  const exactGroup = groups.find((group) => group.fingerprint === args.id);
-  const matchedByEventId =
-    exactGroup === undefined ? events.find((event) => event.id === args.id) : undefined;
-  const prefixMatches =
-    exactGroup === undefined && matchedByEventId === undefined
-      ? fingerprintPrefixMatches(groups, args.id)
-      : [];
-  if (prefixMatches.length > 1) {
-    const candidates = prefixMatches.map((candidate) => candidate.fingerprint);
-    return {
-      command,
-      findings: [
-        finding(ISSUES_ARGUMENT_CODE, {
-          message:
-            `Id '${args.id}' matches ${String(candidates.length)} issue groups: ` +
-            `${candidates.join(', ')}.`,
-          hint: 'Give more characters of the fingerprint so only one group matches.',
-          data: { id: args.id, candidates },
-        }),
-      ],
-    };
+  const selection = selectIssueShow(events, groupIssueEvents(events), args.id);
+  if ('findings' in selection) {
+    return { command, findings: selection.findings };
   }
-  // Lookup order: full fingerprint, then event id, then a unique prefix.
-  const fingerprintGroup = exactGroup ?? prefixMatches[0];
-  const group =
-    fingerprintGroup ??
-    (matchedByEventId === undefined
-      ? undefined
-      : groups.find((candidate) => candidate.fingerprint === matchedByEventId.fingerprint));
-  if (group === undefined) {
-    return {
-      command,
-      findings: [
-        finding(ISSUES_ARGUMENT_CODE, {
-          message: `No issue group or event has id '${args.id}'.`,
-          hint:
-            'Run cutroom issues list to see the issue fingerprints, then show one of them ' +
-            `(the full fingerprint, or its first ${String(MIN_FINGERPRINT_PREFIX)} or more characters).`,
-          data: { id: args.id },
-        }),
-      ],
-    };
-  }
-  const matchedEvents =
-    fingerprintGroup !== undefined
-      ? events
-          .filter((event) => event.fingerprint === group.fingerprint)
-          .sort((left, right) => (left.at < right.at ? -1 : left.at > right.at ? 1 : 0))
-      : matchedByEventId === undefined
-        ? []
-        : [matchedByEventId];
+  const { group, events: matchedEvents } = selection;
   return {
     command,
     result: { issue: group, events: matchedEvents },

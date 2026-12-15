@@ -1059,6 +1059,55 @@ function buildProgram(io: CliIO, state: RunState): Command {
     );
   });
   issuesCmd.addCommand(issuesShowCmd);
+  const issuesAuditCmd = new Command('audit').description(
+    'List open issues grouped and ordered (regressed first)',
+  );
+  issuesAuditCmd.option('--server <url>', 'Server base URL for the server issues audit');
+  addGlobalOptions(issuesAuditCmd);
+  issuesAuditCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const serverValue = globals.values.server;
+    const { issuesAuditCommand } = await import('./commands/issues.js');
+    recordOutcome(
+      command,
+      await issuesAuditCommand(
+        { ...(typeof serverValue === 'string' ? { server: serverValue } : {}) },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  issuesCmd.addCommand(issuesAuditCmd);
+  const issuesCloseCmd = new Command('close')
+    .description('Record a verdict on one issue on the server')
+    .argument('<id>', 'Issue id or fingerprint')
+    .option('--verdict <verdict>', 'Verdict: fix, wontfix, duplicate, needs-info or fixed')
+    .option('--note <text>', 'Verdict reason or note')
+    .option('--duplicate-of <id>', 'Primary issue id for a duplicate verdict')
+    .option('--fix-commit <sha>', 'Commit that fixed the issue')
+    .option('--fix-test <path>', 'Regression test path for the fix')
+    .option('--server <url>', 'Server base URL for the issue verdict');
+  addGlobalOptions(issuesCloseCmd);
+  issuesCloseCmd.action(async (idArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const values = globals.values;
+    const { issuesCloseCommand } = await import('./commands/issues.js');
+    recordOutcome(
+      command,
+      await issuesCloseCommand(
+        {
+          id: typeof idArg === 'string' ? idArg : '',
+          verdict: typeof values.verdict === 'string' ? values.verdict : '',
+          ...(typeof values.note === 'string' ? { note: values.note } : {}),
+          ...(typeof values.duplicateOf === 'string' ? { duplicateOf: values.duplicateOf } : {}),
+          ...(typeof values.fixCommit === 'string' ? { fixCommit: values.fixCommit } : {}),
+          ...(typeof values.fixTest === 'string' ? { fixTest: values.fixTest } : {}),
+          ...(typeof values.server === 'string' ? { server: values.server } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  issuesCmd.addCommand(issuesCloseCmd);
   program.addCommand(issuesCmd);
 
   const mcpCmd = new Command('mcp')
