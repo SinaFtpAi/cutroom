@@ -7,50 +7,7 @@
 // the few non-erasable constructs (parameter properties) in core. The
 // loader lives here so the shipped bin needs no build step and no extra
 // runtime dependency beyond commander's.
-import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
-
-// A bare `--version` (optionally with `--json`) is the CLI-start budget
-// path (quality section 2.9): answering it here, before the loader thread
-// and the main module load, keeps a spawned process well inside 300 ms
-// even in the TypeScript source checkout. The version text comes from
-// the same core package file `main.ts` reads, and the JSON shape mirrors
-// the core envelope for this one fixed success case. Every other
-// argument shape falls through to the full commander startup below.
-const startedAtMs = performance.now();
-const argv = process.argv.slice(2);
-const isVersionToken = (token) => token === '--version' || token === '-V';
-const plainVersion = argv.length === 1 && isVersionToken(argv[0]);
-const jsonVersion =
-  argv.length === 2 && argv.includes('--json') && argv.some((token) => isVersionToken(token));
-let versionHandled = false;
-if (plainVersion || jsonVersion) {
-  try {
-    const parsed = JSON.parse(
-      readFileSync(new URL('../../core/package.json', import.meta.url), 'utf8'),
-    );
-    if (typeof parsed.version === 'string' && parsed.version !== '') {
-      versionHandled = true;
-      if (plainVersion) {
-        process.stdout.write(`${parsed.version}\n`);
-      } else {
-        process.stdout.write(
-          `${JSON.stringify({
-            ok: true,
-            command: 'cutroom',
-            version: parsed.version,
-            durationMs: performance.now() - startedAtMs,
-            result: { version: parsed.version },
-            findings: [],
-          })}\n`,
-        );
-      }
-    }
-  } catch {
-    // Fall through to the full startup, which reports the real error.
-    versionHandled = false;
-  }
-}
 
 const LOADER_SOURCE = `
 import { existsSync } from 'node:fs';
@@ -69,9 +26,7 @@ export async function resolve(specifier, context, nextResolve) {
 }
 `;
 
-if (!versionHandled) {
-  register(`data:text/javascript,${encodeURIComponent(LOADER_SOURCE)}`, import.meta.url);
+register(`data:text/javascript,${encodeURIComponent(LOADER_SOURCE)}`, import.meta.url);
 
-  const { main } = await import('../src/main.ts');
-  await main();
-}
+const { main } = await import('../src/main.ts');
+await main();

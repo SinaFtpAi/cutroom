@@ -405,9 +405,19 @@ describe('cutroom cache (P7.08)', () => {
     // report the lock IO code CR-E4303.
     writeFileSync(join(workspaceDir, '.cutroom'), 'not a folder');
 
+    const cachePath = join(workspaceDir, '.cutroom', 'cache');
     const stats = await runCacheJson(['stats']);
     expect(stats.exitCode).toBe(1);
-    expect(stats.envelope.findings.map((item) => item.code)).toContain('CR-E4503');
+    const statsFinding = stats.envelope.findings.find((item) => item.code === 'CR-E4503');
+    expect(statsFinding).toBeDefined();
+    expect(statsFinding?.location?.file).toBe(cachePath);
+    expect(statsFinding?.message).toContain(cachePath);
+
+    // Human rendering drops finding data and the error cause, so the
+    // path and cause must already be in the rendered finding.
+    const humanCapture = captureCli({ cwd: workspaceDir });
+    expect(await runCli(['cache', 'stats'], humanCapture.io)).toBe(1);
+    expect(humanCapture.stdoutText()).toContain(cachePath);
 
     for (const args of [['prune', '--yes'], ['verify']]) {
       const { exitCode, envelope } = await runCacheJson(args);

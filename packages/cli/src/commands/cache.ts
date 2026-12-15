@@ -75,13 +75,34 @@ function isMissingFile(error: unknown): boolean {
   );
 }
 
-/** Wraps a failed cache read as the registered `CR-E4503` finding. */
+/**
+ * Wraps a failed cache read as the registered `CR-E4503` finding. The
+ * failing path appears in the message and location, and the filesystem
+ * error text is kept in the message too, because human rendering drops
+ * `data` and error causes. Without those details the user cannot tell
+ * which path failed or how to fix it.
+ *
+ * @param action - What failed, for example `Listing the cache folder`.
+ * @param path - Failing file or folder path.
+ * @param data - Machine-readable finding data for JSON consumers.
+ * @param cause - Underlying filesystem error.
+ * @returns The error carrying the finding.
+ */
 function cacheIoError(
-  message: string,
+  action: string,
+  path: string,
   data: Record<string, unknown>,
   cause: unknown,
 ): CutroomError {
-  return new CutroomError(finding(CACHE_IO_CODE, { message, data }), { cause });
+  const causeText = cause instanceof Error && cause.message !== '' ? ` ${cause.message}` : '';
+  return new CutroomError(
+    finding(CACHE_IO_CODE, {
+      message: `${action} failed for ${path}.${causeText}`,
+      location: { file: path },
+      data,
+    }),
+    { cause },
+  );
 }
 
 /** Formats a byte count with binary units and one decimal at or above a KiB. */
@@ -136,7 +157,7 @@ async function listCacheFiles(
     if (isMissingFile(error)) {
       return [];
     }
-    throw cacheIoError(`Listing ${description} failed.`, { cacheDir, path: directory }, error);
+    throw cacheIoError(`Listing ${description}`, directory, { cacheDir, path: directory }, error);
   }
   return entries
     .filter((entry) => matches(entry) && (entry.isFile() || entry.isDirectory()))
@@ -153,7 +174,8 @@ async function sizeOfCacheFile(filePath: string, cacheDir: string): Promise<numb
       return undefined;
     }
     throw cacheIoError(
-      `Reading the size of cache file ${filePath} failed.`,
+      'Reading the size of cache file',
+      filePath,
       { cacheDir, path: filePath },
       error,
     );

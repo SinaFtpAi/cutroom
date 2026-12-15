@@ -378,6 +378,15 @@ export async function measureMedianDurationMs(
 }
 
 /**
+ * Arguments the CLI-start performance budget measures (task P7.08,
+ * `plan/quality.md` section 2.9). `--help` runs the full startup path:
+ * the bin shebang, TypeScript loader registration, `main.ts` import and
+ * commander program construction, while lazy command modules keep the
+ * command graph out of startup.
+ */
+export const cliStartArgs: readonly string[] = ['--help'];
+
+/**
  * One finished run of the real `cutroom` binary, as spawned by a test.
  */
 export interface BinRun {
