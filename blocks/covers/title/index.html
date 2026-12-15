@@ -110,21 +110,20 @@
     </div>
     <script>
       // Cover block (task P6.07): the chosen frame arrives as a relative
-      // image path in window.__CUTROOM__.vars, and title text arrives the
-      // same way; standalone preview keeps the declared defaults. The DOM
-      // is set from textContent nodes only, never innerHTML, because the
-      // title is user-authored text.
+      // image path via window.__hyperframes.getVariables() (P5.14 one-way
+      // contract), and title text arrives the same way; standalone preview
+      // keeps the declared defaults. The DOM is set from textContent nodes
+      // only, never innerHTML, because the title is user-authored text.
       (() => {
         const hf =
           window.__hyperframes && typeof window.__hyperframes.getVariables === 'function'
             ? window.__hyperframes.getVariables()
             : {};
-        const background = window.__CUTROOM__?.vars?.background ?? hf.background ?? '';
-        const titleLine1 = window.__CUTROOM__?.vars?.title_line1 ?? hf.title_line1 ?? 'عنوان ویدیو';
-        const titleLine2 =
-          window.__CUTROOM__?.vars?.title_line2 ?? hf.title_line2 ?? 'زیرعنوان کوتاه';
-        const highlight = window.__CUTROOM__?.vars?.highlight ?? hf.highlight ?? '';
-        const accent = window.__CUTROOM__?.vars?.accent ?? hf.accent ?? '#34D399';
+        const background = hf.background ?? '';
+        const titleLine1 = hf.title_line1 ?? 'عنوان ویدیو';
+        const titleLine2 = hf.title_line2 ?? 'زیرعنوان کوتاه';
+        const highlight = hf.highlight ?? '';
+        const accent = hf.accent ?? '#34D399';
 
         const bgElement = document.getElementById('cover-bg');
         if (bgElement && typeof background === 'string' && background !== '') {
