@@ -313,6 +313,14 @@ describe('cutroom blocks lint', () => {
         'transitions/zoom',
       ];
       const seriesPropNames = [
+        'series/3d-bar',
+        'series/3d-box',
+        'series/3d-card',
+        'series/3d-cylinder',
+        'series/3d-grid',
+        'series/3d-prop',
+        'series/3d-ram',
+        'series/3d-scatter',
         'series/bar-compare',
         'series/browser',
         'series/check',
