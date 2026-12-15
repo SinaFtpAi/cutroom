@@ -1,7 +1,7 @@
 version: 1
 name: ${STUDIO_NAME}
 creators:
-  - sina
+  - demo
 paths:
   presets: presets
   blocks: blocks

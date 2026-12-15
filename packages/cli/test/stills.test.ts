@@ -36,7 +36,7 @@ beforeAll(() => {
     editYaml: [
       'version: 1',
       'kind: story',
-      'preset: sina/reel',
+      'preset: demo/reel',
       'title: Stills fixture story',
       'sources:',
       '  - id: A',
@@ -247,7 +247,7 @@ describe('cutroom stills (P3.09)', () => {
         editYaml: [
           'version: 1',
           'kind: story',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Measured stills story',
           'sources:',
           '  - id: A',

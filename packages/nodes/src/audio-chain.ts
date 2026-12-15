@@ -54,7 +54,7 @@ export { parseLoudnormMeasurement };
  * The `audio-chain` node kind (task P3.08): the story audio finish that
  * runs after the overlay. Every shot of the timeline is trimmed from the
  * input audio, highpassed at 80 Hz, faded in over 0.02 s and out over
- * 0.04 s (the Siavash story build.py shot chain), and the faded branches
+ * 0.04 s (the Demo2 story build.py shot chain), and the faded branches
  * are concatenated back into one stream in shot order. An optional
  * limiter (the preset master ceiling) guards the concat, and the whole
  * stream is then mastered with two-pass `loudnorm`: a measurement pass
@@ -100,7 +100,7 @@ export { parseLoudnormMeasurement };
 export const AUDIO_CHAIN_MEMORY_MB = 1024;
 
 /**
- * Story voice highpass cutoff in hertz (task P3.08): the Siavash story
+ * Story voice highpass cutoff in hertz (task P3.08): the Demo2 story
  * audio chain runs `highpass=f=80` on every shot. This is the voice
  * chain cutoff, not the preset music-bed highpass, so it lives here as
  * the node default rather than in `sound.bed.highpass_hz`.

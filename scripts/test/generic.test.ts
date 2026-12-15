@@ -142,6 +142,8 @@ describe('isExcludedPath', () => {
     'fixtures.manifest.yaml',
     'tests/fixtures/fixtures.manifest.yaml',
     'packages/nodes/test/grade.real.test.ts',
+    'scripts/fixtures.mjs',
+    'scripts/test/fixtures.test.ts',
   ])('excludes %s', async (filePath) => {
     const checker = await loadGenericCheckerModule();
     expect(checker.isExcludedPath(filePath)).toBe(true);

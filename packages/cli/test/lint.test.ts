@@ -92,7 +92,7 @@ describe('cutroom lint: valid workspaces', () => {
           'version: 1',
           'extends: base/story',
           'creator:',
-          '  id: sina',
+          '  id: demo',
           'captions:',
           '  engine: libass',
           '  style: band',
@@ -106,7 +106,7 @@ describe('cutroom lint: valid workspaces', () => {
         editYaml: [
           'version: 1',
           'kind: story',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Libass story lint',
           'sources:',
           '  - id: A',
@@ -148,7 +148,7 @@ describe('cutroom lint: valid workspaces', () => {
           'version: 1',
           'extends: base/story',
           'creator:',
-          '  id: sina',
+          '  id: demo',
           'captions:',
           '  engine: libass',
           '  style: band',
@@ -162,7 +162,7 @@ describe('cutroom lint: valid workspaces', () => {
         editYaml: [
           'version: 1',
           'kind: story',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Libass story lint without fonts',
           'sources:',
           '  - id: A',
@@ -208,7 +208,7 @@ describe('cutroom lint: valid workspaces', () => {
           'version: 1',
           'extends: base/story',
           'creator:',
-          '  id: sina',
+          '  id: demo',
           'captions:',
           '  engine: libass',
           '  style: band',
@@ -222,7 +222,7 @@ describe('cutroom lint: valid workspaces', () => {
         editYaml: [
           'version: 1',
           'kind: story',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Libass story lint with configured fonts',
           'sources:',
           '  - id: A',
@@ -274,7 +274,7 @@ describe('cutroom lint: valid workspaces', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: External segments reel',
           'sources:',
           '  - id: A',
@@ -309,7 +309,7 @@ describe('cutroom lint: every finding at once', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'bogus_key: true',
           'sources:',
           '  - id: A',
@@ -351,7 +351,7 @@ describe('cutroom lint: every finding at once', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/nope',
+          'preset: demo/nope',
           'title: Missing preset reel',
           'sources:',
           '  - id: A',
@@ -381,7 +381,7 @@ describe('cutroom lint: every finding at once', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Missing script reel',
           'sources:',
           '  - id: A',
@@ -413,7 +413,7 @@ describe('cutroom lint: every finding at once', () => {
       const editLines = [
         'version: 1',
         'kind: reel',
-        'preset: sina/reel',
+        'preset: demo/reel',
         'title: Dash override reel',
         'sources:',
         '  - id: A',
@@ -471,7 +471,7 @@ describe('cutroom lint: every finding at once', () => {
       const editLines = [
         'version: 1',
         'kind: reel',
-        'preset: sina/reel',
+        'preset: demo/reel',
         'title: Dash allowed reel',
         'sources:',
         '  - id: A',
@@ -496,7 +496,7 @@ describe('cutroom lint: every finding at once', () => {
         'version: 1',
         'extends: base/reel',
         'creator:',
-        '  id: sina',
+        '  id: demo',
         'language:',
         '  ui: fa',
         '  digits: persian',
@@ -589,7 +589,7 @@ function writeTwoMinuteFixture(directory: string): void {
     editYaml: [
       'version: 1',
       'kind: reel',
-      'preset: sina/reel',
+      'preset: demo/reel',
       'title: Two minute budget reel',
       'sources:',
       '  - id: A',
@@ -693,7 +693,7 @@ describe('cutroom lint: performance budget', () => {
     const fixtureDir = makeTempDir();
     try {
       writeWorkspaceFixture(fixtureDir, {
-        presetYaml: 'version: 1\nextends: base/reel\nbogus_key: true\ncreator:\n  id: sina\n',
+        presetYaml: 'version: 1\nextends: base/reel\nbogus_key: true\ncreator:\n  id: demo\n',
       });
       const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
       expect(exitCode).toBe(1);
@@ -715,7 +715,7 @@ describe('cutroom lint: performance budget', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Missing segments reel',
           'sources:',
           '  - id: A',
@@ -743,7 +743,7 @@ describe('cutroom lint: performance budget', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Broken segments reel',
           'sources:',
           '  - id: A',
@@ -805,7 +805,7 @@ describe('cutroom lint: preset engine choices (task P8.01)', () => {
           'version: 1',
           'extends: base/reel',
           'creator:',
-          '  id: sina',
+          '  id: demo',
           'nodes:',
           '  transcribe:',
           '    engine: tarane',
@@ -835,7 +835,7 @@ describe('cutroom lint: preset engine choices (task P8.01)', () => {
           'version: 1',
           'extends: base/reel',
           'creator:',
-          '  id: sina',
+          '  id: demo',
           'nodes:',
           '  transcribe:',
           '    engine: taraneh',
@@ -872,7 +872,7 @@ describe('cutroom lint: preset engine choices (task P8.01)', () => {
           'version: 1',
           'extends: base/reel',
           'creator:',
-          '  id: sina',
+          '  id: demo',
           'nodes:',
           '  transcribe:',
           '    engine: taraneh',

@@ -34,7 +34,7 @@ import {
  * position. Visibility is timed in frames: the card shows on frames
  * `startFrame` to `endFrame - 1` and nowhere else, with optional alpha
  * fade-in and fade-out frame counts inside that window. An optional
- * scrim (off by default, per Sina's v3 decision) darkens a padded
+ * scrim (off by default, per Demo's v3 decision) darkens a padded
  * rectangle behind the card for the same window; it does not fade.
  *
  * Timing uses the frame number (`between(n,...)`) rather than seconds so

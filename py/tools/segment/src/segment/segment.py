@@ -1,7 +1,7 @@
 """Track one object through a clip with Meta SAM 2.1, from click points and/or a box.
 
 Usage (from this folder, under the GPU lock):
-    flock ~/.cache/sina-tools/gpu.lock uv run segment <clip.mp4> <out_mask.mp4> \
+    flock ~/.cache/demo-tools/gpu.lock uv run segment <clip.mp4> <out_mask.mp4> \
         --point X,Y [--point X,Y ...] [--box X1,Y1,X2,Y2] [--frame N]
 
 At least one of --point or --box is required. --point is repeatable; every

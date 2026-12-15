@@ -52,7 +52,7 @@ async function seedIssuesFile(workspaceDirectory: string): Promise<{
     code: 'CR-E4304',
     nodeKind: 'encode-final',
     nodeVersion: '1',
-    presetFamily: 'sina/reel',
+    presetFamily: 'demo/reel',
     text: 'Node "encode" failed.',
     data: { node: 'encode' },
   } as const;

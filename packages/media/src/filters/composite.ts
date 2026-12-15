@@ -68,7 +68,7 @@ export interface OverlayOptions {
 
 /**
  * Builds an `overlay` filter compositing the second input over the
- * first. The Siavash story signup card runs this builder's exact form:
+ * first. The Demo2 story signup card runs this builder's exact form:
  * centred x, a pixel y, `shortest=1` so the looped card input cannot
  * extend the encode, and an `enable` window so the card shows only
  * inside its segment.

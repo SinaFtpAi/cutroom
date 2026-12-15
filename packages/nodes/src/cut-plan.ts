@@ -48,7 +48,7 @@ import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
  * in the finding data before any output is written, so the main model
  * decides the edge instead of the node choosing a new rule silently.
  *
- * Manual pins: the settled Siavash story edges cannot all reproduce at
+ * Manual pins: the settled Demo2 story edges cannot all reproduce at
  * the preset single noise floor (PLAN.md: PAIX7174 at -40 dB has no
  * onset after its 1.30 s skip, so the run stops; PXHH0466 at -40 dB
  * measures speech to the file end, not the settled 3.92 s out). The

@@ -1,13 +1,13 @@
 # yaml-language-server: $schema=../../schemas/preset.schema.json
 # Built-in base preset for reels: the root every creator reel preset extends
-# (extends: base/reel). It carries Studio's proven defaults; creator presets
+# (extends: base/reel). It carries the reference pipeline's proven defaults; creator presets
 # override only what differs, and edit overrides win last. Values cite their
 # source in the comments. This file has no creator block on purpose: a base
 # preset has no creator identity, so creator presets set creator.id.
 version: 1
 
 # Delivery size, frame rate and export profile. 1080x1920 at 30 fps is the
-# Studio export QA delivery profile (system/studio/tools/export_qa.py:
+# The reference export QA delivery profile (the legacy export QA tool:
 # DEFAULT_WIDTH, DEFAULT_HEIGHT, DEFAULT_FPS; H.264, yuv420p, BT.709 there).
 format:
   width: 1080
@@ -90,7 +90,7 @@ graphics:
 # Sound: DeepFilterNet voice clean (architecture section 3.2, feature F-33),
 # music bed placement from section 3.2, and the loudness master. Loudness
 # lands at -14 LUFS integrated with true peak at most -1.5 dBTP by two-pass
-# loudnorm, the Studio mix rule (system/studio/kit/analysis/sfx_mix.py
+# loudnorm, the reference mix rule (the legacy mix tool
 # loudnorm I=-14 TP=-1.5 and EDITING_PLAYBOOK section 3); the export QA gate
 # itself allows -14 LUFS within 1 LU and true peak at most -1 dBTP
 # (export_qa.py DEFAULT_LOUDNESS, DEFAULT_TRUE_PEAK_MAX). The limiter

@@ -15,7 +15,7 @@
     "preset": {
       "type": "string",
       "minLength": 1,
-      "description": "Preset path for this edit, such as sina/reel."
+      "description": "Preset path for this edit, such as demo/reel."
     },
     "title": {
       "type": "string",

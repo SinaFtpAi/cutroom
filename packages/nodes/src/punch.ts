@@ -38,7 +38,7 @@ import {
  * rectangle is cut from the full-resolution source around the shot
  * anchor at the shot zoom, then scaled to the output size with lanczos,
  * sharpened with the preset `unsharp`, and stamped with `format`, in
- * the order Studio's Siavash `build.py` runs its punch
+ * the order Studio's Demo2 `build.py` runs its punch
  * (`crop=iw/ZOOM:ih/ZOOM:(iw-ow)/2:(ih-oh)*0.42,scale=1080:1920:flags=lanczos,setsar=1,unsharp=5:5:0.45:5:5:0.0,format=yuv420p,fps=25` - the
  * `setsar=1` stamp is this node's addition so concat accepts every
  * branch, see the shot chain below). Two deviations guard frame
@@ -92,7 +92,7 @@ import {
 export const PUNCH_MEMORY_MB = 2048;
 
 /**
- * Default preset unsharp of the punch node: the Siavash story form
+ * Default preset unsharp of the punch node: the Demo2 story form
  * `unsharp=5:5:0.45:5:5:0.0` its build.py runs after the lanczos scale
  * (task P3.02), with the trailing zero written as `0`, which ffmpeg
  * reads identically.

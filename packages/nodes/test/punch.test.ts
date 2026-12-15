@@ -774,7 +774,7 @@ describe('punch node kind (P3.02)', () => {
     expect(params.shots).toEqual([
       { startFrame: 0, endFrame: VIDEO_FRAME_COUNT, zoom: 1, anchor: 'centre' },
     ]);
-    // The default unsharp is the Siavash build.py form (task P3.02).
+    // The default unsharp is the Demo2 build.py form (task P3.02).
     expect(PUNCH_DEFAULT_UNSHARP).toEqual(params.unsharp);
   });
 

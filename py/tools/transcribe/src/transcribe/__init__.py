@@ -1,1 +1,1 @@
-"""Persian (Farsi) transcription with word level timestamps for the sina_codes reels."""
+"""Persian (Farsi) transcription with word level timestamps for the demo_codes reels."""

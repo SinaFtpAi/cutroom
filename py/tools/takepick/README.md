@@ -28,8 +28,8 @@ of `edit`. Every field is checked when the file is read, and an error names the 
 wrong.
 
 ```yaml
-title: 'Sepehr reel 02, the even alleys' # page title and header
-key: sepehr-02 # names the browser draft, letters, digits and -
+title: 'Demo3 reel 02, the even alleys' # page title and header
+key: demo3-02 # names the browser draft, letters, digits and -
 port: 8768 # the local port, 1024 to 65535
 source: footage/ERNI7780.MOV # shown in the intro only
 proxy: tmp/take-choice/proxy.mp4 # the proxy from setup step 3

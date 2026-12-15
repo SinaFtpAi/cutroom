@@ -205,7 +205,7 @@ export function pathExists(path: string): boolean {
 export interface WorkspaceFixtureOptions {
   /** `cutroom.workspace.yaml` content. */
   workspaceYaml?: string;
-  /** `presets/sina/reel.yaml` content. */
+  /** `presets/demo/reel.yaml` content. */
   presetYaml?: string;
   /** `edit.yaml` content. */
   editYaml?: string;
@@ -220,7 +220,7 @@ const DEFAULT_WORKSPACE_YAML = [
   'version: 1',
   'name: cli-fixture',
   'creators:',
-  '  - sina',
+  '  - demo',
   'paths:',
   '  presets: presets',
   '  blocks: blocks',
@@ -232,7 +232,7 @@ const DEFAULT_PRESET_YAML = [
   'version: 1',
   'extends: base/reel',
   'creator:',
-  '  id: sina',
+  '  id: demo',
   'language:',
   '  ui: fa',
   '  digits: persian',
@@ -244,7 +244,7 @@ const DEFAULT_PRESET_YAML = [
 const DEFAULT_EDIT_YAML = [
   'version: 1',
   'kind: reel',
-  'preset: sina/reel',
+  'preset: demo/reel',
   'title: CLI fixture reel',
   'sources:',
   '  - id: A',
@@ -286,7 +286,7 @@ export function writeWorkspaceFixture(
     options.workspaceYaml ?? DEFAULT_WORKSPACE_YAML,
   );
   writeTextFile(
-    join(directory, 'presets/sina/reel.yaml'),
+    join(directory, 'presets/demo/reel.yaml'),
     options.presetYaml ?? DEFAULT_PRESET_YAML,
   );
   writeTextFile(join(directory, 'edit.yaml'), options.editYaml ?? DEFAULT_EDIT_YAML);

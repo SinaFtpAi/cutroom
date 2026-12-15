@@ -2,8 +2,8 @@ version: 1
 name: studio
 fixtures: /srv/fixtures
 creators:
-  - sina
-  - sepehr
+  - demo
+  - demo3
 fixture: /srv/other-fixtures
 paths:
   presets: presets

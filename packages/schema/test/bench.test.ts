@@ -18,9 +18,9 @@ describe('BenchFixtureSchema', () => {
       description: 'Ten seconds of talking head from reel 15.',
       duration_s: 10,
       manifest_fixture: 'RW-1',
-      path: 'creators/sina/reels/15/footage/R15.MOV',
+      path: 'creators/demo/reels/15/footage/R15.MOV',
       start_s: 60,
-      reference_transcript: 'creators/sina/reels/15/transcripts/R15.json',
+      reference_transcript: 'creators/demo/reels/15/transcripts/R15.json',
     });
     expect(parsed.success).toBe(true);
   });

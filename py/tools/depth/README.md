@@ -31,7 +31,7 @@ bash py/tools/depth/setup.sh
 Always under the shared GPU lock:
 
 ```bash
-flock ~/.cache/sina-tools/gpu.lock bash py/tools/depth/run.sh <input.mp4> <output_dir> [--max_res 1920] [--grayscale]
+flock ~/.cache/demo-tools/gpu.lock bash py/tools/depth/run.sh <input.mp4> <output_dir> [--max_res 1920] [--grayscale]
 ```
 
 Output in `<output_dir>`, named after the input:

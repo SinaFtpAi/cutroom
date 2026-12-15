@@ -535,7 +535,7 @@ function formatUnsharpAmount(value: number, label: string): string {
 
 /**
  * Builds an `unsharp` filter, always emitting all six positional values
- * so the defaults are visible in goldens. Studio's Siavash build runs
+ * so the defaults are visible in goldens. Studio's Demo2 build runs
  * `unsharp=5:5:0.45:5:5:0.0`; this builder formats the trailing `0.0`
  * as `0`, which ffmpeg reads identically.
  *
@@ -806,7 +806,7 @@ export interface FadeOptions {
 }
 
 /**
- * Builds a video `fade` filter. The Siavash story card fade runs this
+ * Builds a video `fade` filter. The Demo2 story card fade runs this
  * twice with `alpha: true` so only the card image's alpha ramps.
  *
  * @param options - Direction, window and colour/alpha choice.
@@ -933,7 +933,7 @@ export interface AssOptions {
 
 /**
  * Builds an `ass` filter rendering an ASS script onto the video. This
- * is the Siavash story form `ass=CAPTIONS:fontsdir=FONTS` with both
+ * is the Demo2 story form `ass=CAPTIONS:fontsdir=FONTS` with both
  * paths escaped.
  *
  * @param options - ASS file, optional fonts directory and original size.

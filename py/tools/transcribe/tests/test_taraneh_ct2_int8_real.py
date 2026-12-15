@@ -33,10 +33,10 @@ if TYPE_CHECKING:
 REAL_ENV = "CUTROOM_RUN_REAL_TRANSCRIBE"
 CHECKPOINT = "areffarhadi/Taraneh-WLarge"
 CLIP_SECONDS = 30
-FIXTURES_ROOT = Path(os.environ.get("CUTROOM_FIXTURES", "/home/sina/projects/studio"))
-REEL15_SOURCE = FIXTURES_ROOT / "creators/sina/reels/15-twenty-times-faster/footage/R15.MOV"
-REEL15_REFERENCE = FIXTURES_ROOT / "creators/sina/reels/15-twenty-times-faster/transcripts/R15.json"
-STORY_DIR = FIXTURES_ROOT / "creators/siavash/stories/01-first-story"
+FIXTURES_ROOT = Path(os.environ.get("CUTROOM_FIXTURES", "/home/demo/projects/studio"))
+REEL15_SOURCE = FIXTURES_ROOT / "creators/demo/reels/15-twenty-times-faster/footage/R15.MOV"
+REEL15_REFERENCE = FIXTURES_ROOT / "creators/demo/reels/15-twenty-times-faster/transcripts/R15.json"
+STORY_DIR = FIXTURES_ROOT / "creators/demo2/stories/01-first-story"
 CLIP_CACHE = Path.home() / ".cache" / "cutroom" / "real" / "transcribe"
 
 

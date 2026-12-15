@@ -44,7 +44,7 @@ export type { CompileShapeEntry } from './compile/story.js';
 export const COMPILE_ERROR_CODE = 'CR-E4601' as const;
 
 /**
- * Story voice highpass cutoff in hertz (task P3.08): the Siavash story
+ * Story voice highpass cutoff in hertz (task P3.08): the Demo2 story
  * audio chain runs `highpass=f=80` on every shot (Studio build.py). This
  * is the voice-chain cutoff, not the preset music-bed highpass. Named
  * here because core cannot import `@cutroom/nodes`, where the node
@@ -70,7 +70,7 @@ const STORY_SHOT_FADE_OUT_SECONDS = 0.04;
 
 /**
  * Loudness range of the story master in LU (task P3.08): the Studio
- * master form (`loudnorm I=-14:TP=-1.5:LRA=11`, system/studio mix rule)
+ * master form (`loudnorm I=-14:TP=-1.5:LRA=11`, reference mix rule)
  * the base story preset's `sound.master` loudness values pair with.
  * The preset carries no LRA key, so the compiler supplies this named
  * constant instead of a bare literal that could drift from the node
@@ -153,7 +153,7 @@ const VOICE_ENHANCE_DEVICES: ReadonlySet<string> = new Set(['auto', 'cuda']);
 /**
  * Export-QA loudness tolerance in LU (task P3.09): the Studio gate
  * allows the finished loudness within 1 LU of the preset master
- * (`DEFAULT_LOUDNESS_TOLERANCE` in system/studio/tools/export_qa.py).
+ * (`DEFAULT_LOUDNESS_TOLERANCE` in the legacy export QA tool).
  */
 const EXPORT_QA_LOUDNESS_TOLERANCE_LU = 1;
 

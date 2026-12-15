@@ -10,7 +10,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="${HERE}/../../.."
-export UV_CACHE_DIR="${UV_CACHE_DIR:-/home/sina/.cache/cutroom/uv-cache}"
+export UV_CACHE_DIR="${UV_CACHE_DIR:-/home/demo/.cache/cutroom/uv-cache}"
 uv sync --project "${ROOT}/py" --package mattehq --extra ml
 uv run --project "${ROOT}/py" --package mattehq --extra ml python -c "
 from mattehq.mattehq import DEFAULT_MODELS_DIR, ensure_lite_model_weights, ensure_model_weights

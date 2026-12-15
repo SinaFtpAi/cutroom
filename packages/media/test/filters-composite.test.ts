@@ -8,8 +8,8 @@ import { expectFilterArgumentError } from './filter-test-helpers.js';
  * zoompan-free crop-scale zoom (task P2.03).
  */
 describe('composite filter builders', () => {
-  it('builds overlay in the Siavash signup-card form', () => {
-    // Siavash build.py: overlay=x='(W-w)/2':y=Y:shortest=1:enable='WINDOW'
+  it('builds overlay in the Demo2 signup-card form', () => {
+    // Demo2 build.py: overlay=x='(W-w)/2':y=Y:shortest=1:enable='WINDOW'
     expect(
       overlay({
         x: '(W-w)/2',

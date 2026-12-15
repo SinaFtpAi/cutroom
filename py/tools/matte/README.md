@@ -44,7 +44,7 @@ A `null` row means the frame has no person in it.
 
 The Studio tool also ran RobustVideoMatting (RVM) to make the alpha. That
 code and its weights are GPL-3.0, and constitution C6 forbids depending on
-GPL code, so the RVM engine was not copied into Cutroom. Sina had already
+GPL code, so the RVM engine was not copied into Cutroom. Demo had already
 picked BiRefNet (`mattehq`) over RVM on 2026-11-23, so nothing is lost: the
 alpha comes from `mattehq`, the head JSON from this tool.
 

@@ -76,7 +76,7 @@ function completePresetData(): Record<string, unknown> {
 /**
  * Builds one named layer holding a fresh complete preset data object.
  *
- * @param name - Layer name, as in `base/reel` or `sina/reel`.
+ * @param name - Layer name, as in `base/reel` or `demo/reel`.
  * @returns The layer for {@link resolvePreset}.
  */
 function baseLayer(name = 'base/reel'): { name: string; data: unknown } {
@@ -496,7 +496,7 @@ describe('built-in base presets', () => {
     const resolved = resolvePreset([
       { name: 'base/youtube', data: loadRepoPreset('presets/base/youtube.yaml') },
       {
-        name: 'sina/youtube',
+        name: 'demo/youtube',
         data: { version: 1, extends: 'base/youtube', youtube: { thumbnail_at_s: 5 } },
       },
     ]);
@@ -506,7 +506,7 @@ describe('built-in base presets', () => {
       thumbnail_height: 720,
       thumbnail_at_s: 5,
     });
-    expect(resolved.origin['youtube.thumbnail_at_s']).toBe('sina/youtube');
+    expect(resolved.origin['youtube.thumbnail_at_s']).toBe('demo/youtube');
     expect(resolved.origin['youtube.thumbnail_width']).toBe('base/youtube');
   });
 

@@ -16,9 +16,9 @@ Sources ported here, with their constants kept verbatim:
   as the HLG shoulder (playbook 2026-11-04: ACES crushed night rooms,
   so it is used only as the HLG technical shoulder here, never for
   Apple Log).
-- The HLG inverse OETF and OOTF from ``sepehr/reels/03-vahdat-unit/edit/grade.py``
+- The HLG inverse OETF and OOTF from the legacy grade script
   (BT.2100 constants, OOTF gamma 1.15).
-- The series kit S-curve from ``production-ready/assets/kit/build.py``
+- The series kit S-curve from the legacy series kit
   (reel 06, used for person contrast on reels 11 and 15).
 """
 

@@ -50,9 +50,10 @@ function normalizePath(filePath) {
 
 /**
  * Decides whether a path sits in a place constitution C17 excludes from
- * the generic check: `plan/**`, any `fixtures.manifest.yaml`, or any
- * `*.real.test.ts` file of the maintainer's real-footage suite (those
- * are the only files allowed to name the maintainer's fixtures root).
+ * the generic check: `plan/**`, any `fixtures.manifest.yaml`, any
+ * `*.real.test.ts` file of the maintainer's real-footage suite, and the
+ * maintainer fixture manifest tool with its test (the suite's config).
+ * Those are the only files allowed to name the maintainer's fixtures.
  *
  * @param filePath - Repository-relative path to classify.
  * @returns True when the path is excluded from the check.
@@ -63,7 +64,9 @@ export function isExcludedPath(filePath) {
   return (
     normalized.startsWith('plan/') ||
     baseName === 'fixtures.manifest.yaml' ||
-    baseName.endsWith('.real.test.ts')
+    normalized.endsWith('.real.test.ts') ||
+    normalized === 'scripts/fixtures.mjs' ||
+    normalized === 'scripts/test/fixtures.test.ts'
   );
 }
 

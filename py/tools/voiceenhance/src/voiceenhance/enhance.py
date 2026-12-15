@@ -20,7 +20,7 @@ __all__ = [
     "enhance_file",
 ]
 
-CACHE_DIR: Final = Path.home() / ".cache" / "sina-tools" / "voiceenhance"
+CACHE_DIR: Final = Path.home() / ".cache" / "demo-tools" / "voiceenhance"
 """Folder ClearVoice keeps its checkpoints in; never inside the repo."""
 
 DEFAULT_MODEL: Final = "MossFormer2_SE_48K"

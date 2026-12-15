@@ -44,7 +44,7 @@ const FAKE_REGISTRY: readonly EngineSpec[] = [
 ];
 
 /** Fixture file name stamped on every lint finding location. */
-const FIXTURE_FILE = 'presets/sina/reel.yaml';
+const FIXTURE_FILE = 'presets/demo/reel.yaml';
 
 describe('lintPresetEngines', () => {
   it('passes a clean selection with no findings', () => {

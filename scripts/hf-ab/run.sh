@@ -11,7 +11,7 @@
 #   - Trim the scratch composition from 65.10 s to 2 s (60 frames at 30 fps)
 #     so each render finishes in seconds under the machine guards (C9):
 #     one worker, low-memory mode, software (CPU) browser, hard timeout.
-#     The person alpha track (assets/person.webm, 180 MB in Studio) is
+#     The person alpha track (assets/person.webm, 180 MB in the legacy workspace) is
 #     dropped from the scratch copy only: it is excluded by the 5 MB rule
 #     and a synthetic VP9-alpha replacement is not reliable with this
 #     ffmpeg build. The base video track carries the seek behaviour under
@@ -20,7 +20,7 @@
 #     on the -g 30 and -g 150 stages. Peak RSS and wall time come from
 #     /usr/bin/time -v plus date stamps; extracted-frame cache growth is
 #     measured with du on a per-run cache dir inside the scratch tree.
-#   - Frame comparison: Studio's compare_frames.py (exact decoded-pixel
+#   - Frame comparison: the legacy compare_frames.py (exact decoded-pixel
 #     hashes) plus ffmpeg PSNR. Exact-hash results are reported as-is;
 #     see README.md for why encoded MP4 hashes differ even between repeat
 #     renders of the same version.
@@ -31,12 +31,12 @@
 # (keep the scratch tree for inspection; default cleans /tmp/cutroom-hf-ab).
 set -euo pipefail
 
-STAGE_SRC="${HF_AB_STAGE_SRC:-/home/sina/projects/studio/creators/sina/reels/02-clean-code/stage}"
+STAGE_SRC="${HF_AB_STAGE_SRC:-/path/to/reel-stage}"
 SCRATCH="${HF_AB_SCRATCH:-/tmp/cutroom-hf-ab}"
 BASELINE_VERSION="${HF_AB_BASELINE:-0.8.93}"
 CANDIDATE_VERSION="${HF_AB_CANDIDATE:-0.10.27}"
 FALLBACK_CANDIDATE="${HF_AB_FALLBACK_CANDIDATE:-0.10.29}"
-COMPARE_TOOL="${HF_AB_COMPARE:-/home/sina/projects/studio/system/studio/tools/compare_frames.py}"
+COMPARE_TOOL="${HF_AB_COMPARE:-/path/to/compare_frames.py}"
 FRAMES="${HF_AB_FRAMES:-60}"
 FPS=30
 WORKERS=1

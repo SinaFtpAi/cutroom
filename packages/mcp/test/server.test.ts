@@ -276,7 +276,7 @@ describe('@cutroom/mcp server', () => {
     try {
       await client.callTool({
         name: 'preset_explain',
-        arguments: { preset: 'sina/reel', key: 'format.width' },
+        arguments: { preset: 'demo/reel', key: 'format.width' },
       });
       await client.callTool({ name: 'blocks_list', arguments: {} });
       await client.callTool({ name: 'cache_stats', arguments: {} });
@@ -293,7 +293,7 @@ describe('@cutroom/mcp server', () => {
         arguments: { kind: 'wrong', text: 'slow thing', edit: editDir, at: '12', confirm: true },
       });
       expect(calls).toEqual([
-        ['preset', 'explain', 'sina/reel', '--key', 'format.width'],
+        ['preset', 'explain', 'demo/reel', '--key', 'format.width'],
         ['blocks', 'list'],
         ['cache', 'stats'],
         ['stills', editDir, '--at', '1', '--at', '2'],

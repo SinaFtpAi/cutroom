@@ -4,14 +4,14 @@
 # word alignment). taraneh-ct2-int8: the same model decoded by CTranslate2 at int8 on the CPU
 # (explicit engine only until the @real acceptance passes; make its weights with `transcribe convert`).
 # whisper: plain Whisper large-v3, the baseline for `transcribe bakeoff`.
-# gemini: the cloud engine through OpenRouter, for machines without a GPU (Siavash's edits).
+# gemini: the cloud engine through OpenRouter, for machines without a GPU (Demo2's edits).
 engine: taraneh
 
 # auto picks CUDA when a GPU is present, otherwise the CPU.
 device: auto
 
 # Where model code and converted checkpoints are cached.
-cache_dir: ~/.cache/sina-transcribe
+cache_dir: ~/.cache/demo-transcribe
 
 # Tech terms the model writes in Persian script, mapped back to Latin script.
 glossary: glossary.yaml
@@ -47,8 +47,8 @@ whisper:
   beam_size: 5
 
 gemini:
-  # google/gemini-3.8-flash won the 2026-12-09 bake-off on the Siavash shots (accurate
-  # Persian, 4/4 calls ok). Sina locked it in as the gemini engine default.
+  # google/gemini-3.8-flash won the 2026-12-09 bake-off on the Demo2 shots (accurate
+  # Persian, 4/4 calls ok). Demo locked it in as the gemini engine default.
   model: google/gemini-3.8-flash
   base_url: https://openrouter.ai/api/v1
   api_key_env: OPENROUTER_API_KEY
@@ -59,7 +59,7 @@ gemini:
   audio_bitrate: 48k
   # 20 minutes; longer audio risks a truncated reply in one call.
   max_audio_s: 1200
-  app_url: https://sina-codes.com
+  app_url: https://demo-codes.com
   app_title: studio transcribe
   prompt: |
     Transcribe this audio exactly as spoken. It is {duration} seconds long. The speech is mostly

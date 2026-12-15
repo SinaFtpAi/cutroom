@@ -306,7 +306,7 @@ describe('finding(code, overrides)', () => {
       message: 'The key "fpss" is not known here.',
       hint: 'Rename "fpss" to "fps".',
       location: {
-        file: 'presets/sina/reel.yaml',
+        file: 'presets/demo/reel.yaml',
         line: 12,
         column: 3,
         keyPath: 'format.fpss',
@@ -325,7 +325,7 @@ describe('finding(code, overrides)', () => {
       message: 'The key "fpss" is not known here.',
       hint: 'Rename "fpss" to "fps".',
       location: {
-        file: 'presets/sina/reel.yaml',
+        file: 'presets/demo/reel.yaml',
         line: 12,
         column: 3,
         keyPath: 'format.fpss',
@@ -397,7 +397,7 @@ describe('FindingSchema and LocationSchema', () => {
       message: 'The key "fpss" is not known here.',
       hint: 'Rename "fpss" to "fps".',
       location: {
-        file: 'presets/sina/reel.yaml',
+        file: 'presets/demo/reel.yaml',
         line: 12,
         column: 3,
         keyPath: 'format.fpss',
@@ -416,7 +416,7 @@ describe('FindingSchema and LocationSchema', () => {
       message: 'The key "fpss" is not known here.',
       hint: 'Rename "fpss" to "fps".',
       location: {
-        file: 'presets/sina/reel.yaml',
+        file: 'presets/demo/reel.yaml',
         line: 12,
         column: 3,
         keyPath: 'format.fpss',

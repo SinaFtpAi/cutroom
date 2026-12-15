@@ -684,7 +684,7 @@ export type SoundPreset = z.infer<typeof SoundPresetSchema>;
 
 /**
  * `transcribe:` transcription engine of a preset. `model` is the cloud
- * engine variant noted for siavash in section 3.2 and is absent locally.
+ * engine variant noted for demo2 in section 3.2 and is absent locally.
  */
 export const TranscribePresetSchema = z
   .strictObject({

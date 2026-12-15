@@ -29,7 +29,7 @@ import { expectFilterArgumentError } from './filter-test-helpers.js';
 
 /**
  * Escaping, chain joining and labelled graph tests (task P2.03), including
- * full reproductions of two Studio production graphs: the Siavash story
+ * full reproductions of two Studio production graphs: the Demo2 story
  * final encode and the series music-bed loop chain.
  */
 describe('filter escaping', () => {
@@ -83,7 +83,7 @@ describe('filter escaping', () => {
 
 describe('filter chains', () => {
   it('joins video builders into one -vf chain in order', () => {
-    // The Siavash punch-in segment chain in build.py, as one -vf value.
+    // The Demo2 punch-in segment chain in build.py, as one -vf value.
     expect(
       videoChain(
         crop({ width: 'iw/1.5', height: 'ih/1.5', x: '(iw-ow)/2', y: '(ih-oh)*0.42' }),
@@ -99,7 +99,7 @@ describe('filter chains', () => {
   });
 
   it('joins audio builders into one -af chain in order', () => {
-    // The Siavash segment audio chain in build.py, as one -af value.
+    // The Demo2 segment audio chain in build.py, as one -af value.
     expect(
       audioChain(
         atrim({ startSeconds: 0, endSeconds: 2 }),
@@ -168,8 +168,8 @@ describe('FilterGraph', () => {
     expect(graph.toString()).toBe('[0:v]format=gray[taken];[0:a]asplit=2[left][right]');
   });
 
-  it('reproduces the Siavash final encode graph', () => {
-    // creators/siavash/stories/01-first-story/edit/build.py final_encode
+  it('reproduces the Demo2 final encode graph', () => {
+    // creators/demo2/stories/01-first-story/edit/build.py final_encode
     const graph = new FilterGraph();
     graph.chain(
       ['1:v'],
@@ -205,7 +205,7 @@ describe('FilterGraph', () => {
   });
 
   it('reproduces the kit music-bed loop chain', () => {
-    // creators/sina/series/production-ready/assets/kit/music.py
+    // the legacy series kit
     const graph = new FilterGraph();
     const splits = graph.chain(
       ['0:a'],

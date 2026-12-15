@@ -72,7 +72,7 @@ describe('cutroom migrate (P4.10)', () => {
     const dir = makeFixture();
     const context: CommandContext = { cwd: dir, env: {}, repoRoot };
 
-    const outcome = await migrateCommand({ path: 'edit', preset: 'sina/reel' }, context);
+    const outcome = await migrateCommand({ path: 'edit', preset: 'demo/reel' }, context);
 
     expect(outcome.findings).toEqual([]);
     const result = asRecord(outcome.result, 'result');
@@ -83,7 +83,7 @@ describe('cutroom migrate (P4.10)', () => {
     expect(pathExists(join(dir, 'edit', 'migration-report.json'))).toBe(true);
     expect(pathExists(join(dir, 'edit', 'edit.yaml'))).toBe(false);
     const editYaml = readTextFile(join(dir, 'edit.yaml'));
-    expect(editYaml).toContain('preset: sina/reel');
+    expect(editYaml).toContain('preset: demo/reel');
     expect(editYaml).toContain('choices: edit/choices.json');
 
     const lint = lintCommand({ path: dir }, context);
@@ -121,7 +121,7 @@ describe('cutroom migrate (P4.10)', () => {
     );
     const context: CommandContext = { cwd: dir, env: {}, repoRoot };
 
-    const outcome = await migrateCommand({ path: 'reel', preset: 'sina/reel' }, context);
+    const outcome = await migrateCommand({ path: 'reel', preset: 'demo/reel' }, context);
 
     expect(outcome.findings).toEqual([]);
     expect(pathExists(join(reel, 'edit.yaml'))).toBe(true);

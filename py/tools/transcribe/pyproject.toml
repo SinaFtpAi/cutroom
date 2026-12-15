@@ -1,7 +1,7 @@
 [project]
 name = "transcribe"
 version = "0.1.0"
-description = "Persian (Farsi) transcription with word timestamps for the sina_codes reels"
+description = "Persian (Farsi) transcription with word timestamps for the demo_codes reels"
 requires-python = ">=3.12"
 # Both node engines are base dependencies: the frozen bridge command
 # (architecture section 6) installs no extras, so the local Taraneh engine
@@ -125,7 +125,7 @@ addopts = "-ra --strict-markers --strict-config"
 source = ["src"]
 branch = true
 # The engines and the VAD wrap model libraries and need downloaded weights; they are
-# checked on Sina's machine with `transcribe bakeoff`, not in unit tests.
+# checked on Demo's machine with `transcribe bakeoff`, not in unit tests.
 omit = [
   "src/transcribe/engines/taraneh.py",
   "src/transcribe/engines/taraneh_ct2_int8.py",

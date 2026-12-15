@@ -14,10 +14,10 @@ import type { FeedbackEvent } from '../src/index.js';
 const fullEvent: FeedbackEvent = {
   id: '11111111-2222-4333-8444-555555555555',
   edit: 'reels/demo',
-  formatId: 'sina/reel',
+  formatId: 'demo/reel',
   station: 'takes',
   kind: 'note',
-  authorId: 'sina',
+  authorId: 'demo',
   range: { startFrame: 90, endFrame: 150 },
   topic: 'opening line',
   text: 'The first take reads clearer.',

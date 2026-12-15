@@ -397,7 +397,7 @@ export const EditSchema = z
       .describe(
         'Edit kind: reel, story or youtube (long-form 16:9 with chapters and a thumbnail).',
       ),
-    preset: PathSchema.describe('Preset path for this edit, such as sina/reel.'),
+    preset: PathSchema.describe('Preset path for this edit, such as demo/reel.'),
     title: z.string().trim().min(1).describe('Human-readable title of this edit.'),
     sources: z
       .array(SourceSchema.describe('One footage source: id and file path.'))

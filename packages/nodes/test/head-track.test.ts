@@ -282,7 +282,7 @@ describe('headTrackDocumentFromMatteHead', () => {
 
   it('reads the producer layout [top_y, center_x, shoulder_w] from a real head.json', () => {
     // Verbatim first rows of the matte tool's head.json for reel 15
-    // (creators/sina/reels/15-twenty-times-faster/tmp/matte/head.json):
+    // (creators/demo/reels/15-twenty-times-faster/tmp/matte/head.json):
     // row 0 says the top of the head is y 494 and its centre is x 611,
     // so the shares must divide 494 by the height and 611 by the width.
     const measured = MatteHeadDocumentSchema.parse(

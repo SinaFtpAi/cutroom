@@ -400,12 +400,12 @@ describe('codex adapter (P12.02)', () => {
   it('samples the folderless live default login for the default account, never a profiled one', async () => {
     const stateDir = await mkdtemp(join(tmpdir(), 'cutroom-codex-state-'));
     try {
-      // Live-shaped kit map: the default-home login is named `sina`
-      // and has no `.codex-sina` folder, while `the-other-one` runs
+      // Live-shaped kit map: the default-home login is named `demo`
+      // and has no `.codex-demo` folder, while `the-other-one` runs
       // from its own `.codex-the-other-one` profile folder. Both ids
       // appear in default-home rollouts, the profiled one newer.
       await writeCodexAccountNames(stateDir, {
-        'creator-sina': 'sina',
+        'creator-demo': 'demo',
         'creator-other-person': 'the-other-one',
       });
       await mkdir(join(homeDir, '.codex-the-other-one'), { recursive: true });
@@ -420,8 +420,8 @@ describe('codex adapter (P12.02)', () => {
         modifiedEpoch: now - 60,
       });
       await writeNamedRollout(sessionsDir, {
-        fileName: 'rollout-sina-older.jsonl',
-        creatorId: 'creator-sina',
+        fileName: 'rollout-demo-older.jsonl',
+        creatorId: 'creator-demo',
         used5h: 42,
         usedWeek: 17,
         quotaTimestamp: '2029-12-31T01:00:00.000Z',

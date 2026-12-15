@@ -4,13 +4,13 @@
  * The block is a full-frame overlay on story footage: everything outside the
  * caption band stays transparent so the video below shows through. Text is
  * ExtraBold Vazirmatn at preset weight 800, white on a near-opaque dark band,
- * because legibility over moving footage is the lesson the Studio caption
+ * because legibility over moving footage is the lesson the reference caption
  * styles converged on.
  */
 
 /*
  * The font is the block's own pinned copy (scripts/fonts.json SHA-256),
- * referenced block-relative so render, snapshot and the Studio preview all
+ * referenced block-relative so render, snapshot and the preview all
  * resolve it, like the starter blocks (ruling R-19; dedupe in P5.04).
  */
 @font-face {

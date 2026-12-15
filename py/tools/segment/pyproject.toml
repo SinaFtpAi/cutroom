@@ -1,7 +1,7 @@
 [project]
 name = "segment"
 version = "0.1.0"
-description = "Local object tracking with Meta SAM 2.1 for the sina_codes takes: click points in, a mask video out"
+description = "Local object tracking with Meta SAM 2.1 for the demo_codes takes: click points in, a mask video out"
 requires-python = ">=3.12"
 dependencies = [
     "cutroom-py",

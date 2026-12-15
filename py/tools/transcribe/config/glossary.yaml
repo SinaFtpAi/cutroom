@@ -1,4 +1,4 @@
-# Tech terms Sina says in English that a Persian model may write in Persian script.
+# Tech terms Demo says in English that a Persian model may write in Persian script.
 # Each spoken form is matched on whole words (after Persian normalization) and replaced by
 # the term, keeping the word timing. Add a spelling here whenever a transcript gets one wrong.
 terms:

@@ -27,7 +27,7 @@ import type { CutPlanParams, CutSourceMeasurement } from '../src/cut-plan.js';
  * skips for count-ins and tail blips, expected-range proofing that stops
  * the run with CR-E3201, and RMS edge proof in `cut-report.json`.
  *
- * Frame expectations reproduce the settled Siavash story 01 edges at
+ * Frame expectations reproduce the settled Demo2 story 01 edges at
  * 25 fps where the preset -40 dB floor can (MMPM8985 in 1.52 / out 4.84
  * from onset 1.633 and offset 4.623; PXHH0466 in 0.08 from onset 0.186).
  * At -40 dB PAIX7174 has no onset after its skip and PXHH0466 measures

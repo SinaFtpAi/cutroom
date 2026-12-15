@@ -145,7 +145,7 @@ describe('cutroom preset explain', () => {
 
   it('rejects a preset name without a creator/kind shape as a usage error', async () => {
     const captured = captureCli({ cwd: repoRoot });
-    const exitCode = await runCli(['preset', 'explain', 'sina', '--json'], captured.io);
+    const exitCode = await runCli(['preset', 'explain', 'demo', '--json'], captured.io);
     expect(exitCode).toBe(2);
     const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
     expect(capturedEnvelope.command).toBe('preset explain');
@@ -181,11 +181,11 @@ describe('cutroom preset explain', () => {
     const fixtureDir = makeTempDir();
     try {
       writeWorkspaceFixture(fixtureDir, {
-        presetYaml: 'version: 1\nextends: base/nope\ncreator:\n  id: sina\n',
+        presetYaml: 'version: 1\nextends: base/nope\ncreator:\n  id: demo\n',
       });
       const captured = captureCli({ cwd: fixtureDir });
       const exitCode = await runCli(
-        ['preset', 'explain', 'sina/reel', '--json', '--workspace', fixtureDir],
+        ['preset', 'explain', 'demo/reel', '--json', '--workspace', fixtureDir],
         captured.io,
       );
       expect(exitCode).toBe(1);
@@ -200,11 +200,11 @@ describe('cutroom preset explain', () => {
     const fixtureDir = makeTempDir();
     try {
       writeWorkspaceFixture(fixtureDir, {
-        presetYaml: 'version: 1\nextends: base/reel\nbogus_key: true\ncreator:\n  id: sina\n',
+        presetYaml: 'version: 1\nextends: base/reel\nbogus_key: true\ncreator:\n  id: demo\n',
       });
       const captured = captureCli({ cwd: fixtureDir });
       const exitCode = await runCli(
-        ['preset', 'explain', 'sina/reel', '--json', '--workspace', fixtureDir],
+        ['preset', 'explain', 'demo/reel', '--json', '--workspace', fixtureDir],
         captured.io,
       );
       expect(exitCode).toBe(1);
@@ -221,7 +221,7 @@ describe('cutroom preset explain', () => {
       writeWorkspaceFixture(fixtureDir, { workspaceYaml: 'version: 1\n' });
       const captured = captureCli({ cwd: fixtureDir });
       const exitCode = await runCli(
-        ['preset', 'explain', 'sina/reel', '--json', '--workspace', fixtureDir],
+        ['preset', 'explain', 'demo/reel', '--json', '--workspace', fixtureDir],
         captured.io,
       );
       expect(exitCode).toBe(1);
@@ -248,7 +248,7 @@ describe('cutroom preset explain', () => {
           'version: 1',
           'extends: base/reel',
           'creator:',
-          '  id: sina',
+          '  id: demo',
           'sound:',
           '  master:',
           '    lufs: -16',
@@ -260,7 +260,7 @@ describe('cutroom preset explain', () => {
         [
           'preset',
           'explain',
-          'sina/reel',
+          'demo/reel',
           '--key',
           'sound.master',
           '--json',
@@ -273,7 +273,7 @@ describe('cutroom preset explain', () => {
       const entries = explanationEntries(resultRecord(parseEnvelopeJson(captured.stdoutText())));
       expect(entries.find((entry) => entry.keyPath === 'sound.master.lufs')).toMatchObject({
         value: -16,
-        origin: 'sina/reel',
+        origin: 'demo/reel',
       });
       expect(entries.find((entry) => entry.keyPath === 'sound.master.true_peak')).toMatchObject({
         value: -1.5,
@@ -297,7 +297,7 @@ describe('cutroom preset explain', () => {
           'version: 1',
           'name: cli-fixture',
           'creators:',
-          '  - sina',
+          '  - demo',
           'paths:',
           "  presets: '${CUTROOM_SECRET_PRESETS}'",
           '  blocks: blocks',
@@ -305,15 +305,15 @@ describe('cutroom preset explain', () => {
         ].join('\n'),
       });
       writeTextFile(
-        join(fixtureDir, expandedSecret, 'presets', 'sina', 'reel.yaml'),
-        'version: 1\nextends: base/reel\ncreator:\n  id: sina\n',
+        join(fixtureDir, expandedSecret, 'presets', 'demo', 'reel.yaml'),
+        'version: 1\nextends: base/reel\ncreator:\n  id: demo\n',
       );
       const captured = captureCli({
         cwd: fixtureDir,
         env: { CUTROOM_SECRET_PRESETS: `${expandedSecret}/presets` },
       });
       const exitCode = await runCli(
-        ['preset', 'explain', 'sina/reel', '--json', '--workspace', fixtureDir],
+        ['preset', 'explain', 'demo/reel', '--json', '--workspace', fixtureDir],
         captured.io,
       );
       // The expanded path is used for filesystem I/O, so resolution works.
