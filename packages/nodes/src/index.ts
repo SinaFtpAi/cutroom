@@ -517,6 +517,13 @@ export type {
 //   Node kinds: composite, music follow-ups, sfx, mix, loudness, encode, stills, contact-sheet,
 //   cover, review-pack.
 export {
+  REVIEW_PACK_MEMORY_MB,
+  ReviewPackParamsSchema,
+  createReviewPackNode,
+  reviewPackNode,
+} from './review-pack.js';
+export type { ReviewPackManifest, ReviewPackParams, ReviewPackStillEntry } from './review-pack.js';
+export {
   ASSET_KINDS,
   AssetSourceParamsSchema,
   CREDITS_MEMORY_MB,

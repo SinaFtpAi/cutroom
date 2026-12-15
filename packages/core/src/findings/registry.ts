@@ -852,6 +852,27 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Asset licence is not allowed by the preset',
     hint: 'Replace the asset with a CC0, CC BY or own-work asset, or add its licence to the allowedLicences list passed to the credits check.',
   },
+  // Review notes and review pack codes (E74xx, registered by P6.08).
+  'CR-E7401': {
+    severity: 'error',
+    title: 'Review notes file or frame map is corrupt',
+    hint: 'Fix or delete the unreadable review notes or frame map file, then register the draft again.',
+  },
+  'CR-E7402': {
+    severity: 'error',
+    title: 'Review note or draft input is invalid',
+    hint: 'Use a registered draft, a frame inside its frame map, and a timestamp format such as 12.5 or 00:12.15.',
+  },
+  'CR-E7403': {
+    severity: 'error',
+    title: 'Review pack could not be written',
+    hint: 'Check the output folder path is writable and has enough free space, and that the final video, stills folder, findings and notes inputs exist.',
+  },
+  'CR-E7404': {
+    severity: 'error',
+    title: 'Review notes file operation failed',
+    hint: 'Check the edit folder is writable and no other Cutroom process holds the review notes lock, then run again.',
+  },
   // <<< P6 end.
 
   // >>> P7 begin: check, MCP, interchange, migrate part 2, cache commands, issue and feedback events.
