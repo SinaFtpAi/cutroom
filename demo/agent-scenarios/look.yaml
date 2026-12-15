@@ -1,0 +1,8 @@
+scenario: look
+summary: Drafted the look station.
+tokensIn: 12
+tokensOut: 4
+changes:
+  - path: edit.yaml
+    append: |
+      # demo agent drafted the look station

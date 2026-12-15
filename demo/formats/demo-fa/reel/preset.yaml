@@ -1,0 +1,10 @@
+version: 1
+extends: base/reel
+creator:
+  id: demo-fa
+  display_name: میزبان نمونه
+  handle: demo_fa
+language:
+  ui: fa
+  digits: persian
+  latin_terms: latin

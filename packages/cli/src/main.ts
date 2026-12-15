@@ -483,14 +483,21 @@ function buildProgram(io: CliIO, state: RunState): Command {
 
   const initCmd = new Command('init')
     .description('Create a workspace')
-    .argument('[dir]', 'Folder to create the workspace in (the current folder when omitted)');
+    .argument('[dir]', 'Folder to create the workspace in (the current folder when omitted)')
+    .option('--demo', 'Seed the neutral demo workspace', false);
   addGlobalOptions(initCmd);
   initCmd.action(async (dirArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
     const { initCommand } = await import('./commands/init.js');
     recordOutcome(
       command,
-      initCommand(typeof dirArg === 'string' ? { dir: dirArg } : {}, buildContext(io, globals)),
+      initCommand(
+        {
+          ...(typeof dirArg === 'string' ? { dir: dirArg } : {}),
+          ...(globals.values.demo === true ? { demo: true } : {}),
+        },
+        buildContext(io, globals),
+      ),
     );
   });
   program.addCommand(initCmd);

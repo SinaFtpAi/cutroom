@@ -1,0 +1,8 @@
+scenario: final
+summary: Drafted the final station.
+tokensIn: 12
+tokensOut: 4
+changes:
+  - path: edit.yaml
+    append: |
+      # demo agent drafted the final station

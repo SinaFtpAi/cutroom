@@ -1,0 +1,8 @@
+scenario: rough-cut
+summary: Drafted the rough-cut station.
+tokensIn: 12
+tokensOut: 4
+changes:
+  - path: edit.yaml
+    append: |
+      # demo agent drafted the rough-cut station

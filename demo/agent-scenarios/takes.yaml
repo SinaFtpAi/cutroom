@@ -1,0 +1,8 @@
+scenario: takes
+summary: Drafted the takes station.
+tokensIn: 12
+tokensOut: 4
+changes:
+  - path: edit.yaml
+    append: |
+      # demo agent drafted the takes station

@@ -1,0 +1,42 @@
+version: 1
+projects:
+  - key: demo-reels
+    name: Demo reels
+    priority: normal
+    edits:
+      - creator: demo-en
+        kind: reel
+        slug: 01-language-basics
+        station: script
+      - creator: demo-fa
+        kind: reel
+        slug: 01-language-basics
+        station: rough-cut
+      - creator: demo-en
+        kind: reel
+        slug: 02-simple-light
+        station: look
+  - key: demo-stories
+    name: Demo stories
+    priority: normal
+    edits:
+      - creator: demo-fa
+        kind: story
+        slug: 01-morning-routine
+        station: captions
+      - creator: demo-en
+        kind: story
+        slug: 01-morning-routine
+        station: graphics-sound
+  - key: demo-channel
+    name: Demo channel
+    priority: low
+    edits:
+      - creator: demo-en
+        kind: youtube
+        slug: 01-how-it-works
+        station: takes
+      - creator: demo-fa
+        kind: youtube
+        slug: 01-how-it-works
+        station: final
