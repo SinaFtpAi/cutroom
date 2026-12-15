@@ -279,6 +279,9 @@ importers:
       '@cutroom/nodes':
         specifier: workspace:*
         version: link:../nodes
+      '@cutroom/qa':
+        specifier: workspace:*
+        version: link:../qa
       '@cutroom/schema':
         specifier: workspace:*
         version: link:../schema
@@ -402,6 +405,9 @@ importers:
       '@cutroom/media':
         specifier: workspace:*
         version: link:../media
+      '@cutroom/qa':
+        specifier: workspace:*
+        version: link:../qa
       '@cutroom/render':
         specifier: workspace:*
         version: link:../render
@@ -423,6 +429,12 @@ importers:
       '@cutroom/core':
         specifier: workspace:*
         version: link:../core
+      '@cutroom/media':
+        specifier: workspace:*
+        version: link:../media
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/render:
     dependencies:
