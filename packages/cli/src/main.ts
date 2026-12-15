@@ -1575,8 +1575,8 @@ function buildProgram(io: CliIO, state: RunState): Command {
           ...(typeof globals.values.priority === 'string'
             ? { priority: globals.values.priority }
             : {}),
-          ...(typeof globals.values['daily-limit'] === 'string'
-            ? { dailyLimit: globals.values['daily-limit'] }
+          ...(typeof globals.values.dailyLimit === 'string'
+            ? { dailyLimit: globals.values.dailyLimit }
             : {}),
         },
         buildContext(io, globals),

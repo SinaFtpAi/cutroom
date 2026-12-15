@@ -159,4 +159,24 @@ describe('cutroom project (P9.11)', () => {
     expect(envelope.findings[0]?.code).toBe('CR-E9505');
     expect(envelope.findings[0]?.hint).toContain('--server');
   });
+
+  it('rejects non-positive --daily-limit and renders human output for project new and list', async () => {
+    const { baseUrl } = await seededServer();
+
+    const badLimit = cliAgainst(baseUrl);
+    expect(
+      await runCli(['project', 'new', 'Bad limit', '--daily-limit', '0', '--json'], badLimit.io),
+    ).toBe(1);
+    expect(parseEnvelopeJson(badLimit.stdoutText()).findings[0]?.code).toBe('CR-E9505');
+
+    const created = cliAgainst(baseUrl);
+    expect(
+      await runCli(['project', 'new', 'Capped series', '--daily-limit', '3600'], created.io),
+    ).toBe(0);
+    expect(created.stdoutText()).toContain('Capped series');
+
+    const listed = cliAgainst(baseUrl);
+    expect(await runCli(['project', 'list'], listed.io)).toBe(0);
+    expect(listed.stdoutText()).toContain('daily limit 3600s');
+  });
 });
