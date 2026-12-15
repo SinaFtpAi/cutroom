@@ -158,6 +158,42 @@ describe('check page audits', () => {
     ).toEqual(['#caption']);
   });
 
+  it('reports one contrast finding for a failing nested caption highlight', () => {
+    const line = element({
+      selector: '#line',
+      text: 'سلام مهم خیلی خوب',
+      isCaption: true,
+      captionBoxId: '#line',
+    });
+    const failingStyle = {
+      ...STYLE,
+      color: 'rgb(106, 106, 106)',
+      background: 'rgb(0, 0, 0)',
+      fontSizePx: 18,
+    };
+    const firstWord = element({
+      selector: '#highlight-word-1',
+      text: 'مهم',
+      isCaption: true,
+      captionBoxId: '#line',
+      style: { ...failingStyle },
+    });
+    const secondWord = element({
+      selector: '#highlight-word-2',
+      text: 'خیلی',
+      isCaption: true,
+      captionBoxId: '#line',
+      style: { ...failingStyle },
+    });
+    const findings = auditPageSnapshot(snapshot([line, firstWord, secondWord]), {
+      safeZones: resolveExportSafeZones(undefined),
+    });
+    const contrast = findings.filter((item) => item.code === CHECK_CONTRAST_CODE);
+    expect(contrast).toHaveLength(1);
+    expect(contrast[0]?.location?.selector).toBe('#highlight-word-1');
+    expect(findings.map((item) => item.code)).not.toContain(CHECK_CAPTION_OVERLAP_CODE);
+  });
+
   it('reports a safe-zone violation in the snapshot pixel space for a differently sized export', () => {
     const feed45 = safeZoneForPreset('feed45');
     const insideOld = element({
@@ -186,7 +222,7 @@ describe('check page audits', () => {
           text: 'سلام speed خوب',
           isCaption: true,
           style: { ...STYLE, direction: 'rtl' },
-          runs: [{ text: 'سلام speed خوب', dir: 'rtl', x: 500 }],
+          runs: [{ text: 'سلام speed خوب', dir: 'rtl', x: 500, lineY: 400 }],
         }),
       ]),
       { safeZones: resolveExportSafeZones(undefined) },
@@ -206,11 +242,11 @@ describe('check page audits', () => {
       isCaption: true,
       style: { ...STYLE, direction: 'rtl' },
       runs: [
-        { text: 'یه ', dir: 'rtl', x: 800 },
-        { text: 'agent', dir: 'ltr', x: 500 },
-        { text: ' ', dir: 'rtl', x: 480 },
-        { text: 'plan', dir: 'ltr', x: 400 },
-        { text: '\u200Cت رو', dir: 'rtl', x: 300 },
+        { text: 'یه ', dir: 'rtl', x: 800, lineY: 400 },
+        { text: 'agent', dir: 'ltr', x: 500, lineY: 400 },
+        { text: ' ', dir: 'rtl', x: 480, lineY: 400 },
+        { text: 'plan', dir: 'ltr', x: 400, lineY: 400 },
+        { text: '\u200Cت رو', dir: 'rtl', x: 300, lineY: 400 },
       ],
     });
     const handleLine = element({
@@ -219,9 +255,9 @@ describe('check page audits', () => {
       isCaption: true,
       style: { ...STYLE, direction: 'rtl' },
       runs: [
-        { text: 'حساب ', dir: 'rtl', x: 800 },
-        { text: 'plan@sina_codes', dir: 'ltr', x: 500 },
-        { text: ' را ببین', dir: 'rtl', x: 300 },
+        { text: 'حساب ', dir: 'rtl', x: 800, lineY: 400 },
+        { text: 'plan@sina_codes', dir: 'ltr', x: 500, lineY: 400 },
+        { text: ' را ببین', dir: 'rtl', x: 300, lineY: 400 },
       ],
     });
     const findings = auditPageSnapshot(snapshot([zwnjLine, handleLine]), {
@@ -260,9 +296,9 @@ describe('check page audits', () => {
       isCaption: true,
       style: { ...STYLE, direction: 'rtl' },
       runs: [
-        { text: 'سلام ', dir: 'rtl', x: 800 },
-        { text: 'speed', dir: 'ltr', x: 500 },
-        { text: ' خوب', dir: 'rtl', x: 300 },
+        { text: 'سلام ', dir: 'rtl', x: 800, lineY: 400 },
+        { text: 'speed', dir: 'ltr', x: 500, lineY: 400 },
+        { text: ' خوب', dir: 'rtl', x: 300, lineY: 400 },
       ],
     });
     const first = element({ selector: '#first', isCaption: true, text: 'یک' });
@@ -277,6 +313,54 @@ describe('check page audits', () => {
     });
     expect(findings.map((item) => item.code)).not.toContain(CHECK_PERSIAN_ORDER_CODE);
     expect(findings.map((item) => item.code)).toContain(CHECK_CAPTION_OVERLAP_CODE);
+  });
+
+  it('accepts a wrapped two-line caption when x resets at the line break', () => {
+    const rtl = element({
+      selector: '#wrapped-rtl',
+      text: 'سلام خوب دنیا زیبا',
+      isCaption: true,
+      style: { ...STYLE, direction: 'rtl' },
+      runs: [
+        { text: 'سلام ', dir: 'rtl', x: 800, lineY: 400 },
+        { text: 'خوب ', dir: 'rtl', x: 650, lineY: 400 },
+        { text: 'دنیا ', dir: 'rtl', x: 800, lineY: 480 },
+        { text: 'زیبا', dir: 'rtl', x: 650, lineY: 480 },
+      ],
+    });
+    const ltr = element({
+      selector: '#wrapped-ltr',
+      text: 'hello world test again',
+      isCaption: true,
+      style: { ...STYLE, direction: 'ltr' },
+      runs: [
+        { text: 'hello ', dir: 'ltr', x: 100, lineY: 400 },
+        { text: 'world ', dir: 'ltr', x: 240, lineY: 400 },
+        { text: 'test ', dir: 'ltr', x: 100, lineY: 480 },
+        { text: 'again', dir: 'ltr', x: 240, lineY: 480 },
+      ],
+    });
+    const findings = auditPageSnapshot(snapshot([rtl, ltr]), {
+      safeZones: resolveExportSafeZones(undefined),
+    });
+    expect(findings.map((item) => item.code)).not.toContain(CHECK_PERSIAN_ORDER_CODE);
+  });
+
+  it('still reports runs in the wrong visual order on one line', () => {
+    const wrong = element({
+      selector: '#wrong-order',
+      text: 'سلام خوب',
+      isCaption: true,
+      style: { ...STYLE, direction: 'rtl' },
+      runs: [
+        { text: 'سلام ', dir: 'rtl', x: 300, lineY: 400 },
+        { text: 'خوب', dir: 'rtl', x: 600, lineY: 400 },
+      ],
+    });
+    const findings = auditPageSnapshot(snapshot([wrong]), {
+      safeZones: resolveExportSafeZones(undefined),
+    });
+    expect(findings.map((item) => item.code)).toContain(CHECK_PERSIAN_ORDER_CODE);
   });
 
   it('reports a missing font from the FontFaceSet status', () => {
@@ -405,11 +489,13 @@ describe('check snapshot parser', () => {
           overflowY: 0,
           style: STYLE,
           isCaption: false,
+          runs: [{ text: 'Text', dir: 'ltr', x: 4, lineY: 12 }],
         },
       ],
       fonts: [],
     });
     expect(parsed.elements).toHaveLength(1);
+    expect(parsed.elements[0]?.runs?.[0]?.lineY).toBe(12);
     expect(() => parsePageSnapshot({ page: 'x' })).toThrow('elements must be an array');
     expect(() =>
       parsePageSnapshot({

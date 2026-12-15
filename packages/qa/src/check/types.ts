@@ -63,8 +63,10 @@ export interface PageRun {
   text: string;
   /** Resolved reading direction of the run. */
   dir: 'ltr' | 'rtl';
-  /** Left edge of the run in page pixels. */
+  /** Left edge of the run's first visual line fragment in page pixels. */
   x: number;
+  /** Top edge of the run's first visual line fragment in page pixels. */
+  lineY: number;
 }
 
 /** Computed style facts the page audits read for one visible element. */
@@ -99,9 +101,9 @@ export interface PageElement {
   overflowY: number;
   /** Computed style facts of this element. */
   style: PageElementStyle;
-  /** True when the element is part of a caption line or caption box. */
+  /** True when the element is a caption line or box root or a text descendant inside one. */
   isCaption: boolean;
-  /** Caption box id when the element is a caption box. */
+  /** Stable selector of the caption line or box root for every caption element. */
   captionBoxId?: string;
   /** Direction runs of a caption line, in DOM order. */
   runs?: readonly PageRun[];

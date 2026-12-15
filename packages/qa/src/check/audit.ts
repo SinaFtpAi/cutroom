@@ -16,12 +16,16 @@ import type {
   CheckRect,
   ExportSafeZone,
   PageAuditOptions,
+  PageElement,
   PageRun,
   PageSnapshot,
 } from './types.js';
 
 /** Pixel tolerance for browser layout rounding in overflow and overlap checks. */
 const LAYOUT_TOLERANCE_PX = 1;
+
+/** Vertical tolerance in pixels for grouping runs that share one visual line. */
+const LINE_TOLERANCE_PX = 8;
 
 /** One expected or captured direction run for ordering comparisons. */
 interface DirectionRun {
@@ -179,35 +183,67 @@ function directionRunsMatch(
 }
 
 /**
- * Checks that visible runs sit in the visual order their direction
- * implies: right to left in an RTL line, left to right in an LTR line.
- * Skipped when the browser gave fewer than two distinct run positions.
+ * Clusters runs into visual lines by their vertical position. A wrapped
+ * caption resets x at every line break, so monotonicity must be tested
+ * per line rather than across the whole caption line.
  *
- * @param runs - Captured runs with x positions in DOM order.
+ * @param runs - Captured runs in DOM order.
+ * @returns Runs grouped by visual line, keeping DOM order inside each line.
+ */
+function clusterRunsByLine(runs: readonly PageRun[]): PageRun[][] {
+  const lines: PageRun[][] = [];
+  const lineTops: number[] = [];
+  for (const run of runs) {
+    const existingIndex = lineTops.findIndex(
+      (top) => Math.abs(top - run.lineY) <= LINE_TOLERANCE_PX,
+    );
+    const existing = existingIndex === -1 ? undefined : lines[existingIndex];
+    if (existing === undefined) {
+      lineTops.push(run.lineY);
+      lines.push([run]);
+    } else {
+      existing.push(run);
+    }
+  }
+  return lines;
+}
+
+/**
+ * Checks that visible runs sit in the visual order their direction
+ * implies on each visual line: right to left in an RTL line, left to
+ * right in an LTR line. Skipped on a line with fewer than two distinct
+ * run positions.
+ *
+ * @param runs - Captured runs with x positions and line tops in DOM order.
  * @param direction - Computed direction of the caption line.
- * @returns True when the positions respect the reading order.
+ * @returns True when the positions respect the reading order on every line.
  */
 function runsInVisualOrder(runs: readonly PageRun[], direction: 'ltr' | 'rtl'): boolean {
   const positioned = runs.filter((run) => run.text.trim() !== '');
   if (positioned.length < 2) {
     return true;
   }
-  const distinct = new Set(positioned.map((run) => Math.round(run.x)));
-  if (distinct.size < 2) {
-    return true;
-  }
-  for (let index = 1; index < positioned.length; index += 1) {
-    const previous = positioned[index - 1];
-    const current = positioned[index];
-    if (previous === undefined || current === undefined) {
+  for (const line of clusterRunsByLine(positioned)) {
+    if (line.length < 2) {
       continue;
     }
-    if (
-      direction === 'rtl'
-        ? current.x > previous.x + LAYOUT_TOLERANCE_PX
-        : current.x + LAYOUT_TOLERANCE_PX < previous.x
-    ) {
-      return false;
+    const distinct = new Set(line.map((run) => Math.round(run.x)));
+    if (distinct.size < 2) {
+      continue;
+    }
+    for (let index = 1; index < line.length; index += 1) {
+      const previous = line[index - 1];
+      const current = line[index];
+      if (previous === undefined || current === undefined) {
+        continue;
+      }
+      if (
+        direction === 'rtl'
+          ? current.x > previous.x + LAYOUT_TOLERANCE_PX
+          : current.x + LAYOUT_TOLERANCE_PX < previous.x
+      ) {
+        return false;
+      }
     }
   }
   return true;
@@ -301,19 +337,48 @@ function safeZoneFindings(snapshot: PageSnapshot, options: PageAuditOptions): Fi
 }
 
 /**
+ * Tests whether an element is a caption line or box root rather than a
+ * nested highlight or word span inside one.
+ *
+ * @param element - Page element to inspect.
+ * @returns True when the element starts a caption line or box.
+ */
+function isCaptionRoot(element: PageElement): boolean {
+  if (!element.isCaption) {
+    return false;
+  }
+  // Older synthetic snapshots omit captionBoxId; treat each caption
+  // element as its own root there so overlap checks keep working.
+  return element.captionBoxId === undefined || element.captionBoxId === element.selector;
+}
+
+/**
  * Audits caption text contrast against its effective background for
- * every caption element and root (task P7.01 names caption text).
- * Nested word spans and non-caption text stay out so one caption line
- * yields one finding rather than one per child span.
+ * every caption element, including nested highlight and word spans
+ * (task P7.01 names caption text). One defect per distinct style per
+ * caption line is reported, so tokenised word spans and highlight
+ * children sharing a style never duplicate the same finding.
  *
  * @param snapshot - Page snapshot at one frame.
  * @param options - Still path and other audit options.
- * @returns One finding per caption element below its WCAG AA ratio.
+ * @returns One finding per failing style on each caption line.
  */
 function contrastFindings(snapshot: PageSnapshot, options: PageAuditOptions): Finding[] {
   const findings: Finding[] = [];
+  const reportedStyles = new Set<string>();
   for (const element of snapshot.elements) {
     if (element.text === '' || !element.isCaption) {
+      continue;
+    }
+    const lineKey = element.captionBoxId ?? element.selector;
+    const styleKey = [
+      lineKey,
+      element.style.color,
+      element.style.background,
+      String(element.style.fontSizePx),
+      String(element.style.fontWeight),
+    ].join('\u0000');
+    if (reportedStyles.has(styleKey)) {
       continue;
     }
     const background = parseCssColor(element.style.background);
@@ -323,6 +388,7 @@ function contrastFindings(snapshot: PageSnapshot, options: PageAuditOptions): Fi
     if (ratio >= required) {
       continue;
     }
+    reportedStyles.add(styleKey);
     findings.push(
       pageFinding(
         CHECK_CONTRAST_CODE,
@@ -390,7 +456,7 @@ function persianOrderFindings(snapshot: PageSnapshot, options: PageAuditOptions)
  */
 function captionOverlapFindings(snapshot: PageSnapshot, options: PageAuditOptions): Finding[] {
   const findings: Finding[] = [];
-  const boxes = snapshot.elements.filter((element) => element.isCaption);
+  const boxes = snapshot.elements.filter(isCaptionRoot);
   for (let leftIndex = 0; leftIndex < boxes.length; leftIndex += 1) {
     const left = boxes[leftIndex];
     if (left === undefined) {

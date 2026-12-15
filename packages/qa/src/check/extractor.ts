@@ -216,8 +216,44 @@ export function pageExtractorSource(): string {
           }
           var range = document.createRange();
           range.selectNodeContents(node);
-          var box = range.getBoundingClientRect();
-          runs.push({ text: content, dir: inheritedDir, x: box.left });
+          var measuredRects = [];
+          var measured = range.getClientRects();
+          for (var rectIndex = 0; rectIndex < measured.length; rectIndex += 1) {
+            var measuredRect = measured[rectIndex];
+            if (measuredRect.width > 0 && measuredRect.height > 0) {
+              measuredRects.push(measuredRect);
+            }
+          }
+          if (measuredRects.length === 0) {
+            var fallback = range.getBoundingClientRect();
+            measuredRects.push(fallback);
+          }
+          // A wrapped text node returns one rect per line fragment. Keep the
+          // first line's top and left edge so a later line's x reset cannot
+          // read as a visual-order defect; the audit groups runs by lineY.
+          var firstLineTop = measuredRects[0].top;
+          var topTolerance = Math.max(1, measuredRects[0].height / 2);
+          for (var topIndex = 1; topIndex < measuredRects.length; topIndex += 1) {
+            if (measuredRects[topIndex].top < firstLineTop) {
+              firstLineTop = measuredRects[topIndex].top;
+            }
+          }
+          var firstLineLeft = Infinity;
+          for (var lineIndex = 0; lineIndex < measuredRects.length; lineIndex += 1) {
+            var lineRect = measuredRects[lineIndex];
+            if (
+              Math.abs(lineRect.top - firstLineTop) <= topTolerance &&
+              lineRect.left < firstLineLeft
+            ) {
+              firstLineLeft = lineRect.left;
+            }
+          }
+          runs.push({
+            text: content,
+            dir: inheritedDir,
+            x: firstLineLeft === Infinity ? measuredRects[0].left : firstLineLeft,
+            lineY: firstLineTop,
+          });
           return;
         }
         if (node.nodeType !== 1) {
@@ -274,6 +310,7 @@ export function pageExtractorSource(): string {
       return fonts;
     }
     var elements = [];
+    var captionSelector = '.caption-line, .caption-box, [data-caption-box], [data-caption-line]';
     var nodes = document.body ? document.body.querySelectorAll('*') : [];
     for (var index = 0; index < nodes.length; index += 1) {
       var element = nodes[index];
@@ -289,16 +326,18 @@ export function pageExtractorSource(): string {
       if (box.width <= 0 || box.height <= 0) {
         continue;
       }
+      var captionRoot = element.closest(captionSelector);
       var isCaptionLine = element.matches('.caption-line, [data-caption-line]');
-      var isCaptionBox = element.matches('.caption-line, .caption-box, [data-caption-box], [data-caption-line]');
+      var isCaptionRoot = element.matches(captionSelector);
+      var isCaption = captionRoot !== null;
       var text = isCaptionLine
         ? (element.textContent || '').replace(/\\s+/g, ' ').trim()
         : directText(element);
-      if (text === '' && !isCaptionBox) {
+      if (text === '' && !isCaptionRoot) {
         continue;
       }
       var background = effectiveBackground(element);
-      var overflow = textOverflow(element, style, isCaptionLine || isCaptionBox);
+      var overflow = textOverflow(element, style, isCaptionRoot);
       var entry = {
         selector: selectorFor(element),
         text: text,
@@ -314,8 +353,11 @@ export function pageExtractorSource(): string {
           direction: style.direction === 'rtl' ? 'rtl' : 'ltr',
           unicodeBidi: style.unicodeBidi,
         },
-        isCaption: isCaptionBox,
+        isCaption: isCaption,
       };
+      if (isCaption && captionRoot !== null) {
+        entry.captionBoxId = selectorFor(captionRoot);
+      }
       if (isCaptionLine) {
         entry.runs = collectRuns(element);
       }

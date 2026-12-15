@@ -61,9 +61,11 @@ describe('check browser audits', () => {
       'text-overflow': CHECK_TEXT_OVERFLOW_CODE,
       'safe-zone': CHECK_SAFE_ZONE_CODE,
       contrast: CHECK_CONTRAST_CODE,
+      'contrast-highlight': CHECK_CONTRAST_CODE,
       'persian-order': CHECK_PERSIAN_ORDER_CODE,
       'caption-overlap': CHECK_CAPTION_OVERLAP_CODE,
       'missing-font': CHECK_MISSING_FONT_CODE,
+      'wrapped-caption': '',
       clean: '',
     };
     const result = await runPageAudits({
@@ -78,7 +80,7 @@ describe('check browser audits', () => {
       })),
       safeZones: resolveExportSafeZones(undefined),
     });
-    expect(result.framesAudited).toBe(7);
+    expect(result.framesAudited).toBe(9);
     for (const [page, code] of Object.entries(expected)) {
       const codes = result.findings
         .filter((finding) => finding.data?.page === page)
@@ -89,6 +91,46 @@ describe('check browser audits', () => {
         expect(codes, page).toContain(code);
       }
     }
+  }, 120_000);
+
+  it('keeps a wrapped two-line caption clean and records its line positions', async () => {
+    const file = join(FIXTURE_ROOT, 'wrapped-caption', 'index.html');
+    const result = await auditHtmlPage(file, {
+      executablePath,
+      safeZones: resolveExportSafeZones(undefined),
+      frame: 0,
+    });
+    expect(result.findings).toEqual([]);
+    const browser = await openCheckBrowser({ executablePath, staticRoot: FIXTURE_ROOT });
+    try {
+      const page = await browser.openPage('wrapped-caption/index.html', 'wrapped-caption', {
+        width: 1080,
+        height: 1920,
+      });
+      try {
+        const snapshot = await page.snapshotAt(0);
+        const caption = snapshot.elements.find((element) =>
+          element.selector.includes('caption-line'),
+        );
+        const lineTops = new Set((caption?.runs ?? []).map((run) => Math.round(run.lineY)));
+        expect(lineTops.size).toBeGreaterThanOrEqual(2);
+      } finally {
+        await page.close();
+      }
+    } finally {
+      await browser.close();
+    }
+  }, 120_000);
+
+  it('reports one contrast finding for a nested caption highlight', async () => {
+    const result = await auditHtmlPage(join(FIXTURE_ROOT, 'contrast-highlight', 'index.html'), {
+      executablePath,
+      safeZones: resolveExportSafeZones(undefined),
+      frame: 0,
+    });
+    const contrast = result.findings.filter((finding) => finding.code === CHECK_CONTRAST_CODE);
+    expect(contrast).toHaveLength(1);
+    expect(String(contrast[0]?.location?.selector)).toContain('caption-highlight');
   }, 120_000);
 
   it('writes a snapshot still and carries its path on the finding', async () => {

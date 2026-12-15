@@ -114,6 +114,7 @@ function parseRun(value: unknown, label: string): PageRun {
     text: stringField(record, 'text', label),
     dir,
     x: numberField(record, 'x', label),
+    lineY: numberField(record, 'lineY', label),
   };
 }
 
