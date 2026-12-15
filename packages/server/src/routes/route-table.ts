@@ -10,6 +10,7 @@ import {
   StationStateSchema,
 } from '@cutroom/schema';
 
+import { MetricsResultSchema } from '../metrics/index.js';
 import type { RouteMinimumRole } from '../roles/roles.js';
 
 /**
@@ -481,11 +482,6 @@ const ProposedActionResultSchema = z.strictObject({
   input: z.record(z.string(), z.unknown()).optional(),
 });
 
-/** Factory metrics result: named numeric series (P9.10 owns the keys). */
-const MetricsResultSchema = z.strictObject({
-  metrics: z.record(z.string(), z.number()),
-});
-
 /**
  * Every section 12 route, in the order the architecture lists them.
  * Minimum roles follow F-104 and the factory permission lines: a
@@ -854,7 +850,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     id: 'metrics',
     method: 'GET',
     path: '/api/metrics',
-    summary: 'Factory metrics for the dashboard (P9.10).',
+    summary: 'Factory metrics for the dashboard (P13.07).',
     minimumRole: 'operator',
     resultSchema: MetricsResultSchema,
   },

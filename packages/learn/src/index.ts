@@ -6,3 +6,7 @@
  * Exported so workspace wiring and smoke tests can verify this package loaded.
  */
 export const packageName = '@cutroom/learn' as const;
+
+// P13.07: the server reads the metrics service through the package root,
+// so cross-package consumers stay inside the published `exports` boundary.
+export * from './metrics/index.js';

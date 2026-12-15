@@ -481,6 +481,9 @@ importers:
       '@cutroom/db':
         specifier: workspace:*
         version: link:../db
+      '@cutroom/learn':
+        specifier: workspace:*
+        version: link:../learn
       '@cutroom/schema':
         specifier: workspace:*
         version: link:../schema
