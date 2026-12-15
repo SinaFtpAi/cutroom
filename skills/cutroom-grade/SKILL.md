@@ -35,7 +35,7 @@ cutroom preset explain sina/reel --key grade --workspace examples/reel-min
 ## Steps
 
 1. Read the live truth, the camera tags and the format's taste.
-   - Read the edit, the resolved preset with `cutroom preset explain <creator>/<kind> --key grade --json`, the playbook's look rules and the ingest probe's camera tags: ISO, shutter, bitrate, colour space, bit depth and rotation. Check `cutroom doctor --json` when the machine is unknown.
+   - Read the edit, the resolved preset with `cutroom preset explain <creator>/<kind> --key grade --json`, the playbook's look rules and the ingest probe's tags: colour tags (primaries, transfer, space, range), HDR/Apple Log, rotation, frame rate and dimensions. Ingest does not expose ISO, shutter, bitrate or bit depth yet: read those from the source's camera metadata when present. Check `cutroom doctor --json` when the machine is unknown.
    - Read the tags before judging the picture: a soft, noisy source (for example ISO 55 at 10.8 Mbps HEVC) cannot be fixed by a stronger grade. Say so plainly and keep the grade gentle (2026-11-18). Never grade blind.
    - Done when you can name the source colour space, the tags that limit the picture, the effective `grade` values with their origin, and the playbook's chosen look.
 
@@ -100,4 +100,4 @@ cutroom preset explain sina/reel --key grade --workspace examples/reel-min
 
 - `../cutroom/SKILL.md` for core terms and the command map.
 - `../cutroom-edit-reel/SKILL.md` for the full editing flow; `../cutroom-presets/SKILL.md` and `../cutroom-spec/SKILL.md` for keys and layers.
-- `../cutroom-sound/SKILL.md` for mix and loudness, `../cutroom-graphics/SKILL.md` for the assembled look, and `../cutroom-actions/SKILL.md` for server changes.
+- `../cutroom-sound/SKILL.md` for mix and loudness, `../cutroom-graphics/SKILL.md` for the assembled look, and `cutroom-actions` for server changes.

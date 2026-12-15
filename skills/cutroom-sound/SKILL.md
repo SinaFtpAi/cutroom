@@ -35,7 +35,7 @@ cutroom preset explain sina/reel --key sound --workspace examples/reel-min
 ## Steps
 
 1. Read the live truth and the format's taste.
-   - Read the edit's `sound` block and `asset_sources`, then the resolved preset with `cutroom preset explain <creator>/<kind> --key sound --json` and `--key nodes.voice-enhance`. Read the playbook's sound rules: bed genre, effect palette and whether voice cleaning is on.
+   - Read the edit's `sound` block and `asset_sources`, then the resolved preset with `cutroom preset explain <creator>/<kind> --key sound --json`. For voice enhancement, run the full `cutroom preset explain <creator>/<kind> --json` and inspect `nodes.voice-enhance.engine`; `--key nodes.voice-enhance` is only valid when the preset sets that key, and fails with `CR-E1101` otherwise. Read the playbook's sound rules: bed genre, effect palette and whether voice cleaning is on.
    - Done when you can name the bed path and section, every SFX cue, the voice clean choice, the master values and the playbook's taste rules.
 
 2. Start from the picture and the voice.
@@ -95,4 +95,4 @@ cutroom preset explain sina/reel --key sound --workspace examples/reel-min
 
 - `../cutroom/SKILL.md` for core terms and the command map.
 - `../cutroom-edit-reel/SKILL.md` for the full editing flow; `../cutroom-spec/SKILL.md` and `../cutroom-presets/SKILL.md` for the keys.
-- `../cutroom-grade/SKILL.md` for colour and finishing, `../cutroom-graphics/SKILL.md` for block sounds, and `../cutroom-actions/SKILL.md` for server changes.
+- `../cutroom-grade/SKILL.md` for colour and finishing, `../cutroom-graphics/SKILL.md` for block sounds, and `cutroom-actions` for server changes.
