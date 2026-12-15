@@ -1,3 +1,5 @@
+import { PROJECT_ROLES } from '@cutroom/schema';
+
 /**
  * One command-line flag as data: its spelling, whether it takes a value,
  * the value placeholder shown in help, any fixed choices, and whether it
@@ -510,19 +512,7 @@ export const COMMANDS: readonly CliCommand[] = [
     ],
   },
   {
-    name: 'project list',
-    description: 'List the projects you belong to on a server',
-    flags: [
-      {
-        name: '--server',
-        description: 'Server base URL (or CUTROOM_SERVER_URL)',
-        takesValue: true,
-        valueName: '<url>',
-      },
-    ],
-  },
-  {
-    name: 'project create',
+    name: 'project new',
     description: 'Create a project on a server; you become its owner',
     args: '<name>',
     flags: [
@@ -548,8 +538,20 @@ export const COMMANDS: readonly CliCommand[] = [
     ],
   },
   {
+    name: 'project list',
+    description: 'List the projects you belong to on a server',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
+  {
     name: 'project members',
-    description: 'List the members of one project on a server',
+    description: "List a project's members, or add one with --add and --role",
     args: '<project>',
     flags: [
       {
@@ -558,30 +560,18 @@ export const COMMANDS: readonly CliCommand[] = [
         takesValue: true,
         valueName: '<url>',
       },
-    ],
-  },
-  {
-    name: 'project member',
-    description: 'Add a member with a role to a project; owner only',
-    args: '<project> <userId> <role>',
-    flags: [
       {
-        name: '--server',
-        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        name: '--add',
+        description: 'Account id to add or re-role in the project',
         takesValue: true,
-        valueName: '<url>',
+        valueName: '<user>',
       },
-    ],
-  },
-  {
-    name: 'project inbox',
-    description: 'Show the stations waiting for you on a server',
-    flags: [
       {
-        name: '--server',
-        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        name: '--role',
+        description: 'Role to grant the added member',
         takesValue: true,
-        valueName: '<url>',
+        valueName: '<role>',
+        choices: PROJECT_ROLES,
       },
     ],
   },

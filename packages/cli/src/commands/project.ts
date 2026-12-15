@@ -1,4 +1,5 @@
 import { finding } from '@cutroom/core';
+import { PROJECT_ROLES } from '@cutroom/schema';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import {
@@ -11,19 +12,27 @@ import {
 import type { ServerEnvelope, StationArgs, StationSession } from './station.js';
 
 /**
- * The `project` commands (P9.11): list and create projects, read and add
- * members, and show the caller's inbox — the multi-operator layer of
- * factory section 4a, over the same server sign-in the station commands
- * use (`CUTROOM_SERVER_URL`, `CUTROOM_USER_NAME`, `CUTROOM_USER_PASSWORD`;
+ * The `project` commands (P9.11): create and list projects and read or
+ * add project members — the multi-operator layer of factory section 4a,
+ * over the same server sign-in the station commands use
+ * (`CUTROOM_SERVER_URL`, `CUTROOM_USER_NAME`, `CUTROOM_USER_PASSWORD`;
  * the password is read by name and never printed).
  */
 
-/** Arguments of `cutroom project create` beyond `--server`. */
-export interface ProjectCreateArgs extends StationArgs {
+/** Arguments of `cutroom project new` beyond `--server`. */
+export interface ProjectNewArgs extends StationArgs {
   /** `--priority <urgent|high|normal|low>` value, when given. */
   priority?: string | undefined;
   /** `--daily-limit <slot-seconds>` value, when given. */
   dailyLimit?: string | undefined;
+}
+
+/** Arguments of `cutroom project members` beyond `--server`. */
+export interface ProjectMembersArgs extends StationArgs {
+  /** `--add <user>` account id to add or re-role, when given. */
+  add?: string | undefined;
+  /** `--role <role>` role to grant with `--add`, when given. */
+  role?: string | undefined;
 }
 
 /**
@@ -165,7 +174,7 @@ export async function projectListCommand(
 }
 
 /**
- * `cutroom project create <name> [--priority p] [--daily-limit seconds]`:
+ * `cutroom project new <name> [--priority p] [--daily-limit seconds]`:
  * creates one project; the caller becomes its owner.
  *
  * @param name - Project name as typed.
@@ -173,12 +182,12 @@ export async function projectListCommand(
  * @param context - Run context (environment, signal).
  * @returns The outcome: the created project, or the findings.
  */
-export async function projectCreateCommand(
+export async function projectNewCommand(
   name: string,
-  args: ProjectCreateArgs,
+  args: ProjectNewArgs,
   context: CommandContext,
 ): Promise<CommandOutcome> {
-  const ready = await projectPrologue(args, context, 'project create');
+  const ready = await projectPrologue(args, context, 'project new');
   if ('outcome' in ready) {
     return ready.outcome;
   }
@@ -190,7 +199,7 @@ export async function projectCreateCommand(
     const parsed = Number(args.dailyLimit);
     if (!Number.isInteger(parsed) || parsed <= 0) {
       return {
-        command: 'project create',
+        command: 'project new',
         findings: [
           finding('CR-E9505', {
             message: `Daily limit ${args.dailyLimit} is not a positive whole number.`,
@@ -201,100 +210,73 @@ export async function projectCreateCommand(
     }
     body.dailySlotSeconds = parsed;
   }
-  return projectCall(ready, context, 'project create', '/api/projects', 'POST', body, (result) => [
+  return projectCall(ready, context, 'project new', '/api/projects', 'POST', body, (result) => [
     `created ${textOf(result.name) || name} (${textOf(result.priority) || 'normal'}) ${textOf(result.id)}`,
   ]);
 }
 
 /**
- * `cutroom project members <projectId>`: the members of one project with
- * their roles.
+ * `cutroom project members <project>`: lists the members of one project
+ * with their roles, or, with both `--add <user>` and `--role <role>`,
+ * adds or re-roles that member (owner only, enforced by the server).
  *
- * @param projectId - Project id to list members for.
- * @param args - Parsed `--server` argument.
+ * @param projectId - Project id to list or add members for.
+ * @param args - Parsed `--server`, `--add` and `--role` values.
  * @param context - Run context (environment, signal).
- * @returns The outcome: the member list, or the findings.
+ * @returns The outcome: the member list or stored membership, or the findings.
  */
 export async function projectMembersCommand(
   projectId: string,
-  args: StationArgs,
+  args: ProjectMembersArgs,
   context: CommandContext,
 ): Promise<CommandOutcome> {
+  const hasAdd = args.add !== undefined;
+  const hasRole = args.role !== undefined;
+  if (hasAdd !== hasRole) {
+    return {
+      command: 'project members',
+      findings: [
+        finding('CR-E8001', {
+          message: 'Adding a member needs both --add and --role.',
+          hint: 'Pass --add <user> --role owner|approver|operator|viewer, or neither to list members.',
+        }),
+      ],
+    };
+  }
+  let role: (typeof PROJECT_ROLES)[number] | undefined;
+  if (args.role !== undefined) {
+    role = PROJECT_ROLES.find((candidate) => candidate === args.role);
+    if (role === undefined) {
+      return {
+        command: 'project members',
+        findings: [
+          finding('CR-E8001', {
+            message: `Role ${args.role} is not a project role.`,
+            hint: 'Pass --role owner, approver, operator or viewer.',
+          }),
+        ],
+      };
+    }
+  }
   const ready = await projectPrologue(args, context, 'project members');
   if ('outcome' in ready) {
     return ready.outcome;
   }
-  return projectCall(
-    ready,
-    context,
-    'project members',
-    `/api/projects/${projectId}/members`,
-    'GET',
-    undefined,
-    (result) => rowLines(result.members, (row) => `${textOf(row.role)}  ${textOf(row.userId)}`),
-  );
-}
-
-/**
- * `cutroom project member <projectId> <userId> <role>`: adds (or re-roles)
- * one project member. Owner only, enforced by the server.
- *
- * @param projectId - Project to add the member to.
- * @param userId - Account id being added.
- * @param role - Role to grant (`owner|approver|operator|viewer`).
- * @param args - Parsed `--server` argument.
- * @param context - Run context (environment, signal).
- * @returns The outcome: the stored membership, or the findings.
- */
-export async function projectMemberAddCommand(
-  projectId: string,
-  userId: string,
-  role: string,
-  args: StationArgs,
-  context: CommandContext,
-): Promise<CommandOutcome> {
-  const ready = await projectPrologue(args, context, 'project member');
-  if ('outcome' in ready) {
-    return ready.outcome;
+  const path = `/api/projects/${projectId}/members`;
+  const addUserId = args.add;
+  if (addUserId !== undefined && role !== undefined) {
+    const grantedRole = role;
+    return projectCall(
+      ready,
+      context,
+      'project members',
+      path,
+      'POST',
+      { userId: addUserId, role: grantedRole },
+      (result) => [`${textOf(result.role) || grantedRole}  ${textOf(result.userId) || addUserId}`],
+    );
   }
-  return projectCall(
-    ready,
-    context,
-    'project member',
-    `/api/projects/${projectId}/members`,
-    'POST',
-    { userId, role },
-    (result) => [`${textOf(result.role) || role}  ${textOf(result.userId) || userId}`],
-  );
-}
-
-/**
- * `cutroom project inbox`: the stations waiting for the signed-in user,
- * in inbox order (priority, deadline, waiting time).
- *
- * @param args - Parsed `--server` argument.
- * @param context - Run context (environment, signal).
- * @returns The outcome: the inbox rows, or the findings.
- */
-export async function projectInboxCommand(
-  args: StationArgs,
-  context: CommandContext,
-): Promise<CommandOutcome> {
-  const ready = await projectPrologue(args, context, 'project inbox');
-  if ('outcome' in ready) {
-    return ready.outcome;
-  }
-  return projectCall(ready, context, 'project inbox', '/api/me/inbox', 'GET', undefined, (result) =>
-    rowLines(result.stations, (row) =>
-      [
-        textOf(row.priority),
-        textOf(row.name),
-        row.deadline === null || row.deadline === undefined
-          ? 'no deadline'
-          : `due ${textOf(row.deadline)}`,
-        `waiting since ${textOf(row.waitingSince)}`,
-        `~${textOf(row.estimatedReviewSeconds)}s review`,
-      ].join('  '),
-    ),
+  return projectCall(ready, context, 'project members', path, 'GET', undefined, (result) =>
+    rowLines(result.members, (row) => `${textOf(row.role)}  ${textOf(row.userId)}`),
   );
 }

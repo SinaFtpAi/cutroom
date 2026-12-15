@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ClaimOptions, DatabaseConnection, JobRow } from '@cutroom/db';
+import type { ClaimOptions, DatabaseConnection, FailJobResult, JobRow } from '@cutroom/db';
 
 import { InMemoryProjectStore, PressureGate, ProjectService, Scheduler } from '../src/index.js';
 import { makeJobRow } from './fixtures.js';
@@ -44,6 +44,14 @@ vi.mock('@cutroom/db', async (importOriginal) => {
       });
     },
     completeJob: () => Promise.resolve(true),
+    failJob: (_database: DatabaseConnection, jobId: string): Promise<FailJobResult> =>
+      Promise.resolve({
+        outcome: 'retry',
+        jobId,
+        attempts: 1,
+        retryDelaySeconds: 20,
+        notBefore: new Date('2026-12-14T09:00:20.000Z'),
+      }),
   };
 });
 
@@ -164,5 +172,38 @@ describe('Scheduler.claimNext daily limits (P9.11)', () => {
     now = new Date('2026-12-15T00:00:45.000Z');
     await expect(scheduler.completeJob('job-1', 'worker-1')).resolves.toBe(true);
     expect(await projects.dailyUsageSeconds(project.id)).toBe(45);
+  });
+
+  it('records the failed attempt slot-seconds before retrying', async () => {
+    let now = new Date('2026-12-14T09:00:00.000Z');
+    const projects = new ProjectService({
+      store: new InMemoryProjectStore(),
+      now: () => now,
+    });
+    const project = await projects.createProject({
+      name: 'Series',
+      dailySlotSeconds: 3600,
+      createdBy: 'user-owner',
+    });
+    queue.jobs.push(
+      makeJobRow({
+        id: 'job-fail',
+        pool: 'light',
+        project_id: project.id,
+        not_before: now,
+      }),
+    );
+    const scheduler = new Scheduler({
+      database: {} as unknown as DatabaseConnection,
+      pressureGate: idleGate(),
+      now: () => now,
+      dailyLimits: projects,
+    });
+
+    expect((await scheduler.claimNext('light', 'worker-1'))?.id).toBe('job-fail');
+    now = new Date('2026-12-14T09:00:25.000Z');
+    const outcome = await scheduler.failJob('job-fail', 'worker-1', 'synthetic failure');
+    expect(outcome.outcome).toBe('retry');
+    expect(await projects.dailyUsageSeconds(project.id)).toBe(25);
   });
 });

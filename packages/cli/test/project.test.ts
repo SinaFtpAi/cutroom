@@ -9,10 +9,6 @@ import { captureCli, parseEnvelopeJson, resultRecord } from './support.js';
 
 /** Password of the seeded project CLI accounts (never a real secret). */
 const PASSWORD = 'project-cli-password-for-tests';
-/** Fixed project id seeded for the inbox CLI case. */
-const PROJECT_ID = '0193b0c4-7a2e-7c3d-8f00-0000000000a1';
-/** Fixed edit id seeded for the inbox CLI case. */
-const EDIT_ID = '0193b0c4-7a2e-7c3d-8f00-0000000000e1';
 
 /** Apps created by these tests, closed after each one. */
 const apps: ServerApp[] = [];
@@ -24,53 +20,35 @@ afterEach(async () => {
 });
 
 /**
- * Starts a test server with one owner account (also a project approver)
- * and, when asked, one drafted edit waiting in that approver's inbox.
+ * Starts a test server with one owner account and one viewer account that
+ * can be added to a project.
  *
- * @param withInbox - Whether to seed the waiting station.
- * @returns The server base URL and the approver account id.
+ * @returns The server base URL and both account ids.
  */
-async function seededServer(withInbox: boolean): Promise<{ baseUrl: string; userId: string }> {
+async function seededServer(): Promise<{ baseUrl: string; userId: string; memberId: string }> {
   const app = createServerApp();
   apps.push(app);
   const user = await app.serverService.createUser({
     name: 'approver',
     displayName: 'Approver',
     password: PASSWORD,
-    // The instance role must pass the members route minimum (owner);
-    // inbox approval rights come from the project membership itself.
+    // The instance role must pass the members route minimum (owner).
     role: 'owner',
     isAdmin: false,
   });
-  if (withInbox) {
-    await app.projectService.createProject({
-      id: PROJECT_ID,
-      name: 'Series',
-      priority: 'high',
-      createdBy: user.id,
-    });
-    await app.projectService.createEdit({
-      id: EDIT_ID,
-      projectId: PROJECT_ID,
-      title: 'Reel 16',
-      createdBy: user.id,
-    });
-    const stations = await app.stationService.createEditStations({
-      editId: EDIT_ID,
-      projectId: PROJECT_ID,
-      title: 'Reel 16',
-      kind: 'story',
-      spec: { version: 1, kind: 'story', title: 'Reel 16', segments: [] },
-      authorId: user.id,
-    });
-    const first = stations[0];
-    if (first === undefined) {
-      throw new Error('seeded edit has no first station');
-    }
-    await app.stationService.runManualDraft(first.id);
-  }
+  const member = await app.serverService.createUser({
+    name: 'editor',
+    displayName: 'Editor',
+    password: PASSWORD,
+    role: 'viewer',
+    isAdmin: false,
+  });
   const address = await app.listen({ port: 0, host: '127.0.0.1' });
-  return { baseUrl: address.replace('[::1]', '127.0.0.1'), userId: user.id };
+  return {
+    baseUrl: address.replace('[::1]', '127.0.0.1'),
+    userId: user.id,
+    memberId: member.id,
+  };
 }
 
 /**
@@ -91,16 +69,18 @@ function cliAgainst(baseUrl: string) {
 }
 
 describe('cutroom project (P9.11)', () => {
-  it('creates a project, lists it with the caller members and shows the inbox', async () => {
-    const { baseUrl, userId } = await seededServer(false);
+  it('creates a project, lists it, and lists and adds members with the frozen command shapes', async () => {
+    const { baseUrl, userId, memberId } = await seededServer();
 
     const create = cliAgainst(baseUrl);
     const createExit = await runCli(
-      ['project', 'create', 'Launch series', '--priority', 'urgent', '--json'],
+      ['project', 'new', 'Launch series', '--priority', 'urgent', '--json'],
       create.io,
     );
     expect(createExit, create.stdoutText()).toBe(0);
-    const created = resultRecord(parseEnvelopeJson(create.stdoutText()));
+    const createEnvelope = parseEnvelopeJson(create.stdoutText());
+    expect(createEnvelope.command).toBe('project new');
+    const created = resultRecord(createEnvelope);
     expect(created.name).toBe('Launch series');
     expect(created.priority).toBe('urgent');
     const projectId = String(created.id);
@@ -118,27 +98,57 @@ describe('cutroom project (P9.11)', () => {
       userId: string;
       role: string;
     }[];
-    expect(memberRows).toContainEqual({ userId, role: 'owner' });
+    expect(memberRows).toEqual([{ userId, role: 'owner' }]);
 
     const add = cliAgainst(baseUrl);
     const addExit = await runCli(
-      ['project', 'member', projectId, userId, 'approver', '--json'],
+      ['project', 'members', projectId, '--add', memberId, '--role', 'approver', '--json'],
       add.io,
     );
     expect(addExit, add.stdoutText()).toBe(0);
+    expect(resultRecord(parseEnvelopeJson(add.stdoutText()))).toEqual({
+      userId: memberId,
+      role: 'approver',
+    });
+
+    const afterAdd = cliAgainst(baseUrl);
+    expect(await runCli(['project', 'members', projectId, '--json'], afterAdd.io)).toBe(0);
+    const updatedRows = resultRecord(parseEnvelopeJson(afterAdd.stdoutText())).members as {
+      userId: string;
+      role: string;
+    }[];
+    expect(updatedRows).toContainEqual({ userId, role: 'owner' });
+    expect(updatedRows).toContainEqual({ userId: memberId, role: 'approver' });
   });
 
-  it('shows the awaiting station in the inbox command', async () => {
-    const { baseUrl } = await seededServer(true);
-    const capture = cliAgainst(baseUrl);
-    const exit = await runCli(['project', 'inbox', '--json'], capture.io);
-    expect(exit, capture.stdoutText()).toBe(0);
-    const items = resultRecord(parseEnvelopeJson(capture.stdoutText())).stations as {
-      name: string;
-      priority: string;
-    }[];
-    expect(items).toHaveLength(1);
-    expect(items[0]?.priority).toBe('high');
+  it('rejects the removed project create, member and inbox commands as usage errors', async () => {
+    const removed = [
+      ['project', 'create', 'Launch series', '--json'],
+      ['project', 'member', 'project-1', 'user-1', 'approver', '--json'],
+      ['project', 'inbox', '--json'],
+    ];
+    for (const args of removed) {
+      const capture = captureCli({ env: {} });
+      const exit = await runCli(args, capture.io);
+      expect(exit, `${args.join(' ')}: ${capture.stdoutText()}`).toBe(2);
+      const envelope = parseEnvelopeJson(capture.stdoutText());
+      expect(envelope.findings[0]?.code).toBe('CR-E8001');
+    }
+  });
+
+  it('rejects a half-given member addition and unknown roles as usage errors', async () => {
+    const invalid = [
+      ['project', 'members', 'project-1', '--add', 'user-1', '--json'],
+      ['project', 'members', 'project-1', '--role', 'approver', '--json'],
+      ['project', 'members', 'project-1', '--add', 'user-1', '--role', 'boss', '--json'],
+    ];
+    for (const args of invalid) {
+      const capture = captureCli({ env: {} });
+      const exit = await runCli(args, capture.io);
+      expect(exit, `${args.join(' ')}: ${capture.stdoutText()}`).toBe(2);
+      const envelope = parseEnvelopeJson(capture.stdoutText());
+      expect(envelope.findings[0]?.code).toBe('CR-E8001');
+    }
   });
 
   it('refuses without a server URL, naming the flag and env var', async () => {

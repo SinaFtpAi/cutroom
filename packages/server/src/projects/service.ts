@@ -229,7 +229,7 @@ export class ProjectService implements ProjectMembershipProvider {
     if (name === '') {
       this.#invalid(
         'A project needs a name.',
-        'Pass a name such as --name "Launch series" on project create.',
+        'Pass a name such as "Launch series" on project new.',
         {},
       );
     }

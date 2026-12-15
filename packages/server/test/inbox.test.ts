@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  HOLD_IDLE_TIMEOUT_SECONDS,
   InMemoryProjectStore,
   InMemoryStationStore,
   InboxService,
@@ -227,6 +228,85 @@ describe('seeded factory inbox (P9.11)', () => {
     const second = items.find((item) => item.id === secondStation);
     expect(second?.estimatedReviewSeconds).toBe(420);
     expect(second?.waitingSince).toBe('2026-12-14T10:00:00.000Z');
+  });
+
+  it('records an expired hold in history and uses its duration for the inbox estimate', async () => {
+    const factory = makeFactory();
+    const { clock } = factory;
+    const startMs = Date.parse('2026-12-14T09:00:00.000Z');
+    const project = await factory.projects.createProject({
+      name: 'Series',
+      createdBy: 'user-owner',
+    });
+    await factory.projects.addMember(project.id, 'user-owner', false, 'user-a', 'approver');
+
+    // First edit: the owner holds script, renews after 3 minutes, then
+    // lets the renewed hold expire 10 minutes later (13 minutes total).
+    clock.now = new Date(startMs);
+    const firstStation = await seedDraftedEdit(factory, project.id, 'edit-1', 'Reel 1');
+    await factory.stations.acquireHold(firstStation, 'user-owner');
+    clock.now = new Date(startMs + 180_000);
+    await factory.stations.acquireHold(firstStation, 'user-owner');
+    const expiresAtMs = startMs + 180_000 + HOLD_IDLE_TIMEOUT_SECONDS * 1000;
+    clock.now = new Date(expiresAtMs + 60_000);
+    const expired = await factory.stations.expireStaleHolds();
+    expect(expired.map((hold) => hold.stationId)).toEqual([firstStation]);
+
+    expect(await factory.stations.listHoldHistory()).toEqual([
+      {
+        stationId: firstStation,
+        userId: 'user-owner',
+        acquiredAt: new Date(startMs).toISOString(),
+        endedAt: new Date(expiresAtMs).toISOString(),
+        endedBy: 'expired',
+      },
+    ]);
+
+    // Second edit: its awaiting script learns the 13-minute expired hold,
+    // not the ten-minute default.
+    clock.now = new Date('2026-12-14T10:00:00.000Z');
+    const secondStation = await seedDraftedEdit(factory, project.id, 'edit-2', 'Reel 2');
+    const items = await factory.inbox.inboxForUser('user-a', { isAdmin: false });
+    const second = items.find((item) => item.id === secondStation);
+    expect(second?.estimatedReviewSeconds).toBe(180 + HOLD_IDLE_TIMEOUT_SECONDS);
+  });
+
+  it('records a live force takeover in history and uses its duration for the inbox estimate', async () => {
+    const factory = makeFactory();
+    const { clock } = factory;
+    const startMs = Date.parse('2026-12-14T09:00:00.000Z');
+    const project = await factory.projects.createProject({
+      name: 'Series',
+      createdBy: 'user-owner',
+    });
+    await factory.projects.addMember(project.id, 'user-owner', false, 'user-a', 'approver');
+
+    // First edit: the owner holds script live for 4 minutes, then another
+    // person forces a takeover before the idle timeout.
+    clock.now = new Date(startMs);
+    const firstStation = await seedDraftedEdit(factory, project.id, 'edit-1', 'Reel 1');
+    await factory.stations.acquireHold(firstStation, 'user-owner');
+    clock.now = new Date(startMs + 240_000);
+    const taken = await factory.stations.takeOverHold(firstStation, 'user-other');
+    expect(taken.userId).toBe('user-other');
+
+    expect(await factory.stations.listHoldHistory()).toEqual([
+      {
+        stationId: firstStation,
+        userId: 'user-owner',
+        acquiredAt: new Date(startMs).toISOString(),
+        endedAt: new Date(startMs + 240_000).toISOString(),
+        endedBy: 'taken-over',
+      },
+    ]);
+
+    // Second edit: its awaiting script learns the 4-minute takeover hold,
+    // not the ten-minute default.
+    clock.now = new Date('2026-12-14T10:00:00.000Z');
+    const secondStation = await seedDraftedEdit(factory, project.id, 'edit-2', 'Reel 2');
+    const items = await factory.inbox.inboxForUser('user-a', { isAdmin: false });
+    const second = items.find((item) => item.id === secondStation);
+    expect(second?.estimatedReviewSeconds).toBe(240);
   });
 
   it('drops an assigned station when the assignee loses approver rights', async () => {
