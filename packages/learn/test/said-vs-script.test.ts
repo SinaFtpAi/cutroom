@@ -121,6 +121,20 @@ describe('said-versus-script diff (P13.10)', () => {
     expect(excluded.map((difference) => difference.removedWords)).toEqual([['الف']]);
   });
 
+  it('folds Arabic-Indic digits, diacritics, tatweel and punctuation', () => {
+    const [difference] = diffSaidAgainstScript({
+      editId: 'edit-1',
+      authorId: 'approver-1',
+      lines: [{ id: '1', text: '١٤٠٠ عَلیـ!' }],
+      picks: [{ lineId: '1', start: 0, end: 2 }],
+      words: [
+        { text: '1400', start: 0.2, end: 0.5 },
+        { text: 'علی', start: 0.6, end: 1 },
+      ],
+    });
+    expect(difference).toBeUndefined();
+  });
+
   it('counts a moved word as a difference', () => {
     const [difference] = diffSaidAgainstScript({
       editId: 'edit-1',
