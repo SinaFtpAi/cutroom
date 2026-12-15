@@ -13,7 +13,6 @@ export {
   runCueQa,
 } from './cue-qa.js';
 export type { CueQaAnchor, CueQaCue, CueQaOptions, CueQaRect, CueQaWord } from './cue-qa.js';
-
 export {
   DEFAULT_EXPORT_QA_TARGET,
   EXPORT_QA_CHECK_CODES,
@@ -139,3 +138,4 @@ export type {
   TimelineLocation,
   TimestampNoteInput,
 } from './review-notes.js';
+export * from './check/index.js';

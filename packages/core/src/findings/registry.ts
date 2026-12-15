@@ -879,6 +879,63 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   //   Reserved: CR-E75xx to CR-E77xx check audits, CR-E81xx MCP server and scoped tools, CR-E82xx
   //   migrate part 2, CR-E83xx interchange, CR-E84xx issue and feedback events (cache commands
   //   reuse CR-E45xx).
+  // Check page audits (E75xx, registered by P7.01).
+  'CR-E7501': {
+    severity: 'error',
+    title: 'Text overflows its box',
+    hint: 'Shorten the line, widen the box, or reduce the font size so the text stays inside its box.',
+  },
+  'CR-E7502': {
+    severity: 'error',
+    title: 'Element leaves the export safe zone',
+    hint: 'Move or shrink the element so its box stays inside the safe zone of every export preset.',
+  },
+  'CR-E7503': {
+    severity: 'error',
+    title: 'Caption text contrast is too low',
+    hint: 'Darken the background or lighten the text until the WCAG contrast ratio meets 4.5 for body text.',
+  },
+  'CR-E7504': {
+    severity: 'error',
+    title: 'Persian caption run order is wrong',
+    hint: 'Render each Latin run as an isolated bdi with dir="ltr" inside the dir="rtl" caption line.',
+  },
+  'CR-E7505': {
+    severity: 'error',
+    title: 'Caption boxes overlap',
+    hint: 'Move or shorten one caption so the caption boxes no longer share pixels at this frame.',
+  },
+  'CR-E7506': {
+    severity: 'error',
+    title: 'Page font is missing or failed to load',
+    hint: 'Add the font file named by the @font-face rule under assets/fonts, or use a font that exists.',
+  },
+  // Check media audits (E76xx, registered by P7.01).
+  'CR-E7601': {
+    severity: 'error',
+    title: 'Render head or tail is black',
+    hint: 'Trim or replace the black frames at the head or tail of the final, then render it again.',
+  },
+  'CR-E7602': {
+    severity: 'error',
+    title: 'Render head or tail is frozen',
+    hint: 'Trim or replace the frozen frames at the head or tail of the final, then render it again.',
+  },
+  'CR-E7603': {
+    severity: 'error',
+    title: 'Render loudness pre-check failed',
+    hint: 'Re-master the final audio to the preset loudness and true-peak ceiling, then render it again.',
+  },
+  'CR-E7604': {
+    severity: 'error',
+    title: 'Check browser session failed',
+    hint: 'Run bash setup.sh so HyperFrames has a Chrome browser, then run cutroom check again.',
+  },
+  'CR-E7605': {
+    severity: 'error',
+    title: 'Render media audit could not run',
+    hint: 'Check the rendered final is a complete media file and ffmpeg is installed, then run check again.',
+  },
   // Issue store errors (E47xx, registered by P7.09).
   'CR-E4701': {
     severity: 'error',
