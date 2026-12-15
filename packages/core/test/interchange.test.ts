@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Clip, FrameRange, Rate, Timeline, TrackChild } from '../src/index.js';
+import type { Clip, FrameRange, Rate, Timeline } from '../src/index.js';
 import {
   CutroomError,
   collectDroppedFeatures,
@@ -41,17 +41,6 @@ function range(start: number, end: number): FrameRange {
  */
 function mediaClip(name: string, start: number, end: number, sourcePath?: string): Clip {
   return createClip(name, range(start, end), sourcePath === undefined ? {} : { sourcePath });
-}
-
-/**
- * Casts an arbitrary runtime object as a clip, so drop detection can be
- * tested on shapes a validated Cutroom timeline never carries yet.
- *
- * @param value - Object carrying extra runtime fields.
- * @returns The value typed as a clip.
- */
-function clipShape(value: Record<string, unknown>): Clip {
-  return value as unknown as Clip;
 }
 
 /**
@@ -97,17 +86,18 @@ describe('CMX 3600 EDL writer (P7.05)', () => {
     expect(lines[2]).toBe('');
     // The dissolve and the tail gap emit no events; each video event is
     // followed by the audio event for the same span at the same record time.
+    // CMX 3600 out timecodes name the inclusive last frame.
     expect(lines).toContain(
-      '001  A_ONE    V     C        00:00:00:10 00:00:03:10 00:00:00:00 00:00:03:00',
+      '001  A_ONE    V     C        00:00:00:10 00:00:03:09 00:00:00:00 00:00:02:29',
     );
     expect(lines).toContain(
-      '002  A_ONE    AA    C        00:00:00:10 00:00:03:10 00:00:00:00 00:00:03:00',
+      '002  A_ONE    AA    C        00:00:00:10 00:00:03:09 00:00:00:00 00:00:02:29',
     );
     expect(lines).toContain(
-      '003  B        V     C        00:00:00:00 00:00:02:00 00:00:03:00 00:00:05:00',
+      '003  B        V     C        00:00:00:00 00:00:01:29 00:00:03:00 00:00:04:29',
     );
     expect(lines).toContain(
-      '004  B        AA    C        00:00:00:00 00:00:02:00 00:00:03:00 00:00:05:00',
+      '004  B        AA    C        00:00:00:00 00:00:01:29 00:00:03:00 00:00:04:29',
     );
     expect(lines).toContain('* FROM CLIP NAME: A & "one"');
     expect(lines).toContain('* SOURCE FILE: footage/a one&.mov');
@@ -127,14 +117,14 @@ describe('CMX 3600 EDL writer (P7.05)', () => {
     const lines = writeEdl(timeline).split('\n');
 
     expect(lines).toContain(
-      '001  FIRST    V     C        00:00:00:00 00:00:01:00 00:00:00:00 00:00:01:00',
+      '001  FIRST    V     C        00:00:00:00 00:00:00:29 00:00:00:00 00:00:00:29',
     );
     expect(lines).toContain(
-      '002  SECOND   V     C        00:00:00:00 00:00:01:15 00:00:01:15 00:00:03:00',
+      '002  SECOND   V     C        00:00:00:00 00:00:01:14 00:00:01:15 00:00:02:29',
     );
     // A name with nothing usable falls back to the CMX unknown reel AX.
     expect(lines).toContain(
-      '003  AX       V     C        00:00:00:00 00:00:00:15 00:00:03:00 00:00:03:15',
+      '003  AX       V     C        00:00:00:00 00:00:00:14 00:00:03:00 00:00:03:14',
     );
     expect(lines.join('\n')).not.toContain('* SOURCE FILE:');
   });
@@ -179,7 +169,17 @@ describe('CMX 3600 EDL writer (P7.05)', () => {
     ]);
 
     expect(writeEdl(timeline)).toContain(
-      '001  NTSC     V     C        00:00:00:00 00:00:01:00 00:00:00:00 00:00:01:00',
+      '001  NTSC     V     C        00:00:00:00 00:00:00:29 00:00:00:00 00:00:00:29',
+    );
+  });
+
+  it('writes a one-frame clip with equal in and out timecodes', () => {
+    const timeline = createTimeline('One frame', RATE_30, [
+      createTrack('V1', [mediaClip('one', 5, 6, 'footage/one.mov')]),
+    ]);
+
+    expect(writeEdl(timeline)).toContain(
+      '001  ONE      V     C        00:00:00:05 00:00:00:05 00:00:00:00 00:00:00:00',
     );
   });
 
@@ -406,44 +406,6 @@ describe('interchange dropped-features collector (P7.05)', () => {
         }),
       ]),
     );
-  });
-
-  it('lists runtime effects, retiming and generator clips', () => {
-    const runtimeEffect = clipShape({
-      ...mediaClip('effect clip', 0, 30, 'a.mov'),
-      effects: [{ name: 'blur' }],
-    });
-    const speedClip = clipShape({
-      ...mediaClip('speed clip', 0, 30, 'a.mov'),
-      speed: 1.5,
-    });
-    const timeScalarClip = clipShape({
-      ...mediaClip('warp clip', 0, 30, 'a.mov'),
-      timeScalar: 0.5,
-    });
-    const generatorClip = clipShape({
-      ...mediaClip('titles', 0, 30),
-      kind: 'generator',
-    });
-    const timeline = createTimeline('Runtime drops', RATE_30, [
-      createTrack('V1', [
-        runtimeEffect,
-        speedClip,
-        timeScalarClip,
-        generatorClip,
-      ] as readonly TrackChild[]),
-    ]);
-
-    const dropped = collectDroppedFeatures(timeline);
-    expect(dropped).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ kind: 'effects', name: 'effect clip' }),
-        expect.objectContaining({ kind: 'retiming', name: 'speed clip' }),
-        expect.objectContaining({ kind: 'retiming', name: 'warp clip' }),
-        expect.objectContaining({ kind: 'generators', name: 'titles' }),
-      ]),
-    );
-    expect(dropped.filter((item) => item.kind === 'retiming')).toHaveLength(2);
   });
 
   it('returns an empty list for a clean cut-only timeline', () => {

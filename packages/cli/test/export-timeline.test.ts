@@ -131,7 +131,9 @@ describe('cutroom export-timeline (P7.05)', () => {
     expect(otio.name).toBe('CLI fixture reel');
     const videoClips = otio.tracks.children[0]?.children ?? [];
     expect(videoClips.map((clip) => clip.name)).toEqual(['L01', 'L02']);
-    expect(videoClips[0]?.media_references.DEFAULT_MEDIA.target_url).toBe('footage/fixture.mov');
+    expect(videoClips[0]?.media_references.DEFAULT_MEDIA.target_url).toBe(
+      join(workspace, 'footage', 'fixture.mov'),
+    );
   });
 
   it('writes a CMX 3600 EDL from declared segments', async () => {
@@ -174,13 +176,13 @@ describe('cutroom export-timeline (P7.05)', () => {
     expect(edl).toContain('TITLE: EDL fixture');
     expect(edl).toContain('FCM: NON-DROP FRAME');
     expect(edl).toContain(
-      '001  FIXTURE  V     C        00:00:00:00 00:00:01:00 00:00:00:00 00:00:01:00',
+      '001  FIXTURE  V     C        00:00:00:00 00:00:00:29 00:00:00:00 00:00:00:29',
     );
     expect(edl).toContain(
-      '002  FIXTURE  V     C        00:00:02:00 00:00:03:00 00:00:01:00 00:00:02:00',
+      '002  FIXTURE  V     C        00:00:02:00 00:00:02:29 00:00:01:00 00:00:01:29',
     );
     expect(edl).toContain('* FROM CLIP NAME: L01');
-    expect(edl).toContain('* SOURCE FILE: footage/fixture.mov');
+    expect(edl).toContain(`* SOURCE FILE: ${join(workspace, 'footage', 'fixture.mov')}`);
   });
 
   it('prefers the measured timeline beside a rendered final', async () => {
@@ -223,10 +225,10 @@ describe('cutroom export-timeline (P7.05)', () => {
     expect(result.frames).toBe(60);
     const edl = readTextFile(join(workspace, 'edit', 'timeline.edl'));
     expect(edl).toContain(
-      '001  FIXTURE  V     C        00:00:00:12 00:00:01:12 00:00:00:00 00:00:01:00',
+      '001  FIXTURE  V     C        00:00:00:12 00:00:01:11 00:00:00:00 00:00:00:29',
     );
     expect(edl).toContain(
-      '003  FIXTURE  V     C        00:00:02:00 00:00:03:00 00:00:01:00 00:00:02:00',
+      '003  FIXTURE  V     C        00:00:02:00 00:00:02:29 00:00:01:00 00:00:01:29',
     );
   });
 
@@ -321,6 +323,72 @@ describe('cutroom export-timeline (P7.05)', () => {
     expect(edl).toContain('* FROM CLIP NAME: B');
     expect(edl).not.toContain('grade');
     expect(edl.split('\n').filter((line) => /^\d{3}  /.test(line))).toHaveLength(4);
+  });
+
+  it('merges edit-level retiming and cues into a measured timeline export without duplicates', async () => {
+    const workspace = makeWorkspace(
+      {},
+      [
+        'version: 1',
+        'kind: reel',
+        'preset: sina/reel',
+        'title: Measured edit drops',
+        'sources:',
+        '  - id: A',
+        '    path: footage/fixture.mov',
+        'script: script.yaml',
+        'takes:',
+        '  from: auto',
+        'segments:',
+        '  - id: L01',
+        '    source: A',
+        '    in: 0.0',
+        '    out: 4.2',
+        '  - id: L02',
+        '    source: A',
+        '    in: 5.0',
+        '    out: 9.5',
+        '    atempo: 1.25',
+        'cues:',
+        '  - block: series/counter',
+        '    at: { frame: 0 }',
+        '    layer: front',
+        '  - block: series/counter',
+        '    at: { frame: 30 }',
+        '    layer: front',
+        '',
+      ].join('\n'),
+    );
+    writeTextFile(
+      join(workspace, 'edit', 'timeline.json'),
+      `${JSON.stringify(timelineWithDrops())}\n`,
+    );
+
+    const { exitCode, stdout } = await runInWorkspace(workspace, [
+      'export-timeline',
+      workspace,
+      '--format',
+      'edl',
+      '--json',
+    ]);
+
+    expect(exitCode).toBe(0);
+    const envelope = parseEnvelopeJson(stdout);
+    const result = resultRecord(envelope);
+    expect(result.source).toBe('measured');
+    const codes = envelope.findings.map((item) => item.code);
+    expect(codes).toEqual(expect.arrayContaining(['CR-W8301', 'CR-W8302', 'CR-W8303', 'CR-W8304']));
+    const dropped = asArray(result.dropped, 'dropped').map((item) => asRecord(item, 'drop'));
+    expect(dropped).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ feature: 'effects', name: 'dissolve' }),
+        expect.objectContaining({ feature: 'adjustment-clips', name: 'grade' }),
+        expect.objectContaining({ feature: 'retiming', name: 'L02' }),
+        expect.objectContaining({ feature: 'generators', name: 'series/counter' }),
+      ]),
+    );
+    expect(dropped).toHaveLength(4);
+    expect(codes.filter((code) => code === 'CR-W8304')).toHaveLength(1);
   });
 
   it('prints human output with the written path', async () => {

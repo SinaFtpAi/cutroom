@@ -82,25 +82,11 @@ export function enabledTimelineTracks(timeline: Timeline): Track[] {
 }
 
 /**
- * Reads one runtime field from a clip as unknown data, because guarded
- * access tests shapes a validated Cutroom timeline never carries yet
- * (rounded corners are not in the P7.05 model).
- *
- * @param clip - Clip to read.
- * @param key - Field name to read.
- * @returns The field value, or undefined when absent.
- */
-function runtimeField(clip: Clip, key: string): unknown {
-  return (clip as unknown as Record<string, unknown>)[key];
-}
-
-/**
  * Collects the features a cut-only interchange export drops from a
- * timeline (task P7.05): transitions are effects, adjustment clips are
- * adjustment clips, a runtime effect list or speed change is an effect
- * or retiming, and a generator clip is a generator. The collector never
- * validates or mutates the timeline: the exporters validate it first, so
- * a caller can inspect literal data without a throw here.
+ * timeline (task P7.05): transitions are effects and adjustment clips are
+ * adjustment clips. The collector never validates or mutates the
+ * timeline: the exporters validate it first, so a caller can inspect
+ * literal data without a throw here.
  *
  * @param timeline - Timeline to inspect.
  * @returns Every dropped feature in document order.
@@ -126,20 +112,6 @@ export function collectDroppedFeatures(timeline: Timeline): DroppedFeature[] {
     }
     if (child.kind === 'adjustment') {
       dropped.push({ kind: 'adjustment-clips', name: child.name, track: trackName });
-      return;
-    }
-    if (runtimeField(child, 'kind') === 'generator') {
-      dropped.push({ kind: 'generators', name: child.name, track: trackName });
-      return;
-    }
-    const effects = runtimeField(child, 'effects');
-    if (Array.isArray(effects) && effects.length > 0) {
-      dropped.push({ kind: 'effects', name: child.name, track: trackName });
-    }
-    const speed = runtimeField(child, 'speed');
-    const timeScalar = runtimeField(child, 'timeScalar');
-    if (typeof speed === 'number' || typeof timeScalar === 'number') {
-      dropped.push({ kind: 'retiming', name: child.name, track: trackName });
     }
   };
   const inspectTrack = (track: Track): void => {
@@ -289,8 +261,9 @@ function collectEdlEvents(timeline: Timeline): EdlEvent[] {
 /**
  * Writes a timeline as a CMX 3600 EDL for the cut-only subset (task
  * P7.05): one video or audio event per media clip with frame-exact
- * non-drop source and record timecodes, a comment naming the clip, and
- * the source file when the clip carries one. Gaps, transitions, disabled
+ * non-drop source and record timecodes whose out points name the
+ * inclusive last frame, a comment naming the clip, and the source file
+ * when the clip carries one. Gaps, transitions, disabled
  * clips and adjustment clips emit no events. The output is deterministic
  * for a given timeline and refuses an invalid timeline with its first
  * validation finding instead of writing a half-valid file.
@@ -315,10 +288,12 @@ export function writeEdl(timeline: Timeline): string {
   const lines: string[] = [`TITLE: ${edlTitle(timeline.name)}`, 'FCM: NON-DROP FRAME', ''];
   events.forEach((event, index) => {
     const number = String(index + 1).padStart(3, '0');
+    // CMX 3600 out timecodes are the inclusive last frame, while the
+    // timeline spans are end-exclusive, so subtract one frame.
     const sourceIn = timecode(event.sourceStart, fps);
-    const sourceOut = timecode(event.sourceEnd, fps);
+    const sourceOut = timecode(event.sourceEnd - 1, fps);
     const recordIn = timecode(event.recordStart, fps);
-    const recordOut = timecode(event.recordEnd, fps);
+    const recordOut = timecode(event.recordEnd - 1, fps);
     lines.push(
       `${number}  ${reelName(event.clip).padEnd(8)} ${event.label.padEnd(5)} ${'C'.padEnd(8)} ${sourceIn} ${sourceOut} ${recordIn} ${recordOut}`,
     );

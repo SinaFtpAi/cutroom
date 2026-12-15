@@ -110,17 +110,74 @@ type DeclaredTimeline =
   { ok: true; timeline: Timeline; dropped: DroppedFeature[] } | { ok: false; findings: Finding[] };
 
 /**
+ * Collects the edit-spec features a cut-only interchange export leaves
+ * out (task P7.05): segment retiming and enabled graphics cues. These
+ * live outside the timeline model, so the measured-timeline export path
+ * must merge them with its timeline drops instead of losing them.
+ *
+ * @param edit - Loaded edit spec.
+ * @returns Edit-level dropped features in document order.
+ */
+function collectEditDrops(edit: Edit): DroppedFeature[] {
+  const dropped: DroppedFeature[] = [];
+  const segments = Array.isArray(edit.segments) ? edit.segments : [];
+  for (const segment of segments) {
+    if (segment.atempo !== undefined && segment.atempo !== 1) {
+      dropped.push({ kind: 'retiming', name: segment.id });
+    }
+  }
+  for (const cue of edit.cues ?? []) {
+    if (cue.enabled !== false) {
+      dropped.push({ kind: 'generators', name: cue.block });
+    }
+  }
+  return mergeDroppedFeatures(dropped);
+}
+
+/**
+ * Merges dropped-feature lists and removes duplicate kind-and-name pairs
+ * (task P7.05): a measured timeline and the edit spec can each name the
+ * same dropped item, and a user needs one warning per feature.
+ *
+ * @param lists - Dropped-feature lists in priority order; the first seen
+ *   item keeps its track and detail.
+ * @returns The merged list in order.
+ */
+function mergeDroppedFeatures(...lists: readonly (readonly DroppedFeature[])[]): DroppedFeature[] {
+  const merged: DroppedFeature[] = [];
+  const seen = new Set<string>();
+  for (const list of lists) {
+    for (const item of list) {
+      const key = `${item.kind}\u0000${item.name}`;
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
+/**
  * Builds the declared timeline of an edit: one video track of clips in
  * segment order, each segment's source span converted to frames once at
  * the preset rate with the same head and tail skips the compiler uses.
+ * Source paths resolve against the edit folder so OTIO media links
+ * resolve from the `.otio` file in `edit/`, matching measured timelines.
  * Segment retiming and graphics cues cannot live in the cut-only model,
  * so they come back as dropped features for warnings.
  *
  * @param edit - Loaded edit spec.
  * @param rate - Timeline rate from the preset.
+ * @param editDir - Absolute folder holding `edit.yaml`.
  * @returns The timeline and dropped features, or the findings.
  */
-function buildDeclaredTimeline(edit: Edit, rate: Timeline['rate']): DeclaredTimeline {
+function buildDeclaredTimeline(
+  edit: Edit,
+  rate: Timeline['rate'],
+  editDir: string,
+): DeclaredTimeline {
   const segments = edit.segments;
   if (!Array.isArray(segments) || segments.length === 0) {
     return {
@@ -137,7 +194,6 @@ function buildDeclaredTimeline(edit: Edit, rate: Timeline['rate']): DeclaredTime
   }
   const sourcePaths = new Map(edit.sources.map((source) => [source.id, source.path]));
   const clips: Clip[] = [];
-  const dropped: DroppedFeature[] = [];
   for (const segment of segments) {
     const sourcePath = sourcePaths.get(segment.source);
     if (sourcePath === undefined) {
@@ -177,21 +233,15 @@ function buildDeclaredTimeline(edit: Edit, rate: Timeline['rate']): DeclaredTime
       };
     }
     clips.push(
-      createClip(segment.id, frameRange(toFrame(startFrame), toFrame(endFrame)), { sourcePath }),
+      createClip(segment.id, frameRange(toFrame(startFrame), toFrame(endFrame)), {
+        sourcePath: resolve(editDir, sourcePath),
+      }),
     );
-    if (segment.atempo !== undefined && segment.atempo !== 1) {
-      dropped.push({ kind: 'retiming', name: segment.id });
-    }
-  }
-  for (const cue of edit.cues ?? []) {
-    if (cue.enabled !== false) {
-      dropped.push({ kind: 'generators', name: cue.block });
-    }
   }
   return {
     ok: true,
     timeline: createTimeline(edit.title, rate, [createTrack('V1', clips)]),
-    dropped,
+    dropped: collectEditDrops(edit),
   };
 }
 
@@ -325,9 +375,9 @@ export async function exportTimelineCommand(
   if (measuredPath !== undefined && existsSync(measuredPath)) {
     timeline = await readMeasuredTimeline(measuredPath);
     source = 'measured';
-    dropped = collectDroppedFeatures(timeline);
+    dropped = mergeDroppedFeatures(collectDroppedFeatures(timeline), collectEditDrops(edit));
   } else {
-    const declared = buildDeclaredTimeline(edit, rateFromFps(fps));
+    const declared = buildDeclaredTimeline(edit, rateFromFps(fps), located.editDir);
     if (!declared.ok) {
       return { command, findings: declared.findings };
     }
