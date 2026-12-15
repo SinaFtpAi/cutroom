@@ -11,6 +11,12 @@ export { exitCodeForFindings } from './exit.js';
 export { main, runCli } from './main.js';
 export { issuesListCommand, issuesShowCommand } from './commands/issues.js';
 export { IssueShowResultSchema, IssuesListResultSchema } from './commands/issues.js';
+export { exportTimelineCommand } from './commands/export-timeline.js';
+export type {
+  ExportTimelineArgs,
+  ExportTimelineDrop,
+  ExportTimelineResult,
+} from './commands/export-timeline.js';
 export { reportCommand } from './commands/report.js';
 export { renderOutcome, sortFindings } from './render.js';
 export type {

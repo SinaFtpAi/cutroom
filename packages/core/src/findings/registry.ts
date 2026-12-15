@@ -932,6 +932,33 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'The command behind the tool failed',
     hint: 'Read the finding in the envelope, fix the edit, then call the tool again.',
   },
+  // Interchange writers (E83xx, registered by P7.05).
+  'CR-E8301': {
+    severity: 'error',
+    title: 'Timeline cannot be written in the requested interchange format',
+    hint: 'Export another format, or split the cut so it fits the format limit named in the message, then try again.',
+  },
+  // Cut-only export warnings (W83xx, registered by P7.05).
+  'CR-W8301': {
+    severity: 'warning',
+    title: 'Effects are not in the cut-only export',
+    hint: 'Re-apply the effects in your editor after importing, or keep that work in Cutroom.',
+  },
+  'CR-W8302': {
+    severity: 'warning',
+    title: 'Retiming is not in the cut-only export',
+    hint: 'Re-apply the speed change in your editor after importing, or keep that work in Cutroom.',
+  },
+  'CR-W8303': {
+    severity: 'warning',
+    title: 'Adjustment clips are not in the cut-only export',
+    hint: 'Re-apply the adjustment in your editor after importing, or keep that work in Cutroom.',
+  },
+  'CR-W8304': {
+    severity: 'warning',
+    title: 'Generators are not in the cut-only export',
+    hint: 'Import the cut and re-add the graphic in your editor, or export the finished render from Cutroom.',
+  },
   // <<< P7 end.
 
   // >>> P8 begin: engines, bench, CPU runtimes, render profiles, chunked render.

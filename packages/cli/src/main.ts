@@ -19,6 +19,7 @@ import { brollIndexCommand, brollSearchCommand } from './commands/broll.js';
 import { dbMigrateCommand, dbStatusCommand } from './commands/db.js';
 import { doctorCommand } from './commands/doctor.js';
 import { exportCommand } from './commands/export.js';
+import { exportTimelineCommand } from './commands/export-timeline.js';
 import { initCommand } from './commands/init.js';
 import { issuesListCommand, issuesShowCommand } from './commands/issues.js';
 import { lintCommand } from './commands/lint.js';
@@ -959,6 +960,26 @@ function buildProgram(io: CliIO, state: RunState): Command {
     );
   });
   program.addCommand(migrateCmd);
+
+  const exportTimelineCmd = new Command('export-timeline')
+    .description('Export the timeline in an interchange format')
+    .argument('[path]', 'Edit folder, edit.yaml or workspace to export')
+    .option('--format <format>', 'Interchange format: otio, edl or fcpxml');
+  addGlobalOptions(exportTimelineCmd);
+  exportTimelineCmd.action(async (pathArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await exportTimelineCommand(
+        {
+          ...(typeof pathArg === 'string' ? { path: pathArg } : {}),
+          ...(typeof globals.values.format === 'string' ? { format: globals.values.format } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(exportTimelineCmd);
 
   const reportCmd = new Command('report')
     .description('Add an issue event to the workspace issues file')
