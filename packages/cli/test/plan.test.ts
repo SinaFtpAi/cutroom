@@ -88,8 +88,9 @@ describe('cutroom plan', () => {
     // Real multi-input wiring adds edges beyond the old single chain:
     // picks orders before cut-plan, punch feeds tighten/grade/head-track/
     // matte, the head track feeds camera/reframe, the base and render
-    // layers feed composite, and the P6 finish fans out through music.
-    expect(edges.length).toBe(nodes.length + 13);
+    // layers feed composite, the cleaned voice feeds sfx (finding 2),
+    // and the P6 finish fans out through music.
+    expect(edges.length).toBe(nodes.length + 14);
     const targets = asArray(result.targets, 'plan targets');
     expect(targets).toHaveLength(1);
     expect(result.explanation).toBeUndefined();

@@ -641,6 +641,17 @@ describe('buildSfxArgs', () => {
     expect(graph).not.toContain('atrim=');
   });
 
+  it('reads the soundtrack from the wired voice input when present (finding 2)', () => {
+    const args = buildSfxArgs({ ...baseOptions, voicePath: '/media/voice.wav' });
+    const graph = args.join(' ');
+    // Input order is video, voice, then placements; the voice branch
+    // reads input 1 and the first placement input 2.
+    expect(graph).toContain('-i /media/in.mp4 -i /media/voice.wav -i /lib/click-soft.wav');
+    expect(graph).toContain('[1:a]asetpts=PTS-STARTPTS');
+    expect(graph).toContain('[2:a]');
+    expect(graph).toContain('-map 0:v:0');
+  });
+
   it('trims the sample head when the peak must land before the file start', () => {
     const args = buildSfxArgs({
       ...baseOptions,
@@ -675,6 +686,7 @@ describe('sfx node kind', () => {
     expect(sfxNode.kind).toBe('sfx');
     expect(sfxNode.version).toBe('1');
     expect(sfxNode.inputs).toEqual({ video: 'video' });
+    expect(sfxNode.optionalInputs).toEqual({ voice: 'audio' });
     expect(sfxNode.outputs).toEqual({ video: 'video' });
     expect(sfxNode.deterministic).toBe(true);
     expect(sfxNode.resources).toEqual({ memoryMb: 512 });
@@ -731,6 +743,61 @@ describe('sfx node kind', () => {
     const probe = await probeMedia(assets.video.path);
     expect(Number(probe.durationFrames)).toBe(FIXTURE_FRAME_COUNT);
     expect(probe.audio?.codecName).toBe('pcm_f32le');
+  });
+
+  it('muxes the wired voice onto a silent picture (finding 2)', async () => {
+    // The compiled picture chain (base, composite) carries no audio
+    // stream, so sfx used to refuse every real run with CR-E3002.
+    // With the processed voice wired, the output carries that
+    // soundtrack instead.
+    const silentPicture = join(tempDirectory, 'picture-only.mp4');
+    generateMedia(
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=blue:s=320x240:r=30:d=3',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        silentPicture,
+      ],
+      'silent picture',
+    );
+    const voicePath = join(tempDirectory, 'voice.wav');
+    generateMedia(
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'aevalsrc=0.5*sin(2*PI*440*t):d=3:s=48000:c=mono',
+        '-c:a',
+        'pcm_s16le',
+        voicePath,
+      ],
+      'voice tone',
+    );
+    const voice: Asset = { ...videoAsset(voicePath), key: 'voice-asset-key', type: 'audio' };
+    const { context } = fakeContext(parseParams([]), {
+      video: videoAsset(silentPicture),
+      voice,
+    });
+    const assets = await sfxNode.execute(context);
+    expect(assets.video.producedBy.inputs).toEqual(['video-asset-key', 'voice-asset-key']);
+    const probe = await probeMedia(assets.video.path);
+    expect(probe.audio?.codecName).toBe('pcm_f32le');
+    expect(Number(probe.durationFrames)).toBe(FIXTURE_FRAME_COUNT);
+    const peak = findPeakSample(decodeSamples(assets.video.path));
+    expect(peak?.amplitude ?? 0).toBeGreaterThan(0.4);
   });
 
   it('places a segment-anchored peak at the segment start', async () => {

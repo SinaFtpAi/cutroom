@@ -12,12 +12,11 @@ import type { CompileShapeEntry } from './story.js';
  * `encode` (the P6.05 export node) replace the story finish of
  * `audio-chain` and `encode-final` (task P3.08 review, finding 8; R-15
  * in `plan/decisions.md`). `finish` joins only when the preset sets a
- * `look.finish` key, and `voice-enhance` only when the preset names its
- * engine; `declaredShape` in `../compile.ts` applies both filters and
- * drops `matte` when the preset disables it. `overlay` is registered
- * as a real kind but no declared shape plans it yet: neither the edit
- * nor the preset schema carries a card image or timing for it, so
- * planning it would wire a card input from an invented path.
+ * `look.finish` key, `voice-enhance` only when the preset names its
+ * engine, and `overlay` only when the edit names a card in its
+ * `overlay` block (task P6.09 fix round, finding 3); `declaredShape`
+ * in `../compile.ts` applies those filters and drops `matte` when
+ * the preset disables it.
  *
  * The list is spelled out instead of derived from the story list so a
  * story-finish change can never drift into the reel plan, and so the
@@ -43,6 +42,7 @@ export const compileReelShape: readonly CompileShapeEntry[] = [
   { id: 'camera', kind: 'camera' },
   { id: 'reframe', kind: 'reframe' },
   { id: 'captions', kind: 'captions' },
+  { id: 'overlay', kind: 'overlay' },
   { id: 'cues', kind: 'cues' },
   { id: 'compose-layers', kind: 'compose-layers' },
   { id: 'render-layer', kind: 'render-layer' },

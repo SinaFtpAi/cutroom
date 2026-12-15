@@ -174,6 +174,7 @@ export {
   MIX_MAX_UNDER_VOICE_LU,
   MIX_MIN_UNDER_VOICE_LU,
   MUSIC_BED_ASSET_KEY,
+  OVERLAY_CARD_ASSET_KEY,
   compile,
   compileReelShape,
   compileStoryShape,

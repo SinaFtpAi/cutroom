@@ -541,6 +541,53 @@
       "additionalProperties": false,
       "description": "Music bed and anchored sound effects."
     },
+    "overlay": {
+      "type": "object",
+      "properties": {
+        "card": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Card image file path, relative to the edit file, composited over the picture."
+        },
+        "start_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "First output-timeline second the card shows; defaults to 0."
+        },
+        "end_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "First output-timeline second after the card stops showing; defaults to the timeline end."
+        },
+        "x": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Card left edge in output pixels."
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Card top edge in output pixels."
+        },
+        "width": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Card width in output pixels."
+        },
+        "height": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Card height in output pixels."
+        }
+      },
+      "required": ["card"],
+      "additionalProperties": false,
+      "description": "Still-image card composited over the picture for part of the timeline."
+    },
     "chapters": {
       "minItems": 1,
       "type": "array",

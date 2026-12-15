@@ -48,6 +48,7 @@ import {
   IssueStore,
   HEAD_TRACK_ASSET_KEY,
   MUSIC_BED_ASSET_KEY,
+  OVERLAY_CARD_ASSET_KEY,
   NodeKindRegistry,
   cacheKey,
   compile,
@@ -85,7 +86,7 @@ import type {
 import { z } from 'zod';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
-import { findWorkspace, resolveNamedPreset } from './preset.js';
+import { findWorkspace, loadBlockManifestsForCompile, resolveNamedPreset } from './preset.js';
 import { installFontsFinding, loadEditWithSegments, locateEditTarget } from './lint.js';
 import { resolveAssetTarget } from './plan.js';
 
@@ -630,6 +631,23 @@ export async function runCommand(
           fontsDir,
           fontsManifest,
           builtinBlocksDir: join(context.repoRoot, 'blocks'),
+          // Loaded block manifests for the cues node (finding 1):
+          // discovery lives in graphics, so the CLI boundary loads
+          // them here and the compiler emits them into cues params.
+          blockManifests: loadBlockManifestsForCompile(
+            {
+              builtinBlocksDir: join(context.repoRoot, 'blocks'),
+              ...(workspaceLoad.ok
+                ? {
+                    workspaceBlocksDir: join(
+                      workspaceLoad.workspace.dir,
+                      workspaceLoad.workspace.data.paths.blocks,
+                    ),
+                  }
+                : {}),
+            },
+            context.env,
+          ),
         };
         if (workspaceLoad.ok) {
           compileOptions.workspace = { paths: workspaceLoad.workspace.data.paths };
@@ -888,6 +906,42 @@ export async function runCommand(
             producedBy: { node: 'run-external', kind: 'external', kindVersion: '1', inputs: [] },
           };
           externalHashes[MUSIC_BED_ASSET_KEY] = bedHash.sha256;
+        }
+        // The overlay card external the overlay node's `card` port
+        // reads (finding 3): resolve the edit's `overlay.card` path
+        // and hash its bytes so the overlay cache key follows the
+        // image. Only a slice keeping the overlay node needs it.
+        const overlayCardPath = edit.overlay?.card;
+        const selectedPlanNeedsOverlayCard = selectedPlan.nodes.some(
+          (node) => node.kind === 'overlay',
+        );
+        if (overlayCardPath !== undefined && selectedPlanNeedsOverlayCard) {
+          const resolvedCardPath = isAbsolute(overlayCardPath)
+            ? overlayCardPath
+            : join(editDir, overlayCardPath);
+          if (!existsSync(resolvedCardPath)) {
+            return {
+              command,
+              findings: [
+                finding(PATH_NOT_FOUND_CODE, {
+                  message: `Overlay card was not found: ${resolvedCardPath}.`,
+                  hint: 'Place the card image at that path, or fix overlay.card in edit.yaml.',
+                  location: { file: resolvedCardPath, keyPath: 'overlay.card' },
+                  data: { path: resolvedCardPath },
+                }),
+              ],
+            };
+          }
+          const cardHash = await hashFileSha256(resolvedCardPath);
+          inputAssets[OVERLAY_CARD_ASSET_KEY] = {
+            key: OVERLAY_CARD_ASSET_KEY,
+            type: 'image',
+            path: resolvedCardPath,
+            sha256: cardHash.sha256,
+            bytes: cardHash.bytes,
+            producedBy: { node: 'run-external', kind: 'external', kindVersion: '1', inputs: [] },
+          };
+          externalHashes[OVERLAY_CARD_ASSET_KEY] = cardHash.sha256;
         }
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);

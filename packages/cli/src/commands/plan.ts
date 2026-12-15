@@ -14,7 +14,7 @@ import {
 import type { CompileOptions, Finding, Plan } from '@cutroom/core';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
-import { findWorkspace, resolveNamedPreset } from './preset.js';
+import { findWorkspace, loadBlockManifestsForCompile, resolveNamedPreset } from './preset.js';
 import { installFontsFinding, loadEditWithSegments, locateEditTarget } from './lint.js';
 
 /** Finding code for a plan target that does not exist. */
@@ -138,6 +138,22 @@ export function planCommand(
       fontsDir,
       fontsManifest: fontManifestForDir(fontsDir),
       builtinBlocksDir: join(context.repoRoot, 'blocks'),
+      // Loaded block manifests for the cues node (finding 1), so a
+      // plan shows the same cues params a run executes.
+      blockManifests: loadBlockManifestsForCompile(
+        {
+          builtinBlocksDir: join(context.repoRoot, 'blocks'),
+          ...(workspaceLoad.ok
+            ? {
+                workspaceBlocksDir: join(
+                  workspaceLoad.workspace.dir,
+                  workspaceLoad.workspace.data.paths.blocks,
+                ),
+              }
+            : {}),
+        },
+        context.env,
+      ),
     };
     if (workspaceLoad.ok) {
       compileOptions.workspace = { paths: workspaceLoad.workspace.data.paths };

@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -17,7 +17,8 @@ import {
   saveRunState,
 } from '@cutroom/core';
 import type { Asset, NodeContext, RunOutcome } from '@cutroom/core';
-import { finishNode } from '@cutroom/nodes';
+import { buildCutTimeline, finishNode } from '@cutroom/nodes';
+import type { PlannedSegment } from '@cutroom/nodes';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { buildRunRegistry, runCommand } from '../src/commands/run.js';
@@ -1708,6 +1709,8 @@ describe('cutroom run (P3.09)', () => {
     // Task P6.09: the P6 finish and compositor kinds are registered
     // with their real ports and resources so a reel run executes them.
     expect(registry.get('mix')?.inputs).toEqual({ video: 'video', bed: 'audio' });
+    // The processed voice enters the sound tail at sfx (finding 2).
+    expect(registry.get('sfx')?.optionalInputs).toEqual({ voice: 'audio' });
     expect(registry.get('loudness')?.outputs).toEqual({ video: 'video', report: 'json' });
     expect(registry.get('encode')?.optionalInputs).toEqual({ windows: 'json' });
     expect(registry.get('composite')?.optionalInputs).toMatchObject({
@@ -1795,9 +1798,24 @@ describe('cutroom run (P3.09)', () => {
         '    source: A',
         '    in: 0.0',
         '    out: 4.2',
+        'cues:',
+        '  - block: series/counter',
+        '    at: {segment: L01}',
+        '    layer: front',
+        '    vars: {value: "1400"}',
+        'overlay:',
+        '  card: cards/stat.png',
+        '  start_s: 0.0',
+        '  end_s: 1.0',
+        '  x: 0',
+        '  y: 0',
+        '  width: 32',
+        '  height: 32',
         'sound:',
         '  bed:',
         '    path: audio/music/bed.wav',
+        '  sfx:',
+        '    - {at: {segment: L01}, sound: click-soft, gain_db: -12}',
         'export:',
         '  - reel',
         '',
@@ -1808,7 +1826,136 @@ describe('cutroom run (P3.09)', () => {
     mkdirSync(join(editDir, 'edit'), { recursive: true });
     writeTextFile(join(editDir, 'edit/choices.json'), '{"lines":[]}\n');
 
+    // Real media the real nodes read (finding 4): a silent 1 s
+    // picture at the timeline rate (the shape base/composite emit,
+    // with no audio stream), a mono voice tone, a bed tone, an
+    // overlay card and one credited library click. The nodes under
+    // test (captions, cues, compose-layers, overlay, composite,
+    // sfx, mix, loudness) run for real against these files; the
+    // remaining kinds stub to copies of them.
+    const fixtureDir = join(editDir, 'fixture-media');
+    mkdirSync(fixtureDir, { recursive: true });
+    const generateFixture = (args: readonly string[], label: string): string => {
+      const outPath = args[args.length - 1] ?? '';
+      const run = spawnSync(
+        'ffmpeg',
+        ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...args],
+        {
+          encoding: 'utf8',
+          timeout: 60_000,
+        },
+      );
+      expect(run.status, `${label} generation failed: ${run.stderr}`).toBe(0);
+      return outPath;
+    };
+    const silentVideo = generateFixture(
+      [
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=blue:s=160x160:r=30:d=1',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        join(fixtureDir, 'silent.mp4'),
+      ],
+      'silent picture',
+    );
+    const voiceTone = generateFixture(
+      [
+        '-f',
+        'lavfi',
+        '-i',
+        'aevalsrc=0.5*sin(2*PI*440*t):d=1:s=48000:c=mono',
+        '-c:a',
+        'pcm_s16le',
+        join(fixtureDir, 'voice.wav'),
+      ],
+      'voice tone',
+    );
+    const bedTone = generateFixture(
+      [
+        '-f',
+        'lavfi',
+        '-i',
+        'aevalsrc=0.4*sin(2*PI*220*t):d=1:s=48000:c=mono',
+        '-c:a',
+        'pcm_s16le',
+        join(fixtureDir, 'bed-tone.wav'),
+      ],
+      'bed tone',
+    );
+    mkdirSync(join(editDir, 'cards'), { recursive: true });
+    const cardPath = generateFixture(
+      [
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=red:s=64x64:d=0.04:r=30',
+        '-frames:v',
+        '1',
+        join(editDir, 'cards', 'stat.png'),
+      ],
+      'overlay card',
+    );
+    expect(cardPath).toBe(join(editDir, 'cards', 'stat.png'));
+    mkdirSync(join(editDir, 'sound', 'sfx'), { recursive: true });
+    copyFileSync(voiceTone, join(editDir, 'sound', 'sfx', 'click-soft.wav'));
+    writeTextFile(join(editDir, 'sound', 'sfx', 'credits.txt'), 'click-soft: fixture click\n');
+
+    // The words and measured-timeline documents the stubbed align
+    // and cut-plan kinds hand the real captions node: four words
+    // inside L01's source span, one clip measured 0 to 4.2 s.
+    const wordsDocument = {
+      words: [
+        { text: 'alpha', start: 0.5, end: 0.9 },
+        { text: 'beta', start: 1.0, end: 1.4 },
+        { text: 'gamma', start: 1.5, end: 1.9 },
+        { text: 'delta', start: 2.0, end: 2.4 },
+      ],
+    };
+    const plannedSegment: PlannedSegment = {
+      id: 'L01',
+      source: 'A',
+      sourcePath: 'footage/fixture.mov',
+      inFrame: 0,
+      outFrame: 126,
+      inSeconds: 0,
+      outSeconds: 4.2,
+      inPinned: false,
+      outPinned: false,
+      firstOnsetSeconds: 0,
+      lastOffsetSeconds: 4.2,
+      windowStartFrame: 0,
+      windowEndFrame: 126,
+      skipBeforeFrames: 0,
+      skipAfterFrames: 0,
+    };
+    const timelineDocument = buildCutTimeline([plannedSegment], { num: 30, den: 1 });
+    const wordsDocPath = join(fixtureDir, 'words.json');
+    const timelineDocPath = join(fixtureDir, 'timeline.json');
+    writeTextFile(wordsDocPath, `${JSON.stringify(wordsDocument)}\n`);
+    writeTextFile(timelineDocPath, `${JSON.stringify(timelineDocument)}\n`);
+
+    // Finding 4: the kinds whose input contracts the fix round
+    // changed run their REAL execute here; every other kind stubs to
+    // a copy of the generated fixture media (or a words/timeline
+    // document in the real shape), so a wiring break in captions,
+    // cues, compose-layers, overlay, composite, sfx, mix or loudness
+    // fails this run instead of passing behind synthetic bytes.
+    const realKinds = new Set([
+      'captions',
+      'cues',
+      'compose-layers',
+      'overlay',
+      'composite',
+      'sfx',
+      'mix',
+      'loudness',
+    ]);
     const executedKinds: string[] = [];
+    const executedRealKinds: string[] = [];
     const context = runContext((plan, options) => {
       const registry = options.registry;
       const plannedKinds = new Set(['cue-qa', 'stills', 'contact-sheet', 'cover', 'review-pack']);
@@ -1820,41 +1967,88 @@ describe('cutroom run (P3.09)', () => {
           );
         }
       }
+      // The compiled wiring under test (findings 1-3): cues resolves
+      // against the captions asset, the processed voice reaches sfx,
+      // and the overlay card arrives on its external.
+      const sfxNode = plan.nodes.find((node) => node.kind === 'sfx');
+      expect(sfxNode?.inputs).toMatchObject({ voice: 'voice-clean:cleaned' });
+      const overlayNode = plan.nodes.find((node) => node.kind === 'overlay');
+      expect(overlayNode?.inputs).toMatchObject({ card: 'external:overlay-card' });
+      const cuesNode = plan.nodes.find((node) => node.kind === 'cues');
+      const cuesParams = cuesNode?.params as { manifests?: { name: string }[] };
+      expect(cuesParams.manifests?.map((entry) => entry.name)).toContain('series/counter');
+
       let outputCounter = 0;
-      const wrappedKinds = registry.list().map((kind) => ({
-        ...kind,
-        execute: async (
-          ctx: NodeContext<Record<string, unknown>>,
-        ): Promise<Record<string, Asset>> => {
-          executedKinds.push(kind.kind);
-          outputCounter += 1;
-          await mkdir(ctx.tmpDir, { recursive: true });
-          const outputs: Record<string, Asset> = {};
-          for (const [portName, portType] of Object.entries(kind.outputs)) {
-            const outputPath = join(
-              ctx.tmpDir,
-              `synthetic-${String(outputCounter)}-${portName}.bin`,
-            );
-            writeFileSync(outputPath, `synthetic ${kind.kind} ${portName}\n`);
-            const bytes = statSync(outputPath).size;
-            const sha256 = createHash('sha256').update(readFileSync(outputPath)).digest('hex');
-            outputs[portName] = {
-              key: `${kind.kind}:${portName}`,
-              type: portType,
-              path: outputPath,
-              sha256,
-              bytes,
-              producedBy: {
-                node: kind.kind,
-                kind: kind.kind,
-                kindVersion: kind.version,
-                inputs: [],
-              },
-            };
-          }
-          return outputs;
-        },
-      }));
+      const wrappedKinds = registry.list().map((kind) => {
+        if (realKinds.has(kind.kind)) {
+          return {
+            ...kind,
+            execute: async (
+              ctx: NodeContext<Record<string, unknown>>,
+            ): Promise<Record<string, Asset>> => {
+              executedRealKinds.push(kind.kind);
+              return kind.execute(ctx);
+            },
+          };
+        }
+        return {
+          ...kind,
+          execute: async (
+            ctx: NodeContext<Record<string, unknown>>,
+          ): Promise<Record<string, Asset>> => {
+            executedKinds.push(kind.kind);
+            outputCounter += 1;
+            await mkdir(ctx.tmpDir, { recursive: true });
+            const outputs: Record<string, Asset> = {};
+            for (const [portName, portType] of Object.entries(kind.outputs)) {
+              // Each stubbed port copies the fixture file its real
+              // kind would emit: silent picture for video-shaped
+              // ports, the voice tone for audio, real words and
+              // timeline documents, '{}' for plain JSON reports.
+              let sourcePath = '';
+              let extension = '.bin';
+              if (portType === 'video' || portType === 'matte' || portType === 'frames') {
+                sourcePath = silentVideo;
+                extension = '.mp4';
+              } else if (portType === 'audio') {
+                sourcePath = kind.kind === 'music' ? bedTone : voiceTone;
+                extension = '.wav';
+              } else if (portType === 'words') {
+                sourcePath = wordsDocPath;
+                extension = '.json';
+              } else if (portType === 'timeline') {
+                sourcePath = timelineDocPath;
+                extension = '.json';
+              }
+              const outputPath = join(
+                ctx.tmpDir,
+                `synthetic-${String(outputCounter)}-${portName}${extension}`,
+              );
+              if (sourcePath !== '') {
+                copyFileSync(sourcePath, outputPath);
+              } else {
+                writeFileSync(outputPath, '{}\n');
+              }
+              const bytes = statSync(outputPath).size;
+              const sha256 = createHash('sha256').update(readFileSync(outputPath)).digest('hex');
+              outputs[portName] = {
+                key: `${kind.kind}:${portName}`,
+                type: portType,
+                path: outputPath,
+                sha256,
+                bytes,
+                producedBy: {
+                  node: kind.kind,
+                  kind: kind.kind,
+                  kindVersion: kind.version,
+                  inputs: [],
+                },
+              };
+            }
+            return outputs;
+          },
+        };
+      });
       return executePlan(plan, {
         ...options,
         registry: new NodeKindRegistry(wrappedKinds),
@@ -1867,10 +2061,12 @@ describe('cutroom run (P3.09)', () => {
     expect(executedKinds).toContain('match-takes');
     expect(executedKinds).toContain('tighten');
     expect(executedKinds).toContain('camera');
-    expect(executedKinds).toContain('composite');
-    expect(executedKinds).toContain('mix');
     expect(executedKinds).toContain('encode');
-  }, 60_000);
+    // The real-node chain actually ran end to end on the fixture.
+    for (const kindName of realKinds) {
+      expect(executedRealKinds, kindName).toContain(kindName);
+    }
+  }, 120_000);
 
   it('reports peak memory and the jobs-aware budget in the run summary (fix round, finding 5)', async () => {
     writeWorkspaceFixture(editDir, {
@@ -1971,13 +2167,24 @@ describe('cutroom run (P3.09)', () => {
           bytes: statSync(masteredVideo).size,
           producedBy: { node: 'composite', kind: 'composite', kindVersion: '1', inputs: [] },
         };
+        // The compiled sfx also takes the processed voice on its
+        // voice port (finding 2); the mastered file carries that
+        // soundtrack here, as the voice-clean output would.
+        const voice: Asset = {
+          key: 'voice-clean:cleaned',
+          type: 'audio',
+          path: masteredVideo,
+          sha256: video.sha256,
+          bytes: video.bytes,
+          producedBy: { node: 'voice-clean', kind: 'voice-clean', kindVersion: '1', inputs: [] },
+        };
         return executePlan(
           {
             nodes: tailNodes,
             edges: [],
             targets: ['sfx'],
           },
-          { ...options, inputAssets: { [video.key]: video } },
+          { ...options, inputAssets: { [video.key]: video, [voice.key]: voice } },
         );
       });
       const outcome = await runCommand({ path: storyDir, until: 'export-qa' }, context);

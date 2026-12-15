@@ -251,11 +251,41 @@ describe('captions node (P3.09)', () => {
     const document = JSON.parse(readFileSync(result.captionsAss.path, 'utf8')) as {
       engine: string;
       groups: { text: string }[];
+      captions: { text: string }[];
+      segments: { id: string; startFrame: number; endFrame: number }[];
+      words: { segmentId: string; text: string; startFrame: number; endFrame: number }[];
     };
     expect(document.engine).toBe('hyperframes');
     expect(document.groups.map((group) => group.text)).toEqual([
       'alpha beta gamma delta',
       'one two three four',
+    ]);
+    // The measured timeline rides in the document (finding 1): the
+    // cues and compose-layers nodes resolve against these segments
+    // and words, which compile time cannot know. L01 measures 90
+    // frames from frame 0; L02 follows for 93 frames. Words shift
+    // by their clip offsets: alpha spoken at source 0.5 s sits at
+    // timeline 0.1 s (frame 3) after L01's -0.4 s offset.
+    expect(document.captions).toEqual(document.groups);
+    expect(document.segments).toEqual([
+      { id: 'L01', startFrame: 0, endFrame: 90 },
+      { id: 'L02', startFrame: 90, endFrame: 183 },
+    ]);
+    expect(document.words[0]).toEqual({
+      segmentId: 'L01',
+      text: 'alpha',
+      startFrame: 3,
+      endFrame: 15,
+    });
+    expect(document.words.map((word) => word.segmentId)).toEqual([
+      'L01',
+      'L01',
+      'L01',
+      'L01',
+      'L02',
+      'L02',
+      'L02',
+      'L02',
     ]);
   });
 

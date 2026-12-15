@@ -3,6 +3,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 
 import { CutroomError, explainPreset, finding, resolvePreset } from '@cutroom/core';
 import type { Finding, PresetExplanation, Resolved } from '@cutroom/core';
+import { discoverBlocks } from '@cutroom/graphics';
 import {
   PresetSchema,
   WorkspaceSchema,
@@ -592,4 +593,41 @@ export function presetExplainCommand(
       (entry) => `${entry.keyPath}: ${formatPresetValue(entry.value)} (${entry.origin})`,
     ),
   };
+}
+
+/**
+ * Loads the block manifests a compiled plan's `cues` node needs, for
+ * the compiler's `blockManifests` option (task P6.09 fix round,
+ * finding 1): discovery lives in `@cutroom/graphics`, which core
+ * cannot import, so the CLI boundary loads clean manifests (parsed,
+ * no findings) from the built-in and workspace blocks folders and
+ * hands the plain objects to the compiler, the `fontsManifest`
+ * precedent. Broken blocks stay out: `blocks lint` owns their
+ * findings, and a cue naming one fails as an unknown block.
+ *
+ * @param roots - Built-in and workspace blocks folders.
+ * @param env - Environment for `${VAR}` expansion in manifests.
+ * @returns Clean block manifests as plain JSON objects, in
+ *   discovery order (workspace blocks shadow built-in ones).
+ */
+export function loadBlockManifestsForCompile(
+  roots: { builtinBlocksDir?: string; workspaceBlocksDir?: string },
+  env: Readonly<Record<string, string | undefined>>,
+): Record<string, unknown>[] {
+  const { blocks } = discoverBlocks(
+    {
+      ...(roots.builtinBlocksDir === undefined ? {} : { builtinBlocksDir: roots.builtinBlocksDir }),
+      ...(roots.workspaceBlocksDir === undefined
+        ? {}
+        : { workspaceBlocksDir: roots.workspaceBlocksDir }),
+    },
+    env,
+  );
+  const manifests: Record<string, unknown>[] = [];
+  for (const block of blocks) {
+    if (block.manifest !== undefined && block.findings.length === 0) {
+      manifests.push(block.manifest);
+    }
+  }
+  return manifests;
 }

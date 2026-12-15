@@ -132,6 +132,14 @@ export const MIX_MAX_HIGHPASS_HZ = 20_000;
 export const MUSIC_BED_ASSET_KEY = 'external:music-bed';
 
 /**
+ * External asset key of the overlay card image the `overlay` node's
+ * `card` port reads (task P6.09 fix round, finding 3): run wiring
+ * resolves the edit's `overlay.card` file here and hashes its bytes,
+ * exactly like the music bed external above.
+ */
+export const OVERLAY_CARD_ASSET_KEY = 'external:overlay-card';
+
+/**
  * ClearVoice model each `voice-enhance` engine runs (audit #1, major
  * 1): the preset names an engine from the engine registry, while the
  * node and its bridge tool take the ClearVoice model name. An engine
@@ -211,6 +219,17 @@ export interface CompileOptions {
    * misses the cache exactly like a params change.
    */
   fontsManifest?: Readonly<Record<string, string>>;
+  /**
+   * Loaded block manifests (plain JSON objects) the `cues` node
+   * validates and times cues against, discovered by the CLI boundary
+   * from the built-in and workspace blocks folders (task P6.09 fix
+   * round, finding 1). Core cannot import the graphics discovery
+   * code the manifests are parsed with, so callers that know the
+   * blocks folders pass the loaded manifests here, the
+   * `fontsManifest` precedent; the compiler emits them into the
+   * cues params verbatim.
+   */
+  blockManifests?: readonly unknown[];
 }
 
 /**
@@ -572,6 +591,10 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
   },
   sfx: {
     inputs: { video: 'video' },
+    // The optional voice port mirrors the real kind (finding 2):
+    // compiled plans wire the processed voice track here because
+    // the picture chain carries no audio to mix effects onto.
+    optionalInputs: { voice: 'audio' },
     outputs: { video: 'video' },
     memoryMb: 512,
   },
@@ -1503,6 +1526,8 @@ interface NodeParamsContext {
   workspaceBlocksPath?: string;
   /** Absolute built-in blocks folder, when known, for compose-layers. */
   builtinBlocksDir?: string;
+  /** Loaded block manifests for the cues params, from {@link CompileOptions}. */
+  blockManifests?: readonly unknown[];
   /**
    * Per-key-path preset layer origins from the resolved preset, so a
    * value a creator or edit layer set can be told apart from the same
@@ -2128,11 +2153,40 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         })),
       };
     }
-    case 'overlay':
-      // Overlay has no edit/preset config surface yet (no card path or
-      // timing keys exist in the schema), so the compiler keeps only a
-      // schema-valid placeholder range if a caller ever plans it.
-      return { startFrame: 0, endFrame: totalTimelineFrames };
+    case 'overlay': {
+      // Real overlay params (finding 3): the edit's `overlay` block
+      // carries the card window in output-timeline seconds (the
+      // compiler converts once, constitution C3) and its pixel
+      // geometry; the card image itself arrives on the wired
+      // external asset, never as a param path. An end at or before
+      // the start would show the card nowhere, so it refuses here
+      // at `overlay` instead of after the picture work.
+      const overlay = edit.overlay;
+      if (overlay === undefined) {
+        throw new Error('internal error: overlay planned without an edit overlay block');
+      }
+      const startFrame = secondsToFrame(overlay.start_s ?? 0, rate, 'nearest');
+      const endFrame =
+        overlay.end_s === undefined
+          ? totalTimelineFrames
+          : secondsToFrame(overlay.end_s, rate, 'nearest');
+      if (endFrame <= startFrame) {
+        throw compileError(
+          `Overlay window must end after it starts; got ${String(overlay.start_s ?? 0)} to ${String(overlay.end_s)} seconds.`,
+          'Set overlay.end_s to a second after overlay.start_s in edit.yaml.',
+          'overlay',
+          { startFrame, endFrame, reason: 'overlay-window-inverted' },
+        );
+      }
+      return {
+        startFrame,
+        endFrame,
+        ...(overlay.x === undefined ? {} : { x: overlay.x }),
+        ...(overlay.y === undefined ? {} : { y: overlay.y }),
+        ...(overlay.width === undefined ? {} : { width: overlay.width }),
+        ...(overlay.height === undefined ? {} : { height: overlay.height }),
+      };
+    }
     case 'cues':
       return {
         cues: (edit.cues ?? [])
@@ -2151,6 +2205,14 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         rate: rateParam,
         palette: graphics.palette,
         safeZone: graphics.safe_zone,
+        // Loaded block manifests from run wiring (finding 1): the
+        // cues node resolves every cue against them and refuses
+        // with `missing-manifests` when a compiled plan carries
+        // none, so a caller that knows the blocks folders must
+        // supply them (see {@link CompileOptions.blockManifests}).
+        ...(context.blockManifests === undefined || context.blockManifests.length === 0
+          ? {}
+          : { manifests: context.blockManifests }),
       };
     case 'compose-layers':
       return {
@@ -2160,6 +2222,14 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
         height: format.height,
         rate: rateParam,
         totalFrames: totalTimelineFrames,
+        // Markers ride in params (finding 1): blocks may anchor to
+        // them, and compile time knows their frames. The timeline
+        // segments, words and caption groups themselves arrive at
+        // run time in the captions asset the node reads.
+        markers: (edit.markers ?? []).map((marker) => ({
+          name: marker.name,
+          frame: secondsToFrame(marker.at, rate, 'nearest'),
+        })),
         ...(context.fontsDir === undefined ? {} : { fontsDir: context.fontsDir }),
         ...(context.builtinBlocksDir === undefined
           ? {}
@@ -2576,7 +2646,9 @@ function wireChain(
   const pictureOutput = (consumerId: string): string =>
     nodeIdByKind.has('composite')
       ? kindOutput('composite', 'video', consumerId)
-      : kindOutput('base', 'base', consumerId);
+      : nodeIdByKind.has('overlay')
+        ? kindOutput('overlay', 'video', consumerId)
+        : kindOutput('base', 'base', consumerId);
 
   const templateExportName = context.preset.format.export;
   const needsReframeWindows = (context.edit.export ?? []).some((entry) => {
@@ -2698,6 +2770,13 @@ function wireChain(
         inputs.words = wordsOutput(concrete.id);
         inputs.timeline = kindOutput('cut-plan', 'timeline', concrete.id);
         break;
+      case 'overlay':
+        // The card composes over the base picture (architecture
+        // section 5 order: captions, overlay, cues); downstream
+        // composite/sfx take the overlay output as their picture.
+        inputs.video = kindOutput('base', 'base', concrete.id);
+        inputs.card = OVERLAY_CARD_ASSET_KEY;
+        break;
       case 'cues':
         inputs.captions = kindOutput('captions', 'captionsAss', concrete.id);
         break;
@@ -2709,7 +2788,9 @@ function wireChain(
         inputs.composition = kindOutput('compose-layers', 'front', concrete.id);
         break;
       case 'composite': {
-        inputs.video = kindOutput('base', 'base', concrete.id);
+        inputs.video = nodeIdByKind.has('overlay')
+          ? kindOutput('overlay', 'video', concrete.id)
+          : kindOutput('base', 'base', concrete.id);
         if (nodeIdByKind.has('matte')) {
           inputs.matte = kindOutput('matte', 'matte', concrete.id);
         }
@@ -2723,6 +2804,18 @@ function wireChain(
         break;
       case 'sfx':
         inputs.video = pictureOutput(concrete.id);
+        // The processed voice joins the tail here (finding 2): the
+        // picture chain drops audio, so the tighten voice (cleaned,
+        // then enhanced when planned) is muxed by sfx, the first
+        // sound-tail node, and rides its output through mix and
+        // loudness (reel) or audio-chain (story).
+        if (nodeIdByKind.has('voice-enhance')) {
+          inputs.voice = kindOutput('voice-enhance', 'enhanced', concrete.id);
+        } else if (nodeIdByKind.has('voice-clean')) {
+          inputs.voice = kindOutput('voice-clean', 'cleaned', concrete.id);
+        } else if (nodeIdByKind.has('tighten')) {
+          inputs.voice = kindOutput('tighten', 'voice', concrete.id);
+        }
         break;
       case 'mix':
         inputs.video = kindOutput('sfx', 'video', concrete.id);
@@ -2876,7 +2969,9 @@ function finishRequested(preset: CompletePreset): boolean {
  * engine (task P8.11): enhancement is an opt-in step, while
  * `voice-clean` stays on the default chain. The `finish` entry joins
  * after the grade only when the preset sets a `look.finish` key
- * (task P6.11, audit #2 M2), for reels and stories alike.
+ * (task P6.11, audit #2 M2), for reels and stories alike. The
+ * `overlay` entry joins only when the edit names a card in its
+ * `overlay` block (task P6.09 fix round, finding 3), likewise.
  * YouTube follows the story shape through the final encode, then adds
  * optional chapter metadata and a thumbnail before export QA. Its
  * default pipeline omits matte and head tracking.
@@ -2909,6 +3004,9 @@ function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] 
         .filter((entry) => entry.kind !== 'matte' || matteEnabled)
         .filter((entry) => entry.kind !== 'voice-enhance' || enhanceEngine !== undefined)
         .filter((entry) => entry.kind !== 'finish' || finishPlanned)
+        // The overlay card joins only when the edit names one
+        // (finding 3): with no card there is nothing to composite.
+        .filter((entry) => entry.kind !== 'overlay' || edit.overlay !== undefined)
         // A reel with no music bed skips the music build and the mix
         // step: mix places a bed under the voice and the real mix kind
         // refuses a silent bed, so loudness masters the voice directly.
@@ -2941,6 +3039,10 @@ function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] 
     }
     // Finishing joins only when the preset sets a look.finish key.
     if (entry.kind === 'finish' && !finishPlanned) {
+      continue;
+    }
+    // The overlay card joins only when the edit names one (finding 3).
+    if (entry.kind === 'overlay' && edit.overlay === undefined) {
       continue;
     }
     // A non-reel shape carries the music build only when the edit names
@@ -3079,6 +3181,7 @@ export function compile(
     ...(options.builtinBlocksDir === undefined
       ? {}
       : { builtinBlocksDir: options.builtinBlocksDir }),
+    ...(options.blockManifests === undefined ? {} : { blockManifests: options.blockManifests }),
   });
 
   const lastNode = nodes[nodes.length - 1];
@@ -3129,6 +3232,16 @@ export function compile(
       key: MUSIC_BED_ASSET_KEY,
       type: 'audio',
       sha256: externalAssetKeyHash(MUSIC_BED_ASSET_KEY),
+    });
+  }
+  // The overlay card external, declared whenever an overlay node is
+  // planned (finding 3): run wiring resolves the edit's
+  // `overlay.card` file to this key and hashes its bytes.
+  if (nodes.some((node) => node.kind === 'overlay')) {
+    externalAssetByKey.set(OVERLAY_CARD_ASSET_KEY, {
+      key: OVERLAY_CARD_ASSET_KEY,
+      type: 'image',
+      sha256: externalAssetKeyHash(OVERLAY_CARD_ASSET_KEY),
     });
   }
   const builtPlan = buildPlan(nodes, plannedRegistry, {

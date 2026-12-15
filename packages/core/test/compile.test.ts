@@ -7,11 +7,18 @@ import { describe, expect, it } from 'vitest';
 
 import type { ZodType } from 'zod';
 
-import { EditSchema, PresetSchema, WorkspaceSchema, loadYamlWithSchema } from '@cutroom/schema';
+import {
+  BlockManifestSchema,
+  EditSchema,
+  PresetSchema,
+  WorkspaceSchema,
+  loadYamlWithSchema,
+} from '@cutroom/schema';
 
 import type { ExternalAsset, Finding, Plan } from '../src/index.js';
 import {
   HEAD_TRACK_ASSET_KEY,
+  OVERLAY_CARD_ASSET_KEY,
   CutroomError,
   MUSIC_BED_ASSET_KEY,
   NodeKindRegistry,
@@ -398,6 +405,10 @@ describe('compile examples', () => {
       'base',
       'composite',
       'reframe',
+      // The cleaned voice joins the sound tail at sfx (finding 2),
+      // so voice-clean now orders before sfx instead of trailing
+      // the plan as an unconsumed leaf.
+      'voice-clean',
       'sfx',
       'audio-chain',
       'encode-final',
@@ -407,7 +418,6 @@ describe('compile examples', () => {
       'contact-sheet',
       'cover',
       'review-pack',
-      'voice-clean',
     ]);
     // A story skips match-takes, picks and matte unless the preset
     // turns them on (architecture section 5); the story-min preset
@@ -462,6 +472,9 @@ describe('compile examples', () => {
       'composite',
       'music',
       'reframe',
+      // The cleaned voice joins the sound tail at sfx (finding 2),
+      // so voice-clean orders before sfx instead of trailing.
+      'voice-clean',
       'sfx',
       'mix',
       'loudness',
@@ -472,7 +485,6 @@ describe('compile examples', () => {
       'contact-sheet',
       'cover',
       'review-pack',
-      'voice-clean',
     ]);
     // The reel keeps its own mix/loudness/encode tail (task P3.08 review,
     // finding 8): the story finish kinds do not leak into reels.
@@ -1225,6 +1237,7 @@ describe('compile graph shapes', () => {
       'camera',
       'reframe',
       'captions',
+      'overlay',
       'cues',
       'compose-layers',
       'render-layer',
@@ -2709,7 +2722,13 @@ describe('compile reel mix (audit #1, major 2)', () => {
     // from composite straight to sfx.
     expect(planNode(plan, 'music').inputs).toEqual({ audio: MUSIC_BED_ASSET_KEY });
     expect(planNode(plan, 'music').params).toEqual({ fps: 30, durationSeconds: 8.7 });
-    expect(planNode(plan, 'sfx').inputs).toEqual({ video: 'composite:video' });
+    // The processed voice joins the sound tail at sfx (finding 2):
+    // the picture chain carries no audio, so sfx takes the cleaned
+    // voice on its voice port and muxes it into its output.
+    expect(planNode(plan, 'sfx').inputs).toEqual({
+      video: 'composite:video',
+      voice: 'voice-clean:cleaned',
+    });
     expect(plan.edges).toContainEqual(['music', 'mix']);
     expect(plannedRegistry.get('mix')).toMatchObject({
       inputs: { video: 'video', bed: 'audio' },
@@ -2723,6 +2742,88 @@ describe('compile reel mix (audit #1, major 2)', () => {
     });
     expect(planNode(plan, 'loudness').inputs).toEqual({ video: 'mix:video' });
     expect(planNode(plan, 'encode').inputs).toEqual({ video: 'loudness:video' });
+  });
+
+  it('supplies loaded manifests and markers to cues and compose-layers (finding 1)', () => {
+    // The cues node refuses with `missing-manifests` when a compiled
+    // plan carries no manifests, and compose-layers anchors blocks
+    // to markers it never received; both now arrive in params.
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      'examples/reel-min/edit.yaml',
+      EditSchema,
+    );
+    const manifest = loadRepoYaml<ReturnType<typeof BlockManifestSchema.parse>>(
+      'blocks/series/counter/block.yaml',
+      BlockManifestSchema,
+    );
+    const plan = compile(
+      {
+        ...edit,
+        cues: [
+          {
+            block: 'series/counter',
+            at: { segment: 'L01' },
+            layer: 'front',
+            vars: { value: '1400' },
+          },
+        ],
+        markers: [{ name: 'intro', at: 1.5 }],
+      },
+      resolveExamplePreset('examples/reel-min'),
+      {
+        editDir: exampleEditDir('examples/reel-min'),
+        blockManifests: [manifest],
+      },
+    );
+    const cuesParams = planNode(plan, 'cues').params as { manifests?: { name: string }[] };
+    expect(cuesParams.manifests?.map((entry) => entry.name)).toEqual(['series/counter']);
+    expect(planNode(plan, 'compose-layers').params).toMatchObject({
+      markers: [{ name: 'intro', frame: 45 }],
+    });
+  });
+
+  it('wires the processed voice into sfx for stories too (finding 2)', () => {
+    const plan = compileExample('examples/story-min');
+    expect(planNode(plan, 'sfx').inputs).toMatchObject({ voice: 'voice-clean:cleaned' });
+  });
+
+  it('plans the overlay card only when the edit names one (finding 3)', () => {
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      'examples/reel-min/edit.yaml',
+      EditSchema,
+    );
+    const preset = resolveExamplePreset('examples/reel-min');
+    const plan = compile(
+      {
+        ...edit,
+        overlay: { card: 'cards/stat.png', start_s: 0.5, end_s: 2.0, x: 10, y: 20, width: 320 },
+      },
+      preset,
+      { editDir: exampleEditDir('examples/reel-min') },
+    );
+    const overlay = planNode(plan, 'overlay');
+    expect(overlay.inputs).toEqual({ video: 'base:base', card: OVERLAY_CARD_ASSET_KEY });
+    expect(overlay.params).toEqual({
+      startFrame: 15,
+      endFrame: 60,
+      x: 10,
+      y: 20,
+      width: 320,
+    });
+    // The card composes over the base, so the composite and the
+    // sound tail take the overlay picture, not the bare base.
+    expect(planNode(plan, 'composite').inputs.video).toBe('overlay:video');
+    expect(planNode(plan, 'sfx').inputs.video).toBe('composite:video');
+    const inverted = expectFindingCode(
+      () =>
+        compile(
+          { ...edit, overlay: { card: 'cards/stat.png', start_s: 2.0, end_s: 1.0 } },
+          preset,
+          { editDir: exampleEditDir('examples/reel-min') },
+        ),
+      'CR-E4601',
+    );
+    expect(inverted.location?.keyPath).toBe('overlay');
   });
 
   it.each([
