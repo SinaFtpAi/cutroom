@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
+
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { InMemoryMetricsSource, MetricsService } from '../../learn/src/metrics/index.js';
-import type { MetricsDataset } from '../../learn/src/metrics/index.js';
+import { InMemoryMetricsSource, MetricsService } from '@cutroom/learn';
+import type { MetricsDataset } from '@cutroom/learn';
 import { ROUTES, createServerApp } from '../src/index.js';
 import type { ServerApp } from '../src/index.js';
 
@@ -207,5 +209,22 @@ describe('GET /api/metrics (P13.07)', () => {
     expect(response.statusCode, response.body).toBe(200);
     const body = JSON.parse(response.body) as { result: Record<string, unknown> };
     expect(body.result).toMatchObject({ edits: [], buckets: [] });
+  });
+});
+
+describe('metrics package boundary (P13.07)', () => {
+  it('depends on @cutroom/learn and imports its metrics through the package root', () => {
+    const packageJson = JSON.parse(
+      readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+    ) as { dependencies?: Record<string, string> };
+    expect(packageJson.dependencies?.['@cutroom/learn']).toBe('workspace:*');
+
+    const buildAppSource = readFileSync(
+      new URL('../src/app/build-app.ts', import.meta.url),
+      'utf8',
+    );
+    // Architecture section 20 forbids deep imports across package exports.
+    expect(buildAppSource).not.toContain('learn/src/metrics');
+    expect(buildAppSource).toContain("from '@cutroom/learn'");
   });
 });

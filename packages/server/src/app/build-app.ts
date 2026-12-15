@@ -62,7 +62,7 @@ import type { ChunkChecksum, UploadRecord, UploadStore } from '../uploads/index.
 import { InMemorySyncEventStore } from '../sync/index.js';
 import type { SyncEventStore } from '../sync/index.js';
 import { SYNC_EVENT_CONFLICT_CODE } from '../sync/store.js';
-import { MetricsService } from '../../../learn/src/metrics/index.js';
+import { MetricsService } from '@cutroom/learn';
 import {
   INTAKE_REFUSED_CODE,
   InMemoryIntakeStore,

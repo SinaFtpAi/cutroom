@@ -15,6 +15,7 @@
   "dependencies": {
     "@cutroom/core": "workspace:*",
     "@cutroom/db": "workspace:*",
+    "@cutroom/learn": "workspace:*",
     "@cutroom/schema": "workspace:*",
     "@node-rs/argon2": "2.2.2",
     "fastify": "5.12.9",
