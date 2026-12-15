@@ -14,14 +14,8 @@ import {
   validateTaskDraftShape,
   validateTriageOutput,
 } from '../src/triage/index.js';
-import type { TriageIssueRow, TriageTaskDraftProposal } from '../src/triage/index.js';
-import {
-  makeEvent,
-  makeIssue,
-  makeTaskProposal,
-  makeValidOutput,
-  scriptedTriageAgent,
-} from './triage-helpers.js';
+import type { TriageTaskDraftProposal } from '../src/triage/index.js';
+import { makeEvent, makeIssue, makeTaskProposal, makeValidOutput } from './triage-helpers.js';
 
 /** Repository root, resolved from this test file (`packages/learn/test/`). */
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -116,9 +110,7 @@ describe('buildTriageBundle', () => {
     expect(bundleA?.events.map((event) => event.id)).toEqual(['event-a0', 'event-a1']);
     expect(bundleA?.failingEdit).toBe('edit-reel-15');
     expect(bundleA?.failingEventIds).toEqual(['event-a1']);
-    expect(bundleA?.issue.nearDuplicates).toEqual([
-      { fingerprint: 'b'.repeat(64), ratio: 0.9 },
-    ]);
+    expect(bundleA?.issue.nearDuplicates).toEqual([{ fingerprint: 'b'.repeat(64), ratio: 0.9 }]);
     // The prompt names the contract and the failing edit, and stays
     // byte-identical across calls on the same inputs.
     expect(bundle.promptText).toContain('"mergeSuggestions"');
@@ -161,10 +153,26 @@ describe('task draft rendering', () => {
     }
   });
 
-  it('reports missing task shape fields', () => {
+  it('uses the default Read and Not text when optional fields are omitted', () => {
+    const { issue, bundle } = singleIssueBundle();
+    const bundleIssue = bundle.issues[0];
+    if (bundleIssue === undefined) {
+      throw new Error('Expected one bundle issue.');
+    }
+    const proposal = makeTaskProposal(issue.id);
+    delete proposal.read;
+    delete proposal.not;
+    const draft = renderTriageTaskDraft(proposal, bundleIssue);
+    expect(validateTaskDraftShape(draft.taskText)).toEqual([]);
+    expect(draft.taskText).toContain('- **Read:** the issue events and the failing edit.');
+    expect(draft.taskText).toContain('- **Not:** none.');
+  });
+
+  it('reports missing task shape fields and heading', () => {
     expect(validateTaskDraftShape('### TBD-1 Fix it\n- **Lane:** F')).toContain(
       'Missing task shape field: Files.',
     );
+    expect(validateTaskDraftShape('- **Lane:** F')).toContain('Missing task heading.');
   });
 });
 
@@ -194,7 +202,10 @@ describe('triage output validation', () => {
       ],
       taskDrafts: [makeTaskProposal('issue-a'), makeTaskProposal('issue-b')],
     };
-    const validation = parseTriageOutputText(`Here is the triage:\n\n\`\`\`json\n${JSON.stringify(reply)}\n\`\`\``, bundle);
+    const validation = parseTriageOutputText(
+      `Here is the triage:\n\n\`\`\`json\n${JSON.stringify(reply)}\n\`\`\``,
+      bundle,
+    );
     expect(validation.ok).toBe(true);
     if (validation.ok) {
       expect(validation.value.mergeSuggestions).toHaveLength(1);
@@ -226,10 +237,7 @@ describe('triage output validation', () => {
       makeEvent('event-idea', idea.id, { kind: 'idea', editId: 'edit-reel-17' }),
     ];
     const bundle = buildTriageBundle([issueA, issueB, idea], events);
-    const base = makeValidOutput(
-      ['issue-a', 'issue-b', 'idea-a'],
-      ['issue-a', 'issue-b'],
-    );
+    const base = makeValidOutput(['issue-a', 'issue-b', 'idea-a'], ['issue-a', 'issue-b']);
     const mutate = (change: (output: typeof base) => void) => {
       const output = structuredClone(base);
       change(output);
@@ -348,7 +356,7 @@ describe('triage output validation', () => {
         mutate((output) => {
           const draft = output.taskDrafts[0];
           if (draft !== undefined) {
-            draft.unexpected = true;
+            Reflect.set(draft, 'unexpected', true);
           }
         }),
       ),
@@ -378,22 +386,5 @@ describe('triage skill', () => {
     expect(text).toContain('templates/task.md');
     expect(text).toContain('never');
     expect(text).not.toMatch(/[\u2013\u2014]/u);
-  });
-});
-
-describe('scripted triage helper sanity', () => {
-  it('records the bundle passed to the scripted agent', async () => {
-    const { issue, event, bundle } = singleIssueBundle();
-    const { agent, lastBundle } = scriptedTriageAgent('{}');
-    await agent.run(bundle, new AbortController().signal);
-    expect(lastBundle()?.issues.map((item) => item.issue.id)).toEqual([issue.id]);
-    expect(lastBundle()?.issues[0]?.events[0]?.id).toBe(event.id);
-  });
-});
-
-describe('unused issue helper guard', () => {
-  it('keeps seeded issue state immutable in fixtures', () => {
-    const issue: TriageIssueRow = makeIssue('issue-state');
-    expect(issue.state).toBe('open');
   });
 });

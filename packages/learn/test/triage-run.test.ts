@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  InMemoryTriageDraftStore,
-  runTriage,
-} from '../src/triage/index.js';
+import { InMemoryTriageDraftStore, runTriage } from '../src/triage/index.js';
 import type {
   IssueTriageDraft,
   TriageAgentOutput,
@@ -95,8 +92,6 @@ function seededIssuesAndEvents(): {
       at: '2026-12-14T10:02:00.000Z',
     }),
     makeEvent('event-fix', 'issue-fix', {
-      code: 'CR-E6102',
-      nodeKind: 'final',
       editId: 'edit-reel-20',
       text: 'Caption font is missing on the final render.',
       at: '2026-12-14T10:03:00.000Z',
@@ -261,7 +256,10 @@ describe('runTriage', () => {
   });
 
   it('does not call the agent when there is nothing new to triage', async () => {
-    const issues = [makeIssue('closed-a', { state: 'wontfix' }), makeIssue('closed-b', { state: 'fixed' })];
+    const issues = [
+      makeIssue('closed-a', { state: 'wontfix' }),
+      makeIssue('closed-b', { state: 'fixed' }),
+    ];
     let called = false;
     const agent: TriageAgentRunner = {
       run: () => {

@@ -15,13 +15,13 @@ import type {
  * @param overrides - Fields to replace on the default open issue.
  * @returns The seeded issue.
  */
-export function makeIssue(
-  id: string,
-  overrides: Partial<TriageIssueRow> = {},
-): TriageIssueRow {
+export function makeIssue(id: string, overrides: Partial<TriageIssueRow> = {}): TriageIssueRow {
   return {
     id,
-    fingerprint: id.padEnd(64, '0').slice(0, 64),
+    fingerprint: id
+      .replace(/[^0-9a-f]/gu, '0')
+      .padEnd(64, '0')
+      .slice(0, 64),
     title: `Issue ${id}`,
     code: 'CR-E4304',
     nodeKind: 'captions',
@@ -84,7 +84,10 @@ export function makeTaskProposal(issueId: string): TriageTaskDraftProposal {
     size: 'S',
     read: ['factory.md section 7', 'templates/task.md'],
     files: ['packages/example/src/fix.ts', 'packages/example/test/fix.test.ts'],
-    steps: ['Reproduce the failure from the failing edit.', 'Apply the smallest fix and add a guard.'],
+    steps: [
+      'Reproduce the failure from the failing edit.',
+      'Apply the smallest fix and add a guard.',
+    ],
     tests: ['The regression test fails before the fix and passes after it.'],
     commands: ['pnpm --filter @cutroom/example test'],
     doneWhen: ['The seeded failing edit no longer fails the check.'],
@@ -128,9 +131,10 @@ export function makeValidOutput(
  * @param reply - JSON text or a function of the bundle returning JSON text.
  * @returns The scripted runner and a getter for the last bundle.
  */
-export function scriptedTriageAgent(
-  reply: string | ((bundle: TriageBundle) => string),
-): { agent: TriageAgentRunner; lastBundle: () => TriageBundle | undefined } {
+export function scriptedTriageAgent(reply: string | ((bundle: TriageBundle) => string)): {
+  agent: TriageAgentRunner;
+  lastBundle: () => TriageBundle | undefined;
+} {
   let captured: TriageBundle | undefined;
   const agent: TriageAgentRunner = {
     run: (bundle, signal) => {
