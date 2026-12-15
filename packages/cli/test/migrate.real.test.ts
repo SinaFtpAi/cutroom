@@ -52,7 +52,7 @@ describe('cutroom migrate against real reels 10 to 15 (@real)', () => {
             }
           }
           const context: CommandContext = { cwd: target, env: {}, repoRoot };
-          const outcome = await migrateCommand({ path: 'edit', preset: 'sina/reel' }, context);
+          const outcome = await migrateCommand({ path: 'edit', preset: 'demo/reel' }, context);
           expect(outcome.findings, reel).toEqual([]);
           const loaded = loadYaml(readTextFile(join(target, 'edit.yaml')), {
             file: 'edit.yaml',
