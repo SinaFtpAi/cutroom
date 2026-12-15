@@ -1352,11 +1352,26 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'The judge found a problem in the draft',
     hint: 'Fix what breaks the playbook rule named in the finding, then draft the station again.',
   },
+  'CR-E9803': {
+    severity: 'error',
+    title: 'The replay test request is invalid',
+    hint: 'Replay a preset, playbook, skill or judge-rubric proposal that names its format and affected station, with a positive whole edit limit.',
+  },
+  'CR-E9804': {
+    severity: 'error',
+    title: 'The proposal has no replay evaluations',
+    hint: 'Run the replay test for this proposal and review its numbers before approving it.',
+  },
   // Triage output validation (CR-E9805, registered by P13.04).
   'CR-E9805': {
     severity: 'error',
     title: 'Triage agent output is invalid',
     hint: 'Reply with one JSON object matching the triage bundle contract: group every issue once, give canonical merge suggestions, and draft one task with a failing edit for each fix candidate.',
+  },
+  'CR-E9806': {
+    severity: 'error',
+    title: 'The replay test failed',
+    hint: 'Check the station runner, judge port and approved edit inputs, then run the replay test again.',
   },
   // <<< P13 end.
 
