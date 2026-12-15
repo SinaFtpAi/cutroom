@@ -46,8 +46,8 @@ cutroom schema preset
    - Done when you have the full transcript, the source footage mapping, and a candidate segment list in story order.
 
 3. Cut on measured phrase edges.
-   - Start each cut from measured silence on the raw mic. `cut-plan` applies the preset's highpass, silence threshold, minimum silence and handles: in is the first speech onset minus `cut.handle_in_s`, floored to the frame grid; out is the last speech offset plus `cut.handle_out_s`, ceiled and capped at the file end. Set segment `in` and `out` around each phrase so the measured edge lands in silence. No clipped word, breath, click or verdict word crosses a join.
-   - Use `skip_before_s` and `skip_after_s` to drop a count-in, spoken countdown or tail blip inside a segment. Set `expect: {in, out}` for an edge already settled; a mismatch stops the run with `CR-E3201` and prints the silence lines so an editor decides the edge, never a silent new rule.
+   - Start each cut from measured silence on the raw mic. `cut-plan` applies its fixed 100 Hz measurement highpass and the preset's silence threshold, minimum silence and handles: in is the first speech onset minus `cut.handle_in_s`, floored to the frame grid; out is the last speech offset plus `cut.handle_out_s`, ceiled and capped at the file end. Set segment `in` and `out` around each phrase so the measured edge lands in silence. No clipped word, breath, click or verdict word crosses a join.
+   - Use `skip_before_s` and `skip_after_s` to drop a count-in, spoken countdown or tail blip inside a segment. Set `expect: {in, out}` for an edge already settled; a mismatch stops the run with `CR-E3201`, and an editor decides the edge from its silence lines (step 6), never a silent new rule.
    - Order segments as one story arc: open on the particular moment, then setup, the main point and the call to action, or the order the playbook sets. Every cut needs a reason: a new idea, a move, an answer or a payoff. Use hard cuts by default, and skip transitions, music, graphics and grade when the format asks for a simple story.
    - Alternate gentle framing with a slight zoom, for example 1.0 and 1.12, so two hard cuts from the same framing do not read as a jump cut. Keep head room and check face, chin and hands after each zoom.
    - Done when every segment has a source span, a cut reason and valid shots, and any uncertain edge is settled from measured silence lines.
@@ -62,11 +62,11 @@ cutroom schema preset
 5. Lint and plan before heavy work.
    - Fix every lint finding at its file, line and key path. Errors for an em or en dash (`CR-E5202`), a Persian thousands separator (`CR-E5201`) or a caption override word count (`CR-E5301`) are fixed in the data, never suppressed.
    - Run `cutroom plan <edit> --explain --json` and check the node list, target and cache hits and misses. Takes matching and the picks gate stay out unless the edit asks for them; the matte stays off unless the preset turns it on. The story finish is `audio-chain` then `encode-final`, followed by export QA, cue QA, stills and the review pack.
-   - For `CR-E3201` read the reported silence lines and decide the segment edge. For `CR-E3301` move the edge back into measured silence. Do not lower guards or widen an expectation to pass.
+   - For `CR-E3301` move the edge back into measured silence. `plan` does not run `cut-plan`; a `CR-E3201` edge stop happens at run, where step 6 shows how to read its silence lines. Do not lower guards or widen an expectation to pass.
    - Done when lint and plan exit 0 and you can name every node and target the run will execute or reuse.
 
 6. Run and finish the story.
-   - Run `cutroom run <edit>`; cached nodes resume after a stop. Use `--until <node>` for a smaller step, `--from <node>` to resume after a change, and `--force <node>` to redo one node. The run writes temporary outputs and publishes the final only after checks pass.
+   - Run `cutroom run <edit>`; cached nodes resume after a stop. Use `--until <node>` for a smaller step, `--from <node>` to resume after a change, and `--force <node>` to redo one node. The run writes temporary outputs and publishes the final only after checks pass. A `CR-E3201` stop prints only code, message and hint in human output; its silence lines live in the finding data, so rerun with `cutroom run <edit> --json` and read `silenceLines` to decide the segment edge.
    - Run `cutroom qa <edit> --json` after the run. Export QA checks container, frame count, colour tags, head and tail, loudness and true peak (`CR-E7001` to `CR-E7005`); cue QA checks cue timing and safe areas.
    - The story master lands at -14 LUFS integrated and true peak at or below -1.5 dBTP from `sound.master` in the preset. Fix the cause of a loudness or peak finding in the mix or preset, not by moving the target.
    - Done when `cutroom run` and `cutroom qa <edit> --json` exit 0 and the final is published under the edit's renders folder.
