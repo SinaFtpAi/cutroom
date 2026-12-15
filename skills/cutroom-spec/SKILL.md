@@ -47,7 +47,7 @@ cutroom schema cues
 
 4. Place captions, cues and sound.
    - `markers` are named source-second points. A cue `at` needs exactly one anchor kind: `word` with a `segment` (plus optional `occurrence`), `segment` (plus optional `segmentEnd: true`), absolute timeline `frame`, absolute timeline `seconds`, or `marker`. Give each cue one block, one layer (`back`, `front`, `wall` or `full`) and block variables in `vars`.
-   - `captions.overrides` is keyed by segment id. Each value is a list of `[wordCount, text, options?]` groups; `options.highlight` maps a word to a preset swatch name. Keep the word count equal to the segment's spoken words or lint reports `CR-E5301`.
+   - `captions.overrides` is keyed by segment id. Each value is a list of `[wordCount, text, options?]` groups; `wordCount` is the number of spoken words assigned to that group, not the segment total, and `options.highlight` maps a word to a preset swatch name. The segment override groups' word counts must sum to the segment's spoken word count; the captions node raises `CR-E5301` during run/check when they do not.
    - `sound.bed` names the music path and optional `[from, to]` section in seconds. `sound.sfx` entries carry `at`, `sound` and `gain_db`. Use the caption, graphics and sound skills for the craft behind these values.
    - Done when every cue anchor resolves to a word, segment, frame, second or marker, and every caption and sound value passes lint.
 
@@ -58,7 +58,7 @@ cutroom schema cues
 
 6. Lint and fix every finding at its location.
    - Run `cutroom lint <edit> --json`. Findings are sorted by file and line and carry a code, message, hint and location. Fix errors before any heavy work; warnings do not fail the command.
-   - Common schema codes: `CR-E1001` invalid time, `CR-E1101` unknown key, `CR-E1102` wrong type, `CR-E1103` missing required value, `CR-E1104` invalid value, `CR-E1105` YAML syntax, `CR-E1106` environment expansion not allowed in an edit. Text and caption guards include `CR-E5201`, `CR-E5202` and `CR-E5301`.
+   - Common schema codes: `CR-E1001` invalid time, `CR-E1101` unknown key, `CR-E1102` wrong type, `CR-E1103` missing required value, `CR-E1104` invalid value, `CR-E1105` YAML syntax, `CR-E1106` environment expansion not allowed in an edit. Text and caption guards include `CR-E5201` and `CR-E5202`; `CR-E5301` is a run-time guard raised by the captions node during run/check, not by lint.
    - Never add a key that is not in `cutroom schema edit`; stop and report the missing capability instead. Never widen an `expect` range or suppress a guard to pass.
    - Done when `cutroom lint <edit> --json` exits 0 with no error findings.
 
