@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
+import { CutroomError, cacheKey } from '@cutroom/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -268,6 +269,62 @@ describe('review-pack node (P6.08)', () => {
       readFileSync(reportPath, 'utf8'),
     );
     expect(() => readFileSync(join(outputDir, 'stale.txt'), 'utf8')).toThrow();
+  });
+
+  it('keys the cache on notes content and stills folder names and content', async () => {
+    const root = scratchDir();
+    const video = fileAsset(root, 'final.mp4', 'video-bytes', 'video');
+    const notesPath = join(root, 'review_notes.json');
+    const originalNotes =
+      '{"schemaVersion":1,"drafts":{},"notes":[],"approvals":{},"latestDraftByVariant":{},"currentSharedBody":null}\n';
+    writeFileSync(notesPath, originalNotes, 'utf8');
+    const stillsDir = join(root, 'stills');
+    mkdirSync(stillsDir, { recursive: true });
+    writeFileSync(join(stillsDir, 'still-0.png'), 'still-zero-v1', 'utf8');
+    writeFileSync(join(stillsDir, 'notes.txt'), 'ignored', 'utf8');
+    const sha256Of = (path: string): string =>
+      createHash('sha256').update(readFileSync(path)).digest('hex');
+    const keyFor = async (params: ReviewPackParams): Promise<string> => {
+      const paramFiles: { path: string; sha256: string }[] = [];
+      for (const path of new Set(reviewPackNode.paramFilePaths?.(params) ?? [])) {
+        paramFiles.push({ path, sha256: sha256Of(path) });
+      }
+      const extraInputs = await reviewPackNode.cacheInputHashes?.(params, { video: video.asset });
+      return cacheKey({
+        kind: reviewPackNode.kind,
+        kindVersion: reviewPackNode.version,
+        params,
+        inputs: [{ portName: 'video', sha256: video.asset.sha256 }],
+        ...(extraInputs === undefined ? {} : { extraInputs }),
+        tools: {},
+        ...(paramFiles.length === 0 ? {} : { paramFiles }),
+      });
+    };
+    const params = ReviewPackParamsSchema.parse({ notesPath, stillsDir });
+    expect(reviewPackNode.paramFilePaths?.(params)).toEqual([notesPath]);
+    expect(reviewPackNode.paramFilePaths?.({})).toEqual([]);
+    expect(reviewPackNode.paramFilePaths?.('garbage')).toEqual([]);
+    expect(await reviewPackNode.cacheInputHashes?.(ReviewPackParamsSchema.parse({}), {})).toEqual(
+      [],
+    );
+
+    const firstKey = await keyFor(params);
+    writeFileSync(notesPath, '{"changed":true}\n', 'utf8');
+    const notesChangedKey = await keyFor(params);
+    expect(notesChangedKey).not.toBe(firstKey);
+
+    writeFileSync(notesPath, originalNotes, 'utf8');
+    expect(await keyFor(params)).toBe(firstKey);
+    writeFileSync(join(stillsDir, 'still-0.png'), 'still-zero-v2', 'utf8');
+    const stillContentChangedKey = await keyFor(params);
+    expect(stillContentChangedKey).not.toBe(firstKey);
+
+    writeFileSync(join(stillsDir, 'still-0.png'), 'still-zero-v1', 'utf8');
+    rmSync(join(stillsDir, 'still-0.png'));
+    writeFileSync(join(stillsDir, 'still-1.png'), 'still-zero-v1', 'utf8');
+    const stillRenamedKey = await keyFor(params);
+    expect(stillRenamedKey).not.toBe(firstKey);
+    expect(stillRenamedKey).not.toBe(stillContentChangedKey);
   });
 
   it('uses outDir/review-pack by default and writes empty findings and notes', async () => {

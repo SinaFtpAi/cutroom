@@ -27,6 +27,7 @@ import type {
   ReviewFrameMap,
   ReviewNote,
   ReviewRegion,
+  ReviewSegment,
 } from '../src/review-notes.js';
 
 /**
@@ -388,6 +389,83 @@ describe('review notes approvals and invalidation (P6.08)', () => {
     expect(variantMissing.A).toEqual({ valid: false, reasons: ['variant_missing'] });
   });
 
+  it('handles __proto__ and constructor ids and segment names safely', async () => {
+    const video = writeVideo('prototype.mp4', 'prototype');
+    const store = new ReviewNotesStore(editDir);
+    const segments = Object.fromEntries([
+      ['constructor', { startFrame: 0, endFrame: 2, fingerprint: 'ctor-1' }],
+      ['__proto__', { startFrame: 2, endFrame: 4, fingerprint: 'proto-1' }],
+    ]) as Record<string, ReviewSegment>;
+    await store.registerDraft({
+      draftId: '__proto__',
+      variantId: '__proto__',
+      videoPath: video,
+      rate: { num: 30, den: 1 },
+      frameHashes: frameHashes(4),
+      segments,
+    });
+    const constructorNote = await store.addNote({
+      draftId: '__proto__',
+      frameIndex: 1,
+      text: 'Constructor segment',
+      segment: 'constructor',
+    });
+    expect(constructorNote.segmentRange).toEqual([0, 2]);
+    const protoNote = await store.addNote({
+      draftId: '__proto__',
+      frameIndex: 3,
+      text: 'Proto segment',
+      segment: '__proto__',
+    });
+    expect(protoNote.segmentRange).toEqual([2, 4]);
+    // An inherited property name that is not an own segment must yield
+    // null bounds instead of undefined values in review_notes.json.
+    const unknownSegment = await store.addNote({
+      draftId: '__proto__',
+      frameIndex: 0,
+      text: 'No such own segment',
+      segment: 'toString',
+    });
+    expect(unknownSegment.segmentRange).toBeNull();
+    await store.approveDraft('__proto__');
+
+    const reloaded = new ReviewNotesStore(editDir);
+    const document = await reloaded.load();
+    const ownValue = <T>(record: Record<string, T>, key: string): T | undefined =>
+      Object.hasOwn(record, key) ? record[key] : undefined;
+    expect(Object.hasOwn(document.drafts, '__proto__')).toBe(true);
+    expect(Object.hasOwn(document.latestDraftByVariant, '__proto__')).toBe(true);
+    expect(Object.hasOwn(document.approvals, '__proto__')).toBe(true);
+    expect(ownValue(document.drafts, '__proto__')?.draftId).toBe('__proto__');
+    expect(ownValue(document.latestDraftByVariant, '__proto__')).toBe('__proto__');
+    expect(ownValue(document.approvals, '__proto__')?.draftId).toBe('__proto__');
+    expect(document.notes.map((note) => note.segmentRange)).toEqual([[0, 2], [2, 4], null]);
+    const statuses = await reloaded.checkApprovals();
+    expect(Object.hasOwn(statuses, '__proto__')).toBe(true);
+    expect(ownValue(statuses, '__proto__')).toEqual({ valid: true, reasons: [] });
+
+    const constructorVideo = writeVideo('constructor.mp4', 'constructor');
+    await reloaded.registerDraft({
+      draftId: 'constructor',
+      variantId: 'constructor',
+      videoPath: constructorVideo,
+      rate: { num: 30, den: 1 },
+      frameHashes: frameHashes(2),
+    });
+    const constructorDraftNote = await reloaded.addNote({
+      draftId: 'constructor',
+      frameIndex: 0,
+      text: 'Constructor draft note',
+      segment: 'constructor',
+    });
+    expect(constructorDraftNote.segmentRange).toBeNull();
+    await reloaded.approveDraft('constructor');
+    const afterConstructor = await new ReviewNotesStore(editDir).load();
+    expect(Object.hasOwn(afterConstructor.drafts, 'constructor')).toBe(true);
+    expect(Object.hasOwn(afterConstructor.latestDraftByVariant, 'constructor')).toBe(true);
+    expect(ownValue(afterConstructor.approvals, 'constructor')?.draftId).toBe('constructor');
+  });
+
   it('propagates a shared body fingerprint change to sibling variants', async () => {
     const videoA = writeVideo('shared-a.mp4', 'a');
     const videoB = writeVideo('shared-b.mp4', 'b');
@@ -487,10 +565,27 @@ describe('review notes timestamp import (P6.08)', () => {
       ambiguous: false,
       ambiguityReason: null,
     });
+    expect(lookupFrameBySeconds(map, 0)).toEqual({
+      frameIndex: 0,
+      ambiguous: false,
+      ambiguityReason: null,
+    });
     const boundary = lookupFrameBySeconds(map, 0.0166);
     expect(boundary.frameIndex).toBe(0);
     expect(boundary.ambiguous).toBe(true);
     expect(boundary.ambiguityReason).toContain('boundary');
+    expect(boundary.ambiguityReason).toContain('between frame 0 and 1');
+
+    const singleFrameMap: ReviewFrameMap = {
+      ...map,
+      frameCount: 1,
+      frames: map.frames.slice(0, 1),
+    };
+    expect(lookupFrameBySeconds(singleFrameMap, 0)).toEqual({
+      frameIndex: 0,
+      ambiguous: false,
+      ambiguityReason: null,
+    });
 
     const before = lookupFrameBySeconds(map, -1);
     expect(before.frameIndex).toBe(0);
@@ -1196,6 +1291,36 @@ describe('review notes regions, CRUD and timeline resolution (P6.08)', () => {
       text: 'After stale lock',
     });
     expect(added.id).toBe('N001');
+  });
+
+  it('serializes concurrent writers taking over one stale lock without lost updates', async () => {
+    const video = writeVideo('stale-race.mp4', 'stale-race');
+    const seed = new ReviewNotesStore(editDir);
+    await register(seed, 'race-draft', 'A', video, frameHashes(4));
+    const lockPath = join(editDir, '.review_notes.lock');
+    const old = new Date(Date.now() - 60_000);
+    for (let round = 0; round < 2; round += 1) {
+      writeFileSync(
+        lockPath,
+        JSON.stringify({ token: `dead-${String(round)}`, pid: 2_147_483_647, acquiredAt: 0 }),
+        'utf8',
+      );
+      utimesSync(lockPath, old, old);
+      const stores = Array.from({ length: 4 }, () => new ReviewNotesStore(editDir));
+      await Promise.all(
+        stores.map((writer, index) =>
+          writer.addNote({
+            draftId: 'race-draft',
+            frameIndex: index,
+            text: `Race round ${String(round)} writer ${String(index)}`,
+          }),
+        ),
+      );
+    }
+    const notes = await new ReviewNotesStore(editDir).listNotes();
+    expect(notes).toHaveLength(8);
+    expect(new Set(notes.map((note) => note.id)).size).toBe(8);
+    expect(notes.map((note) => note.text)).toContain('Race round 1 writer 3');
   });
 
   it('rejects every malformed stored document field with CR-E7401', async () => {

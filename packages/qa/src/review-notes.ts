@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { link, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
@@ -73,8 +74,16 @@ const DEFAULT_ACTOR = 'reviewer';
 /** Frame content hashes are lowercase SHA-256 hex digests. */
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
-/** Lock file age after which a dead holder's lock is taken over. */
+/** Lock lease age after which a holder without heartbeats is stale. */
 const LOCK_STALE_MS = 30_000;
+
+/**
+ * Lease refresh interval in milliseconds. It stays well below
+ * LOCK_STALE_MS so a live transaction hashing a large draft video
+ * keeps its lock fresh and is never taken over; the file handle
+ * refreshes only its own inode even if the path was replaced.
+ */
+const LOCK_HEARTBEAT_MS = 5_000;
 
 /** Longest a store waits for another process's lock before failing. */
 const LOCK_WAIT_MS = 5_000;
@@ -528,6 +537,127 @@ function delay(milliseconds: number): Promise<void> {
   return new Promise((resolveDelay) => {
     setTimeout(resolveDelay, milliseconds);
   });
+}
+
+/**
+ * Snapshot of one review-notes lock file, used to check its lease and
+ * to verify a takeover or release still targets the same bytes.
+ */
+interface ReviewLockSnapshot {
+  /** Raw file contents. */
+  raw: string;
+  /** Ownership token from the JSON payload when present. */
+  token: string | undefined;
+  /** Holder pid from the JSON payload when present. */
+  pid: number | undefined;
+  /** Last heartbeat time as file mtime in milliseconds. */
+  mtimeMs: number;
+}
+
+/**
+ * Reads a lock file's contents, owner fields and mtime. A missing file
+ * returns null so callers can retry their exclusive create.
+ *
+ * @param lockPath - Lock file path.
+ * @returns The snapshot, or null when the file is absent or unreadable.
+ */
+async function readReviewLockSnapshot(lockPath: string): Promise<ReviewLockSnapshot | null> {
+  try {
+    const info = await stat(lockPath);
+    const raw = await readFile(lockPath, 'utf8');
+    let token: string | undefined;
+    let pid: number | undefined;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (isRecord(parsed)) {
+        if (typeof parsed.token === 'string') {
+          token = parsed.token;
+        }
+        if (typeof parsed.pid === 'number' && Number.isInteger(parsed.pid) && parsed.pid > 0) {
+          pid = parsed.pid;
+        }
+      }
+    } catch {
+      // Legacy or hand-written lock files carry no JSON owner; the
+      // lease mtime still decides when they are stale.
+    }
+    return { raw, token, pid, mtimeMs: info.mtimeMs };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Checks whether a lock process id still exists.
+ *
+ * @param pid - Process id recorded in a lock payload.
+ * @returns True when the process exists (including without signal
+ *   permission); false when the kernel reports no such process.
+ */
+function processIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return errorCode(error) === 'EPERM';
+  }
+}
+
+/**
+ * Checks whether a lock snapshot is past its lease or belongs to a
+ * dead process.
+ *
+ * @param snapshot - Lock snapshot to judge.
+ * @returns True when the lock can be reclaimed.
+ */
+function isReviewLockStale(snapshot: ReviewLockSnapshot): boolean {
+  if (Date.now() - snapshot.mtimeMs > LOCK_STALE_MS) {
+    return true;
+  }
+  return snapshot.pid !== undefined && !processIsAlive(snapshot.pid);
+}
+
+/**
+ * Atomically moves a lock file aside, verifies it still matches the
+ * snapshot that authorized removal, and only then deletes it. A file
+ * replaced between snapshot and rename is linked back without
+ * overwriting any newer lock at the path.
+ *
+ * @param lockPath - Lock path to remove conditionally.
+ * @param expected - Snapshot that authorized the removal.
+ * @param requireStale - When true, also require the moved file to be
+ *   stale at removal time (a holder may have refreshed its lease).
+ * @returns True when the matching lock was removed.
+ */
+async function removeLockIfUnchanged(
+  lockPath: string,
+  expected: ReviewLockSnapshot,
+  requireStale: boolean,
+): Promise<boolean> {
+  const quarantinePath = `${lockPath}.${String(process.pid)}.${randomUUID()}.old`;
+  try {
+    await rename(lockPath, quarantinePath);
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') {
+      return false;
+    }
+    throw error;
+  }
+  const moved = await readReviewLockSnapshot(quarantinePath);
+  const matches =
+    moved !== null &&
+    moved.raw === expected.raw &&
+    moved.token === expected.token &&
+    (!requireStale || isReviewLockStale(moved));
+  if (matches) {
+    await rm(quarantinePath, { force: true }).catch(() => undefined);
+    return true;
+  }
+  // Another process replaced the path after our snapshot: restore its
+  // lock without overwriting a newer one that may now exist.
+  await link(quarantinePath, lockPath).catch(() => undefined);
+  await rm(quarantinePath, { force: true }).catch(() => undefined);
+  return false;
 }
 
 /**
@@ -1698,7 +1828,10 @@ export function lookupFrameBySeconds(
       secondDistance = bestDistance;
       best = entry;
       bestDistance = distance;
-    } else if (distance < secondDistance) {
+    } else if (entry.frame !== best.frame && distance < secondDistance) {
+      // The chosen best frame must never also become its own second
+      // neighbour: exact timestamps (especially 0 s) and single-frame
+      // maps would otherwise report a zero-distance boundary.
       second = entry;
       secondDistance = distance;
     }
@@ -1736,6 +1869,38 @@ function sameCrop(left: ReviewCrop | null, right: ReviewCrop | null): boolean {
 }
 
 /**
+ * Reads one own property from a string-keyed record. User-supplied
+ * draft ids, variant ids and segment names can be prototype keys such
+ * as `__proto__` or `constructor`, so inherited properties never count
+ * as stored entries.
+ *
+ * @param record - Record to inspect.
+ * @param key - Own key to read.
+ * @returns The stored value, or undefined when the key is not own.
+ */
+function ownRecordValue<T>(record: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+/**
+ * Writes one own data property on a string-keyed record. A plain
+ * assignment for `__proto__` invokes the inherited prototype setter
+ * and silently drops the value, so defineProperty is used instead.
+ *
+ * @param record - Record to update.
+ * @param key - Own key to write.
+ * @param value - Value to store.
+ */
+function setOwnRecordValue<T>(record: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(record, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
+}
+
+/**
  * Compares two string fingerprint records and returns changed keys.
  *
  * @param approved - Approved record.
@@ -1745,7 +1910,7 @@ function sameCrop(left: ReviewCrop | null, right: ReviewCrop | null): boolean {
 function changedKeys(approved: Record<string, string>, current: Record<string, string>): string[] {
   const keys = new Set([...Object.keys(approved), ...Object.keys(current)]);
   return [...keys]
-    .filter((key) => approved[key] !== current[key])
+    .filter((key) => ownRecordValue(approved, key) !== ownRecordValue(current, key))
     .sort((left, right) => left.localeCompare(right));
 }
 
@@ -1766,9 +1931,9 @@ export function evaluateApprovalInvalidation(
   const results: Record<string, ReviewApprovalStatus> = {};
   for (const [variantId, approval] of Object.entries(approvals)) {
     const reasons: string[] = [];
-    const current = currentVariants[variantId];
+    const current = ownRecordValue(currentVariants, variantId);
     if (current === undefined) {
-      results[variantId] = { valid: false, reasons: ['variant_missing'] };
+      setOwnRecordValue(results, variantId, { valid: false, reasons: ['variant_missing'] });
       continue;
     }
     if (current.renderMissing === true) {
@@ -1797,8 +1962,8 @@ export function evaluateApprovalInvalidation(
     for (const noteId of Object.keys(approvedNoteFrames).sort((left, right) =>
       left.localeCompare(right),
     )) {
-      const approvedFrame = approvedNoteFrames[noteId];
-      const currentFrame = currentNoteFrames[noteId];
+      const approvedFrame = ownRecordValue(approvedNoteFrames, noteId);
+      const currentFrame = ownRecordValue(currentNoteFrames, noteId);
       if (approvedFrame === undefined) {
         continue;
       }
@@ -1811,7 +1976,7 @@ export function evaluateApprovalInvalidation(
         reasons.push(`note_frame_changed:${noteId}`);
       }
     }
-    results[variantId] = { valid: reasons.length === 0, reasons };
+    setOwnRecordValue(results, variantId, { valid: reasons.length === 0, reasons });
   }
   return results;
 }
@@ -1975,7 +2140,10 @@ function inferSegment(
   explicitSegment: string | undefined,
 ): { segment: string; segmentRange: [number, number] | null } {
   if (explicitSegment !== undefined) {
-    const info = segments[explicitSegment];
+    // Own-property lookup: `constructor`, `toString` or `__proto__`
+    // must not resolve to inherited Object.prototype values and write
+    // undefined bounds into review_notes.json.
+    const info = ownRecordValue(segments, explicitSegment);
     return {
       segment: explicitSegment,
       segmentRange: info === undefined ? null : [info.startFrame, info.endFrame],
@@ -2155,6 +2323,9 @@ export class ReviewNotesStore {
   /** Path of the persistent-exclusive lock file. */
   readonly #lockPath: string;
 
+  /** Path of the short-lived guard serializing stale-lock takeovers. */
+  readonly #reclaimPath: string;
+
   /**
    * Creates a store rooted at one edit folder.
    *
@@ -2167,6 +2338,7 @@ export class ReviewNotesStore {
     this.#now = options.now ?? (() => new Date().toISOString());
     this.#notesPath = join(this.editDir, REVIEW_NOTES_FILENAME);
     this.#lockPath = join(this.editDir, '.review_notes.lock');
+    this.#reclaimPath = join(this.editDir, '.review_notes.lock.reclaim');
   }
 
   /**
@@ -2245,7 +2417,7 @@ export class ReviewNotesStore {
     const sourceFingerprints = validateSourceFingerprintsInput(input.sourceFingerprints);
     const crop = validateCropInput(input.crop);
     return this.#transaction(async (document) => {
-      const existing = document.drafts[input.draftId];
+      const existing = ownRecordValue(document.drafts, input.draftId);
       if (
         existing !== undefined &&
         existing.fileSha256 !== videoSha256 &&
@@ -2281,8 +2453,8 @@ export class ReviewNotesStore {
         crop,
         registeredAt: now,
       };
-      document.drafts[input.draftId] = draft;
-      document.latestDraftByVariant[input.variantId] = input.draftId;
+      setOwnRecordValue(document.drafts, input.draftId, draft);
+      setOwnRecordValue(document.latestDraftByVariant, input.variantId, input.draftId);
       const bodyInfo = segments.body;
       if (bodyInfo?.fingerprint !== undefined) {
         document.currentSharedBody = bodyInfo.fingerprint;
@@ -2305,7 +2477,7 @@ export class ReviewNotesStore {
    */
   async addNote(input: AddReviewNoteInput): Promise<ReviewNote> {
     return this.#transaction(async (document) => {
-      const draft = document.drafts[input.draftId];
+      const draft = ownRecordValue(document.drafts, input.draftId);
       if (draft === undefined) {
         throw reviewError(
           REVIEW_INPUT_CODE,
@@ -2378,7 +2550,7 @@ export class ReviewNotesStore {
    */
   async approveDraft(draftId: string, options: ApprovalOptions = {}): Promise<ReviewApproval> {
     return this.#transaction(async (document) => {
-      const draft = document.drafts[draftId];
+      const draft = ownRecordValue(document.drafts, draftId);
       if (draft === undefined) {
         throw reviewError(
           REVIEW_INPUT_CODE,
@@ -2417,7 +2589,7 @@ export class ReviewNotesStore {
         crop: draft.crop === null ? null : { ...draft.crop },
         noteFrames: Object.fromEntries(noteFrameEntries),
       };
-      document.approvals[draft.variantId] = approval;
+      setOwnRecordValue(document.approvals, draft.variantId, approval);
       return approval;
     });
   }
@@ -2434,7 +2606,7 @@ export class ReviewNotesStore {
     const document = await this.load();
     const currentVariants: Record<string, ReviewApprovalCurrentState> = {};
     for (const [variantId, draftId] of Object.entries(document.latestDraftByVariant)) {
-      const draft = document.drafts[draftId];
+      const draft = ownRecordValue(document.drafts, draftId);
       if (draft === undefined) {
         continue;
       }
@@ -2462,7 +2634,7 @@ export class ReviewNotesStore {
           },
         ]);
       }
-      currentVariants[variantId] = {
+      setOwnRecordValue(currentVariants, variantId, {
         ...(renderFingerprint === undefined
           ? { renderMissing: true }
           : { renderMissing: false, renderFingerprint }),
@@ -2470,7 +2642,7 @@ export class ReviewNotesStore {
         segmentFingerprints: segmentFingerprintsFor(draft.segments),
         crop: draft.crop === null ? null : { ...draft.crop },
         noteFrames: Object.fromEntries(noteFrameEntries),
-      };
+      });
     }
     return evaluateApprovalInvalidation(
       document.approvals,
@@ -2496,7 +2668,7 @@ export class ReviewNotesStore {
     options: ImportTimestampsOptions = {},
   ): Promise<ReviewNote[]> {
     return this.#transaction(async (document) => {
-      const draft = document.drafts[draftId];
+      const draft = ownRecordValue(document.drafts, draftId);
       if (draft === undefined) {
         throw reviewError(
           REVIEW_INPUT_CODE,
@@ -2614,10 +2786,10 @@ export class ReviewNotesStore {
   }
 
   /**
-   * Acquires a cross-process lock file with stale-takeover and a wait
-   * cap.
+   * Acquires a cross-process lock file with an ownership token, a
+   * refreshed lease, safe stale takeover and a wait cap.
    *
-   * @returns A release function that removes the lock file.
+   * @returns A release function that removes only its own lock.
    * @throws {CutroomError} CR-E7404 when the edit folder is unusable or
    *   the lock wait times out.
    */
@@ -2635,27 +2807,12 @@ export class ReviewNotesStore {
     }
     const startedAt = Date.now();
     for (;;) {
+      let handle: FileHandle;
       try {
-        const handle = await open(this.#lockPath, 'wx');
-        try {
-          await handle.writeFile(String(process.pid), 'utf8');
-        } finally {
-          await handle.close();
-        }
-        return async () => {
-          await rm(this.#lockPath, { force: true }).catch(() => undefined);
-        };
+        handle = await open(this.#lockPath, 'wx');
       } catch (error) {
         if (errorCode(error) === 'EEXIST') {
-          let stale = false;
-          try {
-            const info = await stat(this.#lockPath);
-            stale = Date.now() - info.mtimeMs > LOCK_STALE_MS;
-          } catch {
-            stale = false;
-          }
-          if (stale) {
-            await rm(this.#lockPath, { force: true }).catch(() => undefined);
+          if (await this.#reclaimStaleLock()) {
             continue;
           }
           if (Date.now() - startedAt > LOCK_WAIT_MS) {
@@ -2676,6 +2833,100 @@ export class ReviewNotesStore {
           { path: this.#lockPath },
           error,
         );
+      }
+      const token = randomUUID();
+      try {
+        await handle.writeFile(
+          JSON.stringify({ token, pid: process.pid, acquiredAt: Date.now() }),
+          'utf8',
+        );
+      } catch (error) {
+        await handle.close().catch(() => undefined);
+        await rm(this.#lockPath, { force: true }).catch(() => undefined);
+        throw reviewError(
+          REVIEW_IO_CODE,
+          `Could not write the review notes lock at ${this.#lockPath}.`,
+          'Check the edit folder is writable and has enough free space.',
+          { path: this.#lockPath },
+          error,
+        );
+      }
+      // Heartbeats go through the open handle, so its inode mtime stays
+      // fresh for long transactions and a replaced path is never touched.
+      const heartbeat = setInterval(() => {
+        void handle.utimes(new Date(), new Date()).catch(() => undefined);
+      }, LOCK_HEARTBEAT_MS);
+      heartbeat.unref();
+      let released = false;
+      return async () => {
+        if (released) {
+          return;
+        }
+        released = true;
+        clearInterval(heartbeat);
+        await handle.close().catch(() => undefined);
+        const snapshot = await readReviewLockSnapshot(this.#lockPath);
+        if (snapshot !== null && snapshot.token === token) {
+          await removeLockIfUnchanged(this.#lockPath, snapshot, false).catch(() => undefined);
+        }
+      };
+    }
+  }
+
+  /**
+   * Reclaims a stale lock while holding a short-lived guard, so two
+   * waiters that both saw an old lease cannot remove each other's
+   * fresh lock.
+   *
+   * @returns True when a stale lock was removed.
+   */
+  async #reclaimStaleLock(): Promise<boolean> {
+    const guardToken = randomUUID();
+    let guardHandle: FileHandle;
+    try {
+      guardHandle = await open(this.#reclaimPath, 'wx');
+    } catch (error) {
+      if (errorCode(error) === 'EEXIST') {
+        const guardSnapshot = await readReviewLockSnapshot(this.#reclaimPath);
+        if (guardSnapshot !== null && isReviewLockStale(guardSnapshot)) {
+          await removeLockIfUnchanged(this.#reclaimPath, guardSnapshot, true).catch(
+            () => undefined,
+          );
+        }
+      }
+      return false;
+    }
+    try {
+      await guardHandle.writeFile(
+        JSON.stringify({ token: guardToken, pid: process.pid, acquiredAt: Date.now() }),
+        'utf8',
+      );
+    } catch (error) {
+      await guardHandle.close().catch(() => undefined);
+      await rm(this.#reclaimPath, { force: true }).catch(() => undefined);
+      throw reviewError(
+        REVIEW_IO_CODE,
+        `Could not write the review notes lock guard at ${this.#reclaimPath}.`,
+        'Check the edit folder is writable and has enough free space.',
+        { path: this.#reclaimPath },
+        error,
+      );
+    }
+    await guardHandle.close().catch(() => undefined);
+    try {
+      // Re-read under the guard: another waiter may already have
+      // replaced the stale lock with its own fresh one.
+      const snapshot = await readReviewLockSnapshot(this.#lockPath);
+      if (snapshot === null || !isReviewLockStale(snapshot)) {
+        return false;
+      }
+      return await removeLockIfUnchanged(this.#lockPath, snapshot, true);
+    } catch {
+      return false;
+    } finally {
+      const guardSnapshot = await readReviewLockSnapshot(this.#reclaimPath);
+      if (guardSnapshot !== null && guardSnapshot.token === guardToken) {
+        await removeLockIfUnchanged(this.#reclaimPath, guardSnapshot, false).catch(() => undefined);
       }
     }
   }

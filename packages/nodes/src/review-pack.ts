@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 
@@ -240,6 +240,21 @@ async function readFindingsReport(path: string): Promise<Finding[]> {
 }
 
 /**
+ * Lists the still image file names of one folder in sorted order,
+ * skipping non-image files exactly as the pack copy does.
+ *
+ * @param directory - Folder to list.
+ * @returns Sorted still file names.
+ */
+async function listStillFileNames(directory: string): Promise<string[]> {
+  const entries = await readdir(directory, { withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isFile() && STILL_EXTENSIONS.has(extname(entry.name).toLowerCase()))
+    .map((entry) => entry.name)
+    .sort((left, right) => left.localeCompare(right));
+}
+
+/**
  * Collects the still files copied into the pack folder: the optional
  * stills image input first, then every image file of `stillsDir` in
  * sorted name order.
@@ -283,9 +298,9 @@ async function collectStillSources(
         { path: directory, reason: 'stills-dir-not-directory' },
       );
     }
-    let entries;
+    let names: string[];
     try {
-      entries = await readdir(directory, { withFileTypes: true });
+      names = await listStillFileNames(directory);
     } catch (error) {
       throw packError(
         `The stills folder could not be listed: ${directory}.`,
@@ -294,10 +309,6 @@ async function collectStillSources(
         error,
       );
     }
-    const names = entries
-      .filter((entry) => entry.isFile() && STILL_EXTENSIONS.has(extname(entry.name).toLowerCase()))
-      .map((entry) => entry.name)
-      .sort((left, right) => left.localeCompare(right));
     for (const name of names) {
       let fileName = basename(name);
       if (usedNames.has(fileName)) {
@@ -351,6 +362,22 @@ async function packIoStep<T>(
 }
 
 /**
+ * Extracts the params-named notes file for the executor's cache key.
+ * Params arrive unvalidated while explaining a plan, so anything
+ * unexpected yields no path instead of throwing.
+ *
+ * @param params - Raw spec params.
+ * @returns The notes path when present.
+ */
+function reviewPackParamFilePaths(params: unknown): string[] {
+  if (typeof params !== 'object' || params === null) {
+    return [];
+  }
+  const notesPath: unknown = (params as { notesPath?: unknown }).notesPath;
+  return typeof notesPath === 'string' && notesPath !== '' ? [notesPath] : [];
+}
+
+/**
  * Creates the `review-pack` node kind.
  *
  * @returns The review-pack node kind.
@@ -365,6 +392,39 @@ export function createReviewPackNode(): NodeKind<ReviewPackParams, { report: 're
     outputs: { report: 'report' },
     resources: { memoryMb: REVIEW_PACK_MEMORY_MB },
     deterministic: true,
+    // review_notes.json is named only by the notesPath param, so its
+    // bytes join the cache key; editing notes at the same path must
+    // rebuild the pack instead of reusing the stale one.
+    paramFilePaths: reviewPackParamFilePaths,
+    /**
+     * Hashes the stills folder manifest for the cache key: every image
+     * file name and its content hash in sorted order. Replacing,
+     * renaming, adding or removing a still changes the key even though
+     * the directory path string stays the same.
+     *
+     * @param params - Parsed review-pack params.
+     * @returns One combined name-and-content digest per still.
+     */
+    async cacheInputHashes(params: ReviewPackParams): Promise<readonly string[]> {
+      if (typeof params.stillsDir !== 'string' || params.stillsDir === '') {
+        return [];
+      }
+      const directory = resolve(params.stillsDir);
+      let names: string[];
+      try {
+        names = await listStillFileNames(directory);
+      } catch {
+        // A missing or unreadable folder yields no extras; execute
+        // reports the actionable CR-E7403 finding for it.
+        return [];
+      }
+      const hashes: string[] = [];
+      for (const name of names) {
+        const digest = await hashFileSha256(join(directory, name));
+        hashes.push(createHash('sha256').update(`${name}\0${digest.sha256}`, 'utf8').digest('hex'));
+      }
+      return hashes;
+    },
     async execute(ctx: NodeContext<ReviewPackParams>): Promise<Record<'report', Asset>> {
       const params = ctx.params;
       const video = ctx.inputs.video;
