@@ -1,0 +1,15 @@
+Here is my review of the draft.
+
+```json
+{
+  "score": 8,
+  "problems": [
+    {
+      "message": "The caption is unreadable on the bright wall.",
+      "startFrame": 30,
+      "endFrame": 45,
+      "rule": "Use readable caption contrast."
+    }
+  ]
+}
+```
