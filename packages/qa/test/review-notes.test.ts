@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -251,9 +251,7 @@ describe('review notes frame map and rebuilds (P6.08)', () => {
     expect(loaded.notes).toHaveLength(1);
     expect(loaded.notes[0]?.text).toBe('Read me');
 
-    const missing = await thrownError(
-      readReviewNotesDocument(join(rootDirectory, 'missing.json')),
-    );
+    const missing = await thrownError(readReviewNotesDocument(join(rootDirectory, 'missing.json')));
     expect(missing.finding.code).toBe(REVIEW_CORRUPT_CODE);
   });
 });
@@ -266,8 +264,8 @@ describe('review notes approvals and invalidation (P6.08)', () => {
     await register(store, 'draft-approved', 'A', video, hashes);
     await store.addNote({ draftId: 'draft-approved', frameIndex: 1, text: 'Check frame 1' });
     const approval = await store.approveDraft('draft-approved', { actor: 'reviewer' });
-    expect(approval.noteFrames['N001']).toEqual({ frameIndex: 1, contentHash: hashes[1] });
-    expect((await store.checkApprovals())['A']).toEqual({ valid: true, reasons: [] });
+    expect(approval.noteFrames.N001).toEqual({ frameIndex: 1, contentHash: hashes[1] });
+    expect((await store.checkApprovals()).A).toEqual({ valid: true, reasons: [] });
 
     // Same render file, but the frame content at the note's frame changed.
     const changedHashes = [...hashes];
@@ -280,10 +278,10 @@ describe('review notes approvals and invalidation (P6.08)', () => {
       frameHashes: changedHashes,
     });
     const status = await store.checkApprovals();
-    expect(status['A']?.valid).toBe(false);
-    expect(status['A']?.reasons).toContain('note_frame_changed:N001');
+    expect(status.A?.valid).toBe(false);
+    expect(status.A?.reasons).toContain('note_frame_changed:N001');
     // The render itself did not change; only the note frame did.
-    expect(status['A']?.reasons).not.toContain('render_changed');
+    expect(status.A?.reasons).not.toContain('render_changed');
   });
 
   it('invalidates an overwritten render and refuses approving it in place', async () => {
@@ -291,21 +289,22 @@ describe('review notes approvals and invalidation (P6.08)', () => {
     const store = new ReviewNotesStore(editDir);
     await register(store, 'draft-ow', 'A', video, frameHashes(3));
     await store.approveDraft('draft-ow');
-    expect((await store.checkApprovals())['A']?.valid).toBe(true);
+    expect((await store.checkApprovals()).A?.valid).toBe(true);
 
     writeFileSync(video, 'v2 overwritten', 'utf8');
     const status = await store.checkApprovals();
-    expect(status['A']?.valid).toBe(false);
-    expect(status['A']?.reasons).toContain('render_changed');
+    expect(status.A?.valid).toBe(false);
+    expect(status.A?.reasons).toContain('render_changed');
     const refused = await thrownError(store.approveDraft('draft-ow'));
     expect(refused.finding.code).toBe(REVIEW_INPUT_CODE);
 
     const missing = writeVideo('gone.mp4', 'gone');
     await register(store, 'draft-gone', 'B', missing, frameHashes(3));
+    await store.approveDraft('draft-gone');
     rmSync(missing);
     const goneStatus = await store.checkApprovals();
-    expect(goneStatus['B']?.valid).toBe(false);
-    expect(goneStatus['B']?.reasons).toContain('render_missing');
+    expect(goneStatus.B?.valid).toBe(false);
+    expect(goneStatus.B?.reasons).toContain('render_missing');
   });
 
   it('invalidates by render, source, segment, shared body and crop state', () => {
@@ -331,7 +330,7 @@ describe('review notes approvals and invalidation (P6.08)', () => {
       noteFrames: { N001: { frameIndex: 2, contentHash: 'hash-2' } },
     };
 
-    expect(evaluateApprovalInvalidation(approvals, { A: baseCurrent })['A']).toEqual({
+    expect(evaluateApprovalInvalidation(approvals, { A: baseCurrent }).A).toEqual({
       valid: true,
       reasons: [],
     });
@@ -339,34 +338,30 @@ describe('review notes approvals and invalidation (P6.08)', () => {
     const renderChanged = evaluateApprovalInvalidation(approvals, {
       A: { ...baseCurrent, renderFingerprint: 'render-a-2', renderMissing: false },
     });
-    expect(renderChanged['A']?.reasons).toEqual(['render_changed']);
+    expect(renderChanged.A?.reasons).toEqual(['render_changed']);
 
     const renderMissing = evaluateApprovalInvalidation(approvals, {
       A: { ...baseCurrent, renderMissing: true },
     });
-    expect(renderMissing['A']?.reasons).toEqual(['render_missing']);
+    expect(renderMissing.A?.reasons).toEqual(['render_missing']);
 
     const sourceChanged = evaluateApprovalInvalidation(approvals, {
       A: { ...baseCurrent, sourceFingerprints: { cut: 'cut-2', extra: 'x' } },
     });
-    expect(sourceChanged['A']?.reasons).toEqual(['source_changed:cut', 'source_changed:extra']);
+    expect(sourceChanged.A?.reasons).toEqual(['source_changed:cut', 'source_changed:extra']);
 
     const segmentChanged = evaluateApprovalInvalidation(approvals, {
       A: { ...baseCurrent, segmentFingerprints: { opening: 'open-a-2', body: 'body-1' } },
     });
-    expect(segmentChanged['A']?.reasons).toEqual(['segment_changed:opening']);
+    expect(segmentChanged.A?.reasons).toEqual(['segment_changed:opening']);
 
-    const sharedBody = evaluateApprovalInvalidation(
-      approvals,
-      { A: baseCurrent },
-      'body-2',
-    );
-    expect(sharedBody['A']?.reasons).toEqual(['segment_changed:body']);
+    const sharedBody = evaluateApprovalInvalidation(approvals, { A: baseCurrent }, 'body-2');
+    expect(sharedBody.A?.reasons).toEqual(['segment_changed:body']);
 
     const cropChanged = evaluateApprovalInvalidation(approvals, {
       A: { ...baseCurrent, crop: { x: 10, y: 0, width: 1070, height: 1920 } },
     });
-    expect(cropChanged['A']?.reasons).toEqual(['crop_changed']);
+    expect(cropChanged.A?.reasons).toEqual(['crop_changed']);
 
     const noteFrameChanged = evaluateApprovalInvalidation(approvals, {
       A: {
@@ -374,7 +369,7 @@ describe('review notes approvals and invalidation (P6.08)', () => {
         noteFrames: { N001: { frameIndex: 2, contentHash: 'hash-2-new' } },
       },
     });
-    expect(noteFrameChanged['A']?.reasons).toEqual(['note_frame_changed:N001']);
+    expect(noteFrameChanged.A?.reasons).toEqual(['note_frame_changed:N001']);
 
     const noteMoved = evaluateApprovalInvalidation(approvals, {
       A: {
@@ -382,15 +377,15 @@ describe('review notes approvals and invalidation (P6.08)', () => {
         noteFrames: { N001: { frameIndex: 3, contentHash: 'hash-2' } },
       },
     });
-    expect(noteMoved['A']?.reasons).toEqual(['note_frame_changed:N001']);
+    expect(noteMoved.A?.reasons).toEqual(['note_frame_changed:N001']);
 
     const noteMissing = evaluateApprovalInvalidation(approvals, {
       A: { ...baseCurrent, noteFrames: {} },
     });
-    expect(noteMissing['A']?.reasons).toEqual(['note_missing:N001']);
+    expect(noteMissing.A?.reasons).toEqual(['note_missing:N001']);
 
     const variantMissing = evaluateApprovalInvalidation(approvals, {});
-    expect(variantMissing['A']).toEqual({ valid: false, reasons: ['variant_missing'] });
+    expect(variantMissing.A).toEqual({ valid: false, reasons: ['variant_missing'] });
   });
 
   it('propagates a shared body fingerprint change to sibling variants', async () => {
@@ -422,8 +417,8 @@ describe('review notes approvals and invalidation (P6.08)', () => {
     });
     await store.approveDraft('shared-a-v1');
     await store.approveDraft('shared-b-v1');
-    expect((await store.checkApprovals())['A']?.valid).toBe(true);
-    expect((await store.checkApprovals())['B']?.valid).toBe(true);
+    expect((await store.checkApprovals()).A?.valid).toBe(true);
+    expect((await store.checkApprovals()).B?.valid).toBe(true);
 
     await store.registerDraft({
       draftId: 'shared-a-v2',
@@ -437,10 +432,10 @@ describe('review notes approvals and invalidation (P6.08)', () => {
       },
     });
     const status = await store.checkApprovals();
-    expect(status['A']?.valid).toBe(false);
-    expect(status['B']?.valid).toBe(false);
-    expect(status['A']?.reasons).toContain('segment_changed:body');
-    expect(status['B']?.reasons).toContain('segment_changed:body');
+    expect(status.A?.valid).toBe(false);
+    expect(status.B?.valid).toBe(false);
+    expect(status.A?.reasons).toContain('segment_changed:body');
+    expect(status.B?.reasons).toContain('segment_changed:body');
   });
 });
 
@@ -826,7 +821,9 @@ describe('review notes regions, CRUD and timeline resolution (P6.08)', () => {
 
   it('reports file IO failures with CR-E7404', async () => {
     const video = writeVideo('io.mp4', 'io');
-    const store = new ReviewNotesStore(join(rootDirectory, 'as-file'), { now: () => '2026-12-15T00:00:00.000Z' });
+    const store = new ReviewNotesStore(join(rootDirectory, 'as-file'), {
+      now: () => '2026-12-15T00:00:00.000Z',
+    });
     writeFileSync(join(rootDirectory, 'as-file'), 'not a directory', 'utf8');
     const failed = await thrownError(register(store, 'io-draft', 'A', video, frameHashes(2)));
     expect(failed.finding.code).toBe(REVIEW_IO_CODE);
@@ -861,9 +858,618 @@ describe('review notes regions, CRUD and timeline resolution (P6.08)', () => {
       frameIndex: 1,
       text: 'Reload me',
     });
-    const persisted = JSON.parse(
-      readFileSync(join(editDir, 'review_notes.json'), 'utf8'),
-    ) as { notes: ReviewNote[] };
+    const persisted = JSON.parse(readFileSync(join(editDir, 'review_notes.json'), 'utf8')) as {
+      notes: ReviewNote[];
+    };
     expect(persisted.notes[0]).toEqual(added);
+  });
+
+  it('validates every frame map input field and rate', () => {
+    const valid = {
+      draftId: 'd',
+      variantId: 'A',
+      videoPath: '/tmp/v.mp4',
+      rate: { num: 30, den: 1 },
+      frameHashes: [frameHash('f')],
+      fileSha256: frameHash('file'),
+    };
+    expect(() => createReviewFrameMap({ ...valid, draftId: ' ' })).toThrow(CutroomError);
+    expect(() => createReviewFrameMap({ ...valid, variantId: '' })).toThrow(CutroomError);
+    expect(() => createReviewFrameMap({ ...valid, videoPath: ' ' })).toThrow(CutroomError);
+    expect(() => createReviewFrameMap({ ...valid, fileSha256: 'bad' })).toThrow(CutroomError);
+    expect(() => createReviewFrameMap({ ...valid, rate: { num: 0, den: 1 } })).toThrow(
+      CutroomError,
+    );
+  });
+
+  it('validates region numbers and containers at the UI edge', () => {
+    expect(() => normalizeRegion(Number.NaN, 0, 1, 1, 10, 10)).toThrow(CutroomError);
+    const region: ReviewRegion = { x: 0, y: 0, width: 1, height: 1 };
+    expect(() => denormalizeRegion(region, 0, 10)).toThrow(CutroomError);
+    expect(() =>
+      denormalizeRegion({ x: Number.POSITIVE_INFINITY, y: 0, width: 1, height: 1 }, 10, 10),
+    ).toThrow(CutroomError);
+  });
+
+  it('skips malformed timeline nodes and walks gaps and fallback tracks', () => {
+    expect(resolveLineAndShot(42, 0)).toEqual({ lineId: null, shotId: null });
+    expect(
+      resolveLineAndShot([{ bad: true }, { f0: '0', f1: '5', seg: 'L1', shot_id: 's' }], 2),
+    ).toEqual({
+      lineId: 'L1',
+      shotId: 's',
+    });
+    expect(resolveLineAndShot([1, 'text'], 0)).toEqual({ lineId: null, shotId: null });
+    expect(
+      resolveLineAndShot(
+        {
+          segments: [
+            null,
+            {
+              id: 'L1',
+              f0: 0,
+              f1: 5,
+              shots: [null, { id: 'shot-x', f0: 1, f1: 2 }],
+            },
+          ],
+        },
+        3,
+      ),
+    ).toEqual({ lineId: 'L1', shotId: null });
+    expect(
+      resolveLineAndShot(
+        {
+          segments: [
+            {
+              id: 'L1',
+              f0: 0,
+              f1: 5,
+              shots: [null, { id: 'shot-x', f0: 1, f1: 2 }],
+            },
+          ],
+        },
+        1,
+      ),
+    ).toEqual({ lineId: 'L1', shotId: 'shot-x' });
+    expect(resolveLineAndShot({ segments: [null, { id: 'x', f0: 50, f1: 60 }] }, 1)).toEqual({
+      lineId: null,
+      shotId: null,
+    });
+    expect(resolveLineAndShot({ tracks: [] }, 0)).toEqual({ lineId: null, shotId: null });
+    expect(resolveLineAndShot({ tracks: { children: [] } }, 0)).toEqual({
+      lineId: null,
+      shotId: null,
+    });
+    expect(
+      resolveLineAndShot({ tracks: { children: [{ kind: 'Video', children: 'bad' }] } }, 0),
+    ).toEqual({ lineId: null, shotId: null });
+    expect(
+      resolveLineAndShot(
+        {
+          tracks: {
+            children: [
+              {
+                name: 'Other',
+                children: [
+                  null,
+                  { type: 'Gap', durationFrames: 4 },
+                  {
+                    type: 'Clip',
+                    name: 'L2',
+                    enabled: true,
+                    sourceRange: { start: '0', end: '5' },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        6,
+      ),
+    ).toEqual({ lineId: 'L2', shotId: null });
+    expect(
+      resolveLineAndShot(
+        {
+          tracks: {
+            children: [
+              {
+                kind: 'Video',
+                children: [
+                  { type: 'Gap', durationFrames: 5 },
+                  { type: 'Clip', name: 'L1', sourceRange: { start: 0, end: 2 } },
+                ],
+              },
+            ],
+          },
+        },
+        100,
+      ),
+    ).toEqual({ lineId: null, shotId: null });
+  });
+
+  it('rejects bad timestamp and lookup inputs', () => {
+    expect(() => parseTimestampToSeconds('1', 0)).toThrow(CutroomError);
+    const map: ReviewFrameMap = createReviewFrameMap({
+      draftId: 'd',
+      variantId: 'A',
+      videoPath: '/tmp/v.mp4',
+      rate: { num: 30, den: 1 },
+      frameHashes: frameHashes(2),
+      fileSha256: frameHash('file'),
+    });
+    expect(() => lookupFrameBySeconds({ ...map, frames: [] }, 1)).toThrow(CutroomError);
+    expect(() => lookupFrameBySeconds(map, Number.NaN)).toThrow(CutroomError);
+    expect(() => lookupFrameBySeconds(map, 1, -1)).toThrow(CutroomError);
+  });
+
+  it('rejects invalid segment, source and crop metadata', async () => {
+    const video = writeVideo('meta.mp4', 'meta');
+    const store = new ReviewNotesStore(editDir);
+    const hashes = frameHashes(2);
+    const badSegments = [
+      { ' ': { startFrame: 0, endFrame: 1 } },
+      { s: { startFrame: 2, endFrame: 1 } },
+      { s: { startFrame: 0, endFrame: 1, fingerprint: ' ' } },
+    ];
+    for (const segments of badSegments) {
+      const refused = await thrownError(
+        store.registerDraft({
+          draftId: 'meta-1',
+          variantId: 'A',
+          videoPath: video,
+          rate: { num: 30, den: 1 },
+          frameHashes: hashes,
+          segments,
+        }),
+      );
+      expect(refused.finding.code).toBe(REVIEW_INPUT_CODE);
+    }
+    const badSources = [{ ' ': 'x' }, { cut: 5 as unknown as string }];
+    for (const sourceFingerprints of badSources) {
+      const refused = await thrownError(
+        store.registerDraft({
+          draftId: 'meta-2',
+          variantId: 'A',
+          videoPath: video,
+          rate: { num: 30, den: 1 },
+          frameHashes: hashes,
+          sourceFingerprints,
+        }),
+      );
+      expect(refused.finding.code).toBe(REVIEW_INPUT_CODE);
+    }
+    const badCrop = await thrownError(
+      store.registerDraft({
+        draftId: 'meta-3',
+        variantId: 'A',
+        videoPath: video,
+        rate: { num: 30, den: 1 },
+        frameHashes: hashes,
+        crop: { x: 0, y: 0, width: 0, height: 10 },
+      }),
+    );
+    expect(badCrop.finding.code).toBe(REVIEW_INPUT_CODE);
+    const badCropNumbers = await thrownError(
+      store.registerDraft({
+        draftId: 'meta-4',
+        variantId: 'A',
+        videoPath: video,
+        rate: { num: 30, den: 1 },
+        frameHashes: hashes,
+        crop: { x: Number.NaN, y: 0, width: 10, height: 10 },
+      }),
+    );
+    expect(badCropNumbers.finding.code).toBe(REVIEW_INPUT_CODE);
+  });
+
+  it('registers from a pre-built frame map and validates registration inputs', async () => {
+    const video = writeVideo('prebuilt.mp4', 'prebuilt');
+    const store = new ReviewNotesStore(editDir);
+    const hashes = frameHashes(2);
+    const map = createReviewFrameMap({
+      draftId: 'prebuilt',
+      variantId: 'A',
+      videoPath: video,
+      rate: { num: 30, den: 1 },
+      frameHashes: hashes,
+      fileSha256: createHash('sha256').update('prebuilt').digest('hex'),
+    });
+    const draft = await store.registerDraft({
+      draftId: 'prebuilt',
+      variantId: 'A',
+      videoPath: video,
+      frameMap: map,
+      segments: { opening: { startFrame: 0, endFrame: 1 } },
+      sourceFingerprints: { cut: 'c1' },
+    });
+    expect(draft.frameMapFile).toContain('prebuilt');
+    const blankId = await thrownError(
+      store.registerDraft({
+        draftId: ' ',
+        variantId: 'A',
+        videoPath: video,
+        rate: { num: 30, den: 1 },
+        frameHashes: hashes,
+      }),
+    );
+    expect(blankId.finding.code).toBe(REVIEW_INPUT_CODE);
+    const wrongDraft = await thrownError(
+      store.registerDraft({
+        draftId: 'other-draft',
+        variantId: 'A',
+        videoPath: video,
+        frameMap: map,
+      }),
+    );
+    expect(wrongDraft.finding.code).toBe(REVIEW_INPUT_CODE);
+    const wrongVariant = await thrownError(
+      store.registerDraft({
+        draftId: 'prebuilt',
+        variantId: 'B',
+        videoPath: video,
+        frameMap: map,
+      }),
+    );
+    expect(wrongVariant.finding.code).toBe(REVIEW_INPUT_CODE);
+    const noMap = await thrownError(
+      store.registerDraft({ draftId: 'no-map', variantId: 'A', videoPath: video }),
+    );
+    expect(noMap.finding.code).toBe(REVIEW_INPUT_CODE);
+
+    // A video overwritten after registration refuses note adds bound to its old map.
+    writeFileSync(video, 'overwritten', 'utf8');
+    const staleVideo = await thrownError(
+      store.addNote({ draftId: 'prebuilt', frameIndex: 0, text: 'Stale video' }),
+    );
+    expect(staleVideo.finding.code).toBe(REVIEW_INPUT_CODE);
+  });
+
+  it('rejects unknown imports, changed videos and malformed import entries', async () => {
+    const video = writeVideo('imp-bad.mp4', 'imp-bad');
+    const store = new ReviewNotesStore(editDir);
+    await register(store, 'imp-bad', 'A', video, frameHashes(3));
+    const unknown = await thrownError(store.importTimestampNotes('missing', []));
+    expect(unknown.finding.code).toBe(REVIEW_INPUT_CODE);
+    const badEntry = await thrownError(
+      store.importTimestampNotes('imp-bad', [{ timestamp: 5 as unknown as string, text: 'bad' }]),
+    );
+    expect(badEntry.finding.code).toBe(REVIEW_INPUT_CODE);
+    writeFileSync(video, 'changed', 'utf8');
+    const changed = await thrownError(store.importTimestampNotes('imp-bad', []));
+    expect(changed.finding.code).toBe(REVIEW_INPUT_CODE);
+  });
+
+  it('handles corrupt frame maps, unreadable notes paths and stale locks', async () => {
+    const video = writeVideo('corrupt-map.mp4', 'corrupt-map');
+    const store = new ReviewNotesStore(editDir);
+    await register(store, 'corrupt-map', 'A', video, frameHashes(2));
+    const doc = await store.load();
+    const mapFile = doc.drafts['corrupt-map']?.frameMapFile ?? '';
+    const mapPath = join(editDir, mapFile);
+    const validMap = readFileSync(mapPath, 'utf8');
+    writeFileSync(mapPath, '{', 'utf8');
+    const badJson = await thrownError(
+      store.addNote({ draftId: 'corrupt-map', frameIndex: 0, text: 'x' }),
+    );
+    expect(badJson.finding.code).toBe(REVIEW_CORRUPT_CODE);
+    writeFileSync(mapPath, JSON.stringify({ ...JSON.parse(validMap), version: 2 }), 'utf8');
+    const badShape = await thrownError(
+      store.addNote({ draftId: 'corrupt-map', frameIndex: 0, text: 'x' }),
+    );
+    expect(badShape.finding.code).toBe(REVIEW_CORRUPT_CODE);
+    writeFileSync(mapPath, validMap, 'utf8');
+
+    const docPath = join(editDir, 'review_notes.json');
+    const validDoc = JSON.parse(readFileSync(docPath, 'utf8')) as Record<string, unknown>;
+    const drafts = validDoc.drafts as Record<string, Record<string, unknown>>;
+    const draftRecord = drafts['corrupt-map'];
+    if (draftRecord === undefined) {
+      throw new Error('test setup lost its draft');
+    }
+    draftRecord.frameMapFile = '../escape.json';
+    writeFileSync(docPath, JSON.stringify(validDoc), 'utf8');
+    const escaped = await thrownError(
+      store.addNote({ draftId: 'corrupt-map', frameIndex: 0, text: 'x' }),
+    );
+    expect(escaped.finding.code).toBe(REVIEW_CORRUPT_CODE);
+    draftRecord.frameMapFile = mapFile;
+    writeFileSync(docPath, JSON.stringify(validDoc), 'utf8');
+
+    // A non-ENOENT read failure and explicit invalid JSON report their own codes.
+    const directoryPath = join(rootDirectory, 'a-directory');
+    mkdirSync(directoryPath);
+    const dirRead = await thrownError(readReviewNotesDocument(directoryPath));
+    expect(dirRead.finding.code).toBe(REVIEW_IO_CODE);
+    const badJsonPath = join(rootDirectory, 'bad.json');
+    writeFileSync(badJsonPath, '{', 'utf8');
+    const badExplicit = await thrownError(readReviewNotesDocument(badJsonPath));
+    expect(badExplicit.finding.code).toBe(REVIEW_CORRUPT_CODE);
+
+    // A stale lock file left by a dead process is taken over.
+    const lockPath = join(editDir, '.review_notes.lock');
+    writeFileSync(lockPath, 'dead', 'utf8');
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lockPath, old, old);
+    const added = await store.addNote({
+      draftId: 'corrupt-map',
+      frameIndex: 0,
+      text: 'After stale lock',
+    });
+    expect(added.id).toBe('N001');
+  });
+
+  it('rejects every malformed stored document field with CR-E7401', async () => {
+    const video = writeVideo('parse.mp4', 'parse');
+    const store = new ReviewNotesStore(editDir);
+    const firstStore = new ReviewNotesStore(editDir, {
+      now: () => '2026-12-15T00:00:00.000Z',
+    });
+    await firstStore.registerDraft({
+      draftId: 'parse-draft',
+      variantId: 'A',
+      videoPath: video,
+      rate: { num: 30, den: 1 },
+      frameHashes: frameHashes(2),
+      segments: { body: { startFrame: 0, endFrame: 2, fingerprint: 'body-1' } },
+      sourceFingerprints: { cut: 'c1' },
+      crop: { x: 0, y: 0, width: 10, height: 10 },
+    });
+    await firstStore.addNote({
+      draftId: 'parse-draft',
+      frameIndex: 0,
+      text: 'Parse note',
+      region: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
+    });
+    await firstStore.approveDraft('parse-draft');
+    const notesPath = join(editDir, 'review_notes.json');
+    const baseText = readFileSync(notesPath, 'utf8');
+    const expectCorruptMutation = async (
+      mutate: (document: Record<string, unknown>) => void,
+    ): Promise<void> => {
+      const copy = JSON.parse(baseText) as Record<string, unknown>;
+      mutate(copy);
+      writeFileSync(notesPath, JSON.stringify(copy), 'utf8');
+      const error = await thrownError(store.load());
+      expect(error.finding.code).toBe(REVIEW_CORRUPT_CODE);
+    };
+    const draftRef = (doc: Record<string, unknown>): Record<string, unknown> => {
+      const drafts = doc.drafts as Record<string, Record<string, unknown>>;
+      const draft = drafts['parse-draft'];
+      if (draft === undefined) {
+        throw new Error('test setup lost its draft');
+      }
+      return draft;
+    };
+    const noteRef = (doc: Record<string, unknown>): Record<string, unknown> => {
+      const notes = doc.notes as Record<string, unknown>[];
+      const note = notes[0];
+      if (note === undefined) {
+        throw new Error('test setup lost its note');
+      }
+      return note;
+    };
+    const approvalRef = (doc: Record<string, unknown>): Record<string, unknown> => {
+      const approvals = doc.approvals as Record<string, Record<string, unknown>>;
+      const approval = approvals.A;
+      if (approval === undefined) {
+        throw new Error('test setup lost its approval');
+      }
+      return approval;
+    };
+
+    writeFileSync(notesPath, JSON.stringify([]), 'utf8');
+    const notObject = await thrownError(store.load());
+    expect(notObject.finding.code).toBe(REVIEW_CORRUPT_CODE);
+
+    await expectCorruptMutation((doc) => {
+      doc.schemaVersion = 2;
+    });
+    await expectCorruptMutation((doc) => {
+      doc.notes = {};
+    });
+    await expectCorruptMutation((doc) => {
+      doc.approvals = [];
+    });
+    await expectCorruptMutation((doc) => {
+      draftRef(doc).videoPath = 5;
+    });
+    await expectCorruptMutation((doc) => {
+      draftRef(doc).segments = [];
+    });
+    await expectCorruptMutation((doc) => {
+      const segments = draftRef(doc).segments as Record<string, Record<string, unknown>>;
+      const segment = segments.body;
+      if (segment === undefined) {
+        throw new Error('test setup lost its segment');
+      }
+      segment.endFrame = 0;
+    });
+    await expectCorruptMutation((doc) => {
+      const segments = draftRef(doc).segments as Record<string, Record<string, unknown>>;
+      const segment = segments.body;
+      if (segment === undefined) {
+        throw new Error('test setup lost its segment');
+      }
+      segment.fingerprint = 5;
+    });
+    await expectCorruptMutation((doc) => {
+      draftRef(doc).sourceFingerprints = { cut: 5 };
+    });
+    await expectCorruptMutation((doc) => {
+      draftRef(doc).sourceFingerprints = [];
+    });
+    await expectCorruptMutation((doc) => {
+      draftRef(doc).fileSha256 = 'bad';
+    });
+    await expectCorruptMutation((doc) => {
+      noteRef(doc).history = 'bad';
+    });
+    await expectCorruptMutation((doc) => {
+      const history = noteRef(doc).history as Record<string, unknown>[];
+      const entry = history[0];
+      if (entry === undefined) {
+        throw new Error('test setup lost note history');
+      }
+      entry.comment = 5;
+    });
+    await expectCorruptMutation((doc) => {
+      const history = noteRef(doc).history as Record<string, unknown>[];
+      const entry = history[0];
+      if (entry === undefined) {
+        throw new Error('test setup lost note history');
+      }
+      entry.action = 'bad';
+    });
+    await expectCorruptMutation((doc) => {
+      noteRef(doc).segmentRange = [1];
+    });
+    await expectCorruptMutation((doc) => {
+      noteRef(doc).segmentRange = [2, 1];
+    });
+    await expectCorruptMutation((doc) => {
+      noteRef(doc).lineId = 5;
+    });
+    await expectCorruptMutation((doc) => {
+      noteRef(doc).frameIndex = 0.5;
+    });
+    await expectCorruptMutation((doc) => {
+      noteRef(doc).stale = 'no';
+    });
+    await expectCorruptMutation((doc) => {
+      noteRef(doc).contentHash = 'bad';
+    });
+    await expectCorruptMutation((doc) => {
+      noteRef(doc).currentContentHash = 'bad';
+    });
+    await expectCorruptMutation((doc) => {
+      noteRef(doc).staleReason = 'bad';
+    });
+    await expectCorruptMutation((doc) => {
+      noteRef(doc).region = { x: 0.9, y: 0, width: 0.2, height: 0.2 };
+    });
+    await expectCorruptMutation((doc) => {
+      noteRef(doc).region = 'bad';
+    });
+    await expectCorruptMutation((doc) => {
+      approvalRef(doc).noteFrames = [];
+    });
+    await expectCorruptMutation((doc) => {
+      approvalRef(doc).renderFingerprint = 'bad';
+    });
+    await expectCorruptMutation((doc) => {
+      const noteFrames = approvalRef(doc).noteFrames as Record<string, Record<string, unknown>>;
+      const frame = noteFrames.N001;
+      if (frame === undefined) {
+        throw new Error('test setup lost its approval note frame');
+      }
+      frame.contentHash = 'bad';
+    });
+    await expectCorruptMutation((doc) => {
+      const noteFrames = approvalRef(doc).noteFrames as Record<string, Record<string, unknown>>;
+      const frame = noteFrames.N001;
+      if (frame === undefined) {
+        throw new Error('test setup lost its approval note frame');
+      }
+      frame.frameIndex = -1;
+    });
+    await expectCorruptMutation((doc) => {
+      draftRef(doc).crop = 'bad';
+    });
+
+    // A null note content hash is a valid approval snapshot (frame was missing).
+    const nullHashDoc = JSON.parse(baseText) as Record<string, unknown>;
+    const nullHashFrames = approvalRef(nullHashDoc).noteFrames as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const nullHashFrame = nullHashFrames.N001;
+    if (nullHashFrame === undefined) {
+      throw new Error('test setup lost its approval note frame');
+    }
+    nullHashFrame.contentHash = null;
+    writeFileSync(notesPath, JSON.stringify(nullHashDoc), 'utf8');
+    const loadedNullHash = await store.load();
+    expect(loadedNullHash.approvals.A?.noteFrames.N001?.contentHash).toBeNull();
+  });
+
+  it('rejects malformed frame map fields with CR-E7401', async () => {
+    const video = writeVideo('map-fields.mp4', 'map-fields');
+    const store = new ReviewNotesStore(editDir);
+    await register(store, 'map-fields', 'A', video, frameHashes(2));
+    const doc = await store.load();
+    const mapFile = doc.drafts['map-fields']?.frameMapFile ?? '';
+    const mapPath = join(editDir, mapFile);
+    const baseText = readFileSync(mapPath, 'utf8');
+    const expectMapCorrupt = async (
+      mutate: (map: Record<string, unknown>) => void,
+    ): Promise<void> => {
+      const copy = JSON.parse(baseText) as Record<string, unknown>;
+      mutate(copy);
+      writeFileSync(mapPath, JSON.stringify(copy), 'utf8');
+      const error = await thrownError(
+        store.addNote({ draftId: 'map-fields', frameIndex: 0, text: 'x' }),
+      );
+      expect(error.finding.code).toBe(REVIEW_CORRUPT_CODE);
+    };
+    await expectMapCorrupt((map) => {
+      map.frames = [];
+    });
+    await expectMapCorrupt((map) => {
+      const frames = map.frames as Record<string, unknown>[];
+      const frame = frames[0];
+      if (frame === undefined) {
+        throw new Error('test setup lost its frame');
+      }
+      frame.frame = 5;
+    });
+    await expectMapCorrupt((map) => {
+      const frames = map.frames as Record<string, unknown>[];
+      const frame = frames[0];
+      if (frame === undefined) {
+        throw new Error('test setup lost its frame');
+      }
+      frame.seconds = -1;
+    });
+    await expectMapCorrupt((map) => {
+      const frames = map.frames as Record<string, unknown>[];
+      const frame = frames[0];
+      if (frame === undefined) {
+        throw new Error('test setup lost its frame');
+      }
+      frame.contentHash = 'bad';
+    });
+    await expectMapCorrupt((map) => {
+      map.fileSha256 = 'bad';
+    });
+    await expectMapCorrupt((map) => {
+      const rate = map.rate as Record<string, unknown>;
+      rate.den = 0;
+    });
+    await expectMapCorrupt((map) => {
+      const frames = map.frames as Record<string, unknown>[];
+      const frame = frames[0];
+      if (frame === undefined) {
+        throw new Error('test setup lost its frame');
+      }
+      frame.seconds = 'bad';
+    });
+  });
+
+  it('covers note list status filtering and approval newest-draft handling', async () => {
+    const videoA = writeVideo('list-a.mp4', 'a');
+    const videoB = writeVideo('list-b.mp4', 'b');
+    const store = new ReviewNotesStore(editDir);
+    await register(store, 'list-a', 'A', videoA, frameHashes(2));
+    await register(store, 'list-b', 'B', videoB, frameHashes(2));
+    const note = await store.addNote({ draftId: 'list-a', frameIndex: 0, text: 'List note' });
+    await store.resolveNote(note.id);
+    expect(await store.listNotes({ status: 'open' })).toEqual([]);
+    await store.approveDraft('list-a');
+    await store.approveDraft('list-b');
+    const otherNote = await store.addNote({ draftId: 'list-b', frameIndex: 1, text: 'B note' });
+    expect(otherNote.variantId).toBe('B');
+    const status = await store.checkApprovals();
+    expect(status.A?.valid).toBe(true);
+    expect(status.B?.valid).toBe(true);
   });
 });

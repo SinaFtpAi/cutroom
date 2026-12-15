@@ -13,10 +13,7 @@ import {
   reviewPackNode,
 } from '../src/review-pack.js';
 import type { ReviewPackManifest, ReviewPackParams } from '../src/review-pack.js';
-import {
-  ReviewNotesStore,
-  emptyReviewNotesDocument,
-} from '../../qa/src/review-notes.js';
+import { ReviewNotesStore, emptyReviewNotesDocument } from '../../qa/src/review-notes.js';
 
 /**
  * Tests for the `review-pack` node kind (task P6.08): it writes a
@@ -194,17 +191,10 @@ describe('review-pack node (P6.08)', () => {
       variantId: 'A',
       videoPath: join(root, 'draft.mp4'),
       rate: { num: 30, den: 1 },
-      frameHashes: [
-        '1'.repeat(64),
-        '2'.repeat(64),
-      ],
+      frameHashes: ['1'.repeat(64), '2'.repeat(64)],
     });
     await notesStore.addNote({ draftId: 'pack-draft', frameIndex: 0, text: 'Pack note' });
-    writeFileSync(
-      notesPath,
-      readFileSync(join(root, 'review_notes.json'), 'utf8'),
-      'utf8',
-    );
+    writeFileSync(notesPath, readFileSync(join(root, 'review_notes.json'), 'utf8'), 'utf8');
 
     const outputDir = join(root, 'packs', 'review-pack');
     mkdirSync(outputDir, { recursive: true });
@@ -237,7 +227,9 @@ describe('review-pack node (P6.08)', () => {
     expect(manifest.version).toBe(1);
     expect(manifest.critic).toBe(true);
     expect(manifest.requestedStills).toEqual(['cuts', 0.5]);
-    expect(manifest.final).toEqual({ file: 'final.mp4', sha256: expect.any(String), bytes: 11 });
+    expect(manifest.final.file).toBe('final.mp4');
+    expect(manifest.final.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(manifest.final.bytes).toBe(11);
     expect(manifest.stills.map((still) => still.file)).toEqual([
       'stills/contact-sheet.png',
       'stills/still-0.png',
@@ -299,11 +291,7 @@ describe('review-pack node (P6.08)', () => {
   it('resolves a relative outputDir and stillsDir under outDir', async () => {
     const root = scratchDir();
     const video = fileAsset(root, 'final.mp4', 'bytes', 'video');
-    const { ctx } = makeContext(
-      ReviewPackParamsSchema.parse({}),
-      { video: video.asset },
-      root,
-    );
+    const { ctx } = makeContext(ReviewPackParamsSchema.parse({}), { video: video.asset }, root);
     mkdirSync(join(ctx.outDir, 'stills-input'), { recursive: true });
     writeFileSync(join(ctx.outDir, 'stills-input', 'one.png'), 'one', 'utf8');
     const params = ReviewPackParamsSchema.parse({
@@ -326,11 +314,7 @@ describe('review-pack node (P6.08)', () => {
     };
     const report = fileAsset(root, 'findings.json', JSON.stringify([finding]), 'report');
     const params = ReviewPackParamsSchema.parse({});
-    const { ctx } = makeContext(
-      params,
-      { video: video.asset, findings: report.asset },
-      root,
-    );
+    const { ctx } = makeContext(params, { video: video.asset, findings: report.asset }, root);
     const result = await reviewPackNode.execute(ctx);
     const manifest = JSON.parse(readFileSync(result.report.path, 'utf8')) as ReviewPackManifest;
     expect(manifest.findings.count).toBe(1);
