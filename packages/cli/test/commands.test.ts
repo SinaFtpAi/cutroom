@@ -92,6 +92,9 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
       'pull',
       'push',
       'export',
+      'project new',
+      'project list',
+      'project members',
     ];
     expect(names).toEqual(expected);
   });
@@ -173,6 +176,18 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
     for (const name of ['db migrate', 'db status']) {
       expect(flagNamed(commandNamed(name), '--dry-run').takesValue).toBe(false);
     }
+  });
+
+  it('records the frozen project new and members shapes', () => {
+    expect(commandNamed('project new').args).toBe('<name>');
+    const members = commandNamed('project members');
+    expect(members.args).toBe('<project>');
+    const add = flagNamed(members, '--add');
+    expect(add.takesValue).toBe(true);
+    expect(add.valueName).toBe('<user>');
+    const role = flagNamed(members, '--role');
+    expect(role.takesValue).toBe(true);
+    expect(role.choices).toEqual(['owner', 'approver', 'operator', 'viewer']);
   });
 
   it('records the frozen global flags', () => {

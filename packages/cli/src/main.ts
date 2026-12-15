@@ -38,6 +38,11 @@ import { runCommand } from './commands/run.js';
 import { schemaCommand } from './commands/schema.js';
 import { serveCommand } from './commands/serve.js';
 import {
+  projectListCommand,
+  projectMembersCommand,
+  projectNewCommand,
+} from './commands/project.js';
+import {
   stationApproveCommand,
   stationNoteCommand,
   stationStatusCommand,
@@ -236,7 +241,8 @@ function commandNameFromArgs(args: readonly string[]): string {
       first === 'reference' ||
       first === 'broll' ||
       first === 'station' ||
-      first === 'db') &&
+      first === 'db' ||
+      first === 'project') &&
     second !== undefined
   ) {
     return `${first} ${second}`;
@@ -1500,6 +1506,84 @@ function buildProgram(io: CliIO, state: RunState): Command {
     );
   });
   program.addCommand(exportCmd);
+
+  const projectCmd = new Command('project').description('Projects on a server');
+  const projectNewCmd = new Command('new')
+    .description('Create a project; you become its owner')
+    .argument('<name>', 'Project name')
+    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)')
+    .option('--priority <priority>', 'Project priority')
+    .option('--daily-limit <seconds>', 'Daily slot-seconds limit');
+  addGlobalOptions(projectNewCmd);
+  projectNewCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await projectNewCommand(
+        typeof nameArg === 'string' ? nameArg : '',
+        {
+          ...(typeof globals.values.server === 'string'
+            ? { serverUrl: globals.values.server }
+            : {}),
+          ...(typeof globals.values.priority === 'string'
+            ? { priority: globals.values.priority }
+            : {}),
+          ...(typeof globals.values['daily-limit'] === 'string'
+            ? { dailyLimit: globals.values['daily-limit'] }
+            : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  projectCmd.addCommand(projectNewCmd);
+
+  const projectListCmd = new Command('list')
+    .description('List the projects you belong to')
+    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)');
+  addGlobalOptions(projectListCmd);
+  projectListCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await projectListCommand(
+        {
+          ...(typeof globals.values.server === 'string'
+            ? { serverUrl: globals.values.server }
+            : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  projectCmd.addCommand(projectListCmd);
+
+  const projectMembersCmd = new Command('members')
+    .description("List a project's members, or add one with --add and --role")
+    .argument('<project>', 'Project id on the server')
+    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)')
+    .option('--add <user>', 'Account id to add or re-role in the project')
+    .option('--role <role>', 'Role to grant the added member: owner, approver, operator or viewer');
+  addGlobalOptions(projectMembersCmd);
+  projectMembersCmd.action(async (projectArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(
+      command,
+      await projectMembersCommand(
+        typeof projectArg === 'string' ? projectArg : '',
+        {
+          ...(typeof globals.values.server === 'string'
+            ? { serverUrl: globals.values.server }
+            : {}),
+          ...(typeof globals.values.add === 'string' ? { add: globals.values.add } : {}),
+          ...(typeof globals.values.role === 'string' ? { role: globals.values.role } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  projectCmd.addCommand(projectMembersCmd);
+  program.addCommand(projectCmd);
 
   return program;
 }

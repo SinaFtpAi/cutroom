@@ -16,6 +16,7 @@ export type {
   DirectChangeRecord,
   StationEditRecord,
   StationEventRecord,
+  StationHoldHistoryRecord,
   StationRecord,
   StationStore,
   StationVersionRecord,

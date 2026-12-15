@@ -117,6 +117,24 @@ export interface StationEventRecord {
 }
 
 /**
+ * One finished hold, kept so the inbox can learn review time from real
+ * hold durations (P9.11): a hold ends when released, expires after its
+ * idle timeout, or is taken over. Times are ISO 8601.
+ */
+export interface StationHoldHistoryRecord {
+  /** Station the hold belonged to. */
+  stationId: string;
+  /** Account that held the station. */
+  userId: string;
+  /** When the hold was acquired. */
+  acquiredAt: string;
+  /** When the hold ended (release, expiry instant or takeover). */
+  endedAt: string;
+  /** What ended the hold. */
+  endedBy: 'released' | 'expired' | 'taken-over';
+}
+
+/**
  * One applied direct change, kept so a second person changing the same
  * target is shown the first one's result and asked to confirm
  * (factory section 4a).
@@ -162,6 +180,8 @@ export interface StationStore {
   getStation(stationId: string): Promise<StationRecord | undefined>;
   /** Lists one edit's stations in line order. */
   listStationsForEdit(editId: string): Promise<StationRecord[]>;
+  /** Lists every stored station (the inbox source reads across edits). */
+  listAllStations(): Promise<StationRecord[]>;
   /** Stores one edit version. */
   saveVersion(record: StationVersionRecord): Promise<StationVersionRecord>;
   /** Finds one edit version by id. */
@@ -180,6 +200,10 @@ export interface StationStore {
   deleteHold(stationId: string): Promise<void>;
   /** Lists every current hold, for the expiry sweep. */
   listHold(): Promise<StationHold[]>;
+  /** Appends one finished hold to the history. */
+  appendHoldHistory(record: StationHoldHistoryRecord): Promise<void>;
+  /** Lists every finished hold in end order (review-time samples). */
+  listHoldHistory(): Promise<StationHoldHistoryRecord[]>;
   /** Stores one note. */
   saveNote(note: Note): Promise<Note>;
   /** Lists one station's notes in write order. */
@@ -224,6 +248,8 @@ export class InMemoryStationStore implements StationStore {
   readonly #events = new Map<string, StationEventRecord[]>();
   /** Holds by station id; one holder per station at a time. */
   readonly #holds = new Map<string, StationHold>();
+  /** Finished holds in end order. */
+  readonly #holdHistory: StationHoldHistoryRecord[] = [];
   /** Notes by station id, in write order. */
   readonly #notes = new Map<string, Note[]>();
   /** Direct-change records by station id, in write order. */
@@ -264,6 +290,11 @@ export class InMemoryStationStore implements StationStore {
       .filter((station) => station.editId === editId)
       .sort((left, right) => left.ordinal - right.ordinal);
     return Promise.resolve(clone(stations));
+  }
+
+  /** Lists every stored station in creation order. */
+  listAllStations(): Promise<StationRecord[]> {
+    return Promise.resolve(clone([...this.#stations.values()]));
   }
 
   /** Stores one edit version at the end of its edit's chain. */
@@ -325,6 +356,17 @@ export class InMemoryStationStore implements StationStore {
   /** Lists every current hold. */
   listHold(): Promise<StationHold[]> {
     return Promise.resolve(clone([...this.#holds.values()]));
+  }
+
+  /** Appends one finished hold to the history. */
+  appendHoldHistory(record: StationHoldHistoryRecord): Promise<void> {
+    this.#holdHistory.push(clone(record));
+    return Promise.resolve();
+  }
+
+  /** Lists every finished hold in end order. */
+  listHoldHistory(): Promise<StationHoldHistoryRecord[]> {
+    return Promise.resolve(clone(this.#holdHistory));
   }
 
   /** Stores one note. */

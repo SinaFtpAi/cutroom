@@ -160,6 +160,7 @@ export {
   compareQueueJobs,
   computeFairShareDebts,
   computeQueueEtas,
+  createDatabaseDailyLimits,
   deriveHeavySlots,
   derivePoolSlots,
   estimateCorrectionFactor,
@@ -177,15 +178,21 @@ export {
 } from './scheduler/index.js';
 export type {
   BenchEstimateInput,
+  DailyLimitSnapshot,
+  DailyLimitWaitingJob,
   EstimateSample,
   JobPool,
   JobState,
   MachineCapacity,
+  NextQueuedJobSelection,
   PressureSnapshot,
   PressureThresholds,
+  ProjectDailySlotLimit,
   QueueJobView,
+  SchedulerDailyLimits,
   SchedulerEvent,
   SchedulerOptions,
+  SelectNextOptions,
 } from './scheduler/index.js';
 
 export {
@@ -265,6 +272,7 @@ export type {
   StationDraftOptions,
   StationEditRecord,
   StationEventRecord,
+  StationHoldHistoryRecord,
   StationRecord,
   StationServiceOptions,
   StationStore,
@@ -358,6 +366,40 @@ export type {
   PullResult,
   PushResult,
 } from './export/index.js';
+export {
+  DEV_WORKSPACE_ID,
+  InMemoryProjectStore,
+  PROJECT_EDIT_NOT_FOUND_CODE,
+  PROJECT_INVALID_CODE,
+  PROJECT_NOT_FOUND_CODE,
+  PROJECT_ROLE_CODE,
+  ProjectService,
+  dailyLimitWaitReason,
+  isOverDailyLimit,
+  utcDayKey,
+} from './projects/index.js';
+export type {
+  CreateProjectEditInput,
+  CreateProjectInput,
+  DailyLimitStatus,
+  ProjectActor,
+  ProjectEditRecord,
+  ProjectMemberRecord,
+  ProjectRecord,
+  ProjectServiceOptions,
+  ProjectStore,
+  StationAssignmentStore,
+} from './projects/index.js';
+export { DEFAULT_REVIEW_ESTIMATE_SECONDS, InboxService } from './inbox/index.js';
+export type {
+  DeadlineCheckJob,
+  DeadlineRisk,
+  DeadlineRiskInput,
+  InboxItem,
+  InboxNotifier,
+  InboxServiceOptions,
+  InboxStationSource,
+} from './inbox/index.js';
 export { notifyAgentPauses, pauseReasonText, planAgentPauses } from './agents/pause.js';
 export type {
   AgentJobPauseReason,

@@ -182,7 +182,8 @@ describe('login, sessions and cookies', () => {
       url: '/api/me/inbox',
       headers: { cookie },
     });
-    expect(before.statusCode).toBe(501);
+    // Built by P9.11: a live session reads the (empty) inbox with 200.
+    expect(before.statusCode).toBe(200);
     advanceSeconds(61);
     const after = await app.inject({
       method: 'GET',
@@ -528,7 +529,7 @@ describe('openapi document', () => {
     const { cookie } = await login(app, 'nadia');
     const response = await app.inject({
       method: 'GET',
-      url: '/api/projects',
+      url: '/api/proposals',
       headers: { cookie },
     });
     expect(response.statusCode).toBe(501);
@@ -634,7 +635,7 @@ describe('direct-change and format-version bodies', () => {
     // the unknown format id answers with its not-found finding.
     expect(valid.statusCode).toBe(404);
     const validBody = JSON.parse(valid.body) as { findings: { code: string }[] };
-    expect(validBody.findings[0]?.code).toBe('CR-E9633');
+    expect(validBody.findings[0]?.code).toBe('CR-E9643');
     await app.close();
   });
 });

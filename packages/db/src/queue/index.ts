@@ -20,9 +20,13 @@ export {
   sortQueueJobs,
 } from './order.js';
 export type {
+  DailyLimitSnapshot,
+  DailyLimitWaitingJob,
   FailureDecision,
   JobPool,
   JobState,
+  NextQueuedJobSelection,
+  ProjectDailySlotLimit,
   QueueJobView,
   SelectNextOptions,
 } from './order.js';
@@ -33,6 +37,7 @@ export {
   enqueueJob,
   listQueuedJobs,
   projectSlotSeconds,
+  readDailyLimitSnapshot,
   renewLease,
   setJobEtaSeconds,
 } from './claim.js';

@@ -10,7 +10,7 @@ import {
   loadRunState,
 } from '@cutroom/core';
 import type { Finding, NodeStatus, Plan, RunOutcome, RunState } from '@cutroom/core';
-import { EventHub, Scheduler, Worker, createDatabase } from '@cutroom/server';
+import { EventHub, Scheduler, Worker, createDatabase, createDatabaseDailyLimits } from '@cutroom/server';
 import type {
   JobPool,
   JobStreamEvent,
@@ -565,7 +565,11 @@ export async function workerCommand(
         };
       },
     });
-    const scheduler = new Scheduler({ database, slotsByPool: { [pool]: slots } });
+    const scheduler = new Scheduler({
+      database,
+      slotsByPool: { [pool]: slots },
+      dailyLimits: createDatabaseDailyLimits(database),
+    });
     const worker = new Worker({
       pool,
       owner: args.owner ?? `worker-${pool}-${String(process.pid)}`,

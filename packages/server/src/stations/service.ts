@@ -33,6 +33,7 @@ import { InMemoryStationStore } from './store.js';
 import type {
   StationEditRecord,
   StationEventRecord,
+  StationHoldHistoryRecord,
   StationRecord,
   StationStore,
   StationVersionRecord,
@@ -520,6 +521,16 @@ export class StationService {
   }
 
   /**
+   * Lists every station in every edit of the line (the per-person inbox
+   * of P9.11 reads waiting stations across projects from here).
+   *
+   * @returns The station records in creation order.
+   */
+  async listAllStations(): Promise<StationRecord[]> {
+    return this.#store.listAllStations();
+  }
+
+  /**
    * Lists one edit's versions in write order.
    *
    * @param editId - Owning edit id.
@@ -940,8 +951,8 @@ export class StationService {
   }
 
   /**
-   * Deletes one station's hold when it expired, publishing
-   * `hold.expired`.
+   * Deletes one station's hold when it expired, records the completed
+   * hold for review-time estimates, and publishes `hold.expired`.
    *
    * @param stationId - Station whose hold may have expired.
    * @returns The expired hold, or undefined when none expired.
@@ -952,6 +963,13 @@ export class StationService {
       return undefined;
     }
     await this.#store.deleteHold(stationId);
+    await this.#store.appendHoldHistory({
+      stationId,
+      userId: hold.userId,
+      acquiredAt: hold.acquiredAt,
+      endedAt: hold.expiresAt,
+      endedBy: 'expired',
+    });
     const station = await this.#store.getStation(stationId);
     if (station !== undefined) {
       await this.#publish(station.projectId, {
@@ -1079,6 +1097,13 @@ export class StationService {
     }
     const hold = this.#newHold(stationId, userId);
     await this.#store.saveHold(hold);
+    await this.#store.appendHoldHistory({
+      stationId,
+      userId: current.userId,
+      acquiredAt: current.acquiredAt,
+      endedAt: this.nowIso(),
+      endedBy: 'taken-over',
+    });
     await this.#publish(station.projectId, {
       type: 'hold.taken-over',
       edit: station.editId,
@@ -1126,6 +1151,13 @@ export class StationService {
       );
     }
     await this.#store.deleteHold(stationId);
+    await this.#store.appendHoldHistory({
+      stationId,
+      userId,
+      acquiredAt: current.acquiredAt,
+      endedAt: this.nowIso(),
+      endedBy: 'released',
+    });
     await this.#publish(station.projectId, {
       type: 'hold.released',
       edit: station.editId,
@@ -1133,6 +1165,16 @@ export class StationService {
       userId,
     });
     return station;
+  }
+
+  /**
+   * Lists every finished hold (released, expired or taken over) in end
+   * order, the samples the inbox learns review-time estimates from.
+   *
+   * @returns The completed hold records.
+   */
+  listHoldHistory(): Promise<StationHoldHistoryRecord[]> {
+    return this.#store.listHoldHistory();
   }
 
   /**

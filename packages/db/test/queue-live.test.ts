@@ -11,11 +11,12 @@ import {
   enqueueJob,
   failJob,
   projectSlotSeconds,
+  readDailyLimitSnapshot,
   readMigrations,
   reclaimExpiredLeases,
   renewLease,
 } from '../src/index.js';
-import type { Database } from '../src/index.js';
+import type { Database, JobPool } from '../src/index.js';
 
 /**
  * Live PostgreSQL tests for the job queue (P9.04). They need a throwaway
@@ -82,6 +83,89 @@ describe.skipIf(databaseUrl === undefined)(
       await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
       await client.end();
     });
+
+    /**
+     * Creates a creator, format and edit in a project so runs can hang off
+     * it (`runs.edit_id` is required).
+     *
+     * @param forProjectId - Owning project id.
+     * @param title - Unique title and creator slug suffix in the workspace.
+     * @returns The created edit id.
+     */
+    async function seedEditId(forProjectId: string, title: string): Promise<string> {
+      const creatorId = randomUUID();
+      const formatId = randomUUID();
+      const editId = randomUUID();
+      await database
+        .insertInto('creators')
+        .values({
+          id: creatorId,
+          workspace_id: workspaceId,
+          slug: `creator-${title}`,
+          display_name: title,
+          handle: null,
+        })
+        .execute();
+      await database
+        .insertInto('formats')
+        .values({
+          id: formatId,
+          workspace_id: workspaceId,
+          creator_id: creatorId,
+          kind: 'reel',
+          current_version_id: null,
+        })
+        .execute();
+      await database
+        .insertInto('edits')
+        .values({
+          id: editId,
+          project_id: forProjectId,
+          format_id: formatId,
+          title,
+          created_by: userId,
+        })
+        .execute();
+      return editId;
+    }
+
+    /**
+     * Seeds one finished job and its run row for a project, so fair-share
+     * and daily-usage reads see slot-seconds.
+     *
+     * @param input - Project and edit ids, pool and job kind, and run bounds.
+     * @returns The created job id.
+     */
+    async function seedRun(input: {
+      projectId: string;
+      editId: string;
+      pool: JobPool;
+      kind: string;
+      startedAt: Date;
+      endedAt: Date | null;
+    }): Promise<string> {
+      const jobId = randomUUID();
+      await enqueueJob(database, {
+        id: jobId,
+        pool: input.pool,
+        kind: input.kind,
+        projectId: input.projectId,
+      });
+      await database.updateTable('jobs').set({ state: 'done' }).where('id', '=', jobId).execute();
+      await database
+        .insertInto('runs')
+        .values({
+          id: randomUUID(),
+          edit_id: input.editId,
+          edit_version_id: null,
+          job_id: jobId,
+          plan_hash: 'a'.repeat(64),
+          started_at: input.startedAt,
+          ended_at: input.endedAt,
+        })
+        .execute();
+      return jobId;
+    }
 
     it('claims each of 1,000 jobs exactly once with 8 concurrent claimers', async () => {
       const jobIds: string[] = [];
@@ -231,86 +315,27 @@ describe.skipIf(databaseUrl === undefined)(
         })
         .execute();
 
-      // `runs.edit_id` is required, so each project gets a creator,
-      // format and edit to hang its history runs on.
-      async function seedEditId(forProjectId: string, title: string): Promise<string> {
-        const creatorId = randomUUID();
-        const formatId = randomUUID();
-        const editId = randomUUID();
-        await database
-          .insertInto('creators')
-          .values({
-            id: creatorId,
-            workspace_id: workspaceId,
-            slug: `creator-${title}`,
-            display_name: title,
-            handle: null,
-          })
-          .execute();
-        await database
-          .insertInto('formats')
-          .values({
-            id: formatId,
-            workspace_id: workspaceId,
-            creator_id: creatorId,
-            kind: 'reel',
-            current_version_id: null,
-          })
-          .execute();
-        await database
-          .insertInto('edits')
-          .values({
-            id: editId,
-            project_id: forProjectId,
-            format_id: formatId,
-            title,
-            created_by: userId,
-          })
-          .execute();
-        return editId;
-      }
-
-      const seededAt = new Date();
       // History in the last hour: the first project burned 600
       // slot-seconds in `heavy`, the second only 10, so under equal
       // priority the second project's job must be claimed first even
       // though the first project's candidate was enqueued earlier.
-      async function seedHistory(
-        historyProjectId: string,
-        editId: string,
-        durationSeconds: number,
-      ): Promise<string> {
-        const historyJobId = randomUUID();
-        await enqueueJob(database, {
-          id: historyJobId,
-          pool: 'heavy',
-          kind: 'encode',
-          projectId: historyProjectId,
-          priority: 1,
-        });
-        await database
-          .updateTable('jobs')
-          .set({ state: 'done' })
-          .where('id', '=', historyJobId)
-          .execute();
-        const startedAt = new Date(seededAt.getTime() - 10 * 60_000);
-        await database
-          .insertInto('runs')
-          .values({
-            id: randomUUID(),
-            edit_id: editId,
-            edit_version_id: null,
-            job_id: historyJobId,
-            plan_hash: 'a'.repeat(64),
-            started_at: startedAt,
-            ended_at: new Date(startedAt.getTime() + durationSeconds * 1000),
-          })
-          .execute();
-        return historyJobId;
-      }
-
-      await seedHistory(projectId, await seedEditId(projectId, 'indebted'), 600);
-      await seedHistory(otherProjectId, await seedEditId(otherProjectId, 'fresh'), 10);
+      const historyStartedAt = new Date(Date.now() - 10 * 60_000);
+      await seedRun({
+        projectId,
+        editId: await seedEditId(projectId, 'indebted'),
+        pool: 'heavy',
+        kind: 'encode',
+        startedAt: historyStartedAt,
+        endedAt: new Date(historyStartedAt.getTime() + 600 * 1000),
+      });
+      await seedRun({
+        projectId: otherProjectId,
+        editId: await seedEditId(otherProjectId, 'fresh'),
+        pool: 'heavy',
+        kind: 'encode',
+        startedAt: historyStartedAt,
+        endedAt: new Date(historyStartedAt.getTime() + 10 * 1000),
+      });
 
       const indebtedJobId = randomUUID();
       const freshJobId = randomUUID();
@@ -348,6 +373,166 @@ describe.skipIf(databaseUrl === undefined)(
         now: claimNow,
       });
       expect(second?.id).toBe(indebtedJobId);
+    });
+
+    it('skips a spent project in the claim predicate and reports its used slot-seconds', async () => {
+      const now = new Date('2026-12-14T12:00:00.000Z');
+      const spentProjectId = randomUUID();
+      const freshProjectId = randomUUID();
+      const spentName = `spent-${spentProjectId}`;
+      const freshName = `fresh-${freshProjectId}`;
+      await database
+        .insertInto('projects')
+        .values([
+          {
+            id: spentProjectId,
+            name: spentName,
+            workspace_id: workspaceId,
+            created_by: userId,
+            daily_slot_seconds: 600,
+          },
+          {
+            id: freshProjectId,
+            name: freshName,
+            workspace_id: workspaceId,
+            created_by: userId,
+            daily_slot_seconds: 3600,
+          },
+        ])
+        .execute();
+      const spentEditId = await seedEditId(spentProjectId, spentName);
+
+      // One finished run inside today: 15 minutes = 900 slot-seconds,
+      // past the spent project's 600-second daily limit.
+      await seedRun({
+        projectId: spentProjectId,
+        editId: spentEditId,
+        pool: 'heavy',
+        kind: 'encode',
+        startedAt: new Date(now.getTime() - 20 * 60_000),
+        endedAt: new Date(now.getTime() - 5 * 60_000),
+      });
+      const snapshot = await readDailyLimitSnapshot(database, now);
+      expect(snapshot.limitsByProject.get(spentProjectId)).toEqual({
+        name: spentName,
+        dailySlotSeconds: 600,
+      });
+      expect(snapshot.limitsByProject.get(freshProjectId)).toEqual({
+        name: freshName,
+        dailySlotSeconds: 3600,
+      });
+      expect(snapshot.usedSlotSecondsByProject.get(spentProjectId)).toBeCloseTo(900, 3);
+
+      const spentJobId = randomUUID();
+      const freshJobId = randomUUID();
+      await enqueueJob(database, {
+        id: spentJobId,
+        pool: 'heavy',
+        kind: 'encode',
+        projectId: spentProjectId,
+        priority: 3,
+        notBefore: new Date(now.getTime() - 60_000),
+      });
+      await enqueueJob(database, {
+        id: freshJobId,
+        pool: 'heavy',
+        kind: 'encode',
+        projectId: freshProjectId,
+        priority: 0,
+        notBefore: new Date(now.getTime() - 60_000),
+      });
+
+      // Even with higher priority, the spent project's job is skipped in
+      // the claim SQL and the fresh project's job wins.
+      const claimed = await claimNextJob(database, {
+        pool: 'heavy',
+        owner: 'daily-worker',
+        now,
+        blockedProjectIds: [spentProjectId],
+      });
+      expect(claimed?.id).toBe(freshJobId);
+      expect(await completeJob(database, freshJobId, 'daily-worker')).toBe(true);
+      const again = await claimNextJob(database, {
+        pool: 'heavy',
+        owner: 'daily-worker',
+        now,
+        blockedProjectIds: [spentProjectId],
+      });
+      expect(again).toBeNull();
+      await cancelJob(database, spentJobId);
+    });
+
+    it('counts only today seconds for open and midnight-crossing runs', async () => {
+      const now = new Date('2026-12-14T01:00:00.000Z');
+      const historyProjectId = randomUUID();
+      const historyName = `history-${historyProjectId}`;
+      await database
+        .insertInto('projects')
+        .values({
+          id: historyProjectId,
+          name: historyName,
+          workspace_id: workspaceId,
+          created_by: userId,
+          daily_slot_seconds: 7200,
+        })
+        .execute();
+      const editId = await seedEditId(historyProjectId, historyName);
+
+      // Finished today: 5 minutes.
+      await seedRun({
+        projectId: historyProjectId,
+        editId,
+        pool: 'light',
+        kind: 'encode',
+        startedAt: new Date('2026-12-14T00:00:00.000Z'),
+        endedAt: new Date('2026-12-14T00:05:00.000Z'),
+      });
+      // Finished across midnight: only its 10 minutes after midnight count.
+      await seedRun({
+        projectId: historyProjectId,
+        editId,
+        pool: 'light',
+        kind: 'encode',
+        startedAt: new Date('2026-12-13T23:50:00.000Z'),
+        endedAt: new Date('2026-12-14T00:10:00.000Z'),
+      });
+      // Open run started today: 30 minutes up to now.
+      await seedRun({
+        projectId: historyProjectId,
+        editId,
+        pool: 'light',
+        kind: 'encode',
+        startedAt: new Date('2026-12-14T00:30:00.000Z'),
+        endedAt: null,
+      });
+      // Open run started before midnight: only the hour after midnight counts.
+      await seedRun({
+        projectId: historyProjectId,
+        editId,
+        pool: 'light',
+        kind: 'encode',
+        startedAt: new Date('2026-12-13T23:30:00.000Z'),
+        endedAt: null,
+      });
+      // Finished yesterday: counts nothing today.
+      await seedRun({
+        projectId: historyProjectId,
+        editId,
+        pool: 'light',
+        kind: 'encode',
+        startedAt: new Date('2026-12-13T20:00:00.000Z'),
+        endedAt: new Date('2026-12-13T21:00:00.000Z'),
+      });
+
+      const snapshot = await readDailyLimitSnapshot(database, now);
+      expect(snapshot.limitsByProject.get(historyProjectId)).toEqual({
+        name: historyName,
+        dailySlotSeconds: 7200,
+      });
+      expect(snapshot.usedSlotSecondsByProject.get(historyProjectId)).toBeCloseTo(
+        300 + 600 + 1800 + 3600,
+        3,
+      );
     });
 
     it('cancels a leased job so its worker loses the lease', async () => {

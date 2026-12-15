@@ -1,4 +1,4 @@
-import { STATION_NAMES } from '@cutroom/schema';
+import { PROJECT_ROLES, STATION_NAMES } from '@cutroom/schema';
 
 /**
  * One command-line flag as data: its spelling, whether it takes a value,
@@ -722,6 +722,70 @@ export const COMMANDS: readonly CliCommand[] = [
         description: 'Export folder (default ./export)',
         takesValue: true,
         valueName: '<path>',
+      },
+    ],
+  },
+  {
+    name: 'project new',
+    description: 'Create a project on a server; you become its owner',
+    args: '<name>',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        takesValue: true,
+        valueName: '<url>',
+      },
+      {
+        name: '--priority',
+        description: 'Project priority',
+        takesValue: true,
+        valueName: '<priority>',
+        choices: ['urgent', 'high', 'normal', 'low'],
+      },
+      {
+        name: '--daily-limit',
+        description: 'Daily slot-seconds limit for the project',
+        takesValue: true,
+        valueName: '<seconds>',
+      },
+    ],
+  },
+  {
+    name: 'project list',
+    description: 'List the projects you belong to on a server',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
+  {
+    name: 'project members',
+    description: "List a project's members, or add one with --add and --role",
+    args: '<project>',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        takesValue: true,
+        valueName: '<url>',
+      },
+      {
+        name: '--add',
+        description: 'Account id to add or re-role in the project',
+        takesValue: true,
+        valueName: '<user>',
+      },
+      {
+        name: '--role',
+        description: 'Role to grant the added member',
+        takesValue: true,
+        valueName: '<role>',
+        choices: PROJECT_ROLES,
       },
     ],
   },

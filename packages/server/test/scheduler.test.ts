@@ -105,7 +105,7 @@ describe('simulated hour: fair share between two equal-priority projects', () =>
       const next = selectNextQueuedJob(
         pending.map((entry) => entry.view),
         { pool: 'light', now: simulatedNow, fairShareDebt: debts },
-      );
+      ).job;
       if (next === undefined) {
         throw new Error('simulation stalled: jobs remain but none were claimable');
       }
@@ -139,7 +139,7 @@ describe('urgent and background rules through the pure selector', () => {
   it('claims an urgent job next', () => {
     const normal = makeJob({ priority: 1, createdAt: new Date('2026-01-01T00:00:00Z') });
     const urgent = makeJob({ priority: 3, createdAt: new Date('2026-01-01T00:30:00Z') });
-    expect(selectNextQueuedJob([normal, urgent], { pool: 'light', now })?.id).toBe(urgent.id);
+    expect(selectNextQueuedJob([normal, urgent], { pool: 'light', now }).job?.id).toBe(urgent.id);
   });
 
   it('never runs background work while foreground work waits', () => {
@@ -148,7 +148,7 @@ describe('urgent and background rules through the pure selector', () => {
       background: false,
       createdAt: new Date('2026-01-01T00:30:00Z'),
     });
-    expect(selectNextQueuedJob([background, foreground], { pool: 'light', now })?.id).toBe(
+    expect(selectNextQueuedJob([background, foreground], { pool: 'light', now }).job?.id).toBe(
       foreground.id,
     );
   });
