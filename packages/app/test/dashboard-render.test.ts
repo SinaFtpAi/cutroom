@@ -35,7 +35,13 @@ function editMetric(overrides: Partial<EditMetric> = {}): EditMetric {
     approverActiveMinutes: 2,
     uploadToFinalSeconds: 3600,
     finalApprovedAt: '2026-12-07T09:30:00.000Z',
-    agentUsage: { runs: 1, tokensIn: 10, tokensOut: 2, seconds: 4, byAccount: [] },
+    agentUsage: {
+      runs: 2,
+      tokensIn: 20,
+      tokensOut: 4,
+      seconds: 8,
+      byAccount: [{ account: 'main', runs: 2, tokensIn: 20, tokensOut: 4, seconds: 8 }],
+    },
     ...overrides,
   };
 }
@@ -95,7 +101,20 @@ function report(overrides: Partial<DashboardReport> = {}): DashboardReport {
     generatedAt: NOW,
     edits: [
       editMetric({ approverActiveMinutes: 2 }),
-      editMetric({ editId: 'edit-2', approverActiveMinutes: 4 }),
+      editMetric({
+        editId: 'edit-2',
+        approverActiveMinutes: 4,
+        agentUsage: {
+          runs: 3,
+          tokensIn: 25,
+          tokensOut: 5,
+          seconds: 9,
+          byAccount: [
+            { account: 'main', runs: 2, tokensIn: 20, tokensOut: 4, seconds: 6 },
+            { account: 'backup', runs: 1, tokensIn: 5, tokensOut: 1, seconds: 3 },
+          ],
+        },
+      }),
     ],
     buckets: [
       metricBucket({
@@ -194,6 +213,12 @@ describe('DashboardPage render', () => {
     expect(html).toContain('50%');
     expect(html).toContain('data-testid="metric-agent-account"');
     expect(html).toContain('main: 12 runs, 120 tokens');
+    expect(html).toContain('data-testid="metric-edit-agent-usage"');
+    expect(html).toContain('Agent usage per reel');
+    expect(html).toContain('data-testid="metric-edit-agent-account"');
+    expect(html).toContain('main: 2 runs, 24 tokens');
+    expect(html).toContain('backup: 1 runs, 6 tokens');
+    expect(html).toContain('data-testid="metric-bucket-agent-account"');
   });
 
   it('shows the empty value for a metric the API does not carry', () => {
@@ -220,17 +245,36 @@ describe('DashboardPage render', () => {
     expect(html).toContain('No metrics yet.');
   });
 
-  it('renders Persian labels without dash characters', () => {
+  it('renders Persian labels and localized values in the UI direction without dash characters', () => {
     const html = renderToStaticMarkup(
       createElement(DashboardPage, {
         api: UNUSED_API,
         language: 'fa',
-        initialMetrics: report(),
+        initialMetrics: report({
+          edits: [
+            editMetric({
+              approverActiveMinutes: 12,
+              agentUsage: {
+                runs: 12,
+                tokensIn: 100,
+                tokensOut: 20,
+                seconds: 30,
+                byAccount: [
+                  { account: 'main', runs: 12, tokensIn: 100, tokensOut: 20, seconds: 30 },
+                ],
+              },
+            }),
+          ],
+          buckets: [metricBucket()],
+        }),
       }),
     );
     expect(html).toContain('داشبورد');
     expect(html).toContain('دقیقه');
     expect(html).toContain('نرخ تأیید در گذر اول');
+    expect(html).toContain('<p class="dashboard-value">۱۲ دقیقه</p>');
+    expect(html).toContain('<p class="dashboard-value">۱۲ اجرا، ۱۲۰ نشانه</p>');
+    expect(html).not.toContain('dir="ltr"');
     expect(html).not.toContain('\u2014');
     expect(html).not.toContain('\u2013');
   });

@@ -122,6 +122,36 @@ describe('IssuesPage render', () => {
     expect(html).toContain('Record verdict');
   });
 
+  it('shows issue ids, near-duplicate targets and a primary picker for a duplicate verdict', () => {
+    const nearTarget: IssueView = {
+      ...ISSUE,
+      id: 'iss-2',
+      fingerprint: FINGERPRINT_B,
+      title: 'Matte missed in daylight',
+      state: 'open',
+      count: 3,
+      nearDuplicates: [],
+      events: [],
+    };
+    const html = renderToStaticMarkup(
+      createElement(IssuesPage, {
+        api: UNUSED_API,
+        language: 'en',
+        role: 'owner',
+        initialIssues: [ISSUE, nearTarget],
+      }),
+    );
+    expect(html).toContain('data-testid="issue-id"');
+    expect(html).toContain('iss-1');
+    expect(html).toContain('data-testid="issue-near-duplicate-id"');
+    expect(html).toContain('iss-2');
+    expect(html).toContain('Matte missed in daylight');
+    expect(html).toContain('data-testid="issue-near-duplicate-select"');
+    expect(html).toContain('Select as primary');
+    expect(html).toContain('data-testid="issue-duplicate-iss-1"');
+    expect(html).toContain('<option value="iss-2">iss-2: Matte missed in daylight</option>');
+  });
+
   it('renders read-only rows with the owner hint for a non-owner', () => {
     const html = renderToStaticMarkup(
       createElement(IssuesPage, {
@@ -177,6 +207,19 @@ describe('FlagProblemButton render', () => {
     expect(html).toContain('data-testid="flag-problem-kind"');
     expect(html).toContain('data-testid="flag-problem-text"');
     expect(html).toContain('data-testid="flag-problem-submit"');
+  });
+
+  it('keeps the flag button renderable with its findings region ready', () => {
+    const html = renderToStaticMarkup(
+      createElement(FlagProblemButton, {
+        api: UNUSED_API,
+        language: 'en',
+        editId: 'edit-1',
+        frame: 120,
+      }),
+    );
+    expect(html).not.toContain('data-testid="flag-problem-error"');
+    expect(html).not.toContain('data-testid="findings"');
   });
 
   it('renders its labels in Persian without dash characters', () => {

@@ -9,20 +9,20 @@ import type { IssuesMessageKey } from './messages.js';
 import { ISSUE_OPEN_STATES, ISSUE_VERDICTS } from './types.js';
 import type {
   IssueEventView,
-  IssueNearDuplicateView,
   IssueState,
   IssueVerdict,
   IssueVerdictDraft,
   IssueView,
 } from './types.js';
 
+export { applyIssueVerdict, groupIssuesByFingerprint, sortIssues } from './issue-list.js';
+
 /**
  * Pure rules of the Issues page and the frame flag button (task P13.09):
- * grouping by fingerprint, regressed-first ordering, stills and affected
- * edits, state and verdict words, the owner-only verdict guard and the
- * required fields of each verdict, and the report kinds the flag button
- * offers. Every helper is pure so unit tests pin the behaviour without a
- * browser.
+ * stills and affected edits, state and verdict words, the owner-only
+ * verdict guard, the required fields of each verdict, duplicate-primary
+ * candidates, and the report kinds the flag button offers. Every helper
+ * is pure so unit tests pin the behaviour without a browser.
  */
 
 /**
@@ -135,6 +135,40 @@ export function validateIssueVerdict(
 }
 
 /**
+ * The issues that can be chosen as the primary target of a duplicate
+ * verdict: every other issue that is not itself a duplicate.
+ *
+ * @param issueId - The issue receiving the duplicate verdict.
+ * @param issues - Issues currently loaded on the page.
+ * @returns Candidate primary issues in list order.
+ */
+export function issueDuplicateCandidates(
+  issueId: string,
+  issues: readonly IssueView[],
+): IssueView[] {
+  return issues.filter((issue) => issue.id !== issueId && issue.state !== 'duplicate');
+}
+
+/**
+ * The loaded issue a near-duplicate fingerprint names, when the page has
+ * it, so the row can show its id and title beside the fingerprint.
+ *
+ * @param issue - The row showing the pair.
+ * @param fingerprint - The near-duplicate group's fingerprint.
+ * @param issues - Issues currently loaded on the page.
+ * @returns The matching issue, or undefined when it is not loaded.
+ */
+export function issueNearDuplicateTarget(
+  issue: IssueView,
+  fingerprint: string,
+  issues: readonly IssueView[],
+): IssueView | undefined {
+  return issues.find(
+    (candidate) => candidate.fingerprint === fingerprint && candidate.id !== issue.id,
+  );
+}
+
+/**
  * The unique stills of an issue's events, in event order. A still the
  * server did not store is skipped.
  *
@@ -224,180 +258,6 @@ export function issueEventFrameText(event: IssueEventView, language: AppLanguage
   return translateIssues(language, 'issues.eventFrame', {
     frame: formatNumber(event.frame, language),
   });
-}
-
-/**
- * The earlier of two optional ISO timestamps.
- *
- * @param first - One timestamp or null.
- * @param second - The other timestamp or null.
- * @returns The earlier value, or null when neither exists.
- */
-function earlierSeen(first: string | null, second: string | null): string | null {
-  if (first === null) {
-    return second;
-  }
-  if (second === null) {
-    return first;
-  }
-  return first <= second ? first : second;
-}
-
-/**
- * The later of two optional ISO timestamps.
- *
- * @param first - One timestamp or null.
- * @param second - The other timestamp or null.
- * @returns The later value, or null when neither exists.
- */
-function laterSeen(first: string | null, second: string | null): string | null {
-  if (first === null) {
-    return second;
-  }
-  if (second === null) {
-    return first;
-  }
-  return first >= second ? first : second;
-}
-
-/**
- * Merges the near-duplicate pairs of two duplicate deliveries of one
- * issue, keeping the best ratio per fingerprint.
- *
- * @param first - Pairs already collected.
- * @param second - Pairs from the other row.
- * @returns Merged pairs, best ratio first.
- */
-function mergeNearDuplicates(
-  first: readonly IssueNearDuplicateView[],
-  second: readonly IssueNearDuplicateView[],
-): IssueNearDuplicateView[] {
-  const byFingerprint = new Map<string, IssueNearDuplicateView>();
-  for (const pair of [...first, ...second]) {
-    const existing = byFingerprint.get(pair.fingerprint);
-    if (existing === undefined || pair.ratio > existing.ratio) {
-      byFingerprint.set(pair.fingerprint, pair);
-    }
-  }
-  return [...byFingerprint.values()].sort(
-    (left, right) =>
-      right.ratio - left.ratio ||
-      (left.fingerprint < right.fingerprint ? -1 : left.fingerprint > right.fingerprint ? 1 : 0),
-  );
-}
-
-/**
- * Merges the events of two duplicate row deliveries, first delivery
- * first and repeated event ids kept once.
- *
- * @param first - Events already collected.
- * @param second - Events from the other row.
- * @returns Merged events in delivery order.
- */
-function mergeEvents(
-  first: readonly IssueEventView[],
-  second: readonly IssueEventView[],
-): IssueEventView[] {
-  const seen = new Set(first.map((event) => event.id));
-  return [...first, ...second.filter((event) => !seen.has(event.id))];
-}
-
-/**
- * Merges two rows of one fingerprint. The server already groups rows, so
- * a repeated delivery must not inflate the count: the wider count wins
- * rather than the sum, first and last seen keep the wider span, and a
- * regressed delivery keeps the issue regressed.
- *
- * @param existing - The row already grouped.
- * @param incoming - The repeated row.
- * @returns The merged row.
- */
-function mergeIssue(existing: IssueView, incoming: IssueView): IssueView {
-  return {
-    ...existing,
-    state:
-      existing.state === 'regressed' || incoming.state === 'regressed'
-        ? 'regressed'
-        : existing.state,
-    count: Math.max(existing.count, incoming.count),
-    firstSeen: earlierSeen(existing.firstSeen, incoming.firstSeen),
-    lastSeen: laterSeen(existing.lastSeen, incoming.lastSeen),
-    code: existing.code ?? incoming.code,
-    nodeKind: existing.nodeKind ?? incoming.nodeKind,
-    presetFamily: existing.presetFamily ?? incoming.presetFamily,
-    events: mergeEvents(existing.events, incoming.events),
-    nearDuplicates: mergeNearDuplicates(existing.nearDuplicates, incoming.nearDuplicates),
-    isIdea: existing.isIdea || incoming.isIdea,
-    needsOwnerVerdict: existing.needsOwnerVerdict || incoming.needsOwnerVerdict,
-  };
-}
-
-/**
- * Groups issue rows by fingerprint. Server rows are already one per
- * fingerprint; this also folds a repeated delivery without merging two
- * different fingerprints, which stays the audit's and the person's job.
- *
- * @param issues - Rows as the server sent them.
- * @returns One row per fingerprint, in first-delivery order.
- */
-export function groupIssuesByFingerprint(issues: readonly IssueView[]): IssueView[] {
-  const byFingerprint = new Map<string, IssueView>();
-  for (const issue of issues) {
-    const existing = byFingerprint.get(issue.fingerprint);
-    byFingerprint.set(
-      issue.fingerprint,
-      existing === undefined ? issue : mergeIssue(existing, issue),
-    );
-  }
-  return [...byFingerprint.values()];
-}
-
-/**
- * Orders issues for the page: regressed first, then the widest count,
- * then the most recently seen, then the fingerprint for a stable order.
- * The input is not mutated.
- *
- * @param issues - Issues to order.
- * @returns A new ordered array.
- */
-export function sortIssues(issues: readonly IssueView[]): IssueView[] {
-  return [...issues].sort((left, right) => {
-    const leftRegressed = left.state === 'regressed';
-    const rightRegressed = right.state === 'regressed';
-    if (leftRegressed !== rightRegressed) {
-      return leftRegressed ? -1 : 1;
-    }
-    if (left.count !== right.count) {
-      return right.count - left.count;
-    }
-    if (left.lastSeen !== right.lastSeen) {
-      if (left.lastSeen === null) {
-        return 1;
-      }
-      if (right.lastSeen === null) {
-        return -1;
-      }
-      return left.lastSeen < right.lastSeen ? 1 : -1;
-    }
-    return left.fingerprint < right.fingerprint ? -1 : left.fingerprint > right.fingerprint ? 1 : 0;
-  });
-}
-
-/**
- * Applies a verdict reply to the page list: replaces the row with the
- * same id, or appends it when the issue was not on the page yet. The
- * input is not mutated.
- *
- * @param issues - Issues currently shown.
- * @param updated - The row the server returned.
- * @returns A new list.
- */
-export function applyIssueVerdict(issues: readonly IssueView[], updated: IssueView): IssueView[] {
-  const index = issues.findIndex((issue) => issue.id === updated.id);
-  if (index === -1) {
-    return [...issues, updated];
-  }
-  return issues.map((issue, position) => (position === index ? updated : issue));
 }
 
 /**

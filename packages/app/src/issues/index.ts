@@ -18,9 +18,11 @@ export {
   issueAffectedEditIds,
   issueCountText,
   issueDateText,
+  issueDuplicateCandidates,
   issueEventFrameText,
   issueFingerprintShort,
   issueNearDuplicatePercent,
+  issueNearDuplicateTarget,
   issueStateLabelKey,
   issueStillUrl,
   issueStills,
@@ -46,4 +48,5 @@ export type {
   IssueVerdict,
   IssueVerdictDraft,
   IssueView,
+  IssueViewPatch,
 } from './types.js';

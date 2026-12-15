@@ -1,4 +1,3 @@
-import { IssueEventSourceSchema, IssueReportKindSchema } from '@cutroom/schema';
 import { z } from 'zod';
 
 import { ApiError } from '../api/client.js';
@@ -8,7 +7,14 @@ import type { ApiFinding } from '../api/findings.js';
 import { isAppLanguage, translate } from '../i18n/messages.js';
 import type { AppLanguage } from '../i18n/messages.js';
 
-import type { FlagProblemDraft, IssueEventView, IssueVerdictDraft, IssueView } from './types.js';
+import {
+  FlagResultSchema,
+  IssueResultSchema,
+  IssuesResultSchema,
+  toIssueView,
+  toIssueViewPatch,
+} from './issue-rows.js';
+import type { FlagProblemDraft, IssueVerdictDraft, IssueView, IssueViewPatch } from './types.js';
 
 /**
  * The typed issues API (task P13.09): the frozen routes of
@@ -26,8 +32,8 @@ import type { FlagProblemDraft, IssueEventView, IssueVerdictDraft, IssueView } f
 export interface IssuesApi {
   /** Lists every issue row, grouped or not. */
   listIssues(): Promise<IssueView[]>;
-  /** Records one owner verdict and returns the updated row. */
-  recordVerdict(issueId: string, draft: IssueVerdictDraft): Promise<IssueView>;
+  /** Records one owner verdict and returns the fields the reply carried. */
+  recordVerdict(issueId: string, draft: IssueVerdictDraft): Promise<IssueViewPatch>;
   /** Records one person flag on a frame. */
   flagProblem(draft: FlagProblemDraft): Promise<{ id: string }>;
 }
@@ -55,164 +61,6 @@ export interface IssuesApiClientOptions {
    */
   language?: AppLanguage | (() => AppLanguage);
 }
-
-/**
- * Boundary schema for one issue event row.
- */
-const IssueEventRowSchema = z.object({
-  id: z.string().min(1),
-  source: IssueEventSourceSchema,
-  kind: IssueReportKindSchema,
-  text: z.string().min(1),
-  editId: z.string().min(1).nullable().optional(),
-  edit: z.string().min(1).nullable().optional(),
-  runId: z.string().min(1).nullable().optional(),
-  run: z.string().min(1).nullable().optional(),
-  frame: z.number().int().nonnegative().nullable().optional(),
-  stillMedia: z.string().min(1).nullable().optional(),
-  at: z.iso.datetime({ offset: true }).nullable().optional(),
-});
-
-/** Inferred raw issue event row. */
-type RawIssueEvent = z.infer<typeof IssueEventRowSchema>;
-
-/**
- * Boundary schema for one near-duplicate pair.
- */
-const NearDuplicateRowSchema = z.object({
-  fingerprint: z.string().min(1),
-  ratio: z.number().min(0).max(1),
-});
-
-/**
- * Boundary schema for one issue row, before defaults fill the optional
- * fields a narrow reply omits.
- */
-const IssueRowSchema = z.object({
-  id: z.string().min(1),
-  fingerprint: z.string().min(1),
-  title: z.string().min(1),
-  code: z.string().min(1).nullable().optional(),
-  nodeKind: z.string().min(1).nullable().optional(),
-  presetFamily: z.string().min(1).nullable().optional(),
-  state: z
-    .enum(['open', 'fix', 'wontfix', 'duplicate', 'needs-info', 'fixed', 'regressed'])
-    .optional(),
-  count: z.number().int().nonnegative().optional(),
-  firstSeen: z.iso.datetime({ offset: true }).nullable().optional(),
-  lastSeen: z.iso.datetime({ offset: true }).nullable().optional(),
-  verdictBy: z.string().min(1).nullable().optional(),
-  verdictNote: z.string().nullable().optional(),
-  fixCommit: z.string().min(1).nullable().optional(),
-  fixTest: z.string().min(1).nullable().optional(),
-  duplicateOf: z.string().min(1).nullable().optional(),
-  events: z.array(IssueEventRowSchema).optional(),
-  nearDuplicates: z.array(NearDuplicateRowSchema).optional(),
-  isIdea: z.boolean().optional(),
-  needsOwnerVerdict: z.boolean().optional(),
-});
-
-/** Inferred raw issue row. */
-type RawIssueRow = z.infer<typeof IssueRowSchema>;
-
-/**
- * Maps one event row to the page view.
- *
- * @param raw - Event as the server sent it.
- * @returns The event view.
- */
-function toIssueEventView(raw: RawIssueEvent): IssueEventView {
-  return {
-    id: raw.id,
-    source: raw.source,
-    kind: raw.kind,
-    text: raw.text,
-    editId: raw.editId ?? raw.edit ?? null,
-    runId: raw.runId ?? raw.run ?? null,
-    frame: raw.frame ?? null,
-    stillMedia: raw.stillMedia ?? null,
-    at: raw.at ?? null,
-  };
-}
-
-/**
- * The earliest and latest event times, used as the group's seen times
- * when a narrow reply carries no summary times.
- *
- * @param events - The group's events.
- * @returns The earliest and latest ISO times, or null.
- */
-function eventSeenSpan(events: readonly IssueEventView[]): {
-  firstSeen: string | null;
-  lastSeen: string | null;
-} {
-  let firstSeen: string | null = null;
-  let lastSeen: string | null = null;
-  for (const event of events) {
-    if (event.at === null) {
-      continue;
-    }
-    if (firstSeen === null || event.at < firstSeen) {
-      firstSeen = event.at;
-    }
-    if (lastSeen === null || event.at > lastSeen) {
-      lastSeen = event.at;
-    }
-  }
-  return { firstSeen, lastSeen };
-}
-
-/**
- * Fills the defaults of one raw issue row.
- *
- * @param raw - The row as the server sent it.
- * @returns The issue view the page renders.
- */
-function toIssueView(raw: RawIssueRow): IssueView {
-  const events = (raw.events ?? []).map(toIssueEventView);
-  const seen = eventSeenSpan(events);
-  const isIdea = raw.isIdea ?? events.some((event) => event.kind === 'idea');
-  return {
-    id: raw.id,
-    fingerprint: raw.fingerprint,
-    title: raw.title,
-    code: raw.code ?? null,
-    nodeKind: raw.nodeKind ?? null,
-    presetFamily: raw.presetFamily ?? null,
-    state: raw.state ?? 'open',
-    count: raw.count ?? events.length,
-    firstSeen: raw.firstSeen ?? seen.firstSeen,
-    lastSeen: raw.lastSeen ?? seen.lastSeen,
-    verdictBy: raw.verdictBy ?? null,
-    verdictNote: raw.verdictNote ?? null,
-    fixCommit: raw.fixCommit ?? null,
-    fixTest: raw.fixTest ?? null,
-    duplicateOf: raw.duplicateOf ?? null,
-    events,
-    nearDuplicates: raw.nearDuplicates ?? [],
-    isIdea,
-    needsOwnerVerdict: raw.needsOwnerVerdict ?? isIdea,
-  };
-}
-
-/**
- * Schema for the issues list result: the named wrapper the frozen route
- * answers or a bare list.
- */
-const IssuesResultSchema = z.union([
-  z.object({ issues: z.array(IssueRowSchema) }),
-  z.array(IssueRowSchema),
-]);
-
-/**
- * Schema for a verdict result: the row bare or wrapped under `issue`.
- */
-const IssueResultSchema = z.union([z.object({ issue: IssueRowSchema }), IssueRowSchema]);
-
-/**
- * Schema for the flag result: the created event id.
- */
-const FlagResultSchema = z.object({ id: z.string().min(1) });
 
 /**
  * Creates the issues API client.
@@ -342,7 +190,7 @@ export function createIssuesApiClient(options: IssuesApiClientOptions): IssuesAp
           },
         },
       );
-      return toIssueView('issue' in result ? result.issue : result);
+      return toIssueViewPatch('issue' in result ? result.issue : result);
     },
     async flagProblem(draft) {
       const data: Record<string, string> = {};

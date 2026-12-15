@@ -45,8 +45,10 @@ export const issuesEnglishMessages = {
   'issues.verdictNeedsInfo': 'Needs info',
   'issues.noteLabel': 'Reason or note',
   'issues.notePlaceholder': 'Why this verdict, in plain words',
-  'issues.duplicateOfLabel': 'Primary issue id',
+  'issues.duplicateOfLabel': 'Primary issue',
   'issues.duplicateOfPlaceholder': 'The issue this one repeats',
+  'issues.duplicatePickOption': 'Choose a primary issue',
+  'issues.selectPrimary': 'Select as primary',
   'issues.applyVerdict': 'Record verdict',
   'issues.verdictSaved': 'Verdict recorded.',
   'issues.reasonRequired': 'Write the reason for this verdict.',
@@ -65,7 +67,6 @@ export const issuesEnglishMessages = {
   'issues.flagSubmit': 'Flag this frame',
   'issues.flagTextRequired': 'Write what happened at this frame.',
   'issues.flagSaved': 'Flag saved. The issue loop has it.',
-  'issues.flagFailed': 'The flag could not be saved.',
 } as const;
 
 /**
@@ -107,8 +108,10 @@ export const issuesPersianMessages: Record<IssuesMessageKey, string> = {
   'issues.verdictNeedsInfo': 'نیاز به اطلاعات',
   'issues.noteLabel': 'دلیل یا یادداشت',
   'issues.notePlaceholder': 'دلیل این حکم را به زبان ساده بنویسید',
-  'issues.duplicateOfLabel': 'شناسه‌ی مسئله‌ی اصلی',
+  'issues.duplicateOfLabel': 'مسئله‌ی اصلی',
   'issues.duplicateOfPlaceholder': 'مسئله‌ای که این یکی تکرار می‌کند',
+  'issues.duplicatePickOption': 'مسئله‌ی اصلی را انتخاب کنید',
+  'issues.selectPrimary': 'انتخاب به‌عنوان مسئله‌ی اصلی',
   'issues.applyVerdict': 'ضبط حکم',
   'issues.verdictSaved': 'حکم ثبت شد.',
   'issues.reasonRequired': 'دلیل این حکم را بنویسید.',
@@ -127,7 +130,6 @@ export const issuesPersianMessages: Record<IssuesMessageKey, string> = {
   'issues.flagSubmit': 'گزارش این فریم',
   'issues.flagTextRequired': 'بنویسید در این فریم چه اتفاقی افتاد.',
   'issues.flagSaved': 'گزارش ذخیره شد و به چرخه‌ی مسئله‌ها رفت.',
-  'issues.flagFailed': 'ذخیره‌ی گزارش ممکن نشد.',
 };
 
 /**

@@ -8,7 +8,12 @@ import { isAppLanguage, translate } from '../i18n/messages.js';
 import type { AppLanguage } from '../i18n/messages.js';
 
 import { JUDGE_PREFERENCES, PROPOSAL_KINDS, PROPOSAL_STATES, REPLAY_METRICS } from './types.js';
-import type { ProposalDecisionDraft, ProposalEvalView, ProposalView } from './types.js';
+import type {
+  ProposalDecisionDraft,
+  ProposalEvalView,
+  ProposalView,
+  ProposalViewPatch,
+} from './types.js';
 
 /**
  * The typed proposals API (task P13.09): the frozen routes of
@@ -26,8 +31,8 @@ import type { ProposalDecisionDraft, ProposalEvalView, ProposalView } from './ty
 export interface ProposalsApi {
   /** Lists every proposal with the detail a richer reply carries. */
   listProposals(): Promise<ProposalView[]>;
-  /** Records one owner decision and returns the updated row. */
-  decide(proposalId: string, draft: ProposalDecisionDraft): Promise<ProposalView>;
+  /** Records one owner decision and returns the fields the reply carried. */
+  decide(proposalId: string, draft: ProposalDecisionDraft): Promise<ProposalViewPatch>;
 }
 
 /**
@@ -122,6 +127,32 @@ function toProposalView(raw: RawProposalRow): ProposalView {
     formatVersionId: raw.formatVersionId ?? null,
     createdAt: raw.createdAt ?? '',
     evals: (raw.evals ?? []).map(toProposalEvalView),
+  };
+}
+
+/**
+ * Maps one raw proposal row to an update patch, keeping only the fields
+ * the reply actually carried. A P13.08 decision reply omits `evals` and a
+ * narrow route row omits `change`, evidence and `createdAt`, so merging
+ * the reply cannot erase replay numbers or evidence already shown.
+ *
+ * @param raw - The row as the server sent it.
+ * @returns The patch with omitted fields left undefined.
+ */
+function toProposalViewPatch(raw: RawProposalRow): ProposalViewPatch {
+  return {
+    id: raw.id,
+    kind: raw.kind,
+    title: raw.title,
+    state: raw.state,
+    ...(raw.formatId === undefined ? {} : { formatId: raw.formatId }),
+    ...(raw.change === undefined ? {} : { change: raw.change }),
+    ...(raw.evidenceEventIds === undefined ? {} : { evidenceEventIds: raw.evidenceEventIds }),
+    ...(raw.decidedBy === undefined ? {} : { decidedBy: raw.decidedBy }),
+    ...(raw.decidedNote === undefined ? {} : { decidedNote: raw.decidedNote }),
+    ...(raw.formatVersionId === undefined ? {} : { formatVersionId: raw.formatVersionId }),
+    ...(raw.createdAt === undefined ? {} : { createdAt: raw.createdAt }),
+    ...(raw.evals === undefined ? {} : { evals: raw.evals.map(toProposalEvalView) }),
   };
 }
 
@@ -268,7 +299,7 @@ export function createProposalsApiClient(options: ProposalsApiClientOptions): Pr
           },
         },
       );
-      return toProposalView('proposal' in result ? result.proposal : result);
+      return toProposalViewPatch('proposal' in result ? result.proposal : result);
     },
   };
 }

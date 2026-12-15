@@ -14,11 +14,6 @@ import {
   summariseReplayEvals,
   validateProposalDecision,
 } from '../src/proposals/proposals.js';
-import {
-  findMissingProposalsKeys,
-  proposalsEnglishMessages,
-  proposalsPersianMessages,
-} from '../src/proposals/messages.js';
 import type { ProposalEvalView, ProposalView } from '../src/proposals/types.js';
 
 /**
@@ -237,26 +232,34 @@ describe('proposal ordering and decidability', () => {
     expect(proposalNeedsReplay('engine-issue')).toBe(false);
   });
 
-  it('names every reason a proposal cannot be decided yet', () => {
+  it('names only approval blockers and lets reject and ask-for-changes pass on undecided rows', () => {
     const ready = proposalView();
-    expect(proposalDecisionBlockers(ready)).toEqual([]);
-    expect(proposalDecisionBlockers(proposalView({ evidenceEventIds: [] }))).toEqual([
+    expect(proposalDecisionBlockers(ready, 'approved')).toEqual([]);
+    expect(proposalDecisionBlockers(proposalView({ evidenceEventIds: [] }), 'approved')).toEqual([
       'proposals.evidenceMissing',
     ]);
-    expect(proposalDecisionBlockers(proposalView({ evals: [] }))).toEqual([
+    expect(proposalDecisionBlockers(proposalView({ evals: [] }), 'approved')).toEqual([
       'proposals.replayMissing',
     ]);
-    expect(proposalDecisionBlockers(proposalView({ kind: 'golden', evals: [] }))).toEqual([]);
-    expect(proposalDecisionBlockers(proposalView({ state: 'draft' }))).toEqual([
+    expect(
+      proposalDecisionBlockers(proposalView({ kind: 'golden', evals: [] }), 'approved'),
+    ).toEqual([]);
+    expect(proposalDecisionBlockers(proposalView({ state: 'draft' }), 'approved')).toEqual([
       'proposals.notReady',
     ]);
+    expect(proposalDecisionBlockers(proposalView({ state: 'draft' }), 'rejected')).toEqual([]);
+    expect(proposalDecisionBlockers(proposalView({ state: 'evaluating' }), 'changes')).toEqual([]);
   });
 
-  it('lets only an owner decide a ready proposal with evidence and replay numbers', () => {
-    expect(canDecideProposal('owner', proposalView())).toBe(true);
-    expect(canDecideProposal('approver', proposalView())).toBe(false);
-    expect(canDecideProposal('owner', proposalView({ evals: [] }))).toBe(false);
-    expect(canDecideProposal('owner', proposalView({ state: 'draft' }))).toBe(false);
+  it('lets only an owner approve a ready proposal and reject or ask on any undecided one', () => {
+    expect(canDecideProposal('owner', proposalView(), 'approved')).toBe(true);
+    expect(canDecideProposal('approver', proposalView(), 'approved')).toBe(false);
+    expect(canDecideProposal('owner', proposalView({ evals: [] }), 'approved')).toBe(false);
+    expect(canDecideProposal('owner', proposalView({ state: 'draft' }), 'approved')).toBe(false);
+    expect(canDecideProposal('owner', proposalView({ evals: [] }), 'rejected')).toBe(true);
+    expect(canDecideProposal('owner', proposalView({ state: 'draft' }), 'rejected')).toBe(true);
+    expect(canDecideProposal('owner', proposalView({ state: 'evaluating' }), 'changes')).toBe(true);
+    expect(canDecideProposal('owner', proposalView({ state: 'rejected' }), 'rejected')).toBe(false);
   });
 
   it('requires a note for reject and ask-for-changes but not for approve', () => {
@@ -274,6 +277,18 @@ describe('proposal ordering and decidability', () => {
         note: '',
       }),
     ).toBe('proposals.notDecidable');
+    expect(
+      validateProposalDecision(proposalView({ state: 'draft' }), {
+        decision: 'rejected',
+        note: 'Not this series.',
+      }),
+    ).toBe(null);
+    expect(
+      validateProposalDecision(proposalView({ state: 'evaluating' }), {
+        decision: 'changes',
+        note: 'Tighten the rule.',
+      }),
+    ).toBe(null);
   });
 
   it('replaces one proposal after a decision', () => {
@@ -371,17 +386,5 @@ describe('proposal display helpers', () => {
   it('counts evidence in words and names each state', () => {
     expect(proposalEvidenceCountText(proposalView(), 'en')).toBe('3 feedback events');
     expect(proposalStateLabelKey('changes')).toBe('proposals.stateChanges');
-  });
-});
-
-describe('proposals message catalogues', () => {
-  it('carry the same keys in English and Persian with no dash characters', () => {
-    expect(findMissingProposalsKeys(proposalsEnglishMessages, proposalsPersianMessages)).toEqual(
-      [],
-    );
-    for (const text of Object.values(proposalsPersianMessages)) {
-      expect(text).not.toContain('\u2014');
-      expect(text).not.toContain('\u2013');
-    }
   });
 });

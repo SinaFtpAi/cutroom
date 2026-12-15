@@ -127,6 +127,15 @@ export interface IssueView {
 }
 
 /**
+ * One issue update as a route reply carries it. Only `id` is required;
+ * a narrow verdict reply omits events, near duplicates and audit fields,
+ * so merging it into an existing row must keep the detail it left out.
+ */
+export type IssueViewPatch = { id: string } & {
+  [K in Exclude<keyof IssueView, 'id'>]?: IssueView[K];
+};
+
+/**
  * What the owner writes to record one verdict.
  */
 export interface IssueVerdictDraft {

@@ -50,6 +50,7 @@ export const dashboardEnglishMessages = {
   'dashboard.stationsTitle': 'Per station',
   'dashboard.stationLine': '{station}: {rate} first pass, {rounds} rounds',
   'dashboard.agentAccountsTitle': 'Agent usage by account',
+  'dashboard.editAgentUsageTitle': 'Agent usage per reel',
   'dashboard.agentAccountLine': '{account}: {runs} runs, {tokens} tokens',
 } as const;
 
@@ -98,6 +99,7 @@ export const dashboardPersianMessages: Record<DashboardMessageKey, string> = {
   'dashboard.stationsTitle': 'به تفکیک ایستگاه',
   'dashboard.stationLine': '{station}: {rate} گذر اول، {rounds} دور',
   'dashboard.agentAccountsTitle': 'مصرف عامل به تفکیک حساب',
+  'dashboard.editAgentUsageTitle': 'مصرف عامل برای هر ریل',
   'dashboard.agentAccountLine': '{account}: {runs} اجرا، {tokens} نشانه',
 };
 

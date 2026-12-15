@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import type { IssueReportKind } from '@cutroom/schema';
 
+import type { DisplayFinding } from '../api/findings.js';
+import { FindingList, displayFindingsForError } from '../app/findings-view.js';
 import type { AppLanguage } from '../i18n/messages.js';
 
 import type { FlagProblemApi } from './api.js';
@@ -52,10 +54,13 @@ export function FlagProblemButton(props: FlagProblemButtonProps) {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [errorKey, setErrorKey] = useState<IssuesMessageKey | null>(null);
+  const [findings, setFindings] = useState<DisplayFinding[]>([]);
 
   /**
    * Saves the flag at the current frame. An empty text stays local: the
-   * server never receives a blank event.
+   * server never receives a blank event. A refused call keeps its
+   * findings so the person sees the code, message and hint the server
+   * returned, not one generic failure line.
    *
    * @param event - The form submit event.
    */
@@ -63,11 +68,13 @@ export function FlagProblemButton(props: FlagProblemButtonProps) {
     event.preventDefault();
     if (text.trim() === '') {
       setErrorKey('issues.flagTextRequired');
+      setFindings([]);
       setSaved(false);
       return;
     }
     setSaving(true);
     setErrorKey(null);
+    setFindings([]);
     void api
       .flagProblem({
         kind,
@@ -83,8 +90,15 @@ export function FlagProblemButton(props: FlagProblemButtonProps) {
         setText('');
         onFlagged?.(result.id);
       })
-      .catch(() => {
-        setErrorKey('issues.flagFailed');
+      .catch((caught: unknown) => {
+        setFindings(
+          displayFindingsForError(
+            caught,
+            language,
+            'error.requestFailed.message',
+            'error.requestFailed.hint',
+          ),
+        );
         setSaved(false);
       })
       .finally(() => {
@@ -128,6 +142,7 @@ export function FlagProblemButton(props: FlagProblemButtonProps) {
             {t(errorKey)}
           </p>
         )}
+        <FindingList findings={findings} />
         {saved ? (
           <p role="status" data-testid="flag-problem-saved">
             {t('issues.flagSaved')}

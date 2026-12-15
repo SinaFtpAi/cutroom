@@ -3,7 +3,7 @@ import type { ProjectRole } from '@cutroom/schema';
 
 import type { DisplayFinding } from '../api/findings.js';
 import { FindingList, displayFindingsForError } from '../app/findings-view.js';
-import { formatNumber, translate } from '../i18n/messages.js';
+import { translate } from '../i18n/messages.js';
 import type { AppLanguage } from '../i18n/messages.js';
 
 import './proposals.css';
@@ -11,23 +11,8 @@ import './proposals.css';
 import type { ProposalsApi } from './api.js';
 import { translateProposals } from './messages.js';
 import type { ProposalsMessageKey } from './messages.js';
-import {
-  applyProposalDecision,
-  canDecideProposal,
-  proposalChangeLines,
-  proposalDecisionBlockers,
-  proposalDecisionTextKey,
-  proposalEvidenceCountText,
-  proposalFormatVersionText,
-  proposalKindLabelKey,
-  proposalReplayEditCount,
-  proposalStateLabelKey,
-  replayMetricLabelKey,
-  replayVerdictLabelKey,
-  sortProposals,
-  summariseReplayEvals,
-  validateProposalDecision,
-} from './proposals.js';
+import { ProposalCard } from './ProposalCard.js';
+import { applyProposalDecision, sortProposals, validateProposalDecision } from './proposals.js';
 import type { ProposalDecision, ProposalView } from './types.js';
 
 /**
@@ -35,8 +20,9 @@ import type { ProposalDecision, ProposalView } from './types.js';
  * design spec section 11): one card per proposal with its kind and
  * state, change in words or diff, evidence event ids, replay numbers
  * baseline against candidate, and the owner actions approve, reject
- * with a reason and ask for a change. A proposal without evidence or
- * replay numbers is not decidable and the card says why.
+ * with a reason and ask for a change. Approve needs a ready proposal
+ * with evidence and replay numbers; reject and ask-for-changes work on
+ * any undecided proposal (P13.08).
  */
 
 /**
@@ -51,17 +37,6 @@ export interface ProposalsPageProps {
   role?: ProjectRole | undefined;
   /** Preloaded proposals for first paint (tests and static render). */
   initialProposals?: readonly ProposalView[] | undefined;
-}
-
-/**
- * One replay value in the language's digits, or empty text when absent.
- *
- * @param value - The value, or null.
- * @param language - The language to write in.
- * @returns The formatted value.
- */
-function replayValueText(value: number | null, language: AppLanguage): string {
-  return value === null ? '' : formatNumber(value, language);
 }
 
 /**
@@ -84,7 +59,10 @@ function withoutKey<T>(record: Readonly<Record<string, T>>, key: string): Record
 
 /**
  * The Proposals page: loading, a failure with retry, the empty state, or
- * the proposal cards.
+ * the proposal cards. The page keeps load, note, error and decision
+ * state in one place so the card and form components stay presentational;
+ * that small state table is why this function is longer than the pure
+ * helpers beside it.
  *
  * @param props - API, language, role and preloaded proposals.
  * @returns The Proposals page.
@@ -140,7 +118,7 @@ export function ProposalsPage(props: ProposalsPageProps) {
 
   /**
    * Records one decision on one proposal and merges the reply into its
-   * card.
+   * card, keeping detail a narrow reply omitted.
    *
    * @param proposal - The proposal to decide.
    * @param decision - The owner decision.
@@ -178,6 +156,17 @@ export function ProposalsPage(props: ProposalsPageProps) {
       .finally(() => {
         setDecidingId(null);
       });
+  }
+
+  /**
+   * Updates one proposal's decision note and clears its stale form error.
+   *
+   * @param proposalId - Proposal id.
+   * @param value - The typed note.
+   */
+  function onNoteChange(proposalId: string, value: string): void {
+    setNotes((current) => ({ ...current, [proposalId]: value }));
+    setErrors((current) => (proposalId in current ? withoutKey(current, proposalId) : current));
   }
 
   if (loadFailed) {
@@ -226,197 +215,20 @@ export function ProposalsPage(props: ProposalsPageProps) {
         </div>
       ) : (
         <ul className="proposal-list">
-          {proposals.map((proposal) => {
-            const blockers = proposalDecisionBlockers(proposal);
-            const replay = summariseReplayEvals(proposal.evals);
-            const formError = errors[proposal.id];
-            const statusDecision = decided[proposal.id];
-            const versionText = proposalFormatVersionText(proposal, language);
-            return (
-              <li
-                key={proposal.id}
-                className="proposal-card"
-                data-testid="proposal-card"
-                data-proposal-id={proposal.id}
-              >
-                <div className="proposal-head">
-                  <span className="proposal-chip" data-testid="proposal-kind">
-                    {tp(proposalKindLabelKey(proposal.kind))}
-                  </span>
-                  <span
-                    className="proposal-chip"
-                    data-testid="proposal-state"
-                    data-state={proposal.state}
-                  >
-                    {tp(proposalStateLabelKey(proposal.state))}
-                  </span>
-                  <h2>{proposal.title}</h2>
-                </div>
-                {proposal.formatId === null ? null : (
-                  <p className="proposal-meta latin-island">
-                    {tp('proposals.formatLabel', { id: proposal.formatId })}
-                  </p>
-                )}
-                <h3>{tp('proposals.changeTitle')}</h3>
-                <ul className="proposal-change" data-testid="proposal-change">
-                  {proposalChangeLines(proposal.change).map((line, index) => (
-                    <li key={`${line.kind}-${String(index)}`}>
-                      {line.kind === 'value' && line.key !== undefined ? (
-                        <>
-                          <span className="latin-island">{line.key}</span>: {line.text}
-                        </>
-                      ) : (
-                        <span className="latin-island">{line.text}</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-                <h3>{tp('proposals.evidenceTitle')}</h3>
-                <div data-testid="proposal-evidence">
-                  {proposal.evidenceEventIds.length === 0 ? (
-                    <p>{tp('proposals.evidenceEmpty')}</p>
-                  ) : (
-                    <>
-                      <p>{proposalEvidenceCountText(proposal, language)}</p>
-                      <ul>
-                        {proposal.evidenceEventIds.map((eventId) => (
-                          <li
-                            key={eventId}
-                            className="latin-island"
-                            data-testid="proposal-evidence-id"
-                          >
-                            {eventId}
-                          </li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
-                </div>
-                <h3>
-                  {tp('proposals.replayTitle', {
-                    count: formatNumber(proposalReplayEditCount(proposal), language),
-                  })}
-                </h3>
-                {proposal.evals.length === 0 ? (
-                  <p data-testid="proposal-replay-empty">{tp('proposals.replayEmpty')}</p>
-                ) : (
-                  <table className="proposal-replay" data-testid="proposal-replay">
-                    <thead>
-                      <tr>
-                        <th scope="col">{tp('proposals.changeTitle')}</th>
-                        <th scope="col">{tp('proposals.baseline')}</th>
-                        <th scope="col">{tp('proposals.candidate')}</th>
-                        <th scope="col">{tp('proposals.verdictTitle')}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {replay.map((metric) => (
-                        <tr key={metric.metric} data-testid="proposal-replay-row">
-                          <th scope="row">{tp(replayMetricLabelKey(metric.metric))}</th>
-                          <td className="latin-island">
-                            {replayValueText(metric.baseline, language)}
-                          </td>
-                          <td className="latin-island">
-                            {replayValueText(metric.candidate, language)}
-                          </td>
-                          <td>{tp(replayVerdictLabelKey(metric.verdict))}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-                {blockers.length === 0 ? null : (
-                  <div className="proposal-blockers" data-testid="proposal-not-decidable">
-                    <p>{tp('proposals.notDecidable')}</p>
-                    <ul>
-                      {blockers.map((blocker) => (
-                        <li key={blocker}>{tp(blocker)}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {canDecideProposal(role, proposal) ? (
-                  <div
-                    className="proposal-decision"
-                    data-testid={`proposal-decision-form-${proposal.id}`}
-                  >
-                    <label>
-                      {tp('proposals.noteLabel')}
-                      <textarea
-                        data-testid={`proposal-note-${proposal.id}`}
-                        value={notes[proposal.id] ?? ''}
-                        placeholder={tp('proposals.notePlaceholder')}
-                        onChange={(event) => {
-                          setNotes((current) => ({
-                            ...current,
-                            [proposal.id]: event.target.value,
-                          }));
-                          setErrors((current) =>
-                            proposal.id in current ? withoutKey(current, proposal.id) : current,
-                          );
-                        }}
-                      />
-                    </label>
-                    {formError === undefined ? null : (
-                      <p role="alert" data-testid={`proposal-error-${proposal.id}`}>
-                        {tp(formError)}
-                      </p>
-                    )}
-                    <div className="proposal-actions">
-                      <button
-                        type="button"
-                        data-testid={`proposal-approve-${proposal.id}`}
-                        disabled={decidingId !== null}
-                        onClick={() => {
-                          onDecide(proposal, 'approved');
-                        }}
-                      >
-                        {tp('proposals.approve')}
-                      </button>
-                      <button
-                        type="button"
-                        data-testid={`proposal-reject-${proposal.id}`}
-                        disabled={decidingId !== null}
-                        onClick={() => {
-                          onDecide(proposal, 'rejected');
-                        }}
-                      >
-                        {tp('proposals.reject')}
-                      </button>
-                      <button
-                        type="button"
-                        data-testid={`proposal-ask-${proposal.id}`}
-                        disabled={decidingId !== null}
-                        onClick={() => {
-                          onDecide(proposal, 'changes');
-                        }}
-                      >
-                        {tp('proposals.askChanges')}
-                      </button>
-                    </div>
-                  </div>
-                ) : null}
-                {statusDecision === undefined ? null : (
-                  <p role="status" data-testid={`proposal-status-${proposal.id}`}>
-                    {tp(proposalDecisionTextKey(statusDecision))}
-                  </p>
-                )}
-                {versionText === null ? null : (
-                  <p
-                    className="proposal-meta latin-island"
-                    data-testid={`proposal-version-${proposal.id}`}
-                  >
-                    {versionText}
-                  </p>
-                )}
-                {proposal.decidedNote === null ? null : (
-                  <p className="proposal-meta" data-testid={`proposal-decided-note-${proposal.id}`}>
-                    {proposal.decidedNote}
-                  </p>
-                )}
-              </li>
-            );
-          })}
+          {proposals.map((proposal) => (
+            <ProposalCard
+              key={proposal.id}
+              proposal={proposal}
+              role={role}
+              language={language}
+              note={notes[proposal.id] ?? ''}
+              error={errors[proposal.id]}
+              deciding={decidingId !== null}
+              statusDecision={decided[proposal.id]}
+              onNoteChange={onNoteChange}
+              onDecide={onDecide}
+            />
+          ))}
         </ul>
       )}
     </section>

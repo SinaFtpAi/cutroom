@@ -127,6 +127,15 @@ export interface ProposalView {
 }
 
 /**
+ * One proposal update as a route reply carries it. Only `id` is required;
+ * a decision reply may omit `evals` and a narrow route row omits `change`,
+ * evidence and `createdAt`, so merging keeps the detail it left out.
+ */
+export type ProposalViewPatch = { id: string } & {
+  [K in Exclude<keyof ProposalView, 'id'>]?: ProposalView[K];
+};
+
+/**
  * The three owner decisions the proposal route accepts.
  */
 export const PROPOSAL_DECISIONS = ['approved', 'rejected', 'changes'] as const;

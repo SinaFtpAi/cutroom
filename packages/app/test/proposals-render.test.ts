@@ -141,7 +141,7 @@ describe('ProposalsPage render', () => {
     expect(html).not.toContain('data-testid="proposal-decision-form-p-1"');
   });
 
-  it('explains why a proposal without replay numbers is not decidable', () => {
+  it('explains why approval is blocked while still allowing reject and ask-for-changes', () => {
     const html = renderToStaticMarkup(
       createElement(ProposalsPage, {
         api: UNUSED_API,
@@ -151,9 +151,73 @@ describe('ProposalsPage render', () => {
       }),
     );
     expect(html).toContain('data-testid="proposal-not-decidable"');
-    expect(html).toContain('This proposal is not decidable yet.');
+    expect(html).toContain('This proposal cannot be approved yet.');
     expect(html).toContain('No replay numbers yet.');
-    expect(html).not.toContain('data-testid="proposal-decision-form-p-1"');
+    expect(html).toContain('data-testid="proposal-decision-form-p-1"');
+    expect(html).toMatch(/data-testid="proposal-approve-p-1"[^>]*disabled/u);
+    expect(html).not.toMatch(/data-testid="proposal-reject-p-1"[^>]*disabled/u);
+    expect(html).not.toMatch(/data-testid="proposal-ask-p-1"[^>]*disabled/u);
+  });
+
+  it('shows reject and ask-for-changes for an owner on a draft and hides actions on a rejected card', () => {
+    const draft = renderToStaticMarkup(
+      createElement(ProposalsPage, {
+        api: UNUSED_API,
+        language: 'en',
+        role: 'owner',
+        initialProposals: [proposalView({ state: 'draft', evals: [], evidenceEventIds: [] })],
+      }),
+    );
+    expect(draft).toContain('data-testid="proposal-decision-form-p-1"');
+    expect(draft).toContain('data-testid="proposal-reject-p-1"');
+    expect(draft).toContain('data-testid="proposal-ask-p-1"');
+    expect(draft).toMatch(/data-testid="proposal-approve-p-1"[^>]*disabled/u);
+    expect(draft).toContain('The proposal is not ready for approval.');
+
+    const rejected = renderToStaticMarkup(
+      createElement(ProposalsPage, {
+        api: UNUSED_API,
+        language: 'en',
+        role: 'owner',
+        initialProposals: [
+          proposalView({
+            state: 'rejected',
+            evals: [],
+            evidenceEventIds: [],
+            decidedNote: 'Not this series.',
+          }),
+        ],
+      }),
+    );
+    expect(rejected).toContain('Rejected');
+    expect(rejected).toContain('Not this series.');
+    expect(rejected).not.toContain('data-testid="proposal-not-decidable"');
+    expect(rejected).not.toContain('data-testid="proposal-decision-form-p-1"');
+  });
+
+  it('renders Persian change values and diff lines in the UI direction', () => {
+    const html = renderToStaticMarkup(
+      createElement(ProposalsPage, {
+        api: UNUSED_API,
+        language: 'fa',
+        role: 'viewer',
+        initialProposals: [
+          proposalView({
+            change: { diff: '- قانون قدیمی\n+ قانون تازه' },
+          }),
+          proposalView({
+            id: 'p-2',
+            change: { rule: 'اعداد را قرمز کن', station: 'captions' },
+          }),
+        ],
+      }),
+    );
+    expect(html).toContain('- قانون قدیمی');
+    expect(html).toContain('+ قانون تازه');
+    expect(html).toContain('اعداد را قرمز کن');
+    expect(html).not.toContain('<span class="latin-island">- قانون قدیمی</span>');
+    expect(html).not.toContain('<span class="latin-island">اعداد را قرمز کن</span>');
+    expect(html).toContain('<span class="latin-island">rule</span>: اعداد را قرمز کن');
   });
 
   it('renders the empty state and Persian labels without dash characters', () => {

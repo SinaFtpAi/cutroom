@@ -17,6 +17,7 @@ export {
   proposalDecisionTextKey,
   proposalEvidenceCountText,
   proposalFormatVersionText,
+  proposalIsDecided,
   proposalKindLabelKey,
   proposalNeedsReplay,
   proposalReplayEditCount,
@@ -52,6 +53,7 @@ export type {
   ProposalKind,
   ProposalState,
   ProposalView,
+  ProposalViewPatch,
   ReplayMetricName,
   ReplayMetricSummaryView,
 } from './types.js';

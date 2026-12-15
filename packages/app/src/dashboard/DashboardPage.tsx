@@ -13,7 +13,6 @@ import {
   averageRevisionRounds,
   averageUploadToFinalSeconds,
   firstPassRate,
-  formatAgentAccountLine,
   formatAgentUsageValue,
   formatDurationValue,
   formatFailedRunsValue,
@@ -27,8 +26,14 @@ import {
   metricGroupHeading,
   reelsPerWeek,
 } from './dashboard.js';
+import {
+  AgentAccountsSection,
+  BucketAgentAccounts,
+  EditAgentUsageSection,
+} from './DashboardUsage.js';
 import { translateDashboard } from './messages.js';
 import type { DashboardMessageKey } from './messages.js';
+import { MetricCard } from './MetricCard.js';
 import type { DashboardReport, MetricBucket } from './types.js';
 
 /**
@@ -85,25 +90,10 @@ function bucketRevisionRounds(bucket: MetricBucket): number | null {
 }
 
 /**
- * One metric card.
- *
- * @param props - Card key, value text, label text and empty text.
- * @returns The card.
- */
-function MetricCard(props: { metric: string; value: string | null; label: string; empty: string }) {
-  return (
-    <div className="dashboard-card" data-testid="metric-card" data-metric={props.metric}>
-      <p className="dashboard-value" dir="ltr">
-        {props.value ?? props.empty}
-      </p>
-      <p className="dashboard-label">{props.label}</p>
-    </div>
-  );
-}
-
-/**
  * The Dashboard page: loading, a failure with retry, the empty state, or
- * the cards and weekly groups.
+ * the cards and weekly groups. Metric cards and usage sections live in
+ * their own components; the page keeps the report load state and the
+ * one table layout of the factory measures.
  *
  * @param props - API, language, preloaded report and optional names.
  * @returns The Dashboard page.
@@ -366,22 +356,15 @@ export function DashboardPage(props: DashboardPageProps) {
                   </li>
                 ))}
               </ul>
+              <BucketAgentAccounts bucket={bucket} language={language} />
             </div>
           ))}
         </section>
       ))}
-      {report.agentUsage === null || report.agentUsage.byAccount.length === 0 ? null : (
-        <section className="dashboard-group" data-testid="metric-agent-accounts">
-          <h2>{td('dashboard.agentAccountsTitle')}</h2>
-          <ul>
-            {report.agentUsage.byAccount.map((account) => (
-              <li key={account.account} data-testid="metric-agent-account">
-                {formatAgentAccountLine(account, language)}
-              </li>
-            ))}
-          </ul>
-        </section>
+      {report.edits.length === 0 ? null : (
+        <EditAgentUsageSection edits={report.edits} language={language} />
       )}
+      <AgentAccountsSection usage={report.agentUsage} language={language} />
     </section>
   );
 }
