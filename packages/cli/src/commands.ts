@@ -796,7 +796,25 @@ export const COMMANDS: readonly CliCommand[] = [
   // <<< P10 end.
 
   // >>> P12 begin: agents.
-  //   Commands: agents.
+  //   Commands: agents; action runs the registry action by name.
+  {
+    name: 'action',
+    description: 'List registry actions or run one through the server',
+    args: '[name]',
+    flags: [
+      {
+        name: '--input',
+        description: 'Action input as one JSON object',
+        takesValue: true,
+        valueName: '<json>',
+      },
+      {
+        name: '--confirm',
+        description: 'Confirm a destructive or publish action',
+        takesValue: false,
+      },
+    ],
+  },
   // <<< P12 end.
 
   // >>> P13 begin: learning.

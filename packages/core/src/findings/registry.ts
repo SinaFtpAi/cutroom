@@ -1301,6 +1301,42 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Agent changed a file outside its station',
     hint: "Change only the station's allowed files (edit.yaml, script.yaml, edit/choices.json, edit/segments.yaml, caption overrides).",
   },
+  // Action registry codes (E93xx, registered by P12.08).
+  'CR-E9350': {
+    severity: 'error',
+    title: 'Unknown action',
+    hint: 'Run cutroom action with no name to list the registry action names.',
+  },
+  'CR-E9351': {
+    severity: 'error',
+    title: 'Invalid action input',
+    hint: 'Fix the input named in the finding to match the action schema from GET /api/actions.',
+  },
+  'CR-E9352': {
+    severity: 'error',
+    title: 'Action role is too low',
+    hint: 'Ask a member of the project with the minimum role the action names.',
+  },
+  'CR-E9353': {
+    severity: 'error',
+    title: 'Action is not allowed for an agent',
+    hint: 'Let a person approve a station, request changes or decide a proposal.',
+  },
+  'CR-E9354': {
+    severity: 'error',
+    title: "Action needs a person's confirmation",
+    hint: 'Ask a person to confirm the action before it runs.',
+  },
+  'CR-E9355': {
+    severity: 'error',
+    title: 'Action confirmation is not valid',
+    hint: 'Confirm a proposed destructive or publish action that is still waiting.',
+  },
+  'CR-E9356': {
+    severity: 'error',
+    title: 'Action could not run',
+    hint: 'Read the message in the finding, fix the action plan or its target, then try again.',
+  },
   // <<< P12 end.
 
   // >>> P13 begin: feedback, judge, issues audit, learning pass, proposals, metrics.

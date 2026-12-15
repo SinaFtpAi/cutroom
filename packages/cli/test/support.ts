@@ -45,6 +45,8 @@ export interface CaptureOptions {
   soundRunner?: CliIO['soundRunner'];
   /** Fake bridge runner for the reference and broll tools (task P7.12). */
   toolRunner?: CliIO['toolRunner'];
+  /** Fake action server transport, when a test runs an action offline. */
+  actionExecutor?: CliIO['actionExecutor'];
 }
 
 /**
@@ -86,6 +88,7 @@ export function captureCli(options: CaptureOptions = {}): CliCapture {
     ...(options.repoRoot !== undefined ? { repoRoot: options.repoRoot } : {}),
     ...(options.soundRunner !== undefined ? { soundRunner: options.soundRunner } : {}),
     ...(options.toolRunner !== undefined ? { toolRunner: options.toolRunner } : {}),
+    ...(options.actionExecutor !== undefined ? { actionExecutor: options.actionExecutor } : {}),
   };
   return {
     io,

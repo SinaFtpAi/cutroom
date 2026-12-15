@@ -21,5 +21,7 @@ export {
 export type { EditScope } from './scope.js';
 export { MCP_TOOLS, findTool } from './tools.js';
 export type { McpToolSpec } from './tools.js';
+export { ACTION_MCP_TOOLS, findActionTool, findActionToolByAction } from './actions.js';
+export type { McpActionToolSpec } from './actions.js';
 export { createMcpServer, startStdioServer } from './server.js';
 export type { McpServerOptions, McpToolResult } from './server.js';
