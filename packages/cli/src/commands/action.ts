@@ -12,6 +12,13 @@ import type { ActionCliBinding } from '@cutroom/server';
 import type { CommandContext, CommandOutcome } from '../render.js';
 
 /**
+ * Environment variable carrying the server authorization token. Matches
+ * the name P9.12 sync and the server-mode MCP client read, so one exported
+ * `CUTROOM_TOKEN` authenticates every CLI command.
+ */
+export const CUTROOM_TOKEN_ENV = 'CUTROOM_TOKEN';
+
+/**
  * `cutroom action` (P12.08): the CLI binding generated from the server
  * action registry. With no action name it lists every registry binding;
  * with an action name it validates input against the action's strict
@@ -123,10 +130,9 @@ function parseInputJson(
 
 /**
  * Builds the default server transport for `cutroom action` from the
- * CLI environment. `CUTROOM_SERVER_URL` names the server; the session
- * token variable, when set, authenticates the request so the server can
- * derive the person and role. Without a server URL the command has no
- * transport and says so.
+ * CLI environment. `CUTROOM_SERVER_URL` names the server; `CUTROOM_TOKEN`,
+ * when set, authenticates the request so the server can derive the person
+ * and role. Without a server URL the command has no transport and says so.
  *
  * @param context - Command context carrying the environment.
  * @returns The transport, or undefined when no server URL is configured.
@@ -136,7 +142,7 @@ export function createServerActionExecutor(context: CommandContext): ActionCliEx
   if (serverUrl === undefined || serverUrl === '') {
     return undefined;
   }
-  const sessionToken = context.env.CUTROOM_SESSION_TOKEN;
+  const serverToken = context.env[CUTROOM_TOKEN_ENV];
   return async (request) => {
     try {
       const response = await fetch(
@@ -145,9 +151,9 @@ export function createServerActionExecutor(context: CommandContext): ActionCliEx
           method: 'POST',
           headers: {
             'content-type': 'application/json',
-            ...(sessionToken === undefined || sessionToken === ''
+            ...(serverToken === undefined || serverToken === ''
               ? {}
-              : { authorization: `Bearer ${sessionToken}` }),
+              : { authorization: `Bearer ${serverToken}` }),
           },
           // The frozen P9.13 action body carries the input only; the
           // server derives the actor and role from the session.
@@ -172,7 +178,7 @@ export function createServerActionExecutor(context: CommandContext): ActionCliEx
         findings: [
           finding(ACTION_EXECUTION_CODE, {
             message: `Could not reach the Cutroom server: ${reason}.`,
-            hint: 'Check CUTROOM_SERVER_URL, start the server, then run the action again.',
+            hint: 'Check CUTROOM_SERVER_URL and CUTROOM_TOKEN, start the server, then run the action again.',
             data: { action: request.name },
           }),
         ],
@@ -243,7 +249,7 @@ export async function actionCommand(
     return refusal(
       ACTION_EXECUTION_CODE,
       'The CLI action command has no server transport.',
-      'Set CUTROOM_SERVER_URL to the Cutroom server, or run the action through the server API.',
+      'Set CUTROOM_SERVER_URL and CUTROOM_TOKEN for the Cutroom server, or run the action through the server API.',
       { action: actionName },
     );
   }

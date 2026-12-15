@@ -52,12 +52,20 @@ function editByNumber(
   if (edits === undefined) {
     return undefined;
   }
-  const pattern = new RegExp(`(?:^|[^0-9])${number}(?:[^0-9]|$)`);
-  return edits.find((edit) => {
-    const title = normalizeDigits(edit.title).toLowerCase();
-    const named = new RegExp(`\\b(?:reel|edit|story)\\s*#?\\s*${number}\\b`);
-    return named.test(title) || pattern.test(edit.id);
-  });
+  const titlePattern = new RegExp(`\\b(?:reel|edit|story)\\s*#?\\s*${number}\\b`);
+  // Prefer a visible title match across the whole context over a numeric
+  // id fallback, so an unrelated earlier id cannot win before the edit
+  // the person actually named.
+  const byTitle = edits.find((edit) =>
+    titlePattern.test(normalizeDigits(edit.title).toLowerCase()),
+  );
+  if (byTitle !== undefined) {
+    return byTitle;
+  }
+  // Ids match only an explicit whole id such as `edit-16` or `16`, never
+  // a UUID that happens to carry the number between other characters.
+  const idPattern = new RegExp(`^(?:(?:edit|reel|story)[-_#]?)?${number}$`);
+  return edits.find((edit) => idPattern.test(normalizeDigits(edit.id).toLowerCase()));
 }
 
 /**

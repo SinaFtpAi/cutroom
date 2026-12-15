@@ -169,7 +169,7 @@ describe('CLI action bindings and command (P12.08)', () => {
     expect(outcome.findings.map((finding) => finding.code)).toEqual(['CR-E9356']);
   });
 
-  it('builds the server transport from the environment and posts only the input', async () => {
+  it('builds the server transport from CUTROOM_TOKEN and posts only the input', async () => {
     const calls: { url: string; init: RequestInit }[] = [];
     vi.stubGlobal('fetch', (url: unknown, init?: RequestInit) => {
       calls.push({ url: String(url), init: init ?? {} });
@@ -189,7 +189,7 @@ describe('CLI action bindings and command (P12.08)', () => {
         cwd: process.cwd(),
         env: {
           CUTROOM_SERVER_URL: 'http://server.example///',
-          CUTROOM_SESSION_TOKEN: 'session-token',
+          CUTROOM_TOKEN: 'server-token',
         },
         repoRoot: process.cwd(),
         signal: controller.signal,
@@ -211,7 +211,7 @@ describe('CLI action bindings and command (P12.08)', () => {
       expect(init.method).toBe('POST');
       expect(init.signal).toBe(controller.signal);
       const headers = init.headers as Record<string, string>;
-      expect(headers.authorization).toBe('Bearer session-token');
+      expect(headers.authorization).toBe('Bearer server-token');
       // The frozen body carries the input only: no actor, role or confirm.
       expect(init.body).toBe(
         JSON.stringify({ input: { stationId: 's1', line: 'L1', take: 'T1' } }),
@@ -277,6 +277,36 @@ describe('CLI action bindings and command (P12.08)', () => {
       expect(result?.ok).toBe(false);
       expect(result?.findings?.map((finding) => finding.code)).toEqual(['CR-E9356']);
       expect(result?.findings?.[0]?.message).toContain('connection refused');
+      expect(result?.findings?.[0]?.hint).toContain('CUTROOM_TOKEN');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('ignores the old CUTROOM_SESSION_TOKEN variable', async () => {
+    const inits: RequestInit[] = [];
+    vi.stubGlobal('fetch', (_url: unknown, init?: RequestInit) => {
+      inits.push(init ?? {});
+      return Promise.resolve({
+        ok: false,
+        json: () => Promise.resolve({ ok: false, findings: [] }),
+      });
+    });
+    try {
+      const executor = createServerActionExecutor({
+        cwd: process.cwd(),
+        env: {
+          CUTROOM_SERVER_URL: 'http://server.example',
+          CUTROOM_SESSION_TOKEN: 'old-token',
+        },
+        repoRoot: process.cwd(),
+      });
+      await executor?.({
+        name: 'pick-take',
+        input: { stationId: 's1', line: 'L1', take: 'T1' },
+        confirmed: false,
+      });
+      expect((inits[0]?.headers as Record<string, string>).authorization).toBeUndefined();
     } finally {
       vi.unstubAllGlobals();
     }

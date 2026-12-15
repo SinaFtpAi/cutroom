@@ -131,7 +131,7 @@ export const P10_APP_BUTTONS: readonly P10AppButton[] = [
   { button: 'queue-cancel', action: 'cancel-job' },
   { button: 'job-cancel', action: 'cancel-job' },
   { button: 'format-save', action: 'save-format-version' },
-  { button: 'format-ask-agent', action: 'add-format' },
+  { button: 'format-ask-agent', action: 'propose-format-change' },
   { button: 'version-undo-*', action: 'undo-version' },
   { button: 'delete-confirm', action: 'delete-edit' },
   { button: 'agent-new-project', action: 'new-project' },

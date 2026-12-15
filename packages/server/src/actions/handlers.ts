@@ -10,9 +10,14 @@ import type { ActionContext, ActionHandlerOutcome } from './types.js';
  * target helper so action and station APIs name changes identically.
  */
 
-/** The five action names that run as agent jobs and have no direct handler. */
+/** The action names that run as agent jobs and have no direct handler. */
 type AgentActionKey =
-  'new-project' | 'add-format' | 'make-story-versions' | 'fix-judge-problems' | 'import-shoots';
+  | 'new-project'
+  | 'add-format'
+  | 'propose-format-change'
+  | 'make-story-versions'
+  | 'fix-judge-problems'
+  | 'import-shoots';
 
 /** Keys of direct actions. */
 type DirectActionKey = Exclude<keyof typeof ACTION_INPUT_SCHEMAS, AgentActionKey>;

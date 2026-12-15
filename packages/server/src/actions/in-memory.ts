@@ -55,8 +55,6 @@ export interface InMemoryVersion {
   reason: string;
   /** Version payload. */
   data: unknown;
-  /** ISO time when undone, or null while current. */
-  undoneAt: string | null;
 }
 
 /** One project row held in memory. */
@@ -241,7 +239,6 @@ export function createInMemoryActionBackend(): {
       author: input.author,
       reason: input.reason,
       data: input.data,
-      undoneAt: null,
     };
     state.versions.set(versionId, version);
     if (input.targetKind === 'format') {
@@ -444,13 +441,6 @@ export function createInMemoryActionBackend(): {
         throw undoRefusal(
           `Version '${input.versionId}' does not exist.`,
           'Undo the current version id from GET /api/edits/:id/versions or the action result.',
-          { versionId: input.versionId },
-        );
-      }
-      if (version.undoneAt !== null) {
-        throw undoRefusal(
-          `Version '${input.versionId}' was already undone.`,
-          'Undo the target current version instead.',
           { versionId: input.versionId },
         );
       }

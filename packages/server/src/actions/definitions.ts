@@ -289,8 +289,10 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
     description: 'Create one project row with its priority; used by the new-project agent plan.',
     mode: 'direct',
     schema: ACTION_INPUT_SCHEMAS['create-project'],
-    minimumRole: 'owner',
-    api: actionRoute('create-project'),
+    minimumRole: 'operator',
+    // The frozen P9.03 projects.create route owns POST /api/projects as a
+    // synchronous direct action returning the project row.
+    api: { method: 'POST', path: '/api/projects' },
     execute: ACTION_HANDLERS['create-project'],
   }),
   defineAction({
@@ -411,7 +413,9 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
     mode: 'agent',
     schema: ACTION_INPUT_SCHEMAS['new-project'],
     minimumRole: 'owner',
-    api: { method: 'POST', path: '/api/projects' },
+    // Agent actions return an action id, so they stay on the generic
+    // POST /api/actions/:name family instead of the direct create route.
+    api: actionRoute('new-project'),
   }),
   defineAction({
     name: 'add-format',
@@ -422,6 +426,16 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
     schema: ACTION_INPUT_SCHEMAS['add-format'],
     minimumRole: 'owner',
     api: actionRoute('add-format'),
+  }),
+  defineAction({
+    name: 'propose-format-change',
+    title: 'Propose a format change',
+    description:
+      'Ask an agent to propose a change to an existing format; it plans the change, shows it, and writes a version or proposal with a reason.',
+    mode: 'agent',
+    schema: ACTION_INPUT_SCHEMAS['propose-format-change'],
+    minimumRole: 'owner',
+    api: actionRoute('propose-format-change'),
   }),
   defineAction({
     name: 'make-story-versions',

@@ -354,7 +354,7 @@ describe('action registry (P12.08)', () => {
       'version-undo-1': 'undo-version',
       'caption-merge': 'merge-captions',
       'caption-split': 'split-caption',
-      'format-ask-agent': 'add-format',
+      'format-ask-agent': 'propose-format-change',
       'job-cancel': 'cancel-job',
       'final-note-submit': 'add-note',
       'take-line-note-add': 'add-note',
@@ -416,6 +416,30 @@ describe('action registry (P12.08)', () => {
       'POST /api/versions/:id/undo',
       'POST /api/actions/:name',
     ];
+    // Every dedicated frozen route has one synchronous owner; a different
+    // action claiming it is a contract collision like new-project on
+    // POST /api/projects would have been.
+    const frozenRouteOwners: Readonly<Record<string, string>> = {
+      'POST /api/projects': 'create-project',
+      'POST /api/projects/:id/members': 'add-project-member',
+      'POST /api/edits': 'create-edit',
+      'POST /api/stations/:id/hold': 'hold-station',
+      'POST /api/stations/:id/release': 'release-station',
+      'POST /api/stations/:id/approve': 'approve-station',
+      'POST /api/stations/:id/request-changes': 'request-changes',
+      'POST /api/stations/:id/redo': 'redo-station',
+      'POST /api/stations/:id/notes': 'add-note',
+      'POST /api/uploads': 'register-upload',
+      'POST /api/jobs/:id/cancel': 'cancel-job',
+      'POST /api/issues/:id/verdict': 'issue-verdict',
+      'POST /api/issue-events': 'record-issue-event',
+      'POST /api/feedback-events': 'record-feedback-event',
+      'POST /api/proposals': 'create-proposal',
+      'POST /api/proposals/:id/decide': 'decide-proposal',
+      'POST /api/formats': 'create-format',
+      'POST /api/formats/:id/versions': 'save-format-version',
+      'POST /api/versions/:id/undo': 'undo-version',
+    };
     const matchers = families.map((family) => {
       const [method, path] = family.split(' ') as [string, string];
       const pattern = new RegExp(
@@ -440,6 +464,20 @@ describe('action registry (P12.08)', () => {
         `${binding.action} uses ${key}`,
       ).toBe(true);
       expect(typeof binding.schema.safeParse, binding.action).toBe('function');
+      if (binding.path.startsWith('/api/actions/')) {
+        expect(binding.path, `${binding.action} generic route`).toBe(
+          `/api/actions/${binding.action}`,
+        );
+      } else {
+        expect(frozenRouteOwners[key], `${binding.action} collides at ${key}`).toBe(binding.action);
+      }
+    }
+    for (const [routeKey, action] of Object.entries(frozenRouteOwners)) {
+      const [method, path] = routeKey.split(' ') as [string, string];
+      const binding = bindings.find(
+        (candidate) => candidate.method === method && candidate.path === path,
+      );
+      expect(binding?.action, `${routeKey} owner`).toBe(action);
     }
     const actionRoute = bindings.find((binding) => binding.action === 'delete-edit');
     expect(actionRoute?.method).toBe('POST');
@@ -452,6 +490,12 @@ describe('action registry (P12.08)', () => {
     );
     expect(bindings.find((binding) => binding.action === 'add-note')?.path).toBe(
       '/api/stations/:id/notes',
+    );
+    expect(bindings.find((binding) => binding.action === 'create-project')?.path).toBe(
+      '/api/projects',
+    );
+    expect(bindings.find((binding) => binding.action === 'new-project')?.path).toBe(
+      '/api/actions/new-project',
     );
   });
 });
@@ -786,6 +830,40 @@ describe('command proposals and samples (P12.08)', () => {
     expect(proposeCommandActions('write a poem about the sea', {})).toEqual([]);
   });
 
+  it('prefers an edit title over an earlier id that only contains the number', () => {
+    const proposals = proposeCommandActions('make reel 16 urgent and move reel 16 before 17', {
+      edits: [
+        {
+          id: 'c0ffee16-aaaa-4bbb-8ccc-123456789abc',
+          title: 'Unrelated shoot',
+          projectId: 'project-wrong',
+        },
+        { id: 'edit-16', title: 'reel 16', projectId: 'project-16' },
+        { id: 'edit-17', title: 'reel 17', projectId: 'project-17' },
+      ],
+    });
+    expect(proposals).toEqual([
+      {
+        action: 'set-priority',
+        input: { projectId: 'project-16', priority: 'urgent' },
+        requiresConfirmation: false,
+      },
+      {
+        action: 'move-edit',
+        input: { editId: 'edit-16', beforeEditId: 'edit-17' },
+        requiresConfirmation: false,
+      },
+    ]);
+  });
+
+  it('resolves an explicit numeric edit id when no title matches', () => {
+    const proposals = proposeCommandActions('make reel 16 urgent', {
+      edits: [{ id: 'edit-16', title: 'Shoot intro', projectId: 'project-16' }],
+    });
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0]?.input).toEqual({ projectId: 'project-16', priority: 'urgent' });
+  });
+
   it('runs every registry action with a sample input to prove the handlers are wired', async () => {
     const sampleInputs: Record<string, Record<string, unknown>> = {
       'pick-take': { stationId: 's1', line: 'L1', take: 'T1' },
@@ -822,6 +900,7 @@ describe('command proposals and samples (P12.08)', () => {
       'decide-proposal': { proposalId: 'p1', decision: 'approved' },
       'new-project': { name: 'Demo' },
       'add-format': { creatorId: 'c1', kind: 'story' },
+      'propose-format-change': { formatId: 'f1' },
       'make-story-versions': { editId: 'e1', count: 2 },
       'fix-judge-problems': { stationId: 's1' },
       'import-shoots': { projectId: 'p1' },
@@ -870,6 +949,49 @@ describe('command proposals and samples (P12.08)', () => {
       );
       expect(outcome.action.state, definition.name).toBe('done');
     }
+  });
+
+  it('maps the format ask-agent button to an existing-format action', () => {
+    expect(actionForAppButton('format-ask-agent')).toBe('propose-format-change');
+    const definition = actionNamed('propose-format-change');
+    expect(definition.mode).toBe('agent');
+    expect(definition.schema.safeParse({}).success).toBe(false);
+    expect(definition.schema.safeParse({ creatorId: 'c1', kind: 'story' }).success).toBe(false);
+    expect(definition.schema.safeParse({ formatId: 'f1' }).success).toBe(true);
+  });
+
+  it('refuses a feedback range whose end is not after its start', async () => {
+    const { ports, state } = makeHarness();
+    for (const range of [
+      { start: 10, end: 5 },
+      { start: 10, end: 10 },
+    ]) {
+      expect(
+        await thrownCode(() =>
+          dispatchAction(
+            {
+              name: 'record-feedback-event',
+              input: { kind: 'note', text: 'Soften the cut.', range },
+              actor: 'user:operator-1',
+              role: 'operator',
+            },
+            ports,
+          ),
+        ),
+      ).toBe('CR-E9351');
+    }
+    expect(state.feedbackEvents).toHaveLength(0);
+    const saved = await dispatchDone(
+      {
+        name: 'record-feedback-event',
+        input: { kind: 'note', text: 'Soften the cut.', range: { start: 10, end: 11 } },
+        actor: 'user:operator-1',
+        role: 'operator',
+      },
+      ports,
+    );
+    expect(saved.action.state).toBe('done');
+    expect(state.feedbackEvents[0]?.range).toEqual({ start: 10, end: 11 });
   });
 
   it('parses agent plans at the boundary', () => {

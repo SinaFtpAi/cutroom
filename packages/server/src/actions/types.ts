@@ -1,3 +1,4 @@
+import type { AgentAdapterName, AgentJobBundle, AgentRole } from '@cutroom/core';
 import type { Actor, ProjectRole } from '@cutroom/schema';
 import { z } from 'zod';
 
@@ -239,35 +240,17 @@ export interface ActionConfirmRequest {
   role: string;
 }
 
-/** The agent job roles an action agent may run as (`AgentRole` in `@cutroom/agents`). */
-export type ActionAgentRole = 'station' | 'judge' | 'learning' | 'triage';
+/** Alias of the frozen core `AgentRole` used by the action registry. */
+export type ActionAgentRole = AgentRole;
 
-/** Built-in adapter names an action agent may run on (`AgentAdapterName`). */
-export type ActionAgentAdapter = 'opencode' | 'codex' | 'claude' | 'agy' | 'fake';
+/** Alias of the frozen core `AgentAdapterName` used by the action registry. */
+export type ActionAgentAdapter = AgentAdapterName;
 
 /**
- * Everything one action agent reads, mirroring `AgentJobBundle` in
- * `@cutroom/agents`: the server package does not depend on the agents
- * package, so the payload carries the same fields in a local type.
+ * Alias of the frozen core `AgentJobBundle`: the action payload carries
+ * the same typed notes and findings so the runner needs no cast.
  */
-export interface ActionAgentBundle {
-  /** Path to the action skill file. */
-  skill: string;
-  /** Path to the playbook for the action. */
-  playbook: string;
-  /** Path to the resolved preset. */
-  preset: string;
-  /** Paths to golden examples. */
-  examples: string[];
-  /** Open notes, oldest first. */
-  notes: readonly unknown[];
-  /** Paths to stills at noted ranges. */
-  stills: string[];
-  /** Path to the transcript, when the edit has one. */
-  transcript?: string;
-  /** Current lint, check and QA findings. */
-  findings: readonly unknown[];
-}
+export type ActionAgentBundle = AgentJobBundle;
 
 /**
  * The resolved ladder target and sandbox for one action agent run,

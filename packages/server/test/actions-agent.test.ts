@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { CutroomError } from '@cutroom/core';
+import type { AgentJobBundle } from '@cutroom/core';
 import { describe, expect, it } from 'vitest';
 
 import { buildAgentJob, createFakeAdapter } from '../../agents/src/index.js';
@@ -306,8 +307,61 @@ describe('agent actions (P12.08)', () => {
     const run = await runActionAgentJob(payload, harness.ports);
     expect(run.status).toBe('done');
     expect(harness.store.records.get(dispatched.action.id)?.state).toBe('done');
-    // Claiming the same job twice is refused.
-    expect(await thrownCode(() => runActionAgentJob(payload, harness.ports))).toBe('CR-E9355');
+    // Claiming the same job twice is refused as an execution-state error,
+    // not a confirmation error.
+    expect(await thrownCode(() => runActionAgentJob(payload, harness.ports))).toBe('CR-E9356');
+  });
+
+  it('persists the queued row before resolving the target so a resolver failure marks it failed', async () => {
+    const harness = makeHarness(fakeAdapterRunner(() => ({ summary: 'Unused.', steps: [] })));
+    const created: string[] = [];
+    const baseStore = harness.store;
+    // Production update refuses a missing row; this store keeps that shape
+    // so the resolver-failure path proves create ran first.
+    harness.ports.store = {
+      create: (record) => {
+        created.push(record.id);
+        return baseStore.create(record);
+      },
+      update: (record) => {
+        if (!created.includes(record.id)) {
+          return Promise.reject(new Error(`Action ${record.id} was updated before create.`));
+        }
+        return baseStore.update(record);
+      },
+      get: (id) => baseStore.get(id),
+      findByAgentRunId: (runId) => baseStore.findByAgentRunId(runId),
+    };
+    harness.ports.resolveAgentTarget = () => Promise.reject(new Error('no agent ladder'));
+    expect(
+      await thrownCode(() =>
+        dispatchAction(
+          {
+            name: 'new-project',
+            input: { name: 'Demo' },
+            actor: 'user:owner-1',
+            role: 'owner',
+          },
+          harness.ports,
+        ),
+      ),
+    ).toBe('CR-E9356');
+    expect(created).toHaveLength(1);
+    const failed = baseStore.records.get(created[0] ?? '');
+    expect(failed?.state).toBe('failed');
+    expect(failed?.result).toMatchObject({ code: 'CR-E9356' });
+    expect(
+      harness.events.some(
+        (event) => event.type === 'action.changed' && event.action.state === 'failed',
+      ),
+    ).toBe(true);
+  });
+
+  it('carries the core agent job bundle type on the resolved target', () => {
+    const harness = makeHarness(fakeAdapterRunner(() => ({ summary: 'Empty.', steps: [] })));
+    const bundle: AgentJobBundle = harness.target.bundle;
+    expect(bundle.notes).toEqual([]);
+    expect(bundle.findings).toEqual([]);
   });
 
   it('adds a format with a version reason and undoes it by writing a new version', async () => {
@@ -391,7 +445,6 @@ describe('agent actions (P12.08)', () => {
     expect(undoResult).toMatchObject({ undone: true, versionId: secondVersionId });
     // History is never rewritten: the undone version row stays untouched,
     // and a third version equal to its parent becomes current.
-    expect(harness.state.versions.get(secondVersionId)?.undoneAt).toBeNull();
     const restored = harness.state.versions.get(undoResult.currentVersionId);
     expect(restored?.parentVersionId).toBe(secondVersionId);
     expect(restored?.reason).toBe(`Undo of version ${secondVersionId}.`);
@@ -400,9 +453,56 @@ describe('agent actions (P12.08)', () => {
     expect(harness.state.versions.size).toBe(3);
   });
 
-  it('refuses to undo a missing, non-current or already undone version', async () => {
+  it('proposes a change to an existing format instead of creating a new one', async () => {
+    const runner = fakeAdapterRunner((request) => ({
+      summary: 'Tune the playbook of the existing format.',
+      steps: [
+        {
+          action: 'save-format-version',
+          input: {
+            formatId: request.input.formatId,
+            playbook: 'Open on the hands.',
+            reason: 'Agent proposal from the format page.',
+          },
+        },
+      ],
+    }));
+    const harness = makeHarness(runner);
+    const created = await dispatchAction(
+      {
+        name: 'create-format',
+        input: { creatorId: 'creator-1', kind: 'story', reason: 'First.' },
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
+      harness.ports,
+    );
+    expect(created.status).toBe('done');
+    if (created.status !== 'done') {
+      return;
+    }
+    const formatId = (created.action.result as { formatId: string }).formatId;
+    const outcome = await dispatchAndRun(
+      {
+        name: 'propose-format-change',
+        input: { formatId, request: 'Tune the opening.' },
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
+      harness,
+    );
+    expect(outcome.status).toBe('done');
+    expect(harness.state.formats.size).toBe(1);
+    expect(harness.state.versions.size).toBe(2);
+    const current = harness.state.formats.get(formatId)?.currentVersionId;
+    expect(harness.state.versions.get(current ?? '')?.reason).toBe(
+      'Agent proposal from the format page.',
+    );
+  });
+
+  it('refuses to undo a missing, root or non-current version', async () => {
     const harness = makeHarness(fakeAdapterRunner(() => ({ summary: 'Empty.', steps: [] })));
-    const { ports, state } = harness;
+    const { ports } = harness;
     const created = await dispatchAction(
       {
         name: 'create-format',
@@ -458,24 +558,6 @@ describe('agent actions (P12.08)', () => {
     );
     expect(second.status).toBe('done');
     // `firstId` is no longer current.
-    expect(
-      await thrownCode(() =>
-        dispatchAction(
-          {
-            name: 'undo-version',
-            input: { versionId: firstId },
-            actor: 'user:owner-1',
-            role: 'owner',
-          },
-          ports,
-        ),
-      ),
-    ).toBe('CR-E9356');
-    const stale = state.versions.get(firstId);
-    expect(stale).toBeDefined();
-    if (stale !== undefined) {
-      stale.undoneAt = '2026-12-14T10:00:00.000Z';
-    }
     expect(
       await thrownCode(() =>
         dispatchAction(
@@ -792,5 +874,218 @@ describe('agent actions (P12.08)', () => {
     };
     expect(result.steps.map((step) => step.action)).toEqual(['delete-edit', 'create-project']);
     expect(result.output).toMatchObject({ name: 'After the delete' });
+  });
+
+  it('fails when a runner returns before running every planned step', async () => {
+    const harness = makeHarness(async (request) => {
+      await request.announcePlan({
+        summary: 'Two steps.',
+        steps: [
+          { action: 'create-project', input: { name: 'First' } },
+          { action: 'register-upload', input: { editId: 'edit-1', fileName: 'clip.mp4' } },
+        ],
+      });
+      await request.invokeAction('create-project', { name: 'First' });
+      return { summary: 'Stopped early.', seconds: 0.1 };
+    });
+    expect(
+      await thrownCode(() =>
+        dispatchAndRun(
+          { name: 'new-project', input: { name: 'Demo' }, actor: 'user:owner-1', role: 'owner' },
+          harness,
+        ),
+      ),
+    ).toBe('CR-E9356');
+    const parent = [...harness.store.records.values()].find(
+      (record) => record.name === 'new-project',
+    );
+    expect(parent?.state).toBe('failed');
+    expect(parent?.result).toMatchObject({ code: 'CR-E9356' });
+  });
+
+  it('pauses instead of finishing done when a runner catches the confirmation error', async () => {
+    let sawRegisteredPauseError = false;
+    const harness = makeHarness(async (request) => {
+      const plan: ActionAgentPlan = {
+        summary: 'Delete the edit, then create a project.',
+        steps: [
+          { action: 'delete-edit', input: { editId: request.job.editId ?? 'missing-edit' } },
+          { action: 'create-project', input: { name: 'After the delete', priority: 'normal' } },
+        ],
+      };
+      await request.announcePlan(plan);
+      for (const step of plan.steps) {
+        try {
+          await request.invokeAction(step.action, step.input);
+        } catch (error: unknown) {
+          sawRegisteredPauseError = error instanceof CutroomError;
+        }
+      }
+      return { summary: 'Swallowed the pause.', seconds: 0.1 };
+    });
+    const { ports, store, state } = harness;
+    const paused = await dispatchAndRun(
+      {
+        name: 'import-shoots',
+        input: {},
+        editId: 'edit-1',
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
+      harness,
+    );
+    expect(sawRegisteredPauseError).toBe(true);
+    expect(paused.status).toBe('awaiting-confirmation');
+    if (paused.status !== 'awaiting-confirmation') {
+      return;
+    }
+    expect(paused.action.state).toBe('proposed');
+    expect(store.records.get(paused.action.id)?.state).toBe('proposed');
+    expect(store.records.get(paused.pendingActionId ?? '')?.state).toBe('proposed');
+    expect(state.projects.size).toBe(0);
+    const confirmed = await confirmAction(
+      { actionId: paused.pendingActionId ?? '', actor: 'user:owner-1', role: 'owner' },
+      ports,
+    );
+    expect(confirmed.status).toBe('done');
+    expect(store.records.get(paused.action.id)?.state).toBe('done');
+    expect(state.projects.size).toBe(1);
+  });
+
+  it('accepts reordered nested keys in a plan step input', async () => {
+    const harness = makeHarness(async (request) => {
+      const plan: ActionAgentPlan = {
+        summary: 'Write one version.',
+        steps: [
+          {
+            action: 'write-edit-version',
+            input: {
+              editId: 'edit-1',
+              reason: 'Reordered keys.',
+              data: { nested: { alpha: 1, beta: { x: 1, y: 2 } }, outer: true },
+            },
+          },
+        ],
+      };
+      await request.announcePlan(plan);
+      await request.invokeAction('write-edit-version', {
+        data: { outer: true, nested: { beta: { y: 2, x: 1 }, alpha: 1 } },
+        reason: 'Reordered keys.',
+        editId: 'edit-1',
+      });
+      return { summary: plan.summary, seconds: 0.1 };
+    });
+    const outcome = await dispatchAndRun(
+      {
+        name: 'make-story-versions',
+        input: { editId: 'edit-1', count: 1 },
+        actor: 'user:operator-1',
+        role: 'operator',
+      },
+      harness,
+    );
+    expect(outcome.status).toBe('done');
+    expect(harness.state.versions.size).toBe(1);
+  });
+
+  it('marks the paused parent failed when the confirmed child step fails', async () => {
+    const runner = fakeAdapterRunner((request) => ({
+      summary: 'Delete the edit, then create a project.',
+      steps: [
+        { action: 'delete-edit', input: { editId: request.job.editId ?? 'missing-edit' } },
+        { action: 'create-project', input: { name: 'After the delete', priority: 'normal' } },
+      ],
+    }));
+    const harness = makeHarness(runner);
+    const { ports, store, state } = harness;
+    ports.backend = {
+      ...ports.backend,
+      deleteEdit: () => Promise.reject(new Error('edit is locked')),
+    };
+    const paused = await dispatchAndRun(
+      {
+        name: 'import-shoots',
+        input: {},
+        editId: 'edit-1',
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
+      harness,
+    );
+    expect(paused.status).toBe('awaiting-confirmation');
+    if (paused.status !== 'awaiting-confirmation') {
+      return;
+    }
+    const parentId = paused.action.id;
+    const pendingId = paused.pendingActionId ?? '';
+    expect(
+      await thrownCode(() =>
+        confirmAction({ actionId: pendingId, actor: 'user:owner-1', role: 'owner' }, ports),
+      ),
+    ).toBe('CR-E9356');
+    expect(store.records.get(pendingId)?.state).toBe('failed');
+    const parent = store.records.get(parentId);
+    expect(parent?.state).toBe('failed');
+    expect(parent?.result).toMatchObject({
+      code: 'CR-E9356',
+      failedActionId: pendingId,
+      failedAction: 'delete-edit',
+    });
+    expect(state.projects.size).toBe(0);
+  });
+
+  it('reports a later resumed-step failure with the confirmed child outcome', async () => {
+    const runner = fakeAdapterRunner((request) => ({
+      summary: 'Delete the edit, then create a project.',
+      steps: [
+        { action: 'delete-edit', input: { editId: request.job.editId ?? 'missing-edit' } },
+        { action: 'create-project', input: { name: 'After the delete', priority: 'normal' } },
+      ],
+    }));
+    const harness = makeHarness(runner);
+    const { ports, store, state } = harness;
+    ports.backend = {
+      ...ports.backend,
+      createProject: () => Promise.reject(new Error('project store is down')),
+    };
+    const paused = await dispatchAndRun(
+      {
+        name: 'import-shoots',
+        input: {},
+        editId: 'edit-1',
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
+      harness,
+    );
+    expect(paused.status).toBe('awaiting-confirmation');
+    if (paused.status !== 'awaiting-confirmation') {
+      return;
+    }
+    const parentId = paused.action.id;
+    const pendingId = paused.pendingActionId ?? '';
+    let caught: unknown;
+    try {
+      await confirmAction({ actionId: pendingId, actor: 'user:owner-1', role: 'owner' }, ports);
+    } catch (error: unknown) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(CutroomError);
+    if (!(caught instanceof CutroomError)) {
+      return;
+    }
+    expect(caught.finding.code).toBe('CR-E9356');
+    expect(caught.finding.data).toMatchObject({
+      confirmedActionId: pendingId,
+      parentActionId: parentId,
+      confirmedActionState: 'done',
+    });
+    const confirmedResult = caught.finding.data?.confirmedResult as
+      { confirmedBy?: string; deleted?: boolean } | undefined;
+    expect(confirmedResult?.confirmedBy).toBe('user:owner-1');
+    expect(confirmedResult?.deleted).toBe(true);
+    expect(store.records.get(pendingId)?.state).toBe('done');
+    expect(store.records.get(parentId)?.state).toBe('failed');
+    expect(state.edits.has('edit-1')).toBe(false);
   });
 });

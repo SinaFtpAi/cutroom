@@ -1,4 +1,5 @@
 import {
+  FeedbackEventKindSchema,
   NoteInputSchema,
   PresetSchema,
   ProjectPrioritySchema,
@@ -32,6 +33,21 @@ const FORMAT_FIELDS = {
   rubric: z.string().optional(),
   stations: z.array(StationNameSchema).optional(),
 };
+
+/**
+ * Frame range of one feedback event action. The frozen route contract
+ * names the ends `start` and `end` and requires a non-empty range, so
+ * the end must sit strictly after the start (the shared feedback.jsonl
+ * schema uses `startFrame`/`endFrame` and allows omitted ends instead).
+ */
+const FEEDBACK_EVENT_RANGE = z
+  .strictObject({
+    start: z.number().int().nonnegative(),
+    end: z.number().int().nonnegative(),
+  })
+  .refine((range) => range.end > range.start, {
+    error: 'range end must be after range start',
+  });
 
 /**
  * The input schemas of every action, keyed by action name. `satisfies`
@@ -165,16 +181,11 @@ export const ACTION_INPUT_SCHEMAS = {
     note: NON_BLANK.optional(),
   }),
   'record-feedback-event': z.strictObject({
-    kind: z.enum(['note', 'direct-change', 'redo', 'approve']),
+    kind: FeedbackEventKindSchema,
     editId: ID.optional(),
     formatId: ID.optional(),
     station: StationNameSchema.optional(),
-    range: z
-      .strictObject({
-        start: z.number().int().nonnegative(),
-        end: z.number().int().nonnegative(),
-      })
-      .optional(),
+    range: FEEDBACK_EVENT_RANGE.optional(),
     topic: NON_BLANK.optional(),
     text: NON_BLANK.optional(),
   }),
@@ -209,6 +220,10 @@ export const ACTION_INPUT_SCHEMAS = {
     kind: FORMAT_KIND,
     ...FORMAT_FIELDS,
     reason: NON_BLANK.optional(),
+  }),
+  'propose-format-change': z.strictObject({
+    formatId: ID,
+    request: NON_BLANK.optional(),
   }),
   'make-story-versions': z.strictObject({
     editId: ID,

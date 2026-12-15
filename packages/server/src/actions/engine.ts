@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { CutroomError } from '@cutroom/core';
+import { CutroomError, canonicalJson, finding } from '@cutroom/core';
 import { ProjectRoleSchema } from '@cutroom/schema';
 import { z } from 'zod';
 
@@ -58,20 +58,10 @@ interface Runtime {
   now: () => string;
 }
 
-/** Internal pause signal thrown when an agent plan hits a confirmable step. */
-class ConfirmationPending extends Error {
-  /**
-   * @param pending - The proposed child action waiting for a person.
-   * @param planStepIndex - Index of that step in the parent's announced plan.
-   */
-  constructor(
-    readonly pending: ActionRecord,
-    readonly planStepIndex: number,
-  ) {
-    super(`Action ${pending.name} needs a person's confirmation.`);
-    this.name = 'ConfirmationPending';
-  }
-}
+/** Outcome of one plan step: its result or the pause it created. */
+type PlanStepOutcome =
+  | { status: 'done'; result: unknown }
+  | { status: 'paused'; pending: ActionRecord; planStepIndex: number };
 
 /** One executed plan step as the parent result records it. */
 interface PlanStepRecord {
@@ -431,8 +421,8 @@ function validatePlan(
 
 /**
  * Runs one validated plan step as a child action row. A confirmable step
- * creates the child as `proposed` and raises {@link ConfirmationPending};
- * a normal step runs inline and records its result and versions.
+ * creates the child as `proposed` and returns a pause outcome; a normal
+ * step runs inline and records its result and versions.
  *
  * @param parent - Parent agent action row.
  * @param step - Validated plan step.
@@ -443,7 +433,7 @@ function validatePlan(
  * @param ports - Service ports.
  * @param runtime - Id and clock factories.
  * @param signal - Caller cancellation.
- * @returns The child handler result.
+ * @returns The child handler result, or the confirmation pause it created.
  */
 async function executePlanStep(
   parent: ActionRecord,
@@ -455,7 +445,7 @@ async function executePlanStep(
   ports: ActionServicePorts,
   runtime: Runtime,
   signal: AbortSignal | undefined,
-): Promise<unknown> {
+): Promise<PlanStepOutcome> {
   const childDefinition = requireDefinition(step.action);
   const childRecord: ActionRecord = {
     id: runtime.createId(),
@@ -477,7 +467,7 @@ async function executePlanStep(
     childRecord.state = 'proposed';
     await ports.store.create(childRecord);
     notify(ports, { type: 'action.changed', action: { ...childRecord } });
-    throw new ConfirmationPending({ ...childRecord }, stepIndex);
+    return { status: 'paused', pending: { ...childRecord }, planStepIndex: stepIndex };
   }
   await ports.store.create(childRecord);
   notify(ports, { type: 'action.changed', action: { ...childRecord } });
@@ -499,7 +489,7 @@ async function executePlanStep(
   }
   progress.versions.push(...executed.versions);
   progress.steps.push({ action: step.action, actionId: childRecord.id, result: executed.result });
-  return executed.result;
+  return { status: 'done', result: executed.result };
 }
 
 /**
@@ -602,23 +592,26 @@ async function runPlanSteps(
     if (step === undefined) {
       break;
     }
-    try {
-      await executePlanStep(
+    const stepOutcome = await executePlanStep(
+      record,
+      step,
+      index,
+      progress,
+      role,
+      agentActor,
+      ports,
+      runtime,
+      signal,
+    );
+    if (stepOutcome.status === 'paused') {
+      return pausePlan(
         record,
-        step,
-        index,
+        stepOutcome.pending.id,
+        stepOutcome.planStepIndex,
         progress,
         role,
-        agentActor,
         ports,
-        runtime,
-        signal,
       );
-    } catch (error: unknown) {
-      if (error instanceof ConfirmationPending) {
-        return pausePlan(record, error.pending.id, error.planStepIndex, progress, role, ports);
-      }
-      throw error;
     }
   }
   return null;
@@ -723,6 +716,10 @@ async function enqueueAgentAction(
     'queued',
   );
   record.agentRunId = runId;
+  // Create the row before resolving the target so a resolver failure can
+  // persist its failed state through the update path.
+  await ports.store.create(record);
+  notify(ports, { type: 'action.changed', action: { ...record } });
   let target: ActionAgentTarget;
   try {
     target = await resolveTarget({
@@ -734,8 +731,6 @@ async function enqueueAgentAction(
   } catch (error: unknown) {
     return failAndThrow(ports, record, error, definition.name);
   }
-  await ports.store.create(record);
-  notify(ports, { type: 'action.changed', action: { ...record } });
   try {
     const payload = agentPayload(record, definition, runId, role, target);
     const queuedJob = await queue.enqueueAgentJob(payload, signal);
@@ -773,7 +768,7 @@ export async function runActionAgentJob(
   }
   if (record.state !== 'queued') {
     throw actionError(
-      ACTION_CONFIRMATION_STATE_CODE,
+      ACTION_EXECUTION_CODE,
       `Action '${definition.name}' is ${record.state}, not queued.`,
       'Claim each queued agent job once.',
       { actionId: record.id, action: definition.name, state: record.state },
@@ -801,9 +796,12 @@ export async function runActionAgentJob(
   const progress: PlanProgress = { steps: [], versions: [] };
   let plan: ActionAgentPlan | null = null;
   let nextIndex = 0;
-  // Read through a closure: the runner assigns `plan` while running, so a
-  // direct comparison after the run would see the initial null type.
+  let pendingPause: { pending: ActionRecord; planStepIndex: number } | null = null;
+  // Read through closures: the runner assigns `plan` and `pendingPause`
+  // while running, so direct reads after the run would see the initial null type.
   const planIsShown = (): boolean => plan !== null;
+  const planStepCount = (): number => plan?.steps.length ?? 0;
+  const currentPause = (): { pending: ActionRecord; planStepIndex: number } | null => pendingPause;
 
   const announcePlan = async (candidate: ActionAgentPlan): Promise<void> => {
     if (plan !== null) {
@@ -835,6 +833,19 @@ export async function runActionAgentJob(
         { action: definition.name, step: name },
       );
     }
+    const waiting = currentPause();
+    if (waiting !== null) {
+      throw actionError(
+        ACTION_CONFIRMATION_CODE,
+        `Agent action '${definition.name}' is waiting for a person to confirm '${waiting.pending.name}'.`,
+        'Ask a person to confirm the proposed action; the plan resumes after confirmation.',
+        {
+          action: definition.name,
+          step: name,
+          pendingActionId: waiting.pending.id,
+        },
+      );
+    }
     if (isAborted(signal)) {
       throw actionError(
         ACTION_EXECUTION_CODE,
@@ -862,7 +873,7 @@ export async function runActionAgentJob(
     }
     const child = requireDefinition(name);
     const input = parseActionInput(child, rawInput);
-    if (JSON.stringify(input) !== JSON.stringify(expected.input)) {
+    if (canonicalJson(input) !== canonicalJson(expected.input)) {
       throw actionError(
         ACTION_EXECUTION_CODE,
         `Agent action '${definition.name}' called '${name}' with input that differs from its announced plan.`,
@@ -870,7 +881,7 @@ export async function runActionAgentJob(
         { action: definition.name, step: name },
       );
     }
-    const result = await executePlanStep(
+    const stepOutcome = await executePlanStep(
       record,
       expected,
       nextIndex,
@@ -881,8 +892,24 @@ export async function runActionAgentJob(
       runtime,
       signal,
     );
+    if (stepOutcome.status === 'paused') {
+      pendingPause = {
+        pending: stepOutcome.pending,
+        planStepIndex: stepOutcome.planStepIndex,
+      };
+      throw actionError(
+        ACTION_CONFIRMATION_CODE,
+        `Agent action '${definition.name}' step '${name}' needs a person to confirm it.`,
+        'Ask a person to confirm the proposed action; the plan resumes after confirmation.',
+        {
+          action: definition.name,
+          step: name,
+          pendingActionId: stepOutcome.pending.id,
+        },
+      );
+    }
     nextIndex += 1;
-    return result;
+    return stepOutcome.result;
   };
 
   const request: ActionAgentRunnerRequest = {
@@ -908,6 +935,13 @@ export async function runActionAgentJob(
 
   try {
     const outcome = await runner(request, signal);
+    // Check the tracked pause before completion: a runner that catches the
+    // confirmation error must still leave the parent waiting for a person,
+    // never finish done without the destructive step.
+    const pause = currentPause();
+    if (pause !== null) {
+      return await pausePlan(record, pause.pending.id, pause.planStepIndex, progress, role, ports);
+    }
     if (isAborted(signal)) {
       record.state = 'cancelled';
       await persist(ports, record);
@@ -921,10 +955,24 @@ export async function runActionAgentJob(
         { action: definition.name },
       );
     }
+    const plannedSteps = planStepCount();
+    if (progress.steps.length !== plannedSteps) {
+      throw actionError(
+        ACTION_EXECUTION_CODE,
+        `Agent action '${definition.name}' finished after ${String(progress.steps.length)} of ${String(plannedSteps)} planned steps.`,
+        'Run every announced plan step in order before returning from the action run.',
+        {
+          action: definition.name,
+          planned: plannedSteps,
+          completed: progress.steps.length,
+        },
+      );
+    }
     return await finishPlan(record, outcome.summary, progress, outcome, ports);
   } catch (error: unknown) {
-    if (error instanceof ConfirmationPending) {
-      return pausePlan(record, error.pending.id, error.planStepIndex, progress, role, ports);
+    const pause = currentPause();
+    if (pause !== null) {
+      return pausePlan(record, pause.pending.id, pause.planStepIndex, progress, role, ports);
     }
     if (isAborted(signal)) {
       record.state = 'cancelled';
@@ -1069,11 +1117,87 @@ async function resumeParentPlan(
 }
 
 /**
+ * Marks the paused parent failed when its confirmed child step failed
+ * before resuming, so the parent never stays `proposed` with an awaiting
+ * id that cannot be confirmed again. Completed earlier steps stay in the
+ * failed result for audit.
+ *
+ * @param child - The confirmed child action row that failed.
+ * @param error - Failure the child threw.
+ * @param ports - Service ports.
+ */
+async function failPausedParentAfterChildFailure(
+  child: ActionRecord,
+  error: unknown,
+  ports: ActionServicePorts,
+): Promise<void> {
+  if (child.agentRunId === null) {
+    return;
+  }
+  const parent = await ports.store.findByAgentRunId(child.agentRunId);
+  if (parent?.state !== 'proposed' || parent.plan === null) {
+    return;
+  }
+  const parsed = PendingPlanStateSchema.safeParse(parent.result);
+  if (!parsed.success || parsed.data.awaitingActionId !== child.id) {
+    return;
+  }
+  const failure = failureOf(error, parent.name);
+  parent.state = 'failed';
+  parent.result = {
+    ...failure.result,
+    failedActionId: child.id,
+    failedAction: child.name,
+    steps: parsed.data.steps,
+    versions: parsed.data.versions,
+  };
+  await persist(ports, parent);
+}
+
+/**
+ * Wraps a failure from resuming the parent plan so the confirming caller
+ * still receives the completed child action outcome and parent id in the
+ * finding data.
+ *
+ * @param error - Failure thrown while resuming the parent.
+ * @param child - The confirmed child action row that completed.
+ * @param parentActionId - Paused parent id, when found.
+ * @returns A typed error preserving the original finding and outcome.
+ */
+function confirmationResumeFailure(
+  error: unknown,
+  child: ActionRecord,
+  parentActionId: string | undefined,
+): CutroomError {
+  const failure = failureOf(error, child.name);
+  const source = failure.error.finding;
+  return new CutroomError(
+    finding(source.code, {
+      severity: source.severity,
+      message: source.message,
+      hint: source.hint,
+      ...(source.location === undefined ? {} : { location: source.location }),
+      data: {
+        ...(source.data ?? {}),
+        confirmedActionId: child.id,
+        confirmedAction: child.name,
+        confirmedActionState: child.state,
+        confirmedResult: child.result,
+        ...(parentActionId === undefined ? {} : { parentActionId }),
+      },
+    }),
+    { cause: error },
+  );
+}
+
+/**
  * Confirms one proposed destructive or publish action as a person and
  * runs it. Agents are refused; the confirming person's role must meet
  * the action minimum and the action must still be `proposed`. When the
  * confirmed action was a step of a paused agent plan, the rest of that
- * plan resumes and the parent reaches a result.
+ * plan resumes and the parent reaches a result. A failed child marks the
+ * paused parent failed, and a later resumed-step failure is reported
+ * with the completed child outcome in the finding data.
  *
  * @param request - Confirmation request naming the proposed action.
  * @param ports - Service ports.
@@ -1122,7 +1246,13 @@ export async function confirmAction(
   }
   enforceMinimumRole(definition, role);
   const runtime = runtimeOf(ports);
-  const outcome = await executeExisting(definition, record, ports, runtime, role, signal);
+  let outcome: ActionDispatchOutcome;
+  try {
+    outcome = await executeExisting(definition, record, ports, runtime, role, signal);
+  } catch (error: unknown) {
+    await failPausedParentAfterChildFailure(record, error, ports);
+    throw error;
+  }
   if (
     outcome.status === 'done' &&
     record.result !== null &&
@@ -1138,7 +1268,15 @@ export async function confirmAction(
       status: 'done',
       action: { ...record },
     };
-    await resumeParentPlan(record, finished, ports, signal);
+    const parent =
+      record.agentRunId === null
+        ? undefined
+        : await ports.store.findByAgentRunId(record.agentRunId);
+    try {
+      await resumeParentPlan(record, finished, ports, signal);
+    } catch (error: unknown) {
+      throw confirmationResumeFailure(error, record, parent?.id);
+    }
     return finished;
   }
   return outcome;

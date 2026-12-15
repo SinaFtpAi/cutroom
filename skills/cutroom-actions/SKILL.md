@@ -41,7 +41,7 @@ Agents never get `approve-station`, `request-changes` or `decide-proposal`. Thos
    - MCP: call the generated `action_<name with underscores>` tool with the schema fields and `confirm: true`; the server identity is the session.
    - Done when the returned action row has state `done` and its result names the version or row it changed.
 
-4. Run an agent action (for example `new-project`, `add-format`, `make-story-versions`, `fix-judge-problems`, `import-shoots`).
+4. Run an agent action (for example `new-project`, `add-format`, `propose-format-change`, `make-story-versions`, `fix-judge-problems`, `import-shoots`).
    - Dispatch the same way; the server queues an `agent` pool job and returns the action id.
    - The agent shows its plan first (`announcePlan`), then streams progress events. Plan steps may call only agent-allowed registry actions.
    - Done when the action shows its plan before any step runs and ends in state `done` with the result's `steps` and `versions`.
