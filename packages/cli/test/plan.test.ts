@@ -85,10 +85,11 @@ describe('cutroom plan', () => {
     expect(nodes.length).toBeGreaterThan(10);
     expect(nodes[0]).toMatchObject({ id: 'ingest:source-A', kind: 'ingest' });
     const edges = asArray(result.edges, 'plan edges');
-    // The chain, the two multi-input edges the fix round added (picks
-    // to cut-plan's gate input, cut-plan's timeline to punch), and the
-    // P6.09 ordering edge that keeps the music side branch in place.
-    expect(edges.length).toBe(nodes.length + 3);
+    // Real multi-input wiring adds edges beyond the old single chain:
+    // picks orders before cut-plan, punch feeds tighten/grade/head-track/
+    // matte, the head track feeds camera/reframe, the base and render
+    // layers feed composite, and the P6 finish fans out through music.
+    expect(edges.length).toBe(nodes.length + 13);
     const targets = asArray(result.targets, 'plan targets');
     expect(targets).toHaveLength(1);
     expect(result.explanation).toBeUndefined();
@@ -103,6 +104,7 @@ describe('cutroom plan', () => {
     expect(heavyKinds).toEqual(expect.arrayContaining(['composite', 'mix', 'loudness', 'encode']));
     expect(typeof summary.estimatedMemoryMb).toBe('number');
     expect(Number(summary.estimatedMemoryMb)).toBeGreaterThan(0);
+    expect(summary.estimatedTimeSeconds).toBeNull();
   });
 
   it('plans a story without the reel-only nodes', async () => {

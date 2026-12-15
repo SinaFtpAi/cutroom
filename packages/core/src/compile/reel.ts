@@ -14,7 +14,10 @@ import type { CompileShapeEntry } from './story.js';
  * in `plan/decisions.md`). `finish` joins only when the preset sets a
  * `look.finish` key, and `voice-enhance` only when the preset names its
  * engine; `declaredShape` in `../compile.ts` applies both filters and
- * drops `matte` when the preset disables it.
+ * drops `matte` when the preset disables it. `overlay` is registered
+ * as a real kind but no declared shape plans it yet: neither the edit
+ * nor the preset schema carries a card image or timing for it, so
+ * planning it would wire a card input from an invented path.
  *
  * The list is spelled out instead of derived from the story list so a
  * story-finish change can never drift into the reel plan, and so the
@@ -40,7 +43,6 @@ export const compileReelShape: readonly CompileShapeEntry[] = [
   { id: 'camera', kind: 'camera' },
   { id: 'reframe', kind: 'reframe' },
   { id: 'captions', kind: 'captions' },
-  { id: 'overlay', kind: 'overlay' },
   { id: 'cues', kind: 'cues' },
   { id: 'compose-layers', kind: 'compose-layers' },
   { id: 'render-layer', kind: 'render-layer' },
@@ -79,28 +81,37 @@ export interface PlanHeavyStep {
 /**
  * Plan-level machine summary shown before a run starts (task P6.09):
  * the step count, the heavy steps with their resource declarations, and
- * the total declared memory budget across the plan. The memory value is
- * the sum of every node's declared budget, an upper bound on the plan's
- * peak reservation when nodes run one at a time; the executor's own
- * locks enforce the real concurrency. Time and disk estimates stay with
- * the run command, which knows the source file sizes.
+ * the peak per-process memory reservation of the plan. The peak is the
+ * largest declared node budget, not a sum: the executor's memory
+ * budget is `peak * jobs`, so summing every node (including light and
+ * cached nodes) overstated a reel plan by tens of gigabytes (fix
+ * round, finding 5). The time estimate stays `null`: no kind declares
+ * a time budget yet, so a number here would be invented (proposed root
+ * ruling, P6.09 fix round). Disk estimates stay with the run command,
+ * which knows the source file sizes.
  */
 export interface PlanSummary {
   /** Number of nodes in the plan. */
   nodeCount: number;
   /** Nodes whose kind declares `resources.heavy`, in plan order. */
   heavySteps: PlanHeavyStep[];
-  /** Sum of every plan node's declared memory budget, in megabytes. */
+  /** Peak per-process memory reservation across plan nodes, in megabytes. */
   estimatedMemoryMb: number;
+  /**
+   * Estimated run time in seconds, or `null` when no kind declares a
+   * time budget to derive one from (task P6.09 fix round, finding 5).
+   */
+  estimatedTimeSeconds: number | null;
 }
 
 /**
  * Summarizes a compiled plan for the plan and run summaries (task
  * P6.09): lists every heavy step with the machine guard its kind
- * declares and sums the declared memory budgets. Kinds the registry
- * does not know contribute 0 MB and no heavy step, so a hand-built plan
- * still summarizes without throwing; compiled plans always resolve
- * every kind against their registry.
+ * declares and reports the peak per-node memory reservation, not a
+ * sum across nodes (fix round, finding 5). Kinds the registry does not
+ * know contribute 0 MB and no heavy step, so a hand-built plan still
+ * summarizes without throwing; compiled plans always resolve every
+ * kind against their registry.
  *
  * @param plan - Plan to summarize, in any node order.
  * @param registry - Registry the plan's kinds resolve against, normally
@@ -115,7 +126,7 @@ export function summarizePlan(plan: Plan, registry: NodeKindRegistry): PlanSumma
     if (kind === undefined) {
       continue;
     }
-    estimatedMemoryMb += kind.resources.memoryMb;
+    estimatedMemoryMb = Math.max(estimatedMemoryMb, kind.resources.memoryMb);
     if (kind.resources.heavy === true) {
       heavySteps.push({
         nodeId: node.id,
@@ -128,5 +139,10 @@ export function summarizePlan(plan: Plan, registry: NodeKindRegistry): PlanSumma
       });
     }
   }
-  return { nodeCount: plan.nodes.length, heavySteps, estimatedMemoryMb };
+  return {
+    nodeCount: plan.nodes.length,
+    heavySteps,
+    estimatedMemoryMb,
+    estimatedTimeSeconds: null,
+  };
 }

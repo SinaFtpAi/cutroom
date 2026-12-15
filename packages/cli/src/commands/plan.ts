@@ -11,7 +11,7 @@ import {
   selectTargets,
   summarizePlan,
 } from '@cutroom/core';
-import type { Finding, Plan } from '@cutroom/core';
+import type { CompileOptions, Finding, Plan } from '@cutroom/core';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { findWorkspace, resolveNamedPreset } from './preset.js';
@@ -130,15 +130,20 @@ export function planCommand(
 
   let compiledPlan: Plan;
   try {
-    compiledPlan = compile(edit, resolution.resolved, {
+    const compileOptions: CompileOptions = {
       editDir,
       // The install fonts folder (task P3.08 review, finding 4): a
       // libass preset needs it to compile at all, and plan runs from
       // the install checkout, so the folder is repoRoot/assets/fonts.
       fontsDir,
       fontsManifest: fontManifestForDir(fontsDir),
-      ...(workspaceLoad.ok ? { workspace: { paths: workspaceLoad.workspace.data.paths } } : {}),
-    });
+      builtinBlocksDir: join(context.repoRoot, 'blocks'),
+    };
+    if (workspaceLoad.ok) {
+      compileOptions.workspace = { paths: workspaceLoad.workspace.data.paths };
+      compileOptions.workspaceDir = workspaceLoad.workspace.dir;
+    }
+    compiledPlan = compile(edit, resolution.resolved, compileOptions);
   } catch (error) {
     if (error instanceof CutroomError) {
       return { command, findings: [error.finding] };
@@ -170,14 +175,11 @@ export function planCommand(
   // before any work starts.
   const planSummary = summarizePlan(shownPlan, plannedRegistry);
   const heavyKinds = [...new Set(planSummary.heavySteps.map((step) => step.kind))];
-  const heavySummary =
-    planSummary.heavySteps.length === 0
-      ? 'no heavy steps'
-      : `${String(planSummary.heavySteps.length)} heavy step(s): ${heavyKinds.join(', ')}`;
+  const heavySummary = `${String(planSummary.heavySteps.length)} heavy step(s): ${heavyKinds.join(', ') || 'none'}`;
 
   const humanLines: string[] = [
     `Plan for ${located.editFile}: ${String(shownPlan.nodes.length)} nodes.`,
-    `Heavy steps: ${heavySummary}; estimated memory ${String(planSummary.estimatedMemoryMb)} MB.`,
+    `Heavy steps: ${heavySummary}; peak memory ${String(planSummary.estimatedMemoryMb)} MB; estimated time unknown (no kind declares a time budget).`,
     ...shownPlan.nodes.map((node, index) => `${String(index + 1)}. ${node.id} (${node.kind})`),
   ];
   if (explanation !== undefined) {
