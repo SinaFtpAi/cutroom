@@ -55,7 +55,8 @@ Use these words exactly; commands, findings and skills share one glossary.
 5. Plan the smallest step, then run and check it.
    - Run `cutroom plan <path> --explain --json` to see nodes, targets, cache hits and misses before work.
    - Run `cutroom run <path>` to resume cached nodes; use `--until <node>`, `--from <node>`, `--force <node>` or `--jobs N` when the plan allows a smaller step.
-   - Use `cutroom picks --open` for the human picks gate, `cutroom review --open` for review, and `cutroom qa <path>` for export and cue QA.
+   - Use `cutroom picks --open` for the human picks gate, `cutroom stills <path>` for local stills, and `cutroom qa <path>` for export and cue QA.
+   - Route review-page and review-notes work on the server app's final/review station to `cutroom-review`.
    - Done when only the intended nodes ran and `check` and `qa` report no error findings.
 
 6. Handle a failure with the finding, not guesswork.

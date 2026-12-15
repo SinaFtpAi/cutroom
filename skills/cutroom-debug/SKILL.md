@@ -66,7 +66,7 @@ Node engine codes `CR-E1210` to `CR-E1214` live under `cutroom-presets`: fix the
 | `CR-E9117` | HyperFrames headless browser does not start | Run `pnpm --filter @cutroom/render exec hyperframes browser ensure`.                                                 |
 | `CR-E9118` | Pinned font missing or wrong hash           | Run `bash setup.sh --fonts-only`, or `cutroom doctor --fix`.                                                         |
 | `CR-E9122` | No memory cap mechanism works               | Install systemd and util-linux on Ubuntu, then `cutroom doctor`.                                                     |
-| `CR-E9123` | Free disk below doctor minimum              | Free disk, for example `cutroom cache prune --max-size 20G --yes`, then `cutroom doctor`.                            |
+| `CR-E9123` | Free disk below doctor minimum              | Free disk space, for example remove old cache files under `~/.cache/cutroom`, then run `cutroom doctor`.             |
 | `CR-E9125` | Lock directory cannot be created or written | Create the named lock directories writable, then `cutroom doctor`.                                                   |
 | `CR-E9220` | Bench fixture or report data is invalid     | Fix `bench/fixtures.yaml` or delete the invalid report, then rerun `cutroom bench`.                                  |
 | `CR-E9221` | Bench report could not be written           | Fix the `bench/` path and permissions, then rerun `cutroom bench`.                                                   |
