@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { ProjectPriority, StationName } from '@cutroom/schema';
@@ -7,6 +8,7 @@ import type { ProjectService } from '../projects/index.js';
 import { DEV_WORKSPACE_ID } from '../projects/index.js';
 import type { StationService } from '../stations/index.js';
 import type { VersionService } from '../versions/index.js';
+import { DEMO_INVALID_CODE, demoError } from './codes.js';
 import { loadDemoSource } from './source.js';
 import type { DemoFormatKind, DemoSource } from './source.js';
 
@@ -131,6 +133,7 @@ export async function seedDemoInstance(
   options: SeedDemoOptions,
 ): Promise<SeededDemo> {
   const demoDir = options.demoDir ?? defaultDemoDirectory();
+  const projectsPath = join(demoDir, 'projects.yaml');
   const source: DemoSource = loadDemoSource(demoDir);
   const workspaceId = options.workspaceId ?? DEV_WORKSPACE_ID;
   const newId = options.newId ?? ((): string => randomUUID());
@@ -189,8 +192,11 @@ export async function seedDemoInstance(
       if (format === undefined || editSource === undefined) {
         // loadDemoSource already validated the references; this guard
         // only keeps the loop type-safe without non-null assertions.
-        throw new Error(
+        throw demoError(
+          DEMO_INVALID_CODE,
           `Demo edit ${ref.creator}/${ref.kind}/${ref.slug} has no format or source.`,
+          'Fix the edit reference in demo/projects.yaml so it names a loaded format and edit.',
+          projectsPath,
         );
       }
       const editId = newId();
@@ -220,7 +226,12 @@ export async function seedDemoInstance(
         const currentStations = await services.stationService.listStationsForEdit(editId);
         let station = currentStations[ordinal];
         if (station === undefined) {
-          throw new Error(`Demo edit ${editId} is missing station ordinal ${String(ordinal)}.`);
+          throw demoError(
+            DEMO_INVALID_CODE,
+            `Demo edit ${editId} is missing station ordinal ${String(ordinal)}.`,
+            `Check the ${ref.creator}/${ref.kind} format station line, then seed the demo again.`,
+            join(demoDir, 'formats', ref.creator, ref.kind, 'preset.yaml'),
+          );
         }
         if (station.state === 'queued') {
           station = await services.stationService.runManualDraft(station.id);
@@ -236,7 +247,12 @@ export async function seedDemoInstance(
       const finalStations = await services.stationService.listStationsForEdit(editId);
       const waiting = finalStations.find((station) => station.name === ref.station);
       if (waiting === undefined) {
-        throw new Error(`Demo edit ${editId} has no station named ${ref.station}.`);
+        throw demoError(
+          DEMO_INVALID_CODE,
+          `Demo edit ${editId} has no station named ${ref.station}.`,
+          "Set the edit's station to one on its format station line in demo/projects.yaml.",
+          projectsPath,
+        );
       }
       edits.push({
         id: editId,

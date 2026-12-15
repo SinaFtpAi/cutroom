@@ -2,7 +2,13 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { EditSchema, PresetSchema, WorkspaceSchema, loadYamlWithSchema } from '@cutroom/schema';
+import {
+  EditSchema,
+  PresetSchema,
+  WorkspaceSchema,
+  loadYamlWithSchema,
+  resolveStationNames,
+} from '@cutroom/schema';
 import type { StationName } from '@cutroom/schema';
 import type { z } from 'zod';
 
@@ -33,14 +39,14 @@ export type {
 } from './schema.js';
 
 /**
- * Reads one UTF-8 text file for the demo loader, turning a missing or
- * unreadable file into the registered demo IO finding.
+ * Reads one UTF-8 demo text file, turning a missing or unreadable file
+ * into the registered demo IO finding.
  *
  * @param path - Absolute file path.
  * @returns The file text.
  * @throws {CutroomError} `CR-E8004` when the file cannot be read.
  */
-function readDemoText(path: string): string {
+export function readDemoText(path: string): string {
   try {
     return readFileSync(path, 'utf8');
   } catch (error) {
@@ -105,15 +111,26 @@ export function demoKindFolder(kind: DemoFormatKind): string {
  *
  * @param path - Folder to list.
  * @returns Sorted entry names.
+ * @throws {CutroomError} `CR-E8004` when the folder cannot be read.
  */
 function listDirectoryNames(path: string): string[] {
   if (!existsSync(path)) {
     return [];
   }
-  return readdirSync(path, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+  try {
+    return readdirSync(path, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+  } catch (error) {
+    throw demoError(
+      DEMO_IO_CODE,
+      `The demo folder ${path} could not be read.`,
+      'Restore the demo folder from the Cutroom checkout, then run the command again.',
+      path,
+      error,
+    );
+  }
 }
 
 /**
@@ -151,11 +168,12 @@ function loadDemoFormats(demoDir: string): DemoFormatSource[] {
 }
 
 /**
- * Checks the demo source cross-file references after parsing: every
- * project key, edit reference and station line is unique and valid,
- * every referenced format exists, and every demo edit is referenced
- * by exactly one project. A broken demo is refused at load time, not
- * halfway through seeding an instance.
+ * Checks the demo source cross-file references after parsing: project
+ * keys and stations are unique, every edit reference names an edit
+ * and a format that exist, and each station an edit waits at is on
+ * its format's resolved station line. Edits on disk that no project
+ * references are not loaded. A broken demo is refused at load time,
+ * not halfway through seeding an instance.
  *
  * @param source - Loaded demo data (formats, projects, edits).
  * @param projectsPath - Path of `demo/projects.yaml` for findings.
@@ -165,10 +183,13 @@ function validateDemoReferences(
   source: Pick<DemoSource, 'formats' | 'projects' | 'edits'>,
   projectsPath: string,
 ): void {
-  const formatKeys = new Set(source.formats.map((format) => `${format.creator}/${format.kind}`));
+  const formatsByKey = new Map(
+    source.formats.map((format) => [`${format.creator}/${format.kind}`, format]),
+  );
   const editKeys = new Set(source.edits.map((edit) => `${edit.creator}/${edit.kind}/${edit.slug}`));
   const projectKeys = new Set<string>();
   const usedEdits = new Set<string>();
+  const usedStations = new Set<StationName>();
   for (const project of source.projects) {
     if (projectKeys.has(project.key)) {
       throw demoError(
@@ -189,11 +210,29 @@ function validateDemoReferences(
           projectsPath,
         );
       }
-      if (!formatKeys.has(`${ref.creator}/${ref.kind}`)) {
+      const format = formatsByKey.get(`${ref.creator}/${ref.kind}`);
+      if (format === undefined) {
         throw demoError(
           DEMO_INVALID_CODE,
           `The demo format ${ref.creator}/${ref.kind} has no preset.yaml under demo/formats.`,
           'Add the format files under demo/formats or fix the project edit reference.',
+          projectsPath,
+        );
+      }
+      const stationLine = resolveStationNames(format.preset.stations, format.kind);
+      if (!stationLine.includes(ref.station)) {
+        throw demoError(
+          DEMO_INVALID_CODE,
+          `The demo edit ${editKey} waits at station '${ref.station}', which is not on the ${format.creator}/${format.kind} station line.`,
+          `Use one of these stations in demo/projects.yaml: ${stationLine.join(', ')}.`,
+          projectsPath,
+        );
+      }
+      if (usedStations.has(ref.station)) {
+        throw demoError(
+          DEMO_INVALID_CODE,
+          `The demo station '${ref.station}' is assigned to more than one edit.`,
+          'Assign every demo station to one edit in demo/projects.yaml.',
           projectsPath,
         );
       }
@@ -205,6 +244,7 @@ function validateDemoReferences(
           projectsPath,
         );
       }
+      usedStations.add(ref.station);
       usedEdits.add(editKey);
     }
   }
@@ -222,6 +262,14 @@ function loadDemoEdit(demoDir: string, ref: DemoProject['edits'][number]): DemoE
   const editPath = join(folder, 'edit.yaml');
   const editText = readDemoText(editPath);
   const spec = parseDemoYaml(editPath, editText, EditSchema);
+  if (spec.kind !== ref.kind) {
+    throw demoError(
+      DEMO_INVALID_CODE,
+      `The demo edit ${ref.creator}/${ref.kind}/${ref.slug} has kind '${spec.kind}' inside a ${ref.kind} folder.`,
+      `Set kind in edit.yaml to '${ref.kind}' to match its folder.`,
+      editPath,
+    );
+  }
   if (spec.preset !== `${ref.creator}/${ref.kind}`) {
     throw demoError(
       DEMO_INVALID_CODE,

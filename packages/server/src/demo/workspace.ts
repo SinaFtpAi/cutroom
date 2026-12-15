@@ -1,20 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 import { stringifyYamlValue } from '@cutroom/schema';
 import type { StationName } from '@cutroom/schema';
 
 import { DEMO_EXISTS_CODE, DEMO_INVALID_CODE, DEMO_IO_CODE, demoError } from './codes.js';
-import { demoKindFolder, loadDemoSource } from './source.js';
+import { demoKindFolder, loadDemoSource, readDemoText } from './source.js';
 import type { DemoFormatKind, DemoSource } from './source.js';
 
 /** Largest demo footage clip the generator may produce, in bytes (50 MB). */
@@ -109,6 +102,27 @@ function writeTextAtomic(path: string, text: string): void {
 }
 
 /**
+ * Creates a demo output folder and its parents, mapping a filesystem
+ * refusal to the registered demo IO finding.
+ *
+ * @param path - Absolute directory path.
+ * @throws {CutroomError} `CR-E8004` when the directory cannot be created.
+ */
+function ensureDemoDirectory(path: string): void {
+  try {
+    mkdirSync(path, { recursive: true });
+  } catch (error) {
+    throw demoError(
+      DEMO_IO_CODE,
+      `The demo folder ${path} could not be created.`,
+      'Check the target folder and its permissions, then run cutroom init --demo again.',
+      path,
+      error,
+    );
+  }
+}
+
+/**
  * Generates one small synthetic clip with ffmpeg: a test pattern video
  * and a sine tone, released as CC0 own work (see `demo/SOURCES.md`).
  * The output is size-checked against the 50 MB demo limit before it is
@@ -122,7 +136,7 @@ function writeTextAtomic(path: string, text: string): void {
 function generateDemoClip(outputPath: string, kind: DemoFormatKind): void {
   const { width, height } = DEMO_CLIP_SIZES[kind];
   const tempPath = `${outputPath}.tmp.mp4`;
-  mkdirSync(dirname(outputPath), { recursive: true });
+  ensureDemoDirectory(dirname(outputPath));
   const completed = spawnSync(
     'ffmpeg',
     [
@@ -200,6 +214,7 @@ function generateDemoClip(outputPath: string, kind: DemoFormatKind): void {
  * @param source - Loaded demo source.
  * @param targetDir - Absolute destination workspace folder.
  * @param workspaceName - Workspace name written to the workspace file.
+ * @throws {CutroomError} `CR-E8004` when a file or folder cannot be read or written.
  */
 function writeDemoTextFiles(source: DemoSource, targetDir: string, workspaceName: string): void {
   writeTextAtomic(
@@ -211,7 +226,7 @@ function writeDemoTextFiles(source: DemoSource, targetDir: string, workspaceName
       paths: { presets: 'presets', blocks: 'blocks' },
     }),
   );
-  mkdirSync(join(targetDir, 'blocks'), { recursive: true });
+  ensureDemoDirectory(join(targetDir, 'blocks'));
   for (const format of source.formats) {
     writeTextAtomic(
       join(targetDir, 'presets', format.creator, `${format.kind}.yaml`),
@@ -229,59 +244,67 @@ function writeDemoTextFiles(source: DemoSource, targetDir: string, workspaceName
     writeTextAtomic(join(editDir, 'edit.yaml'), edit.editText);
     writeTextAtomic(join(editDir, edit.scriptFile), edit.scriptText);
     for (const folder of ['footage', 'edit', 'renders', 'audio']) {
-      mkdirSync(join(editDir, folder), { recursive: true });
+      ensureDemoDirectory(join(editDir, folder));
     }
   }
   const sourcesPath = join(source.directory, 'SOURCES.md');
   if (existsSync(sourcesPath)) {
-    writeTextAtomic(join(targetDir, 'SOURCES.md'), readFileSync(sourcesPath, 'utf8'));
+    writeTextAtomic(join(targetDir, 'SOURCES.md'), readDemoText(sourcesPath));
   }
   writeTextAtomic(join(targetDir, '.cutroom', 'demo-projects.yaml'), source.projectsText);
 }
 
 /**
- * Materializes the neutral demo workspace into a folder: workspace
- * file with the two demo creators, the six format presets and
- * playbooks, the demo edits with their scripts, synthetic footage and
- * the three-project seed metadata under `.cutroom/`.
+ * Creates the sibling staging folder for one demo materialization so
+ * the workspace appears at its final path only after every file and
+ * clip is ready (C4).
  *
- * The function deliberately runs as one sequence because every
- * destination path depends on the same loaded source and a partial
- * materialization is worse than one clear failure finding.
- *
- * @param options - Demo source, target folder and footage switch.
- * @returns Summary of the created workspace.
- * @throws {CutroomError} `CR-E8003` when a workspace already exists,
- *   `CR-E8004` for IO/ffmpeg failures, and `CR-E1104` for an invalid
- *   demo source or oversized clip.
+ * @param targetDir - Final workspace folder.
+ * @returns Absolute staging folder path beside `targetDir`.
+ * @throws {CutroomError} `CR-E8004` when the folder cannot be created.
  */
-export function materializeDemoWorkspace(
-  options: MaterializeDemoOptions,
-): MaterializedDemoWorkspace {
-  const targetDir = resolve(options.targetDir);
-  const workspaceFile = join(targetDir, 'cutroom.workspace.yaml');
-  if (existsSync(workspaceFile)) {
-    throw demoError(
-      DEMO_EXISTS_CODE,
-      `A workspace already exists at ${workspaceFile}.`,
-      'Choose another folder, or run cutroom lint in the folder that already has a workspace.',
-      workspaceFile,
-    );
-  }
-  const source = loadDemoSource(options.demoDir);
-  try {
-    mkdirSync(targetDir, { recursive: true });
-  } catch (error) {
-    throw demoError(
-      DEMO_IO_CODE,
-      `Cannot create the workspace in ${targetDir}.`,
-      'Check the folder path and its permissions, then run cutroom init --demo again.',
-      targetDir,
-      error,
-    );
-  }
-  writeDemoTextFiles(source, targetDir, options.workspaceName);
+function createStagingDirectory(targetDir: string): string {
+  const parentDir = dirname(targetDir);
+  ensureDemoDirectory(parentDir);
+  // UUID suffix keeps parallel materializations apart, and plain mkdir
+  // keeps the normal umask permissions that mkdtemp's 0700 would drop.
+  const stagingDir = join(parentDir, `.cutroom-demo-${String(process.pid)}-${randomUUID()}`);
+  ensureDemoDirectory(stagingDir);
+  return stagingDir;
+}
 
+/**
+ * Removes a failed demo staging folder without hiding the original
+ * finding from the caller.
+ *
+ * @param stagingDir - Staging folder created for this call.
+ */
+function removeStagingDirectory(stagingDir: string): void {
+  try {
+    rmSync(stagingDir, { recursive: true, force: true });
+  } catch {
+    // Best-effort cleanup only: the original failure is what the caller reports (C4).
+  }
+}
+
+/**
+ * Generates footage for every project edit inside the staging folder
+ * and returns summary entries whose paths point at the final target.
+ *
+ * @param source - Loaded demo source.
+ * @param stagingDir - Staging workspace folder holding the written text files.
+ * @param targetDir - Final workspace folder.
+ * @param generateFootage - Whether to generate synthetic clips.
+ * @returns Every materialized edit with final absolute paths.
+ * @throws {CutroomError} `CR-E1104` for a missing source edit and
+ *   `CR-E8004` when ffmpeg fails.
+ */
+function materializeDemoEdits(
+  source: DemoSource,
+  stagingDir: string,
+  targetDir: string,
+  generateFootage: boolean,
+): MaterializedDemoEdit[] {
   const edits: MaterializedDemoEdit[] = [];
   for (const project of source.projects) {
     for (const ref of project.edits) {
@@ -299,11 +322,15 @@ export function materializeDemoWorkspace(
           join(source.directory, 'projects.yaml'),
         );
       }
-      const editDir = join(targetDir, 'creators', ref.creator, demoKindFolder(ref.kind), ref.slug);
+      const relativeEditDir = join('creators', ref.creator, demoKindFolder(ref.kind), ref.slug);
+      const editDir = join(targetDir, relativeEditDir);
       const footageRelative = sourceEdit.spec.sources[0]?.path ?? 'footage/host.mp4';
       const footageFile = join(editDir, ...footageRelative.split('/'));
-      if (options.generateFootage !== false) {
-        generateDemoClip(footageFile, ref.kind);
+      if (generateFootage) {
+        generateDemoClip(
+          join(stagingDir, relativeEditDir, ...footageRelative.split('/')),
+          ref.kind,
+        );
       }
       edits.push({
         creator: ref.creator,
@@ -315,18 +342,75 @@ export function materializeDemoWorkspace(
       });
     }
   }
+  return edits;
+}
 
-  return {
-    directory: targetDir,
-    workspaceFile,
-    name: options.workspaceName,
-    creators: source.creators,
-    formats: source.formats.map((format) => `${format.creator}/${format.kind}`),
-    projects: source.projects.map((project) => ({
-      key: project.key,
-      name: project.name,
-      editCount: project.edits.length,
-    })),
-    edits,
-  };
+/**
+ * Materializes the neutral demo workspace into a folder: workspace
+ * file with the two demo creators, the six format presets and
+ * playbooks, the demo edits with their scripts, synthetic footage and
+ * the three-project seed metadata under `.cutroom/`.
+ *
+ * The whole tree is staged in a sibling temp folder and renamed into
+ * place only after every text file and clip succeeds, so a failed
+ * init leaves no workspace file behind and a retry starts clean (C4).
+ *
+ * @param options - Demo source, target folder and footage switch.
+ * @returns Summary of the created workspace.
+ * @throws {CutroomError} `CR-E8003` when a workspace already exists,
+ *   `CR-E8004` for IO/ffmpeg failures or a target folder that already
+ *   holds other files, and `CR-E1104` for an invalid demo source or
+ *   oversized clip.
+ */
+export function materializeDemoWorkspace(
+  options: MaterializeDemoOptions,
+): MaterializedDemoWorkspace {
+  const targetDir = resolve(options.targetDir);
+  const workspaceFile = join(targetDir, 'cutroom.workspace.yaml');
+  if (existsSync(workspaceFile)) {
+    throw demoError(
+      DEMO_EXISTS_CODE,
+      `A workspace already exists at ${workspaceFile}.`,
+      'Choose another folder, or run cutroom lint in the folder that already has a workspace.',
+      workspaceFile,
+    );
+  }
+  const source = loadDemoSource(options.demoDir);
+  const stagingDir = createStagingDirectory(targetDir);
+  try {
+    writeDemoTextFiles(source, stagingDir, options.workspaceName);
+    const edits = materializeDemoEdits(
+      source,
+      stagingDir,
+      targetDir,
+      options.generateFootage !== false,
+    );
+    try {
+      renameSync(stagingDir, targetDir);
+    } catch (error) {
+      throw demoError(
+        DEMO_IO_CODE,
+        `The demo workspace could not be moved into ${targetDir}.`,
+        'Choose a new or empty folder, or check its permissions, then run cutroom init --demo again.',
+        workspaceFile,
+        error,
+      );
+    }
+    return {
+      directory: targetDir,
+      workspaceFile,
+      name: options.workspaceName,
+      creators: source.creators,
+      formats: source.formats.map((format) => `${format.creator}/${format.kind}`),
+      projects: source.projects.map((project) => ({
+        key: project.key,
+        name: project.name,
+        editCount: project.edits.length,
+      })),
+      edits,
+    };
+  } catch (error) {
+    removeStagingDirectory(stagingDir);
+    throw error;
+  }
 }
