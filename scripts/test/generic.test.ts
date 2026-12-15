@@ -142,6 +142,7 @@ describe('isExcludedPath', () => {
     'fixtures.manifest.yaml',
     'tests/fixtures/fixtures.manifest.yaml',
     'packages/nodes/test/grade.real.test.ts',
+    'py/tools/transcribe/tests/test_taraneh_ct2_int8_real.py',
     'scripts/fixtures.mjs',
     'scripts/test/fixtures.test.ts',
   ])('excludes %s', async (filePath) => {

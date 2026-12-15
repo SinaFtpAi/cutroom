@@ -14,7 +14,7 @@ bash scripts/hf-ab/run.sh | tee hf-ab-results.txt
 The script prints a TSV of measurements at the end (also kept in the
 scratch tree until cleanup). It needs `ffmpeg`/`ffprobe`, `npx`,
 `/usr/bin/time`, and the Studio reel 02 stage at
-`/home/demo/projects/studio/creators/demo/reels/02-clean-code/stage`
+the stage folder of the reel under test (outside the repo)
 (read only; nothing in Studio is modified).
 
 Useful overrides (environment):

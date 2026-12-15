@@ -172,13 +172,13 @@ describe('normaliseIssueMessage (P7.09)', () => {
   });
 
   it('replaces absolute, relative and Windows paths', () => {
-    expect(normaliseIssueMessage('missing /home/demo/reels/a.mov here')).toBe(
+    expect(normaliseIssueMessage('missing /home/user/reels/a.mov here')).toBe(
       'missing <path> here',
     );
     expect(normaliseIssueMessage('missing presets/demo/reel.yaml here')).toBe(
       'missing <path> here',
     );
-    expect(normaliseIssueMessage('missing C:\\Users\\demo\\a.mov here')).toBe(
+    expect(normaliseIssueMessage('missing C:\\Users\\user\\a.mov here')).toBe(
       'missing <path> here',
     );
   });

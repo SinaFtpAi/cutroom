@@ -2,12 +2,12 @@
 
 Person matting with BiRefNet-matting (ZhengPeng7/BiRefNet-matting, MIT, github.com/ZhengPeng7/BiRefNet).
 It writes a grayscale alpha video (white is the person) at the size and frame rate of the source, the same
-output shape as `matte`. Demo picked it over `matte` (RVM) on 2026-11-23, so it is the default matting tool; `matte head` still reads the head from its alpha.
+output shape as `matte`. The maintainer picked it over `matte` (RVM) on 2026-11-23, so it is the default matting tool; `matte head` still reads the head from its alpha.
 
 In Cutroom this tool is the bridge operation `matte`
 (`python -m mattehq.cutroom_node matte`): the `ml` extra carries the heavy
 ML stack, the handler takes the shared GPU lock
-(`~/.cache/demo-tools/gpu.lock`) for GPU runs, reports an info finding with
+(`~/.cache/cutroom/gpu.lock`) for GPU runs, reports an info finding with
 the estimated time for CPU runs, and downloads the weights on first use into
 `~/.cache/cutroom/models/mattehq` at a pinned revision with a SHA-256 check
 on `model.safetensors` (see `src/mattehq/mattehq.py`).
@@ -59,7 +59,7 @@ for `birefnet-lite-onnx`) and downloads both models into
 Every GPU command runs under the shared lock:
 
 ```bash
-flock ~/.cache/demo-tools/gpu.lock uv run mattehq <input_video> <out_alpha.mp4> [--start S] [--duration D] [--device auto|cuda|cpu]
+flock ~/.cache/cutroom/gpu.lock uv run mattehq <input_video> <out_alpha.mp4> [--start S] [--duration D] [--device auto|cuda|cpu]
 uv run mattehq <input_video> <out_alpha.mp4> --engine birefnet-lite-onnx [--keyframe-every 3] [--input-size 512] [--no-refine]
 uv run mattehq <input_video> <out_alpha.mp4> --engine key [--color green] [--similarity 0.3] [--blend 0.1]
 ```
@@ -79,7 +79,7 @@ carries one extra re-encode that BiRefNet's direct read does not. The flicker fi
 difference between consecutive alpha frames on a 0 to 255 scale, from the luma planes.
 
 Comparison sheets: `notes/tmp/gpu-tests/mattehq/compare_2s.png`, `compare_5s.png`, `compare_8s.png`.
-Decision: Demo to judge the sheets.
+Decision: the maintainer to judge the sheets.
 
 ## On CPU
 

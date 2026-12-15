@@ -33,7 +33,7 @@ const workspaceExample = {
 const presetExample = {
   version: 1,
   extends: 'base/reel',
-  creator: { id: 'demo', display_name: 'سینا', handle: 'demo_codes' },
+  creator: { id: 'demo', display_name: 'Demo', handle: 'demo_codes' },
   format: { width: 1080, height: 1920, fps: 30, export: 'reel' },
   language: { ui: 'fa', digits: 'persian', latin_terms: 'latin' },
   cut: {

@@ -5,7 +5,7 @@ stdin (architecture.md section 6), runs Video Depth Anything (Small,
 Apache-2.0) from the pinned clone in ``~/.cache/cutroom/models/depth``
 on the ``video`` input, moves the depth and decoded-source videos into
 ``out_dir``, and answers with the single JSON response. GPU runs hold
-the shared GPU lock (``~/.cache/demo-tools/gpu.lock``, section 9); CPU
+the shared GPU lock (``~/.cache/cutroom/gpu.lock``, section 9); CPU
 runs report an info finding with the estimated run time.
 
 Importing this module loads no ML stack: the upstream run is a

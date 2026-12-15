@@ -62,13 +62,13 @@ Needs `ffmpeg` on PATH and [uv](https://docs.astral.sh/uv/). The default device 
 other Python tool (torch >= 2.11.0 from the CUDA 12.6 index, numpy >= 1.26):
 
 ```bash
-UV_CACHE_DIR=/home/demo/.cache/cutroom/uv-cache uv --project py sync --all-packages
+UV_CACHE_DIR=$HOME/.cache/cutroom/uv-cache uv --project py sync --all-packages
 ```
 
 Once the model is cached, run with `HF_HUB_OFFLINE=1`. On the slow VPN, `from_pretrained` waited
 on the Hugging Face hub for minutes before loading the cached weights, and the offline run took 10 s.
 
-The first `run` downloads the Persian model into `~/.cache/demo-tools/align` (the `cache_dir` in
+The first `run` downloads the Persian model into `~/.cache/cutroom/align` (the `cache_dir` in
 `config/align.yaml`). No nltk sentence data is fetched: the backend places one segment per model
 call, so it never splits text into sentences.
 
@@ -117,9 +117,9 @@ bench lands; the export itself needs no code change in this tool.
 ## Development
 
 ```bash
-UV_CACHE_DIR=/home/demo/.cache/cutroom/uv-cache uv --project py run ruff check py/tools/align
-UV_CACHE_DIR=/home/demo/.cache/cutroom/uv-cache uv --project py run mypy --config-file py/mypy.ini py/tools/align
-UV_CACHE_DIR=/home/demo/.cache/cutroom/uv-cache uv --project py run pytest py/tools/align
+UV_CACHE_DIR=$HOME/.cache/cutroom/uv-cache uv --project py run ruff check py/tools/align
+UV_CACHE_DIR=$HOME/.cache/cutroom/uv-cache uv --project py run mypy --config-file py/mypy.ini py/tools/align
+UV_CACHE_DIR=$HOME/.cache/cutroom/uv-cache uv --project py run pytest py/tools/align
 ```
 
 The tests replace the model with a fake (`tests/fakes.py`). They need no GPU and no network.
@@ -129,7 +129,7 @@ The tests replace the model with a fake (`tests/fakes.py`). They need no GPU and
 This tool's code is written for this repository. The trellis/backtrack follows the torchaudio
 forced-alignment tutorial (PyTorch tutorial code, BSD-3-Clause family notices apply upstream);
 no whisperx code is copied. The model weights are Apache-2.0 (see above). Alignment output is data
-derived from Demo's own audio.
+derived from the maintainer's own audio.
 
 ## On CPU
 
