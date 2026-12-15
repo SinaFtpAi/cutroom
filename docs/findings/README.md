@@ -220,6 +220,7 @@ prefixes:
 - [`CR-W5203`](CR-W5203.md): Latin run is split by a highlight (warning)
 - [`CR-W6201`](CR-W6201.md): Transition flashes too fast (warning)
 - [`CR-W6202`](CR-W6202.md): Render cache cleanup is incomplete (warning)
+- [`CR-W8201`](CR-W8201.md): Scene has no series block mapping (warning)
 - [`CR-W9119`](CR-W9119.md): No NVIDIA GPU driver is available (warning)
 - [`CR-W9120`](CR-W9120.md): Torch CUDA is unavailable in the matte environment (warning)
 - [`CR-W9121`](CR-W9121.md): Systemd user scopes are unavailable (warning)

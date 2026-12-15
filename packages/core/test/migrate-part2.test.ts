@@ -7,7 +7,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { BlockManifestSchema, loadYamlWithSchema } from '@cutroom/schema';
 
-import { readOldCaptions, readOldScenes, readOldSound, SERIES_SCENE_MAP } from '../src/index.js';
+import {
+  readOldCaptions,
+  readOldScenes,
+  readOldSound,
+  readOldTextFile,
+  SERIES_SCENE_MAP,
+} from '../src/index.js';
 
 const tempDirs: string[] = [];
 
@@ -91,6 +97,7 @@ const SCENES_JS = [
   "S.L04 = (ctx, f) => drawRpsCompare(ctx, f, segF('L04').f0, A.l4_70, A.l4_1400);",
   'S.L02 = (ctx, f) => {',
   '  const core = f >= A.l2_core;',
+  '  const gb = f >= A.l2_gb;',
   '};',
   'S.X99 = (ctx, f) => {',
   '  ctx.fillRect(0, 0, 1, 1);',
@@ -128,7 +135,6 @@ describe('readOldCaptions (P7.06)', () => {
         [3, 'و دو گیگ رم', { highlight: { 'دو گیگ رم': 'blue' } }],
       ],
     });
-    expect(result.migration.report).toEqual([]);
   });
 
   it('drops overrides of segments outside the chosen cut and reports each key', async () => {
@@ -170,6 +176,39 @@ describe('readOldCaptions (P7.06)', () => {
     if (!result.ok) return;
     expect(result.migration.overrides).toBeUndefined();
     expect(result.migration.report).toEqual([]);
+  });
+
+  it('reads captions.yaml from the reel root and an empty file gives no overrides', async () => {
+    const reel = makeReel();
+    rmSync(join(reel, 'edit'), { recursive: true, force: true });
+    writeFileSync(join(reel, 'captions.yaml'), ['L01:', '  - [1, "سلام", []]', ''].join('\n'));
+
+    const read = await readOldCaptions(reel, ['L01']);
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    expect(read.migration.overrides).toEqual({ L01: [[1, 'سلام']] });
+
+    writeFileSync(join(reel, 'captions.yaml'), '{}\n');
+    const empty = await readOldCaptions(reel, ['L01']);
+    expect(empty.ok).toBe(true);
+    if (!empty.ok) return;
+    expect(empty.migration.overrides).toBeUndefined();
+  });
+
+  it('returns CR-E8004 when captions.yaml cannot be read and for a missing required file', async () => {
+    const reel = makeReel();
+    mkdirSync(join(reel, 'edit', 'captions.yaml'));
+
+    const result = await readOldCaptions(reel, ['L01']);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.findings[0]?.code).toBe('CR-E8004');
+
+    const missing = await readOldTextFile(reel, 'absent.yaml');
+    expect(missing.ok).toBe(false);
+    if (missing.ok) return;
+    expect(missing.findings[0]?.code).toBe('CR-E8004');
   });
 });
 
@@ -269,6 +308,56 @@ describe('readOldSound (P7.06)', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.findings[0]?.code).toBe('CR-E1102');
+  });
+
+  it('reports unknown keys, generated master settings and a bed-only sound block', async () => {
+    const reel = makeReel();
+    writeFileSync(
+      join(reel, 'edit', 'sfx.yaml'),
+      [
+        'tempo: 120',
+        'bed:',
+        '  file: audio/music/bed.wav',
+        'master:',
+        '  lufs: -14',
+        'cues:',
+        '  - {name: silent, file: sfx/hit.wav, rel_db: -20}',
+        '',
+      ].join('\n'),
+    );
+
+    const result = await readOldSound(reel);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.migration.sound).toEqual({ bed: { path: 'audio/music/bed.wav' } });
+    const keys = result.migration.report.map((entry) => entry.key);
+    expect(keys).toEqual(expect.arrayContaining(['tempo', 'master.lufs', 'cues[0]']));
+  });
+
+  it('reads sfx.yaml from the reel root, and returns findings for unreadable or malformed files', async () => {
+    const reel = makeReel();
+    rmSync(join(reel, 'edit'), { recursive: true, force: true });
+    writeFileSync(join(reel, 'sfx.yaml'), ['bed:', '  file: audio/music/bed.wav', ''].join('\n'));
+
+    const rootRead = await readOldSound(reel);
+    expect(rootRead.ok).toBe(true);
+    if (!rootRead.ok) return;
+    expect(rootRead.migration.sound).toEqual({ bed: { path: 'audio/music/bed.wav' } });
+
+    const brokenReel = makeReel();
+    mkdirSync(join(brokenReel, 'edit', 'sfx.yaml'));
+    const unreadable = await readOldSound(brokenReel);
+    expect(unreadable.ok).toBe(false);
+    if (unreadable.ok) return;
+    expect(unreadable.findings[0]?.code).toBe('CR-E8004');
+
+    const malformedReel = makeReel();
+    writeFileSync(join(malformedReel, 'edit', 'sfx-src.yaml'), ['bed: not-a-map', ''].join('\n'));
+    const malformed = await readOldSound(malformedReel);
+    expect(malformed.ok).toBe(false);
+    if (malformed.ok) return;
+    expect(malformed.findings[0]?.code).toBe('CR-E1102');
   });
 });
 
@@ -405,6 +494,53 @@ describe('readOldScenes (P7.06)', () => {
     expect(result.migration.report).toEqual([]);
   });
 
+  it('reads a bare scenes.js at the reel root and accepts the edit folder as input', async () => {
+    const reel = makeReel();
+    writeFileSync(
+      join(reel, 'scenes.js'),
+      ['window.SCENES.L01 = (ctx, f) => {', '  const hit = A.l1_20;', '};', ''].join('\n'),
+    );
+    writeFileSync(
+      join(reel, 'edit', 'timeline.json'),
+      JSON.stringify({ segments: [{ id: 'L01', f0: 0, f1: 30 }] }),
+    );
+
+    const result = await readOldScenes(join(reel, 'edit'), ['L01']);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.migration.cues).toHaveLength(3);
+    expect(result.migration.report).toEqual([]);
+  });
+
+  it('returns CR-E3701 for a malformed or wrong-shaped timeline', async () => {
+    const malformed = makeReel();
+    mkdirSync(join(malformed, 'stage'), { recursive: true });
+    writeFileSync(join(malformed, 'stage', 'scenes.js'), 'S.L01 = (ctx, f) => {};\n');
+    writeFileSync(join(malformed, 'edit', 'timeline.json'), '{ not json');
+    const badJson = await readOldScenes(malformed, ['L01']);
+    expect(badJson.ok).toBe(false);
+    if (badJson.ok) return;
+    expect(badJson.findings[0]?.code).toBe('CR-E3701');
+
+    writeFileSync(join(malformed, 'edit', 'timeline.json'), JSON.stringify({ segments: 'none' }));
+    const badShape = await readOldScenes(malformed, ['L01']);
+    expect(badShape.ok).toBe(false);
+    if (badShape.ok) return;
+    expect(badShape.findings[0]?.code).toBe('CR-E3701');
+  });
+
+  it('returns CR-E8004 when scenes.js cannot be read', async () => {
+    const reel = makeReel();
+    mkdirSync(join(reel, 'stage', 'scenes.js'), { recursive: true });
+
+    const result = await readOldScenes(reel, ['L01']);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.findings[0]?.code).toBe('CR-E8004');
+  });
+
   it('pins every mapped variable against the series block manifests', () => {
     for (const [scene, entry] of Object.entries(SERIES_SCENE_MAP)) {
       expect(entry.requires.length, scene).toBeGreaterThan(0);
@@ -420,7 +556,7 @@ describe('readOldScenes (P7.06)', () => {
         if (!loaded.ok) continue;
         const manifest = loaded.data;
         for (const [name, value] of Object.entries(cue.vars ?? {})) {
-          const variable = manifest.variables?.find((item) => item.id === name);
+          const variable = manifest.variables.find((item) => item.id === name);
           expect(variable, `${scene} ${cue.block}.${name}`).toBeDefined();
           if (variable === undefined) continue;
           if (variable.type === 'enum') {

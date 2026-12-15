@@ -143,6 +143,104 @@ describe('cutroom migrate (P4.10)', () => {
     expect(lint.findings).toEqual([]);
   });
 
+  it('migrates captions, sound and scene cues and reports unmapped scenes as CR-W8201', async () => {
+    const dir = makeTempDir('cutroom-migrate-cli-');
+    tempDirs.push(dir);
+    writeWorkspaceFixture(dir);
+    writeTextFile(
+      join(dir, 'edit', 'cut.yaml'),
+      [
+        'source: footage/EVQK9845.MOV',
+        'segments:',
+        '  - {id: L01, in: 47.06, out: 52.80}',
+        '  - {id: L04, in: 57.08, out: 62.58}',
+        '',
+      ].join('\n'),
+    );
+    writeTextFile(
+      join(dir, 'edit', 'takes.yaml'),
+      [
+        'title: Reel 15',
+        'lines:',
+        '  - id: "1"',
+        '    script: first',
+        '    takes:',
+        '      - {start: 47.06, end: 52.8, pick: true}',
+        '',
+      ].join('\n'),
+    );
+    writeTextFile(
+      join(dir, 'edit', 'captions.yaml'),
+      ['L01:', '  - [1, "سلام", []]', ''].join('\n'),
+    );
+    writeTextFile(
+      join(dir, 'edit', 'sfx-src.yaml'),
+      [
+        'bed:',
+        '  file: audio/music/bed.wav',
+        'cues:',
+        '  - {name: hit, file: sfx/pro_impact-short.wav, rel_db: -18, at_src: [47.2]}',
+        '',
+      ].join('\n'),
+    );
+    writeTextFile(
+      join(dir, 'edit', 'timeline.json'),
+      JSON.stringify({
+        fps: 30,
+        segments: [
+          { id: 'L01', f0: 0, f1: 90 },
+          { id: 'L04', f0: 120, f1: 240 },
+          { id: 'X99', f0: 300, f1: 360 },
+        ],
+      }),
+    );
+    writeTextFile(
+      join(dir, 'stage', 'scenes.js'),
+      [
+        'S.L01 = (ctx, f) => {',
+        '  const hit = f >= A.l1_20;',
+        '};',
+        'S.L04 = (ctx, f) => drawRpsCompare(ctx, f, 0, A.l4_70, A.l4_1400);',
+        'S.X99 = (ctx, f) => {',
+        '  ctx.fillRect(0, 0, 1, 1);',
+        '};',
+        '',
+      ].join('\n'),
+    );
+    const context: CommandContext = { cwd: dir, env: {}, repoRoot };
+
+    const outcome = await migrateCommand({ path: 'edit', preset: 'sina/reel' }, context);
+
+    expect(outcome.findings.map((item) => item.code)).toEqual(['CR-W8201']);
+    const loaded = loadYaml(readTextFile(join(dir, 'edit.yaml')), {
+      file: 'edit.yaml',
+      envAllowedKeyPaths: [],
+    });
+    expect(loaded.findings).toEqual([]);
+    const edit = asRecord(loaded.data, 'edit');
+    expect(asRecord(edit.captions, 'captions').overrides).toEqual({ L01: [[1, 'سلام']] });
+    expect(edit.sound).toEqual({
+      bed: { path: 'audio/music/bed.wav' },
+      sfx: [{ at: { seconds: 47.2 }, sound: 'pro_impact-short', gain_db: -18 }],
+    });
+    const cues = asArray(edit.cues, 'cues');
+    expect(cues).toHaveLength(6);
+    expect(cues[0]).toEqual({
+      block: 'series/server',
+      at: { segment: 'L01' },
+      layer: 'back',
+      vars: { state: 'ok', x: 215, y: 385, scale_pct: 86 },
+    });
+    const report = JSON.parse(readTextFile(join(dir, 'edit', 'migration-report.json'))) as {
+      unmapped: { key: string; code?: string; frames?: number[] }[];
+    };
+    expect(report.unmapped).toContainEqual(
+      expect.objectContaining({ key: 'X99', code: 'CR-W8201', frames: [300, 360] }),
+    );
+    const lint = lintCommand({ path: dir }, context);
+    expect(lint.findings).toEqual([]);
+  });
+
   it('returns a path finding for a missing old folder', async () => {
     const dir = makeTempDir('cutroom-migrate-cli-');
     tempDirs.push(dir);
