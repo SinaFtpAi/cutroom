@@ -306,6 +306,13 @@ export async function openCheckBrowser(options: CheckBrowserOptions): Promise<Ch
     ],
     { stdio: ['ignore', 'ignore', 'pipe'] },
   );
+  // Every launch failure path below discards the same three resources:
+  // the browser child, the static server and the temporary profile.
+  const discardFailedLaunch = (): void => {
+    child.kill('SIGKILL');
+    server.close();
+    rmSync(profileDir, { recursive: true, force: true });
+  };
   let stderrText = '';
   let browserSocketUrl: string | undefined;
   const launched = new Promise<string>((resolveUrl, rejectUrl) => {
@@ -366,14 +373,26 @@ export async function openCheckBrowser(options: CheckBrowserOptions): Promise<Ch
   try {
     socketUrl = await launched;
   } catch (error) {
-    child.kill('SIGKILL');
-    server.close();
-    rmSync(profileDir, { recursive: true, force: true });
+    discardFailedLaunch();
     throw error;
   }
-  const socket = new WebSocket(socketUrl);
   const pending = new Map<number, PendingCall>();
   let nextMessageId = 1;
+  // The socket is built in its own guarded block: `new WebSocket` throws
+  // synchronously on a malformed DevTools URL, and that failure must take
+  // the same cleanup path as a socket that never opens.
+  let socket: WebSocket;
+  try {
+    socket = new WebSocket(socketUrl);
+  } catch (error) {
+    discardFailedLaunch();
+    const detail = error instanceof Error ? error.message : String(error);
+    throw browserFailure(
+      `The check browser DevTools socket could not open: ${detail}`,
+      { socketUrl },
+      error,
+    );
+  }
   try {
     await new Promise<void>((resolveOpen, rejectOpen) => {
       const timer = setTimeout(() => {
@@ -394,9 +413,7 @@ export async function openCheckBrowser(options: CheckBrowserOptions): Promise<Ch
     } catch {
       // Socket failed before it ever opened.
     }
-    child.kill('SIGKILL');
-    server.close();
-    rmSync(profileDir, { recursive: true, force: true });
+    discardFailedLaunch();
     throw error;
   }
   socket.addEventListener('message', (event) => {

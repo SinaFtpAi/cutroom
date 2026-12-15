@@ -167,6 +167,62 @@ describe('check browser audits', () => {
     expect(profilesAfter.length).toBeLessThanOrEqual(profilesBefore.length);
   }, 30_000);
 
+  it('cleans up the browser child, static server and profile when the DevTools socket URL is invalid', async () => {
+    const dir = scratchDir();
+    const pidFile = join(dir, 'pid-invalid-url.txt');
+    const profileFile = join(dir, 'profile-invalid-url.txt');
+    const fakeChrome = join(dir, 'fake-chrome-invalid-url.mjs');
+    writeFileSync(
+      fakeChrome,
+      `#!${process.execPath}\n` +
+        `import { writeFileSync } from 'node:fs';\n` +
+        `writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\n` +
+        `const profileArg = process.argv.find((arg) => arg.startsWith('--user-data-dir='));\n` +
+        `writeFileSync(${JSON.stringify(profileFile)}, profileArg.slice('--user-data-dir='.length));\n` +
+        `console.error('DevTools listening on ws://127.0.0.1:99999/devtools/browser/dead');\n` +
+        `setInterval(() => {}, 1000);\n` +
+        `setTimeout(() => process.exit(0), 15000);\n`,
+      { mode: 0o755 },
+    );
+    const profilesBefore = readdirSync(tmpdir()).filter((name) =>
+      name.startsWith('cutroom-check-profile-'),
+    );
+    await expect(
+      openCheckBrowser({
+        executablePath: fakeChrome,
+        staticRoot: FIXTURE_ROOT,
+        timeoutMs: 5000,
+      }),
+    ).rejects.toMatchObject({ finding: { code: CHECK_BROWSER_FAILED_CODE } });
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    const deadline = Date.now() + 3000;
+    let alive = true;
+    while (Date.now() < deadline) {
+      try {
+        process.kill(pid, 0);
+        await new Promise((resolveWait) => setTimeout(resolveWait, 25));
+      } catch {
+        alive = false;
+        break;
+      }
+    }
+    // A leaked child must not outlive this test run on a red run.
+    if (alive) {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // The fake browser already exited on its own timer.
+      }
+    }
+    expect(alive).toBe(false);
+    const profileDir = readFileSync(profileFile, 'utf8');
+    expect(existsSync(profileDir)).toBe(false);
+    const profilesAfter = readdirSync(tmpdir()).filter((name) =>
+      name.startsWith('cutroom-check-profile-'),
+    );
+    expect(profilesAfter.length).toBeLessThanOrEqual(profilesBefore.length);
+  }, 30_000);
+
   it('removes the temp profile when the static server cannot start', async () => {
     const dir = scratchDir();
     const profilesBefore = readdirSync(tmpdir()).filter((name) =>
