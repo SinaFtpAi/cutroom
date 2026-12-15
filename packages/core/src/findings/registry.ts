@@ -1110,6 +1110,42 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Invalid station request',
     hint: 'Fix the field named in the message (a note scope field, a direct-change target, or the station line) and send the request again.',
   },
+  // P9.13 versions, formats, export and pull/push.
+  'CR-E9630': {
+    severity: 'error',
+    title: 'Version not found',
+    hint: 'List the versions of the edit or format, then retry with a known version id.',
+  },
+  'CR-E9631': {
+    severity: 'error',
+    title: 'Push base version is stale',
+    hint: 'Pull the edit again, reapply your changes, then push the new base version.',
+  },
+  'CR-E9632': {
+    severity: 'error',
+    title: 'Invalid version request',
+    hint: 'Fix the named field: pass a non-empty reason and a valid author, and undo a version that has a parent.',
+  },
+  'CR-E9633': {
+    severity: 'error',
+    title: 'Format not found',
+    hint: 'List formats with GET /api/formats, then retry with a known format id.',
+  },
+  'CR-E9634': {
+    severity: 'error',
+    title: 'Export or import folder could not be read or written',
+    hint: 'Check the folder path and its permissions, fix any invalid exported file, then run the command again.',
+  },
+  'CR-E9635': {
+    severity: 'error',
+    title: 'Git mirror export failed',
+    hint: 'Point export.git_mirror at a writable git working tree and check its origin remote, or leave it null to skip the mirror.',
+  },
+  'CR-E9636': {
+    severity: 'error',
+    title: 'Pulled edit folder not found or ambiguous',
+    hint: 'Pull one edit with cutroom pull <edit-id> <dir>, then push that edit folder or workspace folder.',
+  },
   // <<< P9 end.
 
   // >>> P10 begin: the factory web app.

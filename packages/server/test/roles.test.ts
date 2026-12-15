@@ -412,6 +412,30 @@ describe('role matrix: every route times every caller kind', () => {
             expect(response.statusCode, label).toBe(404);
             const body = JSON.parse(response.body) as { findings: { code: string }[] };
             expect(body.findings[0]?.code, label).toBe('CR-E9620');
+          } else if (route.id === 'edits.versions.list') {
+            // Built by P9.13: the matrix edit id has no version chain.
+            expect(response.statusCode, label).toBe(404);
+            const body = JSON.parse(response.body) as { findings: { code: string }[] };
+            expect(body.findings[0]?.code, label).toBe('CR-E9624');
+          } else if (route.id === 'formats.list') {
+            // Built by P9.13: the fresh app has no formats yet.
+            expect(response.statusCode, label).toBe(200);
+          } else if (route.id === 'formats.create') {
+            // Built by P9.13: the matrix body creates one format.
+            expect(response.statusCode, label).toBe(200);
+          } else if (
+            route.id === 'formats.versions.list' ||
+            route.id === 'formats.versions.create'
+          ) {
+            // Built by P9.13: the matrix format id does not exist.
+            expect(response.statusCode, label).toBe(404);
+            const body = JSON.parse(response.body) as { findings: { code: string }[] };
+            expect(body.findings[0]?.code, label).toBe('CR-E9633');
+          } else if (route.id === 'versions.undo') {
+            // Built by P9.13: the matrix version id does not exist.
+            expect(response.statusCode, label).toBe(404);
+            const body = JSON.parse(response.body) as { findings: { code: string }[] };
+            expect(body.findings[0]?.code, label).toBe('CR-E9630');
           } else {
             // Every other handler belongs to a later P9 task and answers
             // the not-implemented finding once the role gate passes.

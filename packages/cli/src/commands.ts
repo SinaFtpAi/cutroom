@@ -701,6 +701,30 @@ export const COMMANDS: readonly CliCommand[] = [
       },
     ],
   },
+  {
+    name: 'pull',
+    description: 'Pull one edit and its format from the database into a folder',
+    args: '<edit-id> [dir]',
+    flags: [],
+  },
+  {
+    name: 'push',
+    description: 'Push a changed edit spec back as a new version',
+    args: '[dir]',
+    flags: [],
+  },
+  {
+    name: 'export',
+    description: 'Write every format and edit as plain files, never media',
+    flags: [
+      {
+        name: '--dir',
+        description: 'Export folder (default ./export)',
+        takesValue: true,
+        valueName: '<path>',
+      },
+    ],
+  },
   // <<< P9 end.
 
   // >>> P10 begin: app.

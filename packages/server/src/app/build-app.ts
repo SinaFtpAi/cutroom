@@ -44,13 +44,15 @@ import {
 import type { DiskSpaceProvider, MediaStore } from '../media/index.js';
 import { InMemoryNotificationStore, NotificationService } from '../notifications/index.js';
 import type { NotificationStore } from '../notifications/index.js';
-import type { NoteInput } from '@cutroom/schema';
+import type { Actor, NoteInput, Preset } from '@cutroom/schema';
 
 import type { DirectChange } from '../contracts/stations.js';
 import { accountMeetsMinimum } from '../roles/roles.js';
 import { buildOpenApiDocument } from '../routes/openapi.js';
-import { StationService } from '../stations/index.js';
-import type { StationRecord } from '../stations/index.js';
+import { InMemoryStationStore, StationService } from '../stations/index.js';
+import type { StationRecord, StationVersionRecord } from '../stations/index.js';
+import { VersionService } from '../versions/index.js';
+import type { FormatRecord, FormatVersionRecord } from '../versions/index.js';
 import { ROUTES } from '../routes/route-table.js';
 import type { RouteDefinition } from '../routes/route-table.js';
 import { FileUploadStore, InMemoryUploadStore, UploadService } from '../uploads/index.js';
@@ -147,6 +149,8 @@ export interface ServerAppOptions {
    * or stale; production passes the factory.yaml value.
    */
   backupMode?: HealthBackupMode;
+  /** Pre-built version service (P9.13); shares the station store when unset. */
+  versionService?: VersionService;
 }
 
 /**
@@ -182,6 +186,8 @@ export type ServerApp = FastifyInstance & {
    * pre-built `intake` service was injected without its store.
    */
   intakeStore: IntakeStore | undefined;
+  /** Edit and format versions, diffs and undo (P9.13). */
+  versionService: VersionService;
 };
 
 /** The tus protocol version this server speaks (tus 1.0.0). */
@@ -642,13 +648,24 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   // P9.09: the station line every deployment carries, publishing its
   // state, hold and note events to the same hub jobs and notifications
   // use. Intake (P9.07) and the app (P10) drive it from here.
+  const sharedStationStore = new InMemoryStationStore();
   const stationService =
     options.stationService ??
     new StationService({
+      store: sharedStationStore,
       eventHub,
       ...(options.now !== undefined ? { now: options.now } : {}),
     });
   app.stationService = stationService;
+  // P9.13: versions share the station store's edit chain so direct
+  // changes, revisions and pushes all land in one version history.
+  const versionService =
+    options.versionService ??
+    new VersionService({
+      editStore: sharedStationStore,
+      ...(options.now !== undefined ? { now: options.now } : {}),
+    });
+  app.versionService = versionService;
   // Idle holds expire on their own (10 idle minutes), not only when the
   // next acquire or release happens to look; the sweep stops on close.
   stationHoldSweep.stop = stationService.startHoldSweep();
@@ -957,6 +974,103 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
       assigneeId: station.assigneeId,
       rounds: station.rounds,
     };
+  }
+
+  /**
+   * Projects one edit version onto the route result shape.
+   *
+   * @param version - Edit version record.
+   * @returns The route result object.
+   */
+  function editVersionView(version: StationVersionRecord): Record<string, unknown> {
+    return {
+      id: version.id,
+      editId: version.editId,
+      parentId: version.parentId,
+      specSha256: version.specSha256,
+      author: version.author,
+      reason: version.reason,
+      createdAt: version.createdAt,
+    };
+  }
+
+  /**
+   * Projects one format onto the route result shape.
+   *
+   * @param format - Format record.
+   * @returns The route result object.
+   */
+  function formatView(format: FormatRecord): Record<string, unknown> {
+    return {
+      id: format.id,
+      workspaceId: format.workspaceId,
+      creatorId: format.creatorId,
+      kind: format.kind,
+      currentVersionId: format.currentVersionId,
+    };
+  }
+
+  /**
+   * Projects one format version onto the route result shape.
+   *
+   * @param version - Format version record.
+   * @returns The route result object.
+   */
+  function formatVersionView(version: FormatVersionRecord): Record<string, unknown> {
+    return {
+      id: version.id,
+      formatId: version.formatId,
+      preset: version.preset,
+      reason: version.reason,
+      createdAt: version.createdAt,
+    };
+  }
+
+  /**
+   * Maps a version or format finding to its HTTP status.
+   *
+   * @param code - Finding code.
+   * @returns The HTTP status.
+   */
+  function versionErrorStatus(code: string): number {
+    switch (code) {
+      case 'CR-E9624':
+      case 'CR-E9630':
+      case 'CR-E9633':
+        return 404;
+      case 'CR-E9631':
+        return 409;
+      default:
+        return 400;
+    }
+  }
+
+  /**
+   * Sends one thrown version finding as an envelope error.
+   *
+   * @param reply - Reply to send through.
+   * @param command - Envelope command name.
+   * @param error - Caught error; rethrown when not a finding.
+   * @param startedAtMs - Handler entry reading.
+   * @returns The reply, for chaining.
+   */
+  function sendVersionError(
+    reply: FastifyReply,
+    command: string,
+    error: unknown,
+    startedAtMs: number,
+  ): FastifyReply {
+    if (!(error instanceof CutroomError)) {
+      throw error;
+    }
+    return sendEnvelope(
+      reply,
+      versionErrorStatus(error.finding.code),
+      command,
+      undefined,
+      [error.finding],
+      startedAtMs,
+    );
   }
 
   /**
@@ -1526,6 +1640,93 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
         );
       } catch (error) {
         return sendStationError(reply, route.id, error, startedAtMs);
+      }
+    }
+    if (
+      route.id === 'edits.versions.list' ||
+      route.id === 'versions.undo' ||
+      route.id === 'formats.list' ||
+      route.id === 'formats.create' ||
+      route.id === 'formats.versions.list' ||
+      route.id === 'formats.versions.create'
+    ) {
+      const params = request.params as Record<string, string>;
+      const id = params.id ?? '';
+      const actor = `user:${session.user.id}` as Actor;
+      try {
+        if (route.id === 'edits.versions.list') {
+          const versions = await versionService.listEditVersions(id);
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            { versions: versions.map((version) => editVersionView(version)) },
+            [],
+            startedAtMs,
+          );
+        }
+        if (route.id === 'versions.undo') {
+          const version = await versionService.undoEditVersion(id, actor);
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            editVersionView(version),
+            [],
+            startedAtMs,
+          );
+        }
+        if (route.id === 'formats.list') {
+          const formats = await versionService.listFormats();
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            { formats: formats.map((format) => formatView(format)) },
+            [],
+            startedAtMs,
+          );
+        }
+        if (route.id === 'formats.create') {
+          const body = request.body as {
+            workspaceId: string;
+            creatorId: string;
+            kind: FormatRecord['kind'];
+          };
+          const format = await versionService.createFormat({
+            workspaceId: body.workspaceId,
+            creatorId: body.creatorId,
+            kind: body.kind,
+          });
+          return await sendEnvelope(reply, 200, route.id, formatView(format), [], startedAtMs);
+        }
+        if (route.id === 'formats.versions.list') {
+          const versions = await versionService.listFormatVersions(id);
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            { versions: versions.map((version) => formatVersionView(version)) },
+            [],
+            startedAtMs,
+          );
+        }
+        const body = request.body as { preset: Preset; reason: string };
+        const version = await versionService.publishFormatVersion(id, {
+          preset: body.preset,
+          reason: body.reason,
+          actor,
+        });
+        return await sendEnvelope(
+          reply,
+          200,
+          route.id,
+          formatVersionView(version),
+          [],
+          startedAtMs,
+        );
+      } catch (error) {
+        return sendVersionError(reply, route.id, error, startedAtMs);
       }
     }
     return sendEnvelope(reply, 501, route.id, undefined, [notImplemented(route.id)], startedAtMs);
