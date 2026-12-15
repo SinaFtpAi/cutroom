@@ -1632,8 +1632,8 @@ export function createBlockDevRunner(
         status: 'ran',
         detail:
           previewUrl !== undefined
-            ? `HyperFrames preview started at ${previewUrl} for the staged project at ${stagedDir}.`
-            : `HyperFrames preview started for the staged project at ${stagedDir}.`,
+            ? `HyperFrames preview started at ${previewUrl} for the staging folder at ${stagedDir}.`
+            : `HyperFrames preview started for the staging folder at ${stagedDir}.`,
         ...(previewUrl !== undefined ? { previewUrl } : {}),
       };
     }
@@ -1654,7 +1654,7 @@ export function createBlockDevRunner(
       }
       return {
         status: 'ran',
-        detail: `Keyframes listed for the staged project at ${stagedDir}.`,
+        detail: `Keyframes listed for the staged folder at ${stagedDir}.`,
         keyframes: payload,
       };
     }

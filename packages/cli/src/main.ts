@@ -49,9 +49,6 @@ import { exitCodeForFindings } from './exit.js';
 import { renderOutcome } from './render.js';
 import type { CliIO, CommandContext, CommandOutcome } from './render.js';
 
-/** Exact fix shown for every command-line usage finding (quality section 2 rule 2). */
-const USAGE_HINT = 'Run cutroom <command> --help for the exact arguments and flags.';
-
 /**
  * Global flags merged from every level of the command chain, plus the raw
  * option values command handlers read their own switches (`--key`,
@@ -84,8 +81,9 @@ interface RunState {
   outcome?: CommandOutcome;
   /**
    * Commander output captured during parsing in JSON mode (help and
-   * version text), so those responses can ride the envelope instead
-   * of breaking it with plain text (R5b P1 major 10).
+   * version text) so those responses can ride the envelope instead of
+   * breaking it with plain text (R5b P1 major 10). Usage-error text is
+   * captured separately in every mode, see {@link commanderErrorText}.
    */
   commanderText?: string;
   /**
@@ -306,8 +304,9 @@ function finishOutcome(
 /**
  * Turns a thrown value keyed to one matched (or unmatched) command into a
  * rendered outcome and exit code: commander help/version pass through at
- * their own codes, usage errors become `CR-E8001` envelopes in JSON mode
- * (commander already printed them in human mode), `CutroomError`s render
+ * their own codes, usage errors render once as a `CR-E8001` finding with
+ * its registered hint in both JSON and human mode (commander's raw error
+ * text is only captured to quote the mistake), `CutroomError`s render
  * their finding, and anything else becomes `CR-E0003`, with the stack
  * shown on stderr only under `--debug`.
  *
@@ -366,16 +365,14 @@ function handleRunError(
           );
           return excessRoot === null ? rawFirstLine : `Unknown command '${excessRoot[1] ?? ''}'.`;
         })();
+    // Build the finding once so JSON and human output share the exact
+    // registered hint from the findings registry (quality section 2 rule 2).
+    const usageFinding = finding('CR-E8001', { message: firstLine });
     if (fallbackGlobals.json) {
       return finishOutcome(
         {
           command: commandNameFromArgs(args),
-          findings: [
-            finding('CR-E8001', {
-              message: firstLine,
-              hint: USAGE_HINT,
-            }),
-          ],
+          findings: [usageFinding],
         },
         fallbackGlobals,
         io,
@@ -384,7 +381,9 @@ function handleRunError(
     }
     // Human mode prints the same typed finding with its hint, never just
     // commander's raw line, then exits 2 (architecture section 7).
-    io.writeErr(`error CR-E8001: ${firstLine}\nHint: ${USAGE_HINT}\n`);
+    io.writeErr(
+      `error ${usageFinding.code}: ${usageFinding.message}\nHint: ${usageFinding.hint}\n`,
+    );
     // Commander exits 1 for its own usage errors; the frozen table
     // (architecture section 7) gives usage errors code 2, so translate.
     return EXIT_CODES.usageError;
@@ -423,13 +422,15 @@ function handleRunError(
 /**
  * Points one command (and, recursively, its subcommands) at the injected
  * IO and makes commander throw instead of exiting, so `runCli` owns every
- * exit code. In JSON mode commander's own error text is swallowed because
- * the envelope is the whole stdout story.
+ * exit code. Usage errors are captured in every mode so `handleRunError`
+ * can render one finding with its hint; help and version text is captured
+ * in JSON mode so the envelope is the whole stdout story.
  *
  * @param command - Command to configure.
  * @param io - Host IO to write through.
  * @param jsonMode - Whether `--json` appears anywhere in the arguments.
- * @param state - Hand-off slot capturing commander text in JSON mode.
+ * @param state - Hand-off slot capturing commander help/version in JSON
+ *   mode and commander usage-error text in every mode.
  */
 function configureCommand(command: Command, io: CliIO, jsonMode: boolean, state: RunState): void {
   command.configureOutput({

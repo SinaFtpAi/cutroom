@@ -534,7 +534,7 @@ export function planTightenedReel(input: TightenPlanInput): TightenPlan {
     throw tightenFailure(
       'CR-E3003',
       'Tighten has no segments to plan.',
-      'Wire the measured timeline with at least one segment clip, then run again.',
+      'Wire the measured timeline with at least one named segment, then run again.',
       { reason: 'segments-empty' },
     );
   }
@@ -1503,8 +1503,8 @@ export function createTightenNode(): NodeKind<
         ) {
           throw tightenFailure(
             'CR-E3003',
-            `Measured timeline carries an unusable clip at frames ${String(span.timelineStartFrame)} to ${String(span.timelineEndFrame)} for tightening.`,
-            'Wire the cut-plan timeline asset, which carries one named, tiling clip per measured segment.',
+            `Measured timeline carries an unusable segment at frames ${String(span.timelineStartFrame)} to ${String(span.timelineEndFrame)} for tightening.`,
+            'Wire the cut-plan timeline asset, which carries one named, tiling segment per edit segment.',
             {
               timelineStartFrame: span.timelineStartFrame,
               timelineEndFrame: span.timelineEndFrame,
@@ -1525,8 +1525,8 @@ export function createTightenNode(): NodeKind<
       if (clips.length === 0) {
         throw tightenFailure(
           'CR-E3003',
-          'The measured timeline carries no clips to tighten.',
-          'Wire the cut-plan timeline asset, which carries one clip per measured segment.',
+          'The measured timeline carries no segments to tighten.',
+          'Wire the cut-plan timeline asset, which carries one named segment per edit segment.',
           { reason: 'timeline-no-clips' },
         );
       }
@@ -1562,7 +1562,7 @@ export function createTightenNode(): NodeKind<
         if (!clipIds.has(blueprintId)) {
           throw tightenFailure(
             'CR-E3003',
-            `Tighten segment blueprint names segment "${blueprintId}", which the measured timeline has no clip for.`,
+            `Tighten segment blueprint names segment "${blueprintId}", which the measured timeline has no segment for.`,
             'Declare blueprint entries only for segments in the measured timeline.',
             { segment: blueprintId, reason: 'segment-blueprint-unknown' },
           );

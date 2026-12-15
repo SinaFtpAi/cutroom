@@ -98,6 +98,7 @@ describe('CLI shell: help, usage errors and exit codes', () => {
     expect(capturedEnvelope.command).toBe('bogus-command');
     expect(capturedEnvelope.findings).toHaveLength(1);
     expect(capturedEnvelope.findings[0]?.code).toBe('CR-E8001');
+    expect(capturedEnvelope.findings[0]?.hint).toBe(finding('CR-E8001').hint);
   });
 
   it('rejects an unknown command with usage exit 2 in human mode too', async () => {
@@ -106,7 +107,7 @@ describe('CLI shell: help, usage errors and exit codes', () => {
     expect(exitCode).toBe(2);
     expect(captured.stderrText()).toContain('bogus-command');
     expect(captured.stderrText()).toContain('CR-E8001');
-    expect(captured.stderrText()).toContain('Hint:');
+    expect(captured.stderrText()).toContain(`Hint: ${finding('CR-E8001').hint}`);
   });
 
   it('rejects a missing required argument with usage exit 2 in human mode', async () => {

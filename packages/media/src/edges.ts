@@ -1064,8 +1064,8 @@ export function buildJoinFadeFilter(
   assertSeconds(fadeSeconds, 'fadeSeconds');
   if (clipDurationSeconds <= 0) {
     throw invalidFilterArgumentError(
-      'A join fade needs a clip duration above zero.',
-      'Pass the positive duration of the clip being faded.',
+      'A join fade needs a segment duration above zero.',
+      'Pass the positive duration of the segment being faded.',
     );
   }
   if (fadeSeconds === 0) {

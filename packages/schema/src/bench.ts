@@ -48,7 +48,7 @@ export const BenchFixtureSchema = z
       'Reference transcript path under the fixtures root, sliced to this fixture window for quality scoring.',
     ).optional(),
     reference_matte: PathSchema.describe(
-      'Reference matte file name beside a synthetic clip, used as its quality reference.',
+      'Reference matte file name beside a synthetic segment, used as its quality reference.',
     ).optional(),
     applicable_nodes: z
       .array(IdSchema.describe('One node kind this fixture can bench, such as transcribe.'))

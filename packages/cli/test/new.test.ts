@@ -146,8 +146,11 @@ describe('cutroom new (P3.09)', () => {
         '',
       ].join('\n'),
     );
-    const { exitCode } = await runNew(['new', '--json', 'story', 'fresh', 'first-story']);
+    const { exitCode, stdout } = await runNew(['new', '--json', 'story', 'fresh', 'first-story']);
     expect(exitCode).toBe(0);
+    const result = resultRecord(parseEnvelopeJson(stdout));
+    expect(result.creator).toBe('fresh');
+    expect(readTextFile(join(workspaceDir, 'presets/fresh/story.yaml'))).toContain('creator:');
   });
 
   it('refuses to run outside a workspace', async () => {

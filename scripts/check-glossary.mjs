@@ -5,13 +5,18 @@
  * `file:line:column banned -> use canonical`. It scans:
  *   - `docs/**\/*.md` except `docs/adr/` historical decision records
  *     (fenced code blocks and inline code spans are ignored);
- *   - CLI text: string literals and template text under `packages/cli/src`;
- *   - finding titles and hints: string literals in
- *     `packages/core/src/findings/registry.ts`.
+ *   - string and template literals under every `packages/<pkg>/src/**`
+ *     TypeScript file: CLI text, finding messages and hints, schema
+ *     descriptions, and other user-visible strings;
+ *   - technical identifiers and markup attributes are exempt (bare
+ *     tokens, file paths, reason codes and HTML class names).
  *
  * The exported `scanGlossaryText` is pure so tests can verify banned words,
  * canonical words and technical compounds without touching the repository.
- * Run as `node scripts/check-glossary.mjs`; exits 0 on pass, 1 on findings.
+ * The checker stays one module longer than the usual 300-line guide so CI,
+ * the CLI and the tests can load a single dependency-free script with no
+ * build step. Run as `node scripts/check-glossary.mjs`; exits 0 on pass, 1
+ * on findings.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -43,6 +48,59 @@ function isAllowedCompound(text, matchIndex, matchedWord) {
 }
 
 /**
+ * Tests whether a matched word sits inside an HTML/JSX tag or an element
+ * attribute value such as `<div class="clip">`. Generated HyperFrames markup
+ * carries the technical class name `clip`, so that occurrence is not the
+ * banned synonym for a segment; prose beside the markup is still scanned.
+ *
+ * @param {string} text - Literal text being scanned.
+ * @param {number} matchIndex - Start index of the match in `text`.
+ * @param {number} matchLength - Length of the matched word.
+ * @returns {boolean} True when the match sits inside markup.
+ */
+function isMarkupOccurrence(text, matchIndex, matchLength) {
+  const markupPatterns = [/<[^>]*>/g, /[A-Za-z][\w-]*\s*=\s*["'][^"']*["']/g];
+  for (const pattern of markupPatterns) {
+    pattern.lastIndex = 0;
+    for (const match of text.matchAll(pattern)) {
+      const start = match.index ?? 0;
+      const end = start + match[0].length;
+      if (matchIndex >= start && matchIndex + matchLength <= end) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Tests whether a matched word belongs to a path or file name embedded in
+ * prose, such as `broll/clip.mp4`, `clips.json` or `/clips/`. Those are
+ * technical identifiers, not user-visible words for a segment.
+ *
+ * @param {string} text - Text being scanned.
+ * @param {number} matchIndex - Start index of the match in `text`.
+ * @param {string} matchedWord - Matched word text.
+ * @returns {boolean} True when the match sits inside a path or file name.
+ */
+function isTechnicalPathOrFile(text, matchIndex, matchedWord) {
+  const tokenChar = /[A-Za-z0-9_./\\-]/;
+  let start = matchIndex;
+  while (start > 0 && tokenChar.test(text[start - 1])) {
+    start -= 1;
+  }
+  let end = matchIndex + matchedWord.length;
+  while (end < text.length && tokenChar.test(text[end])) {
+    end += 1;
+  }
+  const token = text.slice(start, end);
+  if (token.includes('/') || token.includes('\\')) {
+    return true;
+  }
+  return /\.[A-Za-z0-9]{1,5}$/.test(token);
+}
+
+/**
  * Finds banned synonyms in one text, returning match offsets and words.
  *
  * @param {string} text - Text to scan.
@@ -55,7 +113,11 @@ function findBannedMatches(text) {
     for (const match of text.matchAll(rule.pattern)) {
       const banned = match[0];
       const index = match.index ?? 0;
-      if (isAllowedCompound(text, index, banned)) {
+      if (
+        isAllowedCompound(text, index, banned) ||
+        isTechnicalPathOrFile(text, index, banned) ||
+        isMarkupOccurrence(text, index, banned.length)
+      ) {
         continue;
       }
       matches.push({ index, banned, canonical: rule.canonical });
@@ -140,7 +202,7 @@ function maskMarkdownCode(text) {
  * @returns {boolean} True when the literal is one bare token.
  */
 function isBareToken(value) {
-  return /^[A-Za-z0-9_./-]+$/.test(value.trim());
+  return /^[A-Za-z0-9_./-]+$/.test(value);
 }
 
 /**
@@ -175,11 +237,30 @@ function typescriptTextParts(filePath, text) {
       ts.isTemplateMiddle(node) ||
       ts.isTemplateTail(node)
     ) {
-      const rawStart = node.getStart(sourceFile);
-      const rawEnd = node.getEnd();
-      const rawText = text.slice(rawStart, rawEnd);
-      if (!isBareToken(rawText.replace(/^[`}]|[`{]$/g, ''))) {
-        parts.push({ text: rawText, start: rawStart });
+      let prefixLength = 0;
+      let suffixLength = 0;
+      if (ts.isNoSubstitutionTemplateLiteral(node)) {
+        prefixLength = 1;
+        suffixLength = 1;
+      } else if (ts.isTemplateHead(node)) {
+        prefixLength = 1;
+        suffixLength = 2;
+      } else if (ts.isTemplateMiddle(node)) {
+        prefixLength = 1;
+        suffixLength = 2;
+      } else if (ts.isTemplateTail(node)) {
+        prefixLength = 1;
+        suffixLength = 1;
+      }
+      if (prefixLength > 0) {
+        const rawStart = node.getStart(sourceFile);
+        const rawEnd = node.getEnd();
+        const contentStart = rawStart + prefixLength;
+        const contentEnd = Math.max(contentStart, rawEnd - suffixLength);
+        const rawText = text.slice(contentStart, contentEnd);
+        if (!isBareToken(rawText)) {
+          parts.push({ text: rawText, start: contentStart });
+        }
       }
     }
     ts.forEachChild(node, visit);
@@ -244,7 +325,7 @@ function collectFiles(directory, suffix) {
 }
 
 /**
- * Scans the repository's docs, CLI text and finding registry for banned
+ * Scans the repository's docs and package TypeScript text for banned
  * synonyms.
  *
  * @param {string} repoRoot - Cutroom checkout root.
@@ -261,29 +342,26 @@ export function scanGlossaryRepository(repoRoot) {
     const text = readFileSync(filePath, 'utf8');
     findings.push(...scanGlossaryText(maskMarkdownCode(text), relativePath));
   }
-  const cliSourceDirectory = join(repoRoot, 'packages', 'cli', 'src');
-  for (const filePath of collectFiles(cliSourceDirectory, '.ts')) {
-    const relativePath = relative(repoRoot, filePath).split('\\').join('/');
-    const text = readFileSync(filePath, 'utf8');
-    for (const part of typescriptTextParts(filePath, text)) {
-      findings.push(...scanExtractedPart(relativePath, text, part));
-    }
-  }
-  const registryPath = join(repoRoot, 'packages', 'core', 'src', 'findings', 'registry.ts');
+  const packagesDirectory = join(repoRoot, 'packages');
+  let packageEntries = [];
   try {
-    const registryText = readFileSync(registryPath, 'utf8');
-    for (const part of typescriptTextParts(registryPath, registryText)) {
-      findings.push(
-        ...scanExtractedPart(
-          relative(repoRoot, registryPath).split('\\').join('/'),
-          registryText,
-          part,
-        ),
-      );
-    }
+    packageEntries = readdirSync(packagesDirectory, { withFileTypes: true });
   } catch {
-    // A repository without the finding registry simply has no registry
-    // text to scan; the docs and CLI checks still run.
+    // A repository without package sources still runs the docs check.
+    packageEntries = [];
+  }
+  for (const entry of packageEntries) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    const sourceDirectory = join(packagesDirectory, entry.name, 'src');
+    for (const filePath of collectFiles(sourceDirectory, '.ts')) {
+      const relativePath = relative(repoRoot, filePath).split('\\').join('/');
+      const text = readFileSync(filePath, 'utf8');
+      for (const part of typescriptTextParts(filePath, text)) {
+        findings.push(...scanExtractedPart(relativePath, text, part));
+      }
+    }
   }
   return findings.sort((left, right) => {
     if (left.filePath !== right.filePath) {

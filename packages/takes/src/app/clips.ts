@@ -298,7 +298,7 @@ export function assertSub4kProxy(
 ): void {
   if (isFourKInput(info.width, info.height)) {
     throw inputError(
-      `The picker proxy ${proxyPath} is 4K (${String(info.width)}x${String(info.height)}), so rendering preview clips from it would exceed the decoder budget.`,
+      `The picker proxy ${proxyPath} is 4K (${String(info.width)}x${String(info.height)}), so rendering previews from it would exceed the decoder budget.`,
       { path: proxyPath, width: info.width, height: info.height },
       undefined,
       'Use a sub-4K proxy (the proxy node output), then run cutroom picks --open again.',
@@ -320,7 +320,7 @@ async function renameClipPart(partPath: string, targetPath: string): Promise<voi
   } catch (error) {
     await rm(partPath, { force: true, recursive: true }).catch(() => undefined);
     throw fileOperationError(
-      `The rendered clip ${targetPath} could not be moved into place.`,
+      `The rendered preview ${targetPath} could not be moved into place.`,
       targetPath,
       error,
     );
@@ -460,7 +460,11 @@ export async function renderPicksClips(
   try {
     await mkdir(clipsDir, { recursive: true });
   } catch (error) {
-    throw fileOperationError(`The clips folder ${clipsDir} could not be created.`, clipsDir, error);
+    throw fileOperationError(
+      `The preview folder ${clipsDir} could not be created.`,
+      clipsDir,
+      error,
+    );
   }
   const rendered: string[] = [];
   for (const line of manifest.lines) {
@@ -503,7 +507,11 @@ export async function prunePicksClips(
   } catch (error) {
     // A folder that cannot be listed is a real problem, never "no
     // clips to prune": reading it as empty would hide a broken render.
-    throw fileOperationError(`The clips folder ${clipsDir} could not be listed.`, clipsDir, error);
+    throw fileOperationError(
+      `The preview folder ${clipsDir} could not be listed.`,
+      clipsDir,
+      error,
+    );
   }
   const keep = new Set(manifestClipFiles(manifest));
   const deleted: string[] = [];
@@ -514,7 +522,7 @@ export async function prunePicksClips(
         await rm(stalePath, { force: true });
       } catch (error) {
         throw fileOperationError(
-          `The unused clip ${stalePath} could not be removed.`,
+          `The unused preview ${stalePath} could not be removed.`,
           stalePath,
           error,
         );

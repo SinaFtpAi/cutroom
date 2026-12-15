@@ -163,26 +163,29 @@ function editedTimelineSeconds(segments: unknown): number {
 
 /**
  * Establishes a coarse pre-run time estimate in whole seconds from the
- * selected node count and edited timeline length.
+ * number of nodes that will run and the edited timeline length. A run
+ * where every selected node is cached does no work, so its estimate is
+ * exactly zero; otherwise node work and timeline work are counted
+ * separately before summing.
  *
- * @param nodeCount - Nodes the plan will run.
+ * @param nodesToRunCount - Nodes the plan will actually run.
  * @param timelineSeconds - Total edited duration in seconds.
- * @returns The estimated run time in seconds.
+ * @returns The estimated run time in seconds, or 0 when no node will run.
  */
-function estimateRunSeconds(nodeCount: number, timelineSeconds: number): number {
-  return Math.max(
-    0,
-    Math.round(
-      nodeCount * ESTIMATE_SECONDS_PER_NODE +
-        timelineSeconds * ESTIMATE_SECONDS_PER_TIMELINE_SECOND,
-    ),
-  );
+function estimateRunSeconds(nodesToRunCount: number, timelineSeconds: number): number {
+  if (nodesToRunCount <= 0) {
+    return 0;
+  }
+  const nodeWorkSeconds = nodesToRunCount * ESTIMATE_SECONDS_PER_NODE;
+  const timelineWorkSeconds = timelineSeconds * ESTIMATE_SECONDS_PER_TIMELINE_SECOND;
+  return Math.max(0, Math.round(nodeWorkSeconds + timelineWorkSeconds));
 }
 
 /**
  * Formats the ETA suffix of one human progress line from the elapsed
- * time and frames completed so far. With no elapsed time or completed
- * frame yet the estimate is unknown rather than a misleading zero.
+ * time and frames completed so far. With no elapsed time (including a
+ * zero or negative reading) or completed frame yet the estimate is
+ * unknown rather than a misleading zero.
  *
  * @param framesDone - Frames finished so far.
  * @param framesTotal - Total frames expected.
@@ -199,7 +202,10 @@ function progressEtaText(
   if (framesDone <= 0 || startedAtMs === undefined) {
     return 'ETA unknown';
   }
-  const elapsedSeconds = Math.max(0, nowMs - startedAtMs) / 1000;
+  const elapsedSeconds = (nowMs - startedAtMs) / 1000;
+  if (elapsedSeconds <= 0) {
+    return 'ETA unknown';
+  }
   const remainingFrames = Math.max(0, framesTotal - framesDone);
   const etaSeconds = Math.max(0, Math.round(elapsedSeconds * (remainingFrames / framesDone)));
   return `ETA ${String(etaSeconds)}s`;
@@ -1412,6 +1418,18 @@ export async function runCommand(
       const progressEvents: ProgressEvent[] = [];
       const lastProgressLineAtByNode = new Map<string, number>();
       const progressStartedAtByNode = new Map<string, number>();
+      // Human progress may leave one carriage-returned line open with no
+      // trailing newline. Track which node owns that slot so another node's
+      // event terminates it first instead of writing over its text, and so
+      // failure, abort or normal completion always closes it before the
+      // outcome renders.
+      let openProgressNodeId: string | undefined;
+      const terminateOpenProgressLine = (): void => {
+        if (openProgressNodeId !== undefined && context.writeErr !== undefined) {
+          context.writeErr('\n');
+        }
+        openProgressNodeId = undefined;
+      };
       const progress = {
         emit: (event: ProgressEvent): void => {
           progressEvents.push(event);
@@ -1426,24 +1444,40 @@ export async function runCommand(
           // (finding 16, quality section 2 rule 5): starts and ends always
           // print, progress repaints at most twice a second with a carriage
           // return so it stays on the same line, and node-end overwrites
-          // that line with the done line.
+          // that line with the done line. When concurrent nodes interleave,
+          // switching nodes terminates the open line first so no node's
+          // progress overwrites another node's slot.
           if (event.type === 'node-start') {
+            terminateOpenProgressLine();
             progressStartedAtByNode.set(event.nodeId, Date.now());
             context.writeErr(`${event.nodeId} running\n`);
           } else if (event.type === 'node-progress') {
             const now = Date.now();
             const lastLineAt = lastProgressLineAtByNode.get(event.nodeId) ?? 0;
             if (now - lastLineAt >= PROGRESS_REPAINT_INTERVAL_MS) {
+              if (openProgressNodeId !== event.nodeId) {
+                terminateOpenProgressLine();
+              }
               context.writeErr(
                 `\r${formatProgressUpdate(event, progressStartedAtByNode.get(event.nodeId), now)}`,
               );
+              openProgressNodeId = event.nodeId;
               lastProgressLineAtByNode.set(event.nodeId, now);
             }
           } else {
             progressStartedAtByNode.delete(event.nodeId);
-            context.writeErr(`\r${event.nodeId} done\n`);
+            if (openProgressNodeId === event.nodeId) {
+              context.writeErr(`\r${event.nodeId} done\n`);
+            } else {
+              terminateOpenProgressLine();
+              context.writeErr(`\r${event.nodeId} done\n`);
+            }
+            openProgressNodeId = undefined;
           }
         },
+      };
+      const closeProgressLine = (): void => {
+        terminateOpenProgressLine();
       };
       const silentLog: Logger = {
         debug: (): void => undefined,
@@ -1505,6 +1539,7 @@ export async function runCommand(
       try {
         outcome = await executor(selectedPlanWithHashes, executorOptions);
       } catch (error) {
+        closeProgressLine();
         if (error instanceof CutroomError) {
           return {
             command,
@@ -1514,6 +1549,9 @@ export async function runCommand(
         }
         throw error;
       }
+      // The executor emits no node-end on failure or abort; close any open
+      // progress line before findings or the outcome are rendered.
+      closeProgressLine();
 
       // Pass-through warnings ride along on every outcome path below, so a
       // skipped kind is visible even when every node came from the cache.

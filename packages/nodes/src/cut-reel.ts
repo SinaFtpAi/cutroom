@@ -707,8 +707,8 @@ async function proveTimelineEdges(options: ProveTimelineEdgesOptions): Promise<v
     if (durationSeconds === undefined) {
       throw cutReelFailure(
         'CR-E3003',
-        `Timeline clip source ${clip.sourcePath} carries no probed duration for the edge proof.`,
-        'Probe the cut sources again so every clip source has a duration, then run again.',
+        `Timeline segment source ${clip.sourcePath} carries no probed duration for the edge proof.`,
+        'Probe the cut sources again so every segment source has a duration, then run again.',
         { path: clip.sourcePath, reason: 'edge-proof-no-duration' },
       );
     }
@@ -821,7 +821,7 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
           throw cutReelFailure(
             'CR-E3003',
             `Measured timeline carries a gap at frames ${String(span.timelineStartFrame)} to ${String(span.timelineEndFrame)}, which the cut reel cannot assemble.`,
-            'Run the cut plan again so the measured timeline is one clip per segment with no gaps.',
+            'Run the cut plan again so the measured timeline has one segment per planned segment with no gaps.',
             {
               timelineStartFrame: span.timelineStartFrame,
               timelineEndFrame: span.timelineEndFrame,
@@ -832,8 +832,8 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
         if (span.sourcePath === undefined) {
           throw cutReelFailure(
             'CR-E3003',
-            `Measured timeline clip "${span.name ?? ''}" carries no source file to trim from.`,
-            'Wire the timeline the cut-plan node wrote, whose clips name their source files.',
+            `Measured timeline segment "${span.name ?? ''}" carries no source file to trim from.`,
+            'Wire the timeline the cut-plan node wrote, whose segments name their source files.',
             { segmentId: span.name ?? '', reason: 'timeline-missing-source-path' },
           );
         }
@@ -856,7 +856,7 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
         if (!segmentsMatch) {
           throw cutReelFailure(
             'CR-E3003',
-            `Planned segments ${plannedSegments.join(', ')} do not match the measured timeline clips ${clipNames.join(', ')}.`,
+            `Planned segments ${plannedSegments.join(', ')} do not match the measured timeline segments ${clipNames.join(', ')}.`,
             'Wire the cut-plan timeline asset for the planned segments, or rebuild the plan from the edit.',
             {
               plannedSegments,
@@ -869,8 +869,8 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
       if (clips.length === 0) {
         throw cutReelFailure(
           'CR-E3003',
-          'The measured timeline carries no clips to assemble.',
-          'Wire the cut-plan timeline asset, which carries one clip per measured segment.',
+          'The measured timeline carries no segments to assemble.',
+          'Wire the cut-plan timeline asset, which carries one named segment per edit segment.',
           { reason: 'timeline-no-clips' },
         );
       }
@@ -962,8 +962,8 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
       if (canvas === undefined) {
         throw cutReelFailure(
           'CR-E3003',
-          'The measured timeline carries no clips to assemble.',
-          'Wire the cut-plan timeline asset, which carries one clip per measured segment.',
+          'The measured timeline carries no segments to assemble.',
+          'Wire the cut-plan timeline asset, which carries one named segment per edit segment.',
           { reason: 'timeline-no-clips' },
         );
       }
@@ -1189,7 +1189,7 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
         );
       }
       ctx.log.info(
-        `Assembled cut reel of ${String(clips.length)} clip(s), ${String(expectedFrames)} frames.`,
+        `Assembled cut reel of ${String(clips.length)} segment(s), ${String(expectedFrames)} frames.`,
       );
       return {
         video: {

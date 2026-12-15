@@ -117,7 +117,7 @@ export function rangeOf(
           throw timelineError(
             TIMELINE_TRANSITION_FIT_CODE,
             `Transition "${candidate.name}" in track "${parent.name}" overlaps past the start of the track.`,
-            'Remove the transition, move it between two clips, or shorten its in-offset.',
+            'Remove the transition, move it between two segments, or shorten its in-offset.',
             { track: parent.name, child: candidate.name },
           );
         }
@@ -288,7 +288,7 @@ export function trim(track: Track, child: TrackChild, durationFrames: number): T
       throw timelineError(
         TIMELINE_OPERATION_CODE,
         `Transition "${child.name}" in track "${track.name}" cannot be trimmed directly.`,
-        'Trim the clip or gap before or after the transition instead.',
+        'Trim the segment or gap before or after the transition instead.',
         { track: track.name, child: child.name },
       );
     }
@@ -296,7 +296,7 @@ export function trim(track: Track, child: TrackChild, durationFrames: number): T
       throw timelineError(
         TIMELINE_OPERATION_CODE,
         `Stack "${child.name}" in track "${track.name}" cannot be trimmed directly.`,
-        'Trim a clip or gap inside one of the stack tracks instead.',
+        'Trim a segment or gap inside one of the stack tracks instead.',
         { track: track.name, child: child.name },
       );
     }
@@ -341,8 +341,8 @@ export function split(track: Track, child: TrackChild, offsetFrames: number): Tr
       ) {
         throw timelineError(
           TIMELINE_OPERATION_CODE,
-          `Split offset ${String(offsetFrames)} is not strictly inside clip "${child.name}" (${String(clipDurationFrames)} frames) in track "${track.name}."`,
-          'Pass a whole split offset from 1 to one less than the clip duration.',
+          `Split offset ${String(offsetFrames)} is not strictly inside segment "${child.name}" (${String(clipDurationFrames)} frames) in track "${track.name}."`,
+          'Pass a whole split offset from 1 to one less than the segment duration.',
           { track: track.name, child: child.name },
         );
       }
@@ -376,7 +376,7 @@ export function split(track: Track, child: TrackChild, offsetFrames: number): Tr
       throw timelineError(
         TIMELINE_OPERATION_CODE,
         `Transition "${child.name}" in track "${track.name}" cannot be split.`,
-        'Split the clip or gap before or after the transition instead.',
+        'Split the segment or gap before or after the transition instead.',
         { track: track.name, child: child.name },
       );
     }
@@ -384,7 +384,7 @@ export function split(track: Track, child: TrackChild, offsetFrames: number): Tr
       throw timelineError(
         TIMELINE_OPERATION_CODE,
         `Stack "${child.name}" in track "${track.name}" cannot be split.`,
-        'Split a clip or gap inside one of the stack tracks instead.',
+        'Split a segment or gap inside one of the stack tracks instead.',
         { track: track.name, child: child.name },
       );
     }

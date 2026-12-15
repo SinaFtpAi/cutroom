@@ -286,14 +286,14 @@ export function createCaptionsNode(): NodeKind<CaptionsParams, { captionsAss: 'c
         if (span.sourceStartFrame === undefined || span.sourceEndFrame === undefined) {
           continue;
         }
-        // An unnamed media clip carries spoken words this node cannot
+        // An unnamed media segment carries spoken words this node cannot
         // place (fix round, finding 12): refuse instead of dropping
         // them silently, exactly as the unknown-segment case below.
         if (span.name === undefined || span.name === '') {
           throw captionsFailure(
             'CR-E3003',
-            `Measured timeline carries an unnamed media clip at frames ${String(span.timelineStartFrame)} to ${String(span.timelineEndFrame)}, whose words cannot be captioned.`,
-            'Name every measured timeline clip after its segment, as the cut-plan node writes them.',
+            `Measured timeline carries an unnamed media segment at frames ${String(span.timelineStartFrame)} to ${String(span.timelineEndFrame)}, whose words cannot be captioned.`,
+            'Name every measured timeline segment after its edit segment, as the cut-plan node writes them.',
             {
               timelineStartFrame: span.timelineStartFrame,
               timelineEndFrame: span.timelineEndFrame,
@@ -306,7 +306,7 @@ export function createCaptionsNode(): NodeKind<CaptionsParams, { captionsAss: 'c
         if (blueprint === undefined) {
           throw captionsFailure(
             'CR-E3003',
-            `Measured timeline clip names segment "${span.name}", which the captions blueprint has no segment for.`,
+            `Measured timeline segment "${span.name}" has no matching captions blueprint segment.`,
             'Declare the segment in the edit so the compiler emits it into the captions blueprint.',
             { segmentId: span.name, reason: 'timeline-unknown-segment' },
           );
@@ -351,7 +351,7 @@ export function createCaptionsNode(): NodeKind<CaptionsParams, { captionsAss: 'c
       if (missingSegmentIds.length > 0) {
         throw captionsFailure(
           'CR-E3003',
-          `Measured timeline has no clip for segment(s) ${missingSegmentIds.join(', ')}, whose words cannot be captioned.`,
+          `Measured timeline is missing segment(s) ${missingSegmentIds.join(', ')}, whose words cannot be captioned.`,
           'Run the cut plan again so the measured timeline carries every segment, or remove the segment from the edit.',
           { missingSegmentIds, reason: 'timeline-missing-segments' },
         );
@@ -359,8 +359,8 @@ export function createCaptionsNode(): NodeKind<CaptionsParams, { captionsAss: 'c
       if (chunkSegments.length === 0) {
         throw captionsFailure(
           'CR-E3003',
-          'The measured timeline carries no named clips to caption.',
-          'Wire the cut-plan timeline asset, which carries one clip per measured segment.',
+          'The measured timeline carries no named segments to caption.',
+          'Wire the cut-plan timeline asset, which carries one named segment per edit segment.',
           { reason: 'timeline-no-clips' },
         );
       }

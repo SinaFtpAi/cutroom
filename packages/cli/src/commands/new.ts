@@ -92,9 +92,13 @@ function writeFileAtomic(path: string, content: string): void {
  * `edit.yaml` from the kind template that passes `lint`, a starter
  * `script.yaml`, and the creator preset from the template when the
  * workspace has none yet. An existing edit folder is never
- * overwritten. This function runs long on purpose: validation, the
- * atomic temp-folder build and the preset rollback share one flow,
- * so splitting them would thread the same cleanup state through
+ * overwritten. The workspace `creators` list is the declared roster: a
+ * non-empty list refuses an unlisted creator with a did-you-mean hint
+ * before anything is written, while an empty list means no roster is
+ * declared yet and accepts any valid creator; this command never
+ * rewrites `cutroom.workspace.yaml`. This function runs long on purpose:
+ * validation, the atomic temp-folder build and the preset rollback share
+ * one flow, so splitting them would thread the same cleanup state through
  * every helper.
  *
  * @param args - Kind, creator and slug as given.
