@@ -34,24 +34,26 @@ cutroom check examples/reel-min
 1. Run the automated gates first.
    - `cutroom lint <edit> --json` checks the static edit before heavy work: schema, references, safe zones and text rules.
    - `cutroom check <edit> --json` runs lint, one browser session on generated layer pages at cue starts and ends, then media audits on an existing rendered final. Add `--at <time|f<frame>>` for extra frames and `--snapshots` to write audit stills under `renders/check/`.
-   - `cutroom qa <edit> --json` checks the finished export: container and streams (`CR-E7001`), video size, rate, pixel format and colour tags (`CR-E7002`), black or frozen head and tail (`CR-E7003`), audio stream (`CR-E7004`), loudness and true peak (`CR-E7005`). The credits check reports a missing asset source record (`CR-E7006`) and a disallowed licence (`CR-E7007`).
+   - `cutroom qa <edit> --json` checks the finished export: container and streams (`CR-E7001`), video size, rate, pixel format and colour tags (`CR-E7002`), black or frozen head and tail (`CR-E7003`), audio stream (`CR-E7004`), loudness and true peak (`CR-E7005`).
+   - The `credits` node's asset-source check reports a missing asset source record (`CR-E7006`) and a disallowed licence (`CR-E7007`).
    - Page audits report text overflow (`CR-E7501`), export safe-zone breaks (`CR-E7502`), low caption contrast (`CR-E7503`), wrong Persian caption run order (`CR-E7504`), caption overlap (`CR-E7505`) and a missing page font (`CR-E7506`). Media audits report black or frozen head and tail (`CR-E7601`, `CR-E7602`), loudness pre-check failure (`CR-E7603`), browser failure (`CR-E7604`) and media audit failure (`CR-E7605`).
    - Cue checks report word-timing misses over one frame (`CR-E6109`), same-layer overlap (`CR-E6107`), crops outside the safe area (`CR-E6108`), unresolvable anchors (`CR-E6105`) and duration rule breaks (`CR-E6106`). Fix the data at the reported location or frame, then rerun the affected node or command. Never patch rendered files or suppress a finding.
    - Done when lint, check, cue QA and export QA report no error findings, and every warning is read or fixed.
 
 2. Capture and read exact frames.
    - `cutroom stills <edit> --at cut --at anchor --at 0.5 --json` captures PNGs from the published final into `renders/stills/`. Values are seconds, `f<frame>`, `cut` (first frame after each cut) or `anchor` (edit markers). Cut and anchor values need the measured timeline beside the final; seconds and frame values name the final directly. Add `--at f<frame>` for exact frames from `edit/timeline.json`.
-   - Inspect `f-1` and `f` on both sides of every cut, shot change and take boundary, on the assembled timeline rather than standalone renders. A video model can miss a one-frame flash, and a still picked at a graphic moment is no substitute for the cut pair.
-   - Find exact frames on numbered sheets coarse then one frame, and check every in and out on one sheet before building (2026-11-03). Contact sheets put frame labels below the tiles and use one decoder; skip previews and pattern generators so the sheet stays small, and check the 360 px downscale (2026-10-27).
+   - Inspect `f-1` and `f` on both sides of every cut, shot change (2026-11-19) and take boundary (2026-11-06), on the assembled timeline rather than standalone renders. A video model can miss a one-frame flash (2026-11-06), and a still picked at a graphic moment is no substitute for the cut pair (2026-11-19).
+   - Find exact frames on numbered sheets coarse then one frame, and check every in and out on one sheet before building (2026-11-03). Contact sheets put frame labels below the tiles (2026-10-22), use one decoder (2026-11-03), skip previews and pattern generators so the sheet stays small, and check the 360 px downscale (2026-10-27).
+   - Sheet every clip before choosing, including clips with no transcript; the shot under a sound cue must show that action (2026-11-03).
    - Confirm every flag from a small model or tiny contact sheet on a larger still before acting: small sheets misread rooms and timestamps (2026-10-31).
    - When checking a dimmed or transparent element, count alpha per frame rather than trusting the sheet tile, because `tile` drops alpha and makes a dimmed object look full bright (2026-10-22).
    - When the person sends a screenshot of a frame, match that exact moment by pose and gesture, not frame 0. Never overwrite a file to resend it; write a new name (2026-10-23).
    - Done when every cut, shot change and flagged frame has been read on its exact frame numbers, including the frame before and after each change.
 
 3. Judge at the sizes and crops people see.
-   - Judge the hook and every graphic and text scene at 360 px wide: type below 36 px and nodes under 20 px vanish at phone width, and bold readable type reads better than subtle depth effects at that size (2026-11-27, 2026-10-21). Judge screen text and props at full size before accepting a shot; an angled monitor at high ISO blooms and tilts unreadable (2026-11-03).
+   - Judge the hook at 360 px wide (2026-11-04) and every graphic and text scene at 360 px wide: type below 36 px and nodes under 20 px vanish at phone width, and bold readable type reads better than subtle depth effects at that size (2026-11-27, 2026-10-21). Judge screen text and props at full size before accepting a shot (2026-11-03, 2026-11-04); an angled monitor at high ISO blooms and tilts unreadable.
    - Verify every changed scene at 1:1 layer resolution before a full render (2026-11-27).
-   - Judge faces on 1:1 crops of the hardest frames, not only at phone size (2026-11-18). Check hand, card and text clearance on 2x crops: a fingertip overlap is invisible at phone width (2026-10-21).
+   - Judge faces on 1:1 crops of the hardest frames, not only at phone size (2026-11-18). Check hand, card and text clearance on 2x crops (2026-11-14, 2026-10-21): a fingertip overlap is invisible at phone width.
    - Check head-top framing on the closest frame of every punch shot: a tight zoom on a leaning speaker can cut the mouth off (2026-11-27).
    - A crop that cuts away the action is a fail. A flow median near zero on a forward move or flat wall proves nothing, so read those cuts from stills (2026-11-01).
    - Check first caption opacity, fixed transition frames against measured word onsets, and cue entries on their exact frames (2026-11-17).
@@ -86,9 +88,9 @@ cutroom check examples/reel-min
 ## Reference
 
 - **Review preset.** `review.stills` lists named sets such as `cuts`, `anchors` and offsets such as `0.5s`; `review.critic` turns the read-only critic on or off. Read the effective values with `cutroom preset explain <creator>/<kind> --key review`.
-- **Stills and sheets.** `cutroom stills` writes `renders/stills/still-<frame>.png` atomically. Check snapshots (`--snapshots`) land under `renders/check/`. Both hold the heavy lock and stay under the still memory cap.
+- **Stills and sheets.** `cutroom stills` writes `renders/stills/still-<frame>.png` atomically, holds the heavy lock and caps each ffmpeg extraction at 512 MB. Check snapshots (`--snapshots`) land under `renders/check/`; `cutroom check` does not acquire `FileLocks` and caps its media-audit ffmpeg calls at 1024 MB.
 - **Review notes files.** `edit/review_notes.json` holds drafts, notes and approvals; per-draft frame maps sit in `edit/review_frame_maps/`. The store locks with a short lease and takes over a stale lock safely.
-- **Feedback and issues.** Review notes also append feedback events to `.cutroom/feedback.jsonl` in standalone workspaces and to the server feedback table on a server. Issue events land in `.cutroom/issues.jsonl` and group by fingerprint. `cutroom report` kinds are `slowed`, `wrong`, `missing`, `conflict`, `dead-weight`, `idea` and `crash`.
+- **Feedback and issues.** Standalone picks changes and picks notes append feedback events to `.cutroom/feedback.jsonl`; on a server, station notes record feedback rows in the `feedback_events` table. Standalone review-note feedback is pending F-67. Issue events land in `.cutroom/issues.jsonl` and group by fingerprint. `cutroom report` kinds are `slowed`, `wrong`, `missing`, `conflict`, `dead-weight`, `idea` and `crash`.
 
 ## Never
 
